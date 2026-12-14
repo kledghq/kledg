@@ -27,6 +27,8 @@ import type {
   IncomeStatementSection,
 } from '../income-statement/types'
 import { incomeStatementTotals } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+import { formResults, resultBoxes } from './result-forms'
 import { fromCents } from '@/lib/utils/money'
 import {
   allocateAccounts,
@@ -46,22 +48,19 @@ export type IncomeStatementRule = StatementLineRule &
   }
 
 /**
- * The intermediate results by form code (2052-SD GG, GV, GW; 2053-SD HI,
- * HL, HM, HN; 2033-B-SD 270, 310), and the lines of the model each one
- * reads: a result is shown when the model has at least one of them.
+ * The results of the simplified model that 2033-B-SD does not print
+ * (financial GV, current GW and exceptional HI results, shown "hors
+ * formulaire"), and the lines each one reads: computed by
+ * incomeStatementTotals when the model has one of them.
  */
-// LAW-MISSING: which box holds which result and from which lines (GG, GV, GW of 2052-SD, HI to HN of 2053-SD, 270 and 310 of 2033-B-SD) in cents: form2052IncomeStatement, form2053Result and form2033BAccountingResult compute these boxes in whole euros from complete tables, Kledg's statements are in cents on the user's model
-const RESULT_OPERANDS: Record<string, readonly string[]> = {
-  GG: ['FR', 'GF'],
-  '270': ['232', '264'],
-  GV: ['GP', 'GU', '280', '294'],
-  GW: ['GG', '270', 'FR', 'GF', '232', '264', 'GH', 'GI', 'GV', 'GP', 'GU', '280', '294'],
-  HI: ['HD', 'HH', '290', '300'],
-  HL: [],
-  HM: [],
-  HN: [],
-  '310': [],
+// Not in the texts: 2033-B-SD (form2033BAccountingResult) has no box for these results, it goes from 270 to 310 directly
+const OUTSIDE_2033B: Record<string, readonly string[]> = {
+  GV: ['280', '294'],
+  GW: ['270', '232', '264', '280', '294'],
+  HI: ['290', '300'],
 }
+/** The totals of the model (PCG art. 821-2: every product and charge) that the forms also give. */
+const STATEMENT_TOTALS = ['HL', 'HM', 'HN', '310'] as const
 
 /** The first of `codes` the model has a value for. */
 function firstOf(values: ReadonlyMap<string, number>, ...codes: string[]): number | undefined {
@@ -99,8 +98,6 @@ function resultsOf(values: ReadonlyMap<string, number>, produitsCents: number, c
   })
   // HL, HM, HN and 310: the totals of the model's own lines, every product and charge it holds
   return {
-    GG: totals.operatingResultCents,
-    '270': totals.operatingResultCents,
     GV: totals.financialResultCents,
     GW: totals.currentResultBeforeTaxCents,
     HI: totals.exceptionalResultCents,
@@ -118,6 +115,8 @@ export interface BuildIncomeStatementInput {
   rules: IncomeStatementRule[]
   /** Balances of every account of the year, closing entries excluded. */
   accounts: AccountTotals[]
+  /** Closing day of the fiscal year (yyyy-mm-dd): the millésime of the forms whose results are shown; today when absent. */
+  closingDate?: string
 }
 
 function toAccountBalance(a: AccountTotals): AccountBalance {
@@ -164,11 +163,13 @@ export function buildIncomeStatement(input: BuildIncomeStatementInput): IncomeSt
     }
   }
   const leafIds = new Set(leaves.map((l) => l.id))
+  const closingDate = input.closingDate ?? lawToday()
+  const formBoxes = resultBoxes(closingDate)
   const isFormula = (rule: IncomeStatementRule) =>
     !leafIds.has(rule.id) &&
     (childrenOf.get(rule.id)?.length ?? 0) === 0 &&
     !!rule.formCode &&
-    rule.formCode in RESULT_OPERANDS
+    (formBoxes.has(rule.formCode) || rule.formCode in OUTSIDE_2033B)
 
   // Values in cents of every non-formula line (sums bottom-up).
   const valueCents = new Map<string, number>()
@@ -196,15 +197,23 @@ export function buildIncomeStatement(input: BuildIncomeStatementInput): IncomeSt
       byFormCode.set(rule.formCode, valueCents.get(rule.id) ?? 0)
     }
   }
-  // Every intermediate result whose operands exist in this model. A line of
-  // the model with that form code and children or accounts keeps its own value.
-  const results = resultsOf(byFormCode, produitsCents, chargesCents)
+  // Every result of 2052-SD, 2053-SD and 2033-B-SD that has one of its boxes in this model (form2052IncomeStatement,
+  // form2053Result, form2033BAccountingResult). A line of the model with that form code and children or accounts keeps
+  // its own value.
+  const forms = formResults(byFormCode, closingDate).results
+  const fallback = resultsOf(byFormCode, produitsCents, chargesCents)
+  for (const [code, cents] of forms) if (!byFormCode.has(code)) byFormCode.set(code, cents)
+  // The totals of the statement (PCG art. 821-2) when the model has lines outside the boxes of the forms (a line without
+  // a code, or with a code of no table): the forms then do not see every product and charge
+  for (const code of STATEMENT_TOTALS) {
+    if (byFormCode.has(code) && !forms.has(code)) continue
+    if (forms.get(code) !== fallback[code]) byFormCode.set(code, fallback[code])
+  }
+  // The results 2033-B-SD does not print, on a simplified model
   const operandsHeld = new Set(byFormCode.keys())
-  for (const code of Object.keys(RESULT_OPERANDS)) {
-    if (byFormCode.has(code)) continue
-    const operands = RESULT_OPERANDS[code]
-    if (operands.length > 0 && !operands.some((op) => operandsHeld.has(op))) continue
-    byFormCode.set(code, results[code])
+  for (const [code, operands] of Object.entries(OUTSIDE_2033B)) {
+    if (byFormCode.has(code) || !operands.some((op) => operandsHeld.has(op))) continue
+    byFormCode.set(code, fallback[code])
   }
   for (const rule of rules.filter(isFormula)) {
     valueCents.set(rule.id, byFormCode.get(rule.formCode!) ?? 0)

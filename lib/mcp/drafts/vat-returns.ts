@@ -12,6 +12,11 @@
  * the books do not hold (energy excise, taxes assimilées, payment group,
  * typed lines), through the service of
  * PUT /api/companies/[id]/vat-returns/adjustments, with the same right.
+ *
+ * set_vat_instalments saves what the instalments of a year need and the
+ * books do not hold (line 57 of the previous CA12, credit of line 52, a
+ * reduced instalment), through the service of
+ * PUT /api/companies/[id]/vat-returns/instalments, with the same right.
  */
 
 import { z } from 'zod'
@@ -19,13 +24,16 @@ import { fromCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { parseInput } from '@/lib/api/zod-fields'
 import { saveVatAdjustments, VatAdjustmentsBodySchema } from '@/lib/vat-returns/adjustments.service'
+import { saveVatInstalments, VatInstalmentsBodySchema } from '@/lib/vat-returns/instalments.service'
 import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
-import { vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { simplifiedRegimeInstalments, vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
 import { lineOf } from '@/lib/mcp/law-copy'
 import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
+import { instalmentReduction } from '@/lib/vat-returns/law-missing'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
 const vatAccount = (kind: Parameters<typeof vatAccountsFor>[0]) => {
@@ -119,7 +127,62 @@ const setVatReturnAdjustmentsTool = draftTool({
   audit: (args) => ({ period: args.period }),
 })
 
+/** The exemption of simplifiedRegimeInstalments and the margin of a reduction (law-missing.ts) on the day the server starts. */
+const INSTALMENT_EXEMPTION = (() => {
+  const law = simplifiedRegimeInstalments({ asOf: lawToday(), previousExerciceVatCents: 0 })
+  return law.applicable && law.exemptionThresholdCents !== null ? `${law.exemptionThresholdCents / 100} euros` : 'the threshold of the law'
+})()
+const REDUCTION_MARGIN = (() => {
+  const reduction = instalmentReduction({ year: Number(lawToday().slice(0, 4)) })
+  return reduction ? `${reduction.marginPercent} %` : 'the margin of CGI art. 287, 3'
+})()
+
+const setVatInstalmentsTool = draftTool({
+  name: 'set_vat_instalments',
+  title: 'Saisir la base des acomptes de TVA',
+  summary: `Saves, for the July and December VAT instalments of the réel simplifié of a year (get_vat_instalments), what Kledg cannot know: previousVat, line ${ca12('line57')} of the CA12 of the previous year when that CA12 is not recorded as filed in Kledg (it decides the instalments: none under ${INSTALMENT_EXEMPTION}, CGI art. 287, 3); credit, line ${ca12('line52')} of that CA12 set against the instalments (form 3516, line 02 of the first 3514); july and december, an instalment the company reduces (modulation: allowed when the tax of the half-year is at least ${REDUCTION_MARGIN} below the instalment, by a dated and signed declaration; a reduction proven unjustified bears the surcharge of CGI art. 1731 on the part left unpaid, given as reductionSurcharge, and interest). The deadline calendar then keeps or drops the instalments and states their amount. The call REPLACES the year's amounts as a whole: send every amount to keep; a call with the year alone removes them. Ask the user for the amounts: never guess them.`,
+  never: 'files a 3514, sends a reduction declaration, pays a tax, posts an entry or changes the books.',
+  amounts: 'euros',
+  input: {
+    year: z.number().int().min(2000).max(2100).describe('Calendar year of the instalments, e.g. 2026 (base: the CA12 of 2025); none from 2027.'),
+    previousVat: euroAmount(`Line ${ca12('line57')} of the CA12 of the previous year.`),
+    credit: euroAmount(`Line ${ca12('line52')} of that CA12, credit set against the instalments.`),
+    july: euroAmount('Reduced instalment of July paid instead of the one due.'),
+    december: euroAmount('Reduced instalment of December paid instead of the one due.'),
+  },
+  permission: VAT_RETURN_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args, ctx) {
+    const cents = (value: number | null | undefined, field: string) => (value === null || value === undefined ? null : centsFromEuros(value, field))
+    const body = parseInput(VatInstalmentsBodySchema, {
+      year: args.year,
+      previousVatCents: cents(args.previousVat, 'previousVat'),
+      creditCents: cents(args.credit, 'credit'),
+      julyCents: cents(args.july, 'july'),
+      decemberCents: cents(args.december, 'december'),
+    })
+    const saved = await saveVatInstalments(args.companyId, body, { userId: ctx.access.user.id, source: 'mcp' })
+    const instalments = {
+      previousVat: saved.previousVatEuros,
+      source: saved.source,
+      exempt: saved.exempt,
+      notices: saved.notices.map((n) => ({ month: n.month, due: n.dueEuros, reduced: n.reducedEuros, line02: n.line02, line03: n.line03, reductionSurcharge: n.reductionSurchargeEuros })),
+    }
+    return {
+      year: saved.year,
+      ...instalments,
+      warnings: saved.warnings,
+      changes: { year: saved.year, ...instalments },
+      reviewUrl: kledgPageUrl(args.companyId, `declarations-tva?periode=${saved.year - 1}`),
+      message: saved.previousVatEuros === null ? 'Montants enregistrés ; la TVA de l’année précédente (ligne 57) reste inconnue.' : saved.exempt ? 'Aucun acompte dû cette année : la TVA de l’année précédente est sous le seuil.' : 'Acomptes enregistrés : le calendrier des échéances les reprend.',
+    }
+  },
+  audit: (args) => ({ year: args.year }),
+})
+
 export function registerVatReturnDraftTools(register: RegisterDraftTool): void {
   register(prepareVatSettlementTool)
   register(setVatReturnAdjustmentsTool)
+  register(setVatInstalmentsTool)
 }

@@ -8,7 +8,7 @@ import { depreciableAmount, depreciationAllowanceAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { toCents } from '@/lib/utils/money'
 import { logger } from '@/lib/logger'
-import { acquisitionArticle, validateAcquisitionCost, type AcquisitionType } from '../assets/initial-valuation'
+import { acquisitionArticle, validateAcquisitionCost, type AcquisitionType, type ExchangeFactsInput } from '../assets/initial-valuation'
 import { validateDepreciationPlan } from '../assets/depreciation'
 import { ValidationError } from '@/lib/accounting/errors'
 import { decliningCoefficientWarning, planDurationYears } from '@/lib/fixed-assets/depreciation-plan'
@@ -59,6 +59,15 @@ export interface CreateFixedAssetData {
    * warnings then cite the article of that mode.
    */
   acquisitionType?: AcquisitionType
+  /**
+   * The facts PCG art. 213-3 values an exchange by (commercial substance,
+   * reliable market value, market value received, carrying amount given),
+   * for an `exchange` and for isolated assets contributed
+   * (`isolatedAssets`, art. 213-2). Absent: the value entered is checked
+   * as positive only, with a reminder of art. 213-3.
+   */
+  isolatedAssets?: boolean
+  exchange?: ExchangeFactsInput
 }
 
 /**
@@ -72,7 +81,7 @@ export async function createFixedAssetWithPCGValidation(
 
   // Valider la valeur d'entrée selon le mode d'entrée (Art. 213-1 à 213-3)
   const acquisitionType: AcquisitionType = data.acquisitionType ?? 'purchase'
-  const entryArticle = acquisitionArticle(acquisitionType)
+  const entryArticle = acquisitionArticle(acquisitionType, { isolatedAssets: data.isolatedAssets })
   const costValidation = validateAcquisitionCost({
     id: 'temp',
     assetId: 'temp',
@@ -80,6 +89,8 @@ export async function createFixedAssetWithPCGValidation(
     purchasePrice: data.acquisitionValue,
     additionalCosts: 0, // À améliorer si on a les coûts additionnels
     totalCost: data.acquisitionValue,
+    isolatedAssets: data.isolatedAssets,
+    exchange: data.exchange,
   })
 
   if (!costValidation.valid) {

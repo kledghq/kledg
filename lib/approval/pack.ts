@@ -265,23 +265,50 @@ function countWord(n: number): string {
   return ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'][n] ?? String(n)
 }
 
+/** A name compared without case, accents or extra spaces. */
+const sameName = (a: string, b: string) => {
+  const norm = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+  return norm(a) !== '' && norm(a) === norm(b)
+}
+
 /**
- * The condition under which filing the signed accounts is worth approval
- * (EURL, SASU), with its last day: filingWorthApproval of @kledg/law, read on
- * the closing. Kledg does not hold who the gérant or président is, so the
- * condition stays the user's to check.
+ * Whether filing the signed accounts is worth approval (EURL, SASU), with
+ * its last day: filingWorthApproval of @kledg/law (C. com. L223-31, L227-9),
+ * read on the closing, with the facts Kledg holds: the associé unique of
+ * the share register (a natural person or not) and the dirigeants written
+ * in the approval (the associé among them, the only one for an EURL). When
+ * the dirigeants are not written yet, the condition is the user's to check.
+ * The filing day is not known before it happens: the day after the closing
+ * stands for one within the deadline, which the note gives.
  */
-function filingWorthApprovalNote(regime: ApprovalRegime, closing: string): string {
+function filingWorthApprovalNote(regime: ApprovalRegime, closing: string, context: Pick<ApprovalContext, 'holders'>, details: Pick<ApprovalDetails, 'officers'>): string {
   const condition = regime.filingWorthApproval?.condition ?? ''
+  const filedOn = addIsoDays(closing, 1)
+  const holder = context.holders.length === 1 ? context.holders[0] : null
+  const officers = details.officers.map((o) => o.name?.trim() ?? '').filter((name) => name !== '')
+  const known = holder !== null && officers.length > 0
+  const holderIsOfficer = holder !== null && officers.some((name) => sameName(name, holder.name))
   const law =
     regime.form === 'EURL'
-      ? filingWorthApproval({ form: 'EURL', closing, filedOn: closing, soleAssociateIsOnlyManager: true })
+      ? filingWorthApproval({ form: 'EURL', closing, filedOn, soleAssociateIsOnlyManager: known ? holderIsOfficer && officers.length === 1 : true })
       : regime.form === 'SASU'
-        ? filingWorthApproval({ form: 'SASU', closing, filedOn: closing, soleAssociateIsNaturalPerson: true, soleAssociateIsPresident: true })
+        ? filingWorthApproval({ form: 'SASU', closing, filedOn, soleAssociateIsNaturalPerson: known ? holder.kind === 'PHYSICAL' : true, soleAssociateIsPresident: known ? holderIsOfficer : true })
         : null
   if (!law) return condition
   if (!law.applicable) return `${condition} Kledg ne connaît pas la rédaction du Code de commerce en vigueur à la clôture du ${longDate(closing)}\u00a0: vérifiez le délai de ce dépôt.`
-  return `${condition} Délai de ce dépôt\u00a0: le ${longDate(law.deadline)} au plus tard.`
+  const deadline = `Délai de ce dépôt\u00a0: le ${longDate(law.deadline)} au plus tard.`
+  if (!known) return `${condition} ${deadline}`
+  if (law.worthApproval) {
+    const who = regime.form === 'EURL' ? `${holder.name}, associé unique, est le seul gérant` : `${holder.name}, associé unique personne physique, est le président`
+    return `${who}\u00a0: le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer. ${deadline}`
+  }
+  const why =
+    regime.form === 'EURL'
+      ? "l'associé unique n'est pas le seul gérant"
+      : holder.kind !== 'PHYSICAL'
+        ? "l'associé unique n'est pas une personne physique"
+        : "l'associé unique n'est pas le président"
+  return `D'après les dirigeants indiqués, ${why}\u00a0: le dépôt des comptes ne vaut pas approbation, l'associé unique approuve les comptes par une décision inscrite au registre (${regime.filingWorthApproval?.sources.map((source) => source.label).join(', ') ?? ''}).`
 }
 
 /** The form of CGI art. 206 (@kledg/law `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
@@ -370,9 +397,9 @@ function uniqueSources(sources: readonly LegalSource[]): LegalSource[] {
 /** The pack of a fiscal year. */
 export function buildApprovalPack(context: ApprovalContext, details: ApprovalDetails): ApprovalPack {
   const holderCount = context.holders.length
-  // The regime (filing, convocation delays) is read on the day of the decision, else today
+  // The regime (filing, convocation delays) is read on the day of the decision, else today; who decides on the closing day
   const decisionDay = details.meeting.date ?? context.today
-  const regime = approvalRegime(context.company.legalType, decisionDay, holderCount)
+  const regime = approvalRegime(context.company.legalType, decisionDay, holderCount, context.fiscalYear.endDate)
   const unsupported = regime ? null : unsupportedReason(context.company.legalType)
   const warnings: string[] = []
 
@@ -911,7 +938,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
         : `Le rapport de gestion n'est pas déposé${reportFiledLaw ? ` (${reportFiledLaw.sources.map((source) => source.label).join(', ')})` : ''}, sauf par une société soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.`,
       filingSanctionNote(filing ?? end),
     )
-    if (regime.filingWorthApproval) notes.push(filingWorthApprovalNote(regime, end))
+    if (regime.filingWorthApproval) notes.push(filingWorthApprovalNote(regime, end, context, details))
   } else if (regime) {
     notes.push(
       "Une société civile ne dépose pas ses comptes au greffe : le procès-verbal et le rapport de la gérance sont conservés au registre de la société. Une société civile qui dépasse les seuils lui imposant un commissaire aux comptes peut avoir d'autres obligations : vérifiez avec votre conseil.",

@@ -65,3 +65,27 @@ export function formatLawDay(day: string): string {
   const text = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
   return d === 1 ? text.replace(/^1 /, '1er ') : text
 }
+
+const DAY_MS = 86_400_000
+const dayNumber = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) / DAY_MS
+const dayOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10)
+
+/**
+ * The first day from `from` to `to` (yyyy-mm-dd) on which a rule of
+ * @kledg/law answers, for a rule that stays in force once it is (an article
+ * created on a day): the day its first version starts. `from` when it
+ * already answers then; null when it does not answer on `to`.
+ */
+export function firstDayInForce(answers: (day: string) => boolean, from: string, to: string): string | null {
+  let low = dayNumber(from)
+  let high = dayNumber(to)
+  if (!answers(dayOf(high))) return null
+  if (answers(dayOf(low))) return dayOf(low)
+  // answers(low) is false, answers(high) is true
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2)
+    if (answers(dayOf(middle))) high = middle
+    else low = middle
+  }
+  return dayOf(high)
+}

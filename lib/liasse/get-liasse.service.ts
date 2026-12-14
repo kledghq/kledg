@@ -16,7 +16,7 @@
  */
 
 import { z } from 'zod'
-import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits } from '@kledg/law'
+import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
@@ -27,8 +27,8 @@ import type { LedgerLine } from '@/lib/annexe/movements'
 import { loadAccountYears, parseStoredAnnexeDetails } from '@/lib/annexe/get-annexe.service'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { annualize, durationOf, liasseMillesimeOf, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
-import { isMainActivity, simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
+import { durationOf, liasseMillesimeOf, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
+import { isMainActivity, simplifiedRegimeCeilingsOn, simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { getParticipations } from '@/lib/group/get-participations.service'
 import { readIfAllowed } from '@/lib/group/perimeter'
@@ -266,10 +266,11 @@ async function loadPreviousAllocation(companyId: string, startDate: Date) {
   return { year: previous.year, dividendsCents: allocation.dividendsCents, otherReservesCents: allocation.otherReservesCents }
 }
 
-/** Turnover excluding tax (accounts 70) of a fiscal year, cents, and its length. */
+/** Turnover excluding tax (accounts 70) of a fiscal year, cents, its length and its last day. */
 interface YearTurnover {
   cents: number
   duration: FiscalYearDuration
+  endDate: string
 }
 
 /** Turnover of the two fiscal years before this one, the latest first; null for a year Kledg does not hold. */
@@ -279,19 +280,37 @@ async function loadPreviousTurnovers(companyId: string, startDate: Date): Promis
     years.map(async (y) => {
       const accounts = await loadStatementAccounts(companyId, y)
       const cents = accounts.filter((a) => a.code.startsWith('70')).reduce((sum, a) => sum + a.creditCents - a.debitCents, 0)
-      return { cents: Math.max(cents, 0), duration: durationOf(day(y.startDate), day(y.endDate)) }
+      return { cents: Math.max(cents, 0), duration: durationOf(day(y.startDate), day(y.endDate)), endDate: day(y.endDate) }
     }),
   )
   return [turnovers[0] ?? null, turnovers[1] ?? null]
 }
 
 /**
- * The turnover of a year adjusted to twelve months as the turnover
- * condition of the régime simplifié reads it (CGI art. 302 septies A bis,
- * III, b). The fiscal year stands for the calendar year.
+ * The ceilings of the régime simplifié a fiscal year's turnover is compared
+ * with (CGI art. 302 septies A bis, III, b): the turnover is the one of the
+ * previous calendar year, taken as is; only in the calendar year the
+ * activity started are the ceilings prorated to its days of activity
+ * (@kledg/law simplifiedRegimeProratedThreshold: CIBS art. L162-6 until
+ * 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30). The fiscal year
+ * stands for the calendar year of its closing (Kledg's reading); a
+ * cessation is not recorded in Kledg. Null when the law holds no rule for
+ * a year the activity started in.
  */
-// LAW-MISSING: simplifiedRegime takes one ceiling for the two years while simplifiedRegimeProratedThreshold prorates the threshold of each calendar year by its days of activity (creation, cessation), which Kledg does not hold apart from the exercice: the turnover is still brought to twelve months (annualize)
-const simplifiedRegimeTurnover = (year: YearTurnover | null) => (year ? annualize(year.cents, year.duration) : null)
+function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, activityStart: string | null): { salesCents: number; otherCents: number } | undefined | null {
+  const ceilings = simplifiedRegimeCeilingsOn(asOf)
+  if (!year || !ceilings) return undefined
+  const calendarYear = Number(year.endDate.slice(0, 4))
+  const start = activityStart !== null && Number(activityStart.slice(0, 4)) === calendarYear ? activityStart : undefined
+  if (!start) return ceilings
+  const prorate = (thresholdCents: number) => {
+    const law = simplifiedRegimeProratedThreshold({ asOf, year: calendarYear, start, thresholdCents })
+    return law.applicable ? law.thresholdCents : null
+  }
+  const salesCents = prorate(ceilings.salesCents)
+  const otherCents = prorate(ceilings.otherCents)
+  return salesCents === null || otherCents === null ? null : { salesCents, otherCents }
+}
 
 /**
  * The turnover of the fiscal year before « ramené le cas échéant à douze
@@ -500,7 +519,23 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       orderBy: { startDate: 'desc' },
       select: { mainActivity: true },
     })
-    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents: simplifiedRegimeTurnover(previousYear), yearBeforeCents: simplifiedRegimeTurnover(yearBefore), mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null })
+    // The first day of the activity: the date of creation of the company, else the start of the first fiscal year Kledg holds
+    const [foundation, firstYear] = await Promise.all([
+      prisma.company.findUnique({ where: { id: companyId }, select: { foundationDate: true } }),
+      prisma.fiscalYear.findFirst({ where: { companyId }, orderBy: { startDate: 'asc' }, select: { startDate: true } }),
+    ])
+    const activityStart = foundation?.foundationDate ? day(foundation.foundationDate) : firstYear ? day(firstYear.startDate) : null
+    const previousYearCeilings = simplifiedRegimeCeilingsOf(previousYear, fiscalYear.endDate, activityStart)
+    const yearBeforeCeilings = simplifiedRegimeCeilingsOf(yearBefore, fiscalYear.endDate, activityStart)
+    const check = simplifiedRegimeCheck({
+      asOf: fiscalYear.endDate,
+      // A year whose prorated ceiling the law does not give is read as not known
+      previousYearCents: previousYearCeilings === null ? null : (previousYear?.cents ?? null),
+      yearBeforeCents: yearBeforeCeilings === null ? null : (yearBefore?.cents ?? null),
+      previousYearCeilings: previousYearCeilings ?? undefined,
+      yearBeforeCeilings: yearBeforeCeilings ?? undefined,
+      mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null,
+    })
     if (check.warning) warnings.push(check.warning)
   }
   return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })

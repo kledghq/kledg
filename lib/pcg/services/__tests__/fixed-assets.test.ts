@@ -112,7 +112,7 @@ describe('PCG checks of a new fixed asset', () => {
   it('checks the asset under its entry mode and cites the article of that mode', async () => {
     const exchange = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'exchange' }))
     expect(exchange.warnings).toEqual([
-      { code: 'PCG-213-3', message: "Vérifier que l'échange a une substance commerciale (Art. 213-3)", severity: 'warning', article: '213-3' },
+      { code: 'PCG-213-3', message: "Vérifier que l'échange a une substance commerciale et que la valeur vénale est mesurée de façon fiable\u00a0: à défaut, l'actif reçu entre à la valeur comptable de l'actif remis (Art. 213-3)", severity: 'warning', article: '213-3' },
     ])
     const gift = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'gift' }))
     expect(gift.warnings.map((w) => [w.code, w.article])).toEqual([['PCG-213-1', '213-1']])

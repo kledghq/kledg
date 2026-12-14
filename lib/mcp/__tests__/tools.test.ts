@@ -169,6 +169,7 @@ const DRAFT_TOOLS = [
   'accept_expense_suggestion',
   'prepare_vat_settlement',
   'set_vat_return_adjustments',
+  'set_vat_instalments',
   'prepare_corporate_tax_entry',
   'accept_all_expense_suggestions',
   'manage_tiers',
@@ -267,6 +268,14 @@ describe('registerKledgTools', () => {
         expect(config.inputSchema?.shape, name).not.toHaveProperty('actionId')
       }
     }
+  })
+
+  it('names the accounts of a fixed asset exit from the PCG list of @kledg/law (listedAccountFor, PCG art. 1121-1)', () => {
+    const admin = fakeServer()
+    registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'validation' })
+    const description = admin.tools.get('record_fixed_asset_disposal')?.description ?? ''
+    expect(description).toContain('titres de participation (261, 266)')
+    expect(description).toContain('/ 758 for a complement, 6352 /')
   })
 
   it('in automatic mode, runs high-impact tools at once with an optional dry run', () => {

@@ -17,7 +17,18 @@
  * - the period of use does not end before it starts, nor start before the
  *   first registration;
  * - the linked asset is an asset of the same company, and only an owned
- *   vehicle has one.
+ *   vehicle has one;
+ * - a reimbursed vehicle (holding 'reimbursed': the car of the président or
+ *   of an employee whose costs the company bears by mileage allowances,
+ *   CIBS art. L. 421-95, 2°) has no asset; only it names a claimant of the
+ *   expense reports and kilometres by year (reimbursed-vehicles.ts).
+ *
+ * Kilometres of a reimbursed vehicle in a year, those of its user (CIBS
+ * art. L. 421-110): the ones typed for that year on the vehicles of the same
+ * claimant, added up; otherwise the kilometres of the car mileage
+ * allowances (expense lines MILEAGE, CAR) of the claimant's validated
+ * expense reports dated in the year; unknown otherwise, and its taxes are
+ * not computed.
  * A sole proprietor (legal form EI) is exempt from both taxes (CIBS art.
  * L. 421-127 and L. 421-139): read from the company, not typed.
  *
@@ -34,6 +45,7 @@ import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/li
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
+import { reimbursedMinoration, reimbursedShare, weighted, type ReimbursedMinoration } from './reimbursed-vehicles'
 import {
   CO2_SCALES,
   POLLUTANT_CATEGORIES,
@@ -53,7 +65,7 @@ const MAX_ASSETS = 200
 const FIRST_TAX_YEAR = 2022
 /** Calendar years shown, the current one included. */
 const YEARS_SHOWN = 4
-export const VEHICLE_HOLDINGS = ['owned', 'leased'] as const
+export const VEHICLE_HOLDINGS = ['owned', 'leased', 'reimbursed'] as const
 export type VehicleHolding = (typeof VEHICLE_HOLDINGS)[number]
 type PollutantCategory = (typeof POLLUTANT_CATEGORIES)[number]
 type RecordedExemption = (typeof RECORDED_EXEMPTIONS)[number]
@@ -77,8 +89,14 @@ export const VehicleBodySchema = z.object({
   usedFrom: calendarDay('Date de début d’utilisation invalide'),
   usedTo: optionalCalendarDay('Date de fin d’utilisation invalide'),
   purchasePriceCents: centsField({ min: 0, negative: 'Le prix d’acquisition ne peut pas être négatif' }).nullable().optional(),
-  holding: z.enum(VEHICLE_HOLDINGS, { error: 'Indiquez si le véhicule est possédé ou loué' }),
+  holding: z.enum(VEHICLE_HOLDINGS, { error: 'Indiquez si le véhicule est possédé, loué ou remboursé' }),
   fixedAssetId: z.string().max(64).nullable().optional(),
+  /** reimbursed: the claimant of the expense reports whose car mileage allowances give the kilometres. */
+  claimantId: z.string().max(64).nullable().optional(),
+  /** reimbursed: kilometres reimbursed in France by calendar year ({"2026": 18000}), when the allowances are not in Kledg. */
+  reimbursedKm: z
+    .record(z.string().regex(/^\d{4}$/, 'Année invalide'), z.number({ error: 'Kilomètres invalides' }).int('Kilomètres entiers').min(0, 'Kilomètres invalides').max(1_000_000, 'Kilomètres invalides'))
+    .optional(),
 })
 export type VehicleBody = z.infer<typeof VehicleBodySchema>
 
@@ -99,6 +117,15 @@ export interface VehicleRow {
   holding: VehicleHolding
   fixedAssetId: string | null
   fixedAssetLabel: string | null
+  claimantId: string | null
+  claimantName: string | null
+  reimbursedKm: Record<string, number>
+}
+
+/** The kilometres of the user of a reimbursed vehicle in a year (CIBS art. L. 421-110), and where they come from. */
+export interface ReimbursedKm {
+  km: number
+  source: 'entered' | 'expense-reports'
 }
 
 export interface VehicleYearLine {
@@ -113,6 +140,8 @@ export interface VehicleYearLine {
   co2Exemption: VehicleExemption | 'electric-or-hydrogen' | null
   pollutantsExemption: VehicleExemption | null
   e85Applied: boolean
+  /** A reimbursed vehicle: the kilometres of its user and the share of the taxes (art. L. 421-110); co2Cents and pollutantsCents are already weighted. Null for a vehicle the company holds. */
+  reimbursed: { km: number; source: ReimbursedKm['source']; percent: number } | null
 }
 
 export interface VehicleTaxYear {
@@ -129,6 +158,8 @@ export interface VehicleTaxYear {
   pollutantsEuros: number
   /** What the declaration of the CO2 tax shows besides the amount (CIBS art. A. 421-45). */
   counts: { wltp: number; nedc: number; power: number; exemptEnergy: number; exemptOther: number }
+  /** The reimbursed vehicles: their weighted taxes and the minoration of art. L. 421-111 (co2Cents and pollutantsCents of the year count what is due after it); null without one. */
+  reimbursed: ReimbursedMinoration | null
   declaration: { month: string | null; label: string }
 }
 
@@ -138,6 +169,8 @@ export interface VehicleRegisterView {
   years: VehicleTaxYear[]
   /** Assets of the fixed asset register a vehicle may be linked to (matériel de transport, 2182). */
   assets: Array<{ id: string; label: string; acquisitionDate: string }>
+  /** The people of the expense reports a reimbursed vehicle may name (dirigeant, associé, salarié). */
+  claimants: Array<{ id: string; name: string; kind: string }>
   /** The company is a sole proprietorship: exempt from both taxes. */
   soleProprietor: boolean
   notCovered: string[]
@@ -172,6 +205,9 @@ const SELECT = {
   holding: true,
   fixedAssetId: true,
   fixedAsset: { select: { label: true } },
+  claimantId: true,
+  claimant: { select: { name: true } },
+  reimbursedKm: true,
 } as const
 
 type Stored = {
@@ -191,6 +227,15 @@ type Stored = {
   holding: string
   fixedAssetId: string | null
   fixedAsset: { label: string } | null
+  claimantId: string | null
+  claimant: { name: string } | null
+  reimbursedKm: unknown
+}
+
+/** The kilometres typed by year, as stored (a JSON object, CHECK of the table); anything else read as none. */
+function kmByYear(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, number] => /^\d{4}$/.test(entry[0]) && Number.isInteger(entry[1]) && (entry[1] as number) >= 0))
 }
 
 function rowOf(v: Stored): VehicleRow {
@@ -211,6 +256,9 @@ function rowOf(v: Stored): VehicleRow {
     holding: v.holding as VehicleHolding,
     fixedAssetId: v.fixedAssetId,
     fixedAssetLabel: v.fixedAsset?.label ?? null,
+    claimantId: v.claimantId,
+    claimantName: v.claimant?.name ?? null,
+    reimbursedKm: kmByYear(v.reimbursedKm),
   }
 }
 
@@ -218,6 +266,55 @@ function rowOf(v: Stored): VehicleRow {
 export async function loadVehicles(companyId: string): Promise<VehicleRow[]> {
   const rows = await prisma.companyVehicle.findMany({ where: { companyId }, orderBy: [{ usedFrom: 'asc' }, { registration: 'asc' }, { id: 'asc' }], take: MAX_VEHICLES, select: SELECT })
   return rows.map(rowOf)
+}
+
+/** Expense lines read at most for the kilometres of a year: a person files a few hundred trips a year. */
+const MAX_MILEAGE_LINES = 20_000
+
+/**
+ * The kilometres of the user of each reimbursed vehicle in each year (CIBS
+ * art. L. 421-110: all the vehicles of the same natural person added up):
+ * the kilometres typed on the vehicles of the same claimant for that year,
+ * else those of the car mileage allowances of the claimant's validated
+ * expense reports dated in the year; null when neither is known.
+ */
+export async function loadReimbursedKm(companyId: string, vehicles: readonly VehicleRow[], years: readonly number[]): Promise<Record<string, Record<number, ReimbursedKm | null>>> {
+  const reimbursed = vehicles.filter((v) => v.holding === 'reimbursed')
+  if (reimbursed.length === 0 || years.length === 0) return {}
+  const claimants = [...new Set(reimbursed.flatMap((v) => (v.claimantId ? [v.claimantId] : [])))]
+  const first = Math.min(...years)
+  const last = Math.max(...years)
+  const trips =
+    claimants.length === 0
+      ? []
+      : await prisma.expenseLine.findMany({
+          where: {
+            kind: 'MILEAGE',
+            OR: [{ vehicleType: 'CAR' }, { vehicleType: null }],
+            date: { gte: isoDateToUtc(`${first}-01-01`), lte: isoDateToUtc(`${last}-12-31`) },
+            report: { companyId, status: 'VALIDATED', claimantId: { in: claimants } },
+          },
+          take: MAX_MILEAGE_LINES,
+          select: { date: true, distanceKm: true, report: { select: { claimantId: true } } },
+        })
+  const fromReports = new Map<string, number>()
+  for (const trip of trips) {
+    const key = `${trip.report.claimantId}:${day(trip.date).slice(0, 4)}`
+    fromReports.set(key, (fromReports.get(key) ?? 0) + (trip.distanceKm ?? 0))
+  }
+  // The user of a vehicle without claimant is the vehicle itself
+  const userOf = (v: VehicleRow) => v.claimantId ?? `vehicle:${v.id}`
+  const out: Record<string, Record<number, ReimbursedKm | null>> = {}
+  for (const v of reimbursed) {
+    out[v.id] = {}
+    for (const year of years) {
+      const sameUser = reimbursed.filter((other) => userOf(other) === userOf(v))
+      const typed = sameUser.flatMap((other) => (other.reimbursedKm[String(year)] === undefined ? [] : [other.reimbursedKm[String(year)]]))
+      const reported = v.claimantId ? fromReports.get(`${v.claimantId}:${year}`) : undefined
+      out[v.id][year] = typed.length > 0 ? { km: typed.reduce((a, b) => a + b, 0), source: 'entered' } : reported !== undefined ? { km: reported, source: 'expense-reports' } : null
+    }
+  }
+  return out
 }
 
 /** How the company declares VAT, as the vehicle taxes read it (Company.vatRegime). */
@@ -229,7 +326,10 @@ export function vehicleVatRegime(vatRegime: string | null, vatExempt: boolean): 
 const nameOf = (v: { registration: string; label: string | null }) => (v.label ? `${v.label} (${v.registration})` : v.registration)
 
 /** The taxes of each calendar year from the vehicles of the register (pure). */
-export function vehicleTaxYears(vehicles: readonly VehicleRow[], options: { years: readonly number[]; soleProprietor: boolean; vatRegime: VehicleTaxVatRegime }): VehicleTaxYear[] {
+export function vehicleTaxYears(
+  vehicles: readonly VehicleRow[],
+  options: { years: readonly number[]; soleProprietor: boolean; vatRegime: VehicleTaxVatRegime; reimbursedKm?: Readonly<Record<string, Readonly<Record<number, ReimbursedKm | null>>>> },
+): VehicleTaxYear[] {
   return options.years.map((year) => {
     const lines: VehicleYearLine[] = []
     const notComputed: string[] = []
@@ -245,6 +345,19 @@ export function vehicleTaxYears(vehicles: readonly VehicleRow[], options: { year
         notComputed.push(nameOf(v))
         continue
       }
+      // A reimbursed vehicle: the taxes times the share of the kilometres of its user (CIBS art. L. 421-110)
+      let reimbursed: VehicleYearLine['reimbursed'] = null
+      if (v.holding === 'reimbursed') {
+        const km = options.reimbursedKm?.[v.id]?.[year] ?? null
+        const share = km === null ? null : reimbursedShare(year, km.km)
+        if (km === null || share === null) {
+          notComputed.push(`${nameOf(v)}${km === null ? ' (kilomètres remboursés de l’année inconnus)' : ''}`)
+          continue
+        }
+        reimbursed = { km: km.km, source: km.source, percent: share.percent }
+      }
+      const co2Line = reimbursed ? weighted(taxes.co2.amountCents, reimbursed.percent) : taxes.co2.amountCents
+      const pollutantsLine = reimbursed ? weighted(taxes.pollutants.amountCents, reimbursed.percent) : taxes.pollutants.amountCents
       daysInYear = taxes.daysInYear
       if (taxes.co2Exemption === 'electric-or-hydrogen') counts.exemptEnergy += 1
       else if (taxes.co2Exemption) counts.exemptOther += 1
@@ -254,16 +367,22 @@ export function vehicleTaxYears(vehicles: readonly VehicleRow[], options: { year
         registration: v.registration,
         label: v.label,
         daysUsed: taxes.daysUsed,
-        co2Cents: taxes.co2.amountCents,
-        pollutantsCents: taxes.pollutants.amountCents,
-        totalCents: taxes.totalCents,
+        co2Cents: co2Line,
+        pollutantsCents: pollutantsLine,
+        totalCents: co2Line + pollutantsLine,
         co2Exemption: taxes.co2Exemption,
         pollutantsExemption: taxes.pollutantsExemption,
         e85Applied: taxes.e85Applied,
+        reimbursed,
       })
     }
-    const co2Cents = lines.reduce((s, l) => s + l.co2Cents, 0)
-    const pollutantsCents = lines.reduce((s, l) => s + l.pollutantsCents, 0)
+    const sum = (rows: VehicleYearLine[], key: 'co2Cents' | 'pollutantsCents') => rows.reduce((s, l) => s + l[key], 0)
+    const held = lines.filter((l) => l.reimbursed === null)
+    const borne = lines.filter((l) => l.reimbursed !== null)
+    // The minoration of art. L. 421-111 lowers the taxes of the reimbursed vehicles only
+    const minoration = borne.length > 0 ? reimbursedMinoration(year, { co2Cents: sum(borne, 'co2Cents'), pollutantsCents: sum(borne, 'pollutantsCents') }) : null
+    const co2Cents = sum(held, 'co2Cents') + (minoration ? minoration.co2Cents : sum(borne, 'co2Cents'))
+    const pollutantsCents = sum(held, 'pollutantsCents') + (minoration ? minoration.pollutantsCents : sum(borne, 'pollutantsCents'))
     return {
       year,
       daysInYear,
@@ -275,6 +394,7 @@ export function vehicleTaxYears(vehicles: readonly VehicleRow[], options: { year
       co2Euros: declaredEuros(co2Cents, year),
       pollutantsEuros: declaredEuros(pollutantsCents, year),
       counts,
+      reimbursed: minoration,
       declaration: vehicleTaxDeclaration(year, options.vatRegime),
     }
   })
@@ -283,7 +403,7 @@ export function vehicleTaxYears(vehicles: readonly VehicleRow[], options: { year
 /** GET /api/companies/[id]/corporate-tax/vehicles: the register and the taxes of the last calendar years. */
 export async function loadVehicleRegister(companyId: string, options: { now?: Date } = {}): Promise<VehicleRegisterView> {
   const today = day(todayUtc(options.now))
-  const [company, vehicles, assets] = await Promise.all([
+  const [company, vehicles, assets, claimantRows] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true } }),
     loadVehicles(companyId),
     prisma.fixedAsset.findMany({
@@ -292,18 +412,22 @@ export async function loadVehicleRegister(companyId: string, options: { now?: Da
       take: MAX_ASSETS,
       select: { id: true, label: true, acquisitionDate: true },
     }),
+    prisma.expenseClaimant.findMany({ where: { companyId }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_ASSETS, select: { id: true, name: true, kind: true } }),
   ])
   if (!company) throw new NotFoundError('Société introuvable')
+  const claimants = claimantRows.map((c) => ({ id: c.id, name: c.name, kind: c.kind }))
   const currentYear = Number(today.slice(0, 4))
   const firstUse = vehicles.reduce((min, v) => Math.min(min, Number(v.usedFrom.slice(0, 4))), currentYear)
   const first = Math.max(firstUse, FIRST_TAX_YEAR, currentYear - YEARS_SHOWN + 1)
   const years: number[] = []
   for (let year = currentYear; year >= first; year -= 1) years.push(year)
   const soleProprietor = company.legalType === 'EI'
+  const reimbursedKm = await loadReimbursedKm(companyId, vehicles, years)
   return {
     today,
     vehicles,
-    years: vehicles.length === 0 ? [] : vehicleTaxYears(vehicles, { years, soleProprietor, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) }),
+    years: vehicles.length === 0 ? [] : vehicleTaxYears(vehicles, { years, soleProprietor, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt), reimbursedKm }),
+    claimants,
     assets: assets.map((a) => ({ id: a.id, label: a.label, acquisitionDate: day(a.acquisitionDate) })),
     soleProprietor,
     notCovered: vehiclesNotCovered(today),
@@ -323,6 +447,15 @@ async function normalize(companyId: string, body: VehicleBody) {
     const asset = await prisma.fixedAsset.findFirst({ where: { id: fixedAssetId, companyId }, select: { id: true } })
     if (!asset) throw new ValidationError('Immobilisation introuvable pour cette société.')
   }
+  const reimbursed = body.holding === 'reimbursed'
+  const claimantId = reimbursed ? body.claimantId || null : null
+  if (!reimbursed && (body.claimantId || Object.keys(body.reimbursedKm ?? {}).length > 0)) {
+    throw new ValidationError('Les kilomètres remboursés et la personne remboursée ne concernent qu’un véhicule dont la société rembourse les frais.')
+  }
+  if (claimantId) {
+    const claimant = await prisma.expenseClaimant.findFirst({ where: { id: claimantId, companyId }, select: { id: true } })
+    if (!claimant) throw new ValidationError('Personne des notes de frais introuvable pour cette société.')
+  }
   return {
     registration: body.registration,
     label: body.label ?? null,
@@ -338,6 +471,8 @@ async function normalize(companyId: string, body: VehicleBody) {
     purchasePrice: body.purchasePriceCents === null || body.purchasePriceCents === undefined ? null : centsToDecimal(body.purchasePriceCents),
     holding: body.holding,
     fixedAssetId,
+    claimantId,
+    reimbursedKm: reimbursed ? (body.reimbursedKm ?? {}) : {},
   }
 }
 
@@ -377,9 +512,23 @@ export async function loadVehicleTaxesOfYear(companyId: string, year: number): P
     loadVehicles(companyId),
   ])
   if (!company) throw new NotFoundError('Société introuvable')
-  const [taxes] = vehicleTaxYears(vehicles, { years: [year], soleProprietor: company.legalType === 'EI', vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) })
+  const reimbursedKm = await loadReimbursedKm(companyId, vehicles, [year])
+  const [taxes] = vehicleTaxYears(vehicles, { years: [year], soleProprietor: company.legalType === 'EI', vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt), reimbursedKm })
   if (!taxes || (taxes.lines.length === 0 && taxes.notComputed.length === 0)) return null
   return { year, co2Cents: taxes.co2Cents, pollutantsCents: taxes.pollutantsCents, vehicleCount: taxes.lines.length, notComputed: taxes.notComputed }
+}
+
+/** The register and the taxes of one calendar year, for its statement (vehicle-statement.ts); null when no vehicle was used that year. */
+export async function loadVehicleTaxYear(companyId: string, year: number): Promise<{ vehicles: VehicleRow[]; taxes: VehicleTaxYear } | null> {
+  const [company, vehicles] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true } }),
+    loadVehicles(companyId),
+  ])
+  if (!company) throw new NotFoundError('Société introuvable')
+  const reimbursedKm = await loadReimbursedKm(companyId, vehicles, [year])
+  const [taxes] = vehicleTaxYears(vehicles, { years: [year], soleProprietor: company.legalType === 'EI', vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt), reimbursedKm })
+  if (!taxes || (taxes.lines.length === 0 && taxes.notComputed.length === 0)) return null
+  return { vehicles, taxes }
 }
 
 /**
@@ -398,7 +547,8 @@ export async function loadVehicleTaxYears(companyId: string, asOf: string): Prom
   const firstUse = vehicles.reduce((min, v) => Math.min(min, Number(v.usedFrom.slice(0, 4))), last)
   const years: number[] = []
   for (let year = Math.max(firstUse, FIRST_TAX_YEAR, last - 5); year <= last; year++) years.push(year)
-  return vehicleTaxYears(vehicles, { years, soleProprietor: false, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) })
+  const reimbursedKm = await loadReimbursedKm(companyId, vehicles, years)
+  return vehicleTaxYears(vehicles, { years, soleProprietor: false, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt), reimbursedKm })
     .filter((y) => y.totalCents > 0 || y.notComputed.length > 0)
     .map((y) => y.year)
 }

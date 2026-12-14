@@ -34,6 +34,7 @@
  */
 
 import {
+  accountsApprovalRegime,
   accountsFiling,
   approvalRecords,
   civilCompanyAccountsDocuments,
@@ -44,6 +45,8 @@ import {
   sarlWrittenConsultationAllowed,
   sasDecisionFormAllowed,
   soleAssociate,
+  type ApprovalBody,
+  type ApprovalRegimeForm,
 } from '@kledg/law'
 import { SOURCES, type LegalSource } from './sources'
 
@@ -85,7 +88,7 @@ export interface ApprovalRegime {
    * flag tells the screen which documents to show.
    */
   filing: { required: boolean; sources: LegalSource[] }
-  /** Filing the signed accounts within the deadline is worth approval, under this condition (the wording of @kledg/law `filingWorthApproval`, which Kledg cannot apply: it does not hold who the gérant or président is; the last day is the law's, pack.ts). */
+  /** Filing the signed accounts within the deadline is worth approval, under this condition: shown until the dirigeants are written in the approval; then pack.ts asks @kledg/law `filingWorthApproval` with the associé unique of the register and those dirigeants. */
   filingWorthApproval: { condition: string; sources: LegalSource[] } | null
   /** Attendance sheet: required (SA), useful in an assembly, none for a sole partner. */
   attendanceSheet: 'required' | 'meeting_only' | 'none'
@@ -241,10 +244,40 @@ function soleDecision(form: 'SARL' | 'SAS', asOf: string): { decisionModes: Deci
 }
 
 const SARL_HOLDERS = { singular: 'associé', plural: 'associés' }
+
+const pickBody = (body: ReturnType<typeof decidingBodyOf>): Pick<ApprovalRegime, 'decidingBody' | 'majority'> => ({ decidingBody: body.decidingBody, majority: body.majority })
 const SA_HOLDERS = { singular: 'actionnaire', plural: 'actionnaires' }
 
-// LAW-MISSING: the deciding body and the majority kind of each form, C. com. L223-26, L223-29, L227-9, L225-98, L225-100 and C. civ. 1852 (the modes, registers and attendance sheet come from @kledg/law above)
-const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 'legalType'>> => {
+/** Who approves, as the documents write it, by the body accountsApprovalRegime of @kledg/law gives. */
+const DECIDING_BODY: Record<ApprovalBody, string> = {
+  associates_meeting: "l'assemblée générale ordinaire des associés",
+  sole_associate: "l'associé unique",
+  associates_collectively: 'la collectivité des associés',
+  ordinary_general_meeting: "l'assemblée générale ordinaire des actionnaires",
+}
+
+/** How resolutions are adopted, by the deciding body: the vote of a SARL (L223-29) or an SA (L225-98), the statuts of a SAS (L227-9), none for an associé unique. */
+const MAJORITY_OF: Record<ApprovalBody, MajorityRule> = {
+  associates_meeting: 'sarl',
+  sole_associate: 'sole',
+  associates_collectively: 'statutes',
+  ordinary_general_meeting: 'sa',
+}
+
+/**
+ * Who approves the accounts of a commercial form and how resolutions are
+ * adopted: accountsApprovalRegime of @kledg/law, read on the closing day
+ * (C. com. L223-26, L223-31, L225-100, L227-9). `fallback` before the first
+ * version it holds.
+ */
+function decidingBodyOf(form: ApprovalRegimeForm, closing: string, fallback: ApprovalBody): { decidingBody: string; majority: MajorityRule; decisionsRegister: boolean | null } {
+  const law = accountsApprovalRegime({ form, closing })
+  // LAW-MISSING: the deciding body before the versions accountsApprovalRegime holds, C. com. L223-26, L223-31, L225-100, L227-9
+  const body = law.applicable ? law.decidingBody : fallback
+  return { decidingBody: DECIDING_BODY[body], majority: MAJORITY_OF[body], decisionsRegister: law.applicable ? law.decisionsRegister : null }
+}
+
+const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 'legalType'>> => {
   const sarl = () => recordsOf('SARL', asOf)
   const eurl = () => recordsOf('EURL', asOf)
   const sa = () => recordsOf('SA', asOf)
@@ -255,9 +288,8 @@ const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 
       sole: false,
       officerTitle: { singular: 'gérant', plural: 'cogérants' },
       holderWord: SARL_HOLDERS,
-      decidingBody: "l'assemblée générale ordinaire des associés",
+      ...pickBody(decidingBodyOf('SARL', closing, 'associates_meeting')),
       decisionModes: collectiveModes('SARL', asOf),
-      majority: 'sarl',
       convocation: convocationOf('SARL', asOf),
       register: { text: sarl().registerText, sources: [SOURCES.R223_24, SOURCES.R221_3] },
       managementReport: 'unless_small',
@@ -273,9 +305,8 @@ const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 
       sole: true,
       officerTitle: { singular: 'gérant', plural: 'cogérants' },
       holderWord: SARL_HOLDERS,
-      decidingBody: "l'associé unique",
+      ...pickBody(decidingBodyOf('EURL', closing, 'sole_associate')),
       decisionModes: soleDecision('SARL', asOf).decisionModes,
-      majority: 'sole',
       convocation: null,
       register: { text: eurl().registerText, sources: [SOURCES.L223_31, SOURCES.R223_26] },
       managementReport: 'unless_small',
@@ -295,9 +326,8 @@ const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 
       sole: false,
       officerTitle: { singular: 'président', plural: 'présidents' },
       holderWord: SARL_HOLDERS,
-      decidingBody: 'la collectivité des associés',
+      ...pickBody(decidingBodyOf('SAS', closing, 'associates_collectively')),
       decisionModes: collectiveModes('SAS', asOf),
-      majority: 'statutes',
       convocation: {
         minDays: null,
         how: 'Dans les formes et délais prévus par les statuts.',
@@ -317,11 +347,14 @@ const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 
       sole: true,
       officerTitle: { singular: 'président', plural: 'présidents' },
       holderWord: SARL_HOLDERS,
-      decidingBody: "l'associé unique",
+      ...pickBody(decidingBodyOf('SASU', closing, 'sole_associate')),
       decisionModes: soleDecision('SAS', asOf).decisionModes,
-      majority: 'sole',
       convocation: null,
-      register: { text: soleDecision('SAS', asOf).register ? "Registre des décisions de l'associé unique." : 'Registre prévu par les statuts.', sources: [SOURCES.L227_9] },
+      // The associé unique records his decisions in a register (L227-9, al. 3: accountsApprovalRegime, sasDecisionFormAllowed)
+      register: {
+        text: (decidingBodyOf('SASU', closing, 'sole_associate').decisionsRegister ?? soleDecision('SAS', asOf).register) ? "Registre des décisions de l'associé unique." : 'Registre prévu par les statuts.',
+        sources: [SOURCES.L227_9],
+      },
       managementReport: 'unless_small',
       filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
       filingWorthApproval: {
@@ -339,9 +372,8 @@ const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 
       sole: false,
       officerTitle: { singular: "président du conseil d'administration", plural: "présidents du conseil d'administration" },
       holderWord: SA_HOLDERS,
-      decidingBody: "l'assemblée générale ordinaire des actionnaires",
+      ...pickBody(decidingBodyOf('SA', closing, 'ordinary_general_meeting')),
       decisionModes: ['meeting'],
-      majority: 'sa',
       convocation: convocationOf('SA', asOf),
       register: { text: sa().registerText, sources: [SOURCES.R225_106] },
       managementReport: 'unless_small',
@@ -357,6 +389,7 @@ const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 
       sole: false,
       officerTitle: { singular: 'gérant', plural: 'cogérants' },
       holderWord: SARL_HOLDERS,
+      // LAW-MISSING: the deciding body and the majority of a société civile (C. civ. 1852, 1853), accountsApprovalRegime covers the commercial forms only
       decidingBody: "l'assemblée des associés",
       decisionModes: collectiveModes('SCI', asOf),
       majority: 'statutes',
@@ -405,9 +438,10 @@ export function unsupportedReason(legalType: string | null | undefined): string 
  * @kledg/law, C. com. L223-1 and L227-1) is treated as unipersonnelle (EURL,
  * SASU): the sole partner rules apply (L223-31, L227-9), whatever the type
  * selected. SELARL reads as SARL and SELAS as SAS (loi n° 90-1258, Kledg's
- * reading: not in @kledg/law).
+ * reading: not in @kledg/law). Who decides is read on `closing`, the last
+ * day of the fiscal year (accountsApprovalRegime); the approval day when absent.
  */
-export function approvalRegime(legalType: string | null | undefined, asOf: string, holderCount?: number): ApprovalRegime | null {
+export function approvalRegime(legalType: string | null | undefined, asOf: string, holderCount?: number, closing: string = asOf): ApprovalRegime | null {
   const base = legalType ? FORM_OF[legalType] : undefined
   if (!base) return null
   let form = base
@@ -416,12 +450,12 @@ export function approvalRegime(legalType: string | null | undefined, asOf: strin
     if (!sole.applicable) throw new Error(`No version of C. com. L223-1 / L227-1 held on ${asOf}`)
     if (sole.soleAssociate) form = form === 'SARL' ? 'EURL' : 'SASU'
   }
-  return { ...regimes(asOf)[form](), legalType: legalType as string }
+  return { ...regimes(asOf, closing)[form](), legalType: legalType as string }
 }
 
 /** The regime of a form on a day, for tests and documentation tables. */
-export function regimeOf(form: ApprovalForm, asOf: string): ApprovalRegime {
-  return { ...regimes(asOf)[form](), legalType: form }
+export function regimeOf(form: ApprovalForm, asOf: string, closing: string = asOf): ApprovalRegime {
+  return { ...regimes(asOf, closing)[form](), legalType: form }
 }
 
 /** The title of the document that records the decision. */

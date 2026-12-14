@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Download, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -74,9 +74,15 @@ interface FormState {
   purchasePriceCents: number | null
   holding: VehicleRow['holding']
   fixedAssetId: string
+  claimantId: string
+  /** Kilometres typed by year, as typed. */
+  km: Record<string, string>
+  /** The year whose kilometres the form shows. */
+  kmYear: string
 }
 
 const NO_ASSET = 'none'
+const NO_CLAIMANT = 'none'
 
 const emptyForm = (): FormState => ({
   registration: '',
@@ -93,6 +99,9 @@ const emptyForm = (): FormState => ({
   purchasePriceCents: null,
   holding: 'owned',
   fixedAssetId: NO_ASSET,
+  claimantId: NO_CLAIMANT,
+  km: {},
+  kmYear: lawToday().slice(0, 4),
 })
 
 const formOf = (v: VehicleRow): FormState => ({
@@ -110,6 +119,9 @@ const formOf = (v: VehicleRow): FormState => ({
   purchasePriceCents: v.purchasePriceCents,
   holding: v.holding,
   fixedAssetId: v.fixedAssetId ?? NO_ASSET,
+  claimantId: v.claimantId ?? NO_CLAIMANT,
+  km: Object.fromEntries(Object.entries(v.reimbursedKm).map(([year, km]) => [year, String(km)])),
+  kmYear: lawToday().slice(0, 4),
 })
 
 /** A whole number typed in a text field; null when empty, NaN when it is not one. */
@@ -123,12 +135,14 @@ function VehicleForm({
   companyId,
   editing,
   assets,
+  claimants,
   onDone,
   onCancel,
 }: {
   companyId: string
   editing: VehicleRow | null
   assets: VehicleRegisterView['assets']
+  claimants: VehicleRegisterView['claimants']
   onDone: () => void
   onCancel: () => void
 }) {
@@ -147,6 +161,13 @@ function VehicleForm({
       return void toast.error(power ? 'Indiquez la puissance fiscale en chevaux entiers.' : 'Indiquez les émissions de CO2 en grammes entiers par kilomètre.')
     }
     if ((co2 !== null && Number.isNaN(co2)) || (horsepower !== null && Number.isNaN(horsepower))) return void toast.error('Les émissions et la puissance sont des nombres entiers.')
+    const reimbursed = form.holding === 'reimbursed'
+    const km: Record<string, number> = {}
+    for (const [year, text] of Object.entries(form.km)) {
+      if (!text.trim()) continue
+      if (!/^\d{1,7}$/.test(text.trim())) return void toast.error(`Les kilomètres de ${year} sont un nombre entier.`)
+      km[year] = Number(text.trim())
+    }
     const body: VehicleBody = {
       registration: form.registration,
       label: form.label,
@@ -162,6 +183,8 @@ function VehicleForm({
       purchasePriceCents: form.purchasePriceCents,
       holding: form.holding,
       fixedAssetId: form.holding === 'owned' && form.fixedAssetId !== NO_ASSET ? form.fixedAssetId : null,
+      claimantId: reimbursed && form.claimantId !== NO_CLAIMANT ? form.claimantId : null,
+      reimbursedKm: reimbursed ? km : {},
     }
     setSaving(true)
     try {
@@ -195,7 +218,7 @@ function VehicleForm({
           <Field label="Première immatriculation" htmlFor="vehicle-first-registration" required>
             <DateInput id="vehicle-first-registration" value={form.firstRegistrationDate} onValueChange={(v) => set('firstRegistrationDate', v)} />
           </Field>
-          <Field label="Détention" htmlFor="vehicle-holding" hint="Loué : crédit-bail ou location de plus d’un mois civil ou de trente jours consécutifs.">
+          <Field label="Détention" htmlFor="vehicle-holding" hint="Loué : crédit-bail ou location de plus d’un mois civil ou de trente jours consécutifs. Remboursé : le véhicule personnel du dirigeant ou d’un salarié, dont la société rembourse les frais par des indemnités kilométriques.">
             <Select value={form.holding} onValueChange={(v) => set('holding', v as VehicleRow['holding'])}>
               <SelectTrigger id="vehicle-holding" className="w-full">
                 <SelectValue />
@@ -203,9 +226,35 @@ function VehicleForm({
               <SelectContent>
                 <SelectItem value="owned">Possédé par la société</SelectItem>
                 <SelectItem value="leased">Loué ou en crédit-bail</SelectItem>
+                <SelectItem value="reimbursed">Frais remboursés (indemnités kilométriques)</SelectItem>
               </SelectContent>
             </Select>
           </Field>
+          {form.holding === 'reimbursed' ? (
+            <>
+              <Field label="Personne remboursée" htmlFor="vehicle-claimant" hint="Ses indemnités kilométriques en voiture des notes de frais validées donnent les kilomètres de l’année.">
+                <Select value={form.claimantId} onValueChange={(v) => set('claimantId', v)}>
+                  <SelectTrigger id="vehicle-claimant" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_CLAIMANT}>Aucune</SelectItem>
+                    {claimants.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Année des kilomètres" htmlFor="vehicle-km-year" hint="Les kilomètres se saisissent année par année.">
+                <Input id="vehicle-km-year" inputMode="numeric" value={form.kmYear} onChange={(e) => set('kmYear', e.target.value.replace(/\D/g, '').slice(0, 4))} />
+              </Field>
+              <Field label={`Kilomètres remboursés en ${form.kmYear}`} htmlFor="vehicle-km" hint="Facultatif : remplace les notes de frais pour cette année. Les kilomètres saisis sur les véhicules d’une même personne s’additionnent.">
+                <Input id="vehicle-km" inputMode="numeric" value={form.km[form.kmYear] ?? ''} onChange={(e) => set('km', { ...form.km, [form.kmYear]: e.target.value })} />
+              </Field>
+            </>
+          ) : null}
           <Field label="Début d’utilisation" htmlFor="vehicle-used-from" required hint="Premier jour où la société dispose du véhicule pour son activité.">
             <DateInput id="vehicle-used-from" value={form.usedFrom} onValueChange={(v) => set('usedFrom', v)} />
           </Field>
@@ -303,6 +352,7 @@ function VehicleForm({
 }
 
 function exemptionNote(line: VehicleYearLine): string | null {
+  if (line.reimbursed) return `${line.reimbursed.km} km remboursés (${line.reimbursed.source === 'entered' ? 'saisis' : 'notes de frais'})\u00a0: ${line.reimbursed.percent} % des taxes`
   if (line.co2Exemption && line.pollutantsExemption) return `Exonéré : ${EXEMPTION_NOTES[line.co2Exemption].toLowerCase()}`
   if (line.co2Exemption) return `Taxe CO2 non due : ${EXEMPTION_NOTES[line.co2Exemption].toLowerCase()}`
   return line.e85Applied ? 'Abattement E85 appliqué' : null
@@ -319,7 +369,7 @@ function e85AllowanceHint(asOf: string): string {
   return `Abattement de ${formatPercent(rules.emissionsAllowancePercent)} sur les émissions de CO2 ou de ${rules.horsepowerAllowance} CV sur la puissance, sauf au-delà de ${rules.maxEmissions} g/km ou de ${rules.maxHorsepower} CV (CIBS, art. L. 421-125).`
 }
 
-function YearCard({ year }: { year: VehicleTaxYear }) {
+function YearCard({ year, statementUrl }: { year: VehicleTaxYear; statementUrl: string | null }) {
   return (
     <Card>
       <CardHeader>
@@ -327,6 +377,22 @@ function YearCard({ year }: { year: VehicleTaxYear }) {
           <h2>Taxes de l’année {year.year}</h2>
         </CardTitle>
         <CardDescription>{year.declaration.label}</CardDescription>
+        {statementUrl && year.lines.length > 0 ? (
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button variant="outline" size="sm" asChild>
+              <a href={`${statementUrl}?year=${year.year}&format=pdf`}>
+                <Download aria-hidden />
+                État récapitulatif PDF
+              </a>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <a href={`${statementUrl}?year=${year.year}&format=csv`}>
+                <Download aria-hidden />
+                CSV
+              </a>
+            </Button>
+          </div>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-3">
         {year.lines.length === 0 ? (
@@ -365,6 +431,11 @@ function YearCard({ year }: { year: VehicleTaxYear }) {
             </TableBody>
           </Table>
         )}
+        {year.reimbursed ? (
+          <p className="text-sm">
+            Véhicules dont la société rembourse les frais&nbsp;: <Amount value={euros(year.reimbursed.cumulatedCents)} /> de taxes avant la minoration de <Amount value={euros(year.reimbursed.minorationCents)} /> (CIBS, art.&nbsp;L.&nbsp;421-111), <Amount value={euros(year.reimbursed.co2Cents + year.reimbursed.pollutantsCents)} /> après.
+          </p>
+        ) : null}
         <p className="text-sm">
           À déclarer, arrondi à l’euro&nbsp;: taxe sur les émissions de CO2 <Amount value={year.co2Euros} />, taxe sur les émissions de polluants <Amount value={year.pollutantsEuros} />.
         </p>
@@ -377,6 +448,7 @@ function YearCard({ year }: { year: VehicleTaxYear }) {
 export function VehiclesPage({ companyId }: { companyId: string }) {
   const { can } = useCompanyAccess()
   const canWrite = can({ entries: ['create'] })
+  const canExport = can({ reports: ['export'] })
   const base = `/api/companies/${encodeURIComponent(companyId)}/corporate-tax/vehicles`
   const { data, error, loading, reload } = useJson<VehicleRegisterView>(base, LOAD_ERROR)
   const [editing, setEditing] = React.useState<VehicleRow | 'new' | null>(null)
@@ -441,6 +513,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
               companyId={companyId}
               editing={editing === 'new' ? null : editing}
               assets={data.assets}
+              claimants={data.claimants}
               onCancel={() => setEditing(null)}
               onDone={() => {
                 setEditing(null)
@@ -451,7 +524,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
 
           {data.vehicles.length === 0 ? (
             editing === null ? (
-              <EmptyState bordered title="Aucun véhicule au registre" description="Ajoutez les véhicules de tourisme que la société possède, loue ou prend en crédit-bail pour son activité." />
+              <EmptyState bordered title="Aucun véhicule au registre" description="Ajoutez les véhicules de tourisme que la société possède, loue ou prend en crédit-bail pour son activité, et ceux du dirigeant ou des salariés dont elle rembourse les frais." />
             ) : null
           ) : (
             <Card>
@@ -491,8 +564,9 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
                           {v.exemption ? <span className="text-muted-foreground block text-xs">{EXEMPTION_LABELS[v.exemption]}</span> : null}
                         </TableCell>
                         <TableCell>
-                          {v.holding === 'owned' ? 'Possédé' : 'Loué'}
+                          {v.holding === 'owned' ? 'Possédé' : v.holding === 'leased' ? 'Loué' : 'Remboursé'}
                           {v.fixedAssetLabel ? <span className="text-muted-foreground block text-xs">{v.fixedAssetLabel}</span> : null}
+                          {v.claimantName ? <span className="text-muted-foreground block text-xs">{v.claimantName}</span> : null}
                         </TableCell>
                         {canWrite ? (
                           <TableCell className="text-right">
@@ -513,7 +587,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
           )}
 
           {data.years.map((year) => (
-            <YearCard key={year.year} year={year} />
+            <YearCard key={year.year} year={year} statementUrl={canExport ? `${base}/statement` : null} />
           ))}
 
           <Card>

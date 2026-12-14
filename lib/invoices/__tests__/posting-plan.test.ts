@@ -9,8 +9,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { purchaseInvoiceSides, salesInvoiceSides } from '@kledg/law'
 import { computeInvoiceTotals, formatVatRate } from '../amounts'
-import { fixedAssetsPartOfTransfer, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, vatWaitsForPayment, type PlanInput, type PlanLine } from '../posting-plan'
+import { fixedAssetsPartOfTransfer, invoiceSides, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, vatWaitsForPayment, type PlanInput, type PlanLine } from '../posting-plan'
 
 const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', deductibleFixedAssetsPending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579', selfAssessedDue: 'acc-4452', selfAssessedDomestic: 'acc-44526' }
 
@@ -403,5 +404,25 @@ describe('sale taxed in another member state (one-stop shop, #190)', () => {
   it('debits 44579 on a credit note', () => {
     const plan = planInvoiceEntry(input('SALE', lines, { ossCountry: 'DE', typeCode: '381' }))
     expect(byAccount(plan.lines)['acc-44579']).toEqual({ debit: 2040, credit: 0 })
+  })
+})
+
+describe('sides of the lines (PCG art. 1214-40, 1214-41: purchaseInvoiceSides, salesInvoiceSides)', () => {
+  it('reads the sides of an invoice and of a credit note from @kledg/law', () => {
+    expect(invoiceSides('PURCHASE', false, false)).toEqual({ tiers: 'credit', counterpart: 'debit', taxes: 'debit' })
+    expect(invoiceSides('PURCHASE', true, false)).toMatchObject({ tiers: 'debit', counterpart: 'credit' })
+    expect(invoiceSides('SALE', false, false)).toEqual({ tiers: 'debit', counterpart: 'credit', taxes: 'credit' })
+    expect(invoiceSides('SALE', true, false)).toMatchObject({ tiers: 'credit', counterpart: 'debit' })
+    expect(purchaseInvoiceSides({ nature: 'goodsOrServices', creditNote: true })).toMatchObject({ supplier: 'debit', counterpart: 'credit' })
+    expect(salesInvoiceSides({ creditNote: true })).toMatchObject({ customer: 'credit', sales: 'debit' })
+  })
+
+  it('keeps Kledg reversing the sides where the article gives none (LAW-MISSING): taxes of a credit note, credit note on an asset', () => {
+    expect(salesInvoiceSides({ creditNote: true }).collectedTaxes).toBeNull()
+    expect(purchaseInvoiceSides({ nature: 'tangibleAsset', creditNote: true })).toMatchObject({ supplier: null, counterpart: null, recoverableTaxes: null })
+    expect(invoiceSides('SALE', true, false).taxes).toBe('debit')
+    expect(invoiceSides('PURCHASE', true, true)).toEqual({ tiers: 'debit', counterpart: 'credit', taxes: 'credit' })
+    const plan = planInvoiceEntry(input('PURCHASE', [{ label: 'Ordinateur rendu', quantity: 1, unitPriceCents: 100000, vatRateBp: 2000, accountId: 'acc-2183', nature: 'GOODS', fixedAsset: true }], { typeCode: '381' }))
+    expect(byAccount(plan.lines)).toEqual({ 'acc-401': { debit: 120_000, credit: 0 }, 'acc-2183': { debit: 0, credit: 100_000 }, 'acc-44562': { debit: 0, credit: 20_000 } })
   })
 })

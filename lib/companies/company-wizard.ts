@@ -26,7 +26,7 @@ import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
 import { lawToday } from '@/lib/utils/law-format'
-import { hasSirenForm, hasSiretForm } from '@/lib/tiers/identifiers'
+import { hasSirenForm, hasSiretForm, sireneFormMessages } from '@/lib/tiers/identifiers'
 import { simplifiedVatRegimeAvailability } from './simplified-vat-regime'
 
 export { periodEnd }
@@ -150,7 +150,9 @@ const ShareholderInputSchema = z
 
 export type ShareholderInput = z.infer<typeof ShareholderInputSchema>
 
-// LAW-MISSING: the lengths of the SIREN (9 digits) and SIRET (14 digits) the messages quote, C. com. R123-221: sireneNumberForm checks a number against them and returns no length
+/** The lengths the messages quote, C. com. R123-221 (sireneNumberLengths of @kledg/law, read today). */
+const SIRENE_MESSAGES = sireneFormMessages()
+
 export const CreateCompanySchema = z
   .object({
     // Step 1: identity
@@ -158,7 +160,7 @@ export const CreateCompanySchema = z
     siren: z
       .string()
       .transform((v) => v.replace(/\s+/g, ''))
-      .pipe(z.string().refine(hasSirenForm, 'Le SIREN compte exactement 9 chiffres.')),
+      .pipe(z.string().refine(hasSirenForm, SIRENE_MESSAGES.siren)),
     legalType: z.enum(LEGAL_TYPES).optional().nullable(),
     activityCode: optionalText(10),
     foundationDate: isoDate('Date de création invalide.').optional().nullable(),
@@ -169,7 +171,7 @@ export const CreateCompanySchema = z
         siret: z
           .string()
           .transform((v) => v.replace(/\s+/g, ''))
-          .pipe(z.string().refine((v) => v === '' || hasSiretForm(v), 'Le SIRET compte exactement 14 chiffres.'))
+          .pipe(z.string().refine((v) => v === '' || hasSiretForm(v), SIRENE_MESSAGES.siret))
           .optional(),
         street: optionalText(200),
         street2: optionalText(200),

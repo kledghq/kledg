@@ -94,3 +94,17 @@ describe('approval regime per legal form', () => {
     expect(unsupportedReason('SARL')).toBeNull()
   })
 })
+
+describe('who decides, from accountsApprovalRegime of @kledg/law (C. com. L223-26, L223-31, L225-100, L227-9)', () => {
+  it('reads the deciding body and the majority of each commercial form on the closing day', () => {
+    expect([regimeOf('SARL', '2026-06-30', '2025-12-31'), regimeOf('EURL', '2026-06-30', '2025-12-31'), regimeOf('SAS', '2026-06-30', '2025-12-31'), regimeOf('SASU', '2026-06-30', '2025-12-31'), regimeOf('SA', '2026-06-30', '2025-12-31')].map((r) => [r.form, r.decidingBody, r.majority])).toEqual([
+      ['SARL', "l'assemblée générale ordinaire des associés", 'sarl'],
+      ['EURL', "l'associé unique", 'sole'],
+      ['SAS', 'la collectivité des associés', 'statutes'],
+      ['SASU', "l'associé unique", 'sole'],
+      ['SA', "l'assemblée générale ordinaire des actionnaires", 'sa'],
+    ])
+    // The associé unique of a SASU records his decisions in a register (L227-9, al. 3)
+    expect(regimeOf('SASU', '2026-06-30', '2025-12-31').register.text).toBe("Registre des décisions de l'associé unique.")
+  })
+})

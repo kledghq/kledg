@@ -27,6 +27,7 @@ import {
   carryBack,
   carryBackCap as lawCarryBackCap,
   corporateTax,
+  corporateTaxAtCeiling,
   corporateTaxRates as lawCorporateTaxRates,
   deficitCarryForward,
   deficitCarryForwardLimits,
@@ -70,19 +71,6 @@ export function mulDivRound(a: number, b: number, c: number): number {
   const absD = d < BigInt(0) ? -d : d
   const q = (absN * BigInt(2) + absD) / (absD * BigInt(2))
   return Number(negative ? -q : q)
-}
-
-/**
- * An amount of the year "ramené à douze mois": by months when the year is
- * made of whole months, else by days over 365. The IS rules of @kledg/law
- * bring their own amounts to twelve months (`corporateTax`,
- * `corporateTaxInstalment`, `socialContribution`); this one serves the
- * turnover of the régime simplifié only (lib/liasse/get-liasse.service.ts
- * says why it is not the threshold of `simplifiedRegimeProratedThreshold`).
- */
-export function annualize(cents: number, duration: FiscalYearDuration): number {
-  if (duration.months !== null) return mulDivRound(cents, 12, duration.months)
-  return mulDivRound(cents, 365, duration.days)
 }
 
 /**
@@ -152,8 +140,6 @@ export function held<T extends { applicable: boolean }>(rule: T | (() => T), wha
 export function lengthOf(duration: FiscalYearDuration): ExerciceLength {
   return duration.months !== null ? { months: duration.months } : { days: duration.days }
 }
-
-const TWELVE_MONTHS: ExerciceLength = { months: 12 }
 
 /** A percent of @kledg/law in basis points (25 gives 2 500). */
 const bpOf = (percent: number) => Math.round(percent * 100)
@@ -261,24 +247,17 @@ export function corporateTaxAsFiled(asOf: string, profitCents: number, reducedRa
 /**
  * IS at the rates of art. 219, I with the reduced rate up to a ceiling the
  * caller gives: the remuneration simulator, whose ceiling is an input of
- * the scenario the user may change, `corporateTax` taking the length of the
- * exercice instead, not a ceiling. The profit is rounded to the euro as
- * art. 219, I says (`corporateTax` roundedProfitCents), the rates read from
- * `corporateTax`, each tax rounded to the euro (`roundTaxToEuro`); only the
- * split at the scenario's ceiling is Kledg's.
+ * the scenario the user may change (@kledg/law corporateTaxAtCeiling: the
+ * profit rounded to the euro, each tax rounded by art. 1657). A loss counts
+ * as no profit.
  */
 export function taxAtRates(asOf: string, profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
-  const rates = corporateTaxRates(asOf)
-  const profit = held(
-    corporateTax({ asOf, taxableProfitCents: Math.max(profitCents, 0), turnoverCents: 0, length: TWELVE_MONTHS, capitalFullyPaidUp: false, heldByNaturalPersons75: false }),
+  const rule = held(
+    () => corporateTaxAtCeiling({ asOf, taxableProfitCents: Math.max(profitCents, 0), reducedRate, reducedRateCeilingCents: Math.max(ceilingCents, 0) }),
     'l’impôt sur les sociétés (CGI, art. 219)',
     asOf,
-  ).roundedProfitCents
-  const reducedBaseCents = reducedRate ? Math.min(profit, ceilingCents) : 0
-  const normalBaseCents = profit - reducedBaseCents
-  const reducedTaxCents = roundTaxToEuro(applyRate(reducedBaseCents, rates.reducedBp), asOf)
-  const normalTaxCents = roundTaxToEuro(applyRate(normalBaseCents, rates.normalBp), asOf)
-  return { reducedBaseCents, normalBaseCents, reducedTaxCents, normalTaxCents, taxCents: reducedTaxCents + normalTaxCents }
+  )
+  return { reducedBaseCents: rule.reducedBaseCents, normalBaseCents: rule.normalBaseCents, reducedTaxCents: rule.reducedTaxCents, normalTaxCents: rule.normalTaxCents, taxCents: rule.taxCents }
 }
 
 /**

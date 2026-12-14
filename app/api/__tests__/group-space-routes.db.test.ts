@@ -283,7 +283,8 @@ describe.skipIf(!available)('group space routes (PostgreSQL)', () => {
       ['grp-sud', 1, 0],
     ])
     expect(report.totals).toMatchObject({ unreconciled: 4, drafts: 1 })
-    expect(report.overdue.every((d) => d.companyId === nord.companyId)).toBe(true)
+    // Every company has months left to close (PCG art. 1031-4); the other overdue deadlines are Nord's.
+    expect(report.overdue.filter((d) => !d.deadlineId.startsWith('cloture-periode')).every((d) => d.companyId === nord.companyId)).toBe(true)
   })
 
   it('merges the transactions of the companies newest first, page by page', async () => {

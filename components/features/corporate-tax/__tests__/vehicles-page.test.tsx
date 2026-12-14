@@ -40,6 +40,9 @@ const VEHICLE = {
   holding: 'owned',
   fixedAssetId: 'fa1',
   fixedAssetLabel: 'Berline de direction',
+  claimantId: null,
+  claimantName: null,
+  reimbursedKm: {},
 }
 
 const VIEW = {
@@ -49,7 +52,7 @@ const VIEW = {
     {
       year: 2026,
       daysInYear: 365,
-      lines: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', daysUsed: 365, co2Cents: 18_300, pollutantsCents: 12_515, totalCents: 30_815, co2Exemption: null, pollutantsExemption: null, e85Applied: false }],
+      lines: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', daysUsed: 365, co2Cents: 18_300, pollutantsCents: 12_515, totalCents: 30_815, co2Exemption: null, pollutantsExemption: null, e85Applied: false, reimbursed: null }],
       notComputed: [],
       co2Cents: 18_300,
       pollutantsCents: 12_515,
@@ -57,10 +60,12 @@ const VIEW = {
       co2Euros: 183,
       pollutantsEuros: 125,
       counts: { wltp: 1, nedc: 0, power: 0, exemptEnergy: 0, exemptOther: 0 },
+      reimbursed: null,
       declaration: { month: '2027-01', label: 'En janvier 2027, sur l’annexe 3310-A (lignes 117 et 118) de la déclaration de TVA de décembre ou du quatrième trimestre 2026.' },
     },
   ],
   assets: [{ id: 'fa1', label: 'Berline de direction', acquisitionDate: '2024-03-01' }],
+  claimants: [{ id: 'c-pres', name: 'Camille Martin', kind: 'DIRIGEANT' }],
   soleProprietor: false,
   notCovered: ['La taxe annuelle incitative des flottes de 100 véhicules et plus.'],
 }
@@ -138,6 +143,8 @@ describe('vehicles register page', () => {
       purchasePriceCents: null,
       holding: 'owned',
       fixedAssetId: null,
+      claimantId: null,
+      reimbursedKm: {},
     })
   })
 
@@ -185,5 +192,54 @@ describe('vehicles register page', () => {
     renderAs('accountant')
     expect(await screen.findByText('Société introuvable')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
+  })
+
+  it('shows the share of a car reimbursed by mileage allowances, the minoration and the statement downloads', async () => {
+    const borne = { ...VEHICLE, id: 'v3', registration: 'GH-321-JK', label: 'Voiture du président', holding: 'reimbursed', fixedAssetId: null, fixedAssetLabel: null, claimantId: 'c-pres', claimantName: 'Camille Martin' }
+    const year = VIEW.years[0]
+    view = {
+      ...VIEW,
+      vehicles: [borne],
+      years: [
+        {
+          ...year,
+          lines: [{ ...year.lines[0], vehicleId: 'v3', registration: 'GH-321-JK', label: 'Voiture du président', co2Cents: 4_575, pollutantsCents: 3_129, totalCents: 7_704, reimbursed: { km: 18_000, source: 'expense-reports', percent: 25 } }],
+          co2Cents: 0,
+          pollutantsCents: 0,
+          totalCents: 0,
+          co2Euros: 0,
+          pollutantsEuros: 0,
+          reimbursed: { cumulatedCents: 7_704, minorationCents: 1_500_000, co2Cents: 0, pollutantsCents: 0, sources: [] },
+        },
+      ],
+    }
+    renderAs('accountant')
+    expect(await screen.findByText(/18000 km remboursés \(notes de frais\)/)).toHaveTextContent('25 % des taxes')
+    expect(screen.getByText('Remboursé')).toBeInTheDocument()
+    expect(screen.getAllByText('Camille Martin').length).toBeGreaterThan(0)
+    expect(screen.getByText(/Véhicules dont la société rembourse les frais/)).toHaveTextContent(/L.\s?421-111/)
+    expect(screen.getByRole('link', { name: /État récapitulatif PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/vehicles/statement?year=2026&format=pdf')
+    expect(screen.getByRole('link', { name: /CSV/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/vehicles/statement?year=2026&format=csv')
+  })
+
+  it('saves a reimbursed car with the claimant and the kilometres typed for the year', async () => {
+    view = { ...VIEW, vehicles: [], years: [] }
+    renderAs('accountant')
+    expect(await screen.findByText('Aucun véhicule au registre')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Ajouter un véhicule/ }))
+    await userEvent.type(screen.getByLabelText(/Immatriculation/), 'GH-321-JK')
+    await userEvent.type(screen.getByLabelText(/Première immatriculation/), '01052022')
+    await userEvent.type(screen.getByLabelText(/Début d’utilisation/), '01012026')
+    await userEvent.type(screen.getByLabelText(/Émissions de CO2 \(g\/km\)/), '150')
+    await userEvent.click(screen.getByRole('combobox', { name: /Détention/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /Frais remboursés/ }))
+    await userEvent.click(screen.getByRole('combobox', { name: /Personne remboursée/ }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Camille Martin' }))
+    await userEvent.clear(screen.getByLabelText(/Année des kilomètres/))
+    await userEvent.type(screen.getByLabelText(/Année des kilomètres/), '2026')
+    await userEvent.type(screen.getByLabelText(/Kilomètres remboursés en 2026/), '22000')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter le véhicule' }))
+    await waitFor(() => expect(calls('POST')).toHaveLength(1))
+    expect(JSON.parse(String(calls('POST')[0][1].body))).toMatchObject({ holding: 'reimbursed', claimantId: 'c-pres', reimbursedKm: { '2026': 22000 }, fixedAssetId: null })
   })
 })

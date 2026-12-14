@@ -68,7 +68,7 @@
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { corporateTaxInstalment, corporateTaxInstalmentReference, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
@@ -418,6 +418,27 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
   return { items: out, leftCents: left.reduce((s, credit) => s + credit.cents, 0) }
 }
 
+/**
+ * The regularisation of a first acompte computed on the exercice before last, on the acompte of `rank` due on `asOf`
+ * (@kledg/law instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph): `regularInstalmentCents` is the
+ * acompte of the new reference (A04), `firstPaidCents` the first acompte paid.
+ */
+export function regularisationOn(asOf: string, regularInstalmentCents: number, firstPaidCents: number, rank: number) {
+  return held(instalmentRegularisation({ asOf, regularInstalmentCents, firstInstalmentPaidCents: firstPaidCents, rank }), 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
+}
+
+/**
+ * Whether the first acompte due on `firstDueDate` rests on the exercice before the one closed on `lastClosing`, and is
+ * then regularised with the second (@kledg/law corporateTaxInstalmentReference, CGI ann. III art. 359, 1): the return of
+ * that exercice (due on `lastReturnDue`) is not yet due on that day. False when no acompte falls.
+ */
+export function firstAcompteOnPrevious(firstDueDate: string | null, lastClosing: string, lastReturnDue: string): boolean {
+  if (firstDueDate === null) return false
+  const reference = corporateTaxInstalmentReference({ dueDate: firstDueDate, lastClosing, lastReturnDue })
+  if (!reference.applicable) throw new LawNotHeldError('la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
+  return reference.regularisedWithNext
+}
+
 export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
   // The rules of the first due day (the closing day of the worksheet's year when none falls)
   const at = input.dues[0]?.legalDate ?? input.asOf
@@ -439,8 +460,6 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
     items.push(item)
     releves.push(releve)
   }
-  // What the first acompte paid beyond its definitive amount, imputed on the next ones.
-  let carry = 0
   let firstPaid: number | null = null
   // The versement of the contribution sociale of the first acompte, on its own reference (CGI art. 1668 D; B04 regularises it)
   let firstSocialCents: number | null = null
@@ -489,13 +508,13 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
         push({ ...due, amountCents: null, reference: 'current', exempt, note: 'Régularisation : deux acomptes de l’impôt de référence, moins le premier acompte versé.' }, null)
         return
       }
-      // Line A05: the second acompte brings the first to the acompte of the reference (CGI ann. III art. 359, 1, third
-      // paragraph), A06 = A04 + A05 not below zero; what the first paid beyond the two acomptes is taken off the next ones.
-      // B04 does the same for the contribution sociale (CGI art. 1668 D).
+      // Line A05: the part of the regularisation of the first acompte the second one takes (@kledg/law
+      // instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph), A06 = A04 + A05 not below zero; what the first
+      // paid beyond the two acomptes is taken off the next ones. B04 does the same for the contribution sociale (CGI art. 1668 D).
       const definitive = 2 * quarter
-      const releve = regular(at, quarter - firstPaid, socialContribution.instalmentCents - (firstSocialCents ?? 0))
+      const regularisation = regularisationOn(due.legalDate, quarter, firstPaid, 2)
+      const releve = regular(at, regularisation.rankAdjustmentCents, socialContribution.instalmentCents - (firstSocialCents ?? 0))
       const amount = exempt ? 0 : releveDue(releve).a06Cents
-      carry = Math.max(firstPaid - definitive, 0)
       push({
         ...due,
         amountCents: amount,
@@ -507,9 +526,11 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
       }, releve)
       return
     }
-    const releve = regular(at, -carry)
+    // A later acompte takes off, within its amount, what the first paid beyond the two acomptes and the second could not absorb
+    // (@kledg/law instalmentRegularisation; notice 2571-SD « régularisation sur les acomptes suivants »).
+    const adjustment = regularise && firstPaid !== null && index > 1 ? regularisationOn(due.legalDate, quarter, firstPaid, index + 1).rankAdjustmentCents : 0
+    const releve = regular(at, adjustment)
     const amount = exempt ? 0 : releveDue(releve).a06Cents
-    carry = Math.max(carry - quarter, 0)
     push({
       ...due,
       amountCents: amount,

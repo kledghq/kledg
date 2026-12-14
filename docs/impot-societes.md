@@ -354,8 +354,41 @@ immatriculation, barème de la taxe CO2 (WLTP, NEDC ou puissance
 administrative, CIBS art. L. 421-119-1) avec les émissions ou la puissance,
 superéthanol E85, catégorie de polluants (E, 1, les plus polluants), une
 exonération valable pour toute la période, période d'utilisation, prix
-d'acquisition TTC, possédé ou loué, immobilisation rattachée. Il sert
-d'état récapitulatif annuel (art. L. 421-164).
+d'acquisition TTC, possédé, loué ou remboursé, immobilisation rattachée.
+
+L'état récapitulatif annuel (art. L. 421-164) de chaque année se télécharge
+en PDF ou CSV (`GET /api/companies/[id]/corporate-tax/vehicles/statement?year=&format=pdf|csv`,
+`export_report` report `vehicles`, droit reports:export ;
+`vehicle-statement.ts`, `export-vehicle-statement.service.tsx`) : par
+véhicule, immatriculation, première immatriculation, affectation, période
+et jours d'utilisation, barème et émissions ou puissance, catégorie de
+polluants, exonération, kilomètres et part d'un véhicule remboursé, les deux
+taxes ; les véhicules exonérés des deux taxes à part, par motif ; la
+minoration des véhicules remboursés ; les totaux. Depuis le 1er mars 2025
+l'article renvoie le contenu à un décret absent des codes : les colonnes
+suivent sa rédaction de 2022 à 2025 (`vehicleStatementContent`,
+LAW-MISSING), et la date de première immatriculation en France reprend la
+première immatriculation.
+
+Véhicules dont la société rembourse les frais (art. L. 421-95, 2°,
+détention « reimbursed ») : le véhicule personnel du président ou d'un
+salarié payé par indemnités kilométriques. Il ne se rattache à aucune
+immobilisation ; il nomme la personne des notes de frais
+(`claimantId`) et peut porter des kilomètres par année (`reimbursedKm`).
+Kilomètres de l'année, ceux de la personne (art. L. 421-110, BOI-AIS-MOB-10-30-10
+§ 260 à 280) : ceux saisis sur ses véhicules remboursés pour l'année,
+additionnés ; sinon la somme des `distanceKm` des lignes d'indemnités
+kilométriques en voiture (MILEAGE, CAR) de ses notes de frais validées
+datées de l'année ; sinon inconnus et les taxes du véhicule ne sont pas
+calculées. Les taxes du véhicule (art. L. 421-107) sont multipliées par le
+pourcentage de `companyBorneVehicleShare` (0 % jusqu'à 15 000 km, puis 25,
+50, 75 et 100 % au-delà de 45 000 km). Le cumul des taxes des véhicules
+remboursés est diminué de la minoration de 15 000 € de l'art. L. 421-111
+(`companyBorneVehicleMinoration`), jamais celui des véhicules détenus ; la
+répartition de la minoration entre taxe CO2 et taxe polluants (CO2
+d'abord) est provisoire (`companyBorneMinorationSplit`, LAW-MISSING) et le
+plafond de minimis est supposé respecté (`reimbursed-vehicles.ts`). Un
+véhicule remboursé n'entre pas dans le plafond d'amortissement.
 
 `lib/corporate-tax/vehicle-taxes.ts` calcule, pour un véhicule et une année
 civile, la taxe sur les émissions de CO2 et la taxe sur les émissions de
@@ -383,10 +416,9 @@ véhicule, les montants à déclarer arrondis à l'euro et la déclaration :
 annexe 3310-A (lignes 117 et 118) en janvier de l'année suivante au régime
 réel normal de TVA ou sans TVA, déclaration annuelle 3517-S (lignes 70B et
 70C) au régime simplifié (CIBS, art. D. 421-48 ; D. 161-26, D. 161-27).
-Non couverts, listés sur la page : véhicules de salariés ou dirigeants dont
-la société rembourse les frais (art. L. 421-95, 2°, L. 421-110 et
-L. 421-111), exonération pour une partie de la période seulement, plafonds
-de minimis, exonération des véhicules hybrides de 2022 à 2024 (ancienne
+Non couverts, listés sur la page : exonération pour une partie de la
+période seulement, plafonds de minimis (supposés respectés), kilomètres
+remboursés hors de France (saisir les kilomètres de l'année), exonération des véhicules hybrides de 2022 à 2024 (ancienne
 rédaction de L. 421-125), véhicules immobilisés par les pouvoirs publics,
 taxe incitative des flottes de 100 véhicules et plus, véhicules lourds.
 

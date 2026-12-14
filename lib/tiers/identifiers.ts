@@ -14,7 +14,7 @@
  *   their shape (two letters, 2 to 12 characters).
  */
 
-import { sireneNumberForm } from '@kledg/law'
+import { sireneNumberForm, sireneNumberLengths } from '@kledg/law'
 
 const LA_POSTE_SIREN = '356000000'
 
@@ -52,6 +52,18 @@ export const hasSirenForm = (siren: string): boolean => hasLegalForm(siren)
 
 /** Whether a SIRET has the form of C. com. art. R123-221 today (its SIREN followed by five digits), key not checked. */
 export const hasSiretForm = (siret: string): boolean => /^\d+$/.test(siret) && hasLegalForm(siret.slice(0, 9), siret)
+
+/**
+ * What a form says when a SIREN or a SIRET does not have the form of C. com.
+ * art. R123-221 on `asOf` (default today): the digits sireneNumberLengths of
+ * @kledg/law gives (9, and 14 for a SIRET since 2023; 11 to 14 before).
+ */
+export function sireneFormMessages(asOf: string = today()): { siren: string; siret: string } {
+  const law = sireneNumberLengths({ asOf })
+  if (!law.applicable) return { siren: "Le SIREN n'a pas la forme attendue.", siret: "Le SIRET n'a pas la forme attendue." }
+  const siret = law.siretDigitsMin === law.siretDigitsMax ? `exactement ${law.siretDigitsMax}` : `de ${law.siretDigitsMin} à ${law.siretDigitsMax}`
+  return { siren: `Le SIREN compte exactement ${law.sirenDigits} chiffres.`, siret: `Le SIRET compte ${siret} chiffres.` }
+}
 
 // LAW-MISSING: the Luhn key of SIREN and SIRET numbers and the La Poste exception, INSEE SIRENE (not in C. com. art. R123-221, which sireneNumberForm reads)
 /** Whether a SIREN has the legal form (9 digits) with a valid Luhn key (La Poste accepted). */

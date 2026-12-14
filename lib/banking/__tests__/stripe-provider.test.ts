@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
+import { monthlySummaryEntry } from '@kledg/law'
 
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
@@ -205,6 +206,9 @@ describe('stripe per payout (PCG art. 1031-2, monthly recap at most)', () => {
     })
     expect(lines[0].label).toBe('Paiement : virement po_1 (01/2026), 1 opération')
     expect(lines[1].category).toBe('fee')
+    // Each summary is the one of a calendar month @kledg/law monthlySummaryEntry allows (PCG art. 1031-2)
+    expect(monthlySummaryEntry({ operationDates: ['2026-02-01', '2026-02-01'], documentsKept: true })).toMatchObject({ allowed: true, month: '2026-02-01' })
+    expect(monthlySummaryEntry({ operationDates: ['2026-01-30', '2026-02-01'], documentsKept: true })).toMatchObject({ allowed: false, month: null })
   })
 
   it('reads the payouts since the last sync and the transactions each one took', async () => {

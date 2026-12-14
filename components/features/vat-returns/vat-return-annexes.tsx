@@ -132,18 +132,30 @@ export function Instalment3514List({ notices }: { notices: Instalment3514Workshe
       <div className="grid gap-4 sm:grid-cols-2">
         {notices.map((notice) => (
           <dl key={notice.month} className="divide-y rounded-md border px-3" aria-label={`Acompte de ${notice.monthName}`}>
-            <Row label={`Acompte de ${notice.monthName} (${notice.percent} %), ligne 01`} hint={`${notice.percent} % de la ligne 57 de la CA12 (${notice.previousYearVatEuros} €).`}>
+            <Row
+              label={`Acompte de ${notice.monthName} (${notice.percent}\u00a0%), ligne 01`}
+              hint={
+                notice.reducedEuros === null
+                  ? `${notice.percent}\u00a0% de la ligne 57 de la CA12 (${notice.previousYearVatEuros}\u00a0€).`
+                  : `Acompte réduit saisi, au lieu de ${notice.dueEuros}\u00a0€ (${notice.percent}\u00a0% de la ligne 57 de la CA12).`
+              }
+            >
               <Amount value={notice.line01} decimals={0} />
             </Row>
-            <Row label="Crédit à imputer, ligne 02" hint="Crédit laissé par l’acompte précédent ; ajoutez le crédit de la ligne 52 de la CA12 (imprimé 3516).">
+            <Row label="Crédit à imputer, ligne 02" hint="Crédit de la ligne 52 de la CA12 (imprimé 3516) pour le premier acompte, excédent de l’acompte précédent pour le suivant.">
               <Amount value={notice.line02} decimals={0} />
             </Row>
             <Row label="Montant à payer, ligne 03">
               <Amount value={notice.line03} decimals={0} />
             </Row>
-            <Row label="Majoration en cas de retard" hint="5 % du montant à payer (CGI, art. 1731).">
+            <Row label="Majoration en cas de retard" hint="Sur le montant à payer (CGI, art. 1731).">
               <Amount value={notice.latePenalty} decimals={0} />
             </Row>
+            {notice.reducedEuros !== null ? (
+              <Row label="Majoration si la réduction est injustifiée" hint="Sur la part non versée, si la TVA de l’année contredit la réduction (CGI, art. 1731), plus l’intérêt de retard.">
+                <Amount value={notice.reductionSurchargeEuros} decimals={0} />
+              </Row>
+            ) : null}
           </dl>
         ))}
       </div>

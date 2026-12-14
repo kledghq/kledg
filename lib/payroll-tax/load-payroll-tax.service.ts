@@ -123,7 +123,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
   const total = revenue.denominatorCents
   // The receipts of the year before are read only when Kledg holds its books: no exercice then (a company
   // created this year, or books kept elsewhere) proves nothing about its turnover.
-  const receipts = booksOfYearBefore > 0 ? receiptsOf(revenue.accounts) : null
+  const receipts = booksOfYearBefore > 0 ? receiptsOf(revenue.accounts, `${year - 1}-12-31`) : null
   const reference = { year: year - 1, nonDeductibleCents: nonDeductible, totalCents: total, toClassifyCents: revenue.toClassifyCents, receipts }
   const fromBooks = appliedRatio(nonDeductible, total)
   let ratio: PayrollTaxView['ratio']

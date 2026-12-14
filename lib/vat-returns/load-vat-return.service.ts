@@ -59,6 +59,7 @@ import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_SOURCES, type VatSource } from './
 import { isRangePeriodKey } from './period-keys'
 import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
 import { settlementReference } from './settlement'
+import { instalmentAdjustmentsOf } from './instalments.service'
 
 /** Entries of one period read at most: a small company books a few hundred a month. */
 const MAX_PERIOD_ENTRIES = 20_000
@@ -475,6 +476,9 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     }),
     adjustmentsOf(companyId, period),
   ])
+  // The CA12 of a calendar exercice: the credit of line 52 and the reductions typed with the instalments of the next year
+  const instalments = period.form === 'CA12' && /^\d{4}$/.test(period.id) ? await instalmentAdjustmentsOf(companyId, Number(period.id) + 1) : null
+  const computeAdjustments = toComputeAdjustments(period.form, adjustments)
 
   // A company seated in Guadeloupe, Martinique or La Réunion also sells and buys press at 1,05 % (classify.ts)
   // The rates in force at the end of the period (@kledg/law)
@@ -499,7 +503,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     creditCarriedCents,
     periodEnd: period.end,
     refundRequestedCents,
-    adjustments: toComputeAdjustments(period.form, adjustments),
+    adjustments: instalments ? { ...computeAdjustments, instalments } : computeAdjustments,
     lastReturn,
     vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
   })

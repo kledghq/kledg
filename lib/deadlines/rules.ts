@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
+import { accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -32,6 +32,7 @@ import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
 import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
+import { formatLawDay } from '@/lib/utils/law-format'
 
 /**
  * The amounts the summaries quote, from @kledg/law for the current year
@@ -49,6 +50,19 @@ function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents
 const CVAE_DECLARATION_CENTS = lawAmount((year) => cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
 const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
 const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalment({ year, previousYearCfeCents: 0 }), 'CGI art. 1679 quinquies')
+/** A rank of a working day of May the latest year held gives (the last one for the CVAE, once abolished). */
+function lawRank(read: (year: number) => number | null, what: string): number {
+  for (let year = summaryYear; year >= summaryYear - 10; year--) {
+    const rank = read(year)
+    if (rank !== null) return rank
+  }
+  throw new Error(`No version of ${what} held by @kledg/law`)
+}
+/** Ranks of the working day after 1 May the CA12 (CIBS art. A161-28), the 1330-CVAE (CGI art. 1586 octies), the 1329-DEF (CGI art. 1679 septies) and the 1447-M (CGI art. 1477) are due on. */
+const CA12_MAY_RANK = lawRank((year) => { const law = simplifiedReturnMayWorkingDayRank({ asOf: `${year}-01-01` }); return law.applicable ? law.rank : null }, 'CIBS art. A161-28')
+const CVAE_1330_MAY_RANK = lawRank((year) => { const law = cvaeDeclarationDue({ year }); return law.applicable ? law.workingDayRank : null }, 'CGI art. 1586 octies')
+const CVAE_1329_DEF_MAY_RANK = lawRank((year) => { const law = cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }); return law.applicable ? law.settlementWorkingDayRank : null }, 'CGI art. 1679 septies')
+const CFE_1447_M_MAY_RANK = lawRank((year) => { const law = cfeDeclarationsDue({ year }); return law.applicable ? law.changesWorkingDayRank : null }, 'CGI art. 1477')
 /** The acomptes of the simplified regime of the last year that has them (CGI art. 287, 3): their shares and the threshold. */
 function vatInstalmentTerms(): { july: number; december: number; thresholdCents: number } {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
@@ -120,6 +134,65 @@ function percent(value: number | null): string {
 /** Whole euros with no-break spaces: "152 500 €". */
 const euros = (cents: number) => formatCentsFr(cents).replace(/,00\s€$/, '\u00a0€').replace(/ /g, '\u00a0')
 
+/** Counts and ranks in words, as the summaries write the delays of @kledg/law. */
+const COUNT_WORDS: Record<number, string> = { 2: 'deux', 3: 'trois', 4: 'quatre', 5: 'cinq', 6: 'six', 9: 'neuf', 12: 'douze', 15: 'quinze', 30: 'trente', 60: 'soixante' }
+const RANK_WORDS: Record<number, string> = { 1: 'premier', 2: 'deuxième', 3: 'troisième', 4: 'quatrième', 5: 'cinquième', 6: 'sixième' }
+const countWord = (n: number) => COUNT_WORDS[n] ?? String(n)
+const rankWord = (n: number) => RANK_WORDS[n] ?? `${n}e`
+/** "dans le mois" or "dans les N mois". */
+const withinMonths = (n: number) => (n === 1 ? 'dans le mois' : `dans les ${countWord(n)} mois`)
+/** "15 juillet": a day of @kledg/law as the summaries write it. */
+const dayMonth = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+/** Whole months from `from` to `to` (both ends of months, or the same day of the month). */
+const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7))
+/**
+ * The end of the simplified VAT regime and its last CA12 (loi n° 2025-127, art. 38, VI, simplifiedVatRegimeEnd; CIBS
+ * art. A161-28, vatReturnDueDate on the exercice closed on its last day), and the delay of the CA12 of an exercice not
+ * closed on 31 December (CGI ann. II art. 242 septies A, shiftedExerciceVatReturnDueDate, read on a closing on 31 March).
+ */
+const RSI_END = (() => {
+  const end = heldValue(simplifiedVatRegimeEnd({ asOf: '2026-06-30' }), 'loi n° 2025-127, art. 38, VI')
+  const lastCa12 = heldValue(vatReturnDueDate({ asOf: end.lastDay, regime: 'simplified', period: 'calendar_year', periodEnd: end.lastDay, exerciceEnd: end.lastDay }), 'CIBS art. A161-28').dueDate
+  const shifted = heldValue(shiftedExerciceVatReturnDueDate({ asOf: '2026-04-01', exerciceEnd: '2026-03-31' }), 'CGI ann. II art. 242 septies A').dueDate
+  if (!lastCa12 || !shifted) throw new Error('No due day of the CA12 held by @kledg/law')
+  return { lastDay: end.lastDay, firstDayAfter: end.firstDayAfter, lastCa12, shiftedMonths: monthsBetween('2026-03-31', shifted) }
+})()
+/** The two CVAE instalment days (CGI art. 1679 septies, cvaeInstalments) and the first year without CVAE (the first year cvaeLiability holds no rule for, loi n° 2025-127, art. 62). */
+const CVAE_DAYS = (() => {
+  const law = heldValue(cvaeInstalments({ year: 2026, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies (2026)')
+  let lastYear = 2026
+  while (cvaeLiability({ year: lastYear + 1, turnoverCents: 0 }).applicable && lastYear < 2100) lastYear++
+  return { first: dayMonth(law.firstDueOn), second: dayMonth(law.secondDueOn), lastYear }
+})()
+/** Day of the month the relevé 2501 is due after its period, and the quarterly days (CGI ann. III art. 369, payrollTaxPaymentDueDate). */
+const PAYROLL_DUE = (() => {
+  const due = (periodEnd: string) => heldValue(payrollTaxPaymentDueDate({ asOf: periodEnd, periodEnd }), 'CGI ann. III art. 369').dueDate
+  const quarters = ['2026-03-31', '2026-06-30', '2026-09-30'].map((end) => dayMonth(due(end)))
+  return { day: Number(due('2026-01-31').slice(8, 10)), quarters: `${quarters.slice(0, -1).join(', ')} et ${quarters[quarters.length - 1]}` }
+})()
+/** Delays of the declaration of results (CGI art. 223, 1, corporateTaxReturnDueRules), current year. */
+const IS_RETURN = heldValue(corporateTaxReturnDueRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 223, 1')
+/** Day of the month and months after the closing of the balance of the IS (corporateTaxBalanceDue, CGI art. 1668, 2), read on a closing on 31 March. */
+const IS_BALANCE_RULE = (() => {
+  const due = heldValue(corporateTaxBalanceDue('2026-03-31'), 'CGI art. 1668, 2').dueDate
+  return { day: Number(due.slice(8, 10)), months: (Number(due.slice(0, 4)) - 2026) * 12 + Number(due.slice(5, 7)) - 3 }
+})()
+/** Months to approve the accounts of a SARL (C. com. L223-26, accountsApprovalRegime), closing of the current year. */
+const APPROVAL_MONTHS = heldValue(accountsApprovalRegime({ form: 'SARL', closing: `${summaryYear}-12-31` }), 'Code de commerce, art. L223-26').approvalDelayMonths ?? 0
+/** Months to file the approved accounts, on paper and online (C. com. L232-22, L232-23, accountsFilingRules). */
+const FILING_MONTHS = heldValue(accountsFilingRules({ asOf: `${summaryYear}-01-01`, form: 'SARL' }), 'Code de commerce, art. L232-22')
+/** Equity below half the capital (C. com. L223-42, L225-248, equityBelowHalfCapitalRules): months to decide, exercices to restore and to reduce, share of the balance sheet total. */
+const EQUITY_RULES = heldValue(equityBelowHalfCapitalRules({ asOf: `${summaryYear}-01-01`, form: 'SAS' }), 'Code de commerce, art. L225-248')
+const EQUITY_REDUCTION = (() => {
+  if (!EQUITY_RULES.capitalReduction) throw new Error('No capital reduction in Code de commerce art. L225-248 held by @kledg/law')
+  return EQUITY_RULES.capitalReduction
+})()
+/** Delays of the annual return 2502 (CGI ann. III art. 369, 3 and 4, payrollTaxAnnualReturnRules). */
+const PAYROLL_RETURN = heldValue(payrollTaxAnnualReturnRules({ asOf: `${summaryYear}-01-01` }), 'CGI ann. III art. 369')
+/** DAS2 fines: per beneficiary on paper (CGI art. 1738, 2) and on the sums not declared (art. 1736, I, 1). */
+const DAS2_PAPER_FINE_CENTS = heldValue(thirdPartyReturnPaperFineRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1738, 2').perBeneficiaryCents
+const UNDECLARED_FINE = percent(heldValue(undeclaredSumsFineRate({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1736, I, 1').ratePercent)
+
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
@@ -170,8 +243,6 @@ function isInstalmentDays(previousClosing: string, closing: string): string {
   return `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}`
 }
 const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
-/** "15 juillet": a day of @kledg/law as the summaries write it. */
-const dayMonth = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 /** The day the balance of the IS is due after a closing (corporateTaxBalanceDue of @kledg/law, CGI art. 1668, 2). */
 const balanceDay = (closing: string) => dayMonth(heldValue(corporateTaxBalanceDue(closing), `CGI art. 1668, 2 (${closing})`).dueDate)
 const IS_BALANCE = { march: balanceDay('2026-03-31'), december: balanceDay('2026-12-31') }
@@ -198,8 +269,8 @@ const CGI_ANN4_4J = { label: 'CGI, annexe IV, art. 4 J', url: `${LEGIFRANCE}LEGI
 const CGI_ANN2_36 = { label: 'CGI, annexe II, art. 36', url: `${LEGIFRANCE}LEGIARTI000006293719` }
 const CGI_240 = { label: 'CGI, art. 240', url: `${LEGIFRANCE}LEGIARTI000030751913` }
 const CGI_241 = { label: 'CGI, art. 241 (droits d’auteur et d’inventeur)', url: `${LEGIFRANCE}LEGIARTI000030751910` }
-const CGI_1736 = { label: 'CGI, art. 1736, I, 1 (amende de 50 % des sommes non déclarées)', url: `${LEGIFRANCE}LEGIARTI000054373979` }
-const CGI_1738 = { label: 'CGI, art. 1738, 2 (amende de 15 € par bénéficiaire, dépôt non électronique)', url: `${LEGIFRANCE}LEGIARTI000037312444` }
+const CGI_1736 = { label: `CGI, art. 1736, I, 1 (amende de ${UNDECLARED_FINE} des sommes non déclarées)`, url: `${LEGIFRANCE}LEGIARTI000054373979` }
+const CGI_1738 = { label: `CGI, art. 1738, 2 (amende de ${euros(DAS2_PAPER_FINE_CENTS)} par bénéficiaire, dépôt non électronique)`, url: `${LEGIFRANCE}LEGIARTI000037312444` }
 const DAS2_SPECS = {
   label: 'DGFiP : cahier des charges salaires et honoraires, revenus 2026',
   url: 'https://www.impots.gouv.fr/sites/default/files/media/1_metier/3_partenaire/tiers_declarants/cdc_td_bilateral/cdc_salaires-et-honoraires_revenus-2026.pdf',
@@ -257,12 +328,9 @@ const L225_248 = { label: 'Code de commerce, art. L225-248 (SA, et SAS par L227-
 const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: `${LEGIFRANCE}LEGIARTI000047883222` }
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
-// LAW-MISSING (summaries below): first-exercice dispense of the IS instalments (instalmentExemption, a boolean);
-// second working day after 1 May (vatReturnDueDate, corporateTaxReturnDue, cvaeDeclarationDue return a day, not the rule);
-// 2502 days, sixty days, six months (payrollTaxAnnualReturnDueDate, a day); approval six months (accountsApprovalDeadline)
-// and filing one or two months (accountsFiling), days; four months, two exercices and 1 % of the balance sheet total
-// (equityBelowHalfCapital gives the threshold only for a balance sheet); DAS2 fines of 15 € and 50 % (CGI art. 1736, 1738),
-// 50 beneficiaries and the end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
+// LAW-MISSING (summaries below): 31 January admitted for the 2502
+// (payrollTaxAnnualReturnDueDate, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
+// 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
 const CHANGE_FILING_SOURCES = changeFilingDeadline({ decidedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
@@ -288,7 +356,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA12',
     summary:
-      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
+      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le ${rankWord(CA12_MAY_RANK)} jour ouvré qui suit le 1er mai ; pour un autre exercice, ${withinMonths(RSI_END.shiftedMonths)} de la clôture. Le régime simplifié est supprimé au ${formatLawDay(RSI_END.firstDayAfter)} : la dernière CA12, celle de ${RSI_END.lastDay.slice(0, 4)}, est due le ${formatLawDay(RSI_END.lastCa12)}. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le ${formatLawDay(RSI_END.lastDay)}. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, CIBS_A162_7, BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
   },
   'tva-acompte': {
@@ -320,7 +388,7 @@ export const RULES = {
     category: 'is',
     form: '2572',
     summary:
-      `Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture (le ${IS_BALANCE.march} pour une clôture au 31 mars), et le ${IS_BALANCE.december} de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.`,
+      `Le solde de l'impôt sur les sociétés est payé au plus tard le ${IS_BALANCE_RULE.day} du ${rankWord(IS_BALANCE_RULE.months)} mois qui suit la clôture (le ${IS_BALANCE.march} pour une clôture au 31 mars), et le ${IS_BALANCE.december} de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.`,
     sources: [CGI_1668, BOI_IS_ACOMPTES, CGI_235_TER_C],
   },
   liasse: {
@@ -328,7 +396,7 @@ export const RULES = {
     category: 'liasse',
     form: '2065',
     summary:
-      "La déclaration de résultat 2065 et la liasse fiscale (2033 au régime simplifié, 2050 à 2059 au régime normal) sont dues dans les trois mois de la clôture, et le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre. L'administration accorde chaque année 15 jours de plus en cas de télédéclaration. Kledg retient le dernier jour du troisième mois pour une clôture en fin de mois, ramené au jour ouvré précédent quand il tombe un week-end, comme le calendrier fiscal 2026 (clôture au 28 février 2026 : 29 mai 2026).",
+      `La déclaration de résultat 2065 et la liasse fiscale (2033 au régime simplifié, 2050 à 2059 au régime normal) sont dues ${withinMonths(IS_RETURN.monthsAfterClosing)} de la clôture, et le ${rankWord(IS_RETURN.decemberClosingWorkingDayAfterFirstMay ?? 0)} jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre. L'administration accorde chaque année 15 jours de plus en cas de télédéclaration. Kledg retient le dernier jour du ${rankWord(IS_RETURN.monthsAfterClosing)} mois pour une clôture en fin de mois, ramené au jour ouvré précédent quand il tombe un week-end, comme le calendrier fiscal 2026 (clôture au 28 février 2026 : 29 mai 2026).`,
     sources: [CGI_223, CALENDAR_MAY, CALENDAR_JUNE],
   },
   '2067': {
@@ -359,7 +427,7 @@ export const RULES = {
     category: 'liasse',
     form: 'DAS2',
     summary:
-      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. Le délai supplémentaire de 15 jours de la télédéclaration ne s'applique pas à elle\u00a0: parmi les déclarations dont la date suit celle de la déclaration de résultat, il ne vaut que pour la 1330-CVAE et la DECLOYER (BOI-BIC-DECLA-30-20-10, §\u00a0230).`,
+      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de ${euros(DAS2_PAPER_FINE_CENTS)} par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de ${UNDECLARED_FINE} de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le ${rankWord(IS_RETURN.decemberClosingWorkingDayAfterFirstMay ?? 0)} jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, ${withinMonths(IS_RETURN.monthsAfterClosing)} de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. Le délai supplémentaire de 15 jours de la télédéclaration ne s'applique pas à elle\u00a0: parmi les déclarations dont la date suit celle de la déclaration de résultat, il ne vaut que pour la 1330-CVAE et la DECLOYER (BOI-BIC-DECLA-30-20-10, §\u00a0230).`,
     sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS, BOI_ONLINE_EXTENSION],
   },
   cvae: {
@@ -367,7 +435,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le ${rankWord(CVAE_1330_MAY_RANK)} jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de ${CVAE_DAYS.lastYear + 1} (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de ${CVAE_DAYS.lastYear}, déposée en ${CVAE_DAYS.lastYear + 1}.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -375,7 +443,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
+      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les ${CVAE_DAYS.first} et ${CVAE_DAYS.second} avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de ${CVAE_DAYS.lastYear + 1}, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -383,7 +451,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-DEF',
     summary:
-      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
+      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le ${rankWord(CVAE_1329_DEF_MAY_RANK)} jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de ${CVAE_DAYS.lastYear}.`,
     sources: [CGI_1679_SEPTIES, CVAE_SECTION, CGI_1586_SEPTIES, CGI_1600, LF_2025_ART_62],
   },
   'cfe-acompte': {
@@ -415,7 +483,7 @@ export const RULES = {
     category: 'cfe',
     form: '1447-M-SD',
     summary:
-      "Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le deuxième jour ouvré qui suit le 1er mai. Sans changement, rien à déposer. Kledg la prévoit quand un local est pris ou quitté dans une commune où la société garde un établissement (page Locaux), ou quand le paramètre des changements de CFE est activé.",
+      `Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le ${rankWord(CFE_1447_M_MAY_RANK)} jour ouvré qui suit le 1er mai. Sans changement, rien à déposer. Kledg la prévoit quand un local est pris ou quitté dans une commune où la société garde un établissement (page Locaux), ou quand le paramètre des changements de CFE est activé.`,
     sources: [CGI_1477, BOI_CFE_DECLA],
   },
   'ts-releve': {
@@ -423,7 +491,7 @@ export const RULES = {
     category: 'salaires',
     form: '2501',
     summary:
-      `La taxe sur les salaires se paie avec un relevé 2501 dans les quinze premiers jours du mois qui suit, quand la taxe de l'année précédente dépassait ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}, ou du trimestre qui suit (avant les 15 avril, 15 juillet et 15 octobre) de ${euros(PAYROLL_FREQUENCY.quarterlyFromCents)} à ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}. Pas de relevé pour décembre ni pour le quatrième trimestre\u00a0: ils sont réglés avec la déclaration annuelle.`,
+      `La taxe sur les salaires se paie avec un relevé 2501 dans les ${countWord(PAYROLL_DUE.day)} premiers jours du mois qui suit, quand la taxe de l'année précédente dépassait ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}, ou du trimestre qui suit (au plus tard les ${PAYROLL_DUE.quarters}) de ${euros(PAYROLL_FREQUENCY.quarterlyFromCents)} à ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}. Pas de relevé pour décembre ni pour le quatrième trimestre\u00a0: ils sont réglés avec la déclaration annuelle.`,
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA, NOTICE_2501],
   },
   'ts-2502': {
@@ -431,7 +499,7 @@ export const RULES = {
     category: 'salaires',
     form: '2502',
     summary:
-      `La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le 15 janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les soixante jours ; après le décès de l'employeur, dans les six mois ; dans les deux cas au plus tard le 15 janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise${PAYROLL_RELIEF ? ` de ${euros(PAYROLL_RELIEF.franchiseCents)}` : ''}, abattement des associations).`,
+      `La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le ${PAYROLL_RETURN.januaryDay} janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les ${countWord(PAYROLL_RETURN.daysAfterTransferOrCessation)} jours ; après le décès de l'employeur, ${withinMonths(PAYROLL_RETURN.monthsAfterDeath)} ; dans les deux cas au plus tard le ${PAYROLL_RETURN.januaryDay} janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise${PAYROLL_RELIEF ? ` de ${euros(PAYROLL_RELIEF.franchiseCents)}` : ''}, abattement des associations).`,
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA],
   },
   bpf: {
@@ -447,7 +515,7 @@ export const RULES = {
     category: 'juridique',
     form: 'Approbation des comptes',
     summary:
-      "Les comptes annuels sont approuvés par les associés dans les six mois de la clôture, sauf prolongation par décision de justice (SARL, SA, SASU ; dans une SAS, selon les statuts). Dans une SASU dont l'associé unique, personne physique, est le président, et dans une EURL dont l'associé unique est le seul gérant, le dépôt au greffe des comptes signés dans ce délai vaut approbation. Une SNC ou une SCS approuve aussi ses comptes dans les six mois de la clôture.",
+      `Les comptes annuels sont approuvés par les associés ${withinMonths(APPROVAL_MONTHS)} de la clôture, sauf prolongation par décision de justice (SARL, SA, SASU ; dans une SAS, selon les statuts). Dans une SASU dont l'associé unique, personne physique, est le président, et dans une EURL dont l'associé unique est le seul gérant, le dépôt au greffe des comptes signés dans ce délai vaut approbation. Une SNC ou une SCS approuve aussi ses comptes ${withinMonths(APPROVAL_MONTHS)} de la clôture.`,
     sources: [L223_26, L223_31, L225_100, L227_9, L221_7, L222_2],
   },
   'depot-comptes': {
@@ -455,7 +523,7 @@ export const RULES = {
     category: 'juridique',
     form: 'Dépôt des comptes',
     summary:
-      "Les comptes approuvés sont déposés au greffe du tribunal de commerce dans le mois qui suit l'approbation, ou dans les deux mois en cas de dépôt par voie électronique. Kledg compte ce délai à partir de la date d'approbation enregistrée dans l'approbation des comptes, à défaut de la date limite d'approbation. Une SNC ou une SCS ne dépose ses comptes que si tous ses associés indéfiniment responsables sont des SARL ou des sociétés par actions (réglage de la carte Échéances).",
+      `Les comptes approuvés sont déposés au greffe du tribunal de commerce ${withinMonths(FILING_MONTHS.monthsAfterApproval)} qui suit l'approbation, ou ${withinMonths(FILING_MONTHS.onlineMonthsAfterApproval)} en cas de dépôt par voie électronique. Kledg compte ce délai à partir de la date d'approbation enregistrée dans l'approbation des comptes, à défaut de la date limite d'approbation. Une SNC ou une SCS ne dépose ses comptes que si tous ses associés indéfiniment responsables sont des SARL ou des sociétés par actions (réglage de la carte Échéances).`,
     sources: [L232_22, L232_23, L232_21, L222_2],
   },
   'capitaux-propres-decision': {
@@ -463,7 +531,7 @@ export const RULES = {
     category: 'juridique',
     form: 'Capitaux propres inférieurs à la moitié du capital',
     summary:
-      "Quand les comptes approuvés font apparaître des capitaux propres inférieurs à la moitié du capital social, les associés décident, dans les quatre mois qui suivent l'approbation, s'il y a lieu à dissolution anticipée de la société\u00a0; la décision est publiée.",
+      `Quand les comptes approuvés font apparaître des capitaux propres inférieurs à la moitié du capital social, les associés décident, ${withinMonths(EQUITY_RULES.decisionMonths)} qui suivent l'approbation, s'il y a lieu à dissolution anticipée de la société\u00a0; la décision est publiée.`,
     sources: [L223_42, L225_248],
   },
   'capitaux-propres-reconstitution': {
@@ -471,7 +539,7 @@ export const RULES = {
     category: 'juridique',
     form: 'Capitaux propres inférieurs à la moitié du capital',
     summary:
-      "Sans dissolution, les capitaux propres sont reconstitués à hauteur de la moitié du capital social, ou le capital réduit, au plus tard à la clôture du deuxième exercice suivant celui au cours duquel les pertes ont été constatées.",
+      `Sans dissolution, les capitaux propres sont reconstitués à hauteur de la moitié du capital social, ou le capital réduit, au plus tard à la clôture du ${rankWord(EQUITY_RULES.restoreByExercice)} exercice suivant celui au cours duquel les pertes ont été constatées.`,
     sources: [L223_42, L225_248],
   },
   'capitaux-propres-reduction': {
@@ -479,7 +547,7 @@ export const RULES = {
     category: 'juridique',
     form: 'Capitaux propres inférieurs à la moitié du capital',
     summary:
-      `Depuis le 11 mars 2023, quand les capitaux propres ne sont pas reconstitués à la clôture du deuxième exercice suivant celui de la constatation des pertes et que le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou, pour une SA, son capital minimal de ${euros(SA_MINIMUM_CAPITAL_CENTS)} s'il est plus élevé), la société ramène son capital à ce seuil au plus tard à la clôture du deuxième exercice suivant cette échéance.`,
+      `Depuis le 11 mars 2023, quand les capitaux propres ne sont pas reconstitués à la clôture du ${rankWord(EQUITY_RULES.restoreByExercice)} exercice suivant celui de la constatation des pertes et que le capital social dépasse ${percent(EQUITY_REDUCTION.totalAssetsSharePercent)} du total du bilan de la dernière clôture (ou, pour une SA, son capital minimal de ${euros(SA_MINIMUM_CAPITAL_CENTS)} s'il est plus élevé), la société ramène son capital à ce seuil au plus tard à la clôture du ${rankWord(EQUITY_REDUCTION.reduceByExercice)} exercice suivant cette échéance.`,
     sources: [L223_42, R223_37, L225_248, R225_166_1],
   },
   'dividendes-paiement': {

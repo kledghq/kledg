@@ -35,9 +35,11 @@
  * - Both taxes are not deductible from the result (CGI art. 213); the
  *   worksheet adds account 63514 back.
  *
- * Not covered: vehicles of employees or directors whose costs the company
- * bears (art. L. 421-95, 2°: the mileage percentage of art. L. 421-110 and
- * the allowance of 15 000 € of art. L. 421-111), an exemption that holds
+ * Vehicles of employees or directors whose costs the company bears (art.
+ * L. 421-95, 2°) get these taxes too; reimbursed-vehicles.ts then applies
+ * the share of art. L. 421-110 and the minoration of art. L. 421-111.
+ *
+ * Not covered: an exemption that holds
  * for a part of the period only (enter the vehicle twice, one line per
  * period), the exemption of some hybrid vehicles of art. L. 421-125 in
  * its text of 2022 to 2024 (LEGIARTI000044602969; superseded by the E85
@@ -290,18 +292,17 @@ function fleetThresholdOn(asOf: string): number | null {
 /**
  * What the register does not compute on `asOf`, shown with it (page, MCP
  * tool): the minoration of art. L421-111 and the fleet threshold of art.
- * L421-94, 1° bis are read from @kledg/law. The register holds neither the
- * kilometres reimbursed per natural person nor the de minimis state that
- * companyBorneVehicleShare and companyBorneVehicleMinoration need, and the
- * fleet tax itself is not written in @kledg/law (only its threshold).
+ * L421-94, 1° bis are read from @kledg/law. The reimbursed vehicles are
+ * computed (reimbursed-vehicles.ts) with the de minimis state assumed met;
+ * the fleet tax itself is not written in @kledg/law (only its threshold).
  */
 export function vehiclesNotCovered(asOf: string): string[] {
   const minoration = minorationCentsOn(asOf)
   const fleet = fleetThresholdOn(asOf)
   return [
-    `Les véhicules de salariés ou de dirigeants dont la société prend en charge les frais (CIBS, art. L. 421-95, 2°) : pourcentage selon les kilomètres remboursés (art. L. 421-110) et minoration ${minoration === null ? '' : `de ${formatEuros(minoration)} `}du cumul des taxes (art. L. 421-111).`,
     'Une exonération qui ne vaut que pour une partie de la période d’utilisation : saisissez le véhicule sur deux lignes, une par période.',
-    'Les plafonds des aides de minimis auxquels certaines exonérations sont subordonnées.',
+    `Les plafonds des aides de minimis auxquels certaines exonérations et la minoration ${minoration === null ? '' : `de ${formatEuros(minoration)} `}des véhicules dont la société rembourse les frais (CIBS, art. L. 421-111) sont subordonnées : Kledg les suppose respectés.`,
+    'Les kilomètres remboursés hors de France, que les indemnités kilométriques ne distinguent pas : saisissez les kilomètres de l’année sur le véhicule remboursé.',
     'L’exonération des véhicules hybrides de 2022 à 2024 (CIBS, art. L. 421-125 dans sa rédaction antérieure à 2025) : elle n’est pas appliquée, retirez-la vous-même des taxes de ces années.',
     'Un véhicule immobilisé ou mis en fourrière à la demande des pouvoirs publics (art. L. 421-96) : retirez ces jours de la période d’utilisation.',
     `${fleet === null ? 'La taxe annuelle incitative des grandes flottes' : `La taxe annuelle incitative des flottes de ${fleet} véhicules et plus`} (art. L. 421-94, 1° bis) et la taxe sur les véhicules lourds de transport de marchandises.`,

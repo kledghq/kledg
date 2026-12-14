@@ -60,6 +60,7 @@
 
 import {
   franchiseEligibility,
+  incomeStatementPlacement,
   payrollTaxAnnualReturnDueDate,
   payrollTaxAssociationAbatement,
   payrollTaxLiability,
@@ -388,24 +389,36 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
   return ratio.truncatedPercent ?? 0
 }
 
-// LAW-MISSING: which PCG accounts are sales of goods (701 to 703, 707 and their rebates) for the services ceiling, CGI art. 293 B, I: in @kledg/law 0.13.0 incomeStatementPlacement puts 701 to 706 together on "Production vendue" (PCG art. 821-2) and 707 on "Ventes de marchandises", without the split of production sold into goods and services (2052-SD FD/FG) that the ceiling needs
-/** Accounts of sales of goods (produits finis, intermédiaires, résiduels, marchandises, and their rebates); every other receipt counts as services. */
-const GOODS_ROOTS = ['701', '702', '703', '707', '7091', '7092', '7093', '7097']
+/**
+ * A receipt from a sale of goods for the services ceiling (CGI art. 293 B, I, 2°): an account PCG art. 821-2 places
+ * only on the poste « Ventes de marchandises » of the income statement (@kledg/law incomeStatementPlacement, read for
+ * `asOf`: 707 and its rebates 7097; 708 and 7098, placed on both postes, count as services), or a sale of products
+ * (701 to 703, rebates 7091 to 7093). An account the law does not place, or a year it holds no version for (fiscal
+ * years opened before 2025), counts as services: a company is never shown exempt by mistake.
+ */
+// LAW-MISSING: the goods within the poste « Production vendue » (701 to 703 and their rebates 7091 to 7093): PCG art.
+// 821-2 (incomeStatementPlacement) puts 701 to 706 on that one poste; the split into goods and services is the notice
+// 2032-NOT-SD (2052-SD FD/FG), which @kledg/law does not hold as accounts
+const PRODUCTS_SOLD_ROOTS = ['701', '702', '703', '7091', '7092', '7093']
+function isSaleOfGoods(code: string, asOf: string): boolean {
+  if (PRODUCTS_SOLD_ROOTS.some((root) => code.startsWith(root))) return true
+  const law = incomeStatementPlacement(code, asOf)
+  return law.applicable && law.placements.length > 0 && law.placements.every((p) => p.line === 'VentesDeMarchandises')
+}
 
 /**
  * Receipts of a year as art. 231, 1 reads them: the credit balance of the
  * class 7 accounts, reversals (78) and transfers (79) left out, and the part
- * that is not a sale of goods, compared with the services ceiling (an
- * account Kledg cannot place counts as services, so a company is never
- * shown exempt by mistake).
+ * that is not a sale of goods (isSaleOfGoods, read on `asOf`, the last day
+ * of that year), compared with the services ceiling.
  */
-export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: number }>): { totalCents: number; servicesCents: number } {
+export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: number }>, asOf: string): { totalCents: number; servicesCents: number } {
   let totalCents = 0
   let servicesCents = 0
   for (const a of accounts) {
     if (!/^7[0-7]/.test(a.code)) continue
     totalCents += a.totalCents
-    if (!GOODS_ROOTS.some((root) => a.code.startsWith(root))) servicesCents += a.totalCents
+    if (!isSaleOfGoods(a.code, asOf)) servicesCents += a.totalCents
   }
   return { totalCents: Math.max(totalCents, 0), servicesCents: Math.max(servicesCents, 0) }
 }

@@ -4,9 +4,12 @@
  * turnover of the books no longer allows it. Server only (@kledg/law).
  *
  * Régime simplifié d'imposition (CGI art. 302 septies A bis, III, b and IV):
- * open when the turnover of the previous calendar year, adjusted to a full
- * year, is within the ceiling of the main activity, and kept the first year
- * after the one the ceiling was passed. Until 2026 the ceiling is the one of
+ * open when the turnover of the previous calendar year is within the
+ * ceiling of the main activity, and kept the first year after the one the
+ * ceiling was passed. In the calendar year of a creation or a cessation the
+ * ceiling, not the turnover, is prorated to the days of activity (CIBS art.
+ * L162-6 until 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30): the
+ * caller gives the prorated ceilings (simplifiedRegimeProratedThreshold). Until 2026 the ceiling is the one of
  * CIBS art. L162-4 (indexed, art. A162-7); from 2027 the article sets it
  * (840 000 € for sales and lodging, 254 000 € for the other activities).
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374027
@@ -60,17 +63,23 @@ export type MicroTurnoverInput = z.infer<typeof MicroTurnoverSchema>
 export interface SimplifiedRegimeTurnover {
   /** Last day of the fiscal year declared (calendar day). */
   asOf: string
-  /** Turnover excluding tax of the calendar year before, adjusted to a full year; null when Kledg does not hold it. */
+  /** Turnover excluding tax of the calendar year before, as is; null when Kledg does not hold it. */
   previousYearCents: number | null
   /** The same for the year before that one. */
   yearBeforeCents: number | null
+  /** Ceilings of the calendar year before, prorated to its days of activity in a year of creation or cessation; absent: those of III, b. */
+  previousYearCeilings?: Ceilings
+  /** The same for the year before that one. */
+  yearBeforeCeilings?: Ceilings
   /** Main activity of the company, when its tax settings say it: its ceiling alone is read. */
   mainActivity?: MainActivity | null
 }
 
+type Ceilings = { salesCents: number; otherCents: number }
+
 export interface SimplifiedRegimeCheck {
   /** Ceilings read, null when the law in force on the day gives none. */
-  ceilings: { salesCents: number; otherCents: number } | null
+  ceilings: Ceilings | null
   /** Closed whatever the activity, closed for the activities other than sales and lodging, or open. */
   status: 'open' | 'closed' | 'closed-unless-sales' | 'unknown'
   warning: string | null
@@ -91,15 +100,23 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
   const ceilings = simplifiedRegimeCeilingsOn(input.asOf)
   if (!ceilings || input.previousYearCents === null) return { ceilings, status: 'unknown', warning: null }
   const previous = input.previousYearCents
+  const ofPrevious = input.previousYearCeilings ?? ceilings
+  const ofBefore = input.yearBeforeCeilings ?? ceilings
   // Without the year before in Kledg, the grace year of IV cannot be ruled out: the turnover of that year counts as within the ceiling.
-  const open = (ceilingCents: number) =>
-    simplifiedRegime({ asOf: input.asOf, ceilingCents, previousYearTurnoverCents: previous, yearBeforeTurnoverCents: input.yearBeforeCents ?? 0 })
-  const sales = open(ceilings.salesCents)
-  const other = open(ceilings.otherCents)
+  // simplifiedRegime reads one ceiling for the two years: when the ceiling of the year before is prorated apart, its turnover is put
+  // on the same side of the ceiling of the previous year as it is of its own.
+  const open = (kind: keyof Ceilings) => {
+    const ceilingCents = ofPrevious[kind]
+    const before = input.yearBeforeCents ?? 0
+    const yearBeforeTurnoverCents = before <= ofBefore[kind] ? Math.min(before, ceilingCents) : Math.max(before, ceilingCents + 1)
+    return simplifiedRegime({ asOf: input.asOf, ceilingCents, previousYearTurnoverCents: previous, yearBeforeTurnoverCents })
+  }
+  const sales = open('salesCents')
+  const other = open('otherCents')
   if (!sales.applicable || !other.applicable) return { ceilings, status: 'unknown', warning: null }
   const source = 'CGI, art. 302 septies A bis, III et IV'
   if (input.mainActivity) {
-    const own = input.mainActivity === 'sales_lodging' ? { result: sales, ceilingCents: ceilings.salesCents, label: "les ventes et l'hébergement" } : { result: other, ceilingCents: ceilings.otherCents, label: "les activités autres que les ventes et l'hébergement" }
+    const own = input.mainActivity === 'sales_lodging' ? { result: sales, ceilingCents: ofPrevious.salesCents, label: "les ventes et l'hébergement" } : { result: other, ceilingCents: ofPrevious.otherCents, label: "les activités autres que les ventes et l'hébergement" }
     if (!own.result.open) {
       return {
         ceilings,
@@ -123,17 +140,17 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
     return {
       ceilings,
       status: 'closed',
-      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition (${eur(ceilings.salesCents)} pour les ventes et l'hébergement, ${eur(ceilings.otherCents)} pour les autres activités) : la société relève du régime réel normal (liasse 2050), à renseigner dans ses régimes fiscaux (${source}).`,
+      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition (${eur(ofPrevious.salesCents)} pour les ventes et l'hébergement, ${eur(ofPrevious.otherCents)} pour les autres activités) : la société relève du régime réel normal (liasse 2050), à renseigner dans ses régimes fiscaux (${source}).`,
     }
   }
   if (!other.open) {
     return {
       ceilings,
       status: 'closed-unless-sales',
-      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition des activités autres que les ventes et l'hébergement (${eur(ceilings.otherCents)}) : si telle est l'activité principale de la société, elle relève du régime réel normal (liasse 2050). Indiquez l'activité principale dans les régimes fiscaux de la société pour lever le doute (${source}).`,
+      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition des activités autres que les ventes et l'hébergement (${eur(ofPrevious.otherCents)}) : si telle est l'activité principale de la société, elle relève du régime réel normal (liasse 2050). Indiquez l'activité principale dans les régimes fiscaux de la société pour lever le doute (${source}).`,
     }
   }
-  return { ceilings, status: 'open', warning: grace(sales, ceilings.salesCents) ?? grace(other, ceilings.otherCents) }
+  return { ceilings, status: 'open', warning: grace(sales, ofPrevious.salesCents) ?? grace(other, ofPrevious.otherCents) }
 }
 
 /**

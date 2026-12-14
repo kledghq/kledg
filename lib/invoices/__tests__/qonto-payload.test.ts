@@ -47,7 +47,8 @@ describe('payload of a Qonto client invoice (GAPS 148)', () => {
 
   it('carries the franchise mention, and the recovery indemnity for a professional customer (GAPS 166, CO-073)', () => {
     const franchise = payloadOf(invoice({ lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: true, professionalCustomer: false })
-    expect(franchise.terms_and_conditions).toBe('TVA non applicable, art. 293 B du CGI')
+    // CGI art. 293 E, II word for word (franchiseConsequences of @kledg/law)
+    expect(franchise.terms_and_conditions).toBe('TVA non applicable, article 293 B du CGI')
     const in2027 = payloadOf(invoice({ issueDate: new Date('2027-02-01T00:00:00Z'), lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: true, professionalCustomer: false })
     expect(in2027.terms_and_conditions).toBe('TVA non applicable, article L. 233-21 du CIBS')
     const professional = payloadOf(invoice({ lines: [line(1, 2000, null)] }), 'c', 'FR76', { franchise: false, professionalCustomer: true })

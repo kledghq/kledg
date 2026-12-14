@@ -59,3 +59,20 @@ export function refund3519Timing(input: { filing: 'interim' | 'yearEnd' }): stri
     ? 'Demande annuelle : déposée en janvier avec la déclaration de décembre ou du 4e trimestre, pour le crédit constaté au 31 décembre (CGI, annexe II, art. 242-0 A et 242-0 C, I, 1).'
     : 'Demande en cours d’année (régime réel normal) : déposée avec la déclaration du mois ou du trimestre qui fait apparaître le crédit (CGI, annexe II, art. 242-0 C, II).'
 }
+
+export const CGI_287: LawSource = { label: 'CGI, art. 287, 3', url: `${LEGIFRANCE}LEGIARTI000048826856` }
+export const CGI_1731: LawSource = { label: 'CGI, art. 1731', url: `${LEGIFRANCE}LEGIARTI000033812315` }
+
+/**
+ * The reduction of an instalment of the régime simplifié (modulation): the
+ * company may lower an instalment when it estimates the tax of the
+ * half-year at least `marginPercent` below it, by a dated and signed
+ * declaration handed in by the due date of the instalment; it may stop
+ * paying when the instalments already paid cover the tax of the year.
+ * `null` when the year has no instalment rule Kledg knows (from 2027).
+ */
+export function instalmentReduction(input: { year: number }): { marginPercent: number; sources: LawSource[] } | null {
+  // LAW-MISSING: CGI art. 287, 3, fourth and fifth paragraphs (LEGIARTI000048826856): "S'il estime que la taxe due à raison des opérations réalisées au cours d'un semestre [...] est inférieure d'au moins 10 % au montant de l'acompte correspondant [...] le redevable peut diminuer à due concurrence le montant de cet acompte"; simplifiedRegimeInstalments holds the shares and the 1 000 € exemption, not the modulation
+  if (input.year > 2026) return null
+  return { marginPercent: 10, sources: [CGI_287, CGI_1731] }
+}

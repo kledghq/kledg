@@ -14,6 +14,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { corporateTaxAtCeiling, patronageReductionImputation } from '@kledg/law'
 import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
@@ -246,6 +247,11 @@ describe('titres de participation and mécénat (manual lines)', () => {
     // IS of 3 000 € (20 000 € at 15 %): 9 000 € of the reduction are not paid back.
     const c = computeCorporateTax(input({ accountingResultCents: -10_000 * EUR, adjustments: r.adjustments, credits: r.credits }))
     expect(c).toMatchObject({ corporateTaxCents: 3_000 * EUR, creditsCents: 3_000 * EUR, creditsLostCents: 9_000 * EUR, totalCents: 0 })
+    // The imputation is @kledg/law patronageReductionImputation (CGI art. 220 E): the excess is carried for five exercices
+    expect(patronageReductionImputation({ asOf: '2026-12-31', taxCents: 3_000 * EUR, reductionCents: 12_000 * EUR })).toMatchObject({ reductionImputedCents: 3_000 * EUR, carriedForwardCents: 9_000 * EUR, lostCents: 0, exercicesOfUse: 5 })
+    // A refundable credit is set off in full beside it
+    const both = computeCorporateTax(input({ accountingResultCents: -10_000 * EUR, adjustments: r.adjustments, credits: [...r.credits, { id: 'cir', label: 'Crédit d’impôt recherche', amountCents: 1_000 * EUR }] }))
+    expect(both).toMatchObject({ creditsCents: 4_000 * EUR, creditsLostCents: 9_000 * EUR })
   })
 
   it('reads the amounts the deficit rules take, and leaves the dated lines out without a closing day', () => {
@@ -287,5 +293,12 @@ describe('taxAtRates for the remuneration simulator', () => {
     const tax = taxAtRates(CLOSING, 5_000_149, true, reducedRateCeiling(CLOSING))
     expect(tax.normalBaseCents).toBe(750_100)
     expect(tax.taxCents).toBe(825_000)
+  })
+
+  it('splits at the ceiling of the scenario, from @kledg/law corporateTaxAtCeiling', () => {
+    // 30 000 € ceiling: 4 500 € at 15 %, 20 000,49 € → 20 000 € at 25 % (5 000 €)
+    expect(taxAtRates(CLOSING, 5_000_049, true, 3_000_000)).toEqual({ reducedBaseCents: 3_000_000, normalBaseCents: 2_000_000, reducedTaxCents: 450_000, normalTaxCents: 500_000, taxCents: 950_000 })
+    expect(taxAtRates(CLOSING, 5_000_049, false, 3_000_000)).toMatchObject({ reducedBaseCents: 0, taxCents: 1_250_000 })
+    expect(corporateTaxAtCeiling({ asOf: CLOSING, taxableProfitCents: 5_000_049, reducedRate: true, reducedRateCeilingCents: 3_000_000 })).toMatchObject({ applicable: true, taxCents: 950_000 })
   })
 })

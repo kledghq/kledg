@@ -100,8 +100,9 @@ export const CFE_MAX_RATE_OF_BASE = 1
  * creates an establishment there (1447-C-SD before 1 January of the next
  * year, CGI art. 1477, II, a); a premises taken or left in a commune where
  * the company keeps another changes the elements of that establishment
- * (1447-M-SD by the second working day after 1 May of the next year, CGI
- * art. 1477, I). Leaving the only premises of a commune is a cessation of
+ * (1447-M-SD by the working day after 1 May of the next year of the rank
+ * @kledg/law cfeDeclarationsDue gives, changesWorkingDayRank, CGI art.
+ * 1477, I). Leaving the only premises of a commune is a cessation of
  * that establishment, with no declaration of CFE of its own.
  */
 // LAW-MISSING: the transfer of an establishment to another commune read as a creation of establishment (CGI art. 1477, II, a; BOI-IF-CFE-30, not held): provisional, a new commune is a 1447-C, a change within the same commune a 1447-M

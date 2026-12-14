@@ -30,6 +30,7 @@
 
 import {
   ca3Periodicity,
+  delayExpiry,
   simplifiedRegimeAdditionalPeriod,
   simplifiedRegimeFirstPeriod,
   simplifiedRegimeFiling,
@@ -38,6 +39,7 @@ import {
   simplifiedVatRegimeConditions,
   simplifiedVatRegimeEnd,
   vatInstalmentsOfShiftedExercice,
+  simplifiedReturnMayWorkingDayRank,
   accountsApprovalDeadline,
   accountsFiling,
   cfeDeclarationsDue,
@@ -77,6 +79,8 @@ import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
+import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 
@@ -201,6 +205,15 @@ const INSTALMENT_SCHEDULE_PROBE_CENTS = 100_000_000_000
 /** Whole euros with no-break spaces, as the notes print them: "15 000 €". */
 const nbspEuros = (cents: number) => wholeEuros(cents).replace(/ /g, '\u00a0')
 
+/** What a known instalment asks (lib/vat-returns/instalments.ts): its amount, the credit set against it, a reduction typed. */
+function instalmentNote(year: number, notice: Instalment3514Worksheet, known: VatInstalmentsOfYear): string {
+  const base = `${notice.percent}\u00a0% de ${nbspEuros(notice.previousYearVatEuros * 100)}, ligne 57 de la CA12 ${year - 1}${known.source === 'entered' ? ' saisie' : ' enregistrée dans Kledg'}`
+  const declared = notice.reducedEuros === null ? `Acompte de ${nbspEuros(notice.dueEuros * 100)} (${base}).` : `Acompte réduit à ${nbspEuros(notice.reducedEuros * 100)} au lieu de ${nbspEuros(notice.dueEuros * 100)} (${base}).`
+  // The part of line 02 this instalment absorbs; the rest goes to the next one
+  const credit = notice.line02 > 0 ? ` Crédit imputé (ligne 02 de l'avis 3514) : ${nbspEuros((notice.line01 - notice.line03) * 100)}, reste à payer ${nbspEuros(notice.line03 * 100)}.` : ''
+  return declared + credit
+}
+
 export interface DeadlineFiscalYear {
   id: string
   startDate: string
@@ -273,6 +286,15 @@ export interface DeadlineInput {
    * the cfeAcompte setting.
    */
   cfeAmounts?: Record<number, number>
+  /**
+   * The VAT instalments of the réel simplifié by calendar year
+   * (lib/vat-returns/instalments.ts): line 57 of the previous CA12 when Kledg
+   * holds it (CA12 recorded as filed) or the user typed it, the credit of line
+   * 52 and the reduced instalments. A known line 57 decides the July and
+   * December instalments of a calendar exercice (CGI art. 287, 3: none under
+   * 1 000 €), whatever the vatSimplifiedAcomptes setting.
+   */
+  vatInstalmentFacts?: Record<number, VatInstalmentFacts>
   /**
    * Declarations of CFE the premises call for (lib/local-taxes/establishments.ts):
    * the 1447-C of a new establishment in another commune, the 1447-M of a
@@ -416,16 +438,24 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
 }
 
 /**
- * The day `months` months after `day`. The last day of a month gives the
- * last day of the target month (28/02 + 3 months: 31/05, 30/06 + 6: 31/12),
- * how "dans les trois mois" and "dans les six mois" of a month-end closing
- * are read; another day keeps its number, capped at the month's end.
+ * The day `months` months after `day`. Another day than the last of its
+ * month ends on the same day of the target month, else on its last day
+ * (Code de procédure civile art. 641, @kledg/law `delayExpiry`). The last
+ * day of a month gives the last day of the target month (28/02 + 3 months:
+ * 31/05, 30/06 + 6: 31/12): how "dans les trois mois" and "dans les six
+ * mois" of a month-end closing are read, as the rules of @kledg/law that
+ * count from a closing do (accountsApprovalDeadline), and how Kledg counts
+ * twelve-month exercices; art. 641 would end 30/06 + 6 on 30/12. Counting
+ * backwards (negative months) mirrors the same reading.
  */
-// LAW-MISSING: a delay in months ends on the day of the last month with the same number, else on the last day of that month, Code de procédure civile art. 641 (Kledg reads a month-end closing as ending each month on its last day)
 export function addMonthsEom(day: string, months: number): string {
+  const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
+  if (!endOfMonth && months >= 0) {
+    const law = delayExpiry({ from: day, months })
+    if (law.applicable) return law.expiresOn
+  }
   const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
   const last = lastDayOfMonth(y, m)
-  const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
   return isoOf(y, m, endOfMonth ? last : Math.min(dayOf(day), last))
 }
 
@@ -442,9 +472,20 @@ function cfeChangesDueOn(year: number): string {
   return due.changesDueOn
 }
 
-/** "le deuxième jour ouvré suivant le 1er mai" of a year. */
+/** "le deuxième jour ouvré suivant le 1er mai" of a year: the results return at the impôt sur le revenu (CGI art. 175) and the DAS2 filed with it. */
 export function secondBusinessDayAfterMayFirst(year: number): string {
   return nthBusinessDayAfter(isoOf(year, 5, 1), 2)
+}
+
+/**
+ * Day the CA12 of a period ending on 31 December of `year` is due: the
+ * working day after 1 May of the next year of the rank CIBS art. A161-28
+ * gives (@kledg/law simplifiedReturnMayWorkingDayRank).
+ */
+export function ca12MayDueDate(year: number): string {
+  const law = simplifiedReturnMayWorkingDayRank({ asOf: `${year + 1}-01-01` })
+  // LAW-MISSING: the second working day after 1 May of CGI ann. II art. 242 sexies, before CIBS art. A161-28 (2025): not held, rank 2
+  return nthBusinessDayAfter(isoOf(year + 1, 5, 1), law.applicable ? law.rank : 2)
 }
 
 /**
@@ -999,7 +1040,10 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       const schedule = simplifiedRegimeInstalments({ asOf: periodStart, previousExerciceVatCents: INSTALMENT_SCHEDULE_PROBE_CENTS, transitionalExerciceEnd: transitionalExerciceEnd(company) })
       const lawInstalment = schedule.applicable ? schedule.instalments.find((i) => i.month === m) : undefined
       const instalmentMonth = calendarExercice ? lawInstalment !== undefined : m === 7 || m === 12 || ((m === 4 || m === 10) && setBy !== undefined)
-      if (instalmentMonth && settings.vatSimplifiedAcomptes) {
+      // A calendar exercice whose line 57 Kledg knows: the instalments of the year, or none under the threshold
+      const instalmentsKnown = calendarExercice && input.vatInstalmentFacts?.[y]?.previousVatCents != null ? vatInstalmentsOfYear(y, input.vatInstalmentFacts[y], { transitionalExerciceEnd: transitionalExerciceEnd(company) }) : null
+      const notice = instalmentsKnown?.notices.find((n) => n.month === m)
+      if (instalmentMonth && (instalmentsKnown ? !instalmentsKnown.exempt && notice !== undefined : settings.vatSimplifiedAcomptes)) {
         const { day, estimated, estimatedNote } = filingDayOf(y, m)
         out.push({
           key: `${y}-${pad(m)}`,
@@ -1010,10 +1054,11 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             ? `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y} (${lawInstalment?.percent} % de la TVA de ${y - 1})`
             : `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y}`,
           estimated,
-          condition: schedule.applicable && schedule.exemptionThresholdCents !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(schedule.exemptionThresholdCents)}.` : undefined,
+          condition: instalmentsKnown ? undefined : schedule.applicable && schedule.exemptionThresholdCents !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(schedule.exemptionThresholdCents)}.` : undefined,
           note:
             [
               estimatedNote,
+              notice && instalmentsKnown ? instalmentNote(y, notice, instalmentsKnown) : calendarExercice && schedule.applicable ? `Saisissez la TVA de ${y - 1} (ligne 57 de la CA12) dans Déclarations de TVA, Acomptes : Kledg saura si l'acompte est dû.` : undefined,
               calendarExercice
                 ? undefined
                 : setBy
@@ -1062,8 +1107,8 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       }
       // CIBS art. D162-2, 2° and 3°: a shifted exercice still open on 31 December owes a return to that day when the
       // regime stops on 1 January (from the opening of the exercice) or when the year had no closing (the calendar
-      // year). No text dates it (art. A161-28 names only the closing): the administration asks for it by the second
-      // business day after 1 May, like the return of a calendar year (BOI-TVA-DECLA-20-20-30-20 § 50 and 60).
+      // year). No text dates it (art. A161-28 names only the closing): the administration asks for it by the working day after
+      // 1 May of a calendar year's return (ca12MayDueDate; BOI-TVA-DECLA-20-20-30-20 § 50 and 60).
       if (m === 12 && !calendarExercice && filing.exerciceEnd > `${y}-12-31`) {
         const yearEnd = `${y}-12-31`
         const leaving = !isCa12(isoOf(y + 1, 1, 1))
@@ -1076,7 +1121,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           out.push({
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
-            legalDate: secondBusinessDayAfterMayFirst(y + 1),
+            legalDate: ca12MayDueDate(y),
             period: { start, end: yearEnd },
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
@@ -1093,7 +1138,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           out.push({
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
-            legalDate: secondBusinessDayAfterMayFirst(y + 1),
+            legalDate: ca12MayDueDate(y),
             period: { start, end: yearEnd },
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [

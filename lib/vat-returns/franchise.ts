@@ -52,7 +52,7 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { franchiseEligibility, franchiseReferenceAmounts, proratedFranchiseCeiling } from '@kledg/law'
+import { franchiseEligibility, franchiseReferenceAmounts, franchiseTurnover293D, proratedFranchiseCeiling } from '@kledg/law'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -116,7 +116,9 @@ export interface TurnoverDay {
  * another member state. From 2027 the amount compared with the French
  * ceiling is that of `franchiseReferenceAmounts` of @kledg/law (CIBS art.
  * L233-14), from the national operations and those of the other member
- * states of the day.
+ * states of the day; in 2025 and 2026 the turnover realised in France of
+ * `franchiseTurnover293D` (CGI art. 293 D, I). Before 2025 (a wording the
+ * law does not hold) the national operations count as they are.
  */
 export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], otherMemberStates: readonly TurnoverDay[] = []): TurnoverDay[] {
   const byDay = (rows: readonly TurnoverDay[]) => {
@@ -130,14 +132,19 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], o
   const out = byDay(leftOut)
   const elsewhere = byDay(otherMemberStates)
   return days.map((d) => {
-    const less = out.get(d.day)
-    if (!less) return d
+    // Every day goes through the rule of its year, a day without an operation left out too
+    const less = out.get(d.day) ?? { totalCents: 0, servicesCents: 0 }
     // A credit note of a left-out sale lowered class 70 too: its negative amount comes back in
     const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
     const nationalCents = cap(d.totalCents, less.totalCents)
-    const law = franchiseReferenceAmounts({ asOf: d.day, nationalOperationsCents: nationalCents, otherMemberStatesOperationsCents: elsewhere.get(d.day)?.totalCents ?? 0 })
-    // LAW-MISSING: the amount compared with the ceilings before 2027 (CGI art. 293 D, I): franchiseReferenceAmounts holds CIBS art. L233-14 only, so the national operations count as they are
-    return { day: d.day, totalCents: law.applicable ? law.frenchCeilingAmountCents : nationalCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
+    const otherMemberStatesCents = elsewhere.get(d.day)?.totalCents ?? 0
+    const law = franchiseReferenceAmounts({ asOf: d.day, nationalOperationsCents: nationalCents, otherMemberStatesOperationsCents: otherMemberStatesCents })
+    if (law.applicable) return { day: d.day, totalCents: law.frenchCeilingAmountCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
+    // 2025 and 2026: the turnover realised in France of CGI art. 293 D, I (franchiseTurnover293D). The books do not
+    // split the five categories of I, B, which all count alike, so the national operations go in as one amount; the
+    // disposals of capital goods (775) are not in class 70
+    const cgi = franchiseTurnover293D({ asOf: d.day, operations: { taxableCents: nationalCents }, otherMemberStatesCents })
+    return { day: d.day, totalCents: cgi.applicable ? cgi.franceCents : nationalCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
   })
 }
 
@@ -154,7 +161,11 @@ export interface RevenueTreatment {
   vatTreatment: string | null
 }
 
-// LAW-MISSING: which class 70 accounts are services for the services ceiling (CGI art. 293 B, I, 2°; CIBS L233-9 from 2027): incomeStatementPlacement puts 701 to 706 on the same poste "Production vendue" (PCG art. 821-2) without splitting goods from services; franchiseReferenceAmounts (CIBS L233-14) has no services amount
+// Not in the texts: which class 70 accounts are services for the services ceiling. CGI art. 293 B, I, 2° (CIBS L233-9
+// from 2027) names "prestations de services" and no account; PCG art. 821-2 (incomeStatementPlacement) puts 701 to 706 on
+// one poste "Production vendue"; franchiseTurnover293D and franchiseReferenceAmounts (CIBS L233-14) compose the turnover
+// without a services amount. 704 to 706 by their titles in the list of PCG art. 1121-1 (travaux, études, prestations de
+// services) is Kledg's reading
 /** Services in the sense of the services ceiling: 704, 705 and 706. */
 const isServicesAccount = (code: string) => code.startsWith('704') || code.startsWith('705') || code.startsWith('706')
 
@@ -228,26 +239,26 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   // The previous-year ceiling is the one in force on 1 January of the current year (it decides the franchise of that year)
   const ceilingsPrevious = franchiseCeilingsOn(input.activity, `${year}-01-01`) ?? ceilingsNow
   if (!ceilingsNow || !ceilingsPrevious) return null
-  // Whether a ceiling is passed: franchiseEligibility decides (CGI 293 B, I and II; CIBS L233-3), read on `day`
+  // Whether a ceiling is passed: franchiseEligibility decides (CGI 293 B, I and II; CIBS L233-3), read on `day`, with the
+  // ceilings adjusted in the year the activity started and the year after (CGI art. 293 D, III; CIBS art. L233-13)
+  const activityStart = input.activityStart && Number(input.activityStart.slice(0, 4)) >= year - 1 ? input.activityStart : undefined
   const lawOn = (day: string, previousYear: { totalCents: number; servicesCents: number }, currentYear: { totalCents: number; servicesCents: number }) => {
     const law = franchiseEligibility({
       asOf: day,
       activity: input.activity,
       previousYear: turnoverOf(input.activity, previousYear.totalCents, previousYear.servicesCents),
       currentYear: turnoverOf(input.activity, currentYear.totalCents, currentYear.servicesCents),
+      ...(activityStart ? { activityStart } : {}),
     })
     return law.applicable ? law : null
   }
-  // LAW-MISSING: the comparison with a ceiling prorated for the year the activity started (CGI art. 293 D, III; CIBS art.
-  // L233-13): franchiseEligibility takes no start of activity, so a prorated year is compared here
-  const proratedYear = (y: number) => !!input.activityStart && Number(input.activityStart.slice(0, 4)) === y
 
   const previous: CeilingStatus[] = (['total', 'services'] as const).map((kind) => {
     const ceilingCents = proratedCeiling(ceilingsPrevious[kind].previousCents, year - 1, input.activityStart)
     const turnoverCents = kind === 'total' ? input.previousYear.totalCents : input.previousYear.servicesCents
     return { kind, ceilingCents, turnoverCents, exceeded: turnoverCents > ceilingCents }
   })
-  const previousLaw = proratedYear(year - 1) ? null : lawOn(`${year}-01-01`, input.previousYear, ZERO_TURNOVER)
+  const previousLaw = lawOn(`${year}-01-01`, input.previousYear, ZERO_TURNOVER)
   const previousExceeded = previousLaw ? previousLaw.exceededPreviousYear : previous.some((c) => c.exceeded)
 
   // Current year: the first day the running total passes a ceiling ("à compter de la date du dépassement")
@@ -261,7 +272,7 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
     total += d.totalCents
     services += d.servicesCents
     if (crossedOn !== null) continue
-    const law = proratedYear(year) ? null : lawOn(d.day, ZERO_TURNOVER, { totalCents: total, servicesCents: services })
+    const law = lawOn(d.day, ZERO_TURNOVER, { totalCents: total, servicesCents: services })
     if (law ? law.exceededCurrentYear : total > ceilingTotal || services > ceilingServices) crossedOn = d.day
   }
   const current: CeilingStatus[] = [

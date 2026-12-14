@@ -218,6 +218,7 @@ model Company {
   simpleModeEntries          SimpleModeEntry[]
   vatReturnFilings           VatReturnFiling[]
   vatReturnAdjustments       VatReturnAdjustment[]
+  vatInstalmentBases         VatInstalmentBasis[]
   corporateTaxReturns        CorporateTaxReturn[]
   companyVehicles            CompanyVehicle[]
   remunerationScenarios      RemunerationScenario[]
@@ -2351,10 +2352,11 @@ model ExpenseClaimant {
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 
-  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  person  Person?         @relation(fields: [personId], references: [id], onDelete: SetNull)
-  user    User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
-  reports ExpenseReport[]
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person   Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
+  user     User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reports  ExpenseReport[]
+  vehicles CompanyVehicle[]
 
   @@unique([companyId, auxiliaryAccountNumber])
   @@unique([companyId, userId])
@@ -3009,24 +3011,26 @@ model SimpleModeEntry {
 /// (CA3 line 22, CA12 line 24) against the credit declared. Kledg never
 /// files a return itself.
 model VatReturnFiling {
-  id           String   @id @default(cuid())
-  companyId    String
+  id             String   @id @default(cuid())
+  companyId      String
   /// CA3 or CA12.
-  form         String
+  form           String
   /// yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), as the deadline calendar keys them; exercice-<end> or periode-<start>-<end> for the CA12 of a shifted exercice (CIBS art. D162-2).
-  periodKey    String
-  periodStart  DateTime
-  periodEnd    DateTime
-  filedOn      DateTime
+  periodKey      String
+  periodStart    DateTime
+  periodEnd      DateTime
+  filedOn        DateTime
   /// Amount paid with the return (CA3 line 28, CA12 line 33), 0 for a credit.
-  amountDue    Decimal  @db.Decimal(15, 2)
+  amountDue      Decimal  @db.Decimal(15, 2)
   /// Credit carried forward (CA3 line 27, CA12 line 51), 0 when VAT is due.
-  creditAmount Decimal  @db.Decimal(15, 2)
+  creditAmount   Decimal  @db.Decimal(15, 2)
   /// Refund of the credit requested with the return (CA3 line 26, form 3519; CA12 line 50, cadre VII), whole euros, 0 when none: booked on 44583.
-  refundAmount Decimal  @default(0) @db.Decimal(15, 2)
-  createdById  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  refundAmount   Decimal  @default(0) @db.Decimal(15, 2)
+  /// CA12 of a calendar exercice: line 57 (base of the next year's instalments, CGI art. 287, 3) as Kledg computed it when the filing was recorded, whole euros; null for a CA3 or a filing recorded before.
+  instalmentBase Decimal? @db.Decimal(15, 2)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -3069,6 +3073,37 @@ model VatReturnAdjustment {
   @@unique([companyId, periodKey])
   @@index([companyId])
   @@map("vat_return_adjustments")
+}
+
+/// The VAT instalments of the régime simplifié of one calendar year
+/// (docs/declarations-tva.md, lib/vat-returns/instalments.service.ts): what
+/// the user types once and the books do not hold. The tax of the previous
+/// exercice (line 57 of its CA12) when that CA12 is not in Kledg; the credit
+/// of line 52 of that CA12 set against the instalments (form 3516, line 02 of
+/// the 3514); and an instalment the company reduces or suspends (CGI art.
+/// 287, 3), with its 5 % surcharge warning.
+model VatInstalmentBasis {
+  id                  String   @id @default(cuid())
+  companyId           String
+  /// Calendar year of the instalments (July and December).
+  year                Int
+  /// Line 57 of the CA12 of the previous exercice, typed; null: from the books.
+  previousVat         Decimal? @db.Decimal(15, 2)
+  /// Line 52 of that CA12: credit set against the instalments of the year.
+  creditOnInstalments Decimal? @db.Decimal(15, 2)
+  /// Instalment of July and of December the company pays instead of the one due (reduction or suspension); null: the one due.
+  julyAmount          Decimal? @db.Decimal(15, 2)
+  decemberAmount      Decimal? @db.Decimal(15, 2)
+  updatedById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  /// One row per year of a company.
+  @@unique([companyId, year])
+  @@index([companyId])
+  @@map("vat_instalment_bases")
 }
 
 /// The impôt sur les sociétés of a fiscal year (docs/impot-societes.md):
@@ -3150,19 +3185,25 @@ model CompanyVehicle {
   usedTo                DateTime? @db.Date
   /// Purchase price, taxes included (the base of the depreciation cap); null when not known (a leased vehicle).
   purchasePrice         Decimal?  @db.Decimal(15, 2)
-  /// owned or leased (crédit-bail, location).
+  /// owned, leased (crédit-bail, location) or reimbursed: a car of a director or an employee whose costs the company bears by mileage allowances (CIBS art. L. 421-95, 2°).
   holding               String
   /// The asset of the register whose depreciation is capped (an owned vehicle).
   fixedAssetId          String?
+  /// reimbursed: the claimant of the expense reports whose mileage allowances (cars) give the kilometres of each year (CIBS art. L. 421-110).
+  claimantId            String?
+  /// reimbursed: kilometres reimbursed in France typed by year ({"2026": 18000}), when the allowances are not in Kledg; they win over the expense reports.
+  reimbursedKm          Json      @default("{}")
   createdById           String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  fixedAsset FixedAsset? @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fixedAsset FixedAsset?      @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
+  claimant   ExpenseClaimant? @relation(fields: [claimantId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
   @@index([fixedAssetId])
+  @@index([claimantId])
   @@map("company_vehicles")
 }
 
