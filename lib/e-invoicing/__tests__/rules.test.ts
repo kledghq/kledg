@@ -1,18 +1,18 @@
 /**
- * Pure rules of the e-invoicing reform: category (provisional values of
- * law-missing.ts) and calendar (eInvoicingCalendar of @kledg/law, décret
- * 2022-1299 art. 3, through law-missing.ts), channel of a
+ * Pure rules of the e-invoicing reform: category, reference year and
+ * calendar (eInvoicingCategory, eInvoicingReferenceFiscalYear and
+ * eInvoicingCalendar of @kledg/law, through law-missing.ts), channel of a
  * sale, e-reporting periods (CGI ann. II art. 242 nonies O and P), the
  * aggregation of the e-reporting data, the receipts of services (290 A),
  * the statuses and the readiness checks, the deadlines.
  */
 
 import { describe, expect, it } from 'vitest'
-import { billingFrameworkCode, eInvoicingCalendar, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, LIFECYCLE_STATUSES, reformMentions, transactionCategories } from '../law-missing'
+import { billingFrameworkCode, eInvoiceDataOn, eInvoiceFormats, eInvoicingCalendar, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, LIFECYCLE_STATUSES, referenceFiscalYear, reformMentions, transactionCategories } from '../law-missing'
 import { customerKind, invoiceChannel } from '../scope'
 import { buildEReport, eReportCsv, periodOf, periodsBetween, reportingRegime, type ReportableInvoice } from '../e-reporting'
 import { derivedReceipts, statusRefusal } from '../lifecycle'
-import { readiness, type ReadinessFacts } from '../readiness'
+import { pickReferenceYear, readiness, type ReadinessFacts } from '../readiness'
 import { parseEInvoicingSettings } from '../settings'
 import { computeDeadlines, type DeadlineInput } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
@@ -20,18 +20,32 @@ import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
 const M = 100_000_000 // 1 M€ in cents
 
 describe('category and calendar', () => {
-  it('classes a company by headcount and turnover or balance sheet, an unknown headcount as exceeding', () => {
-    expect(eInvoicingCategory({ employees: 3, revenueCents: 1 * M, totalAssetsCents: 5 * M }).category).toBe('micro')
-    expect(eInvoicingCategory({ employees: 3, revenueCents: 3 * M, totalAssetsCents: 3 * M }).category).toBe('pme')
-    expect(eInvoicingCategory({ employees: 300, revenueCents: 3 * M, totalAssetsCents: 3 * M }).category).toBe('eti')
-    expect(eInvoicingCategory({ employees: 6000, revenueCents: 3 * M, totalAssetsCents: 3 * M }).category).toBe('ge')
-    expect(eInvoicingCategory({ employees: 200, revenueCents: 60 * M, totalAssetsCents: 44 * M }).category).toBe('eti')
-    expect(eInvoicingCategory({ employees: null, revenueCents: 0, totalAssetsCents: 0 }).category).toBe('ge')
+  it('classes a company by headcount and turnover or balance sheet (eInvoicingCategory), an unknown headcount as exceeding', () => {
+    const asOf = '2024-12-31'
+    expect(eInvoicingCategory({ employees: 3, revenueCents: 1 * M, totalAssetsCents: 5 * M }, asOf).category).toBe('micro')
+    expect(eInvoicingCategory({ employees: 3, revenueCents: 3 * M, totalAssetsCents: 3 * M }, asOf).category).toBe('pme')
+    expect(eInvoicingCategory({ employees: 300, revenueCents: 3 * M, totalAssetsCents: 3 * M }, asOf).category).toBe('eti')
+    expect(eInvoicingCategory({ employees: 6000, revenueCents: 3 * M, totalAssetsCents: 3 * M }, asOf).category).toBe('ge')
+    expect(eInvoicingCategory({ employees: 200, revenueCents: 60 * M, totalAssetsCents: 44 * M }, asOf).category).toBe('eti')
+    expect(eInvoicingCategory({ employees: 3, revenueCents: 1 * M, totalAssetsCents: 5 * M }, asOf).sources.map((s) => s.label)).toContain('Décret n° 2008-1354 du 18 décembre 2008, art. 3')
+    // Kledg's prudent reading, not the text's
+    expect(eInvoicingCategory({ employees: null, revenueCents: 0, totalAssetsCents: 0 }, asOf).category).toBe('ge')
+  })
+
+  it('takes the last fiscal year closed before 1 January 2025, else the first closed from it (eInvoicingReferenceFiscalYear)', () => {
+    expect(referenceFiscalYear({ asOf: '2026-12-14', closingDates: ['2023-12-31', '2024-12-31', '2025-12-31'] })).toMatchObject({ assessedOn: '2025-01-01', referenceClosing: '2024-12-31' })
+    expect(referenceFiscalYear({ asOf: '2026-12-14', closingDates: ['2025-06-30', '2026-06-30'] }).referenceClosing).toBe('2025-06-30')
+    expect(referenceFiscalYear({ asOf: '2026-12-14', closingDates: [] }).referenceClosing).toBeNull()
+    const years = [{ id: 'a', endDate: new Date('2024-12-31T00:00:00Z') }, { id: 'b', endDate: new Date('2025-12-31T00:00:00Z') }, { id: 'c', endDate: new Date('2026-12-31T00:00:00Z') }]
+    expect(pickReferenceYear(years, '2026-12-14')?.id).toBe('a')
+    expect(pickReferenceYear(years.slice(1), '2026-12-14')?.id).toBe('b')
+    expect(pickReferenceYear(years.slice(2), '2026-12-14')).toBeNull()
   })
 
   it('gives reception to all on 1 September 2026, issuance to GE and ETI then, to PME and micro a year later', () => {
     const asOf = '2026-12-14'
-    expect(eInvoicingCalendar({ asOf, category: 'micro' })).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2027-09-01', eReportingFrom: '2027-09-01' })
+    expect(eInvoicingCalendar({ asOf, category: 'micro' })).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2027-09-01', eReportingFrom: '2027-09-01', receptionApplies: true, issuanceApplies: false, eReportingApplies: false })
+    expect(eInvoicingCalendar({ asOf, category: 'micro' }).sources.map((s) => s.label)).toContain('Loi n° 2022-1157 du 16 août 2022, art. 26, III')
     expect(eInvoicingCalendar({ asOf, category: 'eti' }).issuanceFrom).toBe('2026-09-01')
     expect(eInvoicingCalendar({ asOf, category: 'ge' }).eReportingFrom).toBe('2026-09-01')
     expect(eInvoicingCalendar({ asOf, category: 'pme', singleTaxableMember: true }).issuanceFrom).toBe('2026-09-01')
@@ -50,12 +64,40 @@ describe('category and calendar', () => {
     expect(simple).toMatchObject({ required: false, operationCategory: 'services' })
     expect(simple?.mentions.map((m) => m.id)).toEqual(['customerSiren', 'operationCategory'])
     expect(reformMentions({ issueDate: '2020-01-01', category: 'micro', goods: false, services: true })).toBeNull()
-    expect(billingFrameworkCode({ goods: true, services: false, deposit: false })).toBe('B1')
-    expect(billingFrameworkCode({ goods: false, services: true, deposit: true })).toBe('S4')
-    expect(billingFrameworkCode({ goods: true, services: true, deposit: false })).toBe('M1')
-    const mandatory = lifecycleStatuses().statuses.filter((s) => s.mandatory).map((s) => s.status)
-    expect(mandatory).toEqual(expect.arrayContaining(['deposee', 'rejetee', 'refusee', 'encaissee']))
+    const issueDate = '2027-09-15'
+    expect(billingFrameworkCode({ issueDate, goods: true, services: false, deposit: false })).toBe('B1')
+    expect(billingFrameworkCode({ issueDate, goods: false, services: true, deposit: true })).toBe('S4')
+    expect(billingFrameworkCode({ issueDate, goods: true, services: true, deposit: false })).toBe('M1')
+    expect(billingFrameworkCode({ issueDate, goods: false, services: false, deposit: false })).toBe('S1')
+    // Before CGI ann. IV art. 41 septies D: the same reading
+    expect(billingFrameworkCode({ issueDate: '2021-03-01', goods: true, services: true, deposit: false })).toBe('M1')
+    // 41 septies G: encaissée only for services whose VAT is due on receipt (CGI art. 290 A)
+    const mandatory = (cashBasisServices: boolean) => lifecycleStatuses({ asOf: '2027-09-15', cashBasisServices }).statuses.filter((s) => s.mandatory).map((s) => s.status)
+    expect(mandatory(true)).toEqual(['deposee', 'refusee', 'encaissee', 'rejetee'])
+    expect(mandatory(false)).toEqual(['deposee', 'refusee', 'rejetee'])
+    expect(lifecycleStatuses({ asOf: '2022-01-01', cashBasisServices: true }).statuses.some((s) => s.mandatory)).toBe(false)
+    expect(lifecycleStatuses({ asOf: '2027-09-15', cashBasisServices: true }).statuses.find((s) => s.status === 'refusee')).toMatchObject({ code: 210, setBy: 'buyer' })
     expect(LIFECYCLE_STATUSES).toHaveLength(14)
+  })
+
+  it('lists the formats of 41 septies C on the day with those Kledg writes, and the data of 41 septies D', () => {
+    expect(eInvoiceFormats({ asOf: '2026-01-15' }).formats.map((f) => [f.id, f.writtenByKledg])).toEqual([
+      ['cii', true],
+      ['ubl', true],
+      ['mixed-cii16b-pdfa3', true],
+    ])
+    expect(eInvoiceFormats({ asOf: '2027-09-15' }).formats.map((f) => [f.id, f.writtenByKledg])).toEqual([
+      ['cii-en16931', true],
+      ['cii-extended-ctc-fr', false],
+      ['ubl-en16931', true],
+      ['ubl-extended-ctc-fr', false],
+      ['mixed-cii-pdfa3', true],
+    ])
+    expect(eInvoiceFormats({ asOf: '2020-01-01' }).formats).toEqual([])
+    const data = eInvoiceDataOn('2026-12-14')
+    expect(data).toMatchObject({ baseDataFrom: '2026-09-01', additionalDataFrom: '2027-09-01' })
+    expect(data?.base.map((d) => d.id)).toEqual(expect.arrayContaining(['sellerSiren', 'buyerSiren', 'operationCategory', 'debitsOption']))
+    expect(data?.additional.map((d) => d.id)).toContain('deliveryAddress')
   })
 })
 
@@ -73,11 +115,16 @@ describe('channel of a sale', () => {
 })
 
 describe('e-reporting periods', () => {
-  it('cuts decades, months and bimesters, each due its delay after its end', () => {
-    expect(periodOf('2027-02-25', 'decade', 10)).toEqual({ start: '2027-02-21', end: '2027-02-28', dueOn: '2027-03-10' })
-    expect(periodOf('2028-02-05', 'month', 30)).toEqual({ start: '2028-02-01', end: '2028-02-29', dueOn: '2028-03-30' })
-    expect(periodOf('2027-04-15', 'bimester', 30)).toEqual({ start: '2027-03-01', end: '2027-04-30', dueOn: '2027-05-30' })
-    expect(periodsBetween('2027-09-05', '2027-10-02', 'decade', 10).map((p) => p.start)).toEqual(['2027-09-01', '2027-09-11', '2027-09-21', '2027-10-01'])
+  it('cuts decades, months and bimesters, with the transmission days of 41 septies M and P', () => {
+    // Réel normal mensuel: decades within the ten days after the period
+    expect(periodOf('2027-02-25', 'normal-monthly', 'transactions')).toEqual({ start: '2027-02-21', end: '2027-02-28', earliest: '2027-03-01', dueOn: '2027-03-10', opensLater: false })
+    expect(periodOf('2027-02-25', 'normal-monthly', 'payments')).toMatchObject({ start: '2027-02-01', end: '2027-02-28', dueOn: '2027-03-10' })
+    // Régime simplifié: between the 25th and the 30th of the next month, February's last day for January
+    expect(periodOf('2028-02-05', 'simplified', 'transactions')).toEqual({ start: '2028-02-01', end: '2028-02-29', earliest: '2028-03-25', dueOn: '2028-03-30', opensLater: true })
+    expect(periodOf('2027-01-15', 'simplified', 'transactions')).toMatchObject({ earliest: '2027-02-25', dueOn: '2027-02-28' })
+    // Franchise: calendar bimesters
+    expect(periodOf('2027-04-15', 'franchise', 'payments')).toMatchObject({ start: '2027-03-01', end: '2027-04-30', earliest: '2027-05-25', dueOn: '2027-05-30' })
+    expect(periodsBetween('2027-09-05', '2027-10-02', 'normal-monthly', 'transactions').map((p) => p.start)).toEqual(['2027-09-01', '2027-09-11', '2027-09-21', '2027-10-01'])
   })
 
   it('derives the regime from the VAT regime and the CA3 frequency', () => {
@@ -86,8 +133,8 @@ describe('e-reporting periods', () => {
     expect(reportingRegime({ vatRegime: 'simplified', quarterlyCa3: false })).toBe('simplified')
     expect(reportingRegime({ vatRegime: 'franchise', quarterlyCa3: false })).toBe('franchise')
     const asOf = '2027-09-01'
-    expect(eReportingSchedule({ asOf, regime: 'franchise' })).toMatchObject({ transactions: 'bimester', payments: 'bimester', dueDaysAfterPeriod: { transactions: 30, payments: 30 } })
-    expect(eReportingSchedule({ asOf, regime: 'normal-monthly' })).toMatchObject({ transactions: 'decade', payments: 'month', dueDaysAfterPeriod: { transactions: 10, payments: 10 } })
+    expect(eReportingSchedule({ asOf, regime: 'franchise' })).toMatchObject({ transactions: 'bimester', payments: 'bimester' })
+    expect(eReportingSchedule({ asOf, regime: 'normal-monthly' })).toMatchObject({ transactions: 'decade', payments: 'month' })
     expect(eReportingSchedule({ asOf, regime: 'normal-quarterly' })).toMatchObject({ transactions: 'month', payments: 'month' })
     expect(eReportingSchedule({ asOf, regime: 'simplified' })).toMatchObject({ transactions: 'month', payments: 'month' })
     // 242 nonies O and P in force from 2026-07-29

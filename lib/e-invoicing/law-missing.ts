@@ -1,38 +1,47 @@
 /**
- * The e-invoicing reform: what @kledg/law gives is called here, what it
- * does not give yet is isolated here, behind a function shaped like the law
- * function expected from kledghq/law, with a LAW-MISSING note naming what is
- * missing and its source: swapping a provisional value for the law is a
- * change of this file only. Pure and client-safe.
+ * The e-invoicing reform: what @kledg/law gives is called here, what no
+ * text gives is isolated here with a note naming where it comes from.
+ * Pure and client-safe.
  *
- * From @kledg/law (0.19.0): the issuance and e-reporting days
- * (eInvoicingCalendar, décret n° 2022-1299, art. 3), the mentions of the
- * reform (reformMentions, CGI ann. II art. 242 nonies A, I), the categories
- * and data of the transactions (eReportingTransactionData, 242 nonies M)
- * and the periodicity of the transmissions (eReportingSchedule, 242 nonies O
- * and P). Still provisional: the day of reception, the size category, the
- * business terms and codes, the formats, the statuses and the due days.
+ * From @kledg/law (0.24.0): the size category (eInvoicingCategory, décret
+ * n° 2008-1354, art. 3) and its reference fiscal year
+ * (eInvoicingReferenceFiscalYear, loi n° 2022-1157, art. 26, III, A), the
+ * days of reception, issuance and e-reporting (eInvoicingCalendar, loi
+ * n° 2022-1157, art. 26, III and décret n° 2022-1299, art. 3), the mentions
+ * of the reform (reformMentions, CGI ann. II art. 242 nonies A, I), the
+ * operation category and the data of an e-invoice (eInvoiceOperationCategory
+ * and eInvoiceData, CGI ann. IV art. 41 septies D), its formats
+ * (eInvoiceFormats, 41 septies C) and its statuses (eInvoiceStatuses, 41
+ * septies G), the categories and data of the transactions
+ * (eReportingTransactionData, 242 nonies M), the periodicity of the
+ * transmissions (eReportingSchedule, 242 nonies O and P) and their due days
+ * (eReportingDueDates, CGI ann. IV art. 41 septies M and P).
  *
- * Texts read (local LEGI extract of DILA, consolidated on 2026-12-13):
- * - CGI art. 289 bis (LEGIARTI000053546660), 290 (LEGIARTI000053546668), 290 A
- *   (LEGIARTI000053546674), 290 B (LEGIARTI000053546682), as amended by loi
- *   n° 2023-1322, art. 91 and loi n° 2025-127;
- * - CGI ann. II art. 242 nonies A (LEGIARTI000050811276), 242 nonies E, J, M,
- *   O and P (décret n° 2022-1299 as modified by décret n° 2026-677);
- * - décret n° 2022-1299, art. 3 (LEGIARTI000049330329, version of décret
- *   n° 2024-266): the dates.
- * Not held locally (titles only): loi n° 2022-1157, art. 26 (the size
- * categories and the duty to receive), décret n° 2008-1354, art. 3 (their
- * thresholds), the arrêtés of 7 October 2022 and 27 July 2026 (formats,
- * statuses, due days of the transmissions). Their values below are
- * provisional and say so.
+ * Local, because no text holds them (CGI ann. IV art. 41 septies C, H and J
+ * send to the EN 16931 standard and the DGFiP's external specifications):
+ * the business terms of the mentions (BT-47, BG-15, BT-23, BT-8), the BT-23
+ * codes B1 / S1 / M1 and B4 / S4 / M4, the specification identifier
+ * urn:cen.eu:en16931:2017, the optional statuses and the codes 200 to 213,
+ * the transaction category codes TLB1, TPS1, TNT1, TMA1. Still LAW-MISSING:
+ * the wordings of the late payment rate and of the early payment discount,
+ * and the exemption mentions of the intra-Community supply, the export and
+ * the service located abroad.
  */
 
 import {
+  eInvoiceData as lawEInvoiceData,
+  eInvoiceFormats as lawEInvoiceFormats,
+  eInvoiceOperationCategory,
+  eInvoiceStatuses,
   eInvoicingCalendar as lawEInvoicingCalendar,
+  eInvoicingCategory as lawEInvoicingCategory,
+  eInvoicingReferenceFiscalYear,
+  eReportingDueDates,
   eReportingSchedule as lawEReportingSchedule,
   eReportingTransactionData,
   reformMentions as lawReformMentions,
+  type EInvoiceFormat,
+  type EInvoiceOperationCode,
   type EInvoicingCategory,
   type EReportingRegime,
   type EReportingTransactionCategory,
@@ -42,7 +51,7 @@ import {
   type ReportingFrequency,
 } from '@kledg/law'
 
-export type { EInvoicingCategory, EReportingTransactionCategory, LawSource, ReformMentionId, ReportingFrequency }
+export type { EInvoiceFormat, EInvoiceOperationCode, EInvoicingCategory, EReportingTransactionCategory, LawSource, ReformMentionId, ReportingFrequency }
 
 const ARTICLE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const JORF = 'https://www.legifrance.gouv.fr/jorf/id/'
@@ -63,8 +72,6 @@ export const SOURCES = {
   decree2022Dates: article('Décret n° 2022-1299 du 7 octobre 2022, art. 3', 'LEGIARTI000049330329'),
   law2022Categories: jorf('Loi n° 2022-1157 du 16 août 2022, art. 26', 'JORFTEXT000046186661'),
   decree2008Thresholds: jorf('Décret n° 2008-1354 du 18 décembre 2008, art. 3', 'JORFTEXT000019961059'),
-  order2022: jorf('Arrêté du 7 octobre 2022 relatif à la généralisation de la facturation électronique', 'JORFTEXT000046383471'),
-  order2026: jorf('Arrêté du 27 juillet 2026 relatif à la généralisation de la facturation électronique', 'JORFTEXT000054499535'),
 } as const satisfies Record<string, LawSource>
 
 // ------------------------------------------------------------ size category
@@ -88,47 +95,35 @@ export interface CategoryFigures {
 }
 
 /**
- * Category of a company for the dates of the reform (décret n° 2022-1299,
- * art. 3, which refers to loi n° 2022-1157, art. 26, III, A, which refers to
- * loi n° 2008-776, art. 51 and its décret n° 2008-1354, art. 3):
- * - micro: fewer than 10 persons, and a turnover or a balance sheet total of
- *   2 M€ at most;
- * - PME: not micro, fewer than 250 persons, and a turnover of 50 M€ at most
- *   or a balance sheet total of 43 M€ at most;
- * - ETI: not PME, fewer than 5 000 persons, and a turnover of 1 500 M€ at
- *   most or a balance sheet total of 2 000 M€ at most;
- * - GE: the others.
- * The category is assessed on the last fiscal year closed before
- * 1 January 2025 or, failing one, on the first fiscal year closed from that
- * day (referenceFiscalYearRule). A company member of an assujetti unique
- * (CGI art. 256 C) issues from the first date whatever its category.
- * Kledg does not see a group: the figures are the company's alone, the
- * décret 2008-1354 adds those of linked companies (art. 3 and 6), so a
- * subsidiary of a group should choose its category itself.
+ * Category of a company for the dates of the reform, from eInvoicingCategory
+ * of @kledg/law (décret n° 2008-1354, art. 3, for loi n° 2008-776, art. 51,
+ * referred to by loi n° 2022-1157, art. 26, III, A), on the figures of the
+ * reference fiscal year closed on `asOf`. Kledg does not see a group: the
+ * figures are the company's alone, the décret adds those of linked
+ * companies (art. 3 and 6), so a subsidiary of a group chooses its category
+ * itself. An unknown headcount is Kledg's own prudent reading, not the
+ * text's: the company is counted as a GE (the nearest dates), and the page
+ * asks for the headcount.
  */
-// LAW-MISSING: categories of loi 2008-776 art. 51 and their thresholds (décret 2008-1354 art. 3, referred to by loi 2022-1157 art. 26, III, A and décret 2022-1299 art. 3; expected from kledghq/law as "e-invoicing size category"): provisional 10 / 250 / 5 000 persons, 2 M€ / 50 M€ or 43 M€ / 1 500 M€ or 2 000 M€
-export function eInvoicingCategory(figures: CategoryFigures): { category: EInvoicingCategory; thresholds: Record<'micro' | 'pme' | 'eti', { employeesBelow: number; revenueCents: number; totalAssetsCents: number }>; sources: LawSource[] } {
-  const thresholds = {
-    micro: { employeesBelow: 10, revenueCents: 200_000_000, totalAssetsCents: 200_000_000 },
-    pme: { employeesBelow: 250, revenueCents: 5_000_000_000, totalAssetsCents: 4_300_000_000 },
-    eti: { employeesBelow: 5_000, revenueCents: 150_000_000_000, totalAssetsCents: 200_000_000_000 },
-  }
-  // Unknown headcount: counted as exceeding every threshold (the prudent reading, as companySize does)
-  const below = (limit: number) => figures.employees !== null && figures.employees < limit
-  const within = (t: { employeesBelow: number; revenueCents: number; totalAssetsCents: number }) =>
-    below(t.employeesBelow) && (figures.revenueCents <= t.revenueCents || figures.totalAssetsCents <= t.totalAssetsCents)
-  const category: EInvoicingCategory = within(thresholds.micro) ? 'micro' : within(thresholds.pme) ? 'pme' : within(thresholds.eti) ? 'eti' : 'ge'
-  return { category, thresholds, sources: [SOURCES.decree2022Dates, SOURCES.law2022Categories, SOURCES.decree2008Thresholds] }
+export function eInvoicingCategory(figures: CategoryFigures, asOf: string): { category: EInvoicingCategory; sources: LawSource[] } {
+  if (figures.employees === null) return { category: 'ge', sources: [SOURCES.decree2008Thresholds] }
+  const law = lawEInvoicingCategory({ asOf, employees: figures.employees, revenueCents: figures.revenueCents, totalAssetsCents: figures.totalAssetsCents })
+  if (!law.applicable) throw new RangeError(`No version of décret n° 2008-1354, art. 3 on ${asOf}`)
+  return { category: law.category, sources: law.sources }
 }
 
 /**
- * The fiscal year the category is assessed on (loi n° 2022-1157, art. 26,
- * III, A): the last one closed before `before`, else the first one closed
- * on or after it.
+ * The reference fiscal year of the category, from
+ * eInvoicingReferenceFiscalYear of @kledg/law (loi n° 2022-1157, art. 26,
+ * III, A): assessed on 1 January 2025, on the last fiscal year closed before
+ * that day, else the first one closed from it. `closingDates` are the last
+ * days of the fiscal years ended on `asOf`; `referenceClosing` is null while
+ * none qualifies.
  */
-// LAW-MISSING: reference fiscal year of the category (loi 2022-1157 art. 26, III, A, as amended by loi 2023-1322 art. 91): provisional, the last fiscal year closed before 2025-01-01, else the first closed from that day
-export function referenceFiscalYearRule(): { closedBefore: string; sources: LawSource[] } {
-  return { closedBefore: '2025-01-01', sources: [SOURCES.law2022Categories] }
+export function referenceFiscalYear(input: { asOf: string; closingDates: string[] }): { assessedOn: string; referenceClosing: string | null; sources: LawSource[] } {
+  const law = eInvoicingReferenceFiscalYear(input)
+  if (!law.applicable) throw new RangeError(`No version of loi n° 2022-1157, art. 26, III on ${input.asOf}`)
+  return { assessedOn: law.assessedOn, referenceClosing: law.referenceClosing, sources: law.sources }
 }
 
 // ------------------------------------------------------------ calendar
@@ -140,32 +135,32 @@ export interface EInvoicingCalendar {
   issuanceFrom: string
   /** The company transmits its transaction data (CGI art. 290) and payment data (art. 290 A) from this day. */
   eReportingFrom: string
+  /** On `asOf`, each obligation is in force for the company. */
+  receptionApplies: boolean
+  issuanceApplies: boolean
+  eReportingApplies: boolean
   sources: LawSource[]
 }
 
 /**
- * The day every company subject to VAT established in France must be able
- * to receive e-invoices: the law package leaves it out, its text (loi
- * n° 2022-1157, art. 26) is not held.
- */
-// LAW-MISSING: day of the duty to receive e-invoices (loi 2022-1157 art. 26, as amended by loi 2023-1322 art. 91; expected from kledghq/law in eInvoicingCalendar): provisional 2026-09-01
-export const RECEPTION_FROM = '2026-09-01'
-
-/**
- * The dates of the reform for a company: issuance and e-reporting from
- * eInvoicingCalendar of @kledg/law (décret n° 2022-1299, art. 3, in its
- * version of décret n° 2024-266: 1 September 2026 for a GE, an ETI or a
- * member of an assujetti unique, 1 September 2027 for a micro company or a
- * PME), reception from RECEPTION_FROM.
+ * The dates of the reform for a company, from eInvoicingCalendar of
+ * @kledg/law: reception on 1 September 2026 for every company (loi
+ * n° 2022-1157, art. 26, III, A), issuance and e-reporting on 1 September
+ * 2026 for a GE, an ETI or a member of an assujetti unique, 1 September
+ * 2027 for a micro company or a PME (décret n° 2022-1299, art. 3, in its
+ * version of décret n° 2024-266).
  */
 export function eInvoicingCalendar(input: { asOf: string; category: EInvoicingCategory; singleTaxableMember?: boolean }): EInvoicingCalendar {
   const law = lawEInvoicingCalendar({ asOf: input.asOf, category: input.category, singleTaxableMember: input.singleTaxableMember ?? false })
   if (!law.applicable) throw new RangeError(`No version of décret n° 2022-1299, art. 3 on ${input.asOf}`)
   return {
-    receptionFrom: RECEPTION_FROM,
+    receptionFrom: law.receptionFrom,
     issuanceFrom: law.issuanceFrom,
     eReportingFrom: law.eReportingFrom,
-    sources: [...law.sources, SOURCES.cgi290, SOURCES.cgi290A, SOURCES.law2022Categories],
+    receptionApplies: law.receptionApplies,
+    issuanceApplies: law.issuanceApplies,
+    eReportingApplies: law.eReportingApplies,
+    sources: [...law.sources, SOURCES.cgi290, SOURCES.cgi290A],
   }
 }
 
@@ -183,12 +178,11 @@ export interface ReformMention {
 }
 
 /**
- * Where the mentions go in the e-invoice: set by the arrêté of the formats
- * (not held locally); provisionally the external specifications of the
- * DGFiP (BT-47 scheme 0002, BG-15, BT-23 "cadre de facturation" B1 / S1 /
- * M1, BT-8 and a note).
+ * Where the mentions go in the e-invoice: the business terms of EN 16931
+ * and the DGFiP's external specifications (BT-47 scheme 0002, BG-15, BT-23
+ * "cadre de facturation", BT-8 and a note). No text holds them: CGI ann. IV
+ * art. 41 septies C and H send to the standard and the specifications.
  */
-// LAW-MISSING: business terms of the mentions of the reform (arrêté of 7 October 2022 for the formats; not in reformMentions of @kledg/law): provisional BT-47, BG-15, BT-23, BT-8 and note BT-22
 export const MENTION_BUSINESS_TERMS: Record<ReformMentionId, string> = {
   customerSiren: 'BT-47 (schéma 0002)',
   deliveryAddress: 'BG-15 (BT-75 à BT-80)',
@@ -221,20 +215,47 @@ export function reformMentions(input: ReformMentionsInput): { required: boolean;
     issuanceFrom: law.issuanceFrom,
     operationCategory: law.operationCategory,
     mentions: law.mentions.map((m) => ({ ...m, businessTerms: MENTION_BUSINESS_TERMS[m.id] })),
-    sources: [...law.sources, SOURCES.order2022],
+    sources: law.sources,
   }
 }
 
+/** The letter of BT-23 for each operation category of CGI ann. IV art. 41 septies D. */
+const FRAMEWORK_LETTER: Record<EInvoiceOperationCode, 'B' | 'S' | 'M'> = { LB: 'B', PS: 'S', LBPS: 'M' }
+
 /**
- * The "cadre de facturation" (BT-23) of an invoice by the nature of its
- * operations (8° bis): B1 goods only, S1 services only, M1 both; deposit
- * invoices are S4 / B4 / M4. External specifications of the DGFiP (version
- * 3), not a text in force held locally.
+ * The operation category an invoice issued on `issueDate` carries (8° bis),
+ * from eInvoiceOperationCategory of @kledg/law (CGI ann. IV art. 41 septies
+ * D, I: LB goods, PS services, LBPS both; an invoice without goods counts as
+ * services), written as the "cadre de facturation" BT-23 of the DGFiP's
+ * external specifications: B1, S1 or M1, and B4, S4 or M4 for a deposit
+ * invoice. The letters and digits are in no text. Before the first version
+ * of 41 septies D (10 October 2022), no text gives the category: Kledg
+ * writes the code of the same reading.
  */
-// LAW-MISSING: codes of the "cadre de facturation" BT-23 (arrêté of 7 October 2022 and external specifications of the DGFiP; expected from kledghq/law): provisional B1, S1, M1 and B4, S4, M4 for a deposit invoice
-export function billingFrameworkCode(input: { goods: boolean; services: boolean; deposit: boolean }): string {
-  const letter = input.goods && input.services ? 'M' : input.goods ? 'B' : 'S'
-  return `${letter}${input.deposit ? '4' : '1'}`
+export function billingFrameworkCode(input: { issueDate: string; goods: boolean; services: boolean; deposit: boolean }): string {
+  const law = eInvoiceOperationCategory({ issueDate: input.issueDate, goods: input.goods, services: input.services })
+  const code: EInvoiceOperationCode = law.applicable ? law.code : input.goods && input.services ? 'LBPS' : input.goods ? 'LB' : 'PS'
+  return `${FRAMEWORK_LETTER[code]}${input.deposit ? '4' : '1'}`
+}
+
+/**
+ * The data an e-invoice carries (CGI ann. IV art. 41 septies D, I and II),
+ * from eInvoiceData of @kledg/law, and from when each part is due, from
+ * eInvoiceOperationCategory: the data of I from 1 September 2026, the
+ * structured data of II from 1 September 2027 (version of 29 July 2026).
+ * Null before the first version of the article.
+ */
+export function eInvoiceDataOn(asOf: string): {
+  base: Array<{ id: string; label: string }>
+  additional: Array<{ id: string; label: string }>
+  baseDataFrom: string | null
+  additionalDataFrom: string | null
+  sources: LawSource[]
+} | null {
+  const data = lawEInvoiceData({ asOf })
+  const due = eInvoiceOperationCategory({ issueDate: asOf, goods: true, services: true })
+  if (!data.applicable || !due.applicable) return null
+  return { base: data.base, additional: data.additional, baseDataFrom: due.baseDataFrom, additionalDataFrom: due.additionalDataFrom, sources: data.sources }
 }
 
 /**
@@ -278,22 +299,25 @@ export function zeroRateMention(category: 'K' | 'G' | 'O'): string {
 
 // ------------------------------------------------------------ formats
 
+/** The specification identifier (BT-24) of an invoice at the EN 16931 profile: the standard's, not a text's. */
+export const EN16931_SPECIFICATION_ID = 'urn:cen.eu:en16931:2017'
+
+/** The formats of eInvoiceFormats Kledg writes: CII and UBL at the EN 16931 profile, and Factur-X (the mixed format, a PDF/A-3 carrying the CII). */
+const WRITTEN_BY_KLEDG: ReadonlySet<EInvoiceFormat> = new Set(['cii', 'ubl', 'mixed-cii16b-pdfa3', 'cii-en16931', 'ubl-en16931', 'mixed-cii-pdfa3'])
+
 /**
- * The formats of an e-invoice (the "socle" of the arrêté of the formats):
- * UBL 2.1, UN/CEFACT CII D16B and Factur-X (a PDF/A-3 carrying the CII),
- * each at least at the level of EN 16931. Kledg writes the EN 16931 profile.
+ * The formats every platform transmits and receives e-invoices in on
+ * `asOf`, from eInvoiceFormats of @kledg/law (CGI ann. IV art. 41 septies C:
+ * CII, UBL and the mixed format until 28 July 2026; from 29 July 2026 the
+ * EN16931 and EXTENDED-CTC-FR profiles in CII and in UBL, and the mixed
+ * format), each with whether Kledg writes it. Kledg writes the EN 16931
+ * profile, not EXTENDED-CTC-FR. Empty before the first version of the
+ * article.
  */
-// LAW-MISSING: the base formats and their minimal profile (arrêté of 7 October 2022, as amended on 27 July 2026; not held locally): provisional UBL, CII, Factur-X at the EN 16931 profile
-export function eInvoiceFormats(): { formats: Array<{ id: 'factur-x' | 'cii' | 'ubl'; label: string }>; specificationId: string; sources: LawSource[] } {
-  return {
-    formats: [
-      { id: 'factur-x', label: 'Factur-X (PDF/A-3 et XML CII), profil EN 16931' },
-      { id: 'cii', label: 'UN/CEFACT CII D16B' },
-      { id: 'ubl', label: 'UBL 2.1' },
-    ],
-    specificationId: 'urn:cen.eu:en16931:2017',
-    sources: [SOURCES.order2022, SOURCES.order2026],
-  }
+export function eInvoiceFormats(input: { asOf: string }): { formats: Array<{ id: EInvoiceFormat; label: string; writtenByKledg: boolean }>; sources: LawSource[] } {
+  const law = lawEInvoiceFormats(input)
+  if (!law.applicable) return { formats: [], sources: [] }
+  return { formats: law.formats.map((f) => ({ ...f, writtenByKledg: WRITTEN_BY_KLEDG.has(f.id) })), sources: law.sources }
 }
 
 // ------------------------------------------------------------ statuses
@@ -319,44 +343,52 @@ export type LifecycleStatus = (typeof LIFECYCLE_STATUSES)[number]
 
 export interface LifecycleStatusSpec {
   status: LifecycleStatus
-  /** Code of the status in the flows between platforms. */
+  /** Code of the status in the flows between platforms (DGFiP's external specifications). */
   code: number
   label: string
-  /** Transmitted to the administration: the statuses the arrêté makes mandatory. */
-  mandatory: boolean
   /** Who sets it: the platform of the issuer or of the recipient, the recipient (buyer), the issuer (seller). */
   setBy: 'platform' | 'buyer' | 'seller'
 }
 
+const spec = (status: LifecycleStatus, code: number, label: string, setBy: LifecycleStatusSpec['setBy']): LifecycleStatusSpec => ({ status, code, label, setBy })
+
 /**
- * The statuses of an e-invoice (CGI ann. II art. 242 nonies E, 6°, "statuts
- * de traitement"): their list, codes and which ones are mandatory are set by
- * arrêté (not held locally). Provisionally the external specifications of
- * the DGFiP: déposée, rejetée, refusée and encaissée are mandatory; the
- * others are optional. "Encaissée" is set by the seller of services whose
- * VAT is due on receipt (CGI art. 290 A).
+ * Every status the platforms exchange, with its code: the DGFiP's external
+ * specifications (codes 200 to 213), in no text. The statuses of the text,
+ * and who sets them, are eInvoiceStatuses of @kledg/law (lifecycleStatuses).
  */
-// LAW-MISSING: list, codes and mandatory statuses of the life cycle (arrêté of 7 October 2022 as amended; CGI ann. II art. 242 nonies E, 6°; expected from kledghq/law as "e-invoice statuses"): provisional codes 200 to 213, mandatory 200, 210, 212, 213
-export function lifecycleStatuses(): { statuses: LifecycleStatusSpec[]; sources: LawSource[] } {
-  const s = (status: LifecycleStatus, code: number, label: string, setBy: LifecycleStatusSpec['setBy'], mandatory = false): LifecycleStatusSpec => ({ status, code, label, mandatory, setBy })
+export const STATUS_SPECS: readonly LifecycleStatusSpec[] = [
+  spec('deposee', 200, 'Déposée', 'platform'),
+  spec('emise', 201, 'Émise par la plateforme', 'platform'),
+  spec('recue', 202, 'Reçue par la plateforme', 'platform'),
+  spec('mise_a_disposition', 203, 'Mise à disposition', 'platform'),
+  spec('prise_en_charge', 204, 'Prise en charge', 'buyer'),
+  spec('approuvee', 205, 'Approuvée', 'buyer'),
+  spec('approuvee_partiellement', 206, 'Approuvée partiellement', 'buyer'),
+  spec('en_litige', 207, 'En litige', 'buyer'),
+  spec('suspendue', 208, 'Suspendue', 'buyer'),
+  spec('completee', 209, 'Complétée', 'seller'),
+  spec('refusee', 210, 'Refusée', 'buyer'),
+  spec('paiement_transmis', 211, 'Paiement transmis', 'buyer'),
+  spec('encaissee', 212, 'Encaissée', 'seller'),
+  spec('rejetee', 213, 'Rejetée', 'platform'),
+]
+
+/**
+ * The statuses of an e-invoice on `asOf` (CGI ann. II art. 242 nonies E,
+ * 6°): `mandatory`, those the platforms make available and transmit to the
+ * administration, with who sets them, from eInvoiceStatuses of @kledg/law
+ * (CGI ann. IV art. 41 septies G: dépôt and rejet by the platform, refus by
+ * the recipient, and encaissée by the issuer of services whose VAT is due on
+ * receipt, CGI art. 290 A, so only when `cashBasisServices`); the others
+ * are optional. None is mandatory before the first version of the article.
+ */
+export function lifecycleStatuses(input: { asOf: string; cashBasisServices: boolean }): { statuses: Array<LifecycleStatusSpec & { mandatory: boolean }>; sources: LawSource[] } {
+  const law = eInvoiceStatuses(input)
+  const mandatory = new Map(law.applicable ? law.statuses.map((s) => [s.status as LifecycleStatus, s.setBy] as const) : [])
   return {
-    statuses: [
-      s('deposee', 200, 'Déposée', 'platform', true),
-      s('emise', 201, 'Émise par la plateforme', 'platform'),
-      s('recue', 202, 'Reçue par la plateforme', 'platform'),
-      s('mise_a_disposition', 203, 'Mise à disposition', 'platform'),
-      s('prise_en_charge', 204, 'Prise en charge', 'buyer'),
-      s('approuvee', 205, 'Approuvée', 'buyer'),
-      s('approuvee_partiellement', 206, 'Approuvée partiellement', 'buyer'),
-      s('en_litige', 207, 'En litige', 'buyer'),
-      s('suspendue', 208, 'Suspendue', 'buyer'),
-      s('completee', 209, 'Complétée', 'seller'),
-      s('refusee', 210, 'Refusée', 'buyer', true),
-      s('paiement_transmis', 211, 'Paiement transmis', 'buyer'),
-      s('encaissee', 212, 'Encaissée', 'seller', true),
-      s('rejetee', 213, 'Rejetée', 'platform', true),
-    ],
-    sources: [SOURCES.platformServices, SOURCES.cgi290A, SOURCES.order2022],
+    statuses: STATUS_SPECS.map((s) => ({ ...s, setBy: mandatory.get(s.status) ?? s.setBy, mandatory: mandatory.has(s.status) })),
+    sources: law.applicable ? [...law.sources, SOURCES.platformServices] : [SOURCES.platformServices],
   }
 }
 
@@ -368,22 +400,7 @@ export type ReportingRegime = Exclude<EReportingRegime, 'flat-rate-refund'>
 export interface ReportingSchedule {
   transactions: ReportingFrequency
   payments: ReportingFrequency
-  /** Days after the end of a period the transmission is due: provisional, the arrêté sets the due days. */
-  dueDaysAfterPeriod: { transactions: number; payments: number }
   sources: LawSource[]
-}
-
-/**
- * The due days of the transmissions, set by arrêté (not held locally):
- * provisionally ten days after the end of the period for a regime with a
- * monthly or ten-day periodicity of the transactions, and the last day of
- * the month after the period for the simplified regime and the franchise
- * (the calendar of the external specifications of the DGFiP, version 3,
- * rounded to whole days).
- */
-// LAW-MISSING: due days of the e-reporting transmissions (arrêté of 27 July 2026, not held; eReportingSchedule of @kledg/law gives the periodicity only): provisional 10 days after the period, 30 for the simplified regime and the franchise
-export function eReportingDueDays(regime: ReportingRegime): { transactions: number; payments: number } {
-  return regime === 'simplified' || regime === 'franchise' ? { transactions: 30, payments: 30 } : { transactions: 10, payments: 10 }
 }
 
 /**
@@ -391,14 +408,43 @@ export function eReportingDueDays(regime: ReportingRegime): { transactions: numb
  * (CGI ann. II art. 242 nonies O for the transaction data, 242 nonies P, III
  * for the payment data): per ten days and per month for the réel normal
  * mensuel, per month for the réel normal trimestriel and the régime
- * simplifié, per two calendar months for the franchise; with the
- * provisional due days of eReportingDueDays. Null before the first version
- * the law package holds (2026-07-29).
+ * simplifié, per two calendar months for the franchise. The due days of
+ * each period: eReportingPeriod. Null before the first version the law
+ * package holds (2026-07-29).
  */
 export function eReportingSchedule(input: { asOf: string; regime: ReportingRegime }): ReportingSchedule | null {
   const law = lawEReportingSchedule(input)
   if (!law.applicable) return null
-  return { transactions: law.transactions, payments: law.payments, dueDaysAfterPeriod: eReportingDueDays(input.regime), sources: [...law.sources, SOURCES.order2026] }
+  return { transactions: law.transactions, payments: law.payments, sources: law.sources }
+}
+
+export interface ReportingPeriod {
+  start: string
+  end: string
+  /** First day the data may reach the administration. */
+  earliest: string
+  /** Last day: the transmission is due on it. */
+  dueOn: string
+  /** The transmission opens later than the day after the period (the 25th of the next month: simplified regime, franchise). */
+  opensLater: boolean
+}
+
+/**
+ * The transmission period of the data of an operation made (or a payment
+ * received) on `date`, and the days it is transmitted, from
+ * eReportingDueDates of @kledg/law (CGI ann. IV art. 41 septies M for the
+ * transaction data, 41 septies P for the payment data): réel normal
+ * mensuel, transactions per ten days and payments per month, within the ten
+ * days after the period; réel normal trimestriel, per month within ten
+ * days; régime simplifié, per month, and franchise, per two calendar
+ * months, between the 25th and the 30th of the next month (the last day of
+ * February for that month).
+ */
+export function eReportingPeriod(input: { date: string; regime: ReportingRegime; data: 'transactions' | 'payments' }): ReportingPeriod {
+  const law = eReportingDueDates(input)
+  if (!law.applicable) throw new RangeError(`No version of CGI ann. IV art. 41 septies M and P on ${input.date}`)
+  const next = new Date(Date.parse(`${law.periodEnd}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  return { start: law.periodStart, end: law.periodEnd, earliest: law.earliest, dueOn: law.latest, opensLater: law.earliest > next }
 }
 
 /** The codes of the transaction categories in the flows. */
@@ -407,17 +453,16 @@ export type TransactionCategory = (typeof TRANSACTION_CATEGORIES)[number]
 
 /**
  * The code in the flow of each category of 242 nonies M, I, 4° (a goods,
- * b services, c not located in France, d margin regimes), set by the arrêté
- * of the formats (III), not held: provisionally those of the external
- * specifications of the DGFiP.
+ * b services, c not located in France, d margin regimes): the DGFiP's
+ * external specifications, in no text (CGI ann. IV art. 41 septies J sends
+ * to them).
  */
-// LAW-MISSING: codes of the transaction categories (CGI ann. II art. 242 nonies M, III: arrêté of the formats, not held; eReportingTransactionData of @kledg/law gives the categories): provisional TLB1, TPS1, TNT1, TMA1
 export const TRANSACTION_CATEGORY_CODES: Record<EReportingTransactionCategory, TransactionCategory> = { goods: 'TLB1', services: 'TPS1', notLocatedInFrance: 'TNT1', margin: 'TMA1' }
 
 /**
  * The categories of the transactions with non-taxable persons and the data
  * transmitted for them, from eReportingTransactionData of @kledg/law (CGI
- * ann. II art. 242 nonies M, I), with the provisional codes. With the
+ * ann. II art. 242 nonies M, I), with the codes of the specifications. With the
  * option for debits, the data names it. Null before 2026-07-29.
  */
 export function transactionCategories(input: { asOf: string; debitsOption?: boolean }): {

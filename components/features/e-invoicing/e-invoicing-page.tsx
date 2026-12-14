@@ -33,6 +33,7 @@ const REGIME_LABELS: Record<EInvoicingView['reporting']['regime'], string> = {
   simplified: 'Régime simplifié',
   franchise: 'Franchise en base',
 }
+const STATUS_SET_BY = { platform: 'par la plateforme', buyer: 'par le client', seller: 'par la société' } as const
 const FREQUENCY_LABELS = { decade: 'par décade (1er au 10, 11 au 20, 21 à la fin du mois)', month: 'par mois', bimester: 'par période de deux mois' } as const
 
 function SettingsForm({ companyId, view, onDone }: { companyId: string; view: EInvoicingView; onDone: () => void }) {
@@ -153,7 +154,8 @@ function EReportingSection({ companyId, canExport }: { companyId: string; canExp
           <ul className="space-y-1 text-sm">
             {data.transactionPeriods.map((p) => (
               <li key={p.period.start}>
-                Période du {formatLawDay(p.period.start)} au {formatLawDay(p.period.end)} : à transmettre au plus tard le {formatLawDay(p.period.dueOn)}
+                Période du {formatLawDay(p.period.start)} au {formatLawDay(p.period.end)}&nbsp;:{' '}
+                {p.period.opensLater ? `à transmettre entre le ${formatLawDay(p.period.earliest)} et le ${formatLawDay(p.period.dueOn)}` : `à transmettre au plus tard le ${formatLawDay(p.period.dueOn)}`}
               </li>
             ))}
           </ul>
@@ -273,6 +275,47 @@ export function EInvoicingPage({ companyId }: { companyId: string }) {
             <p className="text-sm text-muted-foreground">
               E-reporting&nbsp;: {REGIME_LABELS[view.reporting.regime]}
               {view.reporting.schedule ? `, transactions transmises ${FREQUENCY_LABELS[view.reporting.schedule.transactions]}, encaissements ${FREQUENCY_LABELS[view.reporting.schedule.payments]}.` : ', périodicité non connue à cette date.'}
+            </p>
+          </section>
+
+          <section className="space-y-2" aria-labelledby="einv-files">
+            <h2 id="einv-files" className="text-lg font-semibold">
+              Formats, données et statuts
+            </h2>
+            {view.formats.length ? (
+              <div className="text-sm">
+                <p className="font-medium">Formats admis (CGI, annexe IV, art. 41 septies C)</p>
+                <ul className="list-disc space-y-1 pl-5">
+                  {view.formats.map((f) => (
+                    <li key={f.id}>
+                      {f.label}
+                      {f.writtenByKledg ? ' : produit par Kledg' : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {view.invoiceData ? (
+              <details className="text-sm">
+                <summary className="cursor-pointer font-medium">
+                  Données de la facture électronique (CGI, annexe IV, art. 41 septies D)&nbsp;: {view.invoiceData.base.length} données
+                  {view.invoiceData.baseDataFrom ? ` à partir du ${formatLawDay(view.invoiceData.baseDataFrom)}` : ''}, {view.invoiceData.additional.length} données structurées
+                  {view.invoiceData.additionalDataFrom ? ` à partir du ${formatLawDay(view.invoiceData.additionalDataFrom)}` : ''}
+                </summary>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {[...view.invoiceData.base, ...view.invoiceData.additional].map((d) => (
+                    <li key={d.id}>{d.label}</li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+            <p className="text-sm">
+              Statuts obligatoires (CGI, annexe IV, art. 41 septies G)&nbsp;:{' '}
+              {view.statuses
+                .filter((st) => st.mandatory)
+                .map((st) => `${st.label} (${STATUS_SET_BY[st.setBy]})`)
+                .join(', ') || 'aucun à cette date'}
+              . Les autres statuts sont facultatifs.
             </p>
           </section>
 
