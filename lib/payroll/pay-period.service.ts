@@ -102,6 +102,8 @@ export interface PayPeriodView {
    * the last day a month closed by its DSN can be reopened; null without a headcount.
    */
   replaceableUntil: string | null
+  /** The work-accident rate notified through the compte AT/MP that applies to the month (settings), the default of its rate. */
+  notifiedAccidentRate: { rateBp: number; from: string } | null
 }
 
 /** A month of the payroll as the month pickers list it. */
@@ -282,7 +284,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
   const { month } = PayPeriodQuerySchema.parse(query)
   const firstDay = isoDateToUtc(monthBounds(month).first)
   const reference = payrollReference(month)
-  const [period, before, contracts, elements, entry] = await Promise.all([
+  const [period, before, contracts, elements, entry, payrollSettings] = await Promise.all([
     prisma.payrollPeriod.findUnique({
       where: { companyId_month: { companyId, month: firstDay } },
       select: { ...PERIOD_SETTINGS, status: true, source: true, dsnExportedAt: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
@@ -291,21 +293,30 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     contractsOfMonth(companyId, month),
     prisma.payElement.findMany({ where: { companyId, month: firstDay }, take: MAX_CONTRACTS }),
     prisma.accountingEntry.findFirst({ where: { companyId, reference }, select: { id: true, status: true, entryNumber: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: { notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true } }),
   ])
+  const notifiedFrom = calendarDayOf(payrollSettings?.notifiedAccidentRateFrom ?? null)
+  const notifiedAccidentRate =
+    payrollSettings?.notifiedAccidentRateBp !== null && payrollSettings?.notifiedAccidentRateBp !== undefined && notifiedFrom && notifiedFrom <= monthBounds(month).last ? { rateBp: payrollSettings.notifiedAccidentRateBp, from: notifiedFrom } : null
+  const previous = before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null } : null
+  const defaults: PayPeriodSettings | null = notifiedAccidentRate
+    ? { ...(previous ?? { headcount: contracts.length, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null }), accidentRateBp: notifiedAccidentRate.rateBp }
+    : previous
   const byContract = new Map(elements.map((e) => [e.contractId, e]))
   return {
     month,
     status: period ? (period.status === 'closed' ? 'closed' : 'open') : 'none',
     source: period ? (period.source === 'dsn' ? 'dsn' : 'kledg') : null,
     settings: settingsOf(period),
-    // A payment date belongs to its month: not carried over.
-    defaults: before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null } : null,
+    // A payment date belongs to its month: not carried over; the notified AT/MP rate wins over the one of the month before.
+    defaults,
     contracts: contracts.map((c) => contractView(c, elementsOf(byContract.get(c.id)))),
     payslips: (period?.payslips ?? []).map(toPayslipView),
     draft: { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null },
     dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     replaceableUntil: monthlyReplaceableUntil(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     dsnExportedAt: period?.dsnExportedAt?.toISOString() ?? null,
+    notifiedAccidentRate,
   }
 }
 

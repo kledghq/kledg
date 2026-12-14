@@ -101,7 +101,7 @@ describe('draft tools', () => {
   })
 
   it('create_employee sends the monthly gross in cents', async () => {
-    vi.mocked(createEmployee).mockResolvedValue({ id: 'e1', firstName: 'Alice', lastName: 'Martin', contracts: [{ monthlyGrossCents: 250_000 }] } as unknown as EmployeeView)
+    vi.mocked(createEmployee).mockResolvedValue({ id: 'e1', firstName: 'Alice', lastName: 'Martin', contracts: [{ monthlyGrossCents: 250_000 }], warnings: [] } as unknown as EmployeeView & { warnings: string[] })
     const data = parse(await tools('write').get('create_employee')!({ companyId: 'c1', firstName: 'Alice', lastName: 'Martin', contract: { startDate: '2026-01-05', monthlyGross: 2_500 } }))
     expect(vi.mocked(createEmployee).mock.calls[0][1]).toMatchObject({ contract: { startDate: '2026-01-05', monthlyGrossCents: 250_000, kind: 'permanent' } })
     expect(data.changes.contracts[0].monthlyGross).toBe(2_500)

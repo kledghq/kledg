@@ -130,6 +130,10 @@ export const PayrollSettingsBodySchema = z.object({
   deathCoverInsurerCode: pattern(/^(P[0-9]{4}|A[0-9A-Z]{5}|[0-9]{9}|[0-9A-Z]{9})$/, 'Code de l’organisme de prévoyance invalide : P suivi de quatre chiffres, A suivi de cinq caractères ou neuf caractères, comme sur le contrat.'),
   deathCoverDelegateCode: pattern(/^[0-9A-Z]{6}$/, 'Code délégataire de gestion invalide : six caractères, donnés par l’organisme.'),
   previousHeadcounts: headcounts.default([]),
+  /** Compte AT/MP on net-entreprises.fr (CSS art. D242-6-2): day it was opened, and the rate it notified with the day it applies from. */
+  accidentAccountOpenedOn: optionalCalendarDay('Date d’ouverture du compte AT/MP invalide'),
+  notifiedAccidentRateBp: basisPoints(10_000, 'Taux AT/MP notifié invalide').nullable().optional(),
+  notifiedAccidentRateFrom: optionalCalendarDay('Date d’effet du taux AT/MP invalide'),
 })
 export type PayrollSettingsBody = z.input<typeof PayrollSettingsBodySchema>
 
@@ -238,3 +242,38 @@ export const ExportSignalQuerySchema = z.object({
 export type ExportSignalQuery = z.input<typeof ExportSignalQuerySchema>
 
 export const WorkStoppageQuerySchema = z.object({ stoppageId: z.string({ error: 'Arrêt requis' }).min(1, 'Arrêt requis') })
+
+const hourField = (message: string) =>
+  z
+    .string({ error: message })
+    .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, message)
+    .nullable()
+    .optional()
+const accidentFields = {
+  occurredOn: calendarDay('Date de l’accident invalide'),
+  occurredTime: hourField('Heure de l’accident invalide : HH:MM, 14:30 par exemple.'),
+  knownOn: calendarDay('Date à laquelle l’employeur a eu connaissance de l’accident invalide'),
+  knownTime: hourField('Heure à laquelle l’employeur a eu connaissance de l’accident invalide : HH:MM.'),
+  commute: z.boolean().optional(),
+  place: optionalText(200),
+  circumstances: optionalText(2_000),
+  declaredOn: optionalCalendarDay('Date de la déclaration invalide'),
+  declarationRef: optionalText(50),
+  victimSheetGivenOn: optionalCalendarDay('Date de remise de la feuille d’accident invalide'),
+  minorRegister: z.boolean().optional(),
+}
+
+/** A work or commute accident of a person paid, declared to the CPAM within 48 hours (CSS art. L441-2, R441-3). */
+export const WorkAccidentBodySchema = z.object({ contractId: z.string({ error: 'Contrat requis' }).min(1, 'Contrat requis'), ...accidentFields })
+export type WorkAccidentBody = z.input<typeof WorkAccidentBodySchema>
+
+/** Changes to a work accident, its declaration for instance: an absent field is left unchanged. */
+export const UpdateWorkAccidentBodySchema = z.object({
+  accidentId: z.string({ error: 'Accident requis' }).min(1, 'Accident requis'),
+  ...accidentFields,
+  occurredOn: accidentFields.occurredOn.optional(),
+  knownOn: accidentFields.knownOn.optional(),
+})
+export type UpdateWorkAccidentBody = z.input<typeof UpdateWorkAccidentBodySchema>
+
+export const WorkAccidentQuerySchema = z.object({ accidentId: z.string({ error: 'Accident requis' }).min(1, 'Accident requis') })

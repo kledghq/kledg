@@ -21,6 +21,7 @@ import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.ser
 import { ElementsTable } from './payroll-elements'
 import { DsnExportCard, DsnImportCard } from './payroll-dsn'
 import { DsnEventsCard } from './payroll-dsn-events'
+import { WorkAccidentsCard } from './payroll-work-accidents'
 import { EmployeesCard } from './payroll-employees'
 import { LOAD_ERROR, monthLabel, parseRateBp, rateInput } from './payroll-format'
 import { MonthSelect, monthStatus, useMonthParam, usePayMonths } from './payroll-months'
@@ -230,7 +231,15 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
           <Field label="Effectif du mois" htmlFor="pay-headcount" hint="Effectif moyen de l’entreprise (CSS, art. L130-1).">
             <Input id="pay-headcount" inputMode="numeric" value={form.headcount} onChange={(e) => set({ headcount: e.target.value })} disabled={!editable} />
           </Field>
-          <Field label="Taux AT/MP notifié" htmlFor="pay-accident" hint="En pourcentage, 0,75 par exemple.">
+          <Field label="Taux AT/MP notifié" htmlFor="pay-accident" hint={
+              view.notifiedAccidentRate ? (
+                <>
+                  En pourcentage. Taux du compte AT/MP depuis le <DateDisplay value={view.notifiedAccidentRate.from} />&nbsp;: {rateInput(view.notifiedAccidentRate.rateBp)}&nbsp;%.
+                </>
+              ) : (
+                'En pourcentage, 0,75 par exemple : le taux notifié sur le compte AT/MP de net-entreprises.fr.'
+              )
+            }>
             <Input id="pay-accident" inputMode="decimal" value={form.accident} onChange={(e) => set({ accident: e.target.value })} disabled={!editable} />
           </Field>
           <Field label="Date de paiement des salaires" htmlFor="pay-date" optional hint="Imprimée sur les bulletins. Vide : le dernier jour du mois.">
@@ -506,6 +515,7 @@ export function DsnPage({ companyId }: { companyId: string }) {
           <MonthSelect months={months.data.months} value={month} onChange={setMonth} />
           <DsnExportCard key={month} companyId={companyId} month={view} onExported={bump} />
           <DsnEventsCard companyId={companyId} />
+          <WorkAccidentsCard companyId={companyId} />
           <DsnImportCard
             companyId={companyId}
             onImported={(r) => {

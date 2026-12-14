@@ -260,6 +260,7 @@ model Company {
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
   stagedReceipts             StagedReceipt[]
+  workAccidents              WorkAccident[]
 
   @@index([addressId])
   @@index([headquartersAddressId])
@@ -3620,6 +3621,7 @@ model EmploymentContract {
   payslips      Payslip[]
   payElements   PayElement[]
   workStoppages WorkStoppage[]
+  workAccidents WorkAccident[]
 
   @@index([companyId])
   @@index([employeeId])
@@ -3630,31 +3632,36 @@ model EmploymentContract {
 /// (contact, organisms it pays) and the headcounts of the five previous
 /// years (CSS art. L130-1, II).
 model PayrollSettings {
-  id                     String   @id @default(cuid())
-  companyId              String   @unique
+  id                       String    @id @default(cuid())
+  companyId                String    @unique
   /// Establishment declared (S21.G00.11); null: the main one.
-  establishmentId        String?
-  contactName            String?
-  contactEmail           String?
-  contactPhone           String?
+  establishmentId          String?
+  contactName              String?
+  contactEmail             String?
+  contactPhone             String?
   /// SIRET of the URSSAF the contributions are paid to (S21.G00.20.001).
-  urssafId               String?
+  urssafId                 String?
   /// SIRET of the AGIRC-ARRCO group the pension institution belongs to (S21.G00.20.001).
-  pensionId              String?
+  pensionId                String?
   /// IBAN debited for the payments the DSN orders (S21.G00.20.004).
-  paymentIban            String?
+  paymentIban              String?
   /// Code risque accident du travail of the establishment (S21.G00.40.040, table RAT).
-  accidentRiskCode       String?
+  accidentRiskCode         String?
+  /// Day the compte AT/MP was opened on net-entreprises.fr (CSS art. D242-6-2); null: not yet.
+  accidentAccountOpenedOn  DateTime? @db.Date
+  /// Work-accident rate last notified through the compte AT/MP, in basis points, and the day it applies from (CSS art. L242-5).
+  notifiedAccidentRateBp   Int?
+  notifiedAccidentRateFrom DateTime? @db.Date
   /// INSEE code of the commune of the establishment, for the versement mobilité (S21.G00.23.006, S21.G00.81.005).
-  establishmentInseeCode String?
+  establishmentInseeCode   String?
   /// Death cover of cadres: reference of the contract and code of the insurer (S21.G00.15.001, .002), delegate when the insurer gives one (.003).
-  deathCoverContractRef  String?
-  deathCoverInsurerCode  String?
-  deathCoverDelegateCode String?
+  deathCoverContractRef    String?
+  deathCoverInsurerCode    String?
+  deathCoverDelegateCode   String?
   /// Annual headcounts of the five previous calendar years, most recent first.
-  previousHeadcounts     Int[]    @default([])
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  previousHeadcounts       Int[]     @default([])
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   establishment Establishment? @relation(fields: [establishmentId], references: [id], onDelete: SetNull)
@@ -4665,4 +4672,37 @@ model CapitalCall {
   @@index([companyId])
   @@index([subscriptionId])
   @@map("capital_calls")
+}
+
+/// A work or commute accident of a person paid (employee or président), declared to the CPAM (CSS art. L441-2): what the
+/// employer records to declare it and keep its copy (C. trav. art. D4711-3).
+model WorkAccident {
+  id                 String    @id @default(cuid())
+  companyId          String
+  contractId         String
+  /// Day and hour (HH:MM, Paris time) of the accident, and when the employer learned of it: the 48 hours run from it.
+  occurredOn         DateTime  @db.Date
+  occurredTime       String?
+  knownOn            DateTime  @db.Date
+  knownTime          String?
+  /// Accident de trajet (CSS art. L411-2) rather than at work.
+  commute            Boolean   @default(false)
+  place              String?
+  circumstances      String?
+  /// Day the declaration was sent to the CPAM, and its reference; null: not yet.
+  declaredOn         DateTime? @db.Date
+  declarationRef     String?
+  /// Day the feuille d'accident was handed to the victim (CSS art. L441-5).
+  victimSheetGivenOn DateTime? @db.Date
+  /// Accident without stoppage nor care entered in the register of minor accidents (CSS art. L441-4) instead of declared.
+  minorRegister      Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([contractId])
+  @@map("work_accidents")
 }

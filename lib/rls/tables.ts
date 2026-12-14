@@ -101,6 +101,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'pay_elements',
   'dsn_files',
   'work_stoppages',
+  'work_accidents',
   'general_expenses_statements',
   'fees_return_beneficiaries',
   'loans',

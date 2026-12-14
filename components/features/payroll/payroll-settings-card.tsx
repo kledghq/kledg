@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, Field } from '@/components/shared'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollSettingsView } from '@/lib/payroll/payroll-settings.service'
-import { LOAD_ERROR } from './payroll-format'
+import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
 
 const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 
@@ -20,7 +20,7 @@ const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 export function PayrollSettingsCard({ companyId }: { companyId: string }) {
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/settings`
   const { data, error, loading, reload } = useJson<PayrollSettingsView>(url, LOAD_ERROR)
-  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts', string> | null>(null)
+  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts' | 'accidentAccountOpenedOn' | 'notifiedAccidentRate' | 'notifiedAccidentRateFrom', string> | null>(null)
   const [saving, setSaving] = React.useState(false)
 
   if (error) return <EmptyState bordered title="Les réglages de la paie ne se sont pas chargés" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
@@ -39,6 +39,9 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
     deathCoverInsurerCode: data.deathCoverInsurerCode ?? '',
     deathCoverDelegateCode: data.deathCoverDelegateCode ?? '',
     headcounts: data.previousHeadcounts.join(' ; '),
+    accidentAccountOpenedOn: data.accidentAccountOpenedOn ?? '',
+    notifiedAccidentRate: data.notifiedAccidentRateBp === null ? '' : rateInput(data.notifiedAccidentRateBp),
+    notifiedAccidentRateFrom: data.notifiedAccidentRateFrom ?? '',
   }
   const set = (patch: Partial<typeof shown>) => setForm({ ...shown, ...patch })
 
@@ -48,6 +51,8 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
       .filter(Boolean)
       .map(Number)
     if (headcounts.some((n) => !Number.isInteger(n) || n < 0)) return void toast.error('Les effectifs sont des nombres entiers, séparés par des points-virgules.')
+    const notifiedAccidentRateBp = shown.notifiedAccidentRate.trim() ? parseRateBp(shown.notifiedAccidentRate) : null
+    if (shown.notifiedAccidentRate.trim() && notifiedAccidentRateBp === null) return void toast.error('Indiquez le taux AT/MP notifié en pourcentage, 0,75 par exemple.')
     setSaving(true)
     try {
       await sendJson(
@@ -67,6 +72,9 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
           deathCoverInsurerCode: orNull(shown.deathCoverInsurerCode),
           deathCoverDelegateCode: orNull(shown.deathCoverDelegateCode),
           previousHeadcounts: headcounts,
+          accidentAccountOpenedOn: orNull(shown.accidentAccountOpenedOn),
+          notifiedAccidentRateBp,
+          notifiedAccidentRateFrom: orNull(shown.notifiedAccidentRateFrom),
         },
         'Les réglages de la paie n’ont pas été enregistrés. Réessayez dans un instant.',
       )
@@ -124,6 +132,15 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
         </Field>
         <Field label="Code risque accident du travail" htmlFor="pay-risk" hint="Sur la notification du taux AT/MP, 722ZE par exemple.">
           <Input id="pay-risk" value={shown.accidentRiskCode} onChange={(e) => set({ accidentRiskCode: e.target.value })} />
+        </Field>
+        <Field label="Compte AT/MP ouvert le" htmlFor="pay-at-account" hint="Le compte AT/MP de net-entreprises.fr, où le taux est notifié chaque année (CSS, art. D242-6-2).">
+          <Input id="pay-at-account" type="date" value={shown.accidentAccountOpenedOn} onChange={(e) => set({ accidentAccountOpenedOn: e.target.value })} />
+        </Field>
+        <Field label="Taux AT/MP notifié (%)" htmlFor="pay-at-rate" hint="Le dernier taux du compte AT/MP : il devient le taux proposé des mois de paie.">
+          <Input id="pay-at-rate" inputMode="decimal" value={shown.notifiedAccidentRate} onChange={(e) => set({ notifiedAccidentRate: e.target.value })} />
+        </Field>
+        <Field label="Taux applicable à partir du" htmlFor="pay-at-from" hint="La date d’effet de la notification, en général le 1er janvier.">
+          <Input id="pay-at-from" type="date" value={shown.notifiedAccidentRateFrom} onChange={(e) => set({ notifiedAccidentRateFrom: e.target.value })} />
         </Field>
         <Field label="Code INSEE de la commune de l’établissement" htmlFor="pay-insee" hint="Pour le versement mobilité, 75056 pour Paris : ce n’est pas le code postal.">
           <Input id="pay-insee" value={shown.establishmentInseeCode} onChange={(e) => set({ establishmentInseeCode: e.target.value })} />

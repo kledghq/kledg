@@ -20,6 +20,8 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { ContractKind } from '@/lib/payroll/compute-payslip'
 import type { EmployeeContractView, EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { NOTICE_TYPES } from '@/lib/payroll/dsn/codes'
+import type { PayrollNotice } from '@/lib/payroll/officer-notices.service'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
 
 const KIND_LABEL: Record<ContractKind, string> = { permanent: 'CDI', fixed_term: 'CDD', corporate_officer: 'Mandat social' }
@@ -286,7 +288,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
 
 export function EmployeesCard({ companyId, canWrite, version, onChange }: { companyId: string; canWrite: boolean; version: number; onChange: () => void }) {
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/employees`
-  const { data, error, loading, reload } = useJson<{ employees: EmployeeView[] }>(`${url}?v=${version}`, LOAD_ERROR)
+  const { data, error, loading, reload } = useJson<{ employees: EmployeeView[]; notices?: PayrollNotice[] }>(`${url}?v=${version}`, LOAD_ERROR)
   const [form, setForm] = React.useState<IdentityForm>(EMPTY_IDENTITY)
   const [kind, setKind] = React.useState<ContractKind>('permanent')
   const officer = kind === 'corporate_officer'
@@ -309,8 +311,9 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
     setSaving(true)
     try {
       const contract = { kind, executive: officer || executive, officerDeathCover: officer && deathCover, startDate, endDate: kind === 'fixed_term' && endDate ? endDate : null, monthlyGrossCents: gross ?? 0, workingTimeShare: officer ? 1 : sharePercent / 100, withholdingRateBp }
-      await sendJson(url, 'POST', { ...identityBody(form), contract }, SAVE_ERROR)
+      const created = await sendJson<{ warnings?: string[] }>(url, 'POST', { ...identityBody(form), contract }, SAVE_ERROR)
       toast.success(`${form.firstName} ${form.lastName} ajouté`)
+      for (const warning of created?.warnings ?? []) toast.warning(warning, { duration: 15_000 })
       setForm(EMPTY_IDENTITY)
       setGross(null)
       reload()
@@ -331,6 +334,11 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
         <CardDescription>Chaque salarié, son identité pour la DSN et le contrat dont ses bulletins sont calculés.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {data?.notices?.map((n) => (
+          <Alert key={n.id} role="note" className="border-warning/30 bg-warning/10">
+            <AlertDescription>{n.message}</AlertDescription>
+          </Alert>
+        ))}
         {error ? (
           <EmptyState title="Les salariés ne se sont pas chargés" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
         ) : !data || loading ? (

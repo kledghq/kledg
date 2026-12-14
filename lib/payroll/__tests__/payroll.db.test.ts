@@ -56,6 +56,7 @@ let routes: {
   months: Record<'GET', Handler>
   reopen: Record<'POST', Handler>
   stoppages: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', Handler>
+  accidents: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', Handler>
   signals: Record<'GET', Handler>
 }
 
@@ -100,6 +101,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       months: (await import('@/app/api/companies/[id]/payroll/months/route')) as unknown as typeof routes.months,
       reopen: (await import('@/app/api/companies/[id]/payroll/periods/reopen/route')) as unknown as typeof routes.reopen,
       stoppages: (await import('@/app/api/companies/[id]/payroll/stoppages/route')) as unknown as typeof routes.stoppages,
+      accidents: (await import('@/app/api/companies/[id]/payroll/accidents/route')) as unknown as typeof routes.accidents,
       signals: (await import('@/app/api/companies/[id]/payroll/dsn/signals/route')) as unknown as typeof routes.signals,
     }
     books = await seedBooks(prisma, svc, { siren: '980000201', slug: 'paie-a' })
@@ -485,6 +487,20 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect((await call('outsider', routes.payslips.GET, 'GET', `${base(other.companyId)}/payslips?payslipId=${payslip.id}`, undefined, other.companyId)).status).toBe(404)
   })
 
+  it('warns when an employment contract is made for the président who is the sole associé', async () => {
+    const svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+    const solo = await seedBooks(prisma, svc, { siren: '980000204', slug: 'paie-d' })
+    await seedMembership(prisma, USERS.accountant.id, solo.companyId, 'accountant')
+    await prisma.company.update({ where: { id: solo.companyId }, data: { legalType: 'SAS' } })
+    const person = await prisma.person.create({ data: { firstName: 'Hélène', name: 'Dupré', companyId: solo.companyId }, select: { id: true } })
+    await prisma.shareholder.create({ data: { companyId: solo.companyId, type: 'PHYSICAL', personId: person.id, sharePercentage: 100 } })
+    const post = (body: unknown) => call('accountant', routes.employees.POST, 'POST', `${base(solo.companyId)}/employees`, body, solo.companyId)
+    const contract = (await (await post(employee('Helene', 'DUPRE', { monthlyGrossCents: 300_000 }))).json()) as { warnings: string[] }
+    expect(contract.warnings).toEqual([expect.stringMatching(/associé unique.*lien de subordination/)])
+    const other = (await (await post(employee('Marc', 'Petit', { monthlyGrossCents: 200_000 }))).json()) as { warnings: string[] }
+    expect(other.warnings).toEqual([])
+  })
+
   describe('président of a SASU (mandat social)', () => {
     let sasu: Books
     const sasuBase = () => base(sasu.companyId)
@@ -504,8 +520,13 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       expect(((await refused.json()) as { error: string }).error).toMatch(/président d’une SAS, SASU ou SELAS/)
 
       await prisma.company.update({ where: { id: sasu.companyId }, data: { legalType: 'SASU' } })
+      // Without a paid mandate, the président has no DSN, no contributions and no social protection from it.
+      const before = (await (await as(routes.employees.GET, 'GET', `${sasuBase()}/employees`)).json()) as { notices: Array<{ id: string; message: string }> }
+      expect(before.notices).toEqual([expect.objectContaining({ id: 'unpaid_officer', message: expect.stringMatching(/dividendes d’une SAS ne supportent pas de cotisations sociales/) })])
       const created = await as(routes.employees.POST, 'POST', `${sasuBase()}/employees`, president)
       expect(created.status).toBe(201)
+      const after = (await (await as(routes.employees.GET, 'GET', `${sasuBase()}/employees`)).json()) as { notices: Array<{ id: string }> }
+      expect(after.notices.map((n) => n.id)).not.toContain('unpaid_officer')
       expect(((await created.json()) as EmployeeView).contracts[0]).toMatchObject({ kind: 'corporate_officer', executive: true, workingTimeShare: 1 })
     })
 
@@ -546,6 +567,52 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       const payslip = await prisma.payslip.findFirstOrThrow({ where: { companyId }, select: { id: true } })
       const pdf = await as(routes.payslips.GET, 'GET', `${sasuBase()}/payslips?payslipId=${payslip.id}`)
       expect(pdf.status).toBe(200)
+    })
+
+    it('records a work accident of the président, its declaration within 48 hours and keeps it once declared (CSS art. L441-2, R441-3)', async () => {
+      const [contract] = await prisma.employmentContract.findMany({ where: { companyId: sasu.companyId }, select: { id: true } })
+      const url = `${sasuBase()}/accidents`
+      expect((await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2025-12-31', knownOn: '2025-12-31' })).status).toBe(400)
+      expect((await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-06', knownOn: '2026-03-05' })).status).toBe(400)
+      expect((await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-06', occurredTime: '25:00', knownOn: '2026-03-06' })).status).toBe(400)
+      const created = await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-06', occurredTime: '17:30', knownOn: '2026-03-06', knownTime: '18:00', place: 'Bureau', circumstances: 'Chute dans l’escalier' })
+      expect(created.status).toBe(201)
+      const accident = (await created.json()) as { id: string; employeeName: string; declarationDeadline: { deadline: string } | null }
+      expect(accident.employeeName).toBe('Paul Bernard')
+      // Known on Friday 6 March at 18:00: Saturday counts, Sunday does not, so the 48 hours end on Monday 9 March.
+      expect(accident.declarationDeadline?.deadline).toBe('2026-03-09')
+
+      const declared = await as(routes.accidents.PATCH, 'PATCH', url, { accidentId: accident.id, declaredOn: '2026-03-09', declarationRef: 'AT-001', victimSheetGivenOn: '2026-03-09' })
+      expect(declared.status).toBe(200)
+      expect(await declared.json()).toMatchObject({ declaredOn: '2026-03-09', declarationRef: 'AT-001', occurredTime: '17:30', place: 'Bureau' })
+      expect((await as(routes.accidents.PATCH, 'PATCH', url, { accidentId: accident.id, minorRegister: true })).status).toBe(400)
+      expect((await as(routes.accidents.DELETE, 'DELETE', `${url}?accidentId=${accident.id}`)).status).toBe(400)
+
+      const minor = (await (await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-10', knownOn: '2026-03-10', minorRegister: true })).json()) as { id: string; declarationDeadline: unknown }
+      expect(minor.declarationDeadline).toBeNull()
+      const listed = (await (await as(routes.accidents.GET, 'GET', url)).json()) as { accidents: Array<{ id: string }> }
+      expect(listed.accidents.map((a) => a.id)).toEqual([minor.id, accident.id])
+      expect((await as(routes.accidents.DELETE, 'DELETE', `${url}?accidentId=${minor.id}`)).status).toBe(200)
+    })
+
+    it('records the compte AT/MP and the rate it notified, proposed for the months it applies to (CSS art. L242-5, D242-6-2)', async () => {
+      const notices = async () => ((await (await as(routes.employees.GET, 'GET', `${sasuBase()}/employees`)).json()) as { notices: Array<{ id: string }> }).notices.map((n) => n.id)
+      expect(await notices()).toEqual(expect.arrayContaining(['accident_account', 'accident_rate']))
+      const settings = (await (await as(routes.settings.GET, 'GET', `${sasuBase()}/settings`)).json()) as Record<string, unknown>
+      const { establishments: _, ...body } = settings
+      expect((await as(routes.settings.PUT, 'PUT', `${sasuBase()}/settings`, { ...body, notifiedAccidentRateBp: 110 })).status).toBe(400)
+      const year = new Date().getFullYear()
+      const saved = await as(routes.settings.PUT, 'PUT', `${sasuBase()}/settings`, { ...body, accidentAccountOpenedOn: '2026-01-10', notifiedAccidentRateBp: 110, notifiedAccidentRateFrom: `${year}-01-01` })
+      expect(saved.status).toBe(200)
+      expect(await saved.json()).toMatchObject({ accidentAccountOpenedOn: '2026-01-10', notifiedAccidentRateBp: 110, notifiedAccidentRateFrom: `${year}-01-01` })
+      expect(await notices()).toEqual([])
+
+      // The next month proposes the notified rate, not the one of the month before; a month before it applies keeps the old one.
+      const next = (await (await as(routes.periods.GET, 'GET', `${sasuBase()}/periods?month=${year}-02`)).json()) as PayPeriodView
+      expect(next.notifiedAccidentRate).toEqual({ rateBp: 110, from: `${year}-01-01` })
+      expect(next.defaults?.accidentRateBp).toBe(110)
+      const before = (await (await as(routes.periods.GET, 'GET', `${sasuBase()}/periods?month=${year - 1}-12`)).json()) as PayPeriodView
+      expect(before.notifiedAccidentRate).toBeNull()
     })
   })
 

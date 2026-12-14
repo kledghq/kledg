@@ -14,6 +14,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import type { ContractKind } from './compute-payslip'
+import { contractWarnings, payrollNotices, type PayrollNotice } from './officer-notices.service'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
 
@@ -139,12 +140,15 @@ function nirConflict(error: unknown): never {
 
 const day = (value: string | null | undefined) => (value === undefined ? undefined : value === null ? null : isoDateToUtc(value))
 
-export async function listEmployees(companyId: string): Promise<{ employees: EmployeeView[] }> {
-  const rows = await prisma.employee.findMany({ where: { companyId }, select: EMPLOYEE_SELECT, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: MAX_EMPLOYEES })
-  return { employees: rows.map(toEmployeeView) }
+export async function listEmployees(companyId: string): Promise<{ employees: EmployeeView[]; notices: PayrollNotice[] }> {
+  const [rows, notices] = await Promise.all([
+    prisma.employee.findMany({ where: { companyId }, select: EMPLOYEE_SELECT, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: MAX_EMPLOYEES }),
+    payrollNotices(companyId),
+  ])
+  return { employees: rows.map(toEmployeeView), notices }
 }
 
-export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView> {
+export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView & { warnings: string[] }> {
   const { contract: c, birthDate, ...identity } = CreateEmployeeBodySchema.parse(input)
   if (c.kind === 'corporate_officer') {
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
@@ -181,7 +185,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
     })
     .catch(nirConflict)
   await writeAuditLog('info', 'Employee created', { action: 'CREATE_EMPLOYEE', companyId, metadata: { employeeId: row.id, contractId: row.contracts[0]?.id } })
-  return toEmployeeView(row)
+  return { ...toEmployeeView(row), warnings: await contractWarnings(companyId, { firstName: row.firstName, lastName: row.lastName }, c.kind) }
 }
 
 export async function updateEmployee(companyId: string, input: UpdateEmployeeBody): Promise<EmployeeView> {

@@ -6,6 +6,7 @@
  *   GET .../payroll/months (the months and their status),
  *   GET .../payroll/periods (a month with its payslips) and
  *   GET .../payroll/stoppages (work stoppages and ends of contract);
+ *   GET .../payroll/accidents (work accidents and their declaration);
  * - export_payroll_file: GET .../payroll/payslips (payslip PDF) and
  *   GET .../payroll/dsn (DSN mensuelle of a month) and
  *   GET .../payroll/dsn/signals (signalement d'évènement), returned as an embedded
@@ -13,6 +14,7 @@
  */
 
 import type { McpServer } from '@modelcontextprotocol/server'
+import { listWorkAccidents } from '@/lib/payroll/work-accidents.service'
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
 import type { CompanyGuard, McpAccess } from '@/lib/mcp/company-access'
@@ -39,7 +41,7 @@ const month = z
 
 const GetPayrollInput = z.strictObject({
   companyId,
-  section: z.enum(['employees', 'settings', 'months', 'period', 'events'], { error: 'Section inconnue : employees, settings, months, period ou events' }).describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements.'),
+  section: z.enum(['employees', 'settings', 'months', 'period', 'events', 'accidents'], { error: 'Section inconnue : employees, settings, months, period, events ou accidents' }).describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements; accidents: work accidents and the deadline of their declaration.'),
   month: month.optional().describe('period: the month, yyyy-mm (required).'),
 })
 
@@ -61,7 +63,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Paie',
       description: describeTool({
         summary:
-          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate and the identifier of a rate sent by the DGFiP, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared and the INSEE code of its commune, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, death-cover contract and insurer, headcounts of the five previous years. section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry, dsnExportedAt (a month computed in Kledg closes only once its DSN is exported) and replaceableUntil (the last day its DSN can be replaced, and a closed month reopened). section events: the work stoppages (reason, dates, subrogation, early return) and the contracts with an end date, each with the last signalement exported (order number, day, normal, replace or cancel).',
+          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate and the identifier of a rate sent by the DGFiP, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared and the INSEE code of its commune, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, death-cover contract and insurer, headcounts of the five previous years, the compte AT/MP (accidentAccountOpenedOn) and the rate it notified with the day it applies from (the default rate of the months). section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry, dsnExportedAt (a month computed in Kledg closes only once its DSN is exported) and replaceableUntil (the last day its DSN can be replaced, and a closed month reopened). section events: the work stoppages (reason, dates, subrogation, early return) and the contracts with an end date, each with the last signalement exported (order number, day, normal, replace or cancel). section accidents: the work and commute accidents (day and hour, when the employer learned of it, place, circumstances, declaredOn and its reference, the feuille d’accident handed to the victim, minorRegister) with declarationDeadline, the last day to declare it to the CPAM (CSS art. R441-3). The section employees also carries notices: an unpaid président (no DSN, no contributions, no social protection; SAS dividends bear no social contributions), the compte AT/MP not opened or no rate notified for the year.',
         access: 'read',
         permission: PAYROLL_READ,
         amounts: 'euros',
@@ -77,6 +79,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         await guard.require(args.companyId, PAYROLL_READ)
         if (args.section === 'employees') return json({ ...(forAssistant(await listEmployees(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (args.section === 'settings') return json({ ...(forAssistant(await loadPayrollSettings(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
+        if (args.section === 'accidents') return json({ ...(forAssistant(await listWorkAccidents(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/dsn') })
         if (args.section === 'events') return json({ ...(forAssistant(await listDsnEvents(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/dsn') })
         if (args.section === 'months') return json({ ...(forAssistant(await listPayMonths(args.companyId, parisIsoDay(new Date()))) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (!args.month) throw new ValidationError('Mois requis (AAAA-MM) pour la section period.')
