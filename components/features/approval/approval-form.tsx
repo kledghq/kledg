@@ -811,6 +811,9 @@ export function ApprovalForm({
                       />
                       <Label htmlFor="prior-answered">Renseigner les montants (0 quand aucun dividende)</Label>
                     </div>
+                    {view.prefilled?.priorDividends ? (
+                      <p className="text-muted-foreground text-xs">Prérempli d&apos;après les distributions enregistrées dans Kledg pour ces exercices, la part éligible étant celle versée aux personnes physiques domiciliées en France&nbsp;: vérifiez puis enregistrez.</p>
+                    ) : null}
                     {rows !== null ? (
                       <Controller
                         control={control}
