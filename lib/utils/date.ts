@@ -267,6 +267,21 @@ export function localDateToIso(date: Date): string {
 }
 
 /**
+ * The same day `months` months later (or earlier, negative), or the last
+ * day of that month when it has no such day: 31/01 + 1 month is 28/02 or
+ * 29/02. For schedules and validity periods (loan instalments, an
+ * attestation valid six months).
+ */
+export function addIsoMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const index = y * 12 + (m - 1) + months
+  const year = Math.floor(index / 12)
+  const month = (index - year * 12) + 1
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${year}-${pad(month)}-${pad(Math.min(d, lastDayOfMonth(year, month)))}`
+}
+
+/**
  * End of a period of `months` months starting on `iso`: the day before the
  * same day `months` months later. When that month has no such day (a year
  * starting on 29/02, or on the 31st), the anniversary is the first day of
