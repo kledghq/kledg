@@ -39,7 +39,6 @@ import { annexeTitle } from '@/lib/annexe/annexe-document'
 import type { GroupAccess } from '@/lib/management-fees/access'
 
 const day = (value: Date) => calendarDayOf(value) as string
-/** The account a sales invoice credits (70). */
 /** The postes of the chiffre d'affaires net of the income statement (PCG art. 821-2): ventes de marchandises, production vendue. */
 const TURNOVER_LINES = new Set(['VentesDeMarchandises', 'ProductionVendue'])
 

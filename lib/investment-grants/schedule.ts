@@ -97,6 +97,33 @@ export interface ScheduleContext {
 }
 
 /**
+ * The depreciable base and the depreciation accumulated at the end of the
+ * fiscal year of the asset a grant spread at its rhythm finances: the asset
+ * of the register (ASSET), or a linear depreciation of the grant's own
+ * amount from the day it was awarded (LINEAR, prorata temporis); null when
+ * nothing is depreciated.
+ */
+function depreciationOf(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): { baseCents: number; depreciatedCents: number } | null {
+  if (terms.spreading === 'ASSET') {
+    const asset = context.asset
+    if (!asset || !asset.depreciable || asset.baseCents <= 0) return null
+    return { baseCents: asset.baseCents, depreciatedCents: Math.max(0, asset.depreciatedCents) }
+  }
+  const years = terms.durationYears ?? 0
+  if (years <= 0) return null
+  const plan = buildDepreciationPlan({
+    acquisitionValue: fromCents(terms.amountCents),
+    amortizableAmount: null,
+    depreciationMethod: 'linear',
+    depreciationRate: null,
+    depreciationDuration: years,
+    decliningCoefficient: null,
+    depreciationStartDate: isoDateToUtc(terms.grantedOn),
+  })
+  return { baseCents: terms.amountCents, depreciatedCents: Math.min(terms.amountCents, sumPlanCentsForPeriod(plan, plan.start, isoDateToUtc(year.endDate))) }
+}
+
+/**
  * Part of the grant that should be in the result at the end of the fiscal
  * year (cumulative, in cents): investmentGrantTransfer of @kledg/law (PCG
  * art. 312-1). Nothing before the year the grant is awarded; the whole
@@ -110,27 +137,11 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
   // LAW-MISSING: the balance of the grant taken into the result when the financed asset leaves the books, PCG art. 312-1 (investmentGrantTransfer takes no disposal; investmentGrantClosing says the PCG is silent on it)
   if (context.asset?.disposed && (context.disposalYear == null || context.disposalYear <= year.year)) return amount
   switch (terms.spreading) {
-    case 'ASSET': {
-      const asset = context.asset
-      if (!asset) return 0
-      if (!asset.depreciable || asset.baseCents <= 0) return 0
-      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: asset.baseCents, depreciationCents: Math.max(0, asset.depreciatedCents) } }).cumulativeCents
-    }
+    case 'ASSET':
     case 'LINEAR': {
-      const years = terms.durationYears ?? 0
-      if (years <= 0) return 0
-      // The grant spread like a linear depreciation of its own amount from the day it was awarded (prorata temporis)
-      const plan = buildDepreciationPlan({
-        acquisitionValue: fromCents(amount),
-        amortizableAmount: null,
-        depreciationMethod: 'linear',
-        depreciationRate: null,
-        depreciationDuration: years,
-        decliningCoefficient: null,
-        depreciationStartDate: isoDateToUtc(terms.grantedOn),
-      })
-      const depreciated = Math.min(amount, sumPlanCentsForPeriod(plan, plan.start, isoDateToUtc(year.endDate)))
-      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: amount, depreciationCents: depreciated } }).cumulativeCents
+      const asset = depreciationOf(terms, year, context)
+      if (!asset) return 0
+      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: asset.baseCents, depreciationCents: asset.depreciatedCents } }).cumulativeCents
     }
     case 'INALIENABILITY':
     case 'TENTHS': {
@@ -153,14 +164,15 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
  * - the sale of the asset (fifth paragraph): the part not yet added back is
  *   taxed in the exercice of the sale, as the accounting schedule takes the
  *   balance into the result once the asset has left the books.
- * The tenths and the balance on a sale are the shares of
- * investmentGrantShare of @kledg/law, added up from the year of the grant
+ * Every figure is investmentGrantShare of @kledg/law: the share of the
+ * depreciation accumulated for a depreciable asset (ASSET, LINEAR), the
+ * tenths and the balance on a sale added up from the year of the grant
  * under the version in force at this closing; a closing before the first
  * version it holds throws.
  */
 export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
-  if (terms.spreading !== 'TENTHS' && terms.spreading !== 'INALIENABILITY') return cumulativeTransferCents(terms, year, context)
   if (terms.amountCents <= 0 || terms.grantedOn > year.endDate) return 0
+  if (terms.spreading === 'ASSET' || terms.spreading === 'LINEAR') return taxDepreciableCumulativeCents(terms, year, context)
   if (terms.spreading === 'INALIENABILITY' && (terms.durationYears ?? 0) <= 0) return 0
   const asset: GrantedAsset = terms.spreading === 'INALIENABILITY' ? { kind: 'nonDepreciableInalienable', years: terms.durationYears as number } : { kind: 'nonDepreciable' }
   // The year of the sale; a disposal known only by the flag is taken in the year closed
@@ -242,4 +254,31 @@ export function grantAccountLabel(code: string, fiscalYearStart: string): string
   const account = pcgAccount(code, fiscalYearStart)
   if (!account.applicable) return `Compte ${code}`
   return account.label ?? account.parent?.label ?? `Compte ${code}`
+}
+
+/**
+ * The part of a grant financing a depreciable asset added back by the end
+ * of the fiscal year (CGI art. 42 septies, 1, first paragraph, and fifth
+ * paragraph on a sale), from investmentGrantShare of @kledg/law: the shares
+ * are proportional to the depreciation, so the share of the depreciation
+ * accumulated is their sum; once the asset has left the books, the whole
+ * grant (the share of the year of the sale is what remains).
+ */
+function taxDepreciableCumulativeCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
+  const disposed = context.asset?.disposed === true && (context.disposalYear == null || context.disposalYear <= year.year)
+  const asset = depreciationOf(terms, year, context)
+  if (!disposed && !asset) return 0
+  const share = investmentGrantShare({
+    asOf: year.endDate,
+    grantCents: terms.amountCents,
+    asset: { kind: 'depreciable' },
+    costCents: asset?.baseCents ?? terms.amountCents,
+    depreciationCents: disposed ? 0 : (asset?.depreciatedCents ?? 0),
+    grantYear: context.grantYear,
+    exerciceYear: disposed ? (context.disposalYear ?? year.year) : year.year,
+    disposedDuringExercice: disposed,
+    alreadyTaxedCents: 0,
+  })
+  if (!share.applicable) throw new RangeError(`No rule of CGI art. 42 septies on ${year.endDate}`)
+  return share.shareCents
 }

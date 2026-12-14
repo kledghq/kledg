@@ -11,6 +11,7 @@
 import { accountNumber, pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { lawAccountCodes } from '@/lib/reports/statements/law-placement'
+import { currentChartDay, listedAccount } from '@/lib/accounting/pcg-labels'
 import { cashAccountPrefixes } from './cash-accounts'
 
 /** Debit minus credit of the accounts whose number starts with one of `prefixes`. */
@@ -38,27 +39,15 @@ function hasMovement(accounts: readonly AccountTotals[], prefixes: readonly stri
   return accounts.some((a) => prefixes.some((p) => a.code.startsWith(p)) && (a.debitCents !== 0 || a.creditCents !== 0))
 }
 
-/** First day of the list of accounts of PCG art. 1121-1 that @kledg/law holds (ANC 2022-06). */
-const PCG_LIST_DAY = '2025-01-01'
-
-/** Label of an account of the list of PCG art. 1121-1, read from @kledg/law. */
-function listLabel(code: string): string {
-  const account = pcgAccount(code, PCG_LIST_DAY)
-  if (!account.applicable || !account.inList || account.label === null) throw new Error(`PCG art. 1121-1 has no account ${code}`)
-  return account.label
-}
-
 /**
  * Charges by post, class 6 subdivisions 60 to 65 (the posts the dashboard
  * shows, a Kledg choice; PCG, list of accounts:
  * 60 Achats, 61 Services extérieurs, 62 Autres services extérieurs, 63
  * Impôts, taxes et versements assimilés, 64 Charges de personnel, 65 Autres
- * charges de gestion courante), labels from @kledg/law pcgAccount.
+ * charges de gestion courante), labels from @kledg/law pcgAccount through
+ * listedAccount, the list in force for a fiscal year opened today.
  */
-export const EXPENSE_POSTS: ReadonlyArray<{ code: string; label: string }> = ['60', '61', '62', '63', '64', '65'].map((code) => ({
-  code,
-  label: listLabel(code),
-}))
+export const EXPENSE_POSTS: ReadonlyArray<{ code: string; label: string }> = ['60', '61', '62', '63', '64', '65'].map((code) => listedAccount(code))
 
 /** 70 (ventes, PCG art. 1214-41), 411 clients and 401 fournisseurs (art. 1214-40, 1214-41), from @kledg/law. */
 const SALES_ACCOUNT = salesInvoiceAccounts().sales.number
@@ -66,7 +55,7 @@ const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
 const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
 /** 445 État, taxes sur le chiffre d'affaires: the account above 4455, 4456 and 4457 (PCG art. 1214-44). */
 const TURNOVER_TAX_ACCOUNT = (() => {
-  const parent = pcgAccount(vatSettlementAccounts().toPay.number, PCG_LIST_DAY)
+  const parent = pcgAccount(vatSettlementAccounts().toPay.number, currentChartDay())
   if (!parent.applicable || !parent.parent) throw new Error('PCG art. 1121-1 has no account above 4455')
   return parent.parent.number
 })()
