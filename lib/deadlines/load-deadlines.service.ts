@@ -98,6 +98,8 @@ export interface CompanyContext {
   decloyerYears: Record<number, 'required' | 'to-check'>
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
+  /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
+  periodLocks: Array<{ fiscalYearId: string; startDate: string; endDate: string; lockedThrough: string | null }>
   /** Suppliers whose next document of vigilance is due (lib/vigilance). */
   vigilance: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /** The e-invoicing reform (lib/e-invoicing): its dates and the e-reporting the company owes. */
@@ -237,7 +239,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       where: { companyId },
       orderBy: { startDate: 'asc' },
       take: MAX_FISCAL_YEARS,
-      select: { id: true, year: true, startDate: true, endDate: true, isClosed: true },
+      select: { id: true, year: true, startDate: true, endDate: true, isClosed: true, periodLockedThrough: true },
     }),
     prisma.taxRegimeHistory.findMany({
       where: { companyId },
@@ -429,6 +431,9 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     decloyerYears,
     vehicleTaxYears,
     vigilance,
+    periodLocks: fiscalYears
+      .filter((fy) => !fy.isClosed)
+      .map((fy) => ({ fiscalYearId: fy.id, startDate: day(fy.startDate), endDate: day(fy.endDate), lockedThrough: fy.periodLockedThrough ? day(fy.periodLockedThrough) : null })),
     eInvoicing,
     beneficialOwnerChanges,
     ...changeFacts,

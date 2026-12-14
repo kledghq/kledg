@@ -35,6 +35,7 @@ import type { Rubrique } from './fixed-asset-forms'
 import { CHANGE_KIND_LABELS, CHANGE_SOURCES, METHOD_TOPIC_LABELS, TREATMENT_LABELS, type MethodTopic } from './methods/rules'
 import type { AccountingChangeView, AccountingMethodView } from './methods/manage-accounting-methods.service'
 import { COMMITMENT_LABELS, COMMITMENT_KINDS, type AnnexeDetails } from './schemas'
+import { debtMaturities, receivableMaturities, type RecordedLoan } from './maturities'
 
 /** One account over the year: balance from the opening entry (debit positive), then the movements of the year. */
 export interface AccountYear {
@@ -98,6 +99,22 @@ export interface AnnexeData {
   changes: AccountingChangeView[]
   /** Companies held and followed in Kledg, with the titres not attributed (261); null when not read. */
   participations: { rows: ParticipationLine[]; unattributedCents: number } | null
+  /** What Kledg's own records tell beyond the books; absent: nothing read (every such note is asked). */
+  records?: AnnexeRecords
+}
+
+/**
+ * Facts the other modules of Kledg hold for the year, read before asking the
+ * user: the loan register (maturities of the borrowings, PCG art. 832-15),
+ * the IS return prepared in Kledg (tax credits, 833-2) and the employment
+ * contracts of the payroll (average headcount, 837-1).
+ */
+export interface AnnexeRecords {
+  loans: RecordedLoan[]
+  /** Credits typed on the IS return of the year; null when no return is recorded. */
+  taxCredits: Array<{ label: string; amountCents: number }> | null
+  /** Average headcount of the year (C. com. D123-200, CSS R130-1); null when Kledg cannot tell. */
+  headcount: number | null
 }
 
 export interface MissingItem {
@@ -320,6 +337,22 @@ const answerText = (a: { none: boolean; text: string | null } | null) => (a === 
 
 const RUBRIQUE_LABELS: Record<Rubrique, string> = { intangible: 'Immobilisations incorporelles', tangible: 'Immobilisations corporelles', financial: 'Immobilisations financières' }
 
+/**
+ * The valuation methods Kledg applies itself (PCG art. 831-1, 3°), stated
+ * only for the items the balance sheet holds: fixed assets at their
+ * acquisition cost as the register records it (C. com. art. R123-178, 1°),
+ * receivables at their nominal value, impaired through the year-end
+ * inventory when their inventory value is lower (R123-179), debts at their
+ * nominal value.
+ */
+function valuationMethods(data: AnnexeData, hasAssets: boolean): string[] {
+  const out: string[] = []
+  if (hasAssets) out.push("Immobilisations : coût d'acquisition, prix d'achat et frais accessoires nécessaires à leur mise en état d'utilisation (C. com. art. R123-178, 1°), amorties selon le plan de chaque immobilisation.")
+  if (data.accounts.some((a) => a.code.startsWith('41') && balanceOf(a) > 0)) out.push("Créances : valeur nominale ; une dépréciation est constatée lorsque la valeur d'inventaire est inférieure à la valeur comptable (C. com. art. R123-179).")
+  if (data.accounts.some((a) => /^(16|17|40|455)/.test(a.code) && balanceOf(a) < 0)) out.push('Dettes : valeur nominale.')
+  return out
+}
+
 export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   const annex = annexeOf(data.size.category, data.company.corporateTaxRegime, details.securitiesHolding === true)
   const list = annex.list
@@ -380,6 +413,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         { kind: 'heading', text: 'Avances et crédits alloués aux dirigeants' },
         ...advancesBlocks(),
         ...(ownShares > 0 ? [{ kind: 'heading' as const, text: 'Actions propres' }, p(`Valeur des actions propres détenues à la clôture : ${eur(ownShares)}.`)] : []),
+        { kind: 'heading', text: "Dispense d'annexe" },
+        p("La société ne dépasse pas deux des trois seuils des micro-entreprises (C. com. art. L123-16-1 et D123-200) et son activité n'est pas la gestion de titres de participations ou de valeurs mobilières : elle est dispensée d'établir une annexe."),
       ],
     })
     return finish()
@@ -389,7 +424,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   if (details.derogations === null) ask('derogations', 'Dérogations aux règles générales ou à la durée de l’exercice, ou « Néant »', 'PCG art. 831-1, 2°')
   const hasStocks = accounts.some((a) => a.code.startsWith('3') && balanceOf(a) !== 0)
   const hasAssets = data.fixedAssets.rubriques.some((r) => r.closingCents !== 0 || r.openingCents !== 0)
-  if (data.methods.length === 0 && (hasStocks || hasAssets)) {
+  // The register of fixed assets gives the depreciation methods (832-1, 1° and 2°): asked only for what it does not cover
+  const registerCovers = data.register.some((r) => r.assets > 0)
+  if (data.methods.length === 0 && (hasStocks || (hasAssets && !registerCovers))) {
     ask('methods', 'Méthodes comptables retenues (registre des méthodes : amortissements, stocks...)', 'PCG art. 831-1, 3°')
   }
   const rulesBlocks: Block[] = [
@@ -397,6 +434,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   ]
   const derogations = answerText(details.derogations)
   if (derogations) rulesBlocks.push({ kind: 'heading', text: 'Dérogations' }, p(derogations))
+  const valuation = valuationMethods(data, hasAssets)
+  if (valuation.length > 0) rulesBlocks.push({ kind: 'heading', text: "Méthodes d'évaluation" }, { kind: 'list', items: valuation })
   if (data.methods.length > 0) {
     rulesBlocks.push(
       { kind: 'heading', text: 'Principales méthodes retenues' },
@@ -589,8 +628,10 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   const receivables = RECEIVABLE_GROUPS.map((g) => ({ label: g.label, cents: balances(accounts, g.prefixes, 'debit', g.exclude) })).filter((r) => r.cents > 0)
   const receivablesTotal = sum(receivables, (r) => r.cents)
   if (applies(annex, '832-9') && receivablesTotal > 0) {
-    const m = details.receivableMaturities
-    if (m === null) ask('receivableMaturities', 'Part des créances à plus d’un an à la clôture', 'PCG art. 832-9')
+    // The answer of the user prevails; else the books, when every receivable has a known maturity
+    const computed = receivableMaturities(accounts)
+    const m = details.receivableMaturities ?? (computed.uncovered.length === 0 ? { overOneYearCents: computed.overOneYearCents } : null)
+    if (m === null) ask('receivableMaturities', `Part des créances à plus d’un an à la clôture (comptes ${computed.uncovered.join(', ')} sans échéancier dans Kledg)`, 'PCG art. 832-9')
     else if (m.overOneYearCents > receivablesTotal) warnings.push('La part des créances à plus d’un an dépasse le total des créances.')
     notes.push({
       id: 'receivables',
@@ -599,6 +640,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
       blocks: [
         table(['Créances', 'Montant brut'], [...receivables.map((r) => [r.label, eur(r.cents)]), ['Total', eur(receivablesTotal)]]),
         ...(m ? [p(`Échéance à un an au plus : ${eur(receivablesTotal - m.overOneYearCents)} ; à plus d'un an : ${eur(m.overOneYearCents)}.`)] : []),
+        ...(m && details.receivableMaturities === null ? computed.basis.map(p) : []),
       ],
     })
   }
@@ -632,8 +674,14 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   const debts = DEBT_GROUPS.map((g) => ({ label: g.label, cents: balances(accounts, g.prefixes, 'credit', g.exclude) })).filter((r) => r.cents > 0)
   const debtsTotal = sum(debts, (r) => r.cents)
   if (applies(annex, '832-15') && debtsTotal > 0) {
-    const m = details.debtMaturities
-    if (m === null) ask('debtMaturities', 'Part des dettes à plus d’un an et à plus de cinq ans à la clôture', 'PCG art. 832-15')
+    // The answer of the user prevails; else the books and the loan register, when every borrowing is in the register
+    const computed = debtMaturities(accounts, data.records?.loans ?? [])
+    const known = data.records !== undefined && computed.uncovered.length === 0
+    const m = details.debtMaturities ?? (known ? { overOneYearCents: computed.overOneYearCents, overFiveYearsCents: computed.overFiveYearsCents } : null)
+    if (m === null) {
+      const which = data.records ? ` (emprunts des comptes ${computed.uncovered.join(', ')} absents du registre des emprunts)` : ''
+      ask('debtMaturities', `Part des dettes à plus d’un an et à plus de cinq ans à la clôture${which}`, 'PCG art. 832-15')
+    }
     else if (m.overOneYearCents > debtsTotal) warnings.push('La part des dettes à plus d’un an dépasse le total des dettes.')
     notes.push({
       id: 'debts',
@@ -644,6 +692,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         ...(m
           ? [p(`Échéance à un an au plus : ${eur(debtsTotal - m.overOneYearCents)} ; à plus d'un an et cinq ans au plus : ${eur(m.overOneYearCents - m.overFiveYearsCents)} ; à plus de cinq ans : ${eur(m.overFiveYearsCents)}.`)]
           : []),
+        ...(m && details.debtMaturities === null ? computed.basis.map(p) : []),
       ],
     })
   }
@@ -682,14 +731,19 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
   // 13. Tax credits (PCG art. 833-2)
   if (applies(annex, '833-2')) {
-    const credits = details.taxCredits
+    // The answer of the user prevails; else the credits of the IS return prepared in Kledg for the year
+    const recorded = data.records?.taxCredits ?? null
+    const credits = details.taxCredits ?? (recorded === null ? null : { none: recorded.length === 0, items: recorded })
     if (credits === null) ask('taxCredits', "Crédits d'impôt de l'exercice (recherche, autres), ou « Néant »", 'PCG art. 833-2')
     else
       notes.push({
         id: 'tax-credits',
         title: "Crédits d'impôt",
         source: 'PCG art. 833-2',
-        blocks: credits.none ? [p("Aucun crédit d'impôt.")] : [table(["Crédit d'impôt", 'Montant'], credits.items.map((c) => [c.label, eur(c.amountCents)]))],
+        blocks: [
+          ...(credits.none ? [p("Aucun crédit d'impôt.")] : [table(["Crédit d'impôt", 'Montant'], credits.items.map((c) => [c.label, eur(c.amountCents)]))]),
+          ...(details.taxCredits === null ? [p("D'après la déclaration d'impôt sur les sociétés de l'exercice préparée dans Kledg.")] : []),
+        ],
       })
   }
 
@@ -727,7 +781,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
   // 17. Headcount (PCG art. 837-1)
   if (applies(annex, '837-1')) {
-    const employees = details.employees ?? data.approvalEmployees
+    // The answer of the annexe, then the one of the approval, then the contracts of the payroll
+    const employees = details.employees ?? data.approvalEmployees ?? data.records?.headcount ?? null
     if (employees === null) ask('employees', 'Effectif moyen employé pendant l’exercice', 'PCG art. 837-1, C. com. art. D123-200')
     else notes.push({ id: 'headcount', title: 'Effectif', source: 'PCG art. 837-1', blocks: [p(`Effectif moyen employé pendant l'exercice : ${employees}.`)] })
   }

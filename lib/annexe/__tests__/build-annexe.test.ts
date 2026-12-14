@@ -238,8 +238,9 @@ describe('small company (PCG art. 811-9)', () => {
 
   it('asks every answer it needs, never fills one', () => {
     const empty = buildAnnexe(data('small'), emptyAnnexeDetails())
+    // The receivables (customers only) are due within the year: the books tell, nothing is asked
     expect(empty.missing.map((m) => m.id).sort()).toEqual(
-      ['commitments', 'debtMaturities', 'derogations', 'directorAdvances', 'employees', 'postClosingEvents', 'receivableMaturities', 'relatedParties', 'taxCredits'].sort(),
+      ['commitments', 'debtMaturities', 'derogations', 'directorAdvances', 'employees', 'postClosingEvents', 'relatedParties', 'taxCredits'].sort(),
     )
     expect(empty.missing.find((m) => m.id === 'debtMaturities')?.source).toBe('PCG art. 832-15')
     // The related-party note is the SA's only (PCG art. 834-2, relatedPartyTransactions; GAPS 169)
@@ -274,5 +275,61 @@ describe('medium company (all articles)', () => {
     const annexe = buildAnnexe(data('medium', { participations: held }), answered())
     expect(annexe.missing.map((m) => m.id)).toEqual(['externalParticipations'])
     expect(JSON.stringify(annexe.notes.find((n) => n.id === 'participations'))).toContain('80 %')
+  })
+})
+
+describe('notes from the books and the records of Kledg, not typed (simple SASU)', () => {
+  // The bank loan of 12 000 € (164000, balance 9 000 €): 3 000 € due after one year, nothing after five, by the register schedule
+  const records = {
+    loans: [{ accountCode: '164', kind: 'bank' as const, remainingCents: 900_000, overOneYearCents: 300_000, overFiveYearsCents: 0 }],
+    taxCredits: [] as Array<{ label: string; amountCents: number }>,
+    headcount: 0,
+  }
+
+  it('debts by maturity from the loan register (PCG art. 832-15), with how they were obtained', () => {
+    const annexe = buildAnnexe(data('small', { records }), emptyAnnexeDetails())
+    const debts = JSON.stringify(annexe.notes.find((n) => n.id === 'debts')?.blocks)
+    expect(annexe.missing.map((m) => m.id)).not.toContain('debtMaturities')
+    expect(debts).toMatch(/plus d'un an et cinq ans au plus\s: 3\s000,00\s€/)
+    expect(debts).toMatch(/plus de cinq ans\s: 0,00\s€/)
+    expect(debts).toContain('registre des emprunts')
+  })
+
+  it('asks the maturities of a borrowing the register does not cover, naming its account', () => {
+    const annexe = buildAnnexe(data('small', { records: { ...records, loans: [] } }), emptyAnnexeDetails())
+    expect(annexe.missing.find((m) => m.id === 'debtMaturities')?.label).toContain('164000')
+  })
+
+  it("the user's answer prevails over the books", () => {
+    const annexe = buildAnnexe(data('small', { records }), answered({ debtMaturities: { overOneYearCents: 500_000, overFiveYearsCents: 100_000 } }))
+    const debts = JSON.stringify(annexe.notes.find((n) => n.id === 'debts')?.blocks)
+    expect(debts).toMatch(/plus de cinq ans\s: 1\s000,00\s€/)
+    expect(debts).not.toContain('registre des emprunts')
+  })
+
+  it('tax credits from the IS return (PCG art. 833-2) and headcount from the payroll (837-1)', () => {
+    const annexe = buildAnnexe(data('small', { records: { ...records, taxCredits: [{ label: 'Crédit d’impôt recherche', amountCents: 120_000 }] } }), emptyAnnexeDetails())
+    const text = (id: string) => JSON.stringify(annexe.notes.find((n) => n.id === id)?.blocks)
+    expect(text('tax-credits')).toMatch(/Crédit d’impôt recherche.*1\s200,00\s€/)
+    expect(text('tax-credits')).toContain("déclaration d'impôt sur les sociétés")
+    expect(text('headcount')).toMatch(/\s: 0\./)
+    expect(annexe.missing.map((m) => m.id).sort()).toEqual(['commitments', 'derogations', 'directorAdvances', 'postClosingEvents', 'relatedParties'])
+    // No IS return recorded: the credits are asked
+    expect(buildAnnexe(data('small', { records: { ...records, taxCredits: null } }), emptyAnnexeDetails()).missing.map((m) => m.id)).toContain('taxCredits')
+  })
+
+  it('states the valuation methods Kledg applies; asks the methods only beyond the register of fixed assets', () => {
+    const annexe = buildAnnexe(data('small', { methods: [], records }), answered())
+    const rules = JSON.stringify(annexe.notes.find((n) => n.id === 'rules')?.blocks)
+    expect(rules).toContain("Méthodes d'évaluation")
+    expect(rules).toContain('R123-178')
+    expect(annexe.missing.map((m) => m.id)).not.toContain('methods')
+    expect(buildAnnexe(data('small', { methods: [], register: [], records }), answered()).missing.map((m) => m.id)).toContain('methods')
+  })
+
+  it('the micro-entreprise states its dispensation of annexe (C. com. art. L123-16-1)', () => {
+    const md = JSON.stringify(buildAnnexe(data('micro', { records }), answered()).notes[0].blocks)
+    expect(md).toContain("Dispense d'annexe")
+    expect(md).toContain('L123-16-1')
   })
 })

@@ -95,7 +95,7 @@ La catégorie est celle confirmée sur la page Approbation des comptes (seuils d
 
 | Catégorie | Annexe | Articles appliqués |
 |---|---|---|
-| Micro-entreprise | Facultative (C. com. L123-16-1) : Kledg génère les **informations à la suite du bilan** (règlement appliqué, engagements hors bilan dont crédit-bail et retraites, engagements envers les entités liées, avances aux dirigeants, actions propres) | PCG art. 811-7 |
+| Micro-entreprise | Facultative (C. com. L123-16-1, D123-200) : Kledg génère les **informations à la suite du bilan** (règlement appliqué, engagements hors bilan dont crédit-bail et retraites, engagements envers les entités liées, avances aux dirigeants, actions propres), précédées de la mention de la dispense d'annexe | PCG art. 811-7 |
 | Micro-entreprise dont l'activité consiste à gérer des titres de participations et des valeurs mobilières | Obligatoire (C. com. L123-16-1) : réponse `securitiesHolding` de l'annexe ; un code APE de holding (64.20Z, 64.30Z) sans réponse est signalé | Liste de son régime : PCG art. 811-8 (réel simplifié) ou 811-9 |
 | Société au régime réel simplifié d'imposition, quelle que soit sa taille (option, C. com. L123-25, al. 2) | Annexe abrégée | PCG art. 811-8 (C. com. L123-25) : 831-1, 831-2, 832-1, 832-3, 832-8, 832-9, 832-12, 832-13, 832-15, 834-2, 836-1, 836-3, 836-5, 838-1 et suivants |
 | Petite entreprise | Annexe simplifiée | PCG art. 811-9 (C. com. L123-16) : les précédents et 832-2, 832-4 à 832-7, 832-10, 832-11, 832-14, 832-17, 832-19, 832-21, 833-1, 833-2, 835-1, 836-2, 837-1 |
@@ -105,24 +105,24 @@ Les numéros d'articles sont ceux du PCG en vigueur au 1er janvier 2026 (règlem
 
 | Note | Source | Données |
 |---|---|---|
-| Règles et méthodes comptables | art. 831-1 | Règlement ANC appliqué, dérogations (demandées), registre des méthodes, modes et durées d'amortissement du registre des immobilisations (art. 832-1) |
+| Règles et méthodes comptables | art. 831-1 | Règlement ANC appliqué, dérogations (demandées), registre des méthodes, modes et durées d'amortissement du registre des immobilisations (art. 832-1), méthodes d'évaluation (immobilisations au coût d'acquisition, C. com. R123-178 ; créances et dettes à leur valeur nominale, R123-179) ; la méthode n'est demandée que s'il y a des stocks ou des immobilisations hors registre |
 | Changements de méthode, d'estimation, corrections d'erreurs | art. 122-1 à 122-6, 831-2 | Registre de l'exercice ; « aucun changement enregistré » s'il est vide |
 | Immobilisations | art. 832-1, 832-2 | Rapport 2054 : par rubrique, puis détail (réévaluations, entrées, virements, cessions) |
 | Amortissements | art. 832-1 | Rapport 2055 |
 | Provisions et dépréciations | art. 832-1, 832-8, 832-13 | Comptes 15, 290 à 297, 39, 49, 59 : début, dotations, reprises, fin |
 | Réévaluation | art. 832-3 | Compte 105 |
 | Filiales et participations | art. 832-5, C. com. L233-15 | Tableau des participations de la [vue groupe](vue-groupe.md) (sociétés suivies dans Kledg et accessibles) ; les titres 261 qu'aucune société de Kledg n'explique demandent les chiffres de la société détenue |
-| État des créances | art. 832-9 | Soldes débiteurs par nature ; part à plus d'un an demandée |
+| État des créances | art. 832-9 | Soldes débiteurs par nature ; part à plus d'un an calculée depuis les comptes quand ils la disent (prêts 275 à plus d'un an), demandée sinon (prêts et créances immobilisées 267, 268, 274, 276) |
 | Capital et variation des capitaux propres | art. 832-11 | Titres et valeur nominale de la société ; comptes 101 à 14 au début, augmentations, diminutions, résultat de l'exercice, fin |
 | Actions propres | art. 832-12 | Comptes 502, 2771, 2772 |
-| État des dettes | art. 832-15 | Soldes créditeurs par nature ; parts à plus d'un an et à plus de cinq ans demandées |
+| État des dettes | art. 832-15 | Soldes créditeurs par nature ; parts à plus d'un an et à plus de cinq ans calculées depuis le registre des emprunts (`loanMaturities`, tableau d'amortissement de chaque contrat ; `lib/annexe/maturities.ts`), un compte courant d'associé sans contrat étant remboursable à tout moment (C. civ. art. 1900) ; demandées quand un emprunt des comptes 16 et 17 n'a pas de contrat dans le registre |
 | Charges à payer, produits à recevoir, régularisation | art. 832-10, 832-17, 832-19 | charges à payer : 1688, 408, 4198, 428, 438, 4481, 468, 5181 ; produits à recevoir : 2768, 418, 4098, 4482, 467, 5188 (plan en vigueur, PCG art. 1121-1 ; le 4482 est un produit à recevoir, les 4486, 4487, 4287, 4387, 4686, 4687 n'existent plus) ; 486, 487 |
 | Résultat exceptionnel | art. 832-21 | Comptes 67, 687, 77, 787 |
-| Crédits d'impôt | art. 833-2 | Demandés |
+| Crédits d'impôt | art. 833-2 | Ceux de la déclaration d'impôt sur les sociétés de l'exercice préparée dans Kledg, sinon demandés |
 | Parties liées | art. 834-2 | Demandé (ou « Néant ») |
 | Dirigeants | art. 835-1, 835-2 | Avances et crédits (demandés) ; rémunérations globales pour une moyenne ou grande entreprise, ou leur omission quand elles identifieraient un dirigeant |
 | Engagements hors bilan | art. 836-1 à 836-5 | Demandés : cautions, sûretés, crédit-bail (redevances restant à payer, prix d'achat résiduel), retraites, entités liées, autres |
-| Effectif | art. 837-1 | Demandé, ou celui de la page Approbation |
+| Effectif | art. 837-1 | Réponse de l'annexe, sinon celui de la page Approbation, sinon l'effectif moyen calculé depuis les contrats de travail (`monthlyHeadcountShare`, `annualHeadcount` de @kledg/law, mandataires sociaux exclus ; `lib/annexe/headcount.ts`) ; demandé si des salaires sont comptabilisés sans contrat enregistré |
 | Entité consolidante | art. 831-4 | Demandée pour une société d'un groupe (réponse de la page Approbation) |
 | Événements postérieurs, autres informations | art. 831-1, 4° et 5° | Demandés (« Néant » possible) |
 

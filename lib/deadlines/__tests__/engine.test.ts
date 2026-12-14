@@ -78,6 +78,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     decloyerYears: overrides.decloyerYears,
     vehicleTaxYears: overrides.vehicleTaxYears,
     vigilance: overrides.vigilance,
+    periodLocks: overrides.periodLocks,
   })
 }
 
@@ -914,7 +915,7 @@ describe('range and projection', () => {
   it('cites a source for every rule, with French text without dashes', () => {
     for (const rule of Object.values(RULES)) {
       expect(rule.sources.length, rule.id).toBeGreaterThan(0)
-      for (const source of rule.sources) expect(source.url, rule.id).toMatch(/^https:\/\/(www\.legifrance\.gouv\.fr|bofip\.impots\.gouv\.fr|www\.impots\.gouv\.fr)\//)
+      for (const source of rule.sources) expect(source.url, rule.id).toMatch(/^https:\/\/(www\.legifrance\.gouv\.fr|bofip\.impots\.gouv\.fr|www\.impots\.gouv\.fr|www\.anc\.gouv\.fr)\//)
       expect(rule.summary, rule.id).not.toMatch(/[–—]/)
       expect(rule.summary, rule.id).not.toMatch(/ :/)
     }
@@ -1002,5 +1003,35 @@ describe('dates and periods read from @kledg/law', () => {
     expect(lawLiasseLegalDate('2026-12-31')).toBe('2027-05-04')
     expect(lawLiasseLegalDate('2026-06-30')).toBe('2026-09-30')
     expect(lawLiasseLegalDate('2014-12-31')).toBe('2015-05-05')
+  })
+})
+
+describe('closing of the periods (PCG art. 1031-4, periodClosingDeadline)', () => {
+  const open = (lockedThrough: string | null) => [{ fiscalYearId: 'fy-2026', startDate: '2026-01-01', endDate: '2026-12-31', lockedThrough }]
+
+  it('each month of an open year not closed yet, by the end of the next month; the last month closes with the year', () => {
+    const closings = ofRule(run({ periodLocks: open(null) }), 'cloture-periode')
+    expect(closings).toHaveLength(11)
+    expect(closings[0]).toMatchObject({ date: '2026-02-28', label: 'Clôture de la période de janvier 2026', category: 'comptabilite', form: 'Clôture des périodes' })
+    // November closes by 31 December; December has none (fiscal year closing)
+    expect(closings.at(-1)).toMatchObject({ date: '2026-12-31', label: 'Clôture de la période de novembre 2026' })
+    expect(RULES['cloture-periode'].sources[0].label).toContain('1031-4')
+  })
+
+  it('the months already closed are not listed; no deadline without the period locks', () => {
+    expect(dates(run({ periodLocks: open('2026-09-30') }), 'cloture-periode')).toEqual(['2026-11-30', '2026-12-31'])
+    expect(ofRule(run(), 'cloture-periode')).toEqual([])
+  })
+
+  it('says how the company closes its periods (automatic closing off by default)', () => {
+    expect(ofRule(run({ periodLocks: open(null) }), 'cloture-periode')[0].note).toMatch(/page Exercices/)
+    expect(ofRule(run({ periodLocks: open(null), settings: { periodAutoLock: 'monthly', periodAutoLockDelayDays: 10 } }), 'cloture-periode')[0].note).toMatch(/automatiquement 10 jours/)
+  })
+
+  it('a fiscal year starting mid-month: its first period runs to the end of that month', () => {
+    const closings = ofRule(run({ periodLocks: [{ fiscalYearId: 'fy-x', startDate: '2026-03-15', endDate: '2027-03-14', lockedThrough: null }], to: '2027-12-31' }), 'cloture-periode')
+    expect(closings[0]).toMatchObject({ label: 'Clôture de la période de mars 2026', date: '2026-04-30' })
+    // February 2027 closes by the end of the last period, 14 March 2027
+    expect(closings.at(-1)).toMatchObject({ label: 'Clôture de la période de février 2027', date: '2027-03-14' })
   })
 })
