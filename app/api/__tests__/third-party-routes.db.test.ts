@@ -158,16 +158,16 @@ describe.skipIf(!available)('third-party routes (PostgreSQL)', () => {
     const params = { id: ledger.companyId }
     const read = await call('terms', 'GET', `/api/companies/${ledger.companyId}/payment-terms`, undefined, params)
     // No sector chosen yet (migration 20270204090000_payment_sector)
-    expect(await read.json()).toEqual({ days: 30, endOfMonth: false, sector: null })
+    expect(await read.json()).toEqual({ days: 30, endOfMonth: false, sector: null, latePenaltyRateBp: null })
     const tooLong = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 400, endOfMonth: false }, params)
     expect(tooLong.status).toBe(400)
     expect((await tooLong.json()).error).toMatch(/365 jours/)
     const export90 = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 90, endOfMonth: false }, params)
     expect(export90.status).toBe(200)
-    expect(await export90.json()).toEqual({ days: 90, endOfMonth: false, sector: null })
+    expect(await export90.json()).toEqual({ days: 90, endOfMonth: false, sector: null, latePenaltyRateBp: null })
     const saved = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 45, endOfMonth: true }, params)
     expect(saved.status).toBe(200)
-    expect(await saved.json()).toEqual({ days: 45, endOfMonth: true, sector: null })
+    expect(await saved.json()).toEqual({ days: 45, endOfMonth: true, sector: null, latePenaltyRateBp: null })
   })
 
   it('lists missing receipts with its filters validated', async () => {
