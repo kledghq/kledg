@@ -36,7 +36,7 @@ function listedNumber(role: ListedAccountRole, asOf: string): string {
 
 interface Row {
   id: string
-  kind: 'provision' | 'grant'
+  kind: 'provision' | 'grant' | 'accrual'
   label: string
   account: string
   movement: string
@@ -82,6 +82,18 @@ export function YearEndPage({ companyId }: { companyId: string }) {
             movement: `Quote-part ${formatAmount((g.bookedCents + g.proposedCents) / 100)}`,
             status: g.status,
             entry: g.entry,
+          })),
+        // Charges à payer and produits à recevoir of the invoices issued after the closing (C. com. L123-20, L123-21)
+        ...data.accruals.sides
+          .filter((a) => a.status !== 'up_to_date' || a.entry !== null)
+          .map((a) => ({
+            id: a.side,
+            kind: 'accrual' as const,
+            label: a.side === 'purchase' ? 'Charges à payer (factures non parvenues)' : 'Produits à recevoir (factures à établir)',
+            account: a.side === 'purchase' ? '4081' : '4181',
+            movement: a.lines.length === 0 ? 'Plus rien à constater' : formatAmount(a.totalCents / 100),
+            status: a.status,
+            entry: a.entry,
           })),
       ]
     : []
@@ -182,6 +194,31 @@ export function YearEndPage({ companyId }: { companyId: string }) {
               ))}
               . Les créances et dettes en devises reviennent ainsi à leur montant d&apos;origine.
             </p>
+          ) : null}
+          {data.accruals.reversalsDue.length > 0 ? (
+            <p className="text-sm" role="status">
+              Charges à payer et produits à recevoir de l&apos;exercice précédent à contre-passer au {formatDisplayDate(data.fiscalYear.startDate, 'short')}&nbsp;:{' '}
+              {data.accruals.reversalsDue.map((r, i) => (
+                <React.Fragment key={r.id}>
+                  {i > 0 ? ', ' : null}
+                  <EntryLink companyId={companyId} entry={{ id: r.id, entryNumber: r.entryNumber }} />
+                </React.Fragment>
+              ))}
+              . Les factures sont comptabilisées dans cet exercice.
+            </p>
+          ) : null}
+          {data.accruals.skipped.length > 0 ? (
+            <div className="text-sm" role="status">
+              <p>Factures émises après la clôture que Kledg ne peut pas rattacher seul&nbsp;:</p>
+              <ul className="list-disc pl-5">
+                {data.accruals.skipped.map((s) => (
+                  <li key={s.invoiceId}>
+                    {s.tiersName}
+                    {s.number ? `, n° ${s.number}` : ''}&nbsp;: {s.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           {data.currencies.length > 0 ? (
             <Card>

@@ -225,7 +225,7 @@ const prepareYearEndTool = draftTool({
   name: 'prepare_year_end_entries',
   title: 'Préparer les écritures de clôture',
   summary:
-    `Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (${PROVISION_CHARGES}, ${PROVISION_REVERSALS}) and the shares of investment grants transferred to the result (${GRANT_ACCOUNT_CODES.transfer} to ${GRANT_ACCOUNT_CODES.income}, PCG art. 1211-13), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (${CONVERSION_ASSET}/${CONVERSION_LIABILITY}, provision ${EXCHANGE_PROVISION.code}, ${EXCHANGE_LOSS.code}/${EXCHANGE_GAIN.code}). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.`,
+    `Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (${PROVISION_CHARGES}, ${PROVISION_REVERSALS}) and the shares of investment grants transferred to the result (${GRANT_ACCOUNT_CODES.transfer} to ${GRANT_ACCOUNT_CODES.income}, PCG art. 1211-13), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (${CONVERSION_ASSET}/${CONVERSION_LIABILITY}, provision ${EXCHANGE_PROVISION.code}, ${EXCHANGE_LOSS.code}/${EXCHANGE_GAIN.code}), and the charges à payer and produits à recevoir of the invoices issued after the closing for deliveries or services on or before it (one entry per side, references FNP-year to 4081 and FAE-year to 4181, C. com. L123-20 al. 3 and L123-21). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.`,
   never: NEVER_VALIDATES,
   amounts: 'euros',
   input: {
@@ -247,7 +247,7 @@ const prepareYearEndTool = draftTool({
     const result = await prepareYearEndEntries(args.companyId, args.fiscalYearId, args.closingRates ? { closingRates: args.closingRates } : {})
     return {
       changes: {
-        draftsCreated: result.created.map((c) => ({ kind: c.kind, itemId: c.itemId, label: c.label, entryId: c.entryId, amount: fromCents(c.cents), movement: c.kind === 'grant' ? 'transfer' : c.cents > 0 ? 'dotation' : 'reprise' })),
+        draftsCreated: result.created.map((c) => ({ kind: c.kind, itemId: c.itemId, label: c.label, entryId: c.entryId, amount: fromCents(c.cents), movement: c.kind === 'grant' ? 'transfer' : c.kind === 'accrual' ? 'accrual' : c.cents > 0 ? 'dotation' : 'reprise' })),
         skipped: result.skipped,
       },
       reviewUrl: kledgPageUrl(args.companyId, 'year-end'),

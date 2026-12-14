@@ -7,7 +7,10 @@
  * for the fiscal year (set-closing-rate.service.ts), the conversion
  * differences of the receivables and debts, the provision for exchange
  * losses and the exchange differences on cash (PCG art. 420-5 to 420-7,
- * lib/year-end/foreign-currency.ts), found again by their reference. Nothing is validated: the user checks and validates the drafts
+ * lib/year-end/foreign-currency.ts), found again by their reference; and
+ * the charges à payer and produits à recevoir of the invoices issued after
+ * the closing for deliveries made before it, one entry per side
+ * (lib/year-end/accruals.ts, references FNP-year and FAE-year). Nothing is validated: the user checks and validates the drafts
  * like any entry (PCG art. 1031-3), and the closing refuses a year that
  * still holds drafts.
  *
@@ -39,12 +42,12 @@ const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 }
 
 export interface PreparedEntry {
-  /** currency: itemId is the ISO code of the currency. */
-  kind: 'provision' | 'grant' | 'currency'
+  /** currency: itemId is the ISO code of the currency; accrual: purchase or sale. */
+  kind: 'provision' | 'grant' | 'currency' | 'accrual'
   itemId: string
   label: string
   entryId: string
-  /** Provision: positive dotation, negative reprise; grant: share transferred; currency: losses less gains of the entry. */
+  /** Provision: positive dotation, negative reprise; grant: share transferred; currency: losses less gains of the entry; accrual: 4081 or 4181 less credit notes. */
   cents: number
 }
 
@@ -59,7 +62,7 @@ export interface PrepareOptions {
 export interface PrepareResult {
   created: PreparedEntry[]
   /** Items left as they are, with the reason, in French. */
-  skipped: Array<{ kind: 'provision' | 'grant' | 'currency'; itemId: string; label: string; reason: string }>
+  skipped: Array<{ kind: 'provision' | 'grant' | 'currency' | 'accrual'; itemId: string; label: string; reason: string }>
 }
 
 type Line = ClosingLine
@@ -95,7 +98,7 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
       await deleteDraftEntryInTx(tx, companyId, item.entry.id)
     }
 
-    const plans: Array<{ kind: 'provision' | 'grant' | 'currency'; itemId: string; label: string; cents: number; description: string; reference: string; lines: Line[] }> = []
+    const plans: Array<{ kind: 'provision' | 'grant' | 'currency' | 'accrual'; itemId: string; label: string; cents: number; description: string; reference: string; lines: Line[] }> = []
     for (const p of inventory.provisions) {
       const replaced = p.status === 'to_correct' && p.entry?.status === 'draft'
       if (p.status !== 'to_post' && !replaced) continue
@@ -175,6 +178,33 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
         if (target.lines.length === 0) continue
         plans.push({ kind: 'currency', itemId: view.currency, label, cents: target.cents, description: target.description, reference: target.reference, lines: target.lines })
       }
+    }
+    // Charges à payer and produits à recevoir (C. com. L123-20, al. 3, L123-21): one entry per side, found again by its reference
+    for (const side of inventory.accruals.sides) {
+      if (side.status === 'up_to_date' || side.status === 'draft' || side.status === 'validated') continue
+      const label = side.side === 'purchase' ? 'Charges à payer' : 'Produits à recevoir'
+      if (side.entry) {
+        if (side.entry.status === 'validated') {
+          skipped.push({
+            kind: 'accrual',
+            itemId: side.side,
+            label,
+            reason: `L'écriture n° ${side.entry.entryNumber} est validée et ne correspond plus aux factures\u00a0: contre-passez-la depuis la fiche de l'écriture, puis préparez à nouveau les écritures.`,
+          })
+          continue
+        }
+        await deleteDraftEntryInTx(tx, companyId, side.entry.id)
+      }
+      if (side.lines.length === 0) continue
+      plans.push({
+        kind: 'accrual',
+        itemId: side.side,
+        label,
+        cents: side.totalCents,
+        description: `${side.side === 'purchase' ? 'Factures non parvenues' : 'Factures à établir'} au ${formatIsoDateFr(year.endDate)}`,
+        reference: side.reference,
+        lines: side.lines,
+      })
     }
     if (plans.length === 0) return { created, skipped }
 

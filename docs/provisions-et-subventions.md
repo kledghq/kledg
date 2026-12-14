@@ -93,6 +93,17 @@ Les contrôles de la clôture (`lib/accounting/fiscal-year-closure/validate-fisc
 
 Limites : les à-nouveaux écrits par une clôture antérieure à cette version, ou repris d'un FEC sans colonne Montantdevise, ne portent pas de devise, et leurs créances ou dettes ne sont pas converties (saisir le montant en devise sur une écriture de l'exercice les fait entrer dans le calcul) ; une ligne déjà lettrée au moment de la clôture, même par un règlement daté de l'exercice suivant, n'est pas portée avec sa devise dans les à-nouveaux ; les à-nouveaux des comptes de liquidités ne portent pas de devise, le solde en devise d'un compte 51 ou 53 se lit sur toutes ses lignes ; les cas 1° et 2° de l'article 420-6 (opérations de couverture) ne sont pas calculés ; la position globale ne vérifie pas les échéances ; Kledg ne récupère pas les cours auprès d'une source externe.
 
+### Charges à payer et produits à recevoir
+
+Une facture émise après la clôture pour une livraison ou une prestation faite au plus tard le jour de la clôture se rattache à l'exercice clos (`lib/year-end/accruals.ts`) :
+
+- **Achat** : la dette se prend dans l'exercice quand elle est née au plus tard à la clôture et connue au plus tard le jour où les comptes sont arrêtés (C. com. art. L123-20, al. 3 ; `liabilityToRecognise` de `@kledg/law`, avec le jour où la facture est entrée dans Kledg et le jour de la préparation). Charges de la facture et TVA au 44586, au crédit du 4081 (factures non parvenues) ; un avoir va au 4098.
+- **Vente** : seuls les bénéfices réalisés à la clôture entrent dans les comptes (C. com. art. L123-21, al. 1) : une vente livrée au plus tard ce jour est réalisée (`incomeRealisedAtClosing`, `lib/year-end/law-missing.ts` tant que `@kledg/law` ne le donne pas). 4181 (factures à établir) au débit, produits et TVA au 44587 ; un avoir va au 4198.
+- **Une écriture par côté**, en brouillon au journal OD datée du dernier jour de l'exercice, retrouvée par sa référence (`FNP-{exercice}`, `FAE-{exercice}`) : mêmes garanties que les autres écritures d'inventaire (idempotent, brouillon remplacé quand les factures changent, écriture validée jamais touchée). À l'ouverture de l'exercice suivant, elle est à contre-passer, la facture y étant comptabilisée : Travaux de clôture et les contrôles de la clôture le rappellent tant que ce n'est pas fait.
+- **Ce que Kledg ne rattache pas seul**, listé avec la raison : une facture sans date de livraison ou de prestation, une acquisition d'immobilisation (elle s'inscrit à l'actif), une facture en devise, une ligne sans compte de charge ou de produit.
+
+Seules les factures enregistrées dans Kledg sont lues : une charge à payer sans facture (honoraires, intérêts courus) se saisit à la main. Les charges et produits constatés d'avance (486, 487) ne sont pas calculés.
+
 ### Test de dépréciation du fonds commercial
 
 Un fonds commercial dont la durée d'utilisation n'est pas limitée n'est pas amorti et fait l'objet d'un test de dépréciation à chaque exercice, même sans indice de perte de valeur (PCG art. 214-15, al. 2 ; `impairmentTest` de `@kledg/law`). Travaux de clôture et les contrôles de la clôture le rappellent pour chaque immobilisation au compte 207 sans amortissement détenue à la clôture (`lib/year-end/goodwill.ts`), jusqu'à ce qu'une dépréciation rattachée à cette immobilisation porte une évaluation pour l'exercice, à zéro si le test ne montre aucune perte.

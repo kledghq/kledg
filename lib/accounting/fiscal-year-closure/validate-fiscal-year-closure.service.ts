@@ -265,5 +265,18 @@ export async function validateFiscalYearClosure(
     )
   }
 
+  // C. com. L123-20, al. 3 and L123-21: invoices issued after the closing for deliveries made before it
+  const accrualSides = inventory.accruals.sides.filter((a) => a.status === 'to_post' || a.status === 'to_correct')
+  if (accrualSides.length > 0) {
+    warnings.push(
+      `${accrualSides.map((a) => (a.side === 'purchase' ? 'Charges à payer' : 'Produits à recevoir')).join(' et ')} à comptabiliser pour les factures émises après la clôture et livrées avant (C. com. art. L123-20 et L123-21)\u00a0: préparez les écritures depuis Saisie, Travaux de clôture, puis validez-les.`
+    )
+  }
+  if (inventory.accruals.reversalsDue.length > 0) {
+    warnings.push(
+      `Charges à payer ou produits à recevoir de l'exercice précédent non contre-passés (${inventory.accruals.reversalsDue.map((r) => `écriture n° ${r.entryNumber}`).join(', ')})\u00a0: contre-passez-les au premier jour de l'exercice, la facture étant comptabilisée dans celui-ci.`
+    )
+  }
+
   return { canClose: errors.length === 0, errors, warnings }
 }
