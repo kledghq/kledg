@@ -43,6 +43,7 @@ import { AccountingError, ConflictError, NotFoundError, ValidationError } from '
 import { assertEntryWritableInFiscalYear, fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
 import { writeAuditLog } from '@/lib/audit'
+import { sealInvoiceInTx } from './integrity'
 import { DEFAULT_COLLECTIVE } from '@/lib/tiers/rules'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
@@ -379,7 +380,8 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       })
       vatDueEntryId = vatEntry.id
     }
-    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: entry.id, vatDueEntryId } })
+    // LPF L102 B bis: the content as posted is sealed (lib/invoices/integrity.ts), after the number is given
+    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: entry.id, vatDueEntryId, ...(await sealInvoiceInTx(tx, invoiceId)) } })
     // The invoice's analytic tags, on the class 6 and 7 lines of its entry (#197)
     const analytics = await tx.invoiceAnalytic.findMany({ where: { invoiceId, companyId }, include: ANALYTIC_TARGET_INCLUDE })
     await applyAnalyticTargetsInTx(tx, companyId, entry.id, analytics, { kind: 'invoice', invoiceId, number })
@@ -454,7 +456,8 @@ export async function unpostInvoice(companyId: string, invoiceId: string): Promi
         `L’écriture n° ${extra.vatDueEntry.entryNumber} de la TVA autoliquidée de cette facture est validée (PCG art. 1031-3) : validez aussi l’écriture de la facture, puis contre-passez les deux depuis Écritures.`,
       )
     }
-    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: null, vatDueEntryId: null } })
+    // Back to a draft, the invoice may change: its seal goes, the next posting seals it again
+    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: null, vatDueEntryId: null, contentSha256: null, sealedAt: null } })
     await deleteDraftEntryInTx(tx, companyId, locked.entryId)
     if (extra.vatDueEntry) await deleteDraftEntryInTx(tx, companyId, extra.vatDueEntry.id)
     return locked.number

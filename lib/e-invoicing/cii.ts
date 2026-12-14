@@ -65,11 +65,14 @@ export function writeCii(doc: OutboundInvoice): string {
       ),
     )
     .join('')
-  const agreement = el('ram:ApplicableHeaderTradeAgreement', party('ram:SellerTradeParty', doc.seller) + party('ram:BuyerTradeParty', doc.buyer))
+  // BT-13 after the parties (CII order: ..., BuyerTradeParty, SellerOrderReferencedDocument, BuyerOrderReferencedDocument)
+  const order = doc.purchaseOrderReference ? el('ram:BuyerOrderReferencedDocument', txt('ram:IssuerAssignedID', doc.purchaseOrderReference)) : ''
+  const agreement = el('ram:ApplicableHeaderTradeAgreement', party('ram:SellerTradeParty', doc.seller) + party('ram:BuyerTradeParty', doc.buyer) + order)
   const delivery =
     '<ram:ApplicableHeaderTradeDelivery>' +
     (doc.deliveryAddress ? el('ram:ShipToTradeParty', address(doc.deliveryAddress)) : '') +
     (doc.deliveryDate ? el('ram:ActualDeliverySupplyChainEvent', date102('ram:OccurrenceDateTime', doc.deliveryDate)) : '') +
+    (doc.deliveryNoteReference ? el('ram:DespatchAdviceReferencedDocument', txt('ram:IssuerAssignedID', doc.deliveryNoteReference)) : '') +
     '</ram:ApplicableHeaderTradeDelivery>'
   // BT-8: 5 (issue date) for a seller that opted for debits; the binding of CII codes UNTDID 2475
   const taxes = doc.vat

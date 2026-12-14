@@ -39,6 +39,13 @@ interface Detail {
   issueDate: string
   dueDate: string
   deliveryDate?: string | null
+  /** The buyer's purchase order and the delivery note the invoice bills (C. com. L441-9, I; CGI 289, VII, 1°). */
+  purchaseOrderReference?: string | null
+  deliveryNoteReference?: string | null
+  /** A sale: the customer's billing address when it differs from its address (C. com. L441-9, I). */
+  billingAddress?: { street: string; street2: string | null; postalCode: string; city: string; country: string } | null
+  /** The integrity seal of the posted invoice (LPF L102 B bis). */
+  seal?: { sha256: string; sealedAt: string } | null
   /** Mention of the delivery date a sales invoice bears (CGI ann. II art. 242 nonies A, I, 10°). */
   deliveryMention?: string | null
   /** A deposit invoice (type 386): how it is booked and what is left to do on the final invoice. */
@@ -597,6 +604,24 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             {invoice.ossThresholdWarning ? (
               <p className="text-muted-foreground text-sm" data-testid="oss-threshold-warning">
                 {invoice.ossThresholdWarning}
+              </p>
+            ) : null}
+            {invoice.purchaseOrderReference || invoice.deliveryNoteReference ? (
+              <p className="text-muted-foreground text-sm" data-testid="invoice-references">
+                {[invoice.purchaseOrderReference ? `Bon de commande n° ${invoice.purchaseOrderReference}` : null, invoice.deliveryNoteReference ? `bon de livraison n° ${invoice.deliveryNoteReference}` : null]
+                  .filter(Boolean)
+                  .join(', ')}
+                .
+              </p>
+            ) : null}
+            {invoice.billingAddress ? (
+              <p className="text-muted-foreground text-sm" data-testid="billing-address">
+                Adresse de facturation&nbsp;: {[invoice.billingAddress.street, invoice.billingAddress.street2].filter(Boolean).join(', ')}, {invoice.billingAddress.postalCode} {invoice.billingAddress.city}.
+              </p>
+            ) : null}
+            {invoice.seal ? (
+              <p className="text-muted-foreground text-xs" data-testid="invoice-seal">
+                Empreinte d’intégrité (SHA-256) calculée à la comptabilisation&nbsp;: <span className="font-mono break-all">{invoice.seal.sha256}</span>
               </p>
             ) : null}
             {invoice.deliveryDate && !invoice.deliveryMention ? (

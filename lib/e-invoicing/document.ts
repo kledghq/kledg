@@ -93,6 +93,12 @@ export interface OutboundInvoice {
   deliveryAddress: OutboundAddress | null
   /** BT-25 and BT-26: the invoice a credit note corrects. */
   precedingInvoice: { number: string; issueDate: string } | null
+  /** BT-13: the buyer's purchase-order number (C. com. L441-9, I). */
+  purchaseOrderReference?: string | null
+  /** BT-16: the delivery note or record of the service the invoice bills (audit trail, CGI 289, VII, 1°). */
+  deliveryNoteReference?: string | null
+  /** The buyer's billing address when it differs from its address (C. com. L441-9, I): no business term of its own, written in a REG note. */
+  billingAddress?: OutboundAddress | null
   /** The seller opted to pay the VAT on its services on debits (11° bis): BT-8 "issue date" and a note. */
   debitsOption: boolean
   /** BG-1. */
