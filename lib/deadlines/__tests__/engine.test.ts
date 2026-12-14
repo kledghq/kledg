@@ -83,6 +83,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     vigilance: overrides.vigilance,
     periodLocks: overrides.periodLocks,
     vatInstalmentFacts: overrides.vatInstalmentFacts,
+    dsnMonths: overrides.dsnMonths,
   })
 }
 
@@ -1036,6 +1037,28 @@ describe('dates and periods read from @kledg/law', () => {
     expect(lawLiasseLegalDate('2026-12-31')).toBe('2027-05-04')
     expect(lawLiasseLegalDate('2026-06-30')).toBe('2026-09-30')
     expect(lawLiasseLegalDate('2014-12-31')).toBe('2015-05-05')
+  })
+})
+
+describe('DSN mensuelle (CSS art. R133-14, R243-6, dsnDeadline)', () => {
+  it('the 15th of the next month under 50 employees, moved past a Sunday', () => {
+    const dsn = ofRule(run({ dsnMonths: [{ month: '2026-02', headcount: 3, paymentDate: '2026-02-27', computed: true }] }), 'dsn')
+    // 15 March 2026 is a Sunday
+    expect(dsn).toEqual([expect.objectContaining({ id: 'dsn:2026-02', date: '2026-03-16', legalDate: '2026-03-15', label: 'DSN de février 2026', category: 'paie', form: 'DSN mensuelle', estimated: false })])
+    expect(dsn[0].note).toMatch(/exportez la DSN/)
+    expect(RULES.dsn.sources.map((s) => s.label).join(' ')).toMatch(/R133-14/)
+  })
+
+  it('the 5th from 50 employees when paid in the month, the 15th when paid the next month', () => {
+    expect(dates(run({ dsnMonths: [{ month: '2026-01', headcount: 60, paymentDate: null, computed: true }] }), 'dsn')).toEqual(['2026-02-05'])
+    expect(dates(run({ dsnMonths: [{ month: '2026-01', headcount: 60, paymentDate: '2026-02-02', computed: true }] }), 'dsn')).toEqual(['2026-02-16'])
+  })
+
+  it('a month not computed yet is estimated and says to compute it; none without months', () => {
+    const [dsn] = ofRule(run({ dsnMonths: [{ month: '2026-05', headcount: 1, paymentDate: null, computed: false }] }), 'dsn')
+    expect(dsn).toMatchObject({ date: '2026-06-15', estimated: true })
+    expect(dsn.note).toMatch(/Calculez la paie/)
+    expect(ofRule(run(), 'dsn')).toEqual([])
   })
 })
 

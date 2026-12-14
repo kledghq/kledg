@@ -32,6 +32,7 @@ import { loadDecloyerYears } from '@/lib/premises/load-premises.service'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
 import { loadVigilanceDeadlines } from '@/lib/vigilance/load-vigilance.service'
+import { loadDsnMonths, type DsnMonthFact } from '@/lib/payroll/dsn/deadline-facts.service'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { OVERDUE_DAYS } from './relative'
 import { RULE_LIST } from './rules'
@@ -106,6 +107,8 @@ export interface CompanyContext {
   periodLocks: Array<{ fiscalYearId: string; startDate: string; endDate: string; lockedThrough: string | null }>
   /** Suppliers whose next document of vigilance is due (lib/vigilance). */
   vigilance: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
+  /** Months of pay whose DSN is still to send (lib/payroll/dsn/deadline-facts.service.ts). */
+  dsnMonths: DsnMonthFact[]
   /** The e-invoicing reform (lib/e-invoicing): its dates and the e-reporting the company owes. */
   eInvoicing: DeadlineEInvoicing
   beneficialOwnerChanges: Array<{ effectiveOn: string; owners: string }>
@@ -266,7 +269,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts, dsnMonths] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
@@ -279,6 +282,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadVehicleTaxYears(companyId, todayParis()),
     loadCfePremises(companyId),
     loadVatInstalmentFacts(companyId),
+    loadDsnMonths(companyId, todayParis()),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -437,6 +441,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     decloyerYears,
     vehicleTaxYears,
     vigilance,
+    dsnMonths,
     periodLocks: fiscalYears
       .filter((fy) => !fy.isClosed)
       .map((fy) => ({ fiscalYearId: fy.id, startDate: day(fy.startDate), endDate: day(fy.endDate), lockedThrough: fy.periodLockedThrough ? day(fy.periodLockedThrough) : null })),

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, dsnDeadline } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -636,6 +636,14 @@ export const RULES = {
       "Les actions souscrites en numéraire sont libérées d'au moins la moitié à la constitution, d'au moins le quart et de toute la prime lors d'une augmentation du capital ; le solde est appelé par le président et versé dans les cinq ans de l'immatriculation ou du jour où l'augmentation est devenue définitive. Kledg suit le capital non libéré, prépare les décisions d'appel et les écritures.",
     sources: CAPITAL_PAYUP_SOURCES,
   },
+  dsn: {
+    id: 'dsn',
+    category: 'paie',
+    form: 'DSN mensuelle',
+    summary:
+      "L'employeur déclare chaque mois les rémunérations et les cotisations de ses salariés, y compris le président assimilé salarié, par la déclaration sociale nominative, au plus tard le 5 du mois suivant s'il emploie au moins cinquante salariés et paie dans le mois, le 15 sinon, l'échéance tombant un samedi, un dimanche ou un jour férié étant reportée au jour ouvré suivant. Kledg affiche chaque mois de paie dont la DSN n'est pas encore exportée ; il ne la dépose pas.",
+    sources: dsnSources(),
+  },
   'cloture-periode': {
     id: 'cloture-periode',
     category: 'comptabilite',
@@ -645,6 +653,12 @@ export const RULES = {
     sources: periodClosingDeadline({ nextPeriodEnd: '2026-02-28', closedOn: '2026-02-28' }).sources,
   },
 } as const satisfies Record<string, DeadlineRule>
+
+/** Sources of dsnDeadline (CSS art. R133-14, R243-6), as @kledg/law gives them. */
+function dsnSources() {
+  const law = dsnDeadline({ asOf: '2026-03-01', headcount: 1, paidInSameMonth: true })
+  return law.applicable ? law.sources : []
+}
 
 export type RuleId = keyof typeof RULES
 
