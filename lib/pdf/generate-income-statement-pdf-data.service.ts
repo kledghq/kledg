@@ -3,6 +3,7 @@
  */
 
 import { safeLogoSrc } from '@/lib/companies/logo'
+import { legalMentions, legalMentionsInputOf } from '@/lib/legal-mentions/mentions'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { generateIncomeStatement } from '@/lib/reports/income-statement/generate-income-statement.service'
@@ -14,6 +15,8 @@ export interface IncomeStatementPDFData {
     id: string
     name: string
     siren: string
+    /** Form and capital, SIREN and RCS (C. com. R123-237, R123-238; lib/legal-mentions): the annual accounts go to third parties. */
+    identity: string
     address?: string | null
     logo?: string | null
   }
@@ -71,6 +74,7 @@ export async function generateIncomeStatementPDFData(
       id: company.id,
       name: company.name,
       siren: company.siren,
+      identity: legalMentions(legalMentionsInputOf({ ...company, address: null }, true)).legalInfo ?? `SIREN ${company.siren}`,
       address,
       // Re-checked at render time: react-pdf fetches whatever source it is given
       logo: safeLogoSrc(company.logo),

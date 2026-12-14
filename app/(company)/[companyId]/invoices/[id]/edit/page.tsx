@@ -54,6 +54,7 @@ export default function EditInvoicePage() {
             dueDate: invoice.dueDate,
             deliveryDate: invoice.deliveryDate ?? '',
             typeCode: invoice.typeCode,
+            creditedInvoiceId: invoice.creditedInvoice?.id ?? '',
             label: invoice.label ?? '',
             ...(invoice.reverseCharge ? { reverseCharge: invoice.reverseCharge.kind, reverseChargeRateBp: String(invoice.reverseCharge.rateBp) } : {}),
             lines: (invoice.lines as LoadedLine[]).map((line) => ({

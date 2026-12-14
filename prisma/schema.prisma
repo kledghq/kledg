@@ -84,6 +84,10 @@ model Company {
   headquartersAddressId      String? // Référence vers l'adresse du siège social
   activityCode               String? // Code APE/NAF
   taxOffice                  String? // Centre des impôts compétent
+  /// City of the greffe where the company is registered at the RCS, printed
+  /// after "RCS" on its invoices, letters and website (C. com. art. R123-237,
+  /// 2°; lib/legal-mentions). Null: not given yet (the mentions list it as missing).
+  rcsCity                    String?
   // Configuration pour le rapprochement bancaire
   defaultBankAccountCode     String? // Code du compte bancaire par défaut à utiliser pour le rapprochement (classe 5, ex: 512000). Résolu dynamiquement selon l'exercice fiscal actif.
   /// Payment terms of the aged balance (lib/reports/third-parties/aged-balance.ts):

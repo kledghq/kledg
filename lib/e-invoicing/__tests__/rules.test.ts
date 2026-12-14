@@ -156,7 +156,7 @@ describe('readiness', () => {
     singleTaxableMember: false,
     franchise: false,
     debitsOption: false,
-    company: { siren: '930000120', vatNumber: 'FR42930000120', hasAddress: true, legalInfo: true },
+    company: { siren: '930000120', vatNumber: 'FR42930000120', hasAddress: true, identityMissing: [] },
     domesticCustomersWithoutSiren: 0,
     zeroRateLinesWithoutReason: 0,
     hasConsumerOrForeignSales: true,

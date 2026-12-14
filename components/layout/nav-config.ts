@@ -58,6 +58,7 @@ import {
   ScrollText,
   ShieldAlert,
   Signature,
+  Stamp,
   Table,
   Tags,
   Target,
@@ -205,6 +206,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { title: "Informations", url: "/informations", icon: Info },
       { title: "Registres légaux", url: "/registres", icon: NotebookPen },
+      { title: "Mentions légales", url: "/mentions-legales", icon: Stamp },
       { title: "Membres", url: "/members", icon: Users },
       { title: "Exercices", url: "/fiscal-years", icon: Calendar },
       { title: "Plan de comptes", url: "/accounts/plan", icon: ListTree },

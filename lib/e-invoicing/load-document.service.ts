@@ -7,12 +7,12 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
-import { legalFormTag } from '@/lib/companies/legal-forms'
+import { legalMentions, legalMentionsInputOf, type MissingMention } from '@/lib/legal-mentions/mentions'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { customerSelfAssesses, franchiseMention, recoveryIndemnityMention } from '@/lib/invoices/create-in-qonto.service'
 import { mentionOf, isVatExemption } from '@/lib/invoices/vat-exemptions'
 import { calendarDayOf } from '@/lib/utils/date'
-import { formatCentsFr, parseCents } from '@/lib/utils/money'
+import { parseCents } from '@/lib/utils/money'
 import { buildOutboundInvoice, type InvoiceRecord } from './build-document'
 import type { OutboundAddress, OutboundInvoice } from './document'
 
@@ -44,6 +44,7 @@ export const COMPANY_SELECT = {
   vatRegime: true,
   legalType: true,
   shareCapital: true,
+  rcsCity: true,
   servicesVatOnDebits: true,
   vatExemptionMention: true,
   address: ADDRESS,
@@ -68,15 +69,7 @@ export function deliveryAddressOf(value: unknown): OutboundAddress | null {
 
 const cents = (v: { toString(): string } | null) => parseCents(v) ?? 0
 
-/** The legal form and share capital (C. com. R123-237), e.g. "SASU au capital de 1 000,00 €". */
-function legalInfoOf(company: { legalType: string | null; shareCapital: { toString(): string } | null }): string | null {
-  const tag = legalFormTag(company.legalType)
-  if (!tag) return null
-  const capital = company.shareCapital === null ? null : parseCents(company.shareCapital)
-  return capital === null ? tag : `${tag} au capital de ${formatCentsFr(capital).replace(/ /g, ' ')}`
-}
-
-export async function loadOutboundInvoice(companyId: string, invoiceId: string, db: Pick<Prisma.TransactionClient, 'invoice' | 'company' | 'taxRegimeHistory'> = prisma): Promise<{ document: OutboundInvoice; invoiceId: string }> {
+export async function loadOutboundInvoice(companyId: string, invoiceId: string, db: Pick<Prisma.TransactionClient, 'invoice' | 'company' | 'taxRegimeHistory'> = prisma): Promise<{ document: OutboundInvoice; invoiceId: string; missingMentions: MissingMention[] }> {
   const [invoice, company] = await Promise.all([
     db.invoice.findFirst({ where: { id: invoiceId, companyId }, select: INVOICE_SELECT }),
     db.company.findUnique({ where: { id: companyId }, select: COMPANY_SELECT }),
@@ -86,6 +79,8 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
   const day = calendarDayOf(invoice.issueDate) as string
   const franchise = (await vatRegimeOn(companyId, day, { db, fallback: company.vatRegime })).franchise
   const tiers = invoice.tiers
+  // The company's identity (C. com. R123-237, R123-238) from the one source of the mentions
+  const identity = legalMentions(legalMentionsInputOf(company, franchise))
   const lines = invoice.lines.map((l) => ({
     position: l.position,
     label: l.label,
@@ -114,7 +109,7 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
       siret: null,
       vatNumber: franchise ? null : company.vatNumber,
       address: addressOf(company.headquartersAddress ?? company.address),
-      legalInfo: legalInfoOf(company),
+      legalInfo: identity.legalInfo,
     },
     buyer: {
       name: tiers?.name ?? 'Client',
@@ -137,5 +132,5 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
       recoveryIndemnity: professional ? recoveryIndemnityMention(day) : null,
     },
   }
-  return { document: buildOutboundInvoice(record), invoiceId: invoice.id }
+  return { document: buildOutboundInvoice(record), invoiceId: invoice.id, missingMentions: identity.missing }
 }

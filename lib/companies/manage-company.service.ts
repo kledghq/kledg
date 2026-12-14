@@ -46,6 +46,8 @@ export const UpdateCompanySchema = z.object({
   vatNumber: optionalText(20),
   /** Service des impôts des entreprises (SIE) the company files with. */
   taxOffice: optionalText(200),
+  /** City of the greffe of the RCS registration, printed after "RCS" (C. com. R123-237, 2°; lib/legal-mentions). */
+  rcsCity: optionalText(100),
   phone: optionalText(50),
   email: z
     .union([z.literal(''), z.null(), z.email('Email invalide.')], { error: 'Email invalide.' })
@@ -181,6 +183,7 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
     data.vatNumber = input.vatNumber ? companyVatNumber(input.vatNumber, input.siren ?? current.siren) : null
   }
   if (input.taxOffice !== undefined) data.taxOffice = input.taxOffice
+  if (input.rcsCity !== undefined) data.rcsCity = input.rcsCity
   if (input.name !== undefined) data.name = input.name
   if (input.phone !== undefined) data.phone = input.phone
   if (input.email !== undefined) data.email = input.email

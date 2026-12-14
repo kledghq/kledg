@@ -236,6 +236,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/invoices/[id]/e-invoice/statuses': { tools: ['record_e_invoice_status'] },
   'DELETE /api/invoices/[id]/e-invoice/statuses/[eventId]': { tools: ['record_e_invoice_status'], note: 'Action delete.' },
   'GET /api/companies/[id]/registers': { tools: ['get_registers'] },
+  'GET /api/companies/[id]/legal-mentions': { tools: ['get_legal_mentions'] },
   'POST /api/companies/[id]/registers/movements': { tools: ['record_share_movement'] },
   'DELETE /api/companies/[id]/registers/movements/[movementId]': { tools: ['cancel_register_entry'] },
   'POST /api/companies/[id]/registers/open': { tools: ['open_share_register'] },
