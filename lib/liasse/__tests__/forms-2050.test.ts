@@ -42,6 +42,7 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
     register: [],
     balanceSheet: { regulated: { box: 'DK', cents: 0 }, riskCharges: { box: 'DR', cents: 125_000 } },
     incomeStatement: incomeStatementProvisions(accounts),
+    statementAccounts: accounts,
   }, 2026)
 
   it('reads each line of the form from its accounts', () => {
@@ -59,7 +60,7 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
   })
 
   it('takes the lines, boxes and accounts of the millésime from liasseTableLines: the 2025 form has the futures line 4J to 4M, shared with the other provisions', () => {
-    const form2025 = buildForm2056({ movements: provisionMovements(lines), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }, 2025)
+    const form2025 = buildForm2056({ movements: provisionMovements(lines), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null, statementAccounts: null }, 2025)
     expect(cellByBox(form2025, '4K')).toMatchObject({ source: 'manual', value: null })
     expect(cellByBox(form, '4K')).toBeUndefined()
     // Dont majorations exceptionnelles de 30 % (D3 to D6): zero without account 145
@@ -67,12 +68,17 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
   })
 
   it('lists a provision account no line takes', () => {
-    const other = buildForm2056({ movements: provisionMovements([{ entryId: 'x', reversalOfId: null, opening: false, code: '142000', debitCents: 0, creditCents: 1_000 }]), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }, 2026)
+    const other = buildForm2056({ movements: provisionMovements([{ entryId: 'x', reversalOfId: null, opening: false, code: '142000', debitCents: 0, creditCents: 1_000 }]), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null, statementAccounts: null }, 2026)
     expect(other.warnings.some((w) => w.includes('142000'))).toBe(true)
   })
 
   it('splits dotations by nature from the income statement and ties them to the relevé', () => {
     expect([v(form, 'UE'), v(form, 'UG'), v(form, 'UJ')]).toEqual([25_000, 50_000, 0])
+    // The accounts of each "dont" line come from liasseTableLines: allowances (class 6) in the first box, reversals (class 7) in the second
+    expect(cellByBox(form, 'UE')?.accounts).toEqual(['6815', '6816', '6817'])
+    expect(cellByBox(form, 'UF')?.accounts).toEqual(['7815', '7816', '7817'])
+    const reversed = buildForm2056({ movements: provisionMovements([]), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null, statementAccounts: [{ code: '781500', debitCents: 0, creditCents: 12_000 }, { code: '787250', debitCents: 0, creditCents: 3_000 }] }, 2026)
+    expect([v(reversed, 'UF'), v(reversed, 'UK'), v(reversed, 'UE')]).toEqual([12_000, 3_000, 0])
     expect(form.checks.find((c) => c.id === 'income-statement-dotations')).toMatchObject({ ok: true })
     expect(form.checks.find((c) => c.id === 'balance-sheet-risk-charges')).toMatchObject({ ok: true })
   })
@@ -83,7 +89,7 @@ describe('form 2056-SD of the millésime 2025', () => {
     { entryId: 'an', reversalOfId: null, opening: true, code: '151100', debitCents: 0, creditCents: 100_000 },
     { entryId: 'e1', reversalOfId: null, opening: false, code: '151800', debitCents: 0, creditCents: 5_000 },
   ])
-  const input = { movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }
+  const input = { movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null, statementAccounts: null }
 
   it('has the line of the provisions for losses on futures markets (4J to 4M), in total II', () => {
     const form = buildForm2056(input, 2025)
@@ -111,6 +117,50 @@ describe('form 2057-SD, échéances des créances et des dettes', () => {
   it('puts the credit balances of 51 on VG, as liasseTableLines does (the heading of the overdrafts and bank loans at one year at most)', () => {
     const form = buildForm2057({ accounts: [year('512000', 0, 0, 10_000), year('514000', 0, 0, 20_000), year('519000', 0, 0, 30_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 60_000 }, 2026)
     expect(cellByBox(form, 'VG')).toMatchObject({ value: { kind: 'amount', euros: 600 }, accounts: ['512000', '514000', '519000'] })
+  })
+
+  it('reads PCG art. 821-1: a supplier in debit lowers 8B, a customer in credit lowers UX; 167 and 4191 go on no line', () => {
+    const form = buildForm2057({
+      accounts: [year('401000', 0, 0, 50_000), year('401200', 0, 8_000, 0), year('411000', 0, 90_000, 0), year('411200', 0, 0, 4_000), year('167400', 0, 0, 30_000), year('101000', -100_000, 0, 0), year('606000', 0, 7_000, 0)],
+      receivableMaturities: null,
+      debtMaturities: null,
+      balanceSheetDebtsCents: 42_000,
+    }, 2026)
+    expect(cellByBox(form, '8B')).toMatchObject({ value: { kind: 'amount', euros: 420 }, accounts: ['401000', '401200'] })
+    expect(cellByBox(form, 'UX')).toMatchObject({ value: { kind: 'amount', euros: 860 }, accounts: ['411000', '411200'] })
+    expect(form.checks[0]).toMatchObject({ id: 'balance-sheet-debts', ok: true })
+    // 167 (autres fonds propres) is listed; the capital and the charges are not receivables nor debts
+    expect(form.warnings).toHaveLength(1)
+    expect(form.warnings[0]).toContain('167400 (créditeur)')
+    expect(form.warnings[0]).not.toContain('101000')
+  })
+
+  it('asks where 4088 goes (Fournisseurs or Dettes sur immobilisations), then takes the split typed and checks it', () => {
+    const accounts = [year('401000', 0, 0, 10_000), year('408800', 0, 0, 6_000), year('404000', 0, 0, 20_000)]
+    const asked = buildForm2057({ accounts, receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: null }, 2026)
+    expect(cellByBox(asked, '8B')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 100 } })
+    expect(cellByBox(asked, '8J')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 200 } })
+    expect(cellByBox(asked, '8J')?.note).toContain('4088')
+    const split = buildForm2057({ accounts, receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: null, answers: { relatedTo2057: { Fournisseurs: { '4088': 1_000 }, DettesSurImmobilisations: { '4088': 5_000 } } } }, 2026)
+    expect([v(split, '8B'), v(split, '8J'), v(split, 'VY')]).toEqual([11_000, 25_000, 36_000])
+    expect(split.checks.find((c) => c.id === 'related-4088')).toMatchObject({ ok: true })
+    const wrong = buildForm2057({ accounts, receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: null, answers: { relatedTo2057: { Fournisseurs: { '4088': 1_000 } } } }, 2026)
+    expect(wrong.checks.find((c) => c.id === 'related-4088')).toMatchObject({ ok: false })
+  })
+
+  it('fills the renvois from form2057Footnotes: borrowings without accrued interest (1688) and overdrafts (51)', () => {
+    const accounts = [year('164000', -800_000, 200_000, 300_000), year('168800', 0, 1_000, 2_000), year('512000', 0, 90_000, 95_000), year('167400', 0, 0, 50_000), year('455000', 0, 0, 70_000)]
+    const form = buildForm2057({ accounts, receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: null, partners: { naturalPersons: 1, legalPersons: 0 } }, 2026)
+    expect([v(form, 'VJ'), v(form, 'VK')]).toEqual([300_000, 200_000])
+    expect(cellByBox(form, 'VJ')?.note).toContain('1688, 51')
+    // 8A holds 168800 too: VL asks for the part of the partners who are natural persons
+    expect(cellByBox(form, 'VL')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 710 } })
+    // The partners' current account alone, and only natural persons among the shareholders: the books say it
+    const alone = buildForm2057({ accounts: [year('455000', 0, 0, 70_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: null, partners: { naturalPersons: 1, legalPersons: 0 } }, 2026)
+    expect(cellByBox(alone, 'VL')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 700 }, accounts: ['455000'] })
+    const companies = buildForm2057({ accounts: [year('455000', 0, 0, 70_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: null, partners: { naturalPersons: 0, legalPersons: 1 } }, 2026)
+    expect(cellByBox(companies, 'VL')).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 0 } })
+    expect(cellByBox(alone, 'VF')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
   })
 
   it('leaves out and lists the accounts no line takes (an advance received on 4191, a suspense account)', () => {
@@ -203,8 +253,8 @@ describe('form 2058-C-SD', () => {
     year('635110', 0, 45_000, 0),
     year('637000', 0, 5_000, 0),
   ]
-  const build = (approved: { year: number; dividendsCents: number; otherReservesCents: number } | null) =>
-    buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: approved, leasingCommitmentsCents: null, subsidiaries: { listed: 1, unreachable: 0 } }, 2026)
+  const build = (approved: { year: number; dividendsCents: number; otherReservesCents: number } | null, over: Partial<Parameters<typeof buildForm2058C>[0]> = {}) =>
+    buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: approved, leasingCommitmentsCents: null, subsidiaries: { listed: 1, unreachable: 0 }, ...over }, 2026)
 
   it('reads the allocation of the previous result in the entries of the year; total I equals total II', () => {
     const form = build({ year: 2025, dividendsCents: 600_000, otherReservesCents: 0 })
@@ -225,6 +275,22 @@ describe('form 2058-C-SD', () => {
     expect([v(form, 'YW'), v(form, '9Z'), v(form, 'YX')]).toEqual([45_000, 5_000, 50_000])
     expect(cellByBox(form, 'ZR')?.value).toEqual({ kind: 'count', value: 1 })
     expect(cellByBox(form, 'ZK')).toMatchObject({ source: 'manual' })
+  })
+
+  it('reads ES on 6281 under condition: zero without it, asked, then the part typed', () => {
+    expect(cellByBox(build(null), 'ES')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
+    const dues = [...accounts, year('628100', 0, 40_000, 0)]
+    expect(cellByBox(build(null, { accounts: dues }), 'ES')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 400 } })
+    const typed = build(null, { accounts: dues, answers: { conditional2058C: { CotisationsSyndicales: { '6281': 15_000 } } } })
+    expect(cellByBox(typed, 'ES')).toMatchObject({ source: 'answer', value: { kind: 'amount', euros: 150 } })
+    // The whole 6281 stays in ST, ES is a "dont" of it
+    expect(v(typed, 'ST')).toBe(70_000)
+  })
+
+  it('reads ØB in the payslips of the exercice (the DSN), the 641 account being only a hint', () => {
+    expect(cellByBox(build(null, { payroll: { grossCents: 3_600_000, payslips: 12 } }), '0B')).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 36_000 } })
+    expect(cellByBox(build(null), '0B')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
+    expect(cellByBox(build(null, { accounts: [...accounts, year('641100', 0, 500_000, 0)] }), '0B')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 5_000 } })
   })
 })
 

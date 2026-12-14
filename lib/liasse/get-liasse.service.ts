@@ -141,6 +141,16 @@ async function loadVatLines(companyId: string, fiscalYearId: string): Promise<Va
   return [...ordinary.map(toLine(false)), ...settlement.map(toLine(true))].filter((l) => l.code !== '')
 }
 
+/**
+ * Gross of the payslips of the months of the exercice (lib/payroll, computed
+ * or read from an imported DSN): box ØB of the 2058-C-SD is read in the DSN.
+ * Null when Kledg holds no payslip for those months.
+ */
+async function loadPayrollGross(companyId: string, start: Date, end: Date): Promise<{ grossCents: number; payslips: number } | null> {
+  const r = await prisma.payslip.aggregate({ where: { companyId, payrollPeriod: { companyId, month: { gte: start, lte: end } } }, _sum: { gross: true }, _count: { _all: true } })
+  return r._count._all > 0 ? { grossCents: cents(r._sum.gross), payslips: r._count._all } : null
+}
+
 /** The provisions register at the closing: validated movements only. */
 async function loadRegister(companyId: string, fiscalYearId: string): Promise<ProvisionRegisterItem[]> {
   const inventory = await getYearEndInventory(companyId, fiscalYearId)
@@ -393,6 +403,8 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     loadHolders(companyId, fy.id),
     prisma.accountingEntry.count({ where: { companyId, fiscalYearId: fy.id, status: 'draft' } }),
   ])
+  // What the user typed for the liasse (lib/liasse/answers.ts): both regimes have grids (2033-D cadre I B; 2054 bis to 2059-D)
+  const answers = await loadLiasseAnswers(companyId, fy.id)
   const annexe = parseStoredAnnexeDetails(annexeRow?.details)
   const approval = parseStoredDetails(approvalRow?.details)
   const { subsidiaries, unreachable, unattributed } = await loadSubsidiaries(companyId, fy.id, access, annexe.externalParticipations ?? [])
@@ -463,7 +475,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const listed = listedHoldings(subsidiaries.map((x) => x.ownershipHundredths), millesime).filter(Boolean).length
   if (regime === 'simplified') {
     forms.push(
-      buildForm2033D({ provisions, deficits, deficitsWhy, vat }, millesime),
+      buildForm2033D({ provisions, deficits, deficitsWhy, vat, answers }, millesime),
       buildValueAddedForm({ form: { id: '2033-E', number: '2033-E-SD' }, notice: '2033-NOT-SD', codes: VALUE_ADDED_CODES_2033E, fiscalYear, duration, accounts, employees, millesime }),
       buildCapitalForm({
         form: { id: '2033-F', number: '2033-F-SD', title: 'Composition du capital social' },
@@ -476,21 +488,24 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       buildSubsidiariesForm({ form: { id: '2033-G', number: '2033-G-SD', title: 'Filiales et participations' }, countBox: '905', identifier: 'siren', company: identity, subsidiaries, unreachable, titresCents, unattributed }, millesime),
     )
   } else {
-    const [accountYears, previousAllocation, answers] = await Promise.all([loadAccountYears(companyId, fy.id), loadPreviousAllocation(companyId, fy.startDate), loadLiasseAnswers(companyId, fy.id)])
+    const [accountYears, previousAllocation, payroll] = await Promise.all([loadAccountYears(companyId, fy.id), loadPreviousAllocation(companyId, fy.startDate), loadPayrollGross(companyId, fy.startDate, fy.endDate)])
+    const partners = holders.holders.length > 0 ? { naturalPersons: holders.holders.filter((h) => h.kind === 'PHYSICAL').length, legalPersons: holders.holders.filter((h) => h.kind === 'LEGAL').length } : null
     const debts = findLine(sheet.passif.lines, 'EC')
     const leasing = annexe.commitments?.items.filter((c) => c.kind === 'leasing' && c.amountCents !== null).reduce((sum, c) => sum + (c.amountCents ?? 0), 0) ?? null
     forms.push(
       buildForm2054Bis(answers, millesime),
       buildForm2055({ movements: provisions.movements, accounts: accountYears, answers }, millesime),
-      buildForm2056(provisions, millesime),
+      buildForm2056({ ...provisions, statementAccounts: accounts }, millesime),
       buildForm2057({
         accounts: accountYears,
         receivableMaturities: annexe.receivableMaturities,
         debtMaturities: annexe.debtMaturities,
         balanceSheetDebtsCents: debts ? (toCents(debts.value) ?? 0) : null,
+        answers,
+        partners,
       }, millesime),
       buildForm2058B({ deficits, deficitsWhy, register }, millesime),
-      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable } }, millesime),
+      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers }, millesime),
       buildForm2059B(answers, millesime),
       buildForm2059D(answers, millesime),
       buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees, millesime }),

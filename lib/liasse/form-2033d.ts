@@ -2,7 +2,7 @@
  * Form 2033-D-SD 2026, "Relevé des provisions, amortissements dérogatoires,
  * déficits reportables, divers" (régime simplifié, CGI art. 302 septies A
  * bis), on plain values (pure):
- * - cadre I: provisions.ts;
+ * - cadre I: provisions.ts (cadre I B split by asset from the answers);
  * - cadre II: deficits.ts, from the impôt sur les sociétés worksheet;
  * - cadre III, divers: the VAT collected (374) and the VAT deductible on
  *   goods and services other than fixed assets (378) of the year, read in
@@ -19,6 +19,7 @@
  */
 
 import { form2033DMiscellaneous, form2033DSocialGrossIncome } from '@kledg/law'
+import type { LiasseAnswers } from './answers'
 import { cell, eurosAmount, field, lawForm, manual, type LiasseForm } from './cells'
 import { deficitsSection, type DeficitsInput } from './deficits'
 import { provisions2033D, type ProvisionsInput } from './provisions'
@@ -31,10 +32,12 @@ export interface Form2033DInput {
   /** Why the deficits are not computed, shown on the cells to fill. */
   deficitsWhy: string
   vat: VatTotals
+  /** What the user typed for the liasse: cadre I B (grid derogatory2033D). */
+  answers?: LiasseAnswers
 }
 
 export function buildForm2033D(input: Form2033DInput, millesime: number): LiasseForm {
-  const provisions = provisions2033D(input.provisions, millesime)
+  const provisions = provisions2033D(input.provisions, millesime, input.answers)
   const deficits = deficitsSection('deficits', 'II. Déficits reportables', 'simplified', input.deficits, input.deficitsWhy, millesime)
 
   // Cadre III: each amount rounded to the euro (form2033DMiscellaneous of @kledg/law); only 374 and 378 come from the books

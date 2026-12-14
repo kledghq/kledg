@@ -70,7 +70,7 @@ describe('2056-SD and 2033-D-SD: provisions in whole euros', () => {
     line('e4', '491000', 0, 40_050),
     line('e5', '296100', 0, 300_000_000_050),
   ]
-  const input = { movements: provisionMovements(lines), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }
+  const input = { movements: provisionMovements(lines), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null, statementAccounts: null }
 
   it('2056: columns rounded, the end from the rounded columns, totals of rounded lines (form2056Provisions)', () => {
     const form = buildForm2056(input, 2026)
@@ -256,7 +256,7 @@ describe('2055-SD, cadres B and C', () => {
     const lines = [line('an', '145000', 0, 500_050, true), line('e1', '145000', 0, 100_050), line('e2', '145100', 0, 300_000_000_050), line('e3', '145000', 40_050, 0)]
     const movements = provisionMovements(lines)
     const form = buildForm2055({ movements, accounts: [] }, 2026)
-    const form2056 = buildForm2056({ movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }, 2026)
+    const form2056 = buildForm2056({ movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null, statementAccounts: null }, 2026)
     // The split by asset is not in the books: the whole dotation on one line of column 1, the whole reprise on one line of column 4
     expect([box(form, 'NW'), box(form, 'NY'), box(form, 'NZ')]).toEqual([3_000_001_001, 401, 3_000_000_600])
     expect([box(form, 'NW'), box(form, 'NY')]).toEqual([box(form2056, 'TM'), box(form2056, 'TN')])

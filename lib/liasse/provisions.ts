@@ -28,6 +28,13 @@
  * comptes clients, 495, 496 and 59 the other dépréciations). The most
  * specific account wins.
  *
+ * Cadre I B (681 to 775) comes from liasseTableLines too (section B): the
+ * account 145 goes to its lines `conditional` on the asset the derogatory
+ * depreciation relates to, which the books do not tell: the user splits
+ * the movements in the answers of the liasse (grid derogatory2033D), the
+ * totals 770 and 775 are the movements of 145 and the split is checked
+ * against them.
+ *
  * Deductibility (CGI art. 39, 1-5°): Kledg knows it only for the provisions
  * of its register (lib/provisions, flag taxDeductible); the dotations of
  * those marked non deductible fill cadre I C (total 780, carried to line
@@ -39,6 +46,7 @@
 
 import { form2033DProvisions, liasseTableLines, listedAccountFor, type LiasseLine, type ListedAccountRole } from '@kledg/law'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
+import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { currentChartDay } from '@/lib/accounting/pcg-labels'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -154,9 +162,22 @@ export function provisionDefs(lines: readonly LiasseLine[]): ProvisionDef[] {
   return defs
 }
 
-/** Form 2033-D-SD, cadre I A, of a millésime (`liasseTableLines`, table '2033-D'). */
+/** Form 2033-D-SD, cadre I A, of a millésime (`liasseTableLines`, table '2033-D', section A). */
 export function provisions2033DDefs(millesime: number): readonly ProvisionDef[] {
-  return provisionDefs(lawForm(liasseTableLines({ millesime, table: '2033-D' }), '2033-D-SD').lines)
+  return provisionDefs(lawForm(liasseTableLines({ millesime, table: '2033-D' }), '2033-D-SD').lines.filter((l) => l.section === 'A'))
+}
+
+/**
+ * Form 2033-D-SD, cadre I B, of a millésime (`liasseTableLines`, table
+ * '2033-D', section B): a line per kind of asset, dotations and reprises of
+ * the derogatory depreciation (145, `conditional`: the asset it relates to),
+ * and their total.
+ */
+export function derogatory2033DLines(millesime: number): { lines: LiasseLine[]; total: LiasseLine } {
+  const section = lawForm(liasseTableLines({ millesime, table: '2033-D' }), '2033-D-SD').lines.filter((l) => l.section === 'B')
+  const total = section.find((l) => l.role === 'total')
+  if (!total) throw new Error(`@kledg/law gives no total of cadre I B of the 2033-D-SD ${millesime}`)
+  return { lines: section.filter((l) => l.role !== 'total'), total }
 }
 
 /** The line of the derogatory depreciation, 145, in `defs`. */
@@ -370,8 +391,8 @@ export interface ProvisionsResult {
   nonDeductibleCents: number
 }
 
-/** Form 2033-D-SD cadre I: A (relevé), B (amortissements dérogatoires), C (non deductible). */
-export function provisions2033D(input: ProvisionsInput, millesime: number): ProvisionsResult {
+/** Form 2033-D-SD cadre I: A (relevé), B (amortissements dérogatoires, from the answers), C (non deductible). */
+export function provisions2033D(input: ProvisionsInput, millesime: number, answers: LiasseAnswers = {}): ProvisionsResult {
   const defs = provisions2033DDefs(millesime)
   const totals = provisionTotals(defs, input.movements)
   const law = lawForm(form2033DProvisions({ millesime, ...provisionColumnsCents(defs, totals) }), '2033-D-SD')
@@ -386,36 +407,47 @@ export function provisions2033D(input: ProvisionsInput, millesime: number): Prov
     else rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
   }
 
-  // B. Derogatory depreciation by line of fixed assets: only the totals are in the books.
-  // LAW-MISSING: the boxes of cadres I B (681 to 775) and I C (780) of the 2033-D-SD, notice 2033-NOT-SD (liasseTableLines gives cadre I A only)
-  const derogatoryLines: Array<[string, string, string]> = [
-    ['Fonds commercial', '681', '683'],
-    ['Autres immobilisations incorporelles', '700', '705'],
-    ['Terrains', '710', '715'],
-    ['Constructions', '720', '725'],
-    ['Installations techniques, matériel et outillage', '730', '735'],
-    ['Installations générales, agencements et aménagements divers', '740', '745'],
-    ['Matériel de transport', '750', '755'],
-    ['Autres immobilisations corporelles', '760', '765'],
-  ]
-  const byAsset = (label: string, box: string) =>
-    noDerogatory
-      ? cell(box, label, amount(0, liasseDay(millesime)), 'books')
-      : manual(box, label, "Kledg ne suit pas les amortissements dérogatoires immobilisation par immobilisation : ventilez les mouvements du compte 145.")
+  // B. Derogatory depreciation by kind of asset (liasseTableLines, section B): the account 145 does not
+  // tell the asset, so the lines come from the answers (grid derogatory2033D), the totals from the books.
+  const cadreB = derogatory2033DLines(millesime)
+  const answered = answeredGrid(answers, 'derogatory2033D')
+  const byAsset = (l: LiasseLine, column: 'increase' | 'decrease', label: string) => {
+    const box = l.boxes[column === 'increase' ? 0 : 1]!
+    if (noDerogatory) return cell(box, label, amount(0, liasseDay(millesime)), 'books', { note: `Aucun amortissement dérogatoire dans les écritures (compte ${DEROGATORY_ACCOUNT}).` })
+    if (answered) return cell(box, label, amount(centsAt(answers, 'derogatory2033D', l.line, column), liasseDay(millesime)), 'answer', { note: 'Saisie de la liasse (cadre I B).' })
+    return manual(box, label, `Le compte ${DEROGATORY_ACCOUNT} ne dit pas à quelle immobilisation se rapporte l'amortissement dérogatoire : répartissez ses mouvements dans les saisies de la liasse (2033-D-SD, cadre I B).`)
+  }
+  const [totalIncrease, totalDecrease] = cadreB.total.boxes as [string, string]
   const derogatoryRows: LiasseRow[] = [
-    ...derogatoryLines.map(([label, dotation, reprise], i) => ({ id: `derogatory-${i}`, label, cells: [byAsset('Dotations', dotation), byAsset('Reprises', reprise)] })),
+    ...cadreB.lines.map((l) => ({ id: `derogatory-${l.line}`, label: l.label, cells: [byAsset(l, 'increase', 'Dotations'), byAsset(l, 'decrease', 'Reprises')] })),
     {
       id: 'derogatory-total',
-      label: 'Total',
+      label: cadreB.total.label,
       total: true,
       cells: [
-        cell('770', 'Dotations', amount(derogatory.increase, liasseDay(millesime)), 'books', { accounts: derogatory.accounts }),
-        cell('775', 'Reprises', amount(derogatory.decrease, liasseDay(millesime)), 'books', { accounts: derogatory.accounts }),
+        cell(totalIncrease, 'Dotations', amount(derogatory.increase, liasseDay(millesime)), 'books', { accounts: derogatory.accounts }),
+        cell(totalDecrease, 'Reprises', amount(derogatory.decrease, liasseDay(millesime)), 'books', { accounts: derogatory.accounts }),
       ],
     },
   ]
+  const derogatoryChecks: LiasseCheck[] = []
+  if (!noDerogatory && answered) {
+    for (const [column, books, box] of [['increase', derogatory.increase, totalIncrease], ['decrease', derogatory.decrease, totalDecrease]] as const) {
+      const typed = cadreB.lines.reduce((s, l) => s + centsAt(answers, 'derogatory2033D', l.line, column), 0)
+      derogatoryChecks.push(
+        check(
+          `derogatory-${column}`,
+          `Cadre I B : ${column === 'increase' ? 'dotations' : 'reprises'} réparties et compte ${DEROGATORY_ACCOUNT} (case ${box})`,
+          typed === books,
+          `Les ${column === 'increase' ? 'dotations' : 'reprises'} réparties par immobilisation font ${euro(typed)}, le compte ${DEROGATORY_ACCOUNT} ${euro(books)} : corrigez la répartition dans les saisies de la liasse.`,
+        ),
+      )
+    }
+  }
 
-  // C. Dotations not deductible: the register's provisions marked so.
+  // C. Dotations not deductible: the register's provisions marked so. No text names the accounts of
+  // cadre I C (liasseTableLines gives it no line: no account tells whether a provision is deductible),
+  // so it stays what the user records: the deductibility typed in the provisions register, and by hand.
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents > 0)
   const nonDeductibleCells = nonDeductible.map((p) => cell(null, p.label, amount(p.movementCents, liasseDay(millesime)), 'record', { accounts: [p.accountCode], note: 'Provision marquée non déductible dans le registre des provisions.' }))
   const paidLeave = manual(
@@ -446,7 +478,8 @@ export function provisions2033D(input: ProvisionsInput, millesime: number): Prov
     },
   ]
 
-  return { sections, ...provisionChecks(defs, totals, input), nonDeductibleCents }
+  const { checks, warnings } = provisionChecks(defs, totals, input)
+  return { sections, checks: [...checks, ...derogatoryChecks], warnings, nonDeductibleCents }
 }
 
 /** The "dont majorations exceptionnelles de 30 %" row of the derogatory depreciation: zero without account 145 in the entries, else to fill by hand. */

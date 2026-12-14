@@ -2,7 +2,7 @@
  * Draft-level tool of the liasse fiscale (docs/liasse-fiscale.md, "Saisies"):
  * update_liasse_answers records the figures neither the books nor the fixed
  * asset register hold (revaluation, derogatory depreciation by line,
- * revalued value of the assets sold, deferred gains, special reserves), by
+ * the split of 4088 on the 2057, the part of 6281 on ES, revalued value of the assets sold, deferred gains, special reserves), by
  * grid, row and column (lib/liasse/answers.ts). A thin wrapper over
  * saveLiasseAnswers, with the right of PUT /api/reports/liasse/answers.
  */
@@ -90,7 +90,7 @@ const columnNames = (ids: string[]) => ids.map((id) => `${id} (${DEROGATORY_COLU
 const updateAnswersTool = draftTool({
   name: 'update_liasse_answers',
   title: 'Saisies de la liasse fiscale',
-  summary: `Records, for a fiscal year, the figures of the liasse fiscale that neither the entries nor the fixed asset register hold, as { grid: { row: { column: amount } } }. Each grid given replaces the saved one (an empty object clears it), the others stay; the tables of the liasse round every box to the euro and compute the totals, shown by get_liasse_fiscale (2054 bis, 2055 cadre B, 2059-B, 2059-D) and get_fixed_asset_movements (2054 column 4 and components, 2059-A). Grids: ${GRID_HELP}. In derogatory2055 the dotations are ${columnNames(SENSES.dotations)} and the reprises ${columnNames(SENSES.reprises)}; the row acquisitionCosts only takes the first dotation column ${SENSES.dotations[0]} (${SENSES.acquisitionCosts.allowance}) and the first reprise column ${SENSES.reprises[0]} (${SENSES.acquisitionCosts.reversal}); the totals must match the movements of account ${DEROGATORY_ACCOUNT} (a check of the 2055 says so). Saved by the same service as PUT /api/reports/liasse/answers, with its right (closing:execute).`,
+  summary: `Records, for a fiscal year, the figures of the liasse fiscale that neither the entries nor the fixed asset register hold, as { grid: { row: { column: amount } } }. Each grid given replaces the saved one (an empty object clears it), the others stay; the tables of the liasse round every box to the euro and compute the totals, shown by get_liasse_fiscale (2033-D cadre I B, 2054 bis, 2055 cadre B, 2057 4088, 2058-C ES, 2059-B, 2059-D) and get_fixed_asset_movements (2054 column 4 and components, 2059-A). Grids: ${GRID_HELP}. In derogatory2055 the dotations are ${columnNames(SENSES.dotations)} and the reprises ${columnNames(SENSES.reprises)}; the row acquisitionCosts only takes the first dotation column ${SENSES.dotations[0]} (${SENSES.acquisitionCosts.allowance}) and the first reprise column ${SENSES.reprises[0]} (${SENSES.acquisitionCosts.reversal}); the totals must match the movements of account ${DEROGATORY_ACCOUNT} (a check of the 2055 says so). Saved by the same service as PUT /api/reports/liasse/answers, with its right (closing:execute).`,
   never: 'invents a figure the books hold (they are read, not entered), changes an entry or files the liasse.',
   amounts: 'euros',
   input: {

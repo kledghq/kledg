@@ -30,9 +30,15 @@
  * (YV, no account of its own: within 622) and the rest (ST); impôts et taxes
  * (YX, line FX, 63) with the contribution économique territoriale (YW,
  * 63511) and the rest (9Z); the VAT collected and deductible of the year (YY, YZ, vat.ts);
- * whether the company holds subsidiaries listed on 2059-G (ZR). Commitments
- * of crédit-bail, effets escomptés, the share of rents of more than six
- * months, salaries of the DSN, the highest interest rate paid to
+ * whether the company holds subsidiaries listed on 2059-G (ZR). ES, the
+ * part of 6281 paid to trade unions and professional bodies, is a line
+ * liasseTableLines takes `conditional` on that fact: zero when 6281 is, else
+ * the part the user types in the answers of the liasse (grid
+ * conditional2058C), else to fill by hand. ØB, the gross wages, is read in
+ * the DSN, not in an account (the form says so; liasseTableLines gives it
+ * no account): the gross of the payslips Kledg computed or imported for the
+ * months of the exercice. Commitments of crédit-bail, effets escomptés, the
+ * share of rents of more than six months, the highest interest rate paid to
  * associates, the group regime and the revenu brut social are not in the
  * books.
  *
@@ -43,6 +49,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2058CAllocation, form2058CDetail, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
+import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
 import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
@@ -56,6 +63,10 @@ export interface Form2058CInput {
   leasingCommitmentsCents: number | null
   /** Companies held for 10 % or more (2059-G-SD) and subsidiaries that could not be read. */
   subsidiaries: { listed: number; unreachable: number }
+  /** Gross of the payslips of the months of the exercice (payroll, the DSN Kledg writes or imported); null when Kledg holds none. */
+  payroll?: { grossCents: number; payslips: number } | null
+  /** What the user typed for the liasse: the part of 6281 on ES (grid conditional2058C). */
+  answers?: LiasseAnswers
 }
 
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
@@ -117,9 +128,9 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   // The total of a poste: the accounts of its lines (604, 605, 606, 608, 609, 61, 62; 63)
   const accountsOfTotal = (parts: LiasseLine[]) => parts.flatMap((l) => l.accounts)
   const exceptOfTotal = (parts: LiasseLine[]) => parts.flatMap((l) => l.excluded).filter((x) => !accountsOfTotal(parts).includes(x))
-  // LAW-MISSING: the accounts read as hints for ES (6281, cotisations) and 0B (641, salaries), notice 2032-NOT-SD (liasseTableLines gives no account for these "dont" and renvoi boxes)
-  const unions = charge(['6281'])
+  // ØB is read in the DSN (form 2058-C-SD), not in an account: 641 is only a hint when Kledg holds no payslip
   const salaries = charge(['641'])
+  const answers = input.answers ?? {}
   const detailCells = (parts: LiasseLine[]) =>
     parts.map((l) =>
       l.accounts.length > 0
@@ -142,9 +153,29 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     if (!part) return null
     const box = boxOf(part)
     if (box === 'J8') return manual(box, part.label, 'Kledg ne connaît pas la durée des contrats de location.')
-    if (box === 'ES') return manual(box, part.label, "Le compte 6281 peut comprendre d'autres cotisations.", unions > 0 ? amount(unions, liasseDay(millesime)) : undefined)
+    if (part.conditional && part.accounts.length > 0) {
+      // A part of the accounts the books do not tell (ES: the part of 6281 paid to trade unions and professional bodies)
+      const total = charge(part.accounts, part.excluded)
+      if (total === 0) return books(box, part.label, 0, part.accounts, part.excluded)
+      if (answeredGrid(answers, 'conditional2058C') && part.accounts.some((a) => answers.conditional2058C?.[part.line]?.[a] !== undefined)) {
+        const typed = part.accounts.reduce((s, a) => s + centsAt(answers, 'conditional2058C', part.line, a), 0)
+        return cell(box, part.label, amount(typed, liasseDay(millesime)), 'answer', { accounts: codes(pick(part.accounts, part.excluded)), note: `Part saisie dans les saisies de la liasse, sur ${euro(total)} au compte ${part.accounts.join(', ')}.` })
+      }
+      return manual(box, part.label, `Le compte ${part.accounts.join(', ')} peut comprendre d'autres cotisations : indiquez la part qui relève de la ligne dans les saisies de la liasse (2058-C-SD).`, amount(total, liasseDay(millesime)))
+    }
     if (box === 'ZS') return manual(box, part.label, 'Kledg ne la distingue pas des autres taxes.')
     return manual(box, part.label, 'Kledg ne distingue pas ce montant.')
+  }
+  const grossWages = (): LiasseCell => {
+    const label = 'Montant brut des salaires (cf. la dernière déclaration sociale nominative DSN)'
+    const payroll = input.payroll
+    if (payroll) {
+      return cell('0B', label, amount(payroll.grossCents, liasseDay(millesime)), 'record', {
+        note: `Salaire brut des ${payroll.payslips} bulletin${payroll.payslips > 1 ? 's' : ''} de paie des mois de l'exercice, déclarés par la DSN. Retirez-en les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD) s'il y en a : Kledg ne les distingue pas.`,
+      })
+    }
+    if (salaries === 0) return cell('0B', label, amount(0, liasseDay(millesime)), 'books', { note: 'Aucun bulletin de paie dans Kledg ni salaire dans les écritures (compte 641).' })
+    return manual('0B', label, "Kledg ne tient pas les bulletins de paie de l'exercice : reprenez le montant brut des salaires de la DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD).", amount(salaries, liasseDay(millesime)))
   }
   const commitments = (name: string, note: string, hint?: number | null) => {
     const l = line(name)
@@ -165,7 +196,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
       accounts: input.vat.deductibleAccounts,
       note: input.vat.note,
     }),
-    manual('0B', 'Montant brut des salaires (cf. la dernière déclaration sociale nominative DSN)', 'Sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD) : la DSN fait foi.', salaries > 0 ? amount(salaries, liasseDay(millesime)) : undefined),
+    grossWages(),
     manual('0S', "Montant de la plus-value constatée en franchise d'impôt lors de la première option pour le régime simplifié d'imposition", 'Seulement pour les entreprises concernées depuis 1984.'),
     manual('ZK', 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société', 'Selon les conventions de comptes courants : Kledg ne connaît pas les taux.'),
     input.subsidiaries.unreachable > 0

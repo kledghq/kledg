@@ -24,11 +24,14 @@
  * their group, where Kledg's entries for them would go, is empty, else to
  * fill by hand: Kledg cannot tell them apart.
  *
- * "Dont dotations et reprises" (UE to UK) is read in the income statement:
- * 6815, 6816, 6817 and 7815, 7816, 7817 (exploitation), 6865, 6866 and 7865,
- * 7866 (financières), 6872 to 6876 and 7872 to 7876 (exceptionnelles); the
- * dotations of the relevé (UB) and its reprises (UC) are checked against
- * them.
+ * "Dont dotations et reprises" (UE to UK) is read in the income statement,
+ * on the lines and accounts of liasseTableLines (the three "dont" lines of
+ * TOTAL GÉNÉRAL with two boxes, allowances then reversals): 6815, 6816, 6817
+ * and 7815, 7816, 7817 (exploitation), 6865, 6866 and 7865, 7866
+ * (financières), 6872 to 6876 and 7872 to 7876 (exceptionnelles); an
+ * allowance is a charge (class 6, its debit balance), a reversal a product
+ * (class 7, its credit balance), PCG art. 1121-1. The dotations of the relevé
+ * (UB) and its reprises (UC) are checked against the income statement.
  *
  * Box codes: form n° 2056-SD 2026 (liasse 2050, impots.gouv.fr), the digit
  * zero printed "Ø" written "0"; notice n° 2032-NOT-SD. The 2056-SD 2025
@@ -38,13 +41,12 @@
  * account of their own.
  */
 
-import { form2056Provisions, liasseTableLines } from '@kledg/law'
+import { form2056Provisions, liasseTableLines, type LiasseLine } from '@kledg/law'
 import { amount, cell, lawForm, manual, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import {
   derogatoryLineOf,
   derogatoryPartRow,
   gridRow,
-  INCOME_STATEMENT_PROVISION_ACCOUNTS,
   provisionBoxesCents,
   provisionChecks,
   provisionEuros,
@@ -57,9 +59,25 @@ import {
   type ProvisionsInput,
 } from './provisions'
 
-/** Form 2056-SD of a millésime: its lines, boxes and accounts (`liasseTableLines`, table '2056'). */
+/**
+ * The "Dont dotations et reprises" lines of the 2056-SD (UE to UK): the "dont"
+ * lines of TOTAL GÉNÉRAL whose two boxes are the allowances and the reversals
+ * (`liasseTableLines`, table '2056').
+ */
+const isSplitLine = (l: LiasseLine) => l.role === 'of' && l.boxes.length === 2
+
+function lines2056(millesime: number): LiasseLine[] {
+  return lawForm(liasseTableLines({ millesime, table: '2056' }), '2056-SD').lines
+}
+
+/** Form 2056-SD of a millésime: its lines, boxes and accounts (`liasseTableLines`, table '2056'), without the "dont dotations et reprises" lines. */
 export function provisions2056(millesime: number): readonly ProvisionDef[] {
-  return provisionDefs(lawForm(liasseTableLines({ millesime, table: '2056' }), '2056-SD').lines)
+  return provisionDefs(lines2056(millesime).filter((l) => !isSplitLine(l)))
+}
+
+export interface Form2056Input extends ProvisionsInput {
+  /** Balances of the income statement accounts of the year; null: the split UE to UK is not computed. */
+  statementAccounts: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }> | null
 }
 
 /**
@@ -75,7 +93,7 @@ function sharedLineOf(defs: readonly ProvisionDef[], id: string): ProvisionLineD
   return lines.find((d) => d.excluded.length > 0) ?? lines.at(-1) ?? null
 }
 
-export function buildForm2056(input: ProvisionsInput, millesime: number): LiasseForm {
+export function buildForm2056(input: Form2056Input, millesime: number): LiasseForm {
   const defs = provisions2056(millesime)
   const totals = provisionTotals(defs, input.movements)
   const law = lawForm(form2056Provisions({ millesime, boxes: provisionBoxesCents(defs, totals) }), '2056-SD')
@@ -106,22 +124,26 @@ export function buildForm2056(input: ProvisionsInput, millesime: number): Liasse
     }
   }
 
-  const is = input.incomeStatement
-  // LAW-MISSING: the boxes UE to UK of the renvoi "Dont dotations et reprises" of the 2056-SD, form 2056-SD and notice 2032-NOT-SD (liasseTableLines leaves the renvois out); their accounts are INCOME_STATEMENT_PROVISION_ACCOUNTS (listedAccountFor)
-  const SPLIT = [
-    { level: 'operating', label: "Dont dotations et reprises d'exploitation", boxes: ['UE', 'UF'] },
-    { level: 'financial', label: 'Dont dotations et reprises financières', boxes: ['UG', 'UH'] },
-    { level: 'exceptional', label: 'Dont dotations et reprises exceptionnelles', boxes: ['UJ', 'UK'] },
-  ] as const
-  const split: LiasseRow[] = is
-    ? SPLIT.map(({ level, label, boxes: [dotationBox, repriseBox] }) => ({
-        id: level,
-        label,
-        cells: [
-          cell(dotationBox, 'Dotations', amount(is[level].dotationsCents, liasseDay(millesime)), 'books', { accounts: [...INCOME_STATEMENT_PROVISION_ACCOUNTS[level].dotations] }),
-          cell(repriseBox, 'Reprises', amount(is[level].reprisesCents, liasseDay(millesime)), 'books', { accounts: [...INCOME_STATEMENT_PROVISION_ACCOUNTS[level].reprises] }),
-        ],
-      }))
+  // Dont dotations et reprises (UE to UK): each line's allowance accounts (class 6, debit balance) and reversal accounts (class 7, credit balance)
+  const statement = input.statementAccounts
+  const sumOf = (prefixes: readonly string[], sign: 1 | -1) =>
+    (statement ?? []).filter((a) => prefixes.some((p) => a.code.startsWith(p))).reduce((s, a) => s + sign * (a.debitCents - a.creditCents), 0)
+  const split: LiasseRow[] = statement
+    ? lines2056(millesime)
+        .filter(isSplitLine)
+        .map((l) => {
+          const allowances = l.accounts.filter((a) => a.startsWith('6'))
+          const reversals = l.accounts.filter((a) => a.startsWith('7'))
+          const [dotationBox, repriseBox] = l.boxes as [string, string]
+          return {
+            id: l.line,
+            label: l.label,
+            cells: [
+              cell(dotationBox, 'Dotations', amount(sumOf(allowances, 1), liasseDay(millesime)), 'books', { accounts: allowances }),
+              cell(repriseBox, 'Reprises', amount(sumOf(reversals, -1), liasseDay(millesime)), 'books', { accounts: reversals }),
+            ],
+          }
+        })
     : []
   const { checks, warnings } = provisionChecks(defs, totals, input)
   return {
