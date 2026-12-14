@@ -7,12 +7,11 @@
  * beneficial owners are derived the same way everywhere.
  */
 
-import { soleAssociate as lawSoleAssociate } from '@kledg/law'
+import { beneficialOwnerFallback, soleAssociate as lawSoleAssociate, type BeneficialOwnerForm } from '@kledg/law'
 import type { Db } from '@/lib/approved-state/targets'
 import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { ownerHistory, type BoControl, type BoHolder, type BoInput, type BoPerson, type BoRepresentative, type ControlCriterion, type OwnerPeriod } from './beneficial-owners'
-import { beneficialOwnerFallback, beneficialOwnerThreshold } from './law-missing'
 import { holdingsAt, type LedgerMovement, type MovementKind } from './share-ledger'
 import type { DecisionKind } from './schemas'
 
@@ -279,7 +278,7 @@ export async function loadRegisterData(db: Db, companyId: string, today: string)
     kind: h.kind,
     person: h.person ? ({ key: personKey({ firstName: h.person.firstName, name: h.person.name, birthDate: h.person.birthDate }), personId: h.personId, name: h.name } satisfies BoPerson) : null,
   }))
-  const title = beneficialOwnerFallback({ legalType }).titles[0]
+  const title = fallbackTitle(legalType, today)
   return {
     legalType,
     movements,
@@ -287,8 +286,22 @@ export async function loadRegisterData(db: Db, companyId: string, today: string)
     decisions,
     controls,
     declarations: declarations.map((d) => ({ effectiveOn: day(d.effectiveOn), declaredOn: day(d.declaredOn), note: d.note, owners: d.owners })),
-    boInput: { movements, holders: boHolders, controls, representatives: representativesOf(decisions, personMap, title), thresholdBp: beneficialOwnerThreshold({ asOf: today }).thresholdBp },
+    boInput: { movements, holders: boHolders, controls, representatives: representativesOf(decisions, personMap, title), lawAsOf: today },
   }
+}
+
+const BO_FORMS: readonly string[] = ['SNC', 'SCS', 'SARL', 'EURL', 'SELARL', 'SCA', 'SC', 'SCI', 'SA', 'SAS', 'SASU', 'SELAS']
+
+/**
+ * The title of the legal representative declared when no one passes the
+ * threshold (beneficialOwnerFallback of @kledg/law, CMF R561-1, al. 2): the
+ * président of an SAS, the gérant of a SARL; Kledg follows the président
+ * the register appoints (no directeur général in the simple case).
+ */
+export function fallbackTitle(legalType: string | null, asOf: string): string {
+  const form = (legalType && BO_FORMS.includes(legalType) ? legalType : 'other') as BeneficialOwnerForm
+  const law = beneficialOwnerFallback({ asOf, form })
+  return (law.applicable ? law.titles[0] : undefined) ?? 'représentant légal'
 }
 
 /** The periods of the beneficial owners with the declaration recorded for each change (lib/deadlines reads them). */

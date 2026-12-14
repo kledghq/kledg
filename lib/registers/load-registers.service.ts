@@ -16,8 +16,18 @@ import type { Block } from '@/lib/approval/documents/model'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { CONTROL_LABELS, type BeneficialOwner } from './beneficial-owners'
-import { beneficialOwnerDeclarationContents, beneficialOwnerThreshold, beneficialOwnerUpdateDeadline, sasDecisionRegisterForm, shareRegisterRules, soleAssociateAgreements } from './law-missing'
-import type { LawSource } from '@kledg/law'
+import {
+  beneficialOwnerDeclarationContents,
+  beneficialOwnerThreshold,
+  beneficialOwnerUpdateDeadline,
+  sasDecisionRegisterForm,
+  sasRegulatedAgreements,
+  shareRegister,
+  type BeneficialOwnerCompanyField,
+  type BeneficialOwnerPersonField,
+  type LawSource,
+} from '@kledg/law'
+import { inForce } from '@/lib/utils/law-format'
 import { addressText, isSoleAssociate, loadRegisterData, ownerPeriods, type ControlRow, type HolderRow, type MovementRow } from './register-data'
 import { MOVEMENT_LABELS, holdingsAt, openPledge, percentagesOf, totalShares } from './share-ledger'
 import { DECISION_LABELS, type DecisionKind } from './schemas'
@@ -110,7 +120,7 @@ export interface RegistersView {
   company: RegistersCompany
   today: string
   soleAssociate: boolean
-  /** The company issues shares (a share register is kept): SA, SAS, SASU, SELAS, SCA. */
+  /** The company inscribes its shares in account, kept by itself (shareRegister of @kledg/law, CMF L211-3): a société par actions. */
   shareRegisterRequired: boolean
   opened: boolean
   holders: Array<{ id: string; name: string; kind: 'natural' | 'legal'; personId: string | null; numberOfShares: number | null; percentHundredths: number }>
@@ -127,7 +137,8 @@ export interface RegistersView {
     /** Identity of the persons named in the history, by person id. */
     identities: Record<string, OwnerIdentity>
     controls: ControlRow[]
-    contents: { company: string[]; owner: string[] }
+    /** The fields of the declaration, in the order of CMF R561-56 in force (beneficialOwnerDeclarationContents of @kledg/law). */
+    contents: { company: Array<{ id: BeneficialOwnerCompanyField; label: string }>; owner: Array<{ id: BeneficialOwnerPersonField; label: string }> }
   }
   decisions: DecisionView[]
   /** Approvals and distributions recorded on their pages and not yet inscribed. */
@@ -135,7 +146,23 @@ export interface RegistersView {
     approvals: Array<{ fiscalYearId: string; year: number; approvedOn: string }>
     distributions: Array<{ id: string; decidedOn: string; totalCents: number; year: number }>
   }
-  register: { numberedAndInitialledRequired: boolean; electronicRequiresAdvancedSignature: boolean; agreementsInRegister: boolean }
+  /**
+   * How the registers may be kept: the register of decisions numbered and
+   * initialled (no text for an SAS), its minutes signed with an advanced
+   * electronic signature and time-stamped when the statuts provide for an
+   * electronic register without setting its terms (R227-1-1), the agreements
+   * only mentioned in it with one associé (L227-10); the share register kept
+   * by the company, chronologically and on a durable medium as R228-8 allows.
+   */
+  register: {
+    numberedAndInitialledRequired: boolean
+    electronicRequiresAdvancedSignature: boolean
+    electronicRequiresTimestamp: boolean
+    agreementsInRegister: boolean
+    shareRegisterKeptByCompany: boolean
+    shareRegisterChronologicalAllowed: boolean
+    shareRegisterDurableMediumAllowed: boolean
+  }
   warnings: string[]
   sources: LawSource[]
 }
@@ -223,11 +250,13 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
   })
 
   // Beneficial owners
-  const threshold = beneficialOwnerThreshold({ asOf: today })
+  const threshold = inForce(beneficialOwnerThreshold({ asOf: today }), 'Seuil des bénéficiaires effectifs (CMF, art. R561-1)')
   const periods = ownerPeriods(data, today)
   const history: OwnerPeriodView[] = periods.map((p, i) => {
     const initial = i === 0
-    const dueDate = initial ? null : beneficialOwnerUpdateDeadline({ changedOn: p.effectiveOn }).dueDate
+    // A change before the versions of R561-55 @kledg/law holds (2023) has no day
+    const update = initial ? null : beneficialOwnerUpdateDeadline({ changedOn: p.effectiveOn })
+    const dueDate = update?.applicable ? update.dueDate : null
     const state: DeclarationState = initial ? 'initial' : p.declaredOn ? 'declared' : dueDate !== null && dueDate < today ? 'late' : 'due'
     return { effectiveOn: p.effectiveOn, endsOn: p.endsOn, owners: p.owners, fallback: p.fallback, gaps: p.gaps, initial, dueDate, declaredOn: p.declaredOn, declarationNote: p.declarationNote, state }
   })
@@ -268,7 +297,7 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
 
   // Consistency between the capital table, the share register and the decisions
   const sole = isSoleAssociate(data, today)
-  const rules = shareRegisterRules({ legalType: company.legalType })
+  const rules = inForce(shareRegister({ asOf: today, legalType: company.legalType }), 'Registre des titres (CMF, art. L211-3 ; C. com., art. R228-8)')
   const warnings: string[] = []
   const holdings = holdingsAt(movements)
   const associates = [...holdings.values()].filter((h) => h.shares > 0).length
@@ -297,9 +326,12 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
   const late = history.filter((p) => p.state === 'late')
   if (late.length > 0) warnings.push(`Déclaration modificative des bénéficiaires effectifs en retard : changement du ${late.map((p) => formatIsoDateFr(p.effectiveOn)).join(', ')}.`)
 
-  const form = sasDecisionRegisterForm()
-  const agreements = soleAssociateAgreements({ soleAssociate: sole })
-  const contents = beneficialOwnerDeclarationContents()
+  // The register of decisions kept electronically under statuts that set no terms (R227-1-1); on paper, no form the law imposes on an SAS
+  const form = inForce(sasDecisionRegisterForm({ asOf: today, electronicPerStatutes: true }), 'Registre des décisions de la SAS (C. com., art. R227-1-1)')
+  // L227-10 tells one associé from several: past one, the count does not matter
+  const agreements = inForce(sasRegulatedAgreements({ asOf: today, associates: sole ? 1 : Math.max(2, associates) }), 'Conventions réglementées de la SAS (C. com., art. L227-10)')
+  const contents = inForce(beneficialOwnerDeclarationContents({ asOf: today }), 'Déclaration des bénéficiaires effectifs (CMF, art. R561-56)')
+  const delay = inForce(beneficialOwnerUpdateDeadline({ changedOn: today }), 'Délai de la déclaration modificative (CMF, art. R561-55)')
   return {
     company: registersCompany,
     today,
@@ -312,8 +344,8 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     accounts: accountsOf(movements, holders),
     openPledges,
     beneficialOwners: {
-      thresholdBp: threshold.thresholdBp,
-      delayDays: beneficialOwnerUpdateDeadline({ changedOn: today }).days,
+      thresholdBp: Math.round(threshold.thresholdPercent * 100),
+      delayDays: delay.days,
       current: history[history.length - 1] ?? null,
       history,
       identities,
@@ -322,9 +354,17 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     },
     decisions: decisionViews,
     toInscribe,
-    register: { numberedAndInitialledRequired: form.numberedAndInitialledRequired, electronicRequiresAdvancedSignature: form.electronicRequiresAdvancedSignature, agreementsInRegister: agreements.mentionInRegister },
+    register: {
+      numberedAndInitialledRequired: form.numberedAndInitialledRequired,
+      electronicRequiresAdvancedSignature: form.advancedSignatureRequired,
+      electronicRequiresTimestamp: form.timestampRequired,
+      agreementsInRegister: agreements.mentionInRegister,
+      shareRegisterKeptByCompany: rules.keptByCompanyAllowed,
+      shareRegisterChronologicalAllowed: rules.chronologicalAllowed,
+      shareRegisterDurableMediumAllowed: rules.durableMediumAllowed,
+    },
     warnings,
-    sources: [...rules.sources, ...threshold.sources, ...form.sources],
+    sources: [...rules.sources, ...threshold.sources, ...form.sources, ...agreements.sources, ...contents.sources, ...delay.sources].filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i),
   }
 }
 

@@ -129,7 +129,9 @@ function modalitiesOf(owner: OwnerPeriodView['owners'][number]): string[][] {
  * asks it (CMF R561-56): the company declaring, then for each beneficial
  * owner its identity (2°, a), the modalities of its control (2°, b) and the
  * day it became a beneficial owner (2°, c), then the signature of the legal
- * representative. Kledg prepares it; the company files it.
+ * representative. The fields and their order are those of the version in
+ * force (beneficialOwnerDeclarationContents of @kledg/law: the pseudonym
+ * since 2026-04-26). Kledg prepares it; the company files it.
  */
 export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument {
   const bo = view.beneficialOwners
@@ -142,13 +144,11 @@ export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument
     {
       kind: 'table',
       columns: ['Rubrique', 'Information'],
-      rows: [
-        ['Dénomination', c.name],
-        ['Forme juridique', legalForm(c.legalType)],
-        ['Adresse du siège', c.address ?? toComplete],
-        ['Numéro unique d’identification (SIREN)', c.siren ? c.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : toComplete],
-        ['Greffe d’immatriculation (RCS)', c.rcsCity ?? toComplete],
-      ],
+      rows: bo.contents.company.map((f) => {
+        const siren = c.siren ? c.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : toComplete
+        const value = { name: c.name, legalForm: legalForm(c.legalType), seat: c.address ?? toComplete, registration: `${siren} RCS ${c.rcsCity ?? toComplete}` }[f.id]
+        return [f.label, value]
+      }),
     },
   ]
   if (!current) blocks.push({ kind: 'paragraph', text: 'Aucun bénéficiaire effectif identifié : ouvrez le registre des mouvements de titres ou inscrivez la nomination du président.' })
@@ -159,17 +159,29 @@ export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument
       blocks.push({
         kind: 'table',
         columns: ['Rubrique', 'Information'],
-        rows: [
-          ['Nom de naissance', id?.lastName ?? o.name],
-          ['Nom d’usage', id?.usualName ?? ''],
-          ['Prénoms', id?.firstNames ?? toComplete],
-          ['Date de naissance', id?.birthDate ? formatIsoDateFr(id.birthDate) : toComplete],
-          ['Lieu de naissance', id?.birthPlace ?? toComplete],
-          ['Nationalité', o.nationality ?? toComplete],
-          ['Adresse personnelle', id?.address ?? toComplete],
-          ...modalitiesOf(o),
-          ['Date à laquelle la personne est devenue bénéficiaire effectif', formatIsoDateFr(o.since)],
-        ],
+        rows: bo.contents.owner.flatMap((f): string[][] => {
+          switch (f.id) {
+            case 'surname':
+              return [[f.label, id?.lastName ?? o.name]]
+            case 'usageName':
+              return [[f.label, id?.usualName ?? '']]
+            case 'pseudonym':
+              // Kledg does not keep a pseudonym: the line stays for the person who uses one
+              return [[f.label, '']]
+            case 'firstNames':
+              return [[f.label, id?.firstNames ?? toComplete]]
+            case 'birth':
+              return [[f.label, `${id?.birthDate ? formatIsoDateFr(id.birthDate) : toComplete}, ${id?.birthPlace ?? toComplete}`]]
+            case 'nationality':
+              return [[f.label, o.nationality ?? toComplete]]
+            case 'address':
+              return [[f.label, id?.address ?? toComplete]]
+            case 'control':
+              return [[f.label, ''], ...modalitiesOf(o)]
+            case 'since':
+              return [[f.label, formatIsoDateFr(o.since)]]
+          }
+        }),
       })
     })
     if (current.fallback) blocks.push({ kind: 'paragraph', text: `Aucune personne physique ne détient plus de ${pct(bo.thresholdBp)} du capital ou des droits de vote ni ne contrôle la société par d’autres moyens : le représentant légal est déclaré comme bénéficiaire effectif.` })
@@ -221,9 +233,11 @@ export function decisionsRegister(view: RegistersView): GeneratedDocument {
   for (const d of view.decisions) {
     blocks.push({ kind: 'heading', text: `Décision n° ${d.number} du ${formatIsoDateFr(d.decidedOn)} : ${d.title}` }, ...d.blocks)
   }
-  if (view.register.electronicRequiresAdvancedSignature) {
-    blocks.push({ kind: 'note', text: 'Tenu sous forme électronique, le registre porte une signature électronique avancée de chaque décision et un horodatage ; tenu sur papier, ce document est imprimé, chaque décision signée par son auteur.' })
-  }
+  const electronic = [view.register.electronicRequiresAdvancedSignature ? 'une signature électronique avancée' : null, view.register.electronicRequiresTimestamp ? 'un horodatage électronique' : null].filter(Boolean).join(' et ')
+  blocks.push({
+    kind: 'note',
+    text: `Tenu sur papier, ce document est imprimé et chaque décision signée par son auteur.${electronic ? ` Si les statuts prévoient un registre tenu sous forme électronique sans en fixer les modalités, chaque procès-verbal porte ${electronic} (C. com., art. R227-1-1) : Kledg ne les appose pas.` : ''}`,
+  })
   return {
     header: headerOf(view),
     title: view.soleAssociate ? 'Registre des décisions de l’associé unique' : 'Registre des décisions des associés',

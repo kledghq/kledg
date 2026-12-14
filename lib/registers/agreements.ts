@@ -27,8 +27,9 @@
  * Pure: no database, no clock.
  */
 
-import type { LawSource } from '@kledg/law'
-import { REGISTER_SOURCES, presidentLoanProhibited, soleAssociateAgreements } from './law-missing'
+import { sasRegulatedAgreements, type LawSource } from '@kledg/law'
+import { inForce } from '@/lib/utils/law-format'
+import { presidentLoanProhibited } from './law-missing'
 
 export interface RelatedParty {
   name: string
@@ -122,7 +123,8 @@ export function reviewAgreements(input: {
   purchases: readonly RelatedPurchase[]
   decisions: readonly RegisteredAgreement[]
 }): AgreementsReview {
-  const rule = soleAssociateAgreements({ soleAssociate: input.soleAssociate })
+  // sasRegulatedAgreements of @kledg/law (L227-10) tells one associé (a mention in the register) from several (a report): the count past one does not matter
+  const rule = inForce(sasRegulatedAgreements({ asOf: input.fiscalYear.endDate, associates: input.soleAssociate ? 1 : 2 }), 'Conventions réglementées de la SAS (C. com., art. L227-10)')
   const sources = [...rule.sources, AGREEMENT_SOURCES.L227_11, AGREEMENT_SOURCES.L227_12, AGREEMENT_SOURCES.L225_43]
   const associate = input.parties.find((p) => p.role === 'sole-associate') ?? input.parties[0]
   const president = input.parties.find((p) => p.role === 'president') ?? null
@@ -210,7 +212,6 @@ export function reviewAgreements(input: {
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 export const AGREEMENT_SOURCES = {
-  L227_10: REGISTER_SOURCES.L227_10,
   L227_11: { label: 'C. com., art. L227-11', url: `${LEGIFRANCE}LEGIARTI000024039876` },
   L227_12: { label: 'C. com., art. L227-12', url: `${LEGIFRANCE}LEGIARTI000006227093` },
   L225_43: { label: 'C. com., art. L225-43', url: `${LEGIFRANCE}LEGIARTI000020465599` },

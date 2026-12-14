@@ -184,6 +184,20 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     expect(v).toMatchObject({ opened: false, soleAssociate: true, shareRegisterRequired: true, movements: [], decisions: [] })
     expect(v.beneficialOwners.thresholdBp).toBe(2500)
     expect(v.beneficialOwners.delayDays).toBe(30)
+    // From @kledg/law: the share register kept by the company (L211-3, R228-8), the register of decisions (R227-1-1), the agreements (L227-10)
+    expect(v.register).toEqual({
+      numberedAndInitialledRequired: false,
+      electronicRequiresAdvancedSignature: true,
+      electronicRequiresTimestamp: true,
+      agreementsInRegister: true,
+      shareRegisterKeptByCompany: true,
+      shareRegisterChronologicalAllowed: true,
+      shareRegisterDurableMediumAllowed: true,
+    })
+    // The declaration of CMF R561-56 in its version of 2026-04-26, with the pseudonym
+    expect(v.beneficialOwners.contents.owner.map((f) => f.id)).toEqual(['surname', 'usageName', 'pseudonym', 'firstNames', 'birth', 'nationality', 'address', 'control', 'since'])
+    expect(v.beneficialOwners.contents.company.map((f) => f.id)).toEqual(['name', 'legalForm', 'seat', 'registration'])
+    expect(v.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CMF, art. L211-3', 'C. com., art. R228-8', 'CMF, art. R561-1', 'C. com., art. R227-1-1', 'C. com., art. L227-10', 'CMF, art. R561-56', 'CMF, art. R561-55']))
   })
 
   it('opens the register from the capital table, for the company administrator only', async () => {
@@ -405,11 +419,16 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     expect(owners).toMatch(/Société déclarante/)
     expect(owners).toMatch(/Bénéficiaire effectif n° 1/)
     expect(owners).toMatch(/Contrôle par d’autres moyens/)
+    expect(owners).toMatch(/Pseudonyme/)
+    expect(owners).toMatch(/Nature, modalités et étendue du contrôle exercé sur la société/)
+    expect(owners).toMatch(/Numéro unique d'identification complété par la mention RCS/)
     expect(owners).toMatch(/02\/04\/1980/)
     expect(owners).toMatch(/Lyon/)
     const decisions = await pdfText(await file('owner', 'document=decisions'))
     expect(decisions).toMatch(/Décision n° 1 du 01\/03\/2024 : Nomination du président/)
     expect(decisions).toMatch(/Décision n° 3 du 15\/06\/2026/)
+    expect(decisions).toMatch(/signature électronique avancée et un horodatage électronique/)
+    expect(decisions).toMatch(/Kledg ne les appose pas/)
   })
 
   it('cancels the last movement only, and the capital table follows', async () => {
