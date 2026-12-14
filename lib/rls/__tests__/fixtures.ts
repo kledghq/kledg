@@ -565,6 +565,11 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('capital_calls'), companyId, subscriptionId: id('capital_subscriptions'), decidedOn: day('2026-06-01'), amount: 500, payBy: day('2026-07-01') },
       })
       record('capital_calls', p, id('capital_calls'))
+      // The text of the statuts (migration 20270302090000)
+      await prisma.companyStatutes.create({
+        data: { id: id('company_statutes'), companyId, asOf: day('2026-01-01'), articles: [{ number: '1', title: 'Forme', text: 'Société par actions simplifiée.', clause: null }] },
+      })
+      record('company_statutes', p, id('company_statutes'))
       // Invitation of a member by email (migration 20261128090000)
       await prisma.companyInvitation.create({
         data: { id: id('company_invitations'), companyId, email: `invite-${p}@rls.test`, role: 'viewer', tokenHash: p.charCodeAt(0).toString(16).padStart(64, '0'), expiresAt: new Date('2099-01-01') },
