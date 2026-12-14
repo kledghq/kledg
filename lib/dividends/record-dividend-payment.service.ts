@@ -141,7 +141,7 @@ export async function recordDividendPayment(companyId: string, input: PaymentBod
     reference,
     withholding,
     lines,
-    message: `Paiement enregistré : ${formatCentsFr(withholding.netCents)} versés à ${beneficiary.name}, ${formatCentsFr(body.grossCents - withholding.netCents)} retenus. L’écriture ${written.entryNumber} est en brouillon : vérifiez-la, puis validez-la.`,
+    message: `Paiement enregistré : ${formatCentsFr(withholding.netCents)} versés à ${beneficiary.name}, ${formatCentsFr(body.grossCents - withholding.netCents)} retenus.${withholding.exemptionRefused ? ` Le prélèvement forfaitaire est retenu malgré la dispense : ${withholding.exemptionRefused}.` : ''} L’écriture ${written.entryNumber} est en brouillon : vérifiez-la, puis validez-la.`,
   }
 }
 

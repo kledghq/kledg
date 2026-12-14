@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { ArrowUpRight, Download, FilePlus2, Info, Plus, Trash2 } from 'lucide-react'
+import { dividendWithholding, withholdingExemptionDeadline } from '@kledg/law'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -50,6 +51,36 @@ function StatusBadge({ deadline }: { deadline: TrackedDeadline | null }) {
 
 type Draft = Omit<DividendBeneficiary, 'grossCents'> & { grossCents: number | null }
 
+const blankRow = (over: Partial<Draft> = {}): Draft => ({
+  id: newId(),
+  shareholderId: null,
+  name: '',
+  kind: 'natural',
+  resident: true,
+  withholdingExempt: false,
+  referenceIncomeCents: null,
+  jointTaxation: false,
+  exemptionRequestedOn: null,
+  rateOverrideBp: null,
+  grossCents: null,
+  ...over,
+})
+
+/**
+ * What @kledg/law says of the exemption asked by an associé for a payment
+ * on `paidOn` (dividendWithholding: CGI art. 117 quater, I, 1; art. 242
+ * quater): granted, or why not. Null until the figures are entered.
+ */
+function exemptionVerdict(row: Draft, paidOn: string): { granted: boolean; text: string } | null {
+  if (row.referenceIncomeCents === null || !row.exemptionRequestedOn) return null
+  const law = dividendWithholding({ asOf: paidOn, residentInFrance: true, referenceIncomeCents: row.referenceIncomeCents, jointTaxation: row.jointTaxation, exemptionRequestedOn: row.exemptionRequestedOn, grossCents: 0 })
+  if (!law.applicable) return null
+  const year = paidOn.slice(0, 4)
+  if (law.exempted) return { granted: true, text: `Dispense accordée pour les paiements de ${year}\u00a0: seuls les prélèvements sociaux sont retenus.` }
+  if (!law.exemptionAllowed) return { granted: false, text: `Revenu fiscal de référence au-dessus de ${formatEuros(law.exemptionThresholdCents)}\u00a0: le prélèvement forfaitaire est retenu sur les paiements de ${year}.` }
+  return { granted: false, text: `Demande à remettre au plus tard le ${formatLawDay(law.exemptionRequestDeadline)} pour les paiements de ${year}\u00a0: le prélèvement forfaitaire est retenu.` }
+}
+
 function DistributionForm({ companyId, view, initial, onDone }: { companyId: string; view: DividendsView; initial: DistributionView | null; onDone: () => void }) {
   const closed = view.fiscalYears.filter((fy) => fy.endDate < view.today || fy.isClosed)
   const [fiscalYearId, setFiscalYearId] = React.useState(initial?.fiscalYear.id ?? closed[closed.length - 1]?.id ?? view.fiscalYears[0]?.id ?? '')
@@ -58,8 +89,8 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
   const [rows, setRows] = React.useState<Draft[]>(
     initial?.beneficiaries.map((b) => ({ ...b })) ??
       (view.shareholders.length > 0
-        ? view.shareholders.map((s) => ({ id: newId(), shareholderId: s.id, name: s.name, kind: s.kind, resident: true, withholdingExempt: false, rateOverrideBp: null, grossCents: null }))
-        : [{ id: newId(), shareholderId: null, name: '', kind: 'natural', resident: true, withholdingExempt: false, rateOverrideBp: null, grossCents: null }]),
+        ? view.shareholders.map((s) => blankRow({ shareholderId: s.id, name: s.name, kind: s.kind }))
+        : [blankRow()]),
   )
   const [saving, setSaving] = React.useState(false)
   const update = (i: number, patch: Partial<Draft>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -127,7 +158,7 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id={`div-resident-${r.id}`} checked={r.resident} onCheckedChange={(c) => update(i, { resident: c === true, withholdingExempt: false, rateOverrideBp: null })} />
+              <Checkbox id={`div-resident-${r.id}`} checked={r.resident} onCheckedChange={(c) => update(i, { resident: c === true, withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, rateOverrideBp: null })} />
               <Label htmlFor={`div-resident-${r.id}`} className="font-normal">
                 Domicilié en France
               </Label>
@@ -141,6 +172,7 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
               </div>
             ) : null}
           </div>
+          {r.kind === 'natural' && r.resident && r.withholdingExempt ? <ExemptionFields row={r} paidOn={decidedOn || view.today} update={(patch) => update(i, patch)} /> : null}
           {!r.resident && !r.withholdingExempt ? (
             <Field label="Taux de la convention fiscale" htmlFor={`div-rate-${r.id}`} optional hint="En pourcentage. Vide : le taux de l’article 187 du CGI.">
               <Input
@@ -158,7 +190,7 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
           ) : null}
         </fieldset>
       ))}
-      <Button variant="outline" size="sm" onClick={() => setRows([...rows, { id: newId(), shareholderId: null, name: '', kind: 'natural', resident: true, withholdingExempt: false, rateOverrideBp: null, grossCents: null }])}>
+      <Button variant="outline" size="sm" onClick={() => setRows([...rows, blankRow()])}>
         <Plus aria-hidden />
         Ajouter un bénéficiaire
       </Button>
@@ -170,6 +202,31 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
           Enregistrer
         </Button>
       </div>
+    </div>
+  )
+}
+
+function ExemptionFields({ row, paidOn, update }: { row: Draft; paidOn: string; update: (patch: Partial<Draft>) => void }) {
+  const verdict = exemptionVerdict(row, paidOn)
+  const deadline = withholdingExemptionDeadline({ asOf: paidOn })
+  const hint = deadline.applicable ? `Celui de ${deadline.referenceIncomeYear}, sur l’attestation remise par l’associé au plus tard le ${formatLawDay(deadline.deadline)}.` : 'Sur l’attestation remise par l’associé.'
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-3 sm:grid-cols-[12rem_12rem_auto] sm:items-end">
+        <Field label="Revenu fiscal de référence" htmlFor={`div-rfr-${row.id}`} hint={hint}>
+          <AmountInput id={`div-rfr-${row.id}`} value={row.referenceIncomeCents} onValueChange={(v) => update({ referenceIncomeCents: v })} />
+        </Field>
+        <Field label="Date de la demande" htmlFor={`div-asked-${row.id}`}>
+          <DateInput id={`div-asked-${row.id}`} value={row.exemptionRequestedOn ?? ''} onValueChange={(v) => update({ exemptionRequestedOn: v || null })} />
+        </Field>
+        <div className="flex items-center gap-2 pb-2">
+          <Checkbox id={`div-joint-${row.id}`} checked={row.jointTaxation} onCheckedChange={(c) => update({ jointTaxation: c === true })} />
+          <Label htmlFor={`div-joint-${row.id}`} className="font-normal">
+            Imposition commune (couple)
+          </Label>
+        </div>
+      </div>
+      {verdict ? <p className={verdict.granted ? 'text-muted-foreground text-sm' : 'text-warning text-sm'}>{verdict.text}</p> : null}
     </div>
   )
 }
@@ -422,9 +479,9 @@ export function DividendsPage({ companyId }: { companyId: string }) {
             <StatCard label="Prélèvement forfaitaire non libératoire" value={view.law.flatTaxRateBp === null ? 'Non disponible' : formatBp(view.law.flatTaxRateBp)} hint="Retenu sur les dividendes des personnes physiques domiciliées en France (CGI, art. 117 quater)" />
             <StatCard label="Prélèvements sociaux" value={socialTotal === null ? 'Non disponibles' : formatBp(socialTotal)} hint={social ? `CSG ${formatBp(social.csg)}, CRDS ${formatBp(social.crds)}, prélèvement de solidarité ${formatBp(social.solidarity)}` : undefined} />
             <StatCard
-              label="Dispense du prélèvement forfaitaire"
-              value={dispense ? `${formatEuros(dispense.singleCents)} / ${formatEuros(dispense.jointCents)}` : ''}
-              hint={dispense ? `Revenu fiscal de référence ${dispense.referenceYear} sous ce seuil (personne seule / couple), demande avant le ${formatLawDay(dispense.requestBy)}` : undefined}
+              label={dispense ? `Dispense du prélèvement forfaitaire en ${dispense.paymentYear}` : 'Dispense du prélèvement forfaitaire'}
+              value={dispense ? `${formatEuros(dispense.singleCents)} / ${formatEuros(dispense.jointCents)}` : 'Non disponible'}
+              hint={dispense ? `Revenu fiscal de référence ${dispense.referenceYear} sous ce seuil (personne seule / couple), demande au plus tard le ${formatLawDay(dispense.requestBy)}` : undefined}
             />
           </section>
           {!view.corporateTax ? (
@@ -481,7 +538,7 @@ export function DividendsPage({ companyId }: { companyId: string }) {
                 <CardTitle>
                   <h2>Déclarations 2777</h2>
                 </CardTitle>
-                <CardDescription>Une par mois de paiement avec une retenue, à déposer et payer dans les quinze premiers jours du mois suivant.</CardDescription>
+                <CardDescription>Une par mois de paiement avec une retenue, à déposer et payer à la date indiquée. Bases et montants arrondis à l’euro, comme sur le formulaire.</CardDescription>
               </CardHeader>
               <CardContent className="divide-y">
                 {view.forms2777.map((f) => (
@@ -494,15 +551,16 @@ export function DividendsPage({ companyId }: { companyId: string }) {
                     </div>
                     <ul className="text-muted-foreground text-sm">
                       {f.lines.map((l) => (
-                        <li key={l.kind} className="flex justify-between gap-4">
+                        <li key={l.code} className="flex justify-between gap-4">
                           <span>
-                            {l.label}
-                            {l.rateBp !== null ? ` (${formatBp(l.rateBp)} de ${formatEuros(l.baseCents)})` : ''}
+                            {l.code === 'nonResident' ? '' : `${l.code} `}
+                            {l.label} (base {formatEuros(l.baseCents)})
                           </span>
-                          <Amount value={euros(l.amountCents)} />
+                          <Amount value={euros(l.amountCents)} decimals={0} />
                         </li>
                       ))}
                     </ul>
+                    {f.notice ? <p className="text-muted-foreground text-sm">{f.notice}</p> : null}
                     <div className="flex flex-wrap gap-2">
                       {canExport ? (
                         <Button variant="outline" size="sm" asChild>
@@ -531,23 +589,25 @@ export function DividendsPage({ companyId }: { companyId: string }) {
                 <CardTitle>
                   <h2>IFU (2561)</h2>
                 </CardTitle>
-                <CardDescription>Un par année de paiement, à déposer et remettre à chaque bénéficiaire avant le 16 février de l’année suivante.</CardDescription>
+                <CardDescription>Un par année de paiement, à la date indiquée. Montants arrondis à l’euro, comme sur le formulaire.</CardDescription>
               </CardHeader>
               <CardContent className="divide-y">
                 {view.ifus.map((ifu) => (
                   <div key={ifu.year} className="space-y-2 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium">
-                        Revenus distribués en {ifu.year}, à déclarer au plus tard le <DateDisplay value={ifu.dueDate} />
+                        Revenus distribués en {ifu.year}, à déclarer{ifu.electronicFiling ? ' en ligne' : ''}
+                        {ifu.beneficiaryCopy ? ', copie à chaque bénéficiaire,' : ''} au plus tard le <DateDisplay value={ifu.dueDate} />
                       </span>
                       <StatusBadge deadline={ifu.deadline} />
                     </div>
+                    {ifu.notice ? <p className="text-muted-foreground text-sm">{ifu.notice}</p> : null}
                     <ul className="text-sm">
                       {ifu.beneficiaries.map((b) => (
                         <li key={b.beneficiaryId + b.name} className="flex flex-wrap justify-between gap-2 py-1">
                           <span>
                             {b.name}
-                            {b.boxes.length > 0 ? <span className="text-muted-foreground"> · {b.boxes.map((box) => `${box.box} ${formatEuros(box.amountCents)}`).join(', ')}</span> : null}
+                            {b.boxes.length > 0 ? <span className="text-muted-foreground"> · {b.boxes.map((box) => `${box.zone} (case ${box.box}) ${formatEuros(box.amountCents)}`).join(', ')}</span> : null}
                           </span>
                           {canExport ? (
                             <a href={`${base}/export?document=ifu&year=${ifu.year}&beneficiaryId=${encodeURIComponent(b.shareholderId ?? b.beneficiaryId)}`} className="text-link text-sm underline-offset-4 hover:underline">

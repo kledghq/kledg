@@ -19,7 +19,7 @@ Page : États, Dividendes versés (`/<société>/dividendes`). Code :
 
 | Table | Contenu |
 | --- | --- |
-| `dividend_distributions` | Une distribution : exercice dont le résultat est distribué, date de la décision, bénéficiaires (JSON : identifiant, associé de la fiche société, nom, personne physique ou morale, domicilié en France, dispense ou exonération, taux conventionnel en points de base, dividende brut), total, note |
+| `dividend_distributions` | Une distribution : exercice dont le résultat est distribué, date de la décision, bénéficiaires (JSON : identifiant, associé de la fiche société, nom, personne physique ou morale, domicilié en France, dispense ou exonération, et pour une dispense le revenu fiscal de référence, l'imposition commune et la date de la demande, taux conventionnel en points de base, dividende brut), total, note |
 | `dividend_payments` | Un paiement à un bénéficiaire : date, régime de retenue, taux, montants brut, prélèvement forfaitaire ou retenue à la source, CSG, CRDS, prélèvement de solidarité, net, référence de l'écriture |
 
 Les montants d'un paiement sont figés à son enregistrement (contrainte :
@@ -35,32 +35,33 @@ Toutes les valeurs légales viennent de `@kledg/law` par import nommé, ou de
 | --- | --- | --- |
 | Décision | Après la clôture de l'exercice ; l'écriture de la décision est celle de l'affectation du résultat (120 ou 11 au débit, 457 au crédit, référence `AFF-<année>`), jamais doublée ; la page compare le 457 crédité au total voté | C. com. L232-12 ; PCG art. 1214-45 (`dividendsPayableAccounts`) |
 | Délai de paiement | Neuf mois après la clôture (`dividendPaymentDeadline`) ; échéance `dividendes-paiement`, payée au dernier paiement quand tout est versé | C. com. L232-13 |
-| Personne physique domiciliée en France | Prélèvement forfaitaire non libératoire (`dividendFlatTax`, 12,8 %) sauf dispense ; prélèvements sociaux retenus par la société : CSG revenus de placement (`csgRate`), CRDS (`crdsContribution`), prélèvement de solidarité (`solidarityLevy`) | CGI, art. 117 quater, 200 A, 235 ter ; CSS L136-7, L136-8 |
-| Dispense | Demandée par l'associé (revenu fiscal de référence de l'avant-dernière année sous 50 000 € ou 75 000 €, demande au plus tard le 30 novembre de l'année précédente) : prélèvements sociaux seuls | CGI, art. 117 quater, I, 1 ; art. 242 quater |
+| Personne physique domiciliée en France | Prélèvement forfaitaire non libératoire (`dividendWithholding`, 12,8 %) sauf dispense ; prélèvements sociaux retenus par la société (`investmentIncomeSocialLevies`) : CSG, CRDS et prélèvement de solidarité, 17,2 % jusqu'en 2025, 18,6 % pour les paiements depuis 2026 | CGI, art. 117 quater, 235 ter ; CSS L136-7, L136-8 ; ordonnance n° 96-50 |
+| Dispense | Demandée par l'associé : `dividendWithholding` l'accorde quand le revenu fiscal de référence saisi est sous le seuil et la demande remise à temps (`withholdingExemptionDeadline`) ; sinon le prélèvement est retenu et le message du paiement dit pourquoi. La page affiche le seuil et la date pour les prochains paiements | CGI, art. 117 quater, I, 1 ; art. 242 quater |
 | Personne morale domiciliée en France | Aucune retenue | CGI, art. 117 quater (personnes physiques seulement) |
 | Non-résident | Retenue à la source au taux de l'article 187 (12,8 % pour une personne physique, taux normal de l'IS pour une personne morale) ou au taux conventionnel saisi ; exonération possible ; pas de prélèvements sociaux | CGI, art. 119 bis, 2 ; art. 187 |
 | Écriture du paiement | Brouillon, journal BQ, au jour du paiement : 457 au débit (brut), 4422 (prélèvement forfaitaire), 4423 (prélèvements sociaux, retenue à la source), 512 ou le compte bancaire par défaut au crédit (net) | PCG art. 1214-45, 1215-51 |
-| 2777-SD | Une par mois de paiement avec une retenue, lignes par prélèvement (base, taux, montant), à déposer et payer au plus tard le 15 du mois suivant ; écriture de paiement en brouillon (4422, 4423 au débit, banque au crédit), référence `2777-AAAA-MM`, idempotente | CGI, art. 1671 C, 1672 ; CSS L136-7 |
-| IFU (2561) | Un par année de paiement, un bénéficiaire par associé (regroupé par associé de la fiche, sinon par nom), cases 2DC (revenus éligibles à l'abattement de 40 %, `dividendAbatementEligibility`), 2CK (prélèvement forfaitaire), 2BH (revenus soumis aux prélèvements sociaux) pour une personne physique domiciliée en France ; avant le 16 février de l'année suivante, copie à chaque bénéficiaire | CGI, art. 242 ter ; ann. III art. 49 D ; CGI art. 158, 3, 2° |
+| 2777-SD | Une par mois de paiement avec une retenue : lignes EA, QG ou QI, QH, AAC et total QR de `form2777Lines` (bases et montants arrondis à l'euro, millésime de l'année de dépôt, sinon le plus proche tenu avec un avertissement), plus la retenue à la source des non-résidents ; date limite `form2777DueDate` ; écriture de paiement en brouillon (4422, 4423 au débit pour les montants retenus au centime, banque au crédit pour le total du formulaire, l'arrondi en 658 ou 758), référence `2777-AAAA-MM`, idempotente | CGI, art. 1671 C, 1672 ; CSS L136-7 |
+| IFU (2561) | Un par année de paiement (`ifuObligation` : obligation, dépôt en ligne, copie à chaque bénéficiaire, date limite), un bénéficiaire par associé (regroupé par associé de la fiche, sinon par nom) ; pour une personne physique domiciliée en France, zones AY ou AZ (éligibilité à l'abattement de 40 %, `dividendAbatementEligibility`), AD, DQ ou BX de `ifuBoxes`, arrondies à l'euro, avec la case de la 2042 qu'elles préremplissent | CGI, art. 242 ter ; ann. III art. 49 D, 49 I ; CGI art. 158, 3, 2° |
 
 Exemple chiffré (tests) : 10 000 € versés le 15 juin 2026 à une personne
 physique domiciliée en France : prélèvement forfaitaire 1 280 €, CSG
 1 060 €, CRDS 50 €, solidarité 750 €, net 6 860 € ; 2777 de juin due le
-15 juillet 2026.
+15 juillet 2026, lignes EA 1 280 €, QI 1 060 €, QH 750 €, AAC 50 €, QR
+3 140 €.
 
 ## LAW-MISSING
 
-Valeurs provisoires de `lib/dividends/law-missing.ts`, à remplacer par les
-fonctions de `@kledg/law` quand elles existeront :
+Valeurs provisoires de `lib/dividends/law-missing.ts`, que `@kledg/law`
+0.16.0 ne donne pas :
 
-- jour de dépôt et de paiement de la 2777 (le 15 du mois suivant) ;
-- lignes de la 2777 et leurs numéros par millésime ;
+- libellés des lignes de la 2777 (la fonction donne les codes et les
+  montants) et ligne de la retenue à la source des non-résidents (cadre 7,
+  hors `form2777Lines`) ;
 - taux de la retenue à la source de l'article 187 (lu de `dividendFlatTax`
   et `corporateTaxRates`) ;
-- seuils et jour de la demande de dispense ;
-- jour de dépôt de l'IFU ;
-- cases de l'IFU par millésime ;
-- sous-comptes du 442 (4422, 4423).
+- libellés des zones de l'IFU et cases de la 2042 qu'elles préremplissent ;
+- sous-comptes du 442 (4422, 4423) et comptes de l'arrondi de la 2777
+  (658, 758).
 
 ## API
 

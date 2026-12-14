@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, dividendFlatTax, dividendsPayableAccounts, type LawSource } from '@kledg/law'
+import { bankBalances, dividendsPayableAccounts, dividendWithholding, withholdingExemptionDeadline, type LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -18,7 +18,7 @@ import { trackDeadlines } from '@/lib/declarations/load-declaration-statuses.ser
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { withholdingAccounts, withholdingDispenseConditions } from './law-missing'
+import { withholdingAccounts } from './law-missing'
 import { form2777Months, ifuOf, paymentDeadlineOf, remainingByBeneficiary, socialLeviesOn, type DividendBeneficiary, type Form2777, type Ifu, type RecordedPayment } from './rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from './rows'
 import { parseBeneficiaries } from './schemas'
@@ -70,29 +70,54 @@ export interface DividendsView {
   ifus: Array<Ifu & { deadline: TrackedDeadline | null }>
   /** The dividend deadlines of the calendar, with their status. */
   deadlines: TrackedDeadline[]
-  /** Figures of today for the page: rates withheld and the dispense of the prélèvement forfaitaire. */
+  /** Figures of today for the page: rates withheld, and the exemption from the prélèvement forfaitaire for the next payments still in time. */
   law: {
     flatTaxRateBp: number | null
     socialBp: { csg: number; crds: number; solidarity: number } | null
-    dispense: ReturnType<typeof withholdingDispenseConditions>
+    dispense: { paymentYear: number; singleCents: number; jointCents: number; referenceYear: number; requestBy: string } | null
   }
   accounts: { payable: string; incomeTax: string; socialLevies: string; bank: string }
   sources: LawSource[]
 }
 
+const bpOf = (rate: number) => Math.round(rate * 10_000)
+
+/**
+ * The exemption from the prélèvement forfaitaire for the first payment year
+ * whose request is still in time (dividendWithholding,
+ * withholdingExemptionDeadline: CGI art. 117 quater, I, 1; art. 242 quater).
+ */
+function exemptionFigures(today: string): DividendsView['law']['dispense'] {
+  const year = Number(today.slice(0, 4))
+  for (const paymentYear of [year + 1, year + 2]) {
+    const asOf = `${paymentYear}-01-01`
+    const deadline = withholdingExemptionDeadline({ asOf })
+    if (!deadline.applicable || deadline.deadline < today) continue
+    const threshold = (jointTaxation: boolean) => {
+      const law = dividendWithholding({ asOf, residentInFrance: true, referenceIncomeCents: 0, jointTaxation, grossCents: 0 })
+      return law.applicable ? law.exemptionThresholdCents : null
+    }
+    const single = threshold(false)
+    const joint = threshold(true)
+    if (single === null || joint === null) return null
+    return { paymentYear, singleCents: single, jointCents: joint, referenceYear: deadline.referenceIncomeYear, requestBy: deadline.deadline }
+  }
+  return null
+}
+
 function lawFigures(today: string): DividendsView['law'] {
-  const flat = dividendFlatTax({ asOf: today, grossCents: 0 })
+  const flat = dividendWithholding({ asOf: today, residentInFrance: true, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
   let socialBp: DividendsView['law']['socialBp'] = null
   try {
     const social = socialLeviesOn(today, 0)
-    socialBp = { csg: social.csgBp, crds: social.crdsBp, solidarity: social.solidarityBp }
+    socialBp = { csg: bpOf(social.csgRate), crds: bpOf(social.crdsRate), solidarity: bpOf(social.solidarityRate) }
   } catch {
     // Not held on this day: the page says so
   }
   return {
-    flatTaxRateBp: flat.applicable ? Math.round(flat.rate * 10_000) : null,
+    flatTaxRateBp: flat.applicable ? bpOf(flat.rate) : null,
     socialBp,
-    dispense: withholdingDispenseConditions({ paymentYear: Number(today.slice(0, 4)) }),
+    dispense: exemptionFigures(today),
   }
 }
 
@@ -206,12 +231,12 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
       socialLevies: accounts.socialLevies.number,
       bank: bankBalances([]).account.number,
     },
-    sources: [...(paymentDeadlineOf(today)?.sources ?? []), ...dividendFlatTaxSources(today)],
+    sources: [...(paymentDeadlineOf(today)?.sources ?? []), ...flatWithholdingSources(today)],
   }
 }
 
-function dividendFlatTaxSources(today: string): LawSource[] {
-  const flat = dividendFlatTax({ asOf: today, grossCents: 0 })
+function flatWithholdingSources(today: string): LawSource[] {
+  const flat = dividendWithholding({ asOf: today, residentInFrance: true, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
   return flat.applicable ? flat.sources : []
 }
 

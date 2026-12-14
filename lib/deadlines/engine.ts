@@ -68,8 +68,7 @@ import { importVatFilingDay, legalVatFilingDay } from './vat-filing-day'
 import type { Deadline } from './types'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
-import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
-import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
@@ -1547,19 +1546,23 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
   }
   for (const f of dividends.forms2777) {
     const [y, m] = f.month.split('-').map(Number)
+    const due = form2777DueDateOf(f.month)
+    if (!due) continue
     out.push({
       key: f.month,
       ruleId: 'dividendes-2777',
-      legalDate: form2777DueDate(f.month).dueDate,
+      legalDate: due.dueDate,
       label: `Déclaration 2777 et paiement des prélèvements sur les dividendes de ${MONTHS[m - 1]} ${y}`,
-      note: `Montant retenu à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
+      note: `Montant à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
     })
   }
   for (const year of dividends.ifuYears) {
+    const due = ifuDueDateOf(year)
+    if (!due) continue
     out.push({
       key: String(year),
       ruleId: 'dividendes-ifu',
-      legalDate: ifuDueDate(year).dueDate,
+      legalDate: due.dueDate,
       label: `IFU (2561) des dividendes payés en ${year} et copie aux bénéficiaires`,
     })
   }

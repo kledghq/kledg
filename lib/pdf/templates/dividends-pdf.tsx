@@ -22,7 +22,6 @@ const styles = StyleSheet.create({
   headRow: { flexDirection: 'row', borderBottom: '1 solid #000', paddingVertical: 2, fontWeight: 'bold' },
   box: { width: 36 },
   label: { flex: 1, paddingRight: 4 },
-  rate: { width: 50, textAlign: 'right' },
   amount: { width: 80, textAlign: 'right' },
   section: { fontSize: 9.5, fontWeight: 'bold', marginTop: 10, marginBottom: 3 },
   item: { fontSize: 8, marginBottom: 2 },
@@ -30,7 +29,6 @@ const styles = StyleSheet.create({
 
 const money = (cents: number) => formatAmount(cents / 100)
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
-const rate = (bp: number | null) => (bp === null ? '' : `${(bp / 100).toFixed(2).replace('.', ',').replace(/,00$/, '')} %`)
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 export const monthLabel = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
 
@@ -72,37 +70,35 @@ export function Form2777PDF({ form, payments, company, generatedOn }: { form: Fo
 
         <Text style={styles.section}>Lignes de la déclaration</Text>
         <View style={styles.headRow}>
+          <Text style={styles.box}>Ligne</Text>
           <Text style={styles.label}>Prélèvement</Text>
           <Text style={styles.amount}>Base</Text>
-          <Text style={styles.rate}>Taux</Text>
           <Text style={styles.amount}>Montant</Text>
         </View>
         {form.lines.map((l) => (
-          <View key={l.kind} style={styles.row} wrap={false}>
-            <Text style={styles.label}>
-              {l.line ? `${l.line} ` : ''}
-              {l.label}
-            </Text>
+          <View key={l.code} style={styles.row} wrap={false}>
+            <Text style={styles.box}>{l.code === 'nonResident' ? '' : l.code}</Text>
+            <Text style={styles.label}>{l.label}</Text>
             <Text style={styles.amount}>{money(l.baseCents)}</Text>
-            <Text style={styles.rate}>{rate(l.rateBp)}</Text>
             <Text style={styles.amount}>{money(l.amountCents)}</Text>
           </View>
         ))}
         <View style={styles.row} wrap={false}>
+          <Text style={styles.box}>QR</Text>
           <Text style={styles.label}>Total à verser</Text>
           <Text style={styles.amount} />
-          <Text style={styles.rate} />
           <Text style={styles.amount}>{money(form.totalCents)}</Text>
         </View>
+        <Text style={styles.item}>Bases et montants arrondis à l’euro, comme sur le formulaire (millésime {form.millesime}).</Text>
+        {form.notice ? <Text style={styles.item}>{form.notice}</Text> : null}
 
-        <Text style={styles.section}>Paiements du mois</Text>
+        <Text style={styles.section}>Paiements du mois (brut, retenu au centime)</Text>
         {payments.map((p, i) => (
           <View key={`${p.paidOn}-${i}`} style={styles.row} wrap={false}>
             <Text style={styles.label}>
               {frDay(p.paidOn)} {p.beneficiaryName}
             </Text>
             <Text style={styles.amount}>{money(p.grossCents)}</Text>
-            <Text style={styles.rate} />
             <Text style={styles.amount}>{money(p.withheldCents)}</Text>
           </View>
         ))}
@@ -158,9 +154,11 @@ function BeneficiaryRecord({ b, identity }: { b: IfuBeneficiary; identity: IfuId
         </View>
       ) : null}
       {b.boxes.map((box) => (
-        <View key={box.kind} style={styles.row}>
-          <Text style={styles.box}>{box.box}</Text>
-          <Text style={styles.label}>{box.label}</Text>
+        <View key={box.zone} style={styles.row}>
+          <Text style={styles.box}>{box.zone}</Text>
+          <Text style={styles.label}>
+            {box.label} (case {box.box} de la 2042)
+          </Text>
           <Text style={styles.amount}>{money(box.amountCents)}</Text>
         </View>
       ))}
@@ -175,7 +173,7 @@ function BeneficiaryRecord({ b, identity }: { b: IfuBeneficiary; identity: IfuId
  */
 export function IfuPDF({ ifu, company, generatedOn, identities, only }: { ifu: Ifu; company: DividendsPdfCompany; generatedOn: string; identities: Map<string, IfuIdentity>; only?: IfuBeneficiary }) {
   const copies = only ? [only] : ifu.beneficiaries
-  const boxesNote = 'Les cases indiquées sont celles de la déclaration de revenus 2042 que l’IFU préremplit.'
+  const boxesNote = `Zones de l’IFU${ifu.millesime ? ` (millésime ${ifu.millesime})` : ''}, montants arrondis à l’euro, avec la case de la déclaration de revenus 2042 que chacune préremplit.${ifu.notice ? ` ${ifu.notice}` : ''}`
   return (
     <Document title={`IFU ${ifu.year} ${company.name}`}>
       {only ? null : (

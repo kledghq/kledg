@@ -20,8 +20,7 @@
 
 import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
-import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
-import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
@@ -267,8 +266,8 @@ const CAPITAL_PAYUP_SOURCES = [...cashSharesPayUp({ origin: 'incorporation', sta
   .map((s) => ({ label: s.label, url: s.url }))
 const BENEFICIAL_OWNER_SOURCES = beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
-const FORM_2777_SOURCES = form2777DueDate('2026-01').sources.map((s) => ({ label: s.label, url: s.url }))
-const IFU_SOURCES = ifuDueDate(2026).sources.map((s) => ({ label: s.label, url: s.url }))
+const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
+const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 
 export const RULES = {
   'tva-ca3': {

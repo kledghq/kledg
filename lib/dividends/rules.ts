@@ -6,12 +6,12 @@
  *
  * On each payment, by beneficiary (read on the day of the payment):
  * - natural person domiciled in France: the prélèvement forfaitaire non
- *   libératoire of CGI art. 117 quater (dividendFlatTax), unless the
- *   associé asked for the dispense (art. 117 quater, I, 1, third paragraph,
- *   art. 242 quater), and always the prélèvements sociaux of CSS art.
- *   L136-7: CSG on investment income (csgRate, L136-8), CRDS
- *   (crdsContribution) and prélèvement de solidarité (solidarityLevy, CGI
- *   art. 235 ter), each on the gross amount, rounded to the cent;
+ *   libératoire of CGI art. 117 quater (dividendWithholding), unless the
+ *   associé asked in time for the exemption with a revenu fiscal de
+ *   référence under its threshold (art. 117 quater, I, 1; art. 242 quater),
+ *   and always the prélèvements sociaux of CSS art. L136-7: CSG, CRDS and
+ *   prélèvement de solidarité (investmentIncomeSocialLevies), each on the
+ *   gross amount, rounded to the cent;
  * - beneficiary whose tax domicile or seat is outside France: the retenue à
  *   la source of art. 119 bis, 2 at the rate of art. 187 (law-missing.ts),
  *   or the rate the user enters (treaty, non-cooperative State), or none
@@ -20,22 +20,26 @@
  * - legal person established in France: nothing withheld (the dividend
  *   enters its own result).
  *
- * The 2777 adds up the payments of a month; it is filed and paid by the
- * company (Kledg prepares it, never sends it). The IFU lists, per
- * beneficiary, what was paid and withheld in the year (CGI art. 242 ter).
+ * The 2777 adds up the payments of a month (form2777Lines, form2777DueDate);
+ * it is filed and paid by the company (Kledg prepares it, never sends it).
+ * The IFU lists, per beneficiary, what was paid and withheld in the year
+ * (ifuObligation, ifuBoxes; CGI art. 242 ter).
  */
 
 import {
-  crdsContribution,
-  csgRate,
   dividendAbatementEligibility,
-  dividendFlatTax,
   dividendPaymentDeadline,
-  solidarityLevy,
+  dividendWithholding,
+  form2777DueDate,
+  form2777Lines,
+  ifuBoxes,
+  ifuObligation,
+  investmentIncomeSocialLevies,
+  type IfuPayment,
   type LawSource,
 } from '@kledg/law'
 import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
-import { form2777DueDate, form2777Lines, ifuBoxes, ifuDueDate, nonResidentWithholdingRateBp, type Form2777LineKind, type IfuBoxKind } from './law-missing'
+import { form2777LineLabels, ifuZoneLabels, nonResidentWithholdingRateBp, type Form2777LineCode, type IfuZone } from './law-missing'
 
 export const BENEFICIARY_KINDS = ['natural', 'legal'] as const
 export type BeneficiaryKind = (typeof BENEFICIARY_KINDS)[number]
@@ -51,11 +55,19 @@ export interface DividendBeneficiary {
   /** Tax domicile (natural person) or seat (legal person) in France. */
   resident: boolean
   /**
-   * Resident natural person: dispense of the prélèvement forfaitaire asked
-   * (CGI art. 242 quater). Non-resident: exempt from the retenue à la source
-   * (CGI art. 119 ter, treaty). Ignored for a resident legal person.
+   * Resident natural person: exemption from the prélèvement forfaitaire
+   * asked (CGI art. 242 quater); granted by @kledg/law from the revenu
+   * fiscal de référence and the day of the request. Non-resident: exempt
+   * from the retenue à la source (CGI art. 119 ter, treaty). Ignored for a
+   * resident legal person.
    */
   withholdingExempt: boolean
+  /** Exemption asked: revenu fiscal de référence of the household two years before the payment, cents. */
+  referenceIncomeCents: number | null
+  /** Exemption asked: married or PACS partners taxed together (higher threshold). */
+  jointTaxation: boolean
+  /** Exemption asked: day the associé gave the company the attestation. */
+  exemptionRequestedOn: string | null
   /** Non-resident: rate of the retenue applied when it is not the one of art. 187 (treaty, 75 % of art. 187, 2), basis points. */
   rateOverrideBp: number | null
   grossCents: number
@@ -75,33 +87,39 @@ export interface PaymentWithholding {
   socialCents: number
   /** What the associé receives: gross less everything withheld. */
   netCents: number
+  /** The exemption from the prélèvement forfaitaire was asked but @kledg/law does not grant it: why, in French. */
+  exemptionRefused: string | null
   sources: LawSource[]
 }
 
 const bpOf = (rate: number) => Math.round(rate * 10_000)
 
-/** The prélèvements sociaux on `grossCents` of investment income paid on `asOf` (CSS art. L136-7, L136-8; CGI art. 235 ter). */
-export function socialLeviesOn(asOf: string, grossCents: number): { csgCents: number; crdsCents: number; solidarityCents: number; csgBp: number; crdsBp: number; solidarityBp: number; sources: LawSource[] } {
-  const csg = held(csgRate({ asOf, kind: 'investment' }), 'le taux de la CSG sur les revenus de placement (CSS, art. L136-8)', asOf)
-  const crds = held(crdsContribution({ asOf, baseCents: grossCents }), 'la CRDS', asOf)
-  const solidarity = held(solidarityLevy({ asOf, income: 'investment', baseCents: grossCents }), 'le prélèvement de solidarité (CGI, art. 235 ter)', asOf)
-  const csgBp = bpOf(csg.rate)
-  return {
-    // The rate is a share of the gross amount, rounded to the nearest cent like the other two
-    csgCents: Math.round((grossCents * csgBp) / 10_000),
-    crdsCents: crds.contributionCents,
-    solidarityCents: solidarity.levyCents,
-    csgBp,
-    crdsBp: crds.rateBp,
-    solidarityBp: bpOf(solidarity.rate),
-    sources: [...csg.sources, ...crds.sources, ...solidarity.sources],
-  }
+/** The prélèvements sociaux on `grossCents` of dividends paid on `asOf` to a natural person domiciled in France (investmentIncomeSocialLevies: CSS art. L136-7, L136-8; ordonnance n° 96-50; CGI art. 235 ter). */
+export function socialLeviesOn(asOf: string, grossCents: number) {
+  return held(investmentIncomeSocialLevies({ asOf, income: 'dividends', residentInFrance: true, grossCents }), 'les prélèvements sociaux sur les revenus distribués (CSS, art. L136-7)', asOf)
+}
+
+/** The 12,8 % withholding on `grossCents` paid on `paidOn` to a natural person domiciled in France, with its exemption (dividendWithholding: CGI art. 117 quater, 242 quater). */
+export function flatWithholdingOn(paidOn: string, grossCents: number, beneficiary: Pick<DividendBeneficiary, 'withholdingExempt' | 'referenceIncomeCents' | 'jointTaxation' | 'exemptionRequestedOn'>) {
+  const asked = beneficiary.withholdingExempt && beneficiary.referenceIncomeCents !== null
+  return held(
+    dividendWithholding({
+      asOf: paidOn,
+      residentInFrance: true,
+      referenceIncomeCents: asked ? (beneficiary.referenceIncomeCents as number) : 0,
+      jointTaxation: beneficiary.jointTaxation,
+      exemptionRequestedOn: asked ? beneficiary.exemptionRequestedOn : null,
+      grossCents,
+    }),
+    'le prélèvement forfaitaire sur les dividendes (CGI, art. 117 quater)',
+    paidOn,
+  )
 }
 
 /** What is withheld on a payment of `grossCents` to `beneficiary` on `paidOn`. Throws LawNotHeldError when @kledg/law holds no rule that day. */
-export function withholdingOn(input: { paidOn: string; grossCents: number; beneficiary: Pick<DividendBeneficiary, 'kind' | 'resident' | 'withholdingExempt' | 'rateOverrideBp'> }): PaymentWithholding {
+export function withholdingOn(input: { paidOn: string; grossCents: number; beneficiary: Pick<DividendBeneficiary, 'kind' | 'resident' | 'withholdingExempt' | 'rateOverrideBp' | 'referenceIncomeCents' | 'jointTaxation' | 'exemptionRequestedOn'> }): PaymentWithholding {
   const { paidOn, grossCents, beneficiary } = input
-  const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0 }
+  const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0, exemptionRefused: null }
   if (!beneficiary.resident) {
     if (beneficiary.withholdingExempt) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: [] }
     const law = nonResidentWithholdingRateBp({ asOf: paidOn, kind: beneficiary.kind })
@@ -112,20 +130,31 @@ export function withholdingOn(input: { paidOn: string; grossCents: number; benef
   }
   if (beneficiary.kind === 'legal') return { regime: 'none', ...none, netCents: grossCents, sources: [] }
   const social = socialLeviesOn(paidOn, grossCents)
-  const socialCents = social.csgCents + social.crdsCents + social.solidarityCents
-  const levies = { csgCents: social.csgCents, crdsCents: social.crdsCents, solidarityCents: social.solidarityCents, socialCents }
-  if (beneficiary.withholdingExempt) {
-    return { regime: 'pfnl-dispensed', incomeTaxRateBp: 0, incomeTaxCents: 0, ...levies, netCents: grossCents - socialCents, sources: social.sources }
-  }
-  const flat = held(dividendFlatTax({ asOf: paidOn, grossCents }), 'le prélèvement forfaitaire sur les dividendes (CGI, art. 117 quater et 200 A)', paidOn)
+  const levies = { csgCents: social.csgCents, crdsCents: social.crdsCents, solidarityCents: social.solidarityCents, socialCents: social.totalCents }
+  const flat = flatWithholdingOn(paidOn, grossCents, beneficiary)
+  const sources = [...flat.sources, ...social.sources]
+  if (!flat.withheldByPayer) return { regime: 'pfnl-dispensed', incomeTaxRateBp: 0, incomeTaxCents: 0, ...levies, netCents: grossCents - social.totalCents, exemptionRefused: null, sources }
   return {
     regime: 'pfnl',
     incomeTaxRateBp: bpOf(flat.rate),
-    incomeTaxCents: flat.taxCents,
+    incomeTaxCents: flat.withholdingCents,
     ...levies,
-    netCents: grossCents - flat.taxCents - socialCents,
-    sources: [...flat.sources, ...social.sources],
+    netCents: grossCents - flat.withholdingCents - social.totalCents,
+    exemptionRefused: beneficiary.withholdingExempt ? exemptionRefusal(flat, beneficiary) : null,
+    sources,
   }
+}
+
+/** Why the exemption asked was not granted, in French: no revenu fiscal de référence or day given, above the threshold, or late. */
+function exemptionRefusal(
+  flat: { exemptionAllowed: boolean; exemptionThresholdCents: number; exemptionRequestDeadline: string },
+  beneficiary: Pick<DividendBeneficiary, 'referenceIncomeCents' | 'exemptionRequestedOn'>,
+): string {
+  const euros = (cents: number) => `${Math.round(cents / 100).toLocaleString('fr-FR')}\u00a0€`
+  const day = (iso: string) => iso.split('-').reverse().join('/')
+  if (beneficiary.referenceIncomeCents === null || !beneficiary.exemptionRequestedOn) return 'la dispense est cochée sans revenu fiscal de référence ni date de la demande'
+  if (!flat.exemptionAllowed) return `le revenu fiscal de référence dépasse ${euros(flat.exemptionThresholdCents)}`
+  return `la demande devait être remise au plus tard le ${day(flat.exemptionRequestDeadline)}`
 }
 
 /** A payment as recorded: the amounts withheld are frozen on the day it is recorded. */
@@ -149,61 +178,97 @@ export const withheldCents = (p: Pick<RecordedPayment, 'incomeTaxCents' | 'csgCe
 /** Month of a day: "2026-07". */
 export const monthOf = (day: string) => day.slice(0, 7)
 
+/**
+ * The millésime of a form to use for a return filed in `wanted`: that one
+ * when @kledg/law holds it, else the nearest one it holds (the latest
+ * before, else the first after), with a notice. Null when it holds none.
+ */
+function formMillesime(wanted: number, held: (millesime: number) => boolean, form: string): { millesime: number; notice: string | null } | null {
+  const candidates = [...Array.from({ length: 10 }, (_, i) => wanted - i), ...Array.from({ length: 5 }, (_, i) => wanted + i + 1)]
+  const millesime = candidates.find(held)
+  if (millesime === undefined) return null
+  return { millesime, notice: millesime === wanted ? null : `Kledg ne tient pas encore le formulaire ${form} du millésime ${wanted}\u00a0: les montants suivent celui de ${millesime}.` }
+}
+
 export interface Form2777Line {
-  kind: Form2777LineKind
-  line: string | null
+  /** Code of the line on the form (form2777Lines of @kledg/law); null for the retenue à la source of non-residents, which it does not compute. */
+  code: Form2777LineCode
   label: string
+  /** Base, whole euros in cents (the form is in euros). */
   baseCents: number
-  /** Rate when every payment of the line bore the same, basis points. */
-  rateBp: number | null
   amountCents: number
 }
 
 export interface Form2777 {
   month: string
   dueDate: string
+  /** Millésime of the form the lines follow, and why it is not the one of the filing year when so. */
+  millesime: number
+  notice: string | null
   lines: Form2777Line[]
+  /** Total to pay (line QR of @kledg/law, plus the retenue à la source of non-residents rounded to the euro), cents of whole euros. */
   totalCents: number
+  /** What the payments of the month withheld, in the books: cents, before the rounding of the form. */
+  withheld: { incomeTaxCents: number; socialCents: number; nonResidentCents: number }
   /** Payments the return covers. */
   paymentIds: string[]
   sources: LawSource[]
 }
 
 /**
- * The 2777-SD of the payments of `month`: one line per withholding with its
- * base (the gross amounts that bore it) and its amount; lines with nothing
- * are left out. Null when nothing was withheld that month: no return.
+ * The 2777-SD of the payments of `month` (form2777Lines of @kledg/law for
+ * the payments to natural persons domiciled in France, each base and
+ * amount rounded to the euro; due the 15th of the next month,
+ * form2777DueDate). Lines with nothing are left out. Null when nothing was
+ * withheld that month: no return. Throws LawNotHeldError when @kledg/law
+ * holds no due date or no millésime of the form.
  */
 export function form2777Of(month: string, payments: readonly RecordedPayment[]): Form2777 | null {
   const of = payments.filter((p) => monthOf(p.paidOn) === month)
-  const rateOf = (list: RecordedPayment[], read: (p: RecordedPayment) => number | null) => {
-    const rates = [...new Set(list.map(read))]
-    return rates.length === 1 ? rates[0] : null
-  }
-  const pfnl = of.filter((p) => p.regime === 'pfnl')
-  const social = of.filter((p) => p.regime === 'pfnl' || p.regime === 'pfnl-dispensed')
+  const withheld = of.filter((p) => withheldCents(p) > 0)
+  if (withheld.length === 0) return null
+  const firstDay = `${month}-01`
+  const due = held(form2777DueDate({ asOf: firstDay, income: 'dividends' }), 'le jour de dépôt de la 2777 (CGI, art. 1671 C)', firstDay)
+  const residents = of.filter((p) => p.regime === 'pfnl' || p.regime === 'pfnl-dispensed')
+  const lawPayments = residents.map((p) => ({
+    income: 'dividends' as const,
+    paidOn: p.paidOn,
+    withholdingBaseCents: p.regime === 'pfnl' ? p.grossCents : 0,
+    socialLeviesBaseCents: p.csgCents + p.crdsCents + p.solidarityCents > 0 ? p.grossCents : 0,
+  }))
+  const chosen = formMillesime(Number(due.dueDate.slice(0, 4)), (m) => form2777Lines({ millesime: m, payments: [] }).available, '2777-SD')
+  if (!chosen) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
+  const form = form2777Lines({ millesime: chosen.millesime, payments: lawPayments })
+  if (!form.available) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
+  const labels = form2777LineLabels()
+  const line = (code: Form2777LineCode, baseCents: number, amountCents: number): Form2777Line => ({ code, label: labels[code], baseCents, amountCents })
   const nonResident = of.filter((p) => p.regime === 'non-resident')
-  const socialRate = (part: 'csgCents' | 'crdsCents' | 'solidarityCents') => rateOf(social, (p) => (p.grossCents > 0 ? Math.round((p[part] * 10_000) / p.grossCents) : null))
-  const sum = (list: RecordedPayment[], read: (p: RecordedPayment) => number) => list.reduce((s, p) => s + read(p), 0)
-  const amounts: Record<Form2777LineKind, { base: number; rate: number | null; amount: number }> = {
-    pfnl: { base: sum(pfnl, (p) => p.grossCents), rate: rateOf(pfnl, (p) => p.incomeTaxRateBp), amount: sum(pfnl, (p) => p.incomeTaxCents) },
-    csg: { base: sum(social, (p) => p.grossCents), rate: socialRate('csgCents'), amount: sum(social, (p) => p.csgCents) },
-    crds: { base: sum(social, (p) => p.grossCents), rate: socialRate('crdsCents'), amount: sum(social, (p) => p.crdsCents) },
-    solidarity: { base: sum(social, (p) => p.grossCents), rate: socialRate('solidarityCents'), amount: sum(social, (p) => p.solidarityCents) },
-    nonResident: { base: sum(nonResident, (p) => p.grossCents), rate: rateOf(nonResident, (p) => p.incomeTaxRateBp), amount: sum(nonResident, (p) => p.incomeTaxCents) },
-  }
-  const lines = form2777Lines()
-    .map((l) => ({ ...l, baseCents: amounts[l.kind].base, rateBp: amounts[l.kind].rate, amountCents: amounts[l.kind].amount }))
-    .filter((l) => l.amountCents > 0)
-  if (lines.length === 0) return null
-  const due = form2777DueDate(month)
+  const nonResidentCents = nonResident.reduce((s, p) => s + p.incomeTaxCents, 0)
+  const wholeEuros = (cents: number) => Math.round(cents / 100) * 100
+  const lines = [
+    line('AB', form.lineABBaseCents, form.lineABCents),
+    line('EA', form.lineEABaseCents, form.lineEACents),
+    line('QG', form.lineQGBaseCents, form.lineQGCents),
+    line('QI', form.lineQIBaseCents, form.lineQICents),
+    line('QH', form.lineQHBaseCents, form.lineQHCents),
+    line('AAC', form.lineAACBaseCents, form.lineAACCents),
+    line('AAI', form.lineAAIBaseCents, form.lineAAICents),
+    line('nonResident', wholeEuros(nonResident.reduce((s, p) => s + p.grossCents, 0)), wholeEuros(nonResidentCents)),
+  ].filter((l) => l.amountCents > 0)
   return {
     month,
     dueDate: due.dueDate,
+    millesime: chosen.millesime,
+    notice: chosen.notice,
     lines,
-    totalCents: lines.reduce((s, l) => s + l.amountCents, 0),
-    paymentIds: of.filter((p) => withheldCents(p) > 0).map((p) => p.id),
-    sources: due.sources,
+    totalCents: form.lineQRCents + wholeEuros(nonResidentCents),
+    withheld: {
+      incomeTaxCents: of.filter((p) => p.regime === 'pfnl').reduce((s, p) => s + p.incomeTaxCents, 0),
+      socialCents: residents.reduce((s, p) => s + p.csgCents + p.crdsCents + p.solidarityCents, 0),
+      nonResidentCents,
+    },
+    paymentIds: withheld.map((p) => p.id),
+    sources: [...due.sources, ...form.sources],
   }
 }
 
@@ -214,9 +279,12 @@ export function form2777Months(payments: readonly RecordedPayment[]): Form2777[]
 }
 
 export interface IfuBox {
-  kind: IfuBoxKind
+  /** Zone of the IFU (ifuBoxes of @kledg/law). */
+  zone: IfuZone
+  /** Box of the 2042 it prefills. */
   box: string
   label: string
+  /** Whole euros, in cents. */
   amountCents: number
 }
 
@@ -236,60 +304,91 @@ export interface IfuBeneficiary {
 
 export interface Ifu {
   year: number
+  /** Last day to file it and give each beneficiary its copy (ifuObligation: 15 February of the next year). */
   dueDate: string
+  /** Filed online only; a copy to each beneficiary (ifuObligation). */
+  electronicFiling: boolean
+  beneficiaryCopy: boolean
+  /** Millésime of the form the zones follow, and why it is not the one of the filing year when so. */
+  millesime: number | null
+  notice: string | null
   beneficiaries: IfuBeneficiary[]
   sources: LawSource[]
 }
 
 /**
  * The IFU of the payments of `year`, one record per beneficiary paid in the
- * year (CGI art. 242 ter, 1: identity, amount and what was withheld). The
- * dividends of a company at the IS whose seat is in France and that were
- * regularly decided are eligible to the 40 % abatement (CGI art. 158, 3, 2°,
- * dividendAbatementEligibility); `corporateTax` says the company is at the
- * IS. Null when nothing was paid in the year.
+ * year (CGI art. 242 ter, 1: identity, amount and what was withheld; due
+ * date and copy from ifuObligation). The dividends of a company at the IS
+ * whose seat is in France and that were regularly decided are eligible to
+ * the 40 % abatement (CGI art. 158, 3, 2°, dividendAbatementEligibility);
+ * `corporateTax` says the company is at the IS. The zones of a natural
+ * person domiciled in France come from ifuBoxes. Null when nothing was paid
+ * in the year, or when @kledg/law holds no rule of the IFU for it.
  */
 export function ifuOf(year: number, payments: readonly RecordedPayment[], beneficiaries: ReadonlyMap<string, DividendBeneficiary>, corporateTax: boolean): Ifu | null {
   const ofYear = payments.filter((p) => p.paidOn.startsWith(`${year}-`))
   if (ofYear.length === 0) return null
   const asOf = `${year}-12-31`
+  const obligation = ifuObligation({ asOf, paidInvestmentIncome: true })
+  if (!obligation.applicable || !obligation.required) return null
   const eligibility = dividendAbatementEligibility({ asOf, distributorLiableToCorporateTax: corporateTax, seatInEuOrConventionState: true, regularDecision: true })
   const eligible = eligibility.applicable && eligibility.eligible
   const byBeneficiary = new Map<string, RecordedPayment[]>()
   for (const p of ofYear) byBeneficiary.set(`${p.distributionId}:${p.beneficiaryId}`, [...(byBeneficiary.get(`${p.distributionId}:${p.beneficiaryId}`) ?? []), p])
   // The same associé in two distributions of the year is one beneficiary of the IFU: grouped by shareholder, else by name and kind
-  const records = new Map<string, IfuBeneficiary>()
+  const records = new Map<string, IfuBeneficiary & { payments: RecordedPayment[] }>()
   for (const [key, list] of byBeneficiary) {
     const b = beneficiaries.get(key)
     if (!b) continue
     const identity = b.shareholderId ?? `${b.kind}:${b.name.trim().toLowerCase()}`
-    const record = records.get(identity) ?? { beneficiaryId: b.id, shareholderId: b.shareholderId, name: b.name, kind: b.kind, resident: b.resident, grossCents: 0, incomeTaxCents: 0, socialCents: 0, nonResidentCents: 0, boxes: [] }
+    const record = records.get(identity) ?? { beneficiaryId: b.id, shareholderId: b.shareholderId, name: b.name, kind: b.kind, resident: b.resident, grossCents: 0, incomeTaxCents: 0, socialCents: 0, nonResidentCents: 0, boxes: [], payments: [] }
     for (const p of list) {
       record.grossCents += p.grossCents
       record.socialCents += p.csgCents + p.crdsCents + p.solidarityCents
       if (p.regime === 'non-resident') record.nonResidentCents += p.incomeTaxCents
       else record.incomeTaxCents += p.incomeTaxCents
+      record.payments.push(p)
     }
     records.set(identity, record)
   }
+  const chosen = formMillesime(year + 1, (m) => ifuBoxes({ millesime: m, payments: [] }).available, '2561')
+  const zones = ifuZoneLabels()
   for (const record of records.values()) {
-    if (record.kind !== 'natural' || !record.resident) continue
-    const amount: Record<IfuBoxKind, number> = {
-      eligibleDividends: eligible ? record.grossCents : 0,
-      withheldCredit: record.incomeTaxCents,
-      socialLeviesBase: record.socialCents > 0 ? record.grossCents : 0,
-    }
-    record.boxes = ifuBoxes()
-      .map((b) => ({ ...b, amountCents: amount[b.kind] }))
-      .filter((b) => b.amountCents > 0)
+    if (record.kind !== 'natural' || !record.resident || !chosen) continue
+    const lawPayments: IfuPayment[] = record.payments.map((p) => ({
+      income: eligible ? 'eligible_dividends' : 'ineligible_dividends',
+      grossCents: p.grossCents,
+      withholdingCents: p.regime === 'pfnl' ? p.incomeTaxCents : 0,
+      socialLevies: p.csgCents + p.crdsCents > 0 ? 'withheld' : p.solidarityCents > 0 ? 'solidarity_only' : 'none',
+    }))
+    const law = ifuBoxes({ millesime: chosen.millesime, payments: lawPayments })
+    if (!law.available) continue
+    const amounts: Record<IfuZone, number> = { AY: law.zoneAYCents, AZ: law.zoneAZCents, AR: law.zoneARCents, AD: law.zoneADCents, DQ: law.zoneDQCents, BX: law.zoneBXCents }
+    record.boxes = (Object.keys(amounts) as IfuZone[]).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: amounts[zone] })).filter((b) => b.amountCents > 0)
   }
-  const due = ifuDueDate(year)
+  const formSources = chosen ? (ifuBoxes({ millesime: chosen.millesime, payments: [] }) as { sources?: LawSource[] }).sources ?? [] : []
   return {
     year,
-    dueDate: due.dueDate,
-    beneficiaries: [...records.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')),
-    sources: [...due.sources, ...(eligibility.applicable ? eligibility.sources : [])],
+    dueDate: obligation.deadline,
+    electronicFiling: obligation.electronicFiling,
+    beneficiaryCopy: obligation.beneficiaryCopy,
+    millesime: chosen?.millesime ?? null,
+    notice: chosen?.notice ?? null,
+    beneficiaries: [...records.values()].map((record): IfuBeneficiary => ({ beneficiaryId: record.beneficiaryId, shareholderId: record.shareholderId, name: record.name, kind: record.kind, resident: record.resident, grossCents: record.grossCents, incomeTaxCents: record.incomeTaxCents, socialCents: record.socialCents, nonResidentCents: record.nonResidentCents, boxes: record.boxes })).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+    sources: [...obligation.sources, ...formSources, ...(eligibility.applicable ? eligibility.sources : [])],
   }
+}
+
+/** The 2777 and IFU deadlines, for the calendar: due dates from @kledg/law (form2777DueDate, ifuObligation); null when no rule is held. */
+export function form2777DueDateOf(month: string): { dueDate: string; sources: LawSource[] } | null {
+  const law = form2777DueDate({ asOf: `${month}-01`, income: 'dividends' })
+  return law.applicable ? { dueDate: law.dueDate, sources: law.sources } : null
+}
+
+export function ifuDueDateOf(year: number): { dueDate: string; sources: LawSource[] } | null {
+  const law = ifuObligation({ asOf: `${year}-12-31`, paidInvestmentIncome: true })
+  return law.applicable ? { dueDate: law.deadline, sources: law.sources } : null
 }
 
 /** Last day to pay the dividends voted on the accounts of an exercice closed on `closing` (C. com. L232-13, dividendPaymentDeadline); null before the first version held. */
