@@ -1040,3 +1040,22 @@ export async function sumptuaryExpensesOf(companyId: string, fiscalYearId: strin
     throw error
   }
 }
+
+/**
+ * The taxable result of a fiscal year as the relevé 2067-SD asks it (notice
+ * 9: the result declared, the deficits of earlier exercices it set off): the
+ * recorded return when there is one, else the worksheet. Null when the
+ * company is not subject to IS or the worksheet cannot be computed.
+ */
+export async function taxResultOf(companyId: string, fiscalYearId: string, now?: Date): Promise<{ resultCents: number; priorDeficitsSetOffCents: number } | null> {
+  try {
+    const { view } = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
+    if (view.filing) return { resultCents: view.filing.resultBeforeDeficitsCents - view.filing.deficitsImputedCents, priorDeficitsSetOffCents: view.filing.deficitsImputedCents }
+    if (view.status !== 'ready' || !view.computation) return null
+    const c = view.computation
+    return { resultCents: c.resultBeforeDeficitsCents - c.deficits.imputedCents, priorDeficitsSetOffCents: c.deficits.imputedCents }
+  } catch (error) {
+    if (error instanceof LawNotHeldError) return null
+    throw error
+  }
+}

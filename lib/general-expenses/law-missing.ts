@@ -1,13 +1,14 @@
 /**
  * The figures of the relevé détaillé des frais généraux (2067-SD) that
- * @kledg/law does not give (0.16.0): the PCG accounts each category is read
- * from and the frames of the form. Each one is isolated here with a
+ * @kledg/law does not give (0.25.0): the PCG accounts each category is read
+ * from and the titles of the categories. Each one is isolated here with a
  * LAW-MISSING note. Pure and client-safe.
  *
  * What comes from @kledg/law is not restated: the trigger of the relevé, its
  * thresholds by version of CGI ann. IV art. 4 J and the number of best-paid
- * persons (generalExpensesStatement), and the labels of the accounts
- * (pcgAccount).
+ * persons (generalExpensesStatement), the boxes of the form
+ * (form2067Lines, lib/general-expenses/rules.ts), and the labels of the
+ * accounts (pcgAccount).
  */
 
 import { pcgAccount, type LawSource } from '@kledg/law'
@@ -56,7 +57,7 @@ export function generalExpensesAccounts(asOf: string): CategoryAccounts[] {
 }
 
 /** The title of each category, as ann. IV art. 4 J words it (the frames of the 2067-SD follow it). */
-// LAW-MISSING: the frames of the form 2067-SD and their titles (no form in @kledg/law): provisional, the wording of CGI ann. IV art. 4 J, 1° to 5°
+// LAW-MISSING: the titles of the categories of CGI ann. IV art. 4 J, 1° to 5° (form2067Lines gives the boxes of the 2067-SD, not these titles): provisional, the wording of the article
 export function generalExpensesFrames(): Array<{ category: GeneralExpensesCategory; frame: string; title: string }> {
   return [
     { category: 'pay', frame: 'I', title: 'Rémunérations directes et indirectes, y compris les remboursements de frais, versées aux personnes les mieux rémunérées' },
