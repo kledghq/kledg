@@ -552,6 +552,19 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('beneficial_owner_declarations'), companyId, effectiveOn: day('2026-01-01'), owners: [], declaredOn: day('2026-01-15') },
       })
       record('beneficial_owner_declarations', p, id('beneficial_owner_declarations'))
+      // A change of the company and the paying up of its capital (migration 20270221090000)
+      await prisma.companyChange.create({
+        data: { id: id('company_changes'), companyId, kind: 'name', decidedOn: day('2026-03-01'), effectiveOn: day('2026-03-01'), details: { name: 'Nouveau nom' }, previous: { name: 'Ancien nom' } },
+      })
+      record('company_changes', p, id('company_changes'))
+      await prisma.capitalSubscription.create({
+        data: { id: id('capital_subscriptions'), companyId, origin: 'incorporation', startsOn: day('2026-01-01'), nominal: 1_000, paidAtSubscription: 500 },
+      })
+      record('capital_subscriptions', p, id('capital_subscriptions'))
+      await prisma.capitalCall.create({
+        data: { id: id('capital_calls'), companyId, subscriptionId: id('capital_subscriptions'), decidedOn: day('2026-06-01'), amount: 500, payBy: day('2026-07-01') },
+      })
+      record('capital_calls', p, id('capital_calls'))
       // Invitation of a member by email (migration 20261128090000)
       await prisma.companyInvitation.create({
         data: { id: id('company_invitations'), companyId, email: `invite-${p}@rls.test`, role: 'viewer', tokenHash: p.charCodeAt(0).toString(16).padStart(64, '0'), expiresAt: new Date('2099-01-01') },
