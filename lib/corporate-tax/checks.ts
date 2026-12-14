@@ -45,9 +45,8 @@
  * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
-import { corporateTaxAccounts, patronageReduction, vehicleDepreciationCap, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
+import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
-import { largestWhere } from '@/lib/utils/largest-where'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
 import { longDayFr } from './adjustments'
 import { carryBackClaimRefund } from '@kledg/law'
@@ -132,54 +131,34 @@ export interface CheckInput {
   largeCompanyFloorPercent?: 95 | 98 | null
 }
 
-/** Upper bound of the threshold searches (10 Md€). */
-const SEARCH_MAX_CENTS = 1_000_000_000_000
-
-// LAW-MISSING: a parameter function giving the figures of the mécénat reduction (CGI art. 238 bis: rates 60 % and 40 %, the 2 000 000 € above which the second rate applies, the 20 000 € and 5 per mille ceilings, the 10 000 € from which a declaration is due), e.g. patronageReductionRules({ asOf }); read meanwhile from patronageReduction
 /**
- * The figures of the mécénat reduction (CGI art. 238 bis) on `asOf`, read
- * from @kledg/law `patronageReduction`: rate, the gifts above which the
- * second rate applies, the fixed ceiling and its share of the turnover, and
- * the gifts above which a declaration is due (null when none is).
+ * The figures of the mécénat reduction (CGI art. 238 bis) on `asOf`, from
+ * @kledg/law `patronageReductionRules`: rate, the gifts above which the
+ * second rate applies (null when there is no second rate), the fixed ceiling
+ * (null when none) and its share of the turnover, and the gifts above which
+ * a declaration is due (null when none is).
  */
 function patronageFigures(asOf: string) {
-  const run = (giftsCents: number, turnoverCents: number) => patronageReduction({ asOf, giftsCents, turnoverCents })
-  const probe = run(100_000, SEARCH_MAX_CENTS)
-  if (!probe.applicable) return null
-  const rateBp = (probe.reductionBeforeCeilingCents * 10_000) / 100_000
-  // In hundreds of euros, where the reduction at the first rate is exact (no rounding)
-  const hundreds = largestWhere(SEARCH_MAX_CENTS / 10_000, (n) => {
-    const r = run(n * 10_000, SEARCH_MAX_CENTS)
-    return r.applicable && r.reductionBeforeCeilingCents === n * rateBp
-  })
-  const firstRateUpTo = hundreds === null ? null : hundreds * 10_000
-  const above = firstRateUpTo === null ? null : run(firstRateUpTo + 100_000, SEARCH_MAX_CENTS)
-  const below = firstRateUpTo === null ? null : run(firstRateUpTo, SEARCH_MAX_CENTS)
-  const secondRateBp = above?.applicable && below?.applicable ? ((above.reductionBeforeCeilingCents - below.reductionBeforeCeilingCents) * 10_000) / 100_000 : null
-  const fixed = run(0, 0)
-  const share = run(0, SEARCH_MAX_CENTS)
-  const declarationFrom = largestWhere(SEARCH_MAX_CENTS, (g) => {
-    const r = run(g, SEARCH_MAX_CENTS)
-    return r.applicable && !r.declarationRequired
-  })
+  const rules = patronageReductionRules({ asOf })
+  if (!rules.applicable) return null
+  const secondRate = rules.secondRatePercent !== rules.ratePercent
   return {
-    rateBp,
-    firstRateUpTo: firstRateUpTo !== null && firstRateUpTo < SEARCH_MAX_CENTS ? firstRateUpTo : null,
-    secondRateBp,
-    fixedCeilingCents: fixed.applicable ? fixed.ceilingCents : null,
+    rateBp: Math.round(rules.ratePercent * 100),
+    firstRateUpTo: secondRate ? rules.secondRateFromCents : null,
+    secondRateBp: secondRate ? Math.round(rules.secondRatePercent * 100) : null,
+    fixedCeilingCents: rules.amountCeilingCents > 0 ? rules.amountCeilingCents : null,
     /** Per mille of the turnover. */
-    turnoverPerMille: share.applicable ? (share.ceilingCents * 1000) / SEARCH_MAX_CENTS : null,
-    declarationAboveCents: declarationFrom !== null && declarationFrom < SEARCH_MAX_CENTS ? declarationFrom : null,
+    turnoverPerMille: rules.turnoverCeilingPerMille,
+    declarationAboveCents: rules.declarationProvided ? rules.declarationAboveCents : null,
   }
 }
 
-// LAW-MISSING: a parameter function giving the depreciation caps of passenger cars by CO2 band (CGI art. 39, 4, a: 9 900, 18 300, 20 300 and 30 000 €), e.g. vehicleDepreciationCaps({ asOf }); read meanwhile from vehicleDepreciationCap
-/** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `vehicleDepreciationCap`). */
+/** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `vehicleDepreciationCaps`, WLTP). */
 function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } | null {
-  const cap = (co2GramsPerKm: number) => vehicleDepreciationCap({ asOf, acquiredOn: asOf, co2GramsPerKm, wltp: true, acquisitionPriceCents: 0, depreciationCents: 0 })
-  const high = cap(0)
-  const low = cap(1_000)
-  return high.applicable && low.applicable ? { lowCents: low.capCents, highCents: high.capCents } : null
+  const caps = vehicleDepreciationCaps({ asOf, acquiredOn: asOf, wltp: true })
+  if (!caps.applicable) return null
+  const all = [caps.lowEmissionCapCents, caps.intermediateCapCents, caps.generalCapCents, caps.reducedCapCents].filter((c): c is number => c !== null)
+  return { lowCents: Math.min(...all), highCents: Math.max(...all) }
 }
 
 /** When the carry-back claim of the exercice closed on `asOf` is refunded if unused (CGI art. 220 quinquies, I, `carryBackClaimRefund`). */

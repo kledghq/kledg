@@ -58,7 +58,7 @@
  * - debt waivers of CGI art. 39, 1, 9° (rents waived during the health
  *   crisis): they raised the same limit in the text of art. 209, I in force
  *   from 2020-12-31 to 2023-12-30 (LEGIARTI000042909650), so they count for
- *   an exercice closed in that window only (`deficitCarryForward`);
+ *   an exercice closed in that window only (`deficitCarryForwardLimits`);
  * - deficits transferred on a merger with an agrément or de plein droit
  *   (CGI art. 209, II): 2058-B K4 bis, 2033-D 982 bis;
  * - the deficit of the year carried back, on option (CGI art. 220
@@ -80,7 +80,7 @@
  */
 
 import { sumptuaryExpensesLine } from './law-missing'
-import { corporateTaxAccounts, deficitCarryForward, goodwillAmortisation, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
+import { corporateTaxAccounts, deficitCarryForwardLimits, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -102,7 +102,8 @@ const VEHICLE_TAX_ACCOUNT = otherTaxAccounts('companyVehicleTax').charge.number
 // foreign tax may give a credit), 6582 « Pénalités, amendes fiscales et pénales », 6581 the contractual ones, and 6712
 // of the list of art. 932-1 (fiscal years opened before 2025). Which one feeds which line is Kledg's reading.
 const LIST_DAY = '2025-01-01'
-const SUPPLEMENTARY_TAX = listedAccount('696', LIST_DAY).code
+// 696 « Suppléments d'impôt sur les sociétés liés aux distributions » (PCG art. 1221-69, `incomeTaxChargeAccounts`)
+const SUPPLEMENTARY_TAX = incomeTaxChargeAccounts().distributionSupplement.number
 const FOREIGN_TAX = listedAccount('6954', LIST_DAY).code
 const PENALTIES = listedAccount('6582', LIST_DAY).code
 const CONTRACTUAL_PENALTIES = listedAccount('6581', LIST_DAY).code
@@ -586,13 +587,12 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     }
   }
 
-  // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them.
+  // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (deficitCarryForwardLimits).
   let article39Waivers: ManualResult['article39Waivers'] = null
   if (has('debt-waiver-39-1-9')) {
     const cents = sumOf(lines, 'debt-waiver-39-1-9')
-    const without = context ? deficitCarryForward({ asOf: context.closing, taxResultCents: 0, openingDeficitsCents: 0 }) : null
-    const withThem = context ? deficitCarryForward({ asOf: context.closing, taxResultCents: 0, openingDeficitsCents: 0, article39WaiversCents: 100 }) : null
-    article39Waivers = { cents, counted: Boolean(without?.applicable && withThem?.applicable && withThem.limitCents > without.limitCents) }
+    const limits = context ? deficitCarryForwardLimits({ asOf: context.closing }) : null
+    article39Waivers = { cents, counted: Boolean(limits?.applicable && limits.article39WaiversCount) }
   }
 
   return {

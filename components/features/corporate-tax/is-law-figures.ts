@@ -9,7 +9,6 @@ import { largestWhere } from '@/lib/utils/largest-where'
 import {
   corporateTaxInstalmentRates,
   corporateTaxRates as lawCorporateTaxRates,
-  deficitCarryForward,
   deficitCarryForwardLimits,
   deficitTableBoxes,
   isInstalment2571Rates,
@@ -20,9 +19,6 @@ import {
   socialContributionRates,
   type InstalmentCredit,
 } from '@kledg/law'
-
-/** A round amount of waivers (10 000 000 €) to see whether the waivers of art. 39, 1, 9° count on a closing day. */
-const WAIVERS_PROBE_CENTS = 1_000_000_000
 
 /** A percent with up to three decimals: 0.825 gives "0,825 %". */
 export function formatPrecisePercent(percent: number): string {
@@ -89,20 +85,18 @@ const SCAN_SPAN_DAYS = 41 * 366
 /**
  * Closing days of the exercices whose debt waivers of CGI art. 39, 1, 9°
  * raise the deficit cap (CGI art. 209, I, al. 3): the first and last day on
- * which `deficitCarryForward` counts them, found by scanning month ends then
- * narrowing to the day. Null when no closing day of 2000 to 2040 counts them.
+ * which `deficitCarryForwardLimits` counts them (`article39WaiversCount`),
+ * found by scanning month ends then narrowing to the day. Null when no
+ * closing day of 2000 to 2040 counts them.
  */
-// LAW-MISSING: a parameter function giving the closing days whose debt waivers of CGI art. 39, 1, 9° raise the deficit limit (CGI art. 209, I, version 2020-12-31 to 2023-12-30), e.g. a field `article39WaiversCount` of deficitCarryForwardLimits; scanned meanwhile from deficitCarryForward
 export function article39WaiverWindow(): { firstClosing: string; lastClosing: string } | null {
   return waiverWindow('')
 }
 
 const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | null => {
   const raises = (n: number) => {
-    const asOf = dayOf(n)
-    const without = deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0 })
-    const withWaivers = deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0, article39WaiversCents: WAIVERS_PROBE_CENTS })
-    return without.applicable && withWaivers.applicable && withWaivers.limitCents > without.limitCents
+    const limits = deficitCarryForwardLimits({ asOf: dayOf(n) })
+    return limits.applicable && limits.article39WaiversCount
   }
   let inside: number | null = null
   for (let y = 2000; y <= 2040 && inside === null; y++) {
