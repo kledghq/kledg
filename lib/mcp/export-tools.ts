@@ -56,6 +56,12 @@ import { GeneralExpensesQuerySchema } from '@/lib/general-expenses/schemas'
 import { exportFeesReturn } from '@/lib/fees-return/export-fees-return.service'
 import { FEES_RETURN_EXPORT } from '@/lib/fees-return/permissions'
 import { FeesReturnExportQuerySchema } from '@/lib/fees-return/schemas'
+import { exportLoansReturn } from '@/lib/loans/export-loans-return.service'
+import { LOANS_EXPORT } from '@/lib/loans/permissions'
+import { LoansExportQuerySchema } from '@/lib/loans/schemas'
+import { exportDecloyer } from '@/lib/premises/export-decloyer.service'
+import { PREMISES_EXPORT } from '@/lib/premises/permissions'
+import { PremisesExportQuerySchema } from '@/lib/premises/schemas'
 import { E_INVOICE_FORMATS, exportEInvoice } from '@/lib/e-invoicing/export-e-invoice.service'
 import { exportEReporting } from '@/lib/e-invoicing/e-reporting.service'
 import { E_INVOICING_EXPORT } from '@/lib/e-invoicing/permissions'
@@ -121,6 +127,10 @@ const EXPORTS = {
   general_expenses: exportOf(GENERAL_EXPENSES_EXPORT, GeneralExpensesQuerySchema, (companyId, query) => exportGeneralExpenses(companyId, query)),
   /** GET /api/companies/[id]/fees-return/export */
   fees_return: exportOf(FEES_RETURN_EXPORT, FeesReturnExportQuerySchema, (companyId, query) => exportFeesReturn(companyId, query)),
+  /** GET /api/companies/[id]/loans/export */
+  loans_return: exportOf(LOANS_EXPORT, LoansExportQuerySchema, (companyId, query) => exportLoansReturn(companyId, query)),
+  /** GET /api/companies/[id]/premises/export */
+  decloyer: exportOf(PREMISES_EXPORT, PremisesExportQuerySchema, (companyId, query) => exportDecloyer(companyId, query)),
   /** GET /api/invoices/[id]/e-invoice (the invoice of the company: another company's is a 404) */
   e_invoice: exportOf(E_INVOICING_EXPORT, z.object({ invoiceId: z.string({ error: 'Indiquez la facture (invoiceId)' }).min(1).max(100), format: z.enum(E_INVOICE_FORMATS).default('factur-x') }), (companyId, query) =>
     exportEInvoice(companyId, query.invoiceId, query.format),
@@ -172,7 +182,7 @@ const InputSchema = z.object({
   asOf: text(30).optional().describe('aged_balance_excel: the day of the aged balance, yyyy-mm-dd.'),
   journalId: text(100).optional().describe('journal_excel: one journal (all journals by default).'),
   period: text(20).optional().describe('vat_return: the period, yyyy-mm, yyyy-Tn or yyyy (the next return due by default).'),
-  year: z.number().int().optional().describe('local_taxes: the year; dividends with document ifu, fees_return (required): the year of the payments.'),
+  year: z.number().int().optional().describe('local_taxes: the year; dividends with document ifu, fees_return (required): the year of the payments; loans_return (required): the year of the contracts; decloyer (required): the year of filing.'),
   document: z
     .enum(['2777', 'ifu', 'movements', 'accounts', 'transfer-order', 'beneficial-owners', 'decisions'])
     .optional()
@@ -215,7 +225,7 @@ export function registerExportTools(server: McpServer, access: McpAccess, guard:
     {
       title: 'Exporter un état en fichier',
       description: describeTool({
-        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), general_expenses (relevé des frais généraux 2067-SD of a fiscal year, pdf worksheet), fees_return (DAS2 of a calendar year: pdf worksheet or csv of the online form's fields), e_invoice (the e-invoice of a sale: Factur-X PDF/A-3, CII or UBL, EN 16931; refused with the rules broken), e_reporting (the e-reporting data of a range of days; json or csv), registers (share movements, holder accounts, ordre de mouvement, beneficial owners, decisions; pdf), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
+        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), general_expenses (relevé des frais généraux 2067-SD of a fiscal year, pdf worksheet), fees_return (DAS2 of a calendar year: pdf worksheet or csv of the online form's fields), loans_return (declaration of loan contracts 2062 of a calendar year, pdf worksheet), decloyer (declaration of rents DECLOYER of a year of filing, pdf worksheet), e_invoice (the e-invoice of a sale: Factur-X PDF/A-3, CII or UBL, EN 16931; refused with the rules broken), e_reporting (the e-reporting data of a range of days; json or csv), registers (share movements, holder accounts, ordre de mouvement, beneficial owners, decisions; pdf), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
         access: 'read',
         permission: REPORT_EXPORT,
         amounts: 'euros',

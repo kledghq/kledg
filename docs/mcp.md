@@ -201,6 +201,9 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_dividends` | Dividendes ([dividendes](dividendes.md)) : distributions votées par associé, paiements avec les prélèvements retenus et leur écriture, délai de paiement de neuf mois (C. com. L232-13), 2777 de chaque mois et IFU de chaque année avec leur échéance et leur statut, associés de la société, taux du jour et conditions de dispense ; droit `reports:read` |
 | `get_general_expenses_statement` | Relevé des frais généraux 2067 ([frais généraux](frais-generaux.md)) d'un exercice et du précédent : relevé dû ou non et pourquoi, cinq catégories de l'article 4 J de l'annexe IV au CGI avec montant, seuil et origine (paie, comptes, saisi), personnes les mieux rémunérées d'après les bulletins, échéance ; droit `entries:create` (noms et rémunérations) |
 | `get_fees_return` | Honoraires versés, DAS2 ([DAS2](das2.md)) d'une année civile : montants payés à chaque fournisseur par catégorie, TTC, identité (fiche tiers, profession saisie), seuil, bénéficiaires déclarés, honoraires payés sans compte fournisseur, échéance et amendes ; droit `reports:read` |
+| `get_loans` | Emprunts et déclaration 2062 ([emprunts](emprunts-2062.md)) d'une année civile : prêts du registre (prêteur, nature, montant, taux, durée, échéancier par année), contrats à déclarer, sous le seuil, dispensés ou déclarés par un intermédiaire, sommes reçues sur les comptes 164, 168 et 455 et prêt qui les couvre, statut, échéance ; droit `reports:read` |
+| `get_premises` | Locaux et déclaration DECLOYER ([locaux](locaux-decloyer.md)) d'une année de dépôt : locaux occupés, locaux loués au 1er janvier et leur loyer (saisi, ou comptabilisé l'année précédente sur 6132), ce qui manque, rien n'a changé, statut, échéance ; droit `reports:read` |
+| `get_vigilance` | Vigilance fournisseurs ([vigilance](vigilance.md)) : fournisseurs facturés au moins 5 000 € HT sur douze mois, attestation URSSAF et Kbis de chacun et leur état, prochaine échéance, documents conservés ; droit `reports:read` |
 | `get_registers` | Registres légaux ([registres](registres.md)) : registre des mouvements de titres et compte de chaque titulaire (C. com. R228-8, CMF R211-3), bénéficiaires effectifs déduits du registre et des contrôles indiqués, historique et échéance de chaque déclaration modificative (CMF R561-55), registre des décisions numéroté (C. com. L227-9), approbations et distributions à inscrire, contrôles de cohérence ; ne dépose rien ; droit `reports:read` |
 | `list_declarations_status` | Échéances d'un exercice avec leur statut (à faire, déposée, payée, en retard, non due), ce qu'elles demandent, les dates et montants enregistrés, d'où ils viennent (suivi, déclarations de TVA, impôt sur les sociétés, approbation) et les champs verrouillés ; filtres par catégorie et statut ([échéances](echeances.md)) ; droit `reports:read` |
 | `get_local_taxes` | Impôts locaux d'une année ([impôts locaux](impots-locaux.md)) : CFE d'après l'avis saisi (situation de l'année de création, acompte du 15 juin et solde, charge prévue au 63511 par mois, cotisation minimum), CVAE calculée sur la valeur ajoutée des comptes et les ajustements (statut de l'année, taux maximal, seuils de 152 500 € et 500 000 €, taux effectif, dégrèvement, franchise, contribution complémentaire de 2025, acomptes), estimation du plafonnement, échéances avec leur statut, sources ; droit `reports:read` |
@@ -291,6 +294,13 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `prepare_2777_entry` | Préparer l'écriture de paiement de la 2777 d'un mois (4422, 4423 / 512) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_general_expenses_inputs` | Saisir, pour un exercice, ce que les comptes ne disent pas pour le relevé des frais généraux (véhicules et biens hors des locaux, voyages, cadeaux, réceptions des personnes les mieux rémunérées) ; rien n'est comptabilisé | `entries:create` | Oui | Oui |
 | `save_fees_return_beneficiary` | Saisir la profession d'un bénéficiaire de la DAS2, ou l'exclure de la déclaration avec une note | `entries:create` | Oui | Oui |
+| `save_loan` | Enregistrer ou remplacer un prêt reçu dans le registre des prêts (2062) | `entries:create` | Non | Oui |
+| `delete_loan` | Supprimer un prêt du registre (les écritures ne changent pas) | `entries:create` | Non | Oui |
+| `save_premises` | Enregistrer ou remplacer un local occupé (adresse, occupation, bailleur, identifiant, surface, loyer) pour la DECLOYER | `entries:create` | Non | Oui |
+| `delete_premises` | Supprimer un local | `entries:create` | Non | Oui |
+| `save_supplier_vigilance` | Dire qu'un fournisseur n'est pas concerné par la vigilance, ou qu'il n'a pas à être immatriculé | `entries:create` | Oui | Oui |
+| `save_vigilance_document` | Joindre l'attestation URSSAF ou le Kbis d'un fournisseur (fichier en base64, conservé comme justificatif) | `entries:create` | Non | Non |
+| `delete_vigilance_document` | Supprimer un document de vigilance et son fichier | `entries:create` | Non | Oui |
 | `save_e_invoicing_settings` | Saisir l'effectif, la catégorie choisie, l'appartenance à un assujetti unique et la plateforme agréée choisie | `settings:update` | Non | Oui |
 | `record_e_invoice_status` | Enregistrer un statut de facture électronique lu sur la plateforme agréée (`record`), ou supprimer un statut saisi (`delete`) ; ne transmet rien | `entries:update` | Oui (`delete`) | Non |
 | `record_share_movement` | Inscrire un mouvement au registre des mouvements de titres au numéro suivant (souscription, cession, donation, succession, nantissement, mainlevée, annulation) ; le tableau du capital et le capital social suivent le registre | `settings:update` | Non | Non |
@@ -482,6 +492,9 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, 
 | Dividendes ([dividendes](dividendes.md)) | `get_dividends`, `export_report` (2777, IFU en PDF) | `record_dividend_distribution`, `record_dividend_payment`, `prepare_2777_entry` (brouillon) | `delete_dividend_items` | Verser les dividendes (banque), déposer et payer la 2777, déposer l'IFU (sur impots.gouv.fr) |
 | Relevé des frais généraux ([frais généraux](frais-generaux.md)) | `get_general_expenses_statement`, `export_report` (`general_expenses`, PDF) | `save_general_expenses_inputs` | | Déposer le 2067 avec la déclaration de résultat |
 | Honoraires versés ([DAS2](das2.md)) | `get_fees_return`, `export_report` (`fees_return`, PDF, CSV) | `save_fees_return_beneficiary` | | Déposer la DAS2 (sur impots.gouv.fr) |
+| Emprunts ([2062](emprunts-2062.md)) | `get_loans`, `export_report` (`loans_return`, PDF) | `save_loan`, `delete_loan` | | Déposer la 2062 |
+| Locaux ([DECLOYER](locaux-decloyer.md)) | `get_premises`, `export_report` (`decloyer`, PDF) | `save_premises`, `delete_premises` | | Déposer la DECLOYER (en ligne) |
+| Vigilance fournisseurs ([vigilance](vigilance.md)) | `get_vigilance`, `get_file` (`vigilance_document`) | `save_supplier_vigilance`, `save_vigilance_document`, `delete_vigilance_document` | | Demander les attestations, vérifier leur authenticité |
 | Registres légaux ([registres](registres.md)) | `get_registers`, `export_report` (registres, ordre de mouvement, bénéficiaires effectifs en PDF) | `record_share_movement`, `open_share_register`, `record_company_decision`, `save_beneficial_owner_controls`, `record_beneficial_owner_declaration` | `cancel_register_entry` | Signer les décisions et ordres de mouvement, déposer la déclaration des bénéficiaires effectifs (guichet unique) |
 | Suivi des déclarations ([échéances](echeances.md)) | `list_declarations_status` | `mark_declaration` | | Joindre une pièce Qonto |
 | Indicateurs financiers, SIG et ratios ([indicateurs](indicateurs-financiers.md)) | `get_sig`, `get_financial_ratios`, `get_monthly_pnl`, `export_report` (CSV, Excel) | | | Widgets |
@@ -718,6 +731,21 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/fees-return` | reports:read | `get_fees_return` (L) |
 | `GET /api/companies/[id]/fees-return/export` | reports:export | `export_report` (L) |
 | `PUT /api/companies/[id]/fees-return/beneficiaries/[tiersId]` | entries:create | `save_fees_return_beneficiary` (B) |
+| `GET /api/companies/[id]/loans` | reports:read | `get_loans` (L) |
+| `POST /api/companies/[id]/loans` | entries:create | `save_loan` (B) |
+| `PUT /api/companies/[id]/loans/[loanId]` | entries:create | `save_loan` (B) |
+| `DELETE /api/companies/[id]/loans/[loanId]` | entries:create | `delete_loan` (B) |
+| `GET /api/companies/[id]/loans/export` | reports:export | `export_report` (L) |
+| `GET /api/companies/[id]/premises` | reports:read | `get_premises` (L) |
+| `POST /api/companies/[id]/premises` | entries:create | `save_premises` (B) |
+| `PUT /api/companies/[id]/premises/[premisesId]` | entries:create | `save_premises` (B) |
+| `DELETE /api/companies/[id]/premises/[premisesId]` | entries:create | `delete_premises` (B) |
+| `GET /api/companies/[id]/premises/export` | reports:export | `export_report` (L) |
+| `GET /api/companies/[id]/vigilance` | reports:read | `get_vigilance` (L) |
+| `PUT /api/companies/[id]/vigilance/suppliers/[tiersId]` | entries:create | `save_supplier_vigilance` (B) |
+| `POST /api/companies/[id]/vigilance/documents` | entries:create | `save_vigilance_document` (B) |
+| `DELETE /api/companies/[id]/vigilance/documents/[documentId]` | entries:create | `delete_vigilance_document` (B) |
+| `GET /api/companies/[id]/vigilance/documents/[documentId]/file` | reports:read | `get_file` (L) |
 | `GET /api/companies/[id]/e-invoicing` | reports:read | `get_e_invoicing` (L) |
 | `PUT /api/companies/[id]/e-invoicing` | settings:update | `save_e_invoicing_settings` (B) |
 | `GET /api/companies/[id]/e-invoicing/e-reporting` | reports:read | `get_e_invoicing` (L) |

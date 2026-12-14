@@ -56,6 +56,9 @@ Chaque page renvoie à son guide sur le site.
 - [Liasse fiscale](liasse-fiscale.md) : tableaux de la déclaration de résultat selon le régime, case par case, ce qui reste à remplir à la main, contrôles
 - [Relevé des frais généraux (2067)](frais-generaux.md) : relevé dû ou non, personnes les mieux rémunérées, catégories de l'article 4 J, feuille de travail
 - [Honoraires versés (DAS2)](das2.md) : montants payés par bénéficiaire et par catégorie, identité, feuille de travail et CSV
+- [Emprunts (2062)](emprunts-2062.md) : registre des prêts reçus, échéancier, contrats à déclarer, feuille de travail
+- [Locaux (DECLOYER)](locaux-decloyer.md) : locaux occupés, loyers des locaux loués au 1er janvier, feuille de travail
+- [Vigilance fournisseurs](vigilance.md) : fournisseurs au-delà de 5 000 € HT, attestations URSSAF et Kbis, renouvellement tous les six mois
 - [Impôts locaux (CFE, CVAE)](impots-locaux.md) : CFE, CVAE, plafonnement
 - [Échéances et suivi des déclarations](echeances.md) : calendrier, statuts, dépôts et paiements
 - [Vue groupe](vue-groupe.md) : espace groupe d'une holding, flux et éliminations
