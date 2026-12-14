@@ -76,6 +76,8 @@ import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
+import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 
 export interface RegimePeriod {
   regimeType: string
@@ -270,6 +272,18 @@ export interface DeadlineInput {
    * the cfeAcompte setting.
    */
   cfeAmounts?: Record<number, number>
+  /**
+   * Declarations of CFE the premises call for (lib/local-taxes/establishments.ts):
+   * the 1447-C of a new establishment in another commune, the 1447-M of a
+   * premises taken or left within a commune.
+   */
+  cfeDeclarations?: CfeDeclarationEvent[]
+  /**
+   * Years whose CFE acompte Kledg knows is not due without last year's avis:
+   * taxed on the minimum base alone, whose band cannot reach 3 000 €
+   * (lib/local-taxes/cfe-check.ts, cfeInstalmentNotDueYears).
+   */
+  cfeInstalmentNotDueYears?: number[]
   /** An establishment is an organisme de formation: the bilan pédagogique et financier of each fiscal year. */
   trainingOrganisation?: boolean
   /**
@@ -1259,12 +1273,14 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
  * quinquies), else the company setting. Never in the first two years: no
  * CFE the year of creation (CGI art. 1478, II), so no acompte the year after.
  */
-export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>): { due: boolean; known: boolean } {
+export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>, notDueYears?: number[]): { due: boolean; known: boolean } {
   if (foundationYear !== null && year < foundationYear + 2) return { due: false, known: true }
   const previous = cfeAmounts?.[year - 1]
   // 3 000 € or more (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`)
   const law = previous !== undefined ? cfeInstalment({ year, previousYearCfeCents: Math.max(previous, 0) }) : null
   if (law?.applicable) return { due: law.due, known: true }
+  // Without the avis: a CFE on the minimum base alone whose band cannot reach the threshold
+  if (notDueYears?.includes(year)) return { due: false, known: true }
   return { due: settings.cfeAcompte, known: false }
 }
 
@@ -1349,18 +1365,27 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       if (!due.applicable) throw new Error(`No rule of CGI art. 1477 held for ${y}`)
       out.push({ key: `${y}`, ruleId: 'cfe-1447c', legalDate: due.creationDueOn, label: `Déclaration initiale de CFE de l'année de création ${y}` })
     }
+    // A new establishment in another commune later on (premises of lib/premises, CGI art. 1477, II, a)
+    for (const event of input.cfeDeclarations ?? []) {
+      if (event.form !== 'C' || event.kind !== 'new-establishment' || event.year !== y) continue
+      out.push({ key: event.key, ruleId: 'cfe-1447c', legalDate: event.dueOn, label: `Déclaration initiale de CFE du nouvel établissement${event.establishment ? ` de ${event.establishment}` : ''}`, note: event.reason })
+    }
     // No CFE the year of creation (CGI art. 1478, II); no acompte without a CFE the year before.
     if (foundationYear !== null && y <= foundationYear) continue
-    if (settings.cfeChanges) {
+    // The 1447-M of the changes of y - 1: the premises taken or left within a commune (lib/premises), or the setting for the
+    // changes the premises do not show (activity, exemption)
+    const changes = (input.cfeDeclarations ?? []).filter((event) => event.form === 'M' && event.year === y - 1)
+    if (changes.length > 0 || settings.cfeChanges) {
       out.push({
         key: `${y}`,
         ruleId: 'cfe-1447m',
         legalDate: cfeChangesDueOn(y),
         label: `Déclaration des changements de CFE survenus en ${y - 1}`,
-        condition: 'Seulement si un élément de la CFE a changé (surface des locaux, activité, exonération).',
+        condition: changes.length > 0 ? undefined : 'Seulement si un élément de la CFE a changé (surface des locaux, activité, exonération).',
+        note: changes.length > 0 ? changes.map((event) => event.reason).join(' ') : undefined,
       })
     }
-    const acompte = cfeAcompteDue(y, settings, foundationYear, input.cfeAmounts)
+    const acompte = cfeAcompteDue(y, settings, foundationYear, input.cfeAmounts, input.cfeInstalmentNotDueYears)
     // 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); no day before the first version it holds
     const instalmentDay = cfeInstalmentDayOf(y)
     if (acompte.due && instalmentDay !== null) {
@@ -1374,11 +1399,14 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         note: acompte.known ? `La CFE de ${y - 1} atteignait ${cfeTerms(y).threshold}\u00a0: acompte de ${cfeTerms(y).percent}\u00a0% de son montant.` : undefined,
       })
     }
-    // LAW-MISSING: CFE balance due on 15 December, BOI-IF-CFE-20-30 (the law gives only the payable day, 1 December: cfeInstalment.balancePayableFrom)
+    // 15 December (lib/local-taxes/law-missing.ts, cfePaymentDeadlines: BOI-IF-CFE-40-10 § 110; the law gives only the
+    // payable day, 1 December), moved to the next working day (CGI ann. IV art. 199-0)
+    const payment = cfePaymentDeadlines({ year: y })
+    if (!payment) continue
     out.push({
       key: `${y}`,
       ruleId: 'cfe',
-      legalDate: isoOf(y, 12, 15),
+      legalDate: payment.balance.legalDate,
       postpone: true,
       label: acompte.due ? `Solde de la CFE ${y}` : `Paiement de la CFE ${y}`,
     })

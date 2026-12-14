@@ -236,6 +236,7 @@ const FORM_1447_C = {
 }
 const CGI_1679_QUINQUIES = { label: 'CGI, art. 1679 quinquies', url: `${LEGIFRANCE}LEGIARTI000033812199` }
 const CGI_1478 = { label: 'CGI, art. 1478', url: `${LEGIFRANCE}LEGIARTI000053544711` }
+const CGI_ANN4_199_0 = { label: 'CGI, annexe IV, art. 199-0 (date limite de paiement prorogée au premier jour ouvrable suivant)', url: `${LEGIFRANCE}LEGIARTI000006301997` }
 const BOI_CFE_PAYMENT = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paiement du solde de CFE fixée au 15 décembre)', url: `${BOFIP}291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925` }
 const L223_26 = { label: 'Code de commerce, art. L223-26 (SARL)', url: `${LEGIFRANCE}LEGIARTI000048535091` }
 const L223_31 = { label: 'Code de commerce, art. L223-31 (EURL)', url: `${LEGIFRANCE}LEGIARTI000019291719` }
@@ -398,15 +399,15 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      "La cotisation foncière des entreprises (ou son solde après acompte) est exigible à partir du 1er décembre et payée au plus tard le 15 décembre, d'après l'avis disponible dans l'espace professionnel. Elle n'est pas due l'année de la création.",
-    sources: [CGI_1679_QUINQUIES, BOI_CFE_PAYMENT, CGI_1478],
+      "La cotisation foncière des entreprises (ou son solde après acompte) est exigible à partir du 1er décembre et payée au plus tard le 15 décembre, reporté au premier jour ouvrable suivant un samedi, un dimanche ou un jour férié, d'après l'avis disponible dans l'espace professionnel. Elle n'est pas due l'année de la création.",
+    sources: [CGI_1679_QUINQUIES, BOI_CFE_PAYMENT, CGI_ANN4_199_0, CGI_1478],
   },
   'cfe-1447c': {
     id: 'cfe-1447c',
     category: 'cfe',
     form: '1447-C-SD',
     summary:
-      "L'année de la création d'un établissement, la déclaration initiale de CFE 1447-C-SD est déposée avant le 1er janvier de l'année suivante, soit au plus tard le 31 décembre\u00a0: elle donne les éléments de la CFE de l'année suivante, qui ne porte pas sur l'année de création.",
+      "L'année de la création d'un établissement, la déclaration initiale de CFE 1447-C-SD est déposée avant le 1er janvier de l'année suivante, soit au plus tard le 31 décembre\u00a0: elle donne les éléments de la CFE de l'année suivante, qui ne porte pas sur l'année de création. Kledg la prévoit l'année de la création de la société et quand un local est pris dans une commune où la société n'avait pas d'établissement (page Locaux).",
     sources: [CGI_1477, FORM_1447_C, BOI_CFE_DECLA],
   },
   'cfe-1447m': {
@@ -414,7 +415,7 @@ export const RULES = {
     category: 'cfe',
     form: '1447-M-SD',
     summary:
-      "Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le deuxième jour ouvré qui suit le 1er mai. Sans changement, rien à déposer.",
+      "Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le deuxième jour ouvré qui suit le 1er mai. Sans changement, rien à déposer. Kledg la prévoit quand un local est pris ou quitté dans une commune où la société garde un établissement (page Locaux), ou quand le paramètre des changements de CFE est activé.",
     sources: [CGI_1477, BOI_CFE_DECLA],
   },
   'ts-releve': {
