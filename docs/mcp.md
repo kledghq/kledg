@@ -692,6 +692,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `PUT /api/companies/[id]/corporate-tax/inputs` | entries:create | `save_corporate_tax_inputs` (B) |
 | `GET /api/companies/[id]/corporate-tax` | reports:read | `get_corporate_tax` (L) |
 | `GET /api/companies/[id]/corporate-tax/vehicles` | reports:read | `list_company_vehicles` (L) |
+| `GET /api/companies/[id]/corporate-tax/vehicles/statement` | reports:export | `export_report` (L) |
 | `POST /api/companies/[id]/corporate-tax/vehicles` | entries:create | `save_company_vehicle` (B) |
 | `PUT /api/companies/[id]/corporate-tax/vehicles/[vehicleId]` | entries:create | `save_company_vehicle` (B) |
 | `DELETE /api/companies/[id]/corporate-tax/vehicles/[vehicleId]` | entries:create | `save_company_vehicle` (B) |

@@ -1,7 +1,7 @@
 /**
  * Read tool of the file exports: export_report, one tool for every
  * export route (balance sheet and income statement PDF and Excel, annexe,
- * fixed asset movements, corporate tax, VAT return, local taxes, dividends,
+ * fixed asset movements, corporate tax, statement of the vehicles, VAT return, local taxes, dividends,
  * relevé des frais généraux (2067), DAS2, e-invoice, e-reporting,
  * remuneration, bilan pédagogique et financier, financial indicators, aged and auxiliary balances, journal,
  * cash forecast, group). For each report, the same rule as its route:
@@ -23,6 +23,7 @@ import { run } from '@/lib/mcp/tool-result'
 import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { fileResult, MAX_MCP_FILE_BYTES } from '@/lib/mcp/file-result'
 import { mcpGroupAccess } from '@/lib/mcp/corporate-tax-tools'
+import { exportVehicleStatement, VehicleStatementQuerySchema } from '@/lib/corporate-tax/export-vehicle-statement.service'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import type { GeneratedFile } from '@/lib/api/download'
 import type { Permission } from '@/lib/rbac/authorize'
@@ -128,6 +129,8 @@ const EXPORTS = {
   liasse: exportOf(REPORT_EXPORT, LiasseExportQuerySchema, (companyId, query, group) => exportLiasse(companyId, query, group)),
   /** GET /api/companies/[id]/corporate-tax/export */
   corporate_tax: exportOf(CORPORATE_TAX_EXPORT, CorporateTaxExportQuerySchema, (companyId, query, group) => exportCorporateTax(companyId, query, { access: group })),
+  /** GET /api/companies/[id]/corporate-tax/vehicles/statement */
+  vehicles: exportOf(CORPORATE_TAX_EXPORT, VehicleStatementQuerySchema, (companyId, query) => exportVehicleStatement(companyId, query)),
   /** GET /api/companies/[id]/vat-returns/export */
   vat_return: exportOf(VAT_RETURN_EXPORT, VatReturnExportQuerySchema, (companyId, query) => exportVatReturn(companyId, query)),
   /** GET /api/companies/[id]/local-taxes/export */
@@ -193,7 +196,7 @@ const InputSchema = z.object({
   previousFiscalYearId: text(100).optional().describe('balance_sheet_excel: the N-1 column.'),
   variant: z.enum(['complete', 'simplified']).optional().describe('balance_sheet_*, income_statement_*: layout (complete by default).'),
   invoiceId: text(100).optional().describe('e_invoice: the sales invoice, from list_invoices; late_payment_reminder: the late customer invoice, from get_late_payments.'),
-  format: text(10).optional().describe('e_invoice: factur-x, cii or ubl; e_reporting: json or csv; annexe, late_payment_reminder, statutes, accounting_procedures: pdf or md; fixed_asset_movements, liasse, corporate_tax, vat_return, local_taxes, remuneration, fees_return: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
+  format: text(10).optional().describe('e_invoice: factur-x, cii or ubl; e_reporting: json or csv; annexe, late_payment_reminder, statutes, accounting_procedures: pdf or md; fixed_asset_movements, liasse, corporate_tax, vehicles, vat_return, local_taxes, remuneration, fees_return: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
   startDate: text(30).optional().describe('e_reporting, auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): first day, yyyy-mm-dd.'),
   endDate: text(30).optional().describe('e_reporting, auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): last day, yyyy-mm-dd.'),
   axisId: text(100).optional().describe('analytic_excel: the analytic axis, from list_analytic_axes (required).'),
@@ -202,7 +205,7 @@ const InputSchema = z.object({
   asOf: text(30).optional().describe('aged_balance_excel: the day of the aged balance, yyyy-mm-dd.'),
   journalId: text(100).optional().describe('journal_excel: one journal (all journals by default).'),
   period: text(20).optional().describe('vat_return: the period, yyyy-mm, yyyy-Tn or yyyy (the next return due by default).'),
-  year: z.number().int().optional().describe('local_taxes: the year; dividends with document ifu, fees_return (required): the year of the payments; loans_return (required): the year of the contracts; decloyer (required): the year of filing; cfe_declaration (required): the year of the creation or of the change.'),
+  year: z.number().int().optional().describe('local_taxes: the year; vehicles (required): the calendar year of the statement of the vehicles (état récapitulatif, CIBS art. L. 421-164, from 2022); dividends with document ifu, fees_return (required): the year of the payments; loans_return (required): the year of the contracts; decloyer (required): the year of filing; cfe_declaration (required): the year of the creation or of the change.'),
   form: z.enum(['C', 'M']).optional().describe('cfe_declaration (required): C for the 1447-C-SD (creation of the company or of an establishment), M for the 1447-M-SD (changes of the year).'),
   document: z
     .enum(['2777', 'ifu', 'movements', 'accounts', 'transfer-order', 'beneficial-owners', 'decisions'])

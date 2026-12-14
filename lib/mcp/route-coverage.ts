@@ -172,6 +172,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'PUT /api/companies/[id]/corporate-tax/inputs': { tools: ['save_corporate_tax_inputs'] },
   'GET /api/companies/[id]/corporate-tax': { tools: ['get_corporate_tax'] },
   'GET /api/companies/[id]/corporate-tax/vehicles': { tools: ['list_company_vehicles'] },
+  'GET /api/companies/[id]/corporate-tax/vehicles/statement': { tools: ['export_report'] },
   'POST /api/companies/[id]/corporate-tax/vehicles': { tools: ['save_company_vehicle'] },
   'PUT /api/companies/[id]/corporate-tax/vehicles/[vehicleId]': { tools: ['save_company_vehicle'] },
   'DELETE /api/companies/[id]/corporate-tax/vehicles/[vehicleId]': { tools: ['save_company_vehicle'] },

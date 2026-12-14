@@ -496,7 +496,8 @@ async function depreciatedVehiclesOf(companyId: string, fy: Fy, vehicles: readon
       ] as const
     }),
   )
-  return vehicles.map((v) => ({
+  // A reimbursed vehicle (mileage allowances) is neither owned nor leased by the company: no depreciation or rent to cap
+  return vehicles.flatMap((v) => (v.holding === 'reimbursed' ? [] : [{ ...v, holding: v.holding }])).map((v) => ({
     registration: v.registration,
     label: v.label,
     holding: v.holding,
