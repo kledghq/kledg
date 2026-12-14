@@ -24,7 +24,10 @@ import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { fileResult, MAX_MCP_FILE_BYTES } from '@/lib/mcp/file-result'
 import { mcpGroupAccess } from '@/lib/mcp/corporate-tax-tools'
 import { exportVehicleStatement, VehicleStatementQuerySchema } from '@/lib/corporate-tax/export-vehicle-statement.service'
+import { AllocationStatementExportQuerySchema, exportVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { enforceRateLimit } from '@/lib/rate-limit'
+import { exportArticle117Answer } from '@/lib/tax-audit/export-article-117-answer.service'
+import { TAX_AUDIT_EXPORT } from '@/lib/tax-audit/permissions'
 import type { GeneratedFile } from '@/lib/api/download'
 import type { Permission } from '@/lib/rbac/authorize'
 import type { GroupAccess } from '@/lib/management-fees/access'
@@ -77,7 +80,8 @@ import { CHANGES_EXPORT } from '@/lib/company-changes/permissions'
 import { exportLatePaymentReminder } from '@/lib/late-payments/export-reminder.service'
 import { LATE_PAYMENTS_EXPORT } from '@/lib/late-payments/permissions'
 import { REGISTERS_EXPORT } from '@/lib/registers/permissions'
-import { RegistersExportQuerySchema } from '@/lib/registers/schemas'
+import { RegistersExportQuerySchema, SmeStatementQuerySchema } from '@/lib/registers/schemas'
+import { exportSmeStatement } from '@/lib/registers/sme-statements.service'
 import { exportRemuneration, RemunerationExportQuerySchema } from '@/lib/remuneration/export-remuneration.service'
 import { REMUNERATION_EXPORT } from '@/lib/remuneration/permissions'
 import {
@@ -131,6 +135,8 @@ const EXPORTS = {
   corporate_tax: exportOf(CORPORATE_TAX_EXPORT, CorporateTaxExportQuerySchema, (companyId, query, group) => exportCorporateTax(companyId, query, { access: group })),
   /** GET /api/companies/[id]/corporate-tax/vehicles/statement */
   vehicles: exportOf(CORPORATE_TAX_EXPORT, VehicleStatementQuerySchema, (companyId, query) => exportVehicleStatement(companyId, query)),
+  /** GET /api/companies/[id]/corporate-tax/vehicles/allocation-statement/export */
+  vehicle_allocation_statement: exportOf(CORPORATE_TAX_EXPORT, AllocationStatementExportQuerySchema, (companyId, query) => exportVehicleAllocationStatement(companyId, query)),
   /** GET /api/companies/[id]/vat-returns/export */
   vat_return: exportOf(VAT_RETURN_EXPORT, VatReturnExportQuerySchema, (companyId, query) => exportVatReturn(companyId, query)),
   /** GET /api/companies/[id]/local-taxes/export */
@@ -157,6 +163,10 @@ const EXPORTS = {
   ),
   /** GET /api/companies/[id]/registers/export */
   registers: exportOf(REGISTERS_EXPORT, RegistersExportQuerySchema, (companyId, query) => exportRegisters(companyId, query)),
+  /** GET /api/companies/[id]/registers/movements/[movementId]/sme-statement */
+  sme_statement: exportOf(REGISTERS_EXPORT, SmeStatementQuerySchema.extend({ movementId: z.string({ error: 'Indiquez la souscription (movementId)' }).min(1).max(100) }), (companyId, query) => exportSmeStatement(companyId, query.movementId, query)),
+  /** GET /api/tax-audit/distribution-inquiries/[id]/answer (draft answer to a request of CGI art. 117) */
+  article_117_answer: exportOf(TAX_AUDIT_EXPORT, z.object({ inquiryId: z.string({ error: 'Indiquez la demande (inquiryId)' }).min(1).max(100) }), (companyId, query) => exportArticle117Answer(companyId, query.inquiryId)),
   /** GET /api/companies/[id]/company-changes/[changeId]/export */
   company_change: exportOf(CHANGES_EXPORT, z.object({ changeId: z.string({ error: 'Indiquez la modification (changeId)' }).min(1).max(100) }), (companyId, query) => exportChangeDossier(companyId, query.changeId)),
   /** GET /api/companies/[id]/late-payments/[invoiceId]/reminder */
@@ -192,11 +202,11 @@ const text = (max: number) => z.string().max(max)
 const InputSchema = z.object({
   companyId: z.string().describe('Company id, from list_companies (the holding for report group).'),
   report: z.enum(REPORTS, { error: 'Rapport inconnu' }).describe('The file to generate.'),
-  fiscalYearId: text(100).optional().describe('Fiscal year id, from list_fiscal_years. Required for balance_sheet_*, income_statement_*, annexe, fixed_asset_movements, liasse and general_expenses; optional elsewhere (current or latest year; training_report: the last closed one).'),
+  fiscalYearId: text(100).optional().describe('Fiscal year id, from list_fiscal_years. Required for balance_sheet_*, income_statement_*, annexe, fixed_asset_movements, liasse, general_expenses and vehicle_allocation_statement; optional elsewhere (current or latest year; training_report: the last closed one).'),
   previousFiscalYearId: text(100).optional().describe('balance_sheet_excel: the N-1 column.'),
   variant: z.enum(['complete', 'simplified']).optional().describe('balance_sheet_*, income_statement_*: layout (complete by default).'),
   invoiceId: text(100).optional().describe('e_invoice: the sales invoice, from list_invoices; late_payment_reminder: the late customer invoice, from get_late_payments.'),
-  format: text(10).optional().describe('e_invoice: factur-x, cii or ubl; e_reporting: json or csv; annexe, late_payment_reminder, statutes, accounting_procedures: pdf or md; fixed_asset_movements, liasse, corporate_tax, vehicles, vat_return, local_taxes, remuneration, fees_return: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
+  format: text(10).optional().describe('e_invoice: factur-x, cii or ubl; e_reporting: json or csv; annexe, late_payment_reminder, statutes, accounting_procedures: pdf or md; fixed_asset_movements, liasse, corporate_tax, vehicles, vehicle_allocation_statement, vat_return, local_taxes, remuneration, fees_return: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
   startDate: text(30).optional().describe('e_reporting, auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): first day, yyyy-mm-dd.'),
   endDate: text(30).optional().describe('e_reporting, auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): last day, yyyy-mm-dd.'),
   axisId: text(100).optional().describe('analytic_excel: the analytic axis, from list_analytic_axes (required).'),
@@ -211,8 +221,11 @@ const InputSchema = z.object({
     .enum(['2777', 'ifu', 'movements', 'accounts', 'transfer-order', 'beneficial-owners', 'decisions'])
     .optional()
     .describe('dividends: 2777 (the 2777-SD of a month, with month) or ifu (the IFU of a year, with year); registers: movements (register of the movements of shares), accounts (account of each holder), transfer-order (ordre de mouvement, with movementId), beneficial-owners (information document for the declaration), decisions (register of decisions).'),
-  movementId: text(100).optional().describe('registers with document transfer-order: the movement, from get_registers.'),
+  movementId: text(100).optional().describe('registers with document transfer-order: the movement, from get_registers; sme_statement (required): the subscription, from get_sme_statements.'),
+  yes: text(500).optional().describe('sme_statement: the conditions met, comma separated ids (A1a, A1b, A1c, C1 to C10, from get_sme_statements).'),
+  no: text(500).optional().describe('sme_statement: the conditions not met, comma separated ids; every condition is in yes or no.'),
   changeId: text(100).optional().describe('company_change: the change, from get_company_changes.'),
+  inquiryId: text(100).optional().describe('article_117_answer: the request of CGI art. 117, from get_distribution_inquiries.'),
   month: text(7).optional().describe('dividends with document 2777: the month of the payments, yyyy-mm.'),
   beneficiaryId: text(100).optional().describe('dividends with document ifu: only the copy of this beneficiary (its id or its shareholder id, from get_dividends).'),
   deadline: text(60).optional().describe('corporate_tax: a deadline id from list_tax_deadlines (is-acompte, is-solde, liasse).'),
@@ -250,7 +263,7 @@ export function registerExportTools(server: McpServer, access: McpAccess, guard:
     {
       title: 'Exporter un état en fichier',
       description: describeTool({
-        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), accounting_procedures (description of the accounting procedures, C. com. R123-172; pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), general_expenses (relevé des frais généraux 2067-SD of a fiscal year, pdf worksheet), fees_return (DAS2 of a calendar year: pdf worksheet or csv of the online form's fields), loans_return (declaration of loan contracts 2062 of a calendar year, pdf worksheet), decloyer (declaration of rents DECLOYER of a year of filing, pdf worksheet), cfe_declaration (declaration of CFE 1447-C-SD or 1447-M-SD of a year, from the premises: pdf worksheet), e_invoice (the e-invoice of a sale: Factur-X PDF/A-3, CII or UBL, EN 16931; refused with the rules broken), e_reporting (the e-reporting data of a range of days; json or csv), registers (share movements, holder accounts, ordre de mouvement, beneficial owners, decisions; pdf), company_change (the dossier of a change of the company: decision, legal notice, documents to file; pdf, with changeId), statutes (the updated statuts to certify and file with a change; pdf or md), late_payment_reminder (the reminder of a customer invoice paid late, with its penalties and indemnity; pdf or md, with invoiceId), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
+        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), accounting_procedures (description of the accounting procedures, C. com. R123-172; pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), vehicle_allocation_statement (statement of the passenger cars of an exercice to attach to the return of results, CGI art. 54 bis; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), general_expenses (relevé des frais généraux 2067-SD of a fiscal year, pdf worksheet), fees_return (DAS2 of a calendar year: pdf worksheet or csv of the online form's fields), loans_return (declaration of loan contracts 2062 of a calendar year, pdf worksheet), decloyer (declaration of rents DECLOYER of a year of filing, pdf worksheet), cfe_declaration (declaration of CFE 1447-C-SD or 1447-M-SD of a year, from the premises: pdf worksheet), e_invoice (the e-invoice of a sale: Factur-X PDF/A-3, CII or UBL, EN 16931; refused with the rules broken), e_reporting (the e-reporting data of a range of days; json or csv), registers (share movements, holder accounts, ordre de mouvement, beneficial owners, decisions; pdf), sme_statement (état individuel IR-PME of a cash subscription of a natural person, CGI ann. III art. 46 AI bis; pdf, with movementId and every condition in yes or no), article_117_answer (draft answer to a request of CGI art. 117 naming the beneficiaries of an excess of distribution; pdf letter, with inquiryId), company_change (the dossier of a change of the company: decision, legal notice, documents to file; pdf, with changeId), statutes (the updated statuts to certify and file with a change; pdf or md), late_payment_reminder (the reminder of a customer invoice paid late, with its penalties and indemnity; pdf or md, with invoiceId), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
         access: 'read',
         permission: REPORT_EXPORT,
         amounts: 'euros',
