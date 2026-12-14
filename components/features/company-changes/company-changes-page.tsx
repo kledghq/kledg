@@ -175,7 +175,7 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
           </Field>
           <div className="flex items-center gap-2 sm:col-span-2">
             <Checkbox id="chg-president" checked={Boolean(checks.byPresident)} onCheckedChange={(v) => setChecks({ ...checks, byPresident: v === true })} />
-            <Label htmlFor="chg-president">Décidé par le président (les statuts le permettent&nbsp;; ratification par les associés ensuite)</Label>
+            <Label htmlFor="chg-president">Décidé par le président (les statuts lui en donnent le pouvoir&nbsp;; ratification seulement si les statuts la prévoient)</Label>
           </div>
           <div className="flex items-center gap-2 sm:col-span-2">
             <Checkbox id="chg-greffe" checked={Boolean(checks.otherGreffe)} onCheckedChange={(v) => setChecks({ ...checks, otherGreffe: v === true })} />
@@ -349,7 +349,7 @@ function ChangeCard({ companyId, change, canWrite, canExport, onChanged }: { com
           </div>
         </div>
         <CardDescription>
-          Décision {change.decisionNumber !== null ? `n° ${change.decisionNumber} ` : ''}du <DateDisplay value={change.decidedOn} />, effet au <DateDisplay value={change.effectiveOn} />. Dépôt au plus tard le <DateDisplay value={change.filingDeadline} />.
+          Décision {change.decisionNumber !== null ? `n° ${change.decisionNumber} ` : ''}du <DateDisplay value={change.decidedOn} />, effet au <DateDisplay value={change.effectiveOn} />.{change.filingDeadline ? <> Dépôt au plus tard le <DateDisplay value={change.filingDeadline} />.</> : null}
           {change.newRegistrationDeadline ? (
             <>
               {' '}

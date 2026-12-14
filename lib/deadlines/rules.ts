@@ -18,15 +18,13 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
-import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThreshold } from '@/lib/loans/law-missing'
 import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
 import { CSS_L243_15, TRAVAIL_D8222_5, TRAVAIL_L8222_1, TRAVAIL_R8222_1, vigilanceThreshold } from '@/lib/vigilance/law-missing'
-import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
@@ -333,11 +331,12 @@ const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital
 // 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
-const CHANGE_FILING_SOURCES = changeFilingDeadline({ decidedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
-const CAPITAL_PAYUP_SOURCES = [...cashSharesPayUp({ origin: 'incorporation', startsOn: '2026-01-01' }).sources, ...cashSharesPayUp({ origin: 'increase', startsOn: '2026-01-01' }).sources]
+const lawSources = (r: { applicable: false } | { applicable: true; sources: Array<{ label: string; url: string }> }) => (r.applicable ? r.sources.map((s) => ({ label: s.label, url: s.url })) : [])
+const CHANGE_FILING_SOURCES = lawSources(changeFilingDeadline({ decidedOn: '2026-01-01' }))
+const CAPITAL_PAYUP_SOURCES = (['incorporation', 'increase'] as const)
+  .flatMap((origin) => lawSources(cashSharesPayUp({ origin, form: 'SAS', subscribedOn: '2026-01-01', startsOn: '2026-01-01', nominalCents: 100 })))
   .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
-  .map((s) => ({ label: s.label, url: s.url }))
-const BENEFICIAL_OWNER_SOURCES = beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
+const BENEFICIAL_OWNER_SOURCES = lawSources(beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }))
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))

@@ -8,10 +8,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { fingerprintOf, ownerHistory, ownersAt, type BoControl, type BoInput } from '../beneficial-owners'
-import { beneficialOwnerThreshold } from '../law-missing'
 import type { LedgerMovement } from '../share-ledger'
 
-const THRESHOLD = beneficialOwnerThreshold({ asOf: '2026-01-01' }).thresholdBp
 const person = (key: string, name: string) => ({ key, personId: null, name })
 const claire = person('claire', 'Claire Martin')
 const bob = person('bob', 'Bob Smith')
@@ -28,12 +26,19 @@ const base = (movements: LedgerMovement[], controls: BoControl[] = []): BoInput 
   ],
   controls,
   representatives: [{ person: dan, title: 'président', legalPerson: false, from: '2024-03-01', to: null }],
-  thresholdBp: THRESHOLD,
+  lawAsOf: '2026-12-14',
 })
 
 describe('ownersAt', () => {
-  it('takes the threshold of 25 % strictly from law-missing (CMF R561-1)', () => {
-    expect(THRESHOLD).toBe(2500)
+  it('reads the threshold of 25 %, strictly, from beneficialOwnerThreshold of @kledg/law (CMF R561-1)', () => {
+    // 5 % directly and 20 % indirectly: 25 % exactly, not more (a sum of floats rounded before the law compares)
+    const movements = [mv(1, '2024-03-01', 'subscription', null, 'claire', 950), mv(2, '2024-03-01', 'subscription', null, 'bob', 50)]
+    const indirect: BoControl = { id: 'c1', person: bob, criterion: 'indirect-capital', percentBp: 2000, description: null, nationality: null, startedOn: '2024-03-01', endedOn: null }
+    expect(ownersAt(base(movements, [indirect]), '2024-03-01').owners.map((o) => o.name)).toEqual(['Claire Martin'])
+    const more: BoControl = { ...indirect, percentBp: 2001 }
+    expect(ownersAt(base(movements, [more]), '2024-03-01').owners.map((o) => o.name).sort()).toEqual(['Bob Smith', 'Claire Martin'])
+    const votes: BoControl = { id: 'v1', person: bob, criterion: 'votes', percentBp: 2500, description: null, nationality: null, startedOn: '2024-03-01', endedOn: null }
+    expect(ownersAt(base(movements, [votes]), '2024-03-01').owners.map((o) => o.name)).toEqual(['Claire Martin'])
   })
 
   it('names the sole associé of a SASU, by capital and by votes', () => {

@@ -113,7 +113,7 @@ export const DecisionBodySchema = z.discriminatedUnion(
       newAddress: z.string({ error: 'Indiquez la nouvelle adresse' }).trim().min(1, 'Indiquez la nouvelle adresse').max(400),
       effectiveOn: calendarDay('Date du transfert invalide'),
       previousAddress: optionalText(400).transform((v) => v ?? null),
-      /** The président transfers the seat in France when the statuts allow it, subject to ratification (C. com. L225-36 by L227-1). */
+      /** The président transfers the seat when the statuts give the power, ratified only when they say so (L225-36 does not reach an SAS, L227-1, al. 3). */
       decider: z.enum(['associates', 'president']).default('associates'),
       presidentName: optionalText(200).transform((v) => v ?? null),
       text: extraText,

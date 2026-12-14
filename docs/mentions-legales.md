@@ -25,9 +25,8 @@ Page : Société, Mentions légales (`/<société>/mentions-legales`). Code :
 | Numéro de TVA intracommunautaire (factures, sauf franchise en base) | CGI ann. II art. 242 nonies A, I, 2° | `Company.vatNumber` |
 
 Le site internet porte « RCS » et la ville du greffe, le SIREN et le siège
-(R123-237, dernier alinéa), avec la dénomination, la forme et le capital
-(R123-238, « annonces et publications diverses ») : le même texte que les
-documents. L'identification de l'éditeur, du directeur de la publication
+(R123-237, avant-dernier alinéa) : un texte à copier à part
+(`texts.website`), précédé de la dénomination. L'identification de l'éditeur, du directeur de la publication
 et de l'hébergeur (loi n° 2004-575, LCEN) n'est pas tenue par Kledg : la
 page la signale sans l'écrire.
 
@@ -37,15 +36,18 @@ l'EIRL et l'entrepreneur individuel (8°, 9°).
 
 `legalMentions` (`lib/legal-mentions/mentions.ts`, pur) rend :
 `legalInfo` (« SAS au capital de 1 000 €, 123 456 789 RCS Paris »), les
-textes à copier (`texts.documents`, `texts.invoices`) avec des champs
+textes à copier (`texts.documents`, `texts.website`, `texts.invoices`) avec des champs
 entre crochets là où une donnée manque, et `missing`, la liste de ce qui
 manque avec l'article qui l'exige ; `warning` résume en français.
 
-Les règles que `@kledg/law` ne donne pas encore sont isolées dans
-`lib/legal-mentions/law-missing.ts`, chacune avec sa note `LAW-MISSING` :
-la forme et le capital par forme juridique (R123-238), la mention « RCS »
-(R123-237, 2°), la liste des mentions du site (R123-237, dernier alinéa),
-le renvoi à la LCEN.
+Les mentions viennent de `businessPapersMentions` de `@kledg/law`
+(R123-237 depuis le 15 mai 2022, R123-238) : mentions des documents et du
+site, mots ou initiales de la forme (« société par actions simplifiées »,
+les mots de l'article), capital exigé et arrondi à l'euro inférieur
+permis, mot « RCS ». Une SELARL ou une SELAS suit les règles de son modèle
+commercial (SARL, SAS) avec son propre sigle, une SCI n'a pas de mention
+de forme exigée. Reste dans `lib/legal-mentions/law-missing.ts`, avec sa
+note `LAW-MISSING`, le renvoi à la LCEN.
 
 ## Où Kledg les applique
 

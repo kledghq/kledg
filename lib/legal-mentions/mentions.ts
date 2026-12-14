@@ -11,11 +11,18 @@
  * the VAT number, the numbering, the rates, the exemptions, the payment
  * terms) are built by lib/e-invoicing; here only the VAT number is checked,
  * since it is the company's.
+ *
+ * Which mentions, the words or initials of the form, whether the capital is
+ * stated and rounded down, and the word "RCS" come from
+ * businessPapersMentions of @kledg/law (R123-237 from 2022-05-15,
+ * R123-238).
  */
 
-import { legalFormMention, MENTION_SOURCES, REGISTRY_MENTION, WEBSITE_PUBLISHER_NOTICE } from './law-missing'
-import type { LawSource } from '@kledg/law'
+import { businessPapersMentions, type BusinessPaperMention, type LawSource, type PapersLegalForm } from '@kledg/law'
+import { legalFormName, legalFormTag } from '@/lib/companies/legal-forms'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 import { parseCents } from '@/lib/utils/money'
+import { MENTION_SOURCES, WEBSITE_PUBLISHER_NOTICE } from './law-missing'
 
 export interface LegalMentionsAddress {
   street: string
@@ -37,6 +44,8 @@ export interface LegalMentionsInput {
   vatNumber: string | null
   /** Under the franchise en base: no VAT number on its invoices. */
   franchise: boolean
+  /** Day of the law read (yyyy-mm-dd); today in France by default. */
+  asOf?: string
 }
 
 export type MentionField = 'name' | 'legalType' | 'shareCapital' | 'siren' | 'rcsCity' | 'seat' | 'vatNumber'
@@ -68,8 +77,10 @@ export interface LegalMentions {
   legalInfo: string | null
   /** The texts to copy, one line per mention. */
   texts: {
-    /** Invoices, order forms, price lists, advertising, letters, receipts (R123-237, R123-238), and the website, which states the same (R123-237, last paragraph). */
+    /** Invoices, order forms, price lists, advertising, letters, receipts (R123-237, R123-238). */
     documents: string
+    /** The website: "RCS" and the city of the greffe with the SIREN, and the seat (R123-237, last but one paragraph). */
+    website: string
     /** Added on invoices (CGI ann. II art. 242 nonies A, I, 2°). */
     invoices: string
   }
@@ -100,25 +111,44 @@ function seatText(seat: LegalMentionsAddress): string {
 
 const trimmed = (value: string | null | undefined) => (value && value.trim() ? value.trim() : null)
 
+/**
+ * The form of R123-238 a company's documents follow: the forms the article
+ * names (an SASU is an SAS, an EURL a SARL); a société d'exercice libéral
+ * takes the rules of its commercial model (SELARL a SARL, SELAS an SAS) and
+ * a société civile none, outside the article and the simple case.
+ */
+const PAPERS_FORMS: Record<string, PapersLegalForm> = { SAS: 'SAS', SASU: 'SASU', SARL: 'SARL', EURL: 'EURL', SA: 'SA', SCA: 'SCA', SNC: 'SNC', SCS: 'SCS', SELARL: 'SARL', SELAS: 'SAS' }
+/** Forms the article does not name: their own tag next to the name (Kledg's, lib/companies/legal-forms). */
+const OUTSIDE_ARTICLE = new Set(['SELARL', 'SELAS', 'SCI'])
+
+function formOf(legalType: string | null, law: { legalForm: { words: string; initials: string } | null }): { initials: string | null; words: string | null } {
+  if (legalType && OUTSIDE_ARTICLE.has(legalType)) return { initials: legalFormTag(legalType), words: legalFormName(legalType)?.toLowerCase() ?? null }
+  return { initials: law.legalForm?.initials ?? null, words: law.legalForm?.words ?? null }
+}
+
 export function legalMentions(input: LegalMentionsInput): LegalMentions {
-  const form = legalFormMention(input.legalType)
+  const asOf = input.asOf ?? lawToday()
+  const capitalCents = input.shareCapitalCents !== null && input.shareCapitalCents > 0 ? input.shareCapitalCents : undefined
+  const law = inForce(businessPapersMentions({ asOf, form: (input.legalType && PAPERS_FORMS[input.legalType]) || 'other', capitalCents }), 'Mentions des papiers d’affaires (C. com., art. R123-237 et R123-238)')
+  const R123_237 = law.sources.find((s) => s.label.includes('R123-237')) as LawSource
+  const R123_238 = law.sources.find((s) => s.label.includes('R123-238')) as LawSource
+  const form = { ...formOf(input.legalType, law), capitalRequired: law.capitalRequired }
   const name = input.name.trim()
   const siren = input.siren && SIREN.test(input.siren) ? formatSiren(input.siren) : null
   const rcsCity = trimmed(input.rcsCity)
-  const registry = rcsCity ? `${REGISTRY_MENTION} ${rcsCity}` : null
-  const roundDown = input.legalType !== 'SARL' && input.legalType !== 'EURL' && input.legalType !== 'SELARL'
-  const capital = form.capitalRequired && input.shareCapitalCents !== null && input.shareCapitalCents > 0 ? `au capital de ${capitalText(input.shareCapitalCents, roundDown)}` : null
+  const registry = rcsCity ? `${law.registryWord} ${rcsCity}` : null
+  const capital = law.capitalStatedCents !== null && law.capitalStatedCents > 0 ? `au capital de ${capitalText(law.capitalStatedCents, law.capitalRoundingDownAllowed)}` : null
   const seat = input.seat && trimmed(input.seat.street) && trimmed(input.seat.postalCode) && trimmed(input.seat.city) ? seatText(input.seat) : null
   const vatNumber = trimmed(input.vatNumber)
 
   const missing: MissingMention[] = []
   const miss = (field: MentionField, label: string, source: LawSource, usedOn: MissingMention['usedOn'] = 'all') => missing.push({ field, label, usedOn, source })
-  if (!name) miss('name', 'la dénomination sociale', MENTION_SOURCES.R123_238)
-  if (!form.initials) miss('legalType', 'la forme juridique', MENTION_SOURCES.R123_238)
-  if (form.capitalRequired && !capital) miss('shareCapital', 'le montant du capital social', MENTION_SOURCES.R123_238)
-  if (!siren) miss('siren', 'le numéro SIREN', MENTION_SOURCES.R123_237)
-  if (!registry) miss('rcsCity', 'la ville du greffe d’immatriculation (RCS)', MENTION_SOURCES.R123_237)
-  if (!seat) miss('seat', 'l’adresse du siège social', MENTION_SOURCES.R123_237)
+  if (!name) miss('name', 'la dénomination sociale', R123_238)
+  if (!form.initials) miss('legalType', 'la forme juridique', R123_238)
+  if (form.capitalRequired && !capital) miss('shareCapital', 'le montant du capital social', R123_238)
+  if (law.documents.includes('siren') && !siren) miss('siren', 'le numéro SIREN', R123_237)
+  if (law.documents.includes('rcs') && !registry) miss('rcsCity', 'la ville du greffe d’immatriculation (RCS)', R123_237)
+  if (law.documents.includes('seat') && !seat) miss('seat', 'l’adresse du siège social', R123_237)
   if (!input.franchise && !vatNumber) miss('vatNumber', 'le numéro de TVA intracommunautaire', MENTION_SOURCES.CGI_242_NONIES_A, 'invoices')
 
   const formAndCapital = [form.initials, capital].filter(Boolean).join(' ') || null
@@ -135,6 +165,12 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
     `${placeholder(siren, 'SIREN')} ${placeholder(registry, 'RCS et ville du greffe')}`,
     `Siège social : ${placeholder(seat, 'adresse du siège social')}`,
   ].filter((l): l is string => l !== null)
+  // The website: "RCS" and the city with the SIREN (R123-237, 1° and 2°), and the seat (3°); the 5°, 8° and 9° concern foreign companies, EIRL and EI
+  const websiteLine: Partial<Record<BusinessPaperMention, string>> = {
+    siren: `${placeholder(siren, 'SIREN')} ${placeholder(registry, 'RCS et ville du greffe')}`,
+    seat: `Siège social : ${placeholder(seat, 'adresse du siège social')}`,
+  }
+  const website = [name || placeholder(null, 'dénomination sociale'), ...law.website.flatMap((m) => (websiteLine[m] ? [websiteLine[m]] : []))]
   const invoices = input.franchise ? 'TVA non applicable (franchise en base) : pas de numéro de TVA à indiquer.' : `N° de TVA intracommunautaire : ${placeholder(vatNumber, 'numéro de TVA')}`
 
   return {
@@ -147,12 +183,12 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
     seat,
     vatNumber,
     legalInfo,
-    texts: { documents: documents.join('\n'), invoices },
+    texts: { documents: documents.join('\n'), website: website.join('\n'), invoices },
     websitePublisherNotice: WEBSITE_PUBLISHER_NOTICE,
     missing,
     warning: missing.length ? `Mentions légales incomplètes : renseignez ${joinFr(missing.map((m) => m.label))}.` : null,
     complete: missing.length === 0,
-    sources: [MENTION_SOURCES.R123_237, MENTION_SOURCES.R123_238, MENTION_SOURCES.D123_235, MENTION_SOURCES.CGI_242_NONIES_A],
+    sources: [R123_237, R123_238, MENTION_SOURCES.D123_235, MENTION_SOURCES.CGI_242_NONIES_A],
   }
 }
 

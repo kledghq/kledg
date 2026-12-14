@@ -2,7 +2,7 @@
  * The beneficial owners of a company as plain values (CMF L561-2-2,
  * R561-1; docs/registres.md): the natural persons who hold, directly or
  * indirectly, more than the threshold of the capital or of the votes
- * (beneficialOwnerThreshold), or control the company by other means (C.
+ * (beneficialOwnerThreshold of @kledg/law, strictly above 25 %), or control the company by other means (C.
  * com. L233-3, I, 3° and 4°); when there is none, its legal
  * representatives (R561-1, al. 2, beneficialOwnerFallback). Pure and
  * client-safe.
@@ -21,7 +21,8 @@
  * beneficialOwnerUpdateDeadline (R561-55).
  */
 
-import { control } from '@kledg/law'
+import { beneficialOwnerThreshold, control } from '@kledg/law'
+import { inForce } from '@/lib/utils/law-format'
 import { addIsoDays } from '@/lib/utils/date'
 import { holdingsAt, totalShares, type LedgerMovement } from './share-ledger'
 
@@ -111,7 +112,13 @@ export interface BoInput {
   holders: readonly BoHolder[]
   controls: readonly BoControl[]
   representatives: readonly BoRepresentative[]
-  thresholdBp: number
+  /** Day of the threshold read (beneficialOwnerThreshold): the rule of today, applied to the whole history. */
+  lawAsOf: string
+}
+
+/** Whether a share of the capital or of the votes (fractions) passes the threshold of CMF R561-1 (beneficialOwnerThreshold of @kledg/law). */
+function aboveThreshold(asOf: string, share: { capitalShare?: number; votingShare?: number }): boolean {
+  return inForce(beneficialOwnerThreshold({ asOf, ...share }), 'Seuil des bénéficiaires effectifs (CMF, art. R561-1)').beneficialOwner
 }
 
 const pct = (bp: number) => `${(bp / 100).toFixed(2).replace('.', ',').replace(/,00$/, '')} %`
@@ -137,7 +144,7 @@ export function ownersAt(input: BoInput, day: string): OwnersAt {
     const holder = holderById.get(id)
     if (!holder) continue
     if (holder.kind === 'natural' && holder.person) entry(holder.person).directShares += h.shares
-    else if (holder.kind === 'legal' && h.shares * 10_000 > input.thresholdBp * total) {
+    else if (holder.kind === 'legal' && total > 0 && aboveThreshold(input.lawAsOf, { capitalShare: h.shares / total })) {
       // The persons behind a legal holder are dated entries of the user (indirect holding or control)
       const known = input.controls.some((c) => ['indirect-capital', 'de-facto-control', 'appointment-power'].includes(c.criterion) && active(c.startedOn, c.endedOn, day))
       if (!known) gaps.push(`${holder.name} détient ${pct(Math.round((h.shares * 10_000) / total))} du capital : indiquez les personnes physiques qui la détiennent (détention indirecte) ou la contrôlent.`)
@@ -155,9 +162,9 @@ export function ownersAt(input: BoInput, day: string): OwnersAt {
   const owners: BeneficialOwner[] = []
   for (const e of byKey.values()) {
     const criteria: OwnerCriterion[] = []
-    // Direct shares compare exactly in integers; an indirect fraction is a product of fractions, compared with a margin
-    const capital = total > 0 ? e.directShares / total + e.indirect : e.indirect
-    const capitalAbove = (e.indirect === 0 ? e.directShares * 10_000 > input.thresholdBp * total : capital * 10_000 > input.thresholdBp + 1e-9) && capital > 0
+    // An indirect share is a product of fractions: rounded to 1e-9 so a sum like 5 % + 20 % is 0.25 exactly, which the law does not count (strictly above)
+    const capital = Math.round((total > 0 ? e.directShares / total + e.indirect : e.indirect) * 1e9) / 1e9
+    const capitalAbove = capital > 0 && aboveThreshold(input.lawAsOf, { capitalShare: capital })
     const directBp = total > 0 && e.directShares > 0 ? Math.round((e.directShares * 10_000) / total) : null
     const indirectBp = e.indirect > 0 ? Math.round(e.indirect * 10_000) : null
     if (capitalAbove) {
@@ -166,7 +173,7 @@ export function ownersAt(input: BoInput, day: string): OwnersAt {
     }
     // Votes: one share one vote unless the user gave the votes held
     const votesBp = e.votesBp ?? (capital > 0 ? Math.round(capital * 10_000) : null)
-    const votesAbove = e.votesBp !== null ? e.votesBp > input.thresholdBp : capitalAbove
+    const votesAbove = e.votesBp !== null ? aboveThreshold(input.lawAsOf, { votingShare: e.votesBp / 10_000 }) : capitalAbove
     if (votesAbove && votesBp !== null) {
       const others = [...byKey.values()].filter((o) => o !== e).map((o) => o.votesBp ?? (total > 0 ? Math.round((o.directShares / total + o.indirect) * 10_000) : Math.round(o.indirect * 10_000)))
       const legalHolders = [...holdings].filter(([id, h]) => h.shares > 0 && holderById.get(id)?.kind === 'legal').map(([, h]) => (total > 0 ? Math.round((h.shares * 10_000) / total) : 0))

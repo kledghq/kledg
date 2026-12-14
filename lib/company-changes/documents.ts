@@ -67,7 +67,7 @@ export function changeDossier(change: ChangeView, company: NoticeCompany, decisi
     { kind: 'note', text: 'À publier dans un support habilité à recevoir les annonces légales du département du siège, avant le dépôt du dossier (C. com., art. R210-3 et R210-9).' },
     ...change.notice.map((text) => ({ kind: 'paragraph' as const, text })),
     { kind: 'heading', text: 'Dossier à déposer sur le guichet unique' },
-    { kind: 'paragraph', text: `À déposer au plus tard le ${formatIsoDateFr(change.filingDeadline)}, un mois après la décision (C. com., art. R123-66 et R123-105).${change.newRegistrationDeadline ? ` Immatriculation au greffe du nouveau siège à demander au plus tard le ${formatIsoDateFr(change.newRegistrationDeadline)} (art. R123-72).` : ''}` },
+    { kind: 'paragraph', text: `${change.filingDeadline ? `À déposer au plus tard le ${formatIsoDateFr(change.filingDeadline)}, un mois après la décision (C. com., art. R123-66 et R123-105).` : 'À déposer sur le guichet unique (C. com., art. R123-105).'}${change.newRegistrationDeadline ? ` Immatriculation au greffe du nouveau siège à demander au plus tard le ${formatIsoDateFr(change.newRegistrationDeadline)} (art. R123-72).` : ''}` },
     { kind: 'checklist', items: change.checklist },
     { kind: 'heading', text: 'Suivi' },
     {
