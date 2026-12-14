@@ -269,6 +269,14 @@ describe('registerKledgTools', () => {
     }
   })
 
+  it('names the accounts of a fixed asset exit from the PCG list of @kledg/law (listedAccountFor, PCG art. 1121-1)', () => {
+    const admin = fakeServer()
+    registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'validation' })
+    const description = admin.tools.get('record_fixed_asset_disposal')?.description ?? ''
+    expect(description).toContain('titres de participation (261, 266)')
+    expect(description).toContain('/ 758 for a complement, 6352 /')
+  })
+
   it('in automatic mode, runs high-impact tools at once with an optional dry run', () => {
     const admin = fakeServer()
     registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'automatic' })

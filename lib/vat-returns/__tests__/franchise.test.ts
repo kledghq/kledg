@@ -174,4 +174,13 @@ describe('turnover compared with the French ceilings (CGI art. 293 D, I, LEGIART
     // Before 2027 (CGI art. 293 D, I), the same amount
     expect(franchiseTurnover([{ ...sales[0], day: '2026-06-30' }], leftOut.map((d) => ({ ...d, day: '2026-06-30' })))).toEqual([{ day: '2026-06-30', totalCents: national, servicesCents: 0 }])
   })
+
+  it('in 2025 and 2026 compares the turnover realised in France of CGI art. 293 D, I (franchiseTurnover293D): the sales of the other member states stay out of it', () => {
+    const elsewhere = 1_000_000
+    const sales = [{ day: '2026-06-30', totalCents: 4_000_000 + elsewhere, servicesCents: 0 }]
+    const leftOut = [{ day: '2026-06-30', totalCents: elsewhere, servicesCents: 0 }]
+    expect(franchiseTurnover(sales, leftOut, [{ day: '2026-06-30', totalCents: elsewhere, servicesCents: 0 }])).toEqual([{ day: '2026-06-30', totalCents: 4_000_000, servicesCents: 0 }])
+    // A day of credit notes stays negative
+    expect(franchiseTurnover([{ day: '2025-04-02', totalCents: -50_000, servicesCents: 0 }], [{ day: '2025-04-02', totalCents: 10_000, servicesCents: 0 }])).toEqual([{ day: '2025-04-02', totalCents: -60_000, servicesCents: 0 }])
+  })
 })
