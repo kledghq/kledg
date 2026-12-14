@@ -22,7 +22,7 @@ import { loadVatDeduction } from '@/lib/vat-deduction/load-vat-deduction.service
 import { VAT_DEDUCTION_READ } from '@/lib/vat-deduction/permissions'
 import { regularisationLine } from '@/lib/vat-deduction/rules'
 import { loadTrainingReport } from '@/lib/training-report/load-training-report.service'
-import { BPF_MILLESIME } from '@/lib/training-report/compute'
+import { BPF_MILLESIME, frameDAccounts } from '@/lib/training-report/compute'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
@@ -171,9 +171,8 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
     {
       title: 'Bilan pédagogique et financier',
       description: describeTool({
-        // LAW-MISSING: the accounts of frame D (6411, 604, 6226, notice 50199#17): trainingReportFrameD names them in its input fields only, it returns no account
         summary:
-          `The bilan pédagogique et financier (${trainingReportForm().cerfa}) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; next due before ${trainingReportBefore(lawToday())}, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines ${trainingReportForm().frameCLines}, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries 6411 and training purchases 604 and 6226) from the books unless entered, the frames entered by hand (B distance learning, E trainers, F-1 to F-4 trainees, objectives, specialities, G entrusted), the consistency checks of the notice, the deadline and the sources.`,
+          `The bilan pédagogique et financier (${trainingReportForm().cerfa}) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; next due before ${trainingReportBefore(lawToday())}, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines ${trainingReportForm().frameCLines}, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries ${frameDAccounts().trainerSalaries.join(', ')} and training purchases ${[...frameDAccounts().trainingPurchases, ...frameDAccounts().trainingFees].join(' and ')}, accounts named by trainingReportFrameDAccounts) from the books unless entered, the frames entered by hand (B distance learning, E trainers, F-1 to F-4 trainees, objectives, specialities, G entrusted), the consistency checks of the notice, the deadline and the sources.`,
         access: 'read',
         permission: TRAINING_REPORT_READ,
         amounts: 'euros',

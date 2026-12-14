@@ -211,7 +211,7 @@ défaut.
 | A. Identification | Établissements organismes de formation (SIRET, NDA) |
 | B. Informations générales | Dates de l'exercice ; formation à distance saisie (oui, non) |
 | C. Origine des produits | Depuis les comptes 70 et 74 de l'exercice : l'origine du client de l'écriture (compte auxiliaire sur un 41), sinon celle du compte (racine la plus longue), sinon « à affecter », jamais devinée. Lignes 1, a à h, 2 (total a à h), 3 à 11, total, part du chiffre d'affaires global (comptes 70) en pourcentage entier, 1 % au moins quand il y a une activité ; montants arrondis à l'euro |
-| D. Charges | Depuis les comptes (classe 6 hors 69 pour le total, 6411 pour les salaires des formateurs, 604 et 6226 pour les achats et honoraires de formation, comptes cités par la notice), sauf montant saisi : seule la société sait quelles charges relèvent de la formation |
+| D. Charges | Depuis les comptes (classe 6 hors 69 pour le total, 6411 pour les salaires des formateurs, 604 et 6226 pour les achats et honoraires de formation, comptes cités par la notice et donnés par `trainingReportFrameDAccounts` de @kledg/law, lus comme racines du plan comptable), sauf montant saisi : seule la société sait quelles charges relèvent de la formation |
 | E, F-1 à F-4, G | Saisis : formateurs, stagiaires par type, activité confiée, objectifs (RNCP par niveau, RS, CQP, autres, bilans de compétences, VAE), cinq spécialités avec leur code NSF, stagiaires confiés par un autre organisme |
 | Contrôles | Total F-1 = total F-3 = total F-4 (nombre et heures), niveaux RNCP dans la ligne a, F-2 dans F-1, recettes sans origine, ligne 10 sans cadre G |
 

@@ -24,7 +24,7 @@
  * cannot tell which charges belong to the training activity.
  */
 
-import { trainingReportFrameC, trainingReportFrameD, type TrainingReportCLine } from '@kledg/law'
+import { trainingReportFrameC, trainingReportFrameD, trainingReportFrameDAccounts, type TrainingReportCLine } from '@kledg/law'
 import { settingFor } from '@/lib/vat-deduction/revenue'
 import { TRAINING_ORIGINS, type TrainingOrigin } from './origins'
 import type { CountHours, TrainingReportData } from './schemas'
@@ -85,6 +85,18 @@ export const BPF_MILLESIME = 2026
 function heldFrame<T extends { available: boolean; millesime: number }>(law: T, frame: string): Extract<T, { available: true }> {
   if (!law.available) throw new Error(`Kledg ne connaît pas les règles du cadre ${frame} du bilan pédagogique et financier (millésime ${law.millesime}).`)
   return law as Extract<T, { available: true }>
+}
+
+/**
+ * The accounts of the two « dont » lines of frame D the notice names
+ * (`trainingReportFrameDAccounts` of @kledg/law: 6411, 604 and 6226 for the
+ * millésime 2026), read as prefixes of the chart. A company in Kledg keeps
+ * the plan comptable général, never the accounts of a body governed by
+ * public law, so the accounts are matched by number, not by label.
+ */
+export function frameDAccounts(): { trainerSalaries: string[]; trainingPurchases: string[]; trainingFees: string[] } {
+  const law = heldFrame(trainingReportFrameDAccounts({ millesime: BPF_MILLESIME }), 'D')
+  return { trainerSalaries: law.trainerSalaries, trainingPurchases: law.trainingPurchases, trainingFees: law.trainingFees }
 }
 
 /** Cents to the nearest euro, half away from zero (revenue outside vocational training, not a line of the form). */
