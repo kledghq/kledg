@@ -42,3 +42,13 @@ describe('addIsoDays', () => {
     }
   })
 })
+
+describe('addIsoMonths', () => {
+  it('keeps the day, or takes the last day of a shorter month', async () => {
+    const { addIsoMonths } = await import('../date')
+    expect(addIsoMonths('2026-06-15', 6)).toBe('2026-12-15')
+    expect(addIsoMonths('2026-01-31', 1)).toBe('2026-02-28')
+    expect(addIsoMonths('2028-01-31', 1)).toBe('2028-02-29')
+    expect(addIsoMonths('2026-12-10', -12)).toBe('2025-12-10')
+  })
+})

@@ -74,6 +74,9 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     approvals: overrides.approvals,
     generalExpenses: overrides.generalExpenses,
     feesReturnYears: overrides.feesReturnYears,
+    loanReturnYears: overrides.loanReturnYears,
+    decloyerYears: overrides.decloyerYears,
+    vigilance: overrides.vigilance,
   })
 }
 
@@ -734,6 +737,28 @@ describe('DAS2 and CVAE (on demand)', () => {
 
   it('conditions the CVAE balance on the turnover under which the rate is nil (CGI art. 1586 quater, I, a; @kledg/law cvaeRate)', () => {
     expect(byId(run({ settings: { cvaeDue: true } }), 'cvae-solde:2025')?.condition).toBe("Chiffre d'affaires supérieur à 500 000 € hors taxes.")
+  })
+})
+
+describe('2062, DECLOYER and vigilance of suppliers', () => {
+  it('files the 2062 of the loans of the year with the results return, with no online extension (BOI-BIC-DECLA-30-20-10 § 230)', () => {
+    expect(ofRule(run(), '2062')).toEqual([])
+    expect(byId(run({ loanReturnYears: { 2025: 'required' } }), '2062:2025')).toMatchObject({ date: '2026-05-05', form: '2062', label: 'Déclaration des contrats de prêts conclus en 2025' })
+    expect(byId(run({ loanReturnYears: { 2025: 'required' } }), '2062:2025')?.extendedDate).toBeUndefined()
+    expect(byId(run({ loanReturnYears: { 2025: 'to-check' } }), '2062:2025')?.condition).toMatch(/registre des prêts/)
+    // Non-calendar exercice: with the liasse of the exercice closed in the next year
+    expect(byId(run({ fiscalYears: [fy('2025-07-01', '2026-06-30')], loanReturnYears: { 2025: 'required' } }), '2062:2025')?.date).toBe('2026-09-30')
+  })
+
+  it('files the DECLOYER of the premises rented on 1 January with the first results return of the year, 15 more days online', () => {
+    expect(ofRule(run(), 'decloyer')).toEqual([])
+    expect(byId(run({ decloyerYears: { 2026: 'required' } }), 'decloyer:2026')).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: 'DECLOYER' })
+  })
+
+  it('reminds each document of vigilance due, at its day', () => {
+    const deadlines = run({ vigilance: [{ tiersId: 't1', name: 'Durand', dueOn: '2026-09-01', missing: ['Attestation de vigilance URSSAF'] }] })
+    expect(byId(deadlines, 'vigilance:t1:2026-09-01')).toMatchObject({ date: '2026-09-01', form: 'Attestations de vigilance', label: 'Attestations de vigilance de Durand' })
+    expect(RULES.vigilance.sources.map((s) => s.label)).toContain('Code du travail, art. D8222-5')
   })
 })
 

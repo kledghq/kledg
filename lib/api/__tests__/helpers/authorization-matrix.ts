@@ -16,6 +16,7 @@
  *   (KLEDG-R3-AUTHZ-06, checked by authorization-matrix.test.ts)
  */
 
+import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
@@ -405,6 +406,18 @@ export async function seed() {
   await prisma.shareMovement.create({ data: { id: 'mov-a', companyId: ids.aCompany, number: 1, date: new Date('2026-01-02T00:00:00Z'), kind: 'opening', toShareholderId: ids.aShareholder, shares: 100 } })
   await prisma.companyDecision.create({ data: { id: 'dec-a', companyId: ids.aCompany, number: 1, decidedOn: new Date('2026-01-02T00:00:00Z'), kind: 'other', title: 'Décision', blocks: [] } })
   await prisma.beneficialOwnerDeclaration.create({ data: { companyId: ids.aCompany, effectiveOn: new Date('2026-01-02T00:00:00Z'), declaredOn: new Date('2026-01-20T00:00:00Z'), owners: [] } })
+  // Loans, premises and a vigilance document with its file, so replacing, deleting and reading them is allowed by role (not a 404)
+  for (const id of ['loan-a', 'loan-a-del']) {
+    await prisma.loan.create({ data: { id, companyId: ids.aCompany, kind: 'associate-current-account', lenderName: 'Alice Martin', concludedOn: new Date('2026-03-01T00:00:00Z'), principal: 10_000, repayment: 'on-demand' } })
+  }
+  for (const id of ['premises-a', 'premises-a-del']) {
+    await prisma.premises.create({ data: { id, companyId: ids.aCompany, label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: new Date('2025-01-01T00:00:00Z') } })
+  }
+  const vigilancePdf = new TextEncoder().encode('%PDF-1.4\n% attestation\n%%EOF\n')
+  const vigilanceFile = await prisma.receiptFile.create({ data: { companyId: ids.aCompany, sha256: createHash('sha256').update(vigilancePdf).digest('hex'), contentType: 'application/pdf', size: vigilancePdf.length, storageDriver: 'postgres', content: new Uint8Array(vigilancePdf) } })
+  for (const id of ['vigdoc-a', 'vigdoc-a-del']) {
+    await prisma.vigilanceDocument.create({ data: { id, companyId: ids.aCompany, tiersId: ids.aTiers, kind: 'urssaf', issuedOn: new Date('2026-10-01T00:00:00Z'), fileId: vigilanceFile.id, fileName: 'attestation.pdf' } })
+  }
   // A change of the company, an unpaid incorporation capital and a call (without decisions, so the register of decisions keeps dec-a last), so applying, recording formalities and cancelling are allowed by role (not a 404)
   await prisma.companyChange.create({
     data: { id: 'chg-a', companyId: ids.aCompany, kind: 'name', decidedOn: new Date('2026-01-02T00:00:00Z'), effectiveOn: new Date('2026-01-02T00:00:00Z'), details: { kind: 'name', decidedOn: '2026-01-02', effectiveOn: null, rcsCity: null, text: null, note: null, newName: 'Nouvelle dénomination' }, previous: { name: 'Ancienne' } },
@@ -527,6 +540,17 @@ export const ROUTE_MODULES = {
   feesReturn: () => import('@/app/api/companies/[id]/fees-return/route'),
   feesReturnExport: () => import('@/app/api/companies/[id]/fees-return/export/route'),
   feesReturnBeneficiary: () => import('@/app/api/companies/[id]/fees-return/beneficiaries/[tiersId]/route'),
+  loans: () => import('@/app/api/companies/[id]/loans/route'),
+  loan: () => import('@/app/api/companies/[id]/loans/[loanId]/route'),
+  loansExport: () => import('@/app/api/companies/[id]/loans/export/route'),
+  premises: () => import('@/app/api/companies/[id]/premises/route'),
+  premisesOne: () => import('@/app/api/companies/[id]/premises/[premisesId]/route'),
+  premisesExport: () => import('@/app/api/companies/[id]/premises/export/route'),
+  vigilance: () => import('@/app/api/companies/[id]/vigilance/route'),
+  vigilanceSupplier: () => import('@/app/api/companies/[id]/vigilance/suppliers/[tiersId]/route'),
+  vigilanceDocuments: () => import('@/app/api/companies/[id]/vigilance/documents/route'),
+  vigilanceDocument: () => import('@/app/api/companies/[id]/vigilance/documents/[documentId]/route'),
+  vigilanceDocumentFile: () => import('@/app/api/companies/[id]/vigilance/documents/[documentId]/file/route'),
   eInvoicing: () => import('@/app/api/companies/[id]/e-invoicing/route'),
   eReporting: () => import('@/app/api/companies/[id]/e-invoicing/e-reporting/route'),
   eReportingExport: () => import('@/app/api/companies/[id]/e-invoicing/e-reporting/export/route'),
@@ -948,6 +972,17 @@ export const WRITES: Call[] = [
   { label: 'save general expenses inputs', route: 'generalExpenses', method: 'PUT', path: () => `/api/companies/${A()}/general-expenses`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, giftsCents: 100_000 }) },
   { label: 'export general expenses statement', route: 'generalExpensesExport', method: 'GET', path: () => `/api/companies/${A()}/general-expenses/export?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'export fees return', route: 'feesReturnExport', method: 'GET', path: () => `/api/companies/${A()}/fees-return/export?year=2026&format=csv`, params: p({ id: A }) },
+  { label: 'record a loan', route: 'loans', method: 'POST', path: () => `/api/companies/${A()}/loans`, params: p({ id: A }), body: () => ({ kind: 'associate-current-account', lenderName: 'Alice Martin', concludedOn: '2026-03-01', principalCents: 1_000_000, repayment: 'on-demand' }) },
+  { label: 'replace a loan', route: 'loan', method: 'PUT', path: () => `/api/companies/${A()}/loans/loan-a`, params: p({ id: A, loanId: () => 'loan-a' }), body: () => ({ kind: 'associate-current-account', lenderName: 'Alice Martin', concludedOn: '2026-03-01', principalCents: 1_000_000, repayment: 'on-demand' }) },
+  { label: 'delete a loan', route: 'loan', method: 'DELETE', path: () => `/api/companies/${A()}/loans/loan-a-del`, params: p({ id: A, loanId: () => 'loan-a-del' }) },
+  { label: 'export loans return', route: 'loansExport', method: 'GET', path: () => `/api/companies/${A()}/loans/export?year=2026`, params: p({ id: A }) },
+  { label: 'record premises', route: 'premises', method: 'POST', path: () => `/api/companies/${A()}/premises`, params: p({ id: A }), body: () => ({ label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: '2025-01-01' }) },
+  { label: 'replace premises', route: 'premisesOne', method: 'PUT', path: () => `/api/companies/${A()}/premises/premises-a`, params: p({ id: A, premisesId: () => 'premises-a' }), body: () => ({ label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: '2025-01-01' }) },
+  { label: 'delete premises', route: 'premisesOne', method: 'DELETE', path: () => `/api/companies/${A()}/premises/premises-a-del`, params: p({ id: A, premisesId: () => 'premises-a-del' }) },
+  { label: 'export DECLOYER', route: 'premisesExport', method: 'GET', path: () => `/api/companies/${A()}/premises/export?year=2026`, params: p({ id: A }) },
+  { label: 'save supplier vigilance', route: 'vigilanceSupplier', method: 'PUT', path: () => `/api/companies/${A()}/vigilance/suppliers/${ids.aTiers}`, params: p({ id: A, tiersId: () => ids.aTiers }), body: () => ({ notConcerned: true }) },
+  { label: 'add vigilance document', route: 'vigilanceDocuments', method: 'POST', path: () => `/api/companies/${A()}/vigilance/documents`, params: p({ id: A }), form: () => ({ tiersId: ids.aTiers, kind: 'urssaf', issuedOn: '2026-10-01' }) },
+  { label: 'delete vigilance document', route: 'vigilanceDocument', method: 'DELETE', path: () => `/api/companies/${A()}/vigilance/documents/vigdoc-a-del`, params: p({ id: A, documentId: () => 'vigdoc-a-del' }) },
   { label: 'save fees return beneficiary', route: 'feesReturnBeneficiary', method: 'PUT', path: () => `/api/companies/${A()}/fees-return/beneficiaries/${ids.aTiers}`, params: p({ id: A, tiersId: () => ids.aTiers }), body: () => ({ profession: 'Avocat' }) },
   { label: 'payroll employees', route: 'payrollEmployees', method: 'GET', path: () => `/api/companies/${A()}/payroll/employees`, params: p({ id: A }) },
   { label: 'create payroll employee', route: 'payrollEmployees', method: 'POST', path: () => `/api/companies/${A()}/payroll/employees`, params: p({ id: A }), body: () => ({ firstName: 'Alice', lastName: 'Martin', contract: { startDate: '2025-09-01', monthlyGrossCents: 250_000 } }) },
@@ -1267,6 +1302,9 @@ export const READS: Call[] = [
   { label: 'company change', route: 'companyChange', method: 'GET', path: () => `/api/companies/${A()}/company-changes/chg-a`, params: p({ id: A, changeId: () => 'chg-a' }) },
   { label: 'capital paid up', route: 'capitalPayUp', method: 'GET', path: () => `/api/companies/${A()}/capital-payup`, params: p({ id: A }) },
   { label: 'dividends', route: 'dividends', method: 'GET', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }) },
+  { label: 'loans', route: 'loans', method: 'GET', path: () => `/api/companies/${A()}/loans?year=2026`, params: p({ id: A }) },
+  { label: 'premises', route: 'premises', method: 'GET', path: () => `/api/companies/${A()}/premises?year=2026`, params: p({ id: A }) },
+  { label: 'vigilance', route: 'vigilance', method: 'GET', path: () => `/api/companies/${A()}/vigilance`, params: p({ id: A }) },
   { label: 'fees return', route: 'feesReturn', method: 'GET', path: () => `/api/companies/${A()}/fees-return?year=2026`, params: p({ id: A }) },
   { label: 'payroll tax', route: 'payrollTax', method: 'GET', path: () => `/api/companies/${A()}/payroll-tax?year=2026`, params: p({ id: A }) },
   { label: 'local taxes', route: 'localTaxes', method: 'GET', path: () => `/api/companies/${A()}/local-taxes?year=2026`, params: p({ id: A }) },
@@ -1338,13 +1376,15 @@ export const READS: Call[] = [
 
 /**
  * Reads of company A that do not answer 200 with the seeded data: those that
- * reach the bank (Qonto, Ponto: the call fails locally, closed port) and the
- * fee preview of a convention without subsidiary (400). The viewer is let
+ * reach the bank (Qonto, Ponto: the call fails locally, closed port), the
+ * fee preview of a convention without subsidiary (400) and the file of a
+ * vigilance document (a PDF, not JSON). The viewer is let
  * through (not 401 nor 403), the non-member gets a 404, anonymous a 401.
  * KLEDG-R3-AUTHZ-06.
  */
 export const READS_LET_THROUGH: Call[] = [
   { label: 'preview management fees', route: 'feePreview', method: 'GET', path: () => `/api/management-fees/conventions/${ids.aFeeConvention}/preview?periodStart=2026-01-01&periodEnd=2026-03-31`, params: p({ id: () => ids.aFeeConvention }) },
+  { label: 'read vigilance document file', route: 'vigilanceDocumentFile', method: 'GET', path: () => `/api/companies/${A()}/vigilance/documents/vigdoc-a/file`, params: p({ id: A, documentId: () => 'vigdoc-a' }) },
   { label: 'read Qonto receipt', route: 'qontoReceiptProxy', method: 'GET', path: () => `/api/banking/attachments/unknown-receipt/proxy?companyId=${A()}`, params: () => ({ attachmentId: 'unknown-receipt' }) },
   { label: 'list bank institutions', route: 'bankInstitutions', method: 'GET', path: () => `/api/banking/institutions?companyId=${A()}` },
   { label: 'list Qonto accounts', route: 'qontoAccounts', method: 'GET', path: () => `/api/qonto/accounts?companyId=${A()}` },

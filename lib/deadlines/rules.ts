@@ -24,11 +24,14 @@ import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
+import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThreshold } from '@/lib/loans/law-missing'
+import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
+import { CSS_L243_15, TRAVAIL_D8222_5, TRAVAIL_L8222_1, TRAVAIL_R8222_1, vigilanceThreshold } from '@/lib/vigilance/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
-import { todayUtc } from '@/lib/utils/date'
+import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
 
 /**
  * The amounts the summaries quote, from @kledg/law for the current year
@@ -323,6 +326,21 @@ export const RULES = {
       "Le relevé détaillé des frais généraux 2067-SD (CGI art. 54 quater) accompagne la déclaration de résultat d'une société à l'impôt sur les sociétés, à la même date, quand l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil sur l'exercice : rémunérations des personnes les mieux payées (cinq, ou dix au-delà de 200 salariés), frais de voyage et de déplacement, véhicules et immeubles hors des locaux, cadeaux, réceptions. Le relevé porte aussi les montants de l'exercice précédent (CGI, annexe II, art. 36). Kledg l'affiche quand ses écritures et sa paie dépassent un seuil, ou ne suffisent pas à conclure ; la page Frais généraux le prépare.",
     sources: [CGI_54_QUATER, CGI_ANN4_4J, CGI_ANN2_36],
   },
+  '2062': {
+    id: '2062',
+    category: 'liasse',
+    form: '2062',
+    summary: `La société qui emprunte sans intermédiaire déclare chaque contrat de prêt conclu dans l'année civile (date, montant, durée, taux, prêteur) sur la déclaration 2062, avec sa déclaration de résultat, pour les contrats de l'année précédente. Sont dispensés les prêts d'un établissement de crédit et ceux de ${euros(loanContractThreshold({ concludedOn: toIsoDateUtc(todayUtc()) }).thresholdCents)} de principal au plus, sauf si plusieurs contrats de l'année dépassent ensemble ce montant. Le compte courant d'un associé se déclare une fois, à son ouverture. Kledg l'affiche quand le registre des prêts le rend dû, ou quand les écritures montrent un prêt que le registre ne dit pas ; la page Emprunts le prépare.`,
+    sources: [CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, BOI_LOANS('§ 180 à 230')],
+  },
+  decloyer: {
+    id: 'decloyer',
+    category: 'liasse',
+    form: 'DECLOYER',
+    summary:
+      "La société qui loue des locaux professionnels au 1er janvier déclare, pour chacun, son identifiant, son adresse, le mode d'occupation et le loyer annuel hors charges et hors taxes de l'année (CGI art. 1498 bis). La déclaration se dépose en ligne uniquement, dans un dépôt DECLOYER distinct, à la date de la déclaration de résultat, avec 15 jours de plus pour le dépôt en ligne, chaque année même si rien n'a changé. Kledg l'affiche d'après les locaux enregistrés sur la page Locaux, qui la prépare.",
+    sources: [CGI_1498_BIS, CGI_ANN4_121_DC, BOI_TDFC_DECLOYER, BOI_DECLOYER_EXTENSION],
+  },
   das2: {
     id: 'das2',
     category: 'liasse',
@@ -506,6 +524,13 @@ export const RULES = {
     summary:
       "La société qui a payé des revenus de capitaux mobiliers dans l'année déclare, avant le 16 février de l'année suivante, l'identité et l'adresse de chaque bénéficiaire, les montants payés et les prélèvements opérés (imprimé fiscal unique, 2561), et en remet une copie à chaque bénéficiaire. Kledg prépare la déclaration et les copies.",
     sources: IFU_SOURCES,
+  },
+  vigilance: {
+    id: 'vigilance',
+    category: 'juridique',
+    form: 'Attestations de vigilance',
+    summary: `Pour tout contrat de travaux ou de services d'au moins ${euros(vigilanceThreshold({ asOf: toIsoDateUtc(todayUtc()) }).thresholdCents)} hors taxes, la société se fait remettre par son sous-traitant ou son fournisseur, à la signature puis tous les six mois jusqu'à la fin du contrat, l'attestation de vigilance de l'URSSAF (de moins de six mois, dont elle vérifie l'authenticité) et, s'il doit être immatriculé, un extrait Kbis ou une preuve d'immatriculation. À défaut, elle est solidairement tenue des impôts et cotisations de celui qui travaille dissimulé. Kledg repère les fournisseurs qui atteignent le seuil sur douze mois dans les écritures et rappelle chaque renouvellement.`,
+    sources: [TRAVAIL_L8222_1, TRAVAIL_R8222_1, TRAVAIL_D8222_5, CSS_L243_15],
   },
   'beneficiaires-effectifs': {
     id: 'beneficiaires-effectifs',
