@@ -10,7 +10,9 @@
  *
  * The CET (contribution d'équilibre technique) is computed on tranches 1 and 2 together: its amount is split
  * between the two tranche rows, tranche 1 at its rate and tranche 2 the rest, so each row keeps a single base.
- * APEC is under "Assurance chômage", as in the model for cadres of the arrêté.
+ * Apec is a heading of its own right after "Assurance chômage" (arrêté, art. 1, version since 30 June 2024); the
+ * employer's other contributions take the model's label "Autres charges dues par l'employeur" (art. 3 says
+ * "contributions", the model "charges": the payslip follows the model).
  */
 
 import type { PayslipLine } from './compute-payslip'
@@ -40,9 +42,9 @@ interface Group {
   amountOnly?: boolean
 }
 
-const OTHER_EMPLOYER = 'autres-contributions'
+const OTHER_EMPLOYER = 'autres-charges'
 
-/** The model, in its order (arrêté du 25 février 2016, annexe). */
+/** The model, in its order (arrêté du 25 février 2016, art. 1 and annexe). */
 const MODEL: Group[] = [
   {
     key: 'sante',
@@ -64,17 +66,11 @@ const MODEL: Group[] = [
     ],
   },
   { key: 'famille', label: 'Famille - Sécurité sociale', keys: ['allocations-familiales'] },
-  {
-    key: 'chomage',
-    label: 'Assurance chômage',
-    lines: [
-      { key: 'chomage-chomage', label: 'Chômage', keys: ['chomage', 'ags'] },
-      { key: 'chomage-apec', label: 'APEC', keys: ['apec'] },
-    ],
-  },
+  { key: 'chomage', label: 'Assurance chômage', keys: ['chomage', 'ags'] },
+  { key: 'apec', label: 'Apec', keys: ['apec'] },
   {
     key: OTHER_EMPLOYER,
-    label: 'Autres contributions dues par l’employeur',
+    label: 'Autres charges dues par l’employeur',
     keys: ['fnal', 'csa', 'dialogue-social', 'formation', 'taxe-apprentissage', 'cpf-cdd', 'versement-mobilite', 'forfait-social'],
     amountOnly: true,
   },
@@ -136,11 +132,6 @@ export function payslipLayout(lines: PayslipLine[]): PayslipLayoutRow[] {
     if (group.lines) {
       const sub = group.lines.map((l) => ({ ...l, details: pick(l.keys) })).filter((l) => l.details.length)
       if (!sub.length) continue
-      // A heading with a single line of its own reads as one row (the model for non-cadres: Assurance chômage).
-      if (sub.length === 1 && group.key === 'chomage') {
-        rows.push(rowOf(group.key, group.label, 'heading', sub[0].details, false))
-        continue
-      }
       rows.push({ key: group.key, label: group.label, level: 'heading', baseCents: null, employeeRateBp: null, employerRateBp: null, employeeCents: 0, employerCents: 0, details: [] })
       for (const l of sub) rows.push(rowOf(l.key, l.label, 'line', l.details, false))
       continue

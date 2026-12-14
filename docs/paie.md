@@ -222,17 +222,17 @@ lignes calculées par risque dans l'ordre du modèle : Santé (Sécurité
 sociale maladie, Complémentaire incapacité invalidité décès), Accidents du
 travail, Retraite (Sécurité sociale plafonnée et déplafonnée,
 Complémentaire tranche 1 et tranche 2 avec CEG et CET), Famille, Assurance
-chômage (avec l'APEC, comme dans le modèle des cadres), Autres
-contributions dues par l'employeur (une seule ligne : FNAL, CSA, dialogue
+chômage, Apec (une ligne à part après l'assurance chômage), Autres
+charges dues par l'employeur (libellé du modèle, l'article 3 dit
+« contributions » ; une seule ligne : FNAL, CSA, dialogue
 social, formation, apprentissage, CPF-CDD, versement mobilité, forfait
 social), CSG non imposable, CSG/CRDS imposable, Exonérations, écrêtements
 et allègements, puis le total. Une ligne du modèle montre l'assiette et la
 somme des taux quand ses lignes calculées ont la même assiette ; la CET,
 due sur les tranches 1 et 2 ensemble, est répartie entre les deux. Sur la
 page, chaque ligne s'ouvre sur ses lignes calculées et les sources de leur
-règle. Le texte de l'arrêté n'a pas pu être relu sur Légifrance lors de
-l'écriture : libellés et ordre suivent sa reproduction par LégiSocial, à
-vérifier.
+règle. Ordre et libellés suivent l'article 1 de l'arrêté dans sa version
+en vigueur depuis le 30 juin 2024.
 
 ## DSN
 
