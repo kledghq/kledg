@@ -2,13 +2,12 @@
  * Figures of the remuneration rules shown in copy (dividends, high incomes,
  * legal reserve, versement mobilité, self-employed), read from the parameter
  * functions of @kledg/law on the day they apply. Null when the law holds no
- * rule on that day. Where @kledg/law has no parameter function yet, the
- * figure is a field of its answer on Kledg's own figures (LAW-MISSING notes).
+ * rule on that day.
  */
 
 import {
   dividendAbatementRate,
-  dividendFlatTax,
+  dividendFlatTaxRate,
   flatRateExpenseDeductionRules,
   headcountThresholds,
   highIncomeContributionScale,
@@ -16,18 +15,17 @@ import {
   legalReserveRates,
   selfEmployedCsgBase,
   selfEmployedDividendThreshold,
-  selfEmployedTrainingContribution,
+  selfEmployedContributionRules,
 } from '@kledg/law'
 
 const BP = 10_000
 
-/** Income tax part of the flat tax (CGI art. 200 A) on `dividendsCents`, and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
-export function dividendFigures(asOf: string, dividendsCents: number): { flatTaxBp: number; abatementBp: number } | null {
-  // LAW-MISSING: a parameter function for the rate of the PFU (CGI art. 200 A, 1, B, 1°): the rate field of dividendFlatTax on the dividends simulated
-  const flat = dividendFlatTax({ asOf, grossCents: dividendsCents })
+/** Income tax part of the flat tax (CGI art. 200 A, 1, B, 1°) and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
+export function dividendFigures(asOf: string): { flatTaxBp: number; abatementBp: number } | null {
+  const flat = dividendFlatTaxRate({ asOf })
   const abatement = dividendAbatementRate({ asOf })
   if (!flat.applicable || !abatement.applicable) return null
-  return { flatTaxBp: Math.round(flat.rate * BP), abatementBp: Math.round(abatement.ratePercent * 100) }
+  return { flatTaxBp: Math.round(flat.ratePercent * 100), abatementBp: Math.round(abatement.ratePercent * 100) }
 }
 
 /** Deduction for professional expenses on pay (CGI art. 83, 3°), in basis points. */
@@ -79,17 +77,12 @@ export function selfEmployedAbatementBp(asOf: string, ceilingCents: number): num
 }
 
 /**
- * Training contribution rate of a self-employed manager (Code du travail L6331-48) for each kind, in basis points,
- * on the ceiling of the year (`ceilingCents`); null when the law holds no rule on `asOf`.
- * LAW-MISSING: a parameter function for the three rates of L6331-48: the rate field of selfEmployedTrainingContribution
+ * Training contribution rate of a self-employed manager (Code du travail L6331-48) for each kind, in basis points of
+ * the ceiling; null when the law holds no rule on `asOf`.
  */
-export function tnsTrainingRatesBp(asOf: string, ceilingCents: number): { trade: number; trade_with_spouse: number; craft: number } | null {
-  const rate = (craft: boolean, collaboratingSpouse: boolean) => {
-    const r = selfEmployedTrainingContribution({ asOf, craft, collaboratingSpouse, ceilingCents })
-    return r.applicable ? Math.round(r.rate * BP) : null
-  }
-  const trade = rate(false, false)
-  const spouse = rate(false, true)
-  const craft = rate(true, false)
-  return trade === null || spouse === null || craft === null ? null : { trade, trade_with_spouse: spouse, craft }
+export function tnsTrainingRatesBp(asOf: string): { trade: number; trade_with_spouse: number; craft: number } | null {
+  const r = selfEmployedContributionRules({ asOf })
+  if (!r.applicable || !r.training) return null
+  const bp = (percent: number) => Math.round(percent * 100)
+  return { trade: bp(r.training.otherPercent), trade_with_spouse: bp(r.training.collaboratingSpousePercent), craft: bp(r.training.craftPercent) }
 }

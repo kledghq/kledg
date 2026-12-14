@@ -4,7 +4,7 @@
  * Pure: built from the simulation, so every output shows the same figures.
  */
 
-import { dividendAbatementRate, dividendFlatTax, selfEmployedDividendThreshold } from '@kledg/law'
+import { dividendAbatementRate, dividendFlatTaxRate, selfEmployedDividendThreshold } from '@kledg/law'
 import { held } from '@/lib/corporate-tax/rules'
 import { householdOf, taxDay } from './income-tax'
 import { dividendLevies, RULES_YEAR } from './rules'
@@ -82,8 +82,7 @@ const percentText = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maxi
  */
 export function taxationLabels(year: number, dividendsCents = 0): { pfu: string; bareme: string } {
   const asOf = `${year}-12-31`
-  // LAW-MISSING: a parameter function for the rate of the PFU (CGI art. 200 A, 1, B, 1°): read from dividendFlatTax on these dividends
-  const flatBp = Math.round(held(dividendFlatTax({ asOf, grossCents: dividendsCents }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', asOf).rate * 10_000)
+  const flatBp = Math.round(held(dividendFlatTaxRate({ asOf }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', asOf).ratePercent * 100)
   const abatement = held(dividendAbatementRate({ asOf }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', asOf)
   return {
     pfu: `Prélèvement forfaitaire unique (${percentText(flatBp + dividendLevies(year, dividendsCents).totalBp)})`,
