@@ -146,7 +146,7 @@ async function creditedInvoiceData(
 ): Promise<{ creditedInvoiceId?: string | null }> {
   if (creditedInvoiceId === undefined) return invoice.typeCode === '381' ? {} : { creditedInvoiceId: null }
   if (creditedInvoiceId === null) return { creditedInvoiceId: null }
-  if (invoice.typeCode !== '381') throw new ValidationError('Seul un avoir rectifie une facture : choisissez le type « Avoir ».')
+  if (invoice.typeCode !== '381') throw new ValidationError('Seul un avoir rectifie une facture : choisissez le type « Avoir ».')
   const credited = await tx.invoice.findFirst({ where: { id: creditedInvoiceId, companyId }, select: { id: true, direction: true, typeCode: true } })
   if (!credited) throw new NotFoundError('Facture rectifiée introuvable')
   if (credited.id === invoice.id || credited.typeCode === '381' || credited.direction !== invoice.direction) {
