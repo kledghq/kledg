@@ -66,6 +66,8 @@ export interface BalanceSheetLine {
   id: string
   lineLabel: string
   formCode?: string | null
+  /** Form code of the Amortissements column, when the line has one. */
+  amortissementFormCode?: string | null
   value: number
   brut?: number // For assets with depreciation
   amortissements?: number // Depreciation/provisions

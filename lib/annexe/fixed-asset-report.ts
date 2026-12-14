@@ -44,7 +44,7 @@ import {
 } from '@kledg/law'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
-import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Rows, type FormRow, type LedgerLine } from './movements'
+import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Components, form2054Rows, type FormRow, type LedgerLine } from './movements'
 
 export interface RegisterAsset {
   id: string
@@ -426,10 +426,14 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   const asOf = input.fiscalYear.endDate
   const originCents = Object.fromEntries(Object.entries(answers.origin2054 ?? {}).map(([line]) => [line, centsAt(answers, 'origin2054', line, 'origin')]))
   const form2054 = form2054Rows(FORM_2054, assets, asOf, originCents)
-  const components2054 = (LIASSE_GRIDS.components2054.rows ?? []).map((r) => ({
+  // The « dont composants » typed, rounded and checked against the opening gross value of their line (form2054FixedAssets, option components)
+  const componentRows = LIASSE_GRIDS.components2054.rows ?? []
+  const typedComponents = Object.fromEntries(componentRows.filter((r) => answers.components2054?.[r.id]).map((r) => [r.id, centsAt(answers, 'components2054', r.id, 'components')]))
+  const componentParts = Object.keys(typedComponents).length > 0 ? form2054Components(form2054, asOf, typedComponents) : null
+  const components2054 = componentRows.map((r) => ({
     box: r.id,
     label: r.label,
-    euros: answers.components2054?.[r.id] ? wholeEuros(centsAt(answers, 'components2054', r.id, 'components'), asOf) : null,
+    euros: r.id in typedComponents && componentParts ? componentParts.lines[r.id as keyof typeof componentParts.lines] : null,
   }))
   const form2055 = depreciationRows(FORM_2055, depreciation, asOf, '2055')
   const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf, '2033C') }
@@ -547,6 +551,9 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
         ),
       )
     }
+  }
+  for (const part of componentParts?.parts ?? []) {
+    if (part.box in typedComponents && !part.within) warnings.push(`Les composants saisis en case ${part.box} (${part.amount} €) dépassent la valeur brute au début de l'exercice de leur ligne (case ${part.partOf.join(', ')}, ${part.partOfAmount} €) : corrigez la saisie.`)
   }
   if (input.draftEntries > 0) {
     warnings.push(`${input.draftEntries} écriture${input.draftEntries > 1 ? 's' : ''} en brouillon touche${input.draftEntries > 1 ? 'nt' : ''} les immobilisations : elles ne comptent qu'une fois validées.`)

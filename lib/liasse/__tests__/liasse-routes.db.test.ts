@@ -171,6 +171,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect(view.tables.map((t) => `${t.number}:${t.status}`)).toEqual([
       '2065-SD:here',
       '2033-A-SD:page',
+      '2033-A-SD:here',
       '2033-B-SD:page',
       '2033-B-SD:page',
       '2033-C-SD:page',
@@ -184,7 +185,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       'DECLOYER:page',
       'CGI art. 54 bis:page',
     ])
-    expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-D', '2033-E', '2033-F', '2033-G'])
+    expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-A-renvois', '2033-D', '2033-E', '2033-F', '2033-G'])
   })
 
   it('reads 2033-D from the entries and the provisions register, reconciled with the balance sheet', () => {
@@ -196,6 +197,14 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect([cents('2033-D', '374'), cents('2033-D', '378')]).toEqual([4_000_000, 600_000])
     // No deficit before a first exercice, none created by a profit
     expect([cents('2033-D', '982'), cents('2033-D', '860'), cents('2033-D', '870')]).toEqual([0, 0, 0])
+  })
+
+  it('prepares the renvois of the 2033-A-SD from the bilan and box 018 unticked', () => {
+    const f = form('2033-A-renvois')
+    expect(cellByBox(f, '199')).toMatchObject({ source: 'books', value: { kind: 'amount' } })
+    expect(cellByBox(f, '182')?.value?.kind).toBe('amount')
+    expect(cellByBox(f, '018')?.value).toEqual({ kind: 'flag', value: false })
+    expect(f.checks.every((c) => c.ok)).toBe(true)
   })
 
   it('computes 2033-E from the income statement and takes the headcount of the approval', () => {
@@ -253,7 +262,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       expect(response.status).toBe(200)
       view = (await response.json()) as LiasseView
       expect(view.regime).toBe('normal')
-      expect(view.forms.map((f) => f.id)).toEqual(['2065', '2054-bis', '2055-BC', '2056', '2057', '2058-B', '2058-C', '2059-B', '2059-D', '2059-E', '2059-F', '2059-G'])
+      expect(view.forms.map((f) => f.id)).toEqual(['2065', '2050-renvois', '2054-bis', '2055-BC', '2056', '2057', '2058-B', '2058-C', '2059-B', '2059-D', '2059-E', '2059-F', '2059-G'])
       expect(view.tables.find((t) => t.id === '2059-A')).toMatchObject({ status: 'page' })
       // 2056: litiges 1 000 € at the start, the fine 750 € (amendes et pénalités), dotations tied to 6815
       expect([cents('2056', '4A'), cents('2056', '4P'), cents('2056', 'UB'), cents('2056', 'UE')]).toEqual([100_000, 75_000, 75_000, 75_000])
