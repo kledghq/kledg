@@ -29,6 +29,7 @@ import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/li
 import { loadFeesReturnYears, loadGeneralExpensesStatuses } from '@/lib/general-expenses/deadline-facts.service'
 import { loadLoanReturnYears } from '@/lib/loans/load-loans.service'
 import { loadDecloyerYears } from '@/lib/premises/load-premises.service'
+import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
 import { loadVigilanceDeadlines } from '@/lib/vigilance/load-vigilance.service'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
@@ -77,6 +78,10 @@ export interface CompanyContext {
   localTaxes: Array<{ year: number; cfeTotalCents: number | null; cfeAcompteCents: number | null }>
   /** Total CFE by year, for the acompte rule of the engine (CGI art. 1679 quinquies). */
   cfeAmounts: Record<number, number>
+  /** Declarations 1447-C and 1447-M the premises call for (lib/local-taxes/establishments.ts). */
+  cfeDeclarations: CfeDeadlineFacts['cfeDeclarations']
+  /** Years whose CFE acompte cannot be due on the minimum base alone (lib/local-taxes/cfe-check.ts). */
+  cfeInstalmentNotDueYears: number[]
   /** An establishment is an organisme de formation (bilan pédagogique et financier). */
   trainingOrganisation: boolean
   /** Taxe sur les salaires as last saved, by calendar year (lib/payroll-tax). */
@@ -255,7 +260,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
@@ -266,6 +271,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadDecloyerYears(companyId, todayParis()),
     loadVigilanceDeadlines(companyId),
     loadVehicleTaxYears(companyId, todayParis()),
+    loadCfePremises(companyId),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -353,6 +359,13 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   `
   const thresholdCents = new Map<number, number>()
   for (const row of [...turnover, ...selfAssessed]) thresholdCents.set(row.year, (thresholdCents.get(row.year) ?? 0) + Number(row.cents))
+  const cfeFacts = cfeDeadlineFacts({
+    premises: cfePremises,
+    foundationYear: company.foundationDate ? company.foundationDate.getUTCFullYear() : null,
+    salesCentsByYear: Object.fromEntries(turnover.map((row) => [row.year, Number(row.cents)])),
+    exercices: fiscalYears.map((fy) => ({ startDate: day(fy.startDate), endDate: day(fy.endDate) })),
+    today: todayParis(),
+  })
   const local = localTaxes.map((row) => ({ year: row.year, cfeTotalCents: row.cfeTotal === null ? null : parseCents(row.cfeTotal), cfeAcompteCents: row.cfeAcompte === null ? null : parseCents(row.cfeAcompte) }))
   return {
     company: {
@@ -401,6 +414,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     ),
     localTaxes: local,
     cfeAmounts: Object.fromEntries(local.filter((row) => row.cfeTotalCents !== null).map((row) => [row.year, row.cfeTotalCents as number])),
+    ...cfeFacts,
     trainingOrganisation: trainingEstablishments > 0,
     payrollTax: Object.fromEntries(
       payrollRows.flatMap((row) => {

@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { ArrowUpRight, CircleCheck, Download, FilePlus2, Info, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, Download, FilePlus2, Info, Plus, Trash2, TriangleAlert } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -83,6 +83,98 @@ function minimumHint(minimum: LocalTaxesView['cfe']['minimum'], year: number): s
   return `${turnover}${twelve}. ${exemption}${band}`
 }
 
+/** What the base of the CFE of the year rests on (cfe-check.ts), in French. */
+const BASIS: Record<LocalTaxesView['cfe']['check']['basis'], string> = {
+  none: 'Pas de CFE l’année de la création.',
+  exempt: 'Pas de local à vous et un chiffre d’affaires de référence de 5 000 € ou moins : ni cotisation minimum ni CFE.',
+  'minimum-base': 'Domiciliation ou local prêté : la CFE porte sur la base minimum que la commune fixe dans la fourchette de votre tranche (CGI, art. 1647 D).',
+  'rental-value': 'Bureau loué ou à vous : la CFE porte sur sa valeur locative, au moins la base minimum de la commune.',
+  unknown: 'Enregistrez le bureau loué ou la domiciliation sur la page Locaux pour que Kledg sache sur quelle base vous êtes imposé.',
+}
+
+/** The block of the CFE expectation: the basis, the base range, an amount range, the checks of the avis. */
+function CfeExpectationBlock({ companyId, view }: { companyId: string; view: LocalTaxesView }) {
+  const { cfe, year } = view
+  const check = cfe.check
+  const warnings = check.checks.filter((c) => c.level === 'warning')
+  const notes = check.checks.filter((c) => c.level !== 'warning')
+  return (
+    <div className="space-y-3">
+      <div className="divide-y">
+        <Line
+          label="Base de la CFE"
+          value={check.baseRange ? `${frEuros(check.baseRange.floorCents)} à ${frEuros(check.baseRange.ceilingCents)}\u00a0€` : check.basis === 'exempt' || check.basis === 'none' ? 'Aucune' : 'Inconnue'}
+          hint={`${BASIS[check.basis]}${cfe.situation === 'half-base' && check.baseRange ? ' L’année qui suit la création, la base est réduite de moitié : la fourchette part de la moitié du plancher.' : ''}`}
+        />
+        {check.amountRange && check.amountRange.highCents !== null && check.amountRange.highCents > 0 ? (
+          <Line
+            label="Montant attendu"
+            value={`${frEuros(check.amountRange.lowCents)} à ${frEuros(check.amountRange.highCents)}\u00a0€`}
+            hint={`La fourchette de la base au taux de l’avis ${year - 1} (${String(check.previousRatePercent).replace('.', ',')}\u00a0%) : pour le budget, en attendant l’avis.`}
+          />
+        ) : null}
+        {cfe.avis?.baseCents ? <Line label="Base de l’avis" value={<Amount value={euros(cfe.avis.baseCents)} />} hint={check.ratePercent !== null ? `Soit un taux global de ${String(check.ratePercent).replace('.', ',')}\u00a0% (CFE, taxes additionnelles et frais).` : undefined} /> : null}
+        <Line
+          label="Établissements au 1er janvier"
+          value={cfe.establishments.length === 0 ? 'Aucun' : cfe.establishments.map((e) => e.label).join(', ')}
+          hint={
+            cfe.establishments.length === 0
+              ? cfe.premisesRecorded
+                ? `Aucun local occupé au 1er janvier ${year} d’après la page Locaux.`
+                : 'Aucun local enregistré : ajoutez le bureau loué ou la domiciliation sur la page Locaux.'
+              : cfe.establishments.map((e) => e.premises.map((p) => `${p.label} (${p.occupancyLabel.toLowerCase()}${p.surfaceM2 ? `, ${p.surfaceM2} m²` : ''})`).join(', ')).join(' ; ')
+          }
+        />
+      </div>
+      {warnings.length > 0 ? (
+        <Alert>
+          <TriangleAlert aria-hidden />
+          <AlertTitle>Avis à vérifier</AlertTitle>
+          <AlertDescription>
+            {warnings.map((w) => (
+              <p key={w.message}>{w.message}</p>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {notes.map((n) => (
+        <p key={n.message} className="text-muted-foreground flex items-start gap-2 text-xs">
+          {n.level === 'ok' ? <CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
+          {n.message}
+        </p>
+      ))}
+      {cfe.declarations.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Déclarations de CFE</p>
+          {cfe.declarations.map((d) => (
+            <div key={`${d.form}:${d.key}:${d.premisesId ?? ''}`} className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-sm">
+                  {d.form === 'C' ? 'Déclaration initiale 1447-C-SD' : 'Déclaration modificative 1447-M-SD'}, au plus tard le <DateDisplay value={d.dueOn} />
+                </p>
+                <p className="text-muted-foreground text-xs">{d.reason}</p>
+              </div>
+              <Button variant="outline" size="sm" asChild>
+                <a href={`/api/companies/${encodeURIComponent(companyId)}/local-taxes/cfe-declaration?${new URLSearchParams({ year: String(d.year), form: d.form })}`} download>
+                  <Download aria-hidden />
+                  Fiche de préparation
+                </a>
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <p className="text-muted-foreground text-xs">
+        Les locaux viennent de la page{' '}
+        <Link href={`/${companyId}/locaux`} className="text-link underline-offset-4 hover:underline">
+          Locaux
+        </Link>
+        {' '}: un local pris dans une autre commune appelle une déclaration initiale, un local pris ou quitté dans la même commune une déclaration modificative.
+      </p>
+    </div>
+  )
+}
+
 function PageSkeleton() {
   return (
     <div className="space-y-4" aria-hidden>
@@ -128,6 +220,7 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
   const [total, setTotal] = React.useState<number | null>(cfe.avis?.totalCents ?? null)
   const [acompte, setAcompte] = React.useState<number | null>(cfe.avis?.acompteCents ?? null)
   const [noticeOn, setNoticeOn] = React.useState(cfe.avis?.noticeOn ?? '')
+  const [base, setBase] = React.useState<number | null>(cfe.avis?.baseCents ?? null)
   const [counterpart, setCounterpart] = React.useState<'bank' | 'payable'>('bank')
   const [busy, setBusy] = React.useState<string | null>(null)
   const { saving, save } = useSave(companyId, year, onSaved)
@@ -144,7 +237,7 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
       toast.error('Indiquez le montant total de l’avis.')
       return
     }
-    void save({ cfe: { totalCents: total, acompteCents: acompte, noticeOn: noticeOn || null } }, 'Avis de CFE enregistré')
+    void save({ cfe: { totalCents: total, acompteCents: acompte, baseCents: base, noticeOn: noticeOn || null } }, 'Avis de CFE enregistré')
   }
 
   const prepare = async (kind: 'acompte' | 'solde') => {
@@ -172,11 +265,14 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
         <div className="divide-y">
           <Line label="Avis d’imposition" value={cfe.avis ? <Amount value={euros(cfe.avis.totalCents)} /> : 'Non saisi'} hint={cfe.avis?.noticeOn ? `Avis du ${cfe.avis.noticeOn.split('-').reverse().join('/')}` : undefined} />
           <Line label={instalment?.dueOn ? `Acompte du ${dayMonth(instalment.dueOn)}` : 'Acompte'} value={<Amount value={euros(cfe.schedule.acompteCents)} />} hint={acompteFromText(cfe.schedule.acompteFrom, year)} />
-          {/* LAW-MISSING: due day of the CFE balance (15 December), CGI art. 1679 quinquies (cfeInstalment gives the day it is payable from, not its due day) */}
           <Line
-            label="Solde du 15 décembre"
+            label={cfe.payment ? `Solde du ${dayMonth(cfe.payment.balance.legalDate)}` : 'Solde'}
             value={cfe.schedule.balanceCents === null ? 'Avec l’avis' : <Amount value={euros(cfe.schedule.balanceCents)} />}
-            hint={instalment ? `Exigible à partir du ${dayMonth(instalment.balancePayableFrom)} (CGI, art. 1679 quinquies).` : `Solde de CFE (CGI, art. 1679 quinquies) : ${LAW_NOT_HELD}.`}
+            hint={
+              cfe.payment
+                ? `Exigible à partir du ${dayMonth(cfe.payment.balance.payableFrom)} (CGI, art. 1679 quinquies).${cfe.payment.balance.dueOn !== cfe.payment.balance.legalDate ? ` Reporté au ${formatLawDay(cfe.payment.balance.dueOn)}, premier jour ouvrable (CGI, annexe IV, art. 199-0).` : ''}`
+                : `Solde de CFE (CGI, art. 1679 quinquies) : ${LAW_NOT_HELD}.`
+            }
             strong
           />
           <Line
@@ -199,13 +295,18 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
           ) : null}
         </div>
 
+        <CfeExpectationBlock companyId={companyId} view={view} />
+
         {canWrite ? (
-          <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+          <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-end">
             <Field label="Montant de l’avis" htmlFor="cfe-total">
               <AmountInput id="cfe-total" value={total} onValueChange={setTotal} />
             </Field>
             <Field label="Acompte demandé" htmlFor="cfe-acompte" optional>
               <AmountInput id="cfe-acompte" value={acompte} onValueChange={setAcompte} />
+            </Field>
+            <Field label="Base de l’avis" htmlFor="cfe-base" optional hint="Base nette imposée, pour la vérifier.">
+              <AmountInput id="cfe-base" value={base} onValueChange={setBase} />
             </Field>
             <Field label="Date de l’avis" htmlFor="cfe-notice" optional>
               <DateInput id="cfe-notice" value={noticeOn} onValueChange={setNoticeOn} />
@@ -437,6 +538,13 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <Alert role="note">
+          {cvae.obligation.declaration === 'required' || cvae.obligation.cvaeDue ? <TriangleAlert aria-hidden /> : <CircleCheck aria-hidden />}
+          <AlertTitle>{cvae.obligation.declaration === 'not-required' ? 'Rien à déclarer' : cvae.obligation.declaration === 'results-return-frame' ? 'Cadre CVAE de la liasse' : cvae.obligation.declaration === 'required' ? 'Déclaration 1330-CVAE' : 'À suivre'}</AlertTitle>
+          <AlertDescription>
+            <p>{cvae.obligation.text}</p>
+          </AlertDescription>
+        </Alert>
         {cvae.hints.map((hint) => (
           <Alert key={hint} role="note">
             <Info aria-hidden />

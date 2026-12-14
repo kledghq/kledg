@@ -11,6 +11,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('@/lib/prisma', () => ({ prisma: { company: { findUnique: async () => ({ name: 'Atelier Test' }) } } }))
+// The deadlines load the vehicle register, which writes the audit log: its session module calls prisma.$extends at import
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 vi.mock('../load-local-taxes.service', async (original) => ({ ...(await original<typeof import('../load-local-taxes.service')>()), loadLocalTaxes: async () => state.view }))
 
 import { pdfTextLines } from '@/lib/receipts/read/pdf-text'
@@ -39,6 +41,11 @@ function viewOf(year: number, turnover: number, valueAdded: number, boxes: Parti
       expected: { year, cents: null, source: 'none', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [] },
       minimum: { referenceYear: year - 2, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null, cotisationCents: cfeMinimumCents },
       drafts: { acompte: { reference: `CFE-${year}-AC`, status: 'none', entryId: null, entryNumber: null }, solde: { reference: `CFE-${year}-SOLDE`, status: 'none', entryId: null, entryNumber: null } },
+      establishments: [],
+      premisesRecorded: false,
+      check: { basis: 'unknown', baseRange: null, previousRatePercent: null, amountRange: null, ratePercent: null, checks: [] },
+      declarations: [],
+      payment: null,
     },
     cvae: {
       year,
@@ -55,6 +62,7 @@ function viewOf(year: number, turnover: number, valueAdded: number, boxes: Parti
       previous: { year: year - 1, cvaeCents: e(20_000) },
       acomptes: cvaeAcomptes(year, e(20_000), figures, { additionalTaxExempt: all.additionalTaxExempt, noValueAddedCap: all.noValueAddedCap, exemptionsCents: all.acompteExemptionsCents ?? 0, reductionCents: all.acompteReductionCents ?? 0 }),
       hints: [],
+      obligation: { declaration: 'required', cvaeDue: true, text: 'Déclaration 1330-CVAE due.' },
     },
     plafonnement,
     deadlines: [],

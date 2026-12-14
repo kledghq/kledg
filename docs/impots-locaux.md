@@ -21,18 +21,19 @@ La CFE est due chaque année par qui exerce une activité professionnelle non
 salariée au 1er janvier (CGI, art. 1447). Sa base est la valeur locative des
 biens passibles de taxe foncière utilisés pour l'activité (CGI, art. 1467),
 son taux celui que vote la commune : **Kledg ne peut pas la calculer**. L'utilisateur
-saisit l'avis d'imposition (montant total, acompte demandé, date, note),
-une ligne par année (table `local_taxes`).
+saisit l'avis d'imposition (montant total, acompte demandé, base nette
+imposée, date, note), une ligne par année (table `local_taxes`), et Kledg
+le vérifie (voir « Cas simple : domiciliation ou bureau loué » plus bas).
 
 | Règle | Kledg | Source |
 | --- | --- | --- |
 | Pas de CFE l'année de la création | L'année de la date de création de la société : « Exonérée », pas d'échéance de paiement, aucune écriture | CGI, art. 1478, II |
 | Base réduite de moitié l'année suivante | Indiqué, sans acompte (pas de CFE l'année précédente) | CGI, art. 1478, II |
-| Déclaration initiale 1447-C-SD | Échéance au 31 décembre de l'année de création (« avant le 1er janvier » de l'année suivante) | CGI, art. 1477, II ; formulaire 1447-C-SD |
-| Déclaration modificative 1447-M-SD | Échéance le deuxième jour ouvré qui suit le 1er mai, quand le paramètre « Changements de CFE à déclarer » est activé (surface, activité, exonération) | CGI, art. 1477, I ; BOI-IF-CFE-30 |
+| Déclaration initiale 1447-C-SD | Échéance au 31 décembre de l'année de création (« avant le 1er janvier » de l'année suivante), et de l'année où un local est pris dans une commune où la société n'avait pas d'établissement (page Locaux) | CGI, art. 1477, II ; formulaire 1447-C-SD |
+| Déclaration modificative 1447-M-SD | Échéance le deuxième jour ouvré qui suit le 1er mai de l'année suivante quand un local est pris ou quitté à côté d'un autre dans la même commune (page Locaux) ; pour les autres changements (activité, exonération), le paramètre « Changements de CFE à déclarer » | CGI, art. 1477, I ; BOI-IF-CFE-30 |
 | Pas d'activité professionnelle | Paramètre « Cotisation foncière des entreprises (CFE) » des échéances désactivé : aucune échéance de CFE (location de locaux nus d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes par an) | CGI, art. 1447, I |
 | Acompte du 15 juin | 50 % de la CFE de l'année précédente quand elle atteignait 3 000 €, arrondi à l'euro le plus proche (0,50 compté pour 1) ; l'avis saisi de l'année précédente décide, sinon le paramètre « Acompte de CFE » ; le montant de l'avis d'acompte saisi l'emporte | CGI, art. 1679 quinquies |
-| Solde du 15 décembre | Montant de l'avis moins l'acompte ; exigible à partir du 1er décembre, date limite de paiement le 15 décembre, reportée au jour ouvrable suivant | CGI, art. 1679 quinquies (exigibilité) ; BOI-IF-CFE-40-10 § 110 (date limite) |
+| Solde du 15 décembre | Montant de l'avis moins l'acompte ; exigible à partir du 1er décembre, date limite de paiement le 15 décembre ; un samedi, un dimanche ou un jour férié la reporte au premier jour ouvrable suivant (15 décembre 2029 : 17 décembre), l'acompte du 15 juin aussi | CGI, art. 1679 quinquies (exigibilité) ; BOI-IF-CFE-40-10 § 110 (date limite) ; CGI, ann. IV, art. 199-0 (report) |
 | Cotisation minimum | Chiffre d'affaires de l'année N-2 ramené à douze mois (en mois, sinon en jours) : exonération à 5 000 € ou moins, sinon tranche du barème et limites entre lesquelles la commune fixe la base minimum (`cfeMinimumBase` de `@kledg/law`, rédaction en vigueur au 31 décembre de l'année, donc le dernier barème publié pour une année à venir) ; la base votée par la commune reste inconnue de Kledg | CGI, art. 1647 D, I, 1 ; BOI-IF-CFE-20-20-40-10 |
 
 Exemples chiffrés (tests) : CFE 2025 de 3 500 €, avis 2026 de 4 000 € :
@@ -44,6 +45,46 @@ première CFE en 2027 sans acompte.
 
 Une CFE de zéro sur l'avis (exonération) rend l'échéance « Non due » dans le
 suivi ; un avis d'acompte de zéro aussi pour l'acompte.
+
+### Cas simple : domiciliation ou bureau loué
+
+Les établissements au 1er janvier viennent des locaux de la page Locaux
+(`lib/local-taxes/establishments.ts`), regroupés par commune (code postal
+et ville). Kledg en tire la base attendue
+(`lib/local-taxes/cfe-check.ts`) :
+
+| Situation | Base attendue | Source |
+| --- | --- | --- |
+| Année de création | Aucune CFE | CGI, art. 1478, II |
+| Domiciliation ou local prêté, chiffre d'affaires de référence de 5 000 € ou moins | Aucune CFE | CGI, art. 1647 D, I, 1 |
+| Domiciliation ou local prêté | Base minimum, dans la fourchette de la tranche ; l'année qui suit la création, plancher réduit de moitié | CGI, art. 1647 D, II, 1 ; BOI-IF-CFE-20-20-40-10 § 70 ; art. 1478, II |
+| Bureau loué ou à la société | Valeur locative, au moins le plancher de la base minimum | CGI, art. 1467, 1647 D |
+| Aucun local enregistré | Inconnue : la page invite à saisir le local | |
+
+Le chiffre d'affaires de référence est celui de l'année N-2, ou de la
+première année d'activité quand la société a été créée après (CGI, art.
+1467 A, 1647 D). Avec la base de l'avis, Kledg signale une base hors de la
+fourchette, un montant supérieur à la base, une CFE l'année de la création,
+une CFE réclamée à une société exonérée, un acompte différent de celui de
+l'article 1679 quinquies. Sans avis, il donne une fourchette de montant : la
+fourchette de la base au taux global de l'avis de l'année précédente (montant
+sur base). Le montant de l'avis reste saisi par l'utilisateur.
+
+L'acompte du 15 juin n'est pas proposé quand la CFE de l'année précédente
+ne pouvait atteindre 3 000 € : base minimum seule (domiciliation) et plafond
+de la tranche sous 3 000 €, ou exonération.
+
+Déclarations : chaque 1447-C-SD ou 1447-M-SD a sa fiche de préparation en
+PDF (`GET /api/companies/[id]/local-taxes/cfe-declaration?year=&form=C|M`,
+outil MCP `export_report` « cfe_declaration ») : identité de la société,
+établissements et locaux (adresse, nature de l'occupation, surface,
+identifiant du local), chiffre d'affaires ramené à douze mois du formulaire
+(`cfeDeclaration1447`), tranche de la base minimum, cases à remplir et ce qui
+manque. Kledg ne dépose jamais la déclaration.
+
+Cohérence avec DECLOYER (docs/locaux-decloyer.md) : un bureau loué est
+déclaré dans DECLOYER et imposé sur sa valeur locative ; une domiciliation
+est « à vérifier » dans DECLOYER et imposée sur la base minimum.
 
 ### Charge prévue
 
@@ -138,6 +179,12 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   d'affaires (art. 1586 octies, BOI-CVAE-DECLA-10), CVAE au-delà de
   500 000 € (art. 1586 quater). Les deux seuils diffèrent : la 1330 est due
   dès 152 500 €, même sans CVAE à payer.
+- **Ce que la société dépose** (`lib/local-taxes/cvae-obligation.ts`, champ
+  `cvae.obligation` de la vue) : rien jusqu'à 152 500 €, avec la raison ;
+  au-delà, pour une société à un seul établissement (page Locaux) sans
+  salarié employé plus de trois mois ailleurs, le cadre CVAE du tableau
+  2033-E ou 2059-E de la liasse tient lieu de 1330-CVAE (BOI-CVAE-DECLA-10
+  § 20), sinon la 1330-CVAE ; pas de CVAE à payer jusqu'à 500 000 €.
 - **Taux** (art. 1586 quater) : 0 jusqu'à 500 000 €, puis par tranche jusqu'à
   3, 10 et 50 millions d'euros, **arrondi au centième** (exemple du BOFiP :
   2 700 000 € en 2026, 0,094 % x 2 200 000 / 2 500 000 = 0,0827 %, soit
@@ -258,19 +305,45 @@ Exemple : valeur ajoutée 1 000 000 € en 2026, plafond 15 310 € ; CFE
 20 000 € et CVAE 800 € : 5 490 € de dégrèvement possible ; 2 800 € avec une
 cotisation minimum de 18 000 € (20 800 € moins 18 000 €).
 
+## LAW-MISSING
+
+Valeurs provisoires de `lib/local-taxes/law-missing.ts`, que `@kledg/law`
+0.17.0 ne donne pas :
+
+- rôle de la CFE mis en recouvrement le 31 octobre, d'où la date limite du
+  15 décembre que `cfeRollPaymentDeadline` calcule (BOI-IF-CFE-40-10 § 110,
+  CGI, art. 1731 B, 1°), et report d'une date de paiement tombant un
+  samedi, un dimanche ou un jour férié (CGI, ann. IV, art. 199-0) ;
+- imposition d'une domiciliation ou d'un local prêté sur la seule base
+  minimum (CGI, art. 1647 D, II, 1 ; BOI-IF-CFE-20-20-40-10 § 70) ;
+- réduction de moitié appliquée au plancher de la base minimum l'année qui
+  suit la création (CGI, art. 1478, II) ;
+- borne du contrôle : une CFE ne dépasse pas sa base (taux plafonnés, CGI,
+  art. 1636 B septies) ;
+- local pris dans une nouvelle commune : 1447-C ; pris ou quitté à côté
+  d'un autre : 1447-M (CGI, art. 1477 ; BOI-IF-CFE-30) ;
+- année de référence du chiffre d'affaires après une création (CGI, art.
+  1467 A, 1647 D) ;
+- dispense de la 1330-CVAE pour un seul établissement sans salarié ailleurs
+  (BOI-CVAE-DECLA-10 § 20) ;
+- liste des cases des formulaires 1447-C-SD et 1447-M-SD (notices).
+
 ## API et MCP
 
 | Route | Droit | Effet |
 | --- | --- | --- |
 | `GET /api/companies/[id]/local-taxes?year=` | `reports:read` | CFE, CVAE, plafonnement, échéances et leur statut d'une année (l'année en cours par défaut) |
-| `PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, noticeOn?, note? } \| null, cvaeAdjustments?, cfeMinimumCents?, cvaeBoxes?: { additionalTaxExempt?, noValueAddedCap?, exemptionsCents?, reductionCents?, acompteExemptionsCents?, acompteReductionCents? } }` | `entries:create` | Avis de CFE, cotisation minimum de la commune (`null` la retire), ajustements de la valeur ajoutée, cases des formulaires de CVAE (D0, G, H, M0 / J0 ; `null` ou 0 retire un montant) ; seules les parties et les clés envoyées changent |
+| `PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, baseCents?, noticeOn?, note? } \| null, cvaeAdjustments?, cfeMinimumCents?, cvaeBoxes?: { additionalTaxExempt?, noValueAddedCap?, exemptionsCents?, reductionCents?, acompteExemptionsCents?, acompteReductionCents? } }` | `entries:create` | Avis de CFE, cotisation minimum de la commune (`null` la retire), ajustements de la valeur ajoutée, cases des formulaires de CVAE (D0, G, H, M0 / J0 ; `null` ou 0 retire un montant) ; seules les parties et les clés envoyées changent |
 | `POST /api/companies/[id]/local-taxes/entries { year, kind: acompte \| solde, counterpart?: bank \| payable }` | `entries:create` | Brouillon de CFE (201 créé ou remplacé, 200 inchangé, validé ou rien) |
 | `GET /api/companies/[id]/local-taxes/export?year=&format=pdf\|csv` | `reports:export` | Le document de travail |
+| `GET /api/companies/[id]/local-taxes/cfe-declaration?year=&form=C\|M` | `reports:export` | Fiche de préparation de la 1447-C-SD ou de la 1447-M-SD de l'année, en PDF |
 
 Outils MCP ([mcp.md](mcp.md)) : `get_local_taxes` (lecture), `save_local_taxes`
 (mêmes champs que la route, montants en euros : `cfeMinimum`, `cvaeBoxes`
 avec `exemptions`, `reduction`, `acompteExemptions`, `acompteReduction`), et pour le suivi
-`list_declarations_status` et `mark_declaration` ([échéances](echeances.md)).
+`list_declarations_status` et `mark_declaration` ([échéances](echeances.md)) ;
+la fiche de déclaration de CFE par `export_report` (`cfe_declaration`, avec
+`year` et `form`).
 
 ## Stockage
 
@@ -320,7 +393,7 @@ ajustement, sans cotisation minimum et sans case est supprimée. Table d'une soc
 
 ## Sources
 
-- [CGI, art. 1447](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544997), [art. 1467](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048835773), [art. 1477](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030752139), [art. 1478](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544711), [art. 1647 D](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373077), [art. 1647 B sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860555), [art. 1679 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033812199)
+- [CGI, art. 1447](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544997), [art. 1467](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048835773), [art. 1477](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030752139), [art. 1478](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544711), [art. 1647 D](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373077), [art. 1647 B sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860555), [art. 1679 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033812199), [art. 1731 B](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023376534), [annexe IV, art. 199-0](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006301997)
 - [CGI, art. 1586 ter à 1586 nonies](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000021576521/) (CVAE), [art. 1586 quater](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860944), [art. 1586 sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043048297), [art. 1586 octies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909509), [art. 1586 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023380915), [art. 1586 septies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048846991), [art. 1679 septies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908204), [art. 1600, III](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562172) (taxe additionnelle)
 - [Loi n° 2025-127 du 14 février 2025 de finances pour 2025, art. 62](https://www.legifrance.gouv.fr/jorf/article_jo/JORFARTI000051168728)
 - [BOI-CVAE-LIQ-10](https://bofip.impots.gouv.fr/bofip/839-PGP.html/identifiant=BOI-CVAE-LIQ-10-20251119), [BOI-CVAE-DECLA-10](https://bofip.impots.gouv.fr/bofip/1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424), [BOI-IF-CFE-30](https://bofip.impots.gouv.fr/bofip/3957-PGP.html/identifiant=BOI-IF-CFE-30-20211201), [BOI-IF-AUT-10](https://bofip.impots.gouv.fr/bofip/1900-PGP.html/identifiant=BOI-IF-AUT-10-20260715), [BOI-IF-CFE-40-10](https://bofip.impots.gouv.fr/bofip/291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925), [BOI-IF-CFE-20-20-40-10](https://bofip.impots.gouv.fr/bofip/9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20230628), [BOI-IF-CFE-40-30-20-30](https://bofip.impots.gouv.fr/bofip/2594-PGP.html/identifiant=BOI-IF-CFE-40-30-20-30-20260429)

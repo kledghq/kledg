@@ -19,8 +19,8 @@
  * - Acompte of 50 % of the CFE of the year before when that CFE reached
  *   3 000 €, payable on 31 May and paid by 15 June; the balance is payable
  *   from 1 December (CGI art. 1679 quinquies) and its payment deadline is
- *   15 December (BOI-IF-CFE-40-10 §110). The monthly payment option is not
- *   covered.
+ *   15 December (BOI-IF-CFE-40-10 §110, law-missing.ts cfePaymentDeadlines).
+ *   The monthly payment option is not covered.
  *
  * Server side only (imports @kledg/law).
  */
@@ -48,6 +48,13 @@ export function cfeYearSituation(year: number, foundationYear: number | null): C
   if (!law.applicable) return 'unknown'
   if (law.situation === 'before-creation' || law.situation === 'creation-year') return 'creation-year'
   return law.situation === 'first-taxed-year' ? 'half-base' : 'normal'
+}
+
+/** The share of the base of `year` (CGI art. 1478, II, @kledg/law `cfeYearSituation`): 0 the year of creation, 0,5 the year after, else 1. */
+export function cfeBaseShare(year: number, foundationYear: number | null): number {
+  if (foundationYear === null) return 1
+  const law = lawCfeYearSituation({ year, creationYear: foundationYear })
+  return law.applicable ? (law.due ? law.baseShare : 0) : 1
 }
 
 /**
@@ -83,7 +90,6 @@ export interface CfeSchedule {
  * 3 000 € (CGI art. 1679 quinquies), and the balance once the avis gives
  * the total.
  */
-// LAW-MISSING: balance of the CFE due on 15 December, BOI-IF-CFE-20-30 (doctrine; the law gives the acompte of 15 June and the balance payable from 1 December, cfeInstalment)
 export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvis | null, situation: CfeYearSituation): CfeSchedule {
   if (situation === 'creation-year') return { acompteCents: 0, acompteFrom: 'none', balanceCents: avis ? avis.totalCents : 0 }
   let acompteCents = 0
