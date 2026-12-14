@@ -29,7 +29,7 @@ import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
-import { article39WaiverWindow, corporateTaxRates, deficitFigures, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
+import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -224,6 +224,8 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
   const rates = rateLabels(fy.endDate)
   const personsBp = naturalPersonsShareBp(fy.endDate)
   const personsShare = personsBp === null ? null : formatBp(personsBp)
+  // The total box of the deficits table of the previous return (@kledg/law deficitTableBoxes)
+  const previousBox = view.regime ? previousDeficitsBox(view.regime, fy.startDate) : null
   const sources = {
     capital: view.answers.capitalPaidUp.from === 'books' ? 'Déduit des comptes : capital souscrit non appelé ou appelé non versé.' : null,
     persons:
@@ -287,8 +289,9 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
             hint={
               view.deficits.openingTypedCents === null && c.deficits.known
                 ? `Repris des exercices précédents : ${formatEuros(c.deficits.openingCents)}. Laissez vide pour garder ce report.`
-                : // LAW-MISSING: box labels of the forms (2033-B-SD line 370, 2058-B-SD), form2033BTaxResult and form2058BDeficits give their amounts, not their labels
-                  'D’après la dernière déclaration (2033-B ligne 370, tableau 2058-B). 0 s’il n’y en a pas.'
+                : previousBox
+                  ? `D’après la dernière déclaration (tableau ${previousBox.form}, case ${previousBox.box}). 0 s’il n’y en a pas.`
+                  : 'D’après la dernière déclaration (tableau de suivi des déficits). 0 s’il n’y en a pas.'
             }
           >
             <AmountInput id="is-deficits" value={deficits} onValueChange={setDeficits} disabled={!canWrite} />

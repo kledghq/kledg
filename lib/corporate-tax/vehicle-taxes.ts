@@ -66,9 +66,10 @@
  * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
  */
 
-import { vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, touristVehicleTaxLine, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
+import { companyBorneVehicleMinorationAmount, fleetIncentiveTaxLiability, vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, touristVehicleTaxLine, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
 import { LawNotHeldError } from './rules'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { formatEuros } from '@/lib/utils/law-format'
 
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
@@ -272,4 +273,38 @@ export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime)
     return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) de la déclaration de TVA de décembre ou du 4e trimestre ${year}, déposée en janvier (CIBS, art. D. 421-48 et A. 421-49).` }
   }
   return { month, label: `${when}, sur la déclaration du régime annuel, par une entreprise qui ne déclare pas de TVA (CIBS, art. D. 161-27 et A. 421-49).` }
+}
+
+/** The 15 000 € minoration of CIBS art. L421-111 on `asOf` (`companyBorneVehicleMinorationAmount`); null before the text Kledg holds. */
+function minorationCentsOn(asOf: string): number | null {
+  const law = companyBorneVehicleMinorationAmount({ asOf })
+  return law.applicable ? law.minorationCents : null
+}
+
+/** Vehicles from which the incentive tax of CIBS art. L421-94, 1° bis is due on `asOf` (`fleetIncentiveTaxLiability`, 100); null when no wording has that tax. */
+function fleetThresholdOn(asOf: string): number | null {
+  const law = fleetIncentiveTaxLiability({ asOf, vehicles: 1 })
+  return law.applicable && law.thresholdVehicles > 0 ? law.thresholdVehicles : null
+}
+
+/**
+ * What the register does not compute on `asOf`, shown with it (page, MCP
+ * tool): the minoration of art. L421-111 and the fleet threshold of art.
+ * L421-94, 1° bis are read from @kledg/law. The register holds neither the
+ * kilometres reimbursed per natural person nor the de minimis state that
+ * companyBorneVehicleShare and companyBorneVehicleMinoration need, and the
+ * fleet tax itself is not written in @kledg/law (only its threshold).
+ */
+export function vehiclesNotCovered(asOf: string): string[] {
+  const minoration = minorationCentsOn(asOf)
+  const fleet = fleetThresholdOn(asOf)
+  return [
+    `Les véhicules de salariés ou de dirigeants dont la société prend en charge les frais (CIBS, art. L. 421-95, 2°) : pourcentage selon les kilomètres remboursés (art. L. 421-110) et minoration ${minoration === null ? '' : `de ${formatEuros(minoration)} `}du cumul des taxes (art. L. 421-111).`,
+    'Une exonération qui ne vaut que pour une partie de la période d’utilisation : saisissez le véhicule sur deux lignes, une par période.',
+    'Les plafonds des aides de minimis auxquels certaines exonérations sont subordonnées.',
+    'L’exonération des véhicules hybrides de 2022 à 2024 (CIBS, art. L. 421-125 dans sa rédaction antérieure à 2025) : elle n’est pas appliquée, retirez-la vous-même des taxes de ces années.',
+    'Un véhicule immobilisé ou mis en fourrière à la demande des pouvoirs publics (art. L. 421-96) : retirez ces jours de la période d’utilisation.',
+    `${fleet === null ? 'La taxe annuelle incitative des grandes flottes' : `La taxe annuelle incitative des flottes de ${fleet} véhicules et plus`} (art. L. 421-94, 1° bis) et la taxe sur les véhicules lourds de transport de marchandises.`,
+    'Le dépôt de la déclaration et le paiement : Kledg calcule, vous déclarez sur impots.gouv.fr.',
+  ]
 }

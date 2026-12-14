@@ -32,6 +32,7 @@
  */
 
 import { decliningAnnuity, decliningBalance, decliningDepreciationAllowed, depreciationForYear } from '@kledg/law'
+import { largestWhere } from '@/lib/utils/largest-where'
 import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 
@@ -91,10 +92,29 @@ function daysInWindow(
   return utcDaysInclusive(effectiveStart, windowEnd)
 }
 
-// LAW-MISSING: the versions of CGI ann. II art. 22 before 1996-07-18, CGI ann. II art. 22
-const DECLINING_ALLOWED_FIRST_KNOWN_DAY = '1996-07-18'
+const DAY_MS = 86_400_000
+/** Days searched for the first version of CGI ann. II art. 22 that @kledg/law holds: from 1 January 1960. */
+const ART22_SCAN_FROM = Date.UTC(1960, 0, 1)
+const ART22_SCAN_DAYS = 200 * 366
 
-/** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day (versions from 2006-12-31). */
+let firstArticle22Day: string | null | undefined
+/**
+ * The first day @kledg/law holds a version of CGI ann. II art. 22 for
+ * (`decliningDepreciationAllowed`; 1996-07-18 in 0.17.0, LEGI holding no
+ * earlier version): found from its answers by a binary search, not copied.
+ * Null when it holds none.
+ */
+export function decliningAllowedFirstKnownDay(): string | null {
+  if (firstArticle22Day !== undefined) return firstArticle22Day
+  const dayAt = (n: number) => new Date(ART22_SCAN_FROM + n * DAY_MS).toISOString().slice(0, 10)
+  const held = (n: number) => decliningDepreciationAllowed({ asOf: dayAt(n), listedCategory: true, usedWhenAcquired: false, normalDurationYears: 5 }).applicable
+  if (!held(ART22_SCAN_DAYS)) return (firstArticle22Day = null)
+  // The last day before the first version, the versions being in force from then on
+  const before = largestWhere(ART22_SCAN_DAYS, (n) => !held(n))
+  return (firstArticle22Day = dayAt(before === null ? 0 : before + 1))
+}
+
+/** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day (CGI art. 39 A, 1; versions from 2000-12-31 in 0.17.0). */
 export function decliningCoefficientKnownOn(asOf: string): boolean {
   return decliningBalance({ asOf, usefulLifeYears: 5 }).applicable
 }
@@ -106,7 +126,7 @@ export function decliningCoefficientKnownOn(asOf: string): boolean {
  * for an asset acquired from 2008-12-04 to 2009-12-31, loi n° 2008-1443,
  * art. 29). Null under three years: the text gives no coefficient there,
  * and CGI ann. II art. 22 excludes these assets from the declining method.
- * Null too when @kledg/law holds no text for the day (before 2006-12-31):
+ * Null too when @kledg/law holds no text for the day (before 2000-12-31):
  * decliningCoefficientWarning asks for the coefficient of the plan.
  * `asOf`: the day the asset was acquired (yyyy-mm-dd).
  */
@@ -133,9 +153,10 @@ export function planDurationYears(duration: number | null | undefined, ratePerce
 export function decliningDurationRefusal(duration: number | null, asOf: string): string | null {
   if (duration === null) return null
   const read = (day: string) => decliningDepreciationAllowed({ asOf: day, listedCategory: true, usedWhenAcquired: false, normalDurationYears: duration })
-  // Before 1996-07-18 @kledg/law holds no version of the article: the same check, read from its first text (as plan-rules.ts)
+  // Before the first version @kledg/law holds (1996-07-18): the same check, read from its first text (as plan-rules.ts)
   const at = read(asOf)
-  const rule = at.applicable ? at : read(DECLINING_ALLOWED_FIRST_KNOWN_DAY)
+  const first = at.applicable ? null : decliningAllowedFirstKnownDay()
+  const rule = at.applicable || first === null ? at : read(first)
   if (!rule.applicable || !rule.excludedByDuration) return null
   const years = rule.minimumDurationYears
   return `L'amortissement dégressif n'est ouvert qu'aux biens dont la durée normale d'utilisation est d'au moins ${years} ans (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire ou une durée de ${years} ans au moins.`

@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { buildDepreciationPlan, decliningCoefficientWarning, decliningDurationRefusal, legalDecliningCoefficient, planDurationYears, sumPlanCentsForPeriod } from '../depreciation-plan'
+import { buildDepreciationPlan, decliningAllowedFirstKnownDay, decliningCoefficientKnownOn, decliningCoefficientWarning, decliningDurationRefusal, legalDecliningCoefficient, planDurationYears, sumPlanCentsForPeriod } from '../depreciation-plan'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 
@@ -167,5 +167,17 @@ describe('declining method limits (CGI art. 39 A, 1; CGI ann. II art. 22)', () =
     expect(decliningCoefficientWarning(5, null, '2026-01-01')).toBeNull()
     expect(decliningCoefficientWarning(4, 1.75, '2026-01-01')).toMatch(/1,25/)
     expect(decliningCoefficientWarning(10, 1.75, '2026-01-01')).toMatch(/utilisation continue/)
+  })
+})
+
+describe('the days @kledg/law holds the declining method for', () => {
+  it('finds the first version of CGI ann. II art. 22 from decliningDepreciationAllowed, not a copied date', () => {
+    expect(decliningAllowedFirstKnownDay()).toBe('1996-07-18')
+  })
+
+  it('knows the coefficients of CGI art. 39 A, 1 for an asset acquired from 2001 (decliningBalance from 2000-12-31)', () => {
+    expect(decliningCoefficientKnownOn('2000-12-31')).toBe(true)
+    expect(decliningCoefficientKnownOn('2000-12-30')).toBe(false)
+    expect(legalDecliningCoefficient(5, '2003-06-01')).toBe(1.75)
   })
 })

@@ -338,3 +338,19 @@ describe('relevé d’acompte 2571-SD: credits A07 to A16 and the contribution s
     expect(s.totalCents).toBe(100_000 * EUR)
   })
 })
+
+describe('what the vehicle register does not cover, from @kledg/law', () => {
+  it('cites the minoration of CIBS art. L421-111 and the fleet threshold of art. L421-94, 1° bis as the law gives them', async () => {
+    const { vehiclesNotCovered } = await import('../vehicle-taxes')
+    const lines = vehiclesNotCovered('2026-06-30')
+    expect(lines.some((line) => /minoration de 15\s000\s€ du cumul des taxes/.test(line))).toBe(true)
+    expect(lines.some((line) => line.includes('flottes de 100 véhicules et plus'))).toBe(true)
+  })
+
+  it('names no fleet threshold before the tax of art. L421-94, 1° bis (1 March 2025)', async () => {
+    const { vehiclesNotCovered } = await import('../vehicle-taxes')
+    const lines = vehiclesNotCovered('2024-06-30')
+    expect(lines.some((line) => line.includes('grandes flottes'))).toBe(true)
+    expect(lines.some((line) => line.includes('100 véhicules'))).toBe(false)
+  })
+})

@@ -23,6 +23,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 
 import { toast } from 'sonner'
 import { CorporateTaxPage } from '../corporate-tax-page'
+import { previousDeficitsBox } from '../is-law-figures'
 import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import { grantedPermissions } from '@/lib/rbac/granted-permissions'
 
@@ -138,6 +139,15 @@ describe('corporate tax page', () => {
     expect(screen.getByText(/ligne A01/)).toHaveTextContent(/à taux non disponible = 9\s?375,00\s?€/)
     expect(screen.getByText(/ligne A01/)).toHaveTextContent(/Taux du relevé 2027\s?: règle non disponible/)
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/export?fiscalYearId=fy26&format=pdf')
+  })
+
+  it('points the opening deficits to the total box of the last deficits table (@kledg/law deficitTableBoxes)', async () => {
+    view = { ...VIEW, computation: { ...VIEW.computation!, deficits: { ...VIEW.computation!.deficits, known: false } } }
+    renderAs('accountant')
+    expect(await screen.findByText(/tableau 2033-D-SD, case 870/)).toBeInTheDocument()
+    // Régime normal: box YK of the 2058-B-SD; a closing on 31 December files the next millésime, the nearest held otherwise
+    expect(previousDeficitsBox('normal', '2026-01-01')).toEqual({ form: '2058-B-SD', box: 'YK' })
+    expect(previousDeficitsBox('simplified', '2030-07-01')).toEqual({ form: '2033-D-SD', box: '870' })
   })
 
   it('prepares the IS charge and an acompte payment as drafts for a role that writes entries', async () => {

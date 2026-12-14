@@ -40,6 +40,7 @@ import {
   RECORDED_EXEMPTIONS,
   vehicleTaxDeclaration,
   vehicleTaxesOfYear,
+  vehiclesNotCovered,
   type Co2Scale,
   type VehicleExemption,
   type VehicleTaxVatRegime,
@@ -139,20 +140,8 @@ export interface VehicleRegisterView {
   assets: Array<{ id: string; label: string; acquisitionDate: string }>
   /** The company is a sole proprietorship: exempt from both taxes. */
   soleProprietor: boolean
-  notCovered: readonly string[]
+  notCovered: string[]
 }
-
-/** What the register does not compute, shown with it (page, MCP tool). */
-// LAW-MISSING: companyBorneVehicleShare and companyBorneVehicleMinoration (CIBS L421-110, L421-111) need the kilometres reimbursed per natural person and the de minimis state, which the register does not hold; a parameter function for the 15 000 € minoration would let the copy cite it. The fleet tax of L421-94, 1° bis (100 vehicles) is not written in @kledg/law.
-export const VEHICLES_NOT_COVERED: readonly string[] = [
-  'Les véhicules de salariés ou de dirigeants dont la société prend en charge les frais (CIBS, art. L. 421-95, 2°) : pourcentage selon les kilomètres remboursés (art. L. 421-110) et minoration du cumul des taxes (art. L. 421-111).',
-  'Une exonération qui ne vaut que pour une partie de la période d’utilisation : saisissez le véhicule sur deux lignes, une par période.',
-  'Les plafonds des aides de minimis auxquels certaines exonérations sont subordonnées.',
-  'L’exonération des véhicules hybrides de 2022 à 2024 (CIBS, art. L. 421-125 dans sa rédaction antérieure à 2025) : elle n’est pas appliquée, retirez-la vous-même des taxes de ces années.',
-  'Un véhicule immobilisé ou mis en fourrière à la demande des pouvoirs publics (art. L. 421-96) : retirez ces jours de la période d’utilisation.',
-  'La taxe annuelle incitative des flottes de 100 véhicules et plus (art. L. 421-94, 1° bis) et la taxe sur les véhicules lourds de transport de marchandises.',
-  'Le dépôt de la déclaration et le paiement : Kledg calcule, vous déclarez sur impots.gouv.fr.',
-]
 
 const day = (value: Date) => calendarDayOf(value) as string
 /**
@@ -317,7 +306,7 @@ export async function loadVehicleRegister(companyId: string, options: { now?: Da
     years: vehicles.length === 0 ? [] : vehicleTaxYears(vehicles, { years, soleProprietor, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) }),
     assets: assets.map((a) => ({ id: a.id, label: a.label, acquisitionDate: day(a.acquisitionDate) })),
     soleProprietor,
-    notCovered: VEHICLES_NOT_COVERED,
+    notCovered: vehiclesNotCovered(today),
   }
 }
 
