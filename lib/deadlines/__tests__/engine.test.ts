@@ -76,6 +76,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     feesReturnYears: overrides.feesReturnYears,
     loanReturnYears: overrides.loanReturnYears,
     decloyerYears: overrides.decloyerYears,
+    vehicleTaxYears: overrides.vehicleTaxYears,
     vigilance: overrides.vigilance,
   })
 }
@@ -753,6 +754,23 @@ describe('2062, DECLOYER and vigilance of suppliers', () => {
   it('files the DECLOYER of the premises rented on 1 January with the first results return of the year, 15 more days online', () => {
     expect(ofRule(run(), 'decloyer')).toEqual([])
     expect(byId(run({ decloyerYears: { 2026: 'required' } }), 'decloyer:2026')).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: 'DECLOYER' })
+  })
+
+  it('declares the vehicle taxes of a year with the CA3 filed in January, or the CA12 of the year (CIBS art. D. 421-48, A. 421-49)', () => {
+    expect(ofRule(run(), 'taxes-vehicules')).toEqual([])
+    // Normal regime: the annex 3310-A of the return of December 2025, filed in January 2026, on its day (not April)
+    const normal = run({ vehicleTaxYears: [2025] })
+    const vehicles = byId(normal, 'taxes-vehicules:2025')
+    expect(vehicles).toMatchObject({ category: 'tva', form: '3310-A' })
+    expect(vehicles?.date).toBe(byId(normal, 'tva-ca3:2025-12')?.date)
+    expect(vehicles?.date.slice(0, 7)).toBe('2026-01')
+    expect(vehicles?.label).toContain('annexe 3310-A de la déclaration de TVA de décembre 2025')
+    // Simplified regime, calendar exercice: with the CA12 of the year
+    const simplified = run({ company: { ...SAS, vatRegime: 'simplified' }, vehicleTaxYears: [2025] })
+    expect(byId(simplified, 'taxes-vehicules:2025')).toMatchObject({ form: 'CA12', date: byId(simplified, 'tva-ca12:2025')?.date })
+    // No VAT return (franchise): during January, its last day
+    expect(byId(run({ company: { ...SAS, vatRegime: 'franchise' }, vehicleTaxYears: [2025] }), 'taxes-vehicules:2025')).toMatchObject({ legalDate: '2026-01-31' })
+    expect(RULES['taxes-vehicules'].sources.map((s) => s.label)).toContain('CIBS, art. A. 421-49')
   })
 
   it('reminds each document of vigilance due, at its day', () => {
