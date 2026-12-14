@@ -5,7 +5,11 @@
  * legal revaluation (2054 bis-SD), the derogatory depreciation by line and
  * by cause (2055-SD cadre B), the revalued value, the other depreciation and
  * the adjustments of the gains (2059-A-SD), the deferred gains (2059-B-SD)
- * and the special reserves (2059-D-SD).
+ * and the special reserves (2059-D-SD); and the facts the accounts do not
+ * tell where @kledg/law puts an account on a line under a condition: the
+ * asset each movement of the derogatory depreciation relates to (2033-D-SD
+ * cadre I B), the debt 4088 relates to (2057-SD) and the part of 6281 paid
+ * to trade unions and professional bodies (2058-C-SD, ES).
  *
  * Every input is a grid: rows and columns printed on the official form
  * (liasse n° 2050 2026, cerfa n° 15949*08), a cell holding an amount in
@@ -18,7 +22,7 @@
  * when the tables are built (notice n° 2032-NOT-SD, "Les arrondis fiscaux").
  */
 
-import { form2059DReserveRates } from '@kledg/law'
+import { form2059DReserveRates, liasseTableLines, type LiasseLine } from '@kledg/law'
 import { z } from 'zod'
 import { FORM_2054 } from '@/lib/annexe/fixed-asset-forms'
 
@@ -35,6 +39,9 @@ export const LIASSE_GRID_IDS = [
   'contributionGains2059B',
   'specialReserve2059D',
   'priceFluctuation2059D',
+  'derogatory2033D',
+  'relatedTo2057',
+  'conditional2058C',
 ] as const
 export type LiasseGridId = (typeof LIASSE_GRID_IDS)[number]
 
@@ -169,6 +176,46 @@ function heldReserveRates(): string[] {
   return [...rates].sort((a, b) => a - b).map(String)
 }
 
+/**
+ * The lines of a table of the liasse that `pick` keeps, over every millésime
+ * `liasseTableLines` of @kledg/law holds, in the order of the latest one: the
+ * rows of a grid, so the answers of any year fit (a builder shows the lines of
+ * its own millésime).
+ */
+function heldLines(table: Parameters<typeof liasseTableLines>[0]['table'], pick: (l: LiasseLine) => boolean): LiasseLine[] {
+  const byLine = new Map<string, LiasseLine>()
+  for (let millesime = 2100; millesime >= 2000; millesime--) {
+    const law = liasseTableLines({ millesime, table })
+    if (law.available) for (const l of law.lines) if (pick(l) && !byLine.has(l.line)) byLine.set(l.line, l)
+  }
+  return [...byLine.values()]
+}
+
+/**
+ * Cadre I B of the 2033-D-SD: the lines of assets the derogatory depreciation
+ * (145) relates to, a fact the account does not tell (`conditional` lines of
+ * section B, liasseTableLines '2033-D').
+ */
+export const DEROGATORY_2033D_LINES: readonly LiasseLine[] = heldLines('2033-D', (l) => l.section === 'B' && l.role === 'of' && l.conditional)
+
+/**
+ * The 2057-SD lines that share an account by what each subdivision relates
+ * to (PCG art. 821-1, renvoi (c): 4088 on "Fournisseurs" and "Dettes sur
+ * immobilisations"; `byWhatItRelatesTo` of liasseTableLines '2057').
+ */
+export const RELATED_TO_2057_LINES: readonly LiasseLine[] = heldLines('2057', (l) => l.byWhatItRelatesTo.length > 0)
+
+/**
+ * The 2058-C-SD lines that take a part of an account the books do not tell
+ * (`conditional` lines of liasseTableLines '2058-C': ES, the part of 6281 paid
+ * to trade unions and professional bodies).
+ */
+export const CONDITIONAL_2058C_LINES: readonly LiasseLine[] = heldLines('2058-C', (l) => l.conditional)
+
+/** The accounts the lines of a grid share, each a column. */
+const accountColumns = (lines: readonly LiasseLine[], of: (l: LiasseLine) => readonly string[], label: (account: string) => string): GridColumn[] =>
+  [...new Set(lines.flatMap(of))].map((account) => amount(account, label(account)))
+
 export const RESERVE_ROWS: readonly GridRow[] = [
   row('1', "Montant de la réserve spéciale à la clôture de l'exercice précédent (ligne 1)"),
   row('2', "Réserves figurant au bilan des sociétés absorbées au cours de l'exercice (ligne 2)"),
@@ -294,6 +341,30 @@ export const LIASSE_GRIDS: Record<LiasseGridId, LiasseGridDef> = {
       amount('withdrawnWithTax', "Montants prélevés donnant lieu à complément d'impôt"),
       amount('withdrawnWithoutTax', "Montants prélevés ne donnant pas lieu à complément d'impôt"),
     ],
+  },
+  derogatory2033D: {
+    id: 'derogatory2033D',
+    form: '2033-D-SD',
+    title: 'Cadre I B : mouvements de la provision pour amortissements dérogatoires, par immobilisation',
+    help: "Le compte 145 ne dit pas à quelle immobilisation se rapporte l'amortissement dérogatoire : répartissez ses dotations et ses reprises de l'exercice entre les lignes. Les totaux doivent retrouver ceux du compte 145 (cases 770 et 775).",
+    rows: DEROGATORY_2033D_LINES.map((l) => row(l.line, l.label)),
+    columns: [amount('increase', 'Dotations'), amount('decrease', 'Reprises')],
+  },
+  relatedTo2057: {
+    id: 'relatedTo2057',
+    form: '2057-SD',
+    title: 'Cadre B : comptes répartis selon ce à quoi ils se rapportent',
+    help: "Le solde créditeur de ces comptes à la clôture se range sur la ligne de la dette à laquelle il se rapporte (PCG, art. 821-1) : fournisseurs de biens et services, ou fournisseurs d'immobilisations. Indiquez la part de chaque ligne ; leur somme doit retrouver le solde du compte.",
+    rows: RELATED_TO_2057_LINES.map((l) => row(l.line, `${l.label} (case ${l.boxes[0]})`)),
+    columns: accountColumns(RELATED_TO_2057_LINES, (l) => l.byWhatItRelatesTo, (account) => `Part du compte ${account}`),
+  },
+  conditional2058C: {
+    id: 'conditional2058C',
+    form: '2058-C-SD',
+    title: 'Renseignements divers : part des comptes qui relève de la ligne',
+    help: "Le compte peut comprendre d'autres sommes que celles de la ligne (cotisations à d'autres organismes que les organisations syndicales et professionnelles) : indiquez la part de l'exercice qui en relève. Une ligne laissée vide reste à remplir à la main.",
+    rows: CONDITIONAL_2058C_LINES.map((l) => row(l.line, `${l.label} (case ${l.boxes[0]})`)),
+    columns: accountColumns(CONDITIONAL_2058C_LINES, (l) => l.accounts, (account) => `Part du compte ${account}`),
   },
 }
 

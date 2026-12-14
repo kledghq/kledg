@@ -51,7 +51,7 @@ describe('LiasseAnswersSchema', () => {
   })
 
   it('every grid names an official table, and the 2055 lines carry the seven box codes of the form', () => {
-    for (const id of LIASSE_GRID_IDS) expect(LIASSE_TABLES.normal.some((t) => t.number === LIASSE_GRIDS[id].form), id).toBe(true)
+    for (const id of LIASSE_GRID_IDS) expect([...LIASSE_TABLES.normal, ...LIASSE_TABLES.simplified].some((t) => t.number === LIASSE_GRIDS[id].form), id).toBe(true)
     const codes = DEROGATORY_LINES.flatMap((l) => l.boxes)
     expect(new Set(codes).size).toBe(84)
     expect(DEROGATORY_LINES.find((l) => l.id === 'land')!.boxes).toEqual(['Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8'])

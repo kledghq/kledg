@@ -77,9 +77,34 @@ describe('form 2033-D-SD, cadre I A: relevé des provisions', () => {
     expect(cellByBox(buildForm2033D(input(), 2026), '601')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
     const withDerogatory = buildForm2033D(input({ provisions: { ...input().provisions, movements: provisionMovements([...LINES, line('e9', '145000', 0, 40_000)]) } }), 2026)
     expect(cellByBox(withDerogatory, '601')).toMatchObject({ source: 'manual', value: null })
-    // Cadre I B: only the totals come from the books, each line of assets is to fill by hand
+    // Cadre I B: only the totals come from the books, each line of assets is asked in the answers of the liasse
     expect(value(withDerogatory, '770')).toBe(40_000)
     expect(cellByBox(withDerogatory, '720')).toMatchObject({ source: 'manual' })
+    expect(cellByBox(withDerogatory, '720')?.note).toContain('saisies de la liasse')
+  })
+})
+
+describe('form 2033-D-SD, cadre I B: amortissements dérogatoires by asset (liasseTableLines, section B, 145 conditional)', () => {
+  const movements = provisionMovements([...LINES, line('e9', '145000', 0, 40_000), line('e10', '145000', 5_000, 0)])
+  const withDerogatory = (answers: Form2033DInput['answers']) => buildForm2033D(input({ provisions: { ...input().provisions, movements }, answers }), 2026)
+
+  it('is zero on every line without account 145, with the boxes of the law (681/683 to 760/765, total 770/775)', () => {
+    const form = buildForm2033D(input(), 2026)
+    for (const box of ['681', '683', '700', '705', '750', '755', '760', '765', '770', '775']) expect(cellByBox(form, box)).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
+  })
+
+  it('takes the split typed in the answers and checks it against the movements of 145', () => {
+    const form = withDerogatory({ derogatory2033D: { MaterielDeTransport: { increase: 30_000, decrease: 5_000 }, InstallationsTechniques: { increase: 10_000 } } })
+    expect([value(form, '750'), value(form, '755'), value(form, '730'), value(form, '720')]).toEqual([30_000, 5_000, 10_000, 0])
+    expect(cellByBox(form, '750')).toMatchObject({ source: 'answer' })
+    expect([value(form, '770'), value(form, '775')]).toEqual([40_000, 5_000])
+    expect(form.checks.filter((c) => c.id.startsWith('derogatory-')).map((c) => c.ok)).toEqual([true, true])
+  })
+
+  it('flags a split that does not add up to the account', () => {
+    const form = withDerogatory({ derogatory2033D: { MaterielDeTransport: { increase: 30_000 } } })
+    expect(form.checks.find((c) => c.id === 'derogatory-increase')).toMatchObject({ ok: false })
+    expect(form.checks.find((c) => c.id === 'derogatory-increase')?.message).toContain('300,00')
   })
 })
 
