@@ -26,4 +26,13 @@ describe('numbering: the opening entry carries number 1 (LPF art. A47 A-1, VII 3
     expect(openingNumbering({ max: 5, firstFree: false, openingExpected: true, opening: true })).toBe(6)
     expect(openingNumbering({ max: 5, firstFree: false, openingExpected: false, opening: false })).toBe(6)
   })
+  it('takes the number after the highest from @kledg/law nextEntryNumber (« séquence continue », LPF art. A47 A-1)', async () => {
+    const { followingEntryNumber } = await import('../services/generate-next-entry-number.service')
+    const { nextEntryNumber } = await import('@kledg/law')
+    expect(followingEntryNumber(0, '2026-12-14')).toBe(1)
+    expect(followingEntryNumber(41, '2026-12-14')).toBe(42)
+    expect(nextEntryNumber({ asOf: '2026-12-14', numbers: [41] })).toMatchObject({ applicable: true, number: 42, sources: [{ label: 'LPF, art. A47 A-1' }] })
+    // Before the version the library holds: the same rule
+    expect(followingEntryNumber(41, '2010-06-30')).toBe(42)
+  })
 })
