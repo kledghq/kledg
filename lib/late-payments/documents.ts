@@ -18,6 +18,8 @@ export interface ReminderCompany {
   address: string | null
   siren: string | null
   rcsCity: string | null
+  /** "société en liquidation" while the company is in liquidation (C. com. R123-237, 4°, lib/legal-mentions), null otherwise. */
+  liquidation?: string | null
   /** Rate of the conditions of sale, null: the legal one. */
   agreedRateBp: number | null
 }
@@ -89,6 +91,7 @@ export function reminderDocument(invoice: LateInvoice, company: ReminderCompany,
       `${company.legalType ?? 'Société'}${company.capitalCents !== null ? ` au capital de ${eur(company.capitalCents)}` : ''}`,
       ...(company.address ? [company.address] : []),
       ...(company.siren ? [`SIREN ${company.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}${company.rcsCity ? ` RCS ${company.rcsCity}` : ''}`] : []),
+      ...(company.liquidation ? [company.liquidation.charAt(0).toUpperCase() + company.liquidation.slice(1)] : []),
     ],
     title: unpaid ? 'Relance de facture impayée' : 'Pénalités de retard de paiement',
     subtitle: `Établi le ${formatIsoDateFr(today)}`,

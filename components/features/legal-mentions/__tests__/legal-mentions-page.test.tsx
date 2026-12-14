@@ -23,9 +23,10 @@ afterEach(() => {
   fetchMock.mockReset()
 })
 
-const view = (rcsCity: string | null) => ({
-  ...legalMentions({ name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity, seat: { street: '1 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' }, vatNumber: 'FR42930000120', franchise: false }),
+const view = (rcsCity: string | null, liquidationStartedOn: string | null = null) => ({
+  ...legalMentions({ name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity, seat: { street: '1 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' }, vatNumber: 'FR42930000120', franchise: false, liquidationStartedOn, asOf: '2026-12-14' }),
   qontoInvoicing: true,
+  liquidationStartedOn,
 })
 
 function renderAs(role: 'companyAdmin' | 'viewer') {
@@ -44,8 +45,16 @@ describe('LegalMentionsPage', () => {
     expect(screen.getAllByText(/930 000 120 \[RCS et ville du greffe\]/).length).toBeGreaterThan(0)
     expect(screen.getByText(/réglages de facturation de Qonto/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Ville du greffe (RCS)'), { target: { value: 'Paris' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enregistrer' })[0])
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/companies/c1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ rcsCity: 'Paris' }) })))
+  })
+
+  it('shows the liquidation mention (R123-237, 4°) and lets an admin remove the date', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'PATCH' ? Response.json({ id: 'c1' }) : Response.json(view('Paris', '2026-11-02'))))
+    renderAs('companyAdmin')
+    expect((await screen.findAllByText(/société en liquidation/i)).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/companies/c1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ liquidationStartedOn: null }) })))
   })
 
   it('shows complete mentions to a viewer without the form', async () => {
@@ -56,6 +65,7 @@ describe('LegalMentionsPage', () => {
     expect(screen.getByText(/Directeur de la publication/)).toHaveTextContent('[nom du directeur de la publication]')
     expect(screen.queryByText('Mentions incomplètes')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Ville du greffe (RCS)')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/En liquidation depuis le/)).not.toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /Copier/ })).toHaveLength(4)
   })
 })

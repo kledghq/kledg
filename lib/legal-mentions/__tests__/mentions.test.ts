@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { legalMentions, legalMentionsInputOf, type LegalMentionsInput } from '../mentions'
+import { legalMentions, legalMentionsInputOf, liquidationMention, type LegalMentionsInput } from '../mentions'
 
 const NB = ' '
 const SEAT = { street: '12 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' }
@@ -62,7 +62,25 @@ describe('legalMentions', () => {
     const other = { ...SEAT, street: '1 avenue Foch' }
     const input = legalMentionsInputOf({ name: 'Atelier Martin', legalType: 'SASU', shareCapital: { toString: () => '1500.00' }, siren: '930000120', rcsCity: 'Paris', vatNumber: null, headquartersAddress: SEAT, address: other }, true)
     expect(input).toMatchObject({ shareCapitalCents: 150_000, seat: SEAT, franchise: true })
-    expect(legalMentionsInputOf({ ...input, shareCapital: null, headquartersAddress: null, address: other }, false)).toMatchObject({ shareCapitalCents: null, seat: other })
+    expect(legalMentionsInputOf({ ...input, liquidationStartedOn: null, shareCapital: null, headquartersAddress: null, address: other }, false)).toMatchObject({ shareCapitalCents: null, seat: other })
+  })
+})
+
+describe('liquidation (C. com. R123-237, 4°)', () => {
+  it('adds the mention from the day the company is in liquidation, to the line and the documents', () => {
+    const m = legalMentions({ ...SASU, liquidationStartedOn: '2026-11-02' })
+    expect(m.liquidation).toBe('société en liquidation')
+    expect(m.legalInfo).toBe(`SAS au capital de 1${NB}000${NB}€, 930 000 120 RCS Paris, société en liquidation`)
+    expect(m.texts.documents.split('\n')).toContain('Société en liquidation')
+    expect(legalMentions({ ...SASU, liquidationStartedOn: '2027-01-15' }).liquidation).toBeNull()
+    expect(legalMentions(SASU).liquidation).toBeNull()
+  })
+
+  it('reads the day from the company row and gives the mention of another document on its own day', () => {
+    expect(legalMentionsInputOf({ name: 'Atelier Martin', legalType: 'SASU', shareCapital: null, siren: null, rcsCity: null, vatNumber: null, liquidationStartedOn: new Date('2026-11-02T00:00:00Z'), headquartersAddress: SEAT, address: null }, false).liquidationStartedOn).toBe('2026-11-02')
+    expect(liquidationMention(new Date('2026-11-02T00:00:00Z'), '2026-12-14')).toBe('société en liquidation')
+    expect(liquidationMention('2026-11-02', '2026-10-01')).toBeNull()
+    expect(liquidationMention(null, '2026-12-14')).toBeNull()
   })
 })
 
