@@ -29,6 +29,7 @@ import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { centsToDecimal } from '@/lib/utils/money'
 import { trackDeadlines } from './load-declaration-statuses.service'
 import { declarationKindOf, type LockedField, type TrackedDeadline } from './status'
+import { FILING_METHODS, PAYMENT_METHODS } from './electronic-means'
 
 /** "cfe:2026", "is-acompte:2026-12-31:2", "tva-ca3:2026-T3": rule, colon, key. */
 export const DEADLINE_ID_PATTERN = /^[a-z0-9-]+:[0-9A-Za-z:-]+$/
@@ -48,6 +49,8 @@ export const MarkDeclarationBodySchema = z.object({
   attachmentId: z.string().trim().max(100).nullable().optional(),
   attachmentReference: optionalText(200),
   note: optionalText(1000),
+  filingMethod: z.enum(FILING_METHODS, { error: 'Mode de dépôt inconnu' }).nullable().optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS, { error: 'Mode de paiement inconnu' }).nullable().optional(),
 })
 export type MarkDeclarationBody = z.input<typeof MarkDeclarationBodySchema>
 type MarkDeclarationInput = z.output<typeof MarkDeclarationBodySchema>
@@ -109,6 +112,8 @@ export async function markDeclaration(
   }
   if (body.filedOn && kind === 'pay') throw new ValidationError('Cette échéance est un paiement : indiquez la date de paiement.')
   if (body.paidOn && kind === 'file') throw new ValidationError('Cette échéance est une déclaration sans paiement : indiquez la date de dépôt.')
+  if (body.filingMethod && kind === 'pay') throw new ValidationError('Cette échéance est un paiement : indiquez le mode de paiement.')
+  if (body.paymentMethod && kind === 'file') throw new ValidationError('Cette échéance est une déclaration sans paiement : indiquez le mode de dépôt.')
   for (const [field, label] of [['filedOn', 'de dépôt'], ['paidOn', 'de paiement']] as const) {
     if (body[field] && body[field] > today) throw new ValidationError(`La date ${label} ne peut pas être dans le futur.`)
   }
@@ -128,6 +133,8 @@ export async function markDeclaration(
       attachmentId: body.attachmentId !== undefined ? body.attachmentId || null : (existing?.attachmentId ?? null),
       attachmentReference: body.attachmentReference !== undefined ? body.attachmentReference : (existing?.attachmentReference ?? null),
       note: body.note !== undefined ? body.note : (existing?.note ?? null),
+      filingMethod: body.filingMethod !== undefined ? body.filingMethod : (existing?.filingMethod ?? null),
+      paymentMethod: body.paymentMethod !== undefined ? body.paymentMethod : (existing?.paymentMethod ?? null),
     }
     // Marking a date says the deadline is due after all; saying it is not due clears the dates.
     if (body.notDue === true) {
@@ -136,8 +143,13 @@ export async function markDeclaration(
     } else if ((body.filedOn || body.paidOn) && body.notDue === undefined) {
       merged.notDue = false
     }
+    if (body.notDue === true) {
+      merged.filingMethod = null
+      merged.paymentMethod = null
+    }
     if (merged.notDue && (merged.filedOn || merged.paidOn)) throw new ValidationError('Une échéance non due n’a ni dépôt ni paiement.')
-    const empty = !merged.filedOn && !merged.paidOn && !merged.notDue && !merged.note && !merged.attachmentId && !merged.attachmentReference
+    const empty =
+      !merged.filedOn && !merged.paidOn && !merged.notDue && !merged.note && !merged.attachmentId && !merged.attachmentReference && !merged.filingMethod && !merged.paymentMethod
     if (empty) {
       if (existing) await tx.declarationStatus.delete({ where: { id: existing.id } })
       return 'cleared' as const
@@ -150,6 +162,8 @@ export async function markDeclaration(
       attachmentId: merged.attachmentId,
       attachmentReference: merged.attachmentReference,
       note: merged.note,
+      filingMethod: merged.filingMethod,
+      paymentMethod: merged.paymentMethod,
       updatedById: options.userId ?? null,
     }
     await tx.declarationStatus.upsert({

@@ -21,6 +21,8 @@ import type { GeneratedDocument } from '@/lib/approval/documents/model'
 import { buildProcedures, type ProceduresData } from './build-procedures'
 import { proceduresDocument } from './law-missing'
 import { retentionSchedule, type RetentionSchedule } from './retention'
+import { getDeployedVersion } from '@/lib/updates/version'
+import { invoiceStoragePlace } from '@/lib/tax-audit/storage-place'
 
 const MAX_ROWS = 200
 const day = (value: Date) => calendarDayOf(value) as string
@@ -59,6 +61,11 @@ export async function getAccountingProcedures(companyId: string, now?: Date): Pr
     ofCurrent ? prisma.accountingEntry.count({ where: { ...ofCurrent, expenseReport: { isNot: null } } }) : 0,
     ofCurrent ? prisma.accountingEntry.count({ where: ofCurrent }) : 0,
   ])
+  const [sealed, unsealed] = await Promise.all([
+    prisma.invoice.count({ where: { companyId, entryId: { not: null }, contentSha256: { not: null } } }),
+    prisma.invoice.count({ where: { companyId, entryId: { not: null }, contentSha256: null } }),
+  ])
+  const deployed = getDeployedVersion()
   const perJournal = new Map(byJournal.map((r) => [r.journalId, r._count._all]))
   const sealsOf = new Map(seals.map((s) => [s.fiscalYearId, s._count._all]))
   const settings = parseDeadlineSettings(company.deadlineSettings)
@@ -85,6 +92,9 @@ export async function getAccountingProcedures(companyId: string, now?: Date): Pr
     invoiceSeries: counters.map((c) => c.series),
     receipts: { files: receiptFiles, electronicInvoices: eInvoices, drivers: receiptDrivers.map((d) => d.storageDriver) },
     retention,
+    software: { version: deployed.version, commit: deployed.commit },
+    storagePlace: invoiceStoragePlace().message,
+    invoiceSeals: { sealed, unsealed },
   }
   return { required: proceduresDocument({ computerised: true }).required, data, document: buildProcedures(data), retention }
 }

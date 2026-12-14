@@ -54,6 +54,7 @@ export function proceduresTopics(): Array<{ id: string; title: string }> {
     { id: 'periods', title: 'Clôture des périodes et des exercices' },
     { id: 'retention', title: 'Pièces justificatives et conservation' },
     { id: 'restitution', title: 'Restitution des données (FEC)' },
+    { id: 'processing', title: 'Documentation des traitements informatisés' },
   ]
 }
 

@@ -46,6 +46,7 @@ describe('get_legal_mentions', () => {
     const view: LegalMentionsView = {
       ...legalMentions({ name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity: null, seat: null, vatNumber: 'FR42930000120', franchise: false }),
       qontoInvoicing: true,
+      liquidationStartedOn: null,
     }
     vi.mocked(loadLegalMentions).mockResolvedValue(view)
     const result = await tools().get('get_legal_mentions')!({ companyId: 'c1' })

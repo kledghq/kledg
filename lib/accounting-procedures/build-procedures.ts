@@ -22,6 +22,7 @@ import type { Block, GeneratedDocument } from '@/lib/approval/documents/model'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 import { BOI_COMPUTERISED, proceduresTopics, R123_172 } from './law-missing'
 import type { RetentionSchedule } from './retention'
+import { TAX_AUDIT_SOURCES } from '@/lib/tax-audit/law-missing'
 
 export type AutoLockMode = 'off' | 'after_vat_filing' | 'monthly'
 
@@ -39,6 +40,12 @@ export interface ProceduresData {
   invoiceSeries: string[]
   receipts: { files: number; electronicInvoices: number; drivers: string[] }
   retention: RetentionSchedule
+  /** The version of Kledg that wrote the document (lib/updates/version.ts), for the documentation of LPF L13, IV. */
+  software?: { version: string; commit: string | null }
+  /** Where the instance stores the invoices (LPF L102 C, lib/tax-audit/storage-place.ts), in French. */
+  storagePlace?: string
+  /** Posted invoices sealed and not (LPF L102 B bis, lib/invoices/integrity.ts). */
+  invoiceSeals?: { sealed: number; unsealed: number }
 }
 
 const roleName = (role: string) => {
@@ -170,6 +177,10 @@ export function buildProcedures(data: ProceduresData): GeneratedDocument {
         r.tax ? `Jusqu'au ${frDay(r.tax.electronicFormUntil)}` : 'Non disponible',
       ]),
     },
+    ...(data.storagePlace ? [p(`Lieu de stockage (LPF, art. L102 C) : ${data.storagePlace}`)] : []),
+    p(
+      `À sa comptabilisation, chaque facture reçoit une empreinte SHA-256 de son contenu (numéro, dates, parties, références, adresses, lignes, TVA, totaux), que Kledg recalcule pour vérifier qu'elle n'a pas changé (LPF, art. L102 B bis)${data.invoiceSeals ? ` : ${plural(data.invoiceSeals.sealed, 'facture scellée', 'factures scellées')}${data.invoiceSeals.unsealed > 0 ? `, ${plural(data.invoiceSeals.unsealed, 'facture comptabilisée avant le scellement', 'factures comptabilisées avant le scellement')}` : ''}` : ''}. Les factures électroniques reçues gardent l'empreinte de leur fichier, vérifiée à chaque lecture ; le journal d'audit garde la trace de chaque comptabilisation et de son annulation.`,
+    ),
     p(`Sources : ${data.retention.sources.map((s) => s.label).join(' ; ')}. Ce document se conserve aussi longtemps que les documents comptables auxquels il se rapporte (${R123_172.label}).`),
   )
 
@@ -180,7 +191,21 @@ export function buildProcedures(data: ProceduresData): GeneratedDocument {
     ),
   )
 
-  blocks.push({ kind: 'note', text: `Établi par Kledg le ${frDay(data.generatedOn)}. Sources : ${R123_172.label} ; ${BOI_COMPUTERISED.label}.` })
+  // LPF L13, IV: the documentation of the analysis, the programming and the execution of the processing
+  section('processing')
+  blocks.push(
+    p(
+      "Analyse. Les données sont les sociétés, les exercices, le plan de comptes, les journaux, les écritures et leurs lignes (compte, débit, crédit, libellé, pièce), les opérations bancaires, les factures et les pièces justificatives. Les états, la liasse et le FEC se calculent à partir des seules écritures validées ; aucun total n'est saisi.",
+    ),
+    p(
+      `Programmation. Kledg est un logiciel libre (licence AGPL) dont le code source est public, avec l'historique de chaque modification${data.software ? ` ; ce document a été établi par la version ${data.software.version}${data.software.commit ? ` (révision ${data.software.commit.slice(0, 12)})` : ''}` : ''}. Les règles comptables et fiscales viennent de la bibliothèque @kledg/law, qui cite l'article de chaque règle ; chaque règle est couverte par des tests automatisés.`,
+    ),
+    p(
+      "Exécution. Une écriture est créée en brouillon par un seul chemin (saisie, rapprochement, facture, note de frais, import, écritures préparées par Kledg), contrôlée (équilibre, comptes de l'exercice, date dans une période ouverte), puis validée : elle reçoit alors son numéro définitif dans la séquence continue de l'exercice, sous verrou, et son empreinte SHA-256 ; la base de données refuse ensuite toute modification. Les clôtures de période et d'exercice scellent les écritures validées. Le FEC est produit à la demande depuis les écritures validées (zones et ordre de l'article A47 A-1 du LPF), contrôlé à l'export (zones, formats, équilibre, continuité de la numérotation, empreintes) et peut être remis à tout moment, en particulier dans les quinze jours d'un examen de comptabilité.",
+    ),
+  )
+
+  blocks.push({ kind: 'note', text: `Établi par Kledg le ${frDay(data.generatedOn)}. Sources : ${R123_172.label} ; ${BOI_COMPUTERISED.label} ; ${TAX_AUDIT_SOURCES.LPF_L13_IV.label} ; ${TAX_AUDIT_SOURCES.LPF_L102_B_BIS.label}.` })
 
   return {
     header: [data.company.name, ...(data.company.siren ? [`SIREN ${data.company.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}`] : [])],

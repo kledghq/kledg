@@ -24,6 +24,7 @@ import type { DeadlinesView } from '@/lib/deadlines/load-deadlines.service'
 import { periodKeyOfDeadline } from '@/lib/vat-returns/period-keys'
 import { corporateTaxPageOf } from '@/lib/corporate-tax/deadline-links'
 import { DECLARATION_STATUS_CODES, type DeclarationStatusCode, type TrackedDeadline } from '@/lib/declarations/status'
+import { electronicMeansOf } from '@/lib/declarations/electronic-means'
 import { DeadlineStatusBadge } from './deadline-status-badge'
 import { MarkDeclarationDialog } from './mark-declaration-dialog'
 
@@ -86,6 +87,9 @@ function RuleSource({ rule, deadline }: { rule: DeadlineRule | undefined; deadli
   )
 }
 
+const FILING_SHORT = { online: 'en ligne', edi: 'par EDI', other: 'hors ligne' } as const
+const PAYMENT_SHORT = { online: 'par télérèglement', debit: 'par prélèvement', other: 'hors télérèglement' } as const
+
 /** What the tracker recorded, in a line: "Déposée le 04/05/2026, payée le 05/05/2026, 1 234,00 €". */
 function recordedLine(deadline: TrackedDeadline): string | null {
   const s = deadline.status
@@ -95,7 +99,11 @@ function recordedLine(deadline: TrackedDeadline): string | null {
     s.amountCents !== null && s.amountCents > 0 ? formatAmountFr(s.amountCents) : null,
     s.record?.attachmentName ? `pièce ${s.record.attachmentName}` : null,
     s.record?.attachmentReference ? `réf. ${s.record.attachmentReference}` : null,
+    s.record?.filingMethod ? `dépôt ${FILING_SHORT[s.record.filingMethod]}` : null,
+    s.record?.paymentMethod ? `paiement ${PAYMENT_SHORT[s.record.paymentMethod]}` : null,
   ].filter(Boolean)
+  const surcharge = electronicMeansOf(deadline, s.record).surcharge
+  if (surcharge) parts.push(`majoration de ${formatAmountFr(surcharge.surchargeCents)} (CGI, art. 1738)`)
   if (parts.length === 0) return null
   const text = parts.join(', ')
   return text.charAt(0).toUpperCase() + text.slice(1)

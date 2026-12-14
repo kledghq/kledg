@@ -35,7 +35,15 @@ publication, nom, adresse et téléphone de l'hébergeur. Kledg remplit ce
 qu'il tient ; le directeur de la publication et l'hébergeur restent entre
 crochets, à compléter.
 
-Hors du cas simple, et donc non traités : l'état de liquidation (4°), la
+La société en liquidation (R123-237, 4°) le dit sur ses papiers à partir
+du jour enregistré dans `Company.liquidationStartedOn` (carte « Liquidation »
+de la page, administrateur seulement, `PATCH /api/companies/[id]`) :
+« société en liquidation » s'ajoute à `legalInfo`, aux textes à copier et
+donc aux factures, avoirs et relances (`inLiquidation` de
+`businessPapersMentions`, `liquidationMention`). Le libellé exact reste
+dans `lib/legal-mentions/law-missing.ts`.
+
+Hors du cas simple, et donc non traités : la
 société étrangère (5°), la location-gérance (6°), le contrat d'appui (7°),
 l'EIRL et l'entrepreneur individuel (8°, 9°).
 

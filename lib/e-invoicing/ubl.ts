@@ -50,7 +50,10 @@ export function writeUbl(doc: OutboundInvoice): string {
     el('cbc:DocumentCurrencyCode', currency) +
     // BT-8: 3 (issue date) for a seller that opted for debits (UNTDID 2005)
     (doc.debitsOption ? el('cac:InvoicePeriod', el('cbc:DescriptionCode', '3')) : '') +
-    (doc.precedingInvoice ? el('cac:BillingReference', el('cac:InvoiceDocumentReference', txt('cbc:ID', doc.precedingInvoice.number) + el('cbc:IssueDate', doc.precedingInvoice.issueDate))) : '')
+    // BT-13, then BT-25, then BT-16 (UBL order: OrderReference, BillingReference, DespatchDocumentReference)
+    (doc.purchaseOrderReference ? el('cac:OrderReference', txt('cbc:ID', doc.purchaseOrderReference)) : '') +
+    (doc.precedingInvoice ? el('cac:BillingReference', el('cac:InvoiceDocumentReference', txt('cbc:ID', doc.precedingInvoice.number) + el('cbc:IssueDate', doc.precedingInvoice.issueDate))) : '') +
+    (doc.deliveryNoteReference ? el('cac:DespatchDocumentReference', txt('cbc:ID', doc.deliveryNoteReference)) : '')
   const delivery =
     doc.deliveryDate || doc.deliveryAddress
       ? el('cac:Delivery', (doc.deliveryDate ? el('cbc:ActualDeliveryDate', doc.deliveryDate) : '') + (doc.deliveryAddress ? el('cac:DeliveryLocation', address('cac:Address', doc.deliveryAddress)) : ''))

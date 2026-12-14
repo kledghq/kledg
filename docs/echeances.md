@@ -63,7 +63,8 @@ crédit de TVA) n'a rien à payer.
 « Enregistrer » (droit `entries:create`) : `filedOn`, `paidOn` (selon ce que
 l'échéance demande), `amountCents`, `notDue`, pièce (`attachmentId`, une pièce
 jointe existante de la société, ou `attachmentReference`, texte libre ; aucun
-fichier stocké) et `note`. « Retirer l'enregistrement » supprime la ligne.
+fichier stocké), `note`, et la façon de déposer (`filingMethod` : `online`,
+`edi`, `other`) ou de payer (`paymentMethod` : `online`, `debit`, `other`). « Retirer l'enregistrement » supprime la ligne.
 
 Règles (`lib/declarations/mark-declaration.service.ts`) :
 
@@ -79,6 +80,18 @@ Règles (`lib/declarations/mark-declaration.service.ts`) :
   l'autre (verrou par société et échéance) ;
 - chaque changement est inscrit au journal d'audit (`MARK_DECLARATION`,
   `CLEAR_DECLARATION`).
+
+### Dépôt en ligne et télérèglement
+
+Une société à l'IS dépose ses déclarations professionnelles en ligne (CGI
+art. 1649 quater B quater) et paie l'IS, la TVA, la CFE et la CVAE par
+télérèglement ou prélèvement (CGI art. 1681 septies, 1695 quater).
+`electronicMeansOf` (`lib/declarations/electronic-means.ts`) dit pour chaque
+échéance ce qui est attendu ; un dépôt ou un paiement enregistré « autre »
+affiche la majoration de 0,2 % des droits, 60 € au moins (CGI art. 1738, 1 ;
+`electronicFilingSurcharge` de `@kledg/law`). Les échéances déposées au
+greffe ne sont pas concernées. Les listes d'échéances concernées sont
+gardées dans `lib/declarations/law-missing.ts` en attendant `@kledg/law`.
 
 ### Jamais deux fois la même information
 
@@ -155,7 +168,8 @@ vide. Table d'une société : les quatre politiques `kledg_rls_*` sur
 - `lib/local-taxes/__tests__/local-taxes.test.ts` : échéances de CFE et de
   CVAE, arrêt de la CVAE en 2030.
 - `lib/declarations/__tests__/status.test.ts` : statuts, délai de
-  télédéclaration, dépôt et paiement, faits des autres modules.
+  télédéclaration, dépôt et paiement, faits des autres modules ;
+  `electronic-means.test.ts` : dépôt en ligne, télérèglement, majoration.
 - `lib/declarations/__tests__/declarations.db.test.ts` (PostgreSQL, aussi
   avec `KLEDG_RLS=enforce`) : statuts depuis la TVA, l'IS, l'approbation et
   l'avis de CFE, enregistrements par rôle, refus des champs verrouillés,

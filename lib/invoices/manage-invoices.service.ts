@@ -101,6 +101,30 @@ const DeliveryAddressSchema = z.object({
   country: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Pays en code ISO à deux lettres').transform((v) => v.toUpperCase()).default('FR'),
 })
 
+/** Billing address of the customer when it differs from its address (C. com. art. L441-9, I): a sale only. */
+const BillingAddressSchema = z.object({
+  street: z.string({ error: 'Adresse de facturation invalide' }).trim().min(1, 'Indiquez la rue de l’adresse de facturation').max(200),
+  street2: z.string().trim().max(200).nullish().transform((v) => v || null),
+  postalCode: z.string({ error: 'Code postal invalide' }).trim().min(1, 'Indiquez le code postal de l’adresse de facturation').max(20),
+  city: z.string({ error: 'Ville invalide' }).trim().min(1, 'Indiquez la ville de l’adresse de facturation').max(100),
+  country: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Pays en code ISO à deux lettres').transform((v) => v.toUpperCase()).default('FR'),
+})
+
+/** The column of the billing address: refused on a purchase; undefined leaves it unchanged. */
+function billingAddressData(direction: InvoiceDirection, address: z.infer<typeof BillingAddressSchema> | null | undefined) {
+  if (address === undefined) return {}
+  if (address && direction !== 'SALE') throw new ValidationError('Seule une facture de vente porte l’adresse de facturation du client.')
+  return { billingAddress: address ?? Prisma.DbNull }
+}
+
+/** References tying the invoice to its order and its delivery (C. com. L441-9, I; CGI 289, VII, 1°): undefined leaves them unchanged. */
+function referencesData(input: { purchaseOrderReference?: string | null; deliveryNoteReference?: string | null }) {
+  return {
+    ...(input.purchaseOrderReference === undefined ? {} : { purchaseOrderReference: input.purchaseOrderReference }),
+    ...(input.deliveryNoteReference === undefined ? {} : { deliveryNoteReference: input.deliveryNoteReference }),
+  }
+}
+
 /** The column of the delivery address: refused on a purchase; undefined leaves it unchanged. */
 function deliveryAddressData(direction: InvoiceDirection, address: z.infer<typeof DeliveryAddressSchema> | null | undefined) {
   if (address === undefined) return {}
@@ -118,6 +142,12 @@ const invoiceFields = {
   deliveryDate: calendarDay('Date de livraison invalide').nullish(),
   /** Where the goods are delivered when it is not the customer's address (a sale); null: the customer's; absent: unchanged. */
   deliveryAddress: DeliveryAddressSchema.nullish(),
+  /** The customer's billing address when it differs from its address (a sale, C. com. L441-9, I); null: the customer's; absent: unchanged. */
+  billingAddress: BillingAddressSchema.nullish(),
+  /** Number of the buyer's purchase order, when it issued one (C. com. L441-9, I); null: none; absent: unchanged. */
+  purchaseOrderReference: optionalText(100),
+  /** Reference of the delivery note or of the record of the service the invoice bills (CGI 289, VII, 1°); null: none; absent: unchanged. */
+  deliveryNoteReference: optionalText(100),
   /** 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte). */
   typeCode: z.enum(['380', '381', '386']).default('380'),
   /** A credit note (381): the invoice it corrects, of the same company and direction; null: none; absent: unchanged. */
@@ -458,6 +488,11 @@ const DETAIL_SELECT = {
   ...SUMMARY_SELECT,
   deliveryDate: true,
   deliveryAddress: true,
+  billingAddress: true,
+  purchaseOrderReference: true,
+  deliveryNoteReference: true,
+  contentSha256: true,
+  sealedAt: true,
   vatDueEntry: { select: { id: true, entryNumber: true, status: true, date: true } },
   vatCountry: true,
   reverseCharge: true,
@@ -515,6 +550,13 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     deliveryDate: calendarDayOf(row.deliveryDate),
     /** Where the goods are delivered when it is not the customer's address (CGI ann. II art. 242 nonies A, I, 7° bis); null: the customer's. */
     deliveryAddress: (row.deliveryAddress ?? null) as { street: string; street2: string | null; postalCode: string; city: string; country: string } | null,
+    /** The customer's billing address when it differs from its address (C. com. L441-9, I); null: the customer's. */
+    billingAddress: (row.billingAddress ?? null) as { street: string; street2: string | null; postalCode: string; city: string; country: string } | null,
+    /** The buyer's purchase order and the delivery note the invoice bills (C. com. L441-9, I; CGI 289, VII, 1°). */
+    purchaseOrderReference: row.purchaseOrderReference,
+    deliveryNoteReference: row.deliveryNoteReference,
+    /** The integrity seal of the invoice as posted (LPF L102 B bis, lib/invoices/integrity.ts). */
+    seal: row.contentSha256 && row.sealedAt ? { sha256: row.contentSha256, sealedAt: row.sealedAt.toISOString() } : null,
     /** A sale whose delivery date differs from its date: the mention the invoice carries (CGI ann. II art. 242 nonies A, I, 10°). */
     deliveryMention: sale ? deliveryMention({ typeCode: row.typeCode, issueDay: day, deliveryDay: calendarDayOf(row.deliveryDate) }) : null,
     /** A deposit invoice (type 386): how it is booked and what is left to do on the final invoice. */
@@ -832,6 +874,8 @@ export async function createInvoice(
         ...(await creditedInvoiceData(tx, companyId, { direction: input.direction, typeCode: input.typeCode }, input.creditedInvoiceId)),
         ...reverseChargeData(input.direction, input),
         ...deliveryAddressData(input.direction, input.deliveryAddress),
+        ...billingAddressData(input.direction, input.billingAddress),
+        ...referencesData(input),
         ...partiesOf(input.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },
@@ -945,6 +989,8 @@ export async function updateInvoice(companyId: string, id: string, input: Update
         ...(input.deliveryDate === undefined ? {} : { deliveryDate: input.deliveryDate ? dayToDate(deliveryDay(input.issueDate, input.deliveryDate) as string) : null }),
         ...(input.reverseCharge === undefined ? await keptReverseCharge(tx, id, input.typeCode) : reverseChargeData(current.direction, input)),
         ...deliveryAddressData(current.direction, input.deliveryAddress),
+        ...billingAddressData(current.direction, input.billingAddress),
+        ...referencesData(input),
         ...partiesOf(current.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },

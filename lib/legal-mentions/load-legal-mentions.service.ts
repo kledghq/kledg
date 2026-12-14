@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
+import { calendarDayOf } from '@/lib/utils/date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { legalMentions, legalMentionsInputOf, type LegalMentions } from './mentions'
 
@@ -23,6 +24,7 @@ export const LEGAL_MENTIONS_COMPANY_SELECT = {
   shareCapital: true,
   siren: true,
   rcsCity: true,
+  liquidationStartedOn: true,
   vatNumber: true,
   phone: true,
   vatRegime: true,
@@ -33,6 +35,8 @@ export const LEGAL_MENTIONS_COMPANY_SELECT = {
 export interface LegalMentionsView extends LegalMentions {
   /** Kledg issues the sales invoices through Qonto: Qonto prints the identity from its own settings. */
   qontoInvoicing: boolean
+  /** The day the company entered liquidation (C. com. R123-237, 4°), as recorded on the company; null when it is not in liquidation. */
+  liquidationStartedOn: string | null
 }
 
 /** The mentions on `now`'s day in France (the VAT regime of that day decides whether invoices carry a VAT number). */
@@ -45,5 +49,9 @@ export async function loadLegalMentions(companyId: string, options: { now?: Date
     vatRegimeOn(companyId, day, { db, fallback: company.vatRegime }),
     db.invoice.findFirst({ where: { companyId, direction: 'SALE', origin: 'QONTO' }, select: { id: true } }),
   ])
-  return { ...legalMentions(legalMentionsInputOf(company, regime.franchise)), qontoInvoicing: qontoInvoice !== null }
+  return {
+    ...legalMentions({ ...legalMentionsInputOf(company, regime.franchise), asOf: day }),
+    qontoInvoicing: qontoInvoice !== null,
+    liquidationStartedOn: company.liquidationStartedOn ? (calendarDayOf(company.liquidationStartedOn) as string) : null,
+  }
 }

@@ -8,6 +8,7 @@ import { CircleAlert, Copy, Info } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DateInput } from '@/components/ui/date-input'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, Field, PageHeader } from '@/components/shared'
@@ -79,6 +80,44 @@ function RcsCityForm({ companyId, current, onDone }: { companyId: string; curren
   )
 }
 
+function LiquidationForm({ companyId, current, onDone }: { companyId: string; current: string | null; onDone: () => void }) {
+  const [startedOn, setStartedOn] = React.useState(current ?? '')
+  const [saving, setSaving] = React.useState(false)
+  const save = async (value: string | null) => {
+    setSaving(true)
+    try {
+      await sendJson(`/api/companies/${encodeURIComponent(companyId)}`, 'PATCH', { liquidationStartedOn: value }, SAVE_ERROR)
+      toast.success(value ? 'Mise en liquidation enregistrée' : 'Mise en liquidation retirée')
+      onDone()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save(startedOn || null)
+      }}
+    >
+      <Field label="En liquidation depuis le" htmlFor="liquidation-started-on" optional hint="Date de la décision de dissolution ou du jugement d’ouverture de la liquidation. Laissez vide pour une société en activité.">
+        <DateInput id="liquidation-started-on" value={startedOn} onValueChange={setStartedOn} className="w-48" />
+      </Field>
+      <Button type="submit" loading={saving}>
+        Enregistrer
+      </Button>
+      {current ? (
+        <Button type="button" variant="ghost" disabled={saving} onClick={() => void save(null)}>
+          Retirer
+        </Button>
+      ) : null}
+    </form>
+  )
+}
+
 /**
  * Mentions légales (docs/mentions-legales.md): the identity of the company
  * as its documents and its website state it (C. com. R123-237, R123-238),
@@ -136,6 +175,20 @@ export function LegalMentionsPage({ companyId }: { companyId: string }) {
               </CardHeader>
               <CardContent>
                 <RcsCityForm companyId={companyId} current={view.registry ? view.registry.replace(/^RCS /, '') : null} onDone={reload} />
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {canUpdate ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Liquidation</CardTitle>
+                <CardDescription>
+                  Une société en liquidation l’indique sur ses factures et ses documents («&nbsp;société en liquidation&nbsp;», C. com. art. R123-237, 4°). Kledg l’ajoute aux mentions à partir de la date indiquée.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <LiquidationForm companyId={companyId} current={view.liquidationStartedOn} onDone={reload} />
               </CardContent>
             </Card>
           ) : null}

@@ -15,6 +15,7 @@ import { renderMarkdown } from '@/lib/approval/documents/markdown'
 import { writeAuditLog } from '@/lib/audit'
 import { toCents } from '@/lib/utils/money'
 import { addressLine } from '@/lib/company-changes/rules'
+import { liquidationMention } from '@/lib/legal-mentions/mentions'
 import { reminderDocument } from './documents'
 import { loadLatePayments } from './load-late-payments.service'
 
@@ -28,12 +29,12 @@ export async function exportLatePaymentReminder(companyId: string, invoiceId: st
   }
   const company = await prisma.company.findUnique({
     where: { id: companyId },
-    select: { name: true, legalType: true, siren: true, rcsCity: true, shareCapital: true, headquartersAddress: { select: { street: true, street2: true, postalCode: true, city: true, country: true } } },
+    select: { name: true, legalType: true, siren: true, rcsCity: true, shareCapital: true, liquidationStartedOn: true, headquartersAddress: { select: { street: true, street2: true, postalCode: true, city: true, country: true } } },
   })
   if (!company) throw new NotFoundError('Société non trouvée')
   const doc = reminderDocument(
     invoice,
-    { name: company.name, legalType: company.legalType ?? null, capitalCents: toCents(company.shareCapital), address: addressLine(company.headquartersAddress), siren: company.siren, rcsCity: company.rcsCity, agreedRateBp: view.agreedRateBp },
+    { name: company.name, legalType: company.legalType ?? null, capitalCents: toCents(company.shareCapital), address: addressLine(company.headquartersAddress), siren: company.siren, rcsCity: company.rcsCity, liquidation: liquidationMention(company.liquidationStartedOn, view.asOf), agreedRateBp: view.agreedRateBp },
     view.asOf,
   )
   await writeAuditLog('info', `Late payment reminder exported (${invoiceId})`, { action: 'EXPORT_LATE_PAYMENT_REMINDER', companyId, metadata: { invoiceId, format } })

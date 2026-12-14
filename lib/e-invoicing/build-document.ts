@@ -48,6 +48,12 @@ export interface InvoiceRecord {
   buyer: OutboundParty
   deliveryAddress: OutboundAddress | null
   precedingInvoice: { number: string; issueDate: string } | null
+  /** The buyer's purchase-order number, when it issued one (C. com. L441-9, I). */
+  purchaseOrderReference?: string | null
+  /** The delivery note or record of the service performed (CGI 289, VII, 1°). */
+  deliveryNoteReference?: string | null
+  /** The buyer's billing address when it differs from its address (C. com. L441-9, I). */
+  billingAddress?: OutboundAddress | null
   lines: InvoiceRecordLine[]
   breakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
   /** The company opted to pay the VAT of its services on debits (Company.servicesVatOnDebits). */
@@ -79,6 +85,12 @@ function categoryOf(line: InvoiceRecordLine, record: InvoiceRecord): { category:
     return { category: 'O', reason: zeroRateMention('O') }
   }
   return { category: 'E', reason: null }
+}
+
+/** "Adresse de facturation : 3 rue X, 75001 Paris" (C. com. L441-9, I). */
+export function billingAddressNote(a: OutboundAddress): string {
+  const street = [a.street, a.street2].filter((s) => s && s.trim()).join(', ')
+  return `Adresse de facturation : ${street}, ${a.postalCode} ${a.city}${a.country && a.country !== 'FR' ? `, ${a.country}` : ''}`
 }
 
 export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
@@ -117,6 +129,9 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
     notes.push({ subject: 'AAB', text: NO_DISCOUNT_MENTION })
   }
 
+  // C. com. L441-9, I: the billing address when it differs; EN 16931 has no business term for it
+  if (record.billingAddress) notes.push({ subject: 'REG', text: billingAddressNote(record.billingAddress) })
+
   const taxBasisCents = vat.reduce((s, v) => s + v.baseCents, 0)
   const taxCents = vat.reduce((s, v) => s + v.vatCents, 0)
   const grandTotalCents = taxBasisCents + taxCents
@@ -135,6 +150,9 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
     buyer: record.buyer,
     deliveryAddress: record.deliveryAddress,
     precedingInvoice: record.precedingInvoice,
+    purchaseOrderReference: record.purchaseOrderReference ?? null,
+    deliveryNoteReference: record.deliveryNoteReference ?? null,
+    billingAddress: record.billingAddress ?? null,
     debitsOption: record.debitsOption && record.lines.some((l) => l.nature === 'SERVICES'),
     notes,
     paymentTerms: null,

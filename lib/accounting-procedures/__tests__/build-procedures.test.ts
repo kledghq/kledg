@@ -101,6 +101,16 @@ describe('description of the accounting procedures (C. com. R123-172)', () => {
     expect(doc.header).toContain('SIREN 930 000 120')
   })
 
+  it('documents the analysis, the programming and the execution of the processing (LPF L13, IV), the storage place and the seals of the invoices', () => {
+    const md = text(data({ software: { version: '0.13.0', commit: 'abcdef1234567890' }, storagePlace: 'Les factures sont stockées en France.', invoiceSeals: { sealed: 40, unsealed: 2 } }))
+    expect(md).toContain('Documentation des traitements informatisés')
+    expect(md).toContain('version 0.13.0 (révision abcdef123456)')
+    expect(md).toContain('Lieu de stockage (LPF, art. L102 C) : Les factures sont stockées en France.')
+    expect(md).toMatch(/40 factures scellées, 2 factures comptabilisées avant le scellement/)
+    expect(md).toContain('LPF, art. L13, IV')
+    expect(md).toContain('LPF, art. L102 B bis')
+  })
+
   it('writes the organisation, journals, sources and settings of the company', () => {
     const md = text(data())
     expect(md).toContain('Camille Martin')

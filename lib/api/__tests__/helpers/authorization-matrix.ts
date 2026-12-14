@@ -777,6 +777,10 @@ export const ROUTE_MODULES = {
   annexeExport: () => import('@/app/api/annexe/export/route'),
   accountingProcedures: () => import('@/app/api/accounting-procedures/route'),
   accountingProceduresExport: () => import('@/app/api/accounting-procedures/export/route'),
+  taxAudit: () => import('@/app/api/tax-audit/route'),
+  taxAuditPack: () => import('@/app/api/tax-audit/pack/route'),
+  taxAuditSeal: () => import('@/app/api/tax-audit/seal-invoices/route'),
+  companyChecks: () => import('@/app/api/company-checks/route'),
   fixedAssetMovements: () => import('@/app/api/reports/fixed-asset-movements/route'),
   fixedAssetMovementsExport: () => import('@/app/api/reports/fixed-asset-movements/export/route'),
   liasse: () => import('@/app/api/reports/liasse/route'),
@@ -1183,6 +1187,8 @@ export const WRITES: Call[] = [
   { label: 'export annexe', route: 'annexeExport', method: 'GET', path: () => `/api/annexe/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=md` },
   { label: 'accounting procedures', route: 'accountingProcedures', method: 'GET', path: () => `/api/accounting-procedures?companyId=${A()}` },
   { label: 'export accounting procedures', route: 'accountingProceduresExport', method: 'GET', path: () => `/api/accounting-procedures/export?companyId=${A()}&format=md` },
+  { label: 'tax audit pack', route: 'taxAuditPack', method: 'GET', path: () => `/api/tax-audit/pack?companyId=${A()}&fiscalYearId=${ids.aFy}` },
+  { label: 'seal posted invoices', route: 'taxAuditSeal', method: 'POST', path: () => '/api/tax-audit/seal-invoices', body: () => ({ companyId: A() }) },
   { label: 'export fixed asset forms', route: 'fixedAssetMovementsExport', method: 'GET', path: () => `/api/reports/fixed-asset-movements/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=csv` },
   { label: 'export liasse fiscale', route: 'liasseExport', method: 'GET', path: () => `/api/reports/liasse/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=csv` },
   { label: 'save liasse answers', route: 'liasseAnswers', method: 'PUT', path: () => '/api/reports/liasse/answers', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, answers: { origin2054: { land: { origin: 100 } } } }) },
@@ -1248,6 +1254,8 @@ export const WRITES: Call[] = [
 /** Reads of company A (viewer: allowed, non-member: 404, anonymous: 401). */
 export const READS: Call[] = [
   { label: 'list entries', route: 'entries', method: 'GET', path: () => `/api/entries?companyId=${A()}` },
+  { label: 'tax audit', route: 'taxAudit', method: 'GET', path: () => `/api/tax-audit?companyId=${A()}` },
+  { label: 'company checks', route: 'companyChecks', method: 'GET', path: () => `/api/company-checks?companyId=${A()}` },
   { label: 'onboarding checklist', route: 'onboarding', method: 'GET', path: () => `/api/companies/${A()}/onboarding`, params: p({ id: A }) },
   { label: 'opening balances target', route: 'openingBalances', method: 'GET', path: () => `/api/companies/${A()}/opening-balances`, params: p({ id: A }) },
   { label: 'get entry', route: 'entry', method: 'GET', path: () => `/api/entries/${ids.aEntry}`, params: p({ id: () => ids.aEntry }) },

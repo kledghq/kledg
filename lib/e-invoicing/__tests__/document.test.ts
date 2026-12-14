@@ -33,7 +33,7 @@ function record(overrides: Partial<InvoiceRecord> = {}): InvoiceRecord {
     ],
     debitsOption: false,
     prepaidCents: 0,
-    mentions: { exemptions: {}, franchise: null, customerSelfAssesses: false, recoveryIndemnity: 'Indemnité forfaitaire pour frais de recouvrement : 40 €.', debitsOption: null },
+    mentions: { exemptions: {}, franchise: null, customerSelfAssesses: false, recoveryIndemnity: 'Indemnité forfaitaire pour frais de recouvrement : 40 €.', debitsOption: null },
     ...overrides,
   }
 }
@@ -183,3 +183,31 @@ describe('Factur-X', () => {
     }
   })
 })
+
+describe('order, delivery and billing address of the invoice (C. com. L441-9, I; CGI ann. II 242 nonies A)', () => {
+  const linked = () =>
+    buildOutboundInvoice(
+      record({ purchaseOrderReference: 'BC-42', deliveryNoteReference: 'BL-7', billingAddress: { street: '3 rue du Siège', street2: null, postalCode: '69002', city: 'Lyon', country: 'FR' } }),
+    )
+
+  it('carries the purchase order (BT-13), the delivery note (BT-16) and the billing address as a REG note', () => {
+    const doc = linked()
+    expect(doc).toMatchObject({ purchaseOrderReference: 'BC-42', deliveryNoteReference: 'BL-7' })
+    expect(doc.notes).toContainEqual({ subject: 'REG', text: expect.stringMatching(/^Adresse de facturation\s: 3 rue du Siège, 69002 Lyon$/) })
+    const cii = writeCii(doc)
+    expect(cii).toMatch(/<\/ram:BuyerTradeParty><ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>BC-42<\/ram:IssuerAssignedID><\/ram:BuyerOrderReferencedDocument>/)
+    expect(cii).toMatch(/<ram:DespatchAdviceReferencedDocument><ram:IssuerAssignedID>BL-7<\/ram:IssuerAssignedID><\/ram:DespatchAdviceReferencedDocument>/)
+    const ubl = writeUbl(doc)
+    expect(ubl.indexOf('<cac:OrderReference>')).toBeLessThan(ubl.indexOf('<cac:DespatchDocumentReference>'))
+    expect(ubl).toContain('<cac:DespatchDocumentReference><cbc:ID>BL-7</cbc:ID></cac:DespatchDocumentReference>')
+    expect(validateOutbound(doc).filter((i) => i.severity === 'error')).toEqual(validateOutbound(buildOutboundInvoice(record())).filter((i) => i.severity === 'error'))
+  })
+
+  it('writes none of them on an invoice without', () => {
+    const cii = writeCii(buildOutboundInvoice(record()))
+    expect(cii).not.toContain('BuyerOrderReferencedDocument')
+    expect(cii).not.toContain('DespatchAdviceReferencedDocument')
+    expect(cii).not.toContain('Adresse de facturation')
+  })
+})
+

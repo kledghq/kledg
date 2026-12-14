@@ -199,4 +199,32 @@ describe('deadlines page', () => {
     await user.click(await screen.findByRole('option', { name: 'Tous les statuts' }))
     expect(within(screen.getByText('Solde de CFE 2025').closest('li') as HTMLElement).getByText(/Payée le 14\/04\/2026/)).toBeInTheDocument()
   })
+
+  it('records how a tax was paid and shows the surcharge of CGI 1738 for a payment outside télérèglement', async () => {
+    const withStatus = (d: Deadline, record: Parameters<typeof deriveStatus>[2] = null) => ({ ...d, status: deriveStatus(d, null, record, '2026-05-10') })
+    const cfe = VIEW.deadlines[0] as unknown as Deadline
+    const acompte = VIEW.deadlines[2] as unknown as Deadline
+    const byCheque = { filedOn: null, paidOn: '2026-05-09', amountCents: 150_000, notDue: false, attachmentId: null, attachmentName: null, attachmentReference: null, note: null, updatedAt: null, filingMethod: null, paymentMethod: 'other' as const }
+    view = { ...VIEW, deadlines: [withStatus(cfe), withStatus(acompte, byCheque)] }
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        expect(JSON.parse(String(init.body))).toMatchObject({ deadlineId: 'cfe:2025', paymentMethod: 'online' })
+        return respond(200, withStatus(cfe, { ...byCheque, paymentMethod: 'online' }))
+      }
+      return respond(200, String(url).startsWith('/api/expense-reports/receipts') ? { receipts: [] } : view)
+    })
+    const user = userEvent.setup()
+    render(<DeadlinesPage companyId="c1" />)
+    const acompteItem = (await screen.findByText("Deuxième acompte d'IS")).closest('li') as HTMLElement
+    expect(within(acompteItem).getByText(/paiement hors télérèglement, majoration de 60,00.€ \(CGI, art\. 1738\)/)).toBeInTheDocument()
+
+    await user.click(within(screen.getByText('Solde de CFE 2025').closest('li') as HTMLElement).getByRole('button', { name: /Enregistrer le dépôt ou le paiement/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByLabelText(/Mode de dépôt/)).not.toBeInTheDocument()
+    expect(within(dialog).getByTestId('declaration-electronic-means')).toHaveTextContent('Cet impôt se paie par télérèglement ou prélèvement.')
+    await user.click(within(dialog).getByRole('combobox', { name: /Mode de paiement/ }))
+    await user.click(await screen.findByRole('option', { name: /Télérèglement/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
 })
