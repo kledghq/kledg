@@ -157,6 +157,14 @@ export function Instalment3514List({ notices }: { notices: Instalment3514Workshe
                 <Amount value={notice.reductionSurchargeEuros} decimals={0} />
               </Row>
             ) : null}
+            {notice.suspension ? (
+              <Row
+                label={`Suspension, ligne 04 : ${notice.suspension.line04 ? 'case à cocher' : 'case non cochée'}`}
+                hint={`TVA estimée de l’année (${notice.suspension.estimatedYearVatEuros} €) moins les acomptes déjà versés (${notice.suspension.instalmentsPaidEuros} €, ${notice.suspension.paidFrom === 'books' ? 'compte 44581' : 'avis précédents'}) : reste à verser.`}
+              >
+                <Amount value={notice.suspension.remainingVatEuros} decimals={0} />
+              </Row>
+            ) : null}
           </dl>
         ))}
       </div>

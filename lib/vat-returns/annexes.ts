@@ -30,7 +30,11 @@
  *   payment (`vatInstalment3514`). Line 02 of the first one takes the
  *   credit of line 52 of the CA12 (form 3516), each next one the credit
  *   left by the one before; a reduced instalment (CGI art. 287, 3) goes on
- *   line 01, with the surcharge of the part left unpaid.
+ *   line 01, with the surcharge of the part left unpaid. When the company
+ *   gives the VAT it estimates for the year, line 04 (suspension, notice of
+ *   the 3514-SD, point D) compares it with the instalments already paid:
+ *   the debits of 44581 before the month of the notice, else the
+ *   instalments declared on the notices before it.
  */
 
 import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, vatRefundRequestOfReturn, type LawSource } from '@kledg/law'
@@ -239,6 +243,12 @@ export interface Instalment3514Worksheet {
   latePenalty: number
   /** The 5 % surcharge (CGI art. 1731) on the part left unpaid by the reduction, should the tax of the half-year prove it unjustified; 0 without a reduction. */
   reductionSurchargeEuros: number
+  /**
+   * Line 04 (notice of the 3514-SD, point D), when the company gave the VAT it estimates for the year: the instalments
+   * already paid (from the books, 44581, or the notices before this one), what is left to pay of the estimate, and
+   * whether line 01 settles it so that the box is ticked. Null without an estimate.
+   */
+  suspension: { estimatedYearVatEuros: number; instalmentsPaidEuros: number; paidFrom: 'books' | 'notices'; remainingVatEuros: number; line04: boolean } | null
   sources: LawSource[]
 }
 
@@ -248,6 +258,10 @@ export interface Instalment3514Options {
   creditEuros?: number
   /** Instalment declared instead of the one due, by month, whole euros. */
   reducedEuros?: Partial<Record<number, number>>
+  /** VAT the company estimates for the year (line 04, suspension), whole euros; null or absent: none given. */
+  estimatedYearVatEuros?: number | null
+  /** Instalments of the year the books show paid before the month of each notice (debits of 44581), whole euros by month; absent: the notices before it. */
+  paidBeforeEuros?: Partial<Record<number, number>>
 }
 
 /**
@@ -267,12 +281,24 @@ export function instalment3514Worksheets(
   options: Instalment3514Options = {},
 ): Instalment3514Worksheet[] {
   let credit = Math.max(options.creditEuros ?? 0, 0)
+  // The instalments declared on the notices before each one: what was paid when the books do not say
+  let declaredBefore = 0
+  const estimate = options.estimatedYearVatEuros ?? null
   return instalments.map((instalment) => {
     const typed = options.reducedEuros?.[instalment.month]
     const reduced = typed === undefined || typed === null || typed >= instalment.euros ? null : Math.max(typed, 0)
     const declared = reduced ?? instalment.euros
-    const law = vatInstalment3514({ millesime: VAT_INSTALMENT_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: declared * 100, creditToDeductCents: credit * 100 })
+    const booked = options.paidBeforeEuros?.[instalment.month]
+    const paid = booked === undefined ? { euros: declaredBefore, from: 'notices' as const } : { euros: Math.max(booked, 0), from: 'books' as const }
+    const law = vatInstalment3514({
+      millesime: VAT_INSTALMENT_3514_MILLESIME,
+      previousYearVatCents: line57Euros * 100,
+      instalmentCents: declared * 100,
+      creditToDeductCents: credit * 100,
+      ...(estimate === null ? {} : { suspension: { estimatedYearVatCents: Math.max(estimate, 0) * 100, instalmentsPaidCents: paid.euros * 100 } }),
+    })
     if (!law.available) throw new Error(`Kledg ne connaît pas l’avis d’acompte 3514-SD (millésime ${law.millesime}).`)
+    declaredBefore += law.line01
     // The surcharge of the part left unpaid: 5 % of it as line 03 of an instalment of that amount paid late
     const shortfall = reduced === null ? 0 : instalment.euros - reduced
     const surcharge = shortfall > 0 ? vatInstalment3514({ millesime: VAT_INSTALMENT_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: shortfall * 100 }) : null
@@ -291,6 +317,10 @@ export function instalment3514Worksheets(
       creditCarriedForward: law.creditCarriedForward,
       latePenalty: law.latePenalty,
       reductionSurchargeEuros: surcharge?.available ? surcharge.latePenalty : 0,
+      suspension:
+        estimate !== null && law.suspension
+          ? { estimatedYearVatEuros: Math.max(estimate, 0), instalmentsPaidEuros: paid.euros, paidFrom: paid.from, remainingVatEuros: law.suspension.remainingVat, line04: law.suspension.line04 }
+          : null,
       sources: law.sources,
     }
   })

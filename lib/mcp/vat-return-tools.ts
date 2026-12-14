@@ -196,7 +196,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
     {
       title: 'Acomptes de TVA du régime simplifié',
       description: describeTool({
-        summary: `The July and December VAT instalments of the réel simplifié of a calendar year (CGI art. 287, 3; simplifiedRegimeInstalments and vatInstalment3514 of @kledg/law): previousVat is line ${ca12('line57')} of the previous CA12, source filed (kept when that CA12 was recorded as filed in Kledg) or entered (typed); null when Kledg does not know it: ask the user and save it with set_vat_instalments. exempt: no instalment at all (line ${ca12('line57')} under the threshold). notices: the 3514 of each instalment, line 01 the instalment declared (due, or reduced), line 02 the credit of line ${ca12('line52')} of the CA12 and the surplus of the previous instalment, line 03 to pay; reduced and reductionSurcharge for a reduction typed, with warnings. Kledg never files a 3514.`,
+        summary: `The July and December VAT instalments of the réel simplifié of a calendar year (CGI art. 287, 3; simplifiedRegimeInstalments and vatInstalment3514 of @kledg/law): previousVat is line ${ca12('line57')} of the previous CA12, source filed (kept when that CA12 was recorded as filed in Kledg) or entered (typed); null when Kledg does not know it: ask the user and save it with set_vat_instalments. exempt: no instalment at all (line ${ca12('line57')} under the threshold). notices: the 3514 of each instalment, line 01 the instalment declared (due, or reduced), line 02 the credit of line ${ca12('line52')} of the CA12 and the surplus of the previous instalment, line 03 to pay; reduced and reductionSurcharge for a reduction typed, with warnings; suspension (line 04, notice point D) when the company gave its estimate of the year's VAT: the instalments already paid (paidFrom books, 44581, or notices), what is left to pay of the estimate and whether the box is ticked. Kledg never files a 3514.`,
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',
@@ -219,8 +219,8 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
           exempt: view.exempt,
           threshold: view.thresholdEuros,
           credit: view.creditEuros,
-          notices: view.notices.map((n) => ({ month: n.month, percent: n.percent, due: n.dueEuros, reduced: n.reducedEuros, line01: n.line01, line02: n.line02, line03: n.line03, latePenalty: n.latePenalty, reductionSurcharge: n.reductionSurchargeEuros })),
-          entered: { previousVat: euros(view.entered.previousVatCents), credit: euros(view.entered.creditCents), july: euros(view.entered.julyCents), december: euros(view.entered.decemberCents) },
+          notices: view.notices.map((n) => ({ month: n.month, percent: n.percent, due: n.dueEuros, reduced: n.reducedEuros, line01: n.line01, line02: n.line02, line03: n.line03, latePenalty: n.latePenalty, reductionSurcharge: n.reductionSurchargeEuros, suspension: n.suspension })),
+          entered: { previousVat: euros(view.entered.previousVatCents), credit: euros(view.entered.creditCents), july: euros(view.entered.julyCents), december: euros(view.entered.decemberCents), estimatedYearVat: euros(view.entered.estimatedYearVatCents) },
           warnings: view.warnings,
           sources: view.sources,
           reviewUrl: kledgPageUrl(args.companyId, `declarations-tva?periode=${view.year - 1}`),

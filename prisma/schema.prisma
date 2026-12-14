@@ -3115,6 +3115,8 @@ model VatInstalmentBasis {
   /// Instalment of July and of December the company pays instead of the one due (reduction or suspension); null: the one due.
   julyAmount          Decimal? @db.Decimal(15, 2)
   decemberAmount      Decimal? @db.Decimal(15, 2)
+  /// VAT the company estimates for the year (3514-SD line 04, suspension of the instalments); null: not given.
+  estimatedYearVat    Decimal? @db.Decimal(15, 2)
   updatedById         String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt

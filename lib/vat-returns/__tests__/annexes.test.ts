@@ -181,6 +181,22 @@ describe('avis d’acompte 3514 (CGI art. 287, 3; vatInstalment3514)', () => {
     ])
   })
 
+  it('fills line 04 (suspension, notice 3514-SD point D) from the estimate of the year and the instalments already paid', () => {
+    const instalments = [
+      { month: 7, monthName: 'juillet', percent: 55, euros: 2_750 },
+      { month: 12, monthName: 'décembre', percent: 40, euros: 2_000 },
+    ]
+    // 4 000 € estimated: after July (2 750 € declared) 1 250 € are left, which the December instalment reduced to 1 250 € settles
+    const [july, december] = instalment3514Worksheets(5_000, instalments, { estimatedYearVatEuros: 4_000, reducedEuros: { 12: 1_250 } })
+    expect(july.suspension).toEqual({ estimatedYearVatEuros: 4_000, instalmentsPaidEuros: 0, paidFrom: 'notices', remainingVatEuros: 4_000, line04: false })
+    expect(december.suspension).toEqual({ estimatedYearVatEuros: 4_000, instalmentsPaidEuros: 2_750, paidFrom: 'notices', remainingVatEuros: 1_250, line04: true })
+    // The books (44581) win over the notices: 1 000 € paid in July only
+    const [, booked] = instalment3514Worksheets(5_000, instalments, { estimatedYearVatEuros: 4_000, reducedEuros: { 12: 1_250 }, paidBeforeEuros: { 7: 0, 12: 1_000 } })
+    expect(booked.suspension).toEqual({ estimatedYearVatEuros: 4_000, instalmentsPaidEuros: 1_000, paidFrom: 'books', remainingVatEuros: 3_000, line04: false })
+    // No estimate: no line 04
+    expect(instalment3514Worksheets(5_000, instalments).map((n) => n.suspension)).toEqual([null, null])
+  })
+
   it('puts a reduced instalment on line 01 and states the surcharge of the part left unpaid (CGI art. 287, 3 and 1731)', () => {
     const [july, december] = instalment3514Worksheets(
       5_000,

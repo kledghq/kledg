@@ -140,7 +140,7 @@ const REDUCTION_MARGIN = (() => {
 const setVatInstalmentsTool = draftTool({
   name: 'set_vat_instalments',
   title: 'Saisir la base des acomptes de TVA',
-  summary: `Saves, for the July and December VAT instalments of the réel simplifié of a year (get_vat_instalments), what Kledg cannot know: previousVat, line ${ca12('line57')} of the CA12 of the previous year when that CA12 is not recorded as filed in Kledg (it decides the instalments: none under ${INSTALMENT_EXEMPTION}, CGI art. 287, 3); credit, line ${ca12('line52')} of that CA12 set against the instalments (form 3516, line 02 of the first 3514); july and december, an instalment the company reduces (modulation: allowed when the tax of the half-year is at least ${REDUCTION_MARGIN} below the instalment, by a dated and signed declaration; a reduction proven unjustified bears the surcharge of CGI art. 1731 on the part left unpaid, given as reductionSurcharge, and interest). The deadline calendar then keeps or drops the instalments and states their amount. The call REPLACES the year's amounts as a whole: send every amount to keep; a call with the year alone removes them. Ask the user for the amounts: never guess them.`,
+  summary: `Saves, for the July and December VAT instalments of the réel simplifié of a year (get_vat_instalments), what Kledg cannot know: previousVat, line ${ca12('line57')} of the CA12 of the previous year when that CA12 is not recorded as filed in Kledg (it decides the instalments: none under ${INSTALMENT_EXEMPTION}, CGI art. 287, 3); credit, line ${ca12('line52')} of that CA12 set against the instalments (form 3516, line 02 of the first 3514); july and december, an instalment the company reduces (modulation: allowed when the tax of the half-year is at least ${REDUCTION_MARGIN} below the instalment, by a dated and signed declaration; a reduction proven unjustified bears the surcharge of CGI art. 1731 on the part left unpaid, given as reductionSurcharge, and interest); estimatedYearVat, the VAT the company estimates for the year, which line 04 of each 3514 (suspension, notice point D) compares with the instalments already paid (44581 in the books, else the notices before), given as suspension. The deadline calendar then keeps or drops the instalments and states their amount. The call REPLACES the year's amounts as a whole: send every amount to keep; a call with the year alone removes them. Ask the user for the amounts: never guess them.`,
   never: 'files a 3514, sends a reduction declaration, pays a tax, posts an entry or changes the books.',
   amounts: 'euros',
   input: {
@@ -149,6 +149,7 @@ const setVatInstalmentsTool = draftTool({
     credit: euroAmount(`Line ${ca12('line52')} of that CA12, credit set against the instalments.`),
     july: euroAmount('Reduced instalment of July paid instead of the one due.'),
     december: euroAmount('Reduced instalment of December paid instead of the one due.'),
+    estimatedYearVat: euroAmount('VAT the company estimates for the year, for line 04 of the 3514 (suspension of the instalments).'),
   },
   permission: VAT_RETURN_WRITE,
   destructive: true,
@@ -161,13 +162,14 @@ const setVatInstalmentsTool = draftTool({
       creditCents: cents(args.credit, 'credit'),
       julyCents: cents(args.july, 'july'),
       decemberCents: cents(args.december, 'december'),
+      estimatedYearVatCents: cents(args.estimatedYearVat, 'estimatedYearVat'),
     })
     const saved = await saveVatInstalments(args.companyId, body, { userId: ctx.access.user.id, source: 'mcp' })
     const instalments = {
       previousVat: saved.previousVatEuros,
       source: saved.source,
       exempt: saved.exempt,
-      notices: saved.notices.map((n) => ({ month: n.month, due: n.dueEuros, reduced: n.reducedEuros, line02: n.line02, line03: n.line03, reductionSurcharge: n.reductionSurchargeEuros })),
+      notices: saved.notices.map((n) => ({ month: n.month, due: n.dueEuros, reduced: n.reducedEuros, line02: n.line02, line03: n.line03, reductionSurcharge: n.reductionSurchargeEuros, suspension: n.suspension })),
     }
     return {
       year: saved.year,

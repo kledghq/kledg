@@ -560,7 +560,13 @@ année, politiques `kledg_rls_*`) :
   à l'échéance ; `instalmentReduction`, LAW-MISSING) et la majoration de
   5 % de la part non versée si la TVA de l'année la contredit (CGI art.
   1731 ; montant de `vatInstalment3514` sur cette part) et l'intérêt de
-  retard (CGI art. 1727).
+  retard (CGI art. 1727) ;
+- la TVA que la société estime pour l'année (`estimatedYearVat`) : la
+  ligne 04 de chaque avis 3514 (suspension, notice point D) la compare aux
+  acomptes déjà versés, ceux que les comptes montrent au 44581 avant le mois
+  de l'avis, à défaut les acomptes déclarés sur les avis précédents
+  (`vatInstalment3514`, option `suspension`). L'estimation est celle de la
+  société.
 
 Le montant « TVA à payer » d'un acompte (mode simple, prévision de
 trésorerie) est la ligne 03 de l'avis 3514.
