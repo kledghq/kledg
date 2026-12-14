@@ -27,7 +27,8 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
-import { annexRequirements, balanceSheetPlacement, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement } from '@kledg/law'
+import { annexRequirements, balanceSheetPlacement, liasseLinesOfAccount, liasseTableLines, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement, type LiasseLine } from '@kledg/law'
+import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
 import type { FixedAssetReport } from './fixed-asset-report'
@@ -224,12 +225,6 @@ function balances(accounts: readonly AccountYear[], prefixes: readonly string[],
   )
 }
 
-interface Group {
-  label: string
-  prefixes: string[]
-  exclude?: string[]
-}
-
 /**
  * A group of the balance sheet model (PCG art. 821-1): the accounts whose
  * credit balance `balanceSheetPlacement` of @kledg/law places on one of its
@@ -258,16 +253,16 @@ function inGroup(code: string, group: PlacedGroup, asOf: string): boolean | null
 const placementCache = new Map<string, BalanceSheetPlacement[] | null>()
 
 /** Opening, increases (credits), decreases (debits) and closing of credit-balance accounts (equity, provisions). */
-function creditMovements(accounts: readonly AccountYear[], group: Group | PlacedGroup, asOf: string) {
-  const list = accounts.filter((a) => ('lines' in group ? inGroup(a.code, group, asOf) === true : matches(a.code, group.prefixes) && !matches(a.code, group.exclude ?? [])))
+function creditMovements(accounts: readonly AccountYear[], group: PlacedGroup, asOf: string) {
+  const list = accounts.filter((a) => inGroup(a.code, group, asOf) === true)
   const opening = -sum(list, (a) => a.openingCents)
   const increase = sum(list, (a) => a.creditCents)
   const decrease = sum(list, (a) => a.debitCents)
   return { label: group.label, opening, increase, decrease, closing: opening + increase - decrease }
 }
 
-// LAW-MISSING: the provisions pour charges (152 to 158) on the postes of PCG art. 821-1: balanceSheetPlacement places 151 only (ProvisionsPourRisques)
-const RISK_AND_CHARGE_PROVISIONS: Group = { label: 'Provisions pour risques et charges', prefixes: ['15'] }
+// The provisions pour risques (151) and pour charges (152): rubrique III of the liabilities (balanceSheetPlacement, PCG art. 821-1)
+const RISK_AND_CHARGE_PROVISIONS: PlacedGroup = { label: 'Provisions pour risques et charges', lines: ['ProvisionsPourRisques', 'ProvisionsPourCharges'], column: 'liabilities' }
 
 // Impairments: the "Amortissements et dépréciations" column of the postes of each heading (balanceSheetPlacement, PCG art. 821-1)
 const IMPAIRMENT_GROUPS: PlacedGroup[] = [
@@ -292,29 +287,45 @@ const EQUITY_GROUPS: PlacedGroup[] = [
   { label: 'Provisions réglementées', lines: ['ProvisionsReglementees'], column: 'liabilities' },
 ]
 
-// LAW-MISSING: the accounts of each line of the état des créances et des dettes (form 2057, PCG art. 832-15): its categories are finer than the postes of art. 821-1 that balanceSheetPlacement gives
-const RECEIVABLE_GROUPS: Array<Group & { side: 'debit' }> = [
-  { label: 'Créances rattachées à des participations', prefixes: ['267'], side: 'debit' },
-  { label: 'Prêts et autres immobilisations financières', prefixes: ['268', '274', '275', '276'], exclude: ['2768'], side: 'debit' },
-  { label: 'Clients et comptes rattachés', prefixes: ['41'], exclude: ['419'], side: 'debit' },
-  { label: 'Personnel et organismes sociaux', prefixes: ['42', '43'], side: 'debit' },
-  { label: 'État et autres collectivités publiques', prefixes: ['44'], side: 'debit' },
-  { label: 'Groupe et associés', prefixes: ['45'], side: 'debit' },
-  { label: 'Débiteurs divers', prefixes: ['46', '47'], exclude: ['476', '477'], side: 'debit' },
-  { label: "Charges constatées d'avance", prefixes: ['486'], side: 'debit' },
-]
+/**
+ * The lines of the état des créances (PCG art. 832-9) and of the état des
+ * dettes (832-15): those of the état des échéances of the liasse (2057-SD,
+ * cadres A and B), whose accounts liasseTableLines and liasseLinesOfAccount
+ * of @kledg/law give by the sense of the balance, for the millésime of the
+ * liasse of the exercice or the nearest one held. A debt the law puts on
+ * two lines by a fact the books do not hold (164, by the term at origin)
+ * goes under the label the two lines share.
+ */
+function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean } {
+  const wanted = liasseMillesimeOf(closing)
+  const millesime = [0, 1, -1, 2, -2].map((gap) => wanted + gap).find((m) => liasseTableLines({ millesime: m, table: '2057' }).available)
+  if (millesime === undefined) return { lines: [], held: false }
+  const byLabel = new Map<string, number>()
+  for (const a of accounts) {
+    const cents = side === 'debit' ? balanceOf(a) : -balanceOf(a)
+    if (cents <= 0 || !/^[1-9]\d*$/.test(a.code)) continue
+    const found = liasseLinesOfAccount({ millesime, table: '2057', account: a.code, balance: side })
+    const candidates: LiasseLine[] = found.available ? found.lines : []
+    if (candidates.length === 0) continue
+    const label = candidates.length > 1 && candidates.every((l) => l.conditional) ? sharedLabel(candidates.map((l) => l.label)) : candidates[0]!.label
+    byLabel.set(label, (byLabel.get(label) ?? 0) + cents)
+  }
+  // In the order of the form
+  const table = liasseTableLines({ millesime, table: '2057' })
+  const order = table.available ? table.lines.map((l) => l.label) : []
+  const rank = (label: string) => {
+    const i = order.findIndex((l) => l.startsWith(label))
+    return i < 0 ? order.length : i
+  }
+  return { lines: [...byLabel.entries()].sort((x, y) => rank(x[0]) - rank(y[0])).map(([label, cents]) => ({ label, cents })), held: true }
+}
 
-const DEBT_GROUPS: Array<Group & { side: 'credit' }> = [
-  { label: 'Emprunts obligataires', prefixes: ['161', '163'], side: 'credit' },
-  { label: 'Emprunts et dettes auprès des établissements de crédit', prefixes: ['164', '512', '517', '519'], side: 'credit' },
-  { label: 'Emprunts et dettes financières divers', prefixes: ['165', '166', '167', '168', '17'], side: 'credit' },
-  { label: 'Fournisseurs et comptes rattachés', prefixes: ['40'], exclude: ['409'], side: 'credit' },
-  { label: 'Personnel et organismes sociaux', prefixes: ['42', '43'], side: 'credit' },
-  { label: 'État et autres collectivités publiques', prefixes: ['44'], side: 'credit' },
-  { label: 'Groupe et associés', prefixes: ['45'], side: 'credit' },
-  { label: 'Autres dettes', prefixes: ['46', '47', '419'], exclude: ['476', '477'], side: 'credit' },
-  { label: "Produits constatés d'avance", prefixes: ['487'], side: 'credit' },
-]
+/** The words several labels begin with, cut at the last whole word ("Emprunts et dettes auprès des établissements de crédit"). */
+function sharedLabel(labels: readonly string[]): string {
+  let prefix = labels[0] ?? ''
+  for (const l of labels) while (!l.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  return prefix.replace(/\s+\S*$/, '').trim()
+}
 
 /**
  * Accruals (PCG art. 832-19): charges à payer and produits à recevoir
@@ -543,8 +554,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   // The model of the balance sheet of the year (balanceSheetPlacement, PCG art. 821-1), read on its closing like the equity of the approval
   const modelDay = fy.endDate
   const modelHeld = balanceSheetPlacement('101', modelDay, 'credit').applicable
-  if (!modelHeld) warnings.push(`Kledg ne connaît pas le modèle de bilan du PCG (art. 821-1) au ${frDay(modelDay)} : les tableaux des dépréciations et des capitaux propres ne sont pas établis.`)
-  const provisions = [RISK_AND_CHARGE_PROVISIONS, ...(modelHeld ? IMPAIRMENT_GROUPS : [])].map((g) => creditMovements(accounts, g, modelDay)).filter((m) => m.opening || m.increase || m.decrease)
+  if (!modelHeld) warnings.push(`Kledg ne connaît pas le modèle de bilan du PCG (art. 821-1) au ${frDay(modelDay)} : les tableaux des provisions, des dépréciations et des capitaux propres ne sont pas établis.`)
+  const provisions = (modelHeld ? [RISK_AND_CHARGE_PROVISIONS, ...IMPAIRMENT_GROUPS] : []).map((g) => creditMovements(accounts, g, modelDay)).filter((m) => m.opening || m.increase || m.decrease)
   if (provisions.length > 0) {
     notes.push({
       id: 'provisions',
@@ -625,7 +636,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 7. Receivables by maturity (PCG art. 832-9)
-  const receivables = RECEIVABLE_GROUPS.map((g) => ({ label: g.label, cents: balances(accounts, g.prefixes, 'debit', g.exclude) })).filter((r) => r.cents > 0)
+  const receivableLines = maturityLines(accounts, 'debit', fy.endDate)
+  if (!receivableLines.held) warnings.push(`Kledg ne connaît pas les lignes de l'état des échéances (2057-SD) pour l'exercice clos le ${frDay(fy.endDate)} : les états des créances et des dettes ne sont pas établis.`)
+  const receivables = receivableLines.lines
   const receivablesTotal = sum(receivables, (r) => r.cents)
   if (applies(annex, '832-9') && receivablesTotal > 0) {
     // The answer of the user prevails; else the books, when every receivable has a known maturity
@@ -671,7 +684,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 10. Debts by maturity (PCG art. 832-15)
-  const debts = DEBT_GROUPS.map((g) => ({ label: g.label, cents: balances(accounts, g.prefixes, 'credit', g.exclude) })).filter((r) => r.cents > 0)
+  const debts = maturityLines(accounts, 'credit', fy.endDate).lines
   const debtsTotal = sum(debts, (r) => r.cents)
   if (applies(annex, '832-15') && debtsTotal > 0) {
     // The answer of the user prevails; else the books and the loan register, when every borrowing is in the register

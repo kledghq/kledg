@@ -173,6 +173,11 @@ describe('accounts of the chart in force (PCG art. 1121-1, version of 1 January 
     expect(noteText(withAccounts([acc('448200', 'État, produits à recevoir', 0, 0, 90_000)]), 'accruals')).not.toContain('Charges à payer')
   })
 
+  it('the provisions pour charges (152) are in the provisions note, placed by balanceSheetPlacement with the provisions pour risques (151)', () => {
+    // 2 000 € of 151100 in the fixture, 1 000 € of 152500
+    expect(noteText(withAccounts([acc('152500', 'Provisions pour gros entretien', 0, 0, 100_000)]), 'provisions')).toMatch(/Provisions pour risques et charges","0,00\s€","3\s000,00\s€/)
+  })
+
   it('the receivables statement leaves out the securities of account 27 and the debts statement no longer reads 514', () => {
     const annexe = withAccounts([
       acc('271100', 'Actions', 0, 500_000, 0),
@@ -181,8 +186,10 @@ describe('accounts of the chart in force (PCG art. 1121-1, version of 1 January 
       acc('275000', 'Dépôts et cautionnements versés', 0, 80_000, 0),
       acc('276100', 'Créances diverses', 0, 90_000, 0),
     ])
-    // 700 + 800 + 900 = 2 400 € of loans and other financial receivables, without the 11 000 € of securities
-    expect(noteText(annexe, 'receivables')).toMatch(/Prêts et autres immobilisations financières","2\s400,00\s€/)
+    // The lines of the 2057-SD (liasseTableLines): 700 € of loans, 800 + 900 = 1 700 € of other financial assets, without the 11 000 € of securities
+    expect(noteText(annexe, 'receivables')).toMatch(/Prêts","700,00\s€/)
+    expect(noteText(annexe, 'receivables')).toMatch(/Autres immobilisations financières","1\s700,00\s€/)
+    expect(noteText(annexe, 'receivables')).not.toMatch(/11\s000|Actions|TIAP/)
   })
 })
 

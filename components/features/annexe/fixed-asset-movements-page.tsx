@@ -18,7 +18,7 @@ import { COLUMN_LABELS } from '@/lib/annexe/fixed-asset-document'
 import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-report'
 import type { FormRow } from '@/lib/annexe/movements'
 import type { LiasseGridId } from '@/lib/liasse/answers'
-import { dividendFlatTax, disposalGainRegime, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { dividendFlatTax, disposalGainRegime, longTermGainRate, longTermLossCarryForward, type LongTermGainKind } from '@kledg/law'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 
 /** One form as a table: a row per line, the box code under each amount. */
@@ -174,6 +174,14 @@ function longTermHoldingText(asOf: string): string {
   return `${words[years] ?? `${years} ans`} au moins`
 }
 
+/** The exercices on whose long-term gains a net long-term loss is set off, read from longTermLossCarryForward on `asOf` (CGI art. 39 quindecies, I, 2): "des dix exercices suivants". */
+function longTermLossCarryForwardText(asOf: string): string {
+  const r = longTermLossCarryForward({ asOf })
+  if (!r.applicable) return 'des exercices suivants, dans le délai légal (non disponible dans @kledg/law à cette date)'
+  const words: Record<number, string> = { 1: "de l'exercice", 5: 'des cinq exercices', 10: 'des dix exercices' }
+  return `${words[r.exercices] ?? `des ${r.exercices} exercices`} suivant${r.exercices > 1 ? 's' : ''}`
+}
+
 function GainsSummary({ disposals, asOf }: { disposals: DisposalReport; asOf: string }) {
   const { otherItems, cadreA, cadreB, cadreC } = disposals.form2059a
   const rates = gainRateLabels(asOf)
@@ -255,8 +263,7 @@ function GainsSummary({ disposals, asOf }: { disposals: DisposalReport; asOf: st
               <TableRow>
                 <TableCell>
                   Moins-values nettes de l&apos;exercice (ligne N, colonne 1)
-                  {/* LAW-MISSING: carry-forward period of the long-term losses (ten exercices), CGI art. 39 quindecies, I, 2; form2065BisLongTermLosses gives the balance, not the period */}
-                  <span className="text-muted-foreground block text-xs">À imputer sur les plus-values à long terme des dix exercices suivants (CGI, art. 39 quindecies, I, 2).</span>
+                  <span className="text-muted-foreground block text-xs">À imputer sur les plus-values à long terme {longTermLossCarryForwardText(asOf)} (CGI, art. 39 quindecies, I, 2).</span>
                 </TableCell>
                 <TableCell numeric><Amount value={disposals.form2059c.yearLoss} decimals={0} /></TableCell>
               </TableRow>
