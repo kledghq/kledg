@@ -33,6 +33,8 @@ import { SOURCES, type LegalSource } from './sources'
 import { loadAnnexe } from '@/lib/annexe/get-annexe.service'
 import { loadAgreementsReview } from '@/lib/registers/review-agreements.service'
 import type { AgreementsReview } from '@/lib/registers/agreements'
+import { loadEquityRestoration } from './equity-restoration.service'
+import type { EquityRestoration } from './equity'
 import { annexeTitle } from '@/lib/annexe/annexe-document'
 import type { GroupAccess } from '@/lib/management-fees/access'
 
@@ -204,6 +206,8 @@ export interface ApprovalView {
   sources: LegalSource[]
   /** SAS or SASU: the agreements with the président or the associé unique the books reveal (lib/registers/agreements.ts, C. com. L227-10). */
   agreements?: AgreementsReview
+  /** This exercice closes the delay to restore the equity after an earlier one showed it below half the capital (equity.ts). */
+  equityRestoration?: EquityRestoration
 }
 
 export interface ApprovalOptions {
@@ -320,6 +324,11 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
       )
     }
   }
+  // The close by which the equity had to be restored (C. com. L225-248, L223-42): is it?
+  const equityRestoration = pack.regime
+    ? await loadEquityRestoration(companyId, context.fiscalYear, { equityCents: context.equityCents, capitalCents: context.company.shareCapitalCents ?? (context.balances.capitalCents > 0 ? context.balances.capitalCents : null) })
+    : null
+  if (equityRestoration && !equityRestoration.restored) pack.warnings.unshift(equityRestoration.message)
   if (context.unallocatedPreviousCents !== 0) {
     pack.warnings.unshift(
       "Le résultat de l'exercice précédent n'est pas encore affecté (comptes 120 ou 129 reportés à nouveau) : affectez-le d'abord depuis la page Exercices, les réserves et le report à nouveau en dépendent.",
@@ -352,5 +361,6 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     persons: persons.map((p) => ({ id: p.id, name: `${p.firstName} ${p.usualName || p.name}`.trim() })),
     sources,
     ...(agreements ? { agreements } : {}),
+    ...(equityRestoration ? { equityRestoration } : {}),
   }
 }
