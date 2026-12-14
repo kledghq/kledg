@@ -790,6 +790,9 @@ function das2Condition(year: number): string {
 
 const ONLINE_EXTENSION_NOTE =
   "15 jours de plus en cas de télédéclaration, un délai que l'administration annonce chaque année."
+/** The declarations whose date follows the results return's get no online extension, the 1330-CVAE and the DECLOYER aside (BOI-BIC-DECLA-30-20-10, § 230). */
+const NO_ONLINE_EXTENSION_NOTE =
+  "Pas de délai supplémentaire en cas de télédéclaration\u00a0: il ne s'applique pas aux déclarations dont la date suit celle de la déclaration de résultat (BOI-BIC-DECLA-30-20-10, §\u00a0230)."
 
 interface FiscalYearSpan extends DeadlineFiscalYear {
   projected: boolean
@@ -1168,8 +1171,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         label: `Relevé des frais généraux de ${exerciceLabel(fy)}`,
         form: '2067-SD',
         condition: generalExpenses === 'to-check' ? "Si l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil : la paie et les écritures de Kledg ne suffisent pas à conclure, vérifiez sur la page Frais généraux." : undefined,
-        extendedDate: addIsoDays(liasseDate, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        // Its date follows the results return's: the 15 days of online filing do not apply (BOI-BIC-DECLA-30-20-10, § 230)
+        note: NO_ONLINE_EXTENSION_NOTE,
       })
     }
 
@@ -1184,8 +1187,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         bringForward: !december,
         label: `Déclaration des honoraires versés en ${coveredYear}`,
         condition: das2Condition(coveredYear),
-        extendedDate: addIsoDays(liasseDate, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        // Filed with the results return: the 15 days of online filing do not apply (BOI-BIC-DECLA-30-20-10, § 230)
+        note: NO_ONLINE_EXTENSION_NOTE,
         projected,
       })
     }
@@ -1240,8 +1243,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         legalDate: date,
         label: `Déclaration des honoraires versés en ${y}`,
         condition: das2Condition(y),
-        extendedDate: addIsoDays(date, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        note: NO_ONLINE_EXTENSION_NOTE,
       })
     }
     // CVAE: nothing for the years after its abolition (2030 on).

@@ -186,6 +186,10 @@ const BOI_DAS2 = {
   label: `BOI-BIC-DECLA-30-70-20, §\u00a0140 (DAS2\u00a0: seuil de ${euros(das2Threshold(2024))} par an et par bénéficiaire depuis les revenus de 2024, ${euros(das2Threshold(2023))} avant)`,
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
+const BOI_ONLINE_EXTENSION = {
+  label: 'BOI-BIC-DECLA-30-20-10, §\u00a0230 (pas de délai de télédéclaration pour les déclarations déposées avec la déclaration de résultat, hors 1330-CVAE et DECLOYER)',
+  url: `${BOFIP}2833-PGP.html/identifiant=BOI-BIC-DECLA-30-20-10-20260819`,
+}
 const CGI_54_QUATER = { label: 'CGI, art. 54 quater', url: `${LEGIFRANCE}LEGIARTI000021657803` }
 const CGI_ANN4_4J = { label: 'CGI, annexe IV, art. 4 J', url: `${LEGIFRANCE}LEGIARTI000051113363` }
 const CGI_ANN2_36 = { label: 'CGI, annexe II, art. 36', url: `${LEGIFRANCE}LEGIARTI000006293719` }
@@ -321,15 +325,15 @@ export const RULES = {
     form: '2067-SD',
     summary:
       "Le relevé détaillé des frais généraux 2067-SD (CGI art. 54 quater) accompagne la déclaration de résultat d'une société à l'impôt sur les sociétés, à la même date, quand l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil sur l'exercice : rémunérations des personnes les mieux payées (cinq, ou dix au-delà de 200 salariés), frais de voyage et de déplacement, véhicules et immeubles hors des locaux, cadeaux, réceptions. Le relevé porte aussi les montants de l'exercice précédent (CGI, annexe II, art. 36). Kledg l'affiche quand ses écritures et sa paie dépassent un seuil, ou ne suffisent pas à conclure ; la page Frais généraux le prépare.",
-    sources: [CGI_54_QUATER, CGI_ANN4_4J, CGI_ANN2_36],
+    sources: [CGI_54_QUATER, CGI_ANN4_4J, CGI_ANN2_36, BOI_ONLINE_EXTENSION],
   },
   das2: {
     id: 'das2',
     category: 'liasse',
     form: 'DAS2',
     summary:
-      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.`,
-    sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
+      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. Le délai supplémentaire de 15 jours de la télédéclaration ne s'applique pas à elle\u00a0: parmi les déclarations dont la date suit celle de la déclaration de résultat, il ne vaut que pour la 1330-CVAE et la DECLOYER (BOI-BIC-DECLA-30-20-10, §\u00a0230).`,
+    sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS, BOI_ONLINE_EXTENSION],
   },
   cvae: {
     id: 'cvae',
