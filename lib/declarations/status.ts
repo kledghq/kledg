@@ -111,6 +111,10 @@ export interface TrackerRecord {
   attachmentReference: string | null
   note: string | null
   updatedAt: string | null
+  /** How the return was filed (electronic-means.ts): online, by an EDI partner, or otherwise. */
+  filingMethod?: 'online' | 'edi' | 'other' | null
+  /** How the tax was paid: télérèglement, direct debit, or otherwise. */
+  paymentMethod?: 'online' | 'debit' | 'other' | null
 }
 
 export interface DeadlineStatus {

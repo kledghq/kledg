@@ -17,9 +17,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { DateDisplay, Field } from '@/components/shared'
 import { sendJson } from '@/components/features/year-end/shared'
 import type { TrackedDeadline } from '@/lib/declarations/status'
+import { electronicMeansOf, FILING_METHOD_LABELS, FILING_METHODS, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type FilingMethod, type PaymentMethod } from '@/lib/declarations/electronic-means'
 
 const SAVE_ERROR = 'L’échéance n’a pas été enregistrée. Réessayez dans un instant.'
 const NO_RECEIPT = 'none'
+const NOT_SAID = 'unset'
 
 interface ReceiptOption {
   id: string
@@ -79,6 +81,13 @@ export function MarkDeclarationDialog({
   const [attachmentId, setAttachmentId] = React.useState(record?.attachmentId ?? NO_RECEIPT)
   const [reference, setReference] = React.useState(record?.attachmentReference ?? '')
   const [note, setNote] = React.useState(record?.note ?? '')
+  const [filingMethod, setFilingMethod] = React.useState<FilingMethod | typeof NOT_SAID>(record?.filingMethod ?? NOT_SAID)
+  const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod | typeof NOT_SAID>(record?.paymentMethod ?? NOT_SAID)
+  const means = electronicMeansOf(deadline, {
+    amountCents: amount,
+    filingMethod: filingMethod === NOT_SAID ? null : filingMethod,
+    paymentMethod: paymentMethod === NOT_SAID ? null : paymentMethod,
+  })
   const [saving, setSaving] = React.useState(false)
   const receipts = useReceipts(companyId, open && canListReceipts)
   const url = `/api/companies/${encodeURIComponent(companyId)}/declarations/status`
@@ -95,6 +104,8 @@ export function MarkDeclarationDialog({
         attachmentReference: reference,
         note,
       }
+      if (means.onlineFiling) body.filingMethod = notDue || filingMethod === NOT_SAID ? null : filingMethod
+      if (means.onlinePayment) body.paymentMethod = notDue || paymentMethod === NOT_SAID ? null : paymentMethod
       if (asksFiling && !filedLocked) body.filedOn = notDue ? null : filedOn || null
       if (asksPayment && !paidLocked) body.paidOn = notDue ? null : paidOn || null
       const updated = await sendJson<TrackedDeadline>(url, 'PUT', body, SAVE_ERROR)
@@ -185,6 +196,48 @@ export function MarkDeclarationDialog({
                 <DateInput id="declaration-paid-on" value={paidOn} onValueChange={setPaidOn} disabled={notDue} />
               </Field>
             )
+          ) : null}
+
+          {means.onlineFiling ? (
+            <Field label="Mode de dépôt" htmlFor="declaration-filing-method" optional>
+              <Select value={filingMethod} onValueChange={(v) => setFilingMethod(v as FilingMethod | typeof NOT_SAID)} disabled={notDue}>
+                <SelectTrigger id="declaration-filing-method" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_SAID}>Non indiqué</SelectItem>
+                  {FILING_METHODS.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {FILING_METHOD_LABELS[m]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+
+          {means.onlinePayment ? (
+            <Field label="Mode de paiement" htmlFor="declaration-payment-method" optional>
+              <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as PaymentMethod | typeof NOT_SAID)} disabled={notDue}>
+                <SelectTrigger id="declaration-payment-method" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_SAID}>Non indiqué</SelectItem>
+                  {PAYMENT_METHODS.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {PAYMENT_METHOD_LABELS[m]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+
+          {means.message && !notDue ? (
+            <p className={means.surcharge ? 'text-destructive text-sm' : 'text-muted-foreground text-sm'} data-testid="declaration-electronic-means" role={means.surcharge ? 'alert' : undefined}>
+              {means.message}
+            </p>
           ) : null}
 
           <Field label="Montant" htmlFor="declaration-amount" optional>

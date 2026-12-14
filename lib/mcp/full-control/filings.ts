@@ -37,6 +37,7 @@ import { TWO_STEP } from './descriptions'
 import { companyLock } from './fingerprint'
 import { DEADLINE_ID_PATTERN, clearDeclaration, getTrackedDeadline, markDeclaration } from '@/lib/declarations/mark-declaration.service'
 import { DECLARATIONS_WRITE } from '@/lib/declarations/permissions'
+import { FILING_METHODS, PAYMENT_METHODS } from '@/lib/declarations/electronic-means'
 import { VatFilingBodySchema, VatFilingQuerySchema, deleteVatFiling, recordVatFiling } from '@/lib/vat-returns/record-vat-filing.service'
 import {
   CorporateTaxFilingBodySchema,
@@ -69,7 +70,7 @@ function refundCopy(refund: VatReturnLines['refund'], credit: string): string {
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide\u00a0: aaaa-mm-jj')
 
-const DECLARATION_FIELDS = ['filedOn', 'paidOn', 'amount', 'notDue', 'attachmentReference', 'note'] as const
+const DECLARATION_FIELDS = ['filedOn', 'paidOn', 'amount', 'notDue', 'attachmentReference', 'note', 'filingMethod', 'paymentMethod'] as const
 
 const SETTLES =
   'A record settles the deadline in Kledg (its reminder stops), so the call is approved by the user like other high-impact actions:'
@@ -87,6 +88,16 @@ export const markDeclarationTool = fullControlTool({
     notDue: z.boolean().optional().describe('true: the deadline does not apply this time (clears the dates).'),
     attachmentReference: z.string().max(200).nullable().optional().describe('Reference of the receipt kept elsewhere.'),
     note: z.string().max(1000).nullable().optional().describe('Free note.'),
+    filingMethod: z
+      .enum(FILING_METHODS)
+      .nullable()
+      .optional()
+      .describe('How the return was filed: online (espace professionnel), edi (an EDI partner) or other (paper: surcharge of CGI 1738 for a return due online); null clears it.'),
+    paymentMethod: z
+      .enum(PAYMENT_METHODS)
+      .nullable()
+      .optional()
+      .describe('How the tax was paid: online (télérèglement), debit (direct debit) or other (cheque, transfer: surcharge of CGI 1738 for a tax due online); null clears it.'),
     clear: z.boolean().optional().describe('true: remove the whole record of this deadline (other fields ignored).'),
   },
   permission: DECLARATIONS_WRITE,
@@ -131,6 +142,8 @@ export const markDeclarationTool = fullControlTool({
         notDue: args.notDue,
         attachmentReference: args.attachmentReference === undefined ? undefined : args.attachmentReference?.trim() || null,
         note: args.note === undefined ? undefined : args.note?.trim() || null,
+        filingMethod: args.filingMethod,
+        paymentMethod: args.paymentMethod,
       },
       { userId: ctx.access.user.id, source: 'mcp' },
     )
