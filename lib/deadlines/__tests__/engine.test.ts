@@ -1080,6 +1080,17 @@ describe('figures of the summaries from @kledg/law', () => {
     expect(RULES.das2.summary).toMatch(/amende de 15 € par bénéficiaire.*amende de 50 % de leur montant/)
     expect(RULES['ts-2502'].summary).toMatch(/au plus tard le 15 janvier.*dans les soixante jours\u00a0; après le décès de l'employeur, dans les six mois/)
   })
+
+  it('quotes the end of the simplified regime, the CVAE days and the relevés 2501 from their functions (loi 2025-127 art. 38 and 62, CIBS A161-28, CGI 1679 septies, ann. III 369)', () => {
+    // simplifiedVatRegimeEnd, vatReturnDueDate (second working day after 1 May 2027) and shiftedExerciceVatReturnDueDate
+    expect(RULES['tva-ca12'].summary).toMatch(/pour un autre exercice, dans les trois mois de la clôture\. Le régime simplifié est supprimé au 1er janvier 2027\u00a0: la dernière CA12, celle de 2026, est due le 4 mai 2027\. .*qui comprend le 31 décembre 2026\./)
+    // cvaeInstalments (15 June, 15 September) and cvaeLiability, held up to 2029
+    expect(RULES['cvae-acompte'].summary).toMatch(/au plus tard les 15 juin et 15 septembre .*Plus d'acompte à partir de 2030/)
+    expect(RULES['cvae-solde'].summary).toMatch(/La dernière 1329-DEF est celle de 2029\./)
+    expect(RULES.cvae.summary).toMatch(/supprimée à partir de 2030 .*celle de 2029, déposée en 2030\./)
+    // payrollTaxPaymentDueDate: the 15th of the month after the period
+    expect(RULES['ts-releve'].summary).toMatch(/dans les quinze premiers jours du mois qui suit, .*au plus tard les 15 avril, 15 juillet et 15 octobre/)
+  })
 })
 
 describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CGI art. 1586 octies, 1679 septies, 1477)', () => {
