@@ -36,7 +36,7 @@ function remunerationFigures(asOf: string) {
   const tns = inForce(selfEmployedDividendThreshold({ asOf }), 'CSS L136-3')
   const ceiling = inForce(socialSecurityCeiling({ asOf }), 'PASS')
   const training = inForce(selfEmployedContributionRules({ asOf }), 'C. trav. L6331-48').training
-  if (!training) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
+  if (!training) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
   const flatTax = inForce(dividendFlatTaxRate({ asOf }), 'CGI art. 200 A')
   return {
     reducedRate: formatPercent(is.reducedRatePercent),
