@@ -167,6 +167,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
       id: rule.id,
       lineLabel: rule.lineLabel,
       formCode: rule.formCode ?? undefined,
+      ...(rule.amortissementFormCode ? { amortissementFormCode: rule.amortissementFormCode } : {}),
       hideLabel: rule.hideLabel ?? false,
       order: rule.order,
       notes: rule.notes ?? undefined,
