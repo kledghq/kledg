@@ -7,11 +7,12 @@
  * CGI art. 54 quater: the relevé of the categories of art. 39, 5 goes with
  * the return when they exceed the amounts of ann. IV art. 4 J; it holds the
  * figures of the exercice and those of the previous one (ann. II art. 36).
- * A category is due when it exceeds ("excèdent": strictly above) its
- * threshold; the relevé is due when one category is.
+ * Whether a category exceeds its threshold (strictly), the thresholds of
+ * the version in force at the closing and the number of best-paid persons
+ * come from @kledg/law (generalExpensesStatement); Kledg reads the amounts
+ * and says how sure they are.
  *
- * - 1° pay: the 5 or 10 persons best paid in the exercice
- *   (highestPaidHeadcount), ranked by their direct and indirect pay (ann.
+ * - 1° pay: the 5 or 10 persons best paid in the exercice, ranked by their direct and indirect pay (ann.
  *   IV art. 4 K, a: the pay, the benefits in kind, the allowances and the
  *   reimbursements not tied to a management act). Kledg reads each
  *   person's pay from the payslips of the exercice: gross less benefits in
@@ -26,8 +27,30 @@
  * - 3° vehicles and property: entered by the user, no account says it.
  */
 
+import { generalExpensesStatement as generalExpensesLaw, type LawSource } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
-import { generalExpensesFrames, generalExpensesThresholds, type GeneralExpensesCategory, type GeneralExpensesThresholds } from './law-missing'
+import { CGI_ANN4_4K, generalExpensesFrames, type GeneralExpensesCategory } from './law-missing'
+
+/** The thresholds of CGI ann. IV art. 4 J in force at the closing, as @kledg/law gives them (generalExpensesStatement). */
+export interface GeneralExpensesThresholds {
+  /** Number of best-paid persons: 5, or 10 above 200 employees. */
+  persons: number
+  /** 1°: all the pay of the best-paid persons together. */
+  totalPayCents: number
+  /** 1°: the pay of one of them. */
+  individualPayCents: number
+  /** 2°: their travel costs. */
+  travelCents: number
+  /** 3°: vehicles and other property they use outside the premises, and buildings not used for the business. */
+  vehiclesAndPropertyCents: number
+  /** 4°: gifts, advertising objects excluded. */
+  giftsCents: number
+  /** 4°: unit value of the advertising objects left out of the gifts. */
+  advertisingObjectUnitCents: number
+  /** 5°: reception costs, restaurants and shows included. */
+  receptionCents: number
+  sources: LawSource[]
+}
 
 /** A person paid in the exercice, from the payslips. */
 export interface PaidPerson {
@@ -111,47 +134,67 @@ export function bestPaidPersons(persons: PaidPerson[], count: number): BestPaidP
     .map((p, i) => ({ ...p, rank: i + 1 }))
 }
 
+const pick = (entered: number | null, books: number) => (entered !== null ? { cents: entered, origin: 'entered' as const } : { cents: books, origin: 'books' as const })
+
 export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralExpensesStatement {
-  const thresholds = generalExpensesThresholds({ asOf: facts.closing, employees: facts.employees })
   const titles = new Map(generalExpensesFrames().map((f) => [f.category, f]))
-  if (!thresholds) return { status: 'not-held', thresholds: null, bestPaid: [], unattributedPayCents: 0, categories: [], reasons: [] }
-
-  const bestPaid = bestPaidPersons(facts.persons, thresholds.persons)
-  const totalPay = bestPaid.reduce((sum, p) => sum + p.totalCents, 0)
-  const highest = bestPaid[0]?.totalCents ?? 0
-  const payslipDirect = facts.persons.reduce((sum, p) => sum + p.directPayCents, 0)
-  const unattributedPayCents = Math.max(0, facts.booksPayCents - payslipDirect)
-  const paidCount = facts.persons.filter((p) => p.directPayCents + p.benefitsInKindCents > 0).length
-
-  const line = (category: GeneralExpensesCategory, amountCents: number, thresholdCents: number, origin: CategoryOrigin, upperBound = false): CategoryLine => {
-    const frame = titles.get(category)
-    return { category, frame: frame?.frame ?? '', title: frame?.title ?? category, amountCents, thresholdCents, individual: null, exceeded: amountCents > thresholdCents, upperBound, origin }
-  }
-  const pick = (entered: number | null, books: number) => (entered !== null ? { cents: entered, origin: 'entered' as const } : { cents: books, origin: 'books' as const })
-
-  const pay: CategoryLine = {
-    ...line('pay', totalPay, thresholds.totalPayCents, 'payslips'),
-    individual: { thresholdCents: thresholds.individualPayCents, highestCents: highest },
-    exceeded: totalPay > thresholds.totalPayCents || highest > thresholds.individualPayCents,
-  }
   const travel = pick(facts.inputs.travelCents, facts.books.travelCents)
   const gifts = pick(facts.inputs.giftsCents, facts.books.giftsCents)
   const reception = pick(facts.inputs.receptionCents, facts.books.receptionCents)
   const vehicles = facts.inputs.vehiclesAndPropertyCents
+  const totals = facts.persons.map((p) => p.directPayCents + p.benefitsInKindCents).filter((cents) => cents > 0)
+  const law = generalExpensesLaw({
+    asOf: facts.closing,
+    employees: Math.max(0, Math.trunc(facts.employees)),
+    payCents: totals,
+    travelCents: travel.cents,
+    vehiclesAndPremisesCents: vehicles ?? 0,
+    giftsCents: gifts.cents,
+    receptionCents: reception.cents,
+  })
+  if (!law.applicable) return { status: 'not-held', thresholds: null, bestPaid: [], unattributedPayCents: 0, categories: [], reasons: [] }
+  const thresholds: GeneralExpensesThresholds = {
+    persons: law.persons,
+    totalPayCents: law.bestPaidTotalThresholdCents,
+    individualPayCents: law.individualPayThresholdCents,
+    travelCents: law.travelThresholdCents,
+    vehiclesAndPropertyCents: law.vehiclesAndPremisesThresholdCents,
+    giftsCents: law.giftsThresholdCents,
+    advertisingObjectUnitCents: law.advertisingObjectUnitValueCents,
+    receptionCents: law.receptionThresholdCents,
+    sources: [...law.sources, CGI_ANN4_4K],
+  }
+
+  const bestPaid = bestPaidPersons(facts.persons, thresholds.persons)
+  const totalPay = law.bestPaidTotalCents
+  const highest = bestPaid[0]?.totalCents ?? 0
+  const payslipDirect = facts.persons.reduce((sum, p) => sum + p.directPayCents, 0)
+  const unattributedPayCents = Math.max(0, facts.booksPayCents - payslipDirect)
+  const paidCount = totals.length
+
+  const line = (category: GeneralExpensesCategory, amountCents: number, thresholdCents: number, exceeded: boolean, origin: CategoryOrigin, upperBound = false): CategoryLine => {
+    const frame = titles.get(category)
+    return { category, frame: frame?.frame ?? '', title: frame?.title ?? category, amountCents, thresholdCents, individual: null, exceeded, upperBound, origin }
+  }
+
+  const pay: CategoryLine = {
+    ...line('pay', totalPay, thresholds.totalPayCents, law.exceeded.bestPaidTotal || law.exceeded.individualPay, 'payslips'),
+    individual: { thresholdCents: thresholds.individualPayCents, highestCents: highest },
+  }
   const categories: CategoryLine[] = [
     pay,
-    line('travel', travel.cents, thresholds.travelCents, travel.origin, travel.origin === 'books' && paidCount > thresholds.persons),
-    line('vehiclesAndProperty', vehicles ?? 0, thresholds.vehiclesAndPropertyCents, vehicles === null ? 'not-entered' : 'entered'),
-    line('gifts', gifts.cents, thresholds.giftsCents, gifts.origin),
-    line('reception', reception.cents, thresholds.receptionCents, reception.origin),
+    line('travel', travel.cents, thresholds.travelCents, law.exceeded.travel, travel.origin, travel.origin === 'books' && paidCount > thresholds.persons),
+    line('vehiclesAndProperty', vehicles ?? 0, thresholds.vehiclesAndPropertyCents, law.exceeded.vehiclesAndPremises, vehicles === null ? 'not-entered' : 'entered'),
+    line('gifts', gifts.cents, thresholds.giftsCents, law.exceeded.gifts, gifts.origin),
+    line('reception', reception.cents, thresholds.receptionCents, law.exceeded.reception, reception.origin),
   ]
 
   const reasons: string[] = []
   for (const c of categories) {
     if (!c.exceeded) continue
     if (c.category === 'pay') {
-      if (totalPay > thresholds.totalPayCents) reasons.push(`Les ${thresholds.persons} personnes les mieux rémunérées ont reçu ${euros(totalPay)}, plus que ${euros(thresholds.totalPayCents)}.`)
-      if (highest > thresholds.individualPayCents) reasons.push(`${bestPaid[0]?.name ?? 'Une personne'} a reçu ${euros(highest)}, plus que ${euros(thresholds.individualPayCents)}.`)
+      if (law.exceeded.bestPaidTotal) reasons.push(`Les ${thresholds.persons} personnes les mieux rémunérées ont reçu ${euros(totalPay)}, plus que ${euros(thresholds.totalPayCents)}.`)
+      if (law.exceeded.individualPay) reasons.push(`${bestPaid[0]?.name ?? 'Une personne'} a reçu ${euros(highest)}, plus que ${euros(thresholds.individualPayCents)}.`)
     } else {
       reasons.push(`${c.title} (cadre ${c.frame}) : ${euros(c.amountCents)}, plus que ${euros(c.thresholdCents)}${c.upperBound ? ' (tous les frais de voyage des comptes, pas seulement ceux des personnes les mieux rémunérées)' : ''}.`)
     }

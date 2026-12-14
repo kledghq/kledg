@@ -42,15 +42,17 @@ société comme les autres tables.
 
 ## LAW-MISSING
 
-Valeurs provisoires de `lib/general-expenses/law-missing.ts`, à remplacer
-par `@kledg/law` quand le module Catala de l'article 4 J (Cgian4_4_j)
-sera publié :
+Le déclenchement du relevé, les seuils de l'article 4 J par version et le
+nombre de personnes viennent de `generalExpensesStatement` de
+`@kledg/law`. Restent provisoires dans `lib/general-expenses/law-missing.ts` :
 
-- seuils de l'article 4 J par période (ann. IV art. 4 J, versions du
-  13 juin 2016, du 12 juin 2021 et du 2 février 2025) ;
 - comptes du PCG de chaque catégorie (ann. IV art. 4 J et 4 K, PCG
   art. 932-1) ;
 - cadres du formulaire 2067-SD et leurs titres.
+
+Le relevé suit la date de la déclaration de résultat, sans les 15 jours de
+la télédéclaration (BOI-BIC-DECLA-30-20-10, § 230 : seules la 1330-CVAE et
+la DECLOYER en bénéficient).
 
 ## API
 
