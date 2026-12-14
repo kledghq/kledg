@@ -260,6 +260,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'PUT /api/companies/[id]/registers/beneficial-owners/controls': { tools: ['save_beneficial_owner_controls'] },
   'PUT /api/companies/[id]/registers/beneficial-owners/declarations': { tools: ['record_beneficial_owner_declaration'] },
   'GET /api/companies/[id]/registers/export': { tools: ['export_report'] },
+  'GET /api/companies/[id]/registers/agreements': { tools: ['get_agreements_review'] },
   'GET /api/companies/[id]/company-changes': { tools: ['get_company_changes'] },
   'POST /api/companies/[id]/company-changes': { tools: ['record_company_change'] },
   'GET /api/companies/[id]/company-changes/[changeId]': { tools: ['get_company_changes'] },

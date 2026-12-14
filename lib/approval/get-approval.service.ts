@@ -31,6 +31,8 @@ import { ApprovalDetailsSchema, emptyDetails, type ApprovalDetails } from './sch
 import { fiscalYearMonths } from './size'
 import { SOURCES, type LegalSource } from './sources'
 import { loadAnnexe } from '@/lib/annexe/get-annexe.service'
+import { loadAgreementsReview } from '@/lib/registers/review-agreements.service'
+import type { AgreementsReview } from '@/lib/registers/agreements'
 import { annexeTitle } from '@/lib/annexe/annexe-document'
 import type { GroupAccess } from '@/lib/management-fees/access'
 
@@ -200,6 +202,8 @@ export interface ApprovalView {
   persons: Array<{ id: string; name: string }>
   /** Every source the pack cites, once. */
   sources: LegalSource[]
+  /** SAS or SASU: the agreements with the président or the associé unique the books reveal (lib/registers/agreements.ts, C. com. L227-10). */
+  agreements?: AgreementsReview
 }
 
 export interface ApprovalOptions {
@@ -304,6 +308,18 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     const at = pack.documents.findIndex((d) => d.id === 'filing-checklist')
     pack.documents.splice(at < 0 ? pack.documents.length : at, 0, annexe)
   }
+  // The agreements of an SAS the books reveal (C. com. L227-10, L227-12): each one not mentioned in the register is said
+  let agreements: AgreementsReview | undefined
+  if (pack.regime?.regulatedAgreements?.article === 'L. 227-10') {
+    agreements = await loadAgreementsReview(companyId, context.fiscalYear.id, { now })
+    const uncovered = agreements.candidates.filter((c) => c.coveredBy === null)
+    if (agreements.forbiddenLoan) pack.warnings.unshift(agreements.notes[agreements.notes.length - 1])
+    if (uncovered.length > 0) {
+      pack.warnings.push(
+        `Conventions avec ${agreements.mentionInRegister ? 'le président ou l’associé unique' : 'le président ou un associé'} relevées dans les comptes et absentes du registre des décisions : ${uncovered.map((c) => `${c.label.toLowerCase()} (${c.counterparty})`).join(', ')}. ${agreements.mentionInRegister ? 'Mentionnez-les au registre (C. com., art. L227-10)' : 'Elles relèvent du rapport sur les conventions (C. com., art. L227-10)'}, sauf opérations courantes conclues à des conditions normales (art. L227-11).`,
+      )
+    }
+  }
   if (context.unallocatedPreviousCents !== 0) {
     pack.warnings.unshift(
       "Le résultat de l'exercice précédent n'est pas encore affecté (comptes 120 ou 129 reportés à nouveau) : affectez-le d'abord depuis la page Exercices, les réserves et le report à nouveau en dépendent.",
@@ -335,5 +351,6 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     pack,
     persons: persons.map((p) => ({ id: p.id, name: `${p.firstName} ${p.usualName || p.name}`.trim() })),
     sources,
+    ...(agreements ? { agreements } : {}),
   }
 }
