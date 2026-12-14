@@ -82,7 +82,7 @@ export interface PremisesView {
   declared: DecloyerPremises[]
   toCheck: PremisesRow[]
   /** Rent booked in the year before the filing, by account. */
-  booksRent: { account: string; label: string; cents: number; year: number }
+  booksRent: { account: string; label: string; amountCents: number; year: number }
   occupancies: Array<{ occupancy: Occupancy; label: string }>
   fields: string[]
   warnings: string[]
@@ -168,13 +168,13 @@ export async function loadPremises(companyId: string, options: { year?: number; 
   const due = filed ? { date: filed.dueDate, extendedDate: addIsoDays(filed.dueDate, DECLOYER_FILING.onlineExtensionDays), exerciceEnd: filed.endDate } : null
 
   const warnings: string[] = []
-  if (result.unchanged) warnings.push(`Rien n’a changé depuis le 1er janvier ${year - 1} : la déclaration reste à déposer cette année ; dans l’espace professionnel, reprenez les données de l’an dernier et confirmez le loyer.`)
-  if (declared.some((p) => p.rent.origin === 'books')) warnings.push(`Le loyer proposé est celui comptabilisé en ${year - 1} sur le compte ${account.number} : vérifiez qu’il est hors charges et hors taxes, et qu’il reste le même en ${year}.`)
+  if (result.unchanged) warnings.push(`Rien n’a changé depuis le 1er janvier ${year - 1} : la déclaration reste à déposer cette année ; dans l’espace professionnel, reprenez les données de l’an dernier et confirmez le loyer.`)
+  if (declared.some((p) => p.rent.origin === 'books')) warnings.push(`Le loyer proposé est celui comptabilisé en ${year - 1} sur le compte ${account.number} : vérifiez qu’il est hors charges et hors taxes, et qu’il reste le même en ${year}.`)
   if (declared.some((p) => p.missing.length > 0)) warnings.push('Des locaux à déclarer n’ont pas toutes les informations de la déclaration (identifiant du local, bailleur, loyer).')
-  if (result.toCheck.length > 0) warnings.push('Une domiciliation n’est pas un bail de locaux : rien à déclarer, sauf si le contrat vous donne un bureau à votre seul usage.')
-  if (premises.length === 0 && booksRentCents > 0) warnings.push(`Des loyers sont comptabilisés en ${year - 1} sur le compte ${account.number} mais aucun local n’est enregistré : ajoutez le local loué pour préparer la déclaration.`)
-  if (!corporateTax) warnings.push('La société n’est pas à l’impôt sur les sociétés : Kledg ne date pas la déclaration des loyers.')
-  else if (!due && result.status !== 'not-required') warnings.push(`Kledg ne trouve pas d’exercice dont la déclaration de résultat est due en ${year} : créez-le pour dater la déclaration.`)
+  if (result.toCheck.length > 0) warnings.push('Une domiciliation n’est pas un bail de locaux : rien à déclarer, sauf si le contrat vous donne un bureau à votre seul usage.')
+  if (premises.length === 0 && booksRentCents > 0) warnings.push(`Des loyers sont comptabilisés en ${year - 1} sur le compte ${account.number} mais aucun local n’est enregistré : ajoutez le local loué pour préparer la déclaration.`)
+  if (!corporateTax) warnings.push('La société n’est pas à l’impôt sur les sociétés : Kledg ne date pas la déclaration des loyers.')
+  else if (!due && result.status !== 'not-required') warnings.push(`Kledg ne trouve pas d’exercice dont la déclaration de résultat est due en ${year} : créez-le pour dater la déclaration.`)
 
   const firstYear = fiscalYears[0] ? Number(fiscalYears[0].startDate.slice(0, 4)) + 1 : year
   const years: number[] = []
@@ -192,7 +192,7 @@ export async function loadPremises(companyId: string, options: { year?: number; 
     premises,
     declared,
     toCheck: premises.filter((p) => result.toCheck.includes(p.id)),
-    booksRent: { account: account.number, label: account.label, cents: booksRentCents, year: year - 1 },
+    booksRent: { account: account.number, label: account.label, amountCents: booksRentCents, year: year - 1 },
     occupancies: Object.entries(OCCUPANCY_LABELS).map(([occupancy, label]) => ({ occupancy: occupancy as Occupancy, label })),
     fields: decloyerFields(),
     warnings,

@@ -22,7 +22,7 @@ export const POST = companyRoute({ company: fromParam(), permission: VIGILANCE_W
     return typeof value === 'string' && value !== '' ? value : undefined
   }
   const fields = VigilanceDocumentFieldsSchema.safeParse({ tiersId: text('tiersId'), kind: text('kind'), issuedOn: text('issuedOn'), note: text('note') })
-  if (!fields.success) throw new ValidationError(fields.error.issues.map((i) => i.message).join(' ; '))
+  if (!fields.success) throw new ValidationError(fields.error.issues.map((i) => i.message).join(' ; '))
   const saved = await addVigilanceDocument(companyId, fields.data, { bytes: new Uint8Array(await file.arrayBuffer()), name: file.name }, { userId: user.id })
   return NextResponse.json(saved, { status: 201 })
 })

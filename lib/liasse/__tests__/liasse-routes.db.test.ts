@@ -180,6 +180,8 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       '2033-G-SD:here',
       '2067-SD:page',
       'DAS2:page',
+      '2062:page',
+      'DECLOYER:page',
     ])
     expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-D', '2033-E', '2033-F', '2033-G'])
   })

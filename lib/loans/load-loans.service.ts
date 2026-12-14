@@ -206,12 +206,12 @@ export async function loadLoans(companyId: string, options: { year?: number; now
   const uncovered = new Set(result.uncovered)
   for (const m of result.uncovered) {
     if (exemptKind(m.kind).exempt) continue
-    warnings.push(`Le compte ${m.accountCode}${m.auxiliary ? ` (${m.auxiliary})` : ''} a reçu ${formatCentsFr(m.creditCents)} en ${year} sans prêt correspondant dans le registre : enregistrez le contrat (prêteur, date, montant, taux, durée).`)
+    warnings.push(`Le compte ${m.accountCode}${m.auxiliary ? ` (${m.auxiliary})` : ''} a reçu ${formatCentsFr(m.creditCents)} en ${year} sans prêt correspondant dans le registre : enregistrez le contrat (prêteur, date, montant, taux, durée).`)
   }
   if (loans.some((l) => l.missing.length > 0)) warnings.push('Des prêts à déclarer n’ont pas toutes les informations de la 2062 (adresse du prêteur, durée, taux).')
-  if (!corporateTax) warnings.push('La société n’est pas à l’impôt sur les sociétés cette année : la 2062 se dépose avec sa déclaration de résultats ou de revenus, Kledg ne la date pas.')
-  else if (!due && result.status !== 'not-required') warnings.push(`Kledg ne trouve pas l’exercice dont la déclaration de résultat couvre ${year} : créez-le pour dater la 2062.`)
-  if (truncated) warnings.push(`Plus de ${MAX_MOVEMENTS} comptes de prêts mouvementés : la liste est incomplète.`)
+  if (!corporateTax) warnings.push('La société n’est pas à l’impôt sur les sociétés cette année : la 2062 se dépose avec sa déclaration de résultats ou de revenus, Kledg ne la date pas.')
+  else if (!due && result.status !== 'not-required') warnings.push(`Kledg ne trouve pas l’exercice dont la déclaration de résultat couvre ${year} : créez-le pour dater la 2062.`)
+  if (truncated) warnings.push(`Plus de ${MAX_MOVEMENTS} comptes de prêts mouvementés : la liste est incomplète.`)
 
   const firstYear = fiscalYears[0] ? Number(fiscalYears[0].startDate.slice(0, 4)) : year
   const lastYear = Number(today.slice(0, 4))

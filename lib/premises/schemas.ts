@@ -21,25 +21,25 @@ export const PremisesBodySchema = z
   .object({
     label: text(120, 'Donnez un nom au local (Bureau de Paris...)'),
     street: text(300, 'L’adresse du local est requise'),
-    postalCode: z.string({ error: 'Code postal invalide' }).trim().regex(/^\d{5}$/, 'Code postal invalide : cinq chiffres'),
+    postalCode: z.string({ error: 'Code postal invalide' }).trim().regex(/^\d{5}$/, 'Code postal invalide : cinq chiffres'),
     city: text(120, 'La commune est requise'),
     occupancy: z.enum(OCCUPANCIES, { error: 'Indiquez comment la société occupe le local' }),
     lessorName: optionalText(200),
     localId: z
       .string()
       .trim()
-      .regex(/^[0-9A-Za-z]{10}$/, 'Identifiant du local invalide : dix caractères (numéro invariant)')
+      .regex(/^[0-9A-Za-z]{10}$/, 'Identifiant du local invalide : dix caractères (numéro invariant)')
       .nullable()
       .optional()
       .transform((v) => (v ? v.toUpperCase() : null)),
     surfaceM2: z.number({ error: 'Surface invalide' }).int('Surface en mètres carrés entiers').min(1, 'Surface invalide').max(1_000_000, 'Surface invalide').nullable().optional().transform((v) => v ?? null),
-    startOn: calendarDay('Date d’entrée invalide : utilisez le format AAAA-MM-JJ'),
+    startOn: calendarDay('Date d’entrée invalide : utilisez le format AAAA-MM-JJ'),
     endOn: optionalCalendarDay('Date de sortie invalide').transform((v) => v ?? null),
-    annualRentCents: centsField({ min: 0 }).nullable().optional().transform((v) => v ?? null),
+    annualRentCents: centsField({ min: 0 }).nullable().optional(),
     rentAccountCode: z
       .string()
       .trim()
-      .regex(/^6\d{2,9}$/, 'Compte de loyer invalide : un compte de charges (6132...)')
+      .regex(/^6\d{2,9}$/, 'Compte de loyer invalide : un compte de charges (6132...)')
       .nullable()
       .optional()
       .transform((v) => (v ? v : null)),

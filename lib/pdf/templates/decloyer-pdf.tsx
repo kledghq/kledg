@@ -49,7 +49,7 @@ function Local({ p }: { p: DecloyerPremises }) {
       <Field label="Surface" value={p.surfaceM2 ? `${p.surfaceM2} m²` : 'non renseignée'} />
       <Field label="Occupé depuis" value={frDay(p.startOn)} />
       <Field label="Loyer annuel hors charges et hors taxes" value={p.rent.cents === null ? 'à renseigner' : `${formatAmount(p.rent.cents / 100)} € (${ORIGIN[p.rent.origin]})`} />
-      {p.missing.length > 0 ? <Text style={styles.item}>À compléter&nbsp;: {p.missing.join(' ; ')}</Text> : null}
+      {p.missing.length > 0 ? <Text style={styles.item}>À compléter&nbsp;: {p.missing.join(' ; ')}</Text> : null}
     </View>
   )
 }
@@ -62,7 +62,7 @@ export function DecloyerPDF({ view, generatedOn }: { view: PremisesView; generat
           <Text style={styles.company}>{view.company.name}</Text>
           <Text style={styles.meta}>{view.company.siren ? `SIREN ${view.company.siren}` : ''}</Text>
           <Text style={styles.title}>Déclaration des loyers des locaux professionnels (DECLOYER), locaux loués au 1er janvier {view.year}</Text>
-          <Text style={styles.meta}>Document de travail établi par Kledg le {frDay(generatedOn)}&nbsp;: la déclaration se dépose en ligne, avec la déclaration de résultat ; Kledg ne l’envoie pas.</Text>
+          <Text style={styles.meta}>Document de travail établi par Kledg le {frDay(generatedOn)}&nbsp;: la déclaration se dépose en ligne, avec la déclaration de résultat&nbsp;; Kledg ne l’envoie pas.</Text>
         </View>
         <Text style={styles.warning}>
           {view.declared.length === 0 ? `Aucun local loué au 1er janvier ${view.year} d’après les locaux enregistrés.` : `${view.declared.length} local${view.declared.length > 1 ? 'aux' : ''} à déclarer.`}

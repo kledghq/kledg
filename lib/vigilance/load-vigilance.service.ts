@@ -146,8 +146,8 @@ export async function loadVigilance(companyId: string, options: { now?: Date } =
 
   const warnings: string[] = []
   const withoutTiers = suppliers.filter((s) => !s.tiersId)
-  if (withoutTiers.length > 0) warnings.push(`${withoutTiers.length} fournisseur${withoutTiers.length > 1 ? 's' : ''} au-dessus du seuil sans fiche tiers : créez la fiche pour y joindre ses attestations.`)
-  if (billed.length >= MAX_SUPPLIERS) warnings.push(`Plus de ${MAX_SUPPLIERS} fournisseurs lus : la liste est incomplète.`)
+  if (withoutTiers.length > 0) warnings.push(`${withoutTiers.length} fournisseur${withoutTiers.length > 1 ? 's' : ''} au-dessus du seuil sans fiche tiers : créez la fiche pour y joindre ses attestations.`)
+  if (billed.length >= MAX_SUPPLIERS) warnings.push(`Plus de ${MAX_SUPPLIERS} fournisseurs lus : la liste est incomplète.`)
   const toActCount = suppliers.filter((s) => s.state === 'missing' || s.state === 'expired').length
 
   return {

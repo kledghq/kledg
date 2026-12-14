@@ -24,7 +24,7 @@ function dataOf(body: LoanBody) {
     accountCode: body.accountCode,
     concludedOn: isoDateToUtc(body.concludedOn),
     principal: centsToDecimal(body.principalCents),
-    rateBp: body.rateBp,
+    rateBp: body.rateBp ?? null,
     durationMonths: body.durationMonths,
     repayment: body.repayment,
     firstRepaymentOn: body.firstRepaymentOn ? isoDateToUtc(body.firstRepaymentOn) : null,

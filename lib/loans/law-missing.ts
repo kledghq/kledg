@@ -49,13 +49,14 @@ export const REPAYMENT_LABELS: Record<Repayment, string> = {
  * (5°) are not the simple case.
  */
 // LAW-MISSING: the threshold of the declaration of loan contracts (CGI ann. IV art. 23 L, 1°, 5 000 € since the arrêté of 2020-09-27; not in @kledg/law): provisional 500 000 cents, a principal above it is declared
-export function loanContractThreshold(_input: { concludedOn: string }): { thresholdCents: number; sources: LawSource[] } {
+export function loanContractThreshold(input: { concludedOn: string }): { thresholdCents: number; sources: LawSource[] } {
+  void input.concludedOn
   return { thresholdCents: 500_000, sources: [CGI_ANN4_23L, CGI_ANN3_49B] }
 }
 
 // LAW-MISSING: the contracts dispensed whoever the amount (CGI ann. IV art. 23 L, 4°: a credit institution lends; BOI-RPPM-PVBMI-40-30-65 § 60): provisional, the kind bank
 export function exemptKind(kind: LoanKind): { exempt: boolean; reason: string | null } {
-  if (kind === 'bank') return { exempt: true, reason: 'Prêt d’un établissement de crédit : dispensé de déclaration (CGI, annexe IV, art. 23 L, 4°).' }
+  if (kind === 'bank') return { exempt: true, reason: 'Prêt d’un établissement de crédit : dispensé de déclaration (CGI, annexe IV, art. 23 L, 4°).' }
   return { exempt: false, reason: null }
 }
 
@@ -111,9 +112,9 @@ export function loanAccounts(asOf: string): Array<{ number: string; label: strin
 // LAW-MISSING: the fields of the form 2062 (CERFA 10142; BOI-RPPM-PVBMI-40-30-65 § 210; not in @kledg/law): provisional list
 export function loanReturnFields(): string[] {
   return [
-    'Prêteur : nom ou raison sociale, adresse',
-    'Emprunteur : raison sociale, adresse du siège',
-    'Intermédiaire éventuel : nom, profession, adresse',
+    'Prêteur : nom ou raison sociale, adresse',
+    'Emprunteur : raison sociale, adresse du siège',
+    'Intermédiaire éventuel : nom, profession, adresse',
     'Date et durée du prêt',
     'Montant du principal et fraction remboursée chaque année civile',
     'Taux des intérêts et montant des intérêts de chaque année civile',

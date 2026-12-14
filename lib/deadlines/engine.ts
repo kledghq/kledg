@@ -71,6 +71,7 @@ import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll
 import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
+import { loanContractThreshold } from '@/lib/loans/law-missing'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
@@ -294,6 +295,19 @@ export interface DeadlineInput {
    * das2 setting is off.
    */
   feesReturnYears?: number[]
+  /**
+   * Calendar years whose loan contracts make the 2062 due, or to check
+   * (lib/loans): filed with the return of results that covers the year.
+   */
+  loanReturnYears?: Record<number, 'required' | 'to-check'>
+  /**
+   * Years of filing whose DECLOYER is due, or to check (lib/premises):
+   * premises rented on 1 January, filed with the first return of results
+   * of the year.
+   */
+  decloyerYears?: Record<number, 'required' | 'to-check'>
+  /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
+  vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /**
    * The e-invoicing reform (lib/e-invoicing): the days reception and
    * issuance become mandatory, and the e-reporting periods once in force.
@@ -1170,6 +1184,40 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
 
     // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `feesReturnDue`)
     const coveredYear = december ? closingYear : closingYear - 1
+
+    // The 2062 of the loan contracts of that year, by the borrower with its return of results (CGI ann. III art. 49 B, 3;
+    // lib/loans/law-missing.ts): no 15 days online, the extension is not granted to it
+    const loans = input.loanReturnYears?.[coveredYear]
+    if (loans) {
+      out.push({
+        key: `${coveredYear}`,
+        ruleId: '2062',
+        legalDate: liasseDate,
+        bringForward: !december,
+        label: `Déclaration des contrats de prêts conclus en ${coveredYear}`,
+        condition: loans === 'to-check' ? `Si la société a emprunté en ${coveredYear} à son associé ou à un autre prêteur qu'une banque plus de ${wholeEuros(loanContractThreshold({ concludedOn: `${coveredYear}-12-31` }).thresholdCents)} : les écritures le montrent mais le registre des prêts ne le dit pas, vérifiez sur la page Emprunts.` : undefined,
+        projected,
+      })
+    }
+
+    // The DECLOYER of the premises rented on 1 January of the year the return is filed (CGI art. 1498 bis; lib/premises),
+    // with the first return of results of that year
+    const filingYear = yearOf(liasseDate)
+    const rents = input.decloyerYears?.[filingYear]
+    const firstOfYear = !spans.some((other) => other.endDate < fy.endDate && yearOf(liasseLegalDate(other.endDate)) === filingYear)
+    if (rents && firstOfYear) {
+      out.push({
+        key: `${filingYear}`,
+        ruleId: 'decloyer',
+        legalDate: liasseDate,
+        bringForward: !december,
+        label: `Déclaration des loyers des locaux professionnels loués au 1er janvier ${filingYear}`,
+        condition: rents === 'to-check' ? "Si la société loue des locaux au 1er janvier : une domiciliation ou des loyers comptabilisés sans local enregistré, vérifiez sur la page Locaux." : undefined,
+        extendedDate: addIsoDays(liasseDate, 15),
+        note: ONLINE_EXTENSION_NOTE,
+        projected,
+      })
+    }
     const fees = settings.das2 || input.feesReturnYears?.includes(coveredYear) ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
     if (fees?.applicable) {
       out.push({
@@ -1613,6 +1661,23 @@ function beneficialOwnerDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ vigilance
+
+/**
+ * One deadline per supplier whose next document of vigilance is due (C.
+ * trav. L8222-1, D8222-5; lib/vigilance): at once when one is missing,
+ * else when the earliest stops covering six months. Kept as written.
+ */
+function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.vigilance ?? []).map((v) => ({
+    key: `${v.tiersId}:${v.dueOn}`,
+    ruleId: 'vigilance' as const,
+    legalDate: v.dueOn,
+    label: `Attestations de vigilance de ${v.name}`,
+    note: v.missing.length > 0 ? `À demander : ${v.missing.join(', ')}. Joignez-les sur la page Vigilance fournisseurs.` : 'À renouveler tous les six mois tant que le contrat dure.',
+  }))
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9 } as const
@@ -1634,6 +1699,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...dividendDeadlines(input),
     ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),
+    ...vigilanceDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()
   for (const candidate of candidates) {

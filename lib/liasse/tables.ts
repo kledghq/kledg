@@ -5,8 +5,8 @@
  * - page: on another page of Kledg (balance sheet, income statement,
  *   impôt sur les sociétés, fixed assets), linked;
  * - manual: not prepared by Kledg, to fill by hand.
- * The relevé des frais généraux (2067-SD) and the DAS2, filed with the
- * 2065 when they are due, close each list.
+ * The relevé des frais généraux (2067-SD), the DAS2, the 2062 and the
+ * DECLOYER, filed with the 2065 when they are due, close each list.
  * Some tables prepared here or on a page take figures the user types
  * (answers.ts): Kledg stores them and computes the totals.
  *
@@ -64,6 +64,8 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('2033-G', '2033-G-SD', 'Filiales et participations', 'here', ['subsidiariesAndHoldings']),
     t('2067', '2067-SD', 'Relevé détaillé des frais généraux (s\'il est dû)', 'page', [], '/frais-generaux', 'Déposé avec la déclaration de résultat quand une catégorie de l\'article 4 J de l\'annexe IV au CGI dépasse son seuil (CGI art. 54 quater).'),
     t('DAS2', 'DAS2', 'Déclaration des honoraires versés (si elle est due)', 'page', [], '/honoraires-das2', 'Déposée avec la déclaration de résultat, pour l\'année civile écoulée (CGI art. 240), quand un bénéficiaire a reçu plus que le seuil de l\'année.'),
+    t('2062', '2062', 'Déclaration des contrats de prêts (si elle est due)', 'page', [], '/emprunts', 'Déposée avec la déclaration de résultat par la société qui a emprunté dans l\'année civile écoulée, hors prêts bancaires et sous le seuil (CGI ann. III art. 49 B).'),
+    t('DECLOYER', 'DECLOYER', 'Déclaration des loyers des locaux professionnels (si elle est due)', 'page', [], '/locaux', 'Déposée en ligne à la date de la déclaration de résultat, pour les locaux loués au 1er janvier (CGI art. 1498 bis).'),
   ],
   normal: [
     COVER,
@@ -89,6 +91,8 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('2059-G', '2059-G-SD', 'Filiales et participations', 'here', ['subsidiariesAndHoldings']),
     t('2067', '2067-SD', 'Relevé détaillé des frais généraux (s\'il est dû)', 'page', [], '/frais-generaux', 'Déposé avec la déclaration de résultat quand une catégorie de l\'article 4 J de l\'annexe IV au CGI dépasse son seuil (CGI art. 54 quater).'),
     t('DAS2', 'DAS2', 'Déclaration des honoraires versés (si elle est due)', 'page', [], '/honoraires-das2', 'Déposée avec la déclaration de résultat, pour l\'année civile écoulée (CGI art. 240), quand un bénéficiaire a reçu plus que le seuil de l\'année.'),
+    t('2062', '2062', 'Déclaration des contrats de prêts (si elle est due)', 'page', [], '/emprunts', 'Déposée avec la déclaration de résultat par la société qui a emprunté dans l\'année civile écoulée, hors prêts bancaires et sous le seuil (CGI ann. III art. 49 B).'),
+    t('DECLOYER', 'DECLOYER', 'Déclaration des loyers des locaux professionnels (si elle est due)', 'page', [], '/locaux', 'Déposée en ligne à la date de la déclaration de résultat, pour les locaux loués au 1er janvier (CGI art. 1498 bis).'),
   ],
 }
 

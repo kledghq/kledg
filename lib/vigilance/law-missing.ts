@@ -27,7 +27,8 @@ export const VIGILANCE_DOCUMENT_LABELS: Record<VigilanceDocumentKind, string> = 
 
 /** The checks are due for an operation of at least this amount, excluding taxes (C. trav. R8222-1). */
 // LAW-MISSING: the amount of the obligation of vigilance (C. trav. R8222-1, 5 000 € HT; not in @kledg/law): provisional 500 000 cents, at least equal
-export function vigilanceThreshold(_input: { asOf: string }): { thresholdCents: number; sources: LawSource[] } {
+export function vigilanceThreshold(input: { asOf: string }): { thresholdCents: number; sources: LawSource[] } {
+  void input.asOf
   return { thresholdCents: 500_000, sources: [TRAVAIL_R8222_1, TRAVAIL_L8222_1] }
 }
 

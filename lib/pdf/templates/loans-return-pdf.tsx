@@ -72,9 +72,9 @@ function Contract({ loan, view }: { loan: LoanRow; view: LoansView }) {
           ))}
         </>
       ) : (
-        <Text style={styles.item}>Pas d’échéancier : compte remboursable à la demande, la déclaration en donne les conditions de fonctionnement.</Text>
+        <Text style={styles.item}>Pas d’échéancier&nbsp;: compte remboursable à la demande, la déclaration en donne les conditions de fonctionnement.</Text>
       )}
-      {loan.missing.length > 0 ? <Text style={styles.item}>À compléter&nbsp;: {loan.missing.join(' ; ')}</Text> : null}
+      {loan.missing.length > 0 ? <Text style={styles.item}>À compléter&nbsp;: {loan.missing.join(' ; ')}</Text> : null}
     </View>
   )
 }
@@ -98,7 +98,7 @@ export function LoansReturnPDF({ view, generatedOn }: { view: LoansView; generat
         </View>
         <Text style={styles.warning}>
           {declared.length === 0 ? `Aucun contrat à déclarer pour ${view.year} d’après le registre des prêts.` : `${declared.length} contrat${declared.length > 1 ? 's' : ''} à déclarer, une déclaration par contrat.`}
-          {` Seuil : plus de ${money(view.thresholdCents)} € de principal, ou plusieurs contrats de l’année qui le dépassent ensemble.`}
+          {` Seuil : plus de ${money(view.thresholdCents)} € de principal, ou plusieurs contrats de l’année qui le dépassent ensemble.`}
           {view.due ? ` À déposer avec la déclaration de résultat de l’exercice clos le ${frDay(view.due.exerciceEnd)}, au plus tard le ${frDay(view.due.date)}.` : ''}
         </Text>
 

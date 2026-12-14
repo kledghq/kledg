@@ -26,7 +26,7 @@ function dataOf(body: PremisesBody) {
     surfaceM2: body.surfaceM2,
     startOn: isoDateToUtc(body.startOn),
     endOn: body.endOn ? isoDateToUtc(body.endOn) : null,
-    annualRent: body.annualRentCents === null ? null : centsToDecimal(body.annualRentCents),
+    annualRent: body.annualRentCents === null || body.annualRentCents === undefined ? null : centsToDecimal(body.annualRentCents),
     rentAccountCode: body.rentAccountCode,
     note: body.note ?? null,
   }

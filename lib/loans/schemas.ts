@@ -16,20 +16,20 @@ export const LoansExportQuerySchema = z.object({ year })
 export type LoansExportQuery = z.infer<typeof LoansExportQuerySchema>
 
 export const LoanBodySchema = z.object({
-  kind: z.enum(LOAN_KINDS, { error: 'Indiquez qui prête : banque, compte courant, prêt de l’associé ou autre prêteur' }),
+  kind: z.enum(LOAN_KINDS, { error: 'Indiquez qui prête : banque, compte courant, prêt de l’associé ou autre prêteur' }),
   lenderName: z.string({ error: 'Le nom du prêteur est requis' }).trim().min(1, 'Le nom du prêteur est requis').max(200, '200 caractères au maximum'),
   lenderAddress: optionalText(500),
   intermediaryName: optionalText(200),
   accountCode: z
     .string()
     .trim()
-    .regex(/^(16|17|45)\d{0,8}$/, 'Compte invalide : un compte 16, 17 ou 45 (164100, 455100...)')
+    .regex(/^(16|17|45)\d{0,8}$/, 'Compte invalide : un compte 16, 17 ou 45 (164100, 455100...)')
     .nullable()
     .optional()
     .transform((v) => (v ? v : null)),
-  concludedOn: calendarDay('Date du contrat invalide : utilisez le format AAAA-MM-JJ'),
+  concludedOn: calendarDay('Date du contrat invalide : utilisez le format AAAA-MM-JJ'),
   principalCents: centsField({ min: 1, negative: 'Le montant prêté doit être positif' }),
-  rateBp: z.number({ error: 'Taux invalide' }).int('Taux en points de base entiers').min(0, 'Taux invalide').max(5_000, 'Taux invalide').nullable().optional().transform((v) => v ?? null),
+  rateBp: z.number({ error: 'Taux invalide' }).int('Taux en points de base entiers').min(0, 'Taux invalide').max(5_000, 'Taux invalide').nullable().optional(),
   durationMonths: z.number({ error: 'Durée invalide' }).int('Durée en mois entiers').min(1, 'Durée invalide').max(600, 'Durée de 50 ans au plus').nullable().optional().transform((v) => v ?? null),
   repayment: z.enum(REPAYMENTS, { error: 'Indiquez le mode de remboursement' }),
   firstRepaymentOn: optionalCalendarDay('Date de première échéance invalide').transform((v) => v ?? null),
