@@ -22,6 +22,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { deficitRollForward } from '@kledg/law'
 
 const state = await vi.hoisted(async () => {
   const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
@@ -337,6 +338,17 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(view.acomptes?.exempt).toBe(true)
     expect(view.acomptes?.items.every((i) => i.amountCents === 0 || i.amountCents === null)).toBe(true)
     expect((await entries.prepareCorporateTaxEntry(small.companyId, { kind: 'charge', fiscalYearId: small.fiscalYearId }, { now: NOW })).status).toBe('nothing')
+  })
+
+  it('rolls the deficits of a filed year forward through @kledg/law deficitRollForward (CGI art. 209, I)', async () => {
+    // 2025 filed with a loss of 8 000 € and 1 000 € of deficits typed at its opening, none imputed
+    await prisma.corporateTaxReturn.create({
+      data: { companyId: small.companyId, fiscalYearId: small.closedFiscalYearId, deficitsOpening: 1_000, filedOn: new Date('2026-05-05T00:00:00Z'), resultBeforeDeficits: -8_000, deficitsImputed: 0, corporateTax: 0, reducedRate: true },
+    })
+    const { view } = await load.buildCorporateTax(small.companyId, { fiscalYearId: small.fiscalYearId }, { now: NOW })
+    expect(view.deficits.history[0]).toMatchObject({ year: 2025, basis: 'filed', openingCents: k(1_000), imputedCents: 0, createdCents: k(8_000), closingCents: k(9_000) })
+    expect(deficitRollForward({ asOf: '2025-12-31', openingDeficitsCents: k(1_000), imputedDeficitsCents: 0, taxResultCents: -k(8_000) })).toMatchObject({ applicable: true, closingDeficitsCents: k(9_000) })
+    await prisma.corporateTaxReturn.deleteMany({ where: { companyId: small.companyId, fiscalYearId: small.closedFiscalYearId } })
   })
 
   it('has nothing to compute for a SCI at the impôt sur le revenu, and asks for a missing regime', async () => {
