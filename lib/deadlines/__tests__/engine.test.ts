@@ -259,8 +259,8 @@ describe('TVA, réel simplifié (CA12 and acomptes)', () => {
     expect(due[0].note).toContain('Acompte de 2\u00a0750\u00a0€ (55\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 enregistrée dans Kledg).')
     // The credit of line 52 on the first 3514 (line 02), its surplus on the second; a reduced December instalment
     const credited = ofRule(run({ company: simplified, vatInstalmentFacts: facts(500_000, { source: 'entered', creditCents: 300_000, reducedCents: { 12: 100_000 } }) }), 'tva-acompte')
-    expect(credited[0].note).toContain("Acompte de 2\u00a0750\u00a0€ (55\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 saisie). Crédit imputé (ligne 02 de l'avis 3514) : 2\u00a0750\u00a0€, reste à payer 0\u00a0€.")
-    expect(credited[1].note).toContain("Acompte réduit à 1\u00a0000\u00a0€ au lieu de 2\u00a0000\u00a0€ (40\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 saisie). Crédit imputé (ligne 02 de l'avis 3514) : 250\u00a0€, reste à payer 750\u00a0€.")
+    expect(credited[0].note).toContain("Acompte de 2\u00a0750\u00a0€ (55\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 saisie). Crédit imputé (ligne 02 de l'avis 3514)\u00a0: 2\u00a0750\u00a0€, reste à payer 0\u00a0€.")
+    expect(credited[1].note).toContain("Acompte réduit à 1\u00a0000\u00a0€ au lieu de 2\u00a0000\u00a0€ (40\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 saisie). Crédit imputé (ligne 02 de l'avis 3514)\u00a0: 250\u00a0€, reste à payer 750\u00a0€.")
     // Unknown: the written condition stays, with how to settle it
     const unknown = ofRule(run({ company: simplified }), 'tva-acompte')
     expect(unknown[0].condition).toMatch(/1.000/)

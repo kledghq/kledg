@@ -56,19 +56,19 @@ function InstalmentsForm({ companyId, view, canWrite, onSaved }: { companyId: st
           htmlFor="vat-instalments-previous"
           hint={
             view.filedPreviousVatEuros !== null
-              ? `La CA12 ${previousYear} enregistrée dans Kledg donne ${view.filedPreviousVatEuros} € : ne saisissez un montant que s’il diffère de la déclaration déposée.`
-              : `Kledg n’a pas la CA12 ${previousYear} déposée : saisissez sa ligne 57 une fois, elle décide des acomptes de ${view.year}.`
+              ? `La CA12 ${previousYear} enregistrée dans Kledg donne ${view.filedPreviousVatEuros} € : ne saisissez un montant que s’il diffère de la déclaration déposée.`
+              : `Kledg n’a pas la CA12 ${previousYear} déposée : saisissez sa ligne 57 une fois, elle décide des acomptes de ${view.year}.`
           }
         >
           <AmountInput id="vat-instalments-previous" value={previousVat} onValueChange={setPreviousVat} />
         </Field>
-        <Field label="Crédit imputé sur les acomptes, ligne 52" htmlFor="vat-instalments-credit" hint={`Crédit de la CA12 ${previousYear} imputé sur les acomptes (imprimé 3516) : la ligne 02 du premier avis 3514 le reprend.`}>
+        <Field label="Crédit imputé sur les acomptes, ligne 52" htmlFor="vat-instalments-credit" hint={`Crédit de la CA12 ${previousYear} imputé sur les acomptes (imprimé 3516) : la ligne 02 du premier avis 3514 le reprend.`}>
           <AmountInput id="vat-instalments-credit" value={credit} onValueChange={setCredit} />
         </Field>
-        <Field label="Acompte de juillet réduit" htmlFor="vat-instalments-july" hint="Vide : l’acompte dû. Une réduction se justifie par une déclaration datée et signée (CGI, art. 287, 3).">
+        <Field label="Acompte de juillet réduit" htmlFor="vat-instalments-july" hint="Vide : l’acompte dû. Une réduction se justifie par une déclaration datée et signée (CGI, art. 287, 3).">
           <AmountInput id="vat-instalments-july" value={july} onValueChange={setJuly} />
         </Field>
-        <Field label="Acompte de décembre réduit" htmlFor="vat-instalments-december" hint="Vide : l’acompte dû. Saisissez 0 pour une suspension.">
+        <Field label="Acompte de décembre réduit" htmlFor="vat-instalments-december" hint="Vide : l’acompte dû. Saisissez 0 pour une suspension.">
           <AmountInput id="vat-instalments-december" value={december} onValueChange={setDecember} />
         </Field>
       </div>
@@ -85,9 +85,9 @@ export function VatInstalmentsCard({ companyId, year, canWrite, onSaved }: { com
   if (error || !data || !data.provided) return null
   const status =
     data.previousVatEuros === null
-      ? `Kledg ne connaît pas la TVA de ${year - 1} (ligne 57 de la CA12) : les échéances d’acompte restent sous condition.`
+      ? `Kledg ne connaît pas la TVA de ${year - 1} (ligne 57 de la CA12) : les échéances d’acompte restent sous condition.`
       : data.exempt
-        ? `Aucun acompte en ${year} : la TVA de ${year - 1} (${data.previousVatEuros} €) est inférieure à ${data.thresholdEuros} €.`
+        ? `Aucun acompte en ${year} : la TVA de ${year - 1} (${data.previousVatEuros} €) est inférieure à ${data.thresholdEuros} €.`
         : `Acomptes de ${year} calculés sur ${data.previousVatEuros} €, ligne 57 de la CA12 ${year - 1} ${data.source === 'entered' ? 'saisie' : 'enregistrée dans Kledg'}.`
   return (
     <Card>

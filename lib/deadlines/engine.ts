@@ -209,7 +209,7 @@ function instalmentNote(year: number, notice: Instalment3514Worksheet, known: Va
   const base = `${notice.percent}\u00a0% de ${nbspEuros(notice.previousYearVatEuros * 100)}, ligne 57 de la CA12 ${year - 1}${known.source === 'entered' ? ' saisie' : ' enregistrée dans Kledg'}`
   const declared = notice.reducedEuros === null ? `Acompte de ${nbspEuros(notice.dueEuros * 100)} (${base}).` : `Acompte réduit à ${nbspEuros(notice.reducedEuros * 100)} au lieu de ${nbspEuros(notice.dueEuros * 100)} (${base}).`
   // The part of line 02 this instalment absorbs; the rest goes to the next one
-  const credit = notice.line02 > 0 ? ` Crédit imputé (ligne 02 de l'avis 3514) : ${nbspEuros((notice.line01 - notice.line03) * 100)}, reste à payer ${nbspEuros(notice.line03 * 100)}.` : ''
+  const credit = notice.line02 > 0 ? ` Crédit imputé (ligne 02 de l'avis 3514) : ${nbspEuros((notice.line01 - notice.line03) * 100)}, reste à payer ${nbspEuros(notice.line03 * 100)}.` : ''
   return declared + credit
 }
 
@@ -1046,7 +1046,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           note:
             [
               estimatedNote,
-              notice && instalmentsKnown ? instalmentNote(y, notice, instalmentsKnown) : calendarExercice && schedule.applicable ? `Saisissez la TVA de ${y - 1} (ligne 57 de la CA12) dans Déclarations de TVA, Acomptes : Kledg saura si l'acompte est dû.` : undefined,
+              notice && instalmentsKnown ? instalmentNote(y, notice, instalmentsKnown) : calendarExercice && schedule.applicable ? `Saisissez la TVA de ${y - 1} (ligne 57 de la CA12) dans Déclarations de TVA, Acomptes : Kledg saura si l'acompte est dû.` : undefined,
               calendarExercice
                 ? undefined
                 : setBy

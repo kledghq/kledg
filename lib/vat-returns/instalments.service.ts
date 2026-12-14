@@ -111,7 +111,7 @@ export async function saveVatInstalments(companyId: string, body: VatInstalments
   // Only a year whose instalments the law provides (CGI art. 287, 3 until 2026; none from 2027)
   const law = simplifiedRegimeInstalments({ asOf: `${body.year}-01-01`, previousExerciceVatCents: 0 })
   if (!law.applicable || !law.instalmentsProvided) {
-    throw new ValidationError(`Pas d’acompte de TVA du régime simplifié en ${body.year} : le régime simplifié de TVA est supprimé au 1er janvier 2027.`)
+    throw new ValidationError(`Pas d’acompte de TVA du régime simplifié en ${body.year} : le régime simplifié de TVA est supprimé au 1er janvier 2027.`)
   }
   if (body.year > Number(todayParis().slice(0, 4)) + 1) throw new ValidationError('Les acomptes se saisissent pour l’année en cours ou une année passée.')
   const data = {

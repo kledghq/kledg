@@ -175,7 +175,7 @@ const setVatInstalmentsTool = draftTool({
       warnings: saved.warnings,
       changes: { year: saved.year, ...instalments },
       reviewUrl: kledgPageUrl(args.companyId, `declarations-tva?periode=${saved.year - 1}`),
-      message: saved.previousVatEuros === null ? 'Montants enregistrés ; la TVA de l’année précédente (ligne 57) reste inconnue.' : saved.exempt ? 'Aucun acompte dû cette année : la TVA de l’année précédente est sous le seuil.' : 'Acomptes enregistrés : le calendrier des échéances les reprend.',
+      message: saved.previousVatEuros === null ? 'Montants enregistrés ; la TVA de l’année précédente (ligne 57) reste inconnue.' : saved.exempt ? 'Aucun acompte dû cette année : la TVA de l’année précédente est sous le seuil.' : 'Acomptes enregistrés : le calendrier des échéances les reprend.',
     }
   },
   audit: (args) => ({ year: args.year }),
