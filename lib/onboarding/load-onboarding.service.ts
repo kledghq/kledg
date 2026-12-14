@@ -11,6 +11,8 @@ import { isGlobalAdmin } from '@/lib/rbac/authorize'
 import { calendarDayOf } from '@/lib/utils/date'
 import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { memberRoles } from '@/lib/account/deletion-guards'
+import { delayExpiry } from '@kledg/law'
+import { vatExistenceDeadline } from '@/lib/vat-returns/law-missing'
 import { BANK_PROVIDER_NAMES } from './provider-names'
 import { buildChecklist, suggestRules, type OnboardingChecklist, type OnboardingFacts } from './checklist'
 
@@ -83,7 +85,7 @@ async function countAiConnections(companyId: string, userIds: string[], now: Dat
 }
 
 async function loadOnboardingFacts(companyId: string, now: Date = new Date()): Promise<OnboardingFacts & { entries: number }> {
-  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { foundationDate: true } })
+  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { foundationDate: true, vatActivityStartedOn: true, vatNumber: true, isVatExempt: true } })
   const fiscalYears = await prisma.fiscalYear.findMany({
     where: { companyId },
     select: { id: true, startDate: true },
@@ -130,8 +132,17 @@ async function loadOnboardingFacts(companyId: string, now: Date = new Date()): P
     ruleSuggestions: rules === 0 ? suggestRules(recent) : [],
     accountants,
     aiConnections,
+    vatExistence: company.isVatExempt ? undefined : vatExistenceFacts(company),
     entries,
   }
+}
+
+/** The déclaration d'existence (CGI art. 286, I, 1°): due within the days of vatExistenceDeadline from the first taxable operation, else from the creation date. */
+function vatExistenceFacts(company: { foundationDate: Date | null; vatActivityStartedOn: Date | null; vatNumber: string | null }): NonNullable<OnboardingFacts['vatExistence']> {
+  const days = vatExistenceDeadline().days
+  const startedOn = calendarDayOf(company.vatActivityStartedOn ?? company.foundationDate)
+  const expiry = startedOn ? delayExpiry({ from: startedOn, days }) : null
+  return { startedOn, dueOn: expiry?.applicable ? expiry.expiresOn : null, days, vatNumberRecorded: Boolean(company.vatNumber?.trim()) }
 }
 
 /**

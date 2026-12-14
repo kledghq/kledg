@@ -43,7 +43,24 @@ const VEHICLE = {
   claimantId: null,
   claimantName: null,
   reimbursedKm: {},
+  allocation: null,
+  rents: [],
 }
+
+const FY26 = { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }
+const STATEMENT = {
+  fiscalYears: [FY26, { id: 'fy25', year: 2025, startDate: '2025-01-01', endDate: '2025-12-31' }],
+  statement: {
+    fiscalYear: FY26,
+    required: true,
+    rows: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', holding: 'owned', claimantName: null, allocation: null, usedFrom: '2026-01-01', usedTo: '2026-12-31', costCents: 4_000_000, depreciationCents: 800_000, nonDeductibleCents: 434_000, capCents: 1_830_000, rentCents: null }],
+    omissions: [{ vehicleId: 'v1', vehicle: 'Berline (AB-123-CD)', missing: 'allocation' }],
+    totals: { costCents: 4_000_000, depreciationCents: 800_000, nonDeductibleCents: 434_000, rentCents: 0 },
+    fine: { missingCents: 15_000, perOmissionCents: 1_500, omissionsCents: 6_000 },
+    sources: [],
+  },
+}
+let statement: unknown
 
 const VIEW = {
   today: '2026-12-13',
@@ -86,7 +103,9 @@ const calls = (method: string) => fetchMock.mock.calls.filter(([, init]) => init
 
 beforeEach(() => {
   view = VIEW
+  statement = { fiscalYears: [], statement: null }
   fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (String(_url).includes('/allocation-statement')) return respond(200, statement)
     if (init?.method === 'POST') return respond(201, { ...VEHICLE, id: 'v2' })
     if (init?.method === 'PUT') return respond(200, VEHICLE)
     if (init?.method === 'DELETE') return respond(200, { id: 'v1' })
@@ -145,6 +164,8 @@ describe('vehicles register page', () => {
       fixedAssetId: null,
       claimantId: null,
       reimbursedKm: {},
+      allocation: '',
+      rents: [],
     })
   })
 
@@ -220,6 +241,37 @@ describe('vehicles register page', () => {
     expect(screen.getByText(/Véhicules dont la société rembourse les frais/)).toHaveTextContent(/L.\s?421-111/)
     expect(screen.getByRole('link', { name: /État récapitulatif PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/vehicles/statement?year=2026&format=pdf')
     expect(screen.getByRole('link', { name: /CSV/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/vehicles/statement?year=2026&format=csv')
+  })
+
+  it('shows the statement of CGI art. 54 bis with its omissions, the fine and the downloads', async () => {
+    statement = STATEMENT
+    renderAs('accountant')
+    expect(await screen.findByText(/État des véhicules de tourisme \(CGI, art.\s54\sbis\)/)).toBeInTheDocument()
+    expect(screen.getByText('État incomplet').closest('[role="alert"]')).toHaveTextContent(/Berline \(AB-123-CD\) \(affectation\)[\s\S]*15,00[\s\S]*150,00[\s\S]*1729/)
+    const row = screen.getAllByText('Berline (AB-123-CD)').map((el) => el.closest('tr') as HTMLElement).find((tr) => tr.textContent?.includes('4 340') || /4\s?340/.test(tr.textContent ?? ''))
+    expect(row).toBeDefined()
+    expect(row).toHaveTextContent('À compléter')
+    expect(screen.getByRole('link', { name: /État PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/vehicles/allocation-statement/export?fiscalYearId=fy26&format=pdf')
+  })
+
+  it('saves a leased car with its affectation and the rent of the exercice', async () => {
+    view = { ...VIEW, vehicles: [], years: [] }
+    renderAs('accountant')
+    expect(await screen.findByText('Aucun véhicule au registre')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Ajouter un véhicule/ }))
+    await userEvent.type(screen.getByLabelText(/Immatriculation/), 'LM-654-NP')
+    await userEvent.type(screen.getByLabelText(/Première immatriculation/), '01052025')
+    await userEvent.type(screen.getByLabelText(/Début d’utilisation/), '01012026')
+    await userEvent.type(screen.getByLabelText(/Émissions de CO2 \(g\/km\)/), '110')
+    await userEvent.click(screen.getByRole('combobox', { name: /Détention/ }))
+    await userEvent.click(await screen.findByRole('option', { name: /Loué ou en crédit-bail/ }))
+    await userEvent.clear(screen.getByLabelText(/Exercice du loyer/))
+    await userEvent.type(screen.getByLabelText(/Exercice du loyer/), '2026')
+    await userEvent.type(screen.getByLabelText(/Loyers de l’exercice 2026/), '4200')
+    await userEvent.type(screen.getByLabelText(/^Affectation/), 'Visites des clients')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter le véhicule' }))
+    await waitFor(() => expect(calls('POST')).toHaveLength(1))
+    expect(JSON.parse(String(calls('POST')[0][1].body))).toMatchObject({ holding: 'leased', allocation: 'Visites des clients', rents: [{ year: 2026, amountCents: 420_000 }] })
   })
 
   it('saves a reimbursed car with the claimant and the kilometres typed for the year', async () => {

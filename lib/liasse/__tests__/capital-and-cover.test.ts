@@ -193,17 +193,19 @@ describe('the liasse assembled', () => {
   })
 
   it('lists every table of the regime with where it is prepared', () => {
-    expect(view.tables.map((t) => t.number)).toEqual(['2065-SD', '2033-A-SD', '2033-B-SD', '2033-B-SD', '2033-C-SD', '2033-D-SD', '2033-E-SD', '2033-F-SD', '2033-G-SD', '2067-SD', 'DAS2', '2062', 'DECLOYER'])
+    expect(view.tables.map((t) => t.number)).toEqual(['2065-SD', '2033-A-SD', '2033-B-SD', '2033-B-SD', '2033-C-SD', '2033-D-SD', '2033-E-SD', '2033-F-SD', '2033-G-SD', '2067-SD', 'DAS2', '2062', 'DECLOYER', 'CGI art. 54 bis'])
     // The relevé des frais généraux and the DAS2, filed with the 2065 when due, link to their pages
     expect(view.tables.find((t) => t.id === '2067')).toMatchObject({ status: 'page', href: '/frais-generaux' })
     expect(view.tables.find((t) => t.id === 'DAS2')).toMatchObject({ status: 'page', href: '/honoraires-das2' })
     expect(view.tables.find((t) => t.id === '2062')).toMatchObject({ status: 'page', href: '/emprunts' })
     expect(view.tables.find((t) => t.id === 'DECLOYER')).toMatchObject({ status: 'page', href: '/locaux' })
+    expect(view.tables.find((t) => t.id === '54-bis')).toMatchObject({ status: 'page', href: '/impot-societes/vehicules', note: expect.stringContaining('CGI art. 54 bis') })
     expect(view.tables.find((t) => t.id === '2033-C')).toMatchObject({ status: 'page', href: '/reports/fixed-asset-movements' })
     expect(view.tables.find((t) => t.id === '2033-F')?.coverage).toMatchObject({ checksToReview: 0, required: true })
     expect(view.filing).toContain('partenaire EDI')
     const normal = assembleLiasse({ ...view, status: 'ready', regime: 'normal', forms: [], warnings: [] })
     expect(normal.tables.find((t) => t.id === '2059-A')).toMatchObject({ status: 'page' })
+    expect(normal.tables.at(-1)).toMatchObject({ id: '54-bis', href: '/impot-societes/vehicules' })
   })
 
   it('has no tables for a company not subject to the impôt sur les sociétés', () => {

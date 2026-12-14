@@ -61,6 +61,8 @@ export const companySchema = z.object({
   email: z.string().email('Email invalide').optional().or(z.literal('')),
   logo: z.string().optional(),
   foundationDate: z.string().optional(),
+  /** Day of the first taxable operation (CGI art. 286, I, 1°): starts the fifteen days of the déclaration d'existence. */
+  vatActivityStartedOn: z.string().optional(),
   closingDay: z.number().min(1).max(31).optional(),
   closingMonth: z.number().min(1).max(12).optional(),
   vatRegime: z.string().optional(),

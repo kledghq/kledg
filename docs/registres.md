@@ -62,6 +62,36 @@ Seule l'interdiction des prêts au président reste dans
 | Modifications de la société | Appel du capital, changement de dénomination, d'objet ou de statuts : décisions inscrites depuis la page Modifications de la société ([modifications](modifications-societe.md)), qui met aussi à jour la société ; une décision liée à une modification ou un appel s'annule depuis cette page ; une nomination de président (`replaces`) met fin aux fonctions du précédent la veille | C. com. L227-6, L227-9 |
 | Pages | Exports PDF numérotés « n / N » (`renderDocumentPdf`) ; tenu sur papier, le registre imprimé porte la signature de chaque décision ; si les statuts prévoient un registre électronique sans en fixer les modalités, chaque procès-verbal porte une signature électronique avancée et un horodatage (`sasDecisionRegisterForm`), que Kledg n'appose pas : l'export le dit | C. com. R227-1-1 (pas de cote et paraphe imposés pour une SAS) |
 
+## État individuel IR-PME
+
+Pour chaque souscription en numéraire d'une personne physique inscrite au
+registre des mouvements (souscription à une augmentation de capital, ou
+ouverture du registre le jour de la création : capital initial), Kledg
+prépare l'état individuel que la société remet au souscripteur pour sa
+réduction d'impôt sur le revenu (CGI art. 199 terdecies-0 A ; annexe III,
+art. 46 AI bis). Ce sont les souscriptions que rappelle l'échéance
+`etat-ir-pme`.
+
+- Contenu (`lib/registers/sme-statement.ts`) : société (dénomination,
+  forme, SIREN, objet social de la dernière modification d'objet ou de
+  l'article « objet » des statuts, siège), souscripteur (nom, naissance,
+  adresse de sa fiche), titres, montant (nominal et prime ; à défaut
+  nombre × nominal), versements, conditions des A et C du I de l'article,
+  signature du président.
+- Versements : la part libérée à la souscription et les appels payés de
+  l'enregistrement du capital en numéraire (`CapitalSubscription`,
+  `CapitalCall`) de l'augmentation (par la décision du mouvement) ou de la
+  constitution, répartis au prorata des titres ; sans enregistrement, un
+  versement du montant le jour du mouvement.
+- Conditions pré-remplies : A, 1°, a oui pour le capital initial ; A, 1°, b
+  non si le souscripteur détenait déjà des titres (avertissement :
+  investissement de suivi, A, 1°, c) ; C, 7° oui pour une SAS ou SASU ; C, 8°
+  oui à l'IS. Les autres se répondent oui ou non dans la fenêtre ; l'export
+  refuse (400) tant qu'une condition reste sans réponse.
+- Date proposée de remise : le 15 avril de l'année qui suit le premier
+  versement (`smeSubscriptionStatement`, LAW-MISSING) ; les textes n'en
+  fixent pas.
+
 ## LAW-MISSING
 
 Valeur provisoire de `lib/registers/law-missing.ts` :
@@ -90,6 +120,8 @@ tenue (2023) n'a pas de date limite.
 | `PUT /api/companies/[id]/registers/beneficial-owners/declarations` | `settings:update` | Note (ou efface) le dépôt d'une mise à jour, jamais dans le futur |
 | `GET /api/companies/[id]/registers/agreements?fiscalYearId=` | `reports:read` | Conventions avec le président et l'associé unique relevées dans les comptes de l'exercice, couverture par le registre, projet de mention, prêt interdit |
 | `GET /api/companies/[id]/registers/export?document=movements|accounts|transfer-order&movementId=|beneficial-owners|decisions` | `reports:export` | PDF |
+| `GET /api/companies/[id]/registers/sme-statements` | `reports:read` | Souscriptions en numéraire de personnes physiques, versements, conditions pré-remplies, date proposée, avertissements |
+| `GET /api/companies/[id]/registers/movements/[movementId]/sme-statement?yes=&no=` | `reports:export` | État individuel IR-PME en PDF ; chaque condition (A1a, A1b, A1c, C1 à C10) dans `yes` ou `no`, sinon 400 |
 
 Le comptable (sans `settings:update`) lit et exporte, le lecteur lit
 seulement.
@@ -97,8 +129,8 @@ seulement.
 Outils MCP : `get_registers`, `record_share_movement`,
 `open_share_register`, `record_company_decision`,
 `save_beneficial_owner_controls`, `record_beneficial_owner_declaration`,
-`cancel_register_entry`, `get_agreements_review`, `export_report`
-(rapport `registers`), voir
+`cancel_register_entry`, `get_agreements_review`, `get_sme_statements`,
+`export_report` (rapports `registers` et `sme_statement`), voir
 [MCP](mcp.md).
 
 ## Limites
@@ -120,6 +152,10 @@ R221-3).
   contrôle, représentant à défaut, historique.
 - `lib/registers/__tests__/registers-rules.test.ts` : textes des
   décisions, délai, documents.
+- `lib/registers/__tests__/sme-statement.test.ts` : versements au prorata,
+  conditions pré-remplies, document de l'état IR-PME ;
+  `sme-statements.db.test.ts` (PostgreSQL) : liste, PDF, condition
+  manquante, rôles.
 - `lib/registers/__tests__/registers.db.test.ts` (PostgreSQL) : routes par
   rôle, ouverture, tableau des associés, cession et nantissement,
   bénéficiaires effectifs et échéance, décisions liées à l'approbation et

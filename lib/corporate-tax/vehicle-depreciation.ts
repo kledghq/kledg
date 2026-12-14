@@ -36,6 +36,8 @@ import { liasseLinesOf } from './liasse-lines'
 import type { Co2Scale } from './vehicle-taxes'
 
 export interface DepreciatedVehicle {
+  /** The vehicle of the register, when known (the statement of CGI art. 54 bis matches its rows by it). */
+  vehicleId?: string
   registration: string
   label: string | null
   holding: 'owned' | 'leased'

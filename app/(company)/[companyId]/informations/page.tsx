@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { FileInput } from '@/components/ui/file-input'
 import { Label } from '@/components/ui/label'
 import { DatePicker } from '@/components/ui/date-picker'
+import { DateInput } from '@/components/ui/date-input'
 import {
   Select,
   SelectContent,
@@ -181,6 +182,7 @@ export default function CompanyInformationsPage() {
                 ? companyData.foundationDate.split('T')[0]
                 : companyData.foundationDate.split('T')[0])
               : '',
+            vatActivityStartedOn: typeof companyData.vatActivityStartedOn === 'string' ? companyData.vatActivityStartedOn.slice(0, 10) : '',
             closingDay,
             closingMonth,
             vatRegime: companyData.vatRegime || '',
@@ -588,6 +590,19 @@ export default function CompanyInformationsPage() {
                   Le service dont dépend la société, indiqué dans son espace professionnel sur impots.gouv.fr.
                 </p>
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vatActivityStartedOn">Début des opérations imposables à la TVA</Label>
+              <DateInput
+                id="vatActivityStartedOn"
+                className="md:w-56"
+                value={watch('vatActivityStartedOn') ?? ''}
+                onValueChange={(iso) => setValue('vatActivityStartedOn', iso, { shouldDirty: true })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Jour de la première vente ou prestation soumise à la TVA. La déclaration d&apos;existence est due dans les quinze jours (CGI, art. 286)&nbsp;; elle se fait par la formalité de création au guichet unique, qui donne le numéro de TVA. Sans cette date, Kledg compte à partir de la date de création.
+              </p>
             </div>
 
             <p className="text-sm text-muted-foreground">

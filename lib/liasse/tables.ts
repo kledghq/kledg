@@ -5,8 +5,9 @@
  * - page: on another page of Kledg (balance sheet, income statement,
  *   impôt sur les sociétés, fixed assets), linked;
  * - manual: not prepared by Kledg, to fill by hand.
- * The relevé des frais généraux (2067-SD), the DAS2, the 2062 and the
- * DECLOYER, filed with the 2065 when they are due, close each list.
+ * The relevé des frais généraux (2067-SD), the DAS2, the 2062, the
+ * DECLOYER and the statement of the passenger cars (CGI art. 54 bis), filed
+ * with the 2065 when they are due, close each list.
  * Some tables prepared here or on a page take figures the user types
  * (answers.ts): Kledg stores them and computes the totals.
  *
@@ -50,6 +51,8 @@ const t = (id: string, number: string, title: string, status: TableStatus, docum
 
 const COVER = t('2065', '2065-SD', 'Déclaration de résultat (impôt sur les sociétés) et annexe 2065 bis-SD', 'here', [])
 
+const VEHICLES_54_BIS = t('54-bis', 'CGI art. 54 bis', 'État des véhicules de tourisme (s\'il est dû)', 'page', [], '/impot-societes/vehicules', 'Joint à la déclaration de résultat quand un véhicule de tourisme a figuré à l\'actif ou que la société en a supporté les frais pendant l\'exercice : affectation de chacun (CGI art. 54 bis et 223, 3).')
+
 // LAW-MISSING: which DGFiP table carries each document of CGI ann. III art. 38 (forms 2033-SD, 2050-LIASSE, 2065-SD; returnAttachments lists the documents, not the tables)
 export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]> = {
   simplified: [
@@ -66,6 +69,7 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('DAS2', 'DAS2', 'Déclaration des honoraires versés (si elle est due)', 'page', [], '/honoraires-das2', 'Déposée avec la déclaration de résultat, pour l\'année civile écoulée (CGI art. 240), quand un bénéficiaire a reçu plus que le seuil de l\'année.'),
     t('2062', '2062', 'Déclaration des contrats de prêts (si elle est due)', 'page', [], '/emprunts', 'Déposée avec la déclaration de résultat par la société qui a emprunté dans l\'année civile écoulée, hors prêts bancaires et sous le seuil (CGI ann. III art. 49 B).'),
     t('DECLOYER', 'DECLOYER', 'Déclaration des loyers des locaux professionnels (si elle est due)', 'page', [], '/locaux', 'Déposée en ligne à la date de la déclaration de résultat, pour les locaux loués au 1er janvier (CGI art. 1498 bis).'),
+    VEHICLES_54_BIS,
   ],
   normal: [
     COVER,
@@ -93,6 +97,7 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('DAS2', 'DAS2', 'Déclaration des honoraires versés (si elle est due)', 'page', [], '/honoraires-das2', 'Déposée avec la déclaration de résultat, pour l\'année civile écoulée (CGI art. 240), quand un bénéficiaire a reçu plus que le seuil de l\'année.'),
     t('2062', '2062', 'Déclaration des contrats de prêts (si elle est due)', 'page', [], '/emprunts', 'Déposée avec la déclaration de résultat par la société qui a emprunté dans l\'année civile écoulée, hors prêts bancaires et sous le seuil (CGI ann. III art. 49 B).'),
     t('DECLOYER', 'DECLOYER', 'Déclaration des loyers des locaux professionnels (si elle est due)', 'page', [], '/locaux', 'Déposée en ligne à la date de la déclaration de résultat, pour les locaux loués au 1er janvier (CGI art. 1498 bis).'),
+    VEHICLES_54_BIS,
   ],
 }
 

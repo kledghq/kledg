@@ -114,6 +114,12 @@ export interface CompanyContext {
   beneficialOwnerChanges: Array<{ effectiveOn: string; owners: string }>
   companyChanges: Array<{ id: string; title: string; decidedOn: string }>
   unpaidCapital: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
+  /** First taxable operation (else the creation date) and the VAT number recorded: the déclaration d'existence (CGI art. 286, I, 1°). */
+  vatExistence: { startedOn: string; vatNumberRecorded: boolean } | null
+  /** Requests of CGI art. 117 not answered yet (lib/tax-audit). */
+  distributionInquiries: Array<{ id: string; receivedOn: string; reference: string | null }>
+  /** Cash subscriptions of natural persons in the share register: the état individuel IR-PME (CGI ann. III art. 46 AI bis). */
+  smeStatements: Array<{ id: string; subscriber: string; paidOn: string }>
 }
 
 /**
@@ -235,12 +241,39 @@ async function loadCompanyChangeFacts(companyId: string): Promise<Pick<CompanyCo
   }
 }
 
+/**
+ * The facts of the déclaration d'existence, of the requests of CGI art. 117
+ * still to answer and of the états individuels IR-PME: the cash
+ * subscriptions of natural persons inscribed in the share register
+ * (subscriptions, and the opening of the register on the creation date).
+ */
+async function loadTaxStateFacts(companyId: string, company: { foundationDate: Date | null; vatActivityStartedOn: Date | null; vatNumber: string | null }): Promise<Pick<CompanyContext, 'vatExistence' | 'distributionInquiries' | 'smeStatements'>> {
+  const foundation = company.foundationDate ? day(company.foundationDate) : null
+  const [inquiries, movements] = await Promise.all([
+    prisma.distributionInquiry.findMany({ where: { companyId, answeredOn: null }, orderBy: { receivedOn: 'asc' }, take: MAX_CHANGES, select: { id: true, receivedOn: true, reference: true } }),
+    prisma.shareMovement.findMany({
+      where: { companyId, kind: { in: ['subscription', 'opening'] }, to: { type: 'PHYSICAL' } },
+      orderBy: { number: 'asc' },
+      take: MAX_CHANGES,
+      select: { id: true, kind: true, date: true, to: { select: { name: true, person: { select: { firstName: true, name: true } } } } },
+    }),
+  ])
+  const startedOn = company.vatActivityStartedOn ? day(company.vatActivityStartedOn) : foundation
+  return {
+    vatExistence: startedOn ? { startedOn, vatNumberRecorded: Boolean(company.vatNumber?.trim()) } : null,
+    distributionInquiries: inquiries.map((r) => ({ id: r.id, receivedOn: day(r.receivedOn), reference: r.reference })),
+    smeStatements: movements
+      .filter((m) => m.kind === 'subscription' || (foundation !== null && day(m.date) === foundation))
+      .map((m) => ({ id: m.id, subscriber: m.to?.person ? `${m.to.person.firstName} ${m.to.person.name}`.trim() : (m.to?.name ?? 'Associé'), paidOn: day(m.date) })),
+  }
+}
+
 /** What the engine needs for one company; also read by the VAT return worksheet (lib/vat-returns). */
 export async function loadDeadlineContext(companyId: string): Promise<CompanyContext> {
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
+      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, vatActivityStartedOn: true, vatNumber: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
     }),
     prisma.fiscalYear.findMany({
       where: { companyId },
@@ -269,7 +302,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts, dsnMonths] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts, dsnMonths, taxStateFacts] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
@@ -283,6 +316,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadCfePremises(companyId),
     loadVatInstalmentFacts(companyId),
     loadDsnMonths(companyId, todayParis()),
+    loadTaxStateFacts(companyId, company),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -448,6 +482,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     eInvoicing,
     beneficialOwnerChanges,
     ...changeFacts,
+    ...taxStateFacts,
   }
 }
 

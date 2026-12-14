@@ -161,6 +161,10 @@ model Company {
   /// and other papers add "société en liquidation" (C. com. art. R123-237, 4°;
   /// lib/legal-mentions). Null: not in liquidation.
   liquidationStartedOn       DateTime?
+  /// Day of the first taxable operation (CGI art. 286, I, 1°: the déclaration
+  /// d'existence is due within fifteen days of the start of the operations;
+  /// lib/deadlines). Null: the creation date (foundationDate) stands for it.
+  vatActivityStartedOn       DateTime?         @db.Date
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 
@@ -258,6 +262,7 @@ model Company {
   companyChanges             CompanyChange[]
   capitalSubscriptions       CapitalSubscription[]
   capitalCalls               CapitalCall[]
+  distributionInquiries      DistributionInquiry[]
   statutes                   CompanyStatutes?
   beneficialOwnerControls    BeneficialOwnerControl[]
   beneficialOwnerDecls       BeneficialOwnerDeclaration[]
@@ -3209,6 +3214,10 @@ model CompanyVehicle {
   claimantId            String?
   /// reimbursed: kilometres reimbursed in France typed by year ({"2026": 18000}), when the allowances are not in Kledg; they win over the expense reports.
   reimbursedKm          Json      @default("{}")
+  /// Affectation of the vehicle for the statement of CGI art. 54 bis attached to the return of results ("Président, usage professionnel et privé").
+  allocation            String?
+  /// leased: rents the company bore, cents by fiscal year ({"2026": 420000}, the year of the fiscal year), for the statement of CGI art. 54 bis.
+  rents                 Json      @default("{}")
   createdById           String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
@@ -4684,4 +4693,32 @@ model CapitalCall {
   @@index([companyId])
   @@index([subscriptionId])
   @@map("capital_calls")
+}
+
+/// A request of the tax administration to name the beneficiaries of an
+/// excess of distribution (CGI art. 117; lib/tax-audit, docs/controle-fiscal.md):
+/// the day it was received starts the thirty days to answer, on pain of the
+/// fine of CGI art. 1759. Kledg drafts the answer; the company sends it.
+model DistributionInquiry {
+  id          String    @id @default(cuid())
+  companyId   String
+  /// Day the request was received (start of the thirty days).
+  receivedOn  DateTime  @db.Date
+  /// Reference of the request (proposition de rectification, letter number).
+  reference   String?
+  /// Calendar years or exercices the request covers, as written in it ("2024 et 2025").
+  period      String?
+  /// Amount of the excess of distribution the administration found, euros with cents; null when not stated.
+  amount      Decimal?  @db.Decimal(15, 2)
+  /// Day the answer was sent (recorded by the user); null: still to answer.
+  answeredOn  DateTime? @db.Date
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("distribution_inquiries")
 }

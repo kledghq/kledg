@@ -450,7 +450,7 @@ async function provisionTaxOf(companyId: string, fy: Fy): Promise<ProvisionTaxYe
  * owned vehicle linked to an asset, the depreciation of the fiscal year
  * (recorded for the year, else the plan's), like the fonds commerciaux.
  */
-async function depreciatedVehiclesOf(companyId: string, fy: Fy, vehicles: readonly VehicleRow[]): Promise<DepreciatedVehicle[]> {
+export async function depreciatedVehiclesOf(companyId: string, fy: Pick<Fy, 'startDate' | 'endDate'>, vehicles: readonly VehicleRow[]): Promise<DepreciatedVehicle[]> {
   const ids = [...new Set(vehicles.flatMap((v) => (v.holding === 'owned' && v.fixedAssetId ? [v.fixedAssetId] : [])))]
   const start = utc(fy.startDate)
   const end = utc(fy.endDate)
@@ -498,6 +498,7 @@ async function depreciatedVehiclesOf(companyId: string, fy: Fy, vehicles: readon
   )
   // A reimbursed vehicle (mileage allowances) is neither owned nor leased by the company: no depreciation or rent to cap
   return vehicles.flatMap((v) => (v.holding === 'reimbursed' ? [] : [{ ...v, holding: v.holding }])).map((v) => ({
+    vehicleId: v.id,
     registration: v.registration,
     label: v.label,
     holding: v.holding,

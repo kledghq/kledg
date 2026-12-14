@@ -1,7 +1,9 @@
 /**
  * Read tools of the tax audit page and of the standing checks
  * (docs/controle-fiscal.md): get_tax_audit, as GET /api/tax-audit, and
- * get_company_checks, as GET /api/company-checks, each with its permission
+ * get_company_checks, as GET /api/company-checks, and
+ * get_distribution_inquiries, as GET /api/tax-audit/distribution-inquiries,
+ * each with its permission
  * checked by the company guard first. The pack of documents for the
  * administration and the sealing of old invoices stay in Kledg
  * (route-coverage.ts).
@@ -18,6 +20,8 @@ import { getTaxAudit } from '@/lib/tax-audit/get-tax-audit.service'
 import { TAX_AUDIT_READ } from '@/lib/tax-audit/permissions'
 import { loadCompanyChecks } from '@/lib/company-checks/load-company-checks.service'
 import { COMPANY_CHECKS_READ } from '@/lib/company-checks/permissions'
+import { forAssistant } from '@/lib/mcp/euros'
+import { loadDistributionInquiries } from '@/lib/tax-audit/manage-distribution-inquiries.service'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
 
@@ -45,6 +49,30 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
         const view = await getTaxAudit(args.companyId)
         const { communicationFineCents, ...rest } = view
         return json({ ...rest, communicationFine: fromCents(communicationFineCents), reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
+      }),
+  )
+
+  server.registerTool(
+    'get_distribution_inquiries',
+    {
+      title: 'Demandes de l’article 117',
+      description: describeTool({
+        summary:
+          'The requests of the tax administration to name the beneficiaries of an excess of distribution (CGI art. 117) recorded on the Contrôle fiscal page: received day, reference, period, amount stated, the day the answer is due (thirty days after receipt), status (open, late, answered), the beneficiaries with their address and the sums presumed distributed (the debit balances of the associés current accounts 455 at the closing of the exercices covered, CGI 111 a, attributed to the associé the account names or the associé unique; what no associé matches, and the excess stated beyond the accounts, is to attribute), and the fine at stake if they are not named (100 %, CGI 1759). The draft answer is export_report (article_117_answer); record_distribution_inquiry records a request or its answer.',
+        access: 'read',
+        permission: TAX_AUDIT_READ,
+        amounts: 'euros',
+        units: 'Dates as yyyy-mm-dd.',
+        never: 'sends anything to the administration.',
+      }),
+      inputSchema: Input,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(Input, raw)
+        await guard.require(args.companyId, TAX_AUDIT_READ)
+        return json({ ...(forAssistant(await loadDistributionInquiries(args.companyId)) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
       }),
   )
 

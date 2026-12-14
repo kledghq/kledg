@@ -44,6 +44,8 @@ const car = (over: Partial<VehicleRow>): VehicleRow => ({
   claimantId: 'c1',
   claimantName: 'Camille Martin',
   reimbursedKm: {},
+  allocation: null,
+  rents: [],
   ...over,
 })
 

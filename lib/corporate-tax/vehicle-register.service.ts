@@ -97,6 +97,13 @@ export const VehicleBodySchema = z.object({
   reimbursedKm: z
     .record(z.string().regex(/^\d{4}$/, 'Année invalide'), z.number({ error: 'Kilomètres invalides' }).int('Kilomètres entiers').min(0, 'Kilomètres invalides').max(1_000_000, 'Kilomètres invalides'))
     .optional(),
+  /** Affectation of the vehicle, for the statement of CGI art. 54 bis ("Président, usage professionnel et privé"). */
+  allocation: optionalText(200),
+  /** leased: rents the company bore in each fiscal year (the year of the fiscal year), for the statement of CGI art. 54 bis. */
+  rents: z
+    .array(z.object({ year: z.number({ error: 'Exercice invalide' }).int('Exercice invalide').min(2000, 'Exercice invalide').max(2100, 'Exercice invalide'), amountCents: centsField({ min: 0, negative: 'Le loyer ne peut pas être négatif' }) }))
+    .max(50, '50 exercices au plus')
+    .optional(),
 })
 export type VehicleBody = z.infer<typeof VehicleBodySchema>
 
@@ -120,6 +127,10 @@ export interface VehicleRow {
   claimantId: string | null
   claimantName: string | null
   reimbursedKm: Record<string, number>
+  /** Affectation for the statement of CGI art. 54 bis; null when not given. */
+  allocation: string | null
+  /** leased: rents borne by fiscal year (its year), oldest first. */
+  rents: Array<{ year: number; amountCents: number }>
 }
 
 /** The kilometres of the user of a reimbursed vehicle in a year (CIBS art. L. 421-110), and where they come from. */
@@ -208,6 +219,8 @@ const SELECT = {
   claimantId: true,
   claimant: { select: { name: true } },
   reimbursedKm: true,
+  allocation: true,
+  rents: true,
 } as const
 
 type Stored = {
@@ -230,6 +243,15 @@ type Stored = {
   claimantId: string | null
   claimant: { name: string } | null
   reimbursedKm: unknown
+  allocation: string | null
+  rents: unknown
+}
+
+/** The rents by fiscal year, as stored ({"2026": 420000}, cents); anything else read as none. */
+function rentsOf(value: unknown): Array<{ year: number; amountCents: number }> {
+  return Object.entries(kmByYear(value))
+    .map(([year, amountCents]) => ({ year: Number(year), amountCents }))
+    .sort((a, b) => a.year - b.year)
 }
 
 /** The kilometres typed by year, as stored (a JSON object, CHECK of the table); anything else read as none. */
@@ -259,6 +281,8 @@ function rowOf(v: Stored): VehicleRow {
     claimantId: v.claimantId,
     claimantName: v.claimant?.name ?? null,
     reimbursedKm: kmByYear(v.reimbursedKm),
+    allocation: v.allocation,
+    rents: rentsOf(v.rents),
   }
 }
 
@@ -452,6 +476,9 @@ async function normalize(companyId: string, body: VehicleBody) {
   if (!reimbursed && (body.claimantId || Object.keys(body.reimbursedKm ?? {}).length > 0)) {
     throw new ValidationError('Les kilomètres remboursés et la personne remboursée ne concernent qu’un véhicule dont la société rembourse les frais.')
   }
+  const rents = body.rents ?? []
+  if (body.holding !== 'leased' && rents.some((r) => r.amountCents > 0)) throw new ValidationError('Les loyers ne concernent qu’un véhicule pris en location par la société.')
+  if (new Set(rents.map((r) => r.year)).size !== rents.length) throw new ValidationError('Un seul loyer par exercice.')
   if (claimantId) {
     const claimant = await prisma.expenseClaimant.findFirst({ where: { id: claimantId, companyId }, select: { id: true } })
     if (!claimant) throw new ValidationError('Personne des notes de frais introuvable pour cette société.')
@@ -473,6 +500,8 @@ async function normalize(companyId: string, body: VehicleBody) {
     fixedAssetId,
     claimantId,
     reimbursedKm: reimbursed ? (body.reimbursedKm ?? {}) : {},
+    allocation: body.allocation ?? null,
+    rents: body.holding === 'leased' ? Object.fromEntries(rents.map((r) => [String(r.year), r.amountCents])) : {},
   }
 }
 

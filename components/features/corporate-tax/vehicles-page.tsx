@@ -22,6 +22,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { vehicleE85AllowanceRules, vehicleTaxExemption } from '@kledg/law'
 import { formatPercent, lawToday } from '@/lib/utils/law-format'
 import type { VehicleBody, VehicleRegisterView, VehicleRow, VehicleTaxYear, VehicleYearLine } from '@/lib/corporate-tax/vehicle-register.service'
+import type { AllocationStatementView } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 
 const LOAD_ERROR = 'Le registre des véhicules ne s’est pas chargé.'
 const SAVE_ERROR = 'Le véhicule n’a pas pu être enregistré.'
@@ -95,6 +96,12 @@ interface FormState {
   km: Record<string, string>
   /** The year whose kilometres the form shows. */
   kmYear: string
+  /** Affectation of the vehicle (CGI art. 54 bis). */
+  allocation: string
+  /** Rents of a leased vehicle in cents, by fiscal year (`year` of the exercice). */
+  rents: Record<string, number | null>
+  /** The exercice whose rent the form shows. */
+  rentYear: string
 }
 
 const NO_ASSET = 'none'
@@ -118,6 +125,9 @@ const emptyForm = (): FormState => ({
   claimantId: NO_CLAIMANT,
   km: {},
   kmYear: lawToday().slice(0, 4),
+  allocation: '',
+  rents: {},
+  rentYear: lawToday().slice(0, 4),
 })
 
 const formOf = (v: VehicleRow): FormState => ({
@@ -138,6 +148,9 @@ const formOf = (v: VehicleRow): FormState => ({
   claimantId: v.claimantId ?? NO_CLAIMANT,
   km: Object.fromEntries(Object.entries(v.reimbursedKm).map(([year, km]) => [year, String(km)])),
   kmYear: lawToday().slice(0, 4),
+  allocation: v.allocation ?? '',
+  rents: Object.fromEntries(v.rents.map((r) => [String(r.year), r.amountCents])),
+  rentYear: lawToday().slice(0, 4),
 })
 
 /** A whole number typed in a text field; null when empty, NaN when it is not one. */
@@ -201,6 +214,13 @@ function VehicleForm({
       fixedAssetId: form.holding === 'owned' && form.fixedAssetId !== NO_ASSET ? form.fixedAssetId : null,
       claimantId: reimbursed && form.claimantId !== NO_CLAIMANT ? form.claimantId : null,
       reimbursedKm: reimbursed ? km : {},
+      allocation: form.allocation,
+      rents:
+        form.holding === 'leased'
+          ? Object.entries(form.rents)
+              .filter((entry): entry is [string, number] => entry[1] !== null)
+              .map(([year, amountCents]) => ({ year: Number(year), amountCents }))
+          : [],
     }
     setSaving(true)
     try {
@@ -271,6 +291,19 @@ function VehicleForm({
               </Field>
             </>
           ) : null}
+          {form.holding === 'leased' ? (
+            <>
+              <Field label="Exercice du loyer" htmlFor="vehicle-rent-year" hint="L’année de l’exercice, comme dans la liste des exercices. Les loyers se saisissent exercice par exercice.">
+                <Input id="vehicle-rent-year" inputMode="numeric" value={form.rentYear} onChange={(e) => set('rentYear', e.target.value.replace(/\D/g, '').slice(0, 4))} />
+              </Field>
+              <Field label={`Loyers de l’exercice ${form.rentYear}`} htmlFor="vehicle-rent" hint="Loyers TTC supportés sur l’exercice, pour l’état des véhicules de tourisme (CGI, art. 54 bis).">
+                <AmountInput id="vehicle-rent" value={form.rents[form.rentYear] ?? null} onValueChange={(v) => set('rents', { ...form.rents, [form.rentYear]: v })} />
+              </Field>
+            </>
+          ) : null}
+          <Field label="Affectation" htmlFor="vehicle-allocation" className="sm:col-span-2" hint="À quoi sert le véhicule et qui l’utilise, par exemple «&nbsp;déplacements commerciaux du président&nbsp;». Figure sur l’état des véhicules de tourisme joint à la déclaration de résultat (CGI, art. 54 bis).">
+            <Input id="vehicle-allocation" value={form.allocation} onChange={(e) => set('allocation', e.target.value)} maxLength={200} />
+          </Field>
           <Field label="Début d’utilisation" htmlFor="vehicle-used-from" required hint="Premier jour où la société dispose du véhicule pour son activité.">
             <DateInput id="vehicle-used-from" value={form.usedFrom} onValueChange={(v) => set('usedFrom', v)} />
           </Field>
@@ -461,6 +494,125 @@ function YearCard({ year, statementUrl }: { year: VehicleTaxYear; statementUrl: 
   )
 }
 
+const HOLDING_SHORT: Record<VehicleRow['holding'], string> = { owned: 'Possédé', leased: 'Loué', reimbursed: 'Remboursé' }
+
+/**
+ * The statement of the passenger cars of an exercice, attached to the return
+ * of results (CGI art. 54 bis): affectation, period of use, cost,
+ * depreciation and its non-deductible part (art. 39, 4), rents; the
+ * omissions and their fine (art. 1729 B); the PDF and CSV.
+ */
+function AllocationStatementCard({ base, canExport, version }: { base: string; canExport: boolean; version: number }) {
+  const [fiscalYearId, setFiscalYearId] = React.useState<string | null>(null)
+  const url = `${base}/allocation-statement${fiscalYearId ? `?fiscalYearId=${encodeURIComponent(fiscalYearId)}` : ''}`
+  const { data, error, reload } = useJson<AllocationStatementView>(url, 'L’état des véhicules ne s’est pas chargé.')
+  const seen = React.useRef(version)
+  React.useEffect(() => {
+    if (seen.current === version) return
+    seen.current = version
+    reload()
+  }, [version, reload])
+  const statement = data?.statement ?? null
+  if (error) return <p className="text-destructive text-sm">{error}</p>
+  if (!data) return <Skeleton className="h-32 w-full" />
+  if (!statement) return null
+  const exportUrl = `${base}/allocation-statement/export?fiscalYearId=${encodeURIComponent(statement.fiscalYear.id)}`
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>État des véhicules de tourisme (CGI, art.&nbsp;54&nbsp;bis)</h2>
+        </CardTitle>
+        <CardDescription>
+          À joindre à la déclaration de résultat de l’exercice quand un véhicule de tourisme a figuré à l’actif ou que la société en a supporté les frais. Kledg le prépare, il ne l’envoie pas.
+        </CardDescription>
+        <div className="flex flex-wrap items-end gap-2 pt-2">
+          <Field label="Exercice" htmlFor="allocation-fiscal-year">
+            <Select value={statement.fiscalYear.id} onValueChange={setFiscalYearId}>
+              <SelectTrigger id="allocation-fiscal-year" className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {data.fiscalYears.map((fy) => (
+                  <SelectItem key={fy.id} value={fy.id}>
+                    {fy.year} (du {formatDisplayDate(fy.startDate)} au {formatDisplayDate(fy.endDate)})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {canExport && statement.rows.length > 0 ? (
+            <>
+              <Button variant="outline" size="sm" asChild>
+                <a href={`${exportUrl}&format=pdf`}>
+                  <Download aria-hidden />
+                  État PDF
+                </a>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <a href={`${exportUrl}&format=csv`}>
+                  <Download aria-hidden />
+                  CSV
+                </a>
+              </Button>
+            </>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {statement.omissions.length > 0 ? (
+          <Alert variant="destructive">
+            <AlertTitle>État incomplet</AlertTitle>
+            <AlertDescription>
+              À compléter dans le registre&nbsp;: {statement.omissions.map((o) => `${o.vehicle} (${o.missing === 'allocation' ? 'affectation' : 'loyers de l’exercice'})`).join(', ')}. Chaque omission coûte <Amount value={euros(statement.fine.perOmissionCents)} />, <Amount value={euros(statement.fine.missingCents)} /> si l’état n’est pas déposé (CGI, art.&nbsp;1729&nbsp;B).
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {statement.rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Aucun véhicule de tourisme au registre pour cet exercice&nbsp;: l’état n’est pas dû.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Véhicule</TableHead>
+                <TableHead>Affectation</TableHead>
+                <TableHead>Utilisation</TableHead>
+                <TableHead numeric>Coût</TableHead>
+                <TableHead numeric>Amortissement</TableHead>
+                <TableHead numeric>Non déductible</TableHead>
+                <TableHead numeric>Loyers</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {statement.rows.map((r) => (
+                <TableRow key={r.vehicleId}>
+                  <TableCell>
+                    {r.label ? `${r.label} (${r.registration})` : r.registration}
+                    <span className="text-muted-foreground block text-xs">
+                      {HOLDING_SHORT[r.holding]}
+                      {r.claimantName ? `, ${r.claimantName}` : ''}
+                    </span>
+                  </TableCell>
+                  <TableCell>{r.allocation ?? <span className="text-destructive">À compléter</span>}</TableCell>
+                  <TableCell>
+                    Du {formatDisplayDate(r.usedFrom)} au {formatDisplayDate(r.usedTo)}
+                  </TableCell>
+                  {[r.costCents, r.depreciationCents, r.nonDeductibleCents].map((v, i) => (
+                    <TableCell key={i} numeric>
+                      {v === null ? '' : <Amount value={euros(v)} />}
+                    </TableCell>
+                  ))}
+                  <TableCell numeric>{r.holding !== 'leased' ? '' : r.rentCents === null ? <span className="text-destructive">À compléter</span> : <Amount value={euros(r.rentCents)} />}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function VehiclesPage({ companyId }: { companyId: string }) {
   const { can } = useCompanyAccess()
   const canWrite = can({ entries: ['create'] })
@@ -470,6 +622,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
   const [editing, setEditing] = React.useState<VehicleRow | 'new' | null>(null)
   const [removing, setRemoving] = React.useState<VehicleRow | null>(null)
   const [deleting, setDeleting] = React.useState(false)
+  const [saved, setSaved] = React.useState(0)
 
   const remove = async () => {
     if (!removing) return
@@ -478,6 +631,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
       await sendJson(`${base}/${encodeURIComponent(removing.id)}`, 'DELETE', undefined, DELETE_ERROR)
       toast.success('Véhicule supprimé')
       setRemoving(null)
+      setSaved((n) => n + 1)
       reload()
     } catch (e) {
       toast.error((e as Error).message)
@@ -532,6 +686,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
               onCancel={() => setEditing(null)}
               onDone={() => {
                 setEditing(null)
+                setSaved((n) => n + 1)
                 reload()
               }}
             />
@@ -600,6 +755,8 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
               </CardContent>
             </Card>
           )}
+
+          <AllocationStatementCard base={base} canExport={canExport} version={saved} />
 
           {data.years.map((year) => (
             <YearCard key={year.year} year={year} statementUrl={canExport ? `${base}/statement` : null} />
