@@ -29,12 +29,13 @@ vi.mock('@/lib/payroll/pay-period.service', async (importOriginal) => ({
   loadPayPeriod: vi.fn(),
   computePayPeriod: vi.fn(),
   closePayPeriod: vi.fn(),
+  reopenPayPeriod: vi.fn(),
 }))
 vi.mock('@/lib/payroll/manage-employees.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/payroll/manage-employees.service')>()), createEmployee: vi.fn() }))
 vi.mock('@/lib/payroll/dsn/dsn.service', () => ({ exportDsn: vi.fn(), importDsn: vi.fn() }))
 
 import { registerKledgTools } from '@/lib/mcp/tools'
-import { closePayPeriod, computePayPeriod, loadPayPeriod, type PayPeriodView } from '@/lib/payroll/pay-period.service'
+import { closePayPeriod, computePayPeriod, loadPayPeriod, reopenPayPeriod, type PayPeriodView } from '@/lib/payroll/pay-period.service'
 import { createEmployee, type EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { exportDsn } from '@/lib/payroll/dsn/dsn.service'
 import { computePayslip } from '@/lib/payroll/compute-payslip'
@@ -141,5 +142,17 @@ describe('full control tools', () => {
     const dry = parse(await tools('admin').get('close_pay_period')!({ companyId: 'c1', month: '2026-03', dryRun: true }))
     expect(dry.preview).toEqual({ month: '2026-03', status: 'open', source: 'kledg', payslips: 1, gross: 2_500 })
     expect(closePayPeriod).not.toHaveBeenCalled()
+  })
+  it('reopen_pay_period previews the month and its replacement window, then reopens it', async () => {
+    const closed = { ...PERIOD, status: 'closed', replaceableUntil: '2026-04-14', draft: { status: 'none' } } as unknown as PayPeriodView
+    vi.mocked(loadPayPeriod).mockResolvedValue(closed)
+    const dry = parse(await tools('admin').get('reopen_pay_period')!({ companyId: 'c1', month: '2026-03', dryRun: true }))
+    expect(guard.requireFullControl).toHaveBeenCalledWith('c1', PAYROLL)
+    expect(dry.preview).toMatchObject({ month: '2026-03', status: 'closed', replaceableUntil: '2026-04-14', payslips: 1 })
+    expect(reopenPayPeriod).not.toHaveBeenCalled()
+    vi.mocked(reopenPayPeriod).mockResolvedValue({ ...closed, status: 'open' } as unknown as PayPeriodView)
+    const done = parse(await tools('admin').get('reopen_pay_period')!({ companyId: 'c1', month: '2026-03', dryRun: false }))
+    expect(reopenPayPeriod).toHaveBeenCalledWith('c1', { month: '2026-03' })
+    expect(JSON.stringify(done)).toMatch(/open/)
   })
 })
