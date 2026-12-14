@@ -14,8 +14,14 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
-import { formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { payrollTaxVatGroupShare } from '@kledg/law'
+import { formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
+
+/** The first day of CGI art. 231 A (@kledg/law `payrollTaxVatGroupExemption` inForceFrom, read on today's version), formatted. */
+function vatGroupExemptionFrom(): string {
+  const law = payrollTaxVatGroupExemption({ asOf: lawToday(), liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 })
+  return law.applicable ? formatLawDay(law.inForceFrom) : 'son entrée en vigueur'
+}
+import { payrollTaxVatGroupExemption, payrollTaxVatGroupShare } from '@kledg/law'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
 import {
@@ -258,7 +264,7 @@ export async function buildPayrollTax(
       hints.push(
         core.vatGroup.applies
           ? `Membre d’un assujetti unique\u00a0: la part du chiffre d’affaires imposable du groupe ouvrant droit à déduction en ${year - 1} est de ${share}, sous les ${groupShareMin} de l’article 231 A du CGI, les rémunérations ne sont pas exonérées. ${own}`
-          : `Membre d’un assujetti unique\u00a0: l’exonération de l’article 231 A du CGI ne s’applique qu’à compter du 16 février 2025. ${own}`,
+          : `Membre d’un assujetti unique\u00a0: l’exonération de l’article 231 A du CGI ne s’applique qu’à compter du ${vatGroupExemptionFrom()}. ${own}`,
       )
     } else if (core.liability === 'liable') {
       hints.push('Membre d’un assujetti unique\u00a0: la société serait redevable seule, l’exonération de l’article 231 A du CGI ne s’applique pas.')

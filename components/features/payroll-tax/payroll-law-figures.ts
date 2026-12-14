@@ -37,19 +37,11 @@ export function franchiseUpToCents(year: number): number | null {
   return r.applicable ? r.franchiseUpToCents : null
 }
 
-/** Annual return 2502 after an event of `year` (CGI ann. III art. 369, 4): days after a transfer, months after a death, and the latest day. */
+/** Annual return 2502 after an event of `year` (CGI ann. III art. 369, 4): days after a transfer, months after a death (`payrollTaxAnnualReturnDueDate`), and the latest day. */
 export function annualReturnFigures(year: number) {
-  // LAW-MISSING: a parameter function giving the delays of ann. III art. 369, 4, b and c (sixty days, six months) and the latest day (15 January); read here from payrollTaxAnnualReturnDueDate for an event on 1 March of the year
-  const asOf = `${year}-12-31`
-  const eventDay = `${year}-03-01`
-  const normal = payrollTaxAnnualReturnDueDate({ asOf, year })
-  const transfer = payrollTaxAnnualReturnDueDate({ asOf, year, event: { kind: 'transfer_or_end', date: eventDay } })
-  const death = payrollTaxAnnualReturnDueDate({ asOf, year, event: { kind: 'death', date: eventDay } })
-  if (!normal.applicable || !transfer.applicable || !death.applicable) return null
-  const days = Math.round((Date.parse(transfer.dueDate) - Date.parse(eventDay)) / 86_400_000)
-  const [ey, em] = eventDay.split('-').map(Number)
-  const [dy, dm] = death.dueDate.split('-').map(Number)
-  return { transferDays: days, deathMonths: (dy - ey) * 12 + (dm - em), latestDay: normal.dueDate }
+  const r = payrollTaxAnnualReturnDueDate({ asOf: `${year}-12-31`, year })
+  if (!r.applicable) return null
+  return { transferDays: r.daysAfterTransfer, deathMonths: r.monthsAfterDeath, latestDay: r.dueDate }
 }
 
 /** Least share of the receipts that open a right to deduct VAT for an employer not to be liable (CGI art. 231, 1, `payrollTaxLiabilityShare`), in basis points. */

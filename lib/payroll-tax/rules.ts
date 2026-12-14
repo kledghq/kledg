@@ -60,7 +60,8 @@
 
 import {
   franchiseEligibility,
-  incomeStatementPlacement,
+  pcgAccount,
+  pcgAccountBefore2025,
   payrollTaxAnnualReturnDueDate,
   payrollTaxAssociationAbatement,
   payrollTaxLiability,
@@ -390,20 +391,19 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
 }
 
 /**
- * A receipt from a sale of goods for the services ceiling (CGI art. 293 B, I, 2°): an account PCG art. 821-2 places
- * only on the poste « Ventes de marchandises » of the income statement (@kledg/law incomeStatementPlacement, read for
- * `asOf`: 707 and its rebates 7097; 708 and 7098, placed on both postes, count as services), or a sale of products
- * (701 to 703, rebates 7091 to 7093). An account the law does not place, or a year it holds no version for (fiscal
- * years opened before 2025), counts as services: a company is never shown exempt by mistake.
+ * A receipt from a sale of goods for the services ceiling (CGI art. 293 B, I, 2°): an account of 70 whose label in the
+ * list of PCG art. 1121-1 says it sells goods (@kledg/law pcgAccount salesNature, read for `asOf`; the list of the 2019
+ * consolidation, pcgAccountBefore2025, for the years before 2025): 701 to 703 and 707, and their rebates 7091, 7092 and
+ * 7097. An account the label does not settle (70, 708 and 7098 "by operation"), an account outside 70, or a year no list
+ * is held for (before 2019), counts as services: a company is never shown exempt by mistake.
  */
-// LAW-MISSING: the goods within the poste « Production vendue » (701 to 703 and their rebates 7091 to 7093): PCG art.
-// 821-2 (incomeStatementPlacement) puts 701 to 706 on that one poste; the split into goods and services is the notice
-// 2032-NOT-SD (2052-SD FD/FG), which @kledg/law does not hold as accounts
-const PRODUCTS_SOLD_ROOTS = ['701', '702', '703', '7091', '7092', '7093']
+// 7093 is not in the list of PCG art. 1121-1: Kledg reads it as the rebates of 703 (products sold), as 7091 and 7092 follow 701 and 702
+const KLEDG_GOODS_REBATE_ROOTS = ['7093']
 function isSaleOfGoods(code: string, asOf: string): boolean {
-  if (PRODUCTS_SOLD_ROOTS.some((root) => code.startsWith(root))) return true
-  const law = incomeStatementPlacement(code, asOf)
-  return law.applicable && law.placements.length > 0 && law.placements.every((p) => p.line === 'VentesDeMarchandises')
+  if (KLEDG_GOODS_REBATE_ROOTS.some((root) => code.startsWith(root))) return true
+  const listed = pcgAccount(code, asOf)
+  const law = listed.applicable ? listed : pcgAccountBefore2025(code, asOf)
+  return law.applicable && law.salesNature === 'goods'
 }
 
 /**

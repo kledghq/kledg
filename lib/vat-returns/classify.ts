@@ -305,8 +305,7 @@ export const VAT_RETURN_ACCOUNTS = {
   deductibleFixedAssets: vatAccount('deductibleFixedAssets').root,
   deductibleOther: vatAccount('deductibleGoodsAndServices').root,
   deductible: vatAccountsFor('deductibleGoodsAndServices').account.number,
-  // LAW-MISSING: 44563 "Taxes transférées par d'autres entités" as a kind of vatAccountsFor (PCG art. 1214-44 and list of art. 1121-1): no VatAccountKind returns it, pcgAccount only reads its label
-  transferred: listedAccount('44563').root,
+  transferred: vatAccount('transferredByOtherEntities').root,
   creditCarried: vatAccount('creditCarriedForward').root,
   acomptes: vatAccount('simplifiedRegimeInstalments').root,
   toPay: vatAccountsFor('toPay').account.number,
