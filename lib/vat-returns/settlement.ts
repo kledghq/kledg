@@ -62,7 +62,7 @@ export interface SettlementInput {
 }
 
 /** The subdivision of the list `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and art. 1121-1). */
-const vatSubdivision = (kind: 'toPay' | 'creditCarriedForward' | 'refundRequested' | 'simplifiedRegimeInstalments' | 'collected' | 'deductibleFixedAssets' | 'deductibleGoodsAndServices'): ChartAccountRef => {
+const vatSubdivision = (kind: 'toPay' | 'creditCarriedForward' | 'refundRequested' | 'simplifiedRegimeInstalments' | 'collected' | 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'transferredByOtherEntities'): ChartAccountRef => {
   const accounts = vatAccountsFor(kind)
   return chartAccount(accounts.subdivision ?? accounts.account)
 }
@@ -72,6 +72,7 @@ const SETTLEMENT_ACCOUNTS = {
   credit: vatSubdivision('creditCarriedForward'),
   refund: vatSubdivision('refundRequested'),
   acomptes: vatSubdivision('simplifiedRegimeInstalments'),
+  transferred: vatSubdivision('transferredByOtherEntities'),
   // The rounding of the return to the euro: Kledg's choice of account, labels from the list of PCG art. 1121-1
   roundingCharge: listedAccount('658'),
   roundingIncome: listedAccount('758'),
@@ -89,7 +90,7 @@ const LABELS: Array<[string, string]> = [
     vatSubdivision('collected'),
     chartAccount(vatAccountsFor('collected').account),
     vatSubdivision('deductibleFixedAssets'),
-    listedAccount(VAT_RETURN_ACCOUNTS.transferred),
+    SETTLEMENT_ACCOUNTS.transferred,
     vatSubdivision('deductibleGoodsAndServices'),
     chartAccount(vatAccountsFor('deductibleGoodsAndServices').account),
   ].map((a): [string, string] => [a.code, a.label]),
@@ -106,7 +107,7 @@ const isSettledCode = (code: string) =>
   isCollectedCode(code) ||
   isSelfAssessedDueCode(code) ||
   isDeductibleFixedAssetsCode(code) ||
-  code.startsWith(VAT_RETURN_ACCOUNTS.transferred) ||
+  code.startsWith(SETTLEMENT_ACCOUNTS.transferred.code) ||
   isDeductibleOtherCode(code)
 
 /** "TVA-CA3-2026-09", "TVA-CA12-2026": the reference that makes the preparation idempotent. */
