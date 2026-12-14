@@ -367,7 +367,8 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
     expect(pdfText).toMatch(/certifiés conformes par le président/)
     expect(pdfText).toMatch(/Claire Martin/)
     const md = await (await call('owner', routes.statutesExport.GET, 'GET', `${path}/export?format=md`)).text()
-    expect(md).toMatch(/Article 3 : Dénomination/)
+    // The headings carry a no-break space before the colon (French spacing): compare on flattened spaces
+    expect(flat(md)).toMatch(/Article 3 : Dénomination/)
   })
 
   it('puts each filing and the paying up in the calendar and the tracker', async () => {
