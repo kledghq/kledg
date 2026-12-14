@@ -27,7 +27,7 @@ import type { VatReturnLine } from '@/lib/vat-returns/compute'
 import type { CheckSeverity } from '@/lib/vat-returns/checks'
 import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import type { VatFilingSaved } from '@/lib/vat-returns/record-vat-filing.service'
-import { TYPED_BASE_LINES } from '@/lib/vat-returns/forms'
+import { TYPED_BASE_LINES, VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 import { Instalment3514List, Refund3519Card, VehicleTaxAnnexCard } from './vat-return-annexes'
 import { VatInstalmentsCard } from './vat-instalments-card'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
@@ -35,7 +35,7 @@ import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
 import { OSS_VAT_ACCOUNT } from '@/lib/invoices/oss'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
-import { ossCorrectionDeadline, ossScheme, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
+import { ca12BoxCodes, ca3BoxCodes, ossCorrectionDeadline, ossScheme, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind, type VatReturnLines } from '@kledg/law'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -57,6 +57,26 @@ const LOAD_ERROR = 'La déclaration de TVA ne s’est pas chargée. Réessayez d
 const ca3Box = (key: keyof Ca3Totals & `line${string}`) => key.slice('line'.length)
 /** The same for the CA12 (3517-S-SD). */
 const ca12Box = (key: keyof Ca12Totals & `line${string}`) => key.slice('line'.length)
+
+/** Where a return of the millésime Kledg prepares puts the refund request, the credit carried and the base of the next year's acomptes (ca3BoxCodes, ca12BoxCodes of @kledg/law). */
+function returnLines(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
+  return law
+}
+const CA3_RETURN_LINES = returnLines(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
+const CA12_RETURN_LINES = returnLines(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
+/** CA12: the line of the base of the next year's acomptes (57). */
+const NEXT_BASE_LINE = CA12_RETURN_LINES.instalmentBaseLine ?? ca12Box('line57')
+
+/** The hint of the refund requested on a return: its line, where it is made (form 3519, cadre VII), the unit and the credit it may not exceed. */
+function refundHint(form: 'CA3' | 'CA12'): string {
+  const { refund } = form === 'CA3' ? CA3_RETURN_LINES : CA12_RETURN_LINES
+  const where = refund.cadre ? ` (cadre ${refund.cadre})` : ''
+  const unit = refund.unit === 'euro' ? ', en euros entiers' : ''
+  const credit = form === 'CA3' ? 'le crédit' : 'le solde excédentaire'
+  const request = refund.form ? ` Demande sur le formulaire ${refund.form}.` : ''
+  return `Ligne ${refund.line} de la ${form}${where}${unit}, au plus ${credit} de la ligne ${refund.statementLine}.${request}`
+}
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
 const vatAccount = (kind: VatAccountKind) => {
@@ -217,7 +237,6 @@ function LinesTable({ lines }: { lines: VatReturnLine[] }) {
   )
 }
 
-// LAW-MISSING: the form of the refund request (3519 for a CA3, cadre VII of the 3517-S-SD), the unit of its line (whole euros) and the label of each line by millésime: vatRefund3519 and ca12Totals compute the boxes, the line numbers here are the keys of Ca3Totals and Ca12Totals
 function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: VatReturnView; canWrite: boolean; onSaved: () => void }) {
   const result = view.computation?.result
   const [filedOn, setFiledOn] = React.useState(view.today)
@@ -315,18 +334,14 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             <Field label="Montant payé" htmlFor="vat-filed-due" hint={`Ligne ${ca3Box('line28')} de la CA3, ligne ${ca12Box('line33')} de la CA12`}>
               <AmountInput id="vat-filed-due" value={due} onValueChange={setDue} />
             </Field>
-            <Field label="Crédit reporté" htmlFor="vat-filed-credit" hint={`Ligne ${ca3Box('line27')} de la CA3, ligne ${ca12Box('line51')} de la CA12`}>
+            <Field label="Crédit reporté" htmlFor="vat-filed-credit" hint={`Ligne ${CA3_RETURN_LINES.refund.carriedLine} de la CA3, ligne ${CA12_RETURN_LINES.refund.carriedLine} de la CA12`}>
               <AmountInput id="vat-filed-credit" value={credit} onValueChange={setCredit} />
             </Field>
             {canRefund ? (
               <Field
                 label="Remboursement demandé"
                 htmlFor="vat-filed-refund"
-                hint={
-                  period.form === 'CA3'
-                    ? `Ligne ${ca3Box('line26')} de la CA3, en euros entiers, au plus le crédit de la ligne ${ca3Box('line25')}. Demande sur le formulaire 3519. Porté au compte ${vatAccount('refundRequested')}.${refundMinimum}`
-                    : `Ligne ${ca12Box('line50')} de la CA12 (cadre VII), en euros entiers, au plus le solde excédentaire de la ligne ${ca12Box('line35')}. Porté au compte ${vatAccount('refundRequested')}.${refundMinimum}`
-                }
+hint={`${refundHint(period.form)} Porté au compte ${vatAccount('refundRequested')}.${refundMinimum}`}
               >
                 <AmountInput id="vat-filed-refund" value={refund} onValueChange={changeRefund} />
               </Field>
@@ -371,6 +386,8 @@ function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: st
   const period = view.period
   if (!period) return null
   const ca3 = period.form === 'CA3'
+  // Excise and taxes assimilées lines of the form (ca3BoxCodes, ca12BoxCodes of @kledg/law)
+  const formLines = ca3 ? CA3_RETURN_LINES : CA12_RETURN_LINES
   const lines = TYPED_BASE_LINES[period.form]
   const typedCount = stored ? [stored.exciseCreditCents, stored.exciseDueCents, stored.assimilatedTaxesCents].filter((v) => v !== null).length + Object.keys(stored.baseLines).length + (stored.groupMember ? 1 : 0) : 0
 
@@ -408,10 +425,10 @@ function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: st
         {canWrite ? (
           <form onSubmit={save} className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Crédit d’accise sur les énergies" htmlFor="vat-adj-excise-credit" hint={ca3 ? `Ligne X4. Imputé ligne ${ca3Box('lineX5')}, dans la limite de la TVA due (ligne ${ca3Box('lineTD')}).` : `Ligne X4. Imputé ligne ${ca12Box('lineX5')}, dans la limite de la ligne ${ca12Box('line33')}.`}>
+              <Field label="Crédit d’accise sur les énergies" htmlFor="vat-adj-excise-credit" hint={`Ligne ${formLines.excise.creditTotalLine}. Imputé ligne ${formLines.excise.imputedLine}, ${ca3 ? `dans la limite de la TVA due (ligne ${ca3Box('lineTD')})` : `dans la limite de la ligne ${ca12Box('line33')}`}.`}>
                 <AmountInput id="vat-adj-excise-credit" value={exciseCredit} onValueChange={setExciseCredit} />
               </Field>
-              <Field label="Accise sur les énergies due" htmlFor="vat-adj-excise-due" hint={ca3 ? `Ligne Z4, reportée ligne ${ca3Box('lineZ5')} et ajoutée à la ligne ${ca3Box('line32')}.` : `Ligne Z4, reportée ligne ${ca12Box('lineZ5')} et ajoutée à la ligne ${ca12Box('line56')}.`}>
+              <Field label="Accise sur les énergies due" htmlFor="vat-adj-excise-due" hint={`Ligne ${formLines.excise.dueTotalLine}, reportée ligne ${formLines.excise.dueLine} et ajoutée à la ligne ${ca3 ? ca3Box('line32') : ca12Box('line56')}.`}>
                 <AmountInput id="vat-adj-excise-due" value={exciseDue} onValueChange={setExciseDue} />
               </Field>
               <Field
@@ -419,10 +436,10 @@ function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: st
                 htmlFor="vat-adj-taxes"
                 hint={
                   view.computation?.annex
-                    ? `Hors taxes sur les véhicules, que Kledg calcule depuis le registre\u00a0: elles s’y ajoutent ligne ${ca3 ? ca3Box('line29') : ca12Box('line55')}.`
-                    : ca3
-                      ? `Ligne ${ca3Box('line29')}\u00a0: total de l’annexe 3310 A.`
-                      : `Ligne ${ca12Box('line55')}\u00a0: total des taxes assimilées.`
+                    ? `Hors taxes sur les véhicules, que Kledg calcule depuis le registre\u00a0: elles s’y ajoutent ligne ${formLines.assimilatedTaxes.line}.`
+                    : formLines.assimilatedTaxes.annex
+                      ? `Ligne ${formLines.assimilatedTaxes.line}\u00a0: total de l’annexe ${formLines.assimilatedTaxes.annex}.`
+                      : `Ligne ${formLines.assimilatedTaxes.line}\u00a0: total des taxes assimilées.`
                 }
               >
                 <AmountInput id="vat-adj-taxes" value={taxes} onValueChange={setTaxes} />
@@ -433,7 +450,7 @@ function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: st
                 <Checkbox id="vat-adj-group" checked={groupMember} onCheckedChange={(value) => setGroupMember(value === true)} />
                 <div className="space-y-1">
                   <Label htmlFor="vat-adj-group">Membre d’un groupe en paiement consolidé (CGI, art. 1693 ter)</Label>
-                  <p className="text-muted-foreground text-sm">Le crédit de la ligne {ca3Box('line25')} est transféré à la société tête de groupe (ligne {ca3Box('lineAA')}) et le total à payer est acquitté par elle (ligne {ca3Box('lineAB')}).</p>
+                  <p className="text-muted-foreground text-sm">Le crédit de la ligne {CA3_RETURN_LINES.refund.statementLine} est transféré à la société tête de groupe (ligne {ca3Box('lineAA')}) et le total à payer est acquitté par elle (ligne {ca3Box('lineAB')}).</p>
                 </div>
               </div>
             ) : null}
@@ -953,14 +970,14 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
                 <CardDescription>
                   {computation.acomptes.regimeEnds
                     ? regimeEndsText(view.period.end)
-                    : `Au régime simplifié, la TVA de l’année suivante se paie par acomptes sur la base de la ligne ${ca12Box('line57')}${computation.acomptes.nextInstalments.length > 0 ? ` : ${computation.acomptes.nextInstalments.map((i) => `${i.percent}\u00a0% en ${i.monthName}`).join(', ')}` : ''}.`}
+                    : `Au régime simplifié, la TVA de l’année suivante se paie par acomptes sur la base de la ligne ${NEXT_BASE_LINE}${computation.acomptes.nextInstalments.length > 0 ? ` : ${computation.acomptes.nextInstalments.map((i) => `${i.percent}\u00a0% en ${i.monthName}`).join(', ')}` : ''}.`}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-3">
                 <StatCard label="Acomptes payés dans l’année" value={<Amount value={euros(computation.acomptes.paidCents)} />} hint={`Compte ${vatAccount('simplifiedRegimeInstalments')}, ligne ${ca12Box('line30')}`} />
-                <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
-                <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
+                <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0% de la ligne ${NEXT_BASE_LINE}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
+                <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0% de la ligne ${NEXT_BASE_LINE}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
                 </div>
                 <Instalment3514List notices={computation.acomptes.notices3514} />
               </CardContent>

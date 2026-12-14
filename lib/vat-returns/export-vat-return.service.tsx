@@ -57,11 +57,11 @@ function vatReturnCsv(view: VatReturnView, companyName: string): string {
     rows.push(
       [],
       [refund.simulated ? 'Demande de remboursement 3519 (simulation sur tout le crédit)' : 'Demande de remboursement 3519'],
-      ['Crédit (ligne 25)', refund.creditEuros],
-      ['Case R (ligne 26)', refund.boxR],
+      [`Crédit (ligne ${refund.lines.credit})`, refund.creditEuros],
+      [`Case R (ligne ${refund.lines.request})`, refund.boxR],
       ['Minimum', refund.thresholdEuros],
       ['Recevable', refund.admissible ? 'Oui' : 'Non'],
-      ['Crédit reporté (ligne 27)', refund.carriedForwardEuros],
+      [`Crédit reporté (ligne ${refund.lines.carried})`, refund.carriedForwardEuros],
       ['Quand', refund.timing],
     )
   }

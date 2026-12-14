@@ -31,16 +31,6 @@ export function vehicleTaxDueMonth(input: { year: number }): { year: number; mon
   return { year: input.year + 1, month: 1, sources: [CIBS_D421_48, CIBS_A421_49, BOI_VEHICLE_TAXES] }
 }
 
-/**
- * Whether the refund request of a CA3 ending on `periodEnd` is the request
- * at the end of the year of the 3519 (December or fourth quarter, 150 €)
- * or an interim one (760 €): `vatRefund3519` takes it as `filing`.
- */
-export function refund3519FilingOf(input: { periodEnd: string }): 'interim' | 'yearEnd' {
-  // LAW-MISSING: which filing of the 3519 a CA3 makes (CGI ann. II art. 242-0 C, I, 1 and II; notice 3310-NOT-CA3-SD line 26: "150 euros : remboursement annuel formulé au titre de décembre ou du 4ème trimestre"); vatRefund3519 and vatCreditRefundMinimum take it as an input
-  return input.periodEnd.slice(5, 7) === '12' ? 'yearEnd' : 'interim'
-}
-
 /** The millésime of the 3514-SD and 3519-SD held by @kledg/law: the latest forms published (2015, 2017). */
 // LAW-MISSING: the latest millésime of the 3514-SD (2015) and 3519-SD (2017) is written in the doc comments of vatInstalment3514 and vatRefund3519, not exported as a value
 export const FORM_3514_MILLESIME = 2015

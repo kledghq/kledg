@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { latePenalties, latePenaltyRate, isProfessionalTiers } from '../rules'
+import { defaultPenaltyMargin, latePenalties, latePenaltyRate, isProfessionalTiers } from '../rules'
 import { ecbRefinancingRate, paymentTermsFine, semesterOf } from '../law-missing'
 import { reminderDocument } from '../documents'
 import { eur } from '@/lib/approval/documents/model'
@@ -36,6 +36,12 @@ describe('latePenaltyRate (C. com. L441-10, II)', () => {
     expect(latePenaltyRate({ day: '2031-01-15', agreedRateBp: null }).rateBp).toBeNull()
     // An agreed rate stands without the ECB rate while the legal interest rate is known
     expect(ecbRefinancingRate('2027-01-15')).toBeNull()
+  })
+
+  it('states the margin of the default rate from latePaymentPenaltyRate, the provisional one on a semester it does not hold', () => {
+    expect(defaultPenaltyMargin('2026-12-14')).toMatchObject({ points: 10, fromLaw: true })
+    expect(defaultPenaltyMargin('2026-12-14').sources.map((s) => s.label).join(' ')).toContain('L441-10')
+    expect(defaultPenaltyMargin('2031-01-15')).toMatchObject({ points: 10, fromLaw: false })
   })
 
   it('gives the administrative fine of L441-16', () => {

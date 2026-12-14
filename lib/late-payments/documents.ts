@@ -9,7 +9,7 @@
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import type { LateInvoice } from './load-late-payments.service'
-import { formatRateBp } from './rules'
+import { defaultPenaltyMargin, formatRateBp } from './rules'
 
 export interface ReminderCompany {
   name: string
@@ -33,7 +33,9 @@ export function reminderDocument(invoice: LateInvoice, company: ReminderCompany,
   // The agreed rate applies only where it is at least three times the legal interest rate (basis of latePaymentPenaltyRate)
   const agreed = company.agreedRateBp !== null && late.periods.some((p) => p.basis === 'agreed')
   const defaultRate = late.periods.some((p) => p.basis === 'default') || !agreed
-  const legalText = 'au taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de 10 points (taux du 1er janvier pour le premier semestre, du 1er juillet pour le second)'
+  // The margin of the default rate over the ECB rate, from latePaymentPenaltyRate of @kledg/law (rules.ts)
+  const margin = String(defaultPenaltyMargin(today).points).replace('.', ',')
+  const legalText = `au taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de ${margin} points (taux du 1er janvier pour le premier semestre, du 1er juillet pour le second)`
   const agreedText = agreed ? `au taux prévu par nos conditions générales de vente (${formatRateBp(company.agreedRateBp as number)} l’an)` : ''
   const rateText = agreed && defaultRate ? `${agreedText} ou, pour les périodes où ce taux est inférieur à trois fois le taux de l’intérêt légal, ${legalText}` : agreed ? agreedText : legalText
   const blocks: Block[] = [

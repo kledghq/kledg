@@ -25,7 +25,7 @@
 import { latePaymentMentions, latePaymentPenaltyRate, legalInterestRate, type LawSource } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 import { daysBetween } from '@/lib/reports/third-parties/payment-terms'
-import { ecbRefinancingRate, semesterOf } from './law-missing'
+import { DEFAULT_PENALTY_MARGIN_POINTS, LATE_PAYMENT_SOURCES, ecbRefinancingRate, semesterOf } from './law-missing'
 
 /** A fraction of @kledg/law (0.1215) in basis points (1215). */
 const bpOf = (rate: number) => Math.round(rate * 10_000)
@@ -65,6 +65,20 @@ export function latePenaltyRate(input: { day: string; agreedRateBp: number | nul
     agreedRateValid: law.agreedRateValid,
     sources: law.sources,
   }
+}
+
+/**
+ * The default rate of C. com. L441-10, II on `day`, as invoices and
+ * reminders state it: the ECB refinancing rate plus `points` points
+ * (latePaymentPenaltyRate of @kledg/law, the default rate with no agreed
+ * rate over an ECB rate of zero). On a day the law does not answer (a
+ * semester whose legal interest rate it does not hold yet), the margin of
+ * law-missing.ts. Client-safe.
+ */
+export function defaultPenaltyMargin(day: string): { points: number; fromLaw: boolean; sources: LawSource[] } {
+  const law = latePaymentPenaltyRate({ asOf: day, agreedRate: null, ecbRate: 0 })
+  if (!law.applicable) return { points: DEFAULT_PENALTY_MARGIN_POINTS, fromLaw: false, sources: [LATE_PAYMENT_SOURCES.L441_10] }
+  return { points: Math.round(law.rate * 10_000) / 100, fromLaw: true, sources: law.sources }
 }
 
 export interface PaymentOn {

@@ -22,7 +22,8 @@
  */
 
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
-import { billingFrameworkCode, eInvoiceFormats, LATE_PAYMENT_PENALTY_MENTION, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
+import { defaultPenaltyMargin } from '@/lib/late-payments/rules'
+import { billingFrameworkCode, eInvoiceFormats, latePaymentPenaltyMention, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
 import type { OutboundAddress, OutboundInvoice, OutboundLine, OutboundNote, OutboundParty, OutboundVat, VatCategory } from './document'
 
 export interface InvoiceRecordLine {
@@ -111,7 +112,8 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
   if (record.mentions.debitsOption && record.lines.some((l) => l.nature === 'SERVICES')) notes.push({ subject: 'TXD', text: record.mentions.debitsOption })
   if (record.mentions.recoveryIndemnity) {
     notes.push({ subject: 'PMT', text: record.mentions.recoveryIndemnity })
-    notes.push({ subject: 'PMD', text: LATE_PAYMENT_PENALTY_MENTION })
+    // The default rate of L441-10, II on the day of issue: the ECB rate plus the margin of latePaymentPenaltyRate (@kledg/law)
+    notes.push({ subject: 'PMD', text: latePaymentPenaltyMention(defaultPenaltyMargin(record.issueDate).points) })
     notes.push({ subject: 'AAB', text: NO_DISCOUNT_MENTION })
   }
 

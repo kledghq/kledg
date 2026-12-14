@@ -59,6 +59,8 @@ describe('buildOutboundInvoice', () => {
     ])
     expect(doc.totals).toEqual({ lineTotalCents: 25_000, taxBasisCents: 25_000, taxCents: 4_275, grandTotalCents: 29_275, prepaidCents: 0, dueCents: 29_275 })
     expect(doc.notes.map((n) => n.subject)).toEqual(['PMT', 'PMD', 'AAB'])
+    // The default rate of C. com. L441-10, II: the margin over the ECB rate from latePaymentPenaltyRate of @kledg/law
+    expect(doc.notes.find((n) => n.subject === 'PMD')?.text).toContain('majoré de 10 points')
     expect(validateOutbound(doc)).toEqual([])
   })
 

@@ -85,6 +85,7 @@ export function VehicleTaxAnnexCard({ companyId, annex }: { companyId: string; a
 }
 
 export function Refund3519Card({ refund }: { refund: Refund3519Worksheet }) {
+  const { lines } = refund
   return (
     <Card>
       <CardHeader>
@@ -93,22 +94,22 @@ export function Refund3519Card({ refund }: { refund: Refund3519Worksheet }) {
         </CardTitle>
         <CardDescription>
           {refund.simulated
-            ? 'Aucun remboursement enregistré avec le dépôt : Kledg simule une demande portant sur tout le crédit de la ligne 25. Le crédit non demandé se reporte ligne 22 de la déclaration suivante.'
-            : 'Le remboursement enregistré avec le dépôt, porté ligne 26.'}
+            ? `Aucun remboursement enregistré avec le dépôt : Kledg simule une demande portant sur tout le crédit de la ligne ${lines.credit}. Le crédit non demandé se reporte ligne ${lines.nextReturn} de la déclaration suivante.`
+            : `Le remboursement enregistré avec le dépôt, porté ligne ${lines.request}.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <dl className="divide-y">
-          <Row label="Crédit de TVA (ligne 25)">
+          <Row label={`Crédit de TVA (ligne ${lines.credit})`}>
             <Amount value={refund.creditEuros} decimals={0} />
           </Row>
-          <Row label="Remboursement demandé, case R (ligne 26)" hint="Plafonné au crédit de la ligne 25.">
+          <Row label={`Remboursement demandé, case R (ligne ${lines.request})`} hint={`Plafonné au crédit de la ligne ${lines.credit}.`}>
             <Amount value={refund.boxR} decimals={0} />
           </Row>
           <Row label="Minimum d’une demande" hint={refund.filing === 'yearEnd' ? 'Demande de décembre ou du 4e trimestre.' : 'Demande en cours d’année.'}>
             <Amount value={refund.thresholdEuros} decimals={0} />
           </Row>
-          <Row label="Crédit reporté après la demande (ligne 27)">
+          <Row label={`Crédit reporté après la demande (ligne ${lines.carried})`}>
             <Amount value={refund.carriedForwardEuros} decimals={0} />
           </Row>
         </dl>

@@ -99,7 +99,7 @@ import { mainlandRates, type DeclaredRates } from './classify'
 import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
-import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, type VatRefundRequest } from '@kledg/law'
+import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, vatRefundRequestOfReturn, type VatRefundRequest } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 import { roundEuros } from './round'
 import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, type Instalment3514Worksheet, type Refund3519Worksheet, type TaxesAssimileesAnnex, type VehicleTaxesOfYear } from './annexes'
@@ -256,27 +256,32 @@ export function refundUnderMinimum(
 ): boolean {
   // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what ca12Totals leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, vatCreditRefundMinimum), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
   if (!periodEnd || refundEuros <= 0) return false
-  const law = vatCreditRefundMinimum({ asOf: periodEnd, request: refundRequestOf(form, periodEnd), creditCents: refundEuros * 100 })
+  const request = refundRequestOf(form, periodEnd)
+  if (request === null) return false
+  const law = vatCreditRefundMinimum({ asOf: periodEnd, request, creditCents: refundEuros * 100 })
   if (!law.applicable) return false
   if (form === 'CA3') return !law.admissible
   return refundEuros > result.refundableOfRightEuros || (!law.admissible && refundEuros > result.overpaymentEuros)
 }
 
 /**
- * The request of CGI ann. II art. 242-0 C a return makes: the CA12 follows
- * I, 2; a CA3 of December or of the fourth quarter is the annual request of
- * I, 1 (notice 3310-NOT-CA3-SD, line 26: "150 euros : remboursement annuel
- * formulé au titre de décembre ou du 4ème trimestre"); any other CA3, II.
+ * The request of CGI ann. II art. 242-0 C a return ending on `periodEnd`
+ * makes (vatRefundRequestOfReturn of @kledg/law, with art. 242-0 A): the
+ * CA12, the request of I, 2 (simplified); a CA3 of December or of the
+ * fourth quarter, the annual request of I, 1 (annual); any other CA3, II
+ * (periodic). Null on a day the law holds no version of the article.
  */
-function refundRequestOf(form: VatForm, periodEnd: string): VatRefundRequest {
-  // LAW-MISSING: which request of CGI ann. II art. 242-0 C a return makes (a CA3 of December or of the fourth quarter is the annual request, notice 3310-NOT-CA3-SD line 26); vatCreditRefundMinimum and vatRefund3519 take it as an input
-  return form === 'CA12' ? 'simplified' : periodEnd.slice(5, 7) === '12' ? 'annual' : 'periodic'
+export function refundRequestOf(form: VatForm, periodEnd: string): Exclude<VatRefundRequest, 'instalments_fixed_assets'> | null {
+  const law = vatRefundRequestOfReturn({ asOf: periodEnd, form: form === 'CA12' ? 'ca12' : 'ca3', periodEnd })
+  return law.applicable ? law.request : null
 }
 
 /** The minimum of a refund request on a return ending on `periodEnd` (vatCreditRefundMinimum, CGI ann. II art. 242-0 C), shown with the return. */
 export function refundMinimumEuros(form: VatForm, periodEnd: string | undefined): number | null {
   if (!periodEnd) return null
-  const law = vatCreditRefundMinimum({ asOf: periodEnd, request: refundRequestOf(form, periodEnd), creditCents: 0 })
+  const request = refundRequestOf(form, periodEnd)
+  if (request === null) return null
+  const law = vatCreditRefundMinimum({ asOf: periodEnd, request, creditCents: 0 })
   return law.applicable ? law.minimumCents / 100 : null
 }
 
