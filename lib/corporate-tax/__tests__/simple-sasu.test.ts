@@ -129,3 +129,17 @@ describe('sumptuary expenses (CGI art. 39, 4 and 223 quater)', () => {
     expect(sumptuaryExpensesLine().form).toEqual({ simplified: '322', normal: 'WF' })
   })
 })
+
+describe('the carry-back claim on the 2573-SD (@kledg/law form2573Lines)', () => {
+  it('gives the case and the refund of the claim on the form of the millésime of the request, in whole euros', () => {
+    // A claim of 25 000 000 € (above 2^31 cents), born on the closing of 2020, asked in 2026 once its period ran out
+    const [claim] = refundClaims({ closing: '2020-12-31', taxDueCents: 0, instalmentsPaidCents: 0, filedOn: '2021-05-15', carryBackClaimCents: 2_500_000_000, asOf: '2026-03-10' })
+    expect(claim.form).toMatchObject({ millesime: 2026, case: 'periodExpired', refundable: true, refund: 25_000_000, legalInterest: 0 })
+    // Within its five years: not refundable yet
+    const [early] = refundClaims({ closing: '2025-12-31', taxDueCents: 0, instalmentsPaidCents: 0, filedOn: '2026-05-15', carryBackClaimCents: 250_000, asOf: '2026-06-01' })
+    expect(early.form).toMatchObject({ case: 'notRefundable', refundable: false, refund: 0 })
+    // No form of the millésime of the request held: no line
+    const [later] = refundClaims({ closing: '2026-12-31', taxDueCents: 0, instalmentsPaidCents: 0, filedOn: '2027-05-15', carryBackClaimCents: 250_000, asOf: '2027-05-15' })
+    expect(later.form).toBeNull()
+  })
+})

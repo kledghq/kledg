@@ -161,7 +161,7 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
           partnerInterest: view.partnerInterest ? forAssistant({ interestPaidCents: view.partnerInterest.interestPaidCents, averageLoansCents: view.partnerInterest.averageLoansCents, averageFrom: view.partnerInterest.averageFrom, rateBp: view.partnerInterest.rateBp, result: view.partnerInterest.result }) : null,
           article39Waivers: forAssistant(view.article39Waivers),
           sumptuary: euros(view.sumptuaryCents),
-          refundClaims: view.refundClaims.map((claim) => ({ id: claim.id, label: claim.label, closing: claim.closing, claim: euros(claim.claimCents), refundableNow: euros(claim.refundableCents), refundBy: claim.refundBy, refundableAfter: claim.refundableAfter, note: claim.note })),
+          refundClaims: view.refundClaims.map((claim) => ({ id: claim.id, label: claim.label, closing: claim.closing, claim: euros(claim.claimCents), refundableNow: euros(claim.refundableCents), refundBy: claim.refundBy, refundableAfter: claim.refundableAfter, note: claim.note, form2573: claim.form ? { millesime: claim.form.millesime, case: claim.form.case, refundable: claim.form.refundable, refundEuros: claim.form.refund, legalInterestEuros: claim.form.legalInterest } : null })),
           checks: view.checks.map((check) => ({ id: check.id, severity: check.severity, title: check.title, detail: check.detail, items: check.items ?? [] })),
           toFillByHand: view.notFromTheBooks,
           sources: view.sources,
