@@ -296,17 +296,21 @@ const EQUITY_GROUPS: PlacedGroup[] = [
  * two lines by a fact the books do not hold (164, by the term at origin)
  * goes under the label the two lines share.
  */
-function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean } {
+function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean; unplaced: string[] } {
   const wanted = liasseMillesimeOf(closing)
   const millesime = [0, 1, -1, 2, -2].map((gap) => wanted + gap).find((m) => liasseTableLines({ millesime: m, table: '2057' }).available)
-  if (millesime === undefined) return { lines: [], held: false }
+  if (millesime === undefined) return { lines: [], held: false, unplaced: [] }
   const byLabel = new Map<string, number>()
+  const unplaced: string[] = []
   for (const a of accounts) {
     const cents = side === 'debit' ? balanceOf(a) : -balanceOf(a)
     if (cents <= 0 || !/^[1-9]\d*$/.test(a.code)) continue
     const found = liasseLinesOfAccount({ millesime, table: '2057', account: a.code, balance: side })
     const candidates: LiasseLine[] = found.available ? found.lines : []
-    if (candidates.length === 0) continue
+    if (candidates.length === 0) {
+      unplaced.push(a.code)
+      continue
+    }
     const label = candidates.length > 1 && candidates.every((l) => l.conditional) ? sharedLabel(candidates.map((l) => l.label)) : candidates[0]!.label
     byLabel.set(label, (byLabel.get(label) ?? 0) + cents)
   }
@@ -317,7 +321,7 @@ function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit
     const i = order.findIndex((l) => l.startsWith(label))
     return i < 0 ? order.length : i
   }
-  return { lines: [...byLabel.entries()].sort((x, y) => rank(x[0]) - rank(y[0])).map(([label, cents]) => ({ label, cents })), held: true }
+  return { lines: [...byLabel.entries()].sort((x, y) => rank(x[0]) - rank(y[0])).map(([label, cents]) => ({ label, cents })), held: true, unplaced }
 }
 
 /** The words several labels begin with, cut at the last whole word ("Emprunts et dettes auprès des établissements de crédit"). */
@@ -639,6 +643,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   const receivableLines = maturityLines(accounts, 'debit', fy.endDate)
   if (!receivableLines.held) warnings.push(`Kledg ne connaît pas les lignes de l'état des échéances (2057-SD) pour l'exercice clos le ${frDay(fy.endDate)} : les états des créances et des dettes ne sont pas établis.`)
   const receivables = receivableLines.lines
+  if (applies(annex, '832-9') && receivableLines.unplaced.length > 0) warnings.push(`État des créances : aucune ligne de l'état des échéances (2057-SD) ne reprend le solde débiteur ${receivableLines.unplaced.length > 1 ? 'des comptes' : 'du compte'} ${receivableLines.unplaced.join(', ')}, laissé de côté.`)
   const receivablesTotal = sum(receivables, (r) => r.cents)
   if (applies(annex, '832-9') && receivablesTotal > 0) {
     // The answer of the user prevails; else the books, when every receivable has a known maturity
@@ -684,7 +689,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 10. Debts by maturity (PCG art. 832-15)
-  const debts = maturityLines(accounts, 'credit', fy.endDate).lines
+  const debtLines = maturityLines(accounts, 'credit', fy.endDate)
+  const debts = debtLines.lines
+  if (applies(annex, '832-15') && debtLines.unplaced.length > 0) warnings.push(`État des dettes : aucune ligne de l'état des échéances (2057-SD) ne reprend le solde créditeur ${debtLines.unplaced.length > 1 ? 'des comptes' : 'du compte'} ${debtLines.unplaced.join(', ')}, laissé de côté.`)
   const debtsTotal = sum(debts, (r) => r.cents)
   if (applies(annex, '832-15') && debtsTotal > 0) {
     // The answer of the user prevails; else the books and the loan register, when every borrowing is in the register
