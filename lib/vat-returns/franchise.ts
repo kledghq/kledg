@@ -52,7 +52,7 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { franchiseEligibility, franchiseReferenceAmounts, proratedFranchiseCeiling } from '@kledg/law'
+import { franchiseEligibility, franchiseReferenceAmounts, franchiseTurnover293D, proratedFranchiseCeiling } from '@kledg/law'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -116,7 +116,9 @@ export interface TurnoverDay {
  * another member state. From 2027 the amount compared with the French
  * ceiling is that of `franchiseReferenceAmounts` of @kledg/law (CIBS art.
  * L233-14), from the national operations and those of the other member
- * states of the day.
+ * states of the day; in 2025 and 2026 the turnover realised in France of
+ * `franchiseTurnover293D` (CGI art. 293 D, I). Before 2025 (a wording the
+ * law does not hold) the national operations count as they are.
  */
 export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], otherMemberStates: readonly TurnoverDay[] = []): TurnoverDay[] {
   const byDay = (rows: readonly TurnoverDay[]) => {
@@ -135,9 +137,14 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], o
     // A credit note of a left-out sale lowered class 70 too: its negative amount comes back in
     const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
     const nationalCents = cap(d.totalCents, less.totalCents)
-    const law = franchiseReferenceAmounts({ asOf: d.day, nationalOperationsCents: nationalCents, otherMemberStatesOperationsCents: elsewhere.get(d.day)?.totalCents ?? 0 })
-    // LAW-MISSING: the amount compared with the ceilings before 2027 (CGI art. 293 D, I): franchiseReferenceAmounts holds CIBS art. L233-14 only, so the national operations count as they are
-    return { day: d.day, totalCents: law.applicable ? law.frenchCeilingAmountCents : nationalCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
+    const otherMemberStatesCents = elsewhere.get(d.day)?.totalCents ?? 0
+    const law = franchiseReferenceAmounts({ asOf: d.day, nationalOperationsCents: nationalCents, otherMemberStatesOperationsCents: otherMemberStatesCents })
+    if (law.applicable) return { day: d.day, totalCents: law.frenchCeilingAmountCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
+    // 2025 and 2026: the turnover realised in France of CGI art. 293 D, I (franchiseTurnover293D). The books do not
+    // split the five categories of I, B, which all count alike, so the national operations go in as one amount; the
+    // disposals of capital goods (775) are not in class 70
+    const cgi = franchiseTurnover293D({ asOf: d.day, operations: { taxableCents: nationalCents }, otherMemberStatesCents })
+    return { day: d.day, totalCents: cgi.applicable ? cgi.franceCents : nationalCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
   })
 }
 

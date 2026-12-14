@@ -209,6 +209,9 @@ const CAR: VehicleRow = {
   holding: 'owned',
   fixedAssetId: null,
   fixedAssetLabel: null,
+  claimantId: null,
+  claimantName: null,
+  reimbursedKm: {},
 }
 
 describe('list_company_vehicles', () => {
@@ -220,7 +223,7 @@ describe('list_company_vehicles', () => {
         {
           year: 2026,
           daysInYear: 365,
-          lines: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', daysUsed: 365, co2Cents: 18_300, pollutantsCents: 12_515, totalCents: 30_815, co2Exemption: null, pollutantsExemption: null, e85Applied: false }],
+          lines: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', daysUsed: 365, co2Cents: 18_300, pollutantsCents: 12_515, totalCents: 30_815, co2Exemption: null, pollutantsExemption: null, e85Applied: false, reimbursed: null }],
           notComputed: [],
           co2Cents: 18_300,
           pollutantsCents: 12_515,
@@ -228,10 +231,12 @@ describe('list_company_vehicles', () => {
           co2Euros: 183,
           pollutantsEuros: 125,
           counts: { wltp: 1, nedc: 0, power: 0, exemptEnergy: 0, exemptOther: 0 },
+          reimbursed: null,
           declaration: { month: '2027-01', label: 'En janvier 2027, sur l’annexe 3310-A.' },
         },
       ],
       assets: [],
+      claimants: [],
       soleProprietor: false,
       notCovered: ['La taxe incitative des flottes.'],
     }

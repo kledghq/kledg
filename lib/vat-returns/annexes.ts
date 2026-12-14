@@ -27,9 +27,10 @@
  *   the CA12 announces (55 % in July, 40 % in December of line 57), line 01
  *   the instalment, 02 the credit to deduct, 03 the amount to pay, the
  *   exemption under 1 000 € of line 57 and the 5 % surcharge of a late
- *   payment (`vatInstalment3514`). Line 02 takes the credit left by the
- *   previous instalment; the credit of line 52 of the CA12 (form 3516)
- *   stays to add by hand.
+ *   payment (`vatInstalment3514`). Line 02 of the first one takes the
+ *   credit of line 52 of the CA12 (form 3516), each next one the credit
+ *   left by the one before; a reduced instalment (CGI art. 287, 3) goes on
+ *   line 01, with the surcharge of the part left unpaid.
  */
 
 import { annex3310A, cibsTaxRoundedToEuro, touristVehicleTaxLine, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, type LawSource } from '@kledg/law'
@@ -210,6 +211,11 @@ export interface Instalment3514Worksheet {
   /** Line 57 of the CA12 the instalment is computed on, whole euros. */
   previousYearVatEuros: number
   exempt: boolean
+  /** The instalment of CGI art. 287, 3 (its share of line 57), whole euros. */
+  dueEuros: number
+  /** The reduced or suspended instalment the company declares instead (modulation, CGI art. 287, 3, fourth and fifth paragraphs), whole euros; null when it pays the one due. */
+  reducedEuros: number | null
+  /** Line 01: the instalment declared (due, or reduced); line 02: credit of the CA12 (line 52, form 3516) and surplus of the previous instalment set against it; line 03: to pay. */
   line01: number
   line02: number
   line03: number
@@ -217,19 +223,45 @@ export interface Instalment3514Worksheet {
   creditCarriedForward: number
   /** 5 % of line 03 when paid late (CGI art. 1731). */
   latePenalty: number
+  /** The 5 % surcharge (CGI art. 1731) on the part left unpaid by the reduction, should the tax of the half-year prove it unjustified; 0 without a reduction. */
+  reductionSurchargeEuros: number
   sources: LawSource[]
+}
+
+/** What the company declares on top of line 57: the credit of line 52 of the CA12 (form 3516) and a reduced instalment by month. */
+export interface Instalment3514Options {
+  /** Line 52 of the CA12: credit set against the instalments, whole euros (BOI-TVA-DECLA-20-20-30-20, § 360 to 370 and 440). */
+  creditEuros?: number
+  /** Instalment declared instead of the one due, by month, whole euros. */
+  reducedEuros?: Partial<Record<number, number>>
 }
 
 /**
  * The 3514 of each instalment a CA12 announces (`instalments`, from
- * `simplifiedRegimeInstalments`), on line 57 of that CA12: line 02 takes
- * the credit left by the previous instalment.
+ * `simplifiedRegimeInstalments`), on line 57 of that CA12, through
+ * `vatInstalment3514` of @kledg/law. Line 02 of the first one takes the
+ * credit of line 52 of that CA12 set against the instalments (form 3516;
+ * notice of the 3514-SD, cadre 1; BOI-TVA-DECLA-20-20-30-20, § 360 to 370),
+ * each next one the credit left by the one before (§ 440). A reduced
+ * instalment goes on line 01 instead of the one due (the law's "instalment
+ * expected, or modulated"); the part it leaves unpaid is the base of the
+ * surcharge should the reduction prove unjustified (CGI art. 1731, 1).
  */
-export function instalment3514Worksheets(line57Euros: number, instalments: ReadonlyArray<{ month: number; monthName: string; percent: number; euros: number }>): Instalment3514Worksheet[] {
-  let credit = 0
+export function instalment3514Worksheets(
+  line57Euros: number,
+  instalments: ReadonlyArray<{ month: number; monthName: string; percent: number; euros: number }>,
+  options: Instalment3514Options = {},
+): Instalment3514Worksheet[] {
+  let credit = Math.max(options.creditEuros ?? 0, 0)
   return instalments.map((instalment) => {
-    const law = vatInstalment3514({ millesime: FORM_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: instalment.euros * 100, creditToDeductCents: credit * 100 })
+    const typed = options.reducedEuros?.[instalment.month]
+    const reduced = typed === undefined || typed === null || typed >= instalment.euros ? null : Math.max(typed, 0)
+    const declared = reduced ?? instalment.euros
+    const law = vatInstalment3514({ millesime: FORM_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: declared * 100, creditToDeductCents: credit * 100 })
     if (!law.available) throw new Error(`Kledg ne connaît pas l’avis d’acompte 3514-SD (millésime ${law.millesime}).`)
+    // The surcharge of the part left unpaid: 5 % of it as line 03 of an instalment of that amount paid late
+    const shortfall = reduced === null ? 0 : instalment.euros - reduced
+    const surcharge = shortfall > 0 ? vatInstalment3514({ millesime: FORM_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: shortfall * 100 }) : null
     credit = law.creditCarriedForward
     return {
       month: instalment.month,
@@ -237,11 +269,14 @@ export function instalment3514Worksheets(line57Euros: number, instalments: Reado
       percent: instalment.percent,
       previousYearVatEuros: line57Euros,
       exempt: law.exempt,
+      dueEuros: instalment.euros,
+      reducedEuros: reduced,
       line01: law.line01,
       line02: law.line02,
       line03: law.line03,
       creditCarriedForward: law.creditCarriedForward,
       latePenalty: law.latePenalty,
+      reductionSurchargeEuros: surcharge?.available ? surcharge.latePenalty : 0,
       sources: law.sources,
     }
   })

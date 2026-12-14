@@ -343,7 +343,7 @@ describe('what the vehicle register does not cover, from @kledg/law', () => {
   it('cites the minoration of CIBS art. L421-111 and the fleet threshold of art. L421-94, 1° bis as the law gives them', async () => {
     const { vehiclesNotCovered } = await import('../vehicle-taxes')
     const lines = vehiclesNotCovered('2026-06-30')
-    expect(lines.some((line) => /minoration de 15\s000\s€ du cumul des taxes/.test(line))).toBe(true)
+    expect(lines.some((line) => /minoration de 15\s000\s€ des véhicules dont la société rembourse les frais/.test(line))).toBe(true)
     expect(lines.some((line) => line.includes('flottes de 100 véhicules et plus'))).toBe(true)
   })
 

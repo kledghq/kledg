@@ -33,7 +33,7 @@
  *   its Qonto id and completes its number and document.
  */
 
-import { franchiseOperationExemption, invoiceVatTotals, latePaymentMentions, servicePlace } from '@kledg/law'
+import { franchiseConsequences, franchiseOperationExemption, invoiceVatTotals, latePaymentMentions, reverseChargeMention, servicePlace } from '@kledg/law'
 import { Prisma, type Tiers } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -252,12 +252,21 @@ const QONTO_EXEMPTION_REASON: Record<VatExemption, 'S261'> = { training: 'S261' 
 /** Length Qonto accepts for terms_and_conditions. */
 const QONTO_TERMS_MAX = 525
 
-// LAW-MISSING: the mention of the franchise en base on an invoice, "TVA non applicable, art. 293 B du CGI" (CGI ann. II art. 242 nonies A, I, 12°, BOI-TVA-DECLA-30-20-20-10); from 2027 Kledg cites the derogatory exemption of CIBS art. L233-21 (franchiseOperationExemption of @kledg/law)
+/**
+ * The mention of the franchise en base an invoice carries: from 2027 the
+ * derogatory exemption of CIBS art. L233-21 (franchiseOperationExemption of
+ * @kledg/law); before, the wording of CGI art. 293 E, II
+ * (franchiseConsequences, "TVA non applicable, article 293 B du CGI").
+ */
 export function franchiseMention(day: string): string {
   const cibs = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (!cibs.applicable || !cibs.derogatoryExemption) return 'TVA non applicable, art. 293 B du CGI'
-  const article = (cibs.sources[0]?.label ?? '').replace(/^CIBS, art\. L(\d+)-(\d+)$/, 'L. $1-$2')
-  return `TVA non applicable, article ${article} du CIBS`
+  if (cibs.applicable && cibs.derogatoryExemption) {
+    const article = (cibs.sources[0]?.label ?? '').replace(/^CIBS, art\. L(\d+)-(\d+)$/, 'L. $1-$2')
+    return `TVA non applicable, article ${article} du CIBS`
+  }
+  const cgi = franchiseConsequences({ asOf: day, basis: '293B' })
+  if (!cgi.applicable || cgi.invoiceMention === null) throw new ValidationError(`Kledg ne connaît pas la mention de la franchise en base de TVA en vigueur le ${day}.`)
+  return cgi.invoiceMention
 }
 
 /**
@@ -274,8 +283,12 @@ export function recoveryIndemnityMention(day: string): string | null {
   return `Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: ${euros}\u00a0€ (C. com. art. L. 441-10 et D. 441-5).`
 }
 
-// LAW-MISSING: the wording of the mention, "Autoliquidation" (CGI ann. II art. 242 nonies A, I, 13°): no function of @kledg/law returns invoice mentions for it
-const SELF_ASSESSMENT_MENTION = 'Autoliquidation'
+/** The mention "Autoliquidation" of an invoice whose customer owes the VAT (CGI ann. II art. 242 nonies A, I, 13°, reverseChargeMention of @kledg/law). */
+function selfAssessmentMention(day: string): string {
+  const law = reverseChargeMention({ asOf: day, customerLiable: true })
+  if (!law.applicable || law.mention === null) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${day}.`)
+  return law.mention
+}
 
 /**
  * Whether the customer owes the VAT of a service the invoice bills
@@ -325,7 +338,7 @@ export function payloadOf(
   const mentions = [
     ...invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention, issueDay).map((m) => m.text),
     ...(facts.franchise ? [franchiseMention(issueDay)] : []),
-    ...(facts.customerSelfAssesses ? [SELF_ASSESSMENT_MENTION] : []),
+    ...(facts.customerSelfAssesses ? [selfAssessmentMention(issueDay)] : []),
     ...(facts.professionalCustomer ? [recoveryIndemnityMention(issueDay)].filter((m): m is string => m !== null) : []),
   ].join('\n')
   return {

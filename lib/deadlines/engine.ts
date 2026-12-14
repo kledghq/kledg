@@ -78,6 +78,8 @@ import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
+import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 
@@ -202,6 +204,15 @@ const INSTALMENT_SCHEDULE_PROBE_CENTS = 100_000_000_000
 /** Whole euros with no-break spaces, as the notes print them: "15 000 €". */
 const nbspEuros = (cents: number) => wholeEuros(cents).replace(/ /g, '\u00a0')
 
+/** What a known instalment asks (lib/vat-returns/instalments.ts): its amount, the credit set against it, a reduction typed. */
+function instalmentNote(year: number, notice: Instalment3514Worksheet, known: VatInstalmentsOfYear): string {
+  const base = `${notice.percent}\u00a0% de ${nbspEuros(notice.previousYearVatEuros * 100)}, ligne 57 de la CA12 ${year - 1}${known.source === 'entered' ? ' saisie' : ' enregistrée dans Kledg'}`
+  const declared = notice.reducedEuros === null ? `Acompte de ${nbspEuros(notice.dueEuros * 100)} (${base}).` : `Acompte réduit à ${nbspEuros(notice.reducedEuros * 100)} au lieu de ${nbspEuros(notice.dueEuros * 100)} (${base}).`
+  // The part of line 02 this instalment absorbs; the rest goes to the next one
+  const credit = notice.line02 > 0 ? ` Crédit imputé (ligne 02 de l'avis 3514) : ${nbspEuros((notice.line01 - notice.line03) * 100)}, reste à payer ${nbspEuros(notice.line03 * 100)}.` : ''
+  return declared + credit
+}
+
 export interface DeadlineFiscalYear {
   id: string
   startDate: string
@@ -274,6 +285,15 @@ export interface DeadlineInput {
    * the cfeAcompte setting.
    */
   cfeAmounts?: Record<number, number>
+  /**
+   * The VAT instalments of the réel simplifié by calendar year
+   * (lib/vat-returns/instalments.ts): line 57 of the previous CA12 when Kledg
+   * holds it (CA12 recorded as filed) or the user typed it, the credit of line
+   * 52 and the reduced instalments. A known line 57 decides the July and
+   * December instalments of a calendar exercice (CGI art. 287, 3: none under
+   * 1 000 €), whatever the vatSimplifiedAcomptes setting.
+   */
+  vatInstalmentFacts?: Record<number, VatInstalmentFacts>
   /**
    * Declarations of CFE the premises call for (lib/local-taxes/establishments.ts):
    * the 1447-C of a new establishment in another commune, the 1447-M of a
@@ -1008,7 +1028,10 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       const schedule = simplifiedRegimeInstalments({ asOf: periodStart, previousExerciceVatCents: INSTALMENT_SCHEDULE_PROBE_CENTS, transitionalExerciceEnd: transitionalExerciceEnd(company) })
       const lawInstalment = schedule.applicable ? schedule.instalments.find((i) => i.month === m) : undefined
       const instalmentMonth = calendarExercice ? lawInstalment !== undefined : m === 7 || m === 12 || ((m === 4 || m === 10) && setBy !== undefined)
-      if (instalmentMonth && settings.vatSimplifiedAcomptes) {
+      // A calendar exercice whose line 57 Kledg knows: the instalments of the year, or none under the threshold
+      const instalmentsKnown = calendarExercice && input.vatInstalmentFacts?.[y]?.previousVatCents != null ? vatInstalmentsOfYear(y, input.vatInstalmentFacts[y], { transitionalExerciceEnd: transitionalExerciceEnd(company) }) : null
+      const notice = instalmentsKnown?.notices.find((n) => n.month === m)
+      if (instalmentMonth && (instalmentsKnown ? !instalmentsKnown.exempt && notice !== undefined : settings.vatSimplifiedAcomptes)) {
         const { day, estimated, estimatedNote } = filingDayOf(y, m)
         out.push({
           key: `${y}-${pad(m)}`,
@@ -1019,10 +1042,11 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             ? `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y} (${lawInstalment?.percent} % de la TVA de ${y - 1})`
             : `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y}`,
           estimated,
-          condition: schedule.applicable && schedule.exemptionThresholdCents !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(schedule.exemptionThresholdCents)}.` : undefined,
+          condition: instalmentsKnown ? undefined : schedule.applicable && schedule.exemptionThresholdCents !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(schedule.exemptionThresholdCents)}.` : undefined,
           note:
             [
               estimatedNote,
+              notice && instalmentsKnown ? instalmentNote(y, notice, instalmentsKnown) : calendarExercice && schedule.applicable ? `Saisissez la TVA de ${y - 1} (ligne 57 de la CA12) dans Déclarations de TVA, Acomptes : Kledg saura si l'acompte est dû.` : undefined,
               calendarExercice
                 ? undefined
                 : setBy

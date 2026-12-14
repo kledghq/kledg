@@ -42,6 +42,8 @@ import { trackDeadlines } from '@/lib/declarations/load-declaration-statuses.ser
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadFranchiseCheck } from '@/lib/vat-returns/franchise-check.service'
+import { loadVatInstalmentFacts } from '@/lib/vat-returns/instalments.service'
+import type { VatInstalmentFacts } from '@/lib/vat-returns/instalments'
 
 /** Fiscal years and regime rows read at most (a company has a few dozen in a lifetime). */
 const MAX_FISCAL_YEARS = 100
@@ -78,6 +80,8 @@ export interface CompanyContext {
   localTaxes: Array<{ year: number; cfeTotalCents: number | null; cfeAcompteCents: number | null }>
   /** Total CFE by year, for the acompte rule of the engine (CGI art. 1679 quinquies). */
   cfeAmounts: Record<number, number>
+  /** VAT instalments of the réel simplifié by calendar year: line 57 known, credit of line 52, reductions (lib/vat-returns/instalments.service.ts). */
+  vatInstalmentFacts: Record<number, VatInstalmentFacts>
   /** Declarations 1447-C and 1447-M the premises call for (lib/local-taxes/establishments.ts). */
   cfeDeclarations: CfeDeadlineFacts['cfeDeclarations']
   /** Years whose CFE acompte cannot be due on the minimum base alone (lib/local-taxes/cfe-check.ts). */
@@ -262,7 +266,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
@@ -274,6 +278,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadVigilanceDeadlines(companyId),
     loadVehicleTaxYears(companyId, todayParis()),
     loadCfePremises(companyId),
+    loadVatInstalmentFacts(companyId),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -416,6 +421,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     ),
     localTaxes: local,
     cfeAmounts: Object.fromEntries(local.filter((row) => row.cfeTotalCents !== null).map((row) => [row.year, row.cfeTotalCents as number])),
+    vatInstalmentFacts,
     ...cfeFacts,
     trainingOrganisation: trainingEstablishments > 0,
     payrollTax: Object.fromEntries(

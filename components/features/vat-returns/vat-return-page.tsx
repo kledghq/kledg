@@ -29,6 +29,7 @@ import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settleme
 import type { VatFilingSaved } from '@/lib/vat-returns/record-vat-filing.service'
 import { TYPED_BASE_LINES } from '@/lib/vat-returns/forms'
 import { Instalment3514List, Refund3519Card, VehicleTaxAnnexCard } from './vat-return-annexes'
+import { VatInstalmentsCard } from './vat-instalments-card'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -972,6 +973,11 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
           </div>
 
           <AdjustmentsCard key={`adjustments-${view.period.id}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
+          {computation.acomptes && /^\d{4}$/.test(view.period.id) ? (
+            // The instalments the CA12 bases: those of the next year, or of its own year for the last CA12 (none follow it)
+            <VatInstalmentsCard companyId={companyId} year={Number(view.period.id) + (computation.acomptes.regimeEnds ? 0 : 1)} canWrite={canWrite} onSaved={reload} />
+          ) : null}
 
           <OssReturnCard companyId={companyId} />
 

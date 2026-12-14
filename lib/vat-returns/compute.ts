@@ -83,9 +83,9 @@
  *   credit to carry (49 - 50 - 52), X5 energy excise credit imputed,
  *   capped at line 33, 54 net VAT due (33 - X5), 56 total to pay
  *   (54 + 55 + Z5), X4, Z4 and line 55 typed by the user as on the CA3; 52
- *   (credit set against the next acomptes, form 3516) stays to fill by
- *   hand: the settlement entry has no account for it and no acompte follows
- *   the last CA12; 57 base of next year's acomptes (16 - (11 + 12 + 22)):
+ *   (credit set against the next acomptes, form 3516) typed with the
+ *   instalments of the next year (instalments.service.ts), else to fill by
+ *   hand; line 02 of the first 3514 takes it; 57 base of next year's acomptes (16 - (11 + 12 + 22)):
  *   55 % in July and 40 % in December, none when that VAT is under 1 000 €
  *   (CGI art. 287, 3; BOI-TVA-DECLA-20-20-30-10);
  * - cadre VII, the refund request: a the credit of line 29 when it reaches
@@ -232,6 +232,12 @@ export interface VatReturnAdjustments {
   groupMember?: boolean
   /** Bases typed for the lines the books cannot tell (forms.ts, TYPED_BASE_LINES), by line code, in cents. */
   baseLines?: Record<string, number>
+  /**
+   * CA12: what the company typed for the instalments of the next year
+   * (instalments.service.ts): the credit of line 52 set against them (form
+   * 3516), in cents, and a reduced instalment by month, in cents.
+   */
+  instalments?: { creditCents?: number | null; reducedCents?: Partial<Record<number, number | null>> } | null
 }
 
 /**
@@ -647,11 +653,14 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const deductibleCents = m.deductibleOtherCents + m.deductibleFixedAssetsCents + input.creditCarriedCents + l25Cents
   const l30Line = lineOf(L.L30, 'computed', { amountCents: Math.max(m.acomptesPaidCents, 0) }, 'Acomptes de juillet et de décembre payés : débit net du compte 44581 sur l’année. Ajoutez les acomptes restant dus (colonne 2).')
   const adjustments = input.adjustments ?? {}
+  // Line 52: the credit the company sets against the next instalments (form 3516), typed with the instalments of the
+  // next year; ca12Totals takes it out of line 51 and caps it at the credit left
+  const l52Cents = positive(adjustments.instalments?.creditCents)
   const annex = input.vehicleTaxes ? vehicleTaxAnnex('CA12', input.vehicleTaxes, positive(adjustments.assimilatedTaxesCents)) : null
 
   // The totals as the form adds them (@kledg/law ca12Totals): 16, 19, 22, 26, 28 or 29, 33 or 34, 35, cadre VI
-  // (49 to 56, X5 within line 33), line 57 = 16 - (11 + 12 + 22) and cadre VII. Lines 17, AD, 21, AE and 52 are
-  // not in the books.
+  // (49 to 56, X5 within line 33), line 57 = 16 - (11 + 12 + 22) and cadre VII. Lines 17, AD, 21 and AE are not in
+  // the books; line 52 is typed with the instalments.
   const totalsOf = (refundRequestedCents: number, transferDeathOrGroupEntry: boolean) =>
     formTotals(
       ca12Totals({
@@ -670,6 +679,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
         exciseCreditCents: positive(adjustments.exciseCreditCents),
         exciseDueCents: positive(adjustments.exciseDueCents),
         assimilatedTaxesCents: annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents),
+        creditOnNextInstalmentsCents: l52Cents ?? 0,
       }),
       '3517-S-SD',
     )
@@ -763,8 +773,10 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     refund > 0
       ? lineOf(L.L50, 'computed', { amountCents: refund * 100, amount: refund }, 'Remboursement demandé au cadre VII, enregistré avec le dépôt : l’écriture de liquidation le porte au compte 44583.')
       : manual(L.L50, `Remboursement demandé au cadre VII : indiquez-le avec le dépôt, il diminue la ligne 51 et va au compte 44583.${minimum === null ? '' : ` Le crédit de la ligne 29 se rembourse à partir de ${minimum}\u00a0€ (CGI, annexe II, art. 242-0 C).`}`),
-    total(L.L51, l51, Math.max(-booksNetCents - refund * 100, 0), 'Ligne 49 moins les lignes 50 et 52 : à reporter ligne 24 de la prochaine CA12.'),
-    manual(L.L52, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516) : à remplir à la main, il diminue la ligne 51.'),
+    total(L.L51, l51, l51 * 100, 'Ligne 49 moins les lignes 50 et 52 : à reporter ligne 24 de la prochaine CA12.'),
+    l52Cents === undefined
+      ? manual(L.L52, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516) : à remplir à la main, ou à saisir avec les acomptes de l’année suivante ; il diminue la ligne 51 et la ligne 02 de l’avis d’acompte 3514 le reprend.')
+      : lineOf(L.L52, 'entered', { amountCents: law.line52 * 100, amount: law.line52 }, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516), saisi avec les acomptes : il diminue la ligne 51 et la ligne 02 du premier avis d’acompte 3514 le reprend.'),
     typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne 33 ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne 33. À remplir à la main ; il diminue les lignes 54 et 56.'),
     manual(L.Y5, 'Consommateurs d’énergie : reliquat du crédit d’accise à rembourser (report de la ligne Y4).'),
     total(L.L54, l54, Math.max(Math.max(booksNetCents, 0) - x5 * 100, 0), 'Ligne 33 moins le crédit d’accise imputé (X5).'),
@@ -809,7 +821,12 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       nextInstalments: instalments,
       ruleUnknown,
       exemptionThresholdEuros: next?.thresholdEuros ?? null,
-      notices3514: instalment3514Worksheets(l57, instalments),
+      notices3514: instalment3514Worksheets(l57, instalments, {
+        creditEuros: law.line52,
+        reducedEuros: Object.fromEntries(
+          Object.entries(adjustments.instalments?.reducedCents ?? {}).flatMap(([month, cents]) => (cents === undefined || cents === null ? [] : [[month, roundEuros(cents)]])),
+        ),
+      }),
     },
     annex,
     refund3519: null,

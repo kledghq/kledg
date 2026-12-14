@@ -36,3 +36,37 @@ export function eligibleToDividendAllowance(beneficiary: { kind: string; residen
 // refund of the carry-back claim, and the limit rate of the interest on partners' current accounts by closing date (CGI art. 39,
 // 1, 3°, BOI-BIC-CHG-50-50-30). No provisional value: the user types the limit rate of the exercice on the worksheet, and the
 // early refund (collective procedures only) is left to the user.
+
+/**
+ * How the minoration of CIBS art. L. 421-111 (15 000 € on the cumulated
+ * taxes of the vehicles whose costs the company bears) splits between the
+ * two lines of the declaration, the CO2 tax and the pollutant tax (3310-A
+ * lines 117 and 118, 3517-S lines 70B and 70C). Provisional: on the CO2 tax
+ * first, the rest on the pollutant tax; the total due is the law's.
+ */
+// LAW-MISSING: companyBorneVehicleMinoration gives the amount due on the cumulated taxes (CIBS art. L421-111, LEGIARTI000044603007; BOI-AIS-MOB-10-30-20 § 30 to 50), not how it splits between the CO2 tax and the pollutant tax lines of the 3310-A and the 3517-S (notices silent). Provisional: CO2 first.
+export function companyBorneMinorationSplit(input: { co2Cents: number; pollutantsCents: number; minorationCents: number }): { co2Cents: number; pollutantsCents: number } {
+  const onCo2 = Math.min(input.co2Cents, input.minorationCents)
+  const onPollutants = Math.min(input.pollutantsCents, input.minorationCents - onCo2)
+  return { co2Cents: input.co2Cents - onCo2, pollutantsCents: input.pollutantsCents - onPollutants }
+}
+
+/**
+ * What the yearly statement of the vehicles (état récapitulatif, CIBS art.
+ * L. 421-164) shows for each vehicle. Since 1 March 2025 the article leaves
+ * the list to a decree that is not in the codes; the list below is the one
+ * of its 2022-2025 wording: the technical figures of the tariff, the first
+ * registration (in France too), the condition of use among those of art.
+ * L. 421-95, the periods of use, exempt vehicles shown apart by ground.
+ * Kledg holds one date of first registration and gives it for both.
+ */
+// LAW-MISSING: the content of the état récapitulatif of the vehicle taxes (CIBS art. L421-164, LEGIARTI000051214908: "Un décret détermine ... les éléments"; previous wording LEGIARTI000044602853 lists them); no function of @kledg/law gives the columns. Provisional: the 2022-2025 list.
+export function vehicleStatementContent(): { columns: readonly string[]; sources: LawSource[] } {
+  return {
+    columns: ['tariff-figures', 'first-registration', 'first-registration-in-france', 'condition-of-use', 'periods-of-use', 'exemption-ground', 'co2-tax', 'pollutant-tax'],
+    sources: [
+      { label: 'CIBS, art. L. 421-164 (rédaction 2022-2025)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044602853' },
+      { label: 'CIBS, art. L. 421-164', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214908' },
+    ],
+  }
+}

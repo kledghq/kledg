@@ -52,6 +52,7 @@ import {
 import { RULES } from '../rules'
 import { DEFAULT_DEADLINE_SETTINGS, type DeadlineSettings } from '../settings'
 import type { Deadline } from '../types'
+import type { VatInstalmentFacts } from '@/lib/vat-returns/instalments'
 
 const SAS: DeadlineCompany = {
   legalType: 'SAS',
@@ -80,6 +81,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     vehicleTaxYears: overrides.vehicleTaxYears,
     vigilance: overrides.vigilance,
     periodLocks: overrides.periodLocks,
+    vatInstalmentFacts: overrides.vatInstalmentFacts,
   })
 }
 
@@ -244,6 +246,25 @@ describe('TVA, réel simplifié (CA12 and acomptes)', () => {
     expect(ofRule(atThreshold, 'tva-ca3').map((d) => d.id)).toEqual(['tva-ca3:2027-T1', 'tva-ca3:2027-T2', 'tva-ca3:2027-T3'])
     const crossing = run({ company: { ...simplified, turnoverCentsByYear: { 2026: 90_000_000, 2027: 110_000_001 } }, from: '2027-01-01', to: '2027-12-31', fiscalYears: years })
     expect(ofRule(crossing, 'tva-ca3')[0].note).toMatch(/mensuelle d'office dès le mois du dépassement/)
+  })
+
+  it('decides the acomptes from line 57 of the CA12 when Kledg knows it (CGI art. 287, 3), whatever the setting', () => {
+    const facts = (previousVatCents: number, more: Partial<VatInstalmentFacts> = {}) => ({ 2026: { previousVatCents, source: 'filed' as const, creditCents: null, reducedCents: {}, ...more } })
+    // Under 1 000 €: no instalment at all, even with the setting on
+    expect(ofRule(run({ company: simplified, vatInstalmentFacts: facts(99_999) }), 'tva-acompte')).toEqual([])
+    // Known and due: no condition, the amount in the note, even with the setting off
+    const due = ofRule(run({ company: simplified, settings: { vatSimplifiedAcomptes: false }, vatInstalmentFacts: facts(500_000) }), 'tva-acompte')
+    expect(due.map((d) => d.id)).toEqual(['tva-acompte:2026-07', 'tva-acompte:2026-12'])
+    expect(due[0].condition).toBeUndefined()
+    expect(due[0].note).toContain('Acompte de 2\u00a0750\u00a0€ (55\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 enregistrée dans Kledg).')
+    // The credit of line 52 on the first 3514 (line 02), its surplus on the second; a reduced December instalment
+    const credited = ofRule(run({ company: simplified, vatInstalmentFacts: facts(500_000, { source: 'entered', creditCents: 300_000, reducedCents: { 12: 100_000 } }) }), 'tva-acompte')
+    expect(credited[0].note).toContain("Acompte de 2\u00a0750\u00a0€ (55\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 saisie). Crédit imputé (ligne 02 de l'avis 3514)\u00a0: 2\u00a0750\u00a0€, reste à payer 0\u00a0€.")
+    expect(credited[1].note).toContain("Acompte réduit à 1\u00a0000\u00a0€ au lieu de 2\u00a0000\u00a0€ (40\u00a0% de 5\u00a0000\u00a0€, ligne 57 de la CA12 2025 saisie). Crédit imputé (ligne 02 de l'avis 3514)\u00a0: 250\u00a0€, reste à payer 750\u00a0€.")
+    // Unknown: the written condition stays, with how to settle it
+    const unknown = ofRule(run({ company: simplified }), 'tva-acompte')
+    expect(unknown[0].condition).toMatch(/1.000/)
+    expect(unknown[0].note).toMatch(/Saisissez la TVA de 2025 \(ligne 57 de la CA12\)/)
   })
 
   it('drops the acomptes when the company says last year VAT was under 1 000 €', () => {

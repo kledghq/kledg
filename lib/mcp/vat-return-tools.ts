@@ -9,6 +9,10 @@
  *
  * get_oss_return: the OSS return of a quarter (GET .../vat-returns/oss,
  * oss-return.service.ts, #190), same right.
+ *
+ * get_vat_instalments: the July and December instalments of the réel
+ * simplifié of a year (GET .../vat-returns/instalments,
+ * instalments.service.ts), same right.
  */
 
 import type { McpServer } from '@modelcontextprotocol/server'
@@ -19,6 +23,7 @@ import { parseInput } from '@/lib/api/zod-fields'
 import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { loadVatReturn } from '@/lib/vat-returns/load-vat-return.service'
 import { loadOssReturn } from '@/lib/vat-returns/oss-return.service'
+import { loadVatInstalments } from '@/lib/vat-returns/instalments.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
@@ -153,7 +158,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
                 regimeEnds: c.acomptes.regimeEnds,
                 nextJuly: c.acomptes.nextJulyEuros,
                 nextDecember: c.acomptes.nextDecemberEuros,
-                notices3514: c.acomptes.notices3514.map((n) => ({ month: n.month, percent: n.percent, line01: n.line01, line02: n.line02, line03: n.line03, latePenalty: n.latePenalty })),
+                notices3514: c.acomptes.notices3514.map((n) => ({ month: n.month, percent: n.percent, due: n.dueEuros, reduced: n.reducedEuros, line01: n.line01, line02: n.line02, line03: n.line03, latePenalty: n.latePenalty, reductionSurcharge: n.reductionSurchargeEuros })),
               }
             : null,
           annex: c?.annex
@@ -178,6 +183,47 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
           periods: view.periods.map((p) => ({ period: p.id, label: p.label, form: p.form, start: p.start, end: p.end, filed: p.filed })),
           sources: view.sources,
           reviewUrl: kledgPageUrl(args.companyId, view.period ? `declarations-tva?periode=${view.period.id}` : 'declarations-tva'),
+        })
+      }),
+  )
+
+  const InstalmentsInput = z.object({
+    companyId: z.string().min(1).max(64).describe('Company id, from list_companies.'),
+    year: z.number().int().min(2000).max(2100).describe('Calendar year of the instalments (July and December), e.g. 2026; none from 2027.'),
+  })
+  server.registerTool(
+    'get_vat_instalments',
+    {
+      title: 'Acomptes de TVA du régime simplifié',
+      description: describeTool({
+        summary: `The July and December VAT instalments of the réel simplifié of a calendar year (CGI art. 287, 3; simplifiedRegimeInstalments and vatInstalment3514 of @kledg/law): previousVat is line ${ca12('line57')} of the previous CA12, source filed (kept when that CA12 was recorded as filed in Kledg) or entered (typed); null when Kledg does not know it: ask the user and save it with set_vat_instalments. exempt: no instalment at all (line ${ca12('line57')} under the threshold). notices: the 3514 of each instalment, line 01 the instalment declared (due, or reduced), line 02 the credit of line ${ca12('line52')} of the CA12 and the surplus of the previous instalment, line 03 to pay; reduced and reductionSurcharge for a reduction typed, with warnings. Kledg never files a 3514.`,
+        access: 'read',
+        permission: VAT_RETURN_READ,
+        amounts: 'euros',
+        units: 'Whole euros as the 3514 wants them.',
+        never: 'files a 3514, sends a reduction declaration, pays a tax or changes the books.',
+      }),
+      inputSchema: InstalmentsInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(InstalmentsInput, raw)
+        await guard.require(args.companyId, VAT_RETURN_READ)
+        const view = await loadVatInstalments(args.companyId, args.year)
+        return json({
+          year: view.year,
+          provided: view.provided,
+          previousVat: view.previousVatEuros,
+          source: view.source,
+          exempt: view.exempt,
+          threshold: view.thresholdEuros,
+          credit: view.creditEuros,
+          notices: view.notices.map((n) => ({ month: n.month, percent: n.percent, due: n.dueEuros, reduced: n.reducedEuros, line01: n.line01, line02: n.line02, line03: n.line03, latePenalty: n.latePenalty, reductionSurcharge: n.reductionSurchargeEuros })),
+          entered: { previousVat: euros(view.entered.previousVatCents), credit: euros(view.entered.creditCents), july: euros(view.entered.julyCents), december: euros(view.entered.decemberCents) },
+          warnings: view.warnings,
+          sources: view.sources,
+          reviewUrl: kledgPageUrl(args.companyId, `declarations-tva?periode=${view.year - 1}`),
         })
       }),
   )
