@@ -30,7 +30,7 @@ import { delayExpiry } from '@kledg/law'
  */
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
+import { cfeDeclarationsDue, cvaeDeclarationDue, cvaeInstalments, simplifiedReturnMayWorkingDayRank, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
 import {
   acompteReferenceNotFollowedNote,
   approvalDeadlineOf,
@@ -45,6 +45,7 @@ import {
   missingVatRegime,
   newlySubjectToCorporateTax,
   secondBusinessDayAfterMayFirst,
+  ca12MayDueDate,
   type DeadlineCompany,
   type DeadlineFiscalYear,
   type DeadlineInput,
@@ -1078,5 +1079,29 @@ describe('figures of the summaries from @kledg/law', () => {
     expect(RULES['capitaux-propres-reduction'].summary).toMatch(/dépasse 1 % du total du bilan.*clôture du deuxième exercice suivant cette échéance/)
     expect(RULES.das2.summary).toMatch(/amende de 15 € par bénéficiaire.*amende de 50 % de leur montant/)
     expect(RULES['ts-2502'].summary).toMatch(/au plus tard le 15 janvier.*dans les soixante jours\u00a0; après le décès de l'employeur, dans les six mois/)
+  })
+})
+
+describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CGI art. 1586 octies, 1679 septies, 1477)', () => {
+  it('dates the CA12 of a period ending on 31 December on the working day of the rank simplifiedReturnMayWorkingDayRank gives', () => {
+    expect(simplifiedReturnMayWorkingDayRank({ asOf: '2026-01-01' })).toMatchObject({ applicable: true, rank: 2 })
+    expect(ca12MayDueDate(2025)).toBe('2026-05-05')
+    expect(ca12MayDueDate(2026)).toBe('2027-05-04')
+    // Before CIBS art. A161-28 (2025): the same second working day, not held (LAW-MISSING)
+    expect(ca12MayDueDate(2022)).toBe('2023-05-03')
+  })
+
+  it('writes the ranks of the CA12, 1330-CVAE, 1329-DEF and 1447-M in the summaries', () => {
+    const word = (n: number) => ({ 1: 'premier', 2: 'deuxième', 3: 'troisième' })[n]
+    const ranks = [
+      cvaeDeclarationDue({ year: 2026 }),
+      cvaeInstalments({ year: 2026, previousYearCvaeCents: 0, referenceCvaeCents: 0 }),
+      cfeDeclarationsDue({ year: 2026 }),
+    ]
+    expect(ranks.map((r) => (r.applicable ? ('workingDayRank' in r ? r.workingDayRank : 'settlementWorkingDayRank' in r ? r.settlementWorkingDayRank : r.changesWorkingDayRank) : null))).toEqual([2, 2, 2])
+    expect(RULES['tva-ca12'].summary).toContain(`CA12 due le ${word(2)} jour ouvré qui suit le 1er mai`)
+    expect(RULES.cvae.summary).toContain(`déposée le ${word(2)} jour ouvré qui suit le 1er mai`)
+    expect(RULES['cvae-solde'].summary).toContain(`1329-DEF au plus tard le ${word(2)} jour ouvré`)
+    expect(RULES['cfe-1447m'].summary).toContain(`1447-M-SD est déposée au plus tard le ${word(2)} jour ouvré`)
   })
 })

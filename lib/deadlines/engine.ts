@@ -39,6 +39,7 @@ import {
   simplifiedVatRegimeConditions,
   simplifiedVatRegimeEnd,
   vatInstalmentsOfShiftedExercice,
+  simplifiedReturnMayWorkingDayRank,
   accountsApprovalDeadline,
   accountsFiling,
   cfeDeclarationsDue,
@@ -471,9 +472,20 @@ function cfeChangesDueOn(year: number): string {
   return due.changesDueOn
 }
 
-/** "le deuxième jour ouvré suivant le 1er mai" of a year. */
+/** "le deuxième jour ouvré suivant le 1er mai" of a year: the results return at the impôt sur le revenu (CGI art. 175) and the DAS2 filed with it. */
 export function secondBusinessDayAfterMayFirst(year: number): string {
   return nthBusinessDayAfter(isoOf(year, 5, 1), 2)
+}
+
+/**
+ * Day the CA12 of a period ending on 31 December of `year` is due: the
+ * working day after 1 May of the next year of the rank CIBS art. A161-28
+ * gives (@kledg/law simplifiedReturnMayWorkingDayRank).
+ */
+export function ca12MayDueDate(year: number): string {
+  const law = simplifiedReturnMayWorkingDayRank({ asOf: `${year + 1}-01-01` })
+  // LAW-MISSING: the second working day after 1 May of CGI ann. II art. 242 sexies, before CIBS art. A161-28 (2025): not held, rank 2
+  return nthBusinessDayAfter(isoOf(year + 1, 5, 1), law.applicable ? law.rank : 2)
 }
 
 /**
@@ -1095,8 +1107,8 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       }
       // CIBS art. D162-2, 2° and 3°: a shifted exercice still open on 31 December owes a return to that day when the
       // regime stops on 1 January (from the opening of the exercice) or when the year had no closing (the calendar
-      // year). No text dates it (art. A161-28 names only the closing): the administration asks for it by the second
-      // business day after 1 May, like the return of a calendar year (BOI-TVA-DECLA-20-20-30-20 § 50 and 60).
+      // year). No text dates it (art. A161-28 names only the closing): the administration asks for it by the working day after
+      // 1 May of a calendar year's return (ca12MayDueDate; BOI-TVA-DECLA-20-20-30-20 § 50 and 60).
       if (m === 12 && !calendarExercice && filing.exerciceEnd > `${y}-12-31`) {
         const yearEnd = `${y}-12-31`
         const leaving = !isCa12(isoOf(y + 1, 1, 1))
@@ -1109,7 +1121,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           out.push({
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
-            legalDate: secondBusinessDayAfterMayFirst(y + 1),
+            legalDate: ca12MayDueDate(y),
             period: { start, end: yearEnd },
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
@@ -1126,7 +1138,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           out.push({
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
-            legalDate: secondBusinessDayAfterMayFirst(y + 1),
+            legalDate: ca12MayDueDate(y),
             period: { start, end: yearEnd },
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
