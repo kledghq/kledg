@@ -186,8 +186,10 @@ describe.skipIf(!available)('deadline routes', () => {
     const { loadDeadlinesWidget } = await import('../load-deadlines.service')
     const data = await loadDeadlinesWidget(ids.company, new Date('2026-05-10T09:00:00Z'))
     expect(data).toMatchObject({ today: '2026-05-10', horizonDays: 60, overdueDays: 15, missingRegimes: false })
+    // The closing of each open period (PCG art. 1031-4): March 2026 at the latest on 30 April, missed ten days ago
+    expect(data.deadlines.filter((d) => d.ruleId === 'cloture-periode').map((d) => [d.id, d.date])[0]).toEqual([expect.stringMatching(/:2026-03$/), '2026-04-30'])
     // Missed five days ago, VAT before liasse on the same day.
-    expect(data.deadlines.slice(0, 2).map((d) => [d.id, d.date])).toEqual([
+    expect(data.deadlines.filter((d) => d.ruleId !== 'cloture-periode').slice(0, 2).map((d) => [d.id, d.date])).toEqual([
       ['tva-ca12:2025', '2026-05-05'],
       ['liasse:2025-12-31', '2026-05-05'],
     ])
