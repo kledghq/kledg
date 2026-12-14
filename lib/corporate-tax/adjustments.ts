@@ -87,6 +87,7 @@ import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 import { liasseLinesOf } from './liasse-lines'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
+import { listedAccount, listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import { parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
@@ -95,10 +96,20 @@ const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) =
 // Charge of the IS and carry-back claim (PCG art. 1214-44, `corporateTaxAccounts`), charge of the taxe annuelle sur les véhicules (`otherTaxAccounts`)
 const IS_ACCOUNTS = corporateTaxAccounts()
 const VEHICLE_TAX_ACCOUNT = otherTaxAccounts('companyVehicleTax').charge.number
-// LAW-MISSING: 696 (suppléments d'impôt sur les bénéfices), the 6954 exclusion (impôts dus à l'étranger) and the penalties 6582/6712 of the list of accounts, PCG art. 1121-1 (pcgAccount gives titles only)
-const isIncomeTax = (code: string) => (code.startsWith(IS_ACCOUNTS.charge.number) && !code.startsWith('6954')) || code.startsWith('696')
+// Not in the texts: which of these accounts is not deductible. CGI art. 213 and 39, 2 name no account, the notice
+// 2032-NOT-SD maps none; the list of PCG art. 1121-1 (pcgAccount, through listedAccount) only gives their titles:
+// 696 « Suppléments d'impôt sur les sociétés liés aux distributions », 6954 « Impôts dus à l'étranger » (left out: a
+// foreign tax may give a credit), 6582 « Pénalités, amendes fiscales et pénales », 6581 the contractual ones, and 6712
+// of the list of art. 932-1 (fiscal years opened before 2025). Which one feeds which line is Kledg's reading.
+const LIST_DAY = '2025-01-01'
+const SUPPLEMENTARY_TAX = listedAccount('696', LIST_DAY).code
+const FOREIGN_TAX = listedAccount('6954', LIST_DAY).code
+const PENALTIES = listedAccount('6582', LIST_DAY).code
+const CONTRACTUAL_PENALTIES = listedAccount('6581', LIST_DAY).code
+const FORMER_PENALTIES = listedAccountBefore2025('6712', '2024-01-01').code
+const isIncomeTax = (code: string) => (code.startsWith(IS_ACCOUNTS.charge.number) && !code.startsWith(FOREIGN_TAX)) || code.startsWith(SUPPLEMENTARY_TAX)
 const isVehicleTax = (code: string) => code.startsWith(VEHICLE_TAX_ACCOUNT)
-const isPenalty = (code: string) => code.startsWith('6582') || code.startsWith('6712')
+const isPenalty = (code: string) => code.startsWith(PENALTIES) || code.startsWith(FORMER_PENALTIES)
 const isCarryBack = (code: string) => code.startsWith(IS_ACCOUNTS.carryBack.number)
 const isNonProfessionalAssetsTax = (code: string) => code.startsWith(NON_PROFESSIONAL_ASSETS_ACCOUNT)
 
@@ -126,14 +137,14 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
       {
         id: 'books-income-tax',
         origin: 'books',
-        label: `Impôt sur les sociétés comptabilisé (comptes ${IS_ACCOUNTS.charge.number} et 696)`,
+        label: `Impôt sur les sociétés comptabilisé (comptes ${IS_ACCOUNTS.charge.number} et ${SUPPLEMENTARY_TAX})`,
         form: incomeTax.form,
         source: 'cgi213',
         hint: 'L’impôt sur les sociétés et la contribution sociale ne sont pas déductibles de leur propre base.',
       },
       debitBalance(accounts, isIncomeTax),
       {
-        label: `Reprise d’impôt sur les sociétés (comptes ${IS_ACCOUNTS.charge.number} et 696 créditeurs)`,
+        label: `Reprise d’impôt sur les sociétés (comptes ${IS_ACCOUNTS.charge.number} et ${SUPPLEMENTARY_TAX} créditeurs)`,
         form: incomeTaxRefund.form,
         hint: 'Un impôt comptabilisé en trop puis repris n’est pas un produit imposable.',
       },
@@ -154,10 +165,10 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
       {
         id: 'books-penalties',
         origin: 'books',
-        label: 'Pénalités, amendes fiscales et pénales (compte 6582, ou 6712)',
+        label: `Pénalités, amendes fiscales et pénales (compte ${PENALTIES}, ou ${FORMER_PENALTIES})`,
         form: penalties.form,
         source: 'cgi39',
-        hint: 'Les sanctions pécuniaires et pénalités mises à la charge des contrevenants à des obligations légales ne sont pas déductibles. Les pénalités contractuelles (6581) le restent.',
+        hint: `Les sanctions pécuniaires et pénalités mises à la charge des contrevenants à des obligations légales ne sont pas déductibles. Les pénalités contractuelles (${CONTRACTUAL_PENALTIES}) le restent.`,
       },
       debitBalance(accounts, isPenalty),
       null,

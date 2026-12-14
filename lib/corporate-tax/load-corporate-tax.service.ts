@@ -47,8 +47,8 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxAccounts, corporateTaxInstalmentReference, currentAccountAccounts, corporateTaxLiability, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
-import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
+import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
+import { firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
   bookAdjustments,
@@ -856,15 +856,14 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       ? 'none'
       : null
   // The first acompte rests on the exercice before when this one's return is not yet due on its due day, and is then
-  // regularised with the second (CGI ann. III art. 359, 1, @kledg/law corporateTaxInstalmentReference)
-  const reference = dues.length > 0 ? corporateTaxInstalmentReference({ dueDate: dues[0].legalDate, lastClosing: fy.endDate, lastReturnDue: liasseLegalDate(fy.endDate) }) : null
-  if (reference && !reference.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 359 de l'annexe III au CGI en vigueur le ${dues[0].legalDate}.`)
+  // regularised with the second (CGI ann. III art. 359, 1, acomptes.ts firstAcompteOnPrevious)
+  const firstOnPrevious = firstAcompteOnPrevious(dues[0]?.legalDate ?? null, fy.endDate, liasseLegalDate(fy.endDate))
   const schedule = scheduleAcomptes({
     dues,
     asOf: fy.endDate,
     current,
     previous,
-    firstOnPrevious: reference?.applicable === true && reference.regularisedWithNext,
+    firstOnPrevious,
     socialContributionExempt: computation.socialContribution.exempt,
     turnoverTwelveMonthsCents: computation.eligibility.turnoverAnnualCents,
     rentalIncomeCents: manual.rentalIncomeCents,
