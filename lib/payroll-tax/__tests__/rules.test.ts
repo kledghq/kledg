@@ -288,8 +288,8 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
     expect(withinFranchiseCeilings(2026, receipts)).toBe(true)
   })
 
-  it('takes as goods what PCG art. 821-2 places on the ventes de marchandises, and the products sold (701 to 703)', () => {
-    // incomeStatementPlacement: 707 and 7097 on « Ventes de marchandises »; 708 and 7098 on both postes, so services
+  it('takes as goods the accounts of 70 whose label in the list says they sell goods (701 to 703, 707 and their rebates)', () => {
+    // pcgAccount salesNature: 707, 7097 and 701 goods; 708 and 7098 by operation, so services; 704 services
     const receipts = receiptsOf([
       { code: '707100', totalCents: euro(10_000) },
       { code: '709700', totalCents: euro(-1_000) },
@@ -298,8 +298,12 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
       { code: '704000', totalCents: euro(3_000) },
     ], '2025-12-31')
     expect(receipts).toEqual({ totalCents: euro(18_000), servicesCents: euro(5_000) })
-    // A year the law holds no art. 821-2 for: the marchandises count as services (cautious side)
-    expect(receiptsOf([{ code: '707000', totalCents: euro(10_000) }], '2024-12-31')).toEqual({ totalCents: euro(10_000), servicesCents: euro(10_000) })
+    // Before 2025: the list of the 2019 consolidation (pcgAccountBefore2025) says the same
+    expect(receiptsOf([{ code: '707000', totalCents: euro(10_000) }], '2024-12-31')).toEqual({ totalCents: euro(10_000), servicesCents: 0 })
+    // 7093, not in the list: Kledg reads it as the rebates of 703
+    expect(receiptsOf([{ code: '703000', totalCents: euro(1_000) }, { code: '709300', totalCents: euro(-100) }], '2025-12-31')).toEqual({ totalCents: euro(900), servicesCents: 0 })
+    // A year no list is held for (before 2019): every receipt counts as services (cautious side)
+    expect(receiptsOf([{ code: '707000', totalCents: euro(10_000) }], '2018-12-31')).toEqual({ totalCents: euro(10_000), servicesCents: euro(10_000) })
   })
 
   it('reads the ceilings of the pay of each year from the law, none before the version of 1 March 2025', () => {
