@@ -8,8 +8,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { feesReturnThreshold } from '@kledg/law'
-import { feeNatureLabels, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
+import { das2AmountToDeclare, das2BeneficiaryListed, feesReturnThreshold } from '@kledg/law'
+import { feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
 import { feesPaid, natureOf, type FeesEntry, type FeesLine } from '../rules'
 
 const accounts = feesAccounts('2026-12-31')
@@ -41,24 +41,35 @@ describe('law-missing of the DAS2', () => {
     expect(natureOf('6251', accounts, allowanceRoots)).toBe('allowance-candidate')
     // Customs brokers (6224, BOI § 200), factoring (6225), legal deeds (6227): not declared
     for (const code of ['6224', '6225', '6227', '6064']) expect(natureOf(code, accounts, allowanceRoots)).toBeNull()
-    expect(FEE_NATURES.every((nature) => feeNatureLabels('2026-12-14')[nature].length > 0)).toBe(true)
     expect(onlineFormLimit().beneficiaries).toBe(50)
   })
 
-  it('labels the columns with the natures of CGI art. 240, 1 and 1 bis from feesReturnAmounts, the form-only columns apart', () => {
-    const labels = feeNatureLabels('2026-12-14')
-    expect(labels).toMatchObject({
-      fees: 'Honoraires occasionnels ou non et vacations',
-      commissions: 'Commissions',
-      brokerage: 'Courtages',
-      rebates: 'Ristournes commerciales ou autres',
-      other: 'Autres rémunérations',
-      allowances: 'Indemnités ou remboursements pour frais',
-      benefitsInKind: 'Valeur réelle des avantages en nature',
-      directorsFees: 'Jetons de présence',
-    })
-    // No version of art. 240 held before 2016-02-01
-    expect(() => feeNatureLabels('2015-12-31')).toThrow(RangeError)
+  it('lays the columns out as the form of the year of payment, from @kledg/law das2Columns', () => {
+    const form = feeColumns(2026)
+    expect(form.heldMillesime).toBe(2026)
+    expect(form.columns.map((c) => c.nature)).toEqual([...FEE_NATURES])
+    expect(form.columns.map((c) => [c.label, c.natureCode, c.zones])).toEqual([
+      ['Honoraires et vacations', 'H', [4, 5]],
+      ['Commissions', 'C', [4, 5]],
+      ['Courtages', 'CO', [4, 5]],
+      ['Ristournes', 'R', [4, 5]],
+      ['Jetons de présence', 'JP', [4, 5]],
+      ['Droits d’auteur', 'DA', [4, 5]],
+      ['Droits d’inventeur', 'DI', [4, 5]],
+      ['Autres rémunérations', 'AR', [4, 5]],
+      ['Avantages en nature', null, [6]],
+      ['Indemnités et remboursements', null, [7]],
+    ])
+    // No form held for 2024 nor 2027: the closest one, said
+    expect(feeColumns(2024).heldMillesime).toBe(2025)
+    expect(feeColumns(2027).heldMillesime).toBe(2026)
+  })
+
+  it('lists a beneficiary above 2 400 € on the form, and declares the sums VAT included (das2BeneficiaryListed, das2AmountToDeclare)', () => {
+    expect(das2BeneficiaryListed({ millesime: 2026, yearCents: 240_000 })).toMatchObject({ available: true, thresholdCents: 240_000, listed: false })
+    expect(das2BeneficiaryListed({ millesime: 2026, yearCents: 240_001 })).toMatchObject({ listed: true })
+    // Above 2^31 cents
+    expect(das2AmountToDeclare({ millesime: 2026, taxIncludedCents: 3_000_000_000 })).toMatchObject({ available: true, amountCents: 3_000_000_000 })
   })
 
   it('reads the threshold from @kledg/law: more than 2 400 € from 2024, 1 200 € before', () => {

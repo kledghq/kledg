@@ -5,15 +5,17 @@
  * LAW-MISSING note: swapping a provisional value for the law is a change of
  * this file only. Pure and client-safe.
  *
- * What already comes from @kledg/law is not restated: the threshold per
- * beneficiary and year (feesReturnThreshold: doctrine, 2 400 € from the
- * payments of 2024, 1 200 € before), the due days (feesReturnDue), the
- * fines (undeclaredSumsFine, thirdPartyReturnPaperFine), the labels of the
- * accounts (pcgAccount) and the natures of the sums of art. 240, 1 and
- * 1 bis (feesReturnAmounts, called by feeNatureLabels).
+ * What already comes from @kledg/law is not restated: the columns of the
+ * form, their words and zones (das2Columns, called by feeColumns), the
+ * amount of a zone (das2AmountToDeclare: paid in the year, VAT included,
+ * less the withholding), whether a beneficiary is listed (das2BeneficiaryListed,
+ * else feesReturnThreshold: doctrine, 2 400 € from the payments of 2024,
+ * 1 200 € before), the due days (feesReturnDue), the fines
+ * (undeclaredSumsFine, thirdPartyReturnPaperFine) and the labels of the
+ * accounts (pcgAccount).
  */
 
-import { feesReturnAmounts, pcgAccount, type LawSource } from '@kledg/law'
+import { das2Columns, pcgAccount, type Das2ColumnId, type LawSource } from '@kledg/law'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212'
@@ -24,50 +26,49 @@ export const CGI_241 = source('CGI, art. 241', 'LEGIARTI000030751910')
 export const CGI_ANN3_47 = source('CGI, annexe III, art. 47', 'LEGIARTI000021659461')
 export const BOI_DAS2 = (paragraphs: string): LawSource => ({ label: `BOI-BIC-DECLA-30-70-20, ${paragraphs}`, url: BOFIP })
 
-/** The columns of the declaration, in the order of the online form DAS2 and of the DGFiP file. */
-export const FEE_NATURES = ['fees', 'commissions', 'brokerage', 'rebates', 'directorsFees', 'authorRights', 'inventorRights', 'other', 'allowances', 'benefitsInKind'] as const
-export type FeeNature = (typeof FEE_NATURES)[number]
+/**
+ * The columns Kledg fills: the natures of the case « Nat. » (zones 4 and 5)
+ * and zones 6 and 7 of the form, as @kledg/law das2Columns names them. The
+ * net VAT on author rights (zone 8) and the withholding of a beneficiary
+ * domiciled outside France (zone 9) are not read from the books.
+ */
+export type FeeNature = Exclude<Das2ColumnId, 'authorRightsNetVat' | 'withholding'>
+/** The ids of the columns Kledg fills, in the order of the form (das2Columns). */
+export const FEE_NATURES = ['fees', 'commissions', 'brokerage', 'rebates', 'directorsFees', 'authorRights', 'inventorRights', 'other', 'benefitsInKind', 'allowances'] as const satisfies readonly FeeNature[]
+
+export interface FeeColumn {
+  nature: FeeNature
+  /** The words of the form. */
+  label: string
+  /** The code of the case « Nat. » (H, C, CO...), null for zones 6 and 7. */
+  natureCode: string | null
+  /** The zones of the form the column fills. */
+  zones: number[]
+}
 
 /**
- * The labels of the columns of the declaration. The natures of the text
- * come from feesReturnAmounts of @kledg/law, in its words (CGI art. 240, 1:
- * commissions, courtages, ristournes, vacations, honoraires, gratifications
- * et autres rémunérations; 1 bis, apart: the allowances or reimbursements
- * of costs and the real value of the benefits in kind). The form groups
- * the honoraires and the vacations in one column, and has three columns the
- * text does not name (jetons de présence, droits d'auteur, droits
- * d'inventeur: art. 241 is for the bodies that collect them).
+ * The columns of the DAS2 of the sums paid in `year`, in the order and
+ * words of the form (@kledg/law das2Columns, millésime = year of payment).
+ * When @kledg/law holds no form for that year, the columns of the closest
+ * millésime it holds, and `heldMillesime` says which: the caller shows it.
+ * Throws when it holds none.
  */
-export function feeNatureLabels(asOf: string): Record<FeeNature, string> {
-  const law = feesReturnAmounts({ asOf })
-  if (!law.applicable) throw new RangeError(`No version of CGI art. 240 on ${asOf}`)
-  const nature = (id: (typeof law.natures)[number]['id']) => law.natures.find((n) => n.id === id)?.label ?? id
-  const separate = (id: (typeof law.separate)[number]['id']) => law.separate.find((n) => n.id === id)?.label ?? id
-  return {
-    fees: feesColumnLabel(nature('fees'), nature('attendanceFees')),
-    commissions: nature('commissions'),
-    brokerage: nature('brokerage'),
-    rebates: nature('rebates'),
-    ...FORM_ONLY_COLUMNS,
-    other: nature('other'),
-    allowances: separate('allowances'),
-    benefitsInKind: separate('benefitsInKind'),
+export function feeColumns(year: number): { millesime: number; heldMillesime: number; columns: FeeColumn[]; sources: LawSource[] } {
+  for (let gap = 0; gap <= 20; gap++) {
+    for (const millesime of gap === 0 ? [year] : [year - gap, year + gap]) {
+      const law = das2Columns({ millesime })
+      if (!law.available) continue
+      const byId = new Map(law.columns.map((c) => [c.id, c]))
+      const columns = FEE_NATURES.map((nature) => {
+        const column = byId.get(nature)
+        if (!column) throw new RangeError(`No DAS2 column ${nature} on the form of ${millesime}`)
+        return { nature, label: column.label, natureCode: column.natureCode, zones: column.zones }
+      })
+      return { millesime: year, heldMillesime: millesime, columns, sources: law.sources }
+    }
   }
+  throw new RangeError(`No DAS2 form held near ${year}`)
 }
-
-/** The column of the form holding the honoraires and the vacations of art. 240, 1. */
-// LAW-MISSING: the DAS2 column grouping honoraires and vacations (form DAS2 and DGFiP specifications, BOI-BIC-DECLA-30-70-20 § 380; not in feesReturnAmounts of @kledg/law): provisional, the two labels of the text joined
-export function feesColumnLabel(fees: string, attendanceFees: string): string {
-  return `${fees} et ${attendanceFees.toLowerCase()}`
-}
-
-/** The columns of the form the text does not name. */
-// LAW-MISSING: the DAS2 columns of jetons de présence, droits d'auteur and droits d'inventeur (form DAS2 and DGFiP specifications, BOI-BIC-DECLA-30-70-20 § 380; not in CGI art. 240, art. 241 is for collecting bodies): provisional labels of the form
-export const FORM_ONLY_COLUMNS = {
-  directorsFees: 'Jetons de présence',
-  authorRights: 'Droits d’auteur',
-  inventorRights: 'Droits d’inventeur',
-} as const satisfies Partial<Record<FeeNature, string>>
 
 export interface FeesAccount {
   /** Account root: a line on an account starting with it counts (the longest root wins). */
@@ -110,16 +111,6 @@ export function feesAllowanceAccounts(asOf: string): Array<{ number: string; lab
   const account = pcgAccount('625', asOf)
   return [{ number: '625', label: account.applicable && account.label ? account.label : '625' }]
 }
-
-/**
- * How the amounts are counted: what was put at the beneficiary's disposal
- * in the calendar year (BOI § 160: paid, or credited to an account in its
- * name it may draw on), gross (BOI § 170), so with the VAT billed. Kledg
- * reads the payments of the supplier's account in the year and gives each
- * one to the invoices it settles, the VAT included in the share of fees.
- */
-// LAW-MISSING: the amounts of the DAS2 counted paid in the year and VAT included (BOI-BIC-DECLA-30-70-20 § 160 and § 170; not in @kledg/law): provisional, payments of the year, VAT included
-export const FEES_COUNTING = { basis: 'paid', vatIncluded: true, sources: [BOI_DAS2('§ 160 et § 170')] } as const
 
 /**
  * The online form takes one sending of 50 beneficiaries at most; above, the
