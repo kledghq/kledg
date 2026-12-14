@@ -15,6 +15,8 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { parseCents } from '@/lib/utils/money'
 import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
 import { loadRegisterData, ownerPeriods } from '@/lib/registers/register-data'
+import { CHANGE_LABELS, type ChangeKind } from '@/lib/company-changes/kinds'
+import { loadSubscriptionStates, MAX_CHANGES } from '@/lib/company-changes/load-company-changes.service'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
@@ -84,6 +86,8 @@ export interface CompanyContext {
   /** The e-invoicing reform (lib/e-invoicing): its dates and the e-reporting the company owes. */
   eInvoicing: DeadlineEInvoicing
   beneficialOwnerChanges: Array<{ effectiveOn: string; owners: string }>
+  companyChanges: Array<{ id: string; title: string; decidedOn: string }>
+  unpaidCapital: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
 }
 
 /**
@@ -193,6 +197,18 @@ async function loadBeneficialOwnerChanges(companyId: string): Promise<Array<{ ef
     .map((p) => ({ effectiveOn: p.effectiveOn, owners: p.owners.map((o) => o.name).join(', ') || 'aucun' }))
 }
 
+/** The changes of the company and its cash capital not fully paid up (lib/company-changes). */
+async function loadCompanyChangeFacts(companyId: string): Promise<Pick<CompanyContext, 'companyChanges' | 'unpaidCapital'>> {
+  const [changes, subscriptions] = await Promise.all([
+    prisma.companyChange.findMany({ where: { companyId }, orderBy: { decidedOn: 'asc' }, take: MAX_CHANGES, select: { id: true, kind: true, decidedOn: true } }),
+    loadSubscriptionStates(prisma, companyId),
+  ])
+  return {
+    companyChanges: changes.map((c) => ({ id: c.id, title: CHANGE_LABELS[c.kind as ChangeKind] ?? 'Modification', decidedOn: c.decidedOn.toISOString().slice(0, 10) })),
+    unpaidCapital: subscriptions.map((s) => ({ id: s.id, origin: s.origin, startsOn: s.startsOn, unpaidCents: s.unpaidCents })),
+  }
+}
+
 /** What the engine needs for one company; also read by the VAT return worksheet (lib/vat-returns). */
 export async function loadDeadlineContext(companyId: string): Promise<CompanyContext> {
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
@@ -227,12 +243,13 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
     loadGeneralExpensesStatuses(companyId, fiscalYears, todayParis()),
     loadFeesReturnYears(companyId, todayParis()),
+    loadCompanyChangeFacts(companyId),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -380,6 +397,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     feesReturnYears,
     eInvoicing,
     beneficialOwnerChanges,
+    ...changeFacts,
   }
 }
 
