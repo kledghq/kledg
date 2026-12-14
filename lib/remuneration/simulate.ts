@@ -44,8 +44,8 @@ import { deductibleCsg, distributableProfit, dividendAbatement, dividendAbatemen
 import { formatEuros, formatPercent } from '@/lib/utils/law-format'
 import { held, taxAtRates } from '@/lib/corporate-tax/rules'
 import { legalReserveFor } from '@/lib/accounting/result-allocation/compute'
-import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, rate, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult } from './income-tax'
-import { contributionContext, RULES_YEAR, solidarityLevyOn, type ContributionContext } from './rules'
+import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult } from './income-tax'
+import { contributionContext, dividendSocialLeviesOn, RULES_YEAR, type ContributionContext } from './rules'
 import { employeePayForCost, tnsContributions, tnsPayForCost, type ContributionLine } from './social-contributions'
 import type { DividendTaxation, RemunerationInputs } from './schemas'
 
@@ -222,8 +222,7 @@ function householdTax(inputs: RemunerationInputs, tax: TaxSetting, payTaxableCen
  */
 function dividendSocialLevies(baseCents: number, context: ContributionContext): number {
   if (baseCents <= 0) return 0
-  const { csgBp, crdsBp } = context.dividendCsgCrdsBp
-  return rate(baseCents, csgBp + crdsBp) + solidarityLevyOn(context.asOf, baseCents).levyCents
+  return dividendSocialLeviesOn(context.asOf, baseCents).totalCents
 }
 
 export function simulateScenario(inputs: RemunerationInputs, costCents: number, id: ScenarioId = 'mix'): ScenarioResult {
