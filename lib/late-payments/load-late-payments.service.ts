@@ -23,8 +23,8 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { calendarDayOf } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 import { maxDueDate } from '@/lib/invoices/status'
-import { isProfessionalTiers, latePenalties, type LatePenalties, type PaymentOn } from './rules'
-import { latePenaltyRate, paymentTermsFine, type LatePenaltyRate } from './law-missing'
+import { isProfessionalTiers, latePenalties, latePenaltyRate, type LatePenalties, type LatePenaltyRate, type PaymentOn } from './rules'
+import { paymentTermsFine } from './law-missing'
 
 /** Most invoices read at once (a bound, not a business rule). */
 export const MAX_INVOICES = 5_000

@@ -30,10 +30,12 @@ export function reminderDocument(invoice: LateInvoice, company: ReminderCompany,
   const unpaid = late.outstandingCents > 0
   const indemnity = late.indemnityCents ?? 0
   const totalDue = late.outstandingCents + late.penaltyCents + indemnity
-  const rateText =
-    company.agreedRateBp === null
-      ? 'au taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de 10 points (taux du 1er janvier pour le premier semestre, du 1er juillet pour le second)'
-      : `au taux prévu par nos conditions générales de vente (${formatRateBp(company.agreedRateBp)} l’an, au moins trois fois le taux de l’intérêt légal)`
+  // The agreed rate applies only where it is at least three times the legal interest rate (basis of latePaymentPenaltyRate)
+  const agreed = company.agreedRateBp !== null && late.periods.some((p) => p.basis === 'agreed')
+  const defaultRate = late.periods.some((p) => p.basis === 'default') || !agreed
+  const legalText = 'au taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de 10 points (taux du 1er janvier pour le premier semestre, du 1er juillet pour le second)'
+  const agreedText = agreed ? `au taux prévu par nos conditions générales de vente (${formatRateBp(company.agreedRateBp as number)} l’an)` : ''
+  const rateText = agreed && defaultRate ? `${agreedText} ou, pour les périodes où ce taux est inférieur à trois fois le taux de l’intérêt légal, ${legalText}` : agreed ? agreedText : legalText
   const blocks: Block[] = [
     { kind: 'paragraph', text: `À l’attention de ${invoice.tiers.name}` },
     { kind: 'paragraph', text: `Objet : ${unpaid ? 'relance pour la facture' : 'pénalités de retard sur la facture'} ${ref}` },

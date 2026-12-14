@@ -10,19 +10,62 @@
  * without any reminder, on what is left unpaid each day (all taxes
  * included: the price the customer owes), as simple interest at the annual
  * rate of each semester over a year of 365 days, rounded to the cent per
- * period. The rate is latePenaltyRate (law-missing.ts): the conditions of
- * sale, at least three times the legal interest rate, else the ECB rate plus
- * 10 points. The indemnity is latePaymentMentions of @kledg/law (D441-5,
+ * period. The rate is latePaymentPenaltyRate of @kledg/law: the rate of the
+ * conditions of sale when it is at least three times the legal interest
+ * rate of the semester (legalInterestRate), else the ECB rate plus 10
+ * points (an agreed rate below that floor is not valid: the default rate
+ * applies); the ECB rate is Kledg's table (law-missing.ts, no French text
+ * publishes it). The indemnity is latePaymentMentions of @kledg/law (D441-5,
  * 40 €), due once per invoice paid late. Neither bears VAT (no consideration
  * for a service).
  *
  * Pure: no database, no clock.
  */
 
-import { latePaymentMentions } from '@kledg/law'
+import { latePaymentMentions, latePaymentPenaltyRate, legalInterestRate, type LawSource } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 import { daysBetween } from '@/lib/reports/third-parties/payment-terms'
-import { latePenaltyRate, semesterOf, type LatePenaltyRate } from './law-missing'
+import { ecbRefinancingRate, semesterOf } from './law-missing'
+
+/** A fraction of @kledg/law (0.1215) in basis points (1215). */
+const bpOf = (rate: number) => Math.round(rate * 10_000)
+
+export interface LatePenaltyRate {
+  /** Rate applied on the semester of the day, basis points a year; null when Kledg does not hold the rates of that semester (ECB rate, or the legal interest rate arrêté). */
+  rateBp: number | null
+  /** agreed: the rate of the conditions of sale; default: the ECB rate plus 10 points (none agreed, or one agreed below the floor). */
+  basis: 'agreed' | 'default'
+  /** Three times the legal interest rate of the semester, basis points: the lowest rate the conditions of sale may set; null when not held. */
+  floorBp: number | null
+  /** Legal interest rate of the semester for a professional creditor (CMF L313-2), basis points; null when not held. */
+  legalInterestRateBp: number | null
+  /** The agreed rate is at least the floor; null when none is agreed or the floor is not known. */
+  agreedRateValid: boolean | null
+  sources: LawSource[]
+}
+
+/**
+ * The late payment penalty rate of C. com. L441-10, II on `day`
+ * (latePaymentPenaltyRate of @kledg/law), for a rate of the conditions of
+ * sale of `agreedRateBp` (null: none). Client-safe.
+ */
+export function latePenaltyRate(input: { day: string; agreedRateBp: number | null }): LatePenaltyRate {
+  const ecb = ecbRefinancingRate(input.day)
+  // Without the ECB rate of the semester the default rate is not known; the floor, and so whether an agreed rate holds, does not depend on it
+  const law = latePaymentPenaltyRate({ asOf: input.day, agreedRate: input.agreedRateBp === null ? null : input.agreedRateBp / 10_000, ecbRate: ecb ?? 0 })
+  if (!law.applicable) {
+    const legal = legalInterestRate({ asOf: input.day })
+    return { rateBp: null, basis: input.agreedRateBp === null ? 'default' : 'agreed', floorBp: null, legalInterestRateBp: legal.applicable ? bpOf(legal.otherCasesRate) : null, agreedRateValid: null, sources: legal.applicable ? legal.sources : [] }
+  }
+  return {
+    rateBp: law.basis === 'default' && ecb === null ? null : bpOf(law.rate),
+    basis: law.basis,
+    floorBp: bpOf(law.floorRate),
+    legalInterestRateBp: bpOf(law.legalInterestRate),
+    agreedRateValid: law.agreedRateValid,
+    sources: law.sources,
+  }
+}
 
 export interface PaymentOn {
   /** Day of the payment (the date of its entry). */
