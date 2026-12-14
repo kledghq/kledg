@@ -7,6 +7,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { seatTransferRegistration } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { NotFoundError } from '@/lib/accounting/errors'
@@ -16,11 +17,11 @@ import { holdingsAt, totalShares } from '@/lib/registers/share-ledger'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { CHANGE_LABELS, type ChangeKind, type ChangeStep } from './kinds'
-import { changeFilingDeadline, seatTransferRegistration } from './law-missing'
 import {
   addressLine,
   applyBlocker,
   filingChecklist,
+  filingDeadlineOf,
   noticeText,
   stepOf,
   subscriptionStates,
@@ -121,9 +122,9 @@ export interface ChangeView extends StoredChange {
   step: ChangeStep
   decisionId: string | null
   note: string | null
-  /** Last day to file on the guichet unique (R123-66, R123-105). */
-  filingDeadline: string
-  /** Last day to ask the registration at the greffe of the new seat (R123-72), on a transfer to another greffe. */
+  /** Last day to file on the guichet unique (R123-66, R123-105); null for a decision before the versions @kledg/law holds. */
+  filingDeadline: string | null
+  /** Last day to ask the registration at the greffe of the new seat (R123-72), on a transfer to another greffe; null otherwise or before the versions held. */
   newRegistrationDeadline: string | null
   /** The notice to publish, one line each (R210-9). */
   notice: string[]
@@ -136,8 +137,9 @@ export interface ChangeView extends StoredChange {
 
 export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssociate: boolean, today: string): ChangeView {
   const change = storedChangeOf(r)
-  const filingDeadline = changeFilingDeadline({ decidedOn: change.decidedOn }).dueDate
+  const filingDeadline = filingDeadlineOf(change)
   const d = change.details
+  const registration = d.kind === 'seat' && d.otherGreffe ? seatTransferRegistration({ transferredOn: change.effectiveOn, otherGreffe: true }) : null
   return {
     ...change,
     title: CHANGE_LABELS[change.kind],
@@ -145,11 +147,11 @@ export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssoci
     decisionId: r.decision?.id ?? null,
     note: r.note,
     filingDeadline,
-    newRegistrationDeadline: d.kind === 'seat' && d.otherGreffe ? seatTransferRegistration({ transferredOn: change.effectiveOn, otherGreffe: true }).dueDate : null,
+    newRegistrationDeadline: registration?.applicable && registration.newRegistration ? registration.dueDate : null,
     notice: noticeText(change, { ...company, rcsCity: company.rcsCity ?? d.rcsCity ?? null }, soleAssociate),
     checklist: filingChecklist(change),
     applyBlocker: change.appliedOn ? null : applyBlocker(change, today),
-    overdue: !change.filedOn && filingDeadline < today,
+    overdue: !change.filedOn && filingDeadline !== null && filingDeadline < today,
   }
 }
 

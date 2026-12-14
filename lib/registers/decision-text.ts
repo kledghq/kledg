@@ -8,8 +8,10 @@
  * decision of the statuts. Pure.
  */
 
+import { seatTransferByPresident } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
+import { inForce } from '@/lib/utils/law-format'
 import { DECISION_LABELS, type WrittenDecision } from './schemas'
 
 export interface DecisionContext {
@@ -26,6 +28,19 @@ export interface DecisionContext {
 const REASONS = { revocation: 'révocation', resignation: 'démission', 'end-of-term': 'arrivée du terme du mandat', death: 'décès' } as const
 const RELATIONS = { president: 'son président', 'sole-associate': 'son associé unique', 'controlling-company': 'la société qui la contrôle au sens de l’article L. 233-3 du code de commerce', 'other-officer': 'l’un de ses dirigeants' } as const
 const MEANS = { cash: 'par apport en numéraire', 'in-kind': 'par apport en nature', reserves: 'par incorporation de réserves', debt: 'par compensation avec des créances' } as const
+
+/**
+ * The président transfers the seat by the powers the statuts give: the
+ * transfer by the board ratified by the next ordinary meeting (C. com.
+ * L225-36) does not reach an SAS (L227-1, al. 3, seatTransferByPresident of
+ * @kledg/law), so a ratification comes from the statuts alone.
+ */
+function presidentSeatTransferMention(decidedOn: string): string {
+  const law = inForce(seatTransferByPresident({ asOf: decidedOn }), 'Transfert du siège par le président (C. com., art. L227-1)')
+  return law.ratificationRequiredByLaw
+    ? 'Cette décision, prise en vertu des statuts, sera soumise à la ratification de la prochaine décision des associés.'
+    : 'Cette décision est prise en vertu des pouvoirs que les statuts confèrent au président ; elle est soumise à la ratification des associés lorsque les statuts le prévoient.'
+}
 
 function bodyOf(d: WrittenDecision, ctx: DecisionContext): Block[] {
   switch (d.kind) {
@@ -81,7 +96,7 @@ function bodyOf(d: WrittenDecision, ctx: DecisionContext): Block[] {
     case 'seat-transfer':
       return [
         { kind: 'paragraph', text: `Le siège social est transféré${d.previousAddress ? ` du ${d.previousAddress}` : ''} au ${d.newAddress}, à compter du ${formatIsoDateFr(d.effectiveOn)}. Les statuts sont modifiés en conséquence.` },
-        ...(d.decider === 'president' ? [{ kind: 'paragraph' as const, text: 'Cette décision, prise en vertu des statuts, sera soumise à la ratification de la prochaine décision des associés.' }] : []),
+        ...(d.decider === 'president' ? [{ kind: 'paragraph' as const, text: presidentSeatTransferMention(d.decidedOn) }] : []),
       ]
     case 'name-change':
       return [{ kind: 'paragraph', text: `La dénomination sociale « ${d.previousName} » est remplacée par « ${d.newName} » à compter du ${formatIsoDateFr(d.effectiveOn)}. Les statuts sont modifiés en conséquence.` }]

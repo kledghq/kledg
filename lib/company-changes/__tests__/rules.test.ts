@@ -1,6 +1,7 @@
 /**
  * The changes of a SASU and the paying up of its cash capital as plain
- * values (lib/company-changes/rules.ts, law-missing.ts): the decision each
+ * values (lib/company-changes/rules.ts, through the functions of
+ * @kledg/law it calls): the decision each
  * change inscribes, the checks before it is recorded, the legal notice
  * (C. com. R210-9), the documents to file and the one-month deadline
  * (R123-66, R123-105), the half or quarter paid up and the five years
@@ -10,7 +11,6 @@
 
 import { describe, expect, it } from 'vitest'
 import { writtenDecision } from '@/lib/registers/decision-text'
-import { addCalendarMonths, capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, seatTransferByPresident, seatTransferRegistration } from '../law-missing'
 import {
   applyBlocker,
   callEntryLines,
@@ -18,9 +18,11 @@ import {
   changeError,
   decisionOf,
   filingChecklist,
+  filingDeadlineOf,
   incorporationPaidUpError,
   increaseEntryLines,
   noticeText,
+  payUpOf,
   reductionEntryLines,
   stepOf,
   subscriptionStates,
@@ -35,38 +37,19 @@ const body = (input: Record<string, unknown>): ChangeBody => ChangeBodySchema.pa
 const balanced = (lines: EntryLine[]) => lines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
 const company = { name: 'Atelier Nova', legalType: 'SASU', capitalCents: 100_000, address: '10 quai Rambaud, 69002 Lyon', siren: '980000401', rcsCity: 'Lyon' }
 
-describe('law-missing values of the changes', () => {
-  it('adds calendar months, the last day of a shorter month', () => {
-    expect(addCalendarMonths('2026-01-31', 1)).toBe('2026-02-28')
-    expect(addCalendarMonths('2028-01-31', 1)).toBe('2028-02-29')
-    expect(addCalendarMonths('2026-09-15', 1)).toBe('2026-10-15')
-    expect(addCalendarMonths('2024-02-29', 60)).toBe('2029-02-28')
+describe('legal values of the changes, from @kledg/law', () => {
+  it('files a change within one month of the decision, the month end when the day is missing, not postponed (C. com. R123-66, R123-105)', () => {
+    expect(filingDeadlineOf({ decidedOn: '2026-09-15', kind: 'name' })).toBe('2026-10-15')
+    expect(filingDeadlineOf({ decidedOn: '2026-01-31', kind: 'president' })).toBe('2026-02-28')
+    expect(filingDeadlineOf({ decidedOn: '2028-01-31', kind: 'seat' })).toBe('2028-02-29')
+    // Before the versions @kledg/law holds (R123-66 from 2023): no day guessed
+    expect(filingDeadlineOf({ decidedOn: '2022-06-01', kind: 'name' })).toBeNull()
   })
 
-  it('files a change within one month of the decision (C. com. R123-66, R123-105)', () => {
-    const law = changeFilingDeadline({ decidedOn: '2026-09-15' })
-    expect(law.dueDate).toBe('2026-10-15')
-    expect(law.sources.map((s) => s.label)).toEqual(['C. com., art. R123-66', 'C. com., art. R123-105'])
-    expect(law.sources[0].url).toContain('LEGIARTI000043292382')
-  })
-
-  it('pays up half at the incorporation and a quarter with the premium at an increase, within five years (L225-3, L225-144)', () => {
-    expect(cashSharesPayUp({ origin: 'incorporation', startsOn: '2024-03-01' })).toMatchObject({ minimumNumerator: 1, minimumDenominator: 2, premiumInFull: false, years: 5, deadline: '2029-03-01', calledBy: 'president' })
-    expect(cashSharesPayUp({ origin: 'increase', startsOn: '2026-09-15' })).toMatchObject({ minimumDenominator: 4, premiumInFull: true, deadline: '2031-09-15' })
-    expect(cashIncreaseAllowed({ unpaidCapitalCents: 1 }).allowed).toBe(false)
-    expect(cashIncreaseAllowed({ unpaidCapitalCents: 0 }).allowed).toBe(true)
-  })
-
-  it('opens twenty days of opposition after the filing of a reduction not motivated by losses (L225-205, R225-152)', () => {
-    expect(capitalReductionOpposition({ reason: 'losses', filedOn: '2026-10-01' })).toMatchObject({ applies: false, earliestRealisation: null })
-    expect(capitalReductionOpposition({ reason: 'repayment', filedOn: null })).toMatchObject({ applies: true, earliestRealisation: null })
-    expect(capitalReductionOpposition({ reason: 'repayment', filedOn: '2026-10-01' }).earliestRealisation).toBe('2026-10-21')
-  })
-
-  it('lets the président transfer the seat in France when the statuts allow it, subject to ratification (L225-36 by L227-1)', () => {
-    expect(seatTransferByPresident({ statutesAllow: true, withinFrance: true })).toMatchObject({ allowed: true, ratificationRequired: true })
-    expect(seatTransferByPresident({ statutesAllow: false, withinFrance: true }).allowed).toBe(false)
-    expect(seatTransferRegistration({ transferredOn: '2026-10-01', otherGreffe: true })).toMatchObject({ newRegistration: true, dueDate: '2026-11-01' })
+  it('pays up half at the incorporation and a quarter with the premium at an increase, within five years (L225-3, L225-144 by L227-1)', () => {
+    expect(payUpOf({ origin: 'incorporation', subscribedOn: '2024-03-01', startsOn: '2024-03-01', nominalCents: 100_001 })).toMatchObject({ minimumNumerator: 1, minimumDenominator: 2, minimumCents: 50_001, premiumInFull: false, years: 5, deadline: '2029-03-01', calledBy: 'president' })
+    expect(payUpOf({ origin: 'increase', subscribedOn: '2026-09-15', startsOn: '2026-09-15', nominalCents: 100 })).toMatchObject({ minimumDenominator: 4, minimumCents: 25, premiumInFull: true, deadline: '2031-09-15' })
+    expect(payUpOf({ origin: 'incorporation', subscribedOn: '2024-02-29', startsOn: '2024-02-29', nominalCents: 100 }).deadline).toBe('2029-02-28')
   })
 })
 
@@ -84,10 +67,12 @@ describe('decision of each change', () => {
     const d = decisionOf(body({ kind: 'seat', address: { street: '10 quai Rambaud', postalCode: '69002', city: 'Lyon' }, decider: 'president' }), ctx)
     expect(d).toMatchObject({ kind: 'seat-transfer', newAddress: '10 quai Rambaud, 69002 Lyon', previousAddress: '4 rue des Arts, 69002 Lyon', decider: 'president', presidentName: 'Claire Martin' })
     const written = writtenDecision(d, { soleAssociate: true, associates: ['Claire Martin'], capitalCents: 100_000, shares: 1_000 })
-    const text = written.blocks.map((b) => ('text' in b ? b.text : '')).join(' ')
+    const text = written.blocks.map((b) => ('text' in b ? b.text : '')).join(' ').replace(/\s/g, ' ')
     expect(text).toContain('le président, Claire Martin, décide')
     expect(text).toContain('Le siège social est transféré du 4 rue des Arts, 69002 Lyon au 10 quai Rambaud, 69002 Lyon')
-    expect(text).toContain('ratification')
+    // L225-36 (ratification by the next ordinary meeting) does not reach an SAS (L227-1, al. 3): the ratification is the statuts' only
+    expect(text).toContain('en vertu des pouvoirs que les statuts confèrent au président ; elle est soumise à la ratification des associés lorsque les statuts le prévoient')
+    expect(text).not.toContain('sera soumise à la ratification de la prochaine décision')
     expect(written.blocks.at(-1)).toMatchObject({ kind: 'signatures', signers: [{ name: 'Claire Martin', role: 'Président' }] })
   })
 
@@ -117,6 +102,9 @@ describe('decision of each change', () => {
 describe('checks before a change is recorded', () => {
   it('refuses a cash increase while capital is unpaid (L225-131) and below a quarter paid up (L225-144)', () => {
     expect(changeError(body({ kind: 'capital-increase', newShares: 500 }), { ...check, unpaidCapitalCents: 50_000 })).toContain('L225-131')
+    expect(changeError(body({ kind: 'capital-increase', newShares: 500 }), { ...check, unpaidCapitalCents: 1 })).toContain('L225-131')
+    // L225-131 as @kledg/law holds it starts on 2019-10-23: an older increase is refused, not judged on a guess
+    expect(changeError(body({ kind: 'capital-increase', decidedOn: '2019-01-15', newShares: 500 }), check)).toContain('Kledg ne connaît pas la règle de l’augmentation en numéraire')
     expect(changeError(body({ kind: 'capital-increase', newShares: 500, paidPerShareCents: 24 }), check)).toContain('1/4')
     expect(changeError(body({ kind: 'capital-increase', newShares: 500, paidPerShareCents: 25 }), check)).toBeNull()
     expect(changeError(body({ kind: 'capital-increase', newShares: 500, paidPerShareCents: 101 }), check)).toContain('dépasse')
@@ -138,8 +126,12 @@ describe('checks before a change is recorded', () => {
     expect(applyBlocker(name, '2026-10-10')).toBeNull()
     const reduction = { details: body({ kind: 'capital-reduction', cancelledShares: 100, reason: 'repayment' }), effectiveOn: '2026-09-15', filedOn: null, appliedOn: null }
     expect(applyBlocker(reduction, '2026-10-05')).toContain('notez d’abord la date du dépôt')
-    expect(applyBlocker({ ...reduction, filedOn: '2026-10-01' }, '2026-10-05')).toContain('21/10/2026')
-    expect(applyBlocker({ ...reduction, filedOn: '2026-10-01' }, '2026-10-21')).toBeNull()
+    // Twenty days from the filing, the filing day not counted: the last day is the 21st, the reduction is carried out from the 22nd (R225-152)
+    expect(applyBlocker({ ...reduction, filedOn: '2026-10-01' }, '2026-10-05')?.replace(/\s/g, ' ')).toBe('Le délai d’opposition des créanciers court jusqu’au 21/10/2026 : la réduction se réalise à partir du 22/10/2026.')
+    expect(applyBlocker({ ...reduction, filedOn: '2026-10-01' }, '2026-10-21')).toContain('22/10/2026')
+    expect(applyBlocker({ ...reduction, filedOn: '2026-10-01' }, '2026-10-22')).toBeNull()
+    const losses = { ...reduction, details: body({ kind: 'capital-reduction', cancelledShares: 100, reason: 'losses' }) }
+    expect(applyBlocker(losses, '2026-10-05')).toBeNull()
     expect(stepOf({ appliedOn: '2026-10-01', noticePublishedOn: null, filedOn: null })).toBe('applied')
     expect(stepOf({ appliedOn: '2026-10-01', noticePublishedOn: '2026-10-02', filedOn: '2026-10-03' })).toBe('filed')
   })
@@ -155,11 +147,17 @@ describe('legal notice and documents to file', () => {
     expect(lines.at(-1)).toBe('Pour avis, le représentant légal de la société.')
   })
 
+  it('publishes a seat moved to another greffe in the department of the new seat only (R210-3: no text asks for the former)', () => {
+    const checklist = filingChecklist({ kind: 'seat', decidedOn: '2026-09-15', details: body({ kind: 'seat', address: { street: 'x', postalCode: '1', city: 'y' }, otherGreffe: true }) })
+    expect(checklist.at(-1)).toBe('Annonce légale dans un support habilité du département du nouveau siège')
+    expect(checklist.join(' ')).not.toContain('ancien siège')
+  })
+
   it('lists the documents of each change (R123-105, A123-45)', () => {
-    expect(filingChecklist({ kind: 'president', details: body({ kind: 'president', firstName: 'Paul', name: 'Durand' }) })).toContain('Déclaration sur l’honneur de non-condamnation et attestation de filiation du nouveau président')
-    expect(filingChecklist({ kind: 'capital-increase', details: body({ kind: 'capital-increase', newShares: 10 }) })).toContain('Certificat du dépositaire des fonds (banque ou notaire)')
-    expect(filingChecklist({ kind: 'capital-reduction', details: body({ kind: 'capital-reduction', cancelledShares: 10, reason: 'repayment' }) })).toContain('Certificat de non-opposition des créanciers délivré par le greffe, ou décision de justice')
-    expect(filingChecklist({ kind: 'seat', details: body({ kind: 'seat', address: { street: 'x', postalCode: '1', city: 'y' }, otherGreffe: true }) }).at(-1)).toContain('ancien siège')
+    const decidedOn = '2026-09-15'
+    expect(filingChecklist({ kind: 'president', decidedOn, details: body({ kind: 'president', firstName: 'Paul', name: 'Durand' }) })).toContain('Déclaration sur l’honneur de non-condamnation et attestation de filiation du nouveau président')
+    expect(filingChecklist({ kind: 'capital-increase', decidedOn, details: body({ kind: 'capital-increase', newShares: 10 }) })).toContain('Certificat du dépositaire des fonds (banque ou notaire)')
+    expect(filingChecklist({ kind: 'capital-reduction', decidedOn, details: body({ kind: 'capital-reduction', cancelledShares: 10, reason: 'repayment' }) })).toContain('Certificat de non-opposition des créanciers délivré par le greffe, ou décision de justice')
   })
 })
 

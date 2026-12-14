@@ -44,47 +44,40 @@ cette page (`CHANGE_FLOW_KINDS`). RLS par société comme les autres tables.
 
 Les valeurs légales viennent de `@kledg/law` par import nommé (associé
 unique : `soleAssociate` par le registre ; comptes : `pcgAccount`,
-`bankBalances`) ou de `lib/company-changes/law-missing.ts` (valeurs
-provisoires marquées `LAW-MISSING`, voir plus bas).
+`bankBalances` ; délais, annonce, transfert du siège, libération,
+opposition : `changeFilingDeadline`, `changeNoticeContents`,
+`seatTransferByPresident`, `seatTransferRegistration`, `cashSharesPayUp`,
+`cashIncreaseAllowed`, `capitalReductionOpposition`, appelées par
+`lib/company-changes/rules.ts`, `load-company-changes.service.ts`,
+`lib/registers/decision-text.ts` et le moteur d'échéances), sauf la liste
+des pièces de `lib/company-changes/law-missing.ts` (`LAW-MISSING`, voir
+plus bas). Les règles de la SA qui atteignent une SAS (L227-1, al. 3) sont
+lues pour la forme SAS. Une date que `@kledg/law` ne couvre pas (avant la
+première version qu'il tient) est refusée à l'enregistrement, ou laisse
+l'échéance sans date : Kledg ne devine pas un texte ancien.
 
 | Règle | Kledg | Source |
 | --- | --- | --- |
-| Décision | Inscrite au registre des décisions au numéro suivant, dans la même transaction que la modification ; décidée par l'associé unique (ou les associés), par le président pour un appel de fonds et, si les statuts le permettent, pour un transfert du siège en France, sous réserve de ratification | C. com. L227-9, L227-1 al. 3, L225-36 |
+| Décision | Inscrite au registre des décisions au numéro suivant, dans la même transaction que la modification ; décidée par l'associé unique (ou les associés), par le président pour un appel de fonds et, si les statuts lui en donnent le pouvoir, pour un transfert du siège en France ; L225-36 (ratification par l'assemblée suivante) n'atteint pas une SAS : la ratification ne vient que des statuts, la décision le dit | C. com. L227-9, L227-1 al. 3 |
 | Président | Une personne de la fiche société, ou créée avec la modification ; le président en fonction cesse la veille (une SAS a un président), le registre en déduit les représentants | C. com. L227-6 |
-| Siège | Nouvelle adresse du siège à la date d'effet, reportée sur l'adresse de la société et l'établissement principal qui avaient l'ancienne ; nouveau greffe : immatriculation dans le mois du transfert | C. com. R123-72 |
+| Siège | Nouvelle adresse du siège à la date d'effet, reportée sur l'adresse de la société et l'établissement principal qui avaient l'ancienne ; nouveau greffe : immatriculation dans le mois du transfert, annonce dans le département du nouveau siège seulement (aucun texte ne demande celle de l'ancien) | C. com. R123-72, R210-3 |
 | Augmentation en numéraire | Refusée tant que du capital reste à libérer ; actions libérées d'un quart au moins et de toute la prime ; souscriptions inscrites au registre des mouvements (ouvert depuis la fiche société s'il est vide) et liées à la décision, capital et tableau des associés suivent ; le reste à libérer devient une souscription suivie | C. com. L225-131, L225-144, L227-1 |
-| Réduction | Annulations au registre des mouvements ; pour cause de pertes (1013 / 119) ou par remboursement (1013 / 4567) ; par remboursement, réalisée seulement 20 jours après le dépôt de la décision (opposition des créanciers) | C. com. L225-204, L225-205, R225-152 |
+| Réduction | Annulations au registre des mouvements ; pour cause de pertes (1013 / 119) ou par remboursement (1013 / 4567) ; par remboursement, réalisée au plus tôt le lendemain du dernier des 20 jours d'opposition des créanciers (dépôt + 21 jours, le jour du dépôt non compté) | C. com. L225-204, L225-205, R225-152 |
 | Données de la société | Mises à jour à l'enregistrement si la date d'effet est atteinte, sinon par le bouton (ou `apply_company_change`) une fois atteinte | |
 | Annonce légale | Dénomination, forme, capital, siège, SIREN et RCS, modification avec l'ancienne mention à côté de la nouvelle, signée par le représentant légal ; support habilité du département du siège | C. com. R210-9, R210-3 |
-| Dépôt | Copie de la décision, statuts mis à jour certifiés, attestation de parution, pièces selon la modification ; au plus tard un mois après la décision (échéance `modification-societe:<id>`, date légale, pas de report) ; statut déposé dans le suivi des déclarations (source `company-changes`, date verrouillée) | C. com. R123-66, R123-105, A123-45 |
-| Libération à la constitution | La moitié au moins à la souscription, le solde sur appel du président dans les cinq ans de l'immatriculation | C. com. L225-3, L227-1 |
+| Dépôt | Copie de la décision, statuts mis à jour certifiés, attestation de parution, pièces selon la modification ; au plus tard un mois après la décision, le dernier jour du mois quand le quantième manque (échéance `modification-societe:<id>`, date légale, pas de report ; aucune avant 2023, première version de R123-66 tenue) ; statut déposé dans le suivi des déclarations (source `company-changes`, date verrouillée) | C. com. R123-66, R123-105, A123-45 |
+| Libération à la constitution | La moitié au moins à la souscription (arrondie au centime supérieur), le solde sur appel du président dans les cinq ans de l'immatriculation | C. com. L225-3, L227-1 |
 | Libération d'une augmentation | Le quart au moins et toute la prime, le solde dans les cinq ans du jour où l'augmentation est définitive ; échéance `liberation-capital:<id>`, payée au dernier versement quand plus rien n'est dû | C. com. L225-144 |
 | Statuts mis à jour | Le texte enregistré est repris et, pour chaque modification prenant effet après sa version, dans l'ordre des dates d'effet : dénomination, objet et siège remplacés dans l'article de la clause (l'ancienne mention remplacée sur place si le texte la contient, sinon l'article réécrit), président remplacé dans l'article qui le nomme (rien si les statuts ne le nomment pas), article du capital réécrit (capital, nombre et valeur nominale des actions, libération partielle) et historique de l'opération ajouté à l'article des apports (ou à celui du capital) ; une autre modification des statuts est signalée à compléter avec les articles qu'elle cite, Kledg n'en écrit pas le texte ; une clause non rattachée à un article est signalée. Export PDF ou Markdown « certifiés conformes par le président », à signer | C. com. R123-105, A123-45 (annexe 1-1) |
 | Écritures | En brouillon, à la demande, idempotentes par référence : augmentation (512 pour le versé, 109 pour le non appelé / 1013, 1011, 1041), appel (4562 / 109 et 1011 / 1012), versement (512 / 4562 et 1012 / 1013), réduction (1013 / 119 ou 4567) ; les comptes 109 et 4562 sont comparés au suivi et lus par le taux réduit d'IS (`reducedRateCapitalConditions`) | PCG art. 1121-1 (liste des comptes), 941-10 |
 
 ## LAW-MISSING
 
-Valeurs provisoires de `lib/company-changes/law-missing.ts`, à remplacer
-par les fonctions de `@kledg/law` quand elles existeront :
+Valeur provisoire de `lib/company-changes/law-missing.ts` :
 
-- `changeFilingDeadline` : un mois calendaire après la décision, sans
-  report (R123-66, R123-105) ;
-- `changeNoticeContents` : mentions de l'annonce, support du département
-  du siège, annonce dans les deux départements pour un transfert (R210-9,
-  R210-3 ; la seconde annonce est une pratique des greffes) ;
 - `changeFilingDocuments` : pièces par modification (R123-105, A123-45 et
-  annexe 1-1, R123-54) ;
-- `seatTransferByPresident` : transfert en France par le président si
-  les statuts le permettent, ratification (L225-36 par L227-1) ;
-- `seatTransferRegistration` : nouvelle immatriculation dans le mois
-  (R123-72) ;
-- `cashSharesPayUp` : moitié à la constitution, quart et prime à
-  l'augmentation, cinq ans, appel par le président (L225-3, L225-144,
-  L227-1) ;
-- `cashIncreaseAllowed` : capital entièrement libéré avant une
-  augmentation en numéraire (L225-131) ;
-- `capitalReductionOpposition` : 20 jours d'opposition après le dépôt,
-  pour une réduction non motivée par des pertes (L225-205, R225-152).
+  annexe 1-1, R123-54) ; l'annexe 1-1 est abrogée depuis 2023 et les pièces
+  du guichet unique relèvent d'un arrêté que Kledg ne tient pas.
 
 ## API
 

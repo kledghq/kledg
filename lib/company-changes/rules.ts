@@ -4,8 +4,11 @@
  * register of decisions (C. com. L227-9), the text of its legal notice
  * (R210-9), the documents to file and the deadline (R123-66, R123-105), the
  * state of the cash capital not fully paid up (L225-3, L225-144) and the
- * lines of its entries. Pure; the provisional legal values come from
- * law-missing.ts, the accounts and their labels from @kledg/law.
+ * lines of its entries. Pure; the delays, the notice, the paying up and the
+ * opposition come from @kledg/law (societes-formalites), as the accounts and
+ * their labels; the list of the documents to file from law-missing.ts.
+ * The module follows an SAS (a SASU included): the rules of the SA reach it
+ * through C. com. L227-1, al. 3, as @kledg/law decides.
  *
  * Entries of the capital (PCG art. 1121-1 list: 1011 capital souscrit non
  * appelé, 1012 appelé non versé, 1013 appelé versé, 109 actionnaires
@@ -23,13 +26,36 @@
  * reduced corporate tax rate (109 and 4562) carry the unpaid capital.
  */
 
-import { bankBalances, pcgAccount } from '@kledg/law'
+import { bankBalances, capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, changeNoticeContents, pcgAccount, seatTransferByPresident, type CashSharesPayUp, type Dated } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import type { WrittenDecision } from '@/lib/registers/schemas'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { inForce } from '@/lib/utils/law-format'
 import { CHANGE_LABELS, type ChangeKind, type ChangeStep } from './kinds'
-import { capitalReductionOpposition, cashSharesPayUp, changeFilingDeadline, changeFilingDocuments, changeNoticeContents, type SubscriptionOrigin } from './law-missing'
+import { changeFilingDocuments } from './law-missing'
 import type { ChangeBody } from './schemas'
+
+/** Where the cash capital subscribed comes from: the incorporation (C. com. L225-3) or an increase (L225-144). */
+export type SubscriptionOrigin = 'incorporation' | 'increase'
+
+/**
+ * The paying up of cash shares of an SAS (cashSharesPayUp of @kledg/law,
+ * L225-3 or L225-144 by L227-1): the minimum at the subscription, rounded up
+ * to the cent, and the last day to pay the rest.
+ */
+export function payUpLaw(input: { origin: SubscriptionOrigin; subscribedOn: string; startsOn: string; nominalCents: number; premiumCents?: number }): Dated<CashSharesPayUp> {
+  return cashSharesPayUp({ ...input, form: 'SAS' })
+}
+
+/** The same once a subscription is recorded: its day was checked against the law then. */
+export function payUpOf(input: Parameters<typeof payUpLaw>[0]): CashSharesPayUp {
+  return inForce(payUpLaw(input), 'Libération des actions de numéraire (C. com., art. L225-3 et L225-144)')
+}
+
+/** The French refusal of a day @kledg/law holds no version of the rule for: Kledg does not guess an older text. */
+function noRule(rule: string, day: string): string {
+  return `Kledg ne connaît pas la règle de ${rule} en vigueur le ${formatIsoDateFr(day)} : il ne peut pas suivre une opération à cette date.`
+}
 
 export interface AddressFields {
   street: string
@@ -119,29 +145,35 @@ export function decisionOf(body: ChangeBody, ctx: ChangeContext): WrittenDecisio
 export function changeError(body: ChangeBody, ctx: ChangeContext & { today: string; unpaidCapitalCents: number; soleAssociate: boolean }): string | null {
   const effectiveOn = body.effectiveOn ?? body.decidedOn
   if (effectiveOn < body.decidedOn) return 'La date d’effet ne peut pas précéder la décision.'
+  if (!changeNoticeContents({ asOf: body.decidedOn }).applicable) return noRule('l’annonce légale (C. com., art. R210-9)', body.decidedOn)
   if ((body.kind === 'capital-increase' || body.kind === 'capital-reduction') && ctx.nominalCents === null) {
     return 'Indiquez la valeur nominale des actions sur la page Informations de la société (ou le capital social et le nombre d’actions) : la modification du capital en dépend.'
   }
   if (body.kind === 'capital-increase') {
-    if (ctx.unpaidCapitalCents > 0) {
+    const allowed = cashIncreaseAllowed({ asOf: body.decidedOn, unpaidCapitalCents: ctx.unpaidCapitalCents, form: 'SAS' })
+    if (!allowed.applicable) return noRule('l’augmentation en numéraire (C. com., art. L225-131)', body.decidedOn)
+    if (!allowed.allowed) {
       return `Le capital n’est pas entièrement libéré (${eur(ctx.unpaidCapitalCents)} restent à verser) : une augmentation en numéraire n’est possible qu’une fois le capital intégralement libéré (C. com., art. L225-131). Appelez et encaissez d’abord le solde.`
     }
     const nominal = ctx.nominalCents as number
+    const law = payUpLaw({ origin: 'increase', subscribedOn: body.decidedOn, startsOn: effectiveOn, nominalCents: nominal })
+    if (!law.applicable) return noRule('la libération des actions (C. com., art. L225-144)', body.decidedOn)
     if (body.paidPerShareCents !== null) {
       if (body.paidPerShareCents > nominal) return 'Le montant libéré par action dépasse la valeur nominale.'
-      const law = cashSharesPayUp({ origin: 'increase', startsOn: effectiveOn })
-      if (body.paidPerShareCents * law.minimumDenominator < nominal * law.minimumNumerator) {
-        return `Les actions souscrites en numéraire sont libérées d’au moins ${law.minimumNumerator}/${law.minimumDenominator} de leur valeur nominale lors de la souscription, soit ${eur(Math.ceil((nominal * law.minimumNumerator) / law.minimumDenominator))} par action, et de la totalité de la prime (C. com., art. L225-144).`
+      if (body.paidPerShareCents < law.minimumCents) {
+        return `Les actions souscrites en numéraire sont libérées d’au moins ${law.minimumNumerator}/${law.minimumDenominator} de leur valeur nominale lors de la souscription, soit ${eur(law.minimumCents)} par action, et de la totalité de la prime (C. com., art. L225-144).`
       }
     }
     if (body.subscribers.length > 0 && body.subscribers.reduce((s, a) => s + a.shares, 0) !== body.newShares) return 'La répartition entre les souscripteurs ne correspond pas au nombre d’actions nouvelles.'
     if (body.subscribers.length === 0 && !ctx.soleAssociate) return 'Indiquez combien d’actions nouvelles chaque associé souscrit.'
   }
   if (body.kind === 'capital-reduction') {
+    if (!capitalReductionOpposition({ reason: body.reason, filedOn: effectiveOn, form: 'SAS' }).applicable) return noRule('l’opposition des créanciers (C. com., art. L225-205)', body.decidedOn)
     if (ctx.previous.shares !== null && ctx.previous.shares !== undefined && body.cancelledShares >= ctx.previous.shares) return 'La réduction ne peut pas annuler toutes les actions de la société.'
     if (body.holders.length > 0 && body.holders.reduce((s, a) => s + a.shares, 0) !== body.cancelledShares) return 'La répartition entre les associés ne correspond pas au nombre d’actions annulées.'
     if (body.holders.length === 0 && !ctx.soleAssociate) return 'Indiquez combien d’actions de chaque associé sont annulées.'
   }
+  if (body.kind === 'seat' && body.decider === 'president' && !seatTransferByPresident({ asOf: body.decidedOn }).applicable) return noRule('la société par actions simplifiée (C. com., art. L227-1)', body.decidedOn)
   if (body.kind === 'seat' && body.decider === 'president' && !ctx.presidentName) return 'Le registre des décisions ne connaît pas le président : inscrivez sa nomination ou faites décider le transfert par l’associé unique.'
   if (body.kind === 'name' && ctx.previous.name && body.newName === ctx.previous.name) return 'La nouvelle dénomination est celle de la société.'
   return null
@@ -204,15 +236,22 @@ export function noticeChanges(change: Pick<StoredChange, 'details' | 'previous' 
   }
 }
 
+const NOTICE_SIGNERS = { 'legal-representatives': 'le représentant légal de la société', notary: 'le notaire' } as const
+
+/** The legal notice of a change decided on `decidedOn` (changeNoticeContents of @kledg/law, C. com. R210-9, R210-3). */
+export function noticeLawOf(decidedOn: string) {
+  return inForce(changeNoticeContents({ asOf: decidedOn }), 'Annonce légale d’une modification (C. com., art. R210-9)')
+}
+
 /**
  * The legal notice of a change (C. com. R210-9): the company as it is
  * after the change (1° to 5°), the decision and the changes, the old
  * mention next to the new one (6°), the mention of the filing; to publish
- * in a medium of the department of the seat (R210-3), signed by the legal
- * representative.
+ * in a medium of the department of the seat after the change (R210-3),
+ * signed by the legal representatives.
  */
 export function noticeText(change: Pick<StoredChange, 'kind' | 'details' | 'previous' | 'decidedOn' | 'effectiveOn'>, company: NoticeCompany, soleAssociate: boolean): string[] {
-  const law = changeNoticeContents()
+  const law = noticeLawOf(change.decidedOn)
   const d = change.details
   const decider = d.kind === 'seat' && d.decider === 'president' ? 'du président' : soleAssociate ? 'de l’associé unique' : 'des associés'
   const rcs = company.rcsCity ? `RCS ${company.rcsCity}` : 'RCS [ville du greffe]'
@@ -229,21 +268,33 @@ export function noticeText(change: Pick<StoredChange, 'kind' | 'details' | 'prev
   ]
   if (d.kind === 'seat' && d.otherGreffe) lines.push(`La société sera immatriculée au registre du commerce et des sociétés du greffe du nouveau siège et radiée de celui de ${company.rcsCity ?? '[ancienne ville du greffe]'}.`)
   else lines.push(`Mention en sera faite au ${rcs}.`)
-  lines.push(`Pour avis, ${law.signedBy}.`)
+  lines.push(`Pour avis, ${NOTICE_SIGNERS[law.signedBy]}.`)
   return lines
 }
 
-/** The documents to file with a change (law-missing.ts, R123-105, A123-45). */
-export function filingChecklist(change: Pick<StoredChange, 'kind' | 'details'>): string[] {
+/**
+ * The documents to file with a change (law-missing.ts, R123-105, A123-45).
+ * A seat moved to another department publishes its notice in the
+ * department of the new seat only: no text asks for one in the former
+ * (changeNoticeContents, formerSeatDepartment false).
+ */
+export function filingChecklist(change: Pick<StoredChange, 'kind' | 'details' | 'decidedOn'>): string[] {
   const d = change.details
   const docs = changeFilingDocuments({ kind: change.kind, repaymentReduction: d.kind === 'capital-reduction' && d.reason === 'repayment' }).documents
-  if (d.kind === 'seat' && d.otherGreffe) return [...docs, 'Annonce légale dans le département de l’ancien siège et dans celui du nouveau']
+  const notice = changeNoticeContents({ asOf: change.decidedOn })
+  if (d.kind === 'seat' && d.otherGreffe && notice.applicable && notice.seatDepartment) return [...docs, 'Annonce légale dans un support habilité du département du nouveau siège']
   return docs
 }
 
-/** Last day to file the change (R123-66, R123-105). */
-export function filingDeadlineOf(change: Pick<StoredChange, 'decidedOn'>): string {
-  return changeFilingDeadline({ decidedOn: change.decidedOn }).dueDate
+/**
+ * Last day to register and file the change (changeFilingDeadline of
+ * @kledg/law, C. com. R123-66, R123-105): one month, the month end when the
+ * day is missing, not postponed; null for a decision before the versions
+ * the law holds (R123-66 from 2023-01-01).
+ */
+export function filingDeadlineOf(change: Pick<StoredChange, 'decidedOn' | 'kind'>): string | null {
+  const law = changeFilingDeadline({ decidedOn: change.decidedOn, amendsStatutes: change.kind !== 'president' })
+  return law.applicable ? law.dueDate : null
 }
 
 /** The step a change has reached. */
@@ -256,17 +307,19 @@ export function stepOf(change: Pick<StoredChange, 'appliedOn' | 'noticePublished
 
 /**
  * Why the company data cannot follow the change yet, or null: not before
- * its effective day, and a reduction by repayment not before the twenty
- * days of opposition from the filing (L225-205, R225-152).
+ * its effective day, and a reduction by repayment not during the twenty
+ * days of opposition from the filing (L225-205, R225-152): the day after
+ * the last day of the delay at the earliest (capitalReductionOpposition).
  */
 export function applyBlocker(change: Pick<StoredChange, 'details' | 'effectiveOn' | 'filedOn' | 'appliedOn'>, today: string): string | null {
   if (change.appliedOn) return 'Les données de la société suivent déjà cette modification.'
   if (change.effectiveOn > today) return `La modification prend effet le ${formatIsoDateFr(change.effectiveOn)} : les données de la société la suivront à cette date.`
   const d = change.details
   if (d.kind === 'capital-reduction') {
-    const law = capitalReductionOpposition({ reason: d.reason, filedOn: change.filedOn })
-    if (law.applies && !law.earliestRealisation) return `Une réduction du capital non motivée par des pertes ne se réalise qu’après le délai d’opposition des créanciers de ${law.days} jours suivant le dépôt de la décision au greffe (C. com., art. L225-205 et R225-152) : notez d’abord la date du dépôt.`
-    if (law.earliestRealisation && today < law.earliestRealisation) return `Le délai d’opposition des créanciers court jusqu’au ${formatIsoDateFr(law.earliestRealisation)} : la réduction se réalise ensuite.`
+    // Whether the opposition is open does not depend on the day of the filing: before it, asked on the effective day
+    const law = inForce(capitalReductionOpposition({ reason: d.reason, filedOn: change.filedOn ?? change.effectiveOn, form: 'SAS' }), 'Opposition des créanciers à une réduction du capital (C. com., art. L225-205)')
+    if (law.applies && !change.filedOn) return `Une réduction du capital non motivée par des pertes ne se réalise qu’après le délai d’opposition des créanciers de ${law.days} jours suivant le dépôt de la décision au greffe (C. com., art. L225-205 et R225-152) : notez d’abord la date du dépôt.`
+    if (law.applies && today < law.earliestRealisation) return `Le délai d’opposition des créanciers court jusqu’au ${formatIsoDateFr(law.lastDay)} : la réduction se réalise à partir du ${formatIsoDateFr(law.earliestRealisation)}.`
   }
   return null
 }
@@ -323,7 +376,7 @@ export function subscriptionStates(subscriptions: readonly SubscriptionRow[], ca
       uncalledCents: unpaidAtStart - calledCents,
       calledUnpaidCents: calledCents - paidCents,
       unpaidCents: unpaidAtStart - paidCents,
-      deadline: cashSharesPayUp({ origin: s.origin, startsOn: s.startsOn }).deadline,
+      deadline: payUpOf({ origin: s.origin, subscribedOn: s.startsOn, startsOn: s.startsOn, nominalCents: s.nominalCents }).deadline,
       calls: own,
     }
   })
@@ -333,9 +386,9 @@ export function subscriptionStates(subscriptions: readonly SubscriptionRow[], ca
 export function incorporationPaidUpError(nominalCents: number, paidCents: number, startsOn: string): string | null {
   if (paidCents > nominalCents) return 'Le montant libéré dépasse le capital souscrit.'
   if (paidCents === nominalCents) return 'Le capital est entièrement libéré : il n’y a rien à suivre.'
-  const law = cashSharesPayUp({ origin: 'incorporation', startsOn })
-  if (paidCents * law.minimumDenominator < nominalCents * law.minimumNumerator) {
-    return `À la constitution, les actions de numéraire sont libérées d’au moins ${law.minimumNumerator}/${law.minimumDenominator} de leur valeur nominale lors de la souscription, soit ${eur(Math.ceil((nominalCents * law.minimumNumerator) / law.minimumDenominator))} (C. com., art. L225-3) : vérifiez les montants.`
+  const law = payUpOf({ origin: 'incorporation', subscribedOn: startsOn, startsOn, nominalCents })
+  if (paidCents < law.minimumCents) {
+    return `À la constitution, les actions de numéraire sont libérées d’au moins ${law.minimumNumerator}/${law.minimumDenominator} de leur valeur nominale lors de la souscription, soit ${eur(law.minimumCents)} (C. com., art. L225-3) : vérifiez les montants.`
   }
   return null
 }

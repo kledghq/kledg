@@ -59,6 +59,9 @@ import {
   vatReturnDue,
   vatReturnDueDate,
   periodClosingDeadline,
+  beneficialOwnerUpdateDeadline,
+  cashSharesPayUp,
+  changeFilingDeadline,
   type LawSource,
 } from '@kledg/law'
 
@@ -76,8 +79,6 @@ import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { loanContractThreshold } from '@/lib/loans/law-missing'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
-import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
-import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
@@ -1748,12 +1749,15 @@ function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ beneficial owners
 
-/** One deadline per change of the beneficial owners (lib/registers), at the day of beneficialOwnerUpdateDeadline; kept as written. */
+/** One deadline per change of the beneficial owners (lib/registers), at the day of beneficialOwnerUpdateDeadline of @kledg/law (CMF R561-55); kept as written, none before the versions it holds. */
 function beneficialOwnerDeadlines(input: DeadlineInput): Candidate[] {
-  return (input.beneficialOwnerChanges ?? []).map((c) => ({
+  return (input.beneficialOwnerChanges ?? []).flatMap((c) => {
+    const law = beneficialOwnerUpdateDeadline({ changedOn: c.effectiveOn })
+    return law.applicable ? [{ c, dueDate: law.dueDate }] : []
+  }).map(({ c, dueDate }) => ({
     key: c.effectiveOn,
     ruleId: 'beneficiaires-effectifs' as const,
-    legalDate: beneficialOwnerUpdateDeadline({ changedOn: c.effectiveOn }).dueDate,
+    legalDate: dueDate,
     label: `Déclaration modificative des bénéficiaires effectifs (changement du ${formatIsoDateFr(c.effectiveOn)})`,
     note: `Bénéficiaires effectifs depuis le ${formatIsoDateFr(c.effectiveOn)}\u00a0: ${c.owners}. Document d'information sur la page Registres légaux.`,
   }))
@@ -1827,12 +1831,15 @@ function addIsoMonthsStart(day: string, months: number): string {
 
 // ------------------------------------------------------------ changes of the company
 
-/** One deadline per change of the company (lib/company-changes): its filing on the guichet unique, kept as written. */
+/** One deadline per change of the company (lib/company-changes): its filing on the guichet unique (changeFilingDeadline of @kledg/law, C. com. R123-66, R123-105), kept as written. */
 function companyChangeDeadlines(input: DeadlineInput): Candidate[] {
-  return (input.companyChanges ?? []).map((c) => ({
+  return (input.companyChanges ?? []).flatMap((c) => {
+    const law = changeFilingDeadline({ decidedOn: c.decidedOn })
+    return law.applicable ? [{ c, dueDate: law.dueDate }] : []
+  }).map(({ c, dueDate }) => ({
     key: c.id,
     ruleId: 'modification-societe' as const,
-    legalDate: changeFilingDeadline({ decidedOn: c.decidedOn }).dueDate,
+    legalDate: dueDate,
     label: `Dépôt de la modification au guichet unique (${c.title.toLowerCase()}, décision du ${formatIsoDateFr(c.decidedOn)})`,
     note: 'Annonce légale à publier avant le dépôt ; décision, annonce et liste des pièces sur la page Modifications de la société.',
   }))
@@ -1842,10 +1849,15 @@ function companyChangeDeadlines(input: DeadlineInput): Candidate[] {
 function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
   return (input.unpaidCapital ?? [])
     .filter((c) => c.unpaidCents > 0)
-    .map((c) => ({
+    .flatMap((c) => {
+      // The five years of cashSharesPayUp of @kledg/law (C. com. L225-3, L225-144 by L227-1); the nominal does not move the day
+      const law = cashSharesPayUp({ origin: c.origin, form: 'SAS', subscribedOn: c.startsOn, startsOn: c.startsOn, nominalCents: c.unpaidCents })
+      return law.applicable ? [{ c, deadline: law.deadline }] : []
+    })
+    .map(({ c, deadline }) => ({
       key: c.id,
       ruleId: 'liberation-capital' as const,
-      legalDate: cashSharesPayUp({ origin: c.origin, startsOn: c.startsOn }).deadline,
+      legalDate: deadline,
       label: `Libération du capital ${c.origin === 'incorporation' ? 'souscrit à la constitution' : `de l'augmentation du ${formatIsoDateFr(c.startsOn)}`}`,
       note: `${formatCentsFr(c.unpaidCents)} restent à libérer, sur appel du président. Page Modifications de la société.`,
     }))
