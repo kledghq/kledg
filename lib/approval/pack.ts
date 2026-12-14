@@ -650,6 +650,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (plan.errors.length > 0 && resultCents !== 0) missingDecision.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (resultCents === 0) missingDecision.push("Résultat de l'exercice : aucun résultat dans les écritures validées (comptes 6, 7, 120 et 129 soldés)")
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
+  // CGI art. 223 quater: the associés approve the expenses of art. 39, 4; unanswered (no worksheet to read them from), said
+  if (regime && subjectToCorporateTax && details.nonDeductibleExpensesCents == null && !details.approvedOn) {
+    warnings.push('Dépenses non déductibles de l’article 39, 4 du CGI non renseignées\u00a0: indiquez leur montant (0 s’il n’y en a pas), la décision les approuve (CGI art. 223 quater).')
+  }
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
   // Asked when the company's distributions may be eligible (dividendAbatementEligibility of @kledg/law, CGI art. 158, 3, 2°

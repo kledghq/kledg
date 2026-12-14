@@ -381,10 +381,14 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const year = Number(input.fiscalYear.endDate.slice(0, 4))
   const abolished = cvaeYearStatus(year) === 'abolished'
   const cvae = abolished ? [] : [
-    manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative.'),
+    // The value added computed above, as a hint: only the company knows whether it has an exemption of CFE to take off
+    manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative. Sans exonération, c’est la valeur ajoutée calculée.', eurosAmount(Math.max(law.valueAdded, 0))),
     manual(codes.mono, 'Mono-établissement au sens de la CVAE (case à cocher)', 'Conditions de la notice 1330-CVAE-SD.'),
     { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(cvaeTurnoverFullYear(year, t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
-    manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
+    // No employee answered: no salarié to spread among the establishments (notice 1330-CVAE-SD)
+    input.employees?.value === 0
+      ? cell(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', count(0), 'answer', { note: 'Aucun salarié, d’après l’effectif répondu.' })
+      : manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
     manual(codes.groupTurnover, "Chiffre d'affaires du groupe économique (entreprises répondant aux conditions de détention fixées à l'article 223 A du CGI)", "Somme des chiffres d'affaires des sociétés du groupe économique."),
     cell(codes.periodStart, 'Période de référence : début', text(frDay(input.fiscalYear.startDate)), 'record', { note: "L'exercice de douze mois clos au cours de l'année d'imposition (notice 2033-NOT-SD)." }),
     cell(codes.periodEnd, 'Période de référence : fin', text(frDay(input.fiscalYear.endDate)), 'record'),

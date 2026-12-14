@@ -9,7 +9,10 @@
  * for natural persons: birth data and addresses stay on their record.
  */
 
-import { accountNumber, incomeStatementPlacement, resultAllocationAccounts, resultPendingAllocation } from '@kledg/law'
+import { accountNumber, incomeStatementPlacement, priorDividendsRecall, resultAllocationAccounts, resultPendingAllocation } from '@kledg/law'
+import { sumptuaryExpensesOf } from '@/lib/corporate-tax/load-corporate-tax.service'
+import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
+import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { ValidationError } from '@/lib/accounting/errors'
 import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
@@ -189,6 +192,8 @@ export function parseStoredDetails(json: unknown): ApprovalDetails {
 export interface ApprovalView {
   context: ApprovalContext
   details: ApprovalDetails
+  /** Answers Kledg filled from the books because none was saved: the user checks them and saves. */
+  prefilled?: { priorDividends: boolean; nonDeductibleExpenses: boolean }
   saved: { updatedAt: string } | null
   pack: ApprovalPack
   /** Persons of the company, to pick the officers from (names only). */
@@ -232,6 +237,52 @@ async function annexeDocumentOf(companyId: string, fiscalYearId: string, pack: A
   }
 }
 
+/**
+ * Answers of the approval the books give when the user saved none:
+ * - the dividends of the three previous exercices (CGI art. 243 bis,
+ *   `priorDividendsRecall` reads how many): the distributions recorded in
+ *   Kledg for each of them (lib/dividends), the part eligible to the 40 %
+ *   allowance being the gross paid to natural persons domiciled in France
+ *   (CGI art. 158, 3, 2°). Only when Kledg holds every one of those
+ *   exercices, or the company was founded within them, and the company has
+ *   a single category of shares;
+ * - the expenses of CGI art. 39, 4 the associés approve (art. 223 quater):
+ *   the amount of the impôt sur les sociétés worksheet of the year (vehicle
+ *   depreciation above the cap, sumptuary lines typed there).
+ */
+async function prefillFromBooks(companyId: string, context: ApprovalContext, details: ApprovalDetails, now?: Date): Promise<{ details: ApprovalDetails; prefilled: NonNullable<ApprovalView['prefilled']> }> {
+  const prefilled = { priorDividends: false, nonDeductibleExpenses: false }
+  const next = { ...details }
+  const subjectToCorporateTax = context.company.corporateTaxRegime !== null
+  if (next.nonDeductibleExpensesCents == null && subjectToCorporateTax) {
+    const amount = await sumptuaryExpensesOf(companyId, context.fiscalYear.id, now)
+    if (amount !== null) {
+      next.nonDeductibleExpensesCents = amount
+      prefilled.nonDeductibleExpenses = true
+    }
+  }
+  const recall = priorDividendsRecall({ asOf: context.fiscalYear.endDate, distributedCents: 0, eligibleCents: 0 })
+  if (next.priorDividends == null && recall.applicable && next.shareCategories.length <= 1) {
+    const years = Array.from({ length: recall.exercices }, (_, i) => context.fiscalYear.year - 1 - i)
+    const held = await prisma.fiscalYear.findMany({ where: { companyId, year: { in: years } }, select: { id: true, year: true, startDate: true } })
+    const earliest = held.reduce<Date | null>((min, y) => (min === null || y.startDate < min ? y.startDate : min), null)
+    const founded = context.company.foundedOn ?? null
+    const complete = held.length === years.length || (held.length > 0 && founded !== null && earliest !== null && day(earliest) <= founded)
+    if (complete) {
+      const distributions = await prisma.dividendDistribution.findMany({ where: { companyId, fiscalYearId: { in: held.map((y) => y.id) } }, select: { fiscalYearId: true, beneficiaries: true }, take: 50 })
+      const yearOf = new Map(held.map((y) => [y.id, y.year]))
+      next.priorDividends = years.map((year) => {
+        const ofYear = distributions.filter((d) => yearOf.get(d.fiscalYearId) === year).flatMap((d) => parseBeneficiaries(d.beneficiaries))
+        const amountCents = ofYear.reduce((s, b) => s + b.grossCents, 0)
+        const eligibleCents = ofYear.filter((b) => eligibleToDividendAllowance(b)).reduce((s, b) => s + b.grossCents, 0)
+        return { year, amountCents, eligibleCents: amountCents > 0 ? eligibleCents : null, byCategory: [] }
+      })
+      prefilled.priorDividends = true
+    }
+  }
+  return { details: next, prefilled }
+}
+
 export async function getApproval(companyId: string, fiscalYearId: string, now?: Date, options: ApprovalOptions = {}): Promise<ApprovalView> {
   const context = await loadApprovalContext(companyId, fiscalYearId, now)
   const [row, persons] = await Promise.all([
@@ -246,7 +297,7 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
       select: { id: true, firstName: true, name: true, usualName: true },
     }),
   ])
-  const details = parseStoredDetails(row?.details)
+  const { details, prefilled } = await prefillFromBooks(companyId, context, parseStoredDetails(row?.details), now)
   const pack = buildApprovalPack(context, details)
   if (options.annexe !== false && pack.regime) {
     const annexe = await annexeDocumentOf(companyId, context.fiscalYear.id, pack, details, options.access ?? null)
@@ -279,6 +330,7 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
   return {
     context: plainContext,
     details,
+    prefilled,
     saved: row ? { updatedAt: row.updatedAt.toISOString() } : null,
     pack,
     persons: persons.map((p) => ({ id: p.id, name: `${p.firstName} ${p.usualName || p.name}`.trim() })),

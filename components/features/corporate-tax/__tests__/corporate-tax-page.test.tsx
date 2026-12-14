@@ -63,10 +63,12 @@ const VIEW = {
   parentSubsidiary: [],
   checks: [
     { id: 'drafts', severity: 'blocking', title: '1 écriture en brouillon sur l’exercice', detail: 'Validez-la.', link: { label: 'Voir les brouillons', page: 'entries?statut=brouillon' }, items: ['BR-3'] },
-    { id: 'reduced-rate', severity: 'warning', title: 'Conditions du taux réduit à confirmer', detail: 'Répondez.', items: ['Le capital est-il entièrement libéré ?'] },
+    { id: 'reduced-rate', severity: 'warning', title: 'Conditions du taux réduit à confirmer', detail: 'Répondez.', items: ['Le capital est-il entièrement libéré ?'] },
   ],
   reliable: false,
-  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 3_750_000, acomptesBookedCents: 0, form: null },
+  sumptuaryCents: 0,
+  refundClaims: [],
+  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 3_750_000, acomptesBookedCents: 0, paidFrom: 'recorded', form: null },
   acomptes: {
     referenceTaxCents: 3_750_000,
     exempt: false,
@@ -167,7 +169,7 @@ describe('corporate tax page', () => {
   it('saves the inputs of the limit on partners’ interest and shows the add-back', async () => {
     view = {
       ...VIEW,
-      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, rateBp: null, result: null, adjustments: [] },
+      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: null, result: null, adjustments: [] },
     }
     renderAs('accountant')
     expect(await screen.findByText('Intérêts des comptes courants d’associés')).toBeInTheDocument()
@@ -182,7 +184,7 @@ describe('corporate tax page', () => {
   })
 
   it('refuses a limit rate that is not a percentage', async () => {
-    view = { ...VIEW, partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, rateBp: null, result: null, adjustments: [] } }
+    view = { ...VIEW, partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: null, result: null, adjustments: [] } }
     renderAs('accountant')
     await userEvent.type(await screen.findByLabelText(/Taux limite de l’exercice/), 'abc')
     const card = screen.getByText('Intérêts des comptes courants d’associés').closest('[data-slot="card"]') as HTMLElement
@@ -194,7 +196,7 @@ describe('corporate tax page', () => {
   it('shows the depreciation above the cap, the 2039-SD figures, the credits and the rental contribution', async () => {
     view = {
       ...VIEW,
-      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: 10_000_000, rateBp: 477, result: { interestAtLimitRateCents: 477_000, deductibleCents: 477_000, nonDeductibleCents: 123_000, capitalAssumedPaidUp: true }, adjustments: [] },
+      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: 10_000_000, averageFrom: 'typed', rateBp: 477, result: { interestAtLimitRateCents: 477_000, deductibleCents: 477_000, nonDeductibleCents: 123_000, capitalAssumedPaidUp: true }, adjustments: [] },
       vehicles: { count: 1, depreciation: { rows: [{ registration: 'AB-123-CD', label: 'Berline', priceCents: 4_000_000, capCents: 1_830_000, depreciationCents: 800_000, nonDeductibleCents: 434_000 }], nonDeductibleCents: 434_000, adjustments: [], leased: [], notComputed: [] } },
       carryBackForm: {
         lines: [

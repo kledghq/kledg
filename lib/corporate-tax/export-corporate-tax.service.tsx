@@ -19,6 +19,7 @@ import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatBp } from '@/lib/utils/law-format'
 import { centsToFecAmount } from '@/lib/utils/money'
 import { acompteFormRates } from './acomptes'
+import { releveRows } from './releve-rows'
 import { buildCorporateTax, CorporateTaxQuerySchema, type CorporateTaxView } from './load-corporate-tax.service'
 import { corporateTaxRates, socialContributionRateBp } from './rules'
 
@@ -65,7 +66,7 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     )
   }
   if (view.balance) {
-    rows.push([], ['Relevé de solde (2572-SD)', 'Échéance', view.balance.deadline?.date ?? '', 'Acomptes versés', amount(view.balance.paidCents), 'Solde', amount(view.balance.balanceCents)])
+    rows.push([], ['Relevé de solde (2572-SD)', 'Échéance', view.balance.deadline?.date ?? '', view.balance.paidFrom === 'books' ? 'Acomptes versés (compte 444)' : 'Acomptes versés', amount(view.balance.paidCents), 'Solde', amount(view.balance.balanceCents)])
   }
   if (view.balance?.form) {
     rows.push([], [`Lignes du relevé 2572-SD (formulaire ${view.balance.form.millesime})`, 'Libellé', 'Montant (€)'])
@@ -73,13 +74,22 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
   }
   if (view.acomptes) {
     rows.push([], [`Acomptes de l’exercice ${view.acomptes.exercice.year} (2571-SD)`, 'Échéance', 'Montant', 'Explication'])
-    for (const item of view.acomptes.items) rows.push([`Acompte n° ${item.number}`, item.date, amount(item.amountCents), item.note])
+    for (const item of view.acomptes.items) {
+      rows.push([`Acompte n° ${item.number}`, item.date, amount(item.amountCents), item.note])
+      // The relevé 2571-SD of this acompte, line by line
+      for (const line of item.releve ? releveRows(item.releve) : []) rows.push([`  ${line.code}`, line.label, amount(line.cents)])
+    }
     const form = view.acomptes.form
     // The rates of the relevé of the first due day (`isInstalment2571`)
     const formRates = acompteFormRates(view.acomptes.items[0]?.legalDate ?? fy?.endDate ?? view.acomptes.exercice.startDate)
     rows.push([`Ligne A01 (${percentFr(formRates.a01Percent)})`, amount(form.normalBaseCents), amount(form.a01Cents)], [`Ligne A02 (${percentFr(formRates.a02Percent)})`, amount(form.reducedBaseCents), amount(form.a02Cents)], ['Ligne A04', '', amount(form.a04Cents)])
     if (!view.acomptes.socialContribution.exempt) rows.push([`Ligne B03, contribution sociale (${percentFr(formRates.b03Percent)} par échéance)`, amount(view.acomptes.socialContribution.baseCents), amount(view.acomptes.socialContribution.instalmentCents)])
   }
+  if (view.refundClaims.length > 0) {
+    rows.push([], ['Demande de remboursement de créances (2573-SD)', 'Exercice clos le', 'Créance', 'Remboursable aujourd’hui', 'Explication'])
+    for (const claim of view.refundClaims) rows.push([claim.label, claim.closing, amount(claim.claimCents), amount(claim.refundableCents), claim.note])
+  }
+  if (view.sumptuaryCents > 0) rows.push([], ['Dépenses de l’article 39, 4 soumises à l’approbation des associés (CGI, art. 223 quater)', amount(view.sumptuaryCents)])
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])
   for (const check of view.checks) {
     rows.push([check.title, SEVERITY[check.severity], check.detail])

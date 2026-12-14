@@ -47,7 +47,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxAccounts, corporateTaxInstalmentReference, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
+import { corporateTaxAccounts, corporateTaxInstalmentReference, currentAccountAccounts, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
 import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
@@ -68,7 +68,8 @@ import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks
 import { computeCorporateTax, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
 import { carryBackForm2039, FORM_TITLES, notFromTheBooks, sourcesFor, type CarryBackForm } from './forms'
-import { partnerInterest, type PartnerInterest } from './partner-interest'
+import { averageSumsLeftCents, partnerInterest, type PartnerInterest } from './partner-interest'
+import { refundClaims, type RefundClaim } from './form-2573'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
@@ -110,6 +111,8 @@ const MAX_SHAREHOLDERS = 200
 const DRAFT_NUMBERS_SHOWN = 10
 const MAX_GOODWILL_ASSETS = 200
 const MAX_PROVISIONS = 500
+/** Lines of the partners' current accounts read for their average balance (a SASU books a few a month). */
+const MAX_CURRENT_ACCOUNT_LINES = 5_000
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
 export const chargeReference = (year: number) => `IS-${year}`
 /** "IS-AC-2027-1": the reference of an acompte payment draft, by the year of the exercice paying it. */
@@ -200,8 +203,16 @@ export interface CorporateTaxView {
   article39Waivers: ManualResult['article39Waivers']
   /** Vehicles of the register: how many, and the depreciation above the cap of CGI art. 39, 4. */
   vehicles: { count: number; depreciation: VehicleDepreciationResult } | null
-  /** Interest of the partners' current accounts (6615) and its limit (CGI art. 39, 1, 3°); the inputs are typed. */
+  /** Interest of the partners' current accounts (6615) and its limit (CGI art. 39, 1, 3°); the average sums left come from 455 unless typed, the rate is typed. */
   partnerInterest: PartnerInterest | null
+  /**
+   * The global amount of the expenses of CGI art. 39, 4 of the exercice the
+   * associés approve with the accounts (art. 223 quater): the vehicle
+   * depreciation above the cap and the sumptuary lines typed.
+   */
+  sumptuaryCents: number
+  /** What the company may ask back on the 2573-SD: the excess of the acomptes, the carry-back claim. */
+  refundClaims: RefundClaim[]
   checks: CorporateTaxCheck[]
   reliable: boolean
   /** Relevé de solde (2572-SD) of this year. */
@@ -209,6 +220,8 @@ export interface CorporateTaxView {
     deadline: { date: string; legalDate: string; id: string } | null
     acomptesPaid: AcomptePaid[]
     paidCents: number
+    /** recorded: the acomptes typed on the worksheet; books: none typed, the payments the books show on 444. */
+    paidFrom: 'recorded' | 'books'
     /** Positive: to pay with the relevé de solde; negative: an excess to claim back. */
     balanceCents: number
     /** Debits of 444 during the year (payments booked). */
@@ -495,6 +508,25 @@ async function depreciatedVehiclesOf(companyId: string, fy: Fy, vehicles: readon
   }))
 }
 
+/**
+ * The average sums the partners left with the company over the exercice:
+ * the credit balance of their current accounts (455, `currentAccountAccounts`
+ * of @kledg/law, PCG art. 1214-45) day by day from the validated entries,
+ * opening included, closing entry left out (`averageSumsLeftCents`).
+ */
+async function averagePartnerSumsOf(companyId: string, fy: Fy): Promise<number> {
+  const lines = await prisma.entryLine.findMany({
+    where: {
+      account: { companyId, fiscalYearId: fy.id, code: { startsWith: currentAccountAccounts().partners.number } },
+      accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', journal: { code: { not: 'CL' } } },
+    },
+    take: MAX_CURRENT_ACCOUNT_LINES,
+    select: { debit: true, credit: true, accountingEntry: { select: { date: true } } },
+  })
+  const movements = lines.map((l) => ({ date: day(l.accountingEntry.date), netCreditCents: cents(l.credit) - cents(l.debit) }))
+  return averageSumsLeftCents({ startDate: fy.startDate, endDate: fy.endDate, openingCents: 0, movements })
+}
+
 async function groupDividends(companyId: string, fiscalYearId: string, access: GroupAccess): Promise<{ dividends: SubsidiaryDividend[]; unreachable: number }> {
   const perimeter = await resolveGroup(companyId, access)
   if (perimeter.subsidiaries.length === 0) return { dividends: [], unreachable: perimeter.unreachable.length }
@@ -534,6 +566,8 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
     article39Waivers: null,
     vehicles: null,
     partnerInterest: null,
+    sumptuaryCents: 0,
+    refundClaims: [],
     checks: [],
     reliable: false,
     balance: null,
@@ -608,7 +642,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     ? { year: nextFy.year, startDate: nextFy.startDate, endDate: nextFy.endDate, exists: true, id: nextFy.id }
     : { year: Number(addMonthsEom(fy.endDate, 12).slice(0, 4)), startDate: addIsoDays(fy.endDate, 1), endDate: addMonthsEom(fy.endDate, 12), exists: false, id: null }
 
-  const [accounts, shareholders, draftCount, drafts, unreconciled, booked444, charge, group, goodwill, provisions, registered] = await Promise.all([
+  const [accounts, shareholders, draftCount, drafts, unreconciled, booked444, opening444, charge, group, goodwill, provisions, registered] = await Promise.all([
     loadStatementAccounts(companyId, { id: fy.id, startDate: utc(fy.startDate), endDate: utc(fy.endDate) }),
     prisma.shareholder.findMany({ where: { companyId }, select: { type: true, sharePercentage: true }, take: MAX_SHAREHOLDERS }),
     // NOT on a nullable column would leave out the drafts without a reference.
@@ -630,6 +664,14 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
         accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', OR: [{ reference: null }, { reference: { not: chargeRef } }], journal: { code: { notIn: ['AN', 'CL'] } } },
       },
       _sum: { debit: true },
+    }),
+    // The opening of 444: a credit is the balance of the year before, paid with its relevé de solde during this year
+    prisma.entryLine.aggregate({
+      where: {
+        account: { companyId, fiscalYearId: fy.id, code: { startsWith: '444' } },
+        accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', journal: { code: 'AN' } },
+      },
+      _sum: { debit: true, credit: true },
     }),
     draftState(companyId, chargeRef),
     options.access ? groupDividends(companyId, fy.id, options.access) : Promise.resolve({ dividends: [] as SubsidiaryDividend[], unreachable: 0 }),
@@ -716,23 +758,29 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
   const interestBookedCents = Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0)
+  const typedLoans = row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage)
+  const booksLoans = typedLoans === null && interestBookedCents > 0 ? await averagePartnerSumsOf(companyId, fy) : null
   const interest = partnerInterest({
     closing: fy.endDate,
     duration,
     interestPaidCents: interestBookedCents,
-    averageLoansCents: row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage),
+    averageLoansCents: typedLoans ?? booksLoans,
+    averageFrom: typedLoans !== null ? 'typed' : 'books',
     rateBp: row?.partnerRateBp ?? null,
     capitalPaidUp,
   })
   // The exercice before, as filed: the profit a deficit can be carried back to, and the reference of the first acompte.
   const previousFy = context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === fy.startDate) ?? null
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
+  const adjustments = [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...interest.adjustments, ...parent.adjustments, ...manual.adjustments]
+  // The global amount of the expenses of CGI art. 39, 4 submitted to the associés (art. 223 quater)
+  const sumptuaryCents = adjustments.filter((a) => a.sumptuary).reduce((s, a) => s + a.amountCents, 0)
   const computation = computeCorporateTax({
     regime,
     closingDate: fy.endDate,
     duration,
     accountingResultCents: sig.resultatExerciceCents,
-    adjustments: [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...interest.adjustments, ...parent.adjustments, ...manual.adjustments],
+    adjustments,
     credits: manual.credits,
     deficitsOpeningCents,
     turnoverCents: sig.chiffreAffairesCents,
@@ -817,8 +865,13 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const acompteDrafts = await Promise.all(dues.map((due) => draftState(companyId, acompteReference(next.year, due.number))))
 
   const acomptesPaid = parseList(AcomptePaidSchema, row?.acomptesPaid)
-  const paidCents = acomptesPaid.reduce((s, p) => s + p.amountCents, 0)
-  const acomptesBookedCents = cents(booked444._sum.debit)
+  // The acomptes the books show: the debits of 444 of the year, less the balance of the year before paid during it (the
+  // credit opening of 444) and the carry-back claim booked to 444 (debit 444, credit 699, PCG art. 1214-44)
+  const carryBackBookedCents = Math.max(-sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().carryBack.number)), 0)
+  const openingCreditCents = Math.max(cents(opening444._sum.credit) - cents(opening444._sum.debit), 0)
+  const acomptesBookedCents = Math.max(cents(booked444._sum.debit) - openingCreditCents - carryBackBookedCents, 0)
+  const paidFrom: 'recorded' | 'books' = acomptesPaid.length > 0 ? 'recorded' : 'books'
+  const paidCents = paidFrom === 'recorded' ? acomptesPaid.reduce((s, p) => s + p.amountCents, 0) : acomptesBookedCents
 
   const dividends761 = -sumWhere(accounts, (code) => code.startsWith('761'))
   const qualifyingCents = parent.qualifying.reduce((s, q) => s + q.dividendsCents, 0)
@@ -852,7 +905,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     },
     scs: context.company.legalType === 'SCS',
     acomptesCoverTax: today <= fy.endDate && mayStopAcomptes(paidCents, computation.corporateTaxCents, today),
-    carryBack: computation.carryBack ? { ...computation.carryBack, bookedCents: Math.max(-sumWhere(accounts, (code) => code.startsWith('699')), 0), deficitCents: Math.max(-computation.resultBeforeDeficitsCents, 0) } : null,
+    carryBack: computation.carryBack ? { ...computation.carryBack, bookedCents: carryBackBookedCents, deficitCents: Math.max(-computation.resultBeforeDeficitsCents, 0) } : null,
     creditsLostCents: computation.creditsLostCents,
     patronage: manual.patronage,
     vehicles: {
@@ -882,6 +935,16 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
   if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)
   const balanceCents = (form2572.toPayEuros - form2572.excessEuros) * 100
+  // The claims of the 2573-SD: the excess of the acomptes (CGI art. 1668, 2), the carry-back claim (art. 220 quinquies)
+  const filedOn = filing?.filedOn ?? [solde?.legalDate ?? addMonthsEom(fy.endDate, 4), liasse?.legalDate ?? liasseLegalDate(fy.endDate)].sort()[1]
+  const claims = refundClaims({
+    closing: fy.endDate,
+    taxDueCents: form2572.taxAfterCreditsEuros * 100,
+    instalmentsPaidCents: paidCents,
+    filedOn,
+    carryBackClaimCents: computation.carryBack?.receivableCents ?? 0,
+    asOf: today,
+  })
 
   const view: CorporateTaxView = {
     today,
@@ -906,12 +969,15 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     article39Waivers: manual.article39Waivers,
     vehicles: { count: registered.length, depreciation: vehicleDepreciation },
     partnerInterest: interest,
+    sumptuaryCents,
+    refundClaims: claims,
     checks,
     reliable: isReliable(checks),
     balance: {
       deadline: solde ? { date: solde.date, legalDate: solde.legalDate, id: solde.id } : null,
       acomptesPaid,
       paidCents,
+      paidFrom,
       balanceCents,
       acomptesBookedCents,
       form: form2572,
@@ -948,4 +1014,20 @@ export async function estimateCorporateTax(companyId: string, fiscalYearId: stri
   const { view } = built
   if (view.status !== 'ready' || !view.computation) return null
   return { totalCents: Math.max(view.computation.totalCents, 0), reducedRate: view.computation.reducedRate.applied }
+}
+
+/**
+ * The global amount of the expenses of CGI art. 39, 4 of a fiscal year, as
+ * its worksheet computes it (`sumptuaryCents`), for the approval of the
+ * accounts (art. 223 quater). Null when the company is not subject to IS
+ * or the worksheet cannot be computed.
+ */
+export async function sumptuaryExpensesOf(companyId: string, fiscalYearId: string, now?: Date): Promise<number | null> {
+  try {
+    const { view } = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
+    return view.status === 'ready' ? view.sumptuaryCents : null
+  } catch (error) {
+    if (error instanceof LawNotHeldError) return null
+    throw error
+  }
 }

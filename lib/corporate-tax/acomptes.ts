@@ -52,13 +52,20 @@
  *   judged at each due date (§ 360 and 370);
  * - an exercice pays as many acomptes as it holds quarterly dates (the
  *   dates come from the deadline calendar, lib/deadlines/engine.ts).
+ * - each acompte gets its own relevé (`releve` of a scheduled acompte):
+ *   the lines A01 to A06 on the bases of its reference (the exercice before
+ *   for a first acompte computed on it), A05 the regularisation on the
+ *   second, A17 and A18 the credits set off, B03 to B05 the versement of
+ *   the contribution sociale on the same reference as the IS line (the
+ *   first on the exercice before, regularised on the second by B04), B01
+ *   on the last acompte, and the total to pay (A18 + B05 + B01, page 1 of
+ *   the 2571-SD), all from `isInstalment2571`.
  * Not covered: the estimate of the IS of the exercice in progress (it is
- * the company's), the adjustments of the first acompte typed on lines A05
- * and B04 (Kledg regularises on the second acompte instead), patent income
- * (A03), the exceptional contributions (B07 to B11) and the SIIC lines (C).
- * __tests__/acomptes-law.test.ts compares these rules with @kledg/law
- * (corporateTaxInstalment, isInstalment2571, socialContributionInstalments,
- * lastInstalmentMinimum, instalmentExemption).
+ * the company's), patent income (A03), the exceptional contributions (B07
+ * to B11) and the SIIC lines (C).
+ * __tests__/law-rules.test.ts and __tests__/compute.test.ts check these
+ * rules against @kledg/law (corporateTaxInstalment, isInstalment2571,
+ * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
 import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
@@ -141,18 +148,85 @@ export function acompteFormLines(reference: FiledReference, asOf: string): Acomp
   return { normalBaseCents: bases.normalBaseCents, reducedBaseCents: bases.reducedBaseCents, a01Cents: form.lineA01 * 100, a02Cents: form.lineA02 * 100, a04Cents: form.lineA04 * 100 }
 }
 
-/** The relevé 2571-SD of one acompte: the bases of its reference, line A05 (the regularisation of the first acompte, an excess of it taken off the next ones) and the credits set off on it (A07 to A16). */
+/**
+ * The relevé 2571-SD of one acompte: the reference its bases rest on (null
+ * when no IS acompte is due on it: dispensed or unknown), line A05 (the
+ * regularisation of the first acompte, an excess of it taken off the next
+ * ones), the base of the contribution sociale (B03) and its regularisation
+ * (B04), the rents of line B01 (last acompte only).
+ */
 interface AcompteReleve {
-  reference: FiledReference
+  reference: FiledReference | null
   asOf: string
   adjustmentCents: number
+  socialBaseCents?: number
+  socialAdjustmentCents?: number
+  rentalIncomeCents?: number
+}
+
+/** The lines of the relevé 2571-SD of one acompte, in cents (each a whole euro), from `isInstalment2571`. */
+export interface AcompteReleveLines {
+  millesime: number
+  normalBaseCents: number
+  reducedBaseCents: number
+  a01Cents: number
+  a02Cents: number
+  a04Cents: number
+  /** A05: the regularisation of the first acompte, signed. */
+  a05Cents: number
+  /** A06: A04 + A05, not below zero. */
+  a06Cents: number
+  /** A17: credits set off (A07 to A16). */
+  a17Cents: number
+  /** A18: A06 - A17, not below zero. */
+  a18Cents: number
+  /** B01: contribution sur les revenus locatifs payable (nothing at 100 € or less). */
+  b01Cents: number
+  /** B03: versement of the contribution sociale; B04 its regularisation; B05 what is due. */
+  b03Cents: number
+  b04Cents: number
+  b05Cents: number
+  /** Total to pay with the relevé: A18 + B05 + B01. */
+  totalCents: number
+}
+
+/** The relevé of an acompte line by line (`isInstalment2571`), the credits `creditsCents` set off. */
+function releveLines(releve: AcompteReleve, creditsCents: number[] = []): AcompteReleveLines {
+  const bases = releve.reference ? referenceBases(releve.reference, releve.asOf) : { normalBaseCents: 0, reducedBaseCents: 0 }
+  const adjustment = releve.reference ? releve.adjustmentCents : 0
+  const form = releve2571(releve.asOf, {
+    normalRateProfitCents: bases.normalBaseCents,
+    reducedRateProfitCents: bases.reducedBaseCents,
+    firstInstalmentAdjustmentCents: adjustment,
+    creditsCents: releve.reference ? creditsCents : [],
+    socialContributionReferenceTaxCents: roundToEuro(Math.max(releve.socialBaseCents ?? 0, 0), releve.asOf),
+    socialContributionAdjustmentCents: releve.socialAdjustmentCents ?? 0,
+    rentalIncomeCents: roundToEuro(Math.max(releve.rentalIncomeCents ?? 0, 0), releve.asOf),
+  })
+  const b04Cents = (form.lineB05 - form.lineB03) * 100
+  return {
+    millesime: form.millesime,
+    normalBaseCents: bases.normalBaseCents,
+    reducedBaseCents: bases.reducedBaseCents,
+    a01Cents: form.lineA01 * 100,
+    a02Cents: form.lineA02 * 100,
+    a04Cents: form.lineA04 * 100,
+    a05Cents: adjustment === 0 ? 0 : Math.sign(adjustment) * roundToEuro(Math.abs(adjustment), releve.asOf),
+    a06Cents: form.lineA06 * 100,
+    a17Cents: form.lineA17 * 100,
+    a18Cents: form.lineA18 * 100,
+    b01Cents: form.rentalContributionPayable * 100,
+    b03Cents: form.lineB03 * 100,
+    b04Cents,
+    b05Cents: form.lineB05 * 100,
+    totalCents: (form.lineA18 + form.lineB05 + form.rentalContributionPayable) * 100,
+  }
 }
 
 /** Lines A06 (acompte due, A04 ± A05, not below zero) and A18 (to pay, A06 - A17, not below zero) of a relevé, in cents (`isInstalment2571`). */
 function releveDue(releve: AcompteReleve, creditsCents: number[] = []): { a06Cents: number; a18Cents: number } {
-  const bases = referenceBases(releve.reference, releve.asOf)
-  const form = releve2571(releve.asOf, { normalRateProfitCents: bases.normalBaseCents, reducedRateProfitCents: bases.reducedBaseCents, firstInstalmentAdjustmentCents: releve.adjustmentCents, creditsCents })
-  return { a06Cents: form.lineA06 * 100, a18Cents: form.lineA18 * 100 }
+  const lines = releveLines({ ...releve, socialBaseCents: 0, socialAdjustmentCents: 0, rentalIncomeCents: 0 }, creditsCents)
+  return { a06Cents: lines.a06Cents, a18Cents: lines.a18Cents }
 }
 
 /** The rates the notice of the relevé 2571-SD of the year of `asOf` gives for its lines (the latest millésime held for a later year), from `isInstalment2571Rates`. */
@@ -245,6 +319,8 @@ export interface ScheduledAcompte extends AcompteDue {
   reference: 'current' | 'previous' | 'none'
   exempt: boolean
   note: string
+  /** The relevé 2571-SD of this acompte line by line; null when its amount is not known. */
+  releve: AcompteReleveLines | null
 }
 
 export interface AcompteSchedule {
@@ -315,12 +391,12 @@ export function instalmentCreditLines(asOf: string): Array<{ credit: InstalmentC
  * acompte whose amount is not known absorbs nothing. Which credit goes on
  * which acompte, within its amount, is Kledg's order.
  */
-function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>>, releves: ReadonlyArray<AcompteReleve | null>, credits: readonly AcompteCredit[], asOf: string): { items: ScheduledAcompte[]; leftCents: number } {
+function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents' | 'releve'>>, releves: ReadonlyArray<AcompteReleve | null>, credits: readonly AcompteCredit[], asOf: string): { items: ScheduledAcompte[]; leftCents: number } {
   const left = credits.map((credit) => ({ line: credit.line, cents: roundTaxToEuro(Math.max(credit.cents, 0), asOf) })).filter((credit) => credit.cents > 0)
   // The lines the notice allows on the first acompte only (A16, the excess of the exercice before)
   const firstOnly = new Set(instalmentCreditLines(asOf).filter((l) => l.firstInstalmentOnly).map((l) => l.line))
   const out = items.map((item, index) => {
-    if (item.amountCents === null) return { ...item, credits: [], creditsCents: 0, payableCents: null }
+    if (item.amountCents === null) return { ...item, credits: [], creditsCents: 0, payableCents: null, releve: null }
     let room = item.amountCents
     const used: AcompteCredit[] = []
     // A line for the first acompte only is set off there before the other lines.
@@ -335,8 +411,9 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
     }
     const creditsCents = used.reduce((s, credit) => s + credit.cents, 0)
     const releve = releves[index]
-    const payableCents = releve ? releveDue(releve, used.map((credit) => credit.cents)).a18Cents : item.amountCents - creditsCents
-    return { ...item, credits: used, creditsCents, payableCents }
+    const lines = releve ? releveLines(releve, used.map((credit) => credit.cents)) : null
+    const payableCents = lines?.a18Cents ?? item.amountCents - creditsCents
+    return { ...item, credits: used, creditsCents, payableCents, releve: lines }
   })
   return { items: out, leftCents: left.reduce((s, credit) => s + credit.cents, 0) }
 }
@@ -351,37 +428,50 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
   // The amount of the 2571-SD: A01 + A02, each rounded to the euro.
   const quarter = exempt ? 0 : form.a04Cents
   const exemptNote = `Impôt de référence de ${formatEuros(referenceTaxCents)} : dispensé d’acompte (CGI, art. 1668, 1).`
-  const socialContribution = socialContributionAcompte(at, referenceTaxCents, input.socialContributionExempt ?? false)
+  const contributionExempt = input.socialContributionExempt ?? false
+  const socialContribution = socialContributionAcompte(at, referenceTaxCents, contributionExempt)
   const floorPercent = lastAcompteFloor(at, input.turnoverTwelveMonthsCents ?? 0, 0, 0).percent
   const lastAcompteFloorPercent = floorPercent === 0 ? null : floorPercent
-  const items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>> = []
-  // The relevé of each acompte computed on bases (none for a dispensed or unknown one).
+  const items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents' | 'releve'>> = []
+  // The relevé of each acompte (null when its amount is not known)
   const releves: Array<AcompteReleve | null> = []
-  const push = (item: (typeof items)[number], releve: AcompteReleve | null = null) => {
+  const push = (item: (typeof items)[number], releve: AcompteReleve | null) => {
     items.push(item)
     releves.push(releve)
   }
   // What the first acompte paid beyond its definitive amount, imputed on the next ones.
   let carry = 0
   let firstPaid: number | null = null
+  // The versement of the contribution sociale of the first acompte, on its own reference (CGI art. 1668 D; B04 regularises it)
+  let firstSocialCents: number | null = null
   const regularise = input.firstOnPrevious && input.dues.length > 1
+  const regular = (asOf: string, adjustmentCents: number, socialAdjustmentCents = 0): AcompteReleve => ({
+    reference: exempt ? null : input.current,
+    asOf,
+    adjustmentCents,
+    socialBaseCents: socialContribution.exempt ? 0 : socialContribution.baseCents,
+    socialAdjustmentCents,
+  })
 
   input.dues.forEach((due, index) => {
     if (index === 0 && input.firstOnPrevious) {
       const previous = input.previous
       if (previous === 'none') {
         firstPaid = 0
-        push({ ...due, amountCents: 0, reference: 'none', exempt: false, note: 'Pas d’exercice de référence à cette date : rien à verser, le deuxième acompte régularise.' })
+        firstSocialCents = 0
+        push({ ...due, amountCents: 0, reference: 'none', exempt: false, note: 'Pas d’exercice de référence à cette date : rien à verser, le deuxième acompte régularise.' }, { reference: null, asOf: due.legalDate, adjustmentCents: 0 })
         return
       }
       if (previous === null) {
-        push({ ...due, amountCents: null, reference: 'previous', exempt: false, note: 'Calculé sur l’impôt de l’exercice précédent, dont le dépôt n’est pas enregistré dans Kledg.' })
+        push({ ...due, amountCents: null, reference: 'previous', exempt: false, note: 'Calculé sur l’impôt de l’exercice précédent, dont le dépôt n’est pas enregistré dans Kledg.' }, null)
         return
       }
       const previousInstalment = instalmentOf(previous, due.legalDate)
       const previousExempt = previousInstalment.exempt
-      const releve = previousExempt ? null : { reference: previous, asOf: due.legalDate, adjustmentCents: 0 }
-      const amount = releve ? releveDue(releve).a06Cents : 0
+      const previousSocial = socialContributionAcompte(due.legalDate, previousInstalment.referenceTaxCents, contributionExempt)
+      firstSocialCents = previousSocial.instalmentCents
+      const releve: AcompteReleve = { reference: previousExempt ? null : previous, asOf: due.legalDate, adjustmentCents: 0, socialBaseCents: previousSocial.exempt ? 0 : previousSocial.baseCents }
+      const amount = previousExempt ? 0 : releveDue(releve).a06Cents
       firstPaid = amount
       push({
         ...due,
@@ -396,14 +486,15 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
     }
     if (index === 1 && regularise) {
       if (firstPaid === null) {
-        push({ ...due, amountCents: null, reference: 'current', exempt, note: 'Régularisation : deux acomptes de l’impôt de référence, moins le premier acompte versé.' })
+        push({ ...due, amountCents: null, reference: 'current', exempt, note: 'Régularisation : deux acomptes de l’impôt de référence, moins le premier acompte versé.' }, null)
         return
       }
       // Line A05: the second acompte brings the first to the acompte of the reference (CGI ann. III art. 359, 1, third
       // paragraph), A06 = A04 + A05 not below zero; what the first paid beyond the two acomptes is taken off the next ones.
+      // B04 does the same for the contribution sociale (CGI art. 1668 D).
       const definitive = 2 * quarter
-      const releve = exempt ? null : { reference: input.current, asOf: at, adjustmentCents: quarter - firstPaid }
-      const amount = releve ? releveDue(releve).a06Cents : 0
+      const releve = regular(at, quarter - firstPaid, socialContribution.instalmentCents - (firstSocialCents ?? 0))
+      const amount = exempt ? 0 : releveDue(releve).a06Cents
       carry = Math.max(firstPaid - definitive, 0)
       push({
         ...due,
@@ -416,8 +507,8 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
       }, releve)
       return
     }
-    const releve = exempt ? null : { reference: input.current, asOf: at, adjustmentCents: -carry }
-    const amount = releve ? releveDue(releve).a06Cents : 0
+    const releve = regular(at, -carry)
+    const amount = exempt ? 0 : releveDue(releve).a06Cents
     carry = Math.max(carry - quarter, 0)
     push({
       ...due,
@@ -434,6 +525,9 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
   }
   const rental = input.rentalIncomeCents === null || input.rentalIncomeCents === undefined ? null : rentalContributionAcompte(input.dues[input.dues.length - 1]?.legalDate ?? at, input.rentalIncomeCents)
   const rentalContribution = rental ? { rentsCents: roundToEuro(Math.max(input.rentalIncomeCents ?? 0, 0), at), ...rental, number: items.length > 0 ? items[items.length - 1].number : null } : null
+  // Line B01 goes on the relevé of the last acompte (notice n° 2571-NOT-SD)
+  const lastReleve = releves[releves.length - 1]
+  if (rental && lastReleve) releves[releves.length - 1] = { ...lastReleve, rentalIncomeCents: input.rentalIncomeCents ?? 0 }
   const setOff = setOffCredits(items, releves, input.credits ?? [], at)
   return { referenceTaxCents, exempt, items: setOff.items, totalCents: items.reduce((s, i) => s + (i.amountCents ?? 0), 0), form, socialContribution, lastAcompteFloorPercent, rentalContribution, creditsLeftCents: setOff.leftCents }
 }
