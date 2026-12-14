@@ -142,9 +142,15 @@ export function LegalMentionsPage({ companyId }: { companyId: string }) {
 
           <CopyBlock
             id="mentions-documents"
-            title="Documents et site internet"
-            description="À indiquer sur les factures, devis, bons de commande, tarifs, documents publicitaires, courriers et reçus, et sur le site internet de la société (C. com. art. R123-237 et R123-238)."
+            title="Documents"
+            description="À indiquer sur les factures, devis, bons de commande, tarifs, documents publicitaires, courriers et reçus de la société (C. com. art. R123-237 et R123-238)."
             text={view.texts.documents}
+          />
+          <CopyBlock
+            id="mentions-website"
+            title="Site internet"
+            description="À indiquer sur le site internet de la société : le numéro SIREN suivi de la mention RCS et de la ville du greffe, et l’adresse du siège (C. com. art. R123-237, avant-dernier alinéa)."
+            text={view.texts.website}
           />
           <CopyBlock id="mentions-invoices" title="En plus sur les factures" description="Le numéro de TVA intracommunautaire de la société (CGI, annexe II, art. 242 nonies A, I, 2°)." text={view.texts.invoices} />
 

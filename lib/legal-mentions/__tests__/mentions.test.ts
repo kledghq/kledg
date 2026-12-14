@@ -6,11 +6,10 @@
 
 import { describe, expect, it } from 'vitest'
 import { legalMentions, legalMentionsInputOf, type LegalMentionsInput } from '../mentions'
-import { legalFormMention } from '../law-missing'
 
 const NB = ' '
 const SEAT = { street: '12 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' }
-const SASU: LegalMentionsInput = { name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity: 'Paris', seat: SEAT, vatNumber: 'FR42930000120', franchise: false }
+const SASU: LegalMentionsInput = { name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity: 'Paris', seat: SEAT, vatNumber: 'FR42930000120', franchise: false, asOf: '2026-12-14' }
 
 describe('legalMentions', () => {
   it('gives the identity of a complete SASU: form SAS (L227-1), capital, SIREN then RCS and the city of the greffe (R123-237, 1° and 2°)', () => {
@@ -67,11 +66,22 @@ describe('legalMentions', () => {
   })
 })
 
-describe('legalFormMention (R123-238)', () => {
-  it('gives the words or initials of each form and whether the capital is stated', () => {
-    expect(legalFormMention('SASU')).toEqual({ initials: 'SAS', words: 'société par actions simplifiée', capitalRequired: true })
-    expect(legalFormMention('SA')).toMatchObject({ initials: 'SA', capitalRequired: true })
-    expect(legalFormMention('SCS')).toMatchObject({ initials: 'SCS', capitalRequired: false })
-    expect(legalFormMention(null)).toEqual({ initials: null, words: null, capitalRequired: false })
+describe('businessPapersMentions of @kledg/law, through legalMentions', () => {
+  it('takes the words of R123-238 for the form, the initials for the line', () => {
+    const m = legalMentions(SASU)
+    expect(m.legalFormWords).toBe('société par actions simplifiées')
+    expect(legalMentions({ ...SASU, legalType: 'SA' })).toMatchObject({ legalForm: 'SA', legalFormWords: 'société anonyme' })
+    expect(legalMentions({ ...SASU, legalType: 'SCS', shareCapitalCents: null })).toMatchObject({ legalForm: 'SCS', capital: null, complete: true })
+  })
+
+  it('keeps the tag of a form the article does not name: the capital rules of the commercial model for a société d’exercice libéral, none for an SCI', () => {
+    expect(legalMentions({ ...SASU, legalType: 'SELAS', shareCapitalCents: 100_050 })).toMatchObject({ legalForm: 'SELAS', capital: `au capital de 1${NB}000${NB}€` })
+    expect(legalMentions({ ...SASU, legalType: 'SELARL', shareCapitalCents: 100_050 })).toMatchObject({ legalForm: 'SELARL', capital: `au capital de 1${NB}000,50${NB}€` })
+    expect(legalMentions({ ...SASU, legalType: 'SCI', shareCapitalCents: null })).toMatchObject({ legalForm: 'SCI', capital: null, complete: true })
+  })
+
+  it('gives the website its own mentions: SIREN with RCS and the city, and the seat (R123-237, last but one paragraph)', () => {
+    expect(legalMentions(SASU).texts.website.split('\n')).toEqual(['Atelier Martin', '930 000 120 RCS Paris', `Siège social${NB}: 12 rue de la Paix, 75002 Paris`])
+    expect(legalMentions({ ...SASU, rcsCity: null }).texts.website).toContain('930 000 120 [RCS et ville du greffe]')
   })
 })
