@@ -566,6 +566,15 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       const sha256 = p.charCodeAt(0).toString(16).padStart(64, '0')
       await prisma.receiptFile.create({ data: { id: id('receipt_files'), companyId, sha256, contentType: 'image/jpeg', size: 4, content: Buffer.from([0xff, 0xd8, 0xff, 0xe0]) } })
       record('receipt_files', p, id('receipt_files'))
+      // The register of loans (2062), a premises (DECLOYER) and the vigilance of a supplier with an attestation (migration 20270223090000)
+      await prisma.loan.create({ data: { id: id('loans'), companyId, kind: 'associate-current-account', lenderName: 'Associé', concludedOn: day('2026-02-01'), principal: 10_000, repayment: 'on-demand' } })
+      record('loans', p, id('loans'))
+      await prisma.premises.create({ data: { id: id('premises'), companyId, label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: day('2025-01-01') } })
+      record('premises', p, id('premises'))
+      await prisma.supplierVigilance.create({ data: { id: id('supplier_vigilances'), companyId, tiersId: id('tiers'), notConcerned: true } })
+      record('supplier_vigilances', p, id('supplier_vigilances'))
+      await prisma.vigilanceDocument.create({ data: { id: id('vigilance_documents'), companyId, tiersId: id('tiers'), kind: 'urssaf', issuedOn: day('2026-03-01'), fileId: id('receipt_files') } })
+      record('vigilance_documents', p, id('vigilance_documents'))
       await prisma.stagedReceipt.create({
         data: { id: id('staged_receipts'), companyId, fileId: id('receipt_files'), sha256, fileName: 'ticket.jpg', contentType: 'image/jpeg', size: 4, source: 'view', expiresAt: new Date('2099-01-01') },
       })

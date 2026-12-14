@@ -225,6 +225,10 @@ model Company {
   dividendPayments           DividendPayment[]
   generalExpensesStatements  GeneralExpensesStatement[]
   feesReturnBeneficiaries    FeesReturnBeneficiary[]
+  loans                      Loan[]
+  premises                   Premises[]
+  supplierVigilances         SupplierVigilance[]
+  vigilanceDocuments         VigilanceDocument[]
   eInvoiceStatusEvents       EInvoiceStatusEvent[]
   employees                  Employee[]
   employmentContracts        EmploymentContract[]
@@ -2098,6 +2102,8 @@ model Tiers {
   address                 Address?                @relation(fields: [addressId], references: [id], onDelete: SetNull)
   invoices                Invoice[]
   feesReturnBeneficiaries FeesReturnBeneficiary[]
+  supplierVigilances      SupplierVigilance[]
+  vigilanceDocuments      VigilanceDocument[]
 
   @@unique([companyId, auxiliaryAccountNumber])
   @@unique([companyId, kind, qontoId])
@@ -3757,10 +3763,11 @@ model ReceiptFile {
   storageKey    String?  @unique
   createdAt     DateTime @default(now())
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  attachments    Attachment[]
-  stagedReceipts StagedReceipt[]
-  invoices       Invoice[]
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attachments        Attachment[]
+  stagedReceipts     StagedReceipt[]
+  invoices           Invoice[]
+  vigilanceDocuments VigilanceDocument[]
 
   @@unique([companyId, sha256])
   @@map("receipt_files")
@@ -4278,4 +4285,130 @@ model BeneficialOwnerDeclaration {
 
   @@unique([companyId, effectiveOn])
   @@map("beneficial_owner_declarations")
+}
+
+/// A loan the company received (lib/loans, docs/emprunts-2062.md): the
+/// register of the declaration of loan contracts 2062 (CGI art. 242 ter, 3,
+/// ann. III art. 49 B): lender, day, principal, rate, term and repayment.
+/// The books say a loan moved (accounts 164, 168, 455); the contract terms
+/// only the user knows. A current account of an associé is declared once,
+/// at its opening (BOI-RPPM-PVBMI-40-30-65 § 230): `concludedOn` is that day.
+model Loan {
+  id               String    @id @default(cuid())
+  companyId        String
+  /// bank, associate-current-account, associate-loan or other-loan (check constraint, lib/loans/schemas.ts).
+  kind             String
+  lenderName       String
+  lenderAddress    String?
+  /// Intermediary of the contract (a crowdlending platform, a notary): it files the 2062 then (ann. III art. 49 B, 3).
+  intermediaryName String?
+  /// Account of the books the loan is booked on (164..., 168..., 455...).
+  accountCode      String?
+  /// Day the contract was concluded; the opening of a current account.
+  concludedOn      DateTime
+  principal        Decimal   @db.Decimal(15, 2)
+  /// Annual interest rate in basis points (250 = 2,50 %); null: no interest.
+  rateBp           Int?
+  /// Term in months; null: none set (a current account repayable on demand).
+  durationMonths   Int?
+  /// constant-instalments, linear, in-fine or on-demand (check constraint).
+  repayment        String
+  /// First repayment day; null: one month after the contract.
+  firstRepaymentOn DateTime?
+  /// Particular conditions the 2062 asks for (suspensive or resolutory condition, indexation clause).
+  conditions       String?
+  note             String?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, concludedOn])
+  @@map("loans")
+}
+
+/// Professional premises the company occupies (lib/premises,
+/// docs/locaux-decloyer.md): what the declaration of rents DECLOYER asks for
+/// the premises it rents on 1 January (CGI art. 1498 bis, ann. IV art. 121
+/// quinquies-0 DC): address, surface, lease, lessor and annual rent. The
+/// rent of the books (account 6132) is read each time, never stored.
+model Premises {
+  id              String    @id @default(cuid())
+  companyId       String
+  label           String
+  street          String
+  postalCode      String
+  city            String
+  /// lease, sublease, domiciliation, owned or free (check constraint, lib/premises/schemas.ts).
+  occupancy       String
+  lessorName      String?
+  /// Identifier of the local (invariant, 10 characters) from the avis of CFE or of taxe foncière.
+  localId         String?
+  surfaceM2       Int?
+  /// First day of the lease, or of the occupancy.
+  startOn         DateTime
+  /// Last day; null: still occupied.
+  endOn           DateTime?
+  /// Annual rent of the year of filing, charges and taxes excluded (ann. IV art. 121 quinquies-0 DC); null: read from the books.
+  annualRent      Decimal?  @db.Decimal(15, 2)
+  /// Account of the rent in the books; null: 6132.
+  rentAccountCode String?
+  note            String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("premises")
+}
+
+/// What the user says of a supplier for the obligation of vigilance
+/// (C. trav. L8222-1, D8222-5; CSS L243-15; lib/vigilance,
+/// docs/vigilance.md): not concerned (with why), or not required to be
+/// registered (no Kbis to ask). One row per tiers.
+model SupplierVigilance {
+  id                      String   @id @default(cuid())
+  companyId               String
+  tiersId                 String
+  notConcerned            Boolean  @default(false)
+  registrationNotRequired Boolean  @default(false)
+  note                    String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers   @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, tiersId])
+  @@index([tiersId])
+  @@map("supplier_vigilances")
+}
+
+/// A document a supplier handed over for the obligation of vigilance
+/// (C. trav. D8222-5): the URSSAF attestation (CSS L243-15) or the proof of
+/// registration (Kbis, RNE), with the day it was issued; its file is kept as
+/// a justificatif (receipt_files). Valid six months.
+model VigilanceDocument {
+  id          String   @id @default(cuid())
+  companyId   String
+  tiersId     String
+  /// urssaf or registration (check constraint).
+  kind        String
+  issuedOn    DateTime
+  fileId      String?
+  fileName    String?
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers        @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+  file    ReceiptFile? @relation(fields: [fileId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, tiersId])
+  @@index([tiersId])
+  @@index([fileId])
+  @@map("vigilance_documents")
 }
