@@ -41,7 +41,7 @@ export type StatutesArticle = z.infer<typeof StatutesArticleSchema>
 export const StatutesBodySchema = z
   .object({
     /** Day of the version of the text (the incorporation, or the last update filed). */
-    asOf: z.string({ error: 'Date de la version invalide' }).regex(/^\d{4}-\d{2}-\d{2}$/, 'Date de la version invalide : utilisez le format AAAA-MM-JJ'),
+    asOf: z.string({ error: 'Date de la version invalide' }).regex(/^\d{4}-\d{2}-\d{2}$/, 'Date de la version invalide : utilisez le format AAAA-MM-JJ'),
     articles: z.array(StatutesArticleSchema).min(1, 'Indiquez au moins un article').max(200, '200 articles au plus'),
   })
   .refine((b) => new Set(b.articles.map((a) => a.number)).size === b.articles.length, { message: 'Deux articles portent le même numéro', path: ['articles'] })
@@ -99,7 +99,7 @@ export function updatedStatutes(statutes: { asOf: string; articles: readonly Sta
     const rewrite = (clause: StatutesClause, next: (article: UpdatedArticle) => string) => {
       const article = byClause(clause)
       if (!article) {
-        gaps.push(`${CHANGE_LABELS[change.kind]} du ${formatIsoDateFr(change.decidedOn)} : indiquez l’article des statuts qui fixe la clause « ${CLAUSE_LABELS[clause]} ».`)
+        gaps.push(`${CHANGE_LABELS[change.kind]} du ${formatIsoDateFr(change.decidedOn)} : indiquez l’article des statuts qui fixe la clause « ${CLAUSE_LABELS[clause]} ».`)
         return
       }
       article.text = next(article)
@@ -109,7 +109,7 @@ export function updatedStatutes(statutes: { asOf: string; articles: readonly Sta
     switch (d.kind) {
       case 'name':
         after.name = d.newName
-        rewrite('name', (a) => substitute(a.text, change.previous.name, d.newName, `La société a pour dénomination : ${d.newName}.`))
+        rewrite('name', (a) => substitute(a.text, change.previous.name, d.newName, `La société a pour dénomination : ${d.newName}.`))
         break
       case 'purpose':
         rewrite('purpose', (a) => substitute(a.text, d.previousPurpose ?? change.previous.purpose, d.newPurpose, d.newPurpose))
@@ -117,7 +117,7 @@ export function updatedStatutes(statutes: { asOf: string; articles: readonly Sta
       case 'seat': {
         const address = addressLine(d.address) as string
         after.address = address
-        rewrite('seat', (a) => substitute(a.text, change.previous.address, address, `Le siège social est fixé : ${address}.`))
+        rewrite('seat', (a) => substitute(a.text, change.previous.address, address, `Le siège social est fixé : ${address}.`))
         break
       }
       case 'president': {
@@ -139,7 +139,7 @@ export function updatedStatutes(statutes: { asOf: string; articles: readonly Sta
         const beforeCapital: number | null = capitalCents ?? change.previous.capitalCents ?? null
         const beforeShares: number | null = shares ?? change.previous.shares ?? null
         if (nominal === null || beforeCapital === null || beforeShares === null) {
-          gaps.push(`${CHANGE_LABELS[change.kind]} du ${formatIsoDateFr(change.decidedOn)} : le capital, le nombre d’actions ou la valeur nominale avant la décision sont inconnus ; complétez l’article du capital.`)
+          gaps.push(`${CHANGE_LABELS[change.kind]} du ${formatIsoDateFr(change.decidedOn)} : le capital, le nombre d’actions ou la valeur nominale avant la décision sont inconnus ; complétez l’article du capital.`)
           break
         }
         const increase = d.kind === 'capital-increase'
@@ -173,7 +173,7 @@ export function updatedStatutes(statutes: { asOf: string; articles: readonly Sta
           a.changedBy.push(label)
           touched.push(a.number)
         }
-        gaps.push(`${CHANGE_LABELS[change.kind]} du ${formatIsoDateFr(change.decidedOn)} (${d.articles}) : reprenez le texte adopté dans ${found.length > 0 ? `l’article ${found.map((a) => a.number).join(', ')}` : 'les articles concernés'} (« ${d.description} »).`)
+        gaps.push(`${CHANGE_LABELS[change.kind]} du ${formatIsoDateFr(change.decidedOn)} (${d.articles}) : reprenez le texte adopté dans ${found.length > 0 ? `l’article ${found.map((a) => a.number).join(', ')}` : 'les articles concernés'} (« ${d.description} »).`)
         break
       }
     }

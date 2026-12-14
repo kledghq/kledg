@@ -36,7 +36,7 @@ export function reminderDocument(invoice: LateInvoice, company: ReminderCompany,
       : `au taux prévu par nos conditions générales de vente (${formatRateBp(company.agreedRateBp)} l’an, au moins trois fois le taux de l’intérêt légal)`
   const blocks: Block[] = [
     { kind: 'paragraph', text: `À l’attention de ${invoice.tiers.name}` },
-    { kind: 'paragraph', text: `Objet : ${unpaid ? 'relance pour la facture' : 'pénalités de retard sur la facture'} ${ref}` },
+    { kind: 'paragraph', text: `Objet : ${unpaid ? 'relance pour la facture' : 'pénalités de retard sur la facture'} ${ref}` },
     {
       kind: 'paragraph',
       text: unpaid
@@ -60,8 +60,8 @@ export function reminderDocument(invoice: LateInvoice, company: ReminderCompany,
         p.penaltyCents === null ? 'à calculer' : eur(p.penaltyCents),
       ]),
     },
-    { kind: 'note', text: `Pénalités calculées sur le montant TTC restant dû chaque jour, sur une base de 365 jours${unpaid ? `, arrêtées au ${formatIsoDateFr(today)} : elles continuent de courir jusqu’au paiement` : ''}. Ni les pénalités ni l’indemnité ne sont soumises à la TVA.` },
-    ...(late.complete ? [] : [{ kind: 'note' as const, text: 'Kledg ne connaît pas le taux d’une des périodes : le total ci-dessous est un minimum.' }]),
+    { kind: 'note', text: `Pénalités calculées sur le montant TTC restant dû chaque jour, sur une base de 365 jours${unpaid ? `, arrêtées au ${formatIsoDateFr(today)} : elles continuent de courir jusqu’au paiement` : ''}. Ni les pénalités ni l’indemnité ne sont soumises à la TVA.` },
+    ...(late.complete ? [] : [{ kind: 'note' as const, text: 'Kledg ne connaît pas le taux d’une des périodes : le total ci-dessous est un minimum.' }]),
     {
       kind: 'table',
       columns: ['', 'Montant'],

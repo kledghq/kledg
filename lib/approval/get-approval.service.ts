@@ -320,7 +320,7 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     if (agreements.forbiddenLoan) pack.warnings.unshift(agreements.notes[agreements.notes.length - 1])
     if (uncovered.length > 0) {
       pack.warnings.push(
-        `Conventions avec ${agreements.mentionInRegister ? 'le président ou l’associé unique' : 'le président ou un associé'} relevées dans les comptes et absentes du registre des décisions : ${uncovered.map((c) => `${c.label.toLowerCase()} (${c.counterparty})`).join(', ')}. ${agreements.mentionInRegister ? 'Mentionnez-les au registre (C. com., art. L227-10)' : 'Elles relèvent du rapport sur les conventions (C. com., art. L227-10)'}, sauf opérations courantes conclues à des conditions normales (art. L227-11).`,
+        `Conventions avec ${agreements.mentionInRegister ? 'le président ou l’associé unique' : 'le président ou un associé'} relevées dans les comptes et absentes du registre des décisions : ${uncovered.map((c) => `${c.label.toLowerCase()} (${c.counterparty})`).join(', ')}. ${agreements.mentionInRegister ? 'Mentionnez-les au registre (C. com., art. L227-10)' : 'Elles relèvent du rapport sur les conventions (C. com., art. L227-10)'}, sauf opérations courantes conclues à des conditions normales (art. L227-11).`,
       )
     }
   }

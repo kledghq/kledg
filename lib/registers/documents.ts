@@ -115,11 +115,11 @@ function modalitiesOf(owner: OwnerPeriodView['owners'][number]): string[][] {
   const others = owner.criteria.filter((c) => c.kind === 'control')
   const representative = owner.criteria.find((c) => c.kind === 'legal-representative')
   const split = (c: { bp: number | null; directBp: number | null; indirectBp: number | null } | undefined) =>
-    c ? `${c.bp !== null ? pct(c.bp) : ''}${c.directBp !== null || c.indirectBp !== null ? ` (directe : ${pct(c.directBp ?? 0)}, indirecte : ${pct(c.indirectBp ?? 0)})` : ''}` : 'Non'
+    c ? `${c.bp !== null ? pct(c.bp) : ''}${c.directBp !== null || c.indirectBp !== null ? ` (directe : ${pct(c.directBp ?? 0)}, indirecte : ${pct(c.indirectBp ?? 0)})` : ''}` : 'Non'
   return [
     ['Détention du capital', split(capital)],
     ['Détention des droits de vote', votes ? `${split(votes)}${votes.controlsCompany === 'majority' ? ', majorité des droits de vote (contrôle au sens de l’article L. 233-16, II, 1° du Code de commerce)' : ''}` : 'Non'],
-    ['Contrôle par d’autres moyens', others.length > 0 ? others.map((c) => c.text).join(' ; ') : 'Non'],
+    ['Contrôle par d’autres moyens', others.length > 0 ? others.map((c) => c.text).join(' ; ') : 'Non'],
     ['Représentant légal (à défaut d’autre bénéficiaire effectif)', representative ? representative.text : 'Non'],
   ]
 }
@@ -136,8 +136,8 @@ export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument
   const c = view.company
   const current = bo.current
   const blocks: Block[] = [
-    { kind: 'note', text: 'Document préparé par Kledg pour la déclaration des bénéficiaires effectifs. La déclaration (initiale ou modificative) est déposée par la société sur le guichet unique des formalités des entreprises : Kledg ne dépose rien.' },
-    { kind: 'paragraph', text: `Type de déclaration : ${!current || current.initial ? 'déclaration initiale' : `déclaration modificative à la suite du changement du ${formatIsoDateFr(current.effectiveOn)}`}.` },
+    { kind: 'note', text: 'Document préparé par Kledg pour la déclaration des bénéficiaires effectifs. La déclaration (initiale ou modificative) est déposée par la société sur le guichet unique des formalités des entreprises : Kledg ne dépose rien.' },
+    { kind: 'paragraph', text: `Type de déclaration : ${!current || current.initial ? 'déclaration initiale' : `déclaration modificative à la suite du changement du ${formatIsoDateFr(current.effectiveOn)}`}.` },
     { kind: 'heading', text: '1. Société déclarante' },
     {
       kind: 'table',
@@ -151,7 +151,7 @@ export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument
       ],
     },
   ]
-  if (!current) blocks.push({ kind: 'paragraph', text: 'Aucun bénéficiaire effectif identifié : ouvrez le registre des mouvements de titres ou inscrivez la nomination du président.' })
+  if (!current) blocks.push({ kind: 'paragraph', text: 'Aucun bénéficiaire effectif identifié : ouvrez le registre des mouvements de titres ou inscrivez la nomination du président.' })
   else {
     current.owners.forEach((o, i) => {
       const id = o.personId ? bo.identities[o.personId] : undefined
@@ -172,9 +172,9 @@ export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument
         ],
       })
     })
-    if (current.fallback) blocks.push({ kind: 'paragraph', text: `Aucune personne physique ne détient plus de ${pct(bo.thresholdBp)} du capital ou des droits de vote ni ne contrôle la société par d’autres moyens : le représentant légal est déclaré comme bénéficiaire effectif.` })
+    if (current.fallback) blocks.push({ kind: 'paragraph', text: `Aucune personne physique ne détient plus de ${pct(bo.thresholdBp)} du capital ou des droits de vote ni ne contrôle la société par d’autres moyens : le représentant légal est déclaré comme bénéficiaire effectif.` })
     if (current.gaps.length > 0) blocks.push({ kind: 'heading', text: 'À compléter avant le dépôt' }, { kind: 'list', items: current.gaps })
-    if (current.dueDate) blocks.push({ kind: 'paragraph', text: `Déclaration modificative à déposer au plus tard le ${formatIsoDateFr(current.dueDate)} (${bo.delayDays} jours après le changement)${current.declaredOn ? ` ; déposée le ${formatIsoDateFr(current.declaredOn)}` : ''}.` })
+    if (current.dueDate) blocks.push({ kind: 'paragraph', text: `Déclaration modificative à déposer au plus tard le ${formatIsoDateFr(current.dueDate)} (${bo.delayDays} jours après le changement)${current.declaredOn ? ` ; déposée le ${formatIsoDateFr(current.declaredOn)}` : ''}.` })
   }
   if (bo.controls.length > 0) {
     blocks.push({ kind: 'heading', text: 'Éléments indiqués par la société' })

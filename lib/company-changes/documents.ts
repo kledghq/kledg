@@ -32,13 +32,13 @@ export function statutesDocument(updated: UpdatedStatutes, company: NoticeCompan
   const signer = updated.after.president ?? president ?? ''
   const blocks: Block[] = []
   for (const a of updated.articles) {
-    blocks.push({ kind: 'heading', text: `Article ${a.number}${a.title ? ` : ${a.title}` : ''}` })
+    blocks.push({ kind: 'heading', text: `Article ${a.number}${a.title ? ` : ${a.title}` : ''}` })
     for (const paragraph of a.text.split(/\n\s*\n/)) blocks.push({ kind: 'paragraph', text: paragraph.trim() })
   }
   const changed = updated.articles.filter((a) => a.changedBy.length > 0)
   if (changed.length > 0) {
     blocks.push({ kind: 'heading', text: 'Articles mis à jour' })
-    blocks.push({ kind: 'list', items: changed.map((a) => `Article ${a.number} : ${a.changedBy.join(' ; ')}`) })
+    blocks.push({ kind: 'list', items: changed.map((a) => `Article ${a.number} : ${a.changedBy.join(' ; ')}`) })
   }
   if (updated.gaps.length > 0) blocks.push({ kind: 'heading', text: 'À compléter avant la certification' }, { kind: 'list', items: updated.gaps })
   blocks.push({ kind: 'paragraph', text: `Statuts mis à jour au ${formatIsoDateFr(updated.asOf)}, certifiés conformes par le président.` })
@@ -47,7 +47,7 @@ export function statutesDocument(updated: UpdatedStatutes, company: NoticeCompan
     header: [
       name,
       `${company.legalType ? (STATUTES_FORMS[company.legalType] ?? company.legalType) : ''}${capital !== null ? ` au capital de ${eur(capital)}` : ''}`,
-      `Siège social : ${updated.after.address ?? company.address ?? ''}`,
+      `Siège social : ${updated.after.address ?? company.address ?? ''}`,
       ...(company.siren ? [`${company.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')} RCS ${company.rcsCity ?? ''}`.trim()] : []),
     ],
     title: 'Statuts mis à jour',

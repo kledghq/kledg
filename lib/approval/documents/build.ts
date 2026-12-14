@@ -726,7 +726,7 @@ function equityNoticeDocument(input: Input): GeneratedDocument {
   const article = regime.form === 'SARL' || regime.form === 'EURL' ? 'L. 223-42' : 'L. 225-248'
   const who = pack.decisionMode === 'sole' ? "l'associé unique" : pack.decisionMode === 'written' ? 'des associés' : "l'assemblée générale"
   const text =
-    `${c.name}, ${regime.formLabel.toLowerCase()} au capital de ${eur(c.shareCapitalCents ?? 0)}, siège social : ${c.address ?? ''}, ` +
+    `${c.name}, ${regime.formLabel.toLowerCase()} au capital de ${eur(c.shareCapitalCents ?? 0)}, siège social : ${c.address ?? ''}, ` +
     `${c.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')} RCS ${details.rcsCity ?? ''}. ` +
     `Aux termes d'une décision ${pack.decisionMode === 'sole' ? 'de ' : ''}${who} du ${longDate(details.approvedOn as string)}, statuant en application de l'article ${article} du Code de commerce, ` +
     `il a été décidé de ne pas prononcer la dissolution anticipée de la société, bien que ses capitaux propres soient devenus inférieurs à la moitié du capital social au vu des comptes de ${endLabel(context)}. ` +
@@ -747,7 +747,7 @@ function equityNoticeDocument(input: Input): GeneratedDocument {
       },
       {
         kind: 'note',
-        text: `Sans dissolution, les capitaux propres doivent être reconstitués à hauteur de la moitié au moins du capital social, ou le capital réduit, au plus tard le ${pack.equityAlert ? longDate(pack.equityAlert.restoreBy) : '[date]'}. Kledg prépare ce texte : la publication et le dépôt restent à faire par la société.`,
+        text: `Sans dissolution, les capitaux propres doivent être reconstitués à hauteur de la moitié au moins du capital social, ou le capital réduit, au plus tard le ${pack.equityAlert ? longDate(pack.equityAlert.restoreBy) : '[date]'}. Kledg prépare ce texte : la publication et le dépôt restent à faire par la société.`,
       },
     ],
     footer: `${c.name}, avis de continuation`,

@@ -63,7 +63,7 @@ export async function saveStatutes(companyId: string, body: StatutesBody, option
 /** The updated statuts certified by the président, as a PDF or Markdown. */
 export async function exportStatutes(companyId: string, format: 'pdf' | 'md' = 'pdf', options: { now?: Date } = {}): Promise<GeneratedFile> {
   const view = await loadStatutes(companyId, options)
-  if (!view.updated) throw new NotFoundError('Aucun texte des statuts enregistré : saisissez-le sur la page Modifications de la société')
+  if (!view.updated) throw new NotFoundError('Aucun texte des statuts enregistré : saisissez-le sur la page Modifications de la société')
   const doc = statutesDocument(view.updated, view.company, view.president, view.today)
   await writeAuditLog('info', 'Updated statutes exported', { action: 'EXPORT_COMPANY_STATUTES', companyId, metadata: { asOf: view.updated.asOf, format } })
   if (format === 'md') return { content: renderMarkdown(doc), fileName: `${doc.fileName}.md`, contentType: 'text/markdown; charset=utf-8' }

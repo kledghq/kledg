@@ -842,7 +842,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
         id: 'filing-pack',
         title: 'Dossier de dépôt des comptes',
         required: false,
-        reason: 'Réunit la liste des pièces et le délai, la décision d’approbation et d’affectation du résultat et, le cas échéant, la déclaration de confidentialité ; les comptes annuels (et l’annexe s’il y en a une) s’y joignent depuis la page Rapports.',
+        reason: 'Réunit la liste des pièces et le délai, la décision d’approbation et d’affectation du résultat et, le cas échéant, la déclaration de confidentialité ; les comptes annuels (et l’annexe s’il y en a une) s’y joignent depuis la page Rapports.',
         sources: regime.filing.sources,
         missing: [...new Set([...missingDecision, ...(chosen !== 'none' ? missingConfidentiality : [])])],
       })

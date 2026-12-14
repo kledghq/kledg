@@ -163,7 +163,7 @@ export function reviewAgreements(input: {
       'Intérêts du compte courant d’associé',
       interest.reduce((s, l) => s + l.debitCents - l.creditCents, 0),
       interest[0].date,
-      'Rémunération du compte courant d’associé (intérêts au compte 6615) : taux convenu et modalités de calcul.',
+      'Rémunération du compte courant d’associé (intérêts au compte 6615) : taux convenu et modalités de calcul.',
     )
   }
   const byTiers = new Map<string, RelatedPurchase[]>()
@@ -196,12 +196,12 @@ export function reviewAgreements(input: {
   const forbiddenLoan = from !== null && forbiddenParty ? { from, maxDebitCents: maxDebit, closingDebitCents: Math.max(0, -balance), counterparty: forbiddenParty.name } : null
   const notes = [
     rule.mentionInRegister
-      ? 'Associé unique : les conventions conclues avec le président ou l’associé unique sont seulement mentionnées au registre des décisions, sans rapport (C. com., art. L227-10, al. 4).'
-      : 'Plusieurs associés : le président présente un rapport sur les conventions, sur lequel les associés statuent (C. com., art. L227-10, al. 1 et 2). Kledg ne rédige pas ce rapport.',
-    'Les opérations courantes conclues à des conditions normales ne sont pas concernées (C. com., art. L227-11) : à vous d’en juger pour chaque convention.',
+      ? 'Associé unique : les conventions conclues avec le président ou l’associé unique sont seulement mentionnées au registre des décisions, sans rapport (C. com., art. L227-10, al. 4).'
+      : 'Plusieurs associés : le président présente un rapport sur les conventions, sur lequel les associés statuent (C. com., art. L227-10, al. 1 et 2). Kledg ne rédige pas ce rapport.',
+    'Les opérations courantes conclues à des conditions normales ne sont pas concernées (C. com., art. L227-11) : à vous d’en juger pour chaque convention.',
     ...(forbiddenLoan
       ? [
-          `Le compte courant de ${forbiddenLoan.counterparty} est débiteur depuis le ${forbiddenLoan.from} : il est interdit au président personne physique de se faire consentir un prêt ou un découvert par la société, à peine de nullité du contrat (C. com., art. L227-12 et L225-43). Régularisez le solde.`,
+          `Le compte courant de ${forbiddenLoan.counterparty} est débiteur depuis le ${forbiddenLoan.from} : il est interdit au président personne physique de se faire consentir un prêt ou un découvert par la société, à peine de nullité du contrat (C. com., art. L227-12 et L225-43). Régularisez le solde.`,
         ]
       : []),
   ]

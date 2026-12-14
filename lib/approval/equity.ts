@@ -264,9 +264,9 @@ export function equityRestoration(input: { form: ApprovalForm; notedYear: number
   const restored = input.equityCents * 2 >= input.capitalCents
   const minimumReductionCents = restored ? 0 : input.equityCents > 0 ? input.capitalCents - input.equityCents * 2 : null
   const message = restored
-    ? `Les capitaux propres (${euros(input.equityCents)}) atteignent de nouveau la moitié du capital social au ${frDay(input.restoreBy)} : la situation constatée sur les comptes de l’exercice ${input.notedYear} est régularisée.`
+    ? `Les capitaux propres (${euros(input.equityCents)}) atteignent de nouveau la moitié du capital social au ${frDay(input.restoreBy)}\u00a0: la situation constatée sur les comptes de l’exercice ${input.notedYear} est régularisée.`
     : minimumReductionCents !== null
       ? `Les capitaux propres (${euros(input.equityCents)}) ne sont pas reconstitués à hauteur de la moitié du capital social (${euros(halfCapitalCents)}) à la clôture du ${frDay(input.restoreBy)}, date limite fixée après les comptes de l’exercice ${input.notedYear}. Le capital doit être réduit d’au moins ${euros(minimumReductionCents)} par imputation des pertes (page Modifications de la société, réduction du capital motivée par des pertes), ou les capitaux propres reconstitués par un apport.`
-      : `Les capitaux propres (${euros(input.equityCents)}) sont nuls ou négatifs à la clôture du ${frDay(input.restoreBy)}, date limite de reconstitution fixée après les comptes de l’exercice ${input.notedYear} : une réduction du capital ne suffit pas, il faut un apport (augmentation de capital ou réduction suivie d’une augmentation), à défaut tout intéressé peut demander en justice la dissolution de la société.`
+      : `Les capitaux propres (${euros(input.equityCents)}) sont nuls ou négatifs à la clôture du ${frDay(input.restoreBy)}, date limite de reconstitution fixée après les comptes de l’exercice ${input.notedYear}\u00a0: une réduction du capital ne suffit pas, il faut un apport (augmentation de capital ou réduction suivie d’une augmentation), à défaut tout intéressé peut demander en justice la dissolution de la société.`
   return { notedYear: input.notedYear, restoreBy: input.restoreBy, equityCents: input.equityCents, halfCapitalCents, restored, minimumReductionCents, message, sources: sourcesOf(input.form, input.reductionVersion) }
 }

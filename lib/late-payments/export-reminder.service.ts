@@ -24,7 +24,7 @@ export async function exportLatePaymentReminder(companyId: string, invoiceId: st
   if (!invoice) {
     const exists = await prisma.invoice.findFirst({ where: { id: invoiceId, companyId, direction: 'SALE' }, select: { id: true } })
     if (!exists) throw new NotFoundError('Facture introuvable')
-    throw new ValidationError('Cette facture n’est pas une facture d’un client professionnel en retard de paiement : pas de pénalités à réclamer.')
+    throw new ValidationError('Cette facture n’est pas une facture d’un client professionnel en retard de paiement : pas de pénalités à réclamer.')
   }
   const company = await prisma.company.findUnique({
     where: { id: companyId },

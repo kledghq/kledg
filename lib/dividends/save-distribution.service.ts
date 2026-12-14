@@ -60,7 +60,7 @@ async function checkAllocated(tx: Tx, companyId: string, year: number, totalCent
   const allocated = lines.reduce((s, l) => s + (parseCents(l.credit.toString()) ?? 0) - (parseCents(l.debit.toString()) ?? 0), 0)
   if (totalCents > allocated) {
     throw new ValidationError(
-      `Les dividendes votés (${formatCentsFr(totalCents)}) dépassent le montant affecté aux dividendes par l’affectation du résultat de l’exercice ${year} (${formatCentsFr(allocated)} au compte ${payable}), seul montant distribuable vérifié (Code de commerce, art. L232-11) : corrigez l’affectation ou la distribution.`,
+      `Les dividendes votés (${formatCentsFr(totalCents)}) dépassent le montant affecté aux dividendes par l’affectation du résultat de l’exercice ${year} (${formatCentsFr(allocated)} au compte ${payable}), seul montant distribuable vérifié (Code de commerce, art. L232-11) : corrigez l’affectation ou la distribution.`,
     )
   }
 }
