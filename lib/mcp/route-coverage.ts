@@ -41,6 +41,8 @@ export const EXCLUSIONS = {
   inboundEmail: 'Webhook du fournisseur d\'e-mails entrants (adresse des justificatifs), authentifié par sa signature, jamais appelé par un utilisateur.',
   receiptMailbox: 'Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft)\u00a0; ses identifiants restent dans l\'interface, comme ceux d\'une banque.',
   receiptInbox: 'Adresse e-mail des justificatifs de la société\u00a0: qui la connaît peut envoyer des justificatifs, elle reste dans l\'interface.',
+  auditPack: 'Dossier ZIP des documents d\'un exercice pour l\'administration fiscale, téléchargé et remis par l\'utilisateur ; ses pièces se lisent par export_fec, export_report et get_invoice.',
+  invoiceSeal: 'Scellement, une fois, des factures comptabilisées avant que Kledg ne calcule leur empreinte ; il se lance depuis la page Contrôle fiscal, après la vérification.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
 
@@ -92,6 +94,10 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/annexe/export': { tools: ['export_report'] },
   'GET /api/accounting-procedures': { tools: ['get_accounting_procedures'] },
   'GET /api/accounting-procedures/export': { tools: ['export_report'] },
+  'GET /api/tax-audit': { tools: ['get_tax_audit'] },
+  'GET /api/tax-audit/pack': { excluded: 'auditPack' },
+  'POST /api/tax-audit/seal-invoices': { excluded: 'invoiceSeal' },
+  'GET /api/company-checks': { tools: ['get_company_checks'] },
   'GET /api/annexe': { tools: ['get_annexe'] },
   'PUT /api/annexe': { tools: ['update_annexe_notes'] },
   'GET /api/auth/[...all]': { excluded: 'auth' },

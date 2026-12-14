@@ -1,0 +1,99 @@
+/**
+ * Where the instance stores the invoices it keeps (LPF art. L102 C): the
+ * database holds the invoices entered, posted and imported, the object
+ * storage the files received (lib/storage). Kledg's storage is always
+ * electronic with immediate online access, so the rule of L102 C turns on
+ * the country of the servers.
+ *
+ * The instance administrator declares that country in KLEDG_DATA_COUNTRY
+ * (ISO 3166-1 alpha-2, docs/configuration.md), for the database and the
+ * files together. Without it, Kledg reads what the configuration tells:
+ * the region of an AWS S3 bucket or of Scaleway, nothing else (a Vercel or
+ * Neon region is not readable from the application). Unknown stays unknown:
+ * the page asks the administrator to set the variable.
+ *
+ * Pure: the environment is a parameter.
+ */
+
+import type { LawSource } from '@kledg/law'
+import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import { invoiceStoragePlaceRule } from './law-missing'
+
+type Env = Record<string, string | undefined>
+
+/** S3 regions whose country is certain (AWS and Scaleway names). */
+const S3_REGION_COUNTRIES: Record<string, string> = {
+  'eu-west-3': 'FR',
+  'eu-south-2': 'ES',
+  'eu-west-1': 'IE',
+  'eu-central-1': 'DE',
+  'eu-central-2': 'CH',
+  'eu-north-1': 'SE',
+  'eu-south-1': 'IT',
+  'eu-west-2': 'GB',
+  'fr-par': 'FR',
+  'nl-ams': 'NL',
+  'pl-waw': 'PL',
+}
+
+export type StoragePlaceStatus = 'france' | 'eu' | 'check' | 'unknown'
+
+export interface InvoiceStoragePlace {
+  /** ISO country of the servers, null when Kledg cannot tell. */
+  country: string | null
+  /** Where the country comes from. */
+  declaredBy: 'KLEDG_DATA_COUNTRY' | 'KLEDG_S3_REGION' | null
+  status: StoragePlaceStatus
+  /** Outside France: the place is declared with the return of results, and each change of it. */
+  declarationRequired: boolean | null
+  /** In French, what it means for the company. */
+  message: string
+  sources: LawSource[]
+}
+
+const value = (env: Env, name: string) => env[name]?.trim() || null
+
+export function invoiceStoragePlace(env: Env = process.env): InvoiceStoragePlace {
+  const declared = value(env, 'KLEDG_DATA_COUNTRY')?.toUpperCase() ?? null
+  const fromRegion = (() => {
+    const region = value(env, 'KLEDG_S3_REGION')?.toLowerCase()
+    // A custom endpoint (R2, MinIO) with region "auto" tells nothing
+    return region ? (S3_REGION_COUNTRIES[region] ?? null) : null
+  })()
+  const country = declared && /^[A-Z]{2}$/.test(declared) ? declared : fromRegion
+  const declaredBy = declared && country === declared ? 'KLEDG_DATA_COUNTRY' : country ? 'KLEDG_S3_REGION' : null
+  if (!country) {
+    const rule = invoiceStoragePlaceRule({ country: 'FR', electronic: true, euMember: true })
+    return {
+      country: null,
+      declaredBy: null,
+      status: 'unknown',
+      declarationRequired: null,
+      message:
+        "Kledg ne sait pas dans quel pays sont les serveurs de cette instance. L’administrateur de l’instance l’indique avec la variable KLEDG_DATA_COUNTRY (FR pour la France). Hors de France, le lieu de stockage des factures se déclare avec la déclaration de résultats.",
+      sources: rule.sources,
+    }
+  }
+  const rule = invoiceStoragePlaceRule({ country, electronic: true, euMember: EU_MEMBER_STATES.has(country) })
+  if (country === 'FR') {
+    return { country, declaredBy, status: 'france', declarationRequired: false, message: 'Les factures sont stockées en France, par voie électronique avec un accès en ligne : rien à déclarer.', sources: rule.sources }
+  }
+  if (rule.allowed) {
+    return {
+      country,
+      declaredBy,
+      status: 'eu',
+      declarationRequired: true,
+      message: `Les factures sont stockées par voie électronique dans un autre État de l’Union européenne (${country}), ce qui est permis avec un accès en ligne pour l’administration. Déclarez ce lieu de stockage avec la déclaration de résultats (2065), et chaque changement de lieu.`,
+      sources: rule.sources,
+    }
+  }
+  return {
+    country,
+    declaredBy,
+    status: 'check',
+    declarationRequired: true,
+    message: `Les factures sont stockées hors de l’Union européenne (${country}) : c’est permis seulement si ce pays est lié à la France par une convention d’assistance mutuelle qui donne à l’administration un accès en ligne aux données. Vérifiez-le, et déclarez le lieu de stockage avec la déclaration de résultats (2065).`,
+    sources: rule.sources,
+  }
+}
