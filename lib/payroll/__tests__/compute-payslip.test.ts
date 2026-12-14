@@ -337,3 +337,41 @@ describe('payrollEntryLines', () => {
     expect(amount('437')).toBe(collected(['retraite', 'prevoyance']))
   })
 })
+
+describe('benefits in kind valued under the arrêté du 25 février 2025 (@kledg/law)', () => {
+  // 2026 revalued by a forecast rate of 1,30 %: the meal of 10,90 € a day in 2025 becomes 11,00 € (rounded to 10 cents, art. 8), 5,50 € a meal (art. 1).
+  const employer = { ...EMPLOYER, benefitRevaluationRatesBp: [130] }
+  const vehicle = { providedOn: '2025-06-01', method: 'flat' as const, leased: false, olderThanFiveYears: false, fuelPaidByEmployer: false, purchaseCostCents: 3_000_000 }
+  const slip = computePayslip({
+    month: '2026-03',
+    contract: { ...NON_CADRE, benefits: { vehicle } },
+    employer,
+    elements: { ...NO_ELEMENTS, meals: { count: 20, contributionPerMealCents: 0, canteen: false }, benefitInKindCents: 1_000 },
+  })
+  const item = (key: string) => slip.items.find((i) => i.key === key)
+
+  it('values the meals of the month and the vehicle, with their sources, and keeps the other benefit typed', () => {
+    expect(item('avantage-repas')).toMatchObject({ quantity: 20, rateCents: 550, amountCents: 11_000 })
+    expect(item('avantage-repas')?.sources[0].label).toMatch(/Arrêté du 25 février 2025.*art\. 1/)
+    // Bought from 1 February 2025, no fuel: 15 % of 30 000 € a year (art. 3), 375 € a month.
+    expect(item('avantage-vehicule')).toMatchObject({ amountCents: 37_500 })
+    expect(item('avantage-nature')).toMatchObject({ label: 'Autre avantage en nature', amountCents: 1_000 })
+    expect(slip.benefitsInKindCents).toBe(49_500)
+    expect(slip.grossCents).toBe(250_000 + 49_500)
+  })
+
+  it('takes the benefits out of the net paid: they were given in kind', () => {
+    const plain = computePayslip({ month: '2026-03', contract: NON_CADRE, employer })
+    expect(slip.netPayCents).toBeLessThan(plain.netPayCents)
+    expect(slip.netBeforeTaxCents - slip.withholdingCents - slip.benefitsInKindCents - 0).toBe(slip.netPayCents)
+  })
+
+  it('values the housing on the scale of the gross pay before benefits', () => {
+    const housed = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, benefits: { housing: { rooms: 2 } } }, employer })
+    expect(housed.items.find((i) => i.key === 'avantage-logement')).toMatchObject({ label: 'Avantage en nature logement (2 pièces)', amountCents: 18_590 })
+  })
+
+  it('asks for the revaluation rate of 2026 when the settings have none', () => {
+    expect(() => computePayslip({ month: '2026-03', contract: NON_CADRE, employer: EMPLOYER, elements: { ...NO_ELEMENTS, meals: { count: 5, contributionPerMealCents: 0, canteen: false } } })).toThrow(/taux de revalorisation des avantages en nature/)
+  })
+})

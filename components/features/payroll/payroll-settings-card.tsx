@@ -20,7 +20,7 @@ const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 export function PayrollSettingsCard({ companyId }: { companyId: string }) {
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/settings`
   const { data, error, loading, reload } = useJson<PayrollSettingsView>(url, LOAD_ERROR)
-  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts' | 'accidentAccountOpenedOn' | 'notifiedAccidentRate' | 'notifiedAccidentRateFrom', string> | null>(null)
+  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts' | 'accidentAccountOpenedOn' | 'notifiedAccidentRate' | 'notifiedAccidentRateFrom' | 'benefitRates', string> | null>(null)
   const [saving, setSaving] = React.useState(false)
 
   if (error) return <EmptyState bordered title="Les réglages de la paie ne se sont pas chargés" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
@@ -42,6 +42,7 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
     accidentAccountOpenedOn: data.accidentAccountOpenedOn ?? '',
     notifiedAccidentRate: data.notifiedAccidentRateBp === null ? '' : rateInput(data.notifiedAccidentRateBp),
     notifiedAccidentRateFrom: data.notifiedAccidentRateFrom ?? '',
+    benefitRates: data.benefitRevaluationRatesBp.map(rateInput).join(' ; '),
   }
   const set = (patch: Partial<typeof shown>) => setForm({ ...shown, ...patch })
 
@@ -53,6 +54,11 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
     if (headcounts.some((n) => !Number.isInteger(n) || n < 0)) return void toast.error('Les effectifs sont des nombres entiers, séparés par des points-virgules.')
     const notifiedAccidentRateBp = shown.notifiedAccidentRate.trim() ? parseRateBp(shown.notifiedAccidentRate) : null
     if (shown.notifiedAccidentRate.trim() && notifiedAccidentRateBp === null) return void toast.error('Indiquez le taux AT/MP notifié en pourcentage, 0,75 par exemple.')
+    const benefitRevaluationRatesBp = shown.benefitRates
+      .split(/[;\s]+/)
+      .filter(Boolean)
+      .map(parseRateBp)
+    if (benefitRevaluationRatesBp.some((n) => n === null)) return void toast.error('Les taux de revalorisation sont des pourcentages séparés par des points-virgules, 1,3 ; 1,1 par exemple.')
     setSaving(true)
     try {
       await sendJson(
@@ -75,6 +81,7 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
           accidentAccountOpenedOn: orNull(shown.accidentAccountOpenedOn),
           notifiedAccidentRateBp,
           notifiedAccidentRateFrom: orNull(shown.notifiedAccidentRateFrom),
+          benefitRevaluationRatesBp,
         },
         'Les réglages de la paie n’ont pas été enregistrés. Réessayez dans un instant.',
       )
@@ -153,6 +160,9 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
         </Field>
         <Field label="Code délégataire de gestion" htmlFor="pay-cover-delegate" hint="Seulement si l’organisme vous l’a demandé.">
           <Input id="pay-cover-delegate" value={shown.deathCoverDelegateCode} onChange={(e) => set({ deathCoverDelegateCode: e.target.value })} />
+        </Field>
+        <Field label="Revalorisation des avantages en nature (%)" htmlFor="pay-benefit-rates" className="sm:col-span-3" hint="Un taux par année depuis 2026, séparés par des points-virgules : la prévision d’inflation hors tabac du rapport annexé au projet de loi de finances (arrêté du 25 février 2025, art. 8). Les montants qui en résultent sont publiés chaque année par l’URSSAF.">
+          <Input id="pay-benefit-rates" value={shown.benefitRates} onChange={(e) => set({ benefitRates: e.target.value })} />
         </Field>
         <Field label="Effectifs des années précédentes" htmlFor="pay-headcounts" className="sm:col-span-3" hint="Effectif annuel moyen, de l’année la plus récente à la plus ancienne, séparés par des points-virgules : il décide du franchissement des seuils (CSS, art. L130-1).">
           <Input id="pay-headcounts" value={shown.headcounts} onChange={(e) => set({ headcounts: e.target.value })} />

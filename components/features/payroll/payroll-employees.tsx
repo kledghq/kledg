@@ -20,6 +20,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { ContractKind } from '@/lib/payroll/compute-payslip'
 import type { EmployeeContractView, EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { NOTICE_TYPES } from '@/lib/payroll/dsn/codes'
+import { BenefitsFields, benefitsBody, benefitsForm } from './payroll-benefits'
 import type { PayrollNotice } from '@/lib/payroll/officer-notices.service'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
@@ -130,6 +131,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
     lastPaidDay: contract?.lastPaidDay ?? '',
   })
   const setNoticeField = (patch: Partial<typeof notice>) => setNotice((n) => ({ ...n, ...patch }))
+  const [benefits, setBenefits] = React.useState(benefitsForm(contract?.benefits ?? null))
   const [saving, setSaving] = React.useState(false)
   const set = (patch: Partial<IdentityForm>) => setForm((f) => ({ ...f, ...patch }))
 
@@ -163,6 +165,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               noticeEndDate: orNull(notice.end),
               endNotifiedOn: orNull(notice.notifiedOn),
               lastPaidDay: orNull(notice.lastPaidDay),
+              benefits: benefitsBody(benefits),
             }
           : undefined,
       }
@@ -255,6 +258,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
                   </Field>
                 </>
               ) : null}
+              <BenefitsFields form={benefits} set={(patch) => setBenefits((b) => ({ ...b, ...patch }))} />
               {contract.kind === 'corporate_officer' ? (
                 <div className="flex items-center gap-2 self-end pb-2">
                   <Checkbox id="edit-death-cover" checked={deathCover} onCheckedChange={(c) => setDeathCover(c === true)} />

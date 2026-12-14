@@ -415,7 +415,9 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect((await call('outsider', routes.stoppages.POST, 'POST', `${base(other.companyId)}/stoppages`, stoppage, other.companyId)).status).toBe(404)
     const created = await call('accountant', routes.stoppages.POST, 'POST', `${base()}/stoppages`, stoppage)
     expect(created.status).toBe(201)
-    const { id } = (await created.json()) as { id: string }
+    const { id, stoppageDeadline } = (await created.json()) as { id: string; stoppageDeadline: { deadline: string; shortDeadline: boolean } | null }
+    // Known on Thursday 9 April, not subrogated: 5 jours ouvrés from the next day (CSS art. R133-14, II).
+    expect(stoppageDeadline).toMatchObject({ deadline: '2026-04-16', shortDeadline: true })
 
     const exportSignal = (kind: string, query = '') => call('accountant', routes.signals.GET, 'GET', `${base()}/dsn/signals?kind=${kind}&id=${id}${query}`)
     const first = await exportSignal('work_stoppage')
@@ -436,7 +438,8 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(back).toContain("S21.G00.60.010,'15042026'")
 
     const listed = (await (await call('accountant', routes.stoppages.GET, 'GET', `${base()}/stoppages`)).json()) as { stoppages: Array<{ id: string; earlyReturn: boolean; stoppageSignal: { type: string } | null; returnSignal: { type: string } | null }> }
-    expect(listed.stoppages.find((s) => s.id === id)).toMatchObject({ earlyReturn: true, stoppageSignal: { type: 'replace' }, returnSignal: { type: 'normal' } })
+    // Back on Wednesday 15 April, before the expected end: 5 jours ouvrés to report it.
+    expect(listed.stoppages.find((s) => s.id === id)).toMatchObject({ earlyReturn: true, stoppageSignal: { type: 'replace' }, returnSignal: { type: 'normal' }, returnDeadline: { deadline: '2026-04-22', shortDeadline: true } })
     const files = await prisma.dsnFile.findMany({ where: { companyId, workStoppageId: id }, select: { kind: true, declarationType: true, contractId: true } })
     expect(files).toHaveLength(3)
     expect(files.every((f) => f.contractId === contractId)).toBe(true)
@@ -466,7 +469,8 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     const cancelled = new TextDecoder('iso-8859-1').decode(await (await signal('&cancel=true')).arrayBuffer())
     expect(cancelled).toContain("S20.G00.05.002,'04'")
     const listed = (await (await call('accountant', routes.stoppages.GET, 'GET', `${base()}/stoppages`)).json()) as { contractEnds: Array<{ contractId: string; payComputed: boolean; signal: { type: string } | null }> }
-    expect(listed.contractEnds.find((c) => c.contractId === contractId)).toMatchObject({ payComputed: true, signal: { type: 'cancel' } })
+    // Ends on Thursday 30 April: 5 jours ouvrés, 1 and 8 May being public holidays (CSS art. R133-14, II).
+    expect(listed.contractEnds.find((c) => c.contractId === contractId)).toMatchObject({ payComputed: true, signal: { type: 'cancel' }, deadline: { deadline: '2026-05-11', shortDeadline: true } })
     // After a cancel, a new signalement is a normal one again.
     expect(new TextDecoder('iso-8859-1').decode(await (await signal()).arrayBuffer())).toContain("S20.G00.05.002,'01'")
   })
@@ -585,6 +589,43 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       expect(next.defaults?.accidentRateBp).toBe(110)
       const before = (await (await as(routes.periods.GET, 'GET', `${sasuBase()}/periods?month=${year - 1}-12`)).json()) as PayPeriodView
       expect(before.notifiedAccidentRate).toBeNull()
+    })
+
+    it('values the vehicle of the contract and the meals of the month on the payslip (arrêté du 25 février 2025)', async () => {
+      const [person] = ((await (await as(routes.employees.GET, 'GET', `${sasuBase()}/employees`)).json()) as { employees: EmployeeView[] }).employees
+      const vehicle = { providedOn: '2026-01-01', method: 'flat', leased: false, purchaseCostCents: 3_000_000 }
+      const patched = await as(routes.employees.PATCH, 'PATCH', `${sasuBase()}/employees`, { employeeId: person.id, contract: { contractId: person.contracts[0].id, benefits: { vehicle, housing: null } } })
+      expect(patched.status).toBe(200)
+      expect(((await patched.json()) as EmployeeView).contracts[0].benefits).toEqual({ vehicle: { ...vehicle, olderThanFiveYears: false, fuelPaidByEmployer: false } })
+      const elements = { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true, meals: { count: 20 } }
+      expect((await as(routes.elements.PUT, 'PUT', `${sasuBase()}/elements`, { month: '2026-02', contractId: person.contracts[0].id, elements })).status).toBe(200)
+
+      // 2026 needs the revaluation rate of the year (art. 8): refused until the settings give it.
+      const refused = await as(routes.periods.PUT, 'PUT', `${sasuBase()}/periods`, { month: '2026-02', settings: { ...SETTINGS, headcount: 0 } })
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toMatch(/taux de revalorisation des avantages en nature/)
+      const { establishments: _, ...settings } = (await (await as(routes.settings.GET, 'GET', `${sasuBase()}/settings`)).json()) as Record<string, unknown>
+      expect((await as(routes.settings.PUT, 'PUT', `${sasuBase()}/settings`, { ...settings, benefitRevaluationRatesBp: [130] })).status).toBe(200)
+
+      const computed = await as(routes.periods.PUT, 'PUT', `${sasuBase()}/periods`, { month: '2026-02', settings: { ...SETTINGS, headcount: 0 } })
+      expect(computed.status).toBe(200)
+      const view = (await computed.json()) as PayPeriodView
+      expect(view.contracts[0].elements.meals).toEqual({ count: 20, contributionPerMealCents: 0, canteen: false })
+      const items = view.payslips[0].items
+      expect(items.find((i) => i.key === 'avantage-repas')).toMatchObject({ amountCents: 11_000 })
+      expect(items.find((i) => i.key === 'avantage-vehicule')).toMatchObject({ amountCents: 37_500 })
+      expect(view.payslips[0].benefitsInKindCents).toBe(48_500)
+    })
+
+    it('warns on an employment contract of the sole associé, never on the mandate', async () => {
+      const { contractWarnings, payrollNotices, SOLE_ASSOCIATE_CONTRACT } = await import('../officer-notices.service')
+      const person = await prisma.person.create({ data: { companyId: sasu.companyId, firstName: 'Paul', name: 'Bernard' } })
+      await prisma.shareholder.create({ data: { companyId: sasu.companyId, type: 'PHYSICAL', personId: person.id, sharePercentage: 100 } })
+      expect(await contractWarnings(sasu.companyId, { firstName: 'Paul', lastName: 'BERNARD' }, 'permanent')).toEqual([SOLE_ASSOCIATE_CONTRACT])
+      expect(await contractWarnings(sasu.companyId, { firstName: 'Paul', lastName: 'Bernard' }, 'corporate_officer')).toEqual([])
+      expect(await contractWarnings(sasu.companyId, { firstName: 'Léa', lastName: 'Petit' }, 'permanent')).toEqual([])
+      // The mandate is paid and the compte AT/MP and its rate of the year are recorded: nothing to remind.
+      expect(await payrollNotices(sasu.companyId, new Date(`${new Date().getFullYear()}-06-15T12:00:00Z`))).toEqual([])
     })
   })
 

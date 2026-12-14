@@ -39,6 +39,39 @@ const identity = {
   city: optionalText(60),
 }
 
+const optionalCents = (message: string) => z.number({ error: message }).int(message).min(0, message).max(10_000_000_000, message).optional()
+
+/** Benefits in kind a contract gives each month, valued under the arrêté du 25 février 2025 (lib/payroll/benefits-in-kind.ts). */
+export const ContractBenefitsSchema = z.object({
+  housing: z.object({ rooms: z.number({ error: 'Nombre de pièces invalide' }).int('Nombre de pièces invalide').min(1, 'Nombre de pièces invalide').max(20, 'Nombre de pièces invalide') }).nullable().optional(),
+  vehicle: z
+    .object({
+      providedOn: calendarDay('Date de mise à disposition du véhicule invalide'),
+      method: z.enum(['flat', 'actual'], { error: 'Évaluation du véhicule inconnue : forfait (flat) ou dépenses réelles (actual)' }),
+      leased: z.boolean(),
+      olderThanFiveYears: z.boolean().default(false),
+      fuelPaidByEmployer: z.boolean().default(false),
+      fuelInFlatRate: z.boolean().optional(),
+      electricEligible: z.boolean().optional(),
+      purchaseCostCents: optionalCents('Coût d’achat du véhicule invalide'),
+      yearlyLeaseCostCents: optionalCents('Coût annuel de la location invalide'),
+      yearlyFuelCents: optionalCents('Carburant annuel invalide'),
+      yearlyInsuranceAndMaintenanceCents: optionalCents('Assurance et entretien annuels invalides'),
+    })
+    .refine((v) => (v.leased ? v.yearlyLeaseCostCents !== undefined : v.purchaseCostCents !== undefined), { message: 'Indiquez le coût d’achat du véhicule, ou son coût annuel de location s’il est loué.' })
+    .nullable()
+    .optional(),
+  ntic: z
+    .object({
+      method: z.enum(['flat', 'actual'], { error: 'Évaluation des outils numériques inconnue : forfait (flat) ou dépenses réelles (actual)' }),
+      costCents: z.number({ error: 'Coût des outils numériques invalide' }).int('Coût des outils numériques invalide').min(0, 'Coût des outils numériques invalide'),
+      actualYearlyCents: optionalCents('Dépenses réelles des outils numériques invalides'),
+    })
+    .nullable()
+    .optional(),
+})
+export type ContractBenefitsInput = z.infer<typeof ContractBenefitsSchema>
+
 const contractFields = {
   executive: z.boolean(),
   /** Mandat social only: the company pays the death cover of cadres for the officer. */
@@ -58,6 +91,7 @@ const contractFields = {
     .optional(),
   fixedTermReason: pattern(/^[0-9]{2}$/, 'Motif de recours invalide (code à deux chiffres de la norme DSN, 02 pour un accroissement d’activité)'),
   idcc: pattern(/^[0-9A-Z]{4}$/, 'IDCC invalide : quatre caractères, 9999 sans convention collective.'),
+  benefits: ContractBenefitsSchema.nullable().optional(),
 }
 
 export const CreateEmployeeBodySchema = z
@@ -109,6 +143,7 @@ export const UpdateEmployeeBodySchema = z.object({
       pcsEse: contractFields.pcsEse,
       idcc: contractFields.idcc,
       fixedTermReason: contractFields.fixedTermReason,
+      benefits: contractFields.benefits,
     })
     .optional(),
 })
@@ -134,6 +169,8 @@ export const PayrollSettingsBodySchema = z.object({
   accidentAccountOpenedOn: optionalCalendarDay('Date d’ouverture du compte AT/MP invalide'),
   notifiedAccidentRateBp: basisPoints(10_000, 'Taux AT/MP notifié invalide').nullable().optional(),
   notifiedAccidentRateFrom: optionalCalendarDay('Date d’effet du taux AT/MP invalide'),
+  /** Revaluation rates of the benefits in kind, one per year from 2026 (arrêté du 25 février 2025, art. 8). */
+  benefitRevaluationRatesBp: z.array(basisPoints(2_000, 'Taux de revalorisation des avantages en nature invalide')).max(30, 'Trente années au plus').default([]),
 })
 export type PayrollSettingsBody = z.input<typeof PayrollSettingsBodySchema>
 
@@ -153,6 +190,15 @@ export const PayElementsSchema = z.object({
   weeklyOvertimeHours: z.array(z.number({ error: 'Heures supplémentaires invalides' }).min(0, 'Heures supplémentaires invalides').max(48, 'Heures supplémentaires invalides')).max(6, 'Six semaines au plus').default([]),
   bonusCents: centsField({ min: 0 }).default(0),
   benefitInKindCents: centsField({ min: 0 }).default(0),
+  /** Meals provided in the month (arrêté du 25 février 2025, art. 1). */
+  meals: z
+    .object({
+      count: z.number({ error: 'Nombre de repas invalide' }).int('Nombre de repas invalide').min(0, 'Nombre de repas invalide').max(62, 'Nombre de repas invalide'),
+      contributionPerMealCents: z.number({ error: 'Participation par repas invalide' }).int('Participation par repas invalide').min(0, 'Participation par repas invalide').max(10_000, 'Participation par repas invalide').default(0),
+      canteen: z.boolean().default(false),
+    })
+    .nullable()
+    .default(null),
   advanceCents: centsField({ min: 0 }).default(0),
   leaveDaysTaken: z.number({ error: 'Jours de congés invalides' }).min(0, 'Jours de congés invalides').max(31, 'Jours de congés invalides').default(0),
   endIndemnityOwed: z.boolean().default(true),

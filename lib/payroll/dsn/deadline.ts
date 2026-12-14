@@ -33,3 +33,47 @@ export function monthlyReplaceableUntil(month: string, headcount: number | null,
   const due = dsnDeadlineOf(month, headcount, paymentDate)
   return due ? addIsoDays(due.deadline, -MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE) : null
 }
+
+/** What the deadline of a signalement d'évènement depends on: the employer's headcount and when the month is paid. */
+export interface EventEmployer {
+  headcount: number
+  paidInSameMonth: boolean
+}
+
+/**
+ * The deadline of a signalement d'évènement (CSS art. R133-14, II): 5 jours ouvrés, or with the monthly DSN of the
+ * month, from workStoppageReportDeadline, earlyReturnReportDeadline and endOfContractReportDeadline of @kledg/law.
+ */
+export interface EventDeadlineView {
+  deadline: string
+  /** The event has its own 5-day deadline; false: it goes with the monthly DSN of its month. */
+  shortDeadline: boolean
+  monthlyDsnDeadline: string
+  /** The monthly DSN of the month before is due by the same day (R133-14, I, second paragraph); null otherwise. */
+  previousMonthDsnDeadline: string | null
+  version: string
+  sources: LawSource[]
+}
+
+type LawEvent = ReturnType<typeof law.workStoppageReportDeadline>
+function eventView(result: LawEvent): EventDeadlineView | null {
+  if (!result.applicable) return null
+  return { deadline: result.deadline, shortDeadline: result.shortDeadline, monthlyDsnDeadline: result.monthlyDsnDeadline, previousMonthDsnDeadline: result.previousMonthDsnDeadline, version: result.version, sources: result.sources }
+}
+
+/** Signalement of a work stoppage (nature 04), from the day the employer learned of it. */
+export function workStoppageDeadlineOf(stoppage: { knownOn: string; subrogation: boolean }, employer: EventEmployer): EventDeadlineView | null {
+  return eventView(law.workStoppageReportDeadline({ knownOn: stoppage.knownOn, employerSubrogated: stoppage.subrogation, ...employer }))
+}
+
+/** Signalement of an early return (nature 05): null when the return is not before the expected end. */
+export function earlyReturnDeadlineOf(stoppage: { returnDate: string; expectedEndDate: string; subrogation: boolean }, employer: EventEmployer): EventDeadlineView | null {
+  const result = law.earlyReturnReportDeadline({ returnedOn: stoppage.returnDate, expectedEndOn: stoppage.expectedEndDate, employerSubrogated: stoppage.subrogation, ...employer })
+  if (!result.applicable || !result.report) return null
+  return { ...result.report, version: result.version, sources: result.sources }
+}
+
+/** Signalement of the end of a contract (nature 07). */
+export function endOfContractDeadlineOf(endDate: string, employer: EventEmployer): EventDeadlineView | null {
+  return eventView(law.endOfContractReportDeadline({ endedOn: endDate, ...employer }))
+}

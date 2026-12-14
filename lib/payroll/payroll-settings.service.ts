@@ -2,7 +2,7 @@
  * Payroll settings of a company (docs/paie.md): the establishment the DSN
  * declares and the INSEE code of its commune, its contact, the organisms paid
  * (URSSAF, AGIRC-ARRCO), the death-cover contract of cadres, the compte AT/MP
- * and the rate it notified (the default rate of the months it applies to), and the
+ * and the rate it notified, the revaluation rates of the benefits in kind (the default rate of the months it applies to), and the
  * annual headcounts of the five previous years that decide the thresholds
  * of CSS art. L130-1, II. One row per company, created on first save.
  */
@@ -31,10 +31,12 @@ export interface PayrollSettingsView {
   accidentAccountOpenedOn: string | null
   notifiedAccidentRateBp: number | null
   notifiedAccidentRateFrom: string | null
+  /** Revaluation rates of the benefits in kind, one per year from 2026 (arrêté du 25 février 2025, art. 8). */
+  benefitRevaluationRatesBp: number[]
   establishments: Array<{ id: string; siret: string; name: string | null; isMain: boolean }>
 }
 
-const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true, previousHeadcounts: true, accidentAccountOpenedOn: true, notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true } as const
+const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true, previousHeadcounts: true, accidentAccountOpenedOn: true, notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true, benefitRevaluationRatesBp: true } as const
 
 export async function loadPayrollSettings(companyId: string): Promise<PayrollSettingsView> {
   const [row, establishments] = await Promise.all([
@@ -58,6 +60,7 @@ export async function loadPayrollSettings(companyId: string): Promise<PayrollSet
     accidentAccountOpenedOn: calendarDayOf(row?.accidentAccountOpenedOn ?? null),
     notifiedAccidentRateBp: row?.notifiedAccidentRateBp ?? null,
     notifiedAccidentRateFrom: calendarDayOf(row?.notifiedAccidentRateFrom ?? null),
+    benefitRevaluationRatesBp: row?.benefitRevaluationRatesBp ?? [],
     establishments,
   }
 }
@@ -85,6 +88,7 @@ export async function savePayrollSettings(companyId: string, input: PayrollSetti
     accidentAccountOpenedOn: body.accidentAccountOpenedOn ? isoDateToUtc(body.accidentAccountOpenedOn) : null,
     notifiedAccidentRateBp: body.notifiedAccidentRateBp ?? null,
     notifiedAccidentRateFrom: body.notifiedAccidentRateFrom ? isoDateToUtc(body.notifiedAccidentRateFrom) : null,
+    benefitRevaluationRatesBp: body.benefitRevaluationRatesBp,
   }
   if ((data.notifiedAccidentRateBp === null) !== (data.notifiedAccidentRateFrom === null)) throw new ValidationError('Indiquez le taux AT/MP notifié avec la date à laquelle il s’applique.')
   await prisma.payrollSettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data, select: { id: true } })
