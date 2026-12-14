@@ -44,7 +44,7 @@ describe('deficits carried forward (CGI art. 209, I)', () => {
   })
 
   it('says when @kledg/law holds no rule for the day, never computing with another year', () => {
-    expect(() => deficitCap('2019-12-31', 1)).toThrow(LawNotHeldError)
+    expect(() => deficitCap('2012-12-30', 1)).toThrow(LawNotHeldError)
     expect(() => computeCorporateTax(input({ closingDate: '2022-12-31', accountingResultCents: 100_000 * EUR }))).toThrow(/2022-12-31/)
   })
 

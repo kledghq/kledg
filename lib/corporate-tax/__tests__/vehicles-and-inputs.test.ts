@@ -274,7 +274,7 @@ describe('manual lines that feed the new inputs', () => {
 
   it('counts the waivers of art. 39, 1, 9° only under the text of art. 209, I that names them', () => {
     const lines = [line('debt-waiver', 100_000), line('debt-waiver-39-1-9', 400_000)]
-    for (const [closing, counted] of [['2020-12-30', false], ['2020-12-31', true], ['2022-12-31', true], ['2023-12-30', true], ['2023-12-31', false], ['2026-12-31', false]] as const) {
+    for (const [closing, counted] of [['2020-04-25', false], ['2020-04-26', true], ['2020-12-31', true], ['2022-12-31', true], ['2023-12-30', true], ['2023-12-31', false], ['2026-12-31', false]] as const) {
       const r = manualAdjustments(lines, context(closing))
       expect(r.article39Waivers, closing).toEqual({ cents: 400_000 * EUR, counted })
       expect(r.debtWaiversCents, closing).toBe((counted ? 500_000 : 100_000) * EUR)
