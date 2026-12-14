@@ -8,6 +8,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { ValidationError } from '@/lib/accounting/errors'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -37,7 +38,15 @@ export async function loadEquityRestoration(
     if (!approval?.approvedOn) continue
     const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
     const endDate = calendarDayOf(fy.endDate) as string
-    const { equityCents, capitalCents } = equityFromBalances(rows, endDate)
+    let read: { equityCents: number; capitalCents: number }
+    try {
+      read = equityFromBalances(rows, endDate)
+    } catch (error) {
+      // A year before the balance sheet model Kledg holds (ValidationError): not read, the approval page still loads
+      if (error instanceof ValidationError) continue
+      throw error
+    }
+    const { equityCents, capitalCents } = read
     const alert = equityBelowHalfCapital({
       form,
       capitalCents: recorded ?? (capitalCents > 0 ? capitalCents : null),
