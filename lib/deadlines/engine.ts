@@ -68,8 +68,7 @@ import { importVatFilingDay, legalVatFilingDay } from './vat-filing-day'
 import type { Deadline } from './types'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
-import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
-import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { loanContractThreshold } from '@/lib/loans/law-missing'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
@@ -804,6 +803,9 @@ function das2Condition(year: number): string {
 
 const ONLINE_EXTENSION_NOTE =
   "15 jours de plus en cas de télédéclaration, un délai que l'administration annonce chaque année."
+/** The declarations whose date follows the results return's get no online extension, the 1330-CVAE and the DECLOYER aside (BOI-BIC-DECLA-30-20-10, § 230). */
+const NO_ONLINE_EXTENSION_NOTE =
+  "Pas de délai supplémentaire en cas de télédéclaration\u00a0: il ne s'applique pas aux déclarations dont la date suit celle de la déclaration de résultat (BOI-BIC-DECLA-30-20-10, §\u00a0230)."
 
 interface FiscalYearSpan extends DeadlineFiscalYear {
   projected: boolean
@@ -1182,8 +1184,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         label: `Relevé des frais généraux de ${exerciceLabel(fy)}`,
         form: '2067-SD',
         condition: generalExpenses === 'to-check' ? "Si l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil : la paie et les écritures de Kledg ne suffisent pas à conclure, vérifiez sur la page Frais généraux." : undefined,
-        extendedDate: addIsoDays(liasseDate, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        // Its date follows the results return's: the 15 days of online filing do not apply (BOI-BIC-DECLA-30-20-10, § 230)
+        note: NO_ONLINE_EXTENSION_NOTE,
       })
     }
 
@@ -1232,8 +1234,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         bringForward: !december,
         label: `Déclaration des honoraires versés en ${coveredYear}`,
         condition: das2Condition(coveredYear),
-        extendedDate: addIsoDays(liasseDate, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        // Filed with the results return: the 15 days of online filing do not apply (BOI-BIC-DECLA-30-20-10, § 230)
+        note: NO_ONLINE_EXTENSION_NOTE,
         projected,
       })
     }
@@ -1288,8 +1290,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         legalDate: date,
         label: `Déclaration des honoraires versés en ${y}`,
         condition: das2Condition(y),
-        extendedDate: addIsoDays(date, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        note: NO_ONLINE_EXTENSION_NOTE,
       })
     }
     // CVAE: nothing for the years after its abolition (2030 on).
@@ -1593,19 +1594,23 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
   }
   for (const f of dividends.forms2777) {
     const [y, m] = f.month.split('-').map(Number)
+    const due = form2777DueDateOf(f.month)
+    if (!due) continue
     out.push({
       key: f.month,
       ruleId: 'dividendes-2777',
-      legalDate: form2777DueDate(f.month).dueDate,
+      legalDate: due.dueDate,
       label: `Déclaration 2777 et paiement des prélèvements sur les dividendes de ${MONTHS[m - 1]} ${y}`,
-      note: `Montant retenu à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
+      note: `Montant à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
     })
   }
   for (const year of dividends.ifuYears) {
+    const due = ifuDueDateOf(year)
+    if (!due) continue
     out.push({
       key: String(year),
       ruleId: 'dividendes-ifu',
-      legalDate: ifuDueDate(year).dueDate,
+      legalDate: due.dueDate,
       label: `IFU (2561) des dividendes payés en ${year} et copie aux bénéficiaires`,
     })
   }

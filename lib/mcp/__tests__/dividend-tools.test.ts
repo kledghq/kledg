@@ -64,10 +64,10 @@ describe('get_dividends', () => {
       fiscalYears: [],
       shareholders: [],
       distributions: [],
-      forms2777: [{ month: '2026-06', dueDate: '2026-07-15', lines: [], totalCents: 214_000, paymentIds: [], sources: [], deadline: null }],
+      forms2777: [{ month: '2026-06', dueDate: '2026-07-15', millesime: 2026, notice: null, lines: [], totalCents: 214_000, withheld: { incomeTaxCents: 76_800, socialCents: 111_600, nonResidentCents: 25_600 }, paymentIds: [], sources: [], deadline: null }],
       ifus: [],
       deadlines: [],
-      law: { flatTaxRateBp: 1_280, socialBp: { csg: 1_060, crds: 50, solidarity: 750 }, dispense: { singleCents: 5_000_000, jointCents: 7_500_000, referenceYear: 2024, requestBy: '2025-11-30', sources: [] } },
+      law: { flatTaxRateBp: 1_280, socialBp: { csg: 1_060, crds: 50, solidarity: 750 }, dispense: { paymentYear: 2027, singleCents: 5_000_000, jointCents: 7_500_000, referenceYear: 2025, requestBy: '2026-11-30' } },
       accounts: { payable: '457', incomeTax: '4422', socialLevies: '4423', bank: '512' },
       sources: [],
     } as DividendsView)

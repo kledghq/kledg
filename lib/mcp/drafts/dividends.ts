@@ -33,7 +33,7 @@ const distributionTool = draftTool({
   name: 'record_dividend_distribution',
   title: 'Enregistrer une distribution de dividendes',
   summary:
-    `Records the dividends voted at the approval of the accounts of a fiscal year (action create), or replaces one (action update, distributionId from get_dividends): the day of the decision (after the closing) and, for each associé, an id of your choice (letters, digits, - or _), the shareholder id when it is one of the company record (get_dividends lists them), name, kind natural or legal, resident (domiciled in France), withholdingExempt (a natural person who asked the dispense of the prélèvement forfaitaire of CGI art. 117 quater by 30 November of the year before, or a non-resident exempt under a treaty or CGI art. 119 ter), rateOverride (the treaty rate of a non-resident in percent, null for the rate of CGI art. 187) and the gross dividend. Nothing is booked: the allocation of the result credits ${PAYABLE}. A beneficiary already paid keeps at least what it was paid.`,
+    `Records the dividends voted at the approval of the accounts of a fiscal year (action create), or replaces one (action update, distributionId from get_dividends): the day of the decision (after the closing) and, for each associé, an id of your choice (letters, digits, - or _), the shareholder id when it is one of the company record (get_dividends lists them), name, kind natural or legal, resident (domiciled in France), withholdingExempt (a natural person who asked the exemption from the prélèvement forfaitaire of CGI art. 117 quater, with then referenceIncome, the revenu fiscal de référence of two years before the payment, jointTaxation for a couple and exemptionRequestedOn, the day of the request: @kledg/law grants it under its threshold when asked by 30 November of the year before; or a non-resident exempt under a treaty or CGI art. 119 ter), rateOverride (the treaty rate of a non-resident in percent, null for the rate of CGI art. 187) and the gross dividend. Nothing is booked: the allocation of the result credits ${PAYABLE}. A beneficiary already paid keeps at least what it was paid.`,
   never: 'books, pays, files or deletes anything.',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd. Rates in percent.',
@@ -77,7 +77,7 @@ const paymentTool = draftTool({
 const form2777Tool = draftTool({
   name: 'prepare_2777_entry',
   title: 'Préparer l’écriture de paiement de la 2777',
-  summary: `Prepares the payment of the 2777-SD of a month (yyyy-mm) as a DRAFT entry on its due day: debit ${WITHHELD.incomeTax.number} and ${WITHHELD.socialLevies.number} with the amounts withheld on the dividends paid that month, credit ${BANK}. A matching draft is kept, a stale one replaced, a validated entry left alone.`,
+  summary: `Prepares the payment of the 2777-SD of a month (yyyy-mm) as a DRAFT entry on its due day: debit ${WITHHELD.incomeTax.number} and ${WITHHELD.socialLevies.number} with the amounts withheld on the dividends paid that month, credit ${BANK} with the total of the form in whole euros, the rounding to ${WITHHELD.roundingCharge.number} or ${WITHHELD.roundingIncome.number}. A matching draft is kept, a stale one replaced, a validated entry left alone.`,
   never: 'files or pays the 2777, or validates the entry.',
   amounts: 'euros',
   input: Form2777EntryBodySchema.shape,

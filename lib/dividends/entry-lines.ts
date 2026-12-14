@@ -4,7 +4,8 @@
  *   prélèvement forfaitaire non libératoire (CGI art. 117 quater), credit
  *   4423 the prélèvements sociaux and the retenue à la source, credit 512
  *   the net paid;
- * - the payment of a 2777-SD: debit 4422 and 4423, credit 512.
+ * - the payment of a 2777-SD: debit 4422 and 4423, credit 512 with the
+ *   total of the form in whole euros, the rounding to 658 or 758.
  * 457 and 512 from @kledg/law (dividendsPayableAccounts, PCG art. 1214-45;
  * bankBalances, art. 1215-51), the 442 subdivisions from law-missing.ts.
  */
@@ -33,20 +34,27 @@ export function paymentEntryLines(asOf: string, w: Pick<PaymentWithholding, 'reg
   return lines
 }
 
-/** The lines of the payment of the 2777 of a month, on its due day. */
-export function form2777EntryLines(form: Pick<Form2777, 'dueDate' | 'lines' | 'totalCents'>): SettlementLine[] {
+/**
+ * The lines of the payment of the 2777 of a month, on its due day: 4422 and
+ * 4423 debited with what the payments withheld (cents), the bank credited
+ * with the total of the form (whole euros), the difference to 658 or 758.
+ */
+export function form2777EntryLines(form: Pick<Form2777, 'dueDate' | 'withheld' | 'totalCents'>): SettlementLine[] {
   const accounts = withholdingAccounts(form.dueDate)
   const byAccount = new Map<string, SettlementLine>()
-  const debit = (account: { number: string; label: string }, cents: number) => {
-    if (cents <= 0) return
+  const add = (account: { number: string; label: string }, debitCents: number, creditCents: number) => {
+    if (debitCents <= 0 && creditCents <= 0) return
     const line = byAccount.get(account.number) ?? { code: account.number, label: account.label, debitCents: 0, creditCents: 0 }
-    line.debitCents += cents
+    line.debitCents += Math.max(debitCents, 0)
+    line.creditCents += Math.max(creditCents, 0)
     byAccount.set(account.number, line)
   }
-  for (const line of form.lines) {
-    if (line.kind === 'pfnl') debit(accounts.incomeTax, line.amountCents)
-    else if (line.kind === 'nonResident') debit(accounts.nonResident, line.amountCents)
-    else debit(accounts.socialLevies, line.amountCents)
-  }
+  add(accounts.incomeTax, form.withheld.incomeTaxCents, 0)
+  add(accounts.socialLevies, form.withheld.socialCents, 0)
+  add(accounts.nonResident, form.withheld.nonResidentCents, 0)
+  // The form is in whole euros: what it rounds off is a charge or an income of the month
+  const difference = form.withheld.incomeTaxCents + form.withheld.socialCents + form.withheld.nonResidentCents - form.totalCents
+  if (difference > 0) add(accounts.roundingIncome, 0, difference)
+  else if (difference < 0) add(accounts.roundingCharge, -difference, 0)
   return [...byAccount.values(), { code: BANK.number, label: BANK.label, debitCents: 0, creditCents: form.totalCents }]
 }

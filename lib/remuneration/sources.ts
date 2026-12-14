@@ -10,7 +10,7 @@
  * from @kledg/law with their figures (sourcesFor).
  */
 
-import { csgRate, socialSecurityCeiling } from '@kledg/law'
+import { socialSecurityCeiling } from '@kledg/law'
 import { held } from '@/lib/corporate-tax/rules'
 import { dividendLevies } from './rules'
 
@@ -69,19 +69,25 @@ export interface SimulatedYear {
 
 /**
  * The texts of the year simulated, as @kledg/law cites them, with the figures it applies: the arrêté of the
- * social security ceiling of the year (`socialSecurityCeiling`), the CSG on investment income (`csgRate`) and the
- * prélèvement de solidarité (`solidarityLevy`, CGI art. 235 ter) on the dividends of the simulation.
+ * social security ceiling of the year (`socialSecurityCeiling`) and the prélèvements sociaux on the dividends
+ * of the simulation (`investmentIncomeSocialLevies`: CSG of CSS art. L136-8, prélèvement de solidarité of CGI
+ * art. 235 ter).
  */
 function yearSources({ year, dividendsCents }: SimulatedYear): RemunerationSource[] {
   const january = `${year}-01-01`
-  const asOf = `${year}-12-31`
   const ceiling = held(socialSecurityCeiling({ asOf: january }), 'le plafond de la sécurité sociale', january)
-  const csg = held(csgRate({ asOf, kind: 'investment' }), 'le taux de la CSG sur les revenus du capital (CSS, art. L136-8)', asOf)
   const levies = dividendLevies(year, dividendsCents)
+  const figure = (label: string) =>
+    /L136-8/.test(label)
+      ? ` (taux de la CSG sur les revenus du capital en ${year}\u00a0: ${frenchPercent(levies.csgBp)})`
+      : /235 ter/.test(label)
+        ? ` (prélèvement de solidarité sur les revenus du capital en ${year}\u00a0: ${frenchPercent(levies.solidarityBp)})`
+        : /L136-7/.test(label)
+          ? ` (prélèvements sociaux sur les dividendes en ${year}\u00a0: ${frenchPercent(levies.totalBp)})`
+          : ''
   return [
     ...ceiling.sources.map((s, i) => (i === 0 ? { label: `${s.label} (plafond ${year}\u00a0: ${frenchEuros(ceiling.yearlyCents)})`, url: s.url } : s)),
-    ...csg.sources.map((s) => ({ label: `${s.label} (taux de la CSG sur les revenus du capital en ${year}\u00a0: ${frenchPercent(levies.csgBp)})`, url: s.url })),
-    ...levies.solidaritySources.map((s) => ({ label: `${s.label} (prélèvement de solidarité sur les revenus du capital en ${year}\u00a0: ${frenchPercent(levies.solidarityBp)})`, url: s.url })),
+    ...levies.sources.map((s) => ({ label: `${s.label}${figure(s.label)}`, url: s.url })),
   ]
 }
 

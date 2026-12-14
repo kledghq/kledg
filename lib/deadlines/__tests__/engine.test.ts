@@ -691,7 +691,10 @@ describe('relevé des frais généraux 2067 (CGI art. 54 quater)', () => {
     expect(ofRule(run(), '2067')).toEqual([])
     expect(ofRule(run({ generalExpenses: { [fy2025.id]: 'not-required' } }), '2067')).toEqual([])
     const due = byId(run({ generalExpenses: { [fy2025.id]: 'required' } }), '2067:2025-12-31')
-    expect(due).toMatchObject({ date: byId(run(), 'liasse:2025-12-31')?.date, extendedDate: '2026-05-20', form: '2067-SD', category: 'liasse', label: 'Relevé des frais généraux de l\'exercice clos le 31/12/2025' })
+    // Its date follows the results return's: no 15 days of online filing (BOI-BIC-DECLA-30-20-10, § 230)
+    expect(due).toMatchObject({ date: byId(run(), 'liasse:2025-12-31')?.date, form: '2067-SD', category: 'liasse', label: 'Relevé des frais généraux de l\'exercice clos le 31/12/2025' })
+    expect(due?.extendedDate).toBeUndefined()
+    expect(due?.note).toMatch(/§\s230/)
     expect(due?.condition).toBeUndefined()
     expect(byId(run({ generalExpenses: { [fy2025.id]: 'to-check' } }), '2067:2025-12-31')?.condition).toMatch(/article 4 J/)
     // Not at IS: no 2065, no relevé
@@ -703,13 +706,13 @@ describe('DAS2 and CVAE (on demand)', () => {
   it('files the DAS2 with the results return when the company says it pays fees', () => {
     expect(ofRule(run(), 'das2')).toEqual([])
     const das2 = byId(run({ settings: { das2: true } }), 'das2:2025')
-    // With the liasse, 15 more days online (DGFiP specifications: 5 May 2026 + 15 days).
-    expect(das2).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025' })
+    // With the liasse, without the 15 days of online filing (BOI-BIC-DECLA-30-20-10, § 230: only the 1330-CVAE and the DECLOYER get them)
+    expect(das2).toMatchObject({ date: '2026-05-05', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025' })
+    expect(das2?.extendedDate).toBeUndefined()
     expect(das2?.condition).toMatch(/2\s400\s€/) // feesReturnThreshold of @kledg/law
     // Non-calendar exercice: with the liasse, for the previous calendar year.
     expect(byId(run({ fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')).toMatchObject({
       date: '2026-09-30',
-      extendedDate: '2026-10-15',
     })
   })
 
@@ -718,7 +721,8 @@ describe('DAS2 and CVAE (on demand)', () => {
     const notUnderIs: DeadlineCompany = { ...SAS, legalType: 'ASSOCIATION', corporateTaxRegime: null }
     expect(ofRule(run({ company: notUnderIs }), 'das2')).toEqual([])
     const das2 = byId(run({ company: notUnderIs, settings: { das2: true } }), 'das2:2025')
-    expect(das2).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', label: 'Déclaration des honoraires versés en 2025' })
+    expect(das2).toMatchObject({ date: '2026-05-05', label: 'Déclaration des honoraires versés en 2025' })
+    expect(das2?.extendedDate).toBeUndefined()
     // A non-calendar exercice changes nothing: the payments of the calendar year.
     expect(byId(run({ company: notUnderIs, fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')?.date).toBe('2026-05-05')
   })

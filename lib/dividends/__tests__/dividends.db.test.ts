@@ -206,11 +206,12 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
       ['2026-07', 125_600, '2026-08-15', 'overdue'],
       ['2026-06', 214_000, '2026-07-15', 'overdue'],
     ])
-    expect(v.forms2777[1].lines.map((l) => [l.kind, l.amountCents])).toEqual([
-      ['pfnl', 76_800],
-      ['csg', 63_600],
-      ['crds', 3_000],
-      ['solidarity', 45_000],
+    // form2777Lines of @kledg/law in whole euros, the retenue of the non-resident apart
+    expect(v.forms2777[1].lines.map((l) => [l.code, l.amountCents])).toEqual([
+      ['EA', 76_800],
+      ['QI', 63_600],
+      ['QH', 45_000],
+      ['AAC', 3_000],
       ['nonResident', 25_600],
     ])
     const [ifu] = v.ifus
@@ -219,10 +220,10 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
       ['Bob Smith', 200_000, 0, 0, 25_600],
       ['Claire Martin', 1_000_000, 128_000, 186_000, 0],
     ])
-    expect(ifu.beneficiaries[1].boxes.map((b) => [b.box, b.amountCents])).toEqual([
-      ['2DC', 1_000_000],
-      ['2CK', 128_000],
-      ['2BH', 1_000_000],
+    expect(ifu.beneficiaries[1].boxes.map((b) => [b.zone, b.box, b.amountCents])).toEqual([
+      ['AY', '2DC', 1_000_000],
+      ['AD', '2CK', 128_000],
+      ['DQ', '2BH', 1_000_000],
     ])
     const payment = v.deadlines.find((d) => d.ruleId === 'dividendes-paiement')
     expect(payment).toMatchObject({ id: `dividendes-paiement:${distributionId}`, date: '2026-09-30', status: { status: 'paid', paidOn: '2026-07-02', paidFrom: 'dividends' } })
