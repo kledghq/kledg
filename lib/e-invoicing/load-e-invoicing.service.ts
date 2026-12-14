@@ -21,6 +21,11 @@ import { eInvoiceFormats, eInvoicingCategory, eReportingSchedule, lifecycleStatu
 import { readiness, type Readiness } from './readiness'
 import { customerKind } from './scope'
 import { reportingRegime } from './e-reporting'
+import { LEGAL_MENTIONS_COMPANY_SELECT } from '@/lib/legal-mentions/load-legal-mentions.service'
+import { legalMentions, legalMentionsInputOf, type MentionField } from '@/lib/legal-mentions/mentions'
+
+/** The identity mentions the other checks do not cover (SIREN, VAT number and seat have their own). */
+const IDENTITY_FIELDS: ReadonlySet<MentionField> = new Set(['legalType', 'shareCapital', 'rcsCity'])
 import { EInvoicingSettingsSchema, parseEInvoicingSettings, type EInvoicingSettings } from './settings'
 
 const day = (d: Date) => calendarDayOf(d) as string
@@ -87,7 +92,7 @@ export async function loadEInvoicing(companyId: string, options: { now?: Date } 
   const today = todayParis(options.now)
   const company = await prisma.company.findUnique({
     where: { id: companyId },
-    select: { siren: true, vatNumber: true, vatRegime: true, servicesVatOnDebits: true, legalType: true, addressId: true, headquartersAddressId: true, eInvoicingSettings: true, deadlineSettings: true },
+    select: { ...LEGAL_MENTIONS_COMPANY_SELECT, servicesVatOnDebits: true, addressId: true, headquartersAddressId: true, eInvoicingSettings: true, deadlineSettings: true },
   })
   if (!company) throw new NotFoundError('Entreprise introuvable')
   const settings = parseEInvoicingSettings(company.eInvoicingSettings)
@@ -101,7 +106,7 @@ export async function loadEInvoicing(companyId: string, options: { now?: Date } 
     singleTaxableMember: settings.singleTaxableMember,
     franchise,
     debitsOption: company.servicesVatOnDebits,
-    company: { siren: company.siren, vatNumber: company.vatNumber, hasAddress: !!(company.headquartersAddressId ?? company.addressId), legalInfo: !!company.legalType },
+    company: { siren: company.siren, vatNumber: company.vatNumber, hasAddress: !!(company.headquartersAddressId ?? company.addressId), identityMissing: legalMentions(legalMentionsInputOf(company, franchise)).missing.filter((m) => IDENTITY_FIELDS.has(m.field)).map((m) => m.label) },
     ...sales,
     platformName: settings.platformName,
   })
