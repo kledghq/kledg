@@ -212,13 +212,13 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
       ['2026-07', 125_600, '2026-08-15', 'overdue'],
       ['2026-06', 214_000, '2026-07-15', 'overdue'],
     ])
-    // form2777Lines of @kledg/law in whole euros, the retenue of the non-resident apart
+    // form2777Lines of @kledg/law in whole euros, the retenue of the non-resident (natural person) on line HE of cadre 7
     expect(v.forms2777[1].lines.map((l) => [l.code, l.amountCents])).toEqual([
       ['EA', 76_800],
       ['QI', 63_600],
       ['QH', 45_000],
       ['AAC', 3_000],
-      ['nonResident', 25_600],
+      ['HE', 25_600],
     ])
     const [ifu] = v.ifus
     expect(ifu).toMatchObject({ year: 2026, dueDate: '2027-02-15' })

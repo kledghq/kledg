@@ -41,6 +41,7 @@ interface Plan {
   retainedEarnings: number
   lines: Array<{ code: string; debit: number; credit: number }>
   errors: string[]
+  warnings?: string[]
 }
 
 interface Props {
@@ -223,6 +224,12 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
                 </p>
               )}
             </div>
+          )}
+
+          {plan?.warnings && plan.warnings.length > 0 && (
+            <Alert>
+              <AlertDescription>{plan.warnings.join(' ')}</AlertDescription>
+            </Alert>
           )}
 
           {plan && plan.errors.length > 0 && (

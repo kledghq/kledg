@@ -26,17 +26,26 @@
  * (art. 39-1-3° et 212 bis du CGI)", notice n° 2032) and on line 330 of the
  * 2033-B-SD, box 247 ("Divers, dont intérêts excédentaires").
  *
- * Not covered: the second limit of art. 212, I for the interest paid to
- * related companies (the rate the company could have had from a bank when
- * it is higher), the cap on net financial charges of art. 212 bis, the
- * indexation clauses and the parent companies lending the proceeds of a
- * bond issue (art. 39, 1, 3°, third and fifth paragraphs).
+ * Then the limits of art. 212, I and 212 bis (`interestDeductionLimits` of
+ * @kledg/law, which runs `relatedLoanInterest` then `netFinancialChargesCap`)
+ * on the financial charges of the books after the add-back above: interest
+ * charges (661) against taxable financial income (762 to 765 and 768). A
+ * company with net financial charges within 3 M€ per twelve months and no
+ * loan from a related or associée enterprise has nothing disallowed: the
+ * simple SASU, whose associé is a natural person. Kledg does not tell which
+ * lender of 6615 is an enterprise (no loan from a related enterprise is
+ * given to the law) and does not compute the tax EBITDA of art. 212 bis,
+ * II: beyond 3 M€ of net charges, or with an associé that is a legal
+ * person, the worksheet says so and the user adds the line by hand.
+ *
+ * Not covered: the indexation clauses and the parent companies lending the
+ * proceeds of a bond issue (art. 39, 1, 3°, third and fifth paragraphs).
  *
  * Sources: CGI art. 39, 1, 3° https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680;
- * notice n° 2032-NOT-SD 2026.
+ * CGI art. 212, 212 bis; notice n° 2032-NOT-SD 2026.
  */
 
-import { partnerInterestLimit, partnerInterestLimitRate, type LawSource } from '@kledg/law'
+import { interestDeductionLimits, partnerInterestLimit, partnerInterestLimitRate, type LawSource } from '@kledg/law'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
@@ -57,6 +66,24 @@ export interface PartnerInterestInput {
   rateBp: number | null
   /** Capital fully paid up; null: not answered. */
   capitalPaidUp: boolean | null
+  /** Financial charges of the books for art. 212 and 212 bis: interest charges (661, the 6615 included), cents; default 0. */
+  financialChargesCents?: number
+  /** Taxable financial income of the books (762 to 765, 768), cents; default 0. */
+  financialIncomeCents?: number
+  /** An associé is a legal person: its interest may fall under art. 212, I, which Kledg does not split. */
+  legalPersonAssociate?: boolean
+}
+
+/** What art. 212, I and 212 bis (interestDeductionLimits) say of the exercice. */
+export interface InterestLimits {
+  /** Nothing excluded: no covered loan, net financial charges within their cap. */
+  nothingDisallowed: boolean
+  netChargesCents: number
+  /** The higher of 3 M€ (per twelve months) and 30 % of the tax EBITDA, as the law reads it from the inputs Kledg gives. */
+  capCents: number
+  /** An associé is a legal person: the interest paid to it may fall under art. 212, I. */
+  legalPersonAssociate: boolean
+  sources: LawSource[]
 }
 
 export interface PartnerInterest {
@@ -71,7 +98,26 @@ export interface PartnerInterest {
   lawRate: { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }>; sources: LawSource[] } | null
   /** Null when an input is missing: nothing is computed. */
   result: { interestAtLimitRateCents: number; deductibleCents: number; nonDeductibleCents: number; capitalAssumedPaidUp: boolean } | null
+  /** Art. 212, I and 212 bis; null before the first version @kledg/law holds (exercices closed before 2019). */
+  limits: InterestLimits | null
   adjustments: Adjustment[]
+}
+
+/**
+ * Art. 212, I and 212 bis on the financial charges left after the add-back
+ * of art. 39, 1, 3° (interestDeductionLimits of @kledg/law), with no loan
+ * from a related enterprise; null when the law holds no version that day.
+ */
+export function interestLimitsOf(input: Pick<PartnerInterestInput, 'closing' | 'duration' | 'financialChargesCents' | 'financialIncomeCents' | 'legalPersonAssociate'>, partnerNonDeductibleCents: number, limitRate: number | null): InterestLimits | null {
+  const law = interestDeductionLimits({
+    asOf: input.closing,
+    financialChargesCents: Math.max((input.financialChargesCents ?? 0) - partnerNonDeductibleCents, 0),
+    financialIncomeCents: Math.max(input.financialIncomeCents ?? 0, 0),
+    exerciceMonths: input.duration.months ?? (input.duration.days * 12) / 365,
+    ...(limitRate !== null ? { limitRate } : {}),
+  })
+  if (!law.applicable) return null
+  return { nothingDisallowed: law.nothingDisallowed, netChargesCents: law.netCharges.netChargesCents, capCents: law.netCharges.capCents, legalPersonAssociate: input.legalPersonAssociate ?? false, sources: law.sources }
 }
 
 /** One day's movement of the partners' current accounts: credits less debits. */
@@ -122,8 +168,9 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
   const lawRate = lawLimitRate(input.opening, input.closing)
   const rateBp = lawRate?.rateBp ?? input.rateBp
   const rateFrom = lawRate ? ('law' as const) : input.rateBp !== null ? ('typed' as const) : null
+  const rate = rateBp === null ? null : rateBp / 10_000
   const base = { interestPaidCents: input.interestPaidCents, averageLoansCents: input.averageLoansCents, averageFrom: input.averageLoansCents === null ? null : (input.averageFrom ?? 'typed'), rateBp, rateFrom, lawRate }
-  if (input.interestPaidCents <= 0 || input.averageLoansCents === null || rateBp === null) return { ...base, result: null, adjustments: [] }
+  if (input.interestPaidCents <= 0 || input.averageLoansCents === null || rateBp === null) return { ...base, result: null, limits: interestLimitsOf(input, 0, rate), adjustments: [] }
   const yearFraction = input.duration.months !== null ? input.duration.months / 12 : input.duration.days / 365
   const rule = partnerInterestLimit({
     asOf: input.closing,
@@ -133,14 +180,16 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
     yearFraction,
     capitalFullyPaidUp: input.capitalPaidUp !== false,
   })
-  if (!rule.applicable) return { ...base, result: null, adjustments: [] }
+  if (!rule.applicable) return { ...base, result: null, limits: interestLimitsOf(input, 0, rate), adjustments: [] }
   const result = { interestAtLimitRateCents: rule.interestAtLimitRateCents, deductibleCents: rule.deductibleCents, nonDeductibleCents: rule.nonDeductibleCents, capitalAssumedPaidUp: input.capitalPaidUp === null }
-  if (rule.nonDeductibleCents <= 0) return { ...base, result, adjustments: [] }
+  const limits = interestLimitsOf(input, rule.nonDeductibleCents, rate)
+  if (rule.nonDeductibleCents <= 0) return { ...base, result, limits, adjustments: [] }
   // 2033-B 330 with « dont » 247, 2058-A XZ (liasseAdjustmentLine)
   const lines = liasseLinesOf(input.closing, 'excessCurrentAccountInterest')
   return {
     ...base,
     result,
+    limits,
     adjustments: [
       {
         id: 'partner-interest',
@@ -154,7 +203,7 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
         hint:
           input.capitalPaidUp === false
             ? 'Le capital n’est pas entièrement libéré : aucun intérêt versé aux associés n’est déductible (CGI, art. 39, 1, 3°, deuxième alinéa).'
-            : `Intérêts déductibles dans la limite de ${percent(rateBp)} % des sommes laissées par les associés (CGI, art. 39, 1, 3°), soit ${(rule.interestAtLimitRateCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € pour l’exercice.${input.capitalPaidUp === null ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question, la déduction en dépend.' : ''} Les intérêts versés à une société liée suivent en plus l’article 212, que Kledg ne calcule pas.`,
+            : `Intérêts déductibles dans la limite de ${percent(rateBp)} % des sommes laissées par les associés (CGI, art. 39, 1, 3°), soit ${(rule.interestAtLimitRateCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € pour l’exercice.${input.capitalPaidUp === null ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question, la déduction en dépend.' : ''} Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I.`,
       },
     ],
   }

@@ -51,6 +51,7 @@ import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
 import { carryBackClaimRefund } from '@kledg/law'
 import { liasseLinesOf } from './liasse-lines'
+import type { InterestLimits } from './partner-interest'
 import { formHeading } from '@/lib/forms/millesime'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
 import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
@@ -77,7 +78,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes'
   severity: CheckSeverity
   title: string
   detail: string
@@ -124,6 +125,8 @@ export interface CheckInput {
   partnerInterestCents?: number
   /** The limit of art. 39, 1, 3° was computed (the average sums and the rate are typed). */
   partnerInterestComputed?: boolean
+  /** Art. 212, I and 212 bis (interestDeductionLimits of @kledg/law); null when the law holds no version. */
+  interestLimits?: InterestLimits | null
   /** Debt waivers of art. 39, 1, 9° typed, and whether the text of art. 209, I at the closing counts them. */
   article39Waivers?: { cents: number; counted: boolean } | null
   /** Credits typed for the relevés d'acompte that no acompte could absorb. */
@@ -406,6 +409,23 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       severity: 'info',
       title: 'Intérêts des comptes courants d’associés',
       detail: `${euros(input.partnerInterestCents ?? 0)} au compte 6615. Ces intérêts ne sont déductibles que dans la limite du taux effectif moyen des prêts à taux variable aux entreprises, publié chaque trimestre, et si le capital est entièrement libéré (CGI, art. 39, 1, 3°). Indiquez ci-dessous les sommes moyennes laissées par les associés et le taux limite de l’exercice : Kledg réintègre l’excédent (2058-A ligne XZ, 2033-B ligne 330).`,
+    })
+  }
+  const limits = input.interestLimits
+  if (limits && !limits.nothingDisallowed) {
+    checks.push({
+      id: 'interest-limits',
+      severity: 'warning',
+      title: 'Charges financières nettes au-delà de leur plafond',
+      detail: `Les charges financières nettes de l’exercice (${euros(limits.netChargesCents)}) dépassent le plafond de ${euros(limits.capCents)} : la part au-delà de 30 % du résultat fiscal retraité (EBITDA fiscal) n’est pas déductible (CGI, art. 212 bis). Kledg ne calcule pas cet EBITDA : ajoutez la réintégration à la main (2058-A ligne XZ, 2033-B ligne 330).`,
+    })
+  }
+  if (limits?.legalPersonAssociate && (input.partnerInterestCents ?? 0) > 0) {
+    checks.push({
+      id: 'related-interest',
+      severity: 'info',
+      title: 'Intérêts versés à un associé personne morale',
+      detail: `Un associé est une personne morale : les intérêts de son compte courant ne sont déductibles que dans la limite du taux de l’article 39, 1, 3° ou du taux qu’aurait obtenu la société auprès d’une banque, s’il est plus élevé (CGI, art. 212, I). Kledg ne distingue pas les prêteurs du compte 6615 : ajoutez l’excédent à la main s’il y en a.`,
     })
   }
   if (input.article39Waivers && !input.article39Waivers.counted) {

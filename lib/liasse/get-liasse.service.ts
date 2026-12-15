@@ -42,6 +42,7 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import type { BalanceSheetLine } from '@/lib/reports/balance-sheet/types'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
+import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { deductibilityOf } from '@/lib/provisions/tax'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -492,10 +493,10 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       fiscalYear,
       corporateTax: computation
         ? {
-            normalBaseCents: computation.normalRate.baseCents,
-            reducedBaseCents: computation.reducedRate.baseCents,
-            deficitCents: computation.deficits.createdCents,
-            eligibilityUnknown: computation.eligibility.eligible === null,
+            taxResultCents: computation.taxableProfitCents > 0 ? computation.taxableProfitCents : -computation.deficits.createdCents,
+            turnoverCents: computeSig(accounts).chiffreAffairesCents,
+            capitalPaidUp: computation.eligibility.capitalPaidUp,
+            naturalPersons75: computation.eligibility.naturalPersons75,
             reliable: is.reliable,
           }
         : null,

@@ -7,7 +7,7 @@
 
 import { z } from 'zod'
 import { calendarDay, centsField, optionalText } from '@/lib/api/zod-fields'
-import { BENEFICIARY_KINDS, type DividendBeneficiary } from './rules'
+import { BENEFICIARY_KINDS, type BeneficiaryKinds, type DividendBeneficiary } from './rules'
 
 /** Associés of one distribution read at most (a SASU has one, a SAS a few dozen at most). */
 export const MAX_BENEFICIARIES = 100
@@ -77,4 +77,9 @@ export function parseBeneficiaries(json: unknown): DividendBeneficiary[] {
     const parsed = BeneficiarySchema.safeParse(item)
     return parsed.success ? [parsed.data] : []
   })
+}
+
+/** The beneficiaries of the distributions by `${distributionId}:${beneficiaryId}` (form2777Of needs their kind). */
+export function beneficiariesByKey(distributions: ReadonlyArray<{ id: string; beneficiaries: unknown }>): BeneficiaryKinds {
+  return new Map(distributions.flatMap((d) => parseBeneficiaries(d.beneficiaries).map((b) => [`${d.id}:${b.id}`, b] as const)))
 }

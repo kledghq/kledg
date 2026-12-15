@@ -1,33 +1,28 @@
 /**
  * The figures of the dividend obligations that @kledg/law does not give
- * (0.16.0), each with a LAW-MISSING note. Pure and client-safe.
+ * (0.26.0), each with a LAW-MISSING note. Pure and client-safe.
  *
  * What comes from @kledg/law is not restated: the 12,8 % withholding and
  * its exemption (dividendWithholding, withholdingExemptionDeadline), the
- * prélèvements sociaux (investmentIncomeSocialLevies), the 2777-SD and its
+ * prélèvements sociaux (investmentIncomeSocialLevies), the retenue à la
+ * source of non-residents (nonResidentWithholdingRate), the 2777-SD and its
  * due date (form2777Lines, form2777DueDate), the IFU and its deadline
- * (ifuObligation, ifuBoxes), the normal IS rate (corporateTaxRates), the
+ * (ifuObligation, ifuBoxes), the
  * nine months of C. com. L232-13 (dividendPaymentDeadline) and the accounts
  * (pcgAccount, dividendsPayableAccounts, bankBalances).
  */
 
-import { corporateTaxRates, dividendFlatTax, pcgAccount, type LawSource } from '@kledg/law'
+import { pcgAccount } from '@kledg/law'
 
-const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
-
-/** A line of the 2777-SD Kledg prints: the code @kledg/law gives (form2777Lines), or null for the line it does not compute. */
-export type Form2777LineCode = 'EA' | 'AB' | 'QG' | 'QI' | 'QH' | 'AAC' | 'AAI' | 'nonResident'
+/** A line of the 2777-SD Kledg prints: the code @kledg/law gives (form2777Lines), or `conventional` for a line of cadre 7 at a conventional rate, which has no code on the form. */
+export type Form2777LineCode = 'EA' | 'AB' | 'QG' | 'QI' | 'QH' | 'AAC' | 'AAI' | 'HE' | 'HF' | 'HK' | 'HA' | 'conventional'
 
 /**
  * The wording of the lines of the 2777-SD that Kledg prints next to the
  * amounts @kledg/law computes (form2777Lines gives the codes and the
- * amounts, not the wording), and the line of the retenue à la source on the
- * dividends of non-residents (CGI art. 119 bis, 2; cadre 7 of the form),
- * which form2777Lines does not compute: Kledg prints its amount without a
- * code, outside the total QR of @kledg/law.
+ * amounts, not the wording).
  */
-// LAW-MISSING: wording of the lines of the 2777-SD (millésime 2026) and the cadre 7 line of the retenue à la source of non-residents (CGI art. 119 bis, 2; not in form2777Lines): provisional, the wording of the form
+// LAW-MISSING: wording of the lines of the 2777-SD (millésime 2026), form2777Lines gives the codes and amounts only: provisional, the wording of the form
 export function form2777LineLabels(): Record<Form2777LineCode, string> {
   return {
     EA: 'Revenus distribués soumis au prélèvement de l’article 117 quater du CGI (12,8 %)',
@@ -37,26 +32,12 @@ export function form2777LineLabels(): Record<Form2777LineCode, string> {
     QH: 'Prélèvement de solidarité (CGI, art. 235 ter)',
     AAC: 'Contribution au remboursement de la dette sociale, revenus distribués',
     AAI: 'Contribution au remboursement de la dette sociale, autres produits',
-    nonResident: 'Retenue à la source sur les revenus distribués à des non-résidents (CGI, art. 119 bis, 2)',
+    HE: 'Retenue à la source, revenus distribués à des personnes physiques non résidentes (CGI, art. 187, 1)',
+    HF: 'Retenue à la source, personnes physiques, paiements dans un État ou territoire non coopératif (CGI, art. 187, 2)',
+    HK: 'Retenue à la source, revenus distribués à des personnes morales non résidentes (CGI, art. 187, 1)',
+    HA: 'Retenue à la source, personnes morales, paiements dans un État ou territoire non coopératif (CGI, art. 187, 2)',
+    conventional: 'Retenue à la source au taux conventionnel',
   }
-}
-
-/**
- * Rate of the retenue à la source of CGI art. 119 bis, 2 on dividends paid
- * to a beneficiary whose tax domicile or seat is outside France (art. 187,
- * 1): the rate of art. 200 A, 1, B, 1° for a natural person, the normal IS
- * rate of art. 219, I, second paragraph, for a legal person. The 75 % of a
- * non-cooperative State and the treaty rates are left to the user, who
- * enters the rate applied.
- */
-// LAW-MISSING: rate of the retenue à la source of CGI art. 187, 1 (expected from catala/dividends): provisional, read from dividendFlatTax (natural person) and corporateTaxRates (legal person) as the article refers to them
-export function nonResidentWithholdingRateBp(input: { asOf: string; kind: 'natural' | 'legal' }): { rateBp: number; sources: LawSource[] } | null {
-  if (input.kind === 'natural') {
-    const flat = dividendFlatTax({ asOf: input.asOf, grossCents: 0 })
-    return flat.applicable ? { rateBp: Math.round(flat.rate * 10_000), sources: [source('CGI, art. 187', 'LEGIARTI000051218440'), ...flat.sources] } : null
-  }
-  const rates = corporateTaxRates({ asOf: input.asOf })
-  return rates.applicable ? { rateBp: Math.round(rates.normalRatePercent * 100), sources: [source('CGI, art. 187', 'LEGIARTI000051218440'), ...rates.sources] } : null
 }
 
 /** A zone of the IFU (2561) @kledg/law computes (ifuBoxes). */

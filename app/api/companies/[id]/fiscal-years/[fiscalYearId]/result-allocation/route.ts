@@ -46,6 +46,7 @@ const toEuros = (plan: AllocationPlan) => ({
   retainedEarnings: fromCents(plan.retainedEarningsCents),
   lines: plan.lines.map((l) => ({ code: l.code, debit: fromCents(l.debitCents), credit: fromCents(l.creditCents) })),
   errors: plan.errors,
+  warnings: plan.warnings,
 })
 
 /** GET ?dividends=&otherReserves=&statutoryReserves=&fromReserves=: the allocation of the previous result that would be booked. */

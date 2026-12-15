@@ -75,9 +75,9 @@ export function Form2777PDF({ form, payments, company, generatedOn }: { form: Fo
           <Text style={styles.amount}>Base</Text>
           <Text style={styles.amount}>Montant</Text>
         </View>
-        {form.lines.map((l) => (
-          <View key={l.code} style={styles.row} wrap={false}>
-            <Text style={styles.box}>{l.code === 'nonResident' ? '' : l.code}</Text>
+        {form.lines.map((l, i) => (
+          <View key={`${l.code}-${i}`} style={styles.row} wrap={false}>
+            <Text style={styles.box}>{l.code === 'conventional' ? '' : l.code}</Text>
             <Text style={styles.label}>{l.label}</Text>
             <Text style={styles.amount}>{money(l.baseCents)}</Text>
             <Text style={styles.amount}>{money(l.amountCents)}</Text>

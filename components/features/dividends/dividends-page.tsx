@@ -550,10 +550,10 @@ export function DividendsPage({ companyId }: { companyId: string }) {
                       <StatusBadge deadline={f.deadline} />
                     </div>
                     <ul className="text-muted-foreground text-sm">
-                      {f.lines.map((l) => (
-                        <li key={l.code} className="flex justify-between gap-4">
+                      {f.lines.map((l, i) => (
+                        <li key={`${l.code}-${i}`} className="flex justify-between gap-4">
                           <span>
-                            {l.code === 'nonResident' ? '' : `${l.code} `}
+                            {l.code === 'conventional' ? '' : `${l.code} `}
                             {l.label} (base {formatEuros(l.baseCents)})
                           </span>
                           <Amount value={euros(l.amountCents)} decimals={0} />

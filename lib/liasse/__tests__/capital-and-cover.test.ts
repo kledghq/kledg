@@ -145,8 +145,8 @@ describe('form 2065-SD', () => {
       salariesCents: 9_000_000,
     })
 
-  it('splits the tax result by rate from the worksheet, and fills what Kledg knows of the company', () => {
-    const form = cover({ normalBaseCents: 1_000_000, reducedBaseCents: 4_250_000, deficitCents: 0, eligibilityUnknown: false, reliable: true })
+  it('splits the tax result by rate with form2065Boxes, and fills what Kledg knows of the company', () => {
+    const form = cover({ taxResultCents: 5_250_000, turnoverCents: 50_000_000, capitalPaidUp: true, naturalPersons75: true, reliable: true })
     const byLabel = (label: string) => cellsOf(form).find((x) => x.cell.label === label)?.cell
     // The rates in the labels are those of @kledg/law at the closing (corporateTaxRates, longTermGainRate, dividendAbatementRate)
     expect(byLabel('Bénéfice imposable à 15\u202f%')).toMatchObject({ source: 'worksheet', value: { kind: 'amount', euros: 42_500 } })
@@ -160,6 +160,20 @@ describe('form 2065-SD', () => {
     expect(cellsOf(form).some((x) => x.cell.label === 'Résultat net de cession, de concession ou de sous-concession des brevets et droits de propriété industrielle assimilés imposable à 10\u202f%')).toBe(true)
     expect(cellsOf(form).some((x) => x.cell.label === "Revenus distribués éligibles et non éligibles à l'abattement de 40\u202f%")).toBe(true)
     expect(form.checks).toEqual([{ id: 'corporate-tax', label: "Calcul de l'impôt sur les sociétés", ok: true, message: null }])
+  })
+
+  it('keeps the profit at the normal rate while a capital condition is unanswered or above the CA threshold, gives the loss, above 2^31 cents', () => {
+    const c1 = (corporateTax: Parameters<typeof cover>[0]) => {
+      const cells = cellsOf(cover(corporateTax))
+      const euros = (label: string) => (cells.find((x) => x.cell.label === label)?.cell.value as { euros: number } | null)?.euros
+      return [euros('Bénéfice imposable au taux normal'), euros('Bénéfice imposable à 15\u202f%'), euros('Déficit')]
+    }
+    const large = { taxResultCents: 3_000_000_000, turnoverCents: 50_000_000, capitalPaidUp: true, naturalPersons75: true, reliable: true }
+    expect(c1(large)).toEqual([29_957_500, 42_500, 0])
+    expect(c1({ ...large, naturalPersons75: null })).toEqual([30_000_000, 0, 0])
+    expect(c1({ ...large, turnoverCents: 1_100_000_000 })).toEqual([30_000_000, 0, 0])
+    expect(c1({ ...large, taxResultCents: -2_500_000_000 })).toEqual([0, 0, 25_000_000])
+    expect(cellsOf(cover({ ...large, naturalPersons75: null })).find((x) => x.cell.label === 'Bénéfice imposable au taux normal')?.cell.note).toMatch(/taux réduit n'est pas appliqué/)
   })
 
   it('fills cadre F from the chiffre d’affaires and the IS of the two years (notice 2065-SD)', () => {
@@ -225,24 +239,28 @@ describe('2065 bis-SD of a simple SASU: what the books and records give', () => 
     regime: 'simplified' as const,
     company: { ...COMPANY, legalType: 'SASU', email: 'contact@lumen.test', activityCode: '6201Z' },
     fiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31' },
-    corporateTax: { normalBaseCents: 0, reducedBaseCents: 3_000_000, deficitCents: 0, eligibilityUnknown: false, reliable: true },
+    corporateTax: { taxResultCents: 3_000_000, turnoverCents: 12_000_000, capitalPaidUp: true, naturalPersons75: true, reliable: true },
     why: '',
     salariesCents: 0,
     exceptionalContribution: { turnoverCents: 12_000_000, previousTurnoverCents: 10_000_000, corporateTaxCents: 450_000, previousCorporateTaxCents: 300_000 },
   }
   const byLabel = (form: ReturnType<typeof buildCoverForm>, label: string) => cellsOf(form).find((x) => x.cell.label === label)?.cell
 
-  it('fills cadre G with the dividends paid (form2065BisDistributions), their eligible part and the sums lent to the associé (455)', () => {
+  it('fills cadre G with the dividends paid (form2065BisBoxes lines a, i, j), the sums lent to the associé (455, line d) and the total', () => {
     const form = buildCoverForm({ ...base, distributions: { grossCents: 2_000_000, eligibleCents: 2_000_000 }, partnerLoansCents: 150_000, rentalIncomeCents: null })
     expect(byLabel(form, 'Montant global brut des distributions')).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 20_000 } })
     expect(byLabel(form, "Revenus distribués éligibles à l'abattement de 40 %")).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 20_000 } })
+    expect(byLabel(form, "Revenus distribués non éligibles à l'abattement de 40\u202f%")).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 0 } })
     expect(byLabel(form, 'Prêts, avances ou acomptes consentis aux associés')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 1_500 } })
+    // Total (a à h): the dividends (a) and the sums lent (d)
+    expect(byLabel(form, 'Montant des revenus répartis, total (a à h)')).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 21_500 } })
     expect(byLabel(form, 'Recettes nettes soumises à la contribution de 2,5 %') ?? byLabel(form, 'Recettes nettes soumises à la contribution de 2,5 %')).toMatchObject({ source: 'manual' })
   })
 
   it('leaves the gross distributions to fill when no payment is recorded, and a credit balance of 455 lends nothing', () => {
     const form = buildCoverForm({ ...base, distributions: null, partnerLoansCents: -500_000, rentalIncomeCents: 1_000_000 })
     expect(byLabel(form, 'Montant global brut des distributions')).toMatchObject({ source: 'manual', value: null })
+    expect(byLabel(form, 'Montant des revenus répartis, total (a à h)')).toMatchObject({ source: 'manual', value: null })
     expect(byLabel(form, 'Prêts, avances ou acomptes consentis aux associés')).toMatchObject({ value: { kind: 'amount', euros: 0 } })
     expect(cellsOf(form).find((x) => x.cell.label.startsWith('Recettes nettes'))?.cell).toMatchObject({ source: 'worksheet', value: { kind: 'amount', euros: 10_000 } })
   })

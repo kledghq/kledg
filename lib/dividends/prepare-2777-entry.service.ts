@@ -22,7 +22,7 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { form2777EntryLines } from './entry-lines'
 import { form2777Of, monthOf } from './rules'
 import { PAYMENT_SELECT, paymentOf } from './rows'
-import { Form2777EntryBodySchema, type Form2777EntryBody } from './schemas'
+import { beneficiariesByKey, Form2777EntryBodySchema, type Form2777EntryBody } from './schemas'
 
 export interface Form2777EntryResult {
   status: 'created' | 'replaced' | 'unchanged' | 'validated' | 'nothing'
@@ -43,7 +43,8 @@ export async function prepare2777Entry(companyId: string, input: Form2777EntryBo
   const to = new Date(Date.UTC(y, m, 1))
   const rows = await prisma.dividendPayment.findMany({ where: { companyId, paidOn: { gte: from, lt: to } }, select: PAYMENT_SELECT, take: 5_000 })
   const payments = rows.map(paymentOf).filter((p) => monthOf(p.paidOn) === body.month)
-  const form = form2777Of(body.month, payments)
+  const distributions = await prisma.dividendDistribution.findMany({ where: { companyId, id: { in: [...new Set(payments.map((p) => p.distributionId))] } }, select: { id: true, beneficiaries: true } })
+  const form = form2777Of(body.month, payments, beneficiariesByKey(distributions))
   if (!form) return { status: 'nothing', reference, entryId: null, entryNumber: null, lines: [], message: 'Aucun prélèvement retenu sur les dividendes de ce mois : il n’y a pas de 2777 à payer.' }
 
   const at = isoDateToUtc(form.dueDate)
