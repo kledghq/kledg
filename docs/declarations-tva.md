@@ -400,6 +400,16 @@ art. 369a à 369k), pas sur la CA3 ni la CA12 (#190).
 - Kledg prépare, l'utilisateur dépose et paie sur impots.gouv.fr
   (espace professionnel, guichet unique OSS). La carte de la page des
   déclarations ne s'affiche que pour une société qui a eu de telles ventes.
+- **Export et échéance** : la carte exporte le trimestre en CSV
+  (`lib/vat-returns/export-oss-return.service.ts`, par État membre, taux,
+  biens ou services, corrections et soldes) pour la saisie sur le guichet
+  unique. Le calendrier des échéances porte chaque trimestre à partir de la
+  première vente passée au compte 44579, déclaration néant comprise, au jour
+  de `ossReturnDueDate` de @kledg/law (règle `tva-oss`).
+- **Lieu de la vente** (`lib/invoices/oss-threshold.service.ts`) : une vente
+  à distance de biens est située par `distanceSalePlace`, un service par
+  `digitalServicePlace` (CGI art. 258 A et 259 D), à défaut par le seuil de
+  `distanceSalesThreshold` (CIBS art. L232-16 à partir de 2027).
 
 ## Assujettis partiels : coefficient de déduction
 
