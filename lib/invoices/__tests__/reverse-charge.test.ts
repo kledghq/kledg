@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  euCustomerOwesServiceVat,
   intraEuAcquisitionVatDueDay,
   reverseChargeCitation,
   reverseChargeNote,
@@ -92,5 +93,20 @@ describe('reverse charge of an e-invoice, from its VAT categories', () => {
     expect(reverseChargeOfCategories(set('K', 'AE'), 'DE')).toBeNull()
     expect(reverseChargeOfCategories(set('AE', 'S'), 'FR')).toBeNull()
     expect(reverseChargeOfCategories(set('AE'), null)).toBeNull()
+  })
+})
+
+describe('customer of another member state owing the VAT of a service (CGI art. 259-0 and 259, 1°)', () => {
+  it('reads a VAT number of another member state as a customer treated as taxable, the service then located at its seat', () => {
+    expect(euCustomerOwesServiceVat({ vatNumber: 'DE123456789' }, '2026-03-10')).toBe(true)
+    expect(euCustomerOwesServiceVat({ vatNumber: 'EL123456789' }, '2026-03-10')).toBe(true)
+    // From 2027 (CIBS L211-72 to L211-74, not in @kledg/law 0.27.0): the VAT number still reads as a taxable customer
+    expect(euCustomerOwesServiceVat({ vatNumber: 'BE0123456789' }, '2027-03-10')).toBe(true)
+  })
+
+  it('is false for a French customer, a customer outside the Union or one without a VAT number', () => {
+    expect(euCustomerOwesServiceVat({ vatNumber: 'FR40303265045' }, '2026-03-10')).toBe(false)
+    expect(euCustomerOwesServiceVat({ vatNumber: 'CHE123456789' }, '2026-03-10')).toBe(false)
+    expect(euCustomerOwesServiceVat({ vatNumber: null, country: 'DE' }, '2026-03-10')).toBe(false)
   })
 })

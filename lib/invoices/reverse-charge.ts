@@ -36,12 +36,12 @@
  * it).
  */
 
-import { intraEuVatDueDate, vatDueRule, vatLiablePerson, vatRates, type VatLiableOperation } from '@kledg/law'
+import { intraEuVatDueDate, serviceCustomerTreatedAsTaxable, servicePlace, vatDueRule, vatLiablePerson, vatRates, type VatLiableOperation } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatVatRate, vatOnBaseCents } from './amounts'
 import { vatCitation } from './vat-citations'
-import { SELF_ASSESSED_DUE_ACCOUNTS } from './self-assessed-accounts'
+import { SELF_ASSESSED_DUE_ACCOUNTS, supplierInOtherMemberState } from './self-assessed-accounts'
 
 /**
  * Where the VAT due of a reverse charge goes, as the notes say it
@@ -234,4 +234,28 @@ export function reverseChargeOfCategories(categories: ReadonlySet<string>, selle
   if (k) return 'INTRA_EU_ACQUISITION'
   if (!sellerCountry) return null
   return sellerCountry.toUpperCase() === 'FR' ? 'DOMESTIC' : 'FOREIGN_SERVICES'
+}
+
+/**
+ * Whether a customer established in another member state owes the VAT of a
+ * service billed to it under the general rule (the invoice then bears
+ * "Autoliquidation", and the service goes on the déclaration européenne de
+ * services): the customer counts as a taxable person for the place of the
+ * service when it holds a VAT number, as a taxable person or a non-taxable
+ * legal person identified for VAT (CGI art. 259-0,
+ * `serviceCustomerTreatedAsTaxable` of @kledg/law; Kledg holds the VAT
+ * number, not whether the customer acts as a taxable person, so it asks the
+ * law with the narrower fact), and the service is then located at its seat,
+ * outside France (CGI art. 259, 1°, `servicePlace`). Kledg does not hold the
+ * exceptions of 259 A to 259 D. False for a customer without a VAT number of
+ * another member state; null when the law holds no place rule for `day`.
+ */
+export function euCustomerOwesServiceVat(customer: { vatNumber?: string | null; country?: string | null }, day: string): boolean | null {
+  if (!customer.vatNumber?.trim() || !supplierInOtherMemberState({ vatNumber: customer.vatNumber })) return false
+  const treated = serviceCustomerTreatedAsTaxable({ asOf: day, customer: 'nonTaxableLegalPerson', vatIdentified: true })
+  // LAW-MISSING: the customer treated as taxable from 2027-01-01, CIBS art. L211-72 to L211-74 (serviceCustomerTreatedAsTaxable holds CGI art. 259-0 until 2026): Kledg keeps reading a VAT number of another member state as a taxable customer
+  const customerTaxable = treated.applicable ? treated.treatedAsTaxable : true
+  const place = servicePlace({ asOf: day, customerTaxable, seat: 'abroad' })
+  if (!place.applicable) return null
+  return !place.inFrance
 }
