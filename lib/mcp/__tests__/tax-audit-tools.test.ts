@@ -31,6 +31,7 @@ import { getTaxAudit } from '@/lib/tax-audit/get-tax-audit.service'
 import { loadCompanyChecks } from '@/lib/company-checks/load-company-checks.service'
 import { companyChecks } from '@/lib/company-checks/rules'
 import { invoiceStoragePlace } from '@/lib/tax-audit/storage-place'
+import { auditRules } from '@/lib/tax-audit/audit-rules'
 import { retentionSchedule } from '@/lib/accounting-procedures/retention'
 import type { ToolResult } from '@/lib/mcp/tool-result'
 
@@ -49,14 +50,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getTaxAudit).mockResolvedValue({
     today: '2026-12-14',
-    storagePlace: invoiceStoragePlace({ KLEDG_DATA_COUNTRY: 'FR' }),
-    integrity: { verified: 12, altered: [], unsealed: 2, files: { verified: 3, altered: [], skipped: 0 }, ok: true, required: false, requiredFrom: '2027-01-01' },
+    storagePlace: invoiceStoragePlace('2026-12-14', { KLEDG_DATA_COUNTRY: 'FR' }),
+    integrity: { verified: 12, altered: [], unsealed: 2, files: { verified: 3, altered: [], skipped: 0 }, ok: true, required: false, requiredFrom: '2027-01-01', compliant: null },
     retention: retentionSchedule([{ id: 'fy', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }], '2026-12-14'),
     fiscalYears: [{ id: 'fy', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false }],
     communicationFineCents: 1_000_000,
+    audit: auditRules('2026-12-14'),
   })
   vi.mocked(loadCompanyChecks).mockResolvedValue({
-    checks: companyChecks({ bankAccounts: 0, bankLedgerAccountsUsed: 0, commercial: true, president: null, currentAccounts: [{ code: '455100', label: 'Associé', debitBalanceCents: 50_000 }], fiscalYear: { year: 2026 } }),
+    checks: companyChecks({ asOf: '2026-12-14', bankAccounts: 0, bankLedgerAccountsUsed: 0, commercial: true, president: null, currentAccounts: [{ code: '455100', label: 'Associé', debitBalanceCents: 50_000 }], fiscalYear: { year: 2026 } }),
   })
 })
 

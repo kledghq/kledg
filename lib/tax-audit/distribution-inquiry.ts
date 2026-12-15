@@ -16,13 +16,13 @@
  * is the same sums, not new ones). The excess the administration stated
  * and not explained by the accounts is shown "à attribuer" too.
  *
- * Sources: CGI art. 111, a; 116; 117; 1759 (law-missing.ts:
+ * Sources: CGI art. 111, a; 116; 117; 1759 (@kledg/law:
  * excessDistributionBeneficiaries, undisclosedBeneficiaryFine).
  */
 
-import { delayExpiry } from '@kledg/law'
+import { excessDistributionBeneficiaries, undisclosedBeneficiaryFine } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
-import { excessDistributionBeneficiaries, undisclosedBeneficiaryFine } from './law-missing'
+import { isoDaysBetween } from '@/lib/utils/date'
 
 export type InquiryStatus = 'open' | 'late' | 'answered'
 
@@ -88,11 +88,11 @@ export function holderOfAccount(label: string, holders: readonly InquiryHolder[]
   return null
 }
 
-/** The last day to answer: thirty calendar days after the day the request was received (CGI 117). */
+/** The last day to answer a request received on `receivedOn` (CGI 117, excessDistributionBeneficiaries). */
 export function dueOnOf(receivedOn: string): string {
-  const law = delayExpiry({ from: receivedOn, days: excessDistributionBeneficiaries().answerDays })
+  const law = excessDistributionBeneficiaries({ asOf: receivedOn, requestReceived: receivedOn, answeredOn: receivedOn, refused: false, unnamedCents: 0, declaredSpontaneously: false })
   if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas le délai de réponse en vigueur le ${receivedOn}.`)
-  return law.expiresOn
+  return law.deadline
 }
 
 export function inquiryStatus(input: { dueOn: string; answeredOn: string | null; today: string }): InquiryStatus {
@@ -130,7 +130,9 @@ export function inquiryFigures(input: {
   if (unexplainedCents > 0) beneficiaries.push({ holderId: null, name: 'À attribuer (excédent constaté par l’administration, non expliqué par les comptes courants)', address: null, amountCents: unexplainedCents, details: [] })
   const unattributedCents = beneficiaries.filter((b) => b.holderId === null).reduce((sum, b) => sum + b.amountCents, 0)
   const totalCents = Math.max(input.statedCents ?? 0, attributedCents + unattributedCents)
-  const fine = undisclosedBeneficiaryFine({ sumsCents: totalCents, shownInReturn: false })
+  // The fine of CGI 1759 as it stands on the last day to answer
+  const fine = undisclosedBeneficiaryFine({ asOf: input.dueOn, sumsCents: totalCents, declaredSpontaneously: false })
+  if (!fine.applicable) throw new ValidationError(`Kledg ne connaît pas l’amende de l’article 1759 du CGI en vigueur le ${input.dueOn}.`)
   return {
     dueOn: input.dueOn,
     status: inquiryStatus(input),
@@ -138,9 +140,9 @@ export function inquiryFigures(input: {
     attributedCents,
     unattributedCents,
     fineAtStakeCents: fine.fineCents,
-    fineRateBp: fine.rateBp,
+    fineRateBp: Math.round(fine.ratePercent * 100),
   }
 }
 
-/** Days to answer (CGI 117), for the copy. */
-export const answerDays = () => excessDistributionBeneficiaries().answerDays
+/** Days to answer a request received on `receivedOn` (CGI 117), for the copy. */
+export const answerDays = (receivedOn: string) => isoDaysBetween(receivedOn, dueOnOf(receivedOn))

@@ -93,7 +93,7 @@ export async function getAccountingProcedures(companyId: string, now?: Date): Pr
     receipts: { files: receiptFiles, electronicInvoices: eInvoices, drivers: receiptDrivers.map((d) => d.storageDriver) },
     retention,
     software: { version: deployed.version, commit: deployed.commit },
-    storagePlace: invoiceStoragePlace().message,
+    storagePlace: invoiceStoragePlace(today).message,
     invoiceSeals: { sealed, unsealed },
   }
   return { required: proceduresDocument({ computerised: true }).required, data, document: buildProcedures(data), retention }

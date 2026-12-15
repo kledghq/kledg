@@ -244,6 +244,11 @@ export function addIsoDays(iso: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
 }
 
+/** Calendar days from `from` to `to` (ISO dates yyyy-mm-dd): "2026-06-01" to "2026-06-16" is 15. */
+export function isoDaysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
 /** ISO date -> Date at midnight UTC (how dates are stored). Throws on an invalid date. */
 export function isoDateToUtc(iso: string): Date {
   if (!isIsoDate(iso)) throw new RangeError(`Invalid ISO date: ${iso}`)

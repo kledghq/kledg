@@ -17,8 +17,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { loadHolders } from '@/lib/registers/register-data'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents, toCents } from '@/lib/utils/money'
-import { dueOnOf, inquiryFigures, type CurrentAccountClosing, type InquiryFigures, type InquiryHolder } from './distribution-inquiry'
-import { excessDistributionBeneficiaries } from './law-missing'
+import { answerDays, dueOnOf, inquiryFigures, type CurrentAccountClosing, type InquiryFigures, type InquiryHolder } from './distribution-inquiry'
 import type { InquiryBody, InquiryUpdateBody } from './schemas'
 
 export const INQUIRY_NOT_FOUND = 'Demande introuvable'
@@ -127,7 +126,7 @@ export async function loadDistributionInquiries(companyId: string, options: { no
     loadInquiryHolders(companyId),
   ])
   const closings = await loadClosings(companyId, [...new Set(rows.map((r) => day(r.receivedOn)))])
-  return { today, answerDays: excessDistributionBeneficiaries().answerDays, inquiries: viewsOf(rows, holders, closings, today) }
+  return { today, answerDays: answerDays(today), inquiries: viewsOf(rows, holders, closings, today) }
 }
 
 export async function loadDistributionInquiry(companyId: string, inquiryId: string, options: { now?: Date } = {}): Promise<InquiryView> {

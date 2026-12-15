@@ -109,6 +109,33 @@ export function TaxAuditPage({ companyId }: { companyId: string }) {
             </CardContent>
           </Card>
 
+          <Card data-testid="audit-rules">
+            <CardHeader>
+              <CardTitle>Vérification et examen de comptabilité</CardTitle>
+              <CardDescription>Ce que la société remet quand l’administration contrôle ses livres, tenus dans Kledg sur un système informatique.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="list-disc space-y-1 pl-4 text-sm">
+                {view.audit.fecAtAuditStart ? (
+                  <li>
+                    Vérification de comptabilité&nbsp;: le FEC de chaque exercice contrôlé se remet dès le début des opérations de contrôle (LPF, art. L47 A, I). Si les vérificateurs font leurs traitements sur des copies, la société les remet dans les{' '}
+                    {view.audit.copiesDays}&nbsp;jours de la demande ou de son choix écrit (LPF, art. L47 A, II).
+                  </li>
+                ) : null}
+                <li>
+                  Examen de comptabilité (contrôle à distance)&nbsp;: le FEC s’envoie dans les {view.audit.remote.sendFecDays}&nbsp;jours de la réception de l’avis&nbsp;; l’administration répond au plus tard {view.audit.remote.answerMonths}&nbsp;mois après avoir reçu la copie (LPF, art. L47 AA).
+                </li>
+                <li>
+                  FEC non remis ou non conforme&nbsp;: amende de {(view.audit.fecFine.presentationCents / 100).toLocaleString('fr-FR')}&nbsp;€, ou {view.audit.fecFine.reassessmentRatePercent}&nbsp;% des droits rappelés si c’est plus&nbsp;; FEC non envoyé à temps lors d’un examen&nbsp;:{' '}
+                  {(view.audit.fecFine.transmissionCents / 100).toLocaleString('fr-FR')}&nbsp;€ (CGI, art. 1729 D).
+                </li>
+                {view.audit.processingDocumentationRequired ? (
+                  <li>Le contrôle porte aussi sur les données et les traitements informatiques, et sur leur documentation, que la société présente (LPF, art. L13, IV)&nbsp;: c’est la documentation des traitements de Kledg, ci-dessus.</li>
+                ) : null}
+              </ul>
+            </CardContent>
+          </Card>
+
           <Article117Card companyId={companyId} today={view.today} />
 
           <Card>
