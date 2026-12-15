@@ -44,7 +44,7 @@ const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD'
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface VatCheck {
-  id: 'drafts' | 'bank' | 'rates' | 'accounts' | 'balances' | 'to-pay' | 'credit' | 'pending' | 'rejected' | 'paid-pending' | 'pending-deductible' | 'refund-minimum' | 'regime' | 'vehicle-taxes'
+  id: 'drafts' | 'bank' | 'rates' | 'accounts' | 'balances' | 'to-pay' | 'credit' | 'pending' | 'rejected' | 'paid-pending' | 'pending-deductible' | 'refund-minimum' | 'regime' | 'vehicle-taxes' | 'form-millesime'
   severity: CheckSeverity
   title: string
   detail: string

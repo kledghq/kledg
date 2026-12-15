@@ -31,6 +31,7 @@ import { OCCUPANCY_LABELS } from '@/lib/premises/law-missing'
 import type { AreaByUse } from '@/lib/premises/schemas'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent, type CfePremises } from './establishments'
 import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
@@ -68,7 +69,8 @@ export interface CfeDeclarationWorksheet {
     band: number | null
     baseFloorCents: number | null
     baseCeilingCents: number | null
-    millesime: number | null
+    /** The millésime of the 1447 read: the year of the filing, else the nearest one @kledg/law holds (lib/forms/millesime.ts); null when none is read. */
+    millesime: MillesimeChoice | null
   }
   /**
    * The cadres Kledg fills, with the checks of `cfeDeclaration1447` (cadres1447C or cadres1447M): A3 the origin (form C),
@@ -90,13 +92,18 @@ export interface CfeDeclarationWorksheet {
 
 const day = (value: Date) => calendarDayOf(value) as string
 
-/** The latest millésime of the 1447 @kledg/law holds for a filing in `year`, with the receipts and the exemption it prints, and the checks of the cadres given. */
+/** The 1447 of a filing in `year`, else of the nearest millésime @kledg/law holds, with the receipts and the exemption it prints, and the checks of the cadres given. */
 function form1447(year: number, form: 'C' | 'M', receiptsCents: number, cadres: { c?: Cfe1447CCadresInput; m?: Cfe1447MCadresInput } = {}) {
-  for (let millesime = year; millesime >= year - 3; millesime--) {
-    const law = cfeDeclaration1447({ millesime, form, receiptsCents: Math.max(receiptsCents, 0), months: 12, ...(form === 'C' && cadres.c ? { cadres1447C: cadres.c } : {}), ...(form === 'M' && cadres.m ? { cadres1447M: cadres.m } : {}) })
-    if (law.available) return law
-  }
-  return null
+  return readNearestMillesime(year, (millesime) =>
+    cfeDeclaration1447({
+      millesime,
+      form,
+      receiptsCents: Math.max(receiptsCents, 0),
+      months: 12,
+      ...(form === 'C' && cadres.c ? { cadres1447C: cadres.c } : {}),
+      ...(form === 'M' && cadres.m ? { cadres1447M: cadres.m } : {}),
+    }),
+  )
 }
 
 /** Cadre C, lines 16 to 20 (1447-C) or 17 to 25 (1447-M): how the company occupies the premises. */
@@ -202,7 +209,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
       ? { reasons, b1, properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447M[p.occupancy], ...(p.endOn && p.endOn <= `${year}-12-31` ? { occupiedUntil: p.endOn } : {}) })) }
       : undefined
   const law = minimum.turnoverTwelveMonthsCents !== null ? form1447(form === 'C' ? year : year + 1, form, minimum.turnoverTwelveMonthsCents, { c: cadresC, m: cadresM }) : null
-  const checks = law?.available ? (law.cadres1447C ?? law.cadres1447M ?? null) : null
+  const checks = law ? (law.cadres1447C ?? law.cadres1447M ?? null) : null
 
   const missing: string[] = []
   if (premises.length === 0) missing.push('Aucun local enregistré : ajoutez le bureau loué ou la domiciliation sur la page Locaux.')
@@ -252,12 +259,12 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
     turnover: {
       referenceYear: minimum.referenceYear,
       turnoverCents: minimum.turnoverCents,
-      twelveMonthsEuros: law?.available ? law.receiptsOverTwelveMonths : null,
-      exemptFromMinimum: law?.available ? law.exemptFromMinimumContribution : minimum.exempt,
+      twelveMonthsEuros: law ? law.receiptsOverTwelveMonths : null,
+      exemptFromMinimum: law ? law.exemptFromMinimumContribution : minimum.exempt,
       band: minimum.band,
       baseFloorCents: minimum.baseFloorCents,
       baseCeilingCents: minimum.baseCeilingCents,
-      millesime: law?.available ? law.millesime : null,
+      millesime: law ? { millesime: law.millesime, requestedMillesime: law.requestedMillesime } : null,
     },
     cadres: b1
       ? {
@@ -278,7 +285,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
       : null,
     fields: cfeDeclarationFields(form),
     missing,
-    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law?.available ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
+    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
   }
 }
 

@@ -231,12 +231,21 @@ describe('checks on what the worksheet now computes', () => {
     expect(check({ requestedCents: 200_000 * EUR, previousKnown: false, ceilingCents: 0, carriedBackCents: 0, receivableCents: 0, bookedCents: 0, deficitCents: 300_000 * EUR })?.severity).toBe('warning')
   })
 
+  it('lists the forms filled on another millésime than their year’s in one warning', () => {
+    const warning = 'Formulaire 2572-SD du millésime 2026, celui de 2027 n’est pas encore publié\u00a0: vérifiez les cases sur le formulaire de l’année.'
+    const check = corporateTaxChecks({ ...base, otherMillesimes: [warning] }).find((c) => c.id === 'form-millesimes')
+    expect(check).toMatchObject({ severity: 'warning', title: 'Formulaires d’un autre millésime', items: [warning] })
+    expect(corporateTaxChecks(base).some((c) => c.id === 'form-millesimes')).toBe(false)
+  })
+
   it('explains the mécénat reduction, the vehicle taxes, the partners’ interest and the last acompte of a large company', () => {
     const line: ManualLine = { id: 'm', kind: 'patronage', label: 'Dons', amountCents: 30_000 * EUR }
     const { patronage } = manualAdjustments([line], { closing: '2026-12-31', turnoverCents: 1_000_000 * EUR })
     const checks = corporateTaxChecks({ ...base, patronage, creditsLostCents: 9_000 * EUR, vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 0 }, partnerInterestCents: 1_200 * EUR, largeCompanyFloorPercent: 98 })
     const byId = Object.fromEntries(checks.map((c) => [c.id, c]))
-    expect(byId.patronage.items).toHaveLength(4)
+    expect(byId.patronage.items).toHaveLength(5)
+    // The return of a closing on 31 December 2026 is filed in 2027: the 2069-RCI-SD of 2026, said in its line
+    expect(byId.patronage.items?.join(' ')).toContain('formulaire 2069-RCI-SD (millésime 2026, celui de 2027 n’est pas encore publié)\u00a0: ligne mécénat')
     expect(byId['vehicle-taxes'].detail).toContain('2182')
     expect(byId['partner-interest'].detail).toContain('6615')
     expect(byId['last-acompte']).toMatchObject({ severity: 'warning' })

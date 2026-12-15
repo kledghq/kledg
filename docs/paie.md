@@ -62,10 +62,10 @@ exportée.
 | Table | Contenu |
 |---|---|
 | `employees` | Identité déclarée en DSN : nom, nom d'usage, prénoms, emploi, matricule, NIR (13 caractères, unique par société), naissance (date, lieu, département, pays), adresse |
-| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement et identifiant de ce taux dans le compte rendu de la DGFiP (`withholdingRateId`), numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin, et pour le signalement de fin de contrat le préavis (S21.G00.63 : type, début, fin), la date de notification de la rupture et le dernier jour travaillé et payé (S21.G00.62.003 et 006) |
-| `payroll_settings` | Établissement déclaré et code INSEE de sa commune (`establishmentInseeCode`, versement mobilité), contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, contrat de prévoyance des cadres (référence, code de l'organisme, délégataire), effectifs des cinq années précédentes |
+| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement et identifiant de ce taux dans le compte rendu de la DGFiP (`withholdingRateId`), numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin, et pour le signalement de fin de contrat le préavis (S21.G00.63 : type, début, fin), la date de notification de la rupture et le dernier jour travaillé et payé (S21.G00.62.003 et 006), avantages en nature fournis (`benefits` : logement et ses pièces, véhicule, outils numériques) |
+| `payroll_settings` | Établissement déclaré et code INSEE de sa commune (`establishmentInseeCode`, versement mobilité), contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, contrat de prévoyance des cadres (référence, code de l'organisme, délégataire), effectifs des cinq années précédentes, taux de revalorisation des avantages en nature par année depuis 2026 (`benefitRevaluationRatesBp`) |
 | `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois, date de paiement (`paymentDate`, vide : dernier jour du mois), dernier export de la DSN hors fichier de test (`dsnExportedAt`, effacé quand le mois est recalculé) |
-| `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, avantage en nature, acompte, congés pris, indemnité de fin de CDD due |
+| `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, repas fournis (`meals` : nombre, participation par repas, cantine), autre avantage en nature à sa valeur, acompte, congés pris, indemnité de fin de CDD due |
 | `payslips` | Bulletin d'un contrat pour un mois : totaux en `Decimal(15,2)` et `detail` (rubriques, lignes avec version et sources, cumuls de l'année, notes) |
 | `work_stoppages` | Arrêt de travail d'un contrat : motif (S21.G00.60.001), dernier jour travaillé, fin prévisionnelle, date à laquelle l'employeur l'a connu, date de l'accident, subrogation et ses dates, reprise anticipée et son motif |
 | `dsn_files` | DSN importées et exportées, gardées telles quelles, jamais supprimées : nature (`kind` : `monthly`, `work_stoppage`, `work_return`, `end_of_contract`), type (S20.G00.05.002), numéro d'ordre et date du fichier (S20.G00.05.004 et 007), fichier de test, DSN remplacée (`replacesId`), contrat ou arrêt signalé |
@@ -93,6 +93,15 @@ montants en centimes.
 | Exonération d'impôt des heures supplémentaires | `overtimeTaxExemption` | CGI, art. 81 quater |
 | Prélèvement à la source | `defaultWithholding` ou taux transmis | CGI, art. 204 H |
 | Salaire horaire comparé au SMIC (note) | `minimumWageHourlyPay` | C. trav., art. D3231-6 |
+| Avantages en nature repas, logement, véhicule, outils numériques | `mealBenefit`, `housingBenefit`, `vehicleBenefit`, `nticBenefit` | Arrêté du 25 février 2025, art. 1, 2, 3 et 5 |
+
+Les avantages en nature sont évalués par `valueBenefits`
+(`lib/payroll/benefits-in-kind.ts`) et ajoutés au brut, une rubrique par
+avantage ; un autre avantage saisi à sa valeur reste une rubrique à part.
+Les forfaits de 2025 sont revalorisés chaque 1er janvier par la
+prévision d'inflation hors tabac (art. 8) : sans le taux d'une année dans
+les réglages, un bulletin de cette année avec des repas ou un logement est
+refusé. La DSN déclare le total sous le code 06 (S21.G00.54.001).
 
 Net avant impôt = brut - cotisations salariales ; net imposable = net
 avant impôt + CSG non déductible + CRDS - heures supplémentaires

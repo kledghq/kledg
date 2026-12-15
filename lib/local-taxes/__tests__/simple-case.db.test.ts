@@ -155,7 +155,7 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
 
     const sheet = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'C' })
     expect(sheet).toMatchObject({ taxYear: 2027, dueOn: '2026-12-31', company: { siren: '980000301', activityCode: '6202A' } })
-    expect(sheet.turnover).toMatchObject({ referenceYear: 2025, turnoverCents: e(60_000), twelveMonthsEuros: 60_000, exemptFromMinimum: false, band: 3, millesime: 2026 })
+    expect(sheet.turnover).toMatchObject({ referenceYear: 2025, turnoverCents: e(60_000), twelveMonthsEuros: 60_000, exemptFromMinimum: false, band: 3, millesime: { millesime: 2026, requestedMillesime: 2026 } })
     expect(sheet.establishments[0]).toMatchObject({ label: '69002 Lyon', premises: [expect.objectContaining({ label: 'Bureau de Lyon', surface: '22 m²', localId: 'à renseigner' })] })
     expect(sheet.missing.join(' ')).toMatch(/Identifiant du local de Bureau de Lyon/)
     // Cadres A3, B1 and C as cfeDeclaration1447 checks them: a new establishment of a company created in 2025, no employee

@@ -16,6 +16,7 @@
  * then runs the pure modules: classify.ts, compute.ts, checks.ts.
  */
 
+import { isOtherMillesime, millesimeLabel, millesimeWarning } from '@/lib/forms/millesime'
 import type { Prisma } from '@prisma/client'
 import { POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { pendingVatOf, pendingVatRoot } from '@/lib/invoices/vat-transfer'
@@ -55,7 +56,7 @@ import { computeVatReturn, type VatReturnComputation } from './compute'
 import { vehicleTaxYearOf } from './annexes'
 import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
-import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_SOURCES, type VatSource } from './forms'
+import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
 import { isRangePeriodKey } from './period-keys'
 import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
 import { settlementReference } from './settlement'
@@ -570,6 +571,11 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     })
   }
 
+  // The forms of the year the return is filed in (the day after the period); Kledg fills the millésime it reads the lines and totals of
+  // (VAT_FORMS_MILLESIME): a later year's form not held yet is said in the title and a check, as for the other forms (lib/forms/millesime.ts)
+  const formChoice = { millesime: VAT_FORMS_MILLESIME, requestedMillesime: Math.max(Number(addIsoDays(period.end, 1).slice(0, 4)), VAT_FORMS_MILLESIME) }
+  const formNotice = millesimeWarning(period.form === 'CA3' ? '3310-CA3-SD' : '3517-S-SD', formChoice)
+  if (formNotice) checks.push({ id: 'form-millesime', severity: 'warning', title: 'Formulaire d’un autre millésime', detail: formNotice })
   const deadline = deadlines.find((d) => d.id === deadlineIdOfPeriod(period)) ?? null
   const coefficientYear = Number(period.start.slice(0, 4))
   const { mode } = await deductionModeOn(companyId, period.start)
@@ -579,7 +585,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     status: 'ready',
     periods: periods.map((p) => ({ id: p.id, label: p.label, form: p.form, start: p.start, end: p.end, filed: filings.has(p.id) })),
     period,
-    formTitle: FORM_TITLES[period.form],
+    formTitle: isOtherMillesime(formChoice) ? `${FORM_TITLES[period.form]}, millésime ${millesimeLabel(formChoice)}` : FORM_TITLES[period.form],
     deadline: deadline ? { date: deadline.date, legalDate: deadline.legalDate, estimated: deadline.estimated, label: deadline.label } : null,
     computation,
     checks,

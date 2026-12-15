@@ -26,7 +26,7 @@ function vatGroupExemptionFrom(): string {
   const law = payrollTaxVatGroupExemption({ asOf: lawToday(), liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 })
   return law.applicable ? formatLawDay(law.inForceFrom) : 'son entrée en vigueur'
 }
-import { payrollTaxVatGroupExemption, payrollTaxVatGroupShare } from '@kledg/law'
+import { payAccount, payrollTaxVatGroupExemption, payrollTaxVatGroupShare } from '@kledg/law'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
 import {
@@ -103,7 +103,13 @@ const day = (value: Date) => calendarDayOf(value) as string
 const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 
+/** The pay accounts (PCG art. 1221-64, @kledg/law `payAccount`): 641 for the staff, 644 for the exploitant of a sole trader. */
+const STAFF_PAY_ACCOUNT = payAccount({ soleTrader: false, exploitantWork: false }).account.number
+const EXPLOITANT_PAY_ACCOUNT = payAccount({ soleTrader: true, exploitantWork: true, useAccount644: true }).account.number
+
 async function salariesOf(companyId: string, year: number): Promise<number> {
+  const staffPrefix = `${STAFF_PAY_ACCOUNT}%`
+  const exploitantPrefix = `${EXPLOITANT_PAY_ACCOUNT}%`
   const [row] = await prisma.$queryRaw<Array<{ cents: bigint | null }>>`
     SELECT round(sum(l."debit" - l."credit") * 100)::bigint AS cents
     FROM "entry_lines" l
@@ -111,7 +117,7 @@ async function salariesOf(companyId: string, year: number): Promise<number> {
     JOIN "journals" j ON j."id" = e."journalId"
     JOIN "accounts" a ON a."id" = l."accountId"
     WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND e."date" >= ${utc(`${year}-01-01`)} AND e."date" <= ${utc(`${year}-12-31`)}
-      AND (a."code" LIKE '641%' OR a."code" LIKE '644%') AND j."code" NOT IN ('AN', 'CL')
+      AND (a."code" LIKE ${staffPrefix} OR a."code" LIKE ${exploitantPrefix}) AND j."code" NOT IN ('AN', 'CL')
   `
   return Number(row?.cents ?? 0)
 }

@@ -24,6 +24,9 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
   const [bonus, setBonus] = React.useState<number | null>(e.bonusCents || null)
   const [benefit, setBenefit] = React.useState<number | null>(e.benefitInKindCents || null)
   const [advance, setAdvance] = React.useState<number | null>(e.advanceCents || null)
+  const [meals, setMeals] = React.useState(e.meals?.count ? String(e.meals.count) : '')
+  const [mealContribution, setMealContribution] = React.useState<number | null>(e.meals?.contributionPerMealCents || null)
+  const [canteen, setCanteen] = React.useState(e.meals?.canteen ?? false)
   const [leave, setLeave] = React.useState(e.leaveDaysTaken ? hours(e.leaveDaysTaken) : '')
   const [indemnity, setIndemnity] = React.useState(e.endIndemnityOwed)
   const [saving, setSaving] = React.useState(false)
@@ -35,9 +38,11 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
     const weeks = overtime.split(/[;\s]+/).filter(Boolean).map(parseDecimal)
     const numbers = { absenceHours: parseDecimal(absenceHours), absenceDays: parseDecimal(absenceDays), leaveDaysTaken: parseDecimal(leave) }
     if (Object.values(numbers).some((n) => n === null) || weeks.some((n) => n === null)) return void toast.error('Les heures et les jours sont des nombres, 7,5 par exemple.')
+    const mealCount = meals.trim() ? Number(meals) : 0
+    if (!Number.isInteger(mealCount) || mealCount < 0) return void toast.error('Le nombre de repas est un nombre entier.')
     setSaving(true)
     try {
-      const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, advanceCents: advance ?? 0, endIndemnityOwed: indemnity }
+      const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, meals: mealCount ? { count: mealCount, contributionPerMealCents: mealContribution ?? 0, canteen } : null, advanceCents: advance ?? 0, endIndemnityOwed: indemnity }
       await sendJson(`${base}/elements`, 'PUT', { month, contractId: contract.contractId, elements }, 'Les éléments du mois n’ont pas été enregistrés. Réessayez dans un instant.')
       toast.success(`Éléments de ${contract.employeeName} enregistrés`)
       onSaved()
@@ -74,7 +79,23 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
           <Field label="Prime" htmlFor="el-bonus">
             <AmountInput id="el-bonus" value={bonus} onValueChange={setBonus} />
           </Field>
-          <Field label="Avantage en nature" htmlFor="el-benefit" hint="Valeur soumise à cotisations, non versée.">
+          <Field label="Repas fournis dans le mois" htmlFor="el-meals" hint="Évalués au forfait de l’arrêté du 25 février 2025 (art. 1), hors déplacements professionnels.">
+            <Input id="el-meals" inputMode="numeric" value={meals} onChange={(ev) => setMeals(ev.target.value)} />
+          </Field>
+          {meals.trim() && meals.trim() !== '0' ? (
+            <>
+              <Field label="Participation du salarié par repas" htmlFor="el-meal-contribution" optional>
+                <AmountInput id="el-meal-contribution" value={mealContribution} onValueChange={setMealContribution} />
+              </Field>
+              <div className="flex items-center gap-2 self-end pb-2">
+                <Checkbox id="el-canteen" checked={canteen} onCheckedChange={(c) => setCanteen(c === true)} />
+                <Label htmlFor="el-canteen" className="font-normal">
+                  Repas pris dans une cantine d’entreprise
+                </Label>
+              </div>
+            </>
+          ) : null}
+          <Field label="Autre avantage en nature" htmlFor="el-benefit" hint="À sa valeur, soumise à cotisations et non versée. Logement, véhicule et outils numériques s’évaluent depuis le contrat.">
             <AmountInput id="el-benefit" value={benefit} onValueChange={setBenefit} />
           </Field>
           <Field label="Acompte versé dans le mois" htmlFor="el-advance">
@@ -139,7 +160,10 @@ export function ElementsTable({ base, view, canWrite, onSaved }: { base: string;
                 <TableCell className="text-right">{c.elements.absenceHours ? hours(c.elements.absenceHours) : ''}</TableCell>
                 <TableCell className="text-right">{c.elements.weeklyOvertimeHours.length ? hours(c.elements.weeklyOvertimeHours.reduce((s, h) => s + h, 0)) : ''}</TableCell>
                 <TableCell className="text-right">{c.elements.bonusCents ? <Amount value={euros(c.elements.bonusCents)} /> : null}</TableCell>
-                <TableCell className="text-right">{c.elements.benefitInKindCents ? <Amount value={euros(c.elements.benefitInKindCents)} /> : null}</TableCell>
+                <TableCell className="text-right">
+                  {c.elements.benefitInKindCents ? <Amount value={euros(c.elements.benefitInKindCents)} /> : null}
+                  {c.elements.meals?.count ? <span className="text-muted-foreground block text-xs">{c.elements.meals.count} repas</span> : null}
+                </TableCell>
                 <TableCell className="text-right">{c.elements.advanceCents ? <Amount value={euros(c.elements.advanceCents)} /> : null}</TableCell>
                 {editable ? (
                   <TableCell className="text-right">

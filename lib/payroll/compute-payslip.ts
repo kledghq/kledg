@@ -46,6 +46,7 @@
  * Pure: no database, no clock. Amounts in integer cents.
  */
 
+import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
 import * as law from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
@@ -59,7 +60,7 @@ export type Collector = 'urssaf' | 'retraite' | 'prevoyance' | 'etat'
 
 /** An item of the gross pay. */
 export interface PayItem {
-  key: 'salaire-base' | 'remuneration-mandat' | 'absence' | 'heures-supplementaires' | 'heures-complementaires' | 'prime' | 'indemnite-fin-cdd' | 'avantage-nature' | 'autres-elements'
+  key: 'salaire-base' | 'remuneration-mandat' | 'absence' | 'heures-supplementaires' | 'heures-complementaires' | 'prime' | 'indemnite-fin-cdd' | 'avantage-nature' | BenefitKey | 'autres-elements'
   label: string
   quantity: number | null
   unit: 'heures' | 'jours' | null
@@ -113,6 +114,8 @@ export interface PayslipContract {
   workingTimeShare: number
   /** Personalised rate sent by the administration, basis points; null: the default rate. */
   withholdingRateBp: number | null
+  /** Housing, vehicle and NTIC tools provided, valued each month under the arrêté du 25 février 2025. */
+  benefits?: ContractBenefits | null
 }
 
 export interface PayslipEmployer {
@@ -123,6 +126,8 @@ export interface PayslipEmployer {
   accidentRateBp: number
   mobilityRateBp: number
   mobilityPopulation: number | null
+  /** Revaluation rates of the benefits in kind, one per year from 2026 (arrêté du 25 février 2025, art. 8). */
+  benefitRevaluationRatesBp?: number[]
 }
 
 export interface PayElements {
@@ -131,7 +136,10 @@ export interface PayElements {
   /** Overtime (full time) or complementary hours (part time) of each week. */
   weeklyOvertimeHours: number[]
   bonusCents: number
+  /** Other benefits in kind, at the value the user gives. */
   benefitInKindCents: number
+  /** Meals provided in the month, valued under the arrêté du 25 février 2025, art. 1. */
+  meals?: MealFacts | null
   advanceCents: number
   leaveDaysTaken: number
   endIndemnityOwed: boolean
@@ -315,16 +323,21 @@ export function computePayslip(input: PayslipInput): Payslip {
 
   if (elements.bonusCents > 0) items.push({ key: 'prime', label: 'Prime', quantity: null, unit: null, rateCents: null, amountCents: elements.bonusCents, version: '', sources: [] })
 
+  // Benefits in kind valued with @kledg/law (arrêté du 25 février 2025), then the other ones at the value typed.
+  const valuedBenefits = valueBenefits({ asOf, revaluationRatesBp: employer.benefitRevaluationRatesBp ?? [], meals: elements.meals, benefits: contract.benefits, grossBeforeBenefitsCents: payDueCents + overtimePayCents + elements.bonusCents })
+  const benefitsCents = elements.benefitInKindCents + sum(valuedBenefits.map((b) => b.amountCents))
+
   // End-of-contract indemnity of a CDD (C. trav. art. L1243-8), on the gross pay of the whole contract.
   let endIndemnityCents = 0
   if (contract.kind === 'fixed_term' && endsThisMonth && elements.endIndemnityOwed) {
-    const paidCents = (input.contractGrossToDateCents ?? 0) + payDueCents + overtimePayCents + elements.bonusCents + elements.benefitInKindCents
+    const paidCents = (input.contractGrossToDateCents ?? 0) + payDueCents + overtimePayCents + elements.bonusCents + benefitsCents
     const indemnity = need(law.fixedTermEndIndemnity({ asOf: contract.endDate as string, totalGrossPayCents: paidCents }), 'de l’indemnité de fin de contrat (C. trav., art. L1243-8)')
     endIndemnityCents = indemnity.indemnityCents
     items.push({ key: 'indemnite-fin-cdd', label: 'Indemnité de fin de contrat', quantity: null, unit: null, rateCents: null, amountCents: endIndemnityCents, version: indemnity.version, sources: indemnity.sources })
     notes.push('Indemnité de fin de CDD calculée sur le brut versé depuis le début du contrat dans Kledg : vérifiez qu’aucun cas de l’article L1243-10 du code du travail ne l’écarte.')
   }
-  if (elements.benefitInKindCents > 0) items.push({ key: 'avantage-nature', label: 'Avantage en nature', quantity: null, unit: null, rateCents: null, amountCents: elements.benefitInKindCents, version: '', sources: [] })
+  for (const b of valuedBenefits) items.push({ ...b, unit: null })
+  if (elements.benefitInKindCents > 0) items.push({ key: 'avantage-nature', label: valuedBenefits.length ? 'Autre avantage en nature' : 'Avantage en nature', quantity: null, unit: null, rateCents: null, amountCents: elements.benefitInKindCents, version: '', sources: [] })
 
   const gross = sum(items.map((i) => i.amountCents))
 
@@ -516,7 +529,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     notes.push(`Prélèvement à la source au taux neutre (${neutral.grid}) faute de taux transmis par l’administration.`)
   }
 
-  const netPayCents = netBeforeTaxCents - withholdingCents - elements.benefitInKindCents - elements.advanceCents
+  const netPayCents = netBeforeTaxCents - withholdingCents - benefitsCents - elements.advanceCents
   if (netPayCents < 0) throw new ValidationError('L’acompte et les avantages en nature dépassent le net à payer du mois.')
 
   // The hourly pay against the SMIC (C. trav. art. D3231-6): a warning, the age of the employee is not known.
@@ -547,7 +560,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     withholdingRateBp,
     netBeforeTaxCents,
     socialNetCents: socialNet.socialNetCents,
-    benefitsInKindCents: elements.benefitInKindCents,
+    benefitsInKindCents: benefitsCents,
     advanceCents: elements.advanceCents,
     overtimeExemptCents,
     netPayCents,

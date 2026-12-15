@@ -30,6 +30,7 @@ import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corpor
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
+import { formHeading } from '@/lib/forms/millesime'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -554,7 +555,7 @@ function CarryBackCard({ view }: { view: CorporateTaxView }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Report en arrière du déficit (formulaire 2039-SD)</h2>
+          <h2>Report en arrière du déficit ({form.millesime ? formHeading('2039-SD', form.millesime, 'formulaire') : 'formulaire 2039-SD'})</h2>
         </CardTitle>
         <CardDescription>
           Montants à reporter sur le formulaire 2039-SD, à joindre à la déclaration de résultat (CGI, art.&nbsp;220&nbsp;quinquies). Les numéros de ligne sont ceux du formulaire.
@@ -646,7 +647,7 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
         </dl>
         {balance.form ? (
           <details className="text-sm">
-            <summary className="cursor-pointer">Lignes du relevé 2572-SD{balance.form.published ? '' : ` (formulaire ${balance.form.millesime}\u00a0: Kledg ne tient pas celui de l’année)`}</summary>
+            <summary className="cursor-pointer">Lignes du {formHeading('2572-SD', balance.form, 'relevé')}</summary>
             <ul className="mt-2 divide-y" aria-label="Lignes du relevé de solde">
               {balance.form.lines
                 .filter((line) => line.euros !== 0 || line.code === '11')
@@ -674,6 +675,12 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
                   <Amount value={euros(claim.claimCents)} />
                 </p>
                 <p className="text-muted-foreground text-xs">{claim.note}</p>
+                {claim.form ? (
+                  <p className="text-muted-foreground text-xs">
+                    {formHeading('2573-SD', claim.form)}&nbsp;: {CLAIM_CASE[claim.form.case]}, remboursement demandé {formatLawEuros(claim.form.refund * 100)}
+                    {claim.form.legalInterest > 0 ? `, intérêt légal ${formatLawEuros(claim.form.legalInterest * 100)}` : ''}.
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -996,6 +1003,15 @@ function PageSkeleton() {
  * entries and the record of the filing. Kledg prepares; the user files on
  * impots.gouv.fr.
  */
+
+/** The case of a claim on the 2573-SD (@kledg/law form2573Lines), in French. */
+const CLAIM_CASE: Record<NonNullable<CorporateTaxView['refundClaims'][number]['form']>['case'], string> = {
+  notRefundable: 'non remboursable à ce jour',
+  nonReportableRefundable: 'créance non reportable, remboursable',
+  periodExpired: 'période d’imputation échue, remboursable',
+  immediateRefund: 'remboursement immédiat',
+  immediateRefundInDifficulty: 'remboursement immédiat, entreprise en difficulté',
+}
 export function CorporateTaxPage({ companyId }: { companyId: string }) {
   const router = useRouter()
   const pathname = usePathname()

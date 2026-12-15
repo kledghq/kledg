@@ -26,6 +26,7 @@
  * (ifuObligation, ifuBoxes; CGI art. 242 ter).
  */
 
+import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import {
   dividendAbatementEligibility,
   dividendPaymentDeadline,
@@ -180,14 +181,12 @@ export const monthOf = (day: string) => day.slice(0, 7)
 
 /**
  * The millésime of a form to use for a return filed in `wanted`: that one
- * when @kledg/law holds it, else the nearest one it holds (the latest
- * before, else the first after), with a notice. Null when it holds none.
+ * when @kledg/law holds it, else the nearest one it holds
+ * (lib/forms/millesime.ts), with a notice. Null when it holds none.
  */
 function formMillesime(wanted: number, held: (millesime: number) => boolean, form: string): { millesime: number; notice: string | null } | null {
-  const candidates = [...Array.from({ length: 10 }, (_, i) => wanted - i), ...Array.from({ length: 5 }, (_, i) => wanted + i + 1)]
-  const millesime = candidates.find(held)
-  if (millesime === undefined) return null
-  return { millesime, notice: millesime === wanted ? null : `Kledg ne tient pas encore le formulaire ${form} du millésime ${wanted}\u00a0: les montants suivent celui de ${millesime}.` }
+  const choice = nearestHeldMillesime(wanted, held)
+  return choice ? { millesime: choice.millesime, notice: millesimeWarning(form, choice) } : null
 }
 
 export interface Form2777Line {

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, dsnDeadline } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -48,9 +48,9 @@ function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents
   }
   throw new Error(`No version of ${what} held by @kledg/law`)
 }
-const CVAE_DECLARATION_CENTS = lawAmount((year) => cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
-const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
-const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalment({ year, previousYearCfeCents: 0 }), 'CGI art. 1679 quinquies')
+const CVAE_DECLARATION_CENTS = lawAmount((year) => { const law = cvaeLiabilityRules({ year }); return law.applicable ? { applicable: true, thresholdCents: law.liableAboveTurnoverCents } : { applicable: false } }, 'CGI art. 1586 ter')
+const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalmentRules({ year }), 'CGI art. 1679 septies')
+const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalmentRules({ year }), 'CGI art. 1679 quinquies')
 /** A rank of a working day of May the latest year held gives (the last one for the CVAE, once abolished). */
 function lawRank(read: (year: number) => number | null, what: string): number {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
@@ -100,11 +100,8 @@ const CVAE_ZERO_RATE_BELOW_CENTS = lawAmount((year) => {
   const law = cvaeRate({ year, turnoverCents: 0 })
   return law.applicable ? { applicable: true, thresholdCents: law.zeroRateBelowCents } : { applicable: false }
 }, 'CGI art. 1586 quater')
-/** Each CVAE instalment as a share of the CVAE of reference (CGI art. 1679 septies, cvaeInstalments), as a French percentage. */
-const CVAE_INSTALMENT_SHARE = (() => {
-  const law = heldValue(cvaeInstalments({ year: 2026, previousYearCvaeCents: 100_000_000, referenceCvaeCents: 100_000_000 }), 'CGI art. 1679 septies (2026)')
-  return percent((law.instalmentCents / 100_000_000) * 100)
-})()
+/** Each CVAE instalment as a share of the CVAE of reference (CGI art. 1679 septies, cvaeInstalmentRules), as a French percentage. */
+const CVAE_INSTALMENT_SHARE = percent(heldValue(cvaeInstalmentRules({ year: 2026 }), 'CGI art. 1679 septies (2026)').sharePercent)
 /** The acompte of the CFE of the current year: its share of the CFE of the year before and its day (CGI art. 1679 quinquies, cfeInstalment). */
 const CFE_INSTALMENT = (() => {
   const law = heldValue(cfeInstalment({ year: summaryYear, previousYearCfeCents: 100_000_000 }), 'CGI art. 1679 quinquies')
@@ -158,18 +155,18 @@ const RSI_END = (() => {
   if (!lastCa12 || !shifted) throw new Error('No due day of the CA12 held by @kledg/law')
   return { lastDay: end.lastDay, firstDayAfter: end.firstDayAfter, lastCa12, shiftedMonths: monthsBetween('2026-03-31', shifted) }
 })()
-/** The two CVAE instalment days (CGI art. 1679 septies, cvaeInstalments) and the first year without CVAE (the first year cvaeLiability holds no rule for, loi n° 2025-127, art. 62). */
+/** The two CVAE instalment days (CGI art. 1679 septies, cvaeInstalmentRules) and the last year of the CVAE (CGI art. 1586 ter, loi n° 2025-127, art. 62, cvaeLiabilityRules). */
 const CVAE_DAYS = (() => {
-  const law = heldValue(cvaeInstalments({ year: 2026, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies (2026)')
-  let lastYear = 2026
-  while (cvaeLiability({ year: lastYear + 1, turnoverCents: 0 }).applicable && lastYear < 2100) lastYear++
-  return { first: dayMonth(law.firstDueOn), second: dayMonth(law.secondDueOn), lastYear }
+  const law = heldValue(cvaeInstalmentRules({ year: 2026 }), 'CGI art. 1679 septies (2026)')
+  const liability = heldValue(cvaeLiabilityRules({ year: 2026 }), 'CGI art. 1586 ter (2026)')
+  return { first: dayMonth(law.firstDueOn), second: dayMonth(law.secondDueOn), lastYear: liability.lastYear }
 })()
-/** Day of the month the relevé 2501 is due after its period, and the quarterly days (CGI ann. III art. 369, payrollTaxPaymentDueDate). */
+/** Days within which the relevé 2501 is paid after its period (payrollTaxPaymentRules), and the quarterly days (CGI ann. III art. 369, payrollTaxPaymentDueDate). */
 const PAYROLL_DUE = (() => {
   const due = (periodEnd: string) => heldValue(payrollTaxPaymentDueDate({ asOf: periodEnd, periodEnd }), 'CGI ann. III art. 369').dueDate
   const quarters = ['2026-03-31', '2026-06-30', '2026-09-30'].map((end) => dayMonth(due(end)))
-  return { day: Number(due('2026-01-31').slice(8, 10)), quarters: `${quarters.slice(0, -1).join(', ')} et ${quarters[quarters.length - 1]}` }
+  const day = heldValue(payrollTaxPaymentRules({ asOf: '2026-01-31' }), 'CGI ann. III art. 369, 1').paymentWithinDays
+  return { day, quarters: `${quarters.slice(0, -1).join(', ')} et ${quarters[quarters.length - 1]}` }
 })()
 /** Delays of the declaration of results (CGI art. 223, 1, corporateTaxReturnDueRules), current year. */
 const IS_RETURN = heldValue(corporateTaxReturnDueRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 223, 1')
@@ -671,6 +668,14 @@ export const RULES = {
       "L'employeur déclare chaque mois les rémunérations et les cotisations de ses salariés, y compris le président assimilé salarié, par la déclaration sociale nominative, au plus tard le 5 du mois suivant s'il emploie au moins cinquante salariés et paie dans le mois, le 15 sinon, l'échéance tombant un samedi, un dimanche ou un jour férié étant reportée au jour ouvré suivant. Kledg affiche chaque mois de paie dont la DSN n'est pas encore exportée ; il ne la dépose pas.",
     sources: dsnSources(),
   },
+  'dsn-signalement': {
+    id: 'dsn-signalement',
+    category: 'paie',
+    form: 'Signalement DSN',
+    summary:
+      "Un arrêt de travail, une reprise anticipée et une fin de contrat de travail se signalent par une DSN d'évènement dans les cinq jours ouvrés, ou avec la DSN mensuelle du mois quand l'employeur est subrogé, ne retient rien sur le salaire ou qu'il s'agit d'un contrat d'intérim ou d'usage. Kledg affiche chaque signalement saisi et pas encore exporté, avec sa date limite ; il ne le dépose pas.",
+    sources: dsnEventSources(),
+  },
   'cloture-periode': {
     id: 'cloture-periode',
     category: 'comptabilite',
@@ -684,6 +689,12 @@ export const RULES = {
 /** Sources of dsnDeadline (CSS art. R133-14, R243-6), as @kledg/law gives them. */
 function dsnSources() {
   const law = dsnDeadline({ asOf: '2026-03-01', headcount: 1, paidInSameMonth: true })
+  return law.applicable ? law.sources : []
+}
+
+/** Sources of the deadlines of the signalements d'évènement (CSS art. R133-14, II), as @kledg/law gives them. */
+function dsnEventSources() {
+  const law = workStoppageReportDeadline({ knownOn: '2026-03-02', employerSubrogated: false, headcount: 1, paidInSameMonth: true })
   return law.applicable ? law.sources : []
 }
 

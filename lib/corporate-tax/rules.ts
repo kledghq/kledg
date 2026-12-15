@@ -28,12 +28,13 @@ import {
   carryBackCap as lawCarryBackCap,
   corporateTax,
   corporateTaxAtCeiling,
+  corporateTaxInstalmentThresholds,
   corporateTaxRates as lawCorporateTaxRates,
   deficitCarryForward,
   deficitCarryForwardLimits,
   directTaxRounding,
   dividendCostShare,
-  instalmentExemption,
+  dividendCostShareRates,
   lastInstalmentMinimum,
   parentSubsidiaryThresholds,
   socialContribution,
@@ -42,7 +43,6 @@ import {
   taxRoundedToEuro,
   type ExerciceLength,
 } from '@kledg/law'
-import { largestWhere } from '@/lib/utils/largest-where'
 
 const DAY_MS = 86_400_000
 
@@ -307,19 +307,15 @@ export function carryBackCap(asOf: string): number {
   return held(lawCarryBackCap({ asOf }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', asOf).capCents
 }
 
-/** Upper bound of the threshold searches, in euros (10 Md€). */
-const SEARCH_MAX_EUROS = 10_000_000_000
+const instalmentThresholds = (asOf: string) => held(corporateTaxInstalmentThresholds({ asOf }), 'les seuils des acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)', asOf)
 
-// LAW-MISSING: a parameter function giving the turnover threshold of the last acompte of large companies (CGI art. 1668, 1, a: 250 000 000 €), e.g. lastInstalmentMinimumRules({ asOf }); read meanwhile from lastInstalmentMinimum
 /**
  * Chiffre d'affaires, brought to twelve months, from which the last acompte
  * of a large company has a floor on `asOf` (CGI art. 1668, 1, a; 250 M€),
- * read from `lastInstalmentMinimum`, in cents.
+ * from `corporateTaxInstalmentThresholds`, in cents.
  */
 export function largeCompanyTurnoverCents(asOf: string): number {
-  const below = largestWhere(SEARCH_MAX_EUROS, (euros) => lastAcompteFloor(asOf, euros * 100, 0, 0).percent === 0)
-  if (below === null || below >= SEARCH_MAX_EUROS) throw new LawNotHeldError('le seuil du dernier acompte des grandes entreprises (CGI, art. 1668, 1)', asOf)
-  return (below + 1) * 100
+  return instalmentThresholds(asOf).lastInstalmentFromTurnoverCents
 }
 
 /** Share of the capital from which the parent-subsidiary regime is open on `asOf` (CGI art. 145, 1, b; 5 %), in basis points, from `parentSubsidiaryThresholds`. */
@@ -327,13 +323,10 @@ export function parentSubsidiaryThresholdBp(asOf: string): number {
   return bpOf(held(parentSubsidiaryThresholds({ asOf }), 'le seuil du régime des sociétés mères (CGI, art. 145)', asOf).capitalSharePercent)
 }
 
-/** Rate of the quote-part de frais et charges (CGI art. 216, I, `dividendCostShare`) as a fraction: 0.05, or within a tax group between members for more than one exercice (0.01 from 2016). */
+/** Rate of the quote-part de frais et charges (CGI art. 216, I, `dividendCostShareRates`) as a fraction: 0.05, or within a tax group between members for more than one exercice (0.01 from 2016). */
 export function parentQuotePartRate(asOf: string, inTaxGroup = false): number {
-  return held(
-    dividendCostShare({ asOf, dividendsCents: 0, ...(inTaxGroup && { sameTaxGroup: true, membersForMoreThanOneExercice: true }) }),
-    'la quote-part de frais et charges (CGI, art. 216)',
-    asOf,
-  ).rate
+  const rates = held(dividendCostShareRates({ asOf }), 'la quote-part de frais et charges (CGI, art. 216)', asOf)
+  return (inTaxGroup ? rates.reducedRatePercent : rates.ratePercent) / 100
 }
 
 /** Rate of the contribution sociale (CGI art. 235 ter ZC; 3,3 %) on `asOf`, in basis points, from `socialContributionRates`. */
@@ -364,11 +357,7 @@ export function parentSubsidiaryNonProfitThresholds(asOf: string): { capitalBp: 
   return { capitalBp: bpOf(rule.derogatoryCapitalSharePercent), votingBp: bpOf(rule.derogatoryVotingSharePercent) }
 }
 
-// LAW-MISSING: a parameter function giving the turnover under which a non-profit body pays no acompte (CGI art. 1668, 1: 84 000 €), e.g. instalmentExemptionRules({ asOf }); read meanwhile from instalmentExemption
-/** Chiffre d'affaires under which a non-profit body of art. 206, 1 bis pays no acompte on `asOf` (CGI art. 1668, 1; 84 000 €), in cents, read from `instalmentExemption`. */
+/** Chiffre d'affaires under which a non-profit body of art. 206, 1 bis pays no acompte on `asOf` (CGI art. 1668, 1; 84 000 €), in cents, from `corporateTaxInstalmentThresholds`. */
 export function nonProfitAcompteTurnoverCents(asOf: string): number {
-  const what = 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)'
-  const exempt = largestWhere(SEARCH_MAX_EUROS, (euros) => held(instalmentExemption({ asOf, nonProfit: true, lastTurnoverCents: euros * 100 }), what, asOf).exempt)
-  if (exempt === null || exempt >= SEARCH_MAX_EUROS) throw new LawNotHeldError(what, asOf)
-  return (exempt + 1) * 100
+  return instalmentThresholds(asOf).nonProfitExemptBelowTurnoverCents
 }

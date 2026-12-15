@@ -48,7 +48,7 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2058CAllocation, form2058CDetail, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
+import { form2058CAllocation, form2058CDetail, form2058CMiscellaneous, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
 import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
@@ -177,6 +177,10 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     if (salaries === 0) return cell('0B', label, amount(0, liasseDay(millesime)), 'books', { note: 'Aucun bulletin de paie dans Kledg ni salaire dans les écritures (compte 641).' })
     return manual('0B', label, "Kledg ne tient pas les bulletins de paie de l'exercice : reprenez le montant brut des salaires de la DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD).", amount(salaries, liasseDay(millesime)))
   }
+  // ZR, 1 when the company lists subsidiaries and holdings on the 2059-G-SD (form2058CMiscellaneous of @kledg/law). Kledg holds neither the
+  // interest rates of the current account agreements (ZK), nor RG and RH, nor whether the company is in an integrated group (JA to JH):
+  // they stay to fill by hand and are not given to the law.
+  const zr = lawForm(form2058CMiscellaneous({ millesime, subsidiariesAndHoldings: input.subsidiaries.listed > 0 }), '2058-C-SD').ZR
   const commitments = (name: string, note: string, hint?: number | null) => {
     const l = line(name)
     return manual(boxOf(l), l.label, note, hint ? amount(hint, liasseDay(millesime)) : undefined)
@@ -200,8 +204,8 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     manual('0S', "Montant de la plus-value constatée en franchise d'impôt lors de la première option pour le régime simplifié d'imposition", 'Seulement pour les entreprises concernées depuis 1984.'),
     manual('ZK', 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société', 'Selon les conventions de comptes courants : Kledg ne connaît pas les taux.'),
     input.subsidiaries.unreachable > 0
-      ? manual('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', "Une filiale enregistrée dans Kledg ne vous est pas accessible.", count(input.subsidiaries.listed > 0 ? 1 : 0))
-      : cell('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', count(input.subsidiaries.listed > 0 ? 1 : 0), 'record'),
+      ? manual('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', "Une filiale enregistrée dans Kledg ne vous est pas accessible.", count(zr))
+      : cell('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', count(zr), 'record'),
     manual('RG', "Aides perçues ayant donné droit à la réduction d'impôt prévue au 4 de l'article 238 bis du CGI pour l'entreprise donatrice", 'Mécénat reçu.'),
     manual('RH', "Montant de l'investissement reçu qui a donné lieu à amortissement exceptionnel chez l'entreprise investisseur dans le cadre de l'article 217 octies du CGI", "Information détenue par l'investisseur."),
   ]

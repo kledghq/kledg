@@ -5,7 +5,7 @@
  * yet, for instance).
  */
 
-import { csgBase, payrollTaxAnnualReturnDueDate, payrollTaxLiabilityShare, payrollTaxPaymentFrequency, payrollTaxRates as lawPayrollTaxRates, payrollTaxReliefRules, payrollTaxVatGroupShare } from '@kledg/law'
+import { csgBase, payAccount, payrollTaxAnnualReturnDueDate, payrollTaxLiabilityShare, payrollTaxPaymentFrequency, payrollTaxRates as lawPayrollTaxRates, payrollTaxReliefRules, payrollTaxVatGroupShare } from '@kledg/law'
 
 /** Rates of CGI art. 231, 1, 2 bis and 5 for the pay of `year`, in percent: normal, the two higher total rates, the overseas single rates. */
 export function payrollTaxRates(year: number) {
@@ -21,6 +21,14 @@ export function payrollTaxRates(year: number) {
     second: mainland.secondHigherRatePercent,
     guadeloupeMartiniqueReunion: overseas('guadeloupe_martinique_reunion'),
     guyaneMayotte: overseas('guyane_mayotte'),
+  }
+}
+
+/** The pay accounts whose totals the page compares with the bases (PCG art. 1221-64, `payAccount`): staff (641), exploitant of a sole trader (644). */
+export function payAccounts(): { staff: string; exploitant: string } {
+  return {
+    staff: payAccount({ soleTrader: false, exploitantWork: false }).account.number,
+    exploitant: payAccount({ soleTrader: true, exploitantWork: true, useAccount644: true }).account.number,
   }
 }
 

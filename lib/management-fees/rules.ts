@@ -1,6 +1,6 @@
 /**
- * Rules of management fees (frais de gestion) on plain values, without
- * imports: the convention form (client) and the services (server) share
+ * Rules of management fees (frais de gestion) on plain values, client-safe:
+ * the convention form (client) and the services (server) share
  * them. docs/frais-de-gestion.md explains them to users.
  *
  * Transfer pricing. Fees between companies of a group must be at arm's
@@ -28,6 +28,11 @@
  *
  * Rates are integer basis points (500 = 5 %): no float touches an amount.
  */
+
+import { incomeTaxChargeAccounts } from '@kledg/law'
+
+/** The accounts of the taxes on profits (PCG art. 1221-69): 695, 696, 698, 699. */
+const INCOME_TAX_ACCOUNTS = incomeTaxChargeAccounts()
 
 export type ManagementFeePricing = 'COST_PLUS' | 'FIXED'
 export type ManagementFeeAllocationKey = 'EQUAL' | 'REVENUE' | 'CUSTOM'
@@ -58,11 +63,11 @@ export const DEFAULT_EXCLUDED_PREFIXES: ReadonlyArray<{ prefix: string; reason: 
   { prefix: '67', reason: 'Charges exceptionnelles\u00a0: sans lien avec les services courants' },
   { prefix: '686', reason: 'Dotations financières' },
   { prefix: '687', reason: 'Dotations exceptionnelles' },
-  { prefix: '695', reason: 'Impôt sur les bénéfices de la holding' },
-  { prefix: '696', reason: 'Suppléments d’impôt sur les sociétés' },
+  { prefix: INCOME_TAX_ACCOUNTS.tax.number, reason: 'Impôt sur les bénéfices de la holding' },
+  { prefix: INCOME_TAX_ACCOUNTS.distributionSupplement.number, reason: 'Suppléments d’impôt sur les sociétés' },
   { prefix: '697', reason: 'Imposition forfaitaire annuelle' },
-  { prefix: '698', reason: 'Intégration fiscale' },
-  { prefix: '699', reason: 'Produits de report en arrière des déficits' },
+  { prefix: INCOME_TAX_ACCOUNTS.taxGroup.number, reason: 'Intégration fiscale' },
+  { prefix: INCOME_TAX_ACCOUNTS.carryBack.number, reason: 'Produits de report en arrière des déficits' },
 ]
 
 /** Mark-ups outside this range are allowed but flagged in the form (OECD TPG §7.61: 5 % for low value-adding services). */

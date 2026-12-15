@@ -17,6 +17,7 @@
  * a mix of both.
  */
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -25,6 +26,8 @@ import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type YearToDate } from './compute-payslip'
 import { dsnDeadlineOf, monthlyReplaceableUntil, type DsnDeadlineView } from './dsn/deadline'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
+import type { MealFacts } from './benefits-in-kind'
+import { benefitsOf } from './manage-employees.service'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
 /** Contracts of one month at most (no batching yet). */
@@ -102,6 +105,8 @@ export interface PayPeriodView {
    * the last day a month closed by its DSN can be reopened; null without a headcount.
    */
   replaceableUntil: string | null
+  /** The work-accident rate notified through the compte AT/MP that applies to the month (settings), the default of its rate. */
+  notifiedAccidentRate: { rateBp: number; from: string } | null
 }
 
 /** A month of the payroll as the month pickers list it. */
@@ -235,7 +240,14 @@ export function toPayslipView(p: PayslipRow): PayslipView {
   }
 }
 
-type ElementsRow = { absenceHours: Amount; absenceDays: number; weeklyOvertime: unknown; bonus: Amount; benefitInKind: Amount; advance: Amount; leaveDaysTaken: Amount; endIndemnityOwed: boolean }
+type ElementsRow = { absenceHours: Amount; absenceDays: number; weeklyOvertime: unknown; bonus: Amount; benefitInKind: Amount; meals?: unknown; advance: Amount; leaveDaysTaken: Amount; endIndemnityOwed: boolean }
+
+/** The meals of the month stored on the pay elements, null when none. */
+function mealsOf(value: unknown): MealFacts | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const m = value as Partial<MealFacts>
+  return typeof m.count === 'number' && m.count > 0 ? { count: m.count, contributionPerMealCents: m.contributionPerMealCents ?? 0, canteen: m.canteen === true } : null
+}
 function elementsOf(row: ElementsRow | undefined): PayElements {
   if (!row) return NO_ELEMENTS
   return {
@@ -244,6 +256,7 @@ function elementsOf(row: ElementsRow | undefined): PayElements {
     weeklyOvertimeHours: asArray<unknown>(row.weeklyOvertime).filter((h): h is number => typeof h === 'number'),
     bonusCents: cents(row.bonus),
     benefitInKindCents: cents(row.benefitInKind),
+    meals: mealsOf(row.meals),
     advanceCents: cents(row.advance),
     leaveDaysTaken: Number(row.leaveDaysTaken),
     endIndemnityOwed: row.endIndemnityOwed,
@@ -261,7 +274,7 @@ async function contractsOfMonth(companyId: string, month: string) {
   const { first, last } = monthBounds(month)
   return prisma.employmentContract.findMany({
     where: { companyId, startDate: { lte: isoDateToUtc(last) }, OR: [{ endDate: null }, { endDate: { gte: isoDateToUtc(first) } }] },
-    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, employee: { select: { firstName: true, lastName: true } } },
+    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, employee: { select: { firstName: true, lastName: true } } },
     orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }, { employeeId: 'asc' }, { startDate: 'asc' }],
     take: MAX_CONTRACTS,
   })
@@ -282,7 +295,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
   const { month } = PayPeriodQuerySchema.parse(query)
   const firstDay = isoDateToUtc(monthBounds(month).first)
   const reference = payrollReference(month)
-  const [period, before, contracts, elements, entry] = await Promise.all([
+  const [period, before, contracts, elements, entry, payrollSettings] = await Promise.all([
     prisma.payrollPeriod.findUnique({
       where: { companyId_month: { companyId, month: firstDay } },
       select: { ...PERIOD_SETTINGS, status: true, source: true, dsnExportedAt: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
@@ -291,21 +304,30 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     contractsOfMonth(companyId, month),
     prisma.payElement.findMany({ where: { companyId, month: firstDay }, take: MAX_CONTRACTS }),
     prisma.accountingEntry.findFirst({ where: { companyId, reference }, select: { id: true, status: true, entryNumber: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: { notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true } }),
   ])
+  const notifiedFrom = calendarDayOf(payrollSettings?.notifiedAccidentRateFrom ?? null)
+  const notifiedAccidentRate =
+    payrollSettings?.notifiedAccidentRateBp !== null && payrollSettings?.notifiedAccidentRateBp !== undefined && notifiedFrom && notifiedFrom <= monthBounds(month).last ? { rateBp: payrollSettings.notifiedAccidentRateBp, from: notifiedFrom } : null
+  const previous = before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null } : null
+  const defaults: PayPeriodSettings | null = notifiedAccidentRate
+    ? { ...(previous ?? { headcount: contracts.length, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null }), accidentRateBp: notifiedAccidentRate.rateBp }
+    : previous
   const byContract = new Map(elements.map((e) => [e.contractId, e]))
   return {
     month,
     status: period ? (period.status === 'closed' ? 'closed' : 'open') : 'none',
     source: period ? (period.source === 'dsn' ? 'dsn' : 'kledg') : null,
     settings: settingsOf(period),
-    // A payment date belongs to its month: not carried over.
-    defaults: before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null } : null,
+    // A payment date belongs to its month: not carried over; the notified AT/MP rate wins over the one of the month before.
+    defaults,
     contracts: contracts.map((c) => contractView(c, elementsOf(byContract.get(c.id)))),
     payslips: (period?.payslips ?? []).map(toPayslipView),
     draft: { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null },
     dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     replaceableUntil: monthlyReplaceableUntil(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     dsnExportedAt: period?.dsnExportedAt?.toISOString() ?? null,
+    notifiedAccidentRate,
   }
 }
 
@@ -370,6 +392,7 @@ export async function savePayElements(companyId: string, input: SavePayElementsB
     weeklyOvertime: elements.weeklyOvertimeHours,
     bonus: centsToDecimal(elements.bonusCents),
     benefitInKind: centsToDecimal(elements.benefitInKindCents),
+    meals: elements.meals && elements.meals.count > 0 ? elements.meals : Prisma.DbNull,
     advance: centsToDecimal(elements.advanceCents),
     leaveDaysTaken: elements.leaveDaysTaken,
     endIndemnityOwed: elements.endIndemnityOwed,
@@ -399,7 +422,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   const employeeIds = [...new Set(contracts.map((c) => c.employeeId))]
   const [elements, settingsRow, earlier] = await Promise.all([
     prisma.payElement.findMany({ where: { companyId, month: firstDay, contractId: { in: contractIds } } }),
-    prisma.payrollSettings.findUnique({ where: { companyId }, select: { previousHeadcounts: true } }),
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: { previousHeadcounts: true, benefitRevaluationRatesBp: true } }),
     // Payslips before this month: the year to date of each employee, the gross of each contract.
     prisma.payslip.findMany({
       where: { companyId, OR: [{ employeeId: { in: employeeIds } }, { contractId: { in: contractIds } }], payrollPeriod: { month: { lt: firstDay } } },
@@ -417,7 +440,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   }
 
   // Computed before the transaction: pure, and a missing rule stops here with its French message.
-  const employer = { ...settings, previousHeadcounts: settingsRow?.previousHeadcounts ?? [] }
+  const employer = { ...settings, previousHeadcounts: settingsRow?.previousHeadcounts ?? [], benefitRevaluationRatesBp: settingsRow?.benefitRevaluationRatesBp ?? [] }
   const office = contracts.some((c) => c.kind === 'corporate_officer') ? officerOffice((await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } }))?.legalType) : null
   if (contracts.some((c) => c.kind === 'corporate_officer') && !office) throw new ValidationError(OFFICER_FORMS)
   const computed: Array<{ contract: ContractRow; payslip: Payslip }> = []
@@ -434,6 +457,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
         monthlyGrossCents: cents(c.monthlyGross),
         workingTimeShare: Number(c.workingTimeShare),
         withholdingRateBp: c.withholdingRateBp,
+        benefits: benefitsOf(c.benefits),
       },
       employer,
       elements: elementsOf(elementsByContract.get(c.id)),

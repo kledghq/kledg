@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { cellByBox, eurosOf } from '../cells'
-import { buildValueAddedForm, VALUE_ADDED_CODES_2033E, type ValueAddedInput } from '../value-added'
+import { buildValueAddedForm, quarterEndHeadcounts, VALUE_ADDED_CODES_2033E, type ValueAddedInput } from '../value-added'
 
 const acc = (code: string, debitCents: number, creditCents: number) => ({ code, debitCents, creditCents })
 
@@ -136,5 +136,29 @@ describe('form 2033-E-SD of a year closing after the CVAE (GAPS 182)', () => {
     expect(form.sections.map((s) => s.id)).not.toContain('cvae')
     expect(form.warnings.join('\n')).toContain('La CVAE n’existe plus pour 2030')
     expect(eurosOf(cellByBox(form, '137'))).not.toBeNull()
+  })
+})
+
+describe('form 2033-E-SD, déclaration des effectifs from the payroll contracts', () => {
+  const contracts = [
+    { kind: 'permanent', startDate: '2025-06-01', endDate: null },
+    { kind: 'fixed_term', startDate: '2026-02-01', endDate: '2026-07-31' },
+    { kind: 'corporate_officer', startDate: '2020-01-01', endDate: null },
+  ]
+
+  it('counts the contrats de travail at the end of each quarter, officers left out', () => {
+    expect(quarterEndHeadcounts({ startDate: '2026-01-01', endDate: '2026-12-31' }, contracts, true)).toEqual({ days: ['2026-03-31', '2026-06-30', '2026-09-30', '2026-12-31'], headcounts: [2, 2, 1, 1] })
+    // A short exercice: its closing day
+    expect(quarterEndHeadcounts({ startDate: '2026-11-01', endDate: '2026-12-31' }, contracts, true)?.days).toEqual(['2026-12-31'])
+    // Salaries booked without a contract: not known
+    expect(quarterEndHeadcounts({ startDate: '2026-01-01', endDate: '2026-12-31' }, [], true)).toBeNull()
+  })
+
+  it('takes 376 as the average form2033EValueAdded computes, and 022 from its workforce declaration', () => {
+    const quarterEnds = quarterEndHeadcounts({ startDate: '2026-01-01', endDate: '2026-12-31' }, contracts, true)
+    const form = buildValueAddedForm(input({ quarterEnds }))
+    expect(cellByBox(form, '376')).toMatchObject({ source: 'record', value: { kind: 'count', value: 1.5 } })
+    expect(form.warnings.some((w) => w.includes('(3)') && w.includes('(1,5)'))).toBe(true)
+    expect(eurosOf(cellByBox(form, '022'))).toBe(eurosOf(cellByBox(buildValueAddedForm(input()), '022')))
   })
 })

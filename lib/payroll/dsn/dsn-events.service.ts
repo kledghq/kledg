@@ -15,6 +15,7 @@ import { calendarDayOf, isoDateToUtc, parisIsoDay } from '@/lib/utils/date'
 import { contractKindOf } from '../officer'
 import { ExportSignalQuerySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, type ExportSignalQuery, type UpdateWorkStoppageBody, type WorkStoppageBody } from '../schemas'
 import { DECLARATION_TYPE, STOPPAGE_REASONS } from './codes'
+import { earlyReturnDeadlineOf, endOfContractDeadlineOf, workStoppageDeadlineOf, type EventDeadlineView, type EventEmployer } from './deadline'
 import { CONTRACT_SELECT, declarationOf, DSN_CONTENT_TYPE, employeeOf, employerOf, latin1Bytes, monthlyInputOf, nextOrderNumber, REAL, type DsnExport } from './dsn.service'
 import { writeEndOfContractSignal, writeWorkStoppageSignal, type WorkStoppageFacts } from './write-signal'
 
@@ -46,6 +47,9 @@ export interface WorkStoppageView {
   earlyReturn: boolean
   stoppageSignal: SignalSent | null
   returnSignal: SignalSent | null
+  /** Last day to send each signalement (CSS art. R133-14, II, @kledg/law); null without a deadline to show. */
+  stoppageDeadline: EventDeadlineView | null
+  returnDeadline: EventDeadlineView | null
 }
 
 export interface ContractEndView {
@@ -57,6 +61,8 @@ export interface ContractEndView {
   /** The pay of the month of the end is computed in Kledg: the signalement can be made. */
   payComputed: boolean
   signal: SignalSent | null
+  /** Last day to send the signalement of the end (CSS art. R133-14, II, @kledg/law). */
+  deadline: EventDeadlineView | null
 }
 
 const MAX_ROWS = 500
@@ -99,6 +105,25 @@ const sentOf = (file: { declarationType: string; orderNumber: number | null; cre
 
 const day = (value: Date | null) => calendarDayOf(value)
 
+/**
+ * The employer's facts of the month of an event, which its deadline depends on: the headcount recorded on that
+ * month's pay, else on the last month computed before it, else the number of contracts; paid in the same month
+ * unless that month's payment date falls in the next one.
+ */
+async function employerOfMonths(companyId: string): Promise<(day: string) => EventEmployer> {
+  const [periods, contracts] = await Promise.all([
+    prisma.payrollPeriod.findMany({ where: { companyId }, select: { month: true, headcount: true, paymentDate: true }, orderBy: { month: 'desc' }, take: 120 }),
+    prisma.employmentContract.count({ where: { companyId } }),
+  ])
+  const rows = periods.map((p) => ({ month: (calendarDayOf(p.month) as string).slice(0, 7), headcount: p.headcount, paymentDate: calendarDayOf(p.paymentDate) }))
+  return (eventDay) => {
+    const month = eventDay.slice(0, 7)
+    const own = rows.find((p) => p.month === month)
+    const before = own ?? rows.find((p) => p.month < month)
+    return { headcount: before?.headcount ?? contracts, paidInSameMonth: !own?.paymentDate || own.paymentDate.startsWith(month) }
+  }
+}
+
 export async function listDsnEvents(companyId: string): Promise<{ stoppages: WorkStoppageView[]; contractEnds: ContractEndView[] }> {
   const [stoppages, ended] = await Promise.all([
     prisma.workStoppage.findMany({ where: { companyId }, select: STOPPAGE_SELECT, orderBy: { lastWorkedDay: 'desc' }, take: MAX_ROWS }),
@@ -109,7 +134,7 @@ export async function listDsnEvents(companyId: string): Promise<{ stoppages: Wor
       take: MAX_ROWS,
     }),
   ])
-  const signals = await lastSignals(companyId, {})
+  const [signals, employerOn] = await Promise.all([lastSignals(companyId, {}), employerOfMonths(companyId)])
   const months = [...new Set(ended.map((c) => (calendarDayOf(c.endDate) as string).slice(0, 7)))]
   const computed = await prisma.payslip.findMany({
     where: { companyId, contractId: { in: ended.map((c) => c.id) }, payrollPeriod: { source: 'kledg', month: { in: months.map((m) => isoDateToUtc(`${m}-01`)) } } },
@@ -117,7 +142,7 @@ export async function listDsnEvents(companyId: string): Promise<{ stoppages: Wor
   })
   const paid = new Set(computed.map((p) => `${p.contractId}:${(calendarDayOf(p.payrollPeriod.month) as string).slice(0, 7)}`))
   return {
-    stoppages: stoppages.map((s) => toStoppageView(s, signals)),
+    stoppages: stoppages.map((s) => toStoppageView(s, signals, employerOn)),
     contractEnds: ended.map((c) => {
       const endDate = calendarDayOf(c.endDate) as string
       return {
@@ -128,6 +153,7 @@ export async function listDsnEvents(companyId: string): Promise<{ stoppages: Wor
         noticeType: c.noticeType,
         payComputed: paid.has(`${c.id}:${endDate.slice(0, 7)}`),
         signal: sentOf(signals.get(`end_of_contract:${c.id}`)),
+        deadline: endOfContractDeadlineOf(endDate, employerOn(endDate)),
       }
     }),
   }
@@ -135,9 +161,10 @@ export async function listDsnEvents(companyId: string): Promise<{ stoppages: Wor
 
 type StoppageRow = Awaited<ReturnType<typeof prisma.workStoppage.findFirstOrThrow<{ where: { id: string }; select: typeof STOPPAGE_SELECT }>>>
 
-function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastSignals>>): WorkStoppageView {
+function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastSignals>>, employerOn: ((day: string) => EventEmployer) | null): WorkStoppageView {
   const returnDate = day(s.returnDate)
   const expectedEndDate = day(s.expectedEndDate) as string
+  const knownOn = day(s.knownOn) as string
   return {
     id: s.id,
     contractId: s.contractId,
@@ -146,7 +173,7 @@ function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastS
     reasonLabel: STOPPAGE_REASONS[s.reason] ?? s.reason,
     lastWorkedDay: day(s.lastWorkedDay) as string,
     expectedEndDate,
-    knownOn: day(s.knownOn) as string,
+    knownOn,
     accidentDate: day(s.accidentDate),
     subrogation: s.subrogation,
     subrogationStartDate: day(s.subrogationStartDate),
@@ -156,6 +183,8 @@ function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastS
     earlyReturn: returnDate !== null && returnDate <= expectedEndDate,
     stoppageSignal: sentOf(signals.get(`work_stoppage:${s.id}`)),
     returnSignal: sentOf(signals.get(`work_return:${s.id}`)),
+    stoppageDeadline: employerOn ? workStoppageDeadlineOf({ knownOn, subrogation: s.subrogation }, employerOn(knownOn)) : null,
+    returnDeadline: employerOn && returnDate ? earlyReturnDeadlineOf({ returnDate, expectedEndDate, subrogation: s.subrogation }, employerOn(returnDate)) : null,
   }
 }
 
@@ -195,7 +224,7 @@ export async function createWorkStoppage(companyId: string, input: WorkStoppageB
     select: STOPPAGE_SELECT,
   })
   await writeAuditLog('info', 'Work stoppage recorded', { action: 'CREATE_WORK_STOPPAGE', companyId, metadata: { stoppageId: row.id, contractId: body.contractId } })
-  return toStoppageView(row, new Map())
+  return toStoppageView(row, new Map(), await employerOfMonths(companyId))
 }
 
 export async function updateWorkStoppage(companyId: string, input: UpdateWorkStoppageBody): Promise<WorkStoppageView> {
@@ -231,7 +260,7 @@ export async function updateWorkStoppage(companyId: string, input: UpdateWorkSto
   })
   await writeAuditLog('info', 'Work stoppage updated', { action: 'UPDATE_WORK_STOPPAGE', companyId, metadata: { stoppageId } })
   const row = await prisma.workStoppage.findUniqueOrThrow({ where: { id: stoppageId }, select: STOPPAGE_SELECT })
-  return toStoppageView(row, await lastSignals(companyId, { workStoppageId: { in: [stoppageId] } }))
+  return toStoppageView(row, await lastSignals(companyId, { workStoppageId: { in: [stoppageId] } }), await employerOfMonths(companyId))
 }
 
 /** Deletes a work stoppage entered by mistake; one already signalled stays (a signalement of a stoppage is replaced, never cancelled). */

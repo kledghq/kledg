@@ -45,13 +45,13 @@
  * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
-import { corporateTaxAccounts, patronageReduction, vehicleDepreciationCap, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
+import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
-import { largestWhere } from '@/lib/utils/largest-where'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
-import { longDayFr } from './adjustments'
+import { longDayFr, type Form2069RciPatronage } from './adjustments'
 import { carryBackClaimRefund } from '@kledg/law'
 import { liasseLinesOf } from './liasse-lines'
+import { formHeading } from '@/lib/forms/millesime'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
 import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
@@ -77,7 +77,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes'
   severity: CheckSeverity
   title: string
   detail: string
@@ -117,7 +117,7 @@ export interface CheckInput {
   carryBack?: { requestedCents: number; previousKnown: boolean; ceilingCents: number; carriedBackCents: number; receivableCents: number; bookedCents: number; deficitCents: number } | null
   /** Part of a non-refundable reduction the IS could not absorb. */
   creditsLostCents?: number
-  patronage?: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean } | null
+  patronage?: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form?: Form2069RciPatronage | null } | null
   /** Vehicles in the books (2182, net debit), taxes on vehicles booked (63514), and what the register holds: its vehicles, those leased, those the depreciation cap could not be computed for. */
   vehicles?: { assetsCents: number; taxBookedCents: number; registered?: number; leased?: string[]; notComputed?: Array<{ registration: string; reason: 'no-asset' | 'no-emissions' }> }
   /** Interest on partners' current accounts booked (6615). */
@@ -130,56 +130,38 @@ export interface CheckInput {
   acompteCreditsLeftCents?: number
   /** 95 or 98 when the chiffre d'affaires reaches 250 M€ (CGI art. 1668, 1, a and b). */
   largeCompanyFloorPercent?: 95 | 98 | null
+  /** The forms filled on another millésime than the one of their year, each with its warning (`millesimeWarning`, lib/forms/millesime.ts). */
+  otherMillesimes?: string[]
 }
 
-/** Upper bound of the threshold searches (10 Md€). */
-const SEARCH_MAX_CENTS = 1_000_000_000_000
-
-// LAW-MISSING: a parameter function giving the figures of the mécénat reduction (CGI art. 238 bis: rates 60 % and 40 %, the 2 000 000 € above which the second rate applies, the 20 000 € and 5 per mille ceilings, the 10 000 € from which a declaration is due), e.g. patronageReductionRules({ asOf }); read meanwhile from patronageReduction
 /**
- * The figures of the mécénat reduction (CGI art. 238 bis) on `asOf`, read
- * from @kledg/law `patronageReduction`: rate, the gifts above which the
- * second rate applies, the fixed ceiling and its share of the turnover, and
- * the gifts above which a declaration is due (null when none is).
+ * The figures of the mécénat reduction (CGI art. 238 bis) on `asOf`, from
+ * @kledg/law `patronageReductionRules`: rate, the gifts above which the
+ * second rate applies (null when there is no second rate), the fixed ceiling
+ * (null when none) and its share of the turnover, and the gifts above which
+ * a declaration is due (null when none is).
  */
 function patronageFigures(asOf: string) {
-  const run = (giftsCents: number, turnoverCents: number) => patronageReduction({ asOf, giftsCents, turnoverCents })
-  const probe = run(100_000, SEARCH_MAX_CENTS)
-  if (!probe.applicable) return null
-  const rateBp = (probe.reductionBeforeCeilingCents * 10_000) / 100_000
-  // In hundreds of euros, where the reduction at the first rate is exact (no rounding)
-  const hundreds = largestWhere(SEARCH_MAX_CENTS / 10_000, (n) => {
-    const r = run(n * 10_000, SEARCH_MAX_CENTS)
-    return r.applicable && r.reductionBeforeCeilingCents === n * rateBp
-  })
-  const firstRateUpTo = hundreds === null ? null : hundreds * 10_000
-  const above = firstRateUpTo === null ? null : run(firstRateUpTo + 100_000, SEARCH_MAX_CENTS)
-  const below = firstRateUpTo === null ? null : run(firstRateUpTo, SEARCH_MAX_CENTS)
-  const secondRateBp = above?.applicable && below?.applicable ? ((above.reductionBeforeCeilingCents - below.reductionBeforeCeilingCents) * 10_000) / 100_000 : null
-  const fixed = run(0, 0)
-  const share = run(0, SEARCH_MAX_CENTS)
-  const declarationFrom = largestWhere(SEARCH_MAX_CENTS, (g) => {
-    const r = run(g, SEARCH_MAX_CENTS)
-    return r.applicable && !r.declarationRequired
-  })
+  const rules = patronageReductionRules({ asOf })
+  if (!rules.applicable) return null
+  const secondRate = rules.secondRatePercent !== rules.ratePercent
   return {
-    rateBp,
-    firstRateUpTo: firstRateUpTo !== null && firstRateUpTo < SEARCH_MAX_CENTS ? firstRateUpTo : null,
-    secondRateBp,
-    fixedCeilingCents: fixed.applicable ? fixed.ceilingCents : null,
+    rateBp: Math.round(rules.ratePercent * 100),
+    firstRateUpTo: secondRate ? rules.secondRateFromCents : null,
+    secondRateBp: secondRate ? Math.round(rules.secondRatePercent * 100) : null,
+    fixedCeilingCents: rules.amountCeilingCents > 0 ? rules.amountCeilingCents : null,
     /** Per mille of the turnover. */
-    turnoverPerMille: share.applicable ? (share.ceilingCents * 1000) / SEARCH_MAX_CENTS : null,
-    declarationAboveCents: declarationFrom !== null && declarationFrom < SEARCH_MAX_CENTS ? declarationFrom : null,
+    turnoverPerMille: rules.turnoverCeilingPerMille,
+    declarationAboveCents: rules.declarationProvided ? rules.declarationAboveCents : null,
   }
 }
 
-// LAW-MISSING: a parameter function giving the depreciation caps of passenger cars by CO2 band (CGI art. 39, 4, a: 9 900, 18 300, 20 300 and 30 000 €), e.g. vehicleDepreciationCaps({ asOf }); read meanwhile from vehicleDepreciationCap
-/** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `vehicleDepreciationCap`). */
+/** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `vehicleDepreciationCaps`, WLTP). */
 function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } | null {
-  const cap = (co2GramsPerKm: number) => vehicleDepreciationCap({ asOf, acquiredOn: asOf, co2GramsPerKm, wltp: true, acquisitionPriceCents: 0, depreciationCents: 0 })
-  const high = cap(0)
-  const low = cap(1_000)
-  return high.applicable && low.applicable ? { lowCents: low.capCents, highCents: high.capCents } : null
+  const caps = vehicleDepreciationCaps({ asOf, acquiredOn: asOf, wltp: true })
+  if (!caps.applicable) return null
+  const all = [caps.lowEmissionCapCents, caps.intermediateCapCents, caps.generalCapCents, caps.reducedCapCents].filter((c): c is number => c !== null)
+  return { lowCents: Math.min(...all), highCents: Math.max(...all) }
 }
 
 /** When the carry-back claim of the exercice closed on `asOf` is refunded if unused (CGI art. 220 quinquies, I, `carryBackClaimRefund`). */
@@ -373,6 +355,8 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     if (patronage.carriedForwardGiftsCents > 0) items.push(`${euros(patronage.carriedForwardGiftsCents)} de dons dépassent le plafond : ils ouvrent droit à la réduction sur les cinq exercices suivants.`)
     if ((input.creditsLostCents ?? 0) > 0) items.push(`${euros(input.creditsLostCents ?? 0)} de réduction dépassent l’impôt de l’exercice : non remboursés, à reporter sur l’impôt des cinq exercices suivants.`)
     const figures = patronageFigures(input.closingDate)
+    const rci = patronage.form
+    if (rci?.line) items.push(`Déclaration des réductions et crédits d’impôt, ${formHeading('2069-RCI-SD', rci, 'formulaire')}\u00a0: ligne mécénat, cadre ${rci.line.frame}, ${formatEuros(rci.line.amount * 100)}${rci.annexRequired ? ', avec son annexe III (bénéficiaires des dons)' : ''}.`)
     if (patronage.declarationRequired) {
       const above = figures?.declarationAboveCents
       items.push(`${above ? `Dons de plus de ${formatEuros(above)}` : 'Dons au-delà du seuil de déclaration'} : déclarez les montants, les bénéficiaires et les contreparties sur la déclaration des réductions et crédits d’impôt (art. 238 bis, 6).`)
@@ -446,6 +430,16 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       severity: 'warning',
       title: 'Dernier acompte des grandes entreprises',
       detail: `Chiffre d’affaires de ${formatEuros(largeCompanyTurnoverCents(input.closingDate))} ou plus : le dernier acompte de l’exercice suivant doit porter le total des acomptes à ${input.largeCompanyFloorPercent} % au moins de l’impôt estimé pour cet exercice (CGI, art. 1668, 1). Kledg calcule le quart de l’impôt de référence : ajustez le dernier acompte à votre estimation.`,
+    })
+  }
+  // A form of another millésime than its year's: filled all the same, the user checks its boxes on the form of the year
+  if ((input.otherMillesimes ?? []).length > 0) {
+    checks.push({
+      id: 'form-millesimes',
+      severity: 'warning',
+      title: 'Formulaires d’un autre millésime',
+      detail: 'Kledg ne tient pas encore le formulaire de l’année pour ces déclarations : il les remplit sur le millésime le plus proche qu’il tient. Les cases changent rarement d’une année à l’autre, vérifiez-les sur le formulaire de l’année avant de déclarer.',
+      items: input.otherMillesimes,
     })
   }
   return checks

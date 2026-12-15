@@ -22,6 +22,7 @@ import { acompteFormRates } from './acomptes'
 import { releveRows } from './releve-rows'
 import { buildCorporateTax, CorporateTaxQuerySchema, type CorporateTaxView } from './load-corporate-tax.service'
 import { corporateTaxRates, socialContributionRateBp } from './rules'
+import { formHeading } from '@/lib/forms/millesime'
 
 /** A percent with its decimals (0.825 gives "0,825 %"). */
 const percentFr = (percent: number) => `${percent.toLocaleString('fr-FR', { maximumFractionDigits: 4 })}\u202f%`
@@ -69,7 +70,7 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     rows.push([], ['Relevé de solde (2572-SD)', 'Échéance', view.balance.deadline?.date ?? '', view.balance.paidFrom === 'books' ? 'Acomptes versés (compte 444)' : 'Acomptes versés', amount(view.balance.paidCents), 'Solde', amount(view.balance.balanceCents)])
   }
   if (view.balance?.form) {
-    rows.push([], [`Lignes du relevé 2572-SD (formulaire ${view.balance.form.millesime})`, 'Libellé', 'Montant (€)'])
+    rows.push([], [formHeading('2572-SD', view.balance.form, 'Lignes du relevé'), 'Libellé', 'Montant (€)'])
     for (const line of view.balance.form.lines) rows.push([line.code, line.label, line.euros])
   }
   if (view.acomptes) {
@@ -87,7 +88,7 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
   }
   if (view.refundClaims.length > 0) {
     rows.push([], ['Demande de remboursement de créances (2573-SD)', 'Exercice clos le', 'Créance', 'Remboursable aujourd’hui', 'Explication'])
-    for (const claim of view.refundClaims) rows.push([claim.label, claim.closing, amount(claim.claimCents), amount(claim.refundableCents), claim.note])
+    for (const claim of view.refundClaims) rows.push([claim.label, claim.closing, amount(claim.claimCents), amount(claim.refundableCents), claim.form ? `${claim.note} ${formHeading('2573-SD', claim.form)}\u00a0: remboursement demandé ${claim.form.refund} €.` : claim.note])
   }
   if (view.sumptuaryCents > 0) rows.push([], ['Dépenses de l’article 39, 4 soumises à l’approbation des associés (CGI, art. 223 quater)', amount(view.sumptuaryCents)])
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])

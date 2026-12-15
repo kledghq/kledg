@@ -67,6 +67,7 @@
  */
 
 import { cetCap, cvae, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeValueAddedCap, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import { readNearestMillesime } from '@/lib/forms/millesime'
 
 // LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
 /**
@@ -309,7 +310,18 @@ export interface CvaeComputation {
   form1329Def: { millesime: number; lines: Record<string, number>; boxK0: boolean } | null
 }
 
-/** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025). */
+/**
+ * Why a form of the CVAE of `year` is not filled: unlike the 1330, the
+ * 1329-DEF and the 1329-AC carry the rates of the year, which fall every
+ * year until the CVAE is abolished (loi n° 2025-127, art. 62), so Kledg does
+ * not fill them on the form of another year; the amounts computed from the
+ * articles stay on the page and in the exports.
+ */
+export function cvaeFormNotHeldNotice(form: '1329-DEF' | '1329-AC', year: number): string {
+  return `Kledg ne tient pas encore le formulaire ${form} de ${year}\u00a0: ses lignes portent les taux de CVAE de l’année, qui baissent chaque année jusqu’à sa suppression, Kledg ne le remplit donc pas sur le formulaire d’une autre année. Reportez les montants calculés par Kledg sur le formulaire de l’année.`
+}
+
+/** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025): no other millésime, see cvaeFormNotHeldNotice. */
 function liquidationForm(input: CvaeInput) {
   const paid = input.instalmentsPaid
   const form = cvaeLiquidation1329Def({
@@ -546,8 +558,9 @@ export function cvaeAcomptes(
 
 /** The 1330-CVAE-SD of a year (`cvaeDeclaration1330`). */
 export interface CvaeDeclaration1330 {
-  /** The millésime of the form used: the year of the CVAE, else the nearest one @kledg/law holds (`published` false). */
+  /** The millésime of the form used: the year of the CVAE (`requestedMillesime`), else the nearest one @kledg/law holds (`published` false; lib/forms/millesime.ts). */
   millesime: number
+  requestedMillesime: number
   published: boolean
   /** Box A3: the turnover of the reference period brought to a full year; box A2: the value added; whole euros. */
   boxA3: number
@@ -591,15 +604,12 @@ export function cvaeDeclaration1330(
         establishmentEmployees: Array.from({ length: establishments }, (_, i) => (i === 0 ? Math.max(input.employees, 0) : 0)),
       },
     })
-  // The form of the year, else the nearest millésime held (a year before the first or after the last)
-  let law = of(year)
-  for (let gap = 1; !law.available && gap <= 10; gap++) {
-    law = of(year + gap)
-    if (!law.available) law = of(year - gap)
-  }
-  if (!law.available || !law.boxes) return null
+  // The form of the year, else the nearest millésime held (a year before the first or after the last): the 1330 only reports the turnover and the value added
+  const law = readNearestMillesime(year, of)
+  if (!law || !law.boxes) return null
   return {
     millesime: law.millesime,
+    requestedMillesime: law.requestedMillesime,
     published: law.millesime === year,
     boxA3: law.boxA3,
     boxA2: law.boxes.boxA2,

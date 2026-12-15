@@ -7,6 +7,7 @@
  * saveLiasseAnswers, with the right of PUT /api/reports/liasse/answers.
  */
 
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { z } from 'zod'
 import { parseInput } from '@/lib/api/zod-fields'
 import { DEROGATORY_COLUMNS, DEROGATORY_LINES, LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, type GridValues, type LiasseAnswers, type LiasseGridId } from '@/lib/liasse/answers'
@@ -61,19 +62,17 @@ type Box2055B = keyof Parameters<typeof form2055DerogatoryDepreciation>[0]['boxe
  * form2055DerogatoryDepreciation (the net movement of a line is columns 1 to
  * 3 less columns 4 to 6; total III, NO, is NL less NM): a box the net adds
  * is a dotation, a box it subtracts a reprise. The millésime is that of the
- * liasse of an exercice closed today, or the one before when @kledg/law does
- * not hold it yet. The causes of the columns (différentiel de durée, mode
+ * liasse of an exercice closed today, or the nearest one @kledg/law holds
+ * (lib/forms/millesime.ts). The causes of the columns (différentiel de durée, mode
  * dégressif, amortissement fiscal exceptionnel) are the labels of the form,
  * DEROGATORY_COLUMNS.
  */
 function derogatoryColumnSenses(): { dotations: string[]; reprises: string[]; acquisitionCosts: { allowance: string; reversal: string } } {
   const wanted = liasseMillesimeOf(todayParis())
   const net = (boxes: Partial<Record<Box2055B, number>>): Record<string, number> => {
-    for (const millesime of [wanted, wanted - 1]) {
-      const result = form2055DerogatoryDepreciation({ millesime, boxes })
-      if (result.available) return result.lines
-    }
-    throw new Error(`@kledg/law holds no 2055-SD of millésime ${wanted} or ${wanted - 1}`)
+    const result = readNearestMillesime(wanted, (millesime) => form2055DerogatoryDepreciation({ millesime, boxes }))
+    if (!result) throw new Error(`@kledg/law holds no 2055-SD near the millésime ${wanted}`)
+    return result.lines
   }
   const line = DEROGATORY_LINES[0]!
   const senses = DEROGATORY_COLUMNS.map((column, i) => ({ id: column.id, sign: Math.sign(net({ [line.boxes[i]!]: 100 })[line.boxes[6]] ?? 0) }))

@@ -70,18 +70,14 @@
 
 import { corporateTaxInstalment, corporateTaxInstalmentReference, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
-/** Latest millésime of the relevé 2571-SD held by @kledg/law: used for a later year until its form is published. */
-const LATEST_2571_MILLESIME = 2026
 
-
-/** The relevé 2571-SD of the year of `asOf` (the latest held for a later year), from @kledg/law. */
+/** The relevé 2571-SD of the year of `asOf`, else of the nearest millésime held (lib/forms/millesime.ts), from @kledg/law. */
 function releve2571(asOf: string, input: Omit<Parameters<typeof isInstalment2571>[0], 'millesime'>) {
-  const year = Number(asOf.slice(0, 4))
-  let form = isInstalment2571({ ...input, millesime: year })
-  if (!form.available && year > LATEST_2571_MILLESIME) form = isInstalment2571({ ...input, millesime: LATEST_2571_MILLESIME })
-  if (!form.available) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
+  const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571({ ...input, millesime }))
+  if (!form) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
   return form
 }
 
@@ -166,7 +162,9 @@ interface AcompteReleve {
 
 /** The lines of the relevé 2571-SD of one acompte, in cents (each a whole euro), from `isInstalment2571`. */
 export interface AcompteReleveLines {
+  /** The millésime of the relevé filled: the year of the acompte (`requestedMillesime`), else the nearest one @kledg/law holds. */
   millesime: number
+  requestedMillesime: number
   normalBaseCents: number
   reducedBaseCents: number
   a01Cents: number
@@ -206,6 +204,7 @@ function releveLines(releve: AcompteReleve, creditsCents: number[] = []): Acompt
   const b04Cents = (form.lineB05 - form.lineB03) * 100
   return {
     millesime: form.millesime,
+    requestedMillesime: form.requestedMillesime,
     normalBaseCents: bases.normalBaseCents,
     reducedBaseCents: bases.reducedBaseCents,
     a01Cents: form.lineA01 * 100,
@@ -229,12 +228,10 @@ function releveDue(releve: AcompteReleve, creditsCents: number[] = []): { a06Cen
   return { a06Cents: lines.a06Cents, a18Cents: lines.a18Cents }
 }
 
-/** The rates the notice of the relevé 2571-SD of the year of `asOf` gives for its lines (the latest millésime held for a later year), from `isInstalment2571Rates`. */
+/** The rates the notice of the relevé 2571-SD of the year of `asOf` gives for its lines (the nearest millésime held otherwise), from `isInstalment2571Rates`. */
 export function releve2571Rates(asOf: string) {
-  const year = Number(asOf.slice(0, 4))
-  let rates = isInstalment2571Rates({ millesime: year })
-  if (!rates.available && year > LATEST_2571_MILLESIME) rates = isInstalment2571Rates({ millesime: LATEST_2571_MILLESIME })
-  if (!rates.available) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
+  const rates = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571Rates({ millesime }))
+  if (!rates) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
   return rates
 }
 
@@ -370,16 +367,15 @@ const INSTALMENT_CREDITS: readonly InstalmentCredit[] = [
 ]
 
 /**
- * The lines of the relevé 2571-SD of the year of `asOf` (the latest held
- * for a later year) on which a credit is set off, with whether the notice
+ * The lines of the relevé 2571-SD of the year of `asOf` (the nearest
+ * millésime held otherwise) on which a credit is set off, with whether the notice
  * allows it on the first acompte only (@kledg/law isInstalmentCreditLine).
  */
 export function instalmentCreditLines(asOf: string): Array<{ credit: InstalmentCredit; line: string; code: number; firstInstalmentOnly: boolean }> {
   const year = Number(asOf.slice(0, 4))
   return INSTALMENT_CREDITS.map((credit) => {
-    let law = isInstalmentCreditLine({ millesime: year, credit })
-    if (!law.available && year > LATEST_2571_MILLESIME) law = isInstalmentCreditLine({ millesime: LATEST_2571_MILLESIME, credit })
-    if (!law.available) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
+    const law = readNearestMillesime(year, (millesime) => isInstalmentCreditLine({ millesime, credit }))
+    if (!law) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
     return { credit, line: law.line, code: law.code, firstInstalmentOnly: law.firstInstalmentOnly }
   })
 }

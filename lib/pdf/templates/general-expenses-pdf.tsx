@@ -14,6 +14,7 @@ import type { ExerciceStatement, GeneralExpensesView } from '@/lib/general-expen
 import type { CategoryLine } from '@/lib/general-expenses/rules'
 import { ORIGIN_TEXT, STATUS_TEXT } from '@/lib/general-expenses/labels'
 import { formatAmount } from '../utils'
+import { formHeading } from '@/lib/forms/millesime'
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -136,6 +137,40 @@ export function GeneralExpensesPDF({ view, company, generatedOn }: { view: Gener
           {t ? ` Seuils : ${money(t.totalPayCents)} € pour l’ensemble, ${money(t.individualPayCents)} € pour l’une d’elles.` : ''}
         </Text>
         {current.inputs.note ? <Text style={styles.item}>Note&nbsp;: {current.inputs.note}</Text> : null}
+
+        {current.form ? (
+          <>
+            <Text style={styles.section}>{formHeading('2067-SD', current.form)}, en euros</Text>
+            <View style={styles.headRow}>
+              <Text style={styles.label}>Personne</Text>
+              <Text style={styles.amount}>Directes (1)</Text>
+              <Text style={styles.amount}>Avantages (3)</Text>
+              <Text style={styles.amount}>Total (5)</Text>
+              <Text style={styles.amount}>Total (9)</Text>
+            </View>
+            {current.form.lines.map((l) => (
+              <View key={l.id} style={styles.row} wrap={false}>
+                <Text style={styles.label}>{l.name}</Text>
+                <Text style={styles.amount}>{formatAmount(l.columns[0])}</Text>
+                <Text style={styles.amount}>{formatAmount(l.columns[2])}</Text>
+                <Text style={styles.amount}>{formatAmount(l.columns[4])}</Text>
+                <Text style={styles.amount}>{formatAmount(l.columns[8])}</Text>
+              </View>
+            ))}
+            <View style={styles.row} wrap={false}>
+              <Text style={styles.label}>Totaux</Text>
+              <Text style={styles.amount}>{formatAmount(current.form.totals[0])}</Text>
+              <Text style={styles.amount}>{formatAmount(current.form.totals[2])}</Text>
+              <Text style={styles.amount}>{formatAmount(current.form.totals[4])}</Text>
+              <Text style={styles.amount}>{formatAmount(current.form.totals[8])}</Text>
+            </View>
+            <Text style={styles.item}>Cadeaux et réceptions (colonne 10)&nbsp;: {formatAmount(current.form.column10)} €.</Text>
+            <Text style={styles.item}>
+              Cadre C&nbsp;: frais généraux {formatAmount(current.form.expenses)} €, bénéfice imposable {current.form.taxableProfit === null ? 'inconnu' : `${formatAmount(current.form.taxableProfit)} €`}&nbsp;; exercice précédent, frais généraux{' '}
+              {current.form.previousExpenses === null ? 'inconnus' : `${formatAmount(current.form.previousExpenses)} €`}, bénéfice imposable {current.form.previousTaxableProfit === null ? 'inconnu' : `${formatAmount(current.form.previousTaxableProfit)} €`}.
+            </Text>
+          </>
+        ) : null}
 
         {view.warnings.length > 0 ? <Text style={styles.section}>À vérifier</Text> : null}
         {view.warnings.map((w) => (

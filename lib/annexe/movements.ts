@@ -25,7 +25,8 @@
  * left out, so a mistaken acquisition reversed is not shown as a disposal.
  */
 
-import { fixedAssetFormBoxes, form2033CDepreciation, form2033CFixedAssets, form2054FixedAssets, form2055Depreciation, type FixedAssetForm } from '@kledg/law'
+import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms/millesime'
+import { fixedAssetFormBoxes, form2033CDepreciation, form2033CFixedAssets, form2054FixedAssets, form2055Depreciation, type FixedAssetForm, type PartsOfBoxes, type T2054_COMPONENTS } from '@kledg/law'
 import { wholeEuros } from '@/lib/liasse/cells'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import {
@@ -248,16 +249,7 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
     }
   }
   // The end of each line and the totals, from the rounded boxes of the lines (form2054FixedAssets of @kledg/law)
-  const boxes: Record<string, number> = {}
-  for (const row of built) {
-    if (row.isTotal) continue
-    for (const c of COLUMNS_2054) {
-      const code = row.codes[c]
-      const box = row.boxes[c]
-      if (c !== 'closing' && code && box !== null) boxes[code] = box * 100
-    }
-  }
-  const law = form2054FixedAssets({ millesime: formMillesime(asOf, held2054).millesime, boxes })
+  const law = form2054FixedAssets({ millesime: formMillesime(asOf, held2054).millesime, boxes: lineBoxes2054(built) })
   if (!law.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2054-SD (millésime ${law.millesime}).`)
   const lines = law.lines as Record<string, number>
   for (const row of built) {
@@ -270,6 +262,32 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
   return built
 }
 
+/** The boxes of the lines of 2054-SD (not the totals nor the end of a line), in cents of whole euros, as form2054FixedAssets takes them. */
+function lineBoxes2054(rows2054: readonly FormRow<AssetColumn>[]): Record<string, number> {
+  const boxes: Record<string, number> = {}
+  for (const row of rows2054) {
+    if (row.isTotal) continue
+    for (const c of COLUMNS_2054) {
+      const code = row.codes[c]
+      const box = row.boxes[c]
+      if (c !== 'closing' && code && box !== null) boxes[code] = box * 100
+    }
+  }
+  return boxes
+}
+
+/**
+ * The « dont composants » boxes of 2054-SD cadre A (L9, M1, M2, M3, typed by
+ * the user, in cents): each rounded to the euro and checked against the
+ * gross value at the opening of its line (form2054FixedAssets of @kledg/law,
+ * option `components`, T2054_COMPONENTS).
+ */
+export function form2054Components(rows2054: readonly FormRow<AssetColumn>[], asOf: string, componentsCents: Readonly<Record<string, number>>): PartsOfBoxes<keyof typeof T2054_COMPONENTS> {
+  const law = form2054FixedAssets({ millesime: formMillesime(asOf, held2054).millesime, boxes: lineBoxes2054(rows2054), components: componentsCents })
+  if (!law.available || !law.components) throw new Error(`Kledg ne connaît pas les règles du formulaire 2054-SD (millésime ${law.millesime}).`)
+  return law.components
+}
+
 const held2054 = (millesime: number) => form2054FixedAssets({ millesime, boxes: {} }).available
 const held2033C = (millesime: number) => form2033CFixedAssets({ millesime, openingCents: [], increasesCents: [], decreasesCents: [] }).available
 
@@ -280,12 +298,9 @@ const held2033C = (millesime: number) => form2033CFixedAssets({ millesime, openi
  */
 function formMillesime(asOf: string, held: (millesime: number) => boolean): { millesime: number; notice: string | null } {
   const wanted = liasseMillesimeOf(asOf)
-  for (let gap = 0; gap <= 10; gap++) {
-    for (const m of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
-      if (held(m)) return { millesime: m, notice: m === wanted ? null : `Kledg ne tient pas encore les formulaires 2054-SD et 2033-C-SD du millésime ${wanted}\u00a0: les totaux des immobilisations suivent ceux du millésime ${m}.` }
-    }
-  }
-  return { millesime: wanted, notice: null }
+  const choice = nearestHeldMillesime(wanted, held)
+  if (!choice) return { millesime: wanted, notice: null }
+  return { millesime: choice.millesime, notice: isOtherMillesime(choice) ? `${formHeading('2054-SD et 2033-C-SD', choice, 'Formulaires')}\u00a0: les totaux des immobilisations suivent ceux du millésime ${choice.millesime}.` : null }
 }
 
 /** Why the totals of 2054-SD and 2033-C-SD follow another millésime than the closing's; null when they follow its own. */

@@ -14,8 +14,10 @@ import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import type { ContractKind } from './compute-payslip'
+import type { ContractBenefits } from './benefits-in-kind'
+import { contractWarnings, payrollNotices, type PayrollNotice } from './officer-notices.service'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
-import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
+import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type ContractBenefitsInput, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
 
 /** Employees listed at most (no paging yet). */
 const MAX_EMPLOYEES = 500
@@ -45,6 +47,8 @@ export interface EmployeeContractView {
   noticeEndDate: string | null
   endNotifiedOn: string | null
   lastPaidDay: string | null
+  /** Housing, vehicle and NTIC tools provided, valued each month under the arrêté du 25 février 2025. */
+  benefits: ContractBenefits | null
 }
 
 export interface EmployeeView {
@@ -81,7 +85,7 @@ export const EMPLOYEE_SELECT = {
   postalCode: true,
   city: true,
   contracts: {
-    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true },
+    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true, benefits: true },
     orderBy: { startDate: 'desc' as const },
     take: 20,
   },
@@ -127,8 +131,23 @@ export function toEmployeeView(row: Row): EmployeeView {
       noticeEndDate: calendarDayOf(c.noticeEndDate),
       endNotifiedOn: calendarDayOf(c.endNotifiedOn),
       lastPaidDay: calendarDayOf(c.lastPaidDay),
+      benefits: benefitsOf(c.benefits),
     })),
   }
+}
+
+/** The benefits stored on a contract, null when it gives none. */
+export function benefitsOf(value: Prisma.JsonValue | null): ContractBenefits | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const b = value as ContractBenefits
+  return b.housing || b.vehicle || b.ntic ? b : null
+}
+
+/** Benefits to store: Prisma.DbNull when none, undefined when unchanged. */
+function benefitsData(value: ContractBenefitsInput | null | undefined): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+  if (value === undefined) return undefined
+  const kept = value ? Object.fromEntries(Object.entries(value).filter(([, v]) => v)) : {}
+  return Object.keys(kept).length ? (kept as Prisma.InputJsonValue) : Prisma.DbNull
 }
 
 /** A NIR already used by another employee of the company: a French 409 instead of a database error. */
@@ -139,12 +158,15 @@ function nirConflict(error: unknown): never {
 
 const day = (value: string | null | undefined) => (value === undefined ? undefined : value === null ? null : isoDateToUtc(value))
 
-export async function listEmployees(companyId: string): Promise<{ employees: EmployeeView[] }> {
-  const rows = await prisma.employee.findMany({ where: { companyId }, select: EMPLOYEE_SELECT, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: MAX_EMPLOYEES })
-  return { employees: rows.map(toEmployeeView) }
+export async function listEmployees(companyId: string): Promise<{ employees: EmployeeView[]; notices: PayrollNotice[] }> {
+  const [rows, notices] = await Promise.all([
+    prisma.employee.findMany({ where: { companyId }, select: EMPLOYEE_SELECT, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: MAX_EMPLOYEES }),
+    payrollNotices(companyId),
+  ])
+  return { employees: rows.map(toEmployeeView), notices }
 }
 
-export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView> {
+export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView & { warnings: string[] }> {
   const { contract: c, birthDate, ...identity } = CreateEmployeeBodySchema.parse(input)
   if (c.kind === 'corporate_officer') {
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
@@ -174,6 +196,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
             pcsEse: c.pcsEse,
             idcc: c.idcc,
             fixedTermReason: c.kind === 'fixed_term' ? c.fixedTermReason : null,
+            benefits: benefitsData(c.benefits ?? null),
           },
         },
       },
@@ -181,7 +204,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
     })
     .catch(nirConflict)
   await writeAuditLog('info', 'Employee created', { action: 'CREATE_EMPLOYEE', companyId, metadata: { employeeId: row.id, contractId: row.contracts[0]?.id } })
-  return toEmployeeView(row)
+  return { ...toEmployeeView(row), warnings: await contractWarnings(companyId, { firstName: row.firstName, lastName: row.lastName }, c.kind) }
 }
 
 export async function updateEmployee(companyId: string, input: UpdateEmployeeBody): Promise<EmployeeView> {
@@ -192,7 +215,7 @@ export async function updateEmployee(companyId: string, input: UpdateEmployeeBod
   await prisma.$transaction(async (tx) => {
     await tx.employee.update({ where: { id: employeeId }, data: { ...identity, birthDate: day(birthDate) } }).catch(nirConflict)
     if (!contract) return
-    const { contractId, endDate, monthlyGrossCents, officerDeathCover, noticeStartDate, noticeEndDate, endNotifiedOn, lastPaidDay, ...fields } = contract
+    const { contractId, endDate, monthlyGrossCents, officerDeathCover, benefits, noticeStartDate, noticeEndDate, endNotifiedOn, lastPaidDay, ...fields } = contract
     const current = await tx.employmentContract.findFirst({ where: { id: contractId, companyId, employeeId }, select: { kind: true, startDate: true } })
     if (!current) throw new NotFoundError('Contrat introuvable')
     if (endDate && endDate < (calendarDayOf(current.startDate) as string)) throw new ValidationError('La date de fin précède la date d’embauche')
@@ -208,6 +231,7 @@ export async function updateEmployee(companyId: string, input: UpdateEmployeeBod
         noticeEndDate: day(noticeEndDate),
         endNotifiedOn: day(endNotifiedOn),
         lastPaidDay: day(lastPaidDay),
+        benefits: benefitsData(benefits),
         monthlyGross: monthlyGrossCents === undefined ? undefined : centsToDecimal(monthlyGrossCents) },
     })
   })

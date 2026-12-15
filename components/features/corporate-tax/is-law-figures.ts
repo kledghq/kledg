@@ -5,11 +5,11 @@
  * gives null, and the copy says so.
  */
 
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
 import {
   corporateTaxInstalmentRates,
   corporateTaxRates as lawCorporateTaxRates,
-  deficitCarryForward,
   deficitCarryForwardLimits,
   deficitTableBoxes,
   isInstalment2571Rates,
@@ -20,9 +20,6 @@ import {
   socialContributionRates,
   type InstalmentCredit,
 } from '@kledg/law'
-
-/** A round amount of waivers (10 000 000 €) to see whether the waivers of art. 39, 1, 9° count on a closing day. */
-const WAIVERS_PROBE_CENTS = 1_000_000_000
 
 /** A percent with up to three decimals: 0.825 gives "0,825 %". */
 export function formatPrecisePercent(percent: number): string {
@@ -89,20 +86,18 @@ const SCAN_SPAN_DAYS = 41 * 366
 /**
  * Closing days of the exercices whose debt waivers of CGI art. 39, 1, 9°
  * raise the deficit cap (CGI art. 209, I, al. 3): the first and last day on
- * which `deficitCarryForward` counts them, found by scanning month ends then
- * narrowing to the day. Null when no closing day of 2000 to 2040 counts them.
+ * which `deficitCarryForwardLimits` counts them (`article39WaiversCount`),
+ * found by scanning month ends then narrowing to the day. Null when no
+ * closing day of 2000 to 2040 counts them.
  */
-// LAW-MISSING: a parameter function giving the closing days whose debt waivers of CGI art. 39, 1, 9° raise the deficit limit (CGI art. 209, I, version 2020-12-31 to 2023-12-30), e.g. a field `article39WaiversCount` of deficitCarryForwardLimits; scanned meanwhile from deficitCarryForward
 export function article39WaiverWindow(): { firstClosing: string; lastClosing: string } | null {
   return waiverWindow('')
 }
 
 const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | null => {
   const raises = (n: number) => {
-    const asOf = dayOf(n)
-    const without = deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0 })
-    const withWaivers = deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0, article39WaiversCents: WAIVERS_PROBE_CENTS })
-    return without.applicable && withWaivers.applicable && withWaivers.limitCents > without.limitCents
+    const limits = deficitCarryForwardLimits({ asOf: dayOf(n) })
+    return limits.applicable && limits.article39WaiversCount
   }
   let inside: number | null = null
   for (let y = 2000; y <= 2040 && inside === null; y++) {
@@ -208,13 +203,8 @@ export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: num
 export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: string): { form: string; box: string } | null {
   const previousClosing = new Date(Date.parse(`${startDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10)
   const wanted = previousClosing.slice(5, 10) === '12-31' ? Number(previousClosing.slice(0, 4)) + 1 : Number(previousClosing.slice(0, 4))
-  for (let gap = 0; gap <= 10; gap++) {
-    for (const millesime of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
-      const law = deficitTableBoxes({ millesime, regime })
-      if (law.available) return { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: law.total }
-    }
-  }
-  return null
+  const law = readNearestMillesime(wanted, (millesime) => deficitTableBoxes({ millesime, regime }))
+  return law ? { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: law.total } : null
 }
 
 /**

@@ -262,6 +262,15 @@ describe('titres de participation and mécénat (manual lines)', () => {
     expect(manualAdjustments([], context)).toMatchObject({ rentalContributionPaidCents: null, socialContributionForeignCreditsCents: 0, longTermGainTaxCents: 0 })
   })
 
+  it('places the mécénat reduction on the 2069-RCI-SD of the millésime of the return (@kledg/law form2069RciLines)', () => {
+    // Closing 2025-12-31, return of 2026; gifts of 30 000 000 € and turnover of 9 000 000 000 € (above 2^31 cents)
+    const r = manualAdjustments([line('patronage', 30_000_000)], { ...context, closing: '2025-12-31', turnoverCents: 9_000_000_000 * EUR })
+    // 60 % up to 2 000 000 €, 40 % above: 1 200 000 € + 11 200 000 €
+    expect(r.patronage?.form).toMatchObject({ millesime: 2026, line: { line: 'Mecenat', amount: 12_400_000, frame: 1, category: 'reportable' }, total: 12_400_000, annexRequired: true })
+    // A return whose form is not published yet (closing on 31 December 2026, return of 2027): the nearest form held, 2026, says so
+    expect(manualAdjustments([line('patronage', 30_000)], { ...context, closing: '2026-12-31' }).patronage?.form).toMatchObject({ millesime: 2026, requestedMillesime: 2027, line: { line: 'Mecenat', frame: 1 } })
+  })
+
   it('reads the amounts the deficit rules take, and leaves the dated lines out without a closing day', () => {
     const lines = [line('debt-waiver', 500_000), line('transferred-deficits', 40_000), line('carry-back', 10_000), line('participation-gain', 1_000)]
     expect(manualAdjustments(lines, context)).toMatchObject({ debtWaiversCents: 500_000 * EUR, transferredDeficitsCents: 40_000 * EUR, carryBackRequestedCents: 10_000 * EUR })

@@ -58,6 +58,7 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
   simplified: [
     COVER,
     t('2033-A', '2033-A-SD', 'Bilan simplifié', 'page', ['simplifiedBalanceSheet'], '/reports/balance-sheet', 'Présentation simplifiée du bilan, cases 010 à 180.'),
+    t('2033-A-renvois', '2033-A-SD', 'Bilan simplifié : renvois et case 018 du 2033-B-SD', 'here', []),
     t('2033-B', '2033-B-SD', 'Compte de résultat simplifié de l\'exercice', 'page', ['simplifiedIncomeStatement'], '/reports/income-statement', 'Cadre A (résultat comptable) : compte de résultat en présentation simplifiée.'),
     t('2033-B-fiscal', '2033-B-SD', 'Compte de résultat simplifié : cadre B, résultat fiscal', 'page', [], '/impot-societes', 'Lignes 310 à 372 : réintégrations, déductions et déficits.'),
     t('2033-C', '2033-C-SD', 'Immobilisations, amortissements, plus-values, moins-values', 'page', ['fixedAssets', 'depreciation', 'capitalGains'], '/reports/fixed-asset-movements', 'Cadres I, II et III (plus et moins-values des sorties enregistrées au registre).'),
@@ -75,6 +76,7 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     COVER,
     t('2050', '2050-SD', 'Bilan : actif', 'page', ['balanceSheet'], '/reports/balance-sheet', 'Présentation complète du bilan.'),
     t('2051', '2051-SD', 'Bilan : passif avant répartition', 'page', ['balanceSheet'], '/reports/balance-sheet', 'Présentation complète du bilan.'),
+    t('2050-renvois', '2050-SD et 2051-SD', 'Bilan : renvois', 'here', []),
     t('2052', '2052-SD', 'Compte de résultat de l\'exercice (en liste)', 'page', ['incomeStatement'], '/reports/income-statement', 'Présentation complète.'),
     t('2053', '2053-SD', 'Compte de résultat de l\'exercice (suite)', 'page', ['incomeStatement'], '/reports/income-statement', 'Présentation complète.'),
     t('2054', '2054-SD', 'Immobilisations', 'page', ['fixedAssets'], '/reports/fixed-asset-movements', "La valeur d'origine des immobilisations réévaluées (cadre B, colonne 4) et les composants se saisissent sur la page."),

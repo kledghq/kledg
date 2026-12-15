@@ -84,6 +84,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     periodLocks: overrides.periodLocks,
     vatInstalmentFacts: overrides.vatInstalmentFacts,
     dsnMonths: overrides.dsnMonths,
+    dsnEvents: overrides.dsnEvents,
     vatExistence: overrides.vatExistence,
     distributionInquiries: overrides.distributionInquiries,
     smeStatements: overrides.smeStatements,
@@ -1088,6 +1089,27 @@ describe('DSN mensuelle (CSS art. R133-14, R243-6, dsnDeadline)', () => {
     expect(dsn).toMatchObject({ date: '2026-06-15', estimated: true })
     expect(dsn.note).toMatch(/Calculez la paie/)
     expect(ofRule(run(), 'dsn')).toEqual([])
+  })
+})
+
+describe('signalements d’évènement of the DSN (CSS art. R133-14, II)', () => {
+  it('shows each signalement still to send on the day lib/payroll took from @kledg/law, with what to do', () => {
+    const events = ofRule(
+      run({
+        dsnEvents: [
+          { key: 'stoppage:s1', label: 'Signalement de l’arrêt de Alice Martin', deadline: '2026-03-09', shortDeadline: true },
+          { key: 'end:c1', label: 'Signalement de la fin du contrat de Bruno Durand', deadline: '2026-04-15', shortDeadline: false },
+        ],
+      }),
+      'dsn-signalement',
+    )
+    expect(events).toEqual([
+      expect.objectContaining({ id: 'dsn-signalement:stoppage:s1', date: '2026-03-09', legalDate: '2026-03-09', category: 'paie', form: 'Signalement DSN' }),
+      expect.objectContaining({ id: 'dsn-signalement:end:c1', date: '2026-04-15' }),
+    ])
+    expect(events[0].note).toMatch(/Cinq jours ouvrés/)
+    expect(events[1].note).toMatch(/DSN mensuelle/)
+    expect(ofRule(run(), 'dsn-signalement')).toEqual([])
   })
 })
 

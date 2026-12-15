@@ -74,6 +74,7 @@ import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDe
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
 import { carriedBackOf, durationOf, LawNotHeldError, type FiscalYearDuration } from './rules'
+import { millesimeWarning } from '@/lib/forms/millesime'
 import type { CorporateTaxSource } from './sources'
 
 export const CorporateTaxQuerySchema = z.object({
@@ -890,46 +891,6 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     // LAW-MISSING: a parameter function giving the share natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %); reducedRateCapitalConditions answers only for a given share
     if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
   }
-  const checks = corporateTaxChecks({
-    closingDate: fy.endDate,
-    drafts: { count: draftCount, numbers: drafts.map((x) => x.entryNumber) },
-    unreconciled: { count: unreconciled._count._all, totalCents: Math.abs(cents(unreconciled._sum.amount)) },
-    yearInProgress: today <= fy.endDate,
-    unanswered,
-    deficitsKnown: deficitsOpeningCents !== null,
-    otherDividendsCents: Math.max(dividends761 - qualifyingCents, 0),
-    unreachableSubsidiaries: group.unreachable,
-    receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
-    // LAW-MISSING: account 6954 (impôts sur les bénéfices dus hors de France), PCG art. 1121-1 list of accounts: corporateTaxAccounts names 444, 695, 698 and 699
-    foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
-    // 698 « Intégration fiscale » (PCG art. 1221-69, `corporateTaxAccounts`)
-    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
-    acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
-    nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
-    provisionNotices: provisions.notices,
-    goodwill: {
-      deductibleLabels: goodwillLines.deductible.map((a) => a.label),
-      unmatchedBookedCents: goodwill.assets.length === 0 ? goodwill.bookedCents : 0,
-      window: goodwillWindow(fy.endDate),
-    },
-    scs: context.company.legalType === 'SCS',
-    acomptesCoverTax: today <= fy.endDate && mayStopAcomptes(paidCents, computation.corporateTaxCents, today),
-    carryBack: computation.carryBack ? { ...computation.carryBack, bookedCents: carryBackBookedCents, deficitCents: Math.max(-computation.resultBeforeDeficitsCents, 0) } : null,
-    creditsLostCents: computation.creditsLostCents,
-    patronage: manual.patronage,
-    vehicles: {
-      assetsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('2182')), 0),
-      taxBookedCents: Math.max(sumWhere(accounts, (code) => code.startsWith('63514')), 0),
-      registered: registered.length,
-      leased: vehicleDepreciation.leased,
-      notComputed: vehicleDepreciation.notComputed,
-    },
-    partnerInterestCents: interestBookedCents,
-    partnerInterestComputed: interest.result !== null,
-    article39Waivers: manual.article39Waivers,
-    acompteCreditsLeftCents: schedule.creditsLeftCents,
-    largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
-  })
   const form2572 = balance2572({
     filingYear: Number((solde?.legalDate ?? addMonthsEom(fy.endDate, 4)).slice(0, 4)),
     closingDate: fy.endDate,
@@ -958,6 +919,58 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     asOf: today,
   })
 
+  // The forms filled on another millésime than their year's (lib/forms/millesime.ts): one check lists them on the page, the PDF, the CSV and the MCP output
+  const carryBackForm = carryBackForm2039(computation.carryBack, fy.endDate)
+  const otherMillesimes = [
+    millesimeWarning(regime === 'simplified' ? '2033-B-SD' : '2058-A-SD', computation.tableMillesime),
+    millesimeWarning('2572-SD', form2572),
+    ...claims.map((claim) => (claim.form ? millesimeWarning('2573-SD', claim.form) : null)),
+    manual.patronage?.form ? millesimeWarning('2069-RCI-SD', manual.patronage.form) : null,
+    ...schedule.items.map((item) => (item.releve ? millesimeWarning('2571-SD', item.releve) : null)),
+    carryBackForm?.millesime ? millesimeWarning('2039-SD', carryBackForm.millesime) : null,
+  ].filter((w, i, all): w is string => w !== null && all.indexOf(w) === i)
+  const checks = corporateTaxChecks({
+    closingDate: fy.endDate,
+    drafts: { count: draftCount, numbers: drafts.map((x) => x.entryNumber) },
+    unreconciled: { count: unreconciled._count._all, totalCents: Math.abs(cents(unreconciled._sum.amount)) },
+    yearInProgress: today <= fy.endDate,
+    unanswered,
+    deficitsKnown: deficitsOpeningCents !== null,
+    otherDividendsCents: Math.max(dividends761 - qualifyingCents, 0),
+    unreachableSubsidiaries: group.unreachable,
+    receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
+    // LAW-MISSING: account 6954 (impôts sur les bénéfices dus hors de France), PCG art. 1121-1 list of accounts: incomeTaxChargeAccounts books the foreign tax in 695 and names no subdivision for it
+    foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
+    // 698 « Intégration fiscale » (PCG art. 1221-69, `corporateTaxAccounts`)
+    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
+    acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
+    nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
+    provisionNotices: provisions.notices,
+    goodwill: {
+      deductibleLabels: goodwillLines.deductible.map((a) => a.label),
+      unmatchedBookedCents: goodwill.assets.length === 0 ? goodwill.bookedCents : 0,
+      window: goodwillWindow(fy.endDate),
+    },
+    scs: context.company.legalType === 'SCS',
+    acomptesCoverTax: today <= fy.endDate && mayStopAcomptes(paidCents, computation.corporateTaxCents, today),
+    carryBack: computation.carryBack ? { ...computation.carryBack, bookedCents: carryBackBookedCents, deficitCents: Math.max(-computation.resultBeforeDeficitsCents, 0) } : null,
+    creditsLostCents: computation.creditsLostCents,
+    patronage: manual.patronage,
+    vehicles: {
+      assetsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('2182')), 0),
+      taxBookedCents: Math.max(sumWhere(accounts, (code) => code.startsWith('63514')), 0),
+      registered: registered.length,
+      leased: vehicleDepreciation.leased,
+      notComputed: vehicleDepreciation.notComputed,
+    },
+    partnerInterestCents: interestBookedCents,
+    partnerInterestComputed: interest.result !== null,
+    article39Waivers: manual.article39Waivers,
+    acompteCreditsLeftCents: schedule.creditsLeftCents,
+    largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
+    otherMillesimes,
+  })
+
   const view: CorporateTaxView = {
     today,
     status: 'ready',
@@ -977,7 +990,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     participation: manual.participation,
     patronage: manual.patronage,
     parentSubsidiary: parent.qualifying,
-    carryBackForm: carryBackForm2039(computation.carryBack, fy.endDate),
+    carryBackForm,
     article39Waivers: manual.article39Waivers,
     vehicles: { count: registered.length, depreciation: vehicleDepreciation },
     partnerInterest: interest,
@@ -1038,6 +1051,25 @@ export async function sumptuaryExpensesOf(companyId: string, fiscalYearId: strin
   try {
     const { view } = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
     return view.status === 'ready' ? view.sumptuaryCents : null
+  } catch (error) {
+    if (error instanceof LawNotHeldError) return null
+    throw error
+  }
+}
+
+/**
+ * The taxable result of a fiscal year as the relevé 2067-SD asks it (notice
+ * 9: the result declared, the deficits of earlier exercices it set off): the
+ * recorded return when there is one, else the worksheet. Null when the
+ * company is not subject to IS or the worksheet cannot be computed.
+ */
+export async function taxResultOf(companyId: string, fiscalYearId: string, now?: Date): Promise<{ resultCents: number; priorDeficitsSetOffCents: number } | null> {
+  try {
+    const { view } = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
+    if (view.filing) return { resultCents: view.filing.resultBeforeDeficitsCents - view.filing.deficitsImputedCents, priorDeficitsSetOffCents: view.filing.deficitsImputedCents }
+    if (view.status !== 'ready' || !view.computation) return null
+    const c = view.computation
+    return { resultCents: c.resultBeforeDeficitsCents - c.deficits.imputedCents, priorDeficitsSetOffCents: c.deficits.imputedCents }
   } catch (error) {
     if (error instanceof LawNotHeldError) return null
     throw error

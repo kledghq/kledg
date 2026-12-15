@@ -294,9 +294,9 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_payroll_tax` | Saisir les bases annuelles par salarié et les réglages de la taxe sur les salaires d'une année | `entries:create` | Oui | Oui |
 | `prepare_payroll_tax_entry` | Préparer l'écriture de taxe sur les salaires (6311 / 447) en **brouillon** | `entries:create` | Oui (brouillon périmé) | Oui |
 | `create_employee` | Ajouter un salarié avec son identité DSN et un premier contrat ; NIR déjà utilisé refusé (409) | `entries:create` | Non | Non |
-| `update_employee` | Modifier un salarié et l'un de ses contrats (fin, motif, salaire, temps de travail, taux de prélèvement, codes DSN) | `entries:create` | Oui | Oui |
-| `save_payroll_settings` | Réglages de la paie et de la DSN (établissement et code INSEE de sa commune, contact, URSSAF, groupe AGIRC-ARRCO, IBAN, code risque AT, contrat de prévoyance des cadres, effectifs des cinq années précédentes) | `entries:create` | Oui | Oui |
-| `save_pay_elements` | Éléments variables d'un contrat pour un mois (absences, heures supplémentaires par semaine, prime, avantage en nature, acompte, congés, indemnité de fin de CDD) | `entries:create` | Oui | Oui |
+| `update_employee` | Modifier un salarié et l'un de ses contrats (fin, motif, salaire, temps de travail, taux de prélèvement, codes DSN, avantages en nature logement, véhicule et outils numériques) | `entries:create` | Oui | Oui |
+| `save_payroll_settings` | Réglages de la paie et de la DSN (établissement et code INSEE de sa commune, contact, URSSAF, groupe AGIRC-ARRCO, IBAN, code risque AT, contrat de prévoyance des cadres, effectifs des cinq années précédentes, revalorisation des avantages en nature) | `entries:create` | Oui | Oui |
+| `save_pay_elements` | Éléments variables d'un contrat pour un mois (absences, heures supplémentaires par semaine, prime, repas fournis, autre avantage en nature, acompte, congés, indemnité de fin de CDD) | `entries:create` | Oui | Oui |
 | `compute_pay_period` | Calculer les bulletins d'un mois avec `@kledg/law`, dans l'ordre des mois ; refusé sur un mois clos, importé ou suivi d'un autre | `entries:create` | Oui | Oui |
 | `delete_pay_period` | Supprimer les bulletins du dernier mois ouvert | `entries:create` | Oui | Non |
 | `save_work_stoppage` | Saisir un arrêt de travail pour son signalement DSN (motif, dates, subrogation, reprise anticipée) | `entries:create` | Oui | Non |

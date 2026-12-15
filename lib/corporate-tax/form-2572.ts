@@ -42,6 +42,7 @@
 
 import { isBalance2572, isBalance2572LineCode, rentalIncomeContribution, type IsBalance2572Line } from '@kledg/law'
 import { formatBp } from '@/lib/utils/law-format'
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { corporateTaxRates, held, socialContributionRateBp } from './rules'
 
 
@@ -79,8 +80,9 @@ export interface Balance2572Line {
 }
 
 export interface Balance2572 {
-  /** Millésime of the form used; `published` false when @kledg/law does not hold the form of the filing year (the nearest one is used). */
+  /** Millésime of the form used: that of the filing year (`requestedMillesime`), else the nearest one @kledg/law holds (`published` false; lib/forms/millesime.ts). */
   millesime: number
+  requestedMillesime: number
   published: boolean
   lines: Balance2572Line[]
   /** Box 11 (to pay) and box 12 (excess), whole euros. */
@@ -105,14 +107,10 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       socialContributionForeignCreditsCents: Math.max(input.socialContributionForeignCreditsCents ?? 0, 0),
       excludedFromInstalmentsCents: Math.max(input.excludedFromInstalmentsCents ?? 0, 0),
     })
-  // The form of the filing year, else the nearest millésime @kledg/law holds (`published` false)
-  let form = feed(input.filingYear)
-  const published = form.available
-  for (let gap = 1; !form.available && gap <= 10; gap++) {
-    form = feed(input.filingYear + gap)
-    if (!form.available) form = feed(input.filingYear - gap)
-  }
-  if (!form.available) return null
+  // The form of the filing year, else the nearest millésime @kledg/law holds (`published` false): its relevé comes out during that year
+  const form = readNearestMillesime(input.filingYear, feed)
+  if (!form) return null
+  const published = form.millesime === form.requestedMillesime
   // The rates the lines cite, those of the closing day (CGI art. 219, I; 235 ter ZC; 234 quindecies)
   const rates = corporateTaxRates(input.closingDate)
   const socialBp = socialContributionRateBp(input.closingDate)
@@ -150,5 +148,5 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     { code: '11', label: 'Montant total à payer', euros: form.box11 },
     { code: '12', label: 'Excédent total', euros: form.box12 },
   ]
-  return { millesime: form.millesime, published, lines, toPayEuros: form.box11, excessEuros: form.box12, taxAfterCreditsEuros: form.lineIIC25 }
+  return { millesime: form.millesime, requestedMillesime: form.requestedMillesime, published, lines, toPayEuros: form.box11, excessEuros: form.box12, taxAfterCreditsEuros: form.lineIIC25 }
 }

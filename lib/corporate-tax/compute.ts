@@ -47,6 +47,7 @@ import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, form203
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, lengthOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
+import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
 
@@ -145,6 +146,8 @@ export interface ReducedRateEligibility {
 
 export interface CorporateTaxComputation {
   regime: CorporateTaxRegime
+  /** The millésime of the tax result table (2033-B-SD or 2058-A-SD) whose lines and arithmetic are used: the closing's, else the nearest one @kledg/law holds (lib/forms/millesime.ts). */
+  tableMillesime: MillesimeChoice
   lines: WorksheetLine[]
   accountingResultCents: number
   /** Tax result before deficits, rounded to the euro (2033-B 352/354, 2058-A XI/XJ). */
@@ -213,27 +216,19 @@ const FORM_LINES = {
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const satisfies Record<string, { simplified: Line2033B | readonly [Line2033B, Line2033B]; normal: Line2058A | readonly [Line2058A, Line2058A] }>
 
-/** Latest millésime of the 2058-A-SD and the 2033-B-SD held by @kledg/law: used for a later closing until its form is published. */
-const LATEST_2058A_MILLESIME = 2026
-const LATEST_2033B_MILLESIME = 2026
-
-/** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`; the latest held for a later one), from @kledg/law. */
+/** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held, from @kledg/law. */
 function form2033B(closingDate: string, resultCents: number, boxes: Record<string, number>) {
-  const year = liasseMillesimeOf(closingDate)
   const input = { accountingResultCents: resultCents, boxes: boxes as Parameters<typeof form2033BTaxResult>[0]['boxes'] }
-  let form = form2033BTaxResult({ ...input, millesime: year })
-  if (!form.available && year > LATEST_2033B_MILLESIME) form = form2033BTaxResult({ ...input, millesime: LATEST_2033B_MILLESIME })
-  if (!form.available) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
+  const form = readNearestMillesime(liasseMillesimeOf(closingDate), (millesime) => form2033BTaxResult({ ...input, millesime }))
+  if (!form) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
   return form
 }
 
-/** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`; the latest held for a later one), from @kledg/law. */
+/** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held, from @kledg/law. */
 function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>) {
-  const year = liasseMillesimeOf(closingDate)
   const input = { accountingResultCents: resultCents, boxes: boxes as Parameters<typeof form2058ATaxResult>[0]['boxes'] }
-  let form = form2058ATaxResult({ ...input, millesime: year })
-  if (!form.available && year > LATEST_2058A_MILLESIME) form = form2058ATaxResult({ ...input, millesime: LATEST_2058A_MILLESIME })
-  if (!form.available) throw new LawNotHeldError('le tableau 2058-A-SD', closingDate)
+  const form = readNearestMillesime(liasseMillesimeOf(closingDate), (millesime) => form2058ATaxResult({ ...input, millesime }))
+  if (!form) throw new LawNotHeldError('le tableau 2058-A-SD', closingDate)
   return form
 }
 
@@ -270,10 +265,10 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   }
   const unboxed = (list: Adjustment[]) => sum(list.filter((a) => a.form[regime] === null))
   const form2058 = regime === 'normal' ? form2058A(input.closingDate, resultRounded, boxes) : null
-  const beforeDeficitsEuros = form2058 ? form2058.lines.XI - form2058.lines.XJ : (() => {
-    const form = form2033B(input.closingDate, resultRounded, boxes)
-    return form.lines['352'] - form.lines['354']
-  })()
+  const form2033 = form2058 ? null : form2033B(input.closingDate, resultRounded, boxes)
+  const beforeDeficitsEuros = form2058 ? form2058.lines.XI - form2058.lines.XJ : form2033 ? form2033.lines['352'] - form2033.lines['354'] : 0
+  const table = form2058 ?? form2033
+  const tableMillesime: MillesimeChoice = table ? { millesime: table.millesime, requestedMillesime: table.requestedMillesime } : { millesime: liasseMillesimeOf(input.closingDate), requestedMillesime: liasseMillesimeOf(input.closingDate) }
   const resultBeforeDeficitsCents = beforeDeficitsEuros * 100 + unboxed(reintegrations) - unboxed(deductions)
 
   // 2. Deficits (art. 209, I) and the carry-back of the year's loss (art. 220 quinquies).
@@ -471,6 +466,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
 
   return {
     regime,
+    tableMillesime,
     lines,
     accountingResultCents: input.accountingResultCents,
     resultBeforeDeficitsCents,

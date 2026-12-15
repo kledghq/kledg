@@ -31,7 +31,7 @@ const createEmployeeTool = draftTool({
   name: 'create_employee',
   title: 'Ajouter un salarié',
   summary:
-    'Adds an employee with the identity the DSN declares (names, job, matricule, NIR without its key, birth date, place, department and country, address) and a first contract: kind (permanent, fixed_term with its end date, or corporate_officer: the mandat social of the président of a SAS or SASU or an officer of a SA, assimilé salarié, paid without unemployment insurance nor réduction générale), executive, start date, monthly gross (euros), working time share (1 for full time), withholding rate (percent sent by the DGFiP; null for the neutral rate), contract number, statut conventionnel, PCS-ESE, IDCC, motif de recours of a CDD. A NIR already used in the company is refused (409).',
+    'Adds an employee with the identity the DSN declares (names, job, matricule, NIR without its key, birth date, place, department and country, address) and a first contract: kind (permanent, fixed_term with its end date, or corporate_officer: the mandat social of the président of a SAS or SASU or an officer of a SA, assimilé salarié, paid without unemployment insurance nor réduction générale), executive, start date, monthly gross (euros), working time share (1 for full time), withholding rate (percent sent by the DGFiP; null for the neutral rate), contract number, statut conventionnel, PCS-ESE, IDCC, motif de recours of a CDD. A NIR already used in the company is refused (409). warnings: an employment contract for the président who is the sole associé (no subordination, so the contract is at risk).',
   never: 'computes a payslip or files anything.',
   amounts: 'euros',
   input: assistantShape(CreateEmployeeBodySchema),
@@ -41,7 +41,7 @@ const createEmployeeTool = draftTool({
   async execute(args) {
     const { companyId, ...body } = args
     const employee = await createEmployee(companyId, routeBody(CreateEmployeeBodySchema, body))
-    return { changes: forAssistant(employee), reviewUrl: kledgPageUrl(companyId, PAGE), message: `Salarié ${employee.firstName} ${employee.lastName} ajouté.` }
+    return { changes: forAssistant(employee), reviewUrl: kledgPageUrl(companyId, PAGE), message: [`Salarié ${employee.firstName} ${employee.lastName} ajouté.`, ...(employee.warnings ?? [])].join(' ') }
   },
   audit: (_args, result) => ({ employeeId: (result.changes as { id?: string }).id ?? null }),
 })
@@ -50,7 +50,7 @@ const updateEmployeeTool = draftTool({
   name: 'update_employee',
   title: 'Modifier un salarié',
   summary:
-    'Changes an employee (from get_payroll section employees) and, with contract, one of its contracts: end date and end reason (S21.G00.62.002 code), executive, monthly gross (euros), working time share, withholding rate (percent), IDCC, PCS-ESE, statut conventionnel, motif de recours. An absent field is left unchanged. Months already computed keep their payslips until they are computed again.',
+    'Changes an employee (from get_payroll section employees) and, with contract, one of its contracts: end date and end reason (S21.G00.62.002 code), executive, monthly gross (euros), working time share, withholding rate (percent), IDCC, PCS-ESE, statut conventionnel, motif de recours, benefits (benefits in kind valued each month under the arrêté du 25 février 2025: housing with its rooms, vehicle with the day provided, flat or actual method, leased or bought and its cost in euros, fuel, electric reduction; NTIC tools; null removes them all). An absent field is left unchanged. Months already computed keep their payslips until they are computed again.',
   never: 'recomputes a month or files anything.',
   amounts: 'euros',
   input: assistantShape(UpdateEmployeeBodySchema),
@@ -69,7 +69,7 @@ const savePayrollSettingsTool = draftTool({
   name: 'save_payroll_settings',
   title: 'Régler la paie et la DSN',
   summary:
-    'Records the payroll settings as a whole: the establishment declared (from get_company_settings; null: the main one), the DSN contact (name, email, phone), the SIRET of the URSSAF and of the AGIRC-ARRCO group, the IBAN debited for the payments the DSN orders, the AT risk code, the INSEE code of the commune of the establishment (needed when a versement mobilité is due; not the postal code), the death-cover contract of cadres (contract reference, DSN code of the insurer, delegate only if the insurer asks), and the annual headcounts of the five previous years (most recent first; CSS art. L130-1, II).',
+    'Records the payroll settings as a whole: the establishment declared (from get_company_settings; null: the main one), the DSN contact (name, email, phone), the SIRET of the URSSAF and of the AGIRC-ARRCO group, the IBAN debited for the payments the DSN orders, the AT risk code, the INSEE code of the commune of the establishment (needed when a versement mobilité is due; not the postal code), the death-cover contract of cadres (contract reference, DSN code of the insurer, delegate only if the insurer asks), the annual headcounts of the five previous years (most recent first; CSS art. L130-1, II), and the revaluation rates of the benefits in kind, one percent per year from 2026 (arrêté du 25 février 2025, art. 8; without the rate of a year, a payslip valuing meals or housing that year is refused).',
   never: 'files a DSN or pays.',
   amounts: 'none',
   input: assistantShape(PayrollSettingsBodySchema),
@@ -88,7 +88,7 @@ const savePayElementsTool = draftTool({
   name: 'save_pay_elements',
   title: 'Saisir les éléments variables du mois',
   summary:
-    'Records the variable elements of a contract for a month, replacing them: unpaid absence (hours, and calendar days for the ceiling), overtime or complementary hours week by week (six weeks at most), bonus, benefit in kind and advance already paid (euros), paid leave days taken, and whether the end-of-contract indemnity of a CDD is owed. Refused on a closed month. Then compute_pay_period computes the month.',
+    'Records the variable elements of a contract for a month, replacing them: unpaid absence (hours, and calendar days for the ceiling), overtime or complementary hours week by week (six weeks at most), bonus, meals provided in the month (count, employee contribution per meal in euros, canteen; valued under the arrêté du 25 février 2025, art. 1), another benefit in kind at its value and advance already paid (euros), paid leave days taken, and whether the end-of-contract indemnity of a CDD is owed. Refused on a closed month. Then compute_pay_period computes the month.',
   never: 'computes or closes the month.',
   amounts: 'euros',
   input: assistantShape(SavePayElementsBodySchema),
@@ -214,6 +214,7 @@ const deleteWorkStoppageTool = draftTool({
   },
   audit: (args) => ({ stoppageId: args.stoppageId }),
 })
+
 
 export function registerPayrollDraftTools(register: RegisterDraftTool): void {
   register(saveWorkStoppageTool)

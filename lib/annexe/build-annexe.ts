@@ -27,6 +27,7 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { annexRequirements, balanceSheetPlacement, liasseLinesOfAccount, liasseTableLines, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement, type LiasseLine } from '@kledg/law'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { eur, type Block } from '@/lib/approval/documents/model'
@@ -298,8 +299,9 @@ const EQUITY_GROUPS: PlacedGroup[] = [
  */
 function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean; unplaced: string[] } {
   const wanted = liasseMillesimeOf(closing)
-  const millesime = [0, 1, -1, 2, -2].map((gap) => wanted + gap).find((m) => liasseTableLines({ millesime: m, table: '2057' }).available)
-  if (millesime === undefined) return { lines: [], held: false, unplaced: [] }
+  const choice = nearestHeldMillesime(wanted, (m) => liasseTableLines({ millesime: m, table: '2057' }).available)
+  if (!choice) return { lines: [], held: false, unplaced: [] }
+  const millesime = choice.millesime
   const byLabel = new Map<string, number>()
   const unplaced: string[] = []
   for (const a of accounts) {

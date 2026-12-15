@@ -11,6 +11,7 @@ import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { CfeDeclarationWorksheet } from '@/lib/local-taxes/cfe-declaration.service'
 import { formatAmount } from '../utils'
+import { formHeading } from '@/lib/forms/millesime'
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -86,7 +87,7 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
         <Field label={`Chiffre d’affaires hors taxes ${t.referenceYear}`} value={euros(t.turnoverCents)} />
         <Field label="Ramené à douze mois" value={t.twelveMonthsEuros === null ? 'inconnu' : `${formatAmount(t.twelveMonthsEuros)} €`} />
         <Field label="Cotisation minimum" value={t.exemptFromMinimum === null ? 'inconnue' : t.exemptFromMinimum ? 'exonérée (chiffre d’affaires de 5 000 € ou moins)' : `due, tranche ${t.band ?? ''} : base fixée par la commune entre ${euros(t.baseFloorCents)} et ${euros(t.baseCeilingCents)}`} />
-        {t.millesime ? <Field label="Formulaire de référence" value={`millésime ${t.millesime}`} /> : null}
+        {t.millesime ? <Field label="Formulaire de référence" value={formHeading(w.form === 'C' ? '1447-C-SD' : '1447-M-SD', t.millesime)} /> : null}
 
         {w.cadres ? (
           <>

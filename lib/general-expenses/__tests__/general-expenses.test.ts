@@ -143,3 +143,48 @@ describe('generalExpensesStatement', () => {
     expect(Object.keys(ORIGIN_TEXT).sort()).toEqual(['books', 'entered', 'not-entered', 'payslips'])
   })
 })
+
+describe('the 2067-SD of the millésime (@kledg/law form2067Lines)', () => {
+  it('fills cadre A, the totals, column 10 and cadre C of the 2026 form, in whole euros', () => {
+    // Amounts above 2^31 cents: 30 000 000 € of pay
+    const big = person('p0', 'Dominique Grand', 30_000_000, 12_345)
+    const statement = generalExpensesStatement(
+      facts({
+        millesime: 2026,
+        months: 12,
+        persons: [person('p1', 'Claire Martin', 40_000, 2_000), big, person('p2', 'Bob Durand', 30_000)],
+        taxResult: { resultCents: 2_500_000_000, priorDeficitsSetOffCents: 10_000_000 },
+        previous: { expensesCents: 20_000_000, profitCents: 1_000_000_000, months: 12 },
+      }),
+    )
+    const form = statement.form
+    expect(form?.millesime).toBe(2026)
+    expect(form?.lines.map((l) => [l.name, l.columns[0], l.columns[2], l.columns[4], l.columns[8]])).toEqual([
+      ['Dominique Grand', 30_000_000, 12_345, 30_012_345, 30_012_345],
+      ['Claire Martin', 40_000, 2_000, 42_000, 42_000],
+      ['Bob Durand', 30_000, 0, 30_000, 30_000],
+    ])
+    expect(form?.totals[4]).toBe(30_084_345)
+    // Column 10: gifts 1 000 € and reception 2 000 € of the books
+    expect(form?.column10).toBe(3_000)
+    expect(form?.expenses).toBe(30_087_345)
+    // Notice 9: the result less nothing for disposals, plus the deficits set off
+    expect(form?.taxableProfit).toBe(25_100_000)
+    expect(form?.previousExpenses).toBe(200_000)
+    expect(form?.previousTaxableProfit).toBe(10_000_000)
+    // The best-paid persons follow the order of the form
+    expect(statement.bestPaid.map((p) => [p.rank, p.name])).toEqual([
+      [1, 'Dominique Grand'],
+      [2, 'Claire Martin'],
+      [3, 'Bob Durand'],
+    ])
+  })
+
+  it('fills the nearest millésime held when the one of the closing is not published yet, and leaves the unknown taxable result blank', () => {
+    // A closing on 31 December 2026 files the 2067-SD of 2027, not published yet: the form of 2026, with the millésime asked for
+    expect(generalExpensesStatement(facts({ millesime: 2027 })).form).toMatchObject({ millesime: 2026, requestedMillesime: 2027 })
+    const form = generalExpensesStatement(facts({ millesime: 2026 })).form
+    expect(form?.taxableProfit).toBeNull()
+    expect(form?.previousExpenses).toBeNull()
+  })
+})
