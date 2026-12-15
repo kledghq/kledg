@@ -101,6 +101,9 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
     groupShare === null ? `Exonération des membres d’un assujetti unique (CGI, art. 231 A) : ${LAW_NOT_HELD}.` : `L’exonération demande au moins ${formatBp(groupShare)}, et que la société ne soit pas redevable seule.`
   const [eventKind, setEventKind] = React.useState<keyof typeof EVENT>(view.data.event?.kind ?? 'none')
   const [eventDate, setEventDate] = React.useState(view.data.event?.date ?? '')
+  const [refund, setRefund] = React.useState<number | null>(view.data.surplus?.refundCents || null)
+  const [imputation, setImputation] = React.useState<number | null>(view.data.surplus?.imputationCents || null)
+  const [carryForward, setCarryForward] = React.useState<number | null>(view.data.surplus?.carryForwardCents || null)
   const [saving, setSaving] = React.useState(false)
 
   const save = async () => {
@@ -116,12 +119,14 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
     }
     const vatGroup = groupMember ? { deductibleTurnoverCents: groupDeductible ?? 0, taxableTurnoverCents: groupTaxable ?? 0 } : null
     const event = eventKind === 'none' ? null : { kind: eventKind, date: eventDate }
+    // Lines 22, 22 bis and 23 of the 2502: nothing typed, no use of the surplus said
+    const surplus = refund === null && imputation === null && carryForward === null ? null : { refundCents: refund ?? 0, imputationCents: imputation ?? 0, carryForwardCents: carryForward ?? 0 }
     setSaving(true)
     try {
       await sendJson(
         `/api/companies/${encodeURIComponent(companyId)}/payroll-tax`,
         'PUT',
-        { year: view.year, data: { employees, association, ratioPercent, previousYearTaxCents: previous, territory, vatGroup, event, note: view.data.note } },
+        { year: view.year, data: { employees, association, ratioPercent, previousYearTaxCents: previous, territory, vatGroup, event, surplus, note: view.data.note } },
         SAVE_ERROR,
       )
       toast.success(`Taxe sur les salaires ${view.year} enregistrée`)
@@ -171,6 +176,19 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             <AmountInput id="ts-previous" value={previous} onValueChange={setPrevious} disabled={!canWrite} />
           </Field>
         </div>
+        {view.computation?.balance && (view.computation.balance.surplusCents > 0 || view.data.surplus) ? (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Excédent remboursé (ligne 22)" htmlFor="ts-surplus-refund" optional>
+              <AmountInput id="ts-surplus-refund" value={refund} onValueChange={setRefund} disabled={!canWrite} />
+            </Field>
+            <Field label="Excédent imputé sur une échéance (ligne 22 bis)" htmlFor="ts-surplus-imputation" optional>
+              <AmountInput id="ts-surplus-imputation" value={imputation} onValueChange={setImputation} disabled={!canWrite} />
+            </Field>
+            <Field label="Excédent reporté sur le relevé de janvier (ligne 23)" htmlFor="ts-surplus-carry" optional hint="Il compte dans les acomptes versés (ligne 18) de la déclaration de l’année suivante.">
+              <AmountInput id="ts-surplus-carry" value={carryForward} onValueChange={setCarryForward} disabled={!canWrite} />
+            </Field>
+          </div>
+        ) : null}
         <div className="flex items-center gap-2">
           <Checkbox id="ts-association" checked={association} onCheckedChange={(c) => setAssociation(c === true)} disabled={!canWrite} />
           <Label htmlFor="ts-association" className="font-normal">
@@ -372,6 +390,21 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 <Line label={c.franchise ? (franchise === null ? 'Franchise' : `Franchise (${formatEuros(franchise)} ou moins)`) : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />
                 {view.data.association ? <Line label="Abattement des associations" value={<Amount value={euros(c.abatementCents)} decimals={0} />} hint="CGI, art. 1679 A, après franchise et décote" /> : null}
                 <Line label="Taxe due" value={<Amount value={euros(c.dueCents)} decimals={0} />} strong />
+                {c.balance ? (
+                  <>
+                    <Line
+                      label="Acomptes versés (ligne 18)"
+                      value={<Amount value={euros(c.balance.instalmentsPaidCents)} decimals={0} />}
+                      hint={
+                        view.instalmentsPaid.from === null && view.instalmentsPaid.carriedCents === 0
+                          ? 'Aucun paiement de relevé 2501 trouvé dans les comptes ni noté sur les échéances'
+                          : `${view.instalmentsPaid.from === 'books' ? 'Relevés 2501 payés, d’après les comptes 6311 et 447' : view.instalmentsPaid.from === 'deadlines' ? 'Relevés 2501 notés payés sur les échéances' : 'Aucun relevé payé'}${view.instalmentsPaid.carriedCents > 0 ? `, plus l’excédent reporté de ${view.year - 1}` : ''}`
+                      }
+                    />
+                    <Line label="Reste à payer (ligne 20)" value={<Amount value={euros(c.balance.toPayCents)} decimals={0} />} strong />
+                    {c.balance.surplusCents > 0 ? <Line label="Excédent (ligne 21)" value={<Amount value={euros(c.balance.surplusCents)} decimals={0} />} /> : null}
+                  </>
+                ) : null}
                 <Line label={`Salaires bruts des comptes ${payAccounts().staff} et ${payAccounts().exploitant}`} value={<Amount value={euros(view.booksSalariesCents)} />} hint={`Bases saisies : ${(view.enteredBasesCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`} />
               </CardContent>
             </Card>

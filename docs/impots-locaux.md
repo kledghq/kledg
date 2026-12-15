@@ -82,6 +82,18 @@ identifiant du local), chiffre d'affaires ramené à douze mois du formulaire
 (`cfeDeclaration1447`), tranche de la base minimum, cases à remplir et ce qui
 manque. Kledg ne dépose jamais la déclaration.
 
+Les cadres du formulaire passent aussi à `cfeDeclaration1447`
+(`cadres1447C` ou `cadres1447M`), qui les contrôle : A3 l'origine
+(création de l'entreprise, sinon début d'activité d'un établissement), B1
+la colonne « entreprise créée » ou « existante », la date de création, les
+salariés sous contrat au 31 décembre de l'année (paie, hors mandat social),
+le chiffre d'affaires ; C chaque local (occupation, entrée et sortie,
+surface totale, surfaces par usage des lignes 8 à 15 saisies sur le local,
+colonne `areaByUse` de `premises`) ; motifs de la 1447-M (surface en hausse
+ou en baisse). Une somme des surfaces qui ne fait pas la surface totale est
+signalée. Apprentis, salariés handicapés ou artisans, cadre B2 et
+exonérations du cadre D restent à la société : Kledg ne les connaît pas.
+
 Cohérence avec DECLOYER (docs/locaux-decloyer.md) : un bureau loué est
 déclaré dans DECLOYER et imposé sur sa valeur locative ; une domiciliation
 est « à vérifier » dans DECLOYER et imposée sur la base minimum.
@@ -256,6 +268,16 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   1329-AC-SD 2025 de septembre (L x 2 x 47,4 %, `cvaeInstalment1329Ac`).
   Il se reporte case L2 de la 1329-DEF, dont la case L1 (I1 x 47,4 %) donne
   la contribution.
+- **Acomptes versés** (cases I2, J2 et L2 de la 1329-DEF,
+  `cvaeLiquidation1329Def`) : les paiements de l'année lus dans les
+  comptes, débits de 63511 ou de 447 des écritures validées du 1er juin au
+  31 janvier suivant, réglées par un compte financier (classe 5), dont le
+  libellé nomme la CVAE ou le relevé 1329-AC et non la liquidation (la CFE
+  partage le compte 63511) ; à défaut, les montants notés payés sur les
+  échéances des acomptes (`cvaeInstalmentsPaidOf`). Un relevé se paie en
+  entier : le total se répartit entre CVAE, taxe additionnelle et
+  contribution complémentaire dans la proportion des relevés de l'année
+  (`splitCvaeInstalmentsPaid`), tout sur la CVAE sans relevé calculé.
   Solde avec la **1329-DEF**, et déclaration **1330-CVAE**, le deuxième jour
   ouvré qui suit le 1er mai de l'année suivante.
 

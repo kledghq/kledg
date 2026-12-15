@@ -10,6 +10,8 @@
  * - idempotent drafts 63511 / 512 and 63511 / 447, dated from the tracker;
  * - a company created in 2026: no CFE, the 1447-C-SD; 2030: no CVAE;
  *   2023: computed (no fiscal year here), 2013: not covered;
+ * - the instalments of CVAE paid, from the bank payments naming the CVAE
+ *   (63511 or 447), else from the deadlines, for the 1329-DEF;
  * - the boxes of the CVAE forms the books do not give (D0, G, H, M0 / J0)
  *   and the cotisation minimum of the commune, floor of the plafonnement;
  * - routes for every role, exports (rows of the CSV, text of the PDF), the
@@ -369,6 +371,37 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
     expect(await prisma.localTaxYear.count({ where: { companyId: books.companyId, year: 2029 } })).toBe(1)
     expect((await put('accountant', { year: 2029, cvaeBoxes: { additionalTaxExempt: false } })).status).toBe(200)
     expect(await prisma.localTaxYear.count({ where: { companyId: books.companyId, year: 2029 } })).toBe(0)
+  })
+
+  it('reads the instalments of CVAE paid from the bank payments that name the CVAE, else from the deadlines (1329-DEF I2, J2, L2)', async () => {
+    const paid = await seedBooks(prisma, svc, { siren: '980000103', slug: 'lt-paid' })
+    await seedMembership(prisma, USERS.viewer.id, paid.companyId, 'viewer')
+    const account = async (code: string, label: string) => (await prisma.account.create({ data: { companyId: paid.companyId, fiscalYearId: paid.fiscalYearId, code, label } })).id
+    const cet = await account('635110', 'Contribution économique territoriale')
+    const other = await account('447000', 'Autres impôts, taxes et versements assimilés')
+    const entry = (date: string, description: string, debitId: string, creditId: string, amount: string) =>
+      svc.createEntry({ companyId: paid.companyId, journalId: paid.journals.BQ, date, description, status: 'validated', lines: [{ accountId: debitId, debit: amount, credit: '0' }, { accountId: creditId, debit: '0', credit: amount }] })
+    // Paid: the relevé of June on 63511, the one of September settling 447
+    await entry('2026-06-15', 'Acompte CVAE juin (1329-AC)', cet, paid.accounts['512000'], '1000.00')
+    await entry('2026-09-15', 'Prélèvement DGFIP CVAE', other, paid.accounts['512000'], '1000.00')
+    // Not instalments: the CFE on the same account, the charge set against 447, the liquidation of 2025
+    await entry('2026-12-15', 'CFE solde 2026', cet, paid.accounts['512000'], '500.00')
+    await entry('2026-12-31', 'CVAE 2026 à payer', cet, other, '2500.00')
+    await entry('2026-06-02', 'CVAE solde 1329-DEF 2025', other, paid.accounts['512000'], '300.00')
+    const { cvaeInstalmentsPaidOf } = await import('../load-local-taxes.service')
+    expect(await cvaeInstalmentsPaidOf(paid.companyId, 2026)).toEqual({ totalCents: e(2_000), from: 'books' })
+    const v = await view(2026, 'viewer', paid.companyId)
+    // No relevé computed (no CVAE in 2025): all on the CVAE
+    expect(v.cvae.instalmentsPaid).toEqual({ totalCents: e(2_000), from: 'books', cvaeCents: e(2_000), additionalTaxCents: 0, complementaryCents: 0 })
+    // Nothing booked for 2025: the amounts recorded as paid on the deadlines of the instalments
+    await prisma.declarationStatus.createMany({
+      data: [
+        { companyId: paid.companyId, deadlineId: 'cvae-acompte:2025:1', paidOn: new Date('2025-06-16T00:00:00Z'), amount: 750 },
+        { companyId: paid.companyId, deadlineId: 'cvae-acompte:2025:2', filedOn: new Date('2025-09-15T00:00:00Z'), amount: 750 },
+      ],
+    })
+    expect(await cvaeInstalmentsPaidOf(paid.companyId, 2025)).toEqual({ totalCents: e(750), from: 'deadlines' })
+    expect(await cvaeInstalmentsPaidOf(paid.companyId, 2024)).toBeNull()
   })
 
   it('refuses rows the database forbids, whatever the code path', async () => {

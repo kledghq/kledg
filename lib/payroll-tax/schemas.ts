@@ -52,6 +52,12 @@ export const PayrollTaxDataSchema = z.object({
     })
     .nullable()
     .default(null),
+  /**
+   * How the surplus of line 21 of the 2502 is used, as the employer chooses: refund (line 22), imputation on a
+   * later due date (22 bis), carried to the first 2501 of next year (23), which then counts on line 18 of the
+   * next 2502. Null: not said.
+   */
+  surplus: z.object({ refundCents: cents.default(0), imputationCents: cents.default(0), carryForwardCents: cents.default(0) }).nullable().default(null),
   note: z.string().max(2000).nullable().default(null),
 })
 export type PayrollTaxInput = z.input<typeof PayrollTaxDataSchema>

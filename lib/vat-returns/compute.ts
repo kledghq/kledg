@@ -239,7 +239,7 @@ export interface VatReturnAdjustments {
    * (instalments.service.ts): the credit of line 52 set against them (form
    * 3516), in cents, and a reduced instalment by month, in cents.
    */
-  instalments?: { creditCents?: number | null; reducedCents?: Partial<Record<number, number | null>> } | null
+  instalments?: { creditCents?: number | null; reducedCents?: Partial<Record<number, number | null>>; estimatedYearVatCents?: number | null } | null
 }
 
 /**
@@ -841,6 +841,8 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
         reducedEuros: Object.fromEntries(
           Object.entries(adjustments.instalments?.reducedCents ?? {}).flatMap(([month, cents]) => (cents === undefined || cents === null ? [] : [[month, roundEuros(cents)]])),
         ),
+        // Line 04: the estimate of the next year, set against the instalments declared before each notice (none paid yet)
+        estimatedYearVatEuros: adjustments.instalments?.estimatedYearVatCents == null ? null : roundEuros(Math.max(adjustments.instalments.estimatedYearVatCents, 0)),
       }),
     },
     annex,

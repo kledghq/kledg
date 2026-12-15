@@ -4,6 +4,7 @@
  * another company is "introuvable". Nothing here touches the books.
  */
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -24,6 +25,7 @@ function dataOf(body: PremisesBody) {
     lessorName: body.lessorName ?? null,
     localId: body.localId,
     surfaceM2: body.surfaceM2,
+    areaByUse: body.areaByUse ?? Prisma.DbNull,
     startOn: isoDateToUtc(body.startOn),
     endOn: body.endOn ? isoDateToUtc(body.endOn) : null,
     annualRent: body.annualRentCents === null || body.annualRentCents === undefined ? null : centsToDecimal(body.annualRentCents),

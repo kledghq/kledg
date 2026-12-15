@@ -3115,6 +3115,8 @@ model VatInstalmentBasis {
   /// Instalment of July and of December the company pays instead of the one due (reduction or suspension); null: the one due.
   julyAmount          Decimal? @db.Decimal(15, 2)
   decemberAmount      Decimal? @db.Decimal(15, 2)
+  /// VAT the company estimates for the year (3514-SD line 04, suspension of the instalments); null: not given.
+  estimatedYearVat    Decimal? @db.Decimal(15, 2)
   updatedById         String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -4518,6 +4520,8 @@ model Premises {
   /// Identifier of the local (invariant, 10 characters) from the avis of CFE or of taxe foncière.
   localId         String?
   surfaceM2       Int?
+  /// Area by use, m² (1447-C-SD and 1447-M-SD, cadre C lines 8 to 15): professional, industrial, commercial, dwelling, and of the professional area shop, warehouse, offices, other (lib/premises/schemas.ts). Null: not given.
+  areaByUse       Json?
   /// First day of the lease, or of the occupancy.
   startOn         DateTime
   /// Last day; null: still occupied.

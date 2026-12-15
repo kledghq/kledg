@@ -432,6 +432,34 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       expect((await call('outsider', routes.payroll.GET, 'GET', '/x')).status).toBe(404)
     })
 
+    it('takes the relevés 2501 paid from the bank on line 18, the balance on lines 20 to 23 (2502)', async () => {
+      const other = await prisma.account.findFirstOrThrow({ where: { companyId: a.companyId, fiscalYearId: a.fy[2026], code: '447' } })
+      const pay = (date: string, description: string, amount: string) =>
+        svc.createEntry({ companyId: a.companyId, journalId: a.journals.BQ, date, description, status: 'validated', lines: [{ accountId: other.id, debit: amount, credit: '0' }, { accountId: a.accounts[2026]['512000'], debit: '0', credit: amount }] })
+      // A relevé paid; the balance of the 2502 of 2025 is not one
+      await pay('2026-04-15', 'Taxe sur les salaires, relevé 2501 du 1er trimestre', '500.00')
+      await pay('2026-02-10', 'Solde taxe sur les salaires 2025 (2502)', '300.00')
+      const { payrollTaxInstalmentsPaidOf } = await import('@/lib/payroll-tax/load-payroll-tax.service')
+      expect(await payrollTaxInstalmentsPaidOf(a.companyId, 2026)).toEqual({ cents: 50_000, from: 'books' })
+      let view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.instalmentsPaid).toEqual({ paidCents: 50_000, from: 'books', carriedCents: 0, totalCents: 50_000 })
+      // 1 172 € due, 500 € paid: 672 € left (line 20)
+      expect(view.computation?.balance).toEqual({ instalmentsPaidCents: 50_000, toPayCents: 67_200, surplusCents: 0, surplusUse: null })
+      // The surplus carried by the 2502 of 2025 (line 23) counts on line 18 of 2026, and a surplus asks how it is used
+      const data2026 = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }, { id: 'e2', label: 'Assistant', baseCents: 800_000 }] }
+      await prisma.payrollTaxYear.create({ data: { companyId: a.companyId, year: 2025, data: { employees: [], surplus: { refundCents: 0, imputationCents: 0, carryForwardCents: 80_000 } } } })
+      view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.instalmentsPaid).toMatchObject({ carriedCents: 80_000, totalCents: 130_000 })
+      expect(view.computation?.balance).toMatchObject({ instalmentsPaidCents: 130_000, toPayCents: 0, surplusCents: 12_800, surplusUse: null })
+      expect(view.hints.join(' ')).toMatch(/ligne 21 de la 2502/)
+      await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: { ...data2026, surplus: { refundCents: 12_800 } } }))
+      view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.computation?.balance?.surplusUse).toEqual({ refundCents: 12_800, imputationCents: 0, carryForwardCents: 0, fullyAllocated: true })
+      // Back to the year as the other tests read it
+      await prisma.payrollTaxYear.delete({ where: { companyId_year: { companyId: a.companyId, year: 2025 } } })
+      await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: data2026 }))
+    })
+
     // R3 QUAL-24: the share entered keeps its decimals; 10,4 % is above 10 % (CGI art. 231, 1)
     it('reads an entered share of 10,4 % as liable, the rapport taking its whole part', async () => {
       const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }], ratioPercent: 10.4 }

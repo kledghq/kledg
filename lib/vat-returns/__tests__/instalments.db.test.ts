@@ -9,6 +9,9 @@
  * - the CA12 of 2025 recorded as filed keeps its line 57 (here 0 €): with
  *   nothing typed, no instalment in 2026 (CGI art. 287, 3: under 1 000 €);
  *   a typed amount wins;
+ * - the VAT estimated for the year: line 04 of the December 3514 compares
+ *   it with the July instalment booked on 44581 (suspension, notice point
+ *   D);
  * - a year without instalments (2027) refused.
  * Fictitious data.
  */
@@ -109,7 +112,7 @@ describe.skipIf(!available)('VAT instalments of the réel simplifié (PostgreSQL
     // Read back by a viewer
     const read = await call('GET', 'viewer', books.companyId, undefined, '?year=2026')
     expect(read.status).toBe(200)
-    expect(((await read.json()) as VatInstalmentsView).entered).toEqual({ previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000 })
+    expect(((await read.json()) as VatInstalmentsView).entered).toEqual({ previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000, estimatedYearVatCents: null })
 
     const due = await instalmentDeadlines(books.companyId)
     expect(due.map((d) => d.id)).toEqual(['tva-acompte:2026-07', 'tva-acompte:2026-12'])
@@ -118,6 +121,35 @@ describe.skipIf(!available)('VAT instalments of the réel simplifié (PostgreSQL
     // The amount of the deadline: line 03 of the 3514
     expect(await forDeadline.vatReturnForDeadline(books.companyId, { id: 'tva-acompte:2026-07', ruleId: 'tva-acompte' }, NOW)).toMatchObject({ amountCents: 0 })
     expect(await forDeadline.vatReturnForDeadline(books.companyId, { id: 'tva-acompte:2026-12', ruleId: 'tva-acompte' }, NOW)).toMatchObject({ amountCents: 125_000 })
+  })
+
+  it('fills line 04 of the 3514 from the estimate of the year and the instalment booked on 44581 before the notice', async () => {
+    const account = await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '445810', label: 'Acomptes - régime simplifié d’imposition' } })
+    const svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+    await svc.createEntry({
+      companyId: books.companyId,
+      journalId: books.journals.BQ,
+      date: '2026-07-20',
+      description: 'Acompte de TVA de juillet',
+      status: 'validated',
+      lines: [
+        { accountId: account.id, debit: '2000.00', credit: '0' },
+        { accountId: books.accounts['512000'], debit: '0', credit: '2000.00' },
+      ],
+    })
+    const response = await call('PUT', 'owner', books.companyId, { year: 2026, previousVatCents: 500_000, decemberCents: 150_000, estimatedYearVatCents: 350_000 })
+    expect(response.status).toBe(200)
+    const saved = (await response.json()) as VatInstalmentsView
+    expect(saved.entered.estimatedYearVatCents).toBe(350_000)
+    // July: nothing paid before it; December: the 2 000 € booked in July, 1 500 € left, which the reduced instalment settles
+    expect(saved.notices.map((n) => [n.month, n.suspension])).toEqual([
+      [7, { estimatedYearVatEuros: 3_500, instalmentsPaidEuros: 0, paidFrom: 'books', remainingVatEuros: 3_500, line04: false }],
+      [12, { estimatedYearVatEuros: 3_500, instalmentsPaidEuros: 2_000, paidFrom: 'books', remainingVatEuros: 1_500, line04: true }],
+    ])
+    expect(await service.instalmentsPaidBefore(books.companyId, 2026)).toEqual({ 7: 0, 12: 200_000 })
+    expect((await service.loadVatInstalmentFacts(books.companyId))[2026]).toMatchObject({ estimatedYearVatCents: 350_000 })
+    // Back to the amounts of the test before
+    expect((await call('PUT', 'owner', books.companyId, { year: 2026, previousVatCents: 500_000, creditCents: 300_000, decemberCents: 150_000 })).status).toBe(200)
   })
 
   it('keeps line 57 with the CA12 recorded as filed: nothing typed, the filed one decides (0 €: no instalment)', async () => {

@@ -254,6 +254,14 @@ describe('titres de participation and mécénat (manual lines)', () => {
     expect(both).toMatchObject({ creditsCents: 4_000 * EUR, creditsLostCents: 9_000 * EUR })
   })
 
+  it('reads the lines of the relevé de solde typed on the worksheet, and the separate tax of the net long-term gain (0 %) for II-E01', () => {
+    const r = manualAdjustments([line('rental-contribution-paid', 2_500), { ...line('social-contribution-foreign-credit', 300), id: 'a' }, { ...line('social-contribution-foreign-credit', 200), id: 'b' }, line('participation-gain', 1_000_000)], context)
+    expect(r).toMatchObject({ rentalContributionPaidCents: 2_500 * EUR, socialContributionForeignCreditsCents: 500 * EUR, longTermGainTaxCents: 0 })
+    // Neither is a line of the tax result
+    expect(r.adjustments.map((a) => a.id)).toEqual(['participation-net-gain', 'participation-cost-share'])
+    expect(manualAdjustments([], context)).toMatchObject({ rentalContributionPaidCents: null, socialContributionForeignCreditsCents: 0, longTermGainTaxCents: 0 })
+  })
+
   it('places the mécénat reduction on the 2069-RCI-SD of the millésime of the return (@kledg/law form2069RciLines)', () => {
     // Closing 2025-12-31, return of 2026; gifts of 30 000 000 € and turnover of 9 000 000 000 € (above 2^31 cents)
     const r = manualAdjustments([line('patronage', 30_000_000)], { ...context, closing: '2025-12-31', turnoverCents: 9_000_000_000 * EUR })

@@ -5,11 +5,15 @@
  * computed from the value added of the books with the manual adjustments,
  * the plafonnement estimate, the deadlines of both taxes with their status,
  * and the CFE drafts. Kledg prepares; the user pays on impots.gouv.fr.
+ * The instalments of CVAE paid in the year (boxes I2, J2 and L2 of the
+ * 1329-DEF) come from the books, else from the payments recorded on the
+ * deadlines (`cvaeInstalmentsPaidOf`).
  *
  * Every query is scoped by the company the caller resolved.
  */
 
 import { z } from 'zod'
+import { otherTaxAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { computeDeadlines } from '@/lib/deadlines/engine'
 import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
@@ -28,6 +32,7 @@ import { OCCUPANCY_LABELS, type Occupancy } from '@/lib/premises/law-missing'
 import {
   computeCvae,
   cvaeAcomptes,
+  splitCvaeInstalmentsPaid,
   cvaeAbolishedFrom,
   cvaeDeclaration1330,
   cvaeMaxRateLabel,
@@ -161,6 +166,12 @@ export interface LocalTaxesView {
      * a CVAE only above the turnover of the nil rate (art. 1586 quater).
      */
     obligation: CvaeObligation
+    /**
+     * The instalments of the year paid, which the 1329-DEF deducts (boxes I2, J2 and L2): `totalCents` from the bank
+     * payments booked to 63511 or 447 that name the CVAE (`from: 'books'`), else from the amounts recorded as paid on the
+     * deadlines of the instalments (`from: 'deadlines'`), split in the proportion of the relevés; null: none found.
+     */
+    instalmentsPaid: { totalCents: number; from: 'books' | 'deadlines'; cvaeCents: number; additionalTaxCents: number; complementaryCents: number } | null
   }
   /**
    * Estimate of the dégrèvement of art. 1647 B sexies. `minimumCfeCents` is
@@ -196,6 +207,51 @@ async function booksOf(companyId: string, period: CvaePeriod | null): Promise<Va
 async function draftState(companyId: string, reference: string): Promise<DraftState> {
   const entry = await prisma.accountingEntry.findFirst({ where: { companyId, reference }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } })
   return { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null }
+}
+
+// PCG art. 1214-44 and the list of accounts: the CET (CFE and CVAE) is charged to 63511, credited to 447.
+const CET_ACCOUNTS = otherTaxAccounts('cet')
+/** A line that names the CVAE or its relevé, and not the liquidation of the year before (1329-DEF). */
+const NAMES_CVAE = /cvae|1329-?ac|valeur ajout/i
+const NAMES_LIQUIDATION = /1329-?def|liquidation|solde/i
+
+/**
+ * The instalments of CVAE of `year` paid (art. 1679 septies: 15 June and 15
+ * September). From the books: the debits of 63511 (CET) or 447 of the
+ * validated entries dated from 1 June of the year to 31 January after,
+ * paid through a financial account (a credit on class 5), whose entry or
+ * line names the CVAE or the relevé 1329-AC and not the liquidation; the
+ * CFE shares 63511, the label tells them apart. Else the amounts recorded
+ * as paid on the deadlines of the instalments (declaration tracker). Null:
+ * nothing found.
+ */
+export async function cvaeInstalmentsPaidOf(companyId: string, year: number): Promise<{ totalCents: number; from: 'books' | 'deadlines' } | null> {
+  const lines = await prisma.entryLine.findMany({
+    where: {
+      debit: { gt: 0 },
+      account: { companyId, OR: [{ code: { startsWith: CET_ACCOUNTS.charge.number } }, { code: { startsWith: CET_ACCOUNTS.credit.number } }] },
+      accountingEntry: {
+        companyId,
+        status: 'validated',
+        date: { gte: utc(`${year}-06-01`), lt: utc(`${year + 1}-02-01`) },
+        lines: { some: { credit: { gt: 0 }, account: { code: { startsWith: '5' } } } },
+      },
+    },
+    select: { debit: true, description: true, accountingEntry: { select: { description: true, reference: true } } },
+  })
+  const booked = lines
+    .filter((l) => {
+      const text = [l.description, l.accountingEntry.description, l.accountingEntry.reference].filter(Boolean).join(' ')
+      return NAMES_CVAE.test(text) && !NAMES_LIQUIDATION.test(text)
+    })
+    .reduce((sum, l) => sum + (cents(l.debit) ?? 0), 0)
+  if (booked > 0) return { totalCents: booked, from: 'books' }
+  const tracked = await prisma.declarationStatus.findMany({
+    where: { companyId, deadlineId: { in: [`cvae-acompte:${year}:1`, `cvae-acompte:${year}:2`] }, paidOn: { not: null }, amount: { not: null } },
+    select: { amount: true },
+  })
+  const recorded = tracked.reduce((sum, t) => sum + (cents(t.amount) ?? 0), 0)
+  return recorded > 0 ? { totalCents: recorded, from: 'deadlines' } : null
 }
 
 /** Whole euros for a hint: "152 500 €". */
@@ -286,7 +342,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
   // The turnover of reference of the cotisation minimum: N-2, or the first year of activity just after a creation
   const referenceYear = cfeReferenceYear({ year, creationYear: foundationYear })
   const referencePeriod = cvaePeriodOf(referenceYear, context.fiscalYears, today)
-  const [current, previous, reference, drafts, premises, employees] = await Promise.all([
+  const [currentBefore, previous, reference, drafts, premises, employees, paidInstalments] = await Promise.all([
     cvaeYear(companyId, context, year, adjustmentsOf(row?.cvaeAdjustments), boxesOf(row), today),
     cvaeYearStatus(year - 1) === 'in-force' ? cvaeYear(companyId, context, year - 1, adjustmentsOf(previousRow?.cvaeAdjustments), boxesOf(previousRow), today) : Promise.resolve(null),
     booksOf(companyId, referencePeriod),
@@ -294,6 +350,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     loadCfePremises(companyId),
     // Salariés of the year (the mandat social of the président is not one), for the dispense of the 1330-CVAE
     prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: utc(`${year}-12-31`) }, OR: [{ endDate: null }, { endDate: { gte: utc(`${year}-01-01`) } }] } }),
+    cvaeYearStatus(year) === 'in-force' ? cvaeInstalmentsPaidOf(companyId, year) : Promise.resolve(null),
   ])
   const previousCvae = previous?.computation && previous.period && !previous.period.estimate ? previous.computation.cvaeCents : null
   // The last value added declared: the figures of the year before, to which the 1329-AC applies the scale of this year.
@@ -301,6 +358,32 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     previous?.books && previous.turnoverAnnualCents !== null
       ? { turnoverCents: previous.books.turnoverCents, turnoverAnnualCents: previous.turnoverAnnualCents, valueAddedCents: previous.books.valueAddedCents + previous.adjustmentsCents }
       : null
+  // The relevés of this year carry the boxes of this year (D0, G, H, M0), on the figures of the year before.
+  const acomptes = cvaeAcomptes(year, previousCvae, lastDeclared, {
+    noValueAddedCap: currentBefore.boxes.noValueAddedCap,
+    exemptionsCents: currentBefore.boxes.acompteExemptionsCents ?? 0,
+    reductionCents: currentBefore.boxes.acompteReductionCents ?? 0,
+    additionalTaxExempt: currentBefore.boxes.additionalTaxExempt,
+  })
+  // Boxes I2, J2 and L2 of the 1329-DEF: the instalments paid, split as the relevés of the year ask
+  const instalmentsPaid = paidInstalments ? { ...paidInstalments, ...splitCvaeInstalmentsPaid(paidInstalments.totalCents, acomptes) } : null
+  const current: CvaeYearView =
+    instalmentsPaid && currentBefore.computation && currentBefore.books && currentBefore.turnoverAnnualCents !== null
+      ? {
+          ...currentBefore,
+          computation: computeCvae({
+            year,
+            turnoverCents: currentBefore.books.turnoverCents,
+            turnoverAnnualCents: currentBefore.turnoverAnnualCents,
+            valueAddedCents: currentBefore.books.valueAddedCents + currentBefore.adjustmentsCents,
+            noValueAddedCap: currentBefore.boxes.noValueAddedCap,
+            exemptionsCents: currentBefore.boxes.exemptionsCents ?? 0,
+            reductionCents: currentBefore.boxes.reductionCents ?? 0,
+            additionalTaxExempt: currentBefore.boxes.additionalTaxExempt,
+            instalmentsPaid,
+          }),
+        }
+      : currentBefore
   // Cotisation minimum: the turnover of N-2 brought to twelve months (in days when the period is not in whole months).
   const minimum =
     reference && referencePeriod
@@ -416,13 +499,8 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     cvae: {
       ...current,
       previous: previous ? { year: year - 1, cvaeCents: previousCvae } : null,
-      // The relevés of this year carry the boxes of this year (D0, G, H, M0), on the figures of the year before.
-      acomptes: cvaeAcomptes(year, previousCvae, lastDeclared, {
-        noValueAddedCap: current.boxes.noValueAddedCap,
-        exemptionsCents: current.boxes.acompteExemptionsCents ?? 0,
-        reductionCents: current.boxes.acompteReductionCents ?? 0,
-        additionalTaxExempt: current.boxes.additionalTaxExempt,
-      }),
+      acomptes,
+      instalmentsPaid,
       hints,
       declaration1330,
       obligation: cvaeObligation(current, dispensed),

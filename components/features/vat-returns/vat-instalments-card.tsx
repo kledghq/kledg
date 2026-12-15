@@ -3,7 +3,7 @@
 /**
  * The VAT instalments of the réel simplifié of a year (lib/vat-returns/instalments.service.ts):
  * line 57 of the previous CA12 when Kledg does not hold it, the credit of line 52 set against
- * the instalments and a reduced instalment, with the 3514 of each and the warnings of a
+ * the instalments, a reduced instalment and the VAT estimated for the year (line 04, suspension), with the 3514 of each and the warnings of a
  * reduction. The deadline calendar takes them. Figures only: the user files the 3514.
  */
 
@@ -25,6 +25,7 @@ function InstalmentsForm({ companyId, view, canWrite, onSaved }: { companyId: st
   const [credit, setCredit] = React.useState<number | null>(view.entered.creditCents)
   const [july, setJuly] = React.useState<number | null>(view.entered.julyCents)
   const [december, setDecember] = React.useState<number | null>(view.entered.decemberCents)
+  const [estimate, setEstimate] = React.useState<number | null>(view.entered.estimatedYearVatCents)
   const [saving, setSaving] = React.useState(false)
   const previousYear = view.year - 1
 
@@ -35,7 +36,7 @@ function InstalmentsForm({ companyId, view, canWrite, onSaved }: { companyId: st
       await sendJson(
         `/api/companies/${encodeURIComponent(companyId)}/vat-returns/instalments`,
         'PUT',
-        { year: view.year, previousVatCents: previousVat, creditCents: credit, julyCents: july, decemberCents: december },
+        { year: view.year, previousVatCents: previousVat, creditCents: credit, julyCents: july, decemberCents: december, estimatedYearVatCents: estimate },
         'Les acomptes n’ont pas été enregistrés. Réessayez dans un instant.',
       )
       toast.success('Acomptes enregistrés')
@@ -70,6 +71,13 @@ function InstalmentsForm({ companyId, view, canWrite, onSaved }: { companyId: st
         </Field>
         <Field label="Acompte de décembre réduit" htmlFor="vat-instalments-december" hint="Vide : l’acompte dû. Saisissez 0 pour une suspension.">
           <AmountInput id="vat-instalments-december" value={december} onValueChange={setDecember} />
+        </Field>
+        <Field
+          label={`TVA estimée de ${view.year}`}
+          htmlFor="vat-instalments-estimate"
+          hint="Vide : pas de suspension. Votre estimation de la TVA de l’année : la ligne 04 de chaque avis la compare aux acomptes déjà versés (notice 3514, point D)."
+        >
+          <AmountInput id="vat-instalments-estimate" value={estimate} onValueChange={setEstimate} />
         </Field>
       </div>
       <Button type="submit" loading={saving}>

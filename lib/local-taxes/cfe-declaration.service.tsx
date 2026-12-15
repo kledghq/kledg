@@ -7,23 +7,32 @@
  * reference of the CFE the declaration prepares (the local taxes view of
  * the next year): the receipts brought to twelve months and the exemption
  * of the cotisation minimum are @kledg/law `cfeDeclaration1447`, the band
- * and its limits `cfeMinimumBase`, the due days `cfeDeclarationsDue`. A
+ * and its limits `cfeMinimumBase`, the due days `cfeDeclarationsDue`. The
+ * cadres of the form go to `cfeDeclaration1447` too (cadres1447C or
+ * cadres1447M): the origin (A3), the creation date, the employees under
+ * contract on 31 December of the year (B1, the mandat social of the
+ * président is not one; payroll), the receipts, and each premises of the
+ * establishments (C: occupation, start and end, total area, its split by
+ * use as recorded on the premises); the law checks them. Apprentices,
+ * disabled and craft employees, part B2 and the exemptions of part D stay
+ * to the company: Kledg does not hold them. A
  * worksheet, never the official form: the company files it with its
  * service des impôts des entreprises; Kledg never files.
  */
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
-import { cfeDeclaration1447, cfeDeclarationsDue, type LawSource } from '@kledg/law'
+import { cfeDeclaration1447, cfeDeclarationsDue, type Cfe1447CCadres, type Cfe1447CCadresInput, type Cfe1447CProperty, type Cfe1447MCadres, type Cfe1447MCadresInput, type Cfe1447MProperty, type LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { CfeDeclarationPDF } from '@/lib/pdf/templates/cfe-declaration-pdf'
 import { OCCUPANCY_LABELS } from '@/lib/premises/law-missing'
+import type { AreaByUse } from '@/lib/premises/schemas'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
-import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent } from './establishments'
+import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent, type CfePremises } from './establishments'
 import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
 import { loadLocalTaxes } from './load-local-taxes.service'
@@ -49,7 +58,7 @@ export interface CfeDeclarationWorksheet {
   establishments: Array<{
     label: string
     base: string
-    premises: Array<{ id: string; label: string; address: string; occupancy: string; startOn: string; endOn: string | null; surface: string; localId: string }>
+    premises: Array<{ id: string; label: string; address: string; occupancy: string; startOn: string; endOn: string | null; surface: string; areaByUse: string; localId: string }>
   }>
   turnover: {
     referenceYear: number
@@ -63,6 +72,19 @@ export interface CfeDeclarationWorksheet {
     /** The millésime of the 1447 read: the year of the filing, else the nearest one @kledg/law holds (lib/forms/millesime.ts); null when none is read. */
     millesime: MillesimeChoice | null
   }
+  /**
+   * The cadres Kledg fills, with the checks of `cfeDeclaration1447` (cadres1447C or cadres1447M): A3 the origin (form C),
+   * B1 the creation date, the employees and the receipts, C the premises with their areas; null without the receipts of
+   * reference or a millésime of the form.
+   */
+  cadres: {
+    origin: Cfe1447CCadresInput['origin'] | null
+    created: boolean | null
+    creationDate: string | null
+    employees: number
+    properties: Array<{ label: string; occupation: string; occupiedFrom: string; occupiedUntil: string | null; totalArea: number; areaByUseGiven: boolean }>
+    checks: Cfe1447CCadres | Cfe1447MCadres | null
+  } | null
   fields: string[]
   missing: string[]
   sources: LawSource[]
@@ -70,9 +92,72 @@ export interface CfeDeclarationWorksheet {
 
 const day = (value: Date) => calendarDayOf(value) as string
 
-/** The 1447 of a filing in `year`, else of the nearest millésime @kledg/law holds, with the receipts and the exemption it prints. */
-function form1447(year: number, form: 'C' | 'M', receiptsCents: number) {
-  return readNearestMillesime(year, (millesime) => cfeDeclaration1447({ millesime, form, receiptsCents: Math.max(receiptsCents, 0), months: 12 }))
+/** The 1447 of a filing in `year`, else of the nearest millésime @kledg/law holds, with the receipts and the exemption it prints, and the checks of the cadres given. */
+function form1447(year: number, form: 'C' | 'M', receiptsCents: number, cadres: { c?: Cfe1447CCadresInput; m?: Cfe1447MCadresInput } = {}) {
+  return readNearestMillesime(year, (millesime) =>
+    cfeDeclaration1447({
+      millesime,
+      form,
+      receiptsCents: Math.max(receiptsCents, 0),
+      months: 12,
+      ...(form === 'C' && cadres.c ? { cadres1447C: cadres.c } : {}),
+      ...(form === 'M' && cadres.m ? { cadres1447M: cadres.m } : {}),
+    }),
+  )
+}
+
+/** Cadre C, lines 16 to 20 (1447-C) or 17 to 25 (1447-M): how the company occupies the premises. */
+const OCCUPATION_1447C: Record<CfePremises['occupancy'], Cfe1447CProperty['occupation']> = {
+  owned: 'owner',
+  lease: 'tenant',
+  sublease: 'subtenant',
+  domiciliation: 'commercialDomiciliation',
+  free: 'freeDomiciliation',
+}
+const OCCUPATION_1447M: Record<CfePremises['occupancy'], Cfe1447MProperty['occupation']> = {
+  owned: 'owner',
+  lease: 'tenant',
+  sublease: 'subtenant',
+  domiciliation: 'domiciliation',
+  free: 'domiciliation',
+}
+
+/** Cadre C, lines 6 to 15, of a premises: its start, its total area and the split by use recorded on it. */
+function propertyOf(p: CfePremises): Omit<Cfe1447CProperty, 'occupation'> {
+  const use = p.areaByUse ?? {}
+  return {
+    occupiedFrom: p.startOn,
+    totalArea: p.surfaceM2 ?? 0,
+    professional: use.professional,
+    industrial: use.industrial,
+    commercial: use.commercial,
+    dwelling: use.dwelling,
+    shop: use.shop,
+    warehouse: use.warehouse,
+    offices: use.offices,
+    other: use.other,
+  }
+}
+
+const AREA_LABELS: Array<[keyof AreaByUse, string]> = [
+  ['professional', 'professionnelle'],
+  ['industrial', 'industrielle'],
+  ['commercial', 'commerciale'],
+  ['dwelling', 'habitation'],
+  ['shop', 'dont magasin'],
+  ['warehouse', 'dont entrepôt'],
+  ['offices', 'dont bureaux'],
+  ['other', 'dont autre'],
+]
+
+/** Lines 8 to 15 of cadre C, as text: « professionnelle 40 m², dont bureaux 40 m² ». */
+function areaByUseText(use: AreaByUse): string {
+  return AREA_LABELS.flatMap(([key, label]) => (use[key] ? [`${label} ${use[key]} m²`] : [])).join(', ') || 'aucune surface'
+}
+
+/** A3 of the 1447-C: the creation of the company, else the start of an establishment by an existing company. */
+function originOf(events: CfeDeclarationEvent[]): Cfe1447CCadresInput['origin'] {
+  return events.some((e) => e.kind === 'company-creation') ? 'creation' : 'start'
 }
 
 export async function loadCfeDeclaration(companyId: string, query: CfeDeclarationQuery, options: { now?: Date } = {}): Promise<CfeDeclarationWorksheet> {
@@ -89,9 +174,12 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   const events = cfeDeclarationEvents(premises, foundationYear, year).filter((e) => e.form === form)
   // The 1447-C gives the elements of the CFE of the next year; the 1447-M of the changes of `year` too
   const taxYear = year + 1
-  const view = await loadLocalTaxes(companyId, { year: taxYear }, options)
+  const [view, employees] = await Promise.all([
+    loadLocalTaxes(companyId, { year: taxYear }, options),
+    // B1: the employees under contract on 31 December of the year (payroll), the mandat social of the président is not one
+    prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: new Date(`${year}-12-31T00:00:00Z`) }, OR: [{ endDate: null }, { endDate: { gte: new Date(`${year}-12-31T00:00:00Z`) } }] } }),
+  ])
   const minimum = view.cfe.minimum
-  const law = minimum.turnoverTwelveMonthsCents !== null ? form1447(form === 'C' ? year : year + 1, form, minimum.turnoverTwelveMonthsCents) : null
   const due = form === 'C' ? cfeDeclarationsDue({ year }) : cfeDeclarationsDue({ year: year + 1 })
   const dueOn = events[0]?.dueOn ?? (due.applicable ? (form === 'C' ? due.creationDueOn : due.changesDueOn) : null)
 
@@ -104,16 +192,38 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
     .map((e) => ({ ...e, premises: [...e.premises, ...left.filter((p) => e.premises.every((x) => x.id !== p.id) && communeOf(p) === e.commune)] }))
     .sort((a, b) => Number(b.premises.some((p) => concerned.has(p.id))) - Number(a.premises.some((p) => concerned.has(p.id))))
 
+  // The cadres of the form, from the company record, the payroll and the premises of the establishments described
+  const described = establishments.flatMap((e) => e.premises)
+  const creationDate = company.foundationDate ? day(company.foundationDate) : null
+  const created = foundationYear === null ? null : foundationYear === year
+  const receiptsCents = Math.max(minimum.turnoverTwelveMonthsCents ?? 0, 0)
+  const b1 = creationDate ? { creationDate, employees, turnoverCents: receiptsCents } : null
+  const cadresC: Cfe1447CCadresInput | undefined =
+    form === 'C' && b1 && created !== null ? { origin: originOf(events), b1: { ...b1, created }, properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447C[p.occupancy] })) } : undefined
+  const reasons: Cfe1447MCadresInput['reasons'] = [
+    ...(events.some((e) => e.kind === 'premises-taken') ? [{ kind: 'areaIncrease' as const }] : []),
+    ...(events.some((e) => e.kind === 'premises-left') ? [{ kind: 'areaDecrease' as const }] : []),
+  ]
+  const cadresM: Cfe1447MCadresInput | undefined =
+    form === 'M' && b1
+      ? { reasons, b1, properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447M[p.occupancy], ...(p.endOn && p.endOn <= `${year}-12-31` ? { occupiedUntil: p.endOn } : {}) })) }
+      : undefined
+  const law = minimum.turnoverTwelveMonthsCents !== null ? form1447(form === 'C' ? year : year + 1, form, minimum.turnoverTwelveMonthsCents, { c: cadresC, m: cadresM }) : null
+  const checks = law ? (law.cadres1447C ?? law.cadres1447M ?? null) : null
+
   const missing: string[] = []
   if (premises.length === 0) missing.push('Aucun local enregistré : ajoutez le bureau loué ou la domiciliation sur la page Locaux.')
   for (const e of establishments) {
     for (const p of e.premises) {
       if (cfeBaseKind(p.occupancy) === 'rental-value' && p.surfaceM2 === null) missing.push(`Surface de ${p.label}`)
       if (cfeBaseKind(p.occupancy) === 'rental-value' && !p.localId) missing.push(`Identifiant du local de ${p.label} (sur l’avis de taxe foncière du propriétaire ou le bail)`)
+      if (cfeBaseKind(p.occupancy) === 'rental-value' && !p.areaByUse) missing.push(`Répartition de la surface de ${p.label} par usage (cadre C, lignes 8 à 15)`)
     }
   }
   if (!company.siren) missing.push('SIREN de la société')
   if (!company.activityCode) missing.push('Activité (code APE) de la société')
+  if (!company.foundationDate) missing.push('Date de création de la société (cadre B1)')
+  if (checks && !checks.propertiesConsistent) missing.push('Surfaces par usage à revoir : les lignes 8 à 11 doivent faire la surface totale, les lignes 12 à 15 la surface professionnelle (cadre C)')
   if (minimum.turnoverCents === null) missing.push(`Chiffre d’affaires de ${minimum.referenceYear} : aucun exercice clos dans Kledg pour cette année`)
 
   const S = LOCAL_TAX_SOURCES
@@ -142,6 +252,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
         startOn: p.startOn,
         endOn: p.endOn,
         surface: p.surfaceM2 ? `${p.surfaceM2} m²` : cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet',
+        areaByUse: p.areaByUse ? areaByUseText(p.areaByUse) : cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet',
         localId: p.localId ?? (cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet'),
       })),
     })),
@@ -155,6 +266,23 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
       baseCeilingCents: minimum.baseCeilingCents,
       millesime: law ? { millesime: law.millesime, requestedMillesime: law.requestedMillesime } : null,
     },
+    cadres: b1
+      ? {
+          origin: cadresC?.origin ?? null,
+          created,
+          creationDate,
+          employees,
+          properties: described.map((p) => ({
+            label: p.label,
+            occupation: OCCUPANCY_LABELS[p.occupancy],
+            occupiedFrom: p.startOn,
+            occupiedUntil: p.endOn && p.endOn <= `${year}-12-31` ? p.endOn : null,
+            totalArea: p.surfaceM2 ?? 0,
+            areaByUseGiven: Boolean(p.areaByUse),
+          })),
+          checks,
+        }
+      : null,
     fields: cfeDeclarationFields(form),
     missing,
     sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],

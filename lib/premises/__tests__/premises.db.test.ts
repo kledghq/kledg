@@ -126,6 +126,13 @@ describe.skipIf(!available)('premises and DECLOYER (PostgreSQL)', () => {
     expect((await call('owner', routes.one.PUT, 'PUT', path, { ...OFFICE, localId: '6912345678', lessorName: 'SCI Quai', annualRentCents: 1_150_000 }, { premisesId: office.id })).status).toBe(200)
     v = await view()
     expect(v.declared[0]).toMatchObject({ localId: '6912345678', rent: { cents: 1_150_000, origin: 'entered' }, missing: [] })
+    // The areas by use of the 1447 (cadre C, lines 8 to 15): kept, a negative one refused, cleared with null
+    const areas = { professional: 40, offices: 35, other: 5 }
+    expect((await call('owner', routes.one.PUT, 'PUT', path, { ...OFFICE, localId: '6912345678', lessorName: 'SCI Quai', annualRentCents: 1_150_000, areaByUse: { offices: -1 } }, { premisesId: office.id })).status).toBe(400)
+    expect((await call('owner', routes.one.PUT, 'PUT', path, { ...OFFICE, localId: '6912345678', lessorName: 'SCI Quai', annualRentCents: 1_150_000, areaByUse: areas }, { premisesId: office.id })).status).toBe(200)
+    expect((await view()).premises[0].areaByUse).toEqual(areas)
+    expect((await call('owner', routes.one.PUT, 'PUT', path, { ...OFFICE, localId: '6912345678', lessorName: 'SCI Quai', annualRentCents: 1_150_000, areaByUse: null }, { premisesId: office.id })).status).toBe(200)
+    expect((await view()).premises[0].areaByUse).toBeNull()
     expect((await call('outsider', routes.one.PUT, 'PUT', path, OFFICE, { premisesId: office.id }, other.companyId)).status).toBe(404)
     // Before the office: nothing to declare on 1 January 2025
     expect((await view('?year=2025')).declared).toEqual([])

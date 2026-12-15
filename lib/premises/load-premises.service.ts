@@ -19,6 +19,7 @@ import { addIsoDays, calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { CGI_ANN4_121_DC, DECLOYER_FILING, OCCUPANCY_LABELS, decloyerFields, rentAccount, type Occupancy } from './law-missing'
 import { decloyerStatus, rentOf, type DecloyerStatus, type PremisesFacts } from './rules'
+import { areaByUseOf, type AreaByUse } from './schemas'
 
 const day = (value: Date) => calendarDayOf(value) as string
 export const MAX_PREMISES = 200
@@ -35,6 +36,7 @@ export const PREMISES_SELECT = {
   lessorName: true,
   localId: true,
   surfaceM2: true,
+  areaByUse: true,
   startOn: true,
   endOn: true,
   annualRent: true,
@@ -55,6 +57,8 @@ export interface PremisesRow {
   lessorName: string | null
   localId: string | null
   surfaceM2: number | null
+  /** Area by use, m² (1447 cadre C, lines 8 to 15); null: not given. */
+  areaByUse: AreaByUse | null
   startOn: string
   endOn: string | null
   annualRentCents: number | null
@@ -102,6 +106,7 @@ export function premisesOf(row: PremisesRecord): PremisesRow {
     lessorName: row.lessorName,
     localId: row.localId,
     surfaceM2: row.surfaceM2,
+    areaByUse: areaByUseOf(row.areaByUse),
     startOn: day(row.startOn),
     endOn: row.endOn ? day(row.endOn) : null,
     annualRentCents: row.annualRent ? (parseCents(row.annualRent.toString()) ?? null) : null,

@@ -21,6 +21,11 @@
  *   Kledg takes the amount typed and warns about the 5 % surcharge of CGI
  *   art. 1731 on the part left unpaid, should the tax of the half-year
  *   prove the reduction unjustified. It never decides the reduction.
+ * - The suspension (3514-SD line 04, notice point D): when the company
+ *   gives the VAT it estimates for the year, each notice compares it with
+ *   the instalments already paid, those the books show on 44581 before the
+ *   month of the notice (instalments.service.ts), else those declared on
+ *   the notices before it. The estimate is the company's.
  */
 
 import { simplifiedRegimeInstalments, type LawSource } from '@kledg/law'
@@ -38,6 +43,10 @@ export interface VatInstalmentFacts {
   creditCents: number | null
   /** Instalment the company declares instead of the one due, by month (7, 12). */
   reducedCents: Partial<Record<number, number | null>>
+  /** VAT the company estimates for the year (3514-SD line 04); null or absent: none given. */
+  estimatedYearVatCents?: number | null
+  /** Instalments of the year the books show paid before the month of each notice (44581), by month; absent: not read. */
+  paidBeforeCents?: Partial<Record<number, number>>
 }
 
 export interface VatInstalmentsOfYear {
@@ -71,7 +80,12 @@ export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | u
   const creditEuros = roundEuros(Math.max(facts?.creditCents ?? 0, 0))
   const reducedEuros = Object.fromEntries(Object.entries(facts?.reducedCents ?? {}).flatMap(([month, cents]) => (cents === null || cents === undefined ? [] : [[Number(month), roundEuros(Math.max(cents, 0))]])))
   const instalments = provided && known && !exempt ? law.instalments.map((i) => ({ month: i.month, monthName: MONTH_NAMES[i.month - 1], percent: i.percent, euros: roundEuros(i.amountCents) })) : []
-  const notices = previousVatEuros === null ? [] : instalment3514Worksheets(previousVatEuros, instalments, { creditEuros, reducedEuros })
+  const estimate = facts?.estimatedYearVatCents ?? null
+  const paidBeforeEuros = Object.fromEntries(Object.entries(facts?.paidBeforeCents ?? {}).map(([month, cents]) => [Number(month), roundEuros(Math.max(cents ?? 0, 0))]))
+  const notices =
+    previousVatEuros === null
+      ? []
+      : instalment3514Worksheets(previousVatEuros, instalments, { creditEuros, reducedEuros, estimatedYearVatEuros: estimate === null ? null : roundEuros(Math.max(estimate, 0)), paidBeforeEuros })
   const reduction = instalmentReduction({ year })
   const warnings = notices
     .filter((n) => n.reducedEuros !== null)

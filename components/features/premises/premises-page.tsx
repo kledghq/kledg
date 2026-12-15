@@ -31,10 +31,33 @@ interface Draft {
   lessorName: string
   localId: string
   surfaceM2: string
+  /** Area by use, m² as typed (1447 cadre C, lines 8 to 15). */
+  areas: Record<AreaKey, string>
   startOn: string
   endOn: string
   annualRentCents: number | null
   rentAccountCode: string
+}
+
+type AreaKey = 'professional' | 'industrial' | 'commercial' | 'dwelling' | 'shop' | 'warehouse' | 'offices' | 'other'
+
+/** Lines 8 to 15 of cadre C of the 1447-C-SD and 1447-M-SD. */
+const AREAS: Array<{ key: AreaKey; label: string }> = [
+  { key: 'professional', label: 'Surface professionnelle (ligne 8)' },
+  { key: 'industrial', label: 'Surface industrielle (ligne 9)' },
+  { key: 'commercial', label: 'Surface commerciale (ligne 10)' },
+  { key: 'dwelling', label: 'Surface d’habitation (ligne 11)' },
+  { key: 'shop', label: 'Dont magasin (ligne 12)' },
+  { key: 'warehouse', label: 'Dont entrepôt (ligne 13)' },
+  { key: 'offices', label: 'Dont bureaux (ligne 14)' },
+  { key: 'other', label: 'Dont autre usage (ligne 15)' },
+]
+
+const areasOf = (p: PremisesRow | null) => Object.fromEntries(AREAS.map(({ key }) => [key, p?.areaByUse?.[key] !== undefined ? String(p.areaByUse[key]) : ''])) as Record<AreaKey, string>
+
+const areaBodyOf = (areas: Record<AreaKey, string>) => {
+  const typed = AREAS.filter(({ key }) => areas[key] !== '')
+  return typed.length === 0 ? null : Object.fromEntries(typed.map(({ key }) => [key, Number(areas[key])]))
 }
 
 const draftOf = (p: PremisesRow | null): Draft => ({
@@ -46,6 +69,7 @@ const draftOf = (p: PremisesRow | null): Draft => ({
   lessorName: p?.lessorName ?? '',
   localId: p?.localId ?? '',
   surfaceM2: p?.surfaceM2 ? String(p.surfaceM2) : '',
+  areas: areasOf(p),
   startOn: p?.startOn ?? '',
   endOn: p?.endOn ?? '',
   annualRentCents: p?.annualRentCents ?? null,
@@ -61,6 +85,7 @@ const bodyOf = (d: Draft) => ({
   lessorName: d.lessorName.trim() || null,
   localId: d.localId.trim() || null,
   surfaceM2: d.surfaceM2 ? Number(d.surfaceM2) : null,
+  areaByUse: areaBodyOf(d.areas),
   startOn: d.startOn,
   endOn: d.endOn || null,
   annualRentCents: d.annualRentCents,
@@ -122,6 +147,20 @@ function PremisesForm({ companyId, view, premises, onDone }: { companyId: string
       <Field label="Surface (m²)" htmlFor={`premises-surface-${id}`}>
         <Input id={`premises-surface-${id}`} value={d.surfaceM2} onChange={(e) => set('surfaceM2', e.target.value.replace(/\D/g, ''))} inputMode="numeric" maxLength={7} />
       </Field>
+      <fieldset className="grid gap-3 sm:col-span-2 sm:grid-cols-4">
+        <legend className="mb-1 text-sm font-medium">Surfaces par usage, en m² (déclaration de CFE 1447, cadre C)</legend>
+        {AREAS.map(({ key, label }) => (
+          <Field key={key} label={label} htmlFor={`premises-area-${key}-${id}`} optional>
+            <Input
+              id={`premises-area-${key}-${id}`}
+              value={d.areas[key]}
+              onChange={(e) => set('areas', { ...d.areas, [key]: e.target.value.replace(/\D/g, '') })}
+              inputMode="numeric"
+              maxLength={7}
+            />
+          </Field>
+        ))}
+      </fieldset>
       <Field label="Loyer annuel hors charges et hors taxes" htmlFor={`premises-rent-${id}`}>
         <AmountInput id={`premises-rent-${id}`} value={d.annualRentCents} onValueChange={(v) => set('annualRentCents', v)} />
       </Field>

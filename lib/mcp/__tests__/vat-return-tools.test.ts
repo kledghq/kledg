@@ -172,7 +172,7 @@ describe('get_oss_return', () => {
 
 describe('get_vat_instalments and set_vat_instalments', () => {
   // The instalments of 2026 on 5 000 € of line 57, 3 000 € of credit of line 52 and December reduced to 1 500 € (CGI art. 287, 3)
-  const entered = { previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000 }
+  const entered = { previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000, estimatedYearVatCents: null }
   const VIEW_2026: VatInstalmentsView = {
     ...vatInstalmentsOfYear(2026, { previousVatCents: 500_000, source: 'entered', creditCents: 300_000, reducedCents: { 12: 150_000 } }),
     entered,
@@ -195,9 +195,9 @@ describe('get_vat_instalments and set_vat_instalments', () => {
   it('saves with entries:create on a write connection, amounts sent in euros', async () => {
     expect(tools(false).has('set_vat_instalments')).toBe(false)
     vi.mocked(saveVatInstalments).mockResolvedValue(VIEW_2026)
-    const data = parse(await tools(true).get('set_vat_instalments')!({ companyId: 'c1', year: 2026, previousVat: 5_000, credit: 3_000, december: 1_500 }))
+    const data = parse(await tools(true).get('set_vat_instalments')!({ companyId: 'c1', year: 2026, previousVat: 5_000, credit: 3_000, december: 1_500, estimatedYearVat: 3_500 }))
     expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
-    expect(saveVatInstalments).toHaveBeenCalledWith('c1', { year: 2026, previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000 }, { userId: 'u1', source: 'mcp' })
+    expect(saveVatInstalments).toHaveBeenCalledWith('c1', { year: 2026, previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000, estimatedYearVatCents: 350_000 }, { userId: 'u1', source: 'mcp' })
     expect(data).toMatchObject({ year: 2026, previousVat: 5_000, exempt: false })
     expect(data.reviewUrl).toMatch(/\/c1\/declarations-tva\?periode=2025$/)
   })
