@@ -832,14 +832,14 @@ describe("déclaration d'existence, article 117, état IR-PME", () => {
     expect(byId(run({ vatExistence: { startedOn: '2026-03-06', vatNumberRecorded: true } }), 'tva-existence:2026-03-06')?.note).toContain('la déclaration a été faite')
     // Outside the VAT: none
     expect(ofRule(run({ company: { ...SAS, isVatExempt: true }, vatExistence: { startedOn: '2026-03-06', vatNumberRecorded: false } }), 'tva-existence')).toHaveLength(0)
-    expect(RULES['tva-existence'].sources.map((s) => s.label)).toContain('CGI, art. 286, I, 1° et 2°')
+    expect(RULES['tva-existence'].sources.map((s) => s.label)).toContain('CGI, art. 286, I, 1°')
   })
 
   it('answers a request of CGI art. 117 within thirty days of its receipt', () => {
     const d = byId(run({ distributionInquiries: [{ id: 'q1', receivedOn: '2026-09-01', reference: 'Proposition n° 2120' }] }), 'reponse-117:q1')
     expect(d).toMatchObject({ legalDate: '2026-10-01', date: '2026-10-01', category: 'is' })
     expect(d?.label).toContain('Proposition n° 2120')
-    expect(RULES['reponse-117'].sources.map((s) => s.label)).toEqual(['CGI, art. 117', 'CGI, art. 116'])
+    expect(RULES['reponse-117'].sources.map((s) => s.label)).toEqual(['CGI, art. 117', 'CGI, art. 1759'])
   })
 
   it('proposes 15 April of the next year for the état individuel IR-PME, as an estimated day', () => {
