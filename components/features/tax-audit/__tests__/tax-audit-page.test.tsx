@@ -15,6 +15,7 @@ import { TaxAuditPage } from '../tax-audit-page'
 import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import { grantedPermissions } from '@/lib/rbac/granted-permissions'
 import { invoiceStoragePlace } from '@/lib/tax-audit/storage-place'
+import { auditRules } from '@/lib/tax-audit/audit-rules'
 import { retentionSchedule } from '@/lib/accounting-procedures/retention'
 import type { TaxAuditView } from '@/lib/tax-audit/get-tax-audit.service'
 import type { DistributionInquiriesView, InquiryView } from '@/lib/tax-audit/manage-distribution-inquiries.service'
@@ -55,11 +56,12 @@ const INQUIRY: InquiryView = {
 
 const view = (integrity: Partial<TaxAuditView['integrity']> = {}): TaxAuditView => ({
   today: '2026-12-14',
-  storagePlace: invoiceStoragePlace({ KLEDG_S3_REGION: 'eu-central-1' }),
-  integrity: { verified: 12, altered: [], unsealed: 0, files: { verified: 3, altered: [], skipped: 0 }, ok: true, required: false, requiredFrom: '2027-01-01', ...integrity },
+  storagePlace: invoiceStoragePlace('2026-12-14', { KLEDG_S3_REGION: 'eu-central-1' }),
+  integrity: { verified: 12, altered: [], unsealed: 0, files: { verified: 3, altered: [], skipped: 0 }, ok: true, required: false, requiredFrom: '2027-01-01', compliant: null, ...integrity },
   retention: retentionSchedule([{ id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }], '2026-12-14'),
   fiscalYears: [{ id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false }],
   communicationFineCents: 1_000_000,
+  audit: auditRules('2026-12-14'),
 })
 
 function renderAs(role: 'companyAdmin' | 'viewer') {
@@ -80,6 +82,13 @@ describe('TaxAuditPage', () => {
     expect(screen.getByTestId('storage-place')).toHaveTextContent('autre État de l’Union européenne (DE)')
     expect(screen.getByTestId('integrity-ok')).toHaveTextContent('12 factures comptabilisées vérifiées, 3 fichiers reçus vérifiés')
     expect(screen.getByText(/10 000/)).toBeInTheDocument()
+    // The rules of an audit of the books, from @kledg/law (LPF L47 A, L47 AA, L13 IV; CGI 1729 D)
+    const audit = screen.getByTestId('audit-rules')
+    expect(audit).toHaveTextContent('dans les 15 jours de la demande')
+    expect(audit).toHaveTextContent('dans les 15 jours de la réception de l’avis')
+    expect(audit).toHaveTextContent('6 mois')
+    expect(audit).toHaveTextContent('ou 10 % des droits rappelés')
+    expect(audit).toHaveTextContent('LPF, art. L13, IV')
   })
 
   it('lists the altered invoices and seals the old ones on demand', async () => {

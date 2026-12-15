@@ -27,9 +27,8 @@
  * Pure: no database, no clock.
  */
 
-import { sasRegulatedAgreements, type LawSource } from '@kledg/law'
+import { isForbiddenDirectorLoan, sasRegulatedAgreements, type LawSource } from '@kledg/law'
 import { inForce } from '@/lib/utils/law-format'
-import { presidentLoanProhibited } from './law-missing'
 
 export interface RelatedParty {
   name: string
@@ -194,7 +193,10 @@ export function reviewAgreements(input: {
       maxDebit = Math.max(maxDebit, -balance)
     }
   }
-  const forbiddenParty = president && presidentLoanProhibited({ naturalPerson: president.naturalPerson }).prohibited && associate && namesMatch(associate.name, president.name) ? president : null
+  // An overdraft of the président's current account, on the day it went into debit (C. com. L227-12 with L225-43)
+  const overdraft = (asOf: string) =>
+    president ? inForce(isForbiddenDirectorLoan({ asOf, legalPersonDirector: !president.naturalPerson, relation: 'self', operation: 'overdraft' }), 'Prêts et découverts au président de la SAS (C. com., art. L227-12)').forbidden : false
+  const forbiddenParty = president && from !== null && overdraft(from) && associate && namesMatch(associate.name, president.name) ? president : null
   const forbiddenLoan = from !== null && forbiddenParty ? { from, maxDebitCents: maxDebit, closingDebitCents: Math.max(0, -balance), counterparty: forbiddenParty.name } : null
   const notes = [
     rule.mentionInRegister

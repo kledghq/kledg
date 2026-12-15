@@ -1,13 +1,13 @@
 /**
  * The rules of @kledg/law the registers read (the fallback beneficial
- * owner, the loan to the président of law-missing.ts), the text
+ * owner, the conditions of the état IR-PME of law-missing.ts), the text
  * Kledg writes for a decision of the associé unique (decision-text.ts,
  * C. com. L227-9, L227-10) and the zod bodies of the registers.
  * Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { presidentLoanProhibited } from '../law-missing'
+import { smeStatementProposedDay, smeSubscriptionConditions } from '../law-missing'
 import { fallbackTitle } from '../register-data'
 import { writtenDecision } from '../decision-text'
 import { DecisionBodySchema, MovementBodySchema, RegistersExportQuerySchema, type WrittenDecision } from '../schemas'
@@ -21,10 +21,10 @@ describe('rules the registers read', () => {
     expect(fallbackTitle(null, '2026-12-14')).toBe('représentant légal')
   })
 
-  it('forbids a loan to a président natural person (law-missing.ts, C. com. L227-12, L225-43)', () => {
-    expect(presidentLoanProhibited({ naturalPerson: true })).toMatchObject({ prohibited: true, sanction: 'nullity' })
-    expect(presidentLoanProhibited({ naturalPerson: false }).prohibited).toBe(false)
-    for (const s of presidentLoanProhibited({ naturalPerson: true }).sources) expect(s.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\/codes\/article_lc\/LEGIARTI\d{12}$/)
+  it('lists the conditions of the état IR-PME and proposes 15 April of the next year (law-missing.ts, CGI art. 199 terdecies-0 A)', () => {
+    expect(smeSubscriptionConditions().conditions.map((c) => c.id)).toEqual(['A1a', 'A1b', 'A1c', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'])
+    expect(smeStatementProposedDay('2026-06-30')).toBe('2027-04-15')
+    for (const s of smeSubscriptionConditions().sources) expect(s.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\/codes\/article_lc\/LEGIARTI\d{12}$/)
   })
 })
 

@@ -11,15 +11,16 @@
  *   beneficiary the company names within thirty days of a request at an
  *   audit or pays a fine of 100 % (CGI 117, 1759); and when the associé is
  *   the président, a natural person, a loan forbidden on pain of nullity
- *   (C. com. L227-12, L225-43; presidentLoanProhibited).
+ *   (C. com. L227-12, L225-43; isForbiddenDirectorLoan of @kledg/law, an
+ *   overdraft of the président's current account).
  *
- * Pure: facts in, checks out.
+ * The rules are read on `asOf`, the day of the check. Pure: facts in,
+ * checks out.
  */
 
-import { currentAccountAccounts, type LawSource } from '@kledg/law'
-import { presidentLoanProhibited } from '@/lib/registers/law-missing'
+import { bankAccountRequired, currentAccountAccounts, isForbiddenDirectorLoan, type LawSource } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
-import { bankAccountRequired, partnerAdvancePresumedDistributed } from '@/lib/tax-audit/law-missing'
+import { partnerAdvancePresumedDistributed } from '@/lib/tax-audit/law-missing'
 
 export interface CurrentAccountBalance {
   code: string
@@ -29,6 +30,8 @@ export interface CurrentAccountBalance {
 }
 
 export interface CompanyCheckFacts {
+  /** The day of the check: the rules in force that day. */
+  asOf: string
   /** Bank accounts recorded (connections, imported statements). */
   bankAccounts: number
   /** Ledger accounts of banks (512...) holding lines. */
@@ -55,10 +58,12 @@ export interface CompanyCheck {
 }
 
 const euros = (cents: number) => formatCentsFr(cents)
+const notHeld = (what: string, asOf: string) => `Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`
 
 export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
   const checks: CompanyCheck[] = []
-  const bank = bankAccountRequired({ commercial: facts.commercial })
+  const bank = bankAccountRequired({ asOf: facts.asOf, merchant: facts.commercial })
+  if (!bank.applicable) throw new Error(notHeld('l’article L123-24 du Code de commerce', facts.asOf))
   if (bank.required && facts.bankAccounts === 0 && facts.bankLedgerAccountsUsed === 0) {
     checks.push({
       id: 'bank-account',
@@ -74,11 +79,12 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
   const partners = currentAccountAccounts().partners.number
   for (const account of facts.currentAccounts) {
     if (!account.code.startsWith(partners) || account.debitBalanceCents <= 0) continue
-    const presumption = partnerAdvancePresumedDistributed({ debitCents: account.debitBalanceCents })
-    const forbidden = facts.president ? presidentLoanProhibited({ naturalPerson: facts.president.naturalPerson }) : null
+    const presumption = partnerAdvancePresumedDistributed({ asOf: facts.asOf, debitCents: account.debitBalanceCents })
+    const forbidden = facts.president ? isForbiddenDirectorLoan({ asOf: facts.asOf, legalPersonDirector: !facts.president.naturalPerson, relation: 'self', operation: 'overdraft' }) : null
+    if (forbidden && !forbidden.applicable) throw new Error(notHeld('l’article L227-12 du Code de commerce', facts.asOf))
     const sentences = [
       `Le compte courant ${account.code} (${account.label}) est débiteur de ${euros(account.debitBalanceCents)}${facts.fiscalYear ? ` sur l’exercice ${facts.fiscalYear.year}` : ''} : la société avance de l’argent à son associé.`,
-      forbidden?.prohibited
+      forbidden?.applicable && forbidden.forbidden
         ? `Si cet associé est le président (${facts.president?.name}), personne physique, c’est un prêt interdit, nul (C. com., art. L227-12 et L225-43), et l’usage personnel des fonds de la société peut constituer un abus de biens sociaux.`
         : null,
       `Pour l’impôt, les sommes mises à la disposition d’un associé sont présumées distribuées (CGI, art. 111, a) : imposables comme des dividendes. En cas de contrôle, la société doit désigner le bénéficiaire dans les ${presumption.answerDays} jours de la demande, sous peine d’une amende égale à ${presumption.fineRateBp / 100} % des sommes (CGI, art. 117 et 1759).`,
@@ -90,7 +96,7 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
       title: `Compte courant d’associé débiteur (${account.code})`,
       message: sentences.join(' '),
       action: { label: 'Voir le grand livre', path: 'reports/grand-livre' },
-      sources: [...presumption.sources, ...(forbidden?.prohibited ? forbidden.sources : [])],
+      sources: [...presumption.sources, ...(forbidden?.applicable && forbidden.forbidden ? forbidden.sources : [])],
     })
   }
   return checks

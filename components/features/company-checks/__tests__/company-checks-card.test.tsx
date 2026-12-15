@@ -21,7 +21,7 @@ afterEach(() => {
   fetchMock.mockReset()
 })
 
-const checks = companyChecks({ bankAccounts: 0, bankLedgerAccountsUsed: 0, commercial: true, president: { name: 'Camille Martin', naturalPerson: true }, currentAccounts: [{ code: '455100', label: 'Camille Martin', debitBalanceCents: 120_000 }], fiscalYear: { year: 2026 } })
+const checks = companyChecks({ asOf: '2026-12-14', bankAccounts: 0, bankLedgerAccountsUsed: 0, commercial: true, president: { name: 'Camille Martin', naturalPerson: true }, currentAccounts: [{ code: '455100', label: 'Camille Martin', debitBalanceCents: 120_000 }], fiscalYear: { year: 2026 } })
 
 function renderAs(role: 'companyAdmin' | 'viewer') {
   return render(

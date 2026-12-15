@@ -9,13 +9,16 @@
  * and its part above the cap of CGI art. 39, 4 (vehicle-depreciation.ts,
  * the same figures as the corporate tax worksheet), the rents of a leased
  * car. A missing affectation or rent is an omission (CGI art. 1729 B: 15 €
- * each, 150 € for a statement not filed). Pure; Kledg never files it.
+ * each, 150 € for a statement not filed). Whether the statement is due and
+ * the fines are vehicleStatementRequired and lateDocumentFine of
+ * @kledg/law, read on the closing day of the exercice. Pure; Kledg never
+ * files it.
  */
 
-import type { LawSource } from '@kledg/law'
+import { lateDocumentFine, vehicleStatementRequired, type LawSource } from '@kledg/law'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { lateDocumentFine, vehicleStatementRequired } from './law-missing'
+import { held } from './rules'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from './vehicle-depreciation'
 import type { VehicleHolding, VehicleRow } from './vehicle-register.service'
 
@@ -121,15 +124,18 @@ export function vehicleAllocationStatement(input: {
     ...(r.holding === 'leased' && r.rentCents === null ? [{ vehicleId: r.vehicleId, vehicle: vehicleName(r), missing: 'rent' as const }] : []),
   ])
   const sum = (key: 'costCents' | 'depreciationCents' | 'nonDeductibleCents' | 'rentCents') => rows.reduce((s, r) => s + (r[key] ?? 0), 0)
-  const law = vehicleStatementRequired({ passengerCars: rows.length })
-  const fine = lateDocumentFine({ omissions: omissions.length })
+  const asOf = fiscalYear.endDate
+  // Every company at the corporate tax is taxed on its real profit (CGI art. 53 A by art. 223, 3); benefits in kind belong to payroll
+  const law = held(vehicleStatementRequired({ asOf, realProfitTaxpayer: true, passengerCars: rows.length > 0, benefitsInKind: false }), 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
+  // The statement of CGI art. 54 bis is an ordinary document of CGI art. 1729 B, 1; no first offence repaired assumed
+  const fine = held(lateDocumentFine({ asOf, document: 'ordinary', notFiled: true, omissions: omissions.length, firstOffenceRepaired: false }), 'l’amende de l’article 1729 B du CGI', asOf)
   return {
     fiscalYear,
-    required: law.required,
+    required: law.statementRequired,
     rows,
     omissions,
     totals: { costCents: sum('costCents'), depreciationCents: sum('depreciationCents'), nonDeductibleCents: sum('nonDeductibleCents'), rentCents: sum('rentCents') },
-    fine: { missingCents: fine.missingFineCents, perOmissionCents: fine.omissionFineCents, omissionsCents: fine.omissionsCents },
+    fine: { missingCents: fine.notFiledCents, perOmissionCents: fine.perOmissionCents, omissionsCents: fine.omissionsCents },
     sources: [...law.sources, CGI_39_4, ...fine.sources],
   }
 }

@@ -131,10 +131,15 @@ et `export_report` (`article_117_answer`) ([mcp.md](mcp.md)).
 ## Règles à reprendre dans `@kledg/law`
 
 `lib/tax-audit/law-missing.ts` garde ce que `@kledg/law` ne fournit pas
-encore : lieu de stockage (LPF L102 C), intégrité à partir de 2027 (L102 B
-bis), documentation des traitements (L13, IV), amende de CGI 1734,
-présomption de distribution (CGI 111 a, 117, 1759), compte bancaire
-(C. com. L123-24).
+encore : la présomption de distribution d'un compte courant d'associé
+débiteur (CGI 111 a). Viennent de `@kledg/law` : lieu de stockage (LPF
+L102 C, `storage-place.ts`), intégrité à partir de 2027 (L102 B bis), FEC
+lors d'une vérification ou d'un examen de comptabilité (L47 A, L47 AA),
+amende FEC (CGI 1729 D), documentation des traitements (L13, IV), amende de
+CGI 1734 (`audit-rules.ts`), délai de l'article 117 et amende de CGI 1759
+(`distribution-inquiry.ts`), compte bancaire (C. com. L123-24) et prêt au
+président (C. com. L227-12, `lib/company-checks/rules.ts`). Le premier jour
+de L102 B bis reste local (`INVOICE_INTEGRITY_FROM`).
 
 ## Tests
 

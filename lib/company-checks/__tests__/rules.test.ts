@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { companyChecks, type CompanyCheckFacts } from '../rules'
 
 const facts = (overrides: Partial<CompanyCheckFacts> = {}): CompanyCheckFacts => ({
+  asOf: '2026-12-14',
   bankAccounts: 1,
   bankLedgerAccountsUsed: 1,
   commercial: true,
@@ -26,7 +27,7 @@ describe('companyChecks', () => {
   it('warns a commercial company that Kledg knows no bank account', () => {
     const [check] = companyChecks(facts({ bankAccounts: 0, bankLedgerAccountsUsed: 0 }))
     expect(check).toMatchObject({ id: 'bank-account', severity: 'warning', action: { path: 'banking/connect' } })
-    expect(check.sources.map((s) => s.label)).toEqual(['C. com., art. L123-24'])
+    expect(check.sources.map((s) => s.label)).toEqual(['Code de commerce, art. L123-24'])
     // A 512 account in the books is a bank account, even without a connection
     expect(companyChecks(facts({ bankAccounts: 0, bankLedgerAccountsUsed: 1 }))).toEqual([])
     expect(companyChecks(facts({ bankAccounts: 0, bankLedgerAccountsUsed: 0, commercial: false }))).toEqual([])
@@ -40,7 +41,7 @@ describe('companyChecks', () => {
     expect(check.message).toContain('C. com., art. L227-12')
     expect(check.message).toContain('30 jours')
     expect(check.message).toContain('100 %')
-    expect(check.sources.map((s) => s.label)).toEqual(['CGI, art. 111', 'CGI, art. 117', 'CGI, art. 1759', 'C. com., art. L227-12', 'C. com., art. L225-43'])
+    expect(check.sources.map((s) => s.label)).toEqual(['CGI, art. 111', 'CGI, art. 117', 'CGI, art. 1759', 'Code de commerce, art. L227-12', 'Code de commerce, art. L225-43'])
   })
 
   it('keeps the presumption alone when the président is a company, and ignores the group accounts (451)', () => {

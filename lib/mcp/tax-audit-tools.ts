@@ -32,7 +32,7 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
       title: 'Contrôle fiscal et conservation',
       description: describeTool({
         summary:
-          'What the company needs for a tax audit or a request of the administration (right of communication, LPF L81 and L85): where the instance stores its invoices (country from KLEDG_DATA_COUNTRY or the S3 region, status france, eu, check or unknown, whether the place is declared with the 2065, LPF L102 C), the integrity check of the invoices (posted invoices whose SHA-256 seal still matches, altered ones, unsealed ones posted before the seal; received e-invoice files checked against their SHA-256; required from 2027-01-01, LPF L102 B bis), the retention schedule of each fiscal year (C. com. L123-22, LPF L102 B), the fiscal years whose documents can be packed, and the fine for refusing the communication (CGI 1734). The ZIP pack (FEC, balance, grand livre, invoices, procedures) is downloaded in Kledg; its parts are export_fec and export_report.',
+          'What the company needs for a tax audit or a request of the administration (right of communication, LPF L81 and L85): where the instance stores its invoices (country from KLEDG_DATA_COUNTRY or the S3 region, status france, eu, check or unknown, whether the place is declared with the 2065, LPF L102 C), the integrity check of the invoices (posted invoices whose SHA-256 seal still matches, altered ones, unsealed ones posted before the seal; received e-invoice files checked against their SHA-256; required from 2027-01-01, LPF L102 B bis), the retention schedule of each fiscal year (C. com. L123-22, LPF L102 B), the fiscal years whose documents can be packed, the fine for refusing the communication (CGI 1734), and `audit`, the rules of an audit of the books today from @kledg/law: FEC handed over at the start of a vérification (LPF L47 A, I), days for the copies of options b and c (L47 A, II), days to send the FEC and months of the answer at an examen de comptabilité (L47 AA), FEC fines (CGI 1729 D), documentation of the processing presented (L13, IV); integrity also gives compliant (null before 2027). The ZIP pack (FEC, balance, grand livre, invoices, procedures) is downloaded in Kledg; its parts are export_fec and export_report.',
         access: 'read',
         permission: TAX_AUDIT_READ,
         amounts: 'euros',
@@ -47,8 +47,11 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
         const args = parseInput(Input, raw)
         await guard.require(args.companyId, TAX_AUDIT_READ)
         const view = await getTaxAudit(args.companyId)
-        const { communicationFineCents, ...rest } = view
-        return json({ ...rest, communicationFine: fromCents(communicationFineCents), reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
+        const { communicationFineCents, audit, ...rest } = view
+        const { fecFine, ...auditRest } = audit
+        // The fine of CGI 1734 is communicationFine below
+        const auditInEuros = { ...auditRest, communicationFineCents: undefined, fecFine: { presentation: fromCents(fecFine.presentationCents), reassessmentRatePercent: fecFine.reassessmentRatePercent, transmission: fromCents(fecFine.transmissionCents) } }
+        return json({ ...rest, audit: auditInEuros, communicationFine: fromCents(communicationFineCents), reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
       }),
   )
 

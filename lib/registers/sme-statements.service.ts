@@ -17,11 +17,11 @@ import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { renderDocumentPdf } from '@/lib/approval/documents/render'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { smeSubscriptionStatement } from './law-missing'
+import { smeSubscriptionConditions } from './law-missing'
 import { addressText, loadRegisterData, type MovementRow } from './register-data'
 import type { SmeStatementQuery } from './schemas'
 import { holdingsAt } from './share-ledger'
-import { answeredConditions, prefilledConditions, smeStatementDocument, smeWarnings, subscriberPayments, type SmeCapitalRecord, type SmeCompany, type SmeOrigin, type SmeStatementView } from './sme-statement'
+import { answeredConditions, prefilledConditions, smeStatementDeliverBy, smeStatementDocument, smeStatementRule, smeWarnings, subscriberPayments, type SmeCapitalRecord, type SmeCompany, type SmeOrigin, type SmeStatementView } from './sme-statement'
 
 const ADDRESS = { street: true, street2: true, postalCode: true, city: true, country: true } as const
 const day = (value: Date) => calendarDayOf(value) as string
@@ -108,11 +108,11 @@ export async function loadSmeStatements(companyId: string, options: { now?: Date
       unpaidCents,
       sharesHeldBefore,
       conditions: prefilledConditions({ origin, sharesHeldBefore, legalType: company.legalType, corporateTax, paidOn }),
-      deliverBy: smeSubscriptionStatement({ paidOn }).deliverBy,
-      deliverByIsLegal: false,
+      ...smeStatementDeliverBy(paidOn),
       warnings: [],
     }
-    return { ...view, warnings: smeWarnings(view) }
+    const unknownLaw = smeStatementRule(paidOn) ? [] : [`Kledg ne connaît pas l’article 46 AI bis de l’annexe III au CGI en vigueur le ${paidOn} : vérifiez le contenu de l’état pour ce versement.`]
+    return { ...view, warnings: [...unknownLaw, ...smeWarnings(view)] }
   })
 
   const president = data.boInput.representatives.filter((r) => r.from <= today && (r.to === null || r.to >= today)).at(-1)
@@ -128,7 +128,7 @@ export async function loadSmeStatements(companyId: string, options: { now?: Date
       president: president?.person.name ?? null,
     },
     statements,
-    sources: smeSubscriptionStatement({ paidOn: today }).sources.map((s) => ({ label: s.label, url: s.url })),
+    sources: [...(smeStatementRule(today)?.sources ?? []), ...smeSubscriptionConditions().sources].map((s) => ({ label: s.label, url: s.url })),
   }
 }
 

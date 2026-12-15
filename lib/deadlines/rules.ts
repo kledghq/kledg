@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -26,13 +26,12 @@ import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThresho
 import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
 import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
 import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
-import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48, vatExistenceDeadline } from '@/lib/vat-returns/law-missing'
-import { excessDistributionBeneficiaries } from '@/lib/tax-audit/law-missing'
-import { smeSubscriptionStatement } from '@/lib/registers/law-missing'
+import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
+import { smeSubscriptionConditions } from '@/lib/registers/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
-import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
+import { isoDaysBetween, toIsoDateUtc, todayUtc } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
 
 /**
@@ -87,6 +86,15 @@ function heldValue<T extends { applicable: boolean }>(law: T, what: string): Ext
   if (!law.applicable) throw new Error(`No version of ${what} held by @kledg/law`)
   return law as Extract<T, { applicable: true }>
 }
+/** The déclaration d'existence of the VAT the summary quotes, for operations starting today (CGI art. 286, I, 1°). */
+const SUMMARY_DAY = new Date().toISOString().slice(0, 10)
+const VAT_EXISTENCE = heldValue(vatExistenceDeadline({ asOf: SUMMARY_DAY, startOfOperations: SUMMARY_DAY }), 'CGI art. 286, I, 1°')
+const VAT_EXISTENCE_DAYS = isoDaysBetween(SUMMARY_DAY, VAT_EXISTENCE.deadline)
+/** The days to name the beneficiaries of an excess distribution, for a request received today (CGI art. 117). */
+const EXCESS_DISTRIBUTION = heldValue(excessDistributionBeneficiaries({ asOf: SUMMARY_DAY, requestReceived: SUMMARY_DAY, answeredOn: SUMMARY_DAY, refused: false, unnamedCents: 0, declaredSpontaneously: false }), 'CGI art. 117')
+const EXCESS_DISTRIBUTION_DAYS = isoDaysBetween(SUMMARY_DAY, EXCESS_DISTRIBUTION.deadline)
+/** The état individuel IR-PME of a subscription today (CGI ann. III art. 46 AI bis). */
+const SME_STATEMENT = heldValue(smeSubscriptionStatement({ asOf: SUMMARY_DAY, listing: 'unlisted', eligibleSubscription: true }), 'CGI ann. III art. 46 AI bis')
 /** CA3 periodicity: the annual VAT threshold of the 2011-2026 version, the turnover thresholds from 2027 (CGI art. 287, 2). */
 const CA3_VAT_THRESHOLD_CENTS = heldValue(ca3Periodicity({ asOf: '2026-01-01', previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 }), 'CGI art. 287 (2026)').annualVatThresholdCents
 const CA3_TURNOVER_THRESHOLDS = heldValue(ca3Periodicity({ asOf: '2027-01-01', previousYearCents: 0, currentYearCents: 0 }), 'CGI art. 287 (2027)').turnoverThresholds
@@ -635,22 +643,22 @@ export const RULES = {
     id: 'tva-existence',
     category: 'tva',
     form: "Déclaration d'existence",
-    summary: `La société redevable de la TVA déclare le début de ses opérations imposables au service des impôts dans les ${countWord(vatExistenceDeadline().days)} jours de leur commencement, avec les renseignements sur son activité, ce qui lui donne son numéro de TVA\u00a0; elle déclare de même la cessation. La déclaration se fait par la formalité de création au guichet unique. Kledg affiche l'échéance à partir du jour de la première opération imposable (à défaut, de la date de création) et ne dépose rien.`,
-    sources: vatExistenceDeadline().sources.map((s) => ({ label: s.label, url: s.url })),
+    summary: `La société redevable de la TVA déclare le début de ses opérations imposables au service des impôts dans les ${countWord(VAT_EXISTENCE_DAYS)} jours de leur commencement, avec les renseignements sur son activité, ce qui lui donne son numéro de TVA\u00a0; elle déclare de même la cessation. La déclaration se fait par la formalité de création au guichet unique. Kledg affiche l'échéance à partir du jour de la première opération imposable (à défaut, de la date de création) et ne dépose rien.`,
+    sources: VAT_EXISTENCE.sources.map((s) => ({ label: s.label, url: s.url })),
   },
   'reponse-117': {
     id: 'reponse-117',
     category: 'is',
     form: 'Réponse à une demande de l’article 117',
-    summary: `Quand l'administration constate des revenus distribués au-delà de ceux que la société a déclarés (sommes mises à la disposition de l'associé, par exemple), elle invite la société à désigner les bénéficiaires de l'excédent dans un délai de ${countWord(excessDistributionBeneficiaries().answerDays)} jours\u00a0; faute de réponse, une amende égale aux sommes en cause est due. Kledg affiche l'échéance de chaque demande enregistrée sur la page Contrôle fiscal tant que la réponse n'est pas envoyée, et prépare un projet de réponse.`,
-    sources: excessDistributionBeneficiaries().sources.map((s) => ({ label: s.label, url: s.url })),
+    summary: `Quand l'administration constate des revenus distribués au-delà de ceux que la société a déclarés (sommes mises à la disposition de l'associé, par exemple), elle invite la société à désigner les bénéficiaires de l'excédent dans un délai de ${countWord(EXCESS_DISTRIBUTION_DAYS)} jours\u00a0; faute de réponse, une amende égale aux sommes en cause est due. Kledg affiche l'échéance de chaque demande enregistrée sur la page Contrôle fiscal tant que la réponse n'est pas envoyée, et prépare un projet de réponse.`,
+    sources: EXCESS_DISTRIBUTION.sources.map((s) => ({ label: s.label, url: s.url })),
   },
   'etat-ir-pme': {
     id: 'etat-ir-pme',
     category: 'juridique',
     form: 'État individuel IR-PME',
     summary: "La société dont une personne physique souscrit en numéraire au capital (constitution ou augmentation) lui remet un état individuel pour qu'elle puisse demander la réduction d'impôt sur le revenu IR-PME\u00a0: souscription, versements et, pour chaque condition, si elle est remplie. Les textes ne fixent pas de date\u00a0; Kledg propose le 15 avril de l'année qui suit le versement, avant la déclaration de revenus du souscripteur, et prépare l'état depuis le registre des mouvements de titres.",
-    sources: smeSubscriptionStatement({ paidOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url })),
+    sources: [...SME_STATEMENT.sources, ...smeSubscriptionConditions().sources].map((s) => ({ label: s.label, url: s.url })),
   },
   'liberation-capital': {
     id: 'liberation-capital',
