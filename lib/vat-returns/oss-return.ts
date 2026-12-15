@@ -32,7 +32,7 @@
  *   bases (allocateCents), as the posting plan splits it.
  */
 
-import { ossCorrectionDeadline, ossReturnDueDate, ossScheme } from '@kledg/law'
+import { nonUnionOssScheme, ossCorrectionDeadline, ossReturnDueDate, ossScheme } from '@kledg/law'
 import { allocateCents } from '@/lib/invoices/amounts'
 
 export interface OssInvoice {
@@ -89,6 +89,14 @@ export interface OssQuarter {
   end: string
   /** Last day to file and pay (`ossReturnDueDate` of @kledg/law): the last day of the month after the quarter. */
   dueDate: string
+  /**
+   * The scheme of the return: the Union one (CGI art. 298 sexdecies G). The
+   * non-Union scheme of CGI art. 298 sexdecies F is for a supplier
+   * established neither by its seat nor by an establishment in the EU
+   * (`nonUnionOssScheme` of @kledg/law): never a company Kledg keeps the
+   * books of, established in France.
+   */
+  scheme: 'union' | 'nonUnion'
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -109,6 +117,8 @@ export function ossQuarterOf(key: string): OssQuarter | null {
   if (!scheme.applicable) return null
   const due = ossReturnDueDate({ asOf: scheme.periodEnd })
   if (!due.applicable) return null
+  // A company established in France (Kledg's) is never eligible to the non-Union scheme
+  const nonUnion = nonUnionOssScheme({ asOf: scheme.periodStart, establishedInEu: true })
   return {
     period: key,
     year,
@@ -117,6 +127,7 @@ export function ossQuarterOf(key: string): OssQuarter | null {
     end: scheme.periodEnd,
     // The VAT is paid by the same day (paymentLastDay)
     dueDate: due.paymentLastDay < due.lastDay ? due.paymentLastDay : due.lastDay,
+    scheme: nonUnion.applicable && nonUnion.eligible ? 'nonUnion' : 'union',
   }
 }
 
