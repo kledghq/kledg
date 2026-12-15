@@ -11,7 +11,7 @@ import { classifyEntries as classifyWith, declaredRates, inferableRates, inferRa
 import { pressVatRate, vatCreditRefundMinimum, vatRefund3519 } from '@kledg/law'
 import { EMPTY_VAT_ADJUSTMENTS, isEmptyAdjustments, parseBaseLines, toComputeAdjustments, typedBaseLineCodes } from '../adjustments'
 import { computeVatReturn, refundMinimumEuros, roundEuros, type VatReturnAdjustments, type VatReturnComputation } from '../compute'
-import { CA12_LINES, CA3_LINES, TYPED_BASE_LINES } from '../forms'
+import { CA12_LINES, CA3_LINES, ca3OperationLines, TYPED_BASE_LINES } from '../forms'
 import { planSettlement, resolveRootCode, sameLines, settlementReference } from '../settlement'
 
 /** The rates of the lines in 2026, from @kledg/law. */
@@ -1137,5 +1137,22 @@ describe('CA12 of a shifted exercice: the last return of the regime is told by t
     expect(last.acomptes).toMatchObject({ regimeEnds: true, nextDue: false, nextJulyEuros: 0 })
     // A calendar year keeps the rule of regime.ts
     expect(computeVatReturn({ form: 'CA12', rates: RATES, movements, creditCarriedCents: 0, periodEnd: '2026-12-31' }).acomptes?.regimeEnds).toBe(true)
+  })
+})
+
+describe('ca3OperationLines (@kledg/law ca3OperationLine, notice 3310-NOT-CA3-SD)', () => {
+  it('places each operation with other member states and abroad on the line the notice names', () => {
+    const line = (operation: Parameters<typeof ca3OperationLines>[0]) => {
+      const r = ca3OperationLines(operation)
+      return [r.base.code, r.deductibleVat?.code ?? null, r.dueVat?.code ?? null]
+    }
+    expect(line('fixedAssetDisposal')).toEqual(['A2', null, null])
+    expect(line('serviceFromNonEstablished')).toEqual(['A3', null, null])
+    expect(line('import')).toEqual(['A4', '24', null])
+    expect(line('intraEuAcquisition')).toEqual(['B2', null, '17'])
+    expect(line('purchaseFromNonEstablished283_1')).toEqual(['B4', null, null])
+    expect(line('serviceToForeignCustomer')).toEqual(['E2', null, null])
+    expect(line('distanceSaleTaxedElsewhere')).toEqual(['E3', null, null])
+    expect(line('intraEuSupply')).toEqual(['F2', null, null])
   })
 })
