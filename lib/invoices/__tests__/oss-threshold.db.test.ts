@@ -103,4 +103,15 @@ describe.skipIf(!available)('threshold on the books (PostgreSQL)', () => {
     // The first sale, examined on its own day, was below
     expect((await invoices.getInvoice(books.companyId, first)).ossThresholdWarning).not.toBeNull()
   })
+
+  it('lists the quarters of the one-stop shop returns from the first sale with another member state\'s VAT, nil quarters included', async () => {
+    const { loadOssDeadlineQuarters } = await import('@/lib/vat-returns/oss-return.service')
+    const quarters = await loadOssDeadlineQuarters(books.companyId, '2025-01-01', '2026-08-10')
+    expect(quarters).toEqual([
+      { quarter: '2026-T1', vatCents: 200_000 },
+      { quarter: '2026-T2', vatCents: 0 },
+      { quarter: '2026-T3', vatCents: 0 },
+    ])
+    expect(await loadOssDeadlineQuarters(books.companyId, '2026-04-01', '2026-05-10')).toEqual([{ quarter: '2026-T2', vatCents: 0 }])
+  })
 })
