@@ -604,6 +604,7 @@ ligne 52, ou l'acompte réduit saisi.
 | --- | --- | --- |
 | `GET /api/companies/[id]/vat-returns?period=` | `reports:read` | La déclaration préparée d'une période (la prochaine due par défaut) |
 | `GET /api/companies/[id]/vat-returns/oss?quarter=` | `reports:read` | La déclaration OSS d'un trimestre (`aaaa-Tn`, le dernier trimestre écoulé par défaut) |
+| `GET /api/companies/[id]/vat-returns/oss/export?quarter=` | `reports:export` | La déclaration OSS d'un trimestre en CSV, à saisir sur le guichet unique d'impots.gouv.fr |
 | `GET /api/companies/[id]/vat-returns/export?period=&format=pdf\|csv` | `reports:export` | Le document de travail |
 | `POST /api/companies/[id]/vat-returns/settlement { period }` | `entries:create` | L'écriture de liquidation en brouillon (201 créée ou remplacée, 200 inchangée ou déjà validée) |
 | `PUT /api/companies/[id]/vat-returns/filing { period, filedOn, amountDueCents, creditCents, refundCents? }` | `entries:create` | Enregistre le dépôt |

@@ -903,6 +903,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/companies/[id]/vat-returns/filing` | entries:create | `record_tax_filing` (B) |
 | `GET /api/companies/[id]/vat-returns` | reports:read | `get_vat_return` (L) |
 | `GET /api/companies/[id]/vat-returns/oss` | reports:read | `get_oss_return` (L) |
+| `GET /api/companies/[id]/vat-returns/oss/export` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/vat-returns/eu-statements` | reports:read | `get_eu_statements` (L) |
 | `POST /api/companies/[id]/vat-returns/settlement` | entries:create | `prepare_vat_settlement` (B) |
 | `PUT /api/companies/[id]/vat-returns/adjustments` | entries:create | `set_vat_return_adjustments` (B) |

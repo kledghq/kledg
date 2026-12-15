@@ -590,7 +590,7 @@ function ossSchemeText(firstDay: string): string {
     : `Ces ventes ne relèvent pas du guichet unique à cette date (${source})\u00a0: vérifiez leur déclaration.`
 }
 
-function OssReturnCard({ companyId }: { companyId: string }) {
+function OssReturnCard({ companyId, canExport }: { companyId: string; canExport: boolean }) {
   const [quarter, setQuarter] = React.useState<string | null>(null)
   const base = `/api/companies/${encodeURIComponent(companyId)}/vat-returns/oss`
   const { data, error } = useJson<OssReturn>(quarter ? `${base}?quarter=${quarter}` : base, 'La déclaration OSS ne s’est pas chargée.')
@@ -616,6 +616,14 @@ function OssReturnCard({ companyId }: { companyId: string }) {
             Trimestre suivant
             <ChevronRight aria-hidden />
           </Button>
+          {canExport ? (
+            <Button asChild size="sm" variant="outline">
+              <a href={`${base}/export?quarter=${data.period}`} download>
+                <Download aria-hidden />
+                CSV à saisir sur le guichet unique
+              </a>
+            </Button>
+          ) : null}
         </div>
         {data.rows.length === 0 ? (
           <p className="text-muted-foreground text-sm">Aucune vente taxée dans un autre État membre sur ce trimestre.</p>
@@ -997,7 +1005,7 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
             <VatInstalmentsCard companyId={companyId} year={Number(view.period.id) + (computation.acomptes.regimeEnds ? 0 : 1)} canWrite={canWrite} onSaved={reload} />
           ) : null}
 
-          <OssReturnCard companyId={companyId} />
+          <OssReturnCard companyId={companyId} canExport={canExport} />
 
           <EuStatementsCard companyId={companyId} />
 
