@@ -14,6 +14,7 @@ import type { CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.se
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import { corporateTaxRates, held } from '@/lib/corporate-tax/rules'
 import { formatAmount } from '../utils'
+import { formHeading } from '@/lib/forms/millesime'
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -113,6 +114,7 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
 
         {view.balance?.form ? (
           <View>
+            <Text style={styles.item}>{formHeading('2572-SD', view.balance.form, 'Lignes du relevé')}</Text>
             {view.balance.form.lines
               .filter((line) => line.euros !== 0)
               .map((line) => (
@@ -144,6 +146,7 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
               <View key={claim.id} wrap={false}>
                 <Row label={`${claim.label}, exercice clos le ${frDay(claim.closing)}`} value={money(claim.claimCents)} />
                 <Text style={styles.item}>{claim.note}</Text>
+                {claim.form ? <Text style={styles.item}>{formHeading('2573-SD', claim.form)}&nbsp;: remboursement demandé {String(claim.form.refund)} €.</Text> : null}
               </View>
             ))}
           </View>

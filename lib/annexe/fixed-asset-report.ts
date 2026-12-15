@@ -17,6 +17,7 @@
  *   2054 lines, depreciation of the year and accumulated against the 2055.
  */
 
+import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms/millesime'
 import { formatCentsFr } from '@/lib/utils/money'
 import { computeDisposal, isParticipationAccount, DISPOSAL_KIND_LABELS, type DisposalKind, type ProfitTaxationKind } from '@/lib/fixed-assets/disposal'
 import {
@@ -277,13 +278,9 @@ function isLongTermColumn(asOf: string): '0' | '19' {
  */
 function gainsMillesime(asOf: string): { millesime: number; notice: string | null } {
   const wanted = liasseMillesimeOf(asOf)
-  const held = (m: number) => form2059AGains({ millesime: m, disposals: [] }).available
-  for (let gap = 0; gap <= 10; gap++) {
-    for (const m of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
-      if (held(m)) return { millesime: m, notice: m === wanted ? null : `Kledg ne tient pas encore les formulaires 2059-A-SD et 2033-C-SD du millésime ${wanted} : les totaux des cessions suivent ceux du millésime ${m}.` }
-    }
-  }
-  throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${wanted}).`)
+  const choice = nearestHeldMillesime(wanted, (m) => form2059AGains({ millesime: m, disposals: [] }).available)
+  if (!choice) throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${wanted}).`)
+  return { millesime: choice.millesime, notice: isOtherMillesime(choice) ? `${formHeading('2059-A-SD et 2033-C-SD', choice, 'Formulaires')}\u00a0: les totaux des cessions suivent ceux du millésime ${choice.millesime}.` : null }
 }
 
 /** Rows and totals of the disposals of the year (2033-C-SD cadre III, 2059-A-SD). */

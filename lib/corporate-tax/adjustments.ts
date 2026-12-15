@@ -89,6 +89,7 @@ import { liasseLinesOf } from './liasse-lines'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 import { listedAccount, listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import { liasseMillesimeOf, parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
+import { readNearestMillesime } from '@/lib/forms/millesime'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -474,7 +475,9 @@ export interface ManualResult {
  * does not place them.
  */
 export interface Form2069RciPatronage {
+  /** The millésime of the return (`requestedMillesime`, liasseMillesimeOf), else the nearest one @kledg/law holds (lib/forms/millesime.ts). */
   millesime: number
+  requestedMillesime: number
   line: { line: string; amount: number; frame: 1 | 2; category: string } | null
   total: number
   annexRequired: boolean
@@ -482,11 +485,13 @@ export interface Form2069RciPatronage {
 }
 
 function form2069RciPatronage(closing: string, giftsCents: number, turnoverCents: number): Form2069RciPatronage | null {
-  const law = form2069RciLines({ millesime: liasseMillesimeOf(closing), closingDate: closing, donationsCents: giftsCents, turnoverCents })
-  if (!law.available) return null
+  // The form of the return's millésime, else the nearest one held: the 2069-RCI-SD of a year comes out in its spring
+  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) => form2069RciLines({ millesime, closingDate: closing, donationsCents: giftsCents, turnoverCents }))
+  if (!law) return null
   const line = law.lines.find((l) => l.line === 'Mecenat') ?? null
   return {
     millesime: law.millesime,
+    requestedMillesime: law.requestedMillesime,
     line: line ? { line: line.line, amount: line.amount, frame: line.frame, category: line.category } : null,
     total: law.total,
     annexRequired: law.annexRequired,

@@ -21,6 +21,7 @@
  *   record).
  */
 
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { form2059FCapital, isSubsidiary } from '@kledg/law'
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 
@@ -40,11 +41,7 @@ function capitalForm(millesime: number, holdings: { kind: 'PHYSICAL' | 'LEGAL'; 
     naturalShares: holdings.filter((h) => h.kind === 'PHYSICAL').reduce((t, h) => t + h.shares, 0),
     holdingsHundredths: holdings.map((h) => h.hundredths),
   })
-  for (const m of [millesime, ...Array.from({ length: 10 }, (_, i) => millesime - 1 - i), ...Array.from({ length: 10 }, (_, i) => millesime + 1 + i)]) {
-    const form = form2059FCapital(input(m))
-    if (form.available) return form
-  }
-  return null
+  return readNearestMillesime(millesime, (m) => form2059FCapital(input(m)))
 }
 
 const SHARE_WORDS: Record<string, { singular: string; plural: string }> = {

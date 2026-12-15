@@ -25,6 +25,7 @@
  * left out, so a mistaken acquisition reversed is not shown as a disposal.
  */
 
+import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms/millesime'
 import { fixedAssetFormBoxes, form2033CDepreciation, form2033CFixedAssets, form2054FixedAssets, form2055Depreciation, type FixedAssetForm, type PartsOfBoxes, type T2054_COMPONENTS } from '@kledg/law'
 import { wholeEuros } from '@/lib/liasse/cells'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
@@ -297,12 +298,9 @@ const held2033C = (millesime: number) => form2033CFixedAssets({ millesime, openi
  */
 function formMillesime(asOf: string, held: (millesime: number) => boolean): { millesime: number; notice: string | null } {
   const wanted = liasseMillesimeOf(asOf)
-  for (let gap = 0; gap <= 10; gap++) {
-    for (const m of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
-      if (held(m)) return { millesime: m, notice: m === wanted ? null : `Kledg ne tient pas encore les formulaires 2054-SD et 2033-C-SD du millésime ${wanted}\u00a0: les totaux des immobilisations suivent ceux du millésime ${m}.` }
-    }
-  }
-  return { millesime: wanted, notice: null }
+  const choice = nearestHeldMillesime(wanted, held)
+  if (!choice) return { millesime: wanted, notice: null }
+  return { millesime: choice.millesime, notice: isOtherMillesime(choice) ? `${formHeading('2054-SD et 2033-C-SD', choice, 'Formulaires')}\u00a0: les totaux des immobilisations suivent ceux du millésime ${choice.millesime}.` : null }
 }
 
 /** Why the totals of 2054-SD and 2033-C-SD follow another millésime than the closing's; null when they follow its own. */

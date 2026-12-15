@@ -16,6 +16,7 @@ import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { taxResultOf } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
+import { millesimeWarning } from '@/lib/forms/millesime'
 import { CGI_ANN2_36, generalExpensesAccounts, type CategoryAccounts } from './law-missing'
 import { generalExpensesStatement, type GeneralExpensesFacts, type GeneralExpensesInputs, type GeneralExpensesStatement, type PaidPerson } from './rules'
 import { parseInputs } from './schemas'
@@ -164,6 +165,9 @@ export async function loadGeneralExpenses(companyId: string, fiscalYearId: strin
     warnings.push('Aucun bulletin de paie dans Kledg pour cet exercice : les rémunérations du compte 641 ne peuvent pas être réparties par personne. Préparez la paie dans Kledg pour que le relevé nomme les personnes et leurs rémunérations.')
   if (vehicles > 0 && current.inputs.vehiclesAndPropertyCents === null)
     warnings.push(`${vehicles === 1 ? 'Un véhicule est inscrit' : `${vehicles} véhicules sont inscrits`} au registre des véhicules pour cet exercice : si les personnes les mieux rémunérées en disposent en dehors des locaux, saisissez leurs dépenses (cadre III).`)
+  // The 2067-SD of another millésime than the closing's: said on the page, the PDF and the MCP output
+  const formWarning = current.form ? millesimeWarning('2067-SD', current.form) : null
+  if (formWarning) warnings.push(formWarning)
   if (current.categories.some((c) => c.category === 'travel' && c.upperBound))
     warnings.push('Plus de personnes sont payées que les personnes les mieux rémunérées : Kledg compte tous les frais de voyage des comptes. Saisissez la part des personnes les mieux rémunérées.')
 

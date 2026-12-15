@@ -15,6 +15,7 @@ import { carryBackClaimRefund, carryBackClaimUse, form2039, longTermGainRate, ty
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { releve2571Rates } from './acomptes'
 import { applyRate, carryBackCap, corporateTaxRates, held, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
+import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
@@ -96,12 +97,11 @@ export interface CarryBackForm {
   useFrom: string
   /** End of the five years after the year of the closing: the créance not used by then is refunded (`carryBackClaimRefund`, same paragraph). */
   refundAfter: string
-  /** A notice (French): @kledg/law does not hold the millésime of the form (no lines). */
+  /** The millésime of the form filled: the year after the closing, else the nearest one @kledg/law holds (lib/forms/millesime.ts); null when none is held. */
+  millesime: MillesimeChoice | null
+  /** A notice (French): @kledg/law holds no millésime of the form (no lines). */
   notice: string | null
 }
-
-/** Last millésime of form 2039-SD @kledg/law holds. */
-const LATEST_2039_MILLESIME = 2027
 
 /**
  * The figures of form 2039-SD (report en arrière de déficit), from
@@ -139,13 +139,13 @@ export function carryBackForm2039(carryBack: CorporateTaxComputation['carryBack'
       deficitCents: carryBack.deficitCents,
       optionCents: carryBack.requestedCents,
     })
+  // The form of the year after the closing, else the nearest one held (said in `millesime`)
   const year = Number(closing.slice(0, 4)) + 1
-  let form = input(year)
-  if (!form.available && year > LATEST_2039_MILLESIME) form = input(LATEST_2039_MILLESIME)
+  const form = readNearestMillesime(year, input)
   const claim = held(carryBackClaimRefund({ asOf: closing, claimCents: carryBack.receivableCents, usedCents: 0, requestOn: closing }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const use = held(carryBackClaimUse({ asOf: closing, availableCents: carryBack.receivableCents, exerciceClosing: closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const dates = { useFrom: use.firstClosing, refundAfter: claim.term }
-  if (!form.available) return { lines: [], ...dates, notice: new LawNotHeldError(`le formulaire 2039-SD du millésime ${year}`, closing).message }
+  if (!form) return { lines: [], ...dates, millesime: null, notice: new LawNotHeldError(`le formulaire 2039-SD du millésime ${year}`, closing).message }
   const lines: CarryBackFormLine[] = [
     { id: 'deficit', label: 'Déficit de l’exercice (ligne 16)', euros: form.line16 },
     { id: 'previous-profit', label: 'Bénéfice déclaré de l’exercice précédent (ligne 2)', euros: Math.round(carryBack.previousProfitCents / 100) },
@@ -161,5 +161,5 @@ export function carryBackForm2039(carryBack: CorporateTaxComputation['carryBack'
     { id: 'carried-forward', label: 'Déficit restant reportable en avant (ligne 18)', euros: form.line18 },
     { id: 'receivable', label: 'Créance née du report en arrière (ligne 19)', euros: form.line19 },
   ]
-  return { lines, ...dates, notice: null }
+  return { lines, ...dates, millesime: { millesime: form.millesime, requestedMillesime: form.requestedMillesime }, notice: null }
 }

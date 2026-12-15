@@ -22,6 +22,7 @@ import { CfeDeclarationPDF } from '@/lib/pdf/templates/cfe-declaration-pdf'
 import { OCCUPANCY_LABELS } from '@/lib/premises/law-missing'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent } from './establishments'
 import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
@@ -59,7 +60,8 @@ export interface CfeDeclarationWorksheet {
     band: number | null
     baseFloorCents: number | null
     baseCeilingCents: number | null
-    millesime: number | null
+    /** The millésime of the 1447 read: the year of the filing, else the nearest one @kledg/law holds (lib/forms/millesime.ts); null when none is read. */
+    millesime: MillesimeChoice | null
   }
   fields: string[]
   missing: string[]
@@ -68,13 +70,9 @@ export interface CfeDeclarationWorksheet {
 
 const day = (value: Date) => calendarDayOf(value) as string
 
-/** The latest millésime of the 1447 @kledg/law holds for a filing in `year`, with the receipts and the exemption it prints. */
+/** The 1447 of a filing in `year`, else of the nearest millésime @kledg/law holds, with the receipts and the exemption it prints. */
 function form1447(year: number, form: 'C' | 'M', receiptsCents: number) {
-  for (let millesime = year; millesime >= year - 3; millesime--) {
-    const law = cfeDeclaration1447({ millesime, form, receiptsCents: Math.max(receiptsCents, 0), months: 12 })
-    if (law.available) return law
-  }
-  return null
+  return readNearestMillesime(year, (millesime) => cfeDeclaration1447({ millesime, form, receiptsCents: Math.max(receiptsCents, 0), months: 12 }))
 }
 
 export async function loadCfeDeclaration(companyId: string, query: CfeDeclarationQuery, options: { now?: Date } = {}): Promise<CfeDeclarationWorksheet> {
@@ -150,16 +148,16 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
     turnover: {
       referenceYear: minimum.referenceYear,
       turnoverCents: minimum.turnoverCents,
-      twelveMonthsEuros: law?.available ? law.receiptsOverTwelveMonths : null,
-      exemptFromMinimum: law?.available ? law.exemptFromMinimumContribution : minimum.exempt,
+      twelveMonthsEuros: law ? law.receiptsOverTwelveMonths : null,
+      exemptFromMinimum: law ? law.exemptFromMinimumContribution : minimum.exempt,
       band: minimum.band,
       baseFloorCents: minimum.baseFloorCents,
       baseCeilingCents: minimum.baseCeilingCents,
-      millesime: law?.available ? law.millesime : null,
+      millesime: law ? { millesime: law.millesime, requestedMillesime: law.requestedMillesime } : null,
     },
     fields: cfeDeclarationFields(form),
     missing,
-    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law?.available ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
+    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
   }
 }
 

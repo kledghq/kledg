@@ -6,6 +6,7 @@
  * (named import).
  */
 
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { form2033ABalanceSheet, form2051Liabilities } from '@kledg/law'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 
@@ -23,9 +24,8 @@ function heldResultBoxes(millesime: number): string[] | null {
  */
 export function resultFormCodes(day: string): string[] {
   const wanted = liasseMillesimeOf(day)
-  for (let gap = 0; gap <= 10; gap++) {
-    const found = heldResultBoxes(wanted + gap) ?? (gap > 0 ? heldResultBoxes(wanted - gap) : null)
-    if (found) return found
-  }
-  throw new Error(`No 2051-SD nor 2033-A-SD table held near the millésime ${wanted}`)
+  const choice = nearestHeldMillesime(wanted, (millesime) => heldResultBoxes(millesime) !== null)
+  const found = choice ? heldResultBoxes(choice.millesime) : null
+  if (!found) throw new Error(`No 2051-SD nor 2033-A-SD table held near the millésime ${wanted}`)
+  return found
 }

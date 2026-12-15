@@ -74,6 +74,7 @@ import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDe
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
 import { carriedBackOf, durationOf, LawNotHeldError, type FiscalYearDuration } from './rules'
+import { millesimeWarning } from '@/lib/forms/millesime'
 import type { CorporateTaxSource } from './sources'
 
 export const CorporateTaxQuerySchema = z.object({
@@ -890,6 +891,41 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     // LAW-MISSING: a parameter function giving the share natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %); reducedRateCapitalConditions answers only for a given share
     if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
   }
+  const form2572 = balance2572({
+    filingYear: Number((solde?.legalDate ?? addMonthsEom(fy.endDate, 4)).slice(0, 4)),
+    closingDate: fy.endDate,
+    normalRateBaseCents: computation.normalRate.baseCents,
+    reducedRateBaseCents: computation.reducedRate.baseCents,
+    carriedCreditsCents: manual.credits.filter((credit) => credit.nonRefundable).map((credit) => credit.amountCents),
+    refundableCreditsCents: manual.credits.filter((credit) => !credit.nonRefundable).map((credit) => credit.amountCents),
+    acomptesPaidCents: paidCents,
+    socialContributionBaseCents: computation.socialContribution.baseCents,
+    rentalIncomeCents: manual.rentalIncomeCents ?? undefined,
+  })
+  // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
+  if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)
+  const balanceCents = (form2572.toPayEuros - form2572.excessEuros) * 100
+  // The claims of the 2573-SD: the excess of the acomptes (CGI art. 1668, 2), the carry-back claim (art. 220 quinquies)
+  const filedOn = filing?.filedOn ?? [solde?.legalDate ?? addMonthsEom(fy.endDate, 4), liasse?.legalDate ?? liasseLegalDate(fy.endDate)].sort()[1]
+  const claims = refundClaims({
+    closing: fy.endDate,
+    taxDueCents: form2572.taxAfterCreditsEuros * 100,
+    instalmentsPaidCents: paidCents,
+    filedOn,
+    carryBackClaimCents: computation.carryBack?.receivableCents ?? 0,
+    asOf: today,
+  })
+
+  // The forms filled on another millésime than their year's (lib/forms/millesime.ts): one check lists them on the page, the PDF, the CSV and the MCP output
+  const carryBackForm = carryBackForm2039(computation.carryBack, fy.endDate)
+  const otherMillesimes = [
+    millesimeWarning(regime === 'simplified' ? '2033-B-SD' : '2058-A-SD', computation.tableMillesime),
+    millesimeWarning('2572-SD', form2572),
+    ...claims.map((claim) => (claim.form ? millesimeWarning('2573-SD', claim.form) : null)),
+    manual.patronage?.form ? millesimeWarning('2069-RCI-SD', manual.patronage.form) : null,
+    ...schedule.items.map((item) => (item.releve ? millesimeWarning('2571-SD', item.releve) : null)),
+    carryBackForm?.millesime ? millesimeWarning('2039-SD', carryBackForm.millesime) : null,
+  ].filter((w, i, all): w is string => w !== null && all.indexOf(w) === i)
   const checks = corporateTaxChecks({
     closingDate: fy.endDate,
     drafts: { count: draftCount, numbers: drafts.map((x) => x.entryNumber) },
@@ -929,30 +965,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     article39Waivers: manual.article39Waivers,
     acompteCreditsLeftCents: schedule.creditsLeftCents,
     largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
-  })
-  const form2572 = balance2572({
-    filingYear: Number((solde?.legalDate ?? addMonthsEom(fy.endDate, 4)).slice(0, 4)),
-    closingDate: fy.endDate,
-    normalRateBaseCents: computation.normalRate.baseCents,
-    reducedRateBaseCents: computation.reducedRate.baseCents,
-    carriedCreditsCents: manual.credits.filter((credit) => credit.nonRefundable).map((credit) => credit.amountCents),
-    refundableCreditsCents: manual.credits.filter((credit) => !credit.nonRefundable).map((credit) => credit.amountCents),
-    acomptesPaidCents: paidCents,
-    socialContributionBaseCents: computation.socialContribution.baseCents,
-    rentalIncomeCents: manual.rentalIncomeCents ?? undefined,
-  })
-  // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
-  if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)
-  const balanceCents = (form2572.toPayEuros - form2572.excessEuros) * 100
-  // The claims of the 2573-SD: the excess of the acomptes (CGI art. 1668, 2), the carry-back claim (art. 220 quinquies)
-  const filedOn = filing?.filedOn ?? [solde?.legalDate ?? addMonthsEom(fy.endDate, 4), liasse?.legalDate ?? liasseLegalDate(fy.endDate)].sort()[1]
-  const claims = refundClaims({
-    closing: fy.endDate,
-    taxDueCents: form2572.taxAfterCreditsEuros * 100,
-    instalmentsPaidCents: paidCents,
-    filedOn,
-    carryBackClaimCents: computation.carryBack?.receivableCents ?? 0,
-    asOf: today,
+    otherMillesimes,
   })
 
   const view: CorporateTaxView = {
@@ -974,7 +987,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     participation: manual.participation,
     patronage: manual.patronage,
     parentSubsidiary: parent.qualifying,
-    carryBackForm: carryBackForm2039(computation.carryBack, fy.endDate),
+    carryBackForm,
     article39Waivers: manual.article39Waivers,
     vehicles: { count: registered.length, depreciation: vehicleDepreciation },
     partnerInterest: interest,

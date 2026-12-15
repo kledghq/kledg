@@ -5,6 +5,7 @@
  * gives null, and the copy says so.
  */
 
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
 import {
   corporateTaxInstalmentRates,
@@ -202,13 +203,8 @@ export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: num
 export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: string): { form: string; box: string } | null {
   const previousClosing = new Date(Date.parse(`${startDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10)
   const wanted = previousClosing.slice(5, 10) === '12-31' ? Number(previousClosing.slice(0, 4)) + 1 : Number(previousClosing.slice(0, 4))
-  for (let gap = 0; gap <= 10; gap++) {
-    for (const millesime of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
-      const law = deficitTableBoxes({ millesime, regime })
-      if (law.available) return { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: law.total }
-    }
-  }
-  return null
+  const law = readNearestMillesime(wanted, (millesime) => deficitTableBoxes({ millesime, regime }))
+  return law ? { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: law.total } : null
 }
 
 /**

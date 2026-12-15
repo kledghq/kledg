@@ -37,6 +37,7 @@
 
 import { form2067Lines, generalExpensesStatement as generalExpensesLaw, type Form2067, type LawSource } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { CGI_ANN4_4K, generalExpensesFrames, type GeneralExpensesCategory } from './law-missing'
 
 /** The thresholds of CGI ann. IV art. 4 J in force at the closing, as @kledg/law gives them (generalExpensesStatement). */
@@ -137,7 +138,9 @@ export interface Form2067PersonLine {
 
 /** The 2067-SD of the millésime, from @kledg/law `form2067Lines` (whole euros). */
 export interface Form2067View {
+  /** The millésime filled: the one of the closing (`requestedMillesime`), else the nearest @kledg/law holds (lib/forms/millesime.ts). */
   millesime: number
+  requestedMillesime: number
   lines: Form2067PersonLine[]
   totals: Form2067['totals']
   gifts: number
@@ -260,8 +263,9 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
 function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCents: number): { view: Form2067View; order: number[] } | null {
   if (facts.millesime === undefined) return null
   const paid = facts.persons.filter((p) => p.directPayCents + p.benefitsInKindCents > 0)
-  const law = form2067Lines({
-    millesime: facts.millesime,
+  // The form of the closing's millésime, else the nearest one held: the 2067-SD of a year comes out in its spring
+  const law = readNearestMillesime(facts.millesime, (millesime) => form2067Lines({
+    millesime,
     closingDate: facts.closing,
     employees: Math.max(0, Math.trunc(facts.employees)),
     persons: paid.map((p) => ({ payCents: p.directPayCents, benefitsInKindCents: p.benefitsInKindCents })),
@@ -272,8 +276,8 @@ function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCe
     ...(facts.previous ? { previousExpensesCents: facts.previous.expensesCents, previousProfitCents: facts.previous.profitCents } : {}),
     ...(facts.months ? { months: facts.months } : {}),
     ...(facts.previous?.months ? { previousMonths: facts.previous.months } : {}),
-  })
-  if (!law.available) return null
+  }))
+  if (!law) return null
   // The persons the form keeps, highest column 5 first (then by name)
   const kept = [...law.lines].sort((a, b) => b.column5 - a.column5 || paid[a.person].name.localeCompare(paid[b.person].name, 'fr'))
   const lines = kept.map((l) => {
@@ -282,6 +286,7 @@ function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCe
   })
   const view: Form2067View = {
     millesime: law.millesime,
+    requestedMillesime: law.requestedMillesime,
     lines,
     totals: law.totals,
     gifts: law.gifts,

@@ -14,6 +14,7 @@ import type { ExerciceStatement, GeneralExpensesView } from '@/lib/general-expen
 import type { CategoryLine } from '@/lib/general-expenses/rules'
 import { ORIGIN_TEXT, STATUS_TEXT } from '@/lib/general-expenses/labels'
 import { formatAmount } from '../utils'
+import { formHeading } from '@/lib/forms/millesime'
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -139,7 +140,7 @@ export function GeneralExpensesPDF({ view, company, generatedOn }: { view: Gener
 
         {current.form ? (
           <>
-            <Text style={styles.section}>Formulaire 2067-SD (millésime {current.form.millesime}), en euros</Text>
+            <Text style={styles.section}>{formHeading('2067-SD', current.form)}, en euros</Text>
             <View style={styles.headRow}>
               <Text style={styles.label}>Personne</Text>
               <Text style={styles.amount}>Directes (1)</Text>

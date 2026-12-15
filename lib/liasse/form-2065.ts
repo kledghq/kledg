@@ -16,6 +16,7 @@
 import { corporateTaxRates, dividendAbatementRate, form2065BisDistributions, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
+import { millesimeWarning, readNearestMillesime } from '@/lib/forms/millesime'
 import { formatBp } from '@/lib/utils/law-format'
 import { formatCentsFr } from '@/lib/utils/money'
 import { addressLine, type CompanyIdentity } from './capital'
@@ -61,9 +62,6 @@ const frDay = (iso: string) => iso.split('-').reverse().join('/')
 const sections = (list: Array<[string, string, LiasseCell[]]>): LiasseSection[] =>
   list.map(([id, title, cells]) => ({ id, title, columns: null, rows: cells.map((c, i) => field(`${id}-${i}`, c)) }))
 
-/** Latest millésime of the 2065 bis-SD whose cadre G @kledg/law holds. */
-const LATEST_2065_BIS = 2026
-
 const CES_LABEL = "Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d'affaires, taux"
 
 /**
@@ -78,7 +76,8 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
     return manual(null, CES_LABEL, "Due par les plus grandes entreprises selon le chiffre d'affaires de l'exercice et du précédent (notice 2065-SD) : Kledg ne connaît pas le chiffre d'affaires ou l'impôt de l'exercice précédent (déclaration non enregistrée sur la page Impôt sur les sociétés).")
   }
   const form = form2065ExceptionalContribution({ millesime: liasseMillesimeOf(closing), turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents })
-  if (!form.available) return manual(null, CES_LABEL, "Kledg ne tient pas ce cadre du formulaire de l'année (notice 2065-SD).")
+  // No fallback to another millésime: the contribution is temporary, its rates and the exercices it covers are those of the loi de finances of each year
+  if (!form.available) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${form.millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
   if (!form.liable) return cell(null, CES_LABEL, text('Non due'), 'worksheet', { note: "Chiffre d'affaires de l'exercice et du précédent sous le seuil de la contribution (notice 2065-SD)." })
   return cell(null, CES_LABEL, amount(form.contribution * 100, closing), 'worksheet', {
     note: `Base de ${form.base.toLocaleString('fr-FR')} €, moyenne de l'impôt sur les sociétés des deux exercices, au taux de ${formatBp(Math.round(form.ratePercent * 100))} (notice 2065-SD).`,
@@ -119,13 +118,12 @@ function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
   const closing = input.fiscalYear.endDate
   const paid = input.distributions ?? null
   // LAW-MISSING: the labels of lines a to h of cadre G of the 2065 bis-SD (form2065BisDistributions gives their total only). Provisional: the dividends paid go on line a, "montant global brut des distributions".
-  // The millésime of the closing, else the latest @kledg/law holds (2026) until the form of the year is published
-  const bis = (millesime: number) => form2065BisDistributions({ millesime, boxes: { a: paid?.grossCents ?? 0 } })
-  const wanted = paid ? bis(liasseMillesimeOf(closing)) : null
-  const law = wanted && !wanted.available && liasseMillesimeOf(closing) > LATEST_2065_BIS ? bis(LATEST_2065_BIS) : wanted
+  // The millésime of the closing, else the nearest one @kledg/law holds until the form of the year is published (said in the note)
+  const law = paid ? readNearestMillesime(liasseMillesimeOf(closing), (millesime) => form2065BisDistributions({ millesime, boxes: { a: paid.grossCents } })) : null
+  const other = law ? millesimeWarning('2065 bis-SD', law) : null
   const gross =
-    paid && law?.available
-      ? cell(null, 'Montant global brut des distributions', amount(law.total * 100, closing), 'record', { note: 'Dividendes mis en paiement au cours de l’exercice, enregistrés dans Kledg (page Dividendes).' })
+    paid && law
+      ? cell(null, 'Montant global brut des distributions', amount(law.total * 100, closing), 'record', { note: `Dividendes mis en paiement au cours de l’exercice, enregistrés dans Kledg (page Dividendes).${other ? ` ${other}` : ''}` })
       : manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561).")
   const split = paid
     ? cell(null, `Revenus distribués éligibles à l'abattement ${abatement}`, amount(paid.eligibleCents, closing), 'record', {
