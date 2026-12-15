@@ -88,6 +88,8 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     vatExistence: overrides.vatExistence,
     distributionInquiries: overrides.distributionInquiries,
     smeStatements: overrides.smeStatements,
+    euStatements: overrides.euStatements,
+    foreignVatByYear: overrides.foreignVatByYear,
   })
 }
 
@@ -1188,5 +1190,34 @@ describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CG
     expect(RULES.cvae.summary).toContain(`déposée le ${word(2)} jour ouvré qui suit le 1er mai`)
     expect(RULES['cvae-solde'].summary).toContain(`1329-DEF au plus tard le ${word(2)} jour ouvré`)
     expect(RULES['cfe-1447m'].summary).toContain(`1447-M-SD est déposée au plus tard le ${word(2)} jour ouvré`)
+  })
+})
+
+describe('trade with other member states', () => {
+  it('lists the états récapitulatifs of a month on the day @kledg/law gives (tenth working day of the next month)', () => {
+    const deadlines = run({
+      euStatements: [
+        { statement: 'goods', month: '2026-03', dueDate: '2026-04-13', customers: 2 },
+        { statement: 'services', month: '2026-03', dueDate: '2026-04-13', customers: 1 },
+      ],
+    })
+    expect(byId(deadlines, 'tva-etat-biens:2026-03')).toMatchObject({ date: '2026-04-13', legalDate: '2026-04-13', category: 'tva', form: 'État récapitulatif TVA', label: 'État récapitulatif des livraisons intracommunautaires de mars 2026 (2 clients)' })
+    expect(byId(deadlines, 'tva-des:2026-03')).toMatchObject({ date: '2026-04-13', form: 'DES', label: 'Déclaration européenne de services de mars 2026 (1 client)' })
+    expect(RULES['tva-etat-biens'].sources.map((s) => s.label)).toEqual(['CGI, art. 289 B', 'CGI, annexe III, art. 96 K'])
+    expect(RULES['tva-des'].sources.map((s) => s.label)).toEqual(['CGI, art. 289 B', 'CGI, annexe III, art. 96 N'])
+    expect(ofRule(run(), 'tva-etat-biens')).toHaveLength(0)
+  })
+
+  it('claims the VAT paid in other member states by 30 September of the next year (CGI art. 289 D), with the minimum of a yearly claim', () => {
+    const deadlines = run({ from: '2027-01-01', to: '2027-12-31', foreignVatByYear: [{ year: 2026, vatCents: 300_000_000_000 }, { year: 2025, vatCents: 4_000 }] })
+    expect(byId(deadlines, 'tva-remboursement-ue:2026')).toMatchObject({ legalDate: '2027-09-30', category: 'tva' })
+    expect(byId(deadlines, 'tva-remboursement-ue:2026')?.condition).toBeUndefined()
+    expect(byId(deadlines, 'tva-remboursement-ue:2026')?.note).toContain('3 000 000 000,00 €')
+    // 2025: due on 30 September 2026, outside the range
+    expect(byId(deadlines, 'tva-remboursement-ue:2025')).toBeUndefined()
+    const under = byId(run({ foreignVatByYear: [{ year: 2025, vatCents: 4_000 }] }), 'tva-remboursement-ue:2025')
+    expect(under).toMatchObject({ legalDate: '2026-09-30' })
+    expect(under?.condition).toContain('50,00')
+    expect(RULES['tva-remboursement-ue'].summary).toContain('au plus tard le 30 septembre de l')
   })
 })

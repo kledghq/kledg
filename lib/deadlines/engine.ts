@@ -64,6 +64,7 @@ import {
   changeFilingDeadline,
   dsnDeadline,
   paymentDeadline,
+  euVatRefundClaim,
   type LawSource,
 } from '@kledg/law'
 
@@ -396,6 +397,15 @@ export interface DeadlineInput {
   distributionInquiries?: Array<{ id: string; receivedOn: string; reference: string | null }>
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
+  /**
+   * États récapitulatifs of the months whose sales invoices hold intra-EU
+   * supplies of goods or services taxed at the customer's in another member
+   * state (lib/vat-returns/eu-statements.ts, `euRecapitulativeStatement` of
+   * @kledg/law: the due date is its tenth working day of the next month).
+   */
+  euStatements?: Array<{ statement: 'goods' | 'services'; month: string; dueDate: string; customers: number }>
+  /** VAT of another member state on the purchase invoices, by calendar year (lib/vat-returns/eu-statements.service.ts): claimed back through the French portal (CGI art. 289 D). */
+  foreignVatByYear?: Array<{ year: number; vatCents: number }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -1991,6 +2001,37 @@ function smeStatementDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ trade with other member states
+
+/** One deadline per kind and month of état récapitulatif (CGI art. 289 B), on the day @kledg/law gives (already a working day). */
+function euStatementDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.euStatements ?? []).map((s) => {
+    const month = new Date(`${s.month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    const customers = `${s.customers} client${s.customers > 1 ? 's' : ''}`
+    return s.statement === 'goods'
+      ? { key: s.month, ruleId: 'tva-etat-biens' as const, legalDate: s.dueDate, date: s.dueDate, label: `État récapitulatif des livraisons intracommunautaires de ${month} (${customers})`, note: 'Liste par client sur la page Déclarations de TVA. Dépôt sur le service en ligne de la douane ; Kledg ne dépose rien.' }
+      : { key: s.month, ruleId: 'tva-des' as const, legalDate: s.dueDate, date: s.dueDate, label: `Déclaration européenne de services de ${month} (${customers})`, note: 'Liste par client sur la page Déclarations de TVA. Dépôt sur le service en ligne de la douane ; Kledg ne dépose rien.' }
+  })
+}
+
+/** One deadline per calendar year whose purchases bear the VAT of another member state: the refund claim of `euVatRefundClaim` (CGI art. 289 D; CGI ann. II art. 242-0 R and U). */
+function euVatRefundDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.foreignVatByYear ?? []).flatMap(({ year, vatCents }) => {
+    const law = euVatRefundClaim({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents })
+    if (!law.applicable || !law.canClaim) return []
+    return [
+      {
+        key: `${year}`,
+        ruleId: 'tva-remboursement-ue' as const,
+        legalDate: law.lastDay,
+        label: `Demande de remboursement de la TVA payée dans d'autres États membres en ${year}`,
+        condition: law.minimumReached ? undefined : `Si la TVA à demander atteint ${formatCentsFr(law.minimumCents)} pour l'année (les factures d'achat en portent ${formatCentsFr(vatCents)}).`,
+        note: `Factures d'achat portant la TVA d'un autre État membre : ${formatCentsFr(vatCents)} en ${year}. Demande sur le portail de l'espace professionnel d'impots.gouv.fr, par État de remboursement.`,
+      },
+    ]
+  })
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11 } as const
@@ -2054,6 +2095,8 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...vatExistenceDeadlines(input),
     ...distributionInquiryDeadlines(input),
     ...smeStatementDeadlines(input),
+    ...euStatementDeadlines(input),
+    ...euVatRefundDeadlines(input),
     ...vigilanceDeadlines(input),
     ...periodClosingDeadlines(input),
   ]

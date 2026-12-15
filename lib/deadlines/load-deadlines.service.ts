@@ -44,6 +44,7 @@ import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-account
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadFranchiseCheck } from '@/lib/vat-returns/franchise-check.service'
 import { loadVatInstalmentFacts } from '@/lib/vat-returns/instalments.service'
+import { loadEuStatementMonths, loadForeignVatByYear } from '@/lib/vat-returns/eu-statements.service'
 import type { VatInstalmentFacts } from '@/lib/vat-returns/instalments'
 
 /** Fiscal years and regime rows read at most (a company has a few dozen in a lifetime). */
@@ -122,6 +123,10 @@ export interface CompanyContext {
   distributionInquiries: Array<{ id: string; receivedOn: string; reference: string | null }>
   /** Cash subscriptions of natural persons in the share register: the état individuel IR-PME (CGI ann. III art. 46 AI bis). */
   smeStatements: Array<{ id: string; subscriber: string; paidOn: string }>
+  /** États récapitulatifs of the months whose sales hold intra-EU supplies or services taxed at the customer's (lib/vat-returns/eu-statements.service.ts). */
+  euStatements: Array<{ statement: 'goods' | 'services'; month: string; dueDate: string; customers: number }>
+  /** VAT of another member state on the purchase invoices, by calendar year (CGI art. 289 D). */
+  foreignVatByYear: Array<{ year: number; vatCents: number }>
 }
 
 /**
@@ -304,7 +309,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts, dsnMonths, taxStateFacts, dsnEvents] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises, vatInstalmentFacts, dsnMonths, taxStateFacts, dsnEvents, euStatements, foreignVatByYear] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
@@ -320,6 +325,9 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadDsnMonths(companyId, todayParis()),
     loadTaxStateFacts(companyId, company),
     loadDsnEventDeadlines(companyId),
+    // Trade with other member states: the états récapitulatifs of the last fifteen months, the VAT of other member states of the last three years
+    loadEuStatementMonths(companyId, addIsoDays(todayParis(), -460), todayParis()),
+    loadForeignVatByYear(companyId, `${Number(todayParis().slice(0, 4)) - 2}-01-01`),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -487,6 +495,8 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     beneficialOwnerChanges,
     ...changeFacts,
     ...taxStateFacts,
+    euStatements,
+    foreignVatByYear,
   }
 }
 
