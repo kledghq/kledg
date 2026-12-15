@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -724,4 +724,43 @@ function dsnEventSources() {
 
 export type RuleId = keyof typeof RULES
 
-export const RULE_LIST: DeadlineRule[] = Object.values(RULES)
+/**
+ * The returns of a rule filed online only (CGI art. 1649 quater B quater, electronicFilingRequired) and the taxes paid by
+ * télérèglement (CGI art. 1681 septies and 1695 quater, electronicPaymentRequired). The CFE is left out: only the large
+ * companies of art. 1649 quater B quater, I pay it online, and Kledg does not hold that status.
+ */
+const ONLINE: Partial<Record<RuleId, { filing?: ElectronicReturn; payment?: ElectronicPaymentTax }>> = {
+  'tva-ca3': { filing: 'vat', payment: 'vat' },
+  'tva-ca12': { filing: 'vat', payment: 'vat' },
+  'tva-acompte': { payment: 'vat' },
+  'is-acompte': { payment: 'corporate-tax' },
+  'is-solde': { payment: 'corporate-tax' },
+  liasse: { filing: 'corporate-tax' },
+  '2067': { filing: 'corporate-tax' },
+  cvae: { filing: 'cvae' },
+  'cvae-acompte': { payment: 'cvae' },
+  'cvae-solde': { filing: 'cvae', payment: 'cvae' },
+  'ts-releve': { payment: 'payroll-tax' },
+  'ts-2502': { filing: 'payroll-tax', payment: 'payroll-tax' },
+  'dividendes-2777': { filing: 'withholding-2777', payment: 'withholding-2777' },
+}
+
+/** A rule with the sentence that says its return is filed online and its tax paid by télérèglement, on `asOf`, and the texts of @kledg/law. */
+export function withOnlineObligations(rule: DeadlineRule, asOf: string): DeadlineRule {
+  const online = ONLINE[rule.id as RuleId]
+  if (!online) return rule
+  const filing = online.filing ? electronicFilingRequired({ asOf, return: online.filing }) : null
+  const payment = online.payment ? electronicPaymentRequired({ asOf, tax: online.payment }) : null
+  const filed = filing?.applicable && filing.required ? filing : null
+  const paid = payment?.applicable && payment.required ? payment : null
+  if (!filed && !paid) return rule
+  const sentence = filed && paid
+    ? 'La déclaration se dépose et l’impôt se paie par voie électronique, dans l’espace professionnel (CGI, art. 1649 quater B quater et 1681 septies)\u00a0; un autre moyen est sanctionné (CGI, art. 1738).'
+    : filed
+      ? 'La déclaration se dépose par voie électronique, dans l’espace professionnel (CGI, art. 1649 quater B quater)\u00a0; un autre moyen est sanctionné (CGI, art. 1738).'
+      : 'Le paiement se fait par télérèglement, depuis l’espace professionnel (CGI, art. 1681 septies)\u00a0; un autre moyen est sanctionné (CGI, art. 1738).'
+  const sources = [...rule.sources, ...(filed?.sources ?? []), ...(paid?.sources ?? [])].map((s) => ({ label: s.label, url: s.url })).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  return { ...rule, summary: `${rule.summary} ${sentence}`, sources }
+}
+
+export const RULE_LIST: DeadlineRule[] = Object.values(RULES).map((rule) => withOnlineObligations(rule, SUMMARY_DAY))

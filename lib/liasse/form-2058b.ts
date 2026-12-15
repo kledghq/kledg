@@ -3,8 +3,17 @@
  * provisions non déductibles" (régime réel normal), on plain values (pure):
  * - cadre I, suivi des déficits (K4 to YK): deficits.ts, from the impôt sur
  *   les sociétés worksheet (CGI art. 209, I);
- * - cadre II (ZT): congés à payer of the régime of art. 39-1-1° bis, 1er
- *   alinéa du CGI, not followed by Kledg;
+ * - cadre II (ZT): the dotations of the exercice of the paid-leave rights
+ *   acquired by the employees, deductible under the régime of art.
+ *   39-1-1° bis, 1er alinéa du CGI (the ordinary one): the credits of the
+ *   year of 4282 and 4382 (dettes provisionnées pour congés à payer and
+ *   their charges sociales), rounded by `form2058BLeaveAndComponents`.
+ *   A company under the option of the 2e alinéa puts them in cadre III
+ *   (ZV) instead: Kledg does not hold the option, the cell says so;
+ * - the consequences of the méthode par composants (art. 237 septies, the
+ *   reintegration or deduction spread from its first application, box L1,
+ *   and the amounts imputed and left of the three columns of the table):
+ *   Kledg does not hold them, L1 stays to fill by hand;
  * - cadre III: dotations and reprises of the year of the provisions the
  *   register marks non deductible (CGI art. 39, 1-5° and 39, 2), in the
  *   slots of the form (8X to 9C for provisions pour risques et charges, 9D
@@ -16,7 +25,8 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import { form2058BNonDeductibleProvisions, form2058BProvisionBoxes, type Form2058BProvisionKind } from '@kledg/law'
+import { form2058BLeaveAndComponents, form2058BNonDeductibleProvisions, form2058BProvisionBoxes, type Form2058BProvisionKind } from '@kledg/law'
+import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
@@ -30,7 +40,12 @@ export interface Form2058BInput {
   deficits: DeficitsInput | null
   deficitsWhy: string
   register: readonly ProvisionRegisterItem[]
+  /** The accounts of the year (opening, debits, credits): the paid-leave dotations of ZT. */
+  accounts?: readonly AccountYear[]
 }
+
+// LAW-MISSING: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
+const PAID_LEAVE_ACCOUNTS = ['4282', '4382']
 
 /** The provisions of a kind in the slots of the form: one per slot, the rest added up in the last one. */
 function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string, cents: Record<string, number>, millesime: number): LiasseRow[] {
@@ -90,8 +105,19 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
   rows.push({ id: 'totals', label: 'Totaux', total: true, cells: [yn, yo] })
 
+  // ZT: the credits of the year of the paid-leave accounts, rounded to the euro (form2058BLeaveAndComponents of @kledg/law); L1 is not held by Kledg
+  const leaveAccounts = (input.accounts ?? []).filter((a) => PAID_LEAVE_ACCOUNTS.some((p) => a.code.startsWith(p)))
+  const leaveDotationsCents = leaveAccounts.reduce((s, a) => s + Math.max(a.creditCents, 0), 0)
+  const leave = lawForm(form2058BLeaveAndComponents({ millesime, paidLeaveDotationsCents: leaveDotationsCents }), '2058-B-SD')
+  const ztLabel = "Montant déductible correspondant aux droits acquis par les salariés (article 39-1-1° bis, 1er alinéa du CGI), dotations de l'exercice"
+  const zt: LiasseCell = input.accounts
+    ? cell('ZT', ztLabel, eurosAmount(leave.lines.ZT), 'books', {
+        accounts: leaveAccounts.filter((a) => a.creditCents !== 0).map((a) => a.code),
+        note: `Dotations de l'exercice aux comptes ${PAID_LEAVE_ACCOUNTS.join(' et ')}. Ajoutez les taxes sur les salaires correspondantes s'il y en a. Sous l'option de l'article 39-1-1° bis, 2e alinéa, ces dotations ne sont pas déductibles : portez-les en ${paidLeaveDotation} et laissez ZT à zéro.`,
+      })
+    : manual('ZT', ztLabel, 'Seulement pour les entreprises placées sous ce régime.')
   const components: LiasseCell[] = [
-    manual('L1', 'Conséquences de la méthode par composants (art. 237 septies du CGI) : montant de la réintégration ou de la déduction', 'Seulement pour la première application de la méthode par composants.'),
+    manual('L1', 'Conséquences de la méthode par composants (art. 237 septies du CGI) : montant de la réintégration ou de la déduction', "Seulement pour la première application de la méthode par composants : Kledg ne tient ni le montant au début de l'exercice ni les imputations."),
   ]
   const dotations = risks.concat(impairments).reduce((s, p) => s + Math.max(p.movementCents, 0), 0)
   const reprises = risks.concat(impairments).reduce((s, p) => s + Math.max(-p.movementCents, 0), 0)
@@ -105,7 +131,7 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
         id: 'paid-leave-deductible',
         title: 'II. Indemnités pour congés à payer, charges sociales et fiscales correspondantes',
         columns: null,
-        rows: [field('zt', manual('ZT', "Montant déductible correspondant aux droits acquis par les salariés (article 39-1-1° bis, 1er alinéa du CGI), dotations de l'exercice", 'Seulement pour les entreprises placées sous ce régime.'))],
+        rows: [field('zt', zt)],
       },
       { id: 'non-deductible', title: "III. Provisions et charges à payer, non déductibles pour l'assiette de l'impôt", columns: ["Dotation de l'exercice", "Reprises sur l'exercice"], rows },
       { id: 'components', title: 'Conséquences de la méthode par composants', columns: null, rows: components.map((c, i) => field(`components-${i}`, c)) },

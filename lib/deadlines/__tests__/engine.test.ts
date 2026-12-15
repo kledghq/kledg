@@ -50,7 +50,7 @@ import {
   type DeadlineFiscalYear,
   type DeadlineInput,
 } from '../engine'
-import { RULES } from '../rules'
+import { RULES, withOnlineObligations } from '../rules'
 import { DEFAULT_DEADLINE_SETTINGS, type DeadlineSettings } from '../settings'
 import type { Deadline } from '../types'
 import type { VatInstalmentFacts } from '@/lib/vat-returns/instalments'
@@ -1188,5 +1188,22 @@ describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CG
     expect(RULES.cvae.summary).toContain(`déposée le ${word(2)} jour ouvré qui suit le 1er mai`)
     expect(RULES['cvae-solde'].summary).toContain(`1329-DEF au plus tard le ${word(2)} jour ouvré`)
     expect(RULES['cfe-1447m'].summary).toContain(`1447-M-SD est déposée au plus tard le ${word(2)} jour ouvré`)
+  })
+})
+
+describe('returns filed online and taxes paid by télérèglement (CGI art. 1649 quater B quater, 1681 septies)', () => {
+  it('says so on the rules of the IS, the CVAE, the taxe sur les salaires, the 2777 and the VAT while the CGI holds it', () => {
+    const on = (id: keyof typeof RULES, asOf: string) => withOnlineObligations(RULES[id], asOf).summary
+    expect(on('is-acompte', '2026-12-15')).toMatch(/télérèglement/)
+    expect(on('liasse', '2026-12-15')).toMatch(/se dépose par voie électronique/)
+    expect(on('ts-2502', '2026-12-15')).toMatch(/se dépose et l’impôt se paie par voie électronique/)
+    expect(on('dividendes-2777', '2026-12-15')).toMatch(/se dépose et l’impôt se paie par voie électronique/)
+    expect(on('cvae-acompte', '2026-12-15')).toMatch(/télérèglement/)
+    expect(on('tva-ca3', '2026-12-15')).toMatch(/se dépose et l’impôt se paie par voie électronique/)
+    expect(withOnlineObligations(RULES['is-solde'], '2026-12-15').sources.map((s) => s.url).join(' ')).toMatch(/legifrance/)
+    // From 2027 the VAT is in the CIBS, not written in @kledg/law: nothing is said
+    expect(on('tva-ca3', '2027-02-01')).toBe(RULES['tva-ca3'].summary)
+    // The CFE is paid online by the large companies only, a status Kledg does not hold
+    expect(on('cfe', '2026-12-15')).toBe(RULES.cfe.summary)
   })
 })

@@ -571,7 +571,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         answers,
         partners,
       }, millesime),
-      buildForm2058B({ deficits, deficitsWhy, register }, millesime),
+      buildForm2058B({ deficits, deficitsWhy, register, accounts: accountYears }, millesime),
       buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers }, millesime),
       buildForm2059B(answers, millesime),
       buildForm2059D(answers, millesime),

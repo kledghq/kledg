@@ -626,7 +626,7 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
               {' '}au plus tard le <DateDisplay value={balance.deadline.date} format="long" />
             </>
           ) : null}
-          .
+          .{balance.paidOnline ? ' Le paiement se fait par télérèglement, depuis l’espace professionnel (CGI, art.\u00a01681\u00a0septies, 4).' : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -671,8 +671,8 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
           </details>
         ) : null}
         {view.refundClaims.length > 0 ? (
-          <div className="space-y-2 rounded-md border p-3 text-sm" aria-label="Demande de remboursement de créances">
-            <p className="font-medium">Demande de remboursement de créances (2573-SD)</p>
+          <div className="space-y-2 rounded-md border p-3 text-sm" aria-label="Créances à demander en remboursement">
+            <p className="font-medium">Créances à demander en remboursement (2572-SD, case 14, et 2573-SD)</p>
             {view.refundClaims.map((claim) => (
               <div key={claim.id} className="space-y-0.5">
                 <p className="flex items-center justify-between gap-3">
@@ -762,6 +762,7 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
           {instalments
             ? `${formatBp(instalments.shareBp)} à chaque échéance, aucun acompte si cet impôt ne dépasse pas ${instalments.exemptUpToCents === null ? 'le seuil légal' : formatLawEuros(instalments.exemptUpToCents)} (CGI, art. 1668).`
             : `${LAW_NOT_HELD} (CGI, art. 1668).`}
+          {schedule.paidOnline ? ' Chaque acompte se paie par télérèglement, depuis l’espace professionnel (CGI, art.\u00a01681\u00a0septies, 4).' : null}
         </CardDescription>
       </CardHeader>
       <CardContent>

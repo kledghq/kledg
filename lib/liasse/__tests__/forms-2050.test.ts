@@ -236,6 +236,16 @@ describe('form 2058-B-SD', () => {
     expect(cellByBox(form, 'YN')?.pending).toContain('ZV')
     expect(form.warnings).toHaveLength(2)
   })
+
+  it('reads ZT in the paid-leave dotations of the year (4282, 4382), rounded to the euro; L1 stays to fill', () => {
+    // Above 2^31 cents: 30 000 000,50 € of rights and 1 000 € of charges, the opening balance left out
+    const accounts = [year('428200', -5_000_000, 5_000_000, 3_000_000_050), year('438200', 0, 0, 100_000), year('421000', 0, 0, 900_000)]
+    const withBooks = buildForm2058B({ deficits: null, deficitsWhy: '', register: [], accounts }, 2026)
+    expect(v(withBooks, 'ZT')).toBe(3_000_100_100)
+    expect(cellByBox(withBooks, 'ZT')).toMatchObject({ source: 'books', accounts: ['428200', '438200'] })
+    expect(cellByBox(withBooks, 'L1')?.source).toBe('manual')
+    expect(cellByBox(form, 'ZT')?.source).toBe('manual')
+  })
 })
 
 describe('form 2058-C-SD', () => {
