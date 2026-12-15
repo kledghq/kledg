@@ -22,6 +22,7 @@ export const ELECTRONIC_FILING_RULES: ReadonlySet<string> = new Set([
   'tva-ca3',
   'tva-ca12',
   'liasse',
+  'is-cessation',
   '2067',
   '2062',
   'das2',
