@@ -80,6 +80,10 @@ describe('generalExpensesStatement', () => {
     expect(s.status).toBe('required')
     expect(s.categories[0]).toMatchObject({ exceeded: true, individual: { thresholdCents: 5_000_000, highestCents: 5_050_000 } })
     expect(s.reasons[0]).toMatch(/^Claire Martin a reçu 50\s500\s€, plus que 50\s000\s€\.$/)
+    // The relevés of the return (returnStatements, CGI art. 54 quater): the 2067, not the relevé of art. 238 A (no expense paid abroad known)
+    expect(s.returnStatements).toMatchObject({ generalExpenses: true, nonCooperativeState: false })
+    expect(s.returnStatements?.sources.map((x) => x.label)).toEqual(expect.arrayContaining(['CGI, art. 54 quater']))
+    expect(generalExpensesStatement(facts({ persons: [person('p1', 'Claire Martin', 49_000, 1_000)] })).returnStatements).toMatchObject({ generalExpenses: false })
   })
 
   it('is due when the five best-paid persons receive more than 270 000 € (closing after 2 February 2025), not 150 000 € before', () => {

@@ -10,7 +10,12 @@
  * Whether a category exceeds its threshold (strictly), the thresholds of
  * the version in force at the closing and the number of best-paid persons
  * come from @kledg/law (generalExpensesStatement); Kledg reads the amounts
- * and says how sure they are.
+ * and says how sure they are. Which relevés go with the return is
+ * returnStatements (CGI art. 54 quater): the 2067 when a category is
+ * certainly above its threshold, and the second relevé of the expenses of
+ * art. 238 A, third paragraph (payees in a non-cooperative State). Kledg
+ * holds no expenses paid abroad with the State of their payee: none is
+ * given, so that second relevé is never said due here.
  *
  * - 1° pay: the 5 or 10 persons best paid in the exercice, ranked by their direct and indirect pay (ann.
  *   IV art. 4 K, a: the pay, the benefits in kind, the allowances and the
@@ -35,7 +40,7 @@
  * those columns stay at zero.
  */
 
-import { form2067Lines, generalExpensesStatement as generalExpensesLaw, type Form2067, type LawSource } from '@kledg/law'
+import { form2067Lines, generalExpensesStatement as generalExpensesLaw, returnStatements, type Form2067, type LawSource } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
 import { readNearestMillesime } from '@/lib/forms/millesime'
 import { CGI_ANN4_4K, generalExpensesFrames, type GeneralExpensesCategory } from './law-missing'
@@ -165,6 +170,8 @@ export interface GeneralExpensesStatement {
   categories: CategoryLine[]
   /** Why the relevé is due or to check, in French. */
   reasons: string[]
+  /** The relevés filed with the return of results (returnStatements, CGI art. 54 quater); null when @kledg/law holds no rule. */
+  returnStatements: { generalExpenses: boolean; nonCooperativeState: boolean; sources: LawSource[] } | null
 }
 
 const euros = (cents: number) => formatEuros(Math.round(cents / 100) * 100)
@@ -201,7 +208,7 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
     giftsCents: gifts.cents,
     receptionCents: reception.cents,
   })
-  if (!law.applicable) return { status: 'not-held', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [], reasons: [] }
+  if (!law.applicable) return { status: 'not-held', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [], reasons: [], returnStatements: null }
   const thresholds: GeneralExpensesThresholds = {
     persons: law.persons,
     totalPayCents: law.bestPaidTotalThresholdCents,
@@ -255,8 +262,12 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
   if (!certain && unattributedMatters) {
     reasons.push(`${euros(unattributedPayCents)} de rémunérations sont comptabilisées au compte 641 sans bulletin de paie dans Kledg : si une personne en a reçu plus de ${euros(thresholds.individualPayCents)}, le relevé est dû.`)
   }
-  const status: StatementStatus = certain ? 'required' : uncertain || unattributedMatters ? 'to-check' : 'not-required'
-  return { status, thresholds, bestPaid, form: form?.view ?? null, unattributedPayCents, categories, reasons }
+  // The relevés of art. 54 quater: the 2067 when a category is certainly above its threshold; no expense paid abroad is known
+  const statements = returnStatements({ asOf: facts.closing, generalExpensesAboveThreshold: certain })
+  const filed = statements.applicable ? { generalExpenses: statements.generalExpensesStatement, nonCooperativeState: statements.nonCooperativeStateStatement, sources: statements.sources } : null
+  const required = filed ? filed.generalExpenses : certain
+  const status: StatementStatus = required ? 'required' : uncertain || unattributedMatters ? 'to-check' : 'not-required'
+  return { status, thresholds, bestPaid, form: form?.view ?? null, unattributedPayCents, categories, reasons, returnStatements: filed }
 }
 
 /** The 2067-SD of the millésime from @kledg/law `form2067Lines`, with the persons of its lines (indexes into the paid persons). */
