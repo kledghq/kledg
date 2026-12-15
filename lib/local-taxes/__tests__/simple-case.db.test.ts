@@ -162,6 +162,8 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     expect(sheet.cadres).toMatchObject({ origin: 'start', created: false, creationDate: '2025-01-01', employees: 0 })
     expect(sheet.cadres?.properties).toEqual([{ label: 'Bureau de Lyon', occupation: 'Locataire (bail)', occupiedFrom: '2026-09-01', occupiedUntil: null, totalArea: 22, areaByUseGiven: false }])
     expect(sheet.cadres?.checks).toMatchObject({ b1EmployeesConsistent: true, exemptFromMinimumContribution: false, propertiesConsistent: false })
+    // B2: the single establishment at the end of the year is the principal one, with the employees of the company
+    expect({ count: sheet.establishments.length, b2: sheet.cadres?.b2 }).toEqual({ count: 1, b2: { principal: true, employees: 0 } })
     expect(sheet.missing.join(' ')).toMatch(/Répartition de la surface de Bureau de Lyon par usage/)
     // The areas by use recorded on the premises (lines 8 to 15): 22 m² of offices
     const lyon = await prisma.premises.findFirstOrThrow({ where: { companyId: books.companyId, label: 'Bureau de Lyon' } })

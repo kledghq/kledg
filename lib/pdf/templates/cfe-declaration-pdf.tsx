@@ -95,6 +95,7 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
             {w.cadres.origin ? <Field label="Origine de l’activité (A3)" value={w.cadres.origin === 'creation' ? 'création d’entreprise' : 'début d’activité d’un nouvel établissement'} /> : null}
             {w.cadres.created !== null ? <Field label="Colonne du cadre B1" value={w.cadres.created ? 'entreprise créée' : 'entreprise existante'} /> : null}
             <Field label="Salariés au 31 décembre (hors mandataire social)" value={String(w.cadres.employees)} />
+            {w.cadres.b2 ? <Field label="Établissement principal (B2)" value={w.cadres.b2.employees === null ? 'oui' : `oui, ${w.cadres.b2.employees} salarié${w.cadres.b2.employees > 1 ? 's' : ''}`} /> : null}
             {w.cadres.checks && !w.cadres.checks.propertiesConsistent ? <Field label="Surfaces par usage" value="à revoir : leur somme ne fait pas la surface totale" /> : null}
           </>
         ) : null}
