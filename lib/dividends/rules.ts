@@ -13,11 +13,11 @@
  *   prélèvement de solidarité (investmentIncomeSocialLevies), each on the
  *   gross amount, rounded to the cent;
  * - beneficiary whose tax domicile or seat is outside France: the retenue à
- *   la source of art. 119 bis, 2 at the rate of art. 187
- *   (nonResidentWithholdingRate),
- *   or the rate the user enters (treaty, non-cooperative State), or none
- *   when exempt (parent company of art. 119 ter, treaty); no prélèvements
- *   sociaux (L136-7, I: persons domiciled in France);
+ *   la source of art. 119 bis, 2 when the payment is in its scope, at the
+ *   rate of art. 187 (nonResidentDividendWithholding: scope, rate and
+ *   amount), or the rate the user enters (treaty, non-cooperative State),
+ *   or none when exempt (parent company of art. 119 ter, treaty); no
+ *   prélèvements sociaux (L136-7, I: persons domiciled in France);
  * - legal person established in France: nothing withheld (the dividend
  *   enters its own result).
  *
@@ -40,6 +40,7 @@ import {
   ifuBoxes,
   ifuObligation,
   investmentIncomeSocialLevies,
+  nonResidentDividendWithholding,
   nonResidentWithholdingRate,
   type Form2777RateLine,
   type IfuPayment,
@@ -146,10 +147,18 @@ export function withholdingOn(input: { paidOn: string; grossCents: number; benef
   const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0, exemptionRefused: null }
   if (!beneficiary.resident) {
     if (beneficiary.withholdingExempt) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: [] }
-    const law = nonResidentRateBp({ asOf: paidOn, kind: beneficiary.kind })
-    if (law === null) throw new LawNotHeldError('le taux de la retenue à la source (CGI, art. 187)', paidOn)
-    const rateBp = beneficiary.rateOverrideBp ?? law.rateBp
-    const tax = Math.round((grossCents * rateBp) / 10_000)
+    // Scope, rate and amount of CGI art. 119 bis, 2 and 187; Kledg records no beneficial owner, fund or non-cooperative State apart: the beneficiary is the beneficial owner
+    const law = nonResidentDividendWithholding({
+      asOf: paidOn,
+      grossCents,
+      beneficiary: beneficiary.kind === 'natural' ? 'natural_person' : 'legal_person',
+      beneficiaryAbroad: true,
+    })
+    if (!law.applicable) throw new LawNotHeldError('la retenue à la source sur les revenus distribués (CGI, art. 119 bis, 2 et 187)', paidOn)
+    if (!law.inScope) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: law.sources }
+    // A treaty rate typed by the user replaces the rate of art. 187 (the treaty stays the caller's)
+    const rateBp = beneficiary.rateOverrideBp ?? Math.round(law.ratePercent * 100)
+    const tax = beneficiary.rateOverrideBp === null ? law.withholdingCents : Math.round((grossCents * rateBp) / 10_000)
     return { regime: 'non-resident', ...none, incomeTaxRateBp: rateBp, incomeTaxCents: tax, netCents: grossCents - tax, sources: law.sources }
   }
   if (beneficiary.kind === 'legal') return { regime: 'none', ...none, netCents: grossCents, sources: [] }

@@ -31,11 +31,22 @@ import {
   sectorTermsWarning,
   shorterSectorCapsNotice,
 } from '@/lib/reports/third-parties/payment-terms'
-import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber, type TiersKindValue } from '@/lib/tiers/rules'
+import {
+  accountCodeError,
+  auxiliaryNumberError,
+  DEFAULT_COLLECTIVE,
+  isNonResidentWithholdingChoice,
+  NON_RESIDENT_WITHHOLDING_CHOICES,
+  NON_RESIDENT_WITHHOLDING_LABELS,
+  normalizeAuxiliaryNumber,
+  type TiersKindValue,
+} from '@/lib/tiers/rules'
 
 const NO_RATE = 'none'
 /** Value of the sector select for no sector (the general rule). */
 const NO_SECTOR = 'none'
+/** Value of the withholding select when nothing is said (Kledg warns on its invoices). */
+const NO_WITHHOLDING = 'none'
 
 const schema = z
   .object({
@@ -54,6 +65,7 @@ const schema = z
     termsEndOfMonth: z.boolean(),
     paymentSector: z.string(),
     vatOnDebits: z.boolean(),
+    nonResidentWithholding: z.string(),
     street: z.string(),
     postalCode: z.string(),
     city: z.string(),
@@ -104,6 +116,7 @@ const EMPTY_TIERS: TiersFormValues = {
   termsEndOfMonth: false,
   paymentSector: NO_SECTOR,
   vatOnDebits: false,
+  nonResidentWithholding: NO_WITHHOLDING,
   street: '',
   postalCode: '',
   city: '',
@@ -148,6 +161,10 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
   // The sector of the purchases from a supplier (L441-11, II); a customer's is the company's, set with its terms
   const paymentSector = useWatch({ control, name: 'paymentSector' })
   const sector = kind === 'SUPPLIER' ? paymentSectorOf(paymentSector) : null
+  // The withholding at source concerns a supplier established abroad (CGI art. 182 B, 182 A bis)
+  const country = useWatch({ control, name: 'country' })
+  const withholding = useWatch({ control, name: 'nonResidentWithholding' })
+  const abroad = kind === 'SUPPLIER' && (country.trim().toUpperCase() !== 'FR' || withholding !== NO_WITHHOLDING)
   // Above the general caps of L441-10: saved, with the cases where the law allows it
   const typedTerms = { days: Number(termsDays), endOfMonth: termsEndOfMonth }
   // The general cap first, then the cap of the supplier's sector, or without one the sectors with a shorter cap
@@ -179,7 +196,13 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
       defaultAccountCode: text(values.defaultAccountCode),
       defaultVatRateBp: values.defaultVatRateBp === NO_RATE ? null : Number(values.defaultVatRateBp),
       paymentTerms: values.ownTerms ? { days: Number(values.termsDays), endOfMonth: values.termsEndOfMonth } : null,
-      ...(values.kind === 'SUPPLIER' ? { vatOnDebits: values.vatOnDebits, paymentSector: paymentSectorOf(values.paymentSector) } : {}),
+      ...(values.kind === 'SUPPLIER'
+        ? {
+            vatOnDebits: values.vatOnDebits,
+            paymentSector: paymentSectorOf(values.paymentSector),
+            nonResidentWithholding: isNonResidentWithholdingChoice(values.nonResidentWithholding) ? values.nonResidentWithholding : null,
+          }
+        : {}),
       address: values.street.trim()
         ? { street: values.street.trim(), postalCode: values.postalCode.trim(), city: values.city.trim(), country: values.country.trim().toUpperCase() || 'FR' }
         : null,
@@ -386,6 +409,35 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                   )}
                 />
               </div>
+            ) : null}
+            {abroad ? (
+              <Field
+                label="Retenue à la source (non-résident)"
+                htmlFor="tiers-non-resident-withholding"
+                optional
+                className="sm:col-span-2"
+                hint="Un fournisseur sans établissement en France payé pour des prestations utilisées en France, des redevances ou des logiciels subit une retenue à la source (CGI, art. 182 B et 182 A bis), souvent supprimée par la convention fiscale de son pays. Sans choix, Kledg signale la retenue sur ses factures sans la comptabiliser."
+              >
+                <Controller
+                  control={control}
+                  name="nonResidentWithholding"
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="tiers-non-resident-withholding" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_WITHHOLDING}>Non précisé (avertissement sur les factures)</SelectItem>
+                        {NON_RESIDENT_WITHHOLDING_CHOICES.map((c) => (
+                          <SelectItem key={c} value={c}>
+                            {NON_RESIDENT_WITHHOLDING_LABELS[c]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
             ) : null}
           </CardContent>
         </Card>

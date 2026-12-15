@@ -20,7 +20,7 @@ import { loadSubscriptionStates, MAX_CHANGES } from '@/lib/company-changes/load-
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
-import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineDividends, type DeadlineEInvoicing, type DeadlineFiscalYear } from './engine'
+import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineDividends, type DeadlineEInvoicing, type DeadlineFiscalYear, type DeadlineNonResidentWithholding } from './engine'
 import { eInvoicingCalendar } from '@/lib/e-invoicing/law-missing'
 import { reportingRegime } from '@/lib/e-invoicing/e-reporting'
 import { parseEInvoicingSettings } from '@/lib/e-invoicing/settings'
@@ -42,6 +42,7 @@ import type { DeadlineRule } from './types'
 import { Prisma } from '@prisma/client'
 import { trackDeadlines } from '@/lib/declarations/load-declaration-statuses.service'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from '@/lib/invoices/non-resident-withholding'
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadFranchiseCheck } from '@/lib/vat-returns/franchise-check.service'
 import { loadVatInstalmentFacts } from '@/lib/vat-returns/instalments.service'
@@ -95,6 +96,8 @@ export interface CompanyContext {
   payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; annualTaxCents: number | null; association: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
   /** Distributions and payments of dividends (lib/dividends): payment within nine months, 2777, IFU. */
   dividends: DeadlineDividends
+  /** Withholdings at source booked on purchases from suppliers with no establishment in France (2494-SD, CGI art. 1671 A). */
+  nonResidentWithholdings: DeadlineNonResidentWithholding[]
   /** Status of the relevé des frais généraux (2067) of each exercice, by fiscal year id (lib/general-expenses). */
   generalExpenses: Record<string, StatementStatus>
   /** Calendar years with a supplier billed above the DAS2 threshold (lib/general-expenses/deadline-facts.service.ts). */
@@ -185,6 +188,29 @@ async function loadDividendFacts(companyId: string): Promise<DeadlineDividends> 
     forms2777: form2777Months(recorded, beneficiariesByKey(distributions)).map((f) => ({ month: f.month, totalCents: f.totalCents })),
     ifuYears: [...new Set(recorded.map((p) => Number(p.paidOn.slice(0, 4))))].sort(),
   }
+}
+
+/** Purchase invoices with a withholding at source read for the 2494-SD, latest first. */
+const MAX_WITHHOLDING_INVOICES = 2_000
+
+/**
+ * The withholdings at source booked on purchases from suppliers with no
+ * establishment in France (post-invoice.service.ts: credited to 4425 in the
+ * invoice's entry), each with its supplier and the day of the invoice, for
+ * the 2494-SD of each quarter (CGI art. 1671 A).
+ */
+async function loadNonResidentWithholdings(companyId: string): Promise<DeadlineNonResidentWithholding[]> {
+  const root = NON_RESIDENT_WITHHOLDING_ACCOUNT.root
+  const rows = await prisma.invoice.findMany({
+    where: { companyId, direction: 'PURCHASE', entry: { lines: { some: { account: { code: { startsWith: root } } } } } },
+    orderBy: { issueDate: 'desc' },
+    take: MAX_WITHHOLDING_INVOICES,
+    select: { tiersId: true, issueDate: true, entry: { select: { lines: { where: { account: { code: { startsWith: root } } }, select: { debit: true, credit: true } } } } },
+  })
+  return rows.flatMap((row) => {
+    const cents = (row.entry?.lines ?? []).reduce((sum, l) => sum + (parseCents(l.credit.toString()) ?? 0) - (parseCents(l.debit.toString()) ?? 0), 0)
+    return cents > 0 ? [{ day: calendarDayOf(row.issueDate) as string, beneficiaryId: row.tiersId, cents }] : []
+  })
 }
 
 /**
@@ -330,6 +356,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadEuStatementMonths(companyId, addIsoDays(todayParis(), -460), todayParis()),
     loadForeignVatByYear(companyId, `${Number(todayParis().slice(0, 4)) - 2}-01-01`),
   ])
+  const nonResidentWithholdings = await loadNonResidentWithholdings(companyId)
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -482,6 +509,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       }),
     ),
     dividends,
+    nonResidentWithholdings,
     generalExpenses,
     feesReturnYears,
     loanReturnYears,

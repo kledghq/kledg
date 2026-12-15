@@ -58,6 +58,8 @@ interface Detail {
   dueDateWarning?: string | null
   vatRateWarning?: string | null
   ossThresholdWarning?: string | null
+  /** A purchase from a supplier with no establishment in France: the withholding at source it may owe (CGI art. 182 B, 182 A bis). */
+  nonResidentWithholding?: { note: string; booked: boolean; dueCents: number; dueDate: string | null } | null
   /** A purchase whose VAT the company owes: what Kledg books and what to check. */
   reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
   /** A credit note: the invoice it corrects (CGI art. 289, I, 5). */
@@ -604,6 +606,11 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             {invoice.ossThresholdWarning ? (
               <p className="text-muted-foreground text-sm" data-testid="oss-threshold-warning">
                 {invoice.ossThresholdWarning}
+              </p>
+            ) : null}
+            {invoice.nonResidentWithholding ? (
+              <p className={invoice.nonResidentWithholding.booked ? 'text-muted-foreground text-sm' : 'text-warning text-sm'} role="note" data-testid="non-resident-withholding">
+                {invoice.nonResidentWithholding.note}
               </p>
             ) : null}
             {invoice.purchaseOrderReference || invoice.deliveryNoteReference ? (

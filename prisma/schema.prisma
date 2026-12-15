@@ -2111,6 +2111,13 @@ model Tiers {
   /// 269, 2, c, mention on its invoices): their VAT is deducted on the
   /// invoice. Otherwise it is deductible once paid (CGI art. 271, I-2).
   vatOnDebits            Boolean   @default(false)
+  /// A supplier with no establishment in France: what applies to the
+  /// withholding at source on its invoices (CGI art. 182 B, 182 A bis;
+  /// lib/invoices/non-resident-withholding.ts): withhold, artist, sports
+  /// (posting books it on 4425) or treaty (a tax treaty sets it aside);
+  /// null: nothing said, Kledg warns. Suppliers only (database check,
+  /// migration 20270318090000).
+  nonResidentWithholding String?
   /// Id of the client or supplier at Qonto (idempotent import).
   qontoId                String?
   /// Id of the customer at Stripe (cus_..., idempotent import of Stripe invoices).

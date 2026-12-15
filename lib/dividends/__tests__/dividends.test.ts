@@ -23,6 +23,7 @@ import { form2777EntryLines, paymentEntryLines } from '../entry-lines'
 import { withholdingAccounts } from '../law-missing'
 import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, nonResidentRateBp, paymentDeadlineOf, remainingByBeneficiary, withholdingOn, type DividendBeneficiary, type RecordedPayment } from '../rules'
 import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
+import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 
 const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null }
 const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 1_000_000 }
@@ -83,6 +84,14 @@ describe('withholding on a payment', () => {
     const treaty = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, rateOverrideBp: 1_500 } })
     expect(treaty).toMatchObject({ incomeTaxRateBp: 1_500, incomeTaxCents: 150_000, netCents: 850_000 })
     expect(withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, withholdingExempt: true } })).toMatchObject({ regime: 'non-resident-exempt', netCents: 1_000_000 })
+    // A legal person abroad, above 2^31 cents: 25 % (the normal rate of art. 219), CGI art. 119 bis cited
+    const company = withholdingOn({ paidOn: '2026-06-15', grossCents: 3_000_000_001, beneficiary: { ...holding, resident: false } })
+    expect(company).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 2_500, incomeTaxCents: 750_000_000, netCents: 2_250_000_001 })
+    expect(company.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 119 bis', 'CGI, art. 187']))
+  })
+
+  it('refuses a payment to a non-resident legal person on a day @kledg/law holds no rate of art. 219 for', () => {
+    expect(() => withholdingOn({ paidOn: '2021-06-15', grossCents: 1_000_000, beneficiary: { ...holding, resident: false } })).toThrow(LawNotHeldError)
   })
 
   it('books gross to 457, the withholding to 4422 and 4423 and the net to 512', () => {

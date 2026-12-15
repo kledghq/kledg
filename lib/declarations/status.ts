@@ -52,6 +52,7 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'dividendes-paiement': 'pay',
   'dividendes-2777': 'file-and-pay',
   'dividendes-ifu': 'file',
+  'retenue-2494': 'file-and-pay',
   'facturation-reception': 'file',
   'facturation-emission': 'file',
   'facturation-e-reporting': 'file',

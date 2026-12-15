@@ -81,6 +81,7 @@ import type { Deadline } from './types'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
+import { nonResidentWithholdingPayment } from '@kledg/law'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { loanContractThreshold } from '@/lib/loans/law-missing'
 import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
@@ -271,6 +272,15 @@ export interface DeadlineDividends {
   ifuYears: number[]
 }
 
+/** A withholding at source booked on a purchase from a supplier with no establishment in France (CGI art. 182 B, 182 A bis; 4425). */
+export interface DeadlineNonResidentWithholding {
+  /** Day of the payment (Kledg takes the day of the invoice). */
+  day: string
+  /** The supplier: the threshold of CGI art. 1671 A is on the month's withholding for one beneficiary. */
+  beneficiaryId: string
+  cents: number
+}
+
 export interface DeadlineEInvoicing {
   /** Dates of the reform for the company (eInvoicingCalendar of lib/e-invoicing). */
   receptionFrom: string
@@ -331,6 +341,13 @@ export interface DeadlineInput {
    * 2777-SD each) and the years with payments (an IFU each).
    */
   dividends?: DeadlineDividends
+  /**
+   * Withholdings at source booked on purchases from suppliers with no
+   * establishment in France (lib/invoices/non-resident-withholding.ts): one
+   * 2494-SD per calendar quarter, by the day nonResidentWithholdingPayment
+   * of @kledg/law gives (CGI art. 1671 A).
+   */
+  nonResidentWithholdings?: DeadlineNonResidentWithholding[]
   /**
    * Status of the relevé des frais généraux (2067-SD) of each exercice, by
    * fiscal year id (lib/general-expenses/deadline-facts.service.ts): the
@@ -1766,6 +1783,45 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
   return out
 }
 
+// ------------------------------------------------------------ withholding of non-residents
+
+const QUARTER_NAMES = ['premier', 'deuxième', 'troisième', 'quatrième']
+
+/**
+ * The 2494-SD of each calendar quarter with withholdings at source booked
+ * on payments to non-residents (CGI art. 182 B, 182 A bis): the due date and
+ * the threshold from nonResidentWithholdingPayment of @kledg/law (CGI art.
+ * 1671 A: the 15th of the month after the quarter; nothing when the month's
+ * withholding for a beneficiary does not exceed 8 €). A month on a day the
+ * law holds no rule for gives no deadline. Kept as written, like the 2777.
+ */
+function nonResidentWithholdingDeadlines(input: DeadlineInput): Candidate[] {
+  const months = new Map<string, { day: string; cents: number }>()
+  for (const w of input.nonResidentWithholdings ?? []) {
+    const key = `${w.beneficiaryId}:${w.day.slice(0, 7)}`
+    const month = months.get(key) ?? { day: w.day, cents: 0 }
+    months.set(key, { day: w.day > month.day ? w.day : month.day, cents: month.cents + w.cents })
+  }
+  const quarters = new Map<string, { dueDate: string; quarter: number; year: number; cents: number }>()
+  for (const month of months.values()) {
+    const law = nonResidentWithholdingPayment({ asOf: month.day, monthWithholdingCents: month.cents })
+    if (!law.applicable || !law.withheld || month.cents <= 0) continue
+    const year = Number(month.day.slice(0, 4))
+    const quarter = Math.floor((Number(month.day.slice(5, 7)) - 1) / 3) + 1
+    const key = `${year}-T${quarter}`
+    const entry = quarters.get(key) ?? { dueDate: law.dueDate, quarter, year, cents: 0 }
+    entry.cents += month.cents
+    quarters.set(key, entry)
+  }
+  return [...quarters].map(([key, q]) => ({
+    key,
+    ruleId: 'retenue-2494' as const,
+    legalDate: q.dueDate,
+    label: `Déclaration 2494-SD et paiement des retenues à la source sur les sommes versées à des non-résidents, ${QUARTER_NAMES[q.quarter - 1]} trimestre ${q.year}`,
+    note: `Montant à verser\u00a0: ${formatCentsFr(q.cents)}.`,
+  }))
+}
+
 // ------------------------------------------------------------ e-invoicing
 
 /**
@@ -2113,6 +2169,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...dsnDeadlines(input),
     ...dsnEventDeadlines(input),
     ...dividendDeadlines(input),
+    ...nonResidentWithholdingDeadlines(input),
     ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),
     ...companyChangeDeadlines(input),

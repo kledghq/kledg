@@ -29,6 +29,7 @@ function software(answers: Record<string, string> = {}): ExpenseToReview {
     blockedReason: null,
     mealRule: 'none',
     mealRuleExplanation: null,
+    withholdingWarning: null,
   }
 }
 
