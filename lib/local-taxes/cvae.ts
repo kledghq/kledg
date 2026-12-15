@@ -54,6 +54,13 @@
  *   for 1 (notices of the 1329-AC and 1329-DEF).
  * - Plafonnement of the CET (art. 1647 B sexies). `cetCap`.
  *
+ * - Instalments paid (boxes I2, J2 and L2 of the 1329-DEF): the payments
+ *   of the year Kledg finds (load-local-taxes.service.ts), split between
+ *   the CVAE, the taxe additionnelle and the contribution complémentaire in
+ *   the proportion of the relevés of the year (`splitCvaeInstalmentsPaid`):
+ *   a relevé is paid as a whole, so a payment carries each part in that
+ *   proportion (notice of the 1329-DEF: "acomptes versés").
+ *
  * Not covered: groups (consolidated turnover, art. 1586 quater, I bis), the
  * adjustment of the first instalment (boxes J and K of the 1329-AC), the
  * particular value added of the companies of box D0.
@@ -248,6 +255,15 @@ export interface CvaeInput {
   reductionCents?: number
   /** Box J0 (1329-DEF) or M0 (1329-AC): exempt from the taxe additionnelle. */
   additionalTaxExempt?: boolean
+  /** Boxes I2, J2 and L2 of the 1329-DEF: the instalments of the year paid (`splitCvaeInstalmentsPaid`); absent: none known. */
+  instalmentsPaid?: CvaeInstalmentsPaid
+}
+
+/** The instalments of a year paid, by part (boxes I2, J2 and L2 of the 1329-DEF), in cents. */
+export interface CvaeInstalmentsPaid {
+  cvaeCents: number
+  additionalTaxCents: number
+  complementaryCents: number
 }
 
 export interface CvaeComputation {
@@ -295,7 +311,18 @@ export interface CvaeComputation {
 
 /** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025). */
 function liquidationForm(input: CvaeInput) {
-  const form = cvaeLiquidation1329Def({ millesime: input.year, ...formFigures(input, input.year) })
+  const paid = input.instalmentsPaid
+  const form = cvaeLiquidation1329Def({
+    millesime: input.year,
+    ...formFigures(input, input.year),
+    ...(paid
+      ? {
+          cvaeInstalmentsCents: Math.max(paid.cvaeCents, 0),
+          additionalTaxInstalmentsCents: Math.max(paid.additionalTaxCents, 0),
+          complementaryContributionInstalmentCents: Math.max(paid.complementaryCents, 0),
+        }
+      : {}),
+  })
   return form.available ? form : null
 }
 
@@ -409,6 +436,25 @@ export interface CvaeAcomptes {
   complementaryDueOn: string | null
   /** The relevé 1329-AC of June as @kledg/law fills it (2025 and 2026): its numbered lines 01 to 18 in whole euros (04 in percent) and box N0; null for another year. */
   form1329Ac: { millesime: number; lines: Record<string, number>; boxN0: boolean } | null
+}
+
+/**
+ * The instalments of a year paid, `paidCents` in all, split between the CVAE
+ * (box I2 of the 1329-DEF), the taxe additionnelle (J2) and the contribution
+ * complémentaire (L2) in the proportion of what the relevés of the year ask:
+ * twice box L, twice box M and box O. Without a relevé computed, all goes to
+ * the CVAE. Each part to the cent, the CVAE taking the rounding.
+ */
+export function splitCvaeInstalmentsPaid(paidCents: number, acomptes: Pick<CvaeAcomptes, 'eachCents' | 'additionalTaxCents' | 'complementaryCents'>): CvaeInstalmentsPaid {
+  const paid = Math.max(paidCents, 0)
+  const cvaePart = 2 * Math.max(acomptes.eachCents ?? 0, 0)
+  const additionalPart = 2 * Math.max(acomptes.additionalTaxCents ?? 0, 0)
+  const complementaryPart = Math.max(acomptes.complementaryCents ?? 0, 0)
+  const expected = cvaePart + additionalPart + complementaryPart
+  if (expected === 0) return { cvaeCents: paid, additionalTaxCents: 0, complementaryCents: 0 }
+  const additionalTaxCents = Math.round((paid * additionalPart) / expected)
+  const complementaryCents = Math.round((paid * complementaryPart) / expected)
+  return { cvaeCents: paid - additionalTaxCents - complementaryCents, additionalTaxCents, complementaryCents }
 }
 
 const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null } as const

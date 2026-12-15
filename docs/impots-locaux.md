@@ -256,6 +256,16 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   1329-AC-SD 2025 de septembre (L x 2 x 47,4 %, `cvaeInstalment1329Ac`).
   Il se reporte case L2 de la 1329-DEF, dont la case L1 (I1 x 47,4 %) donne
   la contribution.
+- **Acomptes versés** (cases I2, J2 et L2 de la 1329-DEF,
+  `cvaeLiquidation1329Def`) : les paiements de l'année lus dans les
+  comptes, débits de 63511 ou de 447 des écritures validées du 1er juin au
+  31 janvier suivant, réglées par un compte financier (classe 5), dont le
+  libellé nomme la CVAE ou le relevé 1329-AC et non la liquidation (la CFE
+  partage le compte 63511) ; à défaut, les montants notés payés sur les
+  échéances des acomptes (`cvaeInstalmentsPaidOf`). Un relevé se paie en
+  entier : le total se répartit entre CVAE, taxe additionnelle et
+  contribution complémentaire dans la proportion des relevés de l'année
+  (`splitCvaeInstalmentsPaid`), tout sur la CVAE sans relevé calculé.
   Solde avec la **1329-DEF**, et déclaration **1330-CVAE**, le deuxième jour
   ouvré qui suit le 1er mai de l'année suivante.
 

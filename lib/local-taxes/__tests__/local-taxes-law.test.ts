@@ -37,6 +37,7 @@ import {
   plafonnementEstimate,
   plafonnementRate,
   roundToEuro,
+  splitCvaeInstalmentsPaid,
 } from '../cvae'
 import { annualize, annualizedByDays, cvaeTurnoverFullYear } from '../period'
 import { LOCAL_TAX_SOURCES } from '../sources'
@@ -336,6 +337,20 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
     expect(cvaeAcomptes(2026, e(20_000), reference(60_000_000, 10_000_000), { exemptionsCents: e(2_000), reductionCents: e(500) })).toMatchObject({ eachCents: e(11_500), additionalTaxCents: e(1_061), totalCents: e(12_561) })
     expect(cvaeAcomptes(2026, e(20_000), reference(60_000_000, 10_000_000), { additionalTaxExempt: true })).toMatchObject({ eachCents: e(14_000), additionalTaxCents: 0, totalCents: e(14_000) })
     expect(cvaeAcomptes(2026, e(20_000), reference(60_000_000, 10_000_000), { exemptionsCents: e(20_000) })).toMatchObject({ eachCents: 0, totalCents: 0, dispensed: true })
+  })
+
+  it('deducts the instalments paid on the 1329-DEF (boxes I2, J2 and L2), split as the relevés of the year ask', () => {
+    const acomptes = cvaeAcomptes(2025, e(20_000), reference(60_000_000, 10_000_000))
+    // 2 x 9 500 € of CVAE, 2 x 1 315 € of taxe additionnelle and 9 006 € of contribution complémentaire: 30 636 € in all
+    expect(splitCvaeInstalmentsPaid(e(30_636), acomptes)).toEqual({ cvaeCents: e(19_000), additionalTaxCents: e(2_630), complementaryCents: e(9_006) })
+    // Half paid: half of each part; nothing computed: all to the CVAE
+    expect(splitCvaeInstalmentsPaid(e(15_318), acomptes)).toEqual({ cvaeCents: e(9_500), additionalTaxCents: e(1_315), complementaryCents: e(4_503) })
+    expect(splitCvaeInstalmentsPaid(e(1_000), { eachCents: null, additionalTaxCents: null, complementaryCents: null })).toEqual({ cvaeCents: e(1_000), additionalTaxCents: 0, complementaryCents: 0 })
+    // The 1329-DEF 2025: lines 12 (I2), 16 (J2) and 21 (L2) take them, lines 13 (I3), 17 (J3) and 22 (L3) leave nothing to pay
+    const paid = computeCvae({ year: 2025, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000), instalmentsPaid: splitCvaeInstalmentsPaid(e(30_636), acomptes) })
+    expect(paid.form1329Def?.lines).toMatchObject({ '11': 19_000, '12': 19_000, '13': 0, '15': 2_630, '16': 2_630, '17': 0, '20': 9_006, '21': 9_006, '22': 0 })
+    // Without them, the whole of the year is left to pay
+    expect(cvae(2025, 60_000_000, 10_000_000).form1329Def?.lines).toMatchObject({ '12': 0, '13': 19_000 })
   })
 
   it('asks the single instalment of the contribution complémentaire in 2025 (loi n° 2025-127, art. 62, V, F)', () => {
