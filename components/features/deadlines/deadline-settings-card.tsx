@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { DateInput } from '@/components/ui/date-input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -378,6 +379,18 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+              <Field
+                label="Autorisation d’autoliquider la TVA à l’importation (avant 2022)"
+                htmlFor="deadline-import-vat-authorisation"
+                hint="Date de la demande d’option ou de la décision d’autorisation (CGI, art. 1695, II, de 2015 à 2021). Laissez vide si la société n’en avait pas : avant 2022, la TVA à l’importation se payait alors en douane. Depuis 2022, elle s’autoliquide sur la déclaration sans option."
+              >
+                <DateInput
+                  id="deadline-import-vat-authorisation"
+                  value={draft.importVatAuthorisationOn ?? ''}
+                  onValueChange={(day) => update('importVatAuthorisationOn', day === '' ? null : day)}
+                  disabled={!canEdit}
+                />
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">

@@ -76,6 +76,7 @@ export interface VatCheck {
     | 'eu-vat-refund'
     | 'eu-statements'
     | 'eu-registers'
+    | 'import-vat'
   severity: CheckSeverity
   title: string
   detail: string

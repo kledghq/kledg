@@ -56,6 +56,7 @@ import { computeVatReturn, type VatReturnComputation } from './compute'
 import { vehicleTaxYearOf } from './annexes'
 import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
+import { importVatCheck } from './imports'
 import { loadEuPeriodFacts } from './eu-statements.service'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
 import { isRangePeriodKey } from './period-keys'
@@ -554,6 +555,10 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     // Trade with other member states: reverse charge left off, VAT of another member state, états récapitulatifs, registers
     euTrade: { ...(await loadEuPeriodFacts(companyId, period.start, period.end)), periodEnd: period.end },
   })
+
+  // Import VAT self-assessed in a period the law has it paid at customs (CGI art. 1695: before 2022 without option or authorisation)
+  const importCheck = importVatCheck({ start: period.start, end: period.end, authorisationOn: context.settings.importVatAuthorisationOn, importVatCents: movements.autoliquidationImports.reduce((t, b) => t + b.vatCents, 0) })
+  if (importCheck) checks.push(importCheck)
 
   if (vehicleTaxes && vehicleYear !== null && 'shifted' in vehicleYear) {
     checks.push({
