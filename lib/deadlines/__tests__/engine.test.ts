@@ -88,6 +88,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     vatExistence: overrides.vatExistence,
     distributionInquiries: overrides.distributionInquiries,
     smeStatements: overrides.smeStatements,
+    nonResidentWithholdings: overrides.nonResidentWithholdings,
   })
 }
 
@@ -1188,5 +1189,30 @@ describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CG
     expect(RULES.cvae.summary).toContain(`déposée le ${word(2)} jour ouvré qui suit le 1er mai`)
     expect(RULES['cvae-solde'].summary).toContain(`1329-DEF au plus tard le ${word(2)} jour ouvré`)
     expect(RULES['cfe-1447m'].summary).toContain(`1447-M-SD est déposée au plus tard le ${word(2)} jour ouvré`)
+  })
+})
+
+describe('withholding at source on payments to non-residents: 2494-SD (CGI art. 1671 A)', () => {
+  it('gives one deadline per quarter with withholdings, by the 15th of the month after it, and none for a month at or under the threshold', () => {
+    const deadlines = run({
+      nonResidentWithholdings: [
+        { day: '2026-04-10', beneficiaryId: 's1', cents: 250_000 },
+        { day: '2026-06-28', beneficiaryId: 's2', cents: 3_000_000_000 },
+        // 5 € and 3 € to one supplier in August: 8 € do not exceed the threshold, nothing is due
+        { day: '2026-08-03', beneficiaryId: 's1', cents: 500 },
+        { day: '2026-08-20', beneficiaryId: 's1', cents: 300 },
+        // 5 € in September, with 20 € the same month to that supplier: due
+        { day: '2026-09-02', beneficiaryId: 's3', cents: 500 },
+        { day: '2026-09-25', beneficiaryId: 's3', cents: 2_000 },
+      ],
+      to: '2027-01-31',
+    })
+    const rows = ofRule(deadlines, 'retenue-2494')
+    expect(rows.map((d) => d.date)).toEqual(['2026-07-15', '2026-10-15'])
+    expect(rows[0].label).toMatch(/deuxième trimestre 2026/)
+    expect(rows[0].note).toBe('Montant à verser\u00a0: 30 002 500,00 €.')
+    expect(rows[1].note).toBe('Montant à verser\u00a0: 25,00 €.')
+    expect(RULES['retenue-2494'].summary).toContain('au plus tard le 15 du mois qui suit le trimestre civil')
+    expect(RULES['retenue-2494'].sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 A', 'CGI, art. 182 B', 'CGI, art. 182 A bis']))
   })
 })

@@ -18,8 +18,9 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
+import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThreshold } from '@/lib/loans/law-missing'
@@ -356,6 +357,14 @@ const BENEFICIAL_OWNER_SOURCES = lawSources(beneficialOwnerUpdateDeadline({ chan
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
+/** The 2494-SD (CGI art. 1671 A): due day and sources from nonResidentWithholdingPayment, the articles of the withholdings from their functions. */
+const WITHHOLDING_2494 = heldValue(nonResidentWithholdingPayment({ asOf: '2026-05-12', monthWithholdingCents: 100_000 }), 'CGI art. 1671 A (2026)')
+const WITHHOLDING_2494_SOURCES = [
+  ...heldValue(nonResidentFeeWithholding({ asOf: '2026-05-12', kind: 'services', grossCents: 100_000 }), 'CGI art. 182 B (2026)').sources,
+  ...heldValue(nonResidentArtistWithholding({ asOf: '2026-05-12', grossCents: 100_000 }), 'CGI art. 182 A bis (2026)').sources,
+]
+  .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  .map((s) => ({ label: s.label, url: s.url }))
 
 export const RULES = {
   'tva-ca3': {
@@ -588,6 +597,14 @@ export const RULES = {
     summary:
       "La société qui paie des dividendes retient le prélèvement forfaitaire non libératoire (sauf dispense demandée par l'associé) et les prélèvements sociaux des associés personnes physiques domiciliés en France, et la retenue à la source des associés non-résidents ; elle les déclare sur la 2777-SD et les verse dans les quinze premiers jours du mois qui suit celui du paiement. Kledg prépare la déclaration, son dépôt et son paiement se font sur impots.gouv.fr.",
     sources: FORM_2777_SOURCES,
+  },
+  'retenue-2494': {
+    id: 'retenue-2494',
+    category: 'is',
+    form: '2494-SD',
+    summary:
+      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue.`,
+    sources: WITHHOLDING_2494_SOURCES,
   },
   'facturation-reception': {
     id: 'facturation-reception',
