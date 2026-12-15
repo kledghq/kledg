@@ -1,0 +1,195 @@
+/**
+ * The complements of the impôt sur les sociétés that Kledg reads from
+ * @kledg/law (is-complements): the contribution exceptionnelle of large
+ * companies (loi n° 2025-127, art. 48), the balance of the contribution
+ * sociale (CGI art. 1668 D), the research and innovation credit and its
+ * claim (CGI art. 244 quater B, 199 ter B), the cessation after a
+ * dissolution (art. 201 and 221), the change of real activity (art. 221, 5,
+ * b) and the statement of the gains in deferral (art. 54 septies, 1763).
+ * Fictitious figures; amounts above 2^31 cents where the rule takes amounts.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { exceptionalContributionSchedule } from '../acomptes'
+import { manualAdjustments, type ManualLine } from '../adjustments'
+import { corporateTaxChecks, type CheckInput } from '../checks'
+import { computeCorporateTax, exceptionalEarlierClosings, type ComputeInput } from '../compute'
+import { balance2572 } from '../form-2572'
+import { durationOf } from '../rules'
+import { computeDeadlines, type DeadlineCompany } from '@/lib/deadlines/engine'
+import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
+
+const k = (euros: number) => Math.round(euros * 100)
+const YEAR_2026 = durationOf('2026-01-01', '2026-12-31')
+const YEAR_2025 = durationOf('2025-01-01', '2025-12-31')
+
+function input(over: Partial<ComputeInput> = {}): ComputeInput {
+  return {
+    regime: 'normal',
+    closingDate: '2026-12-31',
+    duration: YEAR_2026,
+    accountingResultCents: k(60_000),
+    adjustments: [],
+    credits: [],
+    deficitsOpeningCents: 0,
+    turnoverCents: k(500_000),
+    capitalPaidUp: true,
+    naturalPersons75: true,
+    ...over,
+  }
+}
+
+const line = (kind: ManualLine['kind'], euros: number): ManualLine => ({ id: kind, kind, label: kind, amountCents: k(euros) })
+
+describe('contribution exceptionnelle of large companies', () => {
+  it('counts the exercices closed from 31 December 2025 before this one', () => {
+    const closings = ['2024-12-31', '2025-12-31', '2026-12-31', '2027-12-31']
+    expect(exceptionalEarlierClosings(closings, '2025-12-31')).toBe(0)
+    expect(exceptionalEarlierClosings(closings, '2026-12-31')).toBe(1)
+    expect(exceptionalEarlierClosings(closings, '2027-12-31')).toBe(2)
+  })
+
+  it('adds the contribution of a company above 3,1 Md€ to the tax, on the average IS of the two exercices', () => {
+    // 400 M€ of profit: 100 M€ of IS at 25 %; 5 Md€ of turnover both years: 41,2 % of 100 M€
+    const c = computeCorporateTax(input({
+      closingDate: '2025-12-31',
+      duration: YEAR_2025,
+      accountingResultCents: k(400_000_000),
+      turnoverCents: k(5_000_000_000),
+      capitalPaidUp: false,
+      exceptional: { earlierClosings: 0, previous: { turnoverCents: k(5_000_000_000), duration: durationOf('2024-01-01', '2024-12-31'), closingDate: '2024-12-31' }, previousTaxCents: k(100_000_000) },
+    }))
+    expect(c.corporateTaxCents).toBe(k(100_000_000))
+    expect(c.exceptionalContribution).toMatchObject({ liable: true, secondExercice: false, ratePercent: 41.2, baseCents: k(100_000_000), contributionCents: k(41_200_000), previousKnown: true })
+    expect(c.totalCents).toBe(c.corporateTaxCents + c.socialContribution.cents + k(41_200_000) - c.creditsCents)
+  })
+
+  it('shows nothing for a small company, and nothing outside the exercices the text concerns', () => {
+    const small = computeCorporateTax(input({ exceptional: { earlierClosings: 1, previous: { turnoverCents: k(400_000), duration: YEAR_2025, closingDate: '2025-12-31' }, previousTaxCents: k(10_000) } }))
+    expect(small.exceptionalContribution).toMatchObject({ liable: false, contributionCents: 0 })
+    const third = computeCorporateTax(input({ closingDate: '2027-12-31', duration: durationOf('2027-01-01', '2027-12-31'), exceptional: { earlierClosings: 2, previous: null, previousTaxCents: null } }))
+    expect(third.exceptionalContribution).toBeNull()
+    expect(computeCorporateTax(input()).exceptionalContribution).toBeNull()
+  })
+
+  it('schedules the advance payment of 98 % with the last acompte and the balance with the IS balance', () => {
+    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))).toEqual({ advancePaymentCents: k(40_376_000), balanceDue: '2026-05-15', balanceCents: k(824_000) })
+  })
+
+  it('warns with the figures, and tells when the exercice before is not known', () => {
+    const base = checkBase()
+    const result = { turnoverCents: k(5_000_000_000), previousTurnoverCents: k(5_000_000_000), previousKnown: true, secondExercice: false, liable: true, ratePercent: 41.2, baseCents: k(100_000_000), contributionCents: k(41_200_000) }
+    const liable = corporateTaxChecks({ ...base, exceptional: { result, schedule: exceptionalContributionSchedule('2025-12-31', result.contributionCents) } }).find((c) => c.id === 'exceptional-contribution')
+    expect(liable?.severity).toBe('warning')
+    expect(liable?.items?.join(' ')).toContain('41,2 %')
+    const unknown = corporateTaxChecks({ ...base, exceptional: { result: { ...result, liable: false, previousKnown: false, contributionCents: 0 }, schedule: null } }).find((c) => c.id === 'exceptional-contribution')
+    expect(unknown?.severity).toBe('info')
+    expect(corporateTaxChecks({ ...base, exceptional: { result: { ...result, liable: false, contributionCents: 0 }, schedule: null } }).some((c) => c.id === 'exceptional-contribution')).toBe(false)
+  })
+})
+
+describe('contribution sociale balance on the relevé 2572-SD', () => {
+  const form = (instalments?: number) =>
+    balance2572({
+      filingYear: 2027,
+      closingDate: '2026-12-31',
+      normalRateBaseCents: k(40_000_000),
+      reducedRateBaseCents: 0,
+      carriedCreditsCents: [],
+      refundableCreditsCents: [],
+      acomptesPaidCents: k(10_200_000),
+      socialContributionBaseCents: k(9_237_000),
+      socialContributionCents: k(304_821),
+      socialContributionInstalmentsPaidCents: instalments,
+    })
+
+  it('deducts the versements anticipés from box 03 and leaves the total to pay unchanged', () => {
+    const without = form()
+    const withPaid = form(k(200_000))
+    const box = (f: ReturnType<typeof form>, code: string) => f?.lines.find((l) => l.code === code)?.euros
+    expect(box(without, '03')).toBe(304_821)
+    expect(box(withPaid, '03')).toBe(104_821)
+    expect(box(withPaid, 'III-A04')).toBe(200_000)
+    expect(withPaid?.toPayEuros).toBe(without?.toPayEuros)
+    expect(withPaid?.socialContribution).toEqual({ dueDate: '2027-05-15', balanceCents: k(104_821), excessCents: 0, instalmentsPaidCents: k(200_000) })
+  })
+})
+
+describe('research and innovation credit', () => {
+  it('computes the credit from the expenses typed by category', () => {
+    // 1 M€ of staff and 200 000 € of depreciation: 550 000 € of flat operating costs, 30 % of 1 750 000 €
+    const manual = manualAdjustments([line('research-staff', 1_000_000), line('research-depreciation', 200_000)], { closing: '2026-12-31', turnoverCents: k(5_000_000) })
+    expect(manual.research).toMatchObject({ sme: false, researchBaseCents: k(1_750_000), researchCreditCents: k(525_000), innovationCreditCents: 0, creditCents: k(525_000) })
+    expect(manual.credits).toEqual([{ id: 'research-credit', label: 'Crédit d’impôt recherche et innovation (CGI, art. 244 quater B)', amountCents: k(525_000), research: { sme: false } }])
+  })
+
+  it('takes innovation expenses as the claim of a small or medium company', () => {
+    const manual = manualAdjustments([line('research-staff', 1_000_000), line('innovation', 500_000)], { closing: '2026-12-31', turnoverCents: k(5_000_000) })
+    expect(manual.research).toMatchObject({ sme: true, innovationBaseCents: k(400_000), innovationCreditCents: k(80_000), creditCents: k(500_000) })
+  })
+
+  it('sets the credit off against the IS and makes the excess a claim, refunded at once to a new company', () => {
+    // 60 000 € of profit: 9 000 € of IS (15 % up to 42 500 €, then 25 %)
+    const c = computeCorporateTax(input({ credits: [{ id: 'research-credit', label: 'CIR', amountCents: k(525_000), research: { sme: false } }], foundationDate: '2024-03-01' }))
+    expect(c.research).toMatchObject({ creditCents: k(525_000), imputedCents: c.corporateTaxCents, claimCents: k(525_000) - c.corporateTaxCents, refundableNow: true, ground: 'new-company' })
+    expect(c.research?.firstClosing).toBe('2027-01-01')
+    expect(c.creditsCents).toBe(c.corporateTaxCents)
+    const old = computeCorporateTax(input({ credits: [{ id: 'research-credit', label: 'CIR', amountCents: k(525_000), research: { sme: false } }], foundationDate: '2000-01-01' }))
+    expect(old.research).toMatchObject({ refundableNow: false, ground: null, term: '2029-12-31' })
+  })
+
+  it('carries the large amounts: a credit above 2^31 cents', () => {
+    const manual = manualAdjustments([line('research-staff', 200_000_000)], { closing: '2026-12-31', turnoverCents: k(5_000_000_000) })
+    expect(manual.research?.creditCents).toBeGreaterThan(2 ** 31)
+    expect(manual.research?.detailedStatement).toBe(true)
+  })
+})
+
+function checkBase(): CheckInput {
+  return {
+    closingDate: '2026-12-31',
+    drafts: { count: 0, numbers: [] },
+    unreconciled: { count: 0, totalCents: 0 },
+    yearInProgress: false,
+    unanswered: [],
+    deficitsKnown: true,
+    otherDividendsCents: 0,
+    unreachableSubsidiaries: 0,
+    receptionsCents: 0,
+    foreignTaxCents: 0,
+    taxGroupCents: 0,
+    acomptes: { recordedCents: 0, bookedCents: 0 },
+  }
+}
+
+describe('cessation, change of activity, deferred gains', () => {
+  it('a dissolution in the exercice: the return within sixty days, the notice within forty-five', () => {
+    const check = corporateTaxChecks({ ...checkBase(), dissolvedOn: '2026-06-30' }).find((c) => c.id === 'cessation')
+    expect(check?.severity).toBe('warning')
+    expect(check?.items?.[0]).toContain('29 août 2026')
+    expect(check?.items?.[1]).toContain('14 août 2026')
+  })
+
+  it('a dissolution recorded on the company puts the return in the calendar', () => {
+    const company: DeadlineCompany = { legalType: 'SAS', vatRegime: 'normal', isVatExempt: false, corporateTaxRegime: 'simplified', foundationDate: '2020-01-06', regimeHistory: [], liquidationStartedOn: '2026-06-30' }
+    const deadlines = computeDeadlines({ company, fiscalYears: [{ id: 'fy', startDate: '2026-01-01', endDate: '2026-12-31' }], settings: DEFAULT_DEADLINE_SETTINGS, from: '2026-01-01', to: '2026-12-31' })
+    expect(deadlines.filter((d) => d.ruleId === 'is-cessation').map((d) => d.legalDate)).toEqual(['2026-08-29'])
+    const none = computeDeadlines({ company: { ...company, liquidationStartedOn: null }, fiscalYears: [{ id: 'fy', startDate: '2026-01-01', endDate: '2026-12-31' }], settings: DEFAULT_DEADLINE_SETTINGS, from: '2026-01-01', to: '2026-12-31' })
+    expect(none.some((d) => d.ruleId === 'is-cessation')).toBe(false)
+  })
+
+  it('flags a turnover that more than doubles, not a steady one', () => {
+    const activity = (afterEuros: number) => ({ before: { turnoverCents: k(30_000_000), headcount: 0, grossFixedAssetsCents: k(1_000_000) }, after: { turnoverCents: k(afterEuros), headcount: 0, grossFixedAssetsCents: k(1_000_000) }, headcountKnown: false })
+    const flagged = corporateTaxChecks({ ...checkBase(), activity: activity(70_000_000) }).find((c) => c.id === 'activity-change')
+    expect(flagged?.severity).toBe('warning')
+    expect(flagged?.detail).toContain('augmente')
+    expect(corporateTaxChecks({ ...checkBase(), activity: activity(32_000_000) }).some((c) => c.id === 'activity-change')).toBe(false)
+  })
+
+  it('reminds the statement of art. 54 septies after a merger, with the fine of art. 1763', () => {
+    const check = corporateTaxChecks({ ...checkBase(), deferredGains: { contributionGainsCents: k(50_000_000), transferredDeficits: false, returnDueOn: '2027-05-19' } }).find((c) => c.id === 'deferred-gains')
+    expect(check?.severity).toBe('warning')
+    expect(check?.items?.join(' ')).toMatch(/5 % des sommes omises, soit 2\s500\s000,00\s€/)
+    expect(corporateTaxChecks(checkBase()).some((c) => c.id === 'deferred-gains')).toBe(false)
+  })
+})

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -129,6 +129,12 @@ const CVAE_RELEVE_EXEMPT_CENTS = lawAmount((year) => {
 }, 'relevé 1329-AC-SD')
 /** No IS instalment when the reference IS does not exceed this (CGI art. 1668, 1, corporateTaxInstalmentRates). */
 const IS_INSTALMENT_EXEMPT_CENTS = heldValue(corporateTaxInstalmentRates({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1668, 1').exemptUpToCents
+/** Days after a dissolution within which the return of the profit is due (CGI art. 221, 2 and 201, 3, cessationTaxation). */
+const CESSATION_RETURN_DAYS = (() => {
+  const asOf = `${summaryYear}-01-01`
+  const law = heldValue(cessationTaxation({ asOf, event: 'dissolution' }), 'CGI art. 221')
+  return Math.round((Date.parse(`${law.returnBy}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86_400_000)
+})()
 /** Minimum capital of an SA (Code de commerce, art. L224-2, minimumShareCapital): the floor of the capital reduction of L225-248. */
 const SA_MINIMUM_CAPITAL_CENTS = heldValue(minimumShareCapital({ asOf: `${summaryYear}-01-01`, form: 'SA', shareCapitalCents: 0 }), 'Code de commerce, art. L224-2').minimumCents
 /** Taxe additionnelle of CGI art. 1600, III, 1 of a year, as a French percentage. */
@@ -230,6 +236,8 @@ const RSI_ABOLISHED = {
   label: 'impots.gouv.fr : suppression du régime simplifié de TVA au 1er janvier 2027',
   url: 'https://www.impots.gouv.fr/actualite/le-regime-simplifie-dimposition-la-tva-est-supprime-compter-du-1er-janvier-2027',
 }
+const CGI_201 = { label: 'CGI, art. 201', url: `${LEGIFRANCE}LEGIARTI000038584307` }
+const CGI_221 = { label: 'CGI, art. 221', url: `${LEGIFRANCE}LEGIARTI000051765018` }
 const CGI_1668 = { label: 'CGI, art. 1668', url: `${LEGIFRANCE}LEGIARTI000033836779` }
 const BOI_IS_ACOMPTES = { label: 'BOI-IS-DECLA-20-10 (acomptes et solde)', url: `${BOFIP}3558-PGP.html` }
 const CGI_235_TER_C = { label: 'CGI, art. 235 ter C (taxe sur les actifs non professionnels)', url: `${LEGIFRANCE}LEGIARTI000053542687` }
@@ -397,6 +405,14 @@ export const RULES = {
     summary:
       `Le solde de l'impôt sur les sociétés est payé au plus tard le ${IS_BALANCE_RULE.day} du ${rankWord(IS_BALANCE_RULE.months)} mois qui suit la clôture (le ${IS_BALANCE.march} pour une clôture au 31 mars), et le ${IS_BALANCE.december} de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.`,
     sources: [CGI_1668, BOI_IS_ACOMPTES, CGI_235_TER_C],
+  },
+  'is-cessation': {
+    id: 'is-cessation',
+    category: 'is',
+    form: '2065',
+    summary:
+      `La dissolution d'une société à l'impôt sur les sociétés entraîne l'imposition immédiate du bénéfice, comme une cessation d'entreprise (CGI, art. 221, 2)\u00a0: la déclaration du résultat de l'exercice arrêté à la date de la dissolution est due dans les ${CESSATION_RETURN_DAYS} jours (CGI, art. 201, 3). Kledg l'affiche quand la date d'entrée en liquidation est renseignée sur la société.`,
+    sources: [CGI_201, CGI_221],
   },
   liasse: {
     id: 'liasse',

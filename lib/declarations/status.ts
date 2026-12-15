@@ -30,6 +30,7 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'tva-acompte': 'pay',
   'is-acompte': 'pay',
   'is-solde': 'pay',
+  'is-cessation': 'file',
   liasse: 'file',
   das2: 'file',
   '2067': 'file',

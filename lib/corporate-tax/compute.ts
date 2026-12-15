@@ -40,10 +40,17 @@
  * 5. Credits d'impôt: manual lines, deducted from what is paid with the
  *    relevé de solde (2572-SD), never from the IS that serves as reference
  *    for the acomptes. A reduction that is not refundable (mécénat) is set
- *    off within the IS.
+ *    off within the IS. The research and innovation credit computed from
+ *    the expenses typed is set off against the IS left after the mécénat
+ *    reduction (CGI art. 199 ter B, `researchCreditImputation`): the excess
+ *    is a claim, not a credit of the year, used over the three years after
+ *    or refunded at once for a new company or an SME.
+ * 6. Contribution exceptionnelle of large companies (loi n° 2025-127, art.
+ *    48, `exceptionalContribution`): computed on the exercices the text
+ *    concerns, added to the tax when the company is liable.
  */
 
-import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, form2033BTaxResult, form2058ATaxResult, patronageReductionImputation, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
+import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, exceptionalContribution, exceptionalContributionTurnover, form2033BTaxResult, form2058ATaxResult, patronageReductionImputation, researchCreditClaimRefund, researchCreditClaimUse, researchCreditImputation, type Form2033BTaxResult, type Form2058A, type ImmediateRefund } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, lengthOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
@@ -77,6 +84,8 @@ export interface CreditLine {
   amountCents: number
   /** A reduction set off within the IS only (mécénat): the excess is not paid back. */
   nonRefundable?: boolean
+  /** The research and innovation credit (CGI art. 244 quater B): set off against the IS of the year, the excess a claim on the State (art. 199 ter B); `sme` when the company claims to be a small or medium one (innovation expenses typed). */
+  research?: { sme: boolean }
 }
 
 /** The option to carry the deficit of the year back to the profit of the exercice before (CGI art. 220 quinquies). */
@@ -116,6 +125,44 @@ export interface ComputeInput {
   /** Deficits transferred to the company during the year (2058-B K4 bis, 2033-D 982 bis). */
   transferredDeficitsCents?: number
   carryBack?: CarryBackInput | null
+  /**
+   * What the contribution exceptionnelle of large companies needs beyond
+   * this exercice (loi n° 2025-127, art. 48): the exercices closed before
+   * this one that the contribution counts, and the turnover and IS of the
+   * exercice before (null when Kledg does not hold them: counted as 0).
+   * Absent: not computed.
+   */
+  exceptional?: { earlierClosings: number; previous: { turnoverCents: number; duration: FiscalYearDuration; closingDate: string } | null; previousTaxCents: number | null } | null
+  /** Day the company was created: the immediate refund of a research credit claim of a new company (CGI art. 199 ter B, II). */
+  foundationDate?: string | null
+}
+
+/** The research credit of the year set off against its IS, and its claim (CGI art. 199 ter B, I and II; art. 220 B). */
+export interface ResearchCreditUse {
+  creditCents: number
+  imputedCents: number
+  /** The excess: a claim on the State, used to pay the IS of the exercices closed from `firstClosing` to `lastClosing`, refunded at `term` if unused. */
+  claimCents: number
+  firstClosing: string | null
+  lastClosing: string | null
+  term: string | null
+  /** The claim is refunded at once: new company (with `foundationDate`), or a small or medium company (innovation expenses typed). */
+  refundableNow: boolean
+  ground: ImmediateRefund['kind'] | null
+}
+
+/** Contribution exceptionnelle sur les bénéfices des grandes entreprises (loi n° 2025-127, art. 48, `exceptionalContribution`). */
+export interface ExceptionalContributionResult {
+  /** Turnover of the exercice and of the one before, brought to twelve months (`exceptionalContributionTurnover`). */
+  turnoverCents: number
+  previousTurnoverCents: number
+  /** The turnover and the IS of the exercice before are known (the IS from its recorded return). */
+  previousKnown: boolean
+  secondExercice: boolean
+  liable: boolean
+  ratePercent: number
+  baseCents: number
+  contributionCents: number
 }
 
 export interface WorksheetLine {
@@ -201,7 +248,11 @@ export interface CorporateTaxComputation {
   creditsCents: number
   /** Part of the mécénat reduction that the IS could not absorb: not paid back, carried to the five exercices after (CGI art. 220 E). */
   creditsLostCents: number
-  /** IS + contribution sociale - credits: the tax of the year before acomptes. */
+  /** Research credit set off and its claim, when a research credit is computed. */
+  research: ResearchCreditUse | null
+  /** The contribution exceptionnelle, when the exercice is one it concerns (null otherwise, or when not computed). */
+  exceptionalContribution: ExceptionalContributionResult | null
+  /** IS + contribution sociale + contribution exceptionnelle - credits: the tax of the year before acomptes. */
   totalCents: number
 }
 
@@ -358,14 +409,22 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // carried to the five exercices after; the others in full. Kledg keeps no excess of earlier exercices: none is imputed.
   // LAW-MISSING: the imputation of the refundable credits in full on the IS of the year, CGI art. 220 and the article of each credit (form 2572-SD, II-C)
   const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
-  const refundableCents = input.credits.filter((c) => !c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  const refundableCents = input.credits.filter((c) => !c.nonRefundable && !c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  const researchCents = input.credits.filter((c) => c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const patronage = held(
     () => patronageReductionImputation({ asOf: input.closingDate, taxCents: Math.max(tax.taxCents, 0), reductionCents: nonRefundableCents }),
     'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)',
     input.closingDate,
   )
   const creditsLostCents = patronage.carriedForwardCents
-  const creditsCents = refundableCents + patronage.totalImputedCents
+  // The research credit on the IS left after the mécénat reduction (2572-SD: II-B before II-C), the excess a claim on the State
+  // (CGI art. 199 ter B, I, `researchCreditImputation`), used over the three years after or refunded (`researchCreditClaimUse`,
+  // `researchCreditClaimRefund`). Kledg keeps no claim of earlier exercices: none is used here.
+  const research = researchCents > 0 ? researchUse(input, researchCents, Math.max(tax.taxCents - patronage.totalImputedCents, 0)) : null
+  const creditsCents = refundableCents + patronage.totalImputedCents + (research?.imputedCents ?? 0)
+
+  // 6. Contribution exceptionnelle of large companies (loi n° 2025-127, art. 48), on the turnover brought to twelve months.
+  const exceptional = input.exceptional ? exceptionalOf(input, input.exceptional, tax.taxCents) : null
 
   const negative = resultBeforeDeficitsCents < 0
   const resultLoss = input.accountingResultCents < 0
@@ -481,6 +540,69 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     socialContribution: { exempt, allowanceCents, baseCents: socialBaseCents, cents: socialCents },
     creditsCents,
     creditsLostCents,
-    totalCents: tax.taxCents + socialCents - creditsCents,
+    research,
+    exceptionalContribution: exceptional,
+    totalCents: tax.taxCents + socialCents + (exceptional?.contributionCents ?? 0) - creditsCents,
   }
+}
+
+function researchUse(input: ComputeInput, creditCents: number, taxDueCents: number): ResearchCreditUse {
+  const asOf = input.closingDate
+  const imputation = held(researchCreditImputation({ asOf, creditCents, taxDueCents }), 'l’imputation du crédit d’impôt recherche (CGI, art. 199 ter B)', asOf)
+  const claimCents = imputation.claimCents
+  if (claimCents === 0) return { creditCents, imputedCents: imputation.imputedCents, claimCents: 0, firstClosing: null, lastClosing: null, term: null, refundableNow: false, ground: null }
+  // The exercices whose IS the claim pays: those closed in the three calendar years after the year of the claim
+  const window = researchCreditClaimUse({ asOf, availableCents: claimCents, exerciceClosing: asOf, taxDueCents: 0 })
+  // A new company (year of creation and the four after) or a small or medium company is refunded at once (II); Kledg knows the
+  // creation day, and the size only when innovation expenses are typed (only those companies have them)
+  const sme = input.credits.some((c) => c.research?.sme)
+  const grounds: ImmediateRefund[] = [...(input.foundationDate ? [{ kind: 'new-company' as const, createdOn: input.foundationDate }] : []), ...(sme ? [{ kind: 'sme' as const }] : [])]
+  const refund = (immediate?: ImmediateRefund) => researchCreditClaimRefund({ asOf, unusedCents: claimCents, requestOn: asOf, immediate })
+  const atTerm = refund()
+  const now = grounds.map((g) => ({ g, r: refund(g) })).find(({ r }) => r.applicable && r.refundableNow) ?? null
+  return {
+    creditCents,
+    imputedCents: imputation.imputedCents,
+    claimCents,
+    firstClosing: window.applicable ? window.firstClosing : null,
+    lastClosing: window.applicable ? window.lastClosing : null,
+    term: atTerm.applicable ? atTerm.term : null,
+    refundableNow: now !== null,
+    ground: now?.g.kind ?? null,
+  }
+}
+
+function exceptionalOf(input: ComputeInput, extra: NonNullable<ComputeInput['exceptional']>, taxCents: number): ExceptionalContributionResult | null {
+  const asOf = input.closingDate
+  const twelveMonths = (closing: string, turnoverCents: number, duration: FiscalYearDuration) => {
+    const rule = exceptionalContributionTurnover({ asOf: closing, turnoverCents: Math.max(turnoverCents, 0), length: lengthOf(duration) })
+    return rule.applicable ? rule.turnoverCents : Math.max(turnoverCents, 0)
+  }
+  const turnoverCents = twelveMonths(asOf, input.turnoverCents, input.duration)
+  const previousTurnoverCents = extra.previous ? twelveMonths(extra.previous.closingDate, extra.previous.turnoverCents, extra.previous.duration) : 0
+  const rule = exceptionalContribution({ asOf, earlierClosings: extra.earlierClosings, turnoverCents, previousTurnoverCents, taxCents: Math.max(taxCents, 0), previousTaxCents: Math.max(extra.previousTaxCents ?? 0, 0) })
+  if (!rule.applicable || !rule.concerned) return null
+  return {
+    turnoverCents,
+    previousTurnoverCents,
+    previousKnown: extra.previous !== null && extra.previousTaxCents !== null,
+    secondExercice: rule.secondExercice,
+    liable: rule.liable,
+    ratePercent: rule.ratePercent,
+    baseCents: rule.baseCents,
+    contributionCents: rule.liable ? rule.contributionCents : 0,
+  }
+}
+
+/**
+ * The exercices closed before `closing` that the contribution exceptionnelle
+ * counts (loi n° 2025-127, art. 48, I): those the law concerns as a first
+ * exercice (`exceptionalContribution` with no earlier closing), read at each
+ * closing day so that the first day of the text stays the law's.
+ */
+export function exceptionalEarlierClosings(closings: readonly string[], closing: string): number {
+  return closings.filter((day) => day < closing).filter((day) => {
+    const rule = exceptionalContribution({ asOf: day, earlierClosings: 0, turnoverCents: 0, previousTurnoverCents: 0, taxCents: 0, previousTaxCents: 0 })
+    return rule.applicable && rule.concerned
+  }).length
 }

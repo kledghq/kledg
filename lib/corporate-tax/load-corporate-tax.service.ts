@@ -48,7 +48,9 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
-import { firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
+import { exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, socialContributionAcompte, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
+import { averageHeadcount } from '@/lib/annexe/headcount'
+import { CONTRIBUTION_GAIN_ROWS, answered, centsAt, parseStoredLiasseAnswers } from '@/lib/liasse/answers'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
   bookAdjustments,
@@ -65,7 +67,7 @@ import {
 } from './adjustments'
 import { nonProfessionalAssetsTest } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
-import { computeCorporateTax, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
+import { computeCorporateTax, exceptionalEarlierClosings, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
 import { carryBackForm2039, FORM_TITLES, notFromTheBooks, sourcesFor, type CarryBackForm } from './forms'
 import { averageSumsLeftCents, partnerInterest, type PartnerInterest } from './partner-interest'
@@ -112,6 +114,8 @@ const MAX_SHAREHOLDERS = 200
 const DRAFT_NUMBERS_SHOWN = 10
 const MAX_GOODWILL_ASSETS = 200
 const MAX_PROVISIONS = 500
+/** Employment contracts read for the average headcount (lib/annexe/headcount.ts). */
+const MAX_CONTRACTS = 500
 /** Lines of the partners' current accounts read for their average balance (a SASU books a few a month). */
 const MAX_CURRENT_ACCOUNT_LINES = 5_000
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
@@ -266,6 +270,15 @@ type ReturnRow = {
   reducedRate: boolean | null
   partnerLoansAverage?: { toString(): string } | null
   partnerRateBp?: number | null
+}
+
+/**
+ * Gross fixed assets at the closing: the debit balances of class 2 without
+ * the depreciation (28) and impairment (29) accounts. The
+ * accounts of the year carry the opening entries.
+ */
+function grossFixedAssetsCents(accounts: readonly AccountTotals[]): number {
+  return accounts.filter((a) => a.code.startsWith('2') && !a.code.startsWith('28') && !a.code.startsWith('29')).reduce((sum, a) => sum + Math.max(a.debitCents - a.creditCents, 0), 0)
 }
 
 function filingOf(row: ReturnRow | undefined): CorporateTaxFiling | null {
@@ -682,6 +695,18 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     provisionTaxOf(companyId, fy),
     loadVehicles(companyId),
   ])
+  // The exercice before: its accounts (turnover and fixed assets, for the contribution exceptionnelle and the change of real
+  // activity of CGI art. 221, 5, b), the payroll contracts (the average headcount of both) and the liasse answers of the year
+  // (the gains of mergers and contributions of the 2059-B-SD, CGI art. 54 septies)
+  const previousFy = context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === fy.startDate) ?? null
+  const [previousAccounts, contracts, liasseNote] = await Promise.all([
+    previousFy ? loadStatementAccounts(companyId, { id: previousFy.id, startDate: utc(previousFy.startDate), endDate: utc(previousFy.endDate) }) : Promise.resolve(null),
+    prisma.employmentContract.findMany({ where: { companyId }, select: { kind: true, startDate: true, endDate: true, workingTimeShare: true }, take: MAX_CONTRACTS }),
+    prisma.annexeNote.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } }, select: { liasseAnswers: true } }),
+  ])
+  const contractSpans = contracts.map((c) => ({ kind: c.kind, startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null, workingTimeShare: Number(c.workingTimeShare.toString()) }))
+  const headcountOf = (year: { startDate: string; endDate: string }, yearAccounts: readonly AccountTotals[]) =>
+    averageHeadcount(year, contractSpans, yearAccounts.some((a) => a.code.startsWith('641') && a.debitCents - a.creditCents !== 0))
   const vehicleDepreciation = vehicleDepreciationAdjustments(await depreciatedVehiclesOf(companyId, fy, registered), fy.endDate)
 
   const sig = computeSig(accounts)
@@ -786,8 +811,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     legalPersonAssociate: shareholders.some((s) => s.type !== 'PHYSICAL'),
   })
   // The exercice before, as filed: the profit a deficit can be carried back to, and the reference of the first acompte.
-  const previousFy = context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === fy.startDate) ?? null
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
+  const previousSig = previousAccounts ? computeSig(previousAccounts) : null
   const adjustments = [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...interest.adjustments, ...parent.adjustments, ...manual.adjustments]
   // The global amount of the expenses of CGI art. 39, 4 submitted to the associés (art. 223 quater)
   const sumptuaryCents = adjustments.filter((a) => a.sumptuary).reduce((s, a) => s + a.amountCents, 0)
@@ -804,6 +829,13 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     naturalPersons75,
     debtWaiversCents: manual.debtWaiversCents,
     transferredDeficitsCents: manual.transferredDeficitsCents,
+    // The contribution exceptionnelle (loi n° 2025-127, art. 48): the turnover of the exercice before from its books, its IS as filed
+    exceptional: {
+      earlierClosings: exceptionalEarlierClosings(context.fiscalYears.map((y) => y.endDate), fy.endDate),
+      previous: previousFy && previousSig ? { turnoverCents: previousSig.chiffreAffairesCents, duration: durationOf(previousFy.startDate, previousFy.endDate), closingDate: previousFy.endDate } : null,
+      previousTaxCents: previousFiling ? previousFiling.corporateTaxCents : null,
+    },
+    foundationDate: context.company.foundationDate,
     carryBack:
       manual.carryBackRequestedCents === null
         ? null
@@ -896,6 +928,10 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     // LAW-MISSING: a parameter function giving the share natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %); reducedRateCapitalConditions answers only for a given share
     if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
   }
+  // The versements anticipés of the contribution sociale due for this exercice on the IS of the exercice before as filed (CGI
+  // art. 1668 D; 2571-SD line B03), one with each acompte of the exercice: paid with the acomptes recorded or booked
+  const ownDues = deadlines.filter((x) => x.ruleId === 'is-acompte' && x.id.startsWith(`is-acompte:${fy.endDate}:`)).length
+  const socialInstalmentsCents = previousFiling && paidCents > 0 ? socialContributionAcompte(fy.endDate, previousFiling.corporateTaxCents, computation.socialContribution.exempt).instalmentCents * ownDues : 0
   const form2572 = balance2572({
     filingYear: Number((solde?.legalDate ?? addMonthsEom(fy.endDate, 4)).slice(0, 4)),
     closingDate: fy.endDate,
@@ -909,6 +945,11 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     rentalContributionPaidCents: manual.rentalContributionPaidCents ?? undefined,
     socialContributionForeignCreditsCents: manual.socialContributionForeignCreditsCents,
     excludedFromInstalmentsCents: manual.longTermGainTaxCents,
+    socialContributionCents: computation.socialContribution.cents,
+    socialContributionInstalmentsPaidCents: socialInstalmentsCents,
+    exceptional: computation.exceptionalContribution?.liable
+      ? { turnoverCents: computation.exceptionalContribution.turnoverCents, baseCents: computation.exceptionalContribution.baseCents, ratePercent: computation.exceptionalContribution.ratePercent }
+      : null,
   })
   // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
   if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)
@@ -934,6 +975,13 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     ...schedule.items.map((item) => (item.releve ? millesimeWarning('2571-SD', item.releve) : null)),
     carryBackForm?.millesime ? millesimeWarning('2039-SD', carryBackForm.millesime) : null,
   ].filter((w, i, all): w is string => w !== null && all.indexOf(w) === i)
+  const dissolvedOn = context.company.liquidationStartedOn ?? null
+  // Gains of mergers, contributions and splits on depreciable assets typed on the 2059-B-SD (cadre B): the part still deferred
+  const answers = parseStoredLiasseAnswers(liasseNote?.liasseAnswers)
+  const contributionGains = {
+    typed: answered(answers, 'contributionGains2059B'),
+    cents: CONTRIBUTION_GAIN_ROWS.reduce((sum, r) => sum + Math.max(centsAt(answers, 'contributionGains2059B', r.id, 'netGain') - centsAt(answers, 'contributionGains2059B', r.id, 'previously') - centsAt(answers, 'contributionGains2059B', r.id, 'reintegrated'), 0), 0),
+  }
   const checks = corporateTaxChecks({
     closingDate: fy.endDate,
     drafts: { count: draftCount, numbers: drafts.map((x) => x.entryNumber) },
@@ -975,6 +1023,26 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     acompteCreditsLeftCents: schedule.creditsLeftCents,
     largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
     otherMillesimes,
+    exceptional: computation.exceptionalContribution
+      ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents) : null }
+      : null,
+    research: manual.research ? { credit: manual.research, use: computation.research } : null,
+    dissolvedOn: dissolvedOn !== null && dissolvedOn >= fy.startDate && dissolvedOn <= fy.endDate ? dissolvedOn : null,
+    activity: previousFy && previousAccounts && previousSig
+      ? (() => {
+          const before = headcountOf(previousFy, previousAccounts)
+          const after = headcountOf(fy, accounts)
+          const known = before !== null && after !== null
+          return {
+            before: { turnoverCents: Math.max(previousSig.chiffreAffairesCents, 0), headcount: known ? before : 0, grossFixedAssetsCents: grossFixedAssetsCents(previousAccounts) },
+            after: { turnoverCents: Math.max(sig.chiffreAffairesCents, 0), headcount: known ? after : 0, grossFixedAssetsCents: grossFixedAssetsCents(accounts) },
+            headcountKnown: known,
+          }
+        })()
+      : null,
+    deferredGains: contributionGains.typed || manual.transferredDeficitsCents > 0
+      ? { contributionGainsCents: contributionGains.cents, transferredDeficits: manual.transferredDeficitsCents > 0, returnDueOn: liasse?.legalDate ?? liasseLegalDate(fy.endDate) }
+      : null,
   })
 
   const view: CorporateTaxView = {

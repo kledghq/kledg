@@ -23,24 +23,28 @@
  *   participation typed on the worksheet (0 at the rate of 0 %);
  * - III: the base of the contribution sociale (the IS above the allowance)
  *   and the foreign tax credits set off against it (III-A02, code 19),
- *   typed on the worksheet; its versements anticipés are not recorded
- *   apart, so box 03 is the whole contribution;
+ *   typed on the worksheet; its versements anticipés (III-A04) are those
+ *   due for the exercice on the IS of the exercice before, taken out of the
+ *   payments recorded (the relevé 2571-SD pays both with one amount), and
+ *   box 03 is the balance `socialContributionBalance` gives (CGI art. 1668
+ *   D, I), paid with the IS balance;
+ * - V (2026 form): the contribution exceptionnelle of large companies, its
+ *   turnover, base and rate (`exceptionalContribution`, compute.ts) when the
+ *   company is liable; its advance payment is not recorded;
  * - IV: the rents subject to the contribution sur les revenus locatifs and
  *   what was paid of it (IV-A03), when the caller gives them (Kledg does
  *   not know which rents are, nor which part of a 2571 payment is the CRL).
  * A refundable credit above the tax shows no excess here (box 06 is the
  * excess of payments): its refund is asked on form 2573-SD.
  * Not fed: I-A03 and I-A04 (long-term gains taxed at 10 %, 15 % or 19 %),
- * the exceptional contributions (V and VI: companies with a turnover of
- * 1 000 000 000 € or more, and shipping companies under the tonnage tax,
- * outside what Kledg covers), the surplus set against a later acompte
- * (box 13).
+ * the contribution of shipping companies under the tonnage tax (VI), the
+ * surplus set against a later acompte (box 13).
  *
  * Sources: form https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5285.pdf,
  * notice https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5286.pdf.
  */
 
-import { isBalance2572, isBalance2572LineCode, rentalIncomeContribution, type IsBalance2572Line } from '@kledg/law'
+import { isBalance2572, isBalance2572LineCode, rentalIncomeContribution, socialContributionBalance, type IsBalance2572Line } from '@kledg/law'
 import { formatBp } from '@/lib/utils/law-format'
 import { readNearestMillesime } from '@/lib/forms/millesime'
 import { corporateTaxRates, held, socialContributionRateBp } from './rules'
@@ -69,6 +73,11 @@ export interface Balance2572Input {
   socialContributionForeignCreditsCents?: number
   /** IS excluded from the calculation of the next acomptes (net long-term gains), II-E01 (code 38); absent: none. */
   excludedFromInstalmentsCents?: number
+  /** Contribution sociale of the exercice and its versements anticipés paid, part of `acomptesPaidCents` (III-A04); absent: none paid. */
+  socialContributionCents?: number
+  socialContributionInstalmentsPaidCents?: number
+  /** Contribution exceptionnelle (cadre V, form 2026): turnover brought to twelve months, base and rate; absent: not liable. */
+  exceptional?: { turnoverCents: number; baseCents: number; ratePercent: number } | null
 }
 
 export interface Balance2572Line {
@@ -90,9 +99,15 @@ export interface Balance2572 {
   excessEuros: number
   /** The IS after the credits set off (II-C25), whole euros: the tax the acomptes pay. */
   taxAfterCreditsEuros: number
+  /** Balance of the contribution sociale and its due day (CGI art. 1668 D, I, `socialContributionBalance`); null when @kledg/law holds no text for the closing. */
+  socialContribution: { dueDate: string; balanceCents: number; excessCents: number; instalmentsPaidCents: number } | null
 }
 
 export function balance2572(input: Balance2572Input): Balance2572 | null {
+  // The versements anticipés of the contribution sociale come out of the payments recorded, which pay the IS and them together
+  const socialPaidCents = Math.min(Math.max(input.socialContributionInstalmentsPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0))
+  const social = socialContributionBalance({ asOf: input.closingDate, contributionCents: Math.max(input.socialContributionCents ?? 0, 0), instalmentsPaidCents: socialPaidCents })
+  const exceptional = input.exceptional ?? null
   const feed = (millesime: number) =>
     isBalance2572({
       millesime,
@@ -100,8 +115,11 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       reducedRateBaseCents: Math.max(input.reducedRateBaseCents, 0),
       carriedCreditsCents: input.carriedCreditsCents.map((c) => Math.max(c, 0)),
       refundableCreditsCents: input.refundableCreditsCents.map((c) => Math.max(c, 0)),
-      isPaidCents: Math.max(input.acomptesPaidCents, 0),
+      isPaidCents: Math.max(input.acomptesPaidCents, 0) - socialPaidCents,
       socialContributionBaseCents: Math.max(input.socialContributionBaseCents, 0),
+      socialContributionPaidCents: socialPaidCents,
+      // Cadre V is on the form of 2026 and after only
+      ...(exceptional && millesime >= 2026 ? { exceptionalTurnoverCents: Math.max(exceptional.turnoverCents, 0), exceptionalBaseCents: Math.max(exceptional.baseCents, 0), exceptionalRatePercent: exceptional.ratePercent } : {}),
       rentalIncomeCents: Math.max(input.rentalIncomeCents ?? 0, 0),
       rentalContributionPaidCents: Math.max(input.rentalContributionPaidCents ?? 0, 0),
       socialContributionForeignCreditsCents: Math.max(input.socialContributionForeignCreditsCents ?? 0, 0),
@@ -140,13 +158,32 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     { code: code('IIIA01'), label: `Contribution sociale de ${formatBp(socialBp)}`, euros: form.lineIIIA01 },
     { code: 'III-A02', label: 'Crédits d’impôt étrangers imputés sur la contribution sociale', euros: form.lines.line19 },
     { code: code('IIIA03'), label: 'Contribution sociale nette des crédits d’impôt étrangers', euros: form.lineIIIA03 },
+    ...(socialPaidCents > 0 ? [{ code: 'III-A04', label: 'Versements anticipés de contribution sociale', euros: Math.round(socialPaidCents / 100) }] : []),
     { code: '03', label: 'Contribution sociale à payer', euros: form.box03 },
+    ...(form.box08 > 0 ? [{ code: '08', label: 'Excédent de contribution sociale', euros: form.box08 }] : []),
     { code: code('IVA02'), label: `Contribution sur les revenus locatifs de ${formatBp(Math.round(rentalPercent * 100))}`, euros: form.lineIVA02 },
     { code: printedLine('lineIVA03'), label: 'Contribution sur les revenus locatifs versée (acompte, moins les remboursements obtenus)', euros: form.lines.lineIVA03 },
     { code: '04', label: 'Contribution sur les revenus locatifs à payer', euros: form.box04 },
     { code: '09', label: 'Excédent de contribution sur les revenus locatifs', euros: form.box09 },
+    ...(exceptional && form.lineVA04 !== undefined
+      ? [
+          { code: 'V-A01', label: 'Chiffre d’affaires de la contribution exceptionnelle', euros: form.lines.lineVA01 ?? 0 },
+          { code: 'V-A04', label: `Contribution exceptionnelle sur les bénéfices des grandes entreprises (${String(exceptional.ratePercent).replace('.', ',')}\u00a0%)`, euros: form.lineVA04 },
+          { code: 'A0', label: 'Contribution exceptionnelle à payer', euros: form.boxA0 ?? 0 },
+          { code: 'A3', label: 'Excédent de contribution exceptionnelle', euros: form.boxA3 ?? 0 },
+        ]
+      : []),
     { code: '11', label: 'Montant total à payer', euros: form.box11 },
     { code: '12', label: 'Excédent total', euros: form.box12 },
   ]
-  return { millesime: form.millesime, requestedMillesime: form.requestedMillesime, published, lines, toPayEuros: form.box11, excessEuros: form.box12, taxAfterCreditsEuros: form.lineIIC25 }
+  return {
+    millesime: form.millesime,
+    requestedMillesime: form.requestedMillesime,
+    published,
+    lines,
+    toPayEuros: form.box11,
+    excessEuros: form.box12,
+    taxAfterCreditsEuros: form.lineIIC25,
+    socialContribution: social.applicable ? { dueDate: social.dueDate, balanceCents: social.balanceCents, excessCents: social.excessCents, instalmentsPaidCents: socialPaidCents } : null,
+  }
 }

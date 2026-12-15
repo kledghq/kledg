@@ -63,6 +63,11 @@ const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   'rental-income': 'Loyers soumis à la contribution sur les revenus locatifs',
   'rental-contribution-paid': 'Contribution sur les revenus locatifs déjà versée pour l’exercice (acompte, relevé de solde ligne IV-A03)',
   'social-contribution-foreign-credit': 'Crédits d’impôt étrangers imputés sur la contribution sociale (relevé de solde ligne III-A02)',
+  'research-depreciation': 'Crédit d’impôt recherche : dotations aux amortissements des biens affectés à la recherche',
+  'research-staff': 'Crédit d’impôt recherche : dépenses de personnel des chercheurs et techniciens',
+  'research-entrusted': 'Crédit d’impôt recherche : opérations confiées à des organismes agréés non liés',
+  'research-grants': 'Crédit d’impôt recherche : subventions publiques reçues pour la recherche',
+  innovation: 'Crédit d’impôt innovation : dépenses d’innovation (petites et moyennes entreprises)',
 }
 
 /** The label of a manual line kind: an instalment credit names its line of the relevé 2571-SD of `millesime`. */

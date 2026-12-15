@@ -46,6 +46,7 @@ import {
   accountsFiling,
   cfeDeclarationsDue,
   cfeInstalment,
+  cessationTaxation,
   corporateTaxBalanceDue,
   corporateTaxInstalmentDates,
   corporateTaxInstalmentRates,
@@ -116,6 +117,8 @@ export interface DeadlineCompany {
   /** Company.corporateTaxRegime: normal or simplified; null, micro or income_tax (lib/companies/profit-taxation.ts): not subject to IS. */
   corporateTaxRegime: string | null
   foundationDate: string | null
+  /** Day the company entered liquidation (decision of dissolution, or judgment opening a judicial liquidation): the IS is then established as on a cessation (CGI art. 221, 2). Absent or null: none. */
+  liquidationStartedOn?: string | null
   /** TaxRegimeHistory rows: they win over the company fields for the periods they cover. */
   regimeHistory: RegimePeriod[]
   /**
@@ -1208,9 +1211,32 @@ export function acompteReferenceNotFollowedNote(asOf: string): string {
   return `Calculé sur l'impôt d'un exercice que Kledg ne suit pas\u00a0: marquez l'acompte non dû si cet impôt ne dépassait pas ${isInstalmentExemptUpTo(asOf)}, ou désactivez les acomptes d'IS dans les réglages des échéances.`
 }
 
+/**
+ * The return of the profit after a dissolution (CGI art. 221, 2 and 201, 3,
+ * @kledg/law `cessationTaxation`): the IS is established as on a cessation,
+ * the return due within sixty days of the dissolution recorded on the
+ * company (Company.liquidationStartedOn), when the company is at the IS on
+ * that day.
+ */
+function cessationDeadline(company: DeadlineCompany): Candidate | null {
+  const dissolvedOn = company.liquidationStartedOn ?? null
+  if (!dissolvedOn || !corporateTaxRegimeAt(company, dissolvedOn)) return null
+  const taxation = cessationTaxation({ asOf: dissolvedOn, event: 'dissolution' })
+  if (!taxation.applicable || !taxation.cessation) return null
+  return {
+    key: dissolvedOn,
+    ruleId: 'is-cessation',
+    legalDate: taxation.returnBy,
+    label: `Déclaration de résultat après la dissolution du ${formatIsoDateFr(dissolvedOn)}`,
+    form: '2065',
+  }
+}
+
 function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
   const { company, settings } = input
   const out: Candidate[] = []
+  const cessation = cessationDeadline(company)
+  if (cessation) out.push(cessation)
   for (const [index, fy] of spans.entries()) {
     const regime = corporateTaxRegimeAt(company, fy.endDate)
     if (!regime) continue
