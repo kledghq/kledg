@@ -84,3 +84,17 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
     currentYear: days.filter((d) => d.day >= `${year}-01-01`),
   })
 }
+
+/**
+ * The day the franchise en base ended, when a ceiling was exceeded on or
+ * before `day` (yyyy-mm-dd) while the regime still says franchise: the
+ * check of the ceilings run as of that day (loadFranchiseCheck,
+ * `franchiseEligibility` of @kledg/law). From that day the operations bear
+ * VAT (CGI art. 293 B, II; CIBS art. L233-3 from 2027), even before the user
+ * records the new regime. Null: the franchise holds on `day`, or the company
+ * is not under it. The sale that passes the ceiling counts once booked.
+ */
+export async function franchiseEndedOn(companyId: string, day: string): Promise<string | null> {
+  const check = await loadFranchiseCheck(companyId, new Date(`${day}T12:00:00.000Z`))
+  return check?.endsOn && check.endsOn <= day ? check.endsOn : null
+}

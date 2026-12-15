@@ -301,6 +301,16 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     const { view } = await load.buildVatReturn(franchise.companyId, undefined, NOW)
     expect(view.franchiseCheck).toMatchObject({ status: 'current', endsOn: '2026-09-02', year: 2026 })
     expect(view.franchiseCheck?.message).toMatch(/02\/09\/2026/)
+    // From the day of the excess a sale bears VAT, before the regime history is changed (CGI art. 293 B, II); the day before it does not
+    const { createInvoice } = await import('@/lib/invoices/manage-invoices.service')
+    const { franchiseEndedOn } = await import('../franchise-check.service')
+    expect(await franchiseEndedOn(franchise.companyId, '2026-09-01')).toBeNull()
+    expect(await franchiseEndedOn(franchise.companyId, '2026-09-10')).toBe('2026-09-02')
+    const taxed = (number: string, issueDate: string) =>
+      createInvoice(franchise.companyId, { direction: 'SALE', tiersId: franchise.customerId, number, issueDate, typeCode: '380', lines: [{ label: 'Conseil', quantity: '1', unitPriceCents: 10_000, vatRateBp: 2000, accountCode: null, nature: 'SERVICES', fixedAsset: false }] })
+    await prisma.company.update({ where: { id: franchise.companyId }, data: { invoiceNumbering: { mode: 'MANUAL' } } })
+    await expect(taxed('FR-AVANT', '2026-09-01')).rejects.toThrow(/franchise en base/)
+    expect((await taxed('FR-APRES', '2026-09-10')).number).toBe('FR-APRES')
     const { loadFranchiseCheck } = await import('../franchise-check.service')
     expect(await loadFranchiseCheck(books.companyId, NOW)).toBeNull()
     // Lawyer ceilings (CGI art. 293 B, I bis): 55 000 € already exceeded on 10 March

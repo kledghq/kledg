@@ -55,6 +55,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { dayToDate } from '@/lib/accounting/entry-date'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
+import { franchiseEndedOn } from '@/lib/vat-returns/franchise-check.service'
 import { termsOfTiers } from '@/lib/tiers/manage-tiers.service'
 import { accountCodeError } from '@/lib/tiers/rules'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
@@ -650,6 +651,19 @@ interface PreparedLine {
   vatExemption: VatExemption | null
 }
 
+/**
+ * Whether the company is under the franchise en base on the invoice date: its
+ * regime (lib/companies/vat-regime-on.ts), unless a ceiling was exceeded on
+ * or before that day (franchiseEndedOn, `franchiseEligibility` of
+ * @kledg/law): a sale then bears VAT from the day of the excess (CGI art.
+ * 293 B, II; CIBS art. L233-3 from 2027), before the new regime is recorded.
+ */
+async function saleUnderFranchise(tx: Prisma.TransactionClient, companyId: string, direction: InvoiceDirection, issueDate: string, fallback: string | null): Promise<boolean> {
+  const { franchise } = await vatRegimeOn(companyId, issueDate, { db: tx, fallback })
+  if (!franchise || direction !== 'SALE') return franchise
+  return (await franchiseEndedOn(companyId, issueDate)) === null
+}
+
 /** Checks the lines of an invoice entered in Kledg; throws one French 400 listing every problem. */
 function prepareLines(
   direction: InvoiceDirection,
@@ -846,7 +860,7 @@ export async function createInvoice(
   const run = async (tx: Prisma.TransactionClient) => {
     const company = await loadCompany(tx, companyId)
     const tiers = await loadTiersForInvoice(tx, companyId, input.tiersId, input.direction)
-    const { franchise } = await vatRegimeOn(companyId, input.issueDate, { db: tx, fallback: company.vatRegime })
+    const franchise = await saleUnderFranchise(tx, companyId, input.direction, input.issueDate, company.vatRegime)
     const { prepared, totals } = prepareLines(input.direction, input.lines, { franchise, issueDate: input.issueDate })
     const origin = options.origin ?? (await originOfNewInvoice(tx, companyId, input.direction, input.numbering))
     const number = numberForOrigin(origin, input.number)
@@ -963,7 +977,7 @@ export async function updateInvoice(companyId: string, id: string, input: Update
     }
     const company = await loadCompany(tx, companyId)
     const tiers = await loadTiersForInvoice(tx, companyId, input.tiersId, current.direction)
-    const { franchise } = await vatRegimeOn(companyId, input.issueDate, { db: tx, fallback: company.vatRegime })
+    const franchise = await saleUnderFranchise(tx, companyId, current.direction, input.issueDate, company.vatRegime)
     const { prepared, totals } = prepareLines(current.direction, input.lines, { franchise, issueDate: input.issueDate })
     await lockInvoiceNumbers(tx, companyId)
     if (number) {
