@@ -541,7 +541,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   const day = calendarDayOf(row.issueDate) as string
   const ossThreshold =
     sale && row.vatCountry && row.typeCode !== '381'
-      ? await ossThresholdOn(companyId, day, { db, unpostedCents: row.entryId ? 0 : (parseCents(row.totalExclTax) ?? 0) })
+      ? await ossThresholdOn(companyId, day, { db, unpostedCents: row.entryId ? 0 : (parseCents(row.totalExclTax) ?? 0), nature: { goods: row.lines.some((l) => l.nature === 'GOODS'), services: row.lines.some((l) => l.nature !== 'GOODS') } })
       : null
   return {
     ...summaryOf(row),
