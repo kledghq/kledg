@@ -42,7 +42,7 @@ const LOSS = resultAllocationAccounts({ form: 'company', profit: false })
  * to on the closing day (equityOfBalances, PCG art. 821-1).
  */
 export async function allocationBalances(db: Db, companyId: string, fiscalYearId: string): Promise<AllocationBalances> {
-  const year = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId }, select: { endDate: true } })
+  const year = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId }, select: { startDate: true, endDate: true } })
   if (!year) throw new NotFoundError('Exercice comptable introuvable')
   const rows = await db.$queryRaw<Array<{ code: string; debit: Prisma.Decimal; credit: Prisma.Decimal }>>`
     SELECT a."code", COALESCE(SUM(l."debit"), 0) AS debit, COALESCE(SUM(l."credit"), 0) AS credit
@@ -63,6 +63,7 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
   const result = credit(PROFIT.result.number) - interimBalance + credit(LOSS.result.number)
   const interimDividends = -interimBalance
   return {
+    ...(interimDividends > 0 ? { interimCertifiedBalanceSheet: await auditedAllocatedYear(db, companyId, year.startDate) } : {}),
     resultCents: result,
     legalReserveCents: Math.max(0, credit(PROFIT.reserves.legal.number)),
     capitalCents: equity.capitalCents,
@@ -77,6 +78,19 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
       Math.max(0, equity.revaluationCents),
     freeReservesCents: Math.max(0, credit(PROFIT.reserves.other.number)),
   }
+}
+
+/**
+ * Whether the exercice whose result is allocated (the one ending before
+ * `openStart`) has a commissaire aux comptes on its approval (hasAuditor):
+ * the interim dividends of L. 232-12, al. 2 need a balance sheet he
+ * certified.
+ */
+async function auditedAllocatedYear(db: Db, companyId: string, openStart: Date): Promise<boolean> {
+  const allocated = await db.fiscalYear.findFirst({ where: { companyId, endDate: { lt: openStart } }, orderBy: { endDate: 'desc' }, select: { id: true } })
+  if (!allocated) return false
+  const approval = await db.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: allocated.id, companyId } }, select: { details: true } })
+  return (approval?.details as Record<string, unknown> | null)?.hasAuditor === true
 }
 
 export interface AllocationPreview {

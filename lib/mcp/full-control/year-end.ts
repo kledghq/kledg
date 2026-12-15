@@ -143,6 +143,7 @@ function euroPlan(plan: AllocationPlan) {
     retainedEarnings: plan.retainedEarningsCents / 100,
     lines: plan.lines.map((l) => ({ account: l.code, debit: l.debitCents / 100, credit: l.creditCents / 100 })),
     errors: plan.errors,
+    warnings: plan.warnings,
   }
 }
 

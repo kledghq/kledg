@@ -72,6 +72,27 @@ describe('planAllocation', () => {
     expect(planAllocation({ ...base, interimDividendsCents: 300_000 }, { dividendsCents: 200_000, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY }).errors[0]).toMatch(/acomptes sur dividendes/)
   })
 
+  it('warns when interim dividends were paid without a certified balance sheet (L. 232-12, al. 2), and books them', () => {
+    const uncertified = planAllocation({ ...base, interimDividendsCents: 300_000 }, { dividendsCents: 1_000_000, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY })
+    expect(uncertified.errors).toEqual([])
+    expect(uncertified.warnings.join(' ')).toMatch(/commissaire aux comptes.*L\. 232-12, al\. 2/)
+    expect(uncertified.lines).toContainEqual({ code: '1209', debitCents: 0, creditCents: 300_000 })
+    const certified = planAllocation({ ...base, interimDividendsCents: 300_000, interimCertifiedBalanceSheet: true }, { dividendsCents: 1_000_000, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY })
+    expect(certified.warnings).toEqual([])
+    expect(planAllocation(base, { dividendsCents: 1_000_000, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY }).warnings).toEqual([])
+    // A loss leaves no profit for an interim dividend, certified or not
+    expect(planAllocation({ ...base, resultCents: -500_000, interimDividendsCents: 100_000, interimCertifiedBalanceSheet: true }, { dividendsCents: 0, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY }).warnings.join(' ')).toMatch(/dépassent le bénéfice distribuable/)
+  })
+
+  it('checks dividends above 2^31 cents against the distributable profit (L. 232-12, al. 1)', () => {
+    const big: AllocationBalances = { ...base, resultCents: 5_000_000_000, capitalCents: 100_000_000 }
+    // Legal reserve: 5 % of 50 M€ capped at the tenth of the capital, 100 000 €
+    const within = planAllocation(big, { dividendsCents: 4_990_000_000, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY })
+    expect(within.distributableCents).toBe(4_990_000_000)
+    expect(within.errors).toEqual([])
+    expect(planAllocation(big, { dividendsCents: 4_990_000_001, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY }).errors.join(' ')).toMatch(/L\. 232-11/)
+  })
+
   it('clears prior losses before the report à nouveau créditeur', () => {
     const plan = planAllocation({ ...base, priorLossesCents: 300_000 }, { dividendsCents: 0, otherReservesCents: 0 }, { legalReserveRequired: true, asOf: DAY })
     expect(plan.legalReserveCents).toBe(85_000)

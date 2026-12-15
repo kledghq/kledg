@@ -34,10 +34,21 @@
  * reserves, the dividends, the other reserves, then to clear a debit report
  * à nouveau (119), the rest to 110. A loss goes to 119.
  *
+ * - Code de commerce art. L. 232-12 (LEGIARTI000006229027): al. 1, the
+ *   dividend voted after the approval of the accounts stays within the
+ *   distributable sums (`dividendAllowed`); al. 2, an interim dividend
+ *   (1209) needs a balance sheet certified by a commissaire aux comptes
+ *   showing a profit and stays within it (`interimDividendAllowed`),
+ *   otherwise it is a fictitious dividend (L. 242-6, 1°, applied to the SAS
+ *   by L. 244-1). Kledg books no interim dividend itself: it finds them on
+ *   1209 and warns when no commissaire aux comptes is recorded for the
+ *   exercice.
+ *
  * The forms subject to the legal reserve, the legal reserve, the
- * distributable profit and the limit of al. 3 are the Catala rules of
- * @kledg/law (`legalReserveRequired`, `legalReserve`, `distributableProfit`,
- * `distributionLimit`), read on the day of the allocation decision (`asOf`,
+ * distributable profit, the limit of al. 3 and the dividend checks are the
+ * Catala rules of @kledg/law (`legalReserveRequired`, `legalReserve`,
+ * `distributableProfit`, `distributionLimit`, `dividendAllowed`,
+ * `interimDividendAllowed`), read on the day of the allocation decision (`asOf`,
  * yyyy-mm-dd); a day before the first version they hold throws. The
  * remuneration simulator, a client component, imports this module by named
  * imports only.
@@ -47,7 +58,9 @@ import {
   COMPANY_LEGAL_FORMS,
   distributableProfit,
   distributionLimit,
+  dividendAllowed,
   dividendsPayableAccounts,
+  interimDividendAllowed,
   legalReserve,
   legalReserveRequired,
   resultAllocationAccount,
@@ -68,6 +81,13 @@ export interface AllocationBalances {
   priorLossesCents: number
   /** Interim dividends already paid out of this result (debit balance of 1209, PCG art. 1211-12); 0 when none. */
   interimDividendsCents?: number
+  /**
+   * The interim dividends were paid on a balance sheet certified by a
+   * commissaire aux comptes (L. 232-12, al. 2): true when the company has
+   * one for the exercice; false or not given, a warning when 1209 holds
+   * interim dividends.
+   */
+  interimCertifiedBalanceSheet?: boolean
   /**
    * Capitaux propres before the distribution, the result to allocate
    * included (classes 10 to 14): the limit of L. 232-11 al. 3 is checked
@@ -119,7 +139,10 @@ export interface AllocationPlan {
   /** Rest to report à nouveau: 110 (credit) when positive, 119 (debit) for a loss. */
   retainedEarningsCents: number
   lines: Array<{ code: string; debitCents: number; creditCents: number }>
+  /** What blocks the allocation. */
   errors: string[]
+  /** What the allocation books anyway but the user must look at (interim dividends without a certified balance sheet). */
+  warnings: string[]
 }
 
 /**
@@ -219,6 +242,32 @@ export function maxDistributionFor(balances: AllocationBalances, asOf: string, n
 const euros = (cents: number) =>
   `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
 
+/** L. 232-12, al. 1: the dividend voted with the approved accounts stays within the distributable sums. */
+function dividendWithin(distributableCents: number, dividendCents: number, asOf: string): boolean {
+  const law = dividendAllowed({ asOf, accountsApproved: true, distributableCents, dividendCents })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  // A dividend of zero is not "allowed" (nothing distributed) but not fictitious either
+  return !law.fictitious
+}
+
+/**
+ * L. 232-12, al. 2: the interim dividends found on 1209, against the
+ * distributable sums of the approved accounts (the profit of the certified
+ * interim balance sheet is not in the books; one above the final sums is
+ * already refused as a dividend above them). A warning, in French, when the
+ * law calls them fictitious: no certified balance sheet recorded.
+ */
+function interimDividendWarning(balances: AllocationBalances, interimCents: number, profitCents: number, asOf: string): string | null {
+  if (interimCents <= 0) return null
+  const law = interimDividendAllowed({ asOf, certifiedBalanceSheet: balances.interimCertifiedBalanceSheet === true, profitCents: Math.max(profitCents, 0), alreadyPaidCents: 0, interimCents })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  if (!law.fictitious) return null
+  if (balances.interimCertifiedBalanceSheet !== true) {
+    return `Des acomptes sur dividendes de ${euros(interimCents)} ont été versés (compte 1209) sans commissaire aux comptes indiqué pour l'exercice\u00a0: un acompte n'est permis que sur un bilan certifié par un commissaire aux comptes faisant apparaître un bénéfice, et dans la limite de ce bénéfice. Sinon, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
+  }
+  return `Les acomptes sur dividendes (${euros(interimCents)}, compte 1209) dépassent le bénéfice distribuable (${euros(law.ceilingCents)})\u00a0: au-delà, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
+}
+
 export function planAllocation(
   balances: AllocationBalances,
   choice: AllocationChoice,
@@ -245,6 +294,7 @@ export function planAllocation(
     retainedEarningsCents: 0,
     lines,
     errors,
+    warnings: [],
   }
   if (choice.dividendsCents < 0 || choice.otherReservesCents < 0 || statutory < 0 || fromReserves < 0) {
     errors.push('Les montants affectés ne peuvent pas être négatifs.')
@@ -279,6 +329,8 @@ export function planAllocation(
     }
     const loss = -balances.resultCents
     plan.retainedEarningsCents = balances.resultCents
+    const interimWarning = interimDividendWarning(balances, interim, Math.max(0, balances.resultCents - balances.priorLossesCents + balances.retainedEarningsCents) + fromReserves, asOf)
+    if (interimWarning) plan.warnings.push(interimWarning)
     lines.push({ code: accounts.priorLosses, debitCents: loss, creditCents: 0 }, { code: accounts.loss.number, debitCents: 0, creditCents: loss })
     if (fromReserves > 0) {
       // Dividends come first out of the distributable profit: a report à nouveau bénéficiaire above the loss is one
@@ -307,8 +359,10 @@ export function planAllocation(
   plan.otherReservesCents = choice.otherReservesCents
   plan.statutoryReservesCents = statutory
   plan.fromReservesCents = fromReserves
+  const interimWarning = interimDividendWarning(balances, interim, distributable + fromReserves, asOf)
+  if (interimWarning) plan.warnings.push(interimWarning)
 
-  if (choice.dividendsCents > distributable) {
+  if (!dividendWithin(distributable, choice.dividendsCents, asOf)) {
     errors.push(
       `Les dividendes (${euros(choice.dividendsCents)}) dépassent le bénéfice distribuable (${euros(distributable)}, Code de commerce art. L. 232-11).`
     )
