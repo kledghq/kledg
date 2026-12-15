@@ -141,7 +141,7 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
 
         {view.refundClaims.length > 0 ? (
           <View>
-            <Text style={styles.section}>Demande de remboursement de créances (2573-SD)</Text>
+            <Text style={styles.section}>Créances à demander en remboursement (2572-SD, case 14, et 2573-SD)</Text>
             {view.refundClaims.map((claim) => (
               <View key={claim.id} wrap={false}>
                 <Row label={`${claim.label}, exercice clos le ${frDay(claim.closing)}`} value={money(claim.claimCents)} />

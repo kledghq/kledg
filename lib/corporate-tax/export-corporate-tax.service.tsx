@@ -87,7 +87,7 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     if (!view.acomptes.socialContribution.exempt) rows.push([`Ligne B03, contribution sociale (${percentFr(formRates.b03Percent)} par échéance)`, amount(view.acomptes.socialContribution.baseCents), amount(view.acomptes.socialContribution.instalmentCents)])
   }
   if (view.refundClaims.length > 0) {
-    rows.push([], ['Demande de remboursement de créances (2573-SD)', 'Exercice clos le', 'Créance', 'Remboursable aujourd’hui', 'Explication'])
+    rows.push([], ['Créances à demander en remboursement (2572-SD, case 14, et 2573-SD)', 'Exercice clos le', 'Créance', 'Remboursable aujourd’hui', 'Explication'])
     for (const claim of view.refundClaims) rows.push([claim.label, claim.closing, amount(claim.claimCents), amount(claim.refundableCents), claim.form ? `${claim.note} ${formHeading('2573-SD', claim.form)}\u00a0: remboursement demandé ${claim.form.refund} €.` : claim.note])
   }
   if (view.sumptuaryCents > 0) rows.push([], ['Dépenses de l’article 39, 4 soumises à l’approbation des associés (CGI, art. 223 quater)', amount(view.sumptuaryCents)])

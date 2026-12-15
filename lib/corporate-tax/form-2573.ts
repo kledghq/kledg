@@ -1,11 +1,16 @@
 /**
- * The claims a simple company asks back on the demande de remboursement de
- * créances 2573-SD (docs/impot-societes.md): pure, server side.
+ * The claims a simple company asks back (docs/impot-societes.md): pure,
+ * server side.
  *
  * - the excess of the acomptes over the IS of the exercice, shown on the
  *   relevé de solde 2572-SD (box 12): "l'excédent ... est restitué dans
  *   les trente jours de la date de dépôt du relevé de solde" (CGI art.
- *   1668, 2, `corporateTaxSettlement`), the refund asked on the 2573-SD;
+ *   1668, 2, `corporateTaxSettlement`). Its refund is asked on the relevé
+ *   de solde itself, box 14 "Remboursement d'excédent de versement
+ *   demandé"; the 2573-SD takes the tax credits and the carry-back claim
+ *   only (form 2572-SD 2026: "Les demandes de remboursement de crédits
+ *   d'impôt doivent figurer obligatoirement sur le formulaire 2573"), so
+ *   `form2573Lines` has no nature for it and is not called for it;
  * - the claim born of the carry-back of a deficit (CGI art. 220 quinquies,
  *   I): it pays the IS of the five following years (relevés 2571-SD line
  *   A08 and 2572-SD), and what is left is refunded after the 31 December of
@@ -85,7 +90,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       refundBy: settlement.refundBy,
       refundableAfter: null,
       form: null,
-      note: `Les acomptes versés dépassent l’impôt de l’exercice : l’excédent est restitué dans les trente jours du dépôt du relevé de solde, soit au plus tard le ${formatLawDay(settlement.refundBy)} (CGI, art. 1668, 2). Demandez-le sur le formulaire 2573-SD, dans votre espace professionnel.`,
+      note: `Les acomptes versés dépassent l’impôt de l’exercice : l’excédent est restitué dans les trente jours du dépôt du relevé de solde, soit au plus tard le ${formatLawDay(settlement.refundBy)} (CGI, art. 1668, 2). Demandez-le sur le relevé de solde 2572-SD lui-même, case 14 (remboursement d’excédent de versement demandé), dans votre espace professionnel.`,
     })
   }
   const carryBack = input.carryBackClaimCents ?? 0

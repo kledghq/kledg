@@ -84,7 +84,7 @@ describe('relevé de solde 2572-SD and claims of the 2573-SD (CGI art. 1668, 2; 
     const claims = refundClaims({ closing: '2026-12-31', taxDueCents: k(3_000), instalmentsPaidCents: k(4_000), filedOn: '2027-05-15', asOf: '2027-05-15' })
     expect(claims).toHaveLength(1)
     expect(claims[0]).toMatchObject({ id: 'overpaid-tax', claimCents: k(1_000), refundableCents: k(1_000), refundBy: '2027-06-14' })
-    expect(claims[0].note).toContain('2573-SD')
+    expect(claims[0].note).toContain('2572-SD lui-même, case 14')
     expect(refundClaims({ closing: '2026-12-31', taxDueCents: k(3_000), instalmentsPaidCents: k(3_000), filedOn: '2027-05-15', asOf: '2027-05-15' })).toEqual([])
   })
 
