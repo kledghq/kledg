@@ -57,6 +57,7 @@ import { INVOICE_NOT_FOUND, lockInvoice } from './manage-invoices.service'
 import { VAT_ACCOUNT_ROOTS } from './post-invoice.service'
 import { checkApprovedState } from '@/lib/approved-state/guard'
 import { createVatTransfer, fixedAssetsPartInTx, movedVatCents, pendingVatOf, pendingVatRoot } from './vat-transfer'
+import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from './non-resident-withholding'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -121,7 +122,12 @@ async function loadSettlement(db: Db, companyId: string, invoiceId: string) {
   // VAT waiting for the payment: 44574 on a sale, 44588 on a purchase of services (vat-transfer.ts)
   const pendingRoot = pendingVatRoot(invoice.direction)
   const pendingVatCents = pendingVatOf(invoice.direction, invoice.entry.lines.filter((l) => l.account.code.startsWith(pendingRoot)))
-  const totalCents = cents(invoice.totalInclTax)
+  // The withholding at source booked on a purchase (4425, non-resident-withholding.ts): the supplier is owed the net
+  const withheldCents =
+    invoice.direction === 'PURCHASE'
+      ? invoice.entry.lines.filter((l) => l.account.code.startsWith(NON_RESIDENT_WITHHOLDING_ACCOUNT.root)).reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0)
+      : 0
+  const totalCents = cents(invoice.totalInclTax) - withheldCents
   const paidCents = invoice.payments.reduce((sum, p) => sum + cents(p.amount), 0)
   // The invoice line is a debit (sale, purchase credit note) or a credit; a payment sits on the other side.
   const invoiceOnDebit = cents(tiersLine.debit) > 0

@@ -34,7 +34,7 @@ import { changedSinceOrder, changedSinceWhere, changesPage, INVALID_CURSOR } fro
 import { writeAuditLog } from '@/lib/audit'
 import { MAX_TERMS_DAYS, PAYMENT_SECTOR_CHOICES, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 import { checkIdentifiers } from './identifiers'
-import { auxiliaryNumberError, normalizeAuxiliaryNumber, accountCodeError, TIERS_KIND_LABELS } from './rules'
+import { auxiliaryNumberError, normalizeAuxiliaryNumber, accountCodeError, NON_RESIDENT_WITHHOLDING_CHOICES, TIERS_KIND_LABELS } from './rules'
 
 export const TIERS_NOT_FOUND = 'Tiers introuvable'
 
@@ -80,6 +80,8 @@ const fields = {
   paymentSector: z.enum(PAYMENT_SECTOR_CHOICES, { error: 'Secteur inconnu' }).nullable().optional(),
   /** Supplier that opted for VAT on debits (CGI art. 269, 2, c): its services VAT is deducted on the invoice. */
   vatOnDebits: z.boolean().optional(),
+  /** Supplier with no establishment in France: what applies to the withholding at source (CGI art. 182 B, 182 A bis; lib/invoices/non-resident-withholding.ts); null: nothing said. */
+  nonResidentWithholding: z.enum(NON_RESIDENT_WITHHOLDING_CHOICES, { error: 'Retenue à la source inconnue' }).nullable().optional(),
   address: addressSchema.optional(),
   notes: optionalText(2000),
 }
@@ -116,6 +118,7 @@ export const TIERS_SELECT = {
   paymentTermsEndOfMonth: true,
   paymentSector: true,
   vatOnDebits: true,
+  nonResidentWithholding: true,
   qontoId: true,
   stripeId: true,
   notes: true,
@@ -254,6 +257,9 @@ function checkFields(kind: TiersKind, input: Partial<CreateTiersInput>, current?
   if (input.paymentSector && kind !== 'SUPPLIER') {
     errors.push('Le secteur à délai de paiement réduit se renseigne sur un fournisseur\u00a0: pour vos ventes, il se règle dans les délais de paiement de la société.')
   }
+  if (input.nonResidentWithholding && kind !== 'SUPPLIER') {
+    errors.push('La retenue à la source sur les sommes versées à un non-résident se renseigne sur un fournisseur.')
+  }
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
   return out
 }
@@ -301,6 +307,7 @@ export async function createTiers(
         paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth ?? null,
         paymentSector: input.paymentSector ?? null,
         vatOnDebits: input.kind === 'SUPPLIER' ? (input.vatOnDebits ?? false) : false,
+        nonResidentWithholding: input.nonResidentWithholding ?? null,
         qontoId: input.qontoId ?? null,
         stripeId: input.stripeId ?? null,
         notes: input.notes ?? null,
@@ -350,6 +357,7 @@ export async function updateTiers(companyId: string, id: string, input: UpdateTi
         ...(checked.paymentTermsDays !== undefined ? { paymentTermsDays: checked.paymentTermsDays, paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth } : {}),
         ...(input.paymentSector !== undefined ? { paymentSector: input.paymentSector } : {}),
         ...(input.vatOnDebits !== undefined && current.kind === 'SUPPLIER' ? { vatOnDebits: input.vatOnDebits } : {}),
+        ...(input.nonResidentWithholding !== undefined ? { nonResidentWithholding: input.nonResidentWithholding } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(addressId !== undefined ? { addressId } : {}),
       },

@@ -30,7 +30,13 @@
  *   (Invoice.vatDueEntryId), so the VAT return of that period reads it. When
  *   no open fiscal year or open period holds that day, the VAT stays in the
  *   invoice's entry and the invoice page says so. Unposting deletes that
- *   entry with the invoice's, and is refused once it is validated.
+ *   entry with the invoice's, and is refused once it is validated;
+ * - a purchase from a supplier with no establishment in France whose record
+ *   says to withhold (Tiers.nonResidentWithholding: withhold, artist,
+ *   sports) books the withholding at source of CGI art. 182 B or 182 A bis
+ *   (non-resident-withholding.ts, amounts from @kledg/law): credited to
+ *   4425, the supplier's line reduced by as much, so the supplier is owed
+ *   the net. When @kledg/law holds no rule on that day, posting is refused.
  */
 
 import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
@@ -60,6 +66,8 @@ import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.s
 import { assignSeriesNumber } from './numbering/series'
 import { DEPOSIT_INVOICE_TYPE, planInvoiceEntry, vatAccountsNeeded, type PlanLine, type VatAccountKey } from './posting-plan'
 import { vatDeductionOn } from '@/lib/vat-deduction/coefficient'
+import { invoiceWithholding, WITHHOLDING_INVOICE_SELECT } from './non-resident-withholding.service'
+import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from './non-resident-withholding'
 
 /**
  * Roots of the VAT accounts: 44566, 44562 and 44571 from vatAccountsFor of
@@ -186,7 +194,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         vatCountry: true,
         reverseCharge: true,
         reverseChargeRateBp: true,
-        tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true, vatNumber: true, address: { select: { country: true } } } },
+        tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true, vatNumber: true, nonResidentWithholding: true, address: { select: { country: true } } } },
         sellerVatNumber: true,
         lines: { orderBy: { position: 'asc' }, select: { label: true, totalExclTax: true, vatRateBp: true, accountCode: true, nature: true, fixedAsset: true } },
         vatBreakdown: { select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
@@ -235,6 +243,12 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     if (reverseCharge && !isFrenchVatRateOn(reverseCharge.rateBp, day)) {
       throw new ValidationError(`Le taux de ${formatVatRate(reverseCharge.rateBp)} à autoliquider n’est pas un taux de TVA français au ${formatIsoDateFr(day)}\u00a0: corrigez la facture.`)
     }
+
+    // The withholding at source of a supplier with no establishment in France, when its record says to book it (CGI art. 182 B, 182 A bis)
+    const withholding = await invoiceWithholding(tx, companyId, await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: WITHHOLDING_INVOICE_SELECT }))
+    const withholdingChosen = ['withhold', 'artist', 'sports'].includes(invoice.tiers.nonResidentWithholding ?? '')
+    if (withholding?.status === 'not-held' && withholdingChosen) throw new ValidationError(withholding.note)
+    const bookedWithholding = withholding?.status === 'due' && withholding.booked && withholding.dueCents > 0 ? withholding : null
 
     // A standard journal Kledg posts to: created when missing (lib/accounting/journal-by-code.ts)
     const journal = await ensureJournal(tx, companyId, JOURNALS[invoice.direction])
@@ -336,6 +350,19 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       reverseCharge: planReverseCharge,
     })
 
+    // The withholding: the supplier is owed the net, the State the withholding (4425, NON_RESIDENT_WITHHOLDING_ACCOUNT)
+    let entryLines = plan.lines
+    if (bookedWithholding) {
+      const supplierLine = entryLines.findIndex((line) => line.accountId === tiersAccount.id && line.auxiliaryAccountNumber === invoice.tiers.auxiliaryAccountNumber && line.creditCents >= bookedWithholding.dueCents)
+      if (supplierLine < 0) throw new ValidationError('La retenue à la source dépasse ce qui est dû au fournisseur : vérifiez la facture.')
+      const { root, label } = NON_RESIDENT_WITHHOLDING_ACCOUNT
+      const withholdingAccountId = (await loadRootAccount(tx, companyId, fiscalYear.id, root))?.id ?? (await ensureAccounts(tx, companyId, fiscalYear.id, [{ code: root, label }])).get(root)!
+      entryLines = [
+        ...entryLines.map((line, i) => (i === supplierLine ? { ...line, creditCents: line.creditCents - bookedWithholding.dueCents } : line)),
+        { accountId: withholdingAccountId, debitCents: 0, creditCents: bookedWithholding.dueCents, description: `Retenue à la source, ${invoice.tiers.name}`.slice(0, 250) },
+      ]
+    }
+
     const entry = await createEntryInTx(tx, {
       companyId,
       journalId: journal.id,
@@ -345,7 +372,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       description,
       reference: number.slice(0, 200),
       status: 'draft',
-      lines: plan.lines.map((line) => ({
+      lines: entryLines.map((line) => ({
         accountId: line.accountId,
         debit: centsToDecimal(line.debitCents),
         credit: centsToDecimal(line.creditCents),

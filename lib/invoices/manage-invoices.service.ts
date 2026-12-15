@@ -73,6 +73,7 @@ import { sectorDueDateWarning } from './sector-due-date'
 import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
 import { deleteUnreferencedReceiptFiles } from '@/lib/receipts/receipt-file-store'
+import { invoiceWithholding, WITHHOLDING_INVOICE_SELECT } from './non-resident-withholding.service'
 
 export const INVOICE_NOT_FOUND = 'Facture introuvable'
 
@@ -543,6 +544,8 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     sale && row.vatCountry && row.typeCode !== '381'
       ? await ossThresholdOn(companyId, day, { db, unpostedCents: row.entryId ? 0 : (parseCents(row.totalExclTax) ?? 0) })
       : null
+  // A purchase from a supplier established abroad: the withholding at source it may owe (non-resident-withholding.ts)
+  const withholding = row.direction === 'PURCHASE' ? await invoiceWithholding(db, companyId, await db.invoice.findUniqueOrThrow({ where: { id: row.id }, select: WITHHOLDING_INVOICE_SELECT })) : null
   return {
     ...summaryOf(row),
     provisionalNumber,
@@ -569,6 +572,15 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
       : null,
     /** A sale taxed abroad while the sales taxed abroad are below the threshold of CGI art. 259 D, II, 1: right only with the option. */
     ossThresholdWarning: ossThreshold?.warning ?? null,
+    /**
+     * A purchase from a supplier with no establishment in France: the withholding at source of CGI art. 182 B or 182 A bis
+     * (amount, rate, base, threshold, 2494-SD due date) and whether posting books it (the supplier's record says so).
+     */
+    nonResidentWithholding: withholding
+      ? withholding.status === 'due'
+        ? { note: withholding.note, booked: withholding.booked, dueCents: withholding.dueCents, dueDate: withholding.dueDate, sources: withholding.sources }
+        : { note: withholding.note, booked: false, dueCents: 0, dueDate: null, sources: [] }
+      : null,
     /** A purchase whose VAT the company owes: the VAT Kledg books when the invoice is posted, and what to check (reverse-charge.ts). */
     reverseCharge:
       row.reverseCharge && row.reverseChargeRateBp

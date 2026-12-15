@@ -16,6 +16,25 @@ import { accountNumber, listedAccountFor, purchaseInvoiceAccounts, salesInvoiceA
 
 export type TiersKindValue = 'CUSTOMER' | 'SUPPLIER'
 
+/**
+ * What a supplier's record says of the withholding at source on its
+ * invoices when it has no establishment in France (CGI art. 182 B, 182 A
+ * bis; lib/invoices/non-resident-withholding.ts); null: nothing said, Kledg
+ * warns and books nothing.
+ */
+export const NON_RESIDENT_WITHHOLDING_CHOICES = ['withhold', 'artist', 'sports', 'treaty'] as const
+export type NonResidentWithholdingChoice = (typeof NON_RESIDENT_WITHHOLDING_CHOICES)[number]
+
+export const NON_RESIDENT_WITHHOLDING_LABELS: Record<NonResidentWithholdingChoice, string> = {
+  withhold: 'Retenue à la source (CGI, art. 182 B)',
+  artist: 'Artiste du spectacle\u00a0: retenue de l’article 182 A bis',
+  sports: 'Sportif\u00a0: retenue de l’article 182 B, d',
+  treaty: 'Convention fiscale\u00a0: pas de retenue',
+}
+
+export const isNonResidentWithholdingChoice = (value: unknown): value is NonResidentWithholdingChoice =>
+  typeof value === 'string' && (NON_RESIDENT_WITHHOLDING_CHOICES as readonly string[]).includes(value)
+
 export const TIERS_KIND_LABELS: Record<TiersKindValue, string> = { CUSTOMER: 'Client', SUPPLIER: 'Fournisseur' }
 
 /**

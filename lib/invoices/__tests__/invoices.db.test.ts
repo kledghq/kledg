@@ -667,6 +667,48 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['1000'])
     })
 
+    it('warns of the withholding at source on a supplier established abroad, and books it on 4425 when its record says so (CGI art. 182 B, 1671 A)', async () => {
+      const address = { street: '1 Main Street', postalCode: '94105', city: 'San Francisco', country: 'US' }
+      const foreign = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Licences Inc.', address })
+      await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '6511', label: 'Redevances pour solutions informatiques' } })
+      const purchase = { direction: 'PURCHASE' as const, tiersId: foreign.id, typeCode: '380' as const, reverseCharge: 'FOREIGN_SERVICES' as const }
+      // Nothing said on the record: a warning, nothing booked
+      const warned = await invoices.createInvoice(books.companyId, { ...purchase, number: 'RS-1', issueDate: '2026-04-10', lines: [line('Licence logicielle', '1', 1_000_000, 0, { accountCode: '6511' })] })
+      const shown = await invoices.getInvoice(books.companyId, warned.id)
+      expect(shown.nonResidentWithholding).toMatchObject({ booked: false, dueCents: 250_000, dueDate: '2026-07-15' })
+      expect(shown.nonResidentWithholding!.note).toMatch(/25 % de 10 000,00 € de redevances/)
+      expect(shown.nonResidentWithholding!.note).toMatch(/2494-SD au plus tard le 15\/07\/2026/)
+      expect(shown.nonResidentWithholding!.note).toMatch(/Convention fiscale/)
+      const plain = await entryLines((await posting.postInvoice(books.companyId, warned.id)).entryId)
+      expect(plain.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['10000'])
+      expect(plain.some((l) => l.code.startsWith('4425'))).toBe(false)
+
+      // The record says to withhold: the supplier is owed the net, 4425 the withholding
+      await tiersSvc.updateTiers(books.companyId, foreign.id, { nonResidentWithholding: 'withhold' })
+      const booked = await invoices.createInvoice(books.companyId, { ...purchase, number: 'RS-2', issueDate: '2026-04-20', lines: [line('Licence logicielle', '1', 1_000_000, 0, { accountCode: '6511' })] })
+      expect((await invoices.getInvoice(books.companyId, booked.id)).nonResidentWithholding).toMatchObject({ booked: true, dueCents: 250_000 })
+      const posted = await posting.postInvoice(books.companyId, booked.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code.startsWith('6511')).map((l) => l.debit)).toEqual(['10000'])
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['7500'])
+      expect(lines.filter((l) => l.code === '4425').map((l) => l.credit)).toEqual(['2500'])
+      // What is left to pay the supplier is the net
+      expect((await payments.listPaymentCandidates(books.companyId, booked.id)).remainingCents).toBe(750_000)
+      // 5 € alone does not exceed the monthly threshold of 1671 A; with the other invoices of April it does
+      const { invoiceWithholding, WITHHOLDING_INVOICE_SELECT } = await import('../non-resident-withholding.service')
+      const small = await invoices.createInvoice(books.companyId, { ...purchase, number: 'RS-3', issueDate: '2026-04-25', lines: [line('Licence', '1', 2_000, 0, { accountCode: '6511' })] })
+      const smallRow = await prisma.invoice.findUniqueOrThrow({ where: { id: small.id }, select: WITHHOLDING_INVOICE_SELECT })
+      expect(await invoiceWithholding(prisma, books.companyId, smallRow)).toMatchObject({ withholdingCents: 500, withheld: true, dueCents: 500 })
+      await prisma.invoice.update({ where: { id: small.id }, data: { issueDate: new Date('2026-05-04T00:00:00Z') } })
+      expect(await invoiceWithholding(prisma, books.companyId, { ...smallRow, issueDate: new Date('2026-05-04T00:00:00Z') })).toMatchObject({ withheld: false, dueCents: 0 })
+
+      // A treaty sets it aside: no warning
+      await tiersSvc.updateTiers(books.companyId, foreign.id, { nonResidentWithholding: 'treaty' })
+      expect((await invoices.getInvoice(books.companyId, booked.id)).nonResidentWithholding).toBeNull()
+      // A French customer cannot carry it
+      await expect(tiersSvc.updateTiers(books.companyId, books.customerId, { nonResidentWithholding: 'withhold' })).rejects.toThrow(/fournisseur/)
+    })
+
     it('refuses a reverse charge on an invoice that bears VAT, on a sale, or at a rate that is not French (GAPS 45)', async () => {
       const purchase = { direction: 'PURCHASE' as const, tiersId: books.supplierId, issueDate: '2026-03-18', typeCode: '380' as const }
       await expect(invoices.createInvoice(books.companyId, { ...purchase, number: 'FA-G45-B', lines: [line('Marchandises', '1', 100000, 2000)], reverseCharge: 'INTRA_EU_ACQUISITION' })).rejects.toThrow(/ne porte pas de TVA/)

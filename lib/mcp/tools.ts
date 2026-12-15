@@ -685,7 +685,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Clients et fournisseurs',
       description: describeTool({
         summary:
-          'Lists the customers and suppliers (tiers) of a company by name with their auxiliary account number (FEC CompAuxNum, used by lettering and the aged balance), identifiers, email, address, default accounts, payment terms, paymentSector (a supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II; null: none) and updatedAt, page by page (pass nextCursor back as cursor; truncated: another page follows). With updatedSince, only the tiers changed since then (their own fields or address, not their invoices), oldest change first. Use the id or the auxiliary number with list_invoices and create_draft_invoice.',
+          'Lists the customers and suppliers (tiers) of a company by name with their auxiliary account number (FEC CompAuxNum, used by lettering and the aged balance), identifiers, email, address, default accounts, payment terms, paymentSector (a supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II; null: none), nonResidentWithholding (a supplier with no establishment in France: withhold, artist, sports or treaty; null: nothing said) and updatedAt, page by page (pass nextCursor back as cursor; truncated: another page follows). With updatedSince, only the tiers changed since then (their own fields or address, not their invoices), oldest change first. Use the id or the auxiliary number with list_invoices and create_draft_invoice.',
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'none',
@@ -731,6 +731,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
             paymentTerms: t.paymentTermsDays === null ? null : { days: t.paymentTermsDays, endOfMonth: t.paymentTermsEndOfMonth },
             paymentSector: t.paymentSector,
             vatOnDebits: t.vatOnDebits,
+            nonResidentWithholding: t.nonResidentWithholding,
             invoiceCount: t._count.invoices,
             updatedAt: t.updatedAt.toISOString(),
           })),
@@ -842,6 +843,9 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
           deliveryMention: invoice.deliveryMention,
           depositNote: invoice.depositNote,
           reverseCharge: invoice.reverseCharge ? { kind: invoice.reverseCharge.kind, ratePercent: invoice.reverseCharge.rateBp / 100, vat: fromCents(invoice.reverseCharge.vatCents), note: invoice.reverseCharge.note } : null,
+          nonResidentWithholding: invoice.nonResidentWithholding
+            ? { note: invoice.nonResidentWithholding.note, booked: invoice.nonResidentWithholding.booked, due: fromCents(invoice.nonResidentWithholding.dueCents), dueDate: invoice.nonResidentWithholding.dueDate }
+            : null,
           vatDueEntry: invoice.vatDueEntry,
           writeOff: invoice.writeOff ? { entry: invoice.writeOff.entry, amount: fromCents(invoice.writeOff.amountCents) } : null,
           tiers: invoice.tiers,

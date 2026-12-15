@@ -24,6 +24,7 @@ interface TiersData {
   paymentTermsEndOfMonth: boolean | null
   paymentSector: string | null
   vatOnDebits: boolean
+  nonResidentWithholding: string | null
   notes: string | null
   address: { street: string; postalCode: string; city: string; country: string } | null
   _count: { invoices: number }
@@ -46,6 +47,7 @@ function toValues(t: TiersData): TiersFormValues {
     termsEndOfMonth: t.paymentTermsEndOfMonth ?? false,
     paymentSector: t.paymentSector ?? 'none',
     vatOnDebits: t.vatOnDebits,
+    nonResidentWithholding: t.nonResidentWithholding ?? 'none',
     street: t.address?.street ?? '',
     postalCode: t.address?.postalCode ?? '',
     city: t.address?.city ?? '',
