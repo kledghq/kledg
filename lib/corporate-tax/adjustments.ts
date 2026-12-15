@@ -84,11 +84,18 @@
  *   back (WQ, box M8), even with a net loss (CGI art. 219, I, a quinquies;
  *   `longTermGainTax` of @kledg/law);
  * - gifts giving right to the mécénat reduction (CGI art. 238 bis): added
- *   back, and the reduction (`patronageReduction`) set off against the IS.
+ *   back, and the reduction (`patronageReduction`) set off against the IS;
+ * - research and innovation expenses by category of CGI art. 244 quater B
+ *   (depreciation a, staff b, operations entrusted to non-linked bodies d
+ *   bis, innovation k, grants of III): `researchTaxCredit` gives the credit,
+ *   a refundable credit line. The other categories (young doctors,
+ *   inventors, linked bodies, patents, standardisation, collections,
+ *   consulting fees, overseas and Corsica) are not typed: a research credit
+ *   that needs them stays a plain credit line.
  */
 
 import { sumptuaryExpensesLine } from './law-missing'
-import { corporateTaxAccounts, deficitCarryForwardLimits, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
+import { corporateTaxAccounts, deficitCarryForwardLimits, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -419,6 +426,11 @@ export const MANUAL_KINDS = [
   'rental-income',
   'rental-contribution-paid',
   'social-contribution-foreign-credit',
+  'research-depreciation',
+  'research-staff',
+  'research-entrusted',
+  'research-grants',
+  'innovation',
   'acompte-a07',
   'acompte-a08',
   'acompte-a09',
@@ -486,6 +498,60 @@ export interface ManualResult {
   participation: { grossGainsCents: number; lossesCents: number; netCents: number; costShareCents: number } | null
   /** Mécénat gifts and their reduction, when typed. */
   patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form: Form2069RciPatronage | null } | null
+  /** Crédit d'impôt recherche and innovation computed from the expenses typed (CGI art. 244 quater B, `researchTaxCredit`); null when none is typed. */
+  research: ResearchCredit | null
+}
+
+/** The research and innovation credit of the expenses typed by category (`researchTaxCredit` of @kledg/law). */
+export interface ResearchCredit {
+  /** Innovation expenses were typed: the company claims to be a micro, small or medium company in the sense of the EU regulation, which Kledg cannot check. */
+  sme: boolean
+  researchBaseCents: number
+  innovationBaseCents: number
+  researchCreditCents: number
+  innovationCreditCents: number
+  creditCents: number
+  /** Statements of CGI art. 244 quater B, III bis: of the research works, of the PhD holders. */
+  detailedStatement: boolean
+  doctorsStatement: boolean
+}
+
+/** The manual kinds that are categories of the research and innovation credit (CGI art. 244 quater B, II and III). */
+export const RESEARCH_KINDS = ['research-depreciation', 'research-staff', 'research-entrusted', 'research-grants', 'innovation'] as const satisfies readonly ManualKind[]
+
+/**
+ * The research and innovation credit of the expenses typed (`researchTaxCredit`,
+ * CGI art. 244 quater B, I to III bis). The size of the company in the sense
+ * of annex I of regulation (EU) No 651/2014 is not held: innovation expenses
+ * typed mean the company claims it is a small or medium company ('medium':
+ * the two sizes differ only for the innovation expenses in Corsica, which
+ * Kledg does not take), else 'other' (no innovation credit). Null when no
+ * expense is typed, or when @kledg/law holds no text for the closing.
+ */
+function researchCreditOf(lines: readonly ManualLine[], closing: string): ResearchCredit | null {
+  if (!lines.some((l) => (RESEARCH_KINDS as readonly string[]).includes(l.kind))) return null
+  const innovationCents = sumOf(lines, 'innovation')
+  const sme = innovationCents > 0
+  const rule = researchTaxCredit({
+    asOf: closing,
+    size: sme ? 'medium' : 'other',
+    depreciationCents: sumOf(lines, 'research-depreciation'),
+    staffCents: sumOf(lines, 'research-staff'),
+    entrustedCents: sumOf(lines, 'research-entrusted'),
+    researchGrantsCents: sumOf(lines, 'research-grants'),
+    innovationCents,
+  })
+  if (!rule.applicable) return null
+  return {
+    sme,
+    researchBaseCents: rule.researchBaseCents,
+    innovationBaseCents: rule.innovationBaseCents,
+    researchCreditCents: rule.researchCreditCents,
+    innovationCreditCents: rule.innovationCreditCents,
+    creditCents: rule.creditCents,
+    detailedStatement: rule.detailedStatement,
+    doctorsStatement: rule.doctorsStatement,
+  }
 }
 
 /**
@@ -645,6 +711,10 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     }
   }
 
+  // Research and innovation credit (CGI art. 244 quater B): a refundable credit, set off against the IS of the year by compute.ts (researchCreditImputation)
+  const research = context ? researchCreditOf(lines, context.closing) : null
+  if (research && research.creditCents > 0) credits.push({ id: 'research-credit', label: 'Crédit d’impôt recherche et innovation (CGI, art. 244 quater B)', amountCents: research.creditCents, research: { sme: research.sme } })
+
   // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (deficitCarryForwardLimits).
   let article39Waivers: ManualResult['article39Waivers'] = null
   if (has('debt-waiver-39-1-9')) {
@@ -669,5 +739,6 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     carryBackRequestedCents: has('carry-back') ? sumOf(lines, 'carry-back') : null,
     participation,
     patronage,
+    research,
   }
 }

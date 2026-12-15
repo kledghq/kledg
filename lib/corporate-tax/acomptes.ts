@@ -60,15 +60,20 @@
  *   first on the exercice before, regularised on the second by B04), B01
  *   on the last acompte, and the total to pay (A18 + B05 + B01, page 1 of
  *   the 2571-SD), all from `isInstalment2571`.
+ * - contribution exceptionnelle of large companies (loi n° 2025-127, art.
+ *   48, VIII; `exceptionalContributionPayment`): an advance payment of 98 %
+ *   of the contribution estimated, with the last acompte of the exercice
+ *   concerned, the balance with the IS balance. Kledg takes the contribution
+ *   its worksheet computes as the estimate and records no payment of it.
  * Not covered: the estimate of the IS of the exercice in progress (it is
- * the company's), patent income (A03), the exceptional contributions (B07
- * to B11) and the SIIC lines (C).
+ * the company's), patent income (A03), the exceptional contributions on the
+ * relevés 2571-SD (B07 to B11) and the SIIC lines (C).
  * __tests__/law-rules.test.ts and __tests__/compute.test.ts check these
  * rules against @kledg/law (corporateTaxInstalment, isInstalment2571,
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, corporateTaxInstalmentReference, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { corporateTaxInstalment, corporateTaxInstalmentReference, exceptionalContributionPayment, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
 import { readNearestMillesime } from '@/lib/forms/millesime'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
@@ -645,4 +650,29 @@ export function acomptesNotDue(input: AcompteExemptionInput): number[] {
       return input.beforePrevious === 'none' || exemptReference(input.beforePrevious, due.legalDate)
     })
     .map((due) => due.number)
+}
+
+/** The advance payment and the balance of the contribution exceptionnelle of an exercice (loi n° 2025-127, art. 48, VIII). */
+export interface ExceptionalContributionSchedule {
+  /** 98 % of the contribution estimated, paid with the last acompte of IS of the exercice. */
+  advancePaymentCents: number
+  /** Day the balance is due: that of the IS balance (CGI art. 1668, 2). */
+  balanceDue: string
+  /** The contribution less the advance payment, when that was paid. */
+  balanceCents: number
+}
+
+/**
+ * The payment of the contribution exceptionnelle due for the exercice closed
+ * on `asOf` (`exceptionalContributionPayment`): the contribution the
+ * worksheet computes serves as the estimate, and the balance is what is
+ * left once the advance payment is made (Kledg records no payment of it).
+ * Null when @kledg/law holds no text for that day.
+ */
+export function exceptionalContributionSchedule(asOf: string, dueCents: number): ExceptionalContributionSchedule | null {
+  const advance = exceptionalContributionPayment({ asOf, estimatedCents: dueCents, dueCents, paidCents: 0 })
+  if (!advance.applicable) return null
+  const paid = exceptionalContributionPayment({ asOf, estimatedCents: dueCents, dueCents, paidCents: advance.advancePaymentCents })
+  if (!paid.applicable) return null
+  return { advancePaymentCents: advance.advancePaymentCents, balanceDue: paid.balanceDue, balanceCents: paid.balanceCents }
 }

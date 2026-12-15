@@ -42,14 +42,34 @@
  * - debt waivers of art. 39, 1, 9° typed for an exercice whose text of art.
  *   209, I does not count them;
  * - credits typed for the relevés d'acompte that the acomptes cannot absorb;
- * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
+ * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte;
+ * - the contribution exceptionnelle of large companies (loi n° 2025-127,
+ *   art. 48), computed when the exercice is one it concerns, with its
+ *   advance payment and balance;
+ * - the research and innovation credit computed from the expenses typed:
+ *   the part set off, the claim, its use and its refund (CGI art. 244
+ *   quater B, 199 ter B);
+ * - a dissolution recorded during the exercice (Company.liquidationStartedOn):
+ *   the IS established as on a cessation and the return within sixty days
+ *   (CGI art. 201 and 221, 2; `cessationTaxation`, `cessationDeadlines`);
+ * - a change of the turnover, or of the headcount and the gross fixed
+ *   assets, beyond the bounds of CGI art. 221, 5, b against the exercice
+ *   before (`activityChange`): a change of real activity if it comes from
+ *   an activity added or given up;
+ * - gains of a merger or a contribution typed on the 2059-B-SD, or deficits
+ *   transferred on a merger: the statement of the gains in deferral and the
+ *   register of CGI art. 54 septies, with the fine of art. 1763 for a
+ *   missing one (`deferredGainsStatements`, `missingStatementFine`).
  */
 
 import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
-import { carryBackClaimRefund } from '@kledg/law'
+import { activityChange, carryBackClaimRefund, cessationDeadlines, cessationTaxation, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
+import type { ExceptionalContributionResult, ResearchCreditUse } from './compute'
+import type { ResearchCredit } from './adjustments'
+import type { ExceptionalContributionSchedule } from './acomptes'
 import { liasseLinesOf } from './liasse-lines'
 import { formHeading } from '@/lib/forms/millesime'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
@@ -77,7 +97,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'cessation' | 'activity-change' | 'deferred-gains'
   severity: CheckSeverity
   title: string
   detail: string
@@ -132,6 +152,130 @@ export interface CheckInput {
   largeCompanyFloorPercent?: 95 | 98 | null
   /** The forms filled on another millésime than the one of their year, each with its warning (`millesimeWarning`, lib/forms/millesime.ts). */
   otherMillesimes?: string[]
+  /** The contribution exceptionnelle, when the exercice is one it concerns, and its payment. */
+  exceptional?: { result: ExceptionalContributionResult; schedule: ExceptionalContributionSchedule | null } | null
+  /** The research and innovation credit computed from the expenses typed, and its use. */
+  research?: { credit: ResearchCredit; use: ResearchCreditUse | null } | null
+  /** Day of the dissolution (decision, or judgment opening a liquidation) when it falls in the exercice. */
+  dissolvedOn?: string | null
+  /** Turnover, headcount and gross fixed assets of the exercice and of the one before; `headcountKnown` false: the headcounts are not held (counted as 0). */
+  activity?: { before: ActivityFigures; after: ActivityFigures; headcountKnown: boolean } | null
+  /** Gains of mergers or contributions typed on the 2059-B-SD (cadre B), deficits transferred on a merger, and the day the return is due (the statement is filed with it). */
+  deferredGains?: { contributionGainsCents: number; transferredDeficits: boolean; returnDueOn: string } | null
+}
+
+/** "9,27 %": a percent of @kledg/law in French. */
+const percentFr = (n: number) => `${String(Math.round(n * 100) / 100).replace('.', ',')}\u00a0%`
+
+/** The contribution exceptionnelle of large companies (loi n° 2025-127, art. 48). */
+function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): CorporateTaxCheck | null {
+  const { result, schedule } = input
+  const items = [`Chiffre d’affaires ramené à douze mois\u00a0: ${euros(result.turnoverCents)} pour l’exercice, ${euros(result.previousTurnoverCents)} pour l’exercice précédent.`]
+  if (!result.previousKnown) items.push('Le chiffre d’affaires ou l’impôt de l’exercice précédent n’est pas connu de Kledg (déclaration non enregistrée)\u00a0: ils sont comptés pour zéro.')
+  if (!result.liable) {
+    // Below the threshold and the exercice before known: nothing to show
+    if (result.previousKnown) return null
+    return {
+      id: 'exceptional-contribution',
+      severity: 'info',
+      title: 'Contribution exceptionnelle des grandes entreprises',
+      detail: 'L’exercice est l’un de ceux que vise la contribution exceptionnelle sur les bénéfices des grandes entreprises (loi n° 2025-127 du 14 février 2025, art. 48). Le chiffre d’affaires connu n’atteint pas son seuil\u00a0: vérifiez celui de l’exercice précédent.',
+      items,
+    }
+  }
+  items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
+  if (schedule) items.push(`Versement anticipé de ${euros(schedule.advancePaymentCents)} avec le dernier acompte d’impôt sur les sociétés de l’exercice, solde de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} avec le relevé de solde (cadre V du 2572-SD). Kledg n’enregistre pas le versement anticipé\u00a0: le relevé de solde ne le déduit pas.`)
+  return {
+    id: 'exceptional-contribution',
+    severity: 'warning',
+    title: `Contribution exceptionnelle de ${euros(result.contributionCents)}`,
+    detail: `La société est redevable de la contribution exceptionnelle sur les bénéfices des grandes entreprises${result.secondExercice ? ' pour le second exercice qu’elle vise' : ''} (loi n° 2025-127 du 14 février 2025, art. 48). Elle n’est pas déductible du résultat et aucun crédit d’impôt ne s’y impute. Kledg prend le chiffre d’affaires des comptes 70\u00a0: la loi retient celui réalisé en France, et pour une société mère d’un groupe intégré la somme des chiffres d’affaires du groupe.`,
+    items,
+  }
+}
+
+/** The research and innovation credit (CGI art. 244 quater B) and its claim (art. 199 ter B). */
+function researchCheck(input: NonNullable<CheckInput['research']>): CorporateTaxCheck {
+  const { credit, use } = input
+  const items = [`Crédit d’impôt recherche\u00a0: ${euros(credit.researchCreditCents)} sur une base de ${euros(credit.researchBaseCents)}.`]
+  if (credit.innovationCreditCents > 0 || credit.sme) items.push(`Crédit d’impôt innovation\u00a0: ${euros(credit.innovationCreditCents)} sur une base de ${euros(credit.innovationBaseCents)}, réservé aux petites et moyennes entreprises au sens du droit de l’Union, ce que Kledg ne vérifie pas.`)
+  if (use) {
+    items.push(`Imputé sur l’impôt de l’exercice\u00a0: ${euros(use.imputedCents)}.`)
+    if (use.claimCents > 0) {
+      const window = use.firstClosing && use.lastClosing ? ` Elle paie l’impôt des exercices clos du ${formatLawDay(use.firstClosing)} au ${formatLawDay(use.lastClosing)}` : ''
+      const refund = use.refundableNow
+        ? ` et se rembourse dès maintenant (${use.ground === 'new-company' ? 'entreprise nouvelle' : 'petite ou moyenne entreprise'}, CGI, art. 199 ter B, II), sur demande avec le relevé de solde`
+        : `${use.term ? `, et se rembourse après le ${formatLawDay(use.term)}` : ''} si elle n’a pas servi\u00a0; les petites et moyennes entreprises, les entreprises nouvelles, les jeunes entreprises innovantes et celles en procédure collective en obtiennent le remboursement immédiat (CGI, art. 199 ter B, II)`
+      items.push(`Créance sur l’État de ${euros(use.claimCents)}\u00a0: l’excédent qui ne s’impute pas.${window}${refund}. Kledg ne suit pas les créances des exercices antérieurs\u00a0: imputez-les à la main.`)
+    }
+  }
+  if (credit.detailedStatement) items.push('Dépenses de recherche au-delà du seuil de l’état détaillé\u00a0: joignez l’état décrivant les travaux de recherche (CGI, art. 244 quater B, III bis).')
+  else if (credit.doctorsStatement) items.push('Joignez l’état de la part des docteurs dans l’effectif de recherche (CGI, art. 244 quater B, III bis).')
+  return {
+    id: 'research-credit',
+    severity: 'info',
+    title: `Crédit d’impôt recherche et innovation de ${euros(credit.creditCents)}`,
+    detail: 'Kledg calcule le crédit à partir des dépenses saisies par catégorie (CGI, art. 244 quater B)\u00a0: dotations aux amortissements, dépenses de personnel des chercheurs (avec les frais de fonctionnement forfaitaires), opérations confiées à des organismes agréés non liés, dépenses d’innovation, subventions reçues. Les autres catégories (jeunes docteurs, organismes liés, brevets, normalisation, honoraires de conseil, outre-mer) se saisissent comme une ligne de crédit d’impôt. Déclarez le crédit sur le formulaire 2069-A-SD et le relevé de solde (2572-SD, partie II-C).',
+    items,
+  }
+}
+
+/** A dissolution during the exercice: the IS as on a cessation (CGI art. 221, 2) and its deadlines (art. 201). */
+function cessationCheck(dissolvedOn: string): CorporateTaxCheck | null {
+  const taxation = cessationTaxation({ asOf: dissolvedOn, event: 'dissolution' })
+  if (!taxation.applicable || !taxation.cessation) return null
+  const closure = cessationDeadlines({ event: { kind: 'closure', closedOn: dissolvedOn } })
+  const items = [`Déclaration du résultat de l’exercice clos à la dissolution au plus tard le ${formatLawDay(taxation.returnBy)}.`]
+  if (closure.applicable) items.push(`Si l’entreprise cesse son activité à la même date\u00a0: avis de cessation à l’administration au plus tard le ${formatLawDay(closure.noticeBy)}.`)
+  return {
+    id: 'cessation',
+    severity: 'warning',
+    title: `Dissolution le ${formatLawDay(dissolvedOn)}\u00a0: imposition immédiate`,
+    detail: 'La dissolution entraîne l’établissement immédiat de l’impôt sur les sociétés, comme en cas de cessation (CGI, art. 221, 2 et 201, 3)\u00a0: le bénéfice de l’exercice arrêté à la date de la dissolution, les bénéfices en sursis d’imposition et les plus-values latentes sont imposés. Créez l’exercice qui se clôt à cette date pour que Kledg en calcule l’impôt. Le report en arrière des déficits est exclu pour cet exercice.',
+    items,
+  }
+}
+
+/** A change of the activity figures beyond the bounds of CGI art. 221, 5, b against the exercice before. */
+function activityCheck(input: NonNullable<CheckInput['activity']>, closingDate: string): CorporateTaxCheck | null {
+  const test = (operation: 'added' | 'given-up') => activityChange({ asOf: closingDate, operation, before: input.before, after: input.after })
+  const added = test('added')
+  const givenUp = test('given-up')
+  if (!added.applicable || !givenUp.applicable) return null
+  const change = added.change ? added : givenUp.change ? givenUp : null
+  if (!change) return null
+  const what = change.turnoverTest ? 'le chiffre d’affaires' : 'l’effectif moyen et l’actif immobilisé brut'
+  return {
+    id: 'activity-change',
+    severity: 'warning',
+    title: 'Changement d’activité réelle à examiner',
+    detail: `Par rapport à l’exercice précédent, ${what} ${added.change ? 'augmente' : 'diminue'} au-delà de la limite de l’article 221, 5, b du CGI. Si cette variation vient de l’adjonction d’une activité ou de l’abandon ou du transfert d’une activité, c’est un changement de l’activité réelle\u00a0: l’impôt est établi comme en cas de cessation et les déficits antérieurs ne sont plus reportables, sauf agrément (CGI, art. 221, 5, c). Si la variation tient à l’activité existante, il n’y a rien à faire.`,
+    items: [
+      `Chiffre d’affaires\u00a0: ${euros(input.before.turnoverCents)} pour l’exercice précédent, ${euros(input.after.turnoverCents)} pour l’exercice.`,
+      `Actif immobilisé brut\u00a0: ${euros(input.before.grossFixedAssetsCents)} puis ${euros(input.after.grossFixedAssetsCents)}.`,
+      input.headcountKnown ? `Effectif moyen\u00a0: ${String(input.before.headcount).replace('.', ',')} puis ${String(input.after.headcount).replace('.', ',')}.` : 'Effectif moyen non connu de Kledg (paie tenue ailleurs)\u00a0: seul le chiffre d’affaires est comparé.',
+    ],
+  }
+}
+
+/** The statement of the gains in deferral and the register of CGI art. 54 septies, and the fine of art. 1763. */
+function deferredGainsCheck(input: NonNullable<CheckInput['deferredGains']>, closingDate: string): CorporateTaxCheck | null {
+  const rule = deferredGainsStatements({ asOf: closingDate, deferralRegime: true, deferredGainsOnNonDepreciableAssets: true })
+  if (!rule.applicable || (!rule.statementRequired && !rule.registerRequired)) return null
+  const fine = missingStatementFine({ asOf: input.returnDueOn, document: 'deferral-statement', omittedCents: input.contributionGainsCents })
+  const register = missingStatementFine({ asOf: input.returnDueOn, document: 'register-54-septies', omittedCents: 0 })
+  const items = [
+    ...(input.contributionGainsCents > 0 ? [`Plus-values de fusion ou d’apport saisies sur le 2059-B-SD (cadre B)\u00a0: ${euros(input.contributionGainsCents)}.`] : []),
+    ...(input.transferredDeficits ? ['Déficits transférés saisis sur l’impôt de l’exercice (fusion ou opération assimilée).'] : []),
+  ]
+  if (fine.applicable && fine.covered) items.push(`Un état manquant, inexact ou incomplet est puni d’une amende de ${percentFr(fine.ratePercent)} des sommes omises${input.contributionGainsCents > 0 ? `, soit ${euros(fine.fineCents)} sur les plus-values saisies` : ''} (CGI, art. 1763, I)${register.applicable && register.covered ? ', et de même pour le registre' : ''}.`)
+  return {
+    id: 'deferred-gains',
+    severity: 'warning',
+    title: 'État de suivi des plus-values en sursis d’imposition',
+    detail: 'Après une fusion, un apport partiel d’actif, une scission ou un apport de titres placé sous un régime de sursis ou de report (CGI, art. 210 A à 210 C, 38, 7 bis, 151 octies...), la société joint à chaque déclaration de résultat l’état de suivi des plus-values dont l’imposition est différée (CGI, art. 54 septies, I). Pour les plus-values sur les biens non amortissables reçus, elle tient en plus un registre, conservé jusqu’à la fin de la troisième année qui suit la sortie du dernier bien inscrit (II). Kledg ne prépare ni l’état ni le registre.',
+    items,
+  }
 }
 
 /**
@@ -442,6 +586,15 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       items: input.otherMillesimes,
     })
   }
+  const exceptional = input.exceptional ? exceptionalCheck(input.exceptional) : null
+  if (exceptional) checks.push(exceptional)
+  if (input.research) checks.push(researchCheck(input.research))
+  const cessation = input.dissolvedOn ? cessationCheck(input.dissolvedOn) : null
+  if (cessation) checks.push(cessation)
+  const activity = input.activity ? activityCheck(input.activity, input.closingDate) : null
+  if (activity) checks.push(activity)
+  const deferred = input.deferredGains ? deferredGainsCheck(input.deferredGains, input.closingDate) : null
+  if (deferred) checks.push(deferred)
   return checks
 }
 
