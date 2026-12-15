@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, ossReturnDueDate, ossScheme } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, ossReturnDueDate, ossScheme, deductionCoefficient } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -360,6 +360,10 @@ const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.l
 /** Sources of the états récapitulatifs (CGI art. 289 B; CGI ann. III art. 96 K and 96 N) and of the refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R to U), as @kledg/law gives them. */
 const EU_GOODS_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'intraEuSupply', vatIdentified: true }))
 const EU_SERVICES_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'serviceTaxedAtCustomer', vatIdentified: true }))
+/** Sources of the definitive deduction coefficient and of its regularisation (CGI ann. II art. 206, V, 2), as @kledg/law gives them. */
+const COEFFICIENT = heldValue(deductionCoefficient({ asOf: '2026-12-31', use: 'mixed' }), 'CGI ann. II art. 206 (2026)')
+const COEFFICIENT_LATE = heldValue(deductionCoefficient({ asOf: '2026-12-31', use: 'mixed', liableDuringYear: true }), 'CGI ann. II art. 206 (2026)')
+const COEFFICIENT_SOURCES = lawSources(COEFFICIENT)
 /** Sources of the one-stop shop return (CGI art. 298 sexdecies G; CGI ann. IV art. 41 nonies), as @kledg/law gives them. */
 const OSS_DUE = heldValue(ossReturnDueDate({ asOf: '2026-03-31' }), 'CGI ann. IV art. 41 nonies (2026)')
 const OSS_SOURCES = [...lawSources(ossScheme({ asOf: '2026-01-15', operation: 'services' })), ...lawSources(OSS_DUE)].filter((s, i, all) => all.findIndex((o) => o.url === s.url && o.label === s.label) === i)
@@ -690,6 +694,13 @@ export const RULES = {
     form: 'Déclaration OSS',
     summary: "La société inscrite au guichet unique (OSS) déclare chaque trimestre ses ventes à distance de biens et ses services à des particuliers d'autres États membres qui y sont taxés\u00a0: la base et la TVA par État membre et par taux, et les corrections des trimestres précédents. Elle dépose et paie avant la fin du mois qui suit le trimestre, sur le guichet unique d'impots.gouv.fr, même sans vente (déclaration néant). Kledg l'affiche à partir de la première vente comptabilisée avec la TVA d'un autre État membre, prépare le détail et son export, et ne dépose rien.",
     sources: OSS_SOURCES,
+  },
+  'tva-coefficient': {
+    id: 'tva-coefficient',
+    category: 'tva',
+    form: 'Régularisation TVA',
+    summary: `La société qui réalise des opérations taxées et exonérées déduit en cours d'année sa TVA au coefficient de déduction provisoire. Elle arrête les coefficients définitifs de l'année au plus tard le ${dayMonth(COEFFICIENT.settleBy)} de l'année suivante (le ${dayMonth(COEFFICIENT_LATE.settleBy)} si elle est devenue redevable en cours d'année) et régularise l'écart avec la TVA déduite sur la déclaration de TVA, quel que soit son montant, ainsi que la TVA des immobilisations dont le coefficient a trop varié. Kledg calcule les coefficients et prépare l'écriture sur la page Coefficient de TVA.`,
+    sources: COEFFICIENT_SOURCES,
   },
   'tva-existence': {
     id: 'tva-existence',

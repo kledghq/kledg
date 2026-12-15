@@ -1251,3 +1251,14 @@ describe('one-stop shop returns (CGI art. 298 sexdecies G; CGI ann. IV art. 41 n
     expect(ofRule(run(), 'tva-oss')).toHaveLength(0)
   })
 })
+
+describe('yearly regularisation of the deduction coefficient (CGI ann. II art. 206, V, 2)', () => {
+  it('is due by the day deductionCoefficient gives, for a company that deducts at a coefficient only', () => {
+    const partial = run({ from: '2026-01-01', to: '2027-12-31', company: { ...SAS, partialVatDeduction: true } })
+    expect(byId(partial, 'tva-coefficient:2026')).toMatchObject({ date: '2027-04-24', legalDate: '2027-04-24', category: 'tva', label: 'Coefficients de déduction définitifs 2026 et régularisation de la TVA déduite' })
+    expect(byId(partial, 'tva-coefficient:2025')).toMatchObject({ date: '2026-04-24' })
+    expect(RULES['tva-coefficient'].summary).toContain('au plus tard le 24 avril')
+    expect(RULES['tva-coefficient'].sources.map((s) => s.label)).toEqual(['CGI, ann. II, art. 206'])
+    expect(ofRule(run({ from: '2026-01-01', to: '2027-12-31' }), 'tva-coefficient')).toHaveLength(0)
+  })
+})

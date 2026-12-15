@@ -88,6 +88,7 @@ import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { smeStatementProposedDay } from '@/lib/registers/law-missing'
 import { ossQuarterOf } from '@/lib/vat-returns/oss-return'
+import { becameLiableDuring, regularisationDeadline } from '@/lib/vat-deduction/rules'
 import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
@@ -2087,6 +2088,39 @@ function ossDeadlines(input: DeadlineInput): Candidate[] {
   })
 }
 
+/**
+ * The yearly regularisation of the VAT deducted by a company that deducts
+ * at a coefficient (exempt or partly exempt, Company.isVatExempt or
+ * partialVatDeduction, as lib/vat-deduction/coefficient.ts reads it): the
+ * definitive coefficients of a year are set, and the gap with the VAT
+ * deducted regularised, by the day `deductionCoefficient` of @kledg/law
+ * gives (CGI ann. II art. 206, V, 2: before 25 April of the next year,
+ * 31 December for a company that became liable during the year), through
+ * lib/vat-deduction/rules.ts. Only for a year the company files VAT
+ * returns (never under the franchise, nor exempt without taxable operations).
+ */
+function vatRegularisationDeadlines(input: DeadlineInput): Candidate[] {
+  const company = input.company
+  if (!company.isVatExempt && !company.partialVatDeduction) return []
+  const first = Math.max(Number(input.from.slice(0, 4)) - 1, company.foundationDate ? Number(company.foundationDate.slice(0, 4)) : 0)
+  const out: Candidate[] = []
+  for (let year = first; year <= Number(input.to.slice(0, 4)); year++) {
+    // Only a year the company files VAT returns (taxable operations, not under the franchise): it deducted VAT
+    const regime = vatRegimeAt(company, `${year}-12-31`)
+    if (regime !== 'normal' && regime !== 'simplified') continue
+    const due = regularisationDeadline(year, becameLiableDuring(company, year))
+    out.push({
+      key: `${year}`,
+      ruleId: 'tva-coefficient',
+      legalDate: due,
+      date: due,
+      label: `Coefficients de déduction définitifs ${year} et régularisation de la TVA déduite`,
+      note: 'Calcul et écriture de régularisation sur la page Coefficient de TVA, à reporter sur la déclaration de TVA déposée au plus tard à cette date (complément de déduction ou TVA à reverser).',
+    })
+  }
+  return out
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11 } as const
@@ -2153,6 +2187,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...euStatementDeadlines(input),
     ...euVatRefundDeadlines(input),
     ...ossDeadlines(input),
+    ...vatRegularisationDeadlines(input),
     ...vigilanceDeadlines(input),
     ...periodClosingDeadlines(input),
   ]
