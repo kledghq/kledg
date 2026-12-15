@@ -1,8 +1,11 @@
 /**
- * The rule of the registers of a share company that @kledg/law does not
- * give (0.19.0): the prohibition of loans to the président of an SAS,
- * behind a function shaped like a law function, with a LAW-MISSING note.
- * Pure and client-safe.
+ * What the registers of a share company need and @kledg/law (0.26.0) does
+ * not give, each with a LAW-MISSING note: the conditions of the A and C of
+ * CGI art. 199 terdecies-0 A an état individuel IR-PME answers, and the day
+ * Kledg proposes to deliver it. When the état is due, what it mentions and
+ * that no text sets its day come from smeSubscriptionStatement of
+ * @kledg/law (sme-statement.ts); the prohibition of loans to the président from
+ * isForbiddenDirectorLoan. Pure and client-safe.
  *
  * Everything else comes from @kledg/law: the associé unique
  * (soleAssociate) and the form of the decisions (sasDecisionFormAllowed),
@@ -18,45 +21,14 @@ const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 /**
- * Loans to the président of an SAS: "Les interdictions prévues à l'article
- * L. 225-43 s'appliquent [...] au président et aux dirigeants de la
- * société" (C. com. L227-12): a natural person may not borrow from the
- * company, nor be granted an overdraft "en compte courant ou autrement", on
- * pain of nullity of the contract (L225-43, al. 1); a legal person président
- * is not concerned.
+ * CGI art. 199 terdecies-0 A, I, A and C: the conditions the état
+ * individuel of CGI ann. III art. 46 AI bis, I, 1 says are met or not, for
+ * each one (smeSubscriptionStatement gives certifiesEachCondition, not the
+ * list). The labels are Kledg's summary of each condition.
  */
-// LAW-MISSING: prohibition of loans to the président of an SAS (expected from kledghq/law as "officerLoanProhibited", C. com. L227-12, L225-43): provisional, prohibited for a natural person, nullity
-export function presidentLoanProhibited(input: { naturalPerson: boolean }): { prohibited: boolean; sanction: 'nullity'; sources: LawSource[] } {
+// LAW-MISSING: the conditions of CGI art. 199 terdecies-0 A, I, A 1° a to c and C 1° to 10° (LEGIARTI000053543691) that the état individuel certifies (smeSubscriptionStatement: "The conditions themselves and their numbering on the forms (A1a to C10) are not in this article"): provisional list
+export function smeSubscriptionConditions(): { conditions: ReadonlyArray<{ id: string; label: string }>; sources: LawSource[] } {
   return {
-    prohibited: input.naturalPerson,
-    sanction: 'nullity',
-    sources: [source('C. com., art. L227-12', 'LEGIARTI000006227093'), source('C. com., art. L225-43', 'LEGIARTI000020465599')],
-  }
-}
-
-/**
- * CGI ann. III art. 46 AI bis, I, 1: the company whose shares a natural
- * person subscribed in cash under the A and C of CGI art. 199 terdecies-0 A
- * (IR-PME reduction) delivers to the subscriber an état individuel giving
- * its object (application of art. 199 terdecies-0 A), the name, purpose and
- * seat of the company, the identity and address of the subscriber, the
- * number of shares, the amount and day of the subscription, the day and
- * amount of each payment, and for each condition of the A and C whether it
- * is met. The texts set no day to deliver it: the subscriber needs it to
- * claim the reduction on the income tax return of the year of the payment,
- * filed in the spring of the next year; Kledg proposes 15 April of that
- * year.
- */
-// LAW-MISSING: the état individuel of an IR-PME subscription (CGI ann. III art. 46 AI bis, LEGIARTI000051762587; CGI art. 199 terdecies-0 A, LEGIARTI000053543691; expected from kledghq/law as "smeSubscriptionStatement"): provisional, contents of I, 1, conditions A 1° a to c and C 1° to 10°, delivered by 15 April of the year after the payment (no day in the texts).
-export function smeSubscriptionStatement(input: { paidOn: string }): {
-  contents: readonly ['object', 'company', 'subscriber', 'subscription', 'payments', 'conditions']
-  conditions: ReadonlyArray<{ id: string; label: string }>
-  deliverBy: string
-  deliverByIsLegal: false
-  sources: LawSource[]
-} {
-  return {
-    contents: ['object', 'company', 'subscriber', 'subscription', 'payments', 'conditions'],
     conditions: [
       { id: 'A1a', label: 'Souscription en numéraire au capital initial de la société (A, 1°, a)' },
       { id: 'A1b', label: 'Souscription à une augmentation de capital d’une société dont le souscripteur n’était ni associé ni actionnaire (A, 1°, b)' },
@@ -72,8 +44,17 @@ export function smeSubscriptionStatement(input: { paidOn: string }): {
       { id: 'C9', label: 'Au moins deux salariés à la clôture de l’exercice qui suit la souscription, un si inscrite à la chambre des métiers (C, 9°)' },
       { id: 'C10', label: 'Versements reçus au titre de ces souscriptions et aides au financement des risques n’excédant pas 16,5 millions d’euros (C, 10°)' },
     ],
-    deliverBy: `${Number(input.paidOn.slice(0, 4)) + 1}-04-15`,
-    deliverByIsLegal: false,
-    sources: [source('CGI, annexe III, art. 46 AI bis', 'LEGIARTI000051762587'), source('CGI, art. 199 terdecies-0 A', 'LEGIARTI000053543691')],
+    sources: [source('CGI, art. 199 terdecies-0 A', 'LEGIARTI000053543691')],
   }
+}
+
+/**
+ * The texts set no day to deliver the état (smeSubscriptionStatement:
+ * deadlineSetByLaw false): the subscriber needs it to claim the reduction
+ * on the income tax return of the year of the payment, filed in the spring
+ * of the next year; Kledg proposes 15 April of that year.
+ */
+// LAW-MISSING: no day in the texts to deliver the état individuel IR-PME (CGI ann. III art. 46 AI bis; smeSubscriptionStatement gives deadlineSetByLaw: false): Kledg's proposal, 15 April of the year after the payment
+export function smeStatementProposedDay(paidOn: string): string {
+  return `${Number(paidOn.slice(0, 4)) + 1}-04-15`
 }

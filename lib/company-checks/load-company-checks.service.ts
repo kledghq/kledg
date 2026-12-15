@@ -42,6 +42,7 @@ export async function loadCompanyChecks(companyId: string, options: { now?: Date
   const byId = new Map(accounts.map((a) => [a.id, a]))
   const president = register.boInput.representatives.filter((r) => r.from <= today && (r.to === null || r.to >= today)).at(-1)
   const checks = companyChecks({
+    asOf: today,
     bankAccounts,
     bankLedgerAccountsUsed: sums.filter((s) => isBankLedgerAccount(byId.get(s.accountId)?.code ?? '')).length,
     commercial: company.legalType === null || COMMERCIAL_FORMS.has(company.legalType),

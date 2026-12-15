@@ -10,21 +10,25 @@
  *   each call paid, shared between the subscribers of the same operation
  *   by their shares; without such a record the whole amount is paid on the
  *   day of the movement.
+ * - When the état is due and what it mentions: smeSubscriptionStatement of
+ *   @kledg/law, for the shares of an SAS, on no market.
  * - The conditions of the A and C of art. 199 terdecies-0 A are listed by
- *   smeSubscriptionStatement (law-missing.ts); the statement says for each
+ *   smeSubscriptionConditions (law-missing.ts); the statement says for each
  *   one whether it is met, so the company answers every one. Kledg
  *   pre-fills what its records tell: capital initial or increase, the
  *   subscriber already associé before an increase (A, 1°, b not met: only a
  *   follow-on investment, A, 1°, c, opens the reduction), an SAS whose
  *   shares are not offered on a market (C, 7°), a company at the impôt sur
  *   les sociétés (C, 8°).
- * - The texts set no day to deliver it; the day proposed is the one of
- *   smeSubscriptionStatement, before the subscriber's income tax return.
+ * - The texts set no day to deliver it (deadlineSetByLaw of
+ *   smeSubscriptionStatement); the day proposed is smeStatementProposedDay,
+ *   before the subscriber's income tax return.
  */
 
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { smeSubscriptionStatement } from './law-missing'
+import { smeSubscriptionStatement } from '@kledg/law'
+import { smeStatementProposedDay, smeSubscriptionConditions } from './law-missing'
 
 export interface SmePayment {
   date: string
@@ -67,8 +71,26 @@ export interface SmeStatementView {
   sharesHeldBefore: number
   conditions: SmeConditionAnswer[]
   deliverBy: string
-  deliverByIsLegal: false
+  /** Whether a text sets deliverBy (smeSubscriptionStatement): none does, the day is Kledg's proposal. */
+  deliverByIsLegal: boolean
   warnings: string[]
+}
+
+/**
+ * smeSubscriptionStatement of @kledg/law for a cash subscription paid on
+ * `paidOn`: the shares of an SAS are on no market (C. com. L227-2), and the
+ * état is the one due when the subscription meets the A and C, which its
+ * conditions answer. null when @kledg/law holds no version that day.
+ */
+export function smeStatementRule(paidOn: string) {
+  const law = smeSubscriptionStatement({ asOf: paidOn, listing: 'unlisted', eligibleSubscription: true })
+  return law.applicable ? law : null
+}
+
+/** The day to deliver the état: proposed by Kledg when no text sets one (smeStatementProposedDay). */
+export function smeStatementDeliverBy(paidOn: string): { deliverBy: string; deliverByIsLegal: boolean } {
+  const law = smeStatementRule(paidOn)
+  return { deliverBy: smeStatementProposedDay(paidOn), deliverByIsLegal: law ? law.deadlineSetByLaw : false }
 }
 
 /**
@@ -109,7 +131,7 @@ export function prefilledConditions(input: { origin: SmeOrigin; sharesHeldBefore
   }
   if (input.legalType && SAS_FORMS.has(input.legalType)) known.C7 = { met: true, reason: 'Société par actions simplifiée : ses titres ne sont pas admis aux négociations sur un marché.' }
   if (input.corporateTax) known.C8 = { met: true, reason: 'Société soumise à l’impôt sur les sociétés.' }
-  return smeSubscriptionStatement({ paidOn: input.paidOn }).conditions.map((c) => ({ id: c.id, label: c.label, met: known[c.id]?.met ?? null, reason: known[c.id]?.reason ?? null }))
+  return smeSubscriptionConditions().conditions.map((c) => ({ id: c.id, label: c.label, met: known[c.id]?.met ?? null, reason: known[c.id]?.reason ?? null }))
 }
 
 /** The warnings of a subscription: an associé who subscribes to an increase only gets the reduction for a follow-on investment. */
