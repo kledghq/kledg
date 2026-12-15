@@ -20,14 +20,17 @@ import { describe, expect, it } from 'vitest'
 import { computeDeadlines, type DeadlineInput } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
 import { form2777EntryLines, paymentEntryLines } from '../entry-lines'
-import { nonResidentWithholdingRateBp, withholdingAccounts } from '../law-missing'
-import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, paymentDeadlineOf, remainingByBeneficiary, withholdingOn, type DividendBeneficiary, type RecordedPayment } from '../rules'
+import { withholdingAccounts } from '../law-missing'
+import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, nonResidentRateBp, paymentDeadlineOf, remainingByBeneficiary, withholdingOn, type DividendBeneficiary, type RecordedPayment } from '../rules'
 import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
 
 const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null }
 const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 1_000_000 }
 const holding: DividendBeneficiary = { id: 'h', shareholderId: 'sh-h', name: 'Holding SAS', kind: 'legal', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 500_000 }
 /** Alice asked the exemption on 2025-11-20 with a revenu fiscal de référence 2024 of 30 000 €. */
+/** The kinds of the beneficiaries of the tests, as form2777Of reads them. */
+const kinds = (...list: Array<[string, DividendBeneficiary]>) => new Map(list.map(([id, b]) => [`d1:${id}`, b]))
+const KINDS = kinds(['a', alice], ['h', holding], ['n', { ...alice, id: 'n' }], ['m', { ...holding, id: 'm' }])
 const exempt = (over: Partial<DividendBeneficiary> = {}): DividendBeneficiary => ({ ...alice, withholdingExempt: true, referenceIncomeCents: 3_000_000, exemptionRequestedOn: '2025-11-20', ...over })
 
 function recorded(id: string, beneficiary: DividendBeneficiary, paidOn: string, grossCents: number, distributionId = 'd1'): RecordedPayment {
@@ -70,9 +73,11 @@ describe('withholding on a payment', () => {
   })
 
   it('withholds the retenue à la source of a non-resident at the rate of CGI art. 187, or the treaty rate entered, without prélèvements sociaux', () => {
-    const law = nonResidentWithholdingRateBp({ asOf: '2026-06-15', kind: 'natural' })
+    const law = nonResidentRateBp({ asOf: '2026-06-15', kind: 'natural' })
     expect(law?.rateBp).toBe(1_280)
-    expect(nonResidentWithholdingRateBp({ asOf: '2026-06-15', kind: 'legal' })?.rateBp).toBe(2_500)
+    expect(law?.sources.map((s) => s.label)).toContain('CGI, art. 187')
+    expect(nonResidentRateBp({ asOf: '2026-06-15', kind: 'legal' })?.rateBp).toBe(2_500)
+    expect(nonResidentRateBp({ asOf: '2026-06-15', kind: 'legal', nonCooperativeState: true })?.rateBp).toBe(7_500)
     const w = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false } })
     expect(w).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 1_280, incomeTaxCents: 128_000, socialCents: 0, netCents: 872_000 })
     const treaty = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, rateOverrideBp: 1_500 } })
@@ -102,7 +107,7 @@ describe('2777-SD', () => {
 
   it('adds the payments of the month on the lines of the form, in whole euros, and leaves out the months without withholding', () => {
     const payments = [recorded('p1', alice, '2026-06-15', 600_000), recorded('p2', alice, '2026-06-30', 400_050), recorded('p3', holding, '2026-07-01', 500_000)]
-    const june = form2777Of('2026-06', payments)
+    const june = form2777Of('2026-06', payments, KINDS)
     // Bases 10 000,50 € rounded to 10 001 €; from 2026 the CSG goes on line QI (10,6 %)
     expect(june?.lines.map((l) => [l.code, l.baseCents, l.amountCents])).toEqual([
       ['EA', 1_000_100, 128_000],
@@ -114,8 +119,8 @@ describe('2777-SD', () => {
     // In the books, to the cent: 12,8 % of 4 000,50 € is 512,06 €
     expect(june?.withheld).toEqual({ incomeTaxCents: 128_006, socialCents: 186_009, nonResidentCents: 0 })
     expect(june?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 C', 'Formulaire 2777-SD (cerfa n° 10024*35), 01-2026']))
-    expect(form2777Of('2026-07', payments)).toBeNull()
-    expect(form2777Months(payments).map((f) => f.month)).toEqual(['2026-06'])
+    expect(form2777Of('2026-07', payments, KINDS)).toBeNull()
+    expect(form2777Months(payments, KINDS).map((f) => f.month)).toEqual(['2026-06'])
     // Its payment on the due day: 4422 and 4423 debited with what was withheld, the bank credited with the form, the rounding to 758
     expect(form2777EntryLines(june!).map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
       ['4422', 128_006, 0],
@@ -126,22 +131,45 @@ describe('2777-SD', () => {
   })
 
   it('puts the CSG of a payment of 2025 on line QG (9,2 %), on the form of 2026 with a notice for the filing of 2025', () => {
-    const may = form2777Of('2025-05', [recorded('p1', alice, '2025-05-10', 1_000_000)])
+    const may = form2777Of('2025-05', [recorded('p1', alice, '2025-05-10', 1_000_000)], KINDS)
     expect(may?.lines.map((l) => l.code)).toEqual(['EA', 'QG', 'QH', 'AAC'])
     expect(may?.lines.find((l) => l.code === 'QG')?.amountCents).toBe(92_000)
     expect(may).toMatchObject({ millesime: 2026, totalCents: 300_000 })
     expect(may?.notice).toBe('Formulaire 2777-SD du millésime 2026, Kledg ne tient pas celui de 2025\u00a0: vérifiez les cases sur le formulaire de l’année.')
   })
 
-  it('declares only the prélèvements sociaux of an exempted associé, and the retenue of a non-resident outside the lines of @kledg/law', () => {
-    const july = form2777Of('2026-07', [recorded('p1', exempt(), '2026-07-01', 1_000_000), recorded('p2', { ...alice, id: 'n', resident: false }, '2026-07-02', 100_000)])
+  it('declares only the prélèvements sociaux of an exempted associé, and the retenue of a non-resident on line HE of cadre 7', () => {
+    const july = form2777Of('2026-07', [recorded('p1', exempt(), '2026-07-01', 1_000_000), recorded('p2', { ...alice, id: 'n', resident: false }, '2026-07-02', 100_000)], KINDS)
     expect(july?.lines.map((l) => [l.code, l.amountCents])).toEqual([
       ['QI', 106_000],
       ['QH', 75_000],
       ['AAC', 5_000],
-      ['nonResident', 12_800],
+      ['HE', 12_800],
     ])
     expect(july?.totalCents).toBe(198_800)
+  })
+
+  it('puts the retenue of non-residents on HE, HK, HF, HA or a conventional line of cadre 7, in the total QR, above 2^31 cents', () => {
+    const nonResident = (b: DividendBeneficiary, rateOverrideBp: number | null) => ({ ...b, resident: false, rateOverrideBp })
+    const payments = [
+      recorded('p1', nonResident({ ...alice, id: 'n' }, null), '2026-08-03', 3_000_000_000),
+      recorded('p2', nonResident({ ...holding, id: 'm' }, null), '2026-08-04', 1_000_000),
+      recorded('p3', nonResident({ ...alice, id: 'n' }, 7_500), '2026-08-05', 100_000),
+      recorded('p4', nonResident({ ...holding, id: 'm' }, 7_500), '2026-08-06', 200_000),
+      recorded('p5', nonResident({ ...alice, id: 'n' }, 1_500), '2026-08-07', 100_000),
+    ]
+    const august = form2777Of('2026-08', payments, KINDS)
+    expect(august?.lines.map((l) => [l.code, l.baseCents, l.amountCents])).toEqual([
+      ['HE', 3_000_000_000, 384_000_000],
+      ['HF', 100_000, 75_000],
+      ['HK', 1_000_000, 250_000],
+      ['HA', 200_000, 150_000],
+      ['conventional', 100_000, 15_000],
+    ])
+    expect(august?.lines[4].label).toMatch(/personne physique, 15\u00a0%/)
+    expect(august?.totalCents).toBe(384_490_000)
+    expect(august?.withheld.nonResidentCents).toBe(384_490_000)
+    expect(() => form2777Of('2026-08', payments, new Map())).toThrow()
   })
 })
 

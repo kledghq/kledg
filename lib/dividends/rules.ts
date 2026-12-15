@@ -13,14 +13,18 @@
  *   prélèvement de solidarité (investmentIncomeSocialLevies), each on the
  *   gross amount, rounded to the cent;
  * - beneficiary whose tax domicile or seat is outside France: the retenue à
- *   la source of art. 119 bis, 2 at the rate of art. 187 (law-missing.ts),
+ *   la source of art. 119 bis, 2 at the rate of art. 187
+ *   (nonResidentWithholdingRate),
  *   or the rate the user enters (treaty, non-cooperative State), or none
  *   when exempt (parent company of art. 119 ter, treaty); no prélèvements
  *   sociaux (L136-7, I: persons domiciled in France);
  * - legal person established in France: nothing withheld (the dividend
  *   enters its own result).
  *
- * The 2777 adds up the payments of a month (form2777Lines, form2777DueDate);
+ * The 2777 adds up the payments of a month (form2777Lines, form2777DueDate),
+ * the retenue of non-residents on the lines of cadre 7 (HE, HK at the rate
+ * of art. 187, 1; HF, HA at the 75 % of art. 187, 2; a conventional line
+ * for any other rate entered);
  * it is filed and paid by the company (Kledg prepares it, never sends it).
  * The IFU lists, per beneficiary, what was paid and withheld in the year
  * (ifuObligation, ifuBoxes; CGI art. 242 ter).
@@ -36,11 +40,13 @@ import {
   ifuBoxes,
   ifuObligation,
   investmentIncomeSocialLevies,
+  nonResidentWithholdingRate,
+  type Form2777RateLine,
   type IfuPayment,
   type LawSource,
 } from '@kledg/law'
 import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
-import { form2777LineLabels, ifuZoneLabels, nonResidentWithholdingRateBp, type Form2777LineCode, type IfuZone } from './law-missing'
+import { form2777LineLabels, ifuZoneLabels, type Form2777LineCode, type IfuZone } from './law-missing'
 
 export const BENEFICIARY_KINDS = ['natural', 'legal'] as const
 export type BeneficiaryKind = (typeof BENEFICIARY_KINDS)[number]
@@ -95,6 +101,23 @@ export interface PaymentWithholding {
 
 const bpOf = (rate: number) => Math.round(rate * 10_000)
 
+/**
+ * Rate of the retenue à la source of CGI art. 119 bis, 2 on dividends paid
+ * on `asOf` to a beneficiary with no tax domicile or seat in France, outside
+ * a non-cooperative State (art. 187, 1: 12,8 % for a natural person, the
+ * normal rate of art. 219 for a legal person), basis points; null when
+ * @kledg/law holds no rule that day (nonResidentWithholdingRate).
+ */
+export function nonResidentRateBp(input: { asOf: string; kind: BeneficiaryKind; nonCooperativeState?: boolean }): { rateBp: number; sources: LawSource[] } | null {
+  const law = nonResidentWithholdingRate({
+    asOf: input.asOf,
+    beneficiary: input.kind === 'natural' ? 'natural_person' : 'legal_person',
+    income: 'other',
+    nonCooperativeState: input.nonCooperativeState ?? false,
+  })
+  return law.applicable ? { rateBp: Math.round(law.ratePercent * 100), sources: law.sources } : null
+}
+
 /** The prélèvements sociaux on `grossCents` of dividends paid on `asOf` to a natural person domiciled in France (investmentIncomeSocialLevies: CSS art. L136-7, L136-8; ordonnance n° 96-50; CGI art. 235 ter). */
 export function socialLeviesOn(asOf: string, grossCents: number) {
   return held(investmentIncomeSocialLevies({ asOf, income: 'dividends', residentInFrance: true, grossCents }), 'les prélèvements sociaux sur les revenus distribués (CSS, art. L136-7)', asOf)
@@ -123,7 +146,7 @@ export function withholdingOn(input: { paidOn: string; grossCents: number; benef
   const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0, exemptionRefused: null }
   if (!beneficiary.resident) {
     if (beneficiary.withholdingExempt) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: [] }
-    const law = nonResidentWithholdingRateBp({ asOf: paidOn, kind: beneficiary.kind })
+    const law = nonResidentRateBp({ asOf: paidOn, kind: beneficiary.kind })
     if (law === null) throw new LawNotHeldError('le taux de la retenue à la source (CGI, art. 187)', paidOn)
     const rateBp = beneficiary.rateOverrideBp ?? law.rateBp
     const tax = Math.round((grossCents * rateBp) / 10_000)
@@ -190,7 +213,7 @@ function formMillesime(wanted: number, held: (millesime: number) => boolean, for
 }
 
 export interface Form2777Line {
-  /** Code of the line on the form (form2777Lines of @kledg/law); null for the retenue à la source of non-residents, which it does not compute. */
+  /** Code of the line on the form (form2777Lines of @kledg/law); `conventional` for a line of cadre 7 at a conventional rate, printed without a code. */
   code: Form2777LineCode
   label: string
   /** Base, whole euros in cents (the form is in euros). */
@@ -205,7 +228,7 @@ export interface Form2777 {
   millesime: number
   notice: string | null
   lines: Form2777Line[]
-  /** Total to pay (line QR of @kledg/law, plus the retenue à la source of non-residents rounded to the euro), cents of whole euros. */
+  /** Total to pay (line QR of @kledg/law, the retenue à la source of non-residents included), cents of whole euros. */
   totalCents: number
   /** What the payments of the month withheld, in the books: cents, before the rounding of the form. */
   withheld: { incomeTaxCents: number; socialCents: number; nonResidentCents: number }
@@ -214,15 +237,33 @@ export interface Form2777 {
   sources: LawSource[]
 }
 
+/** The kind of each beneficiary, by `${distributionId}:${beneficiaryId}`: the line of cadre 7 of a non-resident depends on it. */
+export type BeneficiaryKinds = ReadonlyMap<string, Pick<DividendBeneficiary, 'kind'>>
+
 /**
- * The 2777-SD of the payments of `month` (form2777Lines of @kledg/law for
- * the payments to natural persons domiciled in France, each base and
- * amount rounded to the euro; due the 15th of the next month,
- * form2777DueDate). Lines with nothing are left out. Null when nothing was
- * withheld that month: no return. Throws LawNotHeldError when @kledg/law
- * holds no due date or no millésime of the form.
+ * Where the retenue of a payment to a non-resident goes on cadre 7: HE
+ * (natural person) or HK (legal person) at the rate of art. 187, 1; HF or
+ * HA at the 75 % of art. 187, 2 (rate of @kledg/law for a non-cooperative
+ * State); any other rate entered (treaty) on a conventional line.
  */
-export function form2777Of(month: string, payments: readonly RecordedPayment[]): Form2777 | null {
+function cadre7Line(p: RecordedPayment, kind: BeneficiaryKind): { line: Form2777RateLine } | { conventionalBp: number } {
+  const statutory = nonResidentRateBp({ asOf: p.paidOn, kind })
+  const nonCooperative = nonResidentRateBp({ asOf: p.paidOn, kind, nonCooperativeState: true })
+  if (statutory && p.incomeTaxRateBp === statutory.rateBp) return { line: kind === 'natural' ? 'HE' : 'HK' }
+  if (nonCooperative && p.incomeTaxRateBp === nonCooperative.rateBp) return { line: kind === 'natural' ? 'HF' : 'HA' }
+  return { conventionalBp: p.incomeTaxRateBp }
+}
+
+/**
+ * The 2777-SD of the payments of `month` (form2777Lines of @kledg/law: the
+ * payments to natural persons domiciled in France, and the bases of the
+ * retenue of non-residents on cadre 7, each base and amount rounded to the
+ * euro; due the 15th of the next month, form2777DueDate). Lines with
+ * nothing are left out. Null when nothing was withheld that month: no
+ * return. Throws LawNotHeldError when @kledg/law holds no due date or no
+ * millésime of the form, or when a non-resident's kind is not in `kinds`.
+ */
+export function form2777Of(month: string, payments: readonly RecordedPayment[], kinds: BeneficiaryKinds): Form2777 | null {
   const of = payments.filter((p) => monthOf(p.paidOn) === month)
   const withheld = of.filter((p) => withheldCents(p) > 0)
   if (withheld.length === 0) return null
@@ -235,15 +276,36 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[]):
     withholdingBaseCents: p.regime === 'pfnl' ? p.grossCents : 0,
     socialLeviesBaseCents: p.csgCents + p.crdsCents + p.solidarityCents > 0 ? p.grossCents : 0,
   }))
-  const chosen = formMillesime(Number(due.dueDate.slice(0, 4)), (m) => form2777Lines({ millesime: m, payments: [] }).available, '2777-SD')
-  if (!chosen) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
-  const form = form2777Lines({ millesime: chosen.millesime, payments: lawPayments })
-  if (!form.available) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
-  const labels = form2777LineLabels()
-  const line = (code: Form2777LineCode, baseCents: number, amountCents: number): Form2777Line => ({ code, label: labels[code], baseCents, amountCents })
+  // The retenue of non-residents: bases by line of cadre 7, the conventional lines by kind and rate
   const nonResident = of.filter((p) => p.regime === 'non-resident')
   const nonResidentCents = nonResident.reduce((s, p) => s + p.incomeTaxCents, 0)
-  const wholeEuros = (cents: number) => Math.round(cents / 100) * 100
+  const bases = new Map<Form2777RateLine, number>()
+  const conventional = new Map<string, { naturalPerson: boolean; rateBasisPoints: number; baseCents: number }>()
+  for (const p of nonResident) {
+    const kind = kinds.get(`${p.distributionId}:${p.beneficiaryId}`)?.kind
+    if (!kind) throw new Error(`No beneficiary ${p.beneficiaryId} in distribution ${p.distributionId}`)
+    const placed = cadre7Line(p, kind)
+    if ('line' in placed) {
+      bases.set(placed.line, (bases.get(placed.line) ?? 0) + p.grossCents)
+      continue
+    }
+    const key = `${kind}:${placed.conventionalBp}`
+    const entry = conventional.get(key) ?? { naturalPerson: kind === 'natural', rateBasisPoints: placed.conventionalBp, baseCents: 0 }
+    entry.baseCents += p.grossCents
+    conventional.set(key, entry)
+  }
+  const more = {
+    month: firstDay,
+    bases: [...bases].map(([line, baseCents]) => ({ line, baseCents })),
+    conventionalWithholdings: [...conventional.values()],
+  }
+  const chosen = formMillesime(Number(due.dueDate.slice(0, 4)), (m) => form2777Lines({ millesime: m, payments: [] }).available, '2777-SD')
+  if (!chosen) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
+  const form = form2777Lines({ millesime: chosen.millesime, payments: lawPayments, ...more })
+  if (!form.available) throw new LawNotHeldError('les lignes de la 2777-SD', due.dueDate)
+  const labels = form2777LineLabels()
+  const line = (code: Form2777LineCode, baseCents: number, amountCents: number, label = labels[code]): Form2777Line => ({ code, label, baseCents, amountCents })
+  const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
   const lines = [
     line('AB', form.lineABBaseCents, form.lineABCents),
     line('EA', form.lineEABaseCents, form.lineEACents),
@@ -252,7 +314,10 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[]):
     line('QH', form.lineQHBaseCents, form.lineQHCents),
     line('AAC', form.lineAACBaseCents, form.lineAACCents),
     line('AAI', form.lineAAIBaseCents, form.lineAAICents),
-    line('nonResident', wholeEuros(nonResident.reduce((s, p) => s + p.grossCents, 0)), wholeEuros(nonResidentCents)),
+    ...(['HE', 'HF', 'HK', 'HA'] as const).map((code) => line(code, form.rateLines[code].baseCents, form.rateLines[code].amountCents)),
+    ...more.conventionalWithholdings.map((c, i) =>
+      line('conventional', Math.round(c.baseCents / 100) * 100, form.conventionalWithholdingsCents[i], `${labels.conventional} (${c.naturalPerson ? 'personne physique' : 'personne morale'}, ${percent(c.rateBasisPoints)})`),
+    ),
   ].filter((l) => l.amountCents > 0)
   return {
     month,
@@ -260,7 +325,7 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[]):
     millesime: chosen.millesime,
     notice: chosen.notice,
     lines,
-    totalCents: form.lineQRCents + wholeEuros(nonResidentCents),
+    totalCents: form.lineQRCents,
     withheld: {
       incomeTaxCents: of.filter((p) => p.regime === 'pfnl').reduce((s, p) => s + p.incomeTaxCents, 0),
       socialCents: residents.reduce((s, p) => s + p.csgCents + p.crdsCents + p.solidarityCents, 0),
@@ -272,9 +337,9 @@ export function form2777Of(month: string, payments: readonly RecordedPayment[]):
 }
 
 /** The months with a 2777 to file, in order. */
-export function form2777Months(payments: readonly RecordedPayment[]): Form2777[] {
+export function form2777Months(payments: readonly RecordedPayment[], kinds: BeneficiaryKinds): Form2777[] {
   const months = [...new Set(payments.map((p) => monthOf(p.paidOn)))].sort()
-  return months.flatMap((m) => form2777Of(m, payments) ?? [])
+  return months.flatMap((m) => form2777Of(m, payments, kinds) ?? [])
 }
 
 export interface IfuBox {

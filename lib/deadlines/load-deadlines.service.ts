@@ -26,6 +26,7 @@ import { reportingRegime } from '@/lib/e-invoicing/e-reporting'
 import { parseEInvoicingSettings } from '@/lib/e-invoicing/settings'
 import { form2777Months } from '@/lib/dividends/rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/lib/dividends/rows'
+import { beneficiariesByKey } from '@/lib/dividends/schemas'
 import { loadFeesReturnYears, loadGeneralExpensesStatuses } from '@/lib/general-expenses/deadline-facts.service'
 import { loadLoanReturnYears } from '@/lib/loans/load-loans.service'
 import { loadDecloyerYears } from '@/lib/premises/load-premises.service'
@@ -156,7 +157,7 @@ async function loadDividendFacts(companyId: string): Promise<DeadlineDividends> 
       where: { companyId },
       orderBy: { decidedOn: 'asc' },
       take: MAX_DISTRIBUTIONS,
-      select: { id: true, decidedOn: true, totalAmount: true, fiscalYear: { select: { endDate: true } } },
+      select: { id: true, decidedOn: true, totalAmount: true, beneficiaries: true, fiscalYear: { select: { endDate: true } } },
     }),
     prisma.dividendPayment.findMany({ where: { companyId }, orderBy: { paidOn: 'asc' }, take: MAX_PAYMENTS, select: PAYMENT_SELECT }),
   ])
@@ -176,7 +177,7 @@ async function loadDividendFacts(companyId: string): Promise<DeadlineDividends> 
       paidCents: paid.get(d.id) ?? 0,
       lastPaidOn: last.get(d.id) ?? null,
     })),
-    forms2777: form2777Months(recorded).map((f) => ({ month: f.month, totalCents: f.totalCents })),
+    forms2777: form2777Months(recorded, beneficiariesByKey(distributions)).map((f) => ({ month: f.month, totalCents: f.totalCents })),
     ifuYears: [...new Set(recorded.map((p) => Number(p.paidOn.slice(0, 4))))].sort(),
   }
 }

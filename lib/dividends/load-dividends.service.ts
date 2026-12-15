@@ -216,7 +216,7 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
     fiscalYears: fiscalYears.map((fy) => ({ id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed })),
     shareholders: shareholderRows,
     distributions: views,
-    forms2777: form2777Months(payments)
+    forms2777: form2777Months(payments, beneficiaryMap)
       .reverse()
       .map((f) => ({ ...f, deadline: byId.get(`dividendes-2777:${f.month}`) ?? null })),
     ifus: years.flatMap((y) => {
