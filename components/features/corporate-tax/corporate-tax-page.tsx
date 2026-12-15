@@ -486,7 +486,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
             {interest.result.capitalAssumedPaidUp ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question ci-dessus.' : ''}
           </p>
         ) : (
-          <p className="text-muted-foreground text-sm">Renseignez les sommes moyennes laissées par les associés pour que Kledg calcule la part à réintégrer. Les intérêts versés à une société liée suivent en plus l’article 212 du CGI, que Kledg ne calcule pas.</p>
+          <p className="text-muted-foreground text-sm">Renseignez les sommes moyennes laissées par les associés pour que Kledg calcule la part à réintégrer. Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I du CGI, que Kledg ne calcule pas.</p>
         )}
       </CardContent>
     </Card>

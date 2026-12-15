@@ -120,6 +120,21 @@ describe('partners’ current accounts (CGI art. 39, 1, 3°)', () => {
     // 10 000 € at 4,48 % (partnerInterestLimitRate of @kledg/law, 2026): 448 € deductible, 552 € added back
     expect(result.result).toMatchObject({ interestAtLimitRateCents: k(448), deductibleCents: k(448), nonDeductibleCents: k(552) })
   })
+
+  it('has nothing disallowed under art. 212, I and 212 bis for a SASU whose associé is a natural person (interestDeductionLimits)', () => {
+    const result = partnerInterest({ opening: '2026-01-01', closing: '2026-12-31', duration: YEAR, interestPaidCents: k(1_000), averageLoansCents: k(10_000), averageFrom: 'books', rateBp: null, capitalPaidUp: true, financialChargesCents: k(3_000), financialIncomeCents: k(200) })
+    // Net charges after the 552 € added back under art. 39, 1, 3°: 3 000 - 552 - 200 = 2 248 €, within 3 M€
+    expect(result.limits).toMatchObject({ nothingDisallowed: true, netChargesCents: k(2_248), capCents: k(3_000_000), legalPersonAssociate: false })
+    expect(result.limits?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 212 bis']))
+    expect(result.adjustments.map((a) => a.id)).toEqual(['partner-interest'])
+  })
+
+  it('says when net financial charges pass their cap, above 2^31 cents, and nothing before 2019', () => {
+    const big = partnerInterest({ opening: '2026-01-01', closing: '2026-12-31', duration: YEAR, interestPaidCents: 0, averageLoansCents: null, rateBp: null, capitalPaidUp: true, financialChargesCents: k(5_000_000), financialIncomeCents: k(100_000) })
+    expect(big.limits).toMatchObject({ nothingDisallowed: false, netChargesCents: k(4_900_000), capCents: k(3_000_000) })
+    expect(big.adjustments).toEqual([])
+    expect(partnerInterest({ opening: '2018-01-01', closing: '2018-12-31', duration: YEAR, interestPaidCents: 0, averageLoansCents: null, rateBp: null, capitalPaidUp: true }).limits).toBeNull()
+  })
 })
 
 describe('sumptuary expenses (CGI art. 39, 4 and 223 quater)', () => {

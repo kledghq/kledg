@@ -255,6 +255,11 @@ describe('checks on what the worksheet now computes', () => {
     expect(ids({ vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 0, registered: 1 } })).not.toContain('vehicle-taxes')
     // The limit of the partners' interest is computed once its inputs are typed
     expect(ids({ partnerInterestCents: 1_200 * EUR, partnerInterestComputed: true })).not.toContain('partner-interest')
+    // Art. 212 bis: said only when the law disallows part of the net charges; art. 212, I when an associé is a legal person
+    const limits = { nothingDisallowed: true, netChargesCents: 2_000 * EUR, capCents: 3_000_000 * EUR, legalPersonAssociate: false, sources: [] }
+    expect(ids({ interestLimits: limits })).not.toContain('interest-limits')
+    expect(corporateTaxChecks({ ...base, interestLimits: { ...limits, nothingDisallowed: false, netChargesCents: 4_000_000 * EUR } }).find((c) => c.id === 'interest-limits')).toMatchObject({ severity: 'warning' })
+    expect(ids({ interestLimits: { ...limits, legalPersonAssociate: true }, partnerInterestCents: 1_200 * EUR })).toContain('related-interest')
   })
 
   it('reads the legal figures of its messages from @kledg/law on the closing day (GAPS 140)', () => {
