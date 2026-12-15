@@ -780,6 +780,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     rateBp: row?.partnerRateBp ?? null,
     capitalPaidUp,
     // Art. 212 and 212 bis: interest charges against taxable financial income (dividends 761, exchange gains 766 and gains on securities 767 left out)
+    // LAW-MISSING: the PCG accounts of the financial charges and income of CGI art. 212 bis, III (no account list in @kledg/law): provisional 661 against 762 to 765 and 768
     financialChargesCents: Math.max(sumWhere(accounts, (code) => code.startsWith('661')), 0),
     financialIncomeCents: Math.max(-sumWhere(accounts, (code) => ['762', '763', '764', '765', '768'].some((root) => code.startsWith(root))), 0),
     legalPersonAssociate: shareholders.some((s) => s.type !== 'PHYSICAL'),
