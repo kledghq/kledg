@@ -68,7 +68,7 @@
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, corporateTaxInstalmentReference, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { corporateTaxInstalment, corporateTaxInstalmentReference, electronicPaymentRequired, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
 import { readNearestMillesime } from '@/lib/forms/millesime'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
@@ -79,6 +79,15 @@ function releve2571(asOf: string, input: Omit<Parameters<typeof isInstalment2571
   const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571({ ...input, millesime }))
   if (!form) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
   return form
+}
+
+/**
+ * Whether the IS paid on `asOf` (acomptes and solde) is paid by télérèglement (CGI art. 1681 septies, 4,
+ * `electronicPaymentRequired`); null when @kledg/law holds no rule for that day.
+ */
+export function paidOnline(asOf: string): boolean | null {
+  const law = electronicPaymentRequired({ asOf, tax: 'corporate-tax' })
+  return law.applicable ? law.required : null
 }
 
 /** What an exercice says for the acomptes it is the reference of. */
@@ -338,6 +347,8 @@ export interface AcompteSchedule {
   rentalContribution: { rentsCents: number; grossCents: number; payableCents: number; number: number | null } | null
   /** Part of the credits typed that no acompte could absorb. */
   creditsLeftCents: number
+  /** The acomptes are paid by télérèglement (CGI art. 1681 septies, 4, `paidOnline`) on the first due day; null when the law holds no rule for it. */
+  paidOnline: boolean | null
 }
 
 export interface ScheduleInput {
@@ -546,7 +557,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
   const lastReleve = releves[releves.length - 1]
   if (rental && lastReleve) releves[releves.length - 1] = { ...lastReleve, rentalIncomeCents: input.rentalIncomeCents ?? 0 }
   const setOff = setOffCredits(items, releves, input.credits ?? [], at)
-  return { referenceTaxCents, exempt, items: setOff.items, totalCents: items.reduce((s, i) => s + (i.amountCents ?? 0), 0), form, socialContribution, lastAcompteFloorPercent, rentalContribution, creditsLeftCents: setOff.leftCents }
+  return { referenceTaxCents, exempt, items: setOff.items, totalCents: items.reduce((s, i) => s + (i.amountCents ?? 0), 0), form, socialContribution, lastAcompteFloorPercent, rentalContribution, creditsLeftCents: setOff.leftCents, paidOnline: paidOnline(at) }
 }
 
 export interface AcomptePaid {

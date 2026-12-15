@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesNotDue, firstAcompteOnPrevious, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { acomptesNotDue, firstAcompteOnPrevious, paidOnline, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
 import { balance2572 } from '../form-2572'
 import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from '../adjustments'
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
@@ -289,6 +289,9 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     ])
     expect(s.totalCents).toBe(k(10_752))
     expect(s.exempt).toBe(false)
+    // Paid by télérèglement (CGI art. 1681 septies, 4)
+    expect(s.paidOnline).toBe(true)
+    expect(paidOnline('2010-01-01')).toBeNull()
   })
 
   it('pays no acompte when the reference IS is 3 000 € or less', () => {

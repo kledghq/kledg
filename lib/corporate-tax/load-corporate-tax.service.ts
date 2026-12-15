@@ -48,7 +48,7 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
-import { firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
+import { firstAcompteOnPrevious, mayStopAcomptes, paidOnline, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
   bookAdjustments,
@@ -212,7 +212,7 @@ export interface CorporateTaxView {
    * depreciation above the cap and the sumptuary lines typed.
    */
   sumptuaryCents: number
-  /** What the company may ask back on the 2573-SD: the excess of the acomptes, the carry-back claim. */
+  /** What the company may ask back: the excess of the acomptes (2572-SD, box 14), the carry-back claim (2573-SD). */
   refundClaims: RefundClaim[]
   checks: CorporateTaxCheck[]
   reliable: boolean
@@ -229,6 +229,8 @@ export interface CorporateTaxView {
     acomptesBookedCents: number
     /** The relevé de solde line by line, credits set off in the order of the form; null when no form is held. */
     form: Balance2572 | null
+    /** The solde is paid by télérèglement (CGI art. 1681 septies, 4, `paidOnline`); null when the law holds no rule for its day. */
+    paidOnline: boolean | null
   } | null
   /** Acomptes (2571-SD) of the next fiscal year. */
   acomptes: (AcompteSchedule & { exercice: { year: number; startDate: string; endDate: string; exists: boolean; id: string | null }; drafts: DraftEntryState[] }) | null
@@ -913,7 +915,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
   if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)
   const balanceCents = (form2572.toPayEuros - form2572.excessEuros) * 100
-  // The claims of the 2573-SD: the excess of the acomptes (CGI art. 1668, 2), the carry-back claim (art. 220 quinquies)
+  // The claims to ask back: the excess of the acomptes (CGI art. 1668, 2; box 14 of the 2572-SD), the carry-back claim (art. 220 quinquies; 2573-SD)
   const filedOn = filing?.filedOn ?? [solde?.legalDate ?? addMonthsEom(fy.endDate, 4), liasse?.legalDate ?? liasseLegalDate(fy.endDate)].sort()[1]
   const claims = refundClaims({
     closing: fy.endDate,
@@ -1012,6 +1014,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       balanceCents,
       acomptesBookedCents,
       form: form2572,
+      paidOnline: paidOnline(solde?.legalDate ?? addMonthsEom(fy.endDate, 4)),
     },
     acomptes: { ...schedule, exercice: next, drafts: acompteDrafts },
     liasse: liasse ? { date: liasse.date, legalDate: liasse.legalDate } : null,
