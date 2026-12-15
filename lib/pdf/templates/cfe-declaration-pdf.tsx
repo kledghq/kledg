@@ -75,6 +75,7 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
                 <Field label="Mode d’occupation" value={p.occupancy} />
                 <Field label="Occupé" value={p.endOn ? `du ${frDay(p.startOn)} au ${frDay(p.endOn)}` : `depuis le ${frDay(p.startOn)}`} />
                 <Field label="Surface" value={p.surface} />
+                <Field label="Surfaces par usage (lignes 8 à 15)" value={p.areaByUse} />
                 <Field label="Identifiant du local" value={p.localId} />
               </View>
             ))}
@@ -86,6 +87,16 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
         <Field label="Ramené à douze mois" value={t.twelveMonthsEuros === null ? 'inconnu' : `${formatAmount(t.twelveMonthsEuros)} €`} />
         <Field label="Cotisation minimum" value={t.exemptFromMinimum === null ? 'inconnue' : t.exemptFromMinimum ? 'exonérée (chiffre d’affaires de 5 000 € ou moins)' : `due, tranche ${t.band ?? ''} : base fixée par la commune entre ${euros(t.baseFloorCents)} et ${euros(t.baseCeilingCents)}`} />
         {t.millesime ? <Field label="Formulaire de référence" value={`millésime ${t.millesime}`} /> : null}
+
+        {w.cadres ? (
+          <>
+            <Text style={styles.section}>Cadres A3 et B1</Text>
+            {w.cadres.origin ? <Field label="Origine de l’activité (A3)" value={w.cadres.origin === 'creation' ? 'création d’entreprise' : 'début d’activité d’un nouvel établissement'} /> : null}
+            {w.cadres.created !== null ? <Field label="Colonne du cadre B1" value={w.cadres.created ? 'entreprise créée' : 'entreprise existante'} /> : null}
+            <Field label="Salariés au 31 décembre (hors mandataire social)" value={String(w.cadres.employees)} />
+            {w.cadres.checks && !w.cadres.checks.propertiesConsistent ? <Field label="Surfaces par usage" value="à revoir : leur somme ne fait pas la surface totale" /> : null}
+          </>
+        ) : null}
 
         <Text style={styles.section}>Rubriques à remplir</Text>
         {w.fields.map((f) => (

@@ -4509,6 +4509,8 @@ model Premises {
   /// Identifier of the local (invariant, 10 characters) from the avis of CFE or of taxe foncière.
   localId         String?
   surfaceM2       Int?
+  /// Area by use, m² (1447-C-SD and 1447-M-SD, cadre C lines 8 to 15): professional, industrial, commercial, dwelling, and of the professional area shop, warehouse, offices, other (lib/premises/schemas.ts). Null: not given.
+  areaByUse       Json?
   /// First day of the lease, or of the occupancy.
   startOn         DateTime
   /// Last day; null: still occupied.

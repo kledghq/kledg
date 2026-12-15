@@ -17,6 +17,7 @@
 import { cfeDeclarationsDue } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 import type { Occupancy } from '@/lib/premises/law-missing'
+import type { AreaByUse } from '@/lib/premises/schemas'
 import { cfeBaseKind, cfeChangeForm } from './law-missing'
 
 export interface CfePremises {
@@ -30,6 +31,8 @@ export interface CfePremises {
   endOn: string | null
   surfaceM2: number | null
   localId: string | null
+  /** Area by use, m² (1447 cadre C, lines 8 to 15); absent or null: not given. */
+  areaByUse?: AreaByUse | null
 }
 
 /** The commune of a premises, as a key: postal code and city without case nor accents. */

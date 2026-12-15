@@ -82,6 +82,18 @@ identifiant du local), chiffre d'affaires ramené à douze mois du formulaire
 (`cfeDeclaration1447`), tranche de la base minimum, cases à remplir et ce qui
 manque. Kledg ne dépose jamais la déclaration.
 
+Les cadres du formulaire passent aussi à `cfeDeclaration1447`
+(`cadres1447C` ou `cadres1447M`), qui les contrôle : A3 l'origine
+(création de l'entreprise, sinon début d'activité d'un établissement), B1
+la colonne « entreprise créée » ou « existante », la date de création, les
+salariés sous contrat au 31 décembre de l'année (paie, hors mandat social),
+le chiffre d'affaires ; C chaque local (occupation, entrée et sortie,
+surface totale, surfaces par usage des lignes 8 à 15 saisies sur le local,
+colonne `areaByUse` de `premises`) ; motifs de la 1447-M (surface en hausse
+ou en baisse). Une somme des surfaces qui ne fait pas la surface totale est
+signalée. Apprentis, salariés handicapés ou artisans, cadre B2 et
+exonérations du cadre D restent à la société : Kledg ne les connaît pas.
+
 Cohérence avec DECLOYER (docs/locaux-decloyer.md) : un bureau loué est
 déclaré dans DECLOYER et imposé sur sa valeur locative ; une domiciliation
 est « à vérifier » dans DECLOYER et imposée sur la base minimum.

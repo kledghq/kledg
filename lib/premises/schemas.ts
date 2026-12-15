@@ -15,6 +15,32 @@ export type PremisesQuery = z.infer<typeof PremisesQuerySchema>
 export const PremisesExportQuerySchema = z.object({ year })
 export type PremisesExportQuery = z.infer<typeof PremisesExportQuerySchema>
 
+const area = z.number({ error: 'Surface invalide' }).int('Surface en mètres carrés entiers').min(0, 'Surface invalide').max(1_000_000, 'Surface invalide').optional()
+
+/**
+ * The area of a premises by use, m² (1447-C-SD and 1447-M-SD, cadre C lines
+ * 8 to 15): professional, industrial, commercial and dwelling areas, whose
+ * sum is the total area (line 7), and the use of the professional area:
+ * shop, warehouse, offices, other, whose sum is the professional area.
+ */
+export const AreaByUseSchema = z.object({
+  professional: area,
+  industrial: area,
+  commercial: area,
+  dwelling: area,
+  shop: area,
+  warehouse: area,
+  offices: area,
+  other: area,
+})
+export type AreaByUse = z.infer<typeof AreaByUseSchema>
+
+/** The area by use stored with a premises, null when it is not a valid one. */
+export function areaByUseOf(json: unknown): AreaByUse | null {
+  const parsed = AreaByUseSchema.safeParse(json)
+  return parsed.success && Object.values(parsed.data).some((v) => v !== undefined) ? parsed.data : null
+}
+
 const text = (max: number, message: string) => z.string({ error: message }).trim().min(1, message).max(max, `${max} caractères au maximum`)
 
 export const PremisesBodySchema = z
@@ -33,6 +59,8 @@ export const PremisesBodySchema = z
       .optional()
       .transform((v) => (v ? v.toUpperCase() : null)),
     surfaceM2: z.number({ error: 'Surface invalide' }).int('Surface en mètres carrés entiers').min(1, 'Surface invalide').max(1_000_000, 'Surface invalide').nullable().optional().transform((v) => v ?? null),
+    /** Cadre C of the 1447 (lines 8 to 15): the area by use; null: not given. */
+    areaByUse: AreaByUseSchema.nullable().optional().transform((v) => (v && Object.values(v).some((x) => x !== undefined) ? v : null)),
     startOn: calendarDay('Date d’entrée invalide : utilisez le format AAAA-MM-JJ'),
     endOn: optionalCalendarDay('Date de sortie invalide').transform((v) => v ?? null),
     annualRentCents: centsField({ min: 0 }).nullable().optional(),

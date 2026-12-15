@@ -10,6 +10,7 @@ import { prisma } from '@/lib/prisma'
 import { calendarDayOf } from '@/lib/utils/date'
 import { MAX_PREMISES } from '@/lib/premises/load-premises.service'
 import type { Occupancy } from '@/lib/premises/law-missing'
+import { areaByUseOf } from '@/lib/premises/schemas'
 import { cfeDeclarationEventsBetween, type CfeDeclarationEvent, type CfePremises } from './establishments'
 import { cfeInstalmentNotDueYears } from './cfe-check'
 
@@ -21,9 +22,9 @@ export async function loadCfePremises(companyId: string): Promise<CfePremises[]>
     where: { companyId },
     orderBy: [{ startOn: 'asc' }, { createdAt: 'asc' }],
     take: MAX_PREMISES,
-    select: { id: true, label: true, street: true, postalCode: true, city: true, occupancy: true, startOn: true, endOn: true, surfaceM2: true, localId: true },
+    select: { id: true, label: true, street: true, postalCode: true, city: true, occupancy: true, startOn: true, endOn: true, surfaceM2: true, localId: true, areaByUse: true },
   })
-  return rows.map((r) => ({ ...r, occupancy: r.occupancy as Occupancy, startOn: day(r.startOn), endOn: r.endOn ? day(r.endOn) : null }))
+  return rows.map((r) => ({ ...r, occupancy: r.occupancy as Occupancy, startOn: day(r.startOn), endOn: r.endOn ? day(r.endOn) : null, areaByUse: areaByUseOf(r.areaByUse) }))
 }
 
 export interface CfeDeadlineFacts {
