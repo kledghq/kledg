@@ -29,6 +29,7 @@ function bistrot(mealRule: ExpenseToReview['mealRule']): ExpenseToReview {
     blockedReason: null,
     mealRule,
     mealRuleExplanation: mealRule === 'none' ? null : 'EURL : associé unique à préciser.',
+    withholdingWarning: null,
   }
 }
 

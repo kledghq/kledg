@@ -406,6 +406,11 @@ function ExpenseRow({ expense, note, onNote, busy, canConfirm, onConfirm, onEdit
           <div className={cn('mt-1.5 text-xs', question ? 'text-warning' : 'text-muted-foreground')}>
             {blocked ? expense.blockedReason : category?.notePrompt && !question ? category.notePrompt : s.reason}
           </div>
+          {expense.withholdingWarning ? (
+            <div className="text-warning mt-1 text-xs" role="note" data-testid="withholding-warning">
+              {expense.withholdingWarning}
+            </div>
+          ) : null}
         </div>
         <div className="num hidden text-right lg:block">
           <Amount value={expense.amountCents / 100} />

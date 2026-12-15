@@ -35,6 +35,7 @@ function line(id: string, label: string, amountCents: number, history: Array<{ c
     blockedReason: null,
     mealRule: 'none',
     mealRuleExplanation: null,
+    withholdingWarning: null,
   }
 }
 
@@ -194,6 +195,7 @@ describe('ExpensesReview, money in (Recettes à vérifier)', () => {
     blockedReason: null,
     mealRule: 'none',
     mealRuleExplanation: null,
+    withholdingWarning: null,
   })
   const items = [credit('nord', 'VIR SEPA STUDIO NORD F-2026-012', 120_000), credit('bpi', 'VIR SEPA BPIFRANCE SUBVENTION INNOVATION', 3_000_000)]
   const income: ExpensesToReview = { items, count: 2, bulkConfirmableIds: items.map((i) => i.id), review: { accountantReview: false, setting: null, accountants: [] }, mealRuleExplanation: null }

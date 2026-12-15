@@ -38,6 +38,7 @@ import { mealRuleOfTaxation } from '@/lib/expense-reports/exploitant-meals'
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
 import { categoryOfAccount, findCategory } from './categories'
 import { displayNameOf } from './payees'
+import { foreignSupplierWithholding } from './foreign-suppliers'
 import { getSimpleModeSettings, type SimpleModeSettings } from './simple-mode-settings.service'
 import { suggestCategory, type CustomerSignal, type HistoryChoice, type RuleSignal, type Suggestion } from './suggest'
 import { loadOpenSalesInvoices } from './invoice-receipts.service'
@@ -84,6 +85,8 @@ export interface ExpenseToReview {
   mealRule: 'split' | 'unknown' | 'none'
   /** How the profits are taxed on that day, when it decides the meals (split or unknown); null otherwise. */
   mealRuleExplanation: string | null
+  /** A payment to a foreign supplier simple mode knows: the withholding at source it would bear without a treaty (CGI art. 182 B, foreign-suppliers.ts); null otherwise. */
+  withholdingWarning: string | null
 }
 
 export interface ExpensesToReview {
@@ -329,6 +332,7 @@ export async function listExpensesToReview(companyId: string, query: z.output<ty
       blockedReason: blocked,
       mealRule: mealRule.applies ? 'split' : mealRule.unknown ? 'unknown' : 'none',
       mealRuleExplanation: mealRule.applies || mealRule.unknown ? mealRule.explanation : null,
+      withholdingWarning: foreignSupplierWithholding({ label: row.label, counterpartyName: counterpartyOf(row), side: normalizeSide(row.side), day: date, amountCents: Math.abs(toCents(row.amount) ?? 0) }),
     }
   })
   const todayRule = mealRules.get(today)!
