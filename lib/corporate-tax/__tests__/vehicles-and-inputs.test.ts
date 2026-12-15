@@ -280,9 +280,10 @@ describe('carry-back: the profit distributed or paid with credits leaves the cei
     // The worksheet (carryBack of @kledg/law, fixed in 0.8.0) agrees with the form but for its euro rounding: no notice any more
     expect(c.carryBack?.carriedBackCents).toBe(127_500 * EUR)
     expect(form?.notice).toBeNull()
-    // A closing whose millésime @kledg/law does not hold: no lines, a notice
+    // A closing whose millésime @kledg/law does not hold (2026, before the first one held): the nearest form held, 2027, with its millésime
     const old = carryBackForm2039(c.carryBack, '2025-12-31')
-    expect(old).toMatchObject({ lines: [], notice: expect.stringContaining('millésime 2026') })
+    expect(old).toMatchObject({ millesime: { millesime: 2027, requestedMillesime: 2026 }, notice: null })
+    expect(old?.lines.length).toBeGreaterThan(0)
     expect(carryBackForm2039(null, CLOSING)).toBeNull()
     const unknown = computeCorporateTax(input({ accountingResultCents: -300_000 * EUR, carryBack: { requestedCents: 300_000 * EUR, previous: null } }))
     expect(carryBackForm2039(unknown.carryBack, CLOSING)).toBeNull()

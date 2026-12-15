@@ -174,6 +174,19 @@ describe.skipIf(!available)('relevé des frais généraux (PostgreSQL)', () => {
     expect(v.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 54 quater', 'CGI, annexe II, art. 36']))
   })
 
+  it('fills the 2067-SD of 2026 for the closing of 31 December 2026, whose 2067-SD of 2027 is not published yet, and says so', async () => {
+    // Regression: @kledg/law 0.25.0 holds the 2067-SD of 2026 only, and the closing files the form of 2027: the card disappeared
+    const v = await view()
+    expect(v.current.fiscalYear.endDate).toBe('2026-12-31')
+    expect(v.current.form).toMatchObject({ millesime: 2026, requestedMillesime: 2027 })
+    expect(v.current.form?.lines.map((l) => [l.name, l.columns[4]])).toEqual([
+      ['Claire Martin', 60_000],
+      ['Bob Durand', 6_000],
+    ])
+    expect(v.current.form?.gifts).toBe(3_500)
+    expect(v.warnings).toContain('Formulaire 2067-SD du millésime 2026, celui de 2027 n’est pas encore publié\u00a0: vérifiez les cases sur le formulaire de l’année.')
+  })
+
   it('saves what the books do not say, for the payroll roles, and reads it back', async () => {
     const body = { fiscalYearId: books.fiscalYearId, vehiclesAndPropertyCents: 3_100_000, giftsCents: 100_000, travelCents: null, receptionCents: null, note: 'Véhicule de la présidente' }
     expect((await call('viewer', routes.statement.PUT, 'PUT', base(), body)).status).toBe(403)
@@ -199,6 +212,8 @@ describe.skipIf(!available)('relevé des frais généraux (PostgreSQL)', () => {
     expect(text).toContain('Relevé détaillé des frais généraux (2067-SD)')
     expect(text).toContain('Claire Martin, Présidente')
     expect(text).toContain('Relevé dû')
+    // The form of the nearest millésime held, named with the one of the closing
+    expect(text).toContain('Formulaire 2067-SD (millésime 2026, celui de 2027 n’est pas encore publié)')
   })
 
   it('gives the deadlines the status of each exercice and lists the 2067 with the 2065', async () => {

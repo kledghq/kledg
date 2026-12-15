@@ -188,6 +188,16 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-A-renvois', '2033-D', '2033-E', '2033-F', '2033-G'])
   })
 
+  it('prepares the liasse of the closing of 31 December 2026 on the forms of 2026, those of 2027 not published yet, and says so', () => {
+    // The closing of 31 December 2026 files the millésime 2027, which @kledg/law 0.25.0 does not hold: every table is still prepared
+    expect(view.fiscalYear.endDate).toBe('2026-12-31')
+    expect(view.millesime).toEqual({ millesime: 2026, requestedMillesime: 2027 })
+    expect(view.warnings).toContain(
+      "Liasse 2033-SD (millésime 2026, celui de 2027 n’est pas encore publié)\u00a0: les tableaux de l'exercice clos le 31/12/2026 sont préparés sur les formulaires du millésime 2026, à vérifier sur ceux de l'année.",
+    )
+    expect(view.forms.every((f) => f.sections.length > 0)).toBe(true)
+  })
+
   it('reads 2033-D from the entries and the provisions register, reconciled with the balance sheet', () => {
     expect([cents('2033-D', '620'), cents('2033-D', '622'), cents('2033-D', '624'), cents('2033-D', '626')]).toEqual([100_000, 75_000, 0, 175_000])
     expect(cellByBox(form('2033-D'), '780')).toMatchObject({ value: { kind: 'amount', euros: 750 }, source: 'record' })
@@ -241,6 +251,9 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     const text = await csv.text()
     expect(text).toContain('2033-D-SD;I A. Relevé des provisions, amortissements dérogatoires;Provisions pour risques et charges;Montant à la fin de l')
     expect(text).toContain(';626;1750;Écritures;')
+    // Each row names the millésime of the form, and why it is not the closing's
+    expect(text.split('\n')[0]).toContain(';Remarque;Millésime')
+    expect(text).toContain(';2026, celui de 2027 n’est pas encore publié')
     const pdf = await call('owner', route.liasseExport.GET, `/api/reports/liasse/export?${q()}`)
     expect(pdf.status).toBe(200)
     expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')

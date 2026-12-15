@@ -72,6 +72,7 @@ import { companyBorneVehicleMinorationAmount, fleetIncentiveTaxLiability, vehicl
 import { LawNotHeldError } from './rules'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { formatEuros } from '@/lib/utils/law-format'
+import { formHeading, isOtherMillesime, readNearestMillesime } from '@/lib/forms/millesime'
 
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
@@ -228,18 +229,20 @@ export function vehicleTaxesOfYear(vehicle: TaxedVehicle, year: number): Vehicle
 /** How a company declares the taxes of a calendar year, by its VAT regime. */
 export type VehicleTaxVatRegime = 'normal' | 'simplified' | 'none'
 
-/** Latest millésime of the 3310-A and 3517-S whose vehicle tax lines @kledg/law holds. */
-const LATEST_VEHICLE_TAX_FORM_MILLESIME = 2026
-
-/** Lines 117 and 118 (3310-A) or 70B and 70C (3517-S) of the form filed in `millesime` (the latest held for a later one), from @kledg/law touristVehicleTaxLine. */
+/**
+ * Lines 117 and 118 (3310-A) or 70B and 70C (3517-S) of the form filed in
+ * `millesime`, else of the nearest millésime held (from @kledg/law
+ * touristVehicleTaxLine; lib/forms/millesime.ts): the text names the
+ * millésime when it is another one.
+ */
 function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
-  const lines = (['co2', 'pollutants'] as const).map((tax) => {
-    let law = touristVehicleTaxLine({ form, millesime, tax })
-    if (!law.available && millesime > LATEST_VEHICLE_TAX_FORM_MILLESIME) law = touristVehicleTaxLine({ form, millesime: LATEST_VEHICLE_TAX_FORM_MILLESIME, tax })
-    if (!law.available) throw new LawNotHeldError(`les lignes de l’annexe ${form}`, `${millesime}-01-01`)
-    return law.line
+  const laws = (['co2', 'pollutants'] as const).map((tax) => {
+    const law = readNearestMillesime(millesime, (m) => touristVehicleTaxLine({ form, millesime: m, tax }))
+    if (!law) throw new LawNotHeldError(`les lignes de l’annexe ${form}`, `${millesime}-01-01`)
+    return law
   })
-  return `lignes ${lines[0]} et ${lines[1]}`
+  const other = isOtherMillesime(laws[0]) ? ` (${formHeading(form, laws[0], 'annexe')})` : ''
+  return `lignes ${laws[0].line} et ${laws[1].line}${other}`
 }
 
 /** The régime déclaratif of CIBS art. D. 161-26 of each VAT regime of the register: a company that files no VAT return is at the annual one. */

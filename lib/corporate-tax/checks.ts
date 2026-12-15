@@ -51,6 +51,7 @@ import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
 import { carryBackClaimRefund } from '@kledg/law'
 import { liasseLinesOf } from './liasse-lines'
+import { formHeading } from '@/lib/forms/millesime'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
 import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
@@ -76,7 +77,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes'
   severity: CheckSeverity
   title: string
   detail: string
@@ -129,6 +130,8 @@ export interface CheckInput {
   acompteCreditsLeftCents?: number
   /** 95 or 98 when the chiffre d'affaires reaches 250 M€ (CGI art. 1668, 1, a and b). */
   largeCompanyFloorPercent?: 95 | 98 | null
+  /** The forms filled on another millésime than the one of their year, each with its warning (`millesimeWarning`, lib/forms/millesime.ts). */
+  otherMillesimes?: string[]
 }
 
 /**
@@ -353,7 +356,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     if ((input.creditsLostCents ?? 0) > 0) items.push(`${euros(input.creditsLostCents ?? 0)} de réduction dépassent l’impôt de l’exercice : non remboursés, à reporter sur l’impôt des cinq exercices suivants.`)
     const figures = patronageFigures(input.closingDate)
     const rci = patronage.form
-    if (rci?.line) items.push(`Déclaration des réductions et crédits d’impôt 2069-RCI-SD ${rci.millesime}\u00a0: ligne mécénat, cadre ${rci.line.frame}, ${formatEuros(rci.line.amount * 100)}${rci.annexRequired ? ', avec son annexe III (bénéficiaires des dons)' : ''}.`)
+    if (rci?.line) items.push(`Déclaration des réductions et crédits d’impôt, ${formHeading('2069-RCI-SD', rci, 'formulaire')}\u00a0: ligne mécénat, cadre ${rci.line.frame}, ${formatEuros(rci.line.amount * 100)}${rci.annexRequired ? ', avec son annexe III (bénéficiaires des dons)' : ''}.`)
     if (patronage.declarationRequired) {
       const above = figures?.declarationAboveCents
       items.push(`${above ? `Dons de plus de ${formatEuros(above)}` : 'Dons au-delà du seuil de déclaration'} : déclarez les montants, les bénéficiaires et les contreparties sur la déclaration des réductions et crédits d’impôt (art. 238 bis, 6).`)
@@ -427,6 +430,16 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       severity: 'warning',
       title: 'Dernier acompte des grandes entreprises',
       detail: `Chiffre d’affaires de ${formatEuros(largeCompanyTurnoverCents(input.closingDate))} ou plus : le dernier acompte de l’exercice suivant doit porter le total des acomptes à ${input.largeCompanyFloorPercent} % au moins de l’impôt estimé pour cet exercice (CGI, art. 1668, 1). Kledg calcule le quart de l’impôt de référence : ajustez le dernier acompte à votre estimation.`,
+    })
+  }
+  // A form of another millésime than its year's: filled all the same, the user checks its boxes on the form of the year
+  if ((input.otherMillesimes ?? []).length > 0) {
+    checks.push({
+      id: 'form-millesimes',
+      severity: 'warning',
+      title: 'Formulaires d’un autre millésime',
+      detail: 'Kledg ne tient pas encore le formulaire de l’année pour ces déclarations : il les remplit sur le millésime le plus proche qu’il tient. Les cases changent rarement d’une année à l’autre, vérifiez-les sur le formulaire de l’année avant de déclarer.',
+      items: input.otherMillesimes,
     })
   }
   return checks

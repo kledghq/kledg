@@ -3,15 +3,14 @@
  * added back or deducted: 2033-B-SD (régime simplifié) and 2058-A-SD
  * (régime réel normal), with the « dont » box it is also shown in
  * (@kledg/law `liasseAdjustmentLine`). The millésime is the closing's
- * (`liasseMillesimeOf`), the latest held for a later closing until its
- * forms are published. Pure, shared by the client (named import).
+ * (`liasseMillesimeOf`), else the nearest one @kledg/law holds until its
+ * forms are published (lib/forms/millesime.ts; the worksheet says so through
+ * `tableMillesime`). Pure, shared by the client (named import).
  */
 
 import { liasseAdjustmentLine, type LiasseAdjustment } from '@kledg/law'
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { LawNotHeldError, liasseMillesimeOf } from './rules'
-
-/** Latest millésime of the 2033-B-SD and 2058-A-SD whose lines @kledg/law holds. */
-const LATEST_MILLESIME = 2026
 
 export interface LiasseLines {
   /** The line of each table. */
@@ -23,9 +22,7 @@ export interface LiasseLines {
 }
 
 function lineOn(millesime: number, regime: 'simplified' | 'normal', adjustment: LiasseAdjustment) {
-  let law = liasseAdjustmentLine({ millesime, regime, adjustment })
-  if (!law.available && millesime > LATEST_MILLESIME) law = liasseAdjustmentLine({ millesime: LATEST_MILLESIME, regime, adjustment })
-  return law.available ? law : null
+  return readNearestMillesime(millesime, (m) => liasseAdjustmentLine({ millesime: m, regime, adjustment }))
 }
 
 /** The lines of an adjustment on both tables for an exercice closed on `closingDate`. Throws LawNotHeldError on a millésime @kledg/law holds no table for. */

@@ -32,6 +32,7 @@ import { debtMaturities, receivableMaturities } from '@/lib/annexe/maturities'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { durationOf, liasseMillesimeOf, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
+import { formHeading, isOtherMillesime, nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { isMainActivity, simplifiedRegimeCeilingsOn, simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { getParticipations } from '@/lib/group/get-participations.service'
@@ -378,16 +379,12 @@ async function loadPreviousCorporateTax(companyId: string, startDate: Date): Pro
 /**
  * The millésime of the forms of an exercice closed on `closing`
  * (`liasseMillesimeOf`) when @kledg/law holds them, else the nearest one it
- * holds (the caller says so); the deficits table stands for the liasse of
- * the regime (2033-SD or 2050-LIASSE).
+ * holds (lib/forms/millesime.ts; the caller says so); the deficits table
+ * stands for the liasse of the regime (2033-SD or 2050-LIASSE).
  */
-function heldMillesime(regime: CorporateTaxRegime, wanted: number): number {
+function heldMillesime(regime: CorporateTaxRegime, wanted: number): MillesimeChoice {
   const held = (millesime: number) => (regime === 'simplified' ? form2033DDeficits({ millesime, boxes: {} }) : form2058BDeficits({ millesime, boxes: {} })).available
-  for (let gap = 0; gap <= 10; gap++) {
-    if (held(wanted + gap)) return wanted + gap
-    if (gap > 0 && held(wanted - gap)) return wanted - gap
-  }
-  return wanted
+  return nearestHeldMillesime(wanted, held) ?? { millesime: wanted, requestedMillesime: wanted }
 }
 
 /**
@@ -517,8 +514,8 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   ]
   const duration = durationOf(fiscalYear.startDate, fiscalYear.endDate)
   const vat = vatTotals(vatLines)
-  const wantedMillesime = liasseMillesimeOf(fiscalYear.endDate)
-  const millesime = heldMillesime(regime, wantedMillesime)
+  const choice = heldMillesime(regime, liasseMillesimeOf(fiscalYear.endDate))
+  const millesime = choice.millesime
   const listed = listedHoldings(subsidiaries.map((x) => x.ownershipHundredths), millesime).filter(Boolean).length
   // The renvois of the bilan: its boxes, the maturities of the annexe (answer, else the books and the loan register) and the fixed assets of the year
   const accountYears = await loadAccountYears(companyId, fy.id)
@@ -590,9 +587,10 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     )
   }
   const warnings = drafts > 0 ? [`${drafts} écriture${drafts > 1 ? 's' : ''} en brouillon sur l'exercice : elle${drafts > 1 ? 's' : ''} ne compte${drafts > 1 ? 'nt' : ''} qu'une fois validée${drafts > 1 ? 's' : ''}.`] : []
-  if (millesime !== wantedMillesime) {
+  // The forms of another millésime than the closing's: said on the page, the PDF, the CSV and the MCP output
+  if (isOtherMillesime(choice)) {
     warnings.push(
-      `Kledg ne tient pas encore les formulaires de la liasse du millésime ${wantedMillesime} (exercice clos le ${fiscalYear.endDate.split('-').reverse().join('/')}) : les tableaux sont préparés sur ceux du millésime ${millesime}, à vérifier sur les formulaires de l'année.`,
+      `${formHeading(regime === 'simplified' ? '2033-SD' : '2050-LIASSE', choice, 'Liasse')}\u00a0: les tableaux de l'exercice clos le ${fiscalYear.endDate.split('-').reverse().join('/')} sont préparés sur les formulaires du millésime ${choice.millesime}, à vérifier sur ceux de l'année.`,
     )
   }
   if (fiscalYear.endDate >= todayParis(now)) warnings.push("L'exercice n'est pas terminé : la liasse se prépare après la clôture, sur les comptes définitifs.")
@@ -623,5 +621,5 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     if (check.warning) warnings.push(check.warning)
   }
   warnings.push(...(await vehicleWarnings(companyId, fiscalYear)))
-  return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })
+  return assembleLiasse({ ...base, status: 'ready', regime, forms, millesime: choice, warnings })
 }

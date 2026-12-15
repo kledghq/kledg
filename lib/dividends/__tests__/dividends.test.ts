@@ -130,7 +130,7 @@ describe('2777-SD', () => {
     expect(may?.lines.map((l) => l.code)).toEqual(['EA', 'QG', 'QH', 'AAC'])
     expect(may?.lines.find((l) => l.code === 'QG')?.amountCents).toBe(92_000)
     expect(may).toMatchObject({ millesime: 2026, totalCents: 300_000 })
-    expect(may?.notice).toMatch(/millésime 2025/)
+    expect(may?.notice).toBe('Formulaire 2777-SD du millésime 2026, Kledg ne tient pas celui de 2025\u00a0: vérifiez les cases sur le formulaire de l’année.')
   })
 
   it('declares only the prélèvements sociaux of an exempted associé, and the retenue of a non-resident outside the lines of @kledg/law', () => {
@@ -161,7 +161,7 @@ describe('IFU', () => {
     expect(ifu).toMatchObject({ dueDate: '2027-02-15', electronicFiling: true, beneficiaryCopy: true })
     // The IFU of 2026 is filed in 2027: Kledg holds the form of 2026 and says so
     expect(ifu?.millesime).toBe(2026)
-    expect(ifu?.notice).toMatch(/millésime 2027/)
+    expect(ifu?.notice).toMatch(/millésime 2026, celui de 2027 n’est pas encore publié/)
     // The same associé in two distributions is one beneficiary (grouped by shareholder)
     expect(ifu?.beneficiaries.map((b) => [b.name, b.grossCents, b.incomeTaxCents, b.socialCents])).toEqual([
       ['Alice Martin', 1_000_000, 128_000, 186_000],

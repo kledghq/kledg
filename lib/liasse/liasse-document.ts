@@ -9,6 +9,7 @@
 import type { Block, GeneratedDocument } from '@/lib/approval/documents/model'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToDecimal } from '@/lib/utils/money'
+import { formHeading, millesimeLabel } from '@/lib/forms/millesime'
 import type { LiasseView } from './build-liasse'
 import type { CellValue, LiasseCell, LiasseForm } from './cells'
 
@@ -100,6 +101,7 @@ function formBlocks(form: LiasseForm): Block[] {
 export function liasseDocument(view: LiasseView): GeneratedDocument {
   const fy = view.fiscalYear
   const blocks: Block[] = [
+    ...(view.millesime ? [{ kind: 'paragraph' as const, text: `${formHeading(view.regime === 'simplified' ? '2033-SD' : '2050-LIASSE', view.millesime, 'Liasse')}.` }] : []),
     { kind: 'paragraph', text: view.filing },
     {
       kind: 'table',
@@ -120,15 +122,16 @@ export function liasseDocument(view: LiasseView): GeneratedDocument {
   }
 }
 
-/** One CSV row per cell: form, frame, line, column, box, value, origin, note. */
+/** One CSV row per cell: form, frame, line, column, box, value, origin, note, and the millésime of the form (with why when it is not the closing's). */
 export function liasseCsv(view: LiasseView): string {
-  const rows: Array<Array<string | number | null>> = [['Formulaire', 'Cadre', 'Ligne', 'Colonne', 'Case', 'Valeur', 'Origine', 'Comptes', 'Remarque']]
+  const millesime = view.millesime ? millesimeLabel(view.millesime) : ''
+  const rows: Array<Array<string | number | null>> = [['Formulaire', 'Cadre', 'Ligne', 'Colonne', 'Case', 'Valeur', 'Origine', 'Comptes', 'Remarque', 'Millésime']]
   for (const form of view.forms) {
     for (const section of form.sections) {
       for (const row of section.rows) {
         for (const c of row.cells) {
           const note = [c.note, c.pending?.length ? `Sans les cases à remplir : ${c.pending.join(', ')}` : null, c.hint ? `Repère : ${valueText(c.hint)}` : null].filter(Boolean).join(' ')
-          rows.push([form.number, section.title, row.label, section.columns ? c.label : '', c.box ?? '', csvValue(c.value), SOURCE_LABELS[c.source], (c.accounts ?? []).join(' '), note])
+          rows.push([form.number, section.title, row.label, section.columns ? c.label : '', c.box ?? '', csvValue(c.value), SOURCE_LABELS[c.source], (c.accounts ?? []).join(' '), note, millesime])
         }
       }
     }

@@ -19,6 +19,7 @@ import { SOURCE_LABELS, valueText } from '@/lib/liasse/liasse-document'
 import type { LiasseTable, LiasseView } from '@/lib/liasse/build-liasse'
 import type { LiasseCell, LiasseForm, LiasseSection } from '@/lib/liasse/cells'
 import type { LiasseGridId } from '@/lib/liasse/answers'
+import { formHeading } from '@/lib/forms/millesime'
 
 /** The grids typed on this page: the tables of the régime réel normal prepared here from what the user types. */
 const NORMAL_REGIME_GRIDS: readonly LiasseGridId[] = ['revaluation2054bis', 'imputedDeficits2054bis', 'derogatory2055', 'relatedTo2057', 'conditional2058C', 'yearGains2059B', 'earlierGains2059B', 'contributionGains2059B', 'specialReserve2059D', 'priceFluctuation2059D']
@@ -285,6 +286,7 @@ export function LiassePage({ companyId }: { companyId: string }) {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {data.millesime ? <p className="text-sm font-medium">{formHeading(data.regime === 'simplified' ? '2033-SD' : '2050-LIASSE', data.millesime, 'Liasse')}</p> : null}
               <div className="overflow-x-auto rounded-md border">
                 <Table aria-label="Tableaux de la liasse">
                   <TableHeader>

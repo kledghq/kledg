@@ -138,8 +138,8 @@ describe('the carry-back claim on the 2573-SD (@kledg/law form2573Lines)', () =>
     // Within its five years: not refundable yet
     const [early] = refundClaims({ closing: '2025-12-31', taxDueCents: 0, instalmentsPaidCents: 0, filedOn: '2026-05-15', carryBackClaimCents: 250_000, asOf: '2026-06-01' })
     expect(early.form).toMatchObject({ case: 'notRefundable', refundable: false, refund: 0 })
-    // No form of the millésime of the request held: no line
+    // A request made in 2027, whose 2573-SD is not published yet: the line of the form of 2026, with the millésime asked for
     const [later] = refundClaims({ closing: '2026-12-31', taxDueCents: 0, instalmentsPaidCents: 0, filedOn: '2027-05-15', carryBackClaimCents: 250_000, asOf: '2027-05-15' })
-    expect(later.form).toBeNull()
+    expect(later.form).toMatchObject({ millesime: 2026, requestedMillesime: 2027, case: 'notRefundable', refundable: false, refund: 0 })
   })
 })

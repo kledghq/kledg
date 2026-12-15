@@ -15,6 +15,7 @@
  * accounts (pcgAccount).
  */
 
+import { readNearestMillesime } from '@/lib/forms/millesime'
 import { das2Columns, pcgAccount, type Das2ColumnId, type LawSource } from '@kledg/law'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
@@ -54,20 +55,15 @@ export interface FeeColumn {
  * Throws when it holds none.
  */
 export function feeColumns(year: number): { millesime: number; heldMillesime: number; columns: FeeColumn[]; sources: LawSource[] } {
-  for (let gap = 0; gap <= 20; gap++) {
-    for (const millesime of gap === 0 ? [year] : [year - gap, year + gap]) {
-      const law = das2Columns({ millesime })
-      if (!law.available) continue
-      const byId = new Map(law.columns.map((c) => [c.id, c]))
-      const columns = FEE_NATURES.map((nature) => {
-        const column = byId.get(nature)
-        if (!column) throw new RangeError(`No DAS2 column ${nature} on the form of ${millesime}`)
-        return { nature, label: column.label, natureCode: column.natureCode, zones: column.zones }
-      })
-      return { millesime: year, heldMillesime: millesime, columns, sources: law.sources }
-    }
-  }
-  throw new RangeError(`No DAS2 form held near ${year}`)
+  const law = readNearestMillesime(year, (millesime) => das2Columns({ millesime }))
+  if (!law) throw new RangeError(`No DAS2 form held near ${year}`)
+  const byId = new Map(law.columns.map((c) => [c.id, c]))
+  const columns = FEE_NATURES.map((nature) => {
+    const column = byId.get(nature)
+    if (!column) throw new RangeError(`No DAS2 column ${nature} on the form of ${law.millesime}`)
+    return { nature, label: column.label, natureCode: column.natureCode, zones: column.zones }
+  })
+  return { millesime: year, heldMillesime: law.millesime, columns, sources: law.sources }
 }
 
 export interface FeesAccount {

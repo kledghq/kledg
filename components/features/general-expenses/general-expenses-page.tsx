@@ -19,6 +19,7 @@ import type { ExerciceStatement, GeneralExpensesView } from '@/lib/general-expen
 import type { GeneralExpensesInputs, StatementStatus } from '@/lib/general-expenses/rules'
 import { ORIGIN_TEXT } from '@/lib/general-expenses/labels'
 import { formatEuros } from '@/lib/utils/law-format'
+import { formHeading } from '@/lib/forms/millesime'
 
 const LOAD_ERROR = 'Le relevé des frais généraux ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'L’enregistrement a échoué. Réessayez dans un instant.'
@@ -336,7 +337,7 @@ export function GeneralExpensesPage({ companyId }: { companyId: string }) {
           <Card>
             <CardHeader>
               <CardTitle>
-                <h2>Formulaire 2067-SD{view.current.form ? ` (millésime ${view.current.form.millesime})` : ''}</h2>
+                <h2>{view.current.form ? formHeading('2067-SD', view.current.form) : 'Formulaire 2067-SD'}</h2>
               </CardTitle>
               <CardDescription>Les montants du formulaire, en euros, des personnes les mieux rémunérées classées par leur total de rémunérations. Les allocations, remboursements, voyages et véhicules de chaque personne ne sont pas dans Kledg&nbsp;: complétez-les sur le formulaire.</CardDescription>
             </CardHeader>

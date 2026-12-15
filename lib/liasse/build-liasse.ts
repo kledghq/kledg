@@ -8,6 +8,7 @@
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { coverageOf, type LiasseForm } from './cells'
 import { returnAttachments } from '@kledg/law'
+import type { MillesimeChoice } from '@/lib/forms/millesime'
 import { FILING_NOTE, LIASSE_TABLES, liasseSources, RETURN_DOCUMENT_LABELS, type LiasseSource, type TableStatus } from './tables'
 
 export interface LiasseTable {
@@ -33,6 +34,8 @@ export interface LiasseView {
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
   tables: LiasseTable[]
   forms: LiasseForm[]
+  /** The millésime of the forms filled: the closing's (`requestedMillesime`, liasseMillesimeOf), else the nearest one @kledg/law holds (a warning says so); null without tables. */
+  millesime: MillesimeChoice | null
   warnings: string[]
   sources: LiasseSource[]
   filing: string
@@ -44,6 +47,7 @@ export interface AssembleInput {
   company: LiasseView['company']
   fiscalYear: LiasseView['fiscalYear']
   forms: LiasseForm[]
+  millesime?: MillesimeChoice | null
   warnings: string[]
 }
 
@@ -63,6 +67,7 @@ export function assembleLiasse(input: AssembleInput): LiasseView {
     fiscalYear: input.fiscalYear,
     tables,
     forms: regime ? input.forms : [],
+    millesime: regime ? (input.millesime ?? null) : null,
     warnings: regime ? [...input.warnings, ...attachmentWarnings(regime, input.fiscalYear.endDate)] : input.warnings,
     sources: regime ? liasseSources(regime) : [],
     filing: FILING_NOTE,

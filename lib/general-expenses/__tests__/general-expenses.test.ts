@@ -180,8 +180,9 @@ describe('the 2067-SD of the millésime (@kledg/law form2067Lines)', () => {
     ])
   })
 
-  it('leaves the form out for a millésime @kledg/law does not hold, and the unknown taxable result blank', () => {
-    expect(generalExpensesStatement(facts({ millesime: 2027 })).form).toBeNull()
+  it('fills the nearest millésime held when the one of the closing is not published yet, and leaves the unknown taxable result blank', () => {
+    // A closing on 31 December 2026 files the 2067-SD of 2027, not published yet: the form of 2026, with the millésime asked for
+    expect(generalExpensesStatement(facts({ millesime: 2027 })).form).toMatchObject({ millesime: 2026, requestedMillesime: 2027 })
     const form = generalExpensesStatement(facts({ millesime: 2026 })).form
     expect(form?.taxableProfit).toBeNull()
     expect(form?.previousExpenses).toBeNull()

@@ -259,8 +259,8 @@ describe('titres de participation and mécénat (manual lines)', () => {
     const r = manualAdjustments([line('patronage', 30_000_000)], { ...context, closing: '2025-12-31', turnoverCents: 9_000_000_000 * EUR })
     // 60 % up to 2 000 000 €, 40 % above: 1 200 000 € + 11 200 000 €
     expect(r.patronage?.form).toMatchObject({ millesime: 2026, line: { line: 'Mecenat', amount: 12_400_000, frame: 1, category: 'reportable' }, total: 12_400_000, annexRequired: true })
-    // A return whose form is not held: no line
-    expect(manualAdjustments([line('patronage', 30_000)], { ...context, closing: '2026-12-31' }).patronage?.form).toBeNull()
+    // A return whose form is not published yet (closing on 31 December 2026, return of 2027): the nearest form held, 2026, says so
+    expect(manualAdjustments([line('patronage', 30_000)], { ...context, closing: '2026-12-31' }).patronage?.form).toMatchObject({ millesime: 2026, requestedMillesime: 2027, line: { line: 'Mecenat', frame: 1 } })
   })
 
   it('reads the amounts the deficit rules take, and leaves the dated lines out without a closing day', () => {
