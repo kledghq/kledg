@@ -189,6 +189,24 @@ export interface PayrollTaxComputation {
   afterDecoteCents: number
   abatementCents: number
   dueCents: number
+  /**
+   * Lines 18 to 23 of the 2502 (millésimes @kledg/law holds): line 18 the instalments paid, line 20 the balance to pay,
+   * line 21 the surplus, lines 22, 22 bis and 23 its use when the employer gave it (`fullyAllocated`: 22 and 22 bis not
+   * both, and with 23 they make line 21). Cents rounded to the euro. Null for another year.
+   */
+  balance: {
+    instalmentsPaidCents: number
+    toPayCents: number
+    surplusCents: number
+    surplusUse: { refundCents: number; imputationCents: number; carryForwardCents: number; fullyAllocated: boolean } | null
+  } | null
+}
+
+/** How the employer uses the surplus of line 21 of the 2502: refund (22), imputation on a later due date (22 bis), carried to the 2501 of next year (23). */
+export interface PayrollTaxSurplusUse {
+  refundCents?: number
+  imputationCents?: number
+  carryForwardCents?: number
 }
 
 export function computePayrollTax(input: {
@@ -197,6 +215,10 @@ export function computePayrollTax(input: {
   ratioPercent: number
   association: boolean
   territory?: PayrollTaxTerritory
+  /** Line 18: the instalments of the year paid (relevés 2501) and the surplus carried from the year before. */
+  instalmentsPaidCents?: number
+  /** Lines 22 to 23: the use of the surplus, as the employer chose it. */
+  surplus?: PayrollTaxSurplusUse | null
 }): PayrollTaxComputation {
   const year = input.rules.year
   const territory = input.territory ?? 'mainland'
@@ -222,6 +244,10 @@ export function computePayrollTax(input: {
     ...(territory === 'mainland' ? { baseACents: base, baseA1Cents: first, baseA2Cents: second } : territory === 'guadeloupe_martinique_reunion' ? { baseBCents: base } : { baseCCents: base }),
     taxablePercent: input.ratioPercent,
     article1679AEmployer: input.association,
+    instalmentsPaidCents: Math.max(input.instalmentsPaidCents ?? 0, 0),
+    ...(input.surplus
+      ? { surplus: { refundCents: Math.max(input.surplus.refundCents ?? 0, 0), imputationCents: Math.max(input.surplus.imputationCents ?? 0, 0), carryForwardCents: Math.max(input.surplus.carryForwardCents ?? 0, 0) } }
+      : {}),
   })
   if (form.available) {
     const euros = (n: number) => n * 100
@@ -245,6 +271,14 @@ export function computePayrollTax(input: {
       afterDecoteCents: euros(form.lineI - form.lineJ - form.lineK),
       abatementCents: euros(form.lineL),
       dueCents: euros(form.lineM),
+      balance: {
+        instalmentsPaidCents: euros(form.lineN),
+        toPayCents: euros(form.lineP),
+        surplusCents: euros(form.lineQ),
+        surplusUse: form.surplus
+          ? { refundCents: euros(form.surplus.line22), imputationCents: euros(form.surplus.line22bis), carryForwardCents: euros(form.surplus.line23), fullyAllocated: form.surplus.fullyAllocated }
+          : null,
+      },
     }
   }
   // A year whose 2502 @kledg/law does not hold: the lines of the notice (section C) at the rates of the year.
@@ -280,6 +314,7 @@ export function computePayrollTax(input: {
     afterDecoteCents: afterDecote,
     abatementCents: abatement,
     dueCents: afterDecote - abatement,
+    balance: null,
   }
 }
 

@@ -113,6 +113,24 @@ describe('computation of the 2502', () => {
     expect(partial.afterRatioCents).toBe(euro(1_853))
   })
 
+  it('takes the instalments paid on line 18 and lays out the balance, lines 20 to 23 (payrollTax2502)', () => {
+    const bases = [euro(30_000), euro(8_000)]
+    // 3 088 € due, 2 000 € of relevés paid: 1 088 € left to pay (line 20)
+    expect(computePayrollTax({ rules: Y2026, employeeBasesCents: bases, ratioPercent: 100, association: false, instalmentsPaidCents: euro(2_000) }).balance).toEqual({
+      instalmentsPaidCents: euro(2_000),
+      toPayCents: euro(1_088),
+      surplusCents: 0,
+      surplusUse: null,
+    })
+    // 3 500 € paid: a surplus of 412 € (line 21), 400 € carried to January and 12 € refunded
+    const surplus = computePayrollTax({ rules: Y2026, employeeBasesCents: bases, ratioPercent: 100, association: false, instalmentsPaidCents: euro(3_500), surplus: { refundCents: euro(12), carryForwardCents: euro(400) } })
+    expect(surplus.balance).toEqual({ instalmentsPaidCents: euro(3_500), toPayCents: 0, surplusCents: euro(412), surplusUse: { refundCents: euro(12), imputationCents: 0, carryForwardCents: euro(400), fullyAllocated: true } })
+    // A use that does not make line 21 is said so
+    expect(computePayrollTax({ rules: Y2026, employeeBasesCents: bases, ratioPercent: 100, association: false, instalmentsPaidCents: euro(3_500), surplus: { refundCents: euro(100) } }).balance?.surplusUse?.fullyAllocated).toBe(false)
+    // Nothing paid: line 20 is the tax
+    expect(computePayrollTax({ rules: Y2026, employeeBasesCents: bases, ratioPercent: 100, association: false }).balance).toMatchObject({ instalmentsPaidCents: 0, toPayCents: euro(3_088) })
+  })
+
   it('applies the franchise of 1 200 € and the décote up to 2 040 € (art. 1679, notice example: 1 320 € gives 780 €)', () => {
     const small = computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(9_000)], ratioPercent: 100, association: false })
     expect(small).toMatchObject({ afterRatioCents: euro(383), franchise: true, dueCents: 0 })

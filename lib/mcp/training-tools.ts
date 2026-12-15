@@ -214,7 +214,7 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
       title: 'Taxe sur les salaires',
       description: describeTool({
         summary:
-          `The taxe sur les salaires of a calendar year (current by default): liability on the revenue of the year before (${payrollTaxFigures(lawToday()).liability}; franchise en base not liable), the rapport d’assujettissement from the revenue of the year before (whole percent and smoothing table of BOI-TPS-TS-20-30) or entered, the computation of the 2502 from the annual base of each employee entered (bases by bracket at the limits and rates of the year, then the rapport, the franchise and décote of ${payrollTaxFigures(lawToday()).relief} and the association abattement of ${payrollTaxFigures(lawToday()).abatement}; the 2502 of the millésimes held line by line), the single rate overseas, the exemption of a member of a VAT group (${payrollTaxFigures(lawToday()).vatGroup}), the salaries of the books (641, 644) as a check, the frequency of the relevés 2501 from the tax of the year before (monthly above ${payrollTaxFigures(lawToday()).monthlyAbove}, quarterly from ${payrollTaxFigures(lawToday()).quarterlyFrom}), the schedule, the draft and the sources, with the rates and limits of the year.`,
+          `The taxe sur les salaires of a calendar year (current by default): liability on the revenue of the year before (${payrollTaxFigures(lawToday()).liability}; franchise en base not liable), the rapport d’assujettissement from the revenue of the year before (whole percent and smoothing table of BOI-TPS-TS-20-30) or entered, the computation of the 2502 from the annual base of each employee entered (bases by bracket at the limits and rates of the year, then the rapport, the franchise and décote of ${payrollTaxFigures(lawToday()).relief} and the association abattement of ${payrollTaxFigures(lawToday()).abatement}; the 2502 of the millésimes held line by line, with its balance: line 18 the relevés 2501 of the year paid, from the bank payments booked to 6311 or 447 that name the tax (from books) else the amounts recorded as paid on the relevé deadlines (from deadlines), plus the surplus the year before carried forward; line 20 to pay, line 21 surplus, lines 22, 22 bis and 23 its use as saved with save_payroll_tax surplus), the single rate overseas, the exemption of a member of a VAT group (${payrollTaxFigures(lawToday()).vatGroup}), the salaries of the books (641, 644) as a check, the frequency of the relevés 2501 from the tax of the year before (monthly above ${payrollTaxFigures(lawToday()).monthlyAbove}, quarterly from ${payrollTaxFigures(lawToday()).quarterlyFrom}), the schedule, the draft and the sources, with the rates and limits of the year.`,
         access: 'read',
         permission: PAYROLL_TAX_READ,
         amounts: 'euros',
@@ -256,8 +256,21 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
                 decote: euros(c.decoteCents),
                 abatement: euros(c.abatementCents),
                 due: euros(c.dueCents),
+                // Lines 18 to 23 of the 2502 (millésimes held): null for another year
+                balance: c.balance
+                  ? {
+                      line18InstalmentsPaid: euros(c.balance.instalmentsPaidCents),
+                      line20ToPay: euros(c.balance.toPayCents),
+                      line21Surplus: euros(c.balance.surplusCents),
+                      surplusUse: c.balance.surplusUse
+                        ? { line22Refund: euros(c.balance.surplusUse.refundCents), line22bisImputation: euros(c.balance.surplusUse.imputationCents), line23CarriedForward: euros(c.balance.surplusUse.carryForwardCents), fullyAllocated: c.balance.surplusUse.fullyAllocated }
+                        : null,
+                    }
+                  : null,
               }
             : null,
+          instalmentsPaid: { relevesPaid: euros(view.instalmentsPaid.paidCents), from: view.instalmentsPaid.from, carriedFromLastYear: euros(view.instalmentsPaid.carriedCents) },
+          surplus: view.data.surplus ? { refund: euros(view.data.surplus.refundCents), imputation: euros(view.data.surplus.imputationCents), carryForward: euros(view.data.surplus.carryForwardCents) } : null,
           booksSalaries: euros(view.booksSalariesCents),
           enteredBases: euros(view.enteredBasesCents),
           previousYearTax: { amount: euros(view.previous.taxCents), source: view.previous.source },

@@ -5,12 +5,17 @@
  * the computation of the 2502 from the annual base of each employee the
  * user entered, the salaries of the books as a check, the frequency of the
  * relevés from the tax of the year before, the deadlines and the draft.
+ * Line 18 of the 2502 (instalments paid) comes from the bank payments of
+ * the relevés 2501 in the books, else from the payments recorded on their
+ * deadlines, plus the surplus the 2502 of the year before carried forward
+ * (its line 23); lines 20 to 23 are then `payrollTax2502`'s.
  * Kledg prepares; the employer files and pays on impots.gouv.fr.
  *
  * Every query is scoped by the company the caller resolved.
  */
 
 import { z } from 'zod'
+import { otherTaxAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -78,6 +83,11 @@ export interface PayrollTaxView {
    */
   vatGroup: { deductibleSharePercent: number | null; applies: boolean; exempt: boolean } | null
   computation: PayrollTaxComputation | null
+  /**
+   * Line 18 of the 2502: the relevés 2501 of the year paid (`paidCents`, from the books or the deadlines; `from` null
+   * when none is found) and the surplus the 2502 of the year before carried forward (its line 23, `carriedCents`).
+   */
+  instalmentsPaid: { paidCents: number; from: 'books' | 'deadlines' | null; carriedCents: number; totalCents: number }
   /** Gross salaries of the year in the books (641 and 644), to check the bases entered. */
   booksSalariesCents: number
   enteredBasesCents: number
@@ -106,6 +116,51 @@ async function salariesOf(companyId: string, year: number): Promise<number> {
   return Number(row?.cents ?? 0)
 }
 
+// PCG art. 1214-44 and the list of accounts: the taxe sur les salaires is charged to 6311, credited to 447.
+const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+/** A payment that names a relevé of the taxe sur les salaires, and not the annual return and balance (2502). */
+const NAMES_RELEVE = /taxe sur les salaires|\b2501\b|\bTS\b/i
+const NAMES_BALANCE = /2502|solde|annuel/i
+
+/**
+ * The relevés 2501 of `year` paid (CGI ann. III art. 369, 1: by the 15th
+ * of the month after the month or quarter, none for December or the fourth
+ * quarter). From the books: the debits of 6311 or 447 of the validated
+ * entries dated from 1 February of the year to 31 December, paid through a
+ * financial account (a credit on class 5), whose entry or line names the
+ * taxe sur les salaires or the 2501 and not the annual return; January is
+ * left out, it pays the 2502 of the year before. Else the amounts recorded
+ * as paid on the deadlines of the relevés. Null: nothing found.
+ */
+export async function payrollTaxInstalmentsPaidOf(companyId: string, year: number): Promise<{ cents: number; from: 'books' | 'deadlines' } | null> {
+  const lines = await prisma.entryLine.findMany({
+    where: {
+      debit: { gt: 0 },
+      account: { companyId, OR: [{ code: { startsWith: PAYROLL_TAX_ACCOUNTS.charge.number } }, { code: { startsWith: PAYROLL_TAX_ACCOUNTS.credit.number } }] },
+      accountingEntry: {
+        companyId,
+        status: 'validated',
+        date: { gte: utc(`${year}-02-01`), lt: utc(`${year + 1}-01-01`) },
+        lines: { some: { credit: { gt: 0 }, account: { code: { startsWith: '5' } } } },
+      },
+    },
+    select: { debit: true, description: true, accountingEntry: { select: { description: true, reference: true } } },
+  })
+  const booked = lines
+    .filter((l) => {
+      const text = [l.description, l.accountingEntry.description, l.accountingEntry.reference].filter(Boolean).join(' ')
+      return NAMES_RELEVE.test(text) && !NAMES_BALANCE.test(text)
+    })
+    .reduce((sum, l) => sum + Math.round(Number(l.debit.toString()) * 100), 0)
+  if (booked > 0) return { cents: booked, from: 'books' }
+  const tracked = await prisma.declarationStatus.findMany({
+    where: { companyId, deadlineId: { startsWith: `ts-releve:${year}-` }, paidOn: { not: null }, amount: { not: null } },
+    select: { amount: true },
+  })
+  const recorded = tracked.reduce((sum, t) => sum + Math.round(Number(t.amount!.toString()) * 100), 0)
+  return recorded > 0 ? { cents: recorded, from: 'deadlines' } : null
+}
+
 interface YearCore {
   liability: Liability
   ratio: PayrollTaxView['ratio']
@@ -119,7 +174,7 @@ interface YearCore {
 const liabilityOf = (liable: boolean | null): Liability => (liable === null ? 'unknown' : liable ? 'liable' : 'not-liable')
 
 /** Liability, rapport and tax of a year from its data and the revenue of the year before. */
-async function coreOf(companyId: string, year: number, data: PayrollTaxData): Promise<YearCore> {
+async function coreOf(companyId: string, year: number, data: PayrollTaxData, instalmentsPaidCents = 0): Promise<YearCore> {
   const [{ revenue }, { mode }, booksOfYearBefore] = await Promise.all([
     taxationOf(companyId, `${year - 1}-01-01`, `${year - 1}-12-31`),
     deductionModeOn(companyId, `${year - 1}-12-31`),
@@ -177,7 +232,15 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
   const rules = payrollTaxYearRules(year)
   const computation =
     rules && liability === 'liable'
-      ? computePayrollTax({ rules, employeeBasesCents: data.employees.map((e) => e.baseCents), ratioPercent: ratio.appliedPercent, association: data.association, territory: data.territory })
+      ? computePayrollTax({
+          rules,
+          employeeBasesCents: data.employees.map((e) => e.baseCents),
+          ratioPercent: ratio.appliedPercent,
+          association: data.association,
+          territory: data.territory,
+          instalmentsPaidCents,
+          surplus: data.surplus,
+        })
       : null
   return { liability, ratio, reference, vatGroup, memberOwnRatio, computation }
 }
@@ -208,8 +271,12 @@ export async function buildPayrollTax(
   const data = options.data ?? parsePayrollTaxData(rows.find((r) => r.year === year)?.data)
   const previousData = rows.find((r) => r.year === year - 1) ? parsePayrollTaxData(rows.find((r) => r.year === year - 1)!.data) : null
 
+  // Line 18: the relevés of the year paid, and the surplus the 2502 of the year before carried forward (its line 23)
+  const paid = await payrollTaxInstalmentsPaidOf(companyId, year)
+  const carriedCents = previousData?.surplus?.carryForwardCents ?? 0
+  const instalmentsPaid: PayrollTaxView['instalmentsPaid'] = { paidCents: paid?.cents ?? 0, from: paid?.from ?? null, carriedCents, totalCents: (paid?.cents ?? 0) + carriedCents }
   const [core, previousCore, booksSalariesCents, entry, fiscalYears] = await Promise.all([
-    coreOf(companyId, year, data),
+    coreOf(companyId, year, data, instalmentsPaid.totalCents),
     previousData && previousData.employees.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData) : Promise.resolve(null),
     salariesOf(companyId, year),
     prisma.accountingEntry.findFirst({ where: { companyId, reference: payrollTaxReference(year) }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } }),
@@ -293,6 +360,14 @@ export async function buildPayrollTax(
     hints.push('Les bases saisies sont inférieures aux salaires bruts des comptes 641 et 644 : vérifiez qu’aucun salarié ne manque (les avantages en nature s’ajoutent à la base).')
   }
 
+  const balance = core.computation?.balance ?? null
+  if (balance && balance.surplusCents > 0 && !balance.surplusUse) {
+    hints.push(`Les acomptes versés dépassent la taxe de l’année de ${formatCentsFr(balance.surplusCents)} (ligne 21 de la 2502) : indiquez s’il est remboursé (ligne 22), imputé sur une échéance (ligne 22 bis) ou reporté sur le relevé de janvier (ligne 23).`)
+  }
+  if (balance?.surplusUse && !balance.surplusUse.fullyAllocated) {
+    hints.push('L’emploi de l’excédent saisi ne correspond pas à la ligne 21 de la 2502 : remboursement et imputation ne se cumulent pas, et avec le report ils font l’excédent.')
+  }
+
   const firstYear = Math.min(fiscalYears[0] ? Number(day(fiscalYears[0].startDate).slice(0, 4)) : currentYear, currentYear)
   const years = Array.from({ length: Math.max(currentYear, year) - Math.min(firstYear, year) + 1 }, (_, i) => Math.min(firstYear, year) + i).reverse()
 
@@ -307,6 +382,7 @@ export async function buildPayrollTax(
     liability: core.liability,
     vatGroup: core.vatGroup,
     computation: core.computation,
+    instalmentsPaid,
     booksSalariesCents,
     enteredBasesCents: data.employees.reduce((s, e) => s + e.baseCents, 0),
     previous,
