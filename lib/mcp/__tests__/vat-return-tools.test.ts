@@ -31,6 +31,10 @@ vi.mock('@/lib/vat-returns/oss-return.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/oss-return.service')>()),
   loadOssReturn: vi.fn(),
 }))
+vi.mock('@/lib/vat-returns/eu-statements.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/vat-returns/eu-statements.service')>()),
+  loadEuStatements: vi.fn(),
+}))
 vi.mock('@/lib/vat-returns/instalments.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/instalments.service')>()),
   loadVatInstalments: vi.fn(),
@@ -46,6 +50,7 @@ import { loadVatReturn, type VatReturnView } from '@/lib/vat-returns/load-vat-re
 import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import { loadOssReturn, type OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { writeAuditLog } from '@/lib/audit'
+import { loadEuStatements, type EuStatementsView } from '@/lib/vat-returns/eu-statements.service'
 import { loadVatInstalments, saveVatInstalments, type VatInstalmentsView } from '@/lib/vat-returns/instalments.service'
 import { vatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { ToolResult } from '@/lib/mcp/tool-result'
@@ -148,7 +153,7 @@ describe('prepare_vat_settlement', () => {
 describe('get_oss_return', () => {
   it('checks reports:read and answers the rows of the quarter in euros, with the check against 44579', async () => {
     vi.mocked(loadOssReturn).mockResolvedValue({
-      period: '2026-T3', year: 2026, quarter: 3, start: '2026-07-01', end: '2026-09-30', dueDate: '2026-10-31',
+      period: '2026-T3', year: 2026, quarter: 3, start: '2026-07-01', end: '2026-09-30', dueDate: '2026-10-31', scheme: 'union',
       rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 100_000, vatCents: 19_000 }],
       corrections: [{ country: 'DE', period: '2026-T2', baseCents: -10_000, vatCents: -1_900, lastDay: '2029-07-31', inTime: true }],
       countries: [{ country: 'DE', baseCents: 100_000, vatCents: 19_000, correctionVatCents: -1_900, balanceVatCents: 17_100 }],
@@ -167,6 +172,34 @@ describe('get_oss_return', () => {
     const result = await tools(false).get('get_oss_return')!({ companyId: 'c1', quarter: '2026-09' })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain('Trimestre invalide')
+  })
+})
+
+describe('get_eu_statements', () => {
+  it('checks reports:read and answers the statements of the month per customer and VAT number, in euros', async () => {
+    vi.mocked(loadEuStatements).mockResolvedValue({
+      month: '2026-03',
+      statements: [
+        {
+          statement: 'goods', month: '2026-03', dueDate: '2026-04-13', paperAllowed: false, keepDocumentsUntil: '2032-03-05',
+          customers: [{ vatNumber: 'DE123456789', name: 'Müller GmbH', amountCents: 300_000_000_000, invoices: ['V-1'] }],
+          totalCents: 300_000_000_000, sources: [{ label: 'CGI, art. 289 B', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826837' }],
+        },
+      ],
+      issues: [], waiting: [], hasEuSales: true,
+      fines: { lateCents: 75_000, lateAfterNoticeCents: 150_000, perOmissionCents: 1_500, omissionsCapCents: 150_000, sources: [] },
+    } satisfies EuStatementsView)
+    const data = parse(await tools(false).get('get_eu_statements')!({ companyId: 'c1', month: '2026-03' }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(loadEuStatements).toHaveBeenCalledWith('c1', { month: '2026-03' })
+    expect(data.statements[0]).toMatchObject({ statement: 'goods', dueDate: '2026-04-13', total: 3_000_000_000, customers: [{ vatNumber: 'DE123456789', amount: 3_000_000_000, invoices: ['V-1'] }], sources: ['CGI, art. 289 B'] })
+    expect(data.fines).toEqual({ late: 750, lateAfterFormalNotice: 1_500, perOmission: 15, omissionsCap: 1_500 })
+  })
+
+  it('refuses a month that is not one', async () => {
+    const result = await tools(false).get('get_eu_statements')!({ companyId: 'c1', month: '2026-13' })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('Mois invalide')
   })
 })
 

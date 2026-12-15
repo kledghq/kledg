@@ -448,6 +448,14 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const disposal = ca3OperationLines('fixedAssetDisposal')
   const imported = ca3OperationLines('import')
   if (!imported.deductibleVat) throw new Error('Kledg ne connaît pas la ligne de la TVA déductible sur importations du formulaire 3310-CA3-SD.')
+  // The lines of the operations with other member states and abroad (A3, B2 and its VAT on 17, B4, E2, E3, F2)
+  const foreignServices = ca3OperationLines('serviceFromNonEstablished')
+  const acquisitions = ca3OperationLines('intraEuAcquisition')
+  if (!acquisitions.dueVat) throw new Error('Kledg ne connaît pas la ligne de la TVA sur acquisitions intracommunautaires du formulaire 3310-CA3-SD.')
+  const art2831 = ca3OperationLines('purchaseFromNonEstablished283_1')
+  const servicesAbroad = ca3OperationLines('serviceToForeignCustomer')
+  const distanceSales = ca3OperationLines('distanceSaleTaxedElsewhere')
+  const intraEuSupplies = ca3OperationLines('intraEuSupply')
   // Disposals and self-supplies of fixed assets: base on line A2, tax on the rate lines with the sales
   const rates = byRate([m.collected, m.assetDisposals, m.selfSupplies, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
   const other = otherRates(rates, input.rates)
@@ -518,29 +526,29 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
     m.assetDisposals.length > 0 || m.selfSupplies.length > 0 || m.autoliquidationDomestic.length > 0
       ? lineOf(disposal.base, 'computed', { baseCents: sum([...m.assetDisposals, ...m.selfSupplies, ...m.autoliquidationDomestic].map((b) => b.baseCents)) }, 'Cessions d’immobilisations taxées (comptes 757 ou 775 seuls dans leur écriture), livraisons à soi-même d’immobilisations (compte 72 seul dans son écriture) et achats en France dont la société est redevable (TVA autoliquidée au sous-compte 44573 (44526 avant)) ; leur TVA est sur les lignes de taux. Ajoutez les autres livraisons à soi-même, que Kledg compte en A1.')
       : manual(disposal.base, 'Cessions d’immobilisations, livraisons à soi-même : Kledg les compte en A1, déplacez-les ici, sauf celles comptabilisées seules dans leur écriture (comptes 757, 775 ou 72). Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44573 (44526 avant).'),
-    lineOf(L.A3, 'computed', { baseCents: sum(m.autoliquidationServices.map((b) => b.baseCents)) }, 'Services achetés à un prestataire non établi en France (TVA autoliquidée au compte 4452, contrepartie hors comptes 60 et 2, ou au sous-compte 44572, prestataire établi hors de l’Union).'),
+    lineOf(foreignServices.base, 'computed', { baseCents: sum(m.autoliquidationServices.map((b) => b.baseCents)) }, 'Services achetés à un prestataire non établi en France (TVA autoliquidée au compte 4452, contrepartie hors comptes 60 et 2, ou au sous-compte 44572, prestataire établi hors de l’Union).'),
     lineOf(imported.base, 'computed', { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)) }, 'Importations : TVA autoliquidée au sous-compte 44575 (44527 avant) (CGI, art. 1695), base en charges ou immobilisations de la même écriture.'),
     base(L.A5, 'Sorties de régime fiscal suspensif taxées (CGI, art. 277 A) : à remplir à la main.'),
     base(L.B1, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
-    lineOf(L.B2, 'computed', { baseCents: sum(m.autoliquidationGoods.map((b) => b.baseCents)) }, 'Acquisitions intracommunautaires de biens (TVA autoliquidée au compte 4452, contrepartie en achats 60 ou immobilisations 2).'),
+    lineOf(acquisitions.base, 'computed', { baseCents: sum(m.autoliquidationGoods.map((b) => b.baseCents)) }, 'Acquisitions intracommunautaires de biens (TVA autoliquidée au compte 4452, contrepartie en achats 60 ou immobilisations 2).'),
     base(L.B3, 'Achats d’électricité, de gaz naturel, de chaleur ou de froid auprès d’un fournisseur établi hors de France : à déplacer depuis A3 ou B2.', 'Montant saisi pour cette période, hors comptabilité. Retirez-le de la ligne A3 ou B2, où Kledg compte ces achats.'),
-    lineOf(L.B4, 'computed', { baseCents: sum(m.autoliquidationArt2831.map((b) => b.baseCents)) }, 'Achats auprès d’un assujetti non établi en France dont la société est redevable (article 283-1, second alinéa) : TVA autoliquidée au sous-compte 44576 (44528 avant), taxée sur les lignes de taux, jamais ligne 17.'),
+    lineOf(art2831.base, 'computed', { baseCents: sum(m.autoliquidationArt2831.map((b) => b.baseCents)) }, 'Achats auprès d’un assujetti non établi en France dont la société est redevable (article 283-1, second alinéa) : TVA autoliquidée au sous-compte 44576 (44528 avant), taxée sur les lignes de taux, jamais ligne 17.'),
     lineOf(L.B5, 'computed', { baseCents: m.salesCreditNotes.baseCents }, 'Avoirs et rabais accordés aux clients : base des écritures qui diminuent le compte 44571.'),
     manual(L.E1, 'Exportations hors UE : à déplacer depuis E2.'),
     lineOf(
-      L.E2,
+      servicesAbroad.base,
       'computed',
       { baseCents: m.nonTaxedSalesCents + Math.max(m.ossServicesSalesCents, 0) },
       m.ossServicesSalesCents > 0
         ? 'Ventes (comptes 70) sans TVA, à répartir entre E1, E2 et F2 selon leur nature, et prestations de services taxées dans un autre État membre déclarées au guichet unique (TVA au compte 44579).'
         : 'Ventes (comptes 70) sans TVA : à répartir entre E1, E2 et F2 selon leur nature.',
     ),
-    lineOf(L.E3, 'computed', { baseCents: Math.max(m.ossGoodsSalesCents, 0) }, 'Ventes à distance de biens taxées dans un autre État membre et déclarées au guichet unique : base des ventes dont la TVA est au compte 44579 (sa TVA ne figure pas sur la CA3).'),
+    lineOf(distanceSales.base, 'computed', { baseCents: Math.max(m.ossGoodsSalesCents, 0) }, 'Ventes à distance de biens taxées dans un autre État membre et déclarées au guichet unique : base des ventes dont la TVA est au compte 44579 (sa TVA ne figure pas sur la CA3).'),
     base(L.E4, 'Importations dont la TVA due est nulle (exonération, suspension), hors achats en franchise : à remplir à la main.'),
     base(L.E5, 'Sorties de régime fiscal suspensif dont la TVA due est nulle : à remplir à la main.'),
     base(L.E6, 'Importations placées sous un régime fiscal suspensif (CGI, art. 277 A, I, 3°) : à remplir à la main.'),
     base(L.F1, 'Acquisitions intracommunautaires non taxées : à remplir à la main.'),
-    manual(L.F2, 'Livraisons intracommunautaires : à déplacer depuis E2.'),
+    manual(intraEuSupplies.base, `Livraisons intracommunautaires : à déplacer depuis ${servicesAbroad.base.code}. L’état récapitulatif des livraisons intracommunautaires du mois en donne le montant par client.`),
     base(L.F3, 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid à un acquéreur non établi en France : à déplacer depuis E2.', 'Montant saisi pour cette période, hors comptabilité. Retirez-le de la ligne E2, où Kledg compte ces ventes.'),
     base(L.F4, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
     base(L.F5, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
@@ -553,7 +561,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
     l15,
     l5B,
     total(L.L16, grossEuros, grossCents, 'Somme des lignes 08 à 5B arrondies.'),
-    lineOf(L.L17, 'computed', { amountCents: l17Cents }, 'TVA des acquisitions intracommunautaires déclarées ligne B2.'),
+    lineOf(acquisitions.dueVat, 'computed', { amountCents: l17Cents }, `TVA des acquisitions intracommunautaires déclarées ligne ${acquisitions.base.code}.`),
     l19,
     l20,
     l21,

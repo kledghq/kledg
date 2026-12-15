@@ -56,6 +56,7 @@ import { computeVatReturn, type VatReturnComputation } from './compute'
 import { vehicleTaxYearOf } from './annexes'
 import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
+import { loadEuPeriodFacts } from './eu-statements.service'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
 import { isRangePeriodKey } from './period-keys'
 import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
@@ -550,6 +551,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     refund: { form: period.form, refundEuros: computation.result.refundEuros, minimumEuros: computation.result.refundMinimumEuros, underMinimum: computation.result.refundUnderMinimum },
     // Thresholds of the régime simplifié (CIBS art. L162-4 and L162-5), on the CA12 only: the regime stays the company's
     regimeWarnings: period.form === 'CA12' ? [simplifiedThresholdNote(simplifiedThresholdWarnings(context.company, Number(period.end.slice(0, 4))))].filter((note): note is string => note !== undefined) : [],
+    // Trade with other member states: reverse charge left off, VAT of another member state, états récapitulatifs, registers
+    euTrade: { ...(await loadEuPeriodFacts(companyId, period.start, period.end)), periodEnd: period.end },
   })
 
   if (vehicleTaxes && vehicleYear !== null && 'shifted' in vehicleYear) {

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -357,6 +357,11 @@ const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 
+/** Sources of the états récapitulatifs (CGI art. 289 B; CGI ann. III art. 96 K and 96 N) and of the refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R to U), as @kledg/law gives them. */
+const EU_GOODS_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'intraEuSupply', vatIdentified: true }))
+const EU_SERVICES_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'serviceTaxedAtCustomer', vatIdentified: true }))
+const EU_REFUND = heldValue(euVatRefundClaim({ asOf: '2026-12-31', periodStart: '2026-01-01', vatCents: 0 }), 'CGI art. 289 D (2026)')
+
 export const RULES = {
   'tva-ca3': {
     id: 'tva-ca3',
@@ -654,6 +659,27 @@ export const RULES = {
     summary:
       "Après un changement de président, un transfert du siège, une modification du capital, de la dénomination, de l'objet ou des statuts, la société publie une annonce légale dans un support habilité du département du siège, puis dépose sur le guichet unique, dans le mois de la décision, la décision, les statuts mis à jour et les pièces justificatives, pour l'inscription modificative au registre du commerce et des sociétés. Kledg prépare la décision, l'annonce et la liste des pièces ; il ne publie et ne dépose rien.",
     sources: CHANGE_FILING_SOURCES,
+  },
+  'tva-etat-biens': {
+    id: 'tva-etat-biens',
+    category: 'tva',
+    form: 'État récapitulatif TVA',
+    summary: "La société qui livre des biens exonérés à un client assujetti d'un autre État membre (ou les transfère sous contrat d'appel de stocks) dépose chaque mois, sur le service en ligne de la douane, l'état récapitulatif de ces livraisons : le numéro de TVA de chaque client et le montant du mois où la TVA est devenue exigible dans l'autre État, au plus tard le dixième jour ouvrable du mois suivant. Les documents se conservent six ans. Kledg l'affiche pour les mois dont les factures comptent de telles livraisons, les liste par client sur la page Déclarations de TVA, et ne dépose rien.",
+    sources: EU_GOODS_SOURCES,
+  },
+  'tva-des': {
+    id: 'tva-des',
+    category: 'tva',
+    form: 'DES',
+    summary: "La société qui rend des services à un client assujetti d'un autre État membre, redevable de la TVA dans son État, dépose chaque mois la déclaration européenne de services sur le service en ligne de la douane : le numéro de TVA de chaque client et le montant du mois où la TVA est devenue exigible, au plus tard le dixième jour ouvrable du mois suivant. Kledg l'affiche pour les mois dont les factures comptent de tels services, les liste par client sur la page Déclarations de TVA, et ne dépose rien.",
+    sources: EU_SERVICES_SOURCES,
+  },
+  'tva-remboursement-ue': {
+    id: 'tva-remboursement-ue',
+    category: 'tva',
+    form: 'Remboursement TVA UE',
+    summary: `La TVA payée dans un autre État membre où la société n'est pas immatriculée (hôtels, salons, carburant) ne se déduit pas sur la déclaration française : elle se demande à cet État sur le portail de l'espace professionnel d'impots.gouv.fr, au plus tard le ${new Date(`${EU_REFUND.lastDay}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })} de l'année suivante, pour une période de trois mois à un an, d'au moins ${euros(EU_REFUND.minimumCents)} de TVA pour une année. Kledg l'affiche pour les années dont les factures d'achat portent la TVA d'un autre État membre.`,
+    sources: EU_REFUND.sources.map((s) => ({ label: s.label, url: s.url })),
   },
   'tva-existence': {
     id: 'tva-existence',

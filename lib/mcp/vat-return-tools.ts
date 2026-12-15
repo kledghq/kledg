@@ -10,6 +10,9 @@
  * get_oss_return: the OSS return of a quarter (GET .../vat-returns/oss,
  * oss-return.service.ts, #190), same right.
  *
+ * get_eu_statements: the états récapitulatifs of a month (GET
+ * .../vat-returns/eu-statements, eu-statements.service.ts), same right.
+ *
  * get_vat_instalments: the July and December instalments of the réel
  * simplifié of a year (GET .../vat-returns/instalments,
  * instalments.service.ts), same right.
@@ -23,6 +26,7 @@ import { parseInput } from '@/lib/api/zod-fields'
 import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { loadVatReturn } from '@/lib/vat-returns/load-vat-return.service'
 import { loadOssReturn } from '@/lib/vat-returns/oss-return.service'
+import { loadEuStatements } from '@/lib/vat-returns/eu-statements.service'
 import { loadVatInstalments } from '@/lib/vat-returns/instalments.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
@@ -56,7 +60,53 @@ const OssInputSchema = z.object({
   quarter: z.string().regex(/^\d{4}-T[1-4]$/, 'Trimestre invalide\u00a0: aaaa-Tn').optional().describe('yyyy-Tn; the last quarter ended by default.'),
 })
 
+const EuStatementsInputSchema = z.object({
+  companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide\u00a0: aaaa-mm').optional().describe('yyyy-mm; the month before today by default.'),
+})
+
 export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuard) {
+  server.registerTool(
+    'get_eu_statements',
+    {
+      title: 'États récapitulatifs (DEB fiscale, DES)',
+      description: describeTool({
+        summary:
+          'Lists the états récapitulatifs of a month (CGI art. 289 B): the statement of exempt intra-EU supplies of goods and the déclaration européenne de services (services whose customer owes the VAT in another member state), from the validated sales invoices at 0 % to a customer of another member state, not taxed through the one-stop shop. Per statement: the month declared (the month the VAT became chargeable in the other state, a credit note in the month it was issued), each customer with its VAT number and amount (negative for credit notes), the invoices, the due date (tenth working day of the next month), whether paper filing is allowed and, for goods, until when the documents are kept. Also: invoice lines Kledg cannot place (goods at 0 % to a customer without VAT number), invoices of the month not counted yet (not posted or draft entry), and the fines of a late or wrong statement (CGI art. 1788 A). Kledg never files: the user files on the customs online service.',
+        access: 'read',
+        permission: VAT_RETURN_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd, months as yyyy-mm.',
+        never: 'files or submits a statement, posts an entry or changes the books.',
+      }),
+      inputSchema: EuStatementsInputSchema,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(EuStatementsInputSchema, raw)
+        await guard.require(args.companyId, VAT_RETURN_READ)
+        const view = await loadEuStatements(args.companyId, { month: args.month })
+        return json({
+          month: view.month,
+          statements: view.statements.map((s) => ({
+            statement: s.statement,
+            month: s.month,
+            dueDate: s.dueDate,
+            paperAllowed: s.paperAllowed,
+            keepDocumentsUntil: s.keepDocumentsUntil,
+            customers: s.customers.map((c) => ({ vatNumber: c.vatNumber, name: c.name, amount: fromCents(c.amountCents), invoices: c.invoices })),
+            total: fromCents(s.totalCents),
+            sources: s.sources.map((source) => source.label),
+          })),
+          issues: view.issues,
+          waiting: view.waiting,
+          fines: view.fines ? { late: fromCents(view.fines.lateCents), lateAfterFormalNotice: fromCents(view.fines.lateAfterNoticeCents), perOmission: fromCents(view.fines.perOmissionCents), omissionsCap: fromCents(view.fines.omissionsCapCents) } : null,
+          reviewUrl: kledgPageUrl(args.companyId, 'declarations-tva'),
+        })
+      }),
+  )
+
   server.registerTool(
     'get_oss_return',
     {

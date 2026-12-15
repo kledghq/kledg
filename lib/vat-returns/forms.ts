@@ -230,13 +230,18 @@ function lineByCode(lines: Record<string, FormLineDef>, code: string, form: stri
 /**
  * Where the CA3 of the millésime places an operation (@kledg/law
  * `ca3OperationLine`, notice 3310-NOT-CA3-SD): the line of its base (A2 for
- * a disposal of a fixed asset, A4 for an import) and, for an import, the
- * line of the VAT deducted on it (24).
+ * a disposal of a fixed asset, A3 for services bought from a supplier not
+ * established in France, A4 for an import, B2 for an intra-EU acquisition,
+ * B4 for a purchase of CGI 283, 1, E2 for services to a customer established
+ * abroad, E3 for distance sales taxable in another member state, F2 for
+ * intra-EU supplies), the line of the VAT deducted on an import (24) and the
+ * line of the VAT due on intra-EU acquisitions (17).
  */
-export function ca3OperationLines(operation: VatReturnOperation): { base: FormLineDef; deductibleVat: FormLineDef | null } {
+export function ca3OperationLines(operation: VatReturnOperation): { base: FormLineDef; deductibleVat: FormLineDef | null; dueVat: FormLineDef | null } {
   const law = ca3OperationLine({ millesime: VAT_FORMS_MILLESIME, operation })
   if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3310-CA3-SD (millésime ${law.millesime}).`)
-  return { base: lineByCode(CA3_LINES, law.baseLine, '3310-CA3-SD'), deductibleVat: law.deductibleVatLine === null ? null : lineByCode(CA3_LINES, law.deductibleVatLine, '3310-CA3-SD') }
+  const line = (code: string | null) => (code === null ? null : lineByCode(CA3_LINES, code, '3310-CA3-SD'))
+  return { base: lineByCode(CA3_LINES, law.baseLine, '3310-CA3-SD'), deductibleVat: line(law.deductibleVatLine), dueVat: line(law.dueVatLine) }
 }
 
 /** The line of the CA12 of the millésime for the disposals of fixed assets, left out of the base of the acomptes (@kledg/law `ca12DisposalLine`, notice 3517-S-NOT-SD: 11). */

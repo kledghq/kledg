@@ -30,6 +30,7 @@ import type { VatFilingSaved } from '@/lib/vat-returns/record-vat-filing.service
 import { TYPED_BASE_LINES, VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 import { Instalment3514List, Refund3519Card, VehicleTaxAnnexCard } from './vat-return-annexes'
 import { VatInstalmentsCard } from './vat-instalments-card'
+import { EuStatementsCard } from './eu-statements-card'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -997,6 +998,8 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
           ) : null}
 
           <OssReturnCard companyId={companyId} />
+
+          <EuStatementsCard companyId={companyId} />
 
           <Card>
             <CardHeader>
