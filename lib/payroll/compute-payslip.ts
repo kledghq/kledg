@@ -61,6 +61,7 @@ import {
   csgDeductibleSplit,
   defaultWithholding,
   dialogueSocialContribution,
+  employerHealthTaxableShare,
   employerThresholds,
   executiveDeathCover,
   familyContribution,
@@ -92,6 +93,8 @@ import {
   overtimeTaxExemption,
   participationRequired,
   periodCeiling,
+  severanceCsgBase,
+  severanceIncomeTaxExemption,
   severancePayBase,
   sickPay,
   sickPayEntitlement,
@@ -249,9 +252,14 @@ export interface PayElements {
   endIndemnityOwed: boolean
   /** Cost of the public transport or bike-hire passes the employee bought for the month (C. trav. art. R3261-1). */
   transportPassCostCents?: number
-  /** Indemnity paid at the end of the contract, its part not taxable as the employer establishes it (CGI art. 80 duodecies), and how the contract ended. */
+  /**
+   * Indemnity paid at the end of the contract and how the contract ended; the indemnity the collective agreement sets
+   * when it is above the legal one Kledg computes (CGI art. 80 duodecies, 1; CSS art. L136-1-1, III, 5°), and, for a
+   * rupture conventionnelle, whether the employee may claim a pension of a mandatory scheme (80 duodecies, 1, 6°).
+   */
   terminationIndemnityCents?: number
-  terminationNonTaxableCents?: number
+  terminationConventionalCents?: number
+  terminationPensionEntitled?: boolean
   terminationKind?: TerminationEnd | null
   /** Intéressement and participation paid in the month. */
   incentiveBonusCents?: number
@@ -273,7 +281,8 @@ export const NO_ELEMENTS: PayElements = {
   endIndemnityOwed: true,
   transportPassCostCents: 0,
   terminationIndemnityCents: 0,
-  terminationNonTaxableCents: 0,
+  terminationConventionalCents: 0,
+  terminationPensionEntitled: false,
   terminationKind: null,
   incentiveBonusCents: 0,
   profitSharingCents: 0,
@@ -311,7 +320,7 @@ export interface PayslipInput {
    * how many there are) and the last three, for the legal dismissal indemnity (C. trav. art. R1234-4), and since the
    * start of the reference period of paid leave (1 June, R3141-4), for the indemnité compensatrice (L3141-24).
    */
-  previousPay?: { last12MonthsCents: number; months: number; last3MonthsCents: number; leavePeriodCents: number }
+  previousPay?: { last12MonthsCents: number; months: number; last3MonthsCents: number; leavePeriodCents: number; previousYearCents?: number }
   /**
    * The employee is not domiciled in France for tax purposes (CGI art. 4 B, Employee.taxCountry): the pay bears the
    * withholding of CGI art. 182 A, not the prélèvement à la source (CGI art. 204 A, II, 1°). Default false.
@@ -547,9 +556,8 @@ function validate(input: PayslipInput, elements: PayElements) {
   if (!Number.isInteger(employer.headcount) || employer.headcount < 0) throw new ValidationError('Effectif invalide')
   if (!(elements.absenceHours >= 0) || !Number.isInteger(elements.absenceDays) || elements.absenceDays < 0) throw new ValidationError('Absence invalide')
   if (elements.weeklyOvertimeHours.length > 6 || elements.weeklyOvertimeHours.some((h) => !(h >= 0 && h <= 48))) throw new ValidationError('Heures supplémentaires invalides : au plus six semaines, de 0 à 48 heures chacune.')
-  const extra = [elements.transportPassCostCents, elements.terminationIndemnityCents, elements.terminationNonTaxableCents, elements.incentiveBonusCents, elements.profitSharingCents, elements.sickAllowancesCents].map((v) => v ?? 0)
+  const extra = [elements.transportPassCostCents, elements.terminationIndemnityCents, elements.terminationConventionalCents, elements.incentiveBonusCents, elements.profitSharingCents, elements.sickAllowancesCents].map((v) => v ?? 0)
   if (![elements.bonusCents, elements.benefitInKindCents, elements.advanceCents, ...extra].every(isCents)) throw new ValidationError('Montant invalide dans les éléments du mois')
-  if ((elements.terminationNonTaxableCents ?? 0) > (elements.terminationIndemnityCents ?? 0)) throw new ValidationError('La part non imposable de l’indemnité de rupture dépasse l’indemnité.')
   if ((elements.terminationIndemnityCents ?? 0) > 0 && !elements.terminationKind) throw new ValidationError('Indiquez comment le contrat a pris fin\u00a0: rupture conventionnelle, mise à la retraite ou licenciement.')
   if (contract.kind === 'corporate_officer') {
     if ((elements.transportPassCostCents ?? 0) > 0) throw new ValidationError('La prise en charge des titres de transport (C. trav., art. L3261-2) concerne les salariés\u00a0: un mandataire social sans contrat de travail n’y a pas droit.')
@@ -667,14 +675,15 @@ export function computePayslip(input: PayslipInput): Payslip {
       `Indemnité compensatrice de ${frNumber(leaveDaysOwed)} jours de congés payés non pris\u00a0: ${leave.maintainedPayApplies ? `maintien de salaire de ${formatEuros(leave.maintainedPayCents)} (salaire mensuel sur 26 jours ouvrables, méthode de Kledg)` : `dixième de ${formatEuros(leave.referencePayCents)} payés depuis le ${formatLawDay(leaveReferenceStart(contract.endDate))} dans Kledg, au prorata de ${leave.daysEarned} jours acquis`}, la plus favorable (C. trav., art. L3141-24 et L3141-28). Les jours d’une période antérieure se comptent sur la paie de cette période\u00a0: vérifiez-les.`,
     )
   }
-  // Indemnity of a rupture paid with the last pay: the part excluded from contributions (CSS art. L242-1, II, 7°) is
-  // paid outside the gross, the rest is in it; the employer contribution of CSS art. L137-12 on the excluded part of a
-  // rupture conventionnelle or a mise à la retraite comes with the other employer lines.
-  // LAW-MISSING: CSG and CRDS on the indemnities of rupture beyond the legal or conventional indemnity, CSS art. L136-1-1, III, 5°.
+  // Indemnity of a rupture paid with the last pay: its part not taxable (CGI art. 80 duodecies, severanceIncomeTaxExemption),
+  // the part excluded from contributions (CSS art. L242-1, II, 7°, severancePayBase), paid outside the gross while the
+  // rest is in it, and the part in the base of the CSG and the CRDS (L136-1-1, III, 5°, severanceCsgBase); the employer
+  // contribution of CSS art. L137-12 on the excluded part of a rupture conventionnelle or a mise à la retraite comes with
+  // the other employer lines.
   const exemptItems: ExemptItem[] = []
   // The legal dismissal indemnity of a dismissal or the floor of a rupture conventionnelle (C. trav. art. L1234-9,
   // R1234-1 to R1234-4, L1237-13), from the reason of the end and the pay of the payslips of Kledg; put on the
-  // payslip, not taxable (CGI art. 80 duodecies, 1, 1° and 6°), when no indemnity is entered.
+  // payslip when no indemnity is entered.
   const legal =
     endsThisMonth && contract.endDate !== null && !officer
       ? legalDismissalIndemnity({
@@ -697,20 +706,36 @@ export function computePayslip(input: PayslipInput): Payslip {
   }
   const autoTermination = legal !== null && legal.entitled && legal.indemnityCents > 0 && typedTerminationCents === 0
   const terminationCents = autoTermination && legal ? legal.indemnityCents : typedTerminationCents
-  const terminationNonTaxable = autoTermination && legal ? legal.indemnityCents : (elements.terminationNonTaxableCents ?? 0)
   const terminationKindOf: TerminationEnd | null = autoTermination && legal ? legal.kind : (elements.terminationKind ?? null)
-  let termination: { excludedCents: number; nonTaxableCents: number; kind: TerminationEnd; endDate: string } | null = null
+  let termination: { excludedCents: number; nonTaxableCents: number; taxableCents: number; csgSubjectCents: number; inGrossCents: number; kind: TerminationEnd; endDate: string } | null = null
   if (terminationCents > 0) {
     if (!endsThisMonth || contract.endDate === null) throw new ValidationError('L’indemnité de rupture se verse avec la paie du mois où le contrat prend fin : indiquez d’abord la date de fin du contrat.')
+    const kind = terminationKindOf as TerminationEnd
     const yearly = need(socialSecurityCeiling({ asOf: contract.endDate }), 'du plafond annuel de la sécurité sociale')
-    const nonTaxableCents = terminationNonTaxable
+    // The legal or conventional indemnity: the legal one Kledg computes, or the conventional one entered when higher.
+    const legalCents = legal && legal.entitled ? legal.indemnityCents : 0
+    const legalOrConventionalCents = Math.min(Math.max(legalCents, elements.terminationConventionalCents ?? 0), terminationCents)
+    const previousYearCents = input.previousPay?.previousYearCents ?? 0
+    const pensionEntitlement = kind === 'agreed_termination' && elements.terminationPensionEntitled === true
+    const tax = need(
+      severanceIncomeTaxExemption({ asOf: contract.endDate, kind, indemnityCents: terminationCents, annualGrossPayCents: previousYearCents, legalOrConventionalCents, yearlyCeilingCents: yearly.yearlyCents, pensionEntitlement }),
+      'de la part non imposable des indemnités de rupture (CGI, art. 80 duodecies)',
+    )
+    const nonTaxableCents = tax.nonTaxableCents
     const base = need(severancePayBase({ asOf: contract.endDate, severanceCents: terminationCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }), 'de l’exclusion d’assiette des indemnités de rupture (CSS, art. L242-1, II, 7°)')
-    termination = { excludedCents: base.excludedCents, nonTaxableCents, kind: terminationKindOf as TerminationEnd, endDate: contract.endDate }
+    const csgPart = need(
+      severanceCsgBase({ asOf: contract.endDate, severanceCents: terminationCents, legalOrConventionalCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }),
+      'de l’assiette de la CSG sur les indemnités de rupture (CSS, art. L136-1-1, III, 5°)',
+    )
+    termination = { excludedCents: base.excludedCents, nonTaxableCents, taxableCents: tax.taxableCents, csgSubjectCents: csgPart.subjectCents, inGrossCents: base.subjectCents, kind, endDate: contract.endDate }
     if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? 'Indemnité de rupture, part soumise à cotisations' : 'Indemnité de rupture', quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
     if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: 'Indemnité de rupture, part exclue de l’assiette des cotisations', quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
+    const legalWording = elements.terminationConventionalCents && elements.terminationConventionalCents > legalCents ? 'indemnité conventionnelle saisie' : 'indemnité légale calculée par Kledg'
     notes.push(
-      `Indemnité de rupture de ${formatEuros(terminationCents)}, dont ${formatEuros(nonTaxableCents)} non imposables ${autoTermination ? '(indemnité légale, CGI, art. 80 duodecies, 1, 1° et 6°)' : 'selon la part que vous avez indiquée (CGI, art. 80 duodecies, que Kledg ne calcule pas)'} : ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°). La CSG et la CRDS sur la part qui dépasse l’indemnité légale ou conventionnelle (CSS, art. L136-1-1, III, 5°) ne sont pas calculées par Kledg : vérifiez-les.`,
+      `Indemnité de rupture de ${formatEuros(terminationCents)}\u00a0: ${formatEuros(nonTaxableCents)} non imposables et ${formatEuros(tax.taxableCents)} imposables (CGI, art. 80 duodecies${pensionEntitlement ? ', salarié en droit de bénéficier d’une pension de retraite' : ''}), sur ${formatEuros(legalOrConventionalCents)} d’${legalWording} et ${formatEuros(previousYearCents)} de rémunération brute de ${Number(contract.endDate.slice(0, 4)) - 1} payée dans Kledg\u00a0; ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°)\u00a0; ${formatEuros(csgPart.subjectCents)} soumis à la CSG et à la CRDS, sans abattement pour frais professionnels (CSS, art. L136-1-1, III, 5°, et L136-2, I).`,
     )
+    if (previousYearCents === 0 && tax.nonTaxableCents < terminationCents) notes.push(`Aucune paie de ${Number(contract.endDate.slice(0, 4)) - 1} dans Kledg\u00a0: la part non imposable ne tient pas compte du double de la rémunération de l’année précédente (CGI, art. 80 duodecies, 1). Si le salarié était payé ailleurs, vérifiez-la.`)
+    if (kind === 'dismissal') notes.push('Licenciement\u00a0: Kledg applique le régime du 3° de l’article 80 duodecies du CGI. Une indemnité fixée par le juge ou versée dans le cadre d’un plan de sauvegarde de l’emploi est entièrement non imposable (1° et 2°)\u00a0: Kledg ne la distingue pas.')
   }
 
   for (const b of valuedBenefits) items.push({ ...b, unit: null })
@@ -790,6 +815,7 @@ export function computePayslip(input: PayslipInput): Payslip {
   // with healthCoverEmployerShare), unless the employee declined it in a case of D911-2 or R242-1-6. Not for a
   // corporate officer: the cover is due to employees.
   let healthEmployerCents = 0
+  let healthEmployeeCents = 0
   const healthCover = officer ? null : (employer.healthCover ?? null)
   if (healthCover && healthCover.monthlyCents > 0) {
     const employeePartCents = healthCover.monthlyCents - healthCover.employerCents
@@ -802,8 +828,9 @@ export function computePayslip(input: PayslipInput): Payslip {
       const share = need(healthCoverEmployerShare({ asOf, totalCents: healthCover.monthlyCents, employerCents: healthCover.employerCents }), 'de la part patronale de la complémentaire santé (CSS, art. L911-7)')
       if (!share.compliant) notes.push(`Complémentaire santé : la part patronale de ${formatEuros(healthCover.employerCents)} est sous la moitié de la cotisation (${formatEuros(share.minimumEmployerCents)} au moins, CSS, art. L911-7).`)
       healthEmployerCents = healthCover.employerCents
+      healthEmployeeCents = employeePartCents
       add({ key: 'mutuelle', label: 'Complémentaire santé', baseCents: null, employeeRateBp: null, employerRateBp: null, employeeCents: employeePartCents, employerCents: healthCover.employerCents, collector: 'sante', chargeAccount: '6452', version: share.version, sources: share.sources })
-      notes.push('Complémentaire santé : la part patronale est ajoutée au net imposable (CGI, art. 83, 1° quater), règle que Kledg applique sans la tenir de sa bibliothèque juridique. La DSN de Kledg ne déclare pas encore le contrat de complémentaire santé (blocs S21.G00.15 et S21.G00.70) : déclarez-le avec votre organisme.')
+      notes.push('Complémentaire santé : la part patronale est ajoutée au net imposable (CGI, art. 83, 1° quater). La DSN de Kledg ne déclare pas encore le contrat de complémentaire santé (blocs S21.G00.15 et S21.G00.70) : déclarez-le avec votre organisme.')
     }
   }
 
@@ -912,8 +939,14 @@ export function computePayslip(input: PayslipInput): Payslip {
     if (reduction.amountCents > 0) add({ key: 'reduction-salariale-hs', label: 'Réduction de cotisations salariales sur les heures supplémentaires', baseCents: overtimePayCents, employeeRateBp: Math.round(reduction.rate * 10_000), employerRateBp: null, employeeCents: -reduction.amountCents, employerCents: 0, collector: 'urssaf', chargeAccount: '6451', version: reduction.version, sources: reduction.sources })
   }
 
-  // CSG and CRDS: on the pay less 1,75 % up to four ceilings, plus the employer's provident contributions without it.
-  const csgAssiette = need(csgBase({ asOf, payCents: gross, otherIncomeCents: employerProvidentCents + healthEmployerCents + savingsCents, ceilingCents: ceiling }), 'de l’assiette de la CSG (CSS, art. L136-2)')
+  // CSG and CRDS: on the pay less 1,75 % up to four ceilings, plus without it the employer's provident contributions and
+  // the part of an indemnity of rupture subject to them (CSS art. L136-1-1, III, 5°; the reduction of L136-2, I, 1°
+  // leaves out the sums of L242-1, II).
+  const severanceCsgCents = termination ? termination.csgSubjectCents : 0
+  const csgAssiette = need(
+    csgBase({ asOf, payCents: gross - (termination?.inGrossCents ?? 0), otherIncomeCents: employerProvidentCents + healthEmployerCents + savingsCents + severanceCsgCents, ceilingCents: ceiling }),
+    'de l’assiette de la CSG (CSS, art. L136-2)',
+  )
   const csg = need(csgContribution({ asOf, income: 'activity', baseCents: csgAssiette.baseCents }), 'de la CSG (CSS, art. L136-8)')
   const split = need(csgDeductibleSplit({ asOf, rateBp: csg.rateBp, baseCents: csgAssiette.baseCents }), 'de la CSG déductible (CGI, art. 154 quinquies)')
   add({ key: 'csg-deductible', label: 'CSG déductible de l’impôt sur le revenu', baseCents: csgAssiette.baseCents, employeeRateBp: split.deductibleBp, employerRateBp: null, employeeCents: split.deductibleCents, employerCents: 0, collector: 'urssaf', chargeAccount: '6451', version: split.version, sources: [...csg.sources, ...split.sources] })
@@ -977,12 +1010,25 @@ export function computePayslip(input: PayslipInput): Payslip {
     overtimeExemptCents = Math.max(exemption.exemptCents - ytd.overtimeExemptCents, 0)
     notes.push('Heures supplémentaires exonérées d’impôt sur le revenu (CGI, art. 81 quater) : la CSG et la CRDS sur ces heures restent à rendre non déductibles (CGI, art. 154 quinquies), règle que Kledg ne tient pas encore.')
   }
-  // Added to the net taxable pay: the employer's health cover (CGI art. 83, 1° quater) and the intéressement and
-  // participation paid; taken out, the part of an indemnity of rupture in the gross that is not taxable (CGI art. 80
-  // duodecies, the part the employer gives).
-  // LAW-MISSING: taxable employer health cover contributions, CGI art. 83, 1° quater; non-taxable part of the indemnities of rupture, CGI art. 80 duodecies.
+  // Added to the net taxable pay: the employer's health cover and the deductible prévoyance contributions above their
+  // limit (CGI art. 83, 1° quater, employerHealthTaxableShare, on the ceiling and the gross of the month: the yearly limit
+  // spread by month, method of Kledg), and the intéressement and participation paid; taken out, the part of an
+  // indemnity of rupture in the gross that is not taxable (CGI art. 80 duodecies, severanceIncomeTaxExemption above).
+  let addedToTaxableCents = 0
+  const providentEmployerCents = healthEmployerCents + (deathCover?.employerCents ?? 0)
+  if (providentEmployerCents > 0) {
+    const healthShare = need(
+      employerHealthTaxableShare({ asOf, annualGrossPayCents: gross, yearlyCeilingCents: ceiling, employerHealthCents: healthEmployerCents, employerOtherCents: deathCover?.employerCents ?? 0, employeeCents: healthEmployeeCents }),
+      'de la part patronale de prévoyance imposable (CGI, art. 83, 1° quater)',
+    )
+    addedToTaxableCents = healthShare.addedToTaxablePayCents
+    if (healthShare.excessCents > 0) notes.push(`Prévoyance\u00a0: les cotisations dépassent de ${formatEuros(healthShare.excessCents)} la limite de déduction du mois (${formatEuros(healthShare.limitCents)}, 5\u00a0% du plafond de la sécurité sociale et 2\u00a0% de la rémunération, au plus 2\u00a0% de 8 plafonds)\u00a0: l’excédent est ajouté au net imposable (CGI, art. 83, 1° quater).`)
+  }
   const notTaxableInGrossCents = termination ? Math.max(termination.nonTaxableCents - termination.excludedCents, 0) : 0
-  const taxableCents = Math.max(taxableBeforeExemption - overtimeExemptCents + healthEmployerCents + savingsCents - notTaxableInGrossCents, 0)
+  // The CSG on the part of the indemnity that is not taxable is not deductible (CGI art. 154 quinquies, I: on income
+  // subject to income tax): its deductible share is added back.
+  const csgOnNonTaxableCents = termination ? Math.round((Math.max(termination.csgSubjectCents - termination.taxableCents, 0) * split.deductibleBp) / 10_000) : 0
+  const taxableCents = Math.max(taxableBeforeExemption - overtimeExemptCents + addedToTaxableCents + savingsCents - notTaxableInGrossCents + csgOnNonTaxableCents, 0)
 
   // Prélèvement à la source (CGI art. 204 A, 204 H): the rate sent by the administration, else the default grid.
   // An employee domiciled abroad: the withholding of CGI art. 182 A instead (204 A, II, 1°).

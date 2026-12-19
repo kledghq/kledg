@@ -47,6 +47,8 @@ describe('end of contract (@kledg/law)', () => {
       months: 7,
       last3MonthsCents: (6 + 7 + 8) * 100_000,
       leavePeriodCents: (5 + 6 + 7 + 8) * 100_000,
+      // October to December 2025, for CGI art. 80 duodecies.
+      previousYearCents: (1 + 2 + 3) * 100_000,
     })
   })
 })

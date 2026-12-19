@@ -172,13 +172,16 @@ describe.skipIf(!available)('payslip obligations (PostgreSQL)', () => {
     const saved = await call(routes.elements.PUT, 'PUT', `${base()}/elements`, {
       month: '2026-04',
       contractId: brunoContract,
-      elements: { terminationIndemnityCents: 500_000, terminationNonTaxableCents: 500_000, terminationKind: 'agreed_termination' },
+      elements: { terminationIndemnityCents: 500_000, terminationConventionalCents: 500_000, terminationPensionEntitled: false, terminationKind: 'agreed_termination' },
     })
     expect(saved.status).toBe(200)
+    expect(((await saved.json()) as { elements: unknown }).elements).toMatchObject({ terminationConventionalCents: 500_000, terminationPensionEntitled: false })
     const april = await compute('2026-04')
     const bruno = april.payslips.find((p) => p.employeeName === 'Bruno Durand')!
     expect(bruno.exemptItems).toEqual([expect.objectContaining({ key: 'indemnite-rupture-exoneree', amountCents: 500_000 })])
     expect(bruno.lines.find((l) => l.key === 'contribution-patronale-rupture')).toMatchObject({ employerCents: 200_000 })
+    // CGI art. 80 duodecies and CSS art. L136-1-1, III, 5°, from @kledg/law: wholly not taxable, the conventional amount out of the CSG base.
+    expect(bruno.notes.some((n) => /5\s000\s€ non imposables et 0\s€ imposables/.test(n))).toBe(true)
   })
 
   it('computes the employer contribution on free shares and the employee contribution on the gain', async () => {
