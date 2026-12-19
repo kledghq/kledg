@@ -61,6 +61,7 @@ Chaque page renvoie à son guide sur le site.
 - [Honoraires versés (DAS2)](das2.md) : montants payés par bénéficiaire et par catégorie, identité, feuille de travail et CSV
 - [Emprunts (2062)](emprunts-2062.md) : registre des prêts reçus, échéancier, contrats à déclarer, feuille de travail
 - [Locaux (DECLOYER)](locaux-decloyer.md) : locaux occupés, loyers des locaux loués au 1er janvier, feuille de travail
+- [Taxes diverses](taxes-diverses.md) : C3S, imprimés publicitaires, conventions d'assurances, taxe des flottes, 3916-bis
 - [Vigilance fournisseurs](vigilance.md) : fournisseurs au-delà de 5 000 € HT, attestations URSSAF et Kbis, renouvellement tous les six mois
 - [Impôts locaux (CFE, CVAE)](impots-locaux.md) : CFE, CVAE, plafonnement
 - [Échéances et suivi des déclarations](echeances.md) : calendrier, statuts, dépôts et paiements

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, c3sContribution, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, type LawSource } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -431,6 +431,19 @@ function idfTerms(): { thresholds: Record<'offices' | 'shops' | 'storage' | 'par
   throw new Error('No version of CGI art. 231 ter held by @kledg/law')
 }
 const IDF = idfTerms()
+/**
+ * The figures and texts of the other taxes on the day of the summaries, from
+ * @kledg/law (CSS art. L137-30, loi n° 72-657, CGI art. 1530, 1635 quater,
+ * 1000, 1649 bis C, 1736): a rule without a version that day throws.
+ */
+const C3S = heldValue(c3sContribution({ year: SUMMARY_YEAR, legalForm: 'SAS', turnoverCents: 0 }), 'CSS art. L137-30')
+const TASCOM = heldValue(tascom({ year: SUMMARY_YEAR, salesAreaM2: 1_000, openedFrom1960: true, turnoverCents: 100_000_000 }), 'loi n° 72-657 art. 3')
+const WASTELAND = heldValue(commercialWastelandTax({ asOf: `${SUMMARY_YEAR}-01-01`, instituted: true, valuedUnder1498: true, yearsWithoutActivity: 2, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 1, baseCents: 0 }), 'CGI art. 1530')
+const WASTELAND_LAST = heldValue(commercialWastelandTax({ asOf: `${SUMMARY_YEAR}-01-01`, instituted: true, valuedUnder1498: true, yearsWithoutActivity: 4, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 3, baseCents: 0 }), 'CGI art. 1530')
+const DEVELOPMENT = heldValue(developmentTax({ permitDate: SUMMARY_DAY, completionDate: SUMMARY_DAY, ileDeFrance: false, areaM2: 1, premises: 'other', communalRatePercent: 1, departmentalRatePercent: 1, affectsSubsoil: true }), 'CGI art. 1635 quater A')
+const INSURANCE = heldValue(insurancePremiumTax({ premiumDueDate: SUMMARY_DAY, category: 'other', premiumsCents: 0, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false }), 'CGI art. 1000')
+const CRYPTO = heldValue(cryptoAssetAccountsDeclaration({ asOf: SUMMARY_DAY, holder: 'commercialCompany', establishedInFrance: true, foreignAccounts: true }), 'CGI art. 1649 bis C')
+const CRYPTO_FINE = heldValue(cryptoAssetAccountsFine({ asOf: SUMMARY_DAY, undeclared: 1, omissions: 0, highestValueCents: 0 }), 'CGI art. 1736, X')
 const m2 = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0m²`
 const plain = (list: LawSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
 
@@ -905,6 +918,48 @@ export const RULES = {
     form: '2746-SD',
     summary: `Une société qui possède des immeubles en France au 1er janvier doit une taxe de ${REAL_ESTATE_TAX.ratePercent} % de leur valeur vénale (CGI art. 990 D), sauf exonération (CGI art. 990 E) : ses immeubles hors ceux de sa propre activité font moins de la moitié de ses actifs en France, ou elle dépose chaque année la déclaration 2746 avec ses associés de plus de 1 %. La déclaration et le paiement se font au plus tard le 15 mai (CGI art. 990 F) ; la taxe n'est pas déductible (CGI art. 990 G). Kledg l'affiche d'après les locaux détenus et leur valeur vénale saisis sur la page Locaux, et l'actif du dernier bilan.`,
     sources: plain(REAL_ESTATE_TAX.sources),
+  },
+  tascom: {
+    id: 'tascom',
+    category: 'immobilier',
+    form: '3350-SD',
+    summary: `L'exploitant de locaux de vente au détail de plus de 400 m² ouverts depuis 1960 (ou d'un réseau de plus de 4 000 m² sous une même enseigne) dont le chiffre d'affaires de vente au détail atteint 460 000 € doit la taxe sur les surfaces commerciales de l'année, d'après la surface au 31 décembre précédent et le chiffre d'affaires au m² (loi n° 72-657 du 13 juillet 1972, art. 3 et 4). La déclaration 3350-SD et le paiement se font avant le 15 juin. Kledg l'affiche pour les locaux décrits comme commerces de détail sur la page Locaux, avec le montant que calcule la loi.`,
+    sources: plain(TASCOM.sources),
+  },
+  'taxe-friches': {
+    id: 'taxe-friches',
+    category: 'immobilier',
+    form: 'Avis de taxe sur les friches commerciales',
+    summary: `Dans une commune qui l'a instituée, le propriétaire de locaux commerciaux sans activité depuis au moins deux ans au 1er janvier doit la taxe annuelle sur les friches commerciales, de ${WASTELAND.ratePercent} % de la valeur locative la première année à ${WASTELAND_LAST.ratePercent} % à partir de la troisième, sauf vacance indépendante de sa volonté (CGI art. 1530). Elle est recouvrée comme la taxe foncière, avec la même majoration de ${ROLL_SURCHARGE.ratePercent} % en cas de retard (CGI art. 1730). Kledg l'affiche pour les locaux détenus marqués sans activité sur la page Locaux.`,
+    sources: plain([...WASTELAND.sources, ...ROLL_SURCHARGE.sources]),
+  },
+  'taxe-amenagement': {
+    id: 'taxe-amenagement',
+    category: 'immobilier',
+    form: 'Gérer mes biens immobiliers',
+    summary: `Le titulaire d'un permis de construire ou d'aménager déclare les éléments de la taxe d'aménagement et de la taxe d'archéologie préventive dans les ${isoDaysBetween(SUMMARY_DAY, DEVELOPMENT.declarationDeadline)} jours de l'achèvement des travaux, dans l'espace Gérer mes biens immobiliers (CGI art. 1635 quater P). La base est la surface de plancher multipliée par la valeur forfaitaire au m² de l'année du permis, réduite de moitié pour certains locaux (CGI art. 1635 quater H et I) ; la taxe est la base multipliée par les taux votés par la commune, le département et la région. Kledg l'affiche pour les travaux sous permis enregistrés sur la page Locaux, avec la base et la taxe d'archéologie que calcule la loi.`,
+    sources: plain(DEVELOPMENT.sources),
+  },
+  c3s: {
+    id: 'c3s',
+    category: 'taxes',
+    form: 'C3S',
+    summary: `Les sociétés anonymes, SAS, SARL, sociétés en commandite, SNC et GIE dont le chiffre d'affaires de l'année précédente dépasse ${euros(C3S.allowanceCents)} doivent la contribution sociale de solidarité des sociétés, de ${(C3S.rateBp / 100).toLocaleString('fr-FR')} % du chiffre d'affaires au-delà de ce seuil, déclarée et payée par voie électronique au plus tard le 15 mai (CSS art. L137-30 à L137-35). Kledg l'affiche quand le chiffre d'affaires des comptes 70 de l'année précédente dépasse le seuil.`,
+    sources: plain(C3S.sources),
+  },
+  'tsca-2787': {
+    id: 'tsca-2787',
+    category: 'taxes',
+    form: '2787',
+    summary: `L'assuré dont l'assureur n'est pas établi en France et n'a pas de représentant fiscal, sans intermédiaire qui la verse, paie lui-même la taxe spéciale sur les conventions d'assurances sur les primes de risques situés en France (${INSURANCE.ratePercent} % pour la plupart des contrats, d'autres taux selon le risque), avec la déclaration 2787 au plus tard le 15 du mois qui suit l'échéance de la prime (CGI art. 1000, 1001 ; CGI ann. III art. 390). Kledg l'affiche pour les primes comptabilisées au compte 616 d'un fournisseur établi hors de France.`,
+    sources: plain(INSURANCE.sources),
+  },
+  '3916-bis': {
+    id: '3916-bis',
+    category: 'liasse',
+    form: '3916-bis',
+    summary: `Toute personne morale établie en France déclare avec sa déclaration de résultat les comptes d'actifs numériques ouverts, détenus, utilisés ou clos auprès de prestataires établis à l'étranger (formulaire 3916-bis, CGI art. 1649 bis C). À défaut, une amende de ${euros(CRYPTO_FINE.perUndeclaredCents)} par compte non déclaré ou de ${euros(CRYPTO_FINE.perOmissionCents)} par omission s'applique, doublée au-delà de 50 000 € de valeur, dans la limite de ${euros(CRYPTO_FINE.capCents)} par déclaration (CGI art. 1736, X). Kledg l'affiche pour chaque exercice où la page Taxes diverses indique des comptes à l'étranger.`,
+    sources: plain([...CRYPTO.sources, ...CRYPTO_FINE.sources]),
   },
 } as const satisfies Record<string, DeadlineRule>
 

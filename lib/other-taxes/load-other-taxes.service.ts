@@ -1,0 +1,172 @@
+/**
+ * The other taxes of a company (docs/taxes-diverses.md): reads what Kledg
+ * holds (the turnover of the accounts 70 and the expenses of 6236 by
+ * calendar year, the insurance premiums of 616 booked with a supplier
+ * established abroad, the vehicle register, the exercices and the facts the
+ * books do not hold, companies.otherTaxFacts), then the pure rules of
+ * rules.ts. Used by GET and PUT /api/companies/[id]/other-taxes, the MCP
+ * tools get_other_taxes and save_other_tax_facts, and the deadline calendar
+ * (loadOtherTaxDeadlines). Every query is scoped by the company the caller
+ * resolved.
+ */
+
+import { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { todayParis } from '@/lib/accounting/entry-date'
+import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
+import { writeAuditLog } from '@/lib/audit'
+import { loadVehicles, vehicleVatRegime } from '@/lib/corporate-tax/vehicle-register.service'
+import { vehicleTaxDeclaration } from '@/lib/corporate-tax/vehicle-taxes'
+import { liasseLegalDate } from '@/lib/deadlines/engine'
+import { supplierCountryOf } from '@/lib/invoices/non-resident-withholding'
+import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { otherTaxesYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear } from './rules'
+import { otherTaxFactsOf, type CryptoAccounts, type ForeignInsurer, type OtherTaxFactsBody } from './schemas'
+
+export interface OtherTaxesView extends OtherTaxesYear {
+  today: string
+  years: number[]
+  /** The facts stored with the company (companies.otherTaxFacts). */
+  facts: { crypto: CryptoAccounts[]; insurers: ForeignInsurer[] }
+}
+
+const MAX_PREMIUMS = 2_000
+const MAX_FISCAL_YEARS = 100
+const FRANCE = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT'])
+const day = (d: Date) => calendarDayOf(d) as string
+
+/** Turnover of the accounts 70 (credit less debit) and expenses of 6236 (debit less credit) by calendar year, closing entries left out. */
+// LAW-MISSING: the accounts of the turnover of the C3S (CSS art. L137-33) and of the expenses of printed advertising (CIBS art. L454-36), none in @kledg/law: provisional 70 and 6236 (PCG art. 946-62, catalogues et imprimés)
+async function loadYearAmounts(companyId: string, from: number, to: number): Promise<{ sales: Record<number, number>; printed: Record<number, number> }> {
+  const rows = await prisma.$queryRaw<Array<{ year: number; sales: bigint | null; printed: bigint | null }>>`
+    SELECT extract(year FROM e."date")::int AS year,
+      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '70%') * 100)::bigint AS sales,
+      round(sum(l."debit" - l."credit") FILTER (WHERE a."code" LIKE '6236%') * 100)::bigint AS printed
+    FROM "entry_lines" l
+    JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
+    JOIN "accounts" a ON a."id" = l."accountId"
+    JOIN "journals" j ON j."id" = e."journalId"
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated'
+      AND e."date" >= ${isoDateToUtc(`${from}-01-01`)} AND e."date" <= ${isoDateToUtc(`${to}-12-31`)}
+      AND j."code" NOT IN (${OPENING_JOURNAL.code}, ${CLOSING_JOURNAL.code})
+      AND (a."code" LIKE '70%' OR a."code" LIKE '6236%')
+    GROUP BY 1
+  `
+  const sales: Record<number, number> = {}
+  const printed: Record<number, number> = {}
+  for (const r of rows) {
+    sales[r.year] = Number(r.sales ?? 0)
+    printed[r.year] = Number(r.printed ?? 0)
+  }
+  return { sales, printed }
+}
+
+/**
+ * The insurance premiums of a calendar year: the debit of 616 of each
+ * validated entry that credits the account of a supplier whose country (its
+ * address, else its VAT number) is not France.
+ */
+// LAW-MISSING: the account of insurance premiums (PCG art. 946-61, 616 primes d'assurances; no posting scheme in @kledg/law): provisional 616
+async function loadForeignInsurancePremiums(companyId: string, year: number): Promise<InsurancePremium[]> {
+  const rows = await prisma.$queryRaw<Array<{ entryId: string; date: Date; account: string; cents: bigint; tiersId: string; name: string; country: string | null; vatNumber: string | null }>>`
+    SELECT e."id" AS "entryId", e."date" AS date, min(a."code") AS account, round(sum(l."debit" - l."credit") * 100)::bigint AS cents,
+      t."id" AS "tiersId", t."name" AS name, ad."country" AS country, t."vatNumber" AS "vatNumber"
+    FROM "entry_lines" l
+    JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
+    JOIN "accounts" a ON a."id" = l."accountId"
+    JOIN "entry_lines" s ON s."accountingEntryId" = e."id" AND s."auxiliaryAccountNumber" IS NOT NULL AND s."credit" > 0
+    JOIN "tiers" t ON t."companyId" = e."companyId" AND t."auxiliaryAccountNumber" = s."auxiliaryAccountNumber" AND t."kind" = 'SUPPLIER'
+    LEFT JOIN "addresses" ad ON ad."id" = t."addressId"
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated'
+      AND e."date" >= ${isoDateToUtc(`${year}-01-01`)} AND e."date" <= ${isoDateToUtc(`${year}-12-31`)}
+      AND a."code" LIKE '616%'
+    GROUP BY e."id", e."date", t."id", t."name", ad."country", t."vatNumber"
+    ORDER BY e."date", e."id"
+    LIMIT ${MAX_PREMIUMS}
+  `
+  return rows.flatMap((r) => {
+    const country = supplierCountryOf({ country: r.country, vatNumber: r.vatNumber })
+    if (country === null || FRANCE.has(country) || Number(r.cents) <= 0) return []
+    return [{ entryId: r.entryId, date: day(r.date), account: r.account, cents: Number(r.cents), tiersId: r.tiersId, supplier: r.name, country }]
+  })
+}
+
+async function computeYear(companyId: string, year: number, today: string): Promise<OtherTaxesYear & { facts: OtherTaxesView['facts'] }> {
+  const [company, fiscalYears, amounts, premiums, vehicles] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true, otherTaxFacts: true } }),
+    prisma.fiscalYear.findMany({ where: { companyId }, orderBy: { startDate: 'asc' }, take: MAX_FISCAL_YEARS, select: { endDate: true } }),
+    loadYearAmounts(companyId, year - 2, year),
+    loadForeignInsurancePremiums(companyId, year),
+    loadVehicles(companyId),
+  ])
+  if (!company) throw new NotFoundError('Société introuvable')
+  const facts = otherTaxFactsOf(company.otherTaxFacts)
+  const vatRegime = vehicleVatRegime(company.vatRegime, company.isVatExempt)
+  const exercices = fiscalYears.flatMap((fy) => {
+    try {
+      return [{ endDate: day(fy.endDate), returnDueDate: liasseLegalDate(day(fy.endDate)) }]
+    } catch {
+      return []
+    }
+  })
+  const view = otherTaxesYear({
+    year,
+    today,
+    legalType: company.legalType,
+    salesCentsByYear: amounts.sales,
+    vatRegistered: !company.isVatExempt && company.vatRegime !== null && company.vatRegime !== 'none',
+    printedAdvertisingCentsByYear: amounts.printed,
+    insurancePremiums: premiums,
+    insurers: facts.insurers,
+    vehicles: vehicles.map((v) => ({ id: v.id, holding: v.holding, usedFrom: v.usedFrom, usedTo: v.usedTo, co2Scale: v.co2Scale, co2GramsPerKm: v.co2GramsPerKm })),
+    vehicleDeclaration: (y) => vehicleTaxDeclaration(y, vatRegime),
+    exercices,
+    crypto: facts.crypto,
+  })
+  return { ...view, facts }
+}
+
+/** GET /api/companies/[id]/other-taxes?year=: the other taxes of a calendar year (the current one by default). */
+export async function loadOtherTaxes(companyId: string, options: { year?: number; now?: Date } = {}): Promise<OtherTaxesView> {
+  const today = todayParis(options.now)
+  const current = Number(today.slice(0, 4))
+  const year = options.year ?? current
+  const view = await computeYear(companyId, year, today)
+  const years: number[] = []
+  for (let y = current + 1; y >= current - 4; y--) years.push(y)
+  if (!years.includes(year)) years.push(year)
+  return { ...view, today, years }
+}
+
+/** The deadlines of the other taxes for the calendar (lib/deadlines): the year before to the year after `asOf`, keyed once. */
+export async function loadOtherTaxDeadlines(companyId: string, asOf: string): Promise<OtherTaxDeadline[]> {
+  const current = Number(asOf.slice(0, 4))
+  const byKey = new Map<string, OtherTaxDeadline>()
+  for (let y = current - 1; y <= current + 1; y++) for (const d of (await computeYear(companyId, y, asOf)).deadlines) byKey.set(`${d.ruleId}:${d.key}`, d)
+  return [...byKey.values()]
+}
+
+/**
+ * PUT /api/companies/[id]/other-taxes: records the facts the books do not
+ * hold. A list sent replaces the stored one (one row per exercice, per
+ * supplier), a list left out is kept. A supplier must be one of the
+ * company's. Writes an audit row (SAVE_OTHER_TAX_FACTS).
+ */
+export async function saveOtherTaxFacts(companyId: string, body: OtherTaxFactsBody, options: { now?: Date; year?: number } = {}): Promise<OtherTaxesView> {
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { otherTaxFacts: true } })
+  if (!company) throw new NotFoundError('Société introuvable')
+  const stored = otherTaxFactsOf(company.otherTaxFacts)
+  const crypto = body.crypto ?? stored.crypto
+  const insurers = body.insurers ?? stored.insurers
+  if (new Set(crypto.map((c) => c.exerciceEnd)).size !== crypto.length) throw new ValidationError('Un exercice est indiqué deux fois.')
+  if (new Set(insurers.map((i) => i.tiersId)).size !== insurers.length) throw new ValidationError('Un assureur est indiqué deux fois.')
+  if (body.insurers && insurers.length > 0) {
+    const own = await prisma.tiers.count({ where: { companyId, id: { in: insurers.map((i) => i.tiersId) } } })
+    if (own !== insurers.length) throw new ValidationError('Assureur introuvable dans cette société.')
+  }
+  const data = { crypto, insurers } as unknown as Prisma.InputJsonValue
+  await prisma.company.update({ where: { id: companyId }, data: { otherTaxFacts: data }, select: { id: true } })
+  await writeAuditLog('info', 'Other tax facts saved', { action: 'SAVE_OTHER_TAX_FACTS', companyId, metadata: { crypto: crypto.length, insurers: insurers.length } })
+  return loadOtherTaxes(companyId, { year: options.year, now: options.now })
+}

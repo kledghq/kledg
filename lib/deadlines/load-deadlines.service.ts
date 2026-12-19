@@ -33,6 +33,8 @@ import { loadDecloyerYears, loadRealEstateDeadlines } from '@/lib/premises/load-
 import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 import type { RegistrationDeadline } from '@/lib/registration-duties/rules'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
+import { loadOtherTaxDeadlines } from '@/lib/other-taxes/load-other-taxes.service'
+import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
 import { loadVigilanceDeadlines } from '@/lib/vigilance/load-vigilance.service'
@@ -113,6 +115,8 @@ export interface CompanyContext {
   decloyerYears: Record<number, 'required' | 'to-check'>
   /** Deadlines of the real-estate taxes (lib/premises/rules.ts realEstateYear). */
   realEstate: RealEstateDeadline[]
+  /** Deadlines of the other taxes (lib/other-taxes/rules.ts otherTaxesYear). */
+  otherTaxes: OtherTaxDeadline[]
   /** Registrations of the transfers of shares, acts and purchases of a business (lib/registration-duties). */
   registrations: RegistrationDeadline[]
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
@@ -371,6 +375,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   ])
   const nonResidentWithholdings = await loadNonResidentWithholdings(companyId)
   const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
+  const otherTaxes = await loadOtherTaxDeadlines(companyId, todayParis())
   const registrations = await loadRegistrationDeadlines(companyId)
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -533,6 +538,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loanReturnYears,
     decloyerYears,
     realEstate,
+    otherTaxes,
     registrations,
     vehicleTaxYears,
     vigilance,

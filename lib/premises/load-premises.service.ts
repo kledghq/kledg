@@ -223,23 +223,45 @@ export async function loadPremises(companyId: string, options: { year?: number; 
  * when it owns premises then: the 3 % tax compares its buildings to its
  * assets, CGI art. 990 E, 2°) and the associés above 1 % (the 2746).
  */
-async function realEstateCompanyOf(companyId: string, year: number, today: string, premises: Array<Pick<PremisesRow, 'occupancy' | 'startOn' | 'endOn'>>): Promise<RealEstateCompany> {
+async function realEstateCompanyOf(companyId: string, year: number, today: string, premises: Array<Pick<PremisesRow, 'occupancy' | 'startOn' | 'endOn' | 'realEstate'>>): Promise<RealEstateCompany> {
   const jan1 = `${year}-01-01`
   const ownsOnJan1 = premises.some((p) => p.occupancy === 'owned' && p.startOn <= jan1 && (p.endOn === null || p.endOn >= jan1))
-  if (!ownsOnJan1) return { today, totalAssetsCents: null, associatesAbove1Percent: 0 }
+  const salesOfGoodsPreviousYearCents = premises.some((p) => p.realEstate?.retail) ? await loadSalesOfGoods(companyId, year - 1) : null
+  if (!ownsOnJan1) return { today, totalAssetsCents: null, associatesAbove1Percent: 0, salesOfGoodsPreviousYearCents }
   const [closed, shareholders] = await Promise.all([
     prisma.fiscalYear.findFirst({ where: { companyId, endDate: { lt: isoDateToUtc(jan1) } }, orderBy: { endDate: 'desc' }, select: { id: true } }),
     prisma.shareholder.count({ where: { companyId, sharePercentage: { gt: 1 } } }),
   ])
   const totalAssetsCents = closed ? (toCents((await generateBalanceSheet(companyId, closed.id, 'complete')).actifTotal) ?? null) : null
-  return { today, totalAssetsCents, associatesAbove1Percent: shareholders }
+  return { today, totalAssetsCents, associatesAbove1Percent: shareholders, salesOfGoodsPreviousYearCents }
+}
+
+/**
+ * The sales of goods booked in a calendar year (credit less debit of 707,
+ * closing entries left out): Kledg's estimate of the retail turnover of the
+ * TASCOM when the user enters none.
+ */
+// LAW-MISSING: which accounts make the retail turnover of the TASCOM (loi n° 72-657 art. 3: "chiffre d'affaires annuel hors taxe ... des ventes au détail"; no account in @kledg/law): provisional 707, ventes de marchandises (PCG art. 947-70)
+async function loadSalesOfGoods(companyId: string, year: number): Promise<number> {
+  const [row] = await prisma.$queryRaw<Array<{ amount: Prisma.Decimal | null }>>`
+    SELECT sum(l."credit" - l."debit") AS amount
+    FROM "entry_lines" l
+    JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
+    JOIN "accounts" a ON a."id" = l."accountId"
+    JOIN "journals" j ON j."id" = e."journalId"
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated'
+      AND e."date" >= ${isoDateToUtc(`${year}-01-01`)} AND e."date" <= ${isoDateToUtc(`${year}-12-31`)}
+      AND j."code" NOT IN (${OPENING_JOURNAL.code}, ${CLOSING_JOURNAL.code})
+      AND a."code" LIKE '707%'
+  `
+  return row?.amount ? Math.max(parseCents(row.amount.toString()) ?? 0, 0) : 0
 }
 
 /** The real-estate taxes of the years around `asOf` (the year before to the year after), with their deadlines and penalties. */
 async function realEstateYearsAround(companyId: string, asOf: string): Promise<RealEstateYear[]> {
   const rows = await prisma.premises.findMany({ where: { companyId }, take: MAX_PREMISES, select: PREMISES_SELECT })
   const premises = rows.map(premisesOf)
-  if (!premises.some((p) => p.occupancy === 'owned' || p.realEstate?.furnishedNotMainResidence)) return []
+  if (!premises.some((p) => p.occupancy === 'owned' || p.realEstate?.furnishedNotMainResidence || p.realEstate?.retail)) return []
   const current = Number(asOf.slice(0, 4))
   const out: RealEstateYear[] = []
   for (let y = current - 1; y <= current + 1; y++) out.push(realEstateYear(y, premises, await realEstateCompanyOf(companyId, y, asOf, premises)))

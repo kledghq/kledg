@@ -93,6 +93,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     foreignVatByYear: overrides.foreignVatByYear,
     nonResidentWithholdings: overrides.nonResidentWithholdings,
     ossQuarters: overrides.ossQuarters,
+    otherTaxes: overrides.otherTaxes,
   })
 }
 
@@ -1095,6 +1096,21 @@ describe('DSN mensuelle (CSS art. R133-14, R243-6, dsnDeadline)', () => {
     expect(dsn).toMatchObject({ id: 'dsn:2026-02', date: '2026-03-16', estimated: false })
     expect(dsn.note).toMatch(/exportée le 02\/03\/2026\. L’export n’est pas le dépôt/)
     expect(dsn.note).toMatch(/marquez-la déposée/)
+  })
+
+  it('the other taxes reach the calendar with their rule and category (C3S, 2787, 3916-bis)', () => {
+    const out = run({
+      otherTaxes: [
+        { key: '2026', ruleId: 'c3s', legalDate: '2026-05-15', postpone: true, label: 'C3S 2026', note: '9 600 €' },
+        { key: '2026-11', ruleId: 'tsca-2787', legalDate: '2026-12-15', postpone: true, label: 'TSCA', condition: 'Sauf représentant fiscal' },
+        { key: '2025-12-31', ruleId: '3916-bis', legalDate: '2026-05-05', label: '3916-bis' },
+      ],
+    })
+    expect(ofRule(out, 'c3s')[0]).toMatchObject({ id: 'c3s:2026', category: 'taxes', date: '2026-05-15' })
+    expect(ofRule(out, 'tsca-2787')[0]).toMatchObject({ id: 'tsca-2787:2026-11', category: 'taxes', date: '2026-12-15' })
+    expect(ofRule(out, '3916-bis')[0]).toMatchObject({ id: '3916-bis:2025-12-31', category: 'liasse' })
+    expect(RULES.c3s.sources.map((s) => s.label).join(' ')).toMatch(/L137-30/)
+    expect(RULES.tascom.sources.map((s) => s.label).join(' ')).toMatch(/72-657/)
   })
 
   it('a month not computed yet is estimated and says to compute it; none without months', () => {

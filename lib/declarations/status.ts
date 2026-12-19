@@ -60,6 +60,13 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'beneficiaires-effectifs': 'file',
   'modification-societe': 'file',
   'liberation-capital': 'pay',
+  // TASCOM: 3350-SD filed with the payment (décret n° 95-85 art. 3); friches: a roll tax (CGI art. 1530, VII); C3S filed and paid together (CSS art. L137-35); 2787 with its payment (CGI ann. III art. 390)
+  tascom: 'file-and-pay',
+  'taxe-friches': 'pay',
+  'taxe-amenagement': 'file',
+  c3s: 'file-and-pay',
+  'tsca-2787': 'file-and-pay',
+  '3916-bis': 'file',
 }
 
 /**

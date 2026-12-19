@@ -6,9 +6,9 @@
 import { z } from 'zod'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { OCCUPANCIES } from './law-missing'
-import { PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES } from './real-estate-kinds'
+import { DEVELOPMENT_TAX_PREMISES, PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES } from './real-estate-kinds'
 
-export { IDF_CATEGORIES, PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES, type RollNoticeTax } from './real-estate-kinds'
+export { DEVELOPMENT_TAX_PREMISES, IDF_CATEGORIES, PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES, type RollNoticeTax } from './real-estate-kinds'
 
 const year = z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide')
 
@@ -56,6 +56,31 @@ export const RollNoticeSchema = z.object({
 })
 export type RollNotice = z.infer<typeof RollNoticeSchema>
 
+const percent = (message: string) => z.number({ error: message }).min(0, message).max(100, message)
+
+/**
+ * The building or development permit of a work (taxe d'aménagement and taxe
+ * d'archéologie préventive, CGI art. 1635 quater A to P, 235 ter ZG; @kledg/law
+ * `developmentTax`): the day it was granted (its rules apply), the floor
+ * area created, the kind of construction, Île-de-France, the rates voted by
+ * the commune, the department and the region, works affecting the subsoil,
+ * the instalments, and the day the elements were declared on « Gérer mes
+ * biens immobiliers ».
+ */
+export const DevelopmentPermitSchema = z.object({
+  permitDate: calendarDay('Date du permis invalide'),
+  areaM2: squareMeters,
+  premises: z.enum(DEVELOPMENT_TAX_PREMISES, { error: 'Nature de la construction invalide' }),
+  ileDeFrance: z.boolean(),
+  communalRatePercent: percent('Taux communal invalide'),
+  departmentalRatePercent: percent('Taux départemental invalide'),
+  regionRatePercent: percent('Taux régional invalide').nullable().optional(),
+  affectsSubsoil: z.boolean(),
+  instalments: z.boolean().optional(),
+  declaredOn: optionalCalendarDay('Date de déclaration invalide').transform((v) => v ?? null),
+})
+export type DevelopmentPermit = z.infer<typeof DevelopmentPermitSchema>
+
 /** A construction, enlargement, demolition or change of use of the premises (CGI art. 1406): its final completion and the day the declaration (H1, H2, IL, 6660-REV) was filed. */
 export const PropertyChangeSchema = z.object({
   label: z.string({ error: 'Décrivez les travaux ou le changement' }).trim().min(1, 'Décrivez les travaux ou le changement').max(200, '200 caractères au maximum'),
@@ -63,6 +88,8 @@ export const PropertyChangeSchema = z.object({
   filedOn: optionalCalendarDay('Date de dépôt invalide').transform((v) => v ?? null),
   /** Omissions or inaccuracies the administration found in the declaration (CGI art. 1729 C). */
   omissions: z.number().int().min(0).max(100).optional(),
+  /** Works under a building or development permit: the taxe d'aménagement (null or absent: none). */
+  permit: DevelopmentPermitSchema.nullable().optional(),
 })
 export type PropertyChange = z.infer<typeof PropertyChangeSchema>
 
@@ -108,6 +135,45 @@ export const LettingSchema = z.object({
 export type Letting = z.infer<typeof LettingSchema>
 
 /**
+ * Retail premises of the TASCOM (loi n° 72-657 du 13 juillet 1972, art. 3;
+ * @kledg/law `tascom`): the retail sales area, closed and covered, at 31
+ * December of the year before (m²), opened from 1960, part of a network of
+ * more than 4 000 m² under one sign, the retail turnover excluding VAT of
+ * the year before (null: read from the sales of goods 707 of the books, an
+ * estimate), the main trade (car dealer, furniture or building materials),
+ * motor fuel positions, a quartier prioritaire, the coefficient voted, and
+ * the day the 3350-SD of the year was filed.
+ */
+export const RetailPremisesSchema = z.object({
+  salesAreaM2: squareMeters,
+  openedFrom1960: z.boolean(),
+  networkOver4000M2: z.boolean().optional(),
+  retailTurnoverCents: centsField({ min: 0 }).nullable().optional(),
+  carDealer: z.boolean().optional(),
+  fuelPositions: z.number().int().min(0).max(1_000).optional(),
+  largeSurfaceTrade: z.boolean().optional(),
+  priorityDistrict: z.boolean().optional(),
+  modulationCoefficient: z.number().min(0.8, 'Coefficient de 0,8 à 1,3').max(1.3, 'Coefficient de 0,8 à 1,3').optional(),
+})
+export type RetailPremises = z.infer<typeof RetailPremisesSchema>
+
+/**
+ * Commercial premises owned and left without activity (taxe annuelle sur les
+ * friches commerciales, CGI art. 1530; @kledg/law `commercialWastelandTax`):
+ * the day the activity stopped, whether the commune or EPCI instituted the
+ * tax, a vacancy for reasons beyond the company's control, the first year
+ * taxed (null: from the years of inactivity) and the coefficient voted.
+ */
+export const WastelandSchema = z.object({
+  inactiveSince: calendarDay('Date de fin d’activité invalide'),
+  instituted: z.boolean(),
+  beyondControl: z.boolean().optional(),
+  firstTaxedYear: year.nullable().optional(),
+  increaseCoefficient: z.number().min(1, 'Coefficient de 1 à 2').max(2, 'Coefficient de 1 à 2').optional(),
+})
+export type Wasteland = z.infer<typeof WastelandSchema>
+
+/**
  * What the real-estate taxes need of a premises (lib/premises/rules.ts,
  * realEstateYear): the right on owned premises (taxe foncière, CGI art.
  * 1400), its market value on 1 January and whether the company uses it for
@@ -134,6 +200,10 @@ export const RealEstateSchema = z.object({
   changes: z.array(PropertyChangeSchema).max(30, '30 changements au maximum').optional(),
   /** The premises is let to others (contribution sur les revenus locatifs); null or absent: not let. */
   letting: LettingSchema.nullable().optional(),
+  /** Retail premises of the TASCOM; null or absent: none. */
+  retail: RetailPremisesSchema.nullable().optional(),
+  /** Owned commercial premises without activity (friches commerciales); null or absent: in use. */
+  wasteland: WastelandSchema.nullable().optional(),
 })
 export type RealEstate = z.infer<typeof RealEstateSchema>
 

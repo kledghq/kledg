@@ -137,6 +137,13 @@ const REGIMES: Record<string, RegimeOf> = {
   'declaration-1406': other('CGI, art. 1406 et 1729 C (page Locaux)'),
   'taxe-bureaux-idf': other('CGI, art. 231 ter (déclaration 6705-B)'),
   '2746': other('CGI, art. 990 D (déclaration 2746)'),
+  tascom: other('Décret n° 95-85, art. 3, et loi n° 72-657, art. 4 (déclaration 3350-SD, intérêt de retard et majorations du CGI)'),
+  'taxe-friches': other('CGI, art. 1530, VII, et 1730 (majoration de 10 %, page Locaux)'),
+  'taxe-amenagement': other('CGI, art. 1635 quater P et 1728 (déclaration dans Gérer mes biens immobiliers)'),
+  // Other taxes (page Taxes diverses): C3S surcharges are computed by c3sContribution, the 3916-bis fine by cryptoAssetAccountsFine
+  c3s: other('CSS, art. L137-35 et L137-36 (majorations, page Taxes diverses)', NET_ENTREPRISES, 'urssaf'),
+  'tsca-2787': other('CGI, art. 1001 et 1727, 1728 (déclaration 2787)'),
+  '3916-bis': other('CGI, art. 1649 bis C et 1736, X (amende, page Taxes diverses)'),
   // The last VAT return after a cessation is a VAT return (CGI 287); registration declarations bear the interest and surcharges of CGI 1727 and 1728 on the duty, not computed here yet.
   'tva-cessation': taxReturn('vat', 'vat'),
   'enregistrement-cession-titres': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2759)'),
