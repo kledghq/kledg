@@ -4,7 +4,8 @@
  * président (registers), and the balances of the associés' current
  * accounts (455) over the fiscal year containing today (else the latest),
  * à-nouveaux and drafts included: a debit shows as soon as it is entered;
- * the fines and surcharges of the real-estate taxes (lib/premises).
+ * the fines and surcharges of the real-estate taxes (lib/premises); the
+ * commissaire aux comptes of the last exercice ended (lib/approval).
  * Read with reports:read; every query is scoped by the company.
  */
 
@@ -17,7 +18,17 @@ import { isBankLedgerAccount } from '@/lib/banking/ledger-code'
 import { loadRealEstatePenalties } from '@/lib/premises/load-premises.service'
 import { loadRegisterData } from '@/lib/registers/register-data'
 import { toCents } from '@/lib/utils/money'
-import { companyChecks, type CompanyCheck } from './rules'
+import { companyChecks, type CompanyCheck, type CompanyCheckFacts } from './rules'
+import { loadApprovalPack } from '@/lib/approval/get-approval.service'
+import { calendarDayOf } from '@/lib/utils/date'
+
+/** The commissaire aux comptes of the last exercice ended (lib/approval/auditor.ts, from its approval pack). */
+async function auditorOf(companyId: string, fiscalYears: ReadonlyArray<{ id: string; endDate: Date }>, today: string, now?: Date): Promise<CompanyCheckFacts['auditor']> {
+  const ended = fiscalYears.filter((y) => (calendarDayOf(y.endDate) as string) < today).sort((a, b) => b.endDate.getTime() - a.endDate.getTime())[0]
+  if (!ended) return null
+  const pack = await loadApprovalPack(companyId, ended.id, now)
+  return pack.auditor ? { fiscalYearId: ended.id, summary: pack.auditor.summary, warning: pack.auditor.warning, sources: pack.auditor.sources } : null
+}
 
 /** Commercial companies by their form (C. com. L210-1: SNC, SCS, SARL, SA, SAS, SCA). */
 const COMMERCIAL_FORMS = new Set(['SAS', 'SASU', 'SARL', 'EURL', 'SA', 'SNC', 'SCS', 'SCA'])
@@ -57,6 +68,7 @@ export async function loadCompanyChecks(companyId: string, options: { now?: Date
       .sort((a, b) => a.code.localeCompare(b.code)),
     fiscalYear: fiscalYear ? { year: fiscalYear.year } : null,
     realEstatePenalties,
+    auditor: await auditorOf(companyId, fiscalYears, today, options.now),
   })
   return { checks }
 }
