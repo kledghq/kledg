@@ -5,7 +5,8 @@ import { DECLARATIONS_WRITE } from '@/lib/declarations/permissions'
 
 /**
  * PUT /api/companies/[id]/declarations/status { deadlineId, filedOn?, paidOn?, amountCents?, notDue?,
- * attachmentId?, attachmentReference?, note? }: marks a deadline of the calendar filed, paid or not due (only
+ * attachmentId?, attachmentReference?, note?, filingMethod?, paymentMethod?, formalNoticeReceivedOn? }: marks a deadline of the calendar filed,
+ * paid or not due, or records a mise en demeure received (only
  * the fields sent change; null clears one). Facts another module owns (VAT and IS filings, IS acomptes,
  * approval of the accounts) answer 409 with the page where they are recorded. Kledg never files nor pays.
  */

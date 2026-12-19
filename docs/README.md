@@ -64,6 +64,7 @@ Chaque page renvoie à son guide sur le site.
 - [Vigilance fournisseurs](vigilance.md) : fournisseurs au-delà de 5 000 € HT, attestations URSSAF et Kbis, renouvellement tous les six mois
 - [Impôts locaux (CFE, CVAE)](impots-locaux.md) : CFE, CVAE, plafonnement
 - [Échéances et suivi des déclarations](echeances.md) : calendrier, statuts, dépôts et paiements
+- [Obligations en retard](obligations-en-retard.md) : risque, procédure, actions et courriers des échéances manquées
 - [Contrôle fiscal et conservation](controle-fiscal.md) : dossier pour l'administration, lieu de stockage et intégrité des factures, points de vigilance
 - [Vue groupe](vue-groupe.md) : espace groupe d'une holding, flux et éliminations
 - [Frais de gestion](frais-de-gestion.md) : conventions entre une holding et ses filiales

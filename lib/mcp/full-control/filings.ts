@@ -70,7 +70,7 @@ function refundCopy(refund: VatReturnLines['refund'], credit: string): string {
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide\u00a0: aaaa-mm-jj')
 
-const DECLARATION_FIELDS = ['filedOn', 'paidOn', 'amount', 'notDue', 'attachmentReference', 'note', 'filingMethod', 'paymentMethod'] as const
+const DECLARATION_FIELDS = ['filedOn', 'paidOn', 'amount', 'notDue', 'attachmentReference', 'note', 'filingMethod', 'paymentMethod', 'formalNoticeReceivedOn'] as const
 
 const SETTLES =
   'A record settles the deadline in Kledg (its reminder stops), so the call is approved by the user like other high-impact actions:'
@@ -79,7 +79,7 @@ export const markDeclarationTool = fullControlTool({
   name: 'mark_declaration',
   title: 'Marquer une échéance déposée ou payée',
   level: 'write',
-  description: `Records in the declarations tracker that the user filed and/or paid a deadline of the calendar (deadlineId from list_declarations_status or list_tax_deadlines): filedOn for a return, paidOn for a payment (a CA3, CA12 or 1329-DEF takes both), the amount in euros, a reference of the receipt (accusé de réception, avis) and a note; notDue true when a conditional deadline does not apply (acompte under its threshold). Only the fields given change; null clears one. clear true removes the whole record. Dates cannot be in the future. Facts recorded elsewhere are refused with the page where they go: VAT returns (record_tax_filing), the 2065 and the IS acomptes (Impôt sur les sociétés), the approval and filing of the accounts (Approbation des comptes). Returns the deadline with its new status. ${SETTLES} ${TWO_STEP}`,
+  description: `Records in the declarations tracker that the user filed and/or paid a deadline of the calendar (deadlineId from list_declarations_status or list_tax_deadlines): filedOn for a return, paidOn for a payment (a CA3, CA12 or 1329-DEF takes both), the amount in euros, a reference of the receipt (accusé de réception, avis) and a note; notDue true when a conditional deadline does not apply (acompte under its threshold); formalNoticeReceivedOn, the day a mise en demeure to file was received (after the legal day; it changes the surcharge stage shown by list_late_obligations). Only the fields given change; null clears one. clear true removes the whole record. Dates cannot be in the future. Facts recorded elsewhere are refused with the page where they go: VAT returns (record_tax_filing), the 2065 and the IS acomptes (Impôt sur les sociétés), the approval and filing of the accounts (Approbation des comptes). Returns the deadline with its new status. ${SETTLES} ${TWO_STEP}`,
   input: {
     deadlineId: z.string().max(100).regex(DEADLINE_ID_PATTERN, 'Échéance inconnue').describe('Deadline id, e.g. cfe:2026, is-solde:2026-12-31, cvae-acompte:2026:1.'),
     filedOn: day.nullable().optional().describe('Day the return was filed (yyyy-mm-dd); null clears it.'),
@@ -98,6 +98,10 @@ export const markDeclarationTool = fullControlTool({
       .nullable()
       .optional()
       .describe('How the tax was paid: online (télérèglement), debit (direct debit) or other (cheque, transfer: surcharge of CGI 1738 for a tax due online); null clears it.'),
+    formalNoticeReceivedOn: day
+      .nullable()
+      .optional()
+      .describe('Day the company received a mise en demeure to file this return (yyyy-mm-dd, after the legal day of the deadline); null clears it.'),
     clear: z.boolean().optional().describe('true: remove the whole record of this deadline (other fields ignored).'),
   },
   permission: DECLARATIONS_WRITE,
@@ -109,7 +113,7 @@ export const markDeclarationTool = fullControlTool({
   // The deadline's status is in the dry run (bound to the approval); the company lock serializes the record.
   targetState: ({ companyId }) => [companyLock(companyId)],
   async preview(args) {
-    if (!args.clear && DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note ou notDue.')
+    if (!args.clear && DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note, une mise en demeure ou notDue.')
     const current = await getTrackedDeadline(args.companyId, args.deadlineId)
     return {
       deadline: deadlineStatusJson(current),
@@ -131,7 +135,7 @@ export const markDeclarationTool = fullControlTool({
         message: `Enregistrement retiré\u00a0: l’échéance est « ${tracked.status.label} ».`,
       }
     }
-    if (DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note ou notDue.')
+    if (DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note, une mise en demeure ou notDue.')
     const tracked = await markDeclaration(
       args.companyId,
       {
@@ -144,6 +148,7 @@ export const markDeclarationTool = fullControlTool({
         note: args.note === undefined ? undefined : args.note?.trim() || null,
         filingMethod: args.filingMethod,
         paymentMethod: args.paymentMethod,
+        formalNoticeReceivedOn: args.formalNoticeReceivedOn,
       },
       { userId: ctx.access.user.id, source: 'mcp' },
     )

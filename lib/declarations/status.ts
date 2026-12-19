@@ -117,6 +117,8 @@ export interface TrackerRecord {
   filingMethod?: 'online' | 'edi' | 'other' | null
   /** How the tax was paid: télérèglement, direct debit, or otherwise. */
   paymentMethod?: 'online' | 'debit' | 'other' | null
+  /** Day a mise en demeure to file was received (lib/late-obligations), yyyy-mm-dd. */
+  formalNoticeReceivedOn?: string | null
 }
 
 export interface DeadlineStatus {

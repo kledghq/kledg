@@ -50,6 +50,7 @@ import { loadVatInstalmentFacts } from '@/lib/vat-returns/instalments.service'
 import { loadEuStatementMonths, loadForeignVatByYear } from '@/lib/vat-returns/eu-statements.service'
 import { loadOssDeadlineQuarters } from '@/lib/vat-returns/oss-return.service'
 import type { VatInstalmentFacts } from '@/lib/vat-returns/instalments'
+import { lateFactsOf, lateObligationsFrom } from '@/lib/late-obligations/assess'
 
 /** Fiscal years and regime rows read at most (a company has a few dozen in a lifetime). */
 const MAX_FISCAL_YEARS = 100
@@ -593,6 +594,15 @@ export interface DeadlinesView {
   missingRegimes: boolean
   /** Franchise en base with a ceiling exceeded (lib/vat-returns/franchise.ts): the warning, with the day VAT is due. */
   franchiseAlert?: string | null
+  /** Deadlines of any fiscal year missed or met late (lib/late-obligations), and those still to file or pay: the warning that links to the page Obligations en retard. */
+  late?: { count: number; open: number }
+}
+
+/** The late deadlines of every fiscal year up to today (lib/late-obligations/assess.ts, the same rule as the page). */
+async function countLate(companyId: string, context: CompanyContext, today: string): Promise<{ count: number; open: number }> {
+  const tracked = await trackDeadlines(companyId, context, computeDeadlines({ ...context, from: lateObligationsFrom(context, today), to: today }), today)
+  const facts = lateFactsOf(tracked, today)
+  return { count: facts.length, open: facts.filter((f) => f.states.includes('not-filed') || f.states.includes('not-paid')).length }
 }
 
 export async function loadDeadlinesView(companyId: string, query: DeadlinesQuery, now?: Date): Promise<DeadlinesView> {
@@ -614,5 +624,6 @@ export async function loadDeadlinesView(companyId: string, query: DeadlinesQuery
     settings: context.settings,
     missingRegimes: missingVatRegime(context.company),
     franchiseAlert: (await loadFranchiseCheck(companyId, now))?.message ?? null,
+    late: await countLate(companyId, context, today),
   }
 }
