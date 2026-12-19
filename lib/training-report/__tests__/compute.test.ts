@@ -166,6 +166,20 @@ describe('pedagogical frames and checks of the notice', () => {
     expect(checks.some((m) => m.startsWith('1 client(s)'))).toBe(true)
   })
 
+  it('checks cadre G against line 10 both ways (trainingReportFrameG), amounts above 2^31 cents', () => {
+    const line10 = frameC([{ code: '706', label: '', tiers: null, cents: 2 ** 31 + 50, origin: 'c10', source: 'account' }], 2 ** 31 + 50, M)
+    const entrusted = pedagogicalFrames(parseTrainingReportData({ entrusted: { count: 5, hours: 35 } }), M)
+    expect(trainingReportChecks(entrusted, line10, 0)).toEqual([])
+    expect(trainingReportChecks(pedagogicalFrames(EMPTY_TRAINING_REPORT, M), line10, 0)).toEqual([expect.stringMatching(/indiquez les stagiaires correspondants au cadre G/)])
+    expect(trainingReportChecks(entrusted, frameC([], 0, M), 0)).toEqual([expect.stringMatching(/cadre G sans produits à la ligne 10/)])
+  })
+
+  it('keeps F-2 within F-1 in hours too (trainingReportFrameF)', () => {
+    const frames = pedagogicalFrames(parseTrainingReportData({ trainees: { employees: { count: 10, hours: 70 } }, subcontracted: { count: 4, hours: 80 }, objectives: { other: { count: 10, hours: 70 } }, specialities: [{ code: '314', label: 'Comptabilité', count: 10, hours: 70 }] }), M)
+    expect(frames.subcontractedWithinTotal1).toBe(false)
+    expect(trainingReportChecks(frames, frameC([], 0, M), 0)).toEqual([expect.stringMatching(/F-2.*en nombre et en heures/)])
+  })
+
   it('reads an unreadable stored value as empty frames', () => {
     expect(parseTrainingReportData({ trainees: 'x' })).toEqual(EMPTY_TRAINING_REPORT)
     expect(parseTrainingReportData(null)).toEqual(EMPTY_TRAINING_REPORT)

@@ -36,13 +36,28 @@ describe('salaryPaymentChecks', () => {
   })
 
   it('tells when no rule of L3241-1 is known on the day', () => {
-    expect(salaryPaymentChecks({ month: '1990-03', paymentDate: '1990-03-31', method: 'cash', payslips })).toEqual([{ kind: 'no_rule', message: expect.stringMatching(/Kledg ne connaît pas la règle de l’article L3241-1/) }])
+    expect(salaryPaymentChecks({ month: '1990-03', paymentDate: '1990-03-31', method: 'cash', payslips })).toEqual([
+      { kind: 'no_rule', message: expect.stringMatching(/Kledg ne connaît pas la règle de l’article L3241-1/) },
+      { kind: 'no_rule', message: expect.stringMatching(/Kledg ne connaît pas la règle de l’article L3242-1/) },
+    ])
   })
 
   it('flags a payment after the end of the next month (once a month, L3242-1)', () => {
     expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-04-30', method: 'transfer', payslips })).toEqual([])
     const late = salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-05-04', method: 'transfer', payslips })
     expect(late).toEqual([{ kind: 'late_payment', message: expect.stringMatching(/après la fin du mois suivant/) }])
+  })
+
+  it('counts the month from the payment of the month before (L3242-1, monthlySalaryPayment)', () => {
+    // Paid on the last day of each month: 30 April, then 31 May, is monthly.
+    expect(salaryPaymentChecks({ month: '2026-05', paymentDate: '2026-05-31', previousPaymentDate: '2026-04-30', method: 'transfer', payslips })).toEqual([])
+    expect(salaryPaymentChecks({ month: '2026-04', paymentDate: '2026-05-31', method: 'transfer', payslips })).toEqual([])
+    const late = salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', previousPaymentDate: '2026-02-05', method: 'transfer', payslips })
+    expect(late).toEqual([{ kind: 'late_payment', message: expect.stringMatching(/plus d’un mois après la paie précédente du 5 février 2026 \(au plus tard le 5 mars 2026\)/) }])
+  })
+
+  it('tells when no rule of L3242-1 is known on the payment day', () => {
+    expect(salaryPaymentChecks({ month: '1950-01', paymentDate: '1950-01-31', method: 'transfer', payslips })).toEqual([{ kind: 'no_rule', message: expect.stringMatching(/Kledg ne connaît pas la règle de l’article L3242-1/) }])
   })
 
   it('reads an unknown stored method as a transfer', () => {

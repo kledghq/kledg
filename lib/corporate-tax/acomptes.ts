@@ -67,9 +67,10 @@
  *   its worksheet computes as the estimate and records no payment of it.
  * Not covered: the estimate of the IS of the exercice in progress (it is
  * the company's), patent income (A03), the contribution of shipping
- * companies (B09 to B11) and the SIIC lines (C). Lines B07 and B08 of the
- * contribution exceptionnelle are given for the last acompte of the
- * exercice concerned (`exceptionalReleveLines`).
+ * companies (B10 and B11) and the SIIC lines (C). Lines B07, B08 and B09
+ * (empty: Kledg holds no tonnage tax) of the contribution exceptionnelle
+ * are given for the last acompte of the exercice concerned
+ * (`exceptionalReleveLines`).
  * __tests__/law-rules.test.ts and __tests__/compute.test.ts check these
  * rules against @kledg/law (corporateTaxInstalment, isInstalment2571,
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
@@ -738,10 +739,12 @@ export interface ExceptionalContributionSchedule {
   lateInterestAndSurcharge: boolean
   /**
    * The lines of the relevé 2571-SD of the last acompte of the exercice the advance payment is paid with
-   * (`isInstalment2571`): B07 the contribution estimated, B08 its 98 % (box 35 of page 1). B09 to B11 are the
+   * (`isInstalment2571`): B07 the contribution estimated, B08 its 98 % (box 35 of page 1), B09 the turnover of a
+   * shipping company under the tonnage tax (CGI art. 209-0 B) and whether it exceeds 1 milliard € (null, the line
+   * left empty, without it: Kledg holds no tonnage tax, so B09 is empty for its companies). B10 and B11 are the
    * contribution of shipping companies, not this one. Null when @kledg/law holds no relevé.
    */
-  releve2571: { millesime: number; requestedMillesime: number; b07Cents: number; b08Cents: number; box35Cents: number } | null
+  releve2571: { millesime: number; requestedMillesime: number; b07Cents: number; b08Cents: number; box35Cents: number; b09Cents: number | null; shippingTurnoverConditionMet: boolean | null } | null
 }
 
 /**
@@ -776,9 +779,23 @@ export function exceptionalContributionSchedule(asOf: string, dueCents: number, 
   }
 }
 
-/** Lines B07 and B08 of the relevé 2571-SD of `asOf` for a contribution estimated at `estimatedCents` (`isInstalment2571`, rounded to the euro). */
-export function exceptionalReleveLines(asOf: string, estimatedCents: number): ExceptionalContributionSchedule['releve2571'] {
-  const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571({ millesime, exceptionalContributionCents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf) }))
+/**
+ * Lines B07, B08 and B09 of the relevé 2571-SD of `asOf` for a contribution estimated at `estimatedCents`
+ * (`isInstalment2571`, rounded to the euro); B09 only with `shippingTurnoverCents`, the turnover of a shipping
+ * company under the tonnage tax brought to twelve months.
+ */
+export function exceptionalReleveLines(asOf: string, estimatedCents: number, shippingTurnoverCents?: number): ExceptionalContributionSchedule['releve2571'] {
+  const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) =>
+    isInstalment2571({ millesime, exceptionalContributionCents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf), ...(shippingTurnoverCents === undefined ? {} : { shippingTurnoverCents: Math.max(shippingTurnoverCents, 0) }) }),
+  )
   if (!form) return null
-  return { millesime: form.millesime, requestedMillesime: form.requestedMillesime, b07Cents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf), b08Cents: form.lineB08 * 100, box35Cents: form.boxes['35'] * 100 }
+  return {
+    millesime: form.millesime,
+    requestedMillesime: form.requestedMillesime,
+    b07Cents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf),
+    b08Cents: form.lineB08 * 100,
+    box35Cents: form.boxes['35'] * 100,
+    b09Cents: form.lineB09 === null ? null : form.lineB09 * 100,
+    shippingTurnoverConditionMet: form.shippingTurnoverConditionMet,
+  }
 }
