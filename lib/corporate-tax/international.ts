@@ -14,19 +14,22 @@
  *   privileged regime taxed in France (CGI art. 209 B) and the statement of
  *   CGI ann. II art. 102 Z;
  * - overseasInvestmentDeclaration: the declaration 2083-SD of an overseas
- *   productive investment (CGI art. 242 sexies), due with the result return.
+ *   productive investment (CGI art. 242 sexies), due with the result return;
+ * - overseasInvestmentCredit: the credit of CGI art. 244 quater W on the base
+ *   typed for an investment under that scheme.
  *
  * What Kledg decides: the gross assets are read from the books (debit
  * balances of classes 2 to 5 before depreciation and impairment, accounts 28,
  * 29, 39, 49 and 59 left out), an approximation of the « actif brut » of the
  * balance sheet; the turnover is that of the SIG. The share of a controlled
- * entity's profit taxed under 209 B is not added to the 2058-A (no line in
- * @kledg/law): Kledg says so and the user adds it as a manual reintegration.
+ * entity's profit taxed under 209 B has no line of the 2058-A in
+ * @kledg/law: Kledg proposes it prefilled as a manual « divers »
+ * reintegration (controlledForeignReintegrations), which the user adds.
  * Pure, client-safe.
  */
 
 import { z } from 'zod'
-import { controlledForeignCompany, overseasInvestmentDeclaration, transferPricingDocumentation, transferPricingDocumentationFine, transferPricingReturn, type OverseasInvestmentScheme } from '@kledg/law'
+import { controlledForeignCompany, overseasInvestmentCredit, overseasInvestmentDeclaration, transferPricingDocumentation, transferPricingDocumentationFine, transferPricingReturn, type OverseasInvestmentScheme } from '@kledg/law'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 
@@ -74,6 +77,12 @@ export const OverseasInvestmentSchema = z.object({
   label: z.string({ error: 'Libellé requis' }).trim().min(1, 'Libellé requis').max(200, '200 caractères au maximum'),
   scheme: z.enum(OVERSEAS_SCHEMES, { error: 'Dispositif inconnu' }),
   leased: z.boolean().optional(),
+  /** Scheme 244 quater W: base of the credit (CGI art. 244 quater W, II), cents; absent: no credit computed. */
+  creditBaseCents: centsField({ min: 0, negative: 'La base du crédit ne peut pas être négative' }).optional(),
+  /** Scheme 244 quater W: day the investment was put into service (dates the rate); absent: the closing day. */
+  inServiceOn: optionalCalendarDay('Date de mise en service invalide'),
+  /** Scheme 244 quater W: investment in Guyane or Mayotte (higher rate under the income tax only). */
+  inGuyaneOrMayotte: z.boolean().optional(),
 })
 export type OverseasInvestment = z.infer<typeof OverseasInvestmentSchema>
 
@@ -138,6 +147,58 @@ const links = (f: InternationalFacts) => ({
   groupHasLargeEntity: f.groupHasLargeEntity ?? false,
 })
 
+/** The rule of CGI art. 209 B for a foreign enterprise or entity typed (`controlledForeignCompany`). */
+function controlledForeignOf(e: ForeignEntity) {
+  return controlledForeignCompany({
+    asOf: e.closingOn,
+    form: e.form,
+    ...(e.form === 'entity' && e.holdingPercent !== undefined ? { holdingPercent: e.holdingPercent } : {}),
+    heldByLinkedFrenchCompanies: e.heldByLinkedFrenchCompanies ?? false,
+    notTaxed: e.notTaxed ?? false,
+    localTaxCents: e.localTaxCents,
+    frenchTaxCents: e.frenchTaxCents,
+    inEu: e.inEu ?? false,
+    artificial: e.artificial ?? false,
+    mainPurposeProof: e.mainPurposeProof ?? false,
+    effectiveActivity: e.effectiveActivity ?? false,
+    profitCents: e.profitCents,
+  })
+}
+
+/** A manual line Kledg proposes, prefilled: the user adds it to the worksheet (it is not counted before). */
+export interface SuggestedManualLine {
+  /** Stable id of the suggestion, also the id the line takes once added. */
+  id: string
+  kind: 'reintegration'
+  label: string
+  amountCents: number
+  hint: string
+}
+
+/**
+ * The share of the profits of each foreign enterprise or entity taxable in
+ * France under CGI art. 209 B (`controlledForeignCompany`, taxableIncomeCents),
+ * as a reintegration to add to the tax result: the law package gives no line
+ * of the 2058-A or 2033-B for it, so it stays a manual « divers » line,
+ * prefilled. Ids derive from the name and closing day of the entity.
+ */
+export function controlledForeignReintegrations(facts: InternationalFacts): SuggestedManualLine[] {
+  const out: SuggestedManualLine[] = []
+  for (const e of facts.foreignEntities ?? []) {
+    const cfc = controlledForeignOf(e)
+    if (!cfc.applicable || !cfc.taxable || cfc.taxableIncomeCents <= 0) continue
+    const slug = `${e.name}-${e.closingOn}`.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30)
+    out.push({
+      id: `cfc-${slug}`,
+      kind: 'reintegration',
+      label: `Bénéfice imposable de ${e.name} (CGI, art. 209 B)`.slice(0, 200),
+      amountCents: cfc.taxableIncomeCents,
+      hint: `Part des bénéfices de l’exercice clos le ${formatLawDay(e.closingOn)}, réputée acquise le ${formatLawDay(cfc.deemedReceivedOn)} (CGI, art. 209 B, I).`,
+    })
+  }
+  return out
+}
+
 /** What the international facts call for, for the IS page: nothing when no condition is met. */
 export function internationalChecks(facts: InternationalFacts, ctx: InternationalContext): InternationalCheck[] {
   const checks: InternationalCheck[] = []
@@ -185,20 +246,7 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
   }
 
   for (const e of facts.foreignEntities ?? []) {
-    const cfc = controlledForeignCompany({
-      asOf: e.closingOn,
-      form: e.form,
-      ...(e.form === 'entity' && e.holdingPercent !== undefined ? { holdingPercent: e.holdingPercent } : {}),
-      heldByLinkedFrenchCompanies: e.heldByLinkedFrenchCompanies ?? false,
-      notTaxed: e.notTaxed ?? false,
-      localTaxCents: e.localTaxCents,
-      frenchTaxCents: e.frenchTaxCents,
-      inEu: e.inEu ?? false,
-      artificial: e.artificial ?? false,
-      mainPurposeProof: e.mainPurposeProof ?? false,
-      effectiveActivity: e.effectiveActivity ?? false,
-      profitCents: e.profitCents,
-    })
+    const cfc = controlledForeignOf(e)
     if (!cfc.applicable) {
       checks.push({ id: 'controlled-foreign', severity: 'warning', title: `Entité à l’étranger\u00a0: ${e.name}`, detail: `Kledg ne connaît pas la règle de l’article 209 B du CGI pour un exercice clos le ${formatLawDay(e.closingOn)}\u00a0: vérifiez si ses bénéfices sont imposables en France.` })
       continue
@@ -209,7 +257,7 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
     if (cfc.safeHarbour === 'eu') items.push('Établie dans l’Union européenne sans montage artificiel\u00a0: les bénéfices ne sont pas imposés en France (CGI, art. 209 B, II).')
     if (cfc.safeHarbour === 'purpose') items.push('Activité industrielle ou commerciale effective ou autre objet principal établi\u00a0: les bénéfices ne sont pas imposés en France (CGI, art. 209 B, III).')
     if (cfc.taxable) {
-      items.push(`Bénéfice imposable en France dans la part détenue\u00a0: ${formatEuros(cfc.taxableIncomeCents)}, réputé acquis le ${formatLawDay(cfc.deemedReceivedOn)}. Kledg ne l’ajoute pas au résultat fiscal\u00a0: saisissez-le en réintégration diverse.`)
+      items.push(`Bénéfice imposable en France dans la part détenue\u00a0: ${formatEuros(cfc.taxableIncomeCents)}, réputé acquis le ${formatLawDay(cfc.deemedReceivedOn)}. Kledg le propose en réintégration diverse dans les lignes ajoutées à la main\u00a0: ajoutez-la pour qu’elle entre au résultat fiscal.`)
       if (cfc.localTaxCreditCents > 0) items.push(`Impôt local imputable sur l’impôt sur les sociétés\u00a0: ${formatEuros(cfc.localTaxCreditCents)}.`)
       if (cfc.withholdingCreditCents > 0) items.push(`Retenues à la source d’un État tiers imputables\u00a0: ${formatEuros(cfc.withholdingCreditCents)}.`)
     }
@@ -240,6 +288,33 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
     })
   }
   return checks
+}
+
+/** The credit of an overseas productive investment of CGI art. 244 quater W (`overseasInvestmentCredit`), for the IS. */
+export interface OverseasCredit {
+  label: string
+  baseCents: number
+  ratePercent: number
+  creditCents: number
+}
+
+/**
+ * The credits for productive investments overseas of the exercice (CGI art.
+ * 244 quater W, `overseasInvestmentCredit` at the day each one is put into
+ * service, else the closing): the investments typed under that scheme with
+ * a base. A refundable credit (2069-RCI-SD line OutreMerSecteurProductif,
+ * 2572-SD II-C). Null rate when @kledg/law holds no text for the day: the
+ * investment is left out, and the check of its declaration says so.
+ */
+export function overseasCredits(facts: InternationalFacts, closingDate: string): OverseasCredit[] {
+  const out: OverseasCredit[] = []
+  for (const inv of facts.overseasInvestments ?? []) {
+    if (inv.scheme !== '244 quater W' || !inv.creditBaseCents) continue
+    const rule = overseasInvestmentCredit({ asOf: inv.inServiceOn ?? closingDate, baseCents: inv.creditBaseCents, subjectToCorporateTax: true, inGuyaneOrMayotte: inv.inGuyaneOrMayotte ?? false })
+    if (!rule.applicable || rule.creditCents <= 0) continue
+    out.push({ label: inv.label, baseCents: inv.creditBaseCents, ratePercent: Math.round(rule.rate * 10_000) / 100, creditCents: rule.creditCents })
+  }
+  return out
 }
 
 /** The rule ids of the deadline calendar (lib/deadlines/rules.ts) of these obligations. */

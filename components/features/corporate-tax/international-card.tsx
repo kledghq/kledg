@@ -186,7 +186,8 @@ export function InternationalCard({ companyId, fiscalYearId, facts, turnoverCent
             <div key={`${inv.label}-${i}`} className="flex items-center justify-between gap-2 text-sm">
               <span>
                 {inv.label} (art. {inv.scheme === 'other' ? 'autre' : inv.scheme}
-                {inv.leased ? ', donné en location' : ''})
+                {inv.leased ? ', donné en location' : ''}
+                {inv.creditBaseCents ? <>, base du crédit <Amount value={euros(inv.creditBaseCents)} /></> : null})
               </span>
               {canWrite ? (
                 <Button variant="ghost" size="sm" aria-label={`Retirer ${inv.label}`} onClick={() => set({ overseasInvestments: (draft.overseasInvestments ?? []).filter((_, j) => j !== i) })}>
@@ -214,6 +215,19 @@ export function InternationalCard({ companyId, fiscalYearId, facts, turnoverCent
                   </SelectContent>
                 </Select>
               </Field>
+              {investment.scheme === '244 quater W' ? (
+                <>
+                  <Field label="Base du crédit d’impôt (art. 244 quater W, II)" htmlFor="intl-inv-base">
+                    <AmountInput id="intl-inv-base" value={investment.creditBaseCents ?? null} onValueChange={(v) => setInvestment({ ...investment, creditBaseCents: v ?? undefined })} />
+                  </Field>
+                  <Field label="Date de mise en service" htmlFor="intl-inv-service">
+                    <DateInput id="intl-inv-service" value={investment.inServiceOn ?? ''} onValueChange={(v) => setInvestment({ ...investment, inServiceOn: v || null })} />
+                  </Field>
+                  <div className="sm:col-span-2">
+                    <Check id="intl-inv-guyane" checked={investment.inGuyaneOrMayotte ?? false} onChange={(inGuyaneOrMayotte) => setInvestment({ ...investment, inGuyaneOrMayotte })} label="Investissement en Guyane ou à Mayotte" />
+                  </div>
+                </>
+              ) : null}
               <div className="sm:col-span-2">
                 <Check id="intl-inv-leased" checked={investment.leased ?? false} onChange={(leased) => setInvestment({ ...investment, leased })} label="Investissement réalisé pour être donné en location" />
               </div>

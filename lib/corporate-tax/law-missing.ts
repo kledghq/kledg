@@ -23,6 +23,26 @@ export function sumptuaryExpensesLine(): { form: { simplified: string; normal: s
 }
 
 /**
+ * The « divers » lines of the tax result tables, where an adjustment with
+ * no line of its own is added back or deducted: 2033-B-SD line 330 « Divers
+ * à réintégrer » and line 350 « Divers à déduire », 2058-A-SD line WQ
+ * « Réintégrations diverses » and XG « Déductions diverses ». They take the
+ * free lines the user types and the gifts of the mécénat reduction (CGI art.
+ * 238 bis: added back, the notices 2032-NOT-SD and 2033-NOT-SD name no line
+ * of their own).
+ */
+// LAW-MISSING: liasseAdjustmentLine has no 'otherReintegration' / 'otherDeduction' / 'patronageGifts' adjustment (2033-B-SD lines 330 and 350, 2058-A-SD lines WQ and XG, forms 2033-SD and 2050 of millésime 2026, notices 2032-NOT-SD and 2033-NOT-SD). Provisional: 330 / WQ and 350 / XG.
+export function miscellaneousAdjustmentLine(kind: 'reintegration' | 'deduction'): { form: { simplified: string; normal: string }; sources: LawSource[] } {
+  return {
+    form: kind === 'reintegration' ? { simplified: '330', normal: 'WQ' } : { simplified: '350', normal: 'XG' },
+    sources: [
+      { label: 'Notice n° 2033-NOT-SD 2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5395.pdf' },
+      { label: 'Notice n° 2032-NOT-SD 2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2032-not-sd/2026/2032-not-sd_5323.pdf' },
+    ],
+  }
+}
+
+/**
  * Who may claim the 40 % allowance on dividends (CGI art. 158, 3, 2°): a
  * natural person domiciled in France for tax purposes. Read from the kind
  * and residence of each beneficiary of a distribution recorded in Kledg.

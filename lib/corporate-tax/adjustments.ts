@@ -91,10 +91,15 @@
  *   a refundable credit line. The other categories (young doctors,
  *   inventors, linked bodies, patents, standardisation, collections,
  *   consulting fees, overseas and Corsica) are not typed: a research credit
- *   that needs them stays a plain credit line.
+ *   that needs them stays a plain credit line;
+ * - the crédit d'impôt famille (CGI art. 244 quater F), typed as an amount:
+ *   a refundable credit, line Famille of the 2069-RCI-SD;
+ * - the advance payment of the contribution exceptionnelle of large
+ *   companies (loi n° 2025-127, art. 48, VIII), made with the last acompte:
+ *   2572-SD line V-A07.
  */
 
-import { sumptuaryExpensesLine } from './law-missing'
+import { miscellaneousAdjustmentLine, sumptuaryExpensesLine } from './law-missing'
 import { corporateTaxAccounts, deficitCarryForwardLimits, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
@@ -433,6 +438,8 @@ export const MANUAL_KINDS = [
   'research-entrusted',
   'research-grants',
   'innovation',
+  'family-credit',
+  'exceptional-advance-paid',
   'acompte-a07',
   'acompte-a08',
   'acompte-a09',
@@ -508,6 +515,10 @@ export interface ManualResult {
   patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form: Form2069RciPatronage | null } | null
   /** Crédit d'impôt recherche and innovation computed from the expenses typed (CGI art. 244 quater B, `researchTaxCredit`); null when none is typed. */
   research: ResearchCredit | null
+  /** Crédit d'impôt famille typed (CGI art. 244 quater F): 2069-RCI-SD line Famille, a refundable credit (II-C of the 2572-SD). */
+  familyCreditCents: number
+  /** Advance payment of the contribution exceptionnelle of large companies made with the last acompte (2572-SD V-A07); null when none is typed. */
+  exceptionalAdvancePaidCents: number | null
 }
 
 /** The research and innovation credit of the expenses typed by category (`researchTaxCredit` of @kledg/law). */
@@ -631,7 +642,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
       origin: 'manual',
       label: line.label,
       amountCents: line.amountCents,
-      form: { simplified: line.kind === 'reintegration' ? '330' : '350', normal: line.kind === 'reintegration' ? 'WQ' : 'XG' },
+      form: miscellaneousAdjustmentLine(line.kind).form,
       source: null,
       hint: 'Ligne ajoutée à la main. Portez-la sur la ligne du formulaire qui lui correspond ; à défaut, sur les lignes « divers ».',
     })
@@ -710,7 +721,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           origin: 'manual',
           label: 'Dons ouvrant droit à la réduction d’impôt mécénat',
           amountCents: giftsCents,
-          form: { simplified: '330', normal: 'WQ' },
+          form: miscellaneousAdjustmentLine('reintegration').form,
           source: 'cgi238bis',
           hint: 'Les dons qui ouvrent droit à la réduction d’impôt ne sont pas déductibles du résultat (CGI, art. 238 bis) : ils sont réintégrés, et la réduction vient en moins de l’impôt.',
         })
@@ -722,6 +733,11 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   // Research and innovation credit (CGI art. 244 quater B): a refundable credit, set off against the IS of the year by compute.ts (researchCreditImputation)
   const research = context ? researchCreditOf(lines, context.closing) : null
   if (research && research.creditCents > 0) credits.push({ id: 'research-credit', label: 'Crédit d’impôt recherche et innovation (CGI, art. 244 quater B)', amountCents: research.creditCents, research: { sme: research.sme } })
+
+  // Family credit (CGI art. 244 quater F): refundable, typed
+  // LAW-MISSING: the crédit d'impôt famille of CGI art. 244 quater F (base and rate, ceiling of 500 000 €, special return 2069-FA-SD); no function of @kledg/law computes it. Provisional: the amount the user types.
+  const familyCreditCents = sumOf(lines, 'family-credit')
+  if (familyCreditCents > 0) credits.push({ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: familyCreditCents })
 
   // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (deficitCarryForwardLimits).
   let article39Waivers: ManualResult['article39Waivers'] = null
@@ -750,5 +766,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     participation,
     patronage,
     research,
+    familyCreditCents,
+    exceptionalAdvancePaidCents: has('exceptional-advance-paid') ? sumOf(lines, 'exceptional-advance-paid') : null,
   }
 }

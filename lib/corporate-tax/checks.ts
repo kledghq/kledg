@@ -64,7 +64,7 @@
 
 import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
-import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
+import { formatBp, formatEuros, formatFraction, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
 import { internationalChecks, type InternationalCheckId, type InternationalContext, type InternationalFacts } from './international'
 import { activityChange, carryBackClaimRefund, cessationDeadlines, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
@@ -75,7 +75,7 @@ import { liasseLinesOf } from './liasse-lines'
 import type { InterestLimits } from './partner-interest'
 import { formHeading } from '@/lib/forms/millesime'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
-import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
+import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTaxResult, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
 type HeldForm<F extends (...args: never[]) => unknown> = Extract<ReturnType<F>, { available: true }>
 /**
@@ -126,6 +126,8 @@ export interface CheckInput {
   acomptes: { recordedCents: number; bookedCents: number }
   /** Conditions of the taxe sur les actifs non professionnels read in the books (CGI art. 235 ter C). */
   nonProfessionalAssets?: NonProfessionalAssetsTest
+  /** The tax of CGI art. 235 ter C on the facts typed (`nonProfessionalAssetsTax`); null when the exercice is not one it concerns. */
+  nonProfessionalAssetsTax?: NonProfessionalAssetsTaxResult | null
   /** Fonds commerciaux: those whose amortisation is deductible, and amortisation booked on 2807 without a fonds in the register. */
   /** The fonds amortised, and the acquisition window of the text in force at the closing (`goodwillWindow`). */
   goodwill?: { deductibleLabels: string[]; unmatchedBookedCents: number; window: { start: string; end: string } | null }
@@ -157,7 +159,7 @@ export interface CheckInput {
   /** The forms filled on another millésime than the one of their year, each with its warning (`millesimeWarning`, lib/forms/millesime.ts). */
   otherMillesimes?: string[]
   /** The contribution exceptionnelle, when the exercice is one it concerns, and its payment. */
-  exceptional?: { result: ExceptionalContributionResult; schedule: ExceptionalContributionSchedule | null } | null
+  exceptional?: { result: ExceptionalContributionResult; schedule: ExceptionalContributionSchedule | null; /** Advance payment typed (2572-SD V-A07); null or absent: not recorded. */ advancePaidCents?: number | null } | null
   /** The research and innovation credit computed from the expenses typed, and its use. */
   research?: { credit: ResearchCredit; use: ResearchCreditUse | null } | null
   /**
@@ -194,7 +196,13 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
     }
   }
   items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
-  if (schedule) items.push(`Versement anticipé de ${euros(schedule.advancePaymentCents)} avec le dernier acompte d’impôt sur les sociétés de l’exercice, solde de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} avec le relevé de solde (cadre V du 2572-SD). Kledg n’enregistre pas le versement anticipé\u00a0: le relevé de solde ne le déduit pas.`)
+  if (schedule) {
+    const paid = input.advancePaidCents ?? null
+    items.push(`Versement anticipé de ${euros(schedule.advancePaymentCents)} avec le dernier acompte d’impôt sur les sociétés de l’exercice, solde de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} avec le relevé de solde (cadre V du 2572-SD).`)
+    items.push(paid === null
+      ? 'Versement anticipé non saisi\u00a0: le relevé de solde ne le déduit pas. Saisissez-le dans les lignes ajoutées à la main (versement anticipé de la contribution exceptionnelle).'
+      : `Versement anticipé saisi\u00a0: ${euros(paid)}, déduit sur le relevé de solde (ligne V-A07).`)
+  }
   return {
     id: 'exceptional-contribution',
     severity: 'warning',
@@ -453,14 +461,36 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     })
   }
   const assets = input.nonProfessionalAssets
-  if (assets?.possible && assets.firstClosing) {
+  const assetsTax = input.nonProfessionalAssetsTax ?? null
+  const assetsTyped = assetsTax !== null && (assetsTax.assetsFrom === 'typed' || assetsTax.shareFrom === 'typed' || assetsTax.baseCents !== null)
+  if (assetsTax && assetsTyped) {
+    const tanp = nonProfessionalAssetsFigures(input.closingDate)
+    const items = [
+      `Valeur vénale de l’ensemble des actifs\u00a0: ${euros(assetsTax.assetsCents)}${assetsTax.assetsFrom === 'books' ? ' (valeur nette comptable, faute de valeur vénale saisie)' : ''}${tanp ? `, seuil de ${formatEuros(tanp.assetsFromCents)}` : ''}\u00a0: ${assetsTax.assetsConditionMet ? 'atteint' : 'non atteint'}.`,
+      `Part d’une personne physique et de sa famille\u00a0: ${assetsTax.sharePercent === null ? 'non connue' : formatPercent(assetsTax.sharePercent)}${assetsTax.decisionPowerInFact ? ', pouvoir de décision exercé en fait' : ''}\u00a0: condition ${assetsTax.holdingConditionMet ? 'remplie' : 'non remplie'}.`,
+      `Revenus passifs\u00a0: ${passiveSharePercent(assetsTax)} % des produits d’exploitation et financiers\u00a0: condition ${assetsTax.passiveIncomeConditionMet ? 'remplie' : 'non remplie'}.`,
+    ]
+    if (assetsTax.due) {
+      checks.push({
+        id: 'non-professional-assets',
+        severity: 'warning',
+        title: assetsTax.taxCents === null ? 'Taxe sur les actifs non professionnels due' : `Taxe sur les actifs non professionnels de ${euros(assetsTax.taxCents)}`,
+        detail: assetsTax.taxCents === null
+          ? `Les trois conditions de la taxe de ${formatPercent(assetsTax.ratePercent)} sont remplies (CGI, art. 235 ter C)\u00a0: saisissez sa base, la valeur vénale des actifs non affectés à l’activité au jour de la clôture, pour que Kledg la calcule.`
+          : `Taxe de ${formatPercent(assetsTax.ratePercent)} sur une base de ${euros(assetsTax.baseCents ?? 0)} (CGI, art. 235 ter C, IV). Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (VII). Non déductible\u00a0: comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre.`,
+        items,
+      })
+    } else {
+      checks.push({ id: 'non-professional-assets', severity: 'info', title: 'Taxe sur les actifs non professionnels non due', detail: 'D’après les informations saisies, la société ne remplit pas les trois conditions de la taxe (CGI, art. 235 ter C, I).', items })
+    }
+  } else if (assets?.possible && assets.firstClosing) {
     // Rate and thresholds of the closing day (CGI art. 235 ter C), from @kledg/law
     const tanp = nonProfessionalAssetsFigures(input.closingDate)
     checks.push({
       id: 'non-professional-assets',
       severity: 'warning',
       title: 'Taxe sur les actifs non professionnels à examiner',
-      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe${tanp ? ` de ${formatFraction(tanp.rate)}` : ''} sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins ${tanp ? formatBp(tanp.holdingFromBp) : 'la part fixée par la loi'} des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. ${tanp ? `Le seuil de ${formatEuros(tanp.assetsFromCents)} porte` : 'Le seuil d’actif porte'} sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
+      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe${tanp ? ` de ${formatFraction(tanp.rate)}` : ''} sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins ${tanp ? formatBp(tanp.holdingFromBp) : 'la part fixée par la loi'} des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. ${tanp ? `Le seuil de ${formatEuros(tanp.assetsFromCents)} porte` : 'Le seuil d’actif porte'} sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: saisissez la part détenue et la base de la taxe sur la carte de la taxe pour que Kledg la calcule. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
     })
   }
   if (input.goodwill && input.goodwill.deductibleLabels.length > 0) {

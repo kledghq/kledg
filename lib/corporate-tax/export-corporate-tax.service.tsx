@@ -62,9 +62,20 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
       [`Taux normal de ${formatBp(rates.normalBp)}`, amount(c.normalRate.baseCents), amount(c.normalRate.taxCents)],
       ['Impôt sur les sociétés', '', amount(c.corporateTaxCents)],
       [`Contribution sociale de ${formatBp(socialContributionRateBp(fy.endDate))}`, amount(c.socialContribution.baseCents), amount(c.socialContribution.cents)],
+      ...(c.exceptionalContribution?.liable ? [[`Contribution exceptionnelle des grandes entreprises de ${percentFr(c.exceptionalContribution.ratePercent)}`, amount(c.exceptionalContribution.baseCents), amount(c.exceptionalContribution.contributionCents)]] : []),
       ['Crédits d’impôt', '', amount(c.creditsCents)],
       ['Total de l’exercice', '', amount(c.totalCents)],
     )
+  }
+  if (view.form2069Rci) {
+    rows.push([], [formHeading('2069-RCI-SD', view.form2069Rci, 'Réductions et crédits d’impôt'), 'Cadre', 'Montant (€)'])
+    for (const row of view.form2069Rci.rows) rows.push([row.label, row.frame, row.amount])
+    rows.push(['Total', '', view.form2069Rci.total])
+    if (view.form2069Rci.annexRequired) rows.push(['Annexe III des dons à joindre (bénéficiaires, montants, dates, contreparties)'])
+  }
+  const assetsTax = view.nonProfessionalAssets.tax
+  if (assetsTax?.due) {
+    rows.push([], ['Taxe sur les actifs non professionnels (CGI, art. 235 ter C)', 'Base', 'Taxe'], [`Taux de ${percentFr(assetsTax.ratePercent)}`, assetsTax.baseCents === null ? 'non saisie' : amount(assetsTax.baseCents), assetsTax.taxCents === null ? '' : amount(assetsTax.taxCents)])
   }
   if (view.balance) {
     rows.push([], ['Relevé de solde (2572-SD)', 'Échéance', view.balance.deadline?.date ?? '', view.balance.paidFrom === 'books' ? 'Acomptes versés (compte 444)' : 'Acomptes versés', amount(view.balance.paidCents), 'Solde', amount(view.balance.balanceCents)])

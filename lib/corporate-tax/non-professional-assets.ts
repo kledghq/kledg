@@ -35,7 +35,9 @@
  * - 706 of an SCI, whose prestations de services are its rents.
  */
 
+import { z } from 'zod'
 import { nonProfessionalAssetsTax, nonProfessionalAssetsTaxRules } from '@kledg/law'
+import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 
@@ -135,4 +137,92 @@ export function nonProfessionalAssetsFigures(asOf: string): { rate: number; asse
   const rules = nonProfessionalAssetsTaxRules({ asOf })
   if (!rules.applicable) return null
   return { rate: rules.ratePercent / 100, assetsFromCents: rules.assetsFromCents, holdingFromBp: Math.round(rules.holdingFromPercent * 100) }
+}
+
+/**
+ * What the books cannot tell about the tax (CorporateTaxReturn.nonProfessionalAssets),
+ * typed by the user on the IS page: the market value of all the assets at the closing
+ * (I, A, 1°; absent: their net book value), the highest share of the rights held by a
+ * natural person with the family of I, B, 1 (absent: the largest natural person
+ * shareholder recorded), control in fact, and the base of II (market value of the
+ * non-professional assets, after their debts and professional use; absent: the tax is
+ * not computed).
+ */
+export const NonProfessionalAssetsFactsSchema = z.object({
+  assetsMarketValueCents: z.number({ error: 'Montant invalide' }).int('Montant en centimes entiers').min(0, 'Le montant ne peut pas être négatif').max(MAX_AMOUNT_CENTS, 'Montant trop élevé').optional(),
+  naturalPersonSharePercent: z.number({ error: 'Pourcentage invalide' }).min(0, 'Pourcentage invalide').max(100, 'Pourcentage invalide').optional(),
+  decisionPowerInFact: z.boolean().optional(),
+  baseCents: z.number({ error: 'Montant invalide' }).int('Montant en centimes entiers').min(0, 'Le montant ne peut pas être négatif').max(MAX_AMOUNT_CENTS, 'Montant trop élevé').optional(),
+})
+export type NonProfessionalAssetsFacts = z.infer<typeof NonProfessionalAssetsFactsSchema>
+
+/** The stored facts, or none when the JSON is not valid (an older shape): never a guess. */
+export function parseNonProfessionalAssetsFacts(value: unknown): NonProfessionalAssetsFacts {
+  const parsed = NonProfessionalAssetsFactsSchema.safeParse(value ?? {})
+  return parsed.success ? parsed.data : {}
+}
+
+export interface NonProfessionalAssetsTaxResult {
+  /** Market value of the assets used, and whether it is the user's (else the net book value). */
+  assetsCents: number
+  assetsFrom: 'typed' | 'books'
+  /** Share of a natural person used, in percent, and where it comes from; null: unknown (counted as 0). */
+  sharePercent: number | null
+  shareFrom: 'typed' | 'shareholders' | null
+  decisionPowerInFact: boolean
+  passiveCents: number
+  productsCents: number
+  assetsConditionMet: boolean
+  holdingConditionMet: boolean
+  passiveIncomeConditionMet: boolean
+  /** The three conditions are met. */
+  due: boolean
+  ratePercent: number
+  /** Base typed, and the tax at the rate of IV; null when the base is not typed. */
+  baseCents: number | null
+  taxCents: number | null
+}
+
+/**
+ * The tax of CGI art. 235 ter C for the exercice closed on `endDate`
+ * (`nonProfessionalAssetsTax` of @kledg/law), on the facts typed and what
+ * Kledg reads in the books. Null when the exercice is not one the tax
+ * concerns (closed before `firstClosing`) or @kledg/law holds no text.
+ */
+export function nonProfessionalAssetsTaxOf(input: NonProfessionalAssetsInput & { facts: NonProfessionalAssetsFacts; largestNaturalPersonPercent: number | null }): NonProfessionalAssetsTaxResult | null {
+  const { facts } = input
+  const assetsFrom = facts.assetsMarketValueCents !== undefined ? 'typed' : 'books'
+  const assetsCents = facts.assetsMarketValueCents ?? bookAssetsCents(input.accounts)
+  const shareFrom = facts.naturalPersonSharePercent !== undefined ? 'typed' : input.largestNaturalPersonPercent !== null ? 'shareholders' : null
+  const sharePercent = facts.naturalPersonSharePercent ?? input.largestNaturalPersonPercent
+  const { passiveCents, productsCents } = passiveIncomeOf(input.accounts, { rentsIn706: input.rentsIn706 })
+  const decisionPowerInFact = facts.decisionPowerInFact ?? false
+  const rule = nonProfessionalAssetsTax({
+    asOf: input.endDate,
+    assetsMarketValueCents: assetsCents,
+    naturalPersonShare: (sharePercent ?? 0) / 100,
+    decisionPowerInFact,
+    passiveIncomeCents: passiveCents,
+    operatingAndFinancialIncomeCents: productsCents,
+    baseCents: facts.baseCents ?? 0,
+  })
+  if (!rule.applicable || !rule.exerciceConcerned) return null
+  const passiveIncomeConditionMet = productsCents > 0 && rule.passiveIncomeConditionMet
+  const due = rule.assetsConditionMet && rule.holdingConditionMet && passiveIncomeConditionMet
+  return {
+    assetsCents,
+    assetsFrom,
+    sharePercent,
+    shareFrom,
+    decisionPowerInFact,
+    passiveCents,
+    productsCents,
+    assetsConditionMet: rule.assetsConditionMet,
+    holdingConditionMet: rule.holdingConditionMet,
+    passiveIncomeConditionMet,
+    due,
+    ratePercent: Math.round(rule.rate * 10_000) / 100,
+    baseCents: facts.baseCents ?? null,
+    taxCents: facts.baseCents === undefined ? null : due ? rule.taxCents : 0,
+  }
 }
