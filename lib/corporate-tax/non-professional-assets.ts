@@ -189,6 +189,7 @@ export interface NonProfessionalAssetsTaxResult {
  * Kledg reads in the books. Null when the exercice is not one the tax
  * concerns (closed before `firstClosing`) or @kledg/law holds no text.
  */
+// LAW-MISSING: nonProfessionalAssetsTax gives no form, box or due date of the tax (CGI art. 235 ter C, IV: declared on an annexe to the result return, paid with the relevé de solde 2572-SD; no 2572 line in isBalance2572). Provisional: the due day of the IS balance, the annexe filled by hand.
 export function nonProfessionalAssetsTaxOf(input: NonProfessionalAssetsInput & { facts: NonProfessionalAssetsFacts; largestNaturalPersonPercent: number | null }): NonProfessionalAssetsTaxResult | null {
   const { facts } = input
   const assetsFrom = facts.assetsMarketValueCents !== undefined ? 'typed' : 'books'

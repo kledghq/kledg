@@ -60,6 +60,7 @@ const LABELS: Partial<Record<Form2069RciLine, string>> = {
   OutreMerSecteurProductif: 'Crédit d’impôt pour investissement productif outre-mer (CGI, art. 244 quater W)',
 }
 
+// LAW-MISSING: no function of @kledg/law gives the boxes of the 2069-A-SD (crédit d'impôt recherche and innovation, CGI art. 244 quater B; form 2069-A-SD of millésime 2026): Kledg carries its total on the 2069-RCI-SD line Recherche, the special return is filled by hand.
 /** The 2069-RCI-SD of the exercice closed on `closing`; null when no credit is held or @kledg/law holds no millésime of the form. */
 export function form2069Rci(closing: string, inputs: Form2069RciInputs): Form2069RciView | null {
   const amounts: Array<{ line: Form2069RciLine; amountCents: number }> = [
