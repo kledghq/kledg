@@ -203,6 +203,7 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
     }
   }
   items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
+  // LAW-MISSING: the figures the copy prints, 98 % (advance payment), 20 % and 1,2 M€ (shortfall threshold) and the 5 % surcharge: exceptionalContributionPayment applies them and returns the amounts, not the rates (loi n° 2025-127, art. 48, VIII; CGI art. 1731)
   if (schedule) {
     items.push(`Versement anticipé dû\u00a0: ${euros(schedule.advancePaymentCents)}, 98\u00a0% ${schedule.estimateFrom === 'typed' ? `de l’estimation saisie (${euros(schedule.estimatedCents)})` : 'de la contribution calculée par Kledg, faute d’estimation saisie'}, avec le dernier acompte d’impôt sur les sociétés de l’exercice.`)
     if (schedule.releve2571) items.push(`Relevé d’acompte 2571-SD du dernier acompte de l’exercice${schedule.releve2571.millesime !== schedule.releve2571.requestedMillesime ? ` (millésime ${schedule.releve2571.millesime}, le plus proche connu de Kledg)` : ''}\u00a0: ligne B07 ${euros(schedule.releve2571.b07Cents)}, ligne B08 ${euros(schedule.releve2571.b08Cents)} (case 35 de la page 1), ligne B09 ${schedule.releve2571.b09Cents === null ? 'vide (chiffre d’affaires des entreprises de transport maritime soumises à la taxe au tonnage)' : euros(schedule.releve2571.b09Cents)}.`)
