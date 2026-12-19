@@ -785,6 +785,38 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect((await invoices.getInvoice(books.companyId, booked.id)).nonResidentWithholding).toBeNull()
       // A French customer cannot carry it
       await expect(tiersSvc.updateTiers(books.companyId, books.customerId, { nonResidentWithholding: 'withhold' })).rejects.toThrow(/fournisseur/)
+      await expect(tiersSvc.updateTiers(books.companyId, books.customerId, { nonCooperativeState: true })).rejects.toThrow(/fournisseur/)
+    })
+
+    it('books the withholding of one purchase the user says bears it, none on one set aside, and 75 % from a supplier in a non-cooperative State', async () => {
+      const address = { street: '1 Main Street', postalCode: '94105', city: 'San Francisco', country: 'US' }
+      const foreign = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Consulting LLC', address, nonResidentWithholding: 'treaty' })
+      const purchase = { direction: 'PURCHASE' as const, tiersId: foreign.id, typeCode: '380' as const, reverseCharge: 'FOREIGN_SERVICES' as const }
+      const invoice = await invoices.createInvoice(books.companyId, { ...purchase, number: 'CL-1', issueDate: '2026-06-10', lines: [line('Transport', '1', 1_000_000, 0, { accountCode: '6241' })] })
+      // The record says a treaty sets it aside: nothing shown, but the choice is offered on this purchase from abroad
+      const shown = await invoices.getInvoice(books.companyId, invoice.id)
+      expect(shown.nonResidentWithholding).toBeNull()
+      expect(shown.nonResidentWithholdingChoice).toEqual({ choice: null })
+      // This purchase bears it (no treaty for this payment): posting books it
+      const forced = await invoices.updateInvoiceLineAccounts(books.companyId, invoice.id, { lines: [], nonResidentWithholding: 'withhold' })
+      expect(forced.nonResidentWithholdingChoice).toEqual({ choice: 'withhold' })
+      expect(forced.nonResidentWithholding).toMatchObject({ booked: true, dueCents: 250_000 })
+      // The supplier is in a non-cooperative State: 75 %, final
+      await tiersSvc.updateTiers(books.companyId, foreign.id, { nonCooperativeState: true })
+      const etnc = await invoices.getInvoice(books.companyId, invoice.id)
+      expect(etnc.nonResidentWithholding).toMatchObject({ booked: true, dueCents: 750_000 })
+      expect(etnc.nonResidentWithholding!.note).toMatch(/libératoire/)
+      const lines = await entryLines((await posting.postInvoice(books.companyId, invoice.id)).entryId)
+      expect(lines.filter((l) => l.code === '4425').map((l) => l.credit)).toEqual(['7500'])
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['2500'])
+      // Another purchase set aside (a service used outside France): nothing shown, nothing booked
+      const outside = await invoices.createInvoice(books.companyId, { ...purchase, number: 'CL-2', issueDate: '2026-06-12', lines: [line('Transport hors de France', '1', 1_000_000, 0, { accountCode: '6241' })] })
+      await tiersSvc.updateTiers(books.companyId, foreign.id, { nonResidentWithholding: 'withhold' })
+      expect((await invoices.getInvoice(books.companyId, outside.id)).nonResidentWithholding).toMatchObject({ booked: true })
+      const aside = await invoices.updateInvoiceLineAccounts(books.companyId, outside.id, { lines: [], nonResidentWithholding: 'none' })
+      expect(aside.nonResidentWithholding).toBeNull()
+      const plain = await entryLines((await posting.postInvoice(books.companyId, outside.id)).entryId)
+      expect(plain.some((l) => l.code.startsWith('4425'))).toBe(false)
     })
 
     it('refuses a reverse charge on an invoice that bears VAT, on a sale, or at a rate that is not French (GAPS 45)', async () => {

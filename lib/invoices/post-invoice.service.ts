@@ -33,7 +33,8 @@
  *   entry with the invoice's, and is refused once it is validated;
  * - a purchase from a supplier with no establishment in France whose record
  *   says to withhold (Tiers.nonResidentWithholding: withhold, artist,
- *   sports) books the withholding at source of CGI art. 182 B or 182 A bis
+ *   sports), or whose invoice says so (Invoice.nonResidentWithholding),
+ *   books the withholding at source of CGI art. 182 B or 182 A bis
  *   (non-resident-withholding.ts, amounts from @kledg/law): credited to
  *   4425, the supplier's line reduced by as much, so the supplier is owed
  *   the net. When @kledg/law holds no rule on that day, posting is refused.
@@ -199,6 +200,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         vatCountry: true,
         reverseCharge: true,
         reverseChargeRateBp: true,
+        nonResidentWithholding: true,
         tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true, vatNumber: true, nonResidentWithholding: true, address: { select: { country: true } } } },
         sellerVatNumber: true,
         lines: { orderBy: { position: 'asc' }, select: { label: true, totalExclTax: true, vatRateBp: true, accountCode: true, nature: true, fixedAsset: true } },
@@ -255,7 +257,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
 
     // The withholding at source of a supplier with no establishment in France, when its record says to book it (CGI art. 182 B, 182 A bis)
     const withholding = await invoiceWithholding(tx, companyId, await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: WITHHOLDING_INVOICE_SELECT }))
-    const withholdingChosen = ['withhold', 'artist', 'sports'].includes(invoice.tiers.nonResidentWithholding ?? '')
+    const withholdingChosen = withholding?.status === 'due' ? withholding.booked : ['withhold', 'artist', 'sports'].includes(invoice.tiers.nonResidentWithholding ?? '') || invoice.nonResidentWithholding === 'withhold'
     if (withholding?.status === 'not-held' && withholdingChosen) throw new ValidationError(withholding.note)
     const bookedWithholding = withholding?.status === 'due' && withholding.booked && withholding.dueCents > 0 ? withholding : null
 

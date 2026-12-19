@@ -50,7 +50,7 @@ const manageTiersTool = draftTool({
   name: 'manage_tiers',
   title: 'Créer ou modifier un client ou un fournisseur',
   summary:
-    'Customers and suppliers (tiers, docs/factures-et-tiers.md): action create records one (kind CUSTOMER or SUPPLIER, name, identifiers, auxiliary account, default accounts and VAT rate, payment terms, paymentSector for a supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II: perishableFood, livestockAndFreshMeat, spirits, nonPerishableFarmProducts or transport, null for none, nonResidentWithholding for a supplier with no establishment in France: withhold (CGI art. 182 B, posting its invoices books the withholding on 4425), artist (182 A bis), sports (182 B, d), treaty (a tax treaty sets it aside), null when nothing is said (its invoices carry a warning), address); action update changes the fields given of tiersId (its auxiliary number stays once it has invoices); action attach_auxiliary creates the tiers of the auxiliary account numbers already used on 40 and 41 lines, without changing any line (idempotent). Delete one with delete_tiers (full control).',
+    'Customers and suppliers (tiers, docs/factures-et-tiers.md): action create records one (kind CUSTOMER or SUPPLIER, name, identifiers, auxiliary account, default accounts and VAT rate, payment terms, paymentSector for a supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II: perishableFood, livestockAndFreshMeat, spirits, nonPerishableFarmProducts or transport, null for none, nonResidentWithholding for a supplier with no establishment in France: withhold (CGI art. 182 B, posting its invoices books the withholding on 4425), artist (182 A bis), sports (182 B, d), treaty (a tax treaty sets it aside), null when nothing is said (its invoices carry a warning), nonCooperativeState for such a supplier in a non-cooperative State or territory of CGI art. 238-0 A (Kledg holds no list of them; the withholding is then 75 %, from @kledg/law), address); action update changes the fields given of tiersId (its auxiliary number stays once it has invoices); action attach_auxiliary creates the tiers of the auxiliary account numbers already used on 40 and 41 lines, without changing any line (idempotent). Delete one with delete_tiers (full control).',
   never: NEVER_POSTS,
   amounts: 'none',
   units: 'VAT rates in percent, payment terms in days.',
@@ -106,7 +106,7 @@ const updateDraftInvoiceTool = draftTool({
   name: 'update_draft_invoice',
   title: 'Modifier une facture en brouillon',
   summary:
-    'Edits an invoice that is still a draft (not posted): with invoice, the fields of a draft entered in Kledg (tiers, number, dates, lines; totals computed by Kledg); with lineAccounts, only the account and nature of lines (imported invoices keep their amounts). Refused (409) once the invoice is posted.',
+    'Edits an invoice that is still a draft (not posted): with invoice, the fields of a draft entered in Kledg (tiers, number, dates, lines; totals computed by Kledg); with lineAccounts, only the account and nature of lines (imported invoices keep their amounts); with nonResidentWithholding, on a purchase from a supplier established outside France, whether this purchase bears the withholding at source of CGI art. 182 B or 182 A bis (withhold: posting books it on 4425 whatever the supplier record says; none: out of its scope, such as a service used outside France, or set aside by a treaty; null: the supplier record decides). Refused (409) once the invoice is posted.',
   never: 'posts, validates or deletes the invoice or its entry.',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, VAT rates in percent.',
@@ -114,13 +114,15 @@ const updateDraftInvoiceTool = draftTool({
     invoiceId: id('La facture').describe('Invoice id, from list_invoices.'),
     invoice: assistantInput(UpdateInvoiceBodySchema).optional(),
     lineAccounts: assistantInput(UpdateLineAccountsBodySchema.shape.lines).optional().describe('Lines of the invoice (ids from get_invoice) with their new account or nature.'),
+    nonResidentWithholding: UpdateLineAccountsBodySchema.shape.nonResidentWithholding.describe('A purchase from a supplier established outside France: withhold, none, or null for the supplier record.'),
   },
   permission: { entries: ['update'] },
   destructive: true,
   idempotent: true,
   async execute(args) {
-    const invoice = args.lineAccounts
-      ? await updateInvoiceLineAccounts(args.companyId, args.invoiceId, routeBody(UpdateLineAccountsBodySchema, { lines: args.lineAccounts }))
+    const invoice =
+      args.lineAccounts || args.nonResidentWithholding !== undefined
+      ? await updateInvoiceLineAccounts(args.companyId, args.invoiceId, routeBody(UpdateLineAccountsBodySchema, { lines: args.lineAccounts ?? [], nonResidentWithholding: args.nonResidentWithholding }))
       : await updateInvoice(args.companyId, args.invoiceId, routeBody(UpdateInvoiceBodySchema, args.invoice ?? {}))
     return { changes: forAssistant(invoice), reviewUrl: kledgPageUrl(args.companyId, 'invoices'), message: 'Facture modifiée, toujours en brouillon.' }
   },

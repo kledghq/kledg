@@ -23,7 +23,14 @@
  *   withholding aside for services and software; the user says so on the
  *   supplier's record ("convention fiscale: pas de retenue"), and nothing
  *   is shown. Until the record says "withhold", Kledg only warns; once it
- *   does, posting the invoice books the withholding (post-invoice.service.ts).
+ *   does, posting the invoice books the withholding (post-invoice.service.ts);
+ * - which purchases bear it: the user may say so on one invoice
+ *   (Invoice.nonResidentWithholding): 'withhold' books it whatever the
+ *   record says, 'none' sets it aside (a service used outside France,
+ *   goods, a treaty for this payment);
+ * - a non-cooperative State or territory (CGI art. 238-0 A): Kledg holds no
+ *   list of them; the supplier's record says so (Tiers.nonCooperativeState)
+ *   and @kledg/law then gives the 75 % (final, not refundable).
  *
  * The account: 442 "Contributions, impôts et taxes recouvrés pour le compte
  * de l'État" (PCG art. 1121-1) holds what the company collects for the
@@ -70,6 +77,11 @@ export interface WithholdingLine {
   fixedAsset?: boolean
 }
 
+/** What the user says of one purchase (Invoice.nonResidentWithholding): book the withholding, or none on it. */
+export const INVOICE_WITHHOLDING_CHOICES = ['withhold', 'none'] as const
+export type InvoiceWithholdingChoice = (typeof INVOICE_WITHHOLDING_CHOICES)[number]
+export const isInvoiceWithholdingChoice = (value: unknown): value is InvoiceWithholdingChoice => typeof value === 'string' && (INVOICE_WITHHOLDING_CHOICES as readonly string[]).includes(value)
+
 /** The kind of a line under CGI art. 182 B, I: royalties on 651 and 205, nothing on goods, a service otherwise. */
 export function feeKindOfLine(line: Pick<WithholdingLine, 'accountCode' | 'nature'>): NonResidentFeeKind {
   const code = line.accountCode ?? ''
@@ -94,7 +106,9 @@ export type PurchaseWithholding =
       status: 'due'
       country: string
       choice: NonResidentWithholdingChoice | null
-      /** The supplier's record says to withhold: posting books it. */
+      /** What the user said of this purchase, null when nothing. */
+      invoiceChoice: InvoiceWithholdingChoice | null
+      /** The supplier's record or the invoice says to withhold: posting books it. */
       booked: boolean
       parts: WithholdingPart[]
       grossCents: number
@@ -116,7 +130,15 @@ export interface PurchaseWithholdingInput {
   day: string
   direction: 'PURCHASE' | 'SALE'
   typeCode: string
-  supplier: { country?: string | null; vatNumber?: string | null; choice: NonResidentWithholdingChoice | null }
+  supplier: {
+    country?: string | null
+    vatNumber?: string | null
+    choice: NonResidentWithholdingChoice | null
+    /** Domiciled or established in a non-cooperative State or territory (CGI art. 238-0 A): the 75 %. Default false. */
+    nonCooperativeState?: boolean
+  }
+  /** What the user said of this purchase (Invoice.nonResidentWithholding); null or absent: the supplier's record decides. */
+  invoiceChoice?: InvoiceWithholdingChoice | null
   lines: readonly WithholdingLine[]
   /** Withholding already due on the other invoices of the same supplier in the same month, cents (threshold of 1671 A). */
   otherMonthWithholdingCents?: number
@@ -127,15 +149,19 @@ const ARTICLE = { artist: 'CGI, art. 182 A bis', fee: 'CGI, art. 182 B' }
 
 /**
  * The withholding on a purchase invoice, null when none can be due: a sale,
- * a credit note, a supplier in France or of unknown country, a supplier
- * whose record says a treaty sets it aside, or lines out of its scope.
+ * a credit note, a supplier in France or of unknown country, a purchase
+ * the user set aside, a supplier whose record says a treaty sets it aside
+ * (unless the invoice says to withhold), or lines out of its scope.
  */
 export function purchaseWithholdingOf(input: PurchaseWithholdingInput): PurchaseWithholding | null {
   if (input.direction !== 'PURCHASE' || input.typeCode === '381') return null
   const country = supplierCountryOf(input.supplier)
   if (!establishedAbroad(country)) return null
   const choice = input.supplier.choice
-  if (choice === 'treaty') return null
+  const invoiceChoice = input.invoiceChoice ?? null
+  if (invoiceChoice === 'none') return null
+  if (choice === 'treaty' && invoiceChoice !== 'withhold') return null
+  const nonCooperativeState = input.supplier.nonCooperativeState ?? false
   const euEeaCompany = (EU_MEMBER_STATES.has(country) || EEA_OUTSIDE_EU.has(country)) && choice !== 'artist'
 
   // Gross amount by kind: the supplier's record decides for an artist or a sportsman, the line otherwise
@@ -150,8 +176,8 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
     if (grossCents <= 0) continue
     const law =
       kind === 'artist'
-        ? nonResidentArtistWithholding({ asOf: input.day, grossCents })
-        : nonResidentFeeWithholding({ asOf: input.day, kind, grossCents, euEeaCompany })
+        ? nonResidentArtistWithholding({ asOf: input.day, grossCents, nonCooperativeState })
+        : nonResidentFeeWithholding({ asOf: input.day, kind, grossCents, euEeaCompany, territory: nonCooperativeState ? 'nonCooperative' : 'cooperative' })
     if (!law.applicable) {
       const article = kind === 'artist' ? ARTICLE.artist : ARTICLE.fee
       return {
@@ -174,10 +200,11 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
   if (payment.applicable) for (const s of payment.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
   const account = pcgAccount('442', input.day)
   if (account.applicable) for (const s of account.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
-  const booked = choice === 'withhold' || choice === 'artist' || choice === 'sports'
+  const booked = invoiceChoice === 'withhold' || choice === 'withhold' || choice === 'artist' || choice === 'sports'
   const base = {
     country,
     choice,
+    invoiceChoice,
     booked,
     parts,
     grossCents,
@@ -212,17 +239,20 @@ function withholdingNote(w: Omit<Extract<PurchaseWithholding, { status: 'due' }>
     .join(' et ')
   const due = w.dueDate ? `, à verser avec la déclaration 2494-SD au plus tard le ${formatIsoDateFr(w.dueDate)}${w.byTransfer ? ' par virement au Trésor' : ''}` : ''
   const threshold = w.withheld ? '' : ` La retenue du mois pour ce fournisseur ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING} : elle n’est ni opérée ni versée (CGI, art. 1671 A).`
-  const company = euEeaCompany ? ' L’abattement de 10 % suppose une société établie dans l’Union ou l’Espace économique européen.' : ''
+  const company = euEeaCompany && w.parts.some((p) => p.basisCents < p.grossCents) ? ' L’abattement de 10 % suppose une société établie dans l’Union ou l’Espace économique européen.' : ''
   const intro = `Fournisseur établi hors de France (${w.country}), sans établissement en France : `
+  const etnc = w.parts.some((p) => p.final)
+    ? ' Taux de 75 % : la fiche du fournisseur le dit établi dans un État ou territoire non coopératif (CGI, art. 238-0 A), sauf si la société prouve que ces sommes paient des opérations réelles qui ne visent pas à les y localiser.'
+    : ''
   if (w.booked) {
     const booked = w.withheld
       ? ` À la comptabilisation, Kledg crédite ${formatCentsFr(w.withholdingCents)} au compte ${w.account.root} et débite d’autant le compte du fournisseur, qui reçoit ${formatCentsFr(w.grossCents - w.withholdingCents)} au lieu de ${formatCentsFr(w.grossCents)}.`
       : ''
-    return `${intro}retenue à la source de ${detail} (${article})${due}.${threshold}${booked}${company}`
+    return `${intro}retenue à la source de ${detail} (${article})${due}.${threshold}${booked}${etnc}${company}`
   }
   return (
-    `${intro}sauf convention fiscale, la société retient à la source ${detail} (${article})${due}.${threshold}${company}` +
+    `${intro}sauf convention fiscale, la société retient à la source ${detail} (${article})${due}.${threshold}${etnc}${company}` +
     ' Les conventions fiscales suppriment souvent cette retenue sur les prestations et les logiciels : vérifiez celle du pays du fournisseur, puis indiquez sur sa fiche « Convention fiscale : pas de retenue », ou une retenue pour que Kledg la comptabilise au compte ' +
-    `${w.account.root} (le fournisseur ne reçoit alors que le net).`
+    `${w.account.root} (le fournisseur ne reçoit alors que le net). Pour cet achat seul, choisissez-le sur la facture.`
   )
 }

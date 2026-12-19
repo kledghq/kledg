@@ -124,6 +124,7 @@ describe('list_tiers', () => {
           paymentSector: null,
           vatOnDebits: false,
           nonResidentWithholding: null,
+          nonCooperativeState: false,
           qontoId: null,
           stripeId: null,
           notes: null,
@@ -154,6 +155,7 @@ describe('list_tiers', () => {
       paymentTerms: { days: 45, endOfMonth: true },
       vatOnDebits: false,
       nonResidentWithholding: null,
+      nonCooperativeState: false,
       invoiceCount: 3,
       updatedAt: '2026-05-04T08:30:00.000Z',
     })

@@ -82,6 +82,8 @@ const fields = {
   vatOnDebits: z.boolean().optional(),
   /** Supplier with no establishment in France: what applies to the withholding at source (CGI art. 182 B, 182 A bis; lib/invoices/non-resident-withholding.ts); null: nothing said. */
   nonResidentWithholding: z.enum(NON_RESIDENT_WITHHOLDING_CHOICES, { error: 'Retenue à la source inconnue' }).nullable().optional(),
+  /** Supplier with no establishment in France domiciled in a non-cooperative State or territory (CGI art. 238-0 A): the withholding at 75 %. */
+  nonCooperativeState: z.boolean().optional(),
   address: addressSchema.optional(),
   notes: optionalText(2000),
 }
@@ -119,6 +121,7 @@ export const TIERS_SELECT = {
   paymentSector: true,
   vatOnDebits: true,
   nonResidentWithholding: true,
+  nonCooperativeState: true,
   qontoId: true,
   stripeId: true,
   notes: true,
@@ -257,7 +260,7 @@ function checkFields(kind: TiersKind, input: Partial<CreateTiersInput>, current?
   if (input.paymentSector && kind !== 'SUPPLIER') {
     errors.push('Le secteur à délai de paiement réduit se renseigne sur un fournisseur\u00a0: pour vos ventes, il se règle dans les délais de paiement de la société.')
   }
-  if (input.nonResidentWithholding && kind !== 'SUPPLIER') {
+  if ((input.nonResidentWithholding || input.nonCooperativeState) && kind !== 'SUPPLIER') {
     errors.push('La retenue à la source sur les sommes versées à un non-résident se renseigne sur un fournisseur.')
   }
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
@@ -308,6 +311,7 @@ export async function createTiers(
         paymentSector: input.paymentSector ?? null,
         vatOnDebits: input.kind === 'SUPPLIER' ? (input.vatOnDebits ?? false) : false,
         nonResidentWithholding: input.nonResidentWithholding ?? null,
+        nonCooperativeState: input.kind === 'SUPPLIER' ? (input.nonCooperativeState ?? false) : false,
         qontoId: input.qontoId ?? null,
         stripeId: input.stripeId ?? null,
         notes: input.notes ?? null,
@@ -358,6 +362,7 @@ export async function updateTiers(companyId: string, id: string, input: UpdateTi
         ...(input.paymentSector !== undefined ? { paymentSector: input.paymentSector } : {}),
         ...(input.vatOnDebits !== undefined && current.kind === 'SUPPLIER' ? { vatOnDebits: input.vatOnDebits } : {}),
         ...(input.nonResidentWithholding !== undefined ? { nonResidentWithholding: input.nonResidentWithholding } : {}),
+        ...(input.nonCooperativeState !== undefined && current.kind === 'SUPPLIER' ? { nonCooperativeState: input.nonCooperativeState } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(addressId !== undefined ? { addressId } : {}),
       },

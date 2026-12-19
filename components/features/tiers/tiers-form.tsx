@@ -66,6 +66,7 @@ const schema = z
     paymentSector: z.string(),
     vatOnDebits: z.boolean(),
     nonResidentWithholding: z.string(),
+    nonCooperativeState: z.boolean(),
     street: z.string(),
     postalCode: z.string(),
     city: z.string(),
@@ -117,6 +118,7 @@ const EMPTY_TIERS: TiersFormValues = {
   paymentSector: NO_SECTOR,
   vatOnDebits: false,
   nonResidentWithholding: NO_WITHHOLDING,
+  nonCooperativeState: false,
   street: '',
   postalCode: '',
   city: '',
@@ -201,6 +203,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
             vatOnDebits: values.vatOnDebits,
             paymentSector: paymentSectorOf(values.paymentSector),
             nonResidentWithholding: isNonResidentWithholdingChoice(values.nonResidentWithholding) ? values.nonResidentWithholding : null,
+            nonCooperativeState: abroad && values.nonCooperativeState,
           }
         : {}),
       address: values.street.trim()
@@ -438,6 +441,23 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                   )}
                 />
               </Field>
+            ) : null}
+            {abroad ? (
+              <div className="sm:col-span-2">
+                <Controller
+                  control={control}
+                  name="nonCooperativeState"
+                  render={({ field }) => (
+                    <label className="flex items-start gap-2 text-sm">
+                      <Checkbox className="mt-0.5" checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} aria-label="Établi dans un État ou territoire non coopératif" />
+                      <span>
+                        Établi dans un État ou territoire non coopératif (CGI, art. 238-0 A, hors ceux du 2° de son 2 bis)
+                        <span className="block text-muted-foreground">La retenue à la source passe à 75{'\u00a0'}%, libératoire, sauf si la société prouve que ses paiements ne visent pas à localiser ces sommes dans cet État. Kledg ne tient pas la liste de ces États{'\u00a0'}: vérifiez la liste en vigueur.</span>
+                      </span>
+                    </label>
+                  )}
+                />
+              </div>
             ) : null}
           </CardContent>
         </Card>

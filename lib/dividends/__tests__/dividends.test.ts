@@ -25,7 +25,7 @@ import { form2777DueDateOf, form2777Months, form2777Of, ifuDueDateOf, ifuOf, non
 import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 
-const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null }
+const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false }
 const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 1_000_000 }
 const holding: DividendBeneficiary = { id: 'h', shareholderId: 'sh-h', name: 'Holding SAS', kind: 'legal', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 500_000 }
 /** Alice asked the exemption on 2025-11-20 with a revenu fiscal de référence 2024 of 30 000 €. */
@@ -88,6 +88,18 @@ describe('withholding on a payment', () => {
     const company = withholdingOn({ paidOn: '2026-06-15', grossCents: 3_000_000_001, beneficiary: { ...holding, resident: false } })
     expect(company).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 2_500, incomeTaxCents: 750_000_000, netCents: 2_250_000_001 })
     expect(company.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 119 bis', 'CGI, art. 187']))
+  })
+
+  it('withholds 75 % on a payment the user says is made in a non-cooperative State (CGI art. 187, 2), from @kledg/law, and puts it on HF or HA', () => {
+    // A legal person, above 2^31 cents: 75 % of 3 000 000 001 cents, rounded to the cent
+    const etnc = withholdingOn({ paidOn: '2026-06-15', grossCents: 3_000_000_001, beneficiary: { ...holding, resident: false, nonCooperativeState: true } })
+    expect(etnc).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 7_500, incomeTaxCents: 2_250_000_001, netCents: 750_000_000 })
+    // A treaty rate typed by the user still prevails
+    expect(withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, nonCooperativeState: true, rateOverrideBp: 1_000 } })).toMatchObject({ incomeTaxRateBp: 1_000, incomeTaxCents: 100_000 })
+    const natural = withholdingOn({ paidOn: '2026-08-05', grossCents: 100_000, beneficiary: { ...alice, resident: false, nonCooperativeState: true } })
+    expect(natural).toMatchObject({ incomeTaxRateBp: 7_500, incomeTaxCents: 75_000 })
+    const august = form2777Of('2026-08', [{ id: 'p', distributionId: 'd', beneficiaryId: 'n', paidOn: '2026-08-05', regime: natural.regime, incomeTaxRateBp: natural.incomeTaxRateBp, grossCents: 100_000, incomeTaxCents: natural.incomeTaxCents, csgCents: 0, crdsCents: 0, solidarityCents: 0, netCents: natural.netCents }], new Map([['d:n', { kind: 'natural' as const }]]))
+    expect(august?.lines.find((l) => l.code === 'HF')).toBeDefined()
   })
 
   it('refuses a payment to a non-resident legal person on a day @kledg/law holds no rate of art. 219 for', () => {
@@ -243,7 +255,7 @@ describe('distribution body', () => {
     expect(DistributionBodySchema.safeParse(body).success).toBe(false)
     expect(parseBeneficiaries([alice, { id: 'bad id!' }])).toEqual([alice])
     // A beneficiary stored before the exemption figures reads back without them
-    const legacy = Object.fromEntries(Object.entries(alice).filter(([key]) => !['referenceIncomeCents', 'jointTaxation', 'exemptionRequestedOn'].includes(key)))
+    const legacy = Object.fromEntries(Object.entries(alice).filter(([key]) => !['referenceIncomeCents', 'jointTaxation', 'exemptionRequestedOn', 'nonCooperativeState'].includes(key)))
     expect(parseBeneficiaries([legacy])).toEqual([alice])
   })
 

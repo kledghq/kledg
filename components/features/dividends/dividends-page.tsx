@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { ArrowUpRight, Download, FilePlus2, Info, Plus, Trash2 } from 'lucide-react'
-import { dividendWithholding, withholdingExemptionDeadline } from '@kledg/law'
+import { dividendWithholding, nonResidentWithholdingRate, withholdingExemptionDeadline } from '@kledg/law'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -61,10 +61,23 @@ const blankRow = (over: Partial<Draft> = {}): Draft => ({
   referenceIncomeCents: null,
   jointTaxation: false,
   exemptionRequestedOn: null,
+  nonCooperativeState: false,
   rateOverrideBp: null,
   grossCents: null,
   ...over,
 })
+
+/**
+ * The rate of the retenue à la source of CGI art. 187 on a dividend paid on
+ * `paidOn` to the non-resident of `row` (nonResidentWithholdingRate of
+ * @kledg/law: 12,8 % for a natural person, the normal rate of art. 219 for
+ * a legal person, 75 % in a non-cooperative State), for the hint of the
+ * treaty rate; null when the law holds no rule that day.
+ */
+function statutoryRateText(row: Draft, paidOn: string): string | null {
+  const law = nonResidentWithholdingRate({ asOf: paidOn, beneficiary: row.kind === 'natural' ? 'natural_person' : 'legal_person', income: 'other', nonCooperativeState: row.nonCooperativeState ?? false })
+  return law.applicable ? `${formatBp(Math.round(law.ratePercent * 100))} au ${formatLawDay(paidOn)}` : null
+}
 
 /**
  * What @kledg/law says of the exemption asked by an associé for a payment
@@ -158,7 +171,7 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id={`div-resident-${r.id}`} checked={r.resident} onCheckedChange={(c) => update(i, { resident: c === true, withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, rateOverrideBp: null })} />
+              <Checkbox id={`div-resident-${r.id}`} checked={r.resident} onCheckedChange={(c) => update(i, { resident: c === true, withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false, rateOverrideBp: null })} />
               <Label htmlFor={`div-resident-${r.id}`} className="font-normal">
                 Domicilié en France
               </Label>
@@ -174,19 +187,32 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
           </div>
           {r.kind === 'natural' && r.resident && r.withholdingExempt ? <ExemptionFields row={r} paidOn={decidedOn || view.today} update={(patch) => update(i, patch)} /> : null}
           {!r.resident && !r.withholdingExempt ? (
-            <Field label="Taux de la convention fiscale" htmlFor={`div-rate-${r.id}`} optional hint="En pourcentage. Vide : le taux de l’article 187 du CGI.">
-              <Input
-                id={`div-rate-${r.id}`}
-                inputMode="decimal"
-                className="sm:w-40"
-                value={r.rateOverrideBp === null ? '' : String(r.rateOverrideBp / 100).replace('.', ',')}
-                onChange={(e) => {
-                  const typed = e.target.value.trim().replace(',', '.')
-                  const n = Number(typed)
-                  update(i, { rateOverrideBp: typed === '' || !Number.isFinite(n) ? null : Math.round(n * 100) })
-                }}
-              />
-            </Field>
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Checkbox id={`div-etnc-${r.id}`} checked={r.nonCooperativeState ?? false} onCheckedChange={(c) => update(i, { nonCooperativeState: c === true })} />
+                <Label htmlFor={`div-etnc-${r.id}`} className="font-normal">
+                  Payé dans un État ou territoire non coopératif (CGI, art. 238-0 A)
+                </Label>
+              </div>
+              <Field
+                label="Taux de la convention fiscale"
+                htmlFor={`div-rate-${r.id}`}
+                optional
+                hint={`En pourcentage, sauf convention. Vide : le taux de l’article 187 du CGI${statutoryRateText(r, decidedOn || view.today) ? ` (${statutoryRateText(r, decidedOn || view.today)})` : ''}.`}
+              >
+                <Input
+                  id={`div-rate-${r.id}`}
+                  inputMode="decimal"
+                  className="sm:w-40"
+                  value={r.rateOverrideBp === null ? '' : String(r.rateOverrideBp / 100).replace('.', ',')}
+                  onChange={(e) => {
+                    const typed = e.target.value.trim().replace(',', '.')
+                    const n = Number(typed)
+                    update(i, { rateOverrideBp: typed === '' || !Number.isFinite(n) ? null : Math.round(n * 100) })
+                  }}
+                />
+              </Field>
+            </div>
           ) : null}
         </fieldset>
       ))}
@@ -352,7 +378,7 @@ function DistributionCard({ companyId, view, d, canWrite, reload }: { companyId:
           {d.beneficiaries.map((b) => (
             <li key={b.id} className="flex flex-wrap justify-between gap-2 py-2">
               <span>
-                {b.name} <span className="text-muted-foreground">({b.kind === 'natural' ? 'personne physique' : 'personne morale'}{b.resident ? '' : ', non-résident'}{b.withholdingExempt ? ', dispensé' : ''})</span>
+                {b.name} <span className="text-muted-foreground">({b.kind === 'natural' ? 'personne physique' : 'personne morale'}{b.resident ? '' : ', non-résident'}{!b.resident && b.nonCooperativeState ? ', État non coopératif' : ''}{b.withholdingExempt ? ', dispensé' : ''})</span>
               </span>
               <span className="num">
                 <Amount value={euros(b.grossCents)} /> dont reste <Amount value={euros(b.remainingCents)} />
