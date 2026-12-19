@@ -47,6 +47,7 @@
  */
 
 import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
+import { checkHealthCoverWaiver, type HealthCoverAct, type HealthCoverWaiverFacts } from './health-cover'
 import {
   apprenticeshipTax,
   cappedBase,
@@ -73,6 +74,8 @@ import {
   generalReductionRegularisation,
   generalReductionSplit,
   healthContribution,
+  healthCoverEmployerShare,
+  healthCoverPortability,
   legalWorkingTime,
   managerTreatedAsEmployee,
   minimumWage,
@@ -85,29 +88,49 @@ import {
   overtimeEmployerDeduction,
   overtimePremium,
   overtimeTaxExemption,
+  participationRequired,
   periodCeiling,
+  severancePayBase,
+  sickPay,
+  sickPayEntitlement,
   socialNetAmount,
   socialSecurityCeiling,
   solidarityAutonomyContribution,
+  terminationContribution,
   trainingContribution,
+  transportPassRefund,
+  transportRefundSchedule,
   unemploymentInsurance,
   workAccidentPricingMode,
 } from '@kledg/law'
-import type { Applicable, ComplementaryPensionRateShare, ComplementaryPensionShare, Dated, LawSource, ManagerOffice, ManagerStatus } from '@kledg/law'
+import type { Applicable, ComplementaryPensionRateShare, ComplementaryPensionShare, Dated, LawSource, ManagerOffice, ManagerStatus, SickLeaveOrigin } from '@kledg/law'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
-import { lastDayOfMonth } from '@/lib/utils/date'
-import { formatLawDay } from '@/lib/utils/law-format'
+import { addIsoDays, isoDaysBetween, lastDayOfMonth } from '@/lib/utils/date'
+import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 
 /** First month Kledg computes: the reductions of the maladie and allocations familiales rates of CSS art. L241-2-1 and L241-6-1 are repealed from that day. */
 export const FIRST_PAYROLL_MONTH = '2026-01'
 
 /** Who collects a line: it decides the payable account of the payroll entry. */
-export type Collector = 'urssaf' | 'retraite' | 'prevoyance' | 'etat'
+export type Collector = 'urssaf' | 'retraite' | 'prevoyance' | 'sante' | 'etat'
 
 /** An item of the gross pay. */
 export interface PayItem {
-  key: 'salaire-base' | 'remuneration-mandat' | 'absence' | 'heures-supplementaires' | 'heures-complementaires' | 'prime' | 'indemnite-fin-cdd' | 'avantage-nature' | BenefitKey | 'autres-elements'
+  key:
+    | 'salaire-base'
+    | 'remuneration-mandat'
+    | 'absence'
+    | 'heures-supplementaires'
+    | 'heures-complementaires'
+    | 'prime'
+    | 'indemnite-fin-cdd'
+    | 'maintien-salaire'
+    | 'indemnite-rupture'
+    | 'avantage-nature'
+    | BenefitKey
+    | 'autres-elements'
+    | ExemptItemKey
   label: string
   quantity: number | null
   unit: 'heures' | 'jours' | null
@@ -117,6 +140,15 @@ export interface PayItem {
   amountCents: number
   version: string
   sources: LawSource[]
+}
+
+/** Sums paid with the pay outside the contribution base: they are not in the gross, and are added to the net pay. */
+export type ExemptItemKey = 'remboursement-transport' | 'indemnite-rupture-exoneree' | 'interessement' | 'participation'
+
+/** A sum paid outside the gross, with the account the payroll entry debits (PCG art. 932-1). */
+export interface ExemptItem extends Omit<PayItem, 'key'> {
+  key: ExemptItemKey
+  account: string
 }
 
 export interface PayslipLine {
@@ -175,6 +207,24 @@ export interface PayslipEmployer {
   mobilityPopulation: number | null
   /** Revaluation rates of the benefits in kind, one per year from 2026 (arrêté du 25 février 2025, art. 8). */
   benefitRevaluationRatesBp?: number[]
+  /** Collective health cover of the employees (CSS art. L911-7): monthly contribution per employee and its employer part. */
+  healthCover?: { monthlyCents: number; employerCents: number; act: HealthCoverAct | null } | null
+}
+
+/** How a contract ended, for the indemnity paid with the last pay (CSS art. L137-12, L242-1, II, 7°). */
+export type TerminationEnd = 'agreed_termination' | 'forced_retirement' | 'dismissal'
+
+/** A work stoppage of the contract (WorkStoppage), with what the sick pay needs. */
+export interface StoppageFacts {
+  id: string
+  /** Motif de l'arrêt (S21.G00.60.001): 01 maladie, 04 accident de trajet, 05 maladie professionnelle, 06 accident du travail. */
+  reason: string
+  lastWorkedDay: string
+  expectedEndDate: string
+  returnDate: string | null
+  certifiedWithin48Hours: boolean
+  /** Daily allowances recorded on the pay elements of the months of the stoppage before this one. */
+  allowancesBeforeCents: number
 }
 
 export interface PayElements {
@@ -190,9 +240,36 @@ export interface PayElements {
   advanceCents: number
   leaveDaysTaken: number
   endIndemnityOwed: boolean
+  /** Cost of the public transport or bike-hire passes the employee bought for the month (C. trav. art. R3261-1). */
+  transportPassCostCents?: number
+  /** Indemnity paid at the end of the contract, its part not taxable as the employer establishes it (CGI art. 80 duodecies), and how the contract ended. */
+  terminationIndemnityCents?: number
+  terminationNonTaxableCents?: number
+  terminationKind?: TerminationEnd | null
+  /** Intéressement and participation paid in the month. */
+  incentiveBonusCents?: number
+  profitSharingCents?: number
+  /** Daily allowances and employer-funded prévoyance for the days of a work stoppage in the month (C. trav. art. D1226-5). */
+  sickAllowancesCents?: number
 }
 
-export const NO_ELEMENTS: PayElements = { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true }
+export const NO_ELEMENTS: PayElements = {
+  absenceHours: 0,
+  absenceDays: 0,
+  weeklyOvertimeHours: [],
+  bonusCents: 0,
+  benefitInKindCents: 0,
+  advanceCents: 0,
+  leaveDaysTaken: 0,
+  endIndemnityOwed: true,
+  transportPassCostCents: 0,
+  terminationIndemnityCents: 0,
+  terminationNonTaxableCents: 0,
+  terminationKind: null,
+  incentiveBonusCents: 0,
+  profitSharingCents: 0,
+  sickAllowancesCents: 0,
+}
 
 /** Amounts of the employee with the employer since 1 January, the payslip included. */
 export interface YearToDate {
@@ -225,6 +302,10 @@ export interface PayslipInput {
    * withholding of CGI art. 182 A, not the prélèvement à la source (CGI art. 204 A, II, 1°). Default false.
    */
   taxDomicileAbroad?: boolean
+  /** The employee declined the collective health cover (Employee.healthCoverWaiver); null: covered. */
+  healthCoverWaiver?: HealthCoverWaiverFacts | null
+  /** The work stoppages of the contract, the earlier ones included (the days of sick pay already used). */
+  stoppages?: StoppageFacts[]
 }
 
 /** The tax taken from the pay: the prélèvement à la source (CGI art. 204 A) or the withholding of a non-resident (art. 182 A). */
@@ -265,6 +346,8 @@ export interface Payslip {
   netPayCents: number
   employerCostCents: number
   leaveDaysTaken: number
+  /** Sums paid outside the gross (transport passes, exempt part of an end-of-contract indemnity, intéressement, participation), in the net pay. */
+  exemptItems: ExemptItem[]
   lines: PayslipLine[]
   yearToDate: YearToDate
   /** What the employer should check on this payslip, in French. */
@@ -310,6 +393,128 @@ function nonResidentWithholdingOf(taxableCents: number, paymentDay: string): { w
   return { withholdingCents, dueDate: r.withheld ? r.dueDate : null, note }
 }
 
+/** Origin of a stoppage the employer's sick pay covers, by its DSN motif; null for the other motifs (maternity, paternity...). */
+const SICK_ORIGIN: Record<string, SickLeaveOrigin> = { '01': 'other', '04': 'commuting_accident', '05': 'work_accident_or_disease', '06': 'work_accident_or_disease' }
+
+/** First day off and last day of a stoppage: the day after the last worked day, and the day before the return or its expected end. */
+function stoppageDays(s: StoppageFacts): { first: string; last: string } {
+  return { first: addIsoDays(s.lastWorkedDay, 1), last: s.returnDate ? addIsoDays(s.returnDate, -1) : s.expectedEndDate }
+}
+
+/** Whole years of service from the hire date to `day`. */
+function yearsBetween(from: string, day: string): number {
+  const [y1, m1, d1] = from.split('-').map(Number)
+  const [y2, m2, d2] = day.split('-').map(Number)
+  return Math.max(y2 - y1 - (m2 < m1 || (m2 === m1 && d2 < d1) ? 1 : 0), 0)
+}
+
+/**
+ * The employer's sick pay of the month (C. trav. art. L1226-1, D1226-1 to D1226-5): for each stoppage of a covered
+ * motif that runs in the month, the entitlement on its first day (sickPayEntitlement), then the top-up of sickPay on
+ * the days of the stoppage up to the end of the month, less the top-up up to the end of the month before. The days at
+ * 90 % and two thirds already used are those of the stoppages begun in the twelve months before. Kledg's methods: the
+ * daily pay is the monthly gross of the contract times twelve over 365; the daily allowances of the month are counted
+ * against the last stoppage of the month.
+ */
+function sickPayOfMonth(input: PayslipInput, elements: PayElements, monthStart: string, monthEnd: string): { topUpCents: number; rule: Applicable | null; notes: string[] } {
+  const notes: string[] = []
+  const stoppages = (input.stoppages ?? []).filter((s) => SICK_ORIGIN[s.reason]).map((s) => ({ ...s, ...stoppageDays(s) }))
+  const inMonth = stoppages.filter((s) => s.first <= monthEnd && s.last >= monthStart).sort((a, b) => (a.first < b.first ? -1 : 1))
+  let topUpCents = 0
+  let rule: Applicable | null = null
+  const dailyPayCents = Math.round((input.contract.monthlyGrossCents * 12) / 365)
+  inMonth.forEach((s, i) => {
+    const entitlement = need(
+      sickPayEntitlement({ asOf: s.first, hireDate: input.contract.startDate, certifiedWithin48Hours: s.certifiedWithin48Hours, coveredBySocialSecurity: true, treatedInFranceOrEea: true }),
+      'du maintien de salaire en cas d’arrêt de travail (C. trav., art. L1226-1)',
+    )
+    if (!entitlement.entitled) {
+      notes.push(`Arrêt de travail du ${formatLawDay(s.first)}\u00a0: pas de maintien de salaire légal (${entitlement.enoughService ? 'certificat médical non transmis dans les 48 heures' : 'moins d’un an d’ancienneté'}, C. trav., art. L1226-1)\u00a0; votre convention collective peut en prévoir un.`)
+      return
+    }
+    const origin = SICK_ORIGIN[s.reason]
+    const yearsOfService = yearsBetween(input.contract.startDate, s.first)
+    // Days paid at 90 % and two thirds in the twelve months before the stoppage (D1226-4).
+    const yearBefore = addIsoDays(s.first, -365)
+    let daysAt90Used = 0
+    let daysAtTwoThirdsUsed = 0
+    for (const e of stoppages.filter((o) => o.id !== s.id && o.first >= yearBefore && o.last < s.first)) {
+      const used = need(sickPay({ asOf: e.first, origin: SICK_ORIGIN[e.reason], daysOff: isoDaysBetween(e.first, e.last) + 1, yearsOfService: yearsBetween(input.contract.startDate, e.first), dailyPayCents }), 'du maintien de salaire (C. trav., art. D1226-1)')
+      daysAt90Used += used.daysAt90
+      daysAtTwoThirdsUsed += used.daysAtTwoThirds
+    }
+    const allowancesMonthCents = i === inMonth.length - 1 ? (elements.sickAllowancesCents ?? 0) : 0
+    const until = (day: string, allowancesCents: number) =>
+      need(
+        sickPay({ asOf: s.first, origin, daysOff: isoDaysBetween(s.first, day) + 1, yearsOfService, daysAt90Used, daysAtTwoThirdsUsed, dailyPayCents, dailyAllowancesCents: allowancesCents }),
+        'du maintien de salaire (C. trav., art. D1226-1 à D1226-5)',
+      )
+    const toEnd = until(s.last < monthEnd ? s.last : monthEnd, s.allowancesBeforeCents + allowancesMonthCents)
+    const before = s.first < monthStart ? until(addIsoDays(monthStart, -1), s.allowancesBeforeCents) : null
+    const monthCents = toEnd.topUpCents - (before?.topUpCents ?? 0)
+    rule = toEnd
+    topUpCents += Math.max(monthCents, 0)
+    const waiting = toEnd.waitingDays ? `${toEnd.waitingDays} jours de carence, puis ` : ''
+    notes.push(
+      `Arrêt de travail du ${formatLawDay(s.first)}\u00a0: maintien de salaire (C. trav., art. D1226-1)\u00a0; ${waiting}${toEnd.daysAt90} jours à 90\u00a0% et ${toEnd.daysAtTwoThirds} jours aux deux tiers depuis son début, sous déduction des indemnités journalières saisies (${formatEuros(s.allowancesBeforeCents + allowancesMonthCents)}). Salaire journalier de référence\u00a0: ${formatEuros(dailyPayCents)} (salaire mensuel × 12 / 365, méthode de Kledg). Retenez l’absence du mois dans les heures d’absence\u00a0; les indemnités journalières versées par subrogation ne passent pas par le bulletin de Kledg.`,
+    )
+    if (monthCents < 0) notes.push('Les indemnités journalières saisies dépassent la garantie du mois\u00a0: le trop-versé des mois précédents n’est pas repris.')
+  })
+  return { topUpCents, rule, notes }
+}
+
+/** The sick pay of a whole stoppage, before the daily allowances, for the page of the work stoppages. */
+export interface StoppageSickPay {
+  entitled: boolean
+  enoughService: boolean
+  waitingDays: number
+  daysAt90: number
+  daysAtTwoThirds: number
+  /** Pay the employer guarantees over the whole stoppage, before the daily allowances (D1226-5). */
+  guaranteeCents: number
+  version: string
+  sources: LawSource[]
+}
+
+/**
+ * The entitlement (sickPayEntitlement) and the guarantee (sickPay) of a whole stoppage, with the days of the
+ * stoppages begun in the twelve months before; null for a motif the employer's sick pay does not cover, or a day
+ * @kledg/law holds no rule for.
+ */
+export function stoppageSickPay(contract: { startDate: string; monthlyGrossCents: number }, stoppage: StoppageFacts, others: readonly StoppageFacts[] = []): StoppageSickPay | null {
+  const origin = SICK_ORIGIN[stoppage.reason]
+  if (!origin) return null
+  const { first, last } = stoppageDays(stoppage)
+  const entitlement = sickPayEntitlement({ asOf: first, hireDate: contract.startDate, certifiedWithin48Hours: stoppage.certifiedWithin48Hours, coveredBySocialSecurity: true, treatedInFranceOrEea: true })
+  if (!entitlement.applicable) return null
+  const dailyPayCents = Math.round((contract.monthlyGrossCents * 12) / 365)
+  const yearBefore = addIsoDays(first, -365)
+  let daysAt90Used = 0
+  let daysAtTwoThirdsUsed = 0
+  for (const o of others.filter((o) => o.id !== stoppage.id && SICK_ORIGIN[o.reason])) {
+    const d = stoppageDays(o)
+    if (d.first < yearBefore || d.last >= first) continue
+    const used = sickPay({ asOf: d.first, origin: SICK_ORIGIN[o.reason], daysOff: isoDaysBetween(d.first, d.last) + 1, yearsOfService: yearsBetween(contract.startDate, d.first), dailyPayCents })
+    if (used.applicable) {
+      daysAt90Used += used.daysAt90
+      daysAtTwoThirdsUsed += used.daysAtTwoThirds
+    }
+  }
+  const pay = sickPay({ asOf: first, origin, daysOff: isoDaysBetween(first, last) + 1, yearsOfService: yearsBetween(contract.startDate, first), daysAt90Used, daysAtTwoThirdsUsed, dailyPayCents })
+  if (!pay.applicable) return null
+  const none = !entitlement.entitled
+  return {
+    entitled: entitlement.entitled,
+    enoughService: entitlement.enoughService,
+    waitingDays: none ? 0 : pay.waitingDays,
+    daysAt90: none ? 0 : pay.daysAt90,
+    daysAtTwoThirds: none ? 0 : pay.daysAtTwoThirds,
+    guaranteeCents: none ? 0 : pay.guaranteeCents,
+    version: pay.version,
+    sources: [...entitlement.sources, ...pay.sources],
+  }
+}
+
 function validate(input: PayslipInput, elements: PayElements) {
   const { month, contract, employer } = input
   if (!MONTH.test(month)) throw new ValidationError('Mois invalide (AAAA-MM)')
@@ -320,8 +525,13 @@ function validate(input: PayslipInput, elements: PayElements) {
   if (!Number.isInteger(employer.headcount) || employer.headcount < 0) throw new ValidationError('Effectif invalide')
   if (!(elements.absenceHours >= 0) || !Number.isInteger(elements.absenceDays) || elements.absenceDays < 0) throw new ValidationError('Absence invalide')
   if (elements.weeklyOvertimeHours.length > 6 || elements.weeklyOvertimeHours.some((h) => !(h >= 0 && h <= 48))) throw new ValidationError('Heures supplémentaires invalides : au plus six semaines, de 0 à 48 heures chacune.')
-  if (![elements.bonusCents, elements.benefitInKindCents, elements.advanceCents].every(isCents)) throw new ValidationError('Montant invalide dans les éléments du mois')
+  const extra = [elements.transportPassCostCents, elements.terminationIndemnityCents, elements.terminationNonTaxableCents, elements.incentiveBonusCents, elements.profitSharingCents, elements.sickAllowancesCents].map((v) => v ?? 0)
+  if (![elements.bonusCents, elements.benefitInKindCents, elements.advanceCents, ...extra].every(isCents)) throw new ValidationError('Montant invalide dans les éléments du mois')
+  if ((elements.terminationNonTaxableCents ?? 0) > (elements.terminationIndemnityCents ?? 0)) throw new ValidationError('La part non imposable de l’indemnité de rupture dépasse l’indemnité.')
+  if ((elements.terminationIndemnityCents ?? 0) > 0 && !elements.terminationKind) throw new ValidationError('Indiquez comment le contrat a pris fin\u00a0: rupture conventionnelle, mise à la retraite ou licenciement.')
   if (contract.kind === 'corporate_officer') {
+    if ((elements.transportPassCostCents ?? 0) > 0) throw new ValidationError('La prise en charge des titres de transport (C. trav., art. L3261-2) concerne les salariés\u00a0: un mandataire social sans contrat de travail n’y a pas droit.')
+    if ((elements.terminationIndemnityCents ?? 0) > 0) throw new ValidationError('Kledg ne calcule pas encore l’indemnité de cessation des fonctions d’un mandataire social.')
     if (elements.absenceHours > 0 || elements.absenceDays > 0 || elements.weeklyOvertimeHours.some((h) => h > 0) || elements.leaveDaysTaken > 0) {
       throw new ValidationError('Un mandataire social sans contrat de travail n’a ni absence retenue, ni heures supplémentaires, ni congés payés : saisissez seulement sa rémunération, une prime, un avantage en nature ou un acompte.')
     }
@@ -408,15 +618,41 @@ export function computePayslip(input: PayslipInput): Payslip {
   const valuedBenefits = valueBenefits({ asOf, revaluationRatesBp: employer.benefitRevaluationRatesBp ?? [], meals: elements.meals, benefits: contract.benefits, grossBeforeBenefitsCents: payDueCents + overtimePayCents + elements.bonusCents })
   const benefitsCents = elements.benefitInKindCents + sum(valuedBenefits.map((b) => b.amountCents))
 
+  // The employer's sick pay during a work stoppage (C. trav. art. L1226-1, D1226-1 to D1226-5); none for a corporate
+  // officer, who has no employment contract.
+  const sick = officer ? { topUpCents: 0, rule: null, notes: [] } : sickPayOfMonth(input, elements, asOf, monthEnd)
+  notes.push(...sick.notes)
+  if (sick.rule && sick.topUpCents > 0) items.push({ key: 'maintien-salaire', label: 'Indemnité complémentaire de maladie (maintien de salaire)', quantity: null, unit: null, rateCents: null, amountCents: sick.topUpCents, version: sick.rule.version, sources: sick.rule.sources })
+
   // End-of-contract indemnity of a CDD (C. trav. art. L1243-8), on the gross pay of the whole contract.
   let endIndemnityCents = 0
   if (contract.kind === 'fixed_term' && endsThisMonth && elements.endIndemnityOwed) {
-    const paidCents = (input.contractGrossToDateCents ?? 0) + payDueCents + overtimePayCents + elements.bonusCents + benefitsCents
+    const paidCents = (input.contractGrossToDateCents ?? 0) + payDueCents + overtimePayCents + elements.bonusCents + benefitsCents + sick.topUpCents
     const indemnity = need(fixedTermEndIndemnity({ asOf: contract.endDate as string, totalGrossPayCents: paidCents }), 'de l’indemnité de fin de contrat (C. trav., art. L1243-8)')
     endIndemnityCents = indemnity.indemnityCents
     items.push({ key: 'indemnite-fin-cdd', label: 'Indemnité de fin de contrat', quantity: null, unit: null, rateCents: null, amountCents: endIndemnityCents, version: indemnity.version, sources: indemnity.sources })
     notes.push('Indemnité de fin de CDD calculée sur le brut versé depuis le début du contrat dans Kledg : vérifiez qu’aucun cas de l’article L1243-10 du code du travail ne l’écarte.')
   }
+  // Indemnity of a rupture paid with the last pay: the part excluded from contributions (CSS art. L242-1, II, 7°) is
+  // paid outside the gross, the rest is in it; the employer contribution of CSS art. L137-12 on the excluded part of a
+  // rupture conventionnelle or a mise à la retraite comes with the other employer lines.
+  // LAW-MISSING: CSG and CRDS on the indemnities of rupture beyond the legal or conventional indemnity, CSS art. L136-1-1, III, 5°.
+  const exemptItems: ExemptItem[] = []
+  const terminationCents = elements.terminationIndemnityCents ?? 0
+  let termination: { excludedCents: number; nonTaxableCents: number; kind: TerminationEnd; endDate: string } | null = null
+  if (terminationCents > 0) {
+    if (!endsThisMonth || contract.endDate === null) throw new ValidationError('L’indemnité de rupture se verse avec la paie du mois où le contrat prend fin : indiquez d’abord la date de fin du contrat.')
+    const yearly = need(socialSecurityCeiling({ asOf: contract.endDate }), 'du plafond annuel de la sécurité sociale')
+    const nonTaxableCents = elements.terminationNonTaxableCents ?? 0
+    const base = need(severancePayBase({ asOf: contract.endDate, severanceCents: terminationCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }), 'de l’exclusion d’assiette des indemnités de rupture (CSS, art. L242-1, II, 7°)')
+    termination = { excludedCents: base.excludedCents, nonTaxableCents, kind: elements.terminationKind as TerminationEnd, endDate: contract.endDate }
+    if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? 'Indemnité de rupture, part soumise à cotisations' : 'Indemnité de rupture', quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
+    if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: 'Indemnité de rupture, part exclue de l’assiette des cotisations', quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
+    notes.push(
+      `Indemnité de rupture de ${formatEuros(terminationCents)}, dont ${formatEuros(nonTaxableCents)} non imposables selon la part que vous avez indiquée (CGI, art. 80 duodecies, que Kledg ne calcule pas) : ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°). La CSG et la CRDS sur la part qui dépasse l’indemnité légale ou conventionnelle (CSS, art. L136-1-1, III, 5°) ne sont pas calculées par Kledg : vérifiez-les.`,
+    )
+  }
+
   for (const b of valuedBenefits) items.push({ ...b, unit: null })
   if (elements.benefitInKindCents > 0) items.push({ key: 'avantage-nature', label: valuedBenefits.length ? 'Autre avantage en nature' : 'Avantage en nature', quantity: null, unit: null, rateCents: null, amountCents: elements.benefitInKindCents, version: '', sources: [] })
 
@@ -482,15 +718,90 @@ export function computePayslip(input: PayslipInput): Payslip {
   // Owed for a cadre employee (accord national interprofessionnel du 17 novembre 2017, art. 7); for a
   // corporate officer, who has no employment contract, only when the company chose to pay it.
   let employerProvidentCents = 0
+  let deathCover: (Applicable & { employerCents: number }) | null = null
   if (officer ? contract.officerDeathCover === true : executive) {
     const cover = need(executiveDeathCover({ asOf, grossCents: gross, ceilingCents: ceiling }), 'de la prévoyance des cadres')
     employerProvidentCents = cover.employerCents
+    deathCover = cover
     add({ key: 'prevoyance-cadres', label: 'Prévoyance décès des cadres', baseCents: cover.baseCents, employeeRateBp: null, employerRateBp: fromPercent(cover.ratePercent), employeeCents: 0, employerCents: cover.employerCents, collector: 'prevoyance', chargeAccount: '6452', version: cover.version, sources: cover.sources })
-    const liability = need(forfaitSocialLiability({ asOf, sum: 'supplementary_benefits', headcount: employer.headcount, participationRequired: false }), 'du forfait social (CSS, art. L137-15)')
-    if (liability.liable && cover.employerCents > 0) {
-      const forfait = need(forfaitSocial({ asOf, category: 'supplementary_benefits', baseCents: cover.employerCents }), 'du forfait social (CSS, art. L137-16)')
-      add({ key: 'forfait-social', label: 'Forfait social sur la prévoyance', baseCents: cover.employerCents, employeeRateBp: null, employerRateBp: forfait.rateBp, employeeCents: 0, employerCents: forfait.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: forfait.version, sources: forfait.sources })
+  }
+
+  // Collective health cover of an employee (CSS art. L911-7): the employer pays half of it at least (L911-7, checked
+  // with healthCoverEmployerShare), unless the employee declined it in a case of D911-2 or R242-1-6. Not for a
+  // corporate officer: the cover is due to employees.
+  let healthEmployerCents = 0
+  const healthCover = officer ? null : (employer.healthCover ?? null)
+  if (healthCover && healthCover.monthlyCents > 0) {
+    const employeePartCents = healthCover.monthlyCents - healthCover.employerCents
+    const waiver = input.healthCoverWaiver ?? null
+    const check = waiver ? checkHealthCoverWaiver(monthEnd, waiver, { act: healthCover.act, contractStart: contract.startDate, contractEnd: contract.endDate, employeeContributionCents: employeePartCents, grossPayCents: gross }) : null
+    if (waiver && !check) throw new ConflictError(`Kledg ne connaît pas la règle des dispenses d’adhésion à la complémentaire santé au ${monthEnd} : la paie de ce mois ne peut pas être calculée.`)
+    if (check?.allowed) notes.push(`Dispense d’adhésion à la complémentaire santé admise (CSS, art. ${check.rule}) : ni cotisation ni part patronale ce mois. Gardez la demande écrite du salarié et son justificatif.`)
+    else {
+      if (check) notes.push(`La dispense d’adhésion à la complémentaire santé saisie ne remplit pas les conditions de l’article ${check.rule} du code de la sécurité sociale (cas prévu par l’acte, demande écrite et justificatif, couverture en cours) : le salarié doit être affilié, Kledg calcule sa cotisation.`)
+      const share = need(healthCoverEmployerShare({ asOf, totalCents: healthCover.monthlyCents, employerCents: healthCover.employerCents }), 'de la part patronale de la complémentaire santé (CSS, art. L911-7)')
+      if (!share.compliant) notes.push(`Complémentaire santé : la part patronale de ${formatEuros(healthCover.employerCents)} est sous la moitié de la cotisation (${formatEuros(share.minimumEmployerCents)} au moins, CSS, art. L911-7).`)
+      healthEmployerCents = healthCover.employerCents
+      add({ key: 'mutuelle', label: 'Complémentaire santé', baseCents: null, employeeRateBp: null, employerRateBp: null, employeeCents: employeePartCents, employerCents: healthCover.employerCents, collector: 'sante', chargeAccount: '6452', version: share.version, sources: share.sources })
+      notes.push('Complémentaire santé : la part patronale est ajoutée au net imposable (CGI, art. 83, 1° quater), règle que Kledg applique sans la tenir de sa bibliothèque juridique. La DSN de Kledg ne déclare pas encore le contrat de complémentaire santé (blocs S21.G00.15 et S21.G00.70) : déclarez-le avec votre organisme.')
     }
+  }
+
+  // Portabilité of the cover at the end of the contract (CSS art. L911-8), told on the last payslip: Kledg does not
+  // record the misconduct nor the unemployment insurance, so the note states them as conditions.
+  if (healthCover && healthCover.monthlyCents > 0 && healthEmployerCents > 0 && endsThisMonth && contract.endDate) {
+    const portability = need(healthCoverPortability({ asOf: contract.endDate, contractsStart: contract.startDate, grossMisconduct: false, unemploymentEntitlement: true, rightsOpenedWithEmployer: true }), 'de la portabilité de la complémentaire santé (CSS, art. L911-8)')
+    if (portability.entitled) notes.push(`Fin du contrat\u00a0: la complémentaire santé et la prévoyance continuent gratuitement ${portability.months} mois, jusqu’au ${formatLawDay(portability.latestEnd)} au plus tard, si l’ancien salarié est pris en charge par l’assurance chômage et sauf licenciement pour faute lourde (CSS, art. L911-8). Mentionnez-le sur le certificat de travail et informez l’organisme.`)
+  }
+
+  // Forfait social (CSS art. L137-15, L137-16): at 8 % on the employer's prévoyance and health cover contributions,
+  // and on the intéressement and participation paid, at the rate of their category. Participation is required after
+  // five consecutive years at 50 employees or more (participationRequired, C. trav. art. L3322-2), counted on the
+  // annual headcounts of the previous years.
+  const supplementaryCents = (deathCover?.employerCents ?? 0) + healthEmployerCents
+  if (supplementaryCents > 0) {
+    const liability = need(forfaitSocialLiability({ asOf, sum: 'supplementary_benefits', headcount: employer.headcount, participationRequired: false }), 'du forfait social (CSS, art. L137-15)')
+    if (liability.liable) {
+      const forfait = need(forfaitSocial({ asOf, category: 'supplementary_benefits', baseCents: supplementaryCents }), 'du forfait social (CSS, art. L137-16)')
+      add({ key: 'forfait-social', label: healthEmployerCents > 0 ? 'Forfait social sur la prévoyance et la complémentaire santé' : 'Forfait social sur la prévoyance', baseCents: supplementaryCents, employeeRateBp: null, employerRateBp: forfait.rateBp, employeeCents: 0, employerCents: forfait.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: forfait.version, sources: forfait.sources })
+    }
+  }
+  const savings = [
+    { key: 'interessement' as const, sum: 'incentive_bonus' as const, label: 'Intéressement', cents: elements.incentiveBonusCents ?? 0, account: '6414' },
+    { key: 'participation' as const, sum: 'profit_sharing' as const, label: 'Participation aux résultats', cents: elements.profitSharingCents ?? 0, account: '4246' },
+  ].filter((s) => s.cents > 0)
+  let savingsCents = 0
+  if (savings.length) {
+    // The input counts the previous calendar years at 50 employees or more in a row, as participationRequired asks.
+    const below = employer.previousHeadcounts.findIndex((h) => h < 50)
+    const required = need(participationRequired({ asOf, consecutiveYearsAt50: below === -1 ? employer.previousHeadcounts.length : below }), 'de l’obligation de participation (C. trav., art. L3322-2)')
+    for (const s of savings) {
+      savingsCents += s.cents
+      exemptItems.push({ key: s.key, label: s.label, quantity: null, unit: null, rateCents: null, amountCents: s.cents, account: s.account, version: required.version, sources: required.sources })
+      const liability = need(forfaitSocialLiability({ asOf, sum: s.sum, headcount: employer.headcount, participationRequired: required.required }), 'du forfait social (CSS, art. L137-15)')
+      if (!liability.liable) continue
+      const forfait = need(forfaitSocial({ asOf, category: 'standard', baseCents: s.cents }), 'du forfait social (CSS, art. L137-16)')
+      add({ key: `forfait-social-${s.key}`, label: `Forfait social sur ${s.key === 'interessement' ? 'l’intéressement' : 'la participation'}`, baseCents: s.cents, employeeRateBp: null, employerRateBp: forfait.rateBp, employeeCents: 0, employerCents: forfait.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: forfait.version, sources: [...liability.sources, ...forfait.sources] })
+    }
+    notes.push('Intéressement et participation versés avec la paie, hors du brut : soumis à la CSG et à la CRDS et imposables (Kledg les traite comme versés au salarié, non placés sur un plan d’épargne salariale). Ils figurent aussi sur la fiche distincte du bulletin (C. trav., art. D3313-9 et D3323-16).')
+  }
+
+  // Employer contribution on the excluded part of the indemnity of a rupture conventionnelle or a mise à la retraite
+  // (CSS art. L137-12).
+  if (termination && termination.kind !== 'dismissal') {
+    const c = need(terminationContribution({ asOf: termination.endDate, kind: termination.kind, indemnityCents: terminationCents, exemptCents: termination.excludedCents }), 'de la contribution patronale sur les indemnités de rupture (CSS, art. L137-12)')
+    if (c.concerned && c.contributionCents > 0) add({ key: 'contribution-patronale-rupture', label: termination.kind === 'agreed_termination' ? 'Contribution patronale sur l’indemnité de rupture conventionnelle' : 'Contribution patronale sur l’indemnité de mise à la retraite', baseCents: c.baseCents, employeeRateBp: null, employerRateBp: c.rateBp, employeeCents: 0, employerCents: c.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: c.version, sources: c.sources })
+  }
+
+  // Transport passes: the employer pays half of them, in proportion below half time (C. trav. art. R3261-1, R3261-9),
+  // by the end of the month after the one they are valid for (R3261-4); excluded from contributions and income tax.
+  const passCostCents = elements.transportPassCostCents ?? 0
+  if (passCostCents > 0) {
+    const partTime = contract.workingTimeShare < 1 ? { weeklyHours: legalTime.weeklyHours * contract.workingTimeShare, fullTimeHours: legalTime.weeklyHours } : {}
+    const refund = need(transportPassRefund({ asOf, passCostCents, ...partTime }), 'de la prise en charge des titres de transport (C. trav., art. R3261-1)')
+    const schedule = need(transportRefundSchedule({ asOf }), 'du délai de remboursement des titres de transport (C. trav., art. R3261-4)')
+    if (refund.refundCents > 0) exemptItems.push({ key: 'remboursement-transport', label: `Prise en charge des titres de transport (${frNumber(refund.rateBp / 100)} % de ${formatEuros(passCostCents)})`, quantity: null, unit: null, rateCents: null, amountCents: refund.refundCents, account: '6414', version: refund.version, sources: [...refund.sources, ...schedule.sources] })
+    notes.push(`Titres de transport du mois : ${formatEuros(refund.refundCents)} à rembourser au plus tard le ${formatLawDay(schedule.deadline)} (C. trav., art. R3261-4), sur présentation des justificatifs. La DSN de Kledg ne déclare pas encore cette prise en charge.`)
   }
 
   // Taxes and contributions on pay, collected by the URSSAF; the thresholds from the headcounts.
@@ -537,7 +848,7 @@ export function computePayslip(input: PayslipInput): Payslip {
   }
 
   // CSG and CRDS: on the pay less 1,75 % up to four ceilings, plus the employer's provident contributions without it.
-  const csgAssiette = need(csgBase({ asOf, payCents: gross, otherIncomeCents: employerProvidentCents, ceilingCents: ceiling }), 'de l’assiette de la CSG (CSS, art. L136-2)')
+  const csgAssiette = need(csgBase({ asOf, payCents: gross, otherIncomeCents: employerProvidentCents + healthEmployerCents + savingsCents, ceilingCents: ceiling }), 'de l’assiette de la CSG (CSS, art. L136-2)')
   const csg = need(csgContribution({ asOf, income: 'activity', baseCents: csgAssiette.baseCents }), 'de la CSG (CSS, art. L136-8)')
   const split = need(csgDeductibleSplit({ asOf, rateBp: csg.rateBp, baseCents: csgAssiette.baseCents }), 'de la CSG déductible (CGI, art. 154 quinquies)')
   add({ key: 'csg-deductible', label: 'CSG déductible de l’impôt sur le revenu', baseCents: csgAssiette.baseCents, employeeRateBp: split.deductibleBp, employerRateBp: null, employeeCents: split.deductibleCents, employerCents: 0, collector: 'urssaf', chargeAccount: '6451', version: split.version, sources: [...csg.sources, ...split.sources] })
@@ -580,9 +891,15 @@ export function computePayslip(input: PayslipInput): Payslip {
   const employerContributionsCents = sum(lines.map((l) => l.employerCents))
   const nonDeductibleCents = sum(lines.filter((l) => l.nonDeductible).map((l) => l.employeeCents))
   const netBeforeTaxCents = gross - employeeContributionsCents
-  // Montant net social: the gross (benefits in kind included) less the employee's social contributions; no subrogated
-  // daily allowances nor health cover payment in Kledg yet (arrêté du 25 février 2016, art. 1, II).
-  const socialNet = need(socialNetAmount({ asOf: monthEnd, grossCents: gross, employeeContributionsCents }), 'du montant net social (arrêté du 25 février 2016, art. 1)')
+  // Montant net social (arrêté du 25 février 2016, art. 1, II): the sums due for the work, the part of an indemnity
+  // of rupture excluded from contributions and the employer's health cover included, less the health cover financing of
+  // CSS art. L911-7 and the employee's social contributions. No subrogated daily allowances in Kledg yet; the
+  // intéressement and participation are left out.
+  const exemptCents = sum(exemptItems.map((i) => i.amountCents))
+  const socialNet = need(
+    socialNetAmount({ asOf: monthEnd, grossCents: gross + (termination?.excludedCents ?? 0) + healthEmployerCents, healthCoverPaymentCents: healthEmployerCents, employeeContributionsCents }),
+    'du montant net social (arrêté du 25 février 2016, art. 1)',
+  )
 
   // Income tax exemption of overtime (CGI art. 81 quater), within its yearly limit: the net pay of the hours
   // (their share of the net taxable pay before the exemption).
@@ -595,7 +912,12 @@ export function computePayslip(input: PayslipInput): Payslip {
     overtimeExemptCents = Math.max(exemption.exemptCents - ytd.overtimeExemptCents, 0)
     notes.push('Heures supplémentaires exonérées d’impôt sur le revenu (CGI, art. 81 quater) : la CSG et la CRDS sur ces heures restent à rendre non déductibles (CGI, art. 154 quinquies), règle que Kledg ne tient pas encore.')
   }
-  const taxableCents = taxableBeforeExemption - overtimeExemptCents
+  // Added to the net taxable pay: the employer's health cover (CGI art. 83, 1° quater) and the intéressement and
+  // participation paid; taken out, the part of an indemnity of rupture in the gross that is not taxable (CGI art. 80
+  // duodecies, the part the employer gives).
+  // LAW-MISSING: taxable employer health cover contributions, CGI art. 83, 1° quater; non-taxable part of the indemnities of rupture, CGI art. 80 duodecies.
+  const notTaxableInGrossCents = termination ? Math.max(termination.nonTaxableCents - termination.excludedCents, 0) : 0
+  const taxableCents = Math.max(taxableBeforeExemption - overtimeExemptCents + healthEmployerCents + savingsCents - notTaxableInGrossCents, 0)
 
   // Prélèvement à la source (CGI art. 204 A, 204 H): the rate sent by the administration, else the default grid.
   // An employee domiciled abroad: the withholding of CGI art. 182 A instead (204 A, II, 1°).
@@ -620,7 +942,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     notes.push(`Prélèvement à la source au taux neutre (${neutral.grid}) faute de taux transmis par l’administration.`)
   }
 
-  const netPayCents = netBeforeTaxCents - withholdingCents - benefitsCents - elements.advanceCents
+  const netPayCents = netBeforeTaxCents - withholdingCents - benefitsCents - elements.advanceCents + exemptCents
   if (netPayCents < 0) throw new ValidationError('L’acompte et les avantages en nature dépassent le net à payer du mois.')
 
   // The hourly pay against the SMIC (C. trav. art. D3231-6): a warning, the age of the employee is not known.
@@ -657,8 +979,9 @@ export function computePayslip(input: PayslipInput): Payslip {
     advanceCents: elements.advanceCents,
     overtimeExemptCents,
     netPayCents,
-    employerCostCents: gross + employerContributionsCents,
+    employerCostCents: gross + employerContributionsCents + exemptCents,
     leaveDaysTaken: elements.leaveDaysTaken,
+    exemptItems,
     lines,
     yearToDate: {
       grossCents: ytd.grossCents + gross,

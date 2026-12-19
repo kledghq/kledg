@@ -309,6 +309,7 @@ function declaredPayslip(payment: ReadPayment, contract: ReadContract, month: st
   const detail: PayslipDetail = {
     source: 'dsn',
     items,
+    exemptItems: [],
     lines,
     notes: ['Bulletin repris de la DSN déposée : cotisations par code DSN, parts salariale et patronale non distinguées.'],
     yearToDate,

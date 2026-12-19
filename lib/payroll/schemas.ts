@@ -8,6 +8,7 @@
 
 import { z } from 'zod'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
+import { HEALTH_COVER_ACTS, HEALTH_COVER_WAIVERS } from './health-cover'
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 export const monthField = z.string({ error: 'Le mois est requis' }).regex(MONTH, 'Mois invalide (AAAA-MM)')
@@ -39,6 +40,11 @@ const identity = {
   city: optionalText(60),
   /** Country of the tax domicile when it is not France (CGI art. 4 B): the withholding of CGI art. 182 A replaces the prélèvement à la source. */
   taxCountry: pattern(/^[A-Z]{2}$/, 'Pays du domicile fiscal invalide : le code ISO à deux lettres, BE par exemple.'),
+  /** Waiver of the collective health cover (lib/payroll/health-cover.ts), its proof, whether the act provides it, and the end of the cover it rests on. */
+  healthCoverWaiver: z.enum(HEALTH_COVER_WAIVERS, { error: 'Cas de dispense de la complémentaire santé inconnu' }).nullable().optional(),
+  healthCoverWaiverProof: z.boolean().optional(),
+  healthCoverWaiverInAct: z.boolean().optional(),
+  healthCoverWaiverUntil: optionalCalendarDay('Date de fin de la couverture invalide'),
 }
 
 const optionalCents = (message: string) => z.number({ error: message }).int(message).min(0, message).max(10_000_000_000, message).optional()
@@ -173,6 +179,10 @@ export const PayrollSettingsBodySchema = z.object({
   notifiedAccidentRateFrom: optionalCalendarDay('Date d’effet du taux AT/MP invalide'),
   /** Revaluation rates of the benefits in kind, one per year from 2026 (arrêté du 25 février 2025, art. 8). */
   benefitRevaluationRatesBp: z.array(basisPoints(2_000, 'Taux de revalorisation des avantages en nature invalide')).max(30, 'Trente années au plus').default([]),
+  /** Collective health cover (CSS art. L911-7): monthly contribution per employee, its employer part, the act that set it up. */
+  healthCoverMonthlyCents: centsField({ min: 0, negative: 'La cotisation de complémentaire santé ne peut pas être négative' }).nullable().optional(),
+  healthCoverEmployerCents: centsField({ min: 0, negative: 'La part patronale ne peut pas être négative' }).nullable().optional(),
+  healthCoverAct: z.enum(HEALTH_COVER_ACTS, { error: 'Acte de mise en place inconnu : unilateral, agreement ou referendum' }).nullable().optional(),
 })
 export type PayrollSettingsBody = z.input<typeof PayrollSettingsBodySchema>
 
@@ -204,6 +214,17 @@ export const PayElementsSchema = z.object({
   advanceCents: centsField({ min: 0 }).default(0),
   leaveDaysTaken: z.number({ error: 'Jours de congés invalides' }).min(0, 'Jours de congés invalides').max(31, 'Jours de congés invalides').default(0),
   endIndemnityOwed: z.boolean().default(true),
+  /** Public transport or bike-hire passes bought by the employee for the month (C. trav. art. R3261-1). */
+  transportPassCostCents: centsField({ min: 0 }).default(0),
+  /** Indemnity of rupture paid with the last pay, its part not taxable (CGI art. 80 duodecies) and how the contract ended. */
+  terminationIndemnityCents: centsField({ min: 0 }).default(0),
+  terminationNonTaxableCents: centsField({ min: 0 }).default(0),
+  terminationKind: z.enum(['agreed_termination', 'forced_retirement', 'dismissal'], { error: 'Fin du contrat inconnue : agreed_termination, forced_retirement ou dismissal' }).nullable().default(null),
+  /** Intéressement and participation paid in the month. */
+  incentiveBonusCents: centsField({ min: 0 }).default(0),
+  profitSharingCents: centsField({ min: 0 }).default(0),
+  /** Daily allowances of the sécurité sociale and employer-funded prévoyance for the days of a work stoppage in the month. */
+  sickAllowancesCents: centsField({ min: 0 }).default(0),
 })
 export type PayElementsInput = z.infer<typeof PayElementsSchema>
 
@@ -255,6 +276,8 @@ const stoppageFields = {
   subrogationEndDate: optionalCalendarDay('Date de fin de subrogation invalide'),
   returnDate: optionalCalendarDay('Date de reprise invalide'),
   returnReason: z.enum(['01', '03'], { error: 'Motif de reprise invalide (01 reprise normale, 03 temps partiel pour raison personnelle)' }).nullable().optional(),
+  /** The medical certificate reached the employer within 48 hours (C. trav. art. L1226-1). */
+  certifiedWithin48Hours: z.boolean().default(true),
 }
 
 /** A work stoppage of a contract (arrêt de travail), the facts its signalement declares (S21.G00.60). */
@@ -274,6 +297,7 @@ export const UpdateWorkStoppageBodySchema = z.object({
   subrogationEndDate: stoppageFields.subrogationEndDate,
   returnDate: stoppageFields.returnDate,
   returnReason: stoppageFields.returnReason,
+  certifiedWithin48Hours: z.boolean().optional(),
 })
 export type UpdateWorkStoppageBody = z.input<typeof UpdateWorkStoppageBodySchema>
 
@@ -304,6 +328,14 @@ const EquityGainFields = z.object({
   threeYearsInCompany: z.boolean().default(true),
   inDsn: z.boolean().default(true),
   accountKeptElsewhere: z.boolean().default(false),
+  /** Employer contribution of CSS art. L137-13: base of the options and its value, or the value of the free shares acquired; the exemption conditions of free shares. */
+  optionsBase: z.enum(['fair_value', 'quarter_of_shares'], { error: 'Base des options inconnue : fair_value ou quarter_of_shares' }).nullable().optional(),
+  contributionValueCents: centsField({ min: 0, negative: 'La valeur ne peut pas être négative' }).nullable().optional(),
+  noDividendSinceCreation: z.boolean().default(false),
+  companySize: z.enum(['sme', 'mid_cap'], { error: 'Taille de société inconnue : sme ou mid_cap' }).nullable().optional(),
+  deMinimisRespected: z.boolean().default(false),
+  /** The gain is taxed as salary (CSS art. L137-14). */
+  gainTaxedAsSalary: z.boolean().default(false),
 })
 type EquityGainFieldsOut = z.output<typeof EquityGainFields>
 const grantDated = (b: EquityGainFieldsOut) => b.plan === 'bspce' || !!b.grantedOn

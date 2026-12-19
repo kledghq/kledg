@@ -11,6 +11,8 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { writeAuditLog } from '@/lib/audit'
+import { centsToDecimal, parseCents } from '@/lib/utils/money'
+import { healthCoverActOf, type HealthCoverAct } from './health-cover'
 import { PayrollSettingsBodySchema, type PayrollSettingsBody } from './schemas'
 
 export interface PayrollSettingsView {
@@ -33,10 +35,14 @@ export interface PayrollSettingsView {
   notifiedAccidentRateFrom: string | null
   /** Revaluation rates of the benefits in kind, one per year from 2026 (arrêté du 25 février 2025, art. 8). */
   benefitRevaluationRatesBp: number[]
+  /** Collective health cover (CSS art. L911-7): monthly contribution per employee, its employer part and the act that set it up. */
+  healthCoverMonthlyCents: number | null
+  healthCoverEmployerCents: number | null
+  healthCoverAct: HealthCoverAct | null
   establishments: Array<{ id: string; siret: string; name: string | null; isMain: boolean }>
 }
 
-const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true, previousHeadcounts: true, accidentAccountOpenedOn: true, notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true, benefitRevaluationRatesBp: true } as const
+const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true, previousHeadcounts: true, accidentAccountOpenedOn: true, notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true, benefitRevaluationRatesBp: true, healthCoverMonthly: true, healthCoverEmployer: true, healthCoverAct: true } as const
 
 export async function loadPayrollSettings(companyId: string): Promise<PayrollSettingsView> {
   const [row, establishments] = await Promise.all([
@@ -61,6 +67,9 @@ export async function loadPayrollSettings(companyId: string): Promise<PayrollSet
     notifiedAccidentRateBp: row?.notifiedAccidentRateBp ?? null,
     notifiedAccidentRateFrom: calendarDayOf(row?.notifiedAccidentRateFrom ?? null),
     benefitRevaluationRatesBp: row?.benefitRevaluationRatesBp ?? [],
+    healthCoverMonthlyCents: row?.healthCoverMonthly ? (parseCents(row.healthCoverMonthly) ?? null) : null,
+    healthCoverEmployerCents: row?.healthCoverEmployer ? (parseCents(row.healthCoverEmployer) ?? null) : null,
+    healthCoverAct: healthCoverActOf(row?.healthCoverAct),
     establishments,
   }
 }
@@ -89,7 +98,12 @@ export async function savePayrollSettings(companyId: string, input: PayrollSetti
     notifiedAccidentRateBp: body.notifiedAccidentRateBp ?? null,
     notifiedAccidentRateFrom: body.notifiedAccidentRateFrom ? isoDateToUtc(body.notifiedAccidentRateFrom) : null,
     benefitRevaluationRatesBp: body.benefitRevaluationRatesBp,
+    // Left unchanged when the body does not carry them (a caller that predates the health cover).
+    ...(body.healthCoverMonthlyCents !== undefined && { healthCoverMonthly: body.healthCoverMonthlyCents === null ? null : centsToDecimal(body.healthCoverMonthlyCents) }),
+    ...(body.healthCoverEmployerCents !== undefined && { healthCoverEmployer: body.healthCoverEmployerCents === null ? null : centsToDecimal(body.healthCoverEmployerCents) }),
+    ...(body.healthCoverAct !== undefined && { healthCoverAct: body.healthCoverAct }),
   }
+  if (body.healthCoverMonthlyCents && (body.healthCoverEmployerCents ?? 0) > body.healthCoverMonthlyCents) throw new ValidationError('La part patronale de la complémentaire santé dépasse la cotisation.')
   if ((data.notifiedAccidentRateBp === null) !== (data.notifiedAccidentRateFrom === null)) throw new ValidationError('Indiquez le taux AT/MP notifié avec la date à laquelle il s’applique.')
   await prisma.payrollSettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data, select: { id: true } })
   await writeAuditLog('info', 'Payroll settings saved', { action: 'SAVE_PAYROLL_SETTINGS', companyId })

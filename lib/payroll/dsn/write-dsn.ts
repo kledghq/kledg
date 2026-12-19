@@ -186,6 +186,9 @@ function checkInput(input: DsnInput) {
     if (payslip.source !== 'kledg') missing.push(`${who} : bulletin importé d’une DSN, qui ne se déclare pas de nouveau`)
   }
   if (missing.length) throw new ValidationError(`La DSN ne peut pas être produite. À renseigner : ${missing.join(' ; ')}.`)
+  // A contribution collected by the URSSAF that Kledg has no DSN code for would be left out of the bordereau: refused.
+  const undeclared = [...new Set(lines.filter((l) => l.collector === 'urssaf' && !urssafCodes(l)).map((l) => l.label))]
+  if (undeclared.length) throw new ValidationError(`La DSN de Kledg ne déclare pas encore\u00a0: ${undeclared.join(', ')}. Déposez la DSN de ce mois avec un autre logiciel ou sur net-entreprises.fr.`)
 }
 
 export function writeDsn(input: DsnInput): DsnOutput {

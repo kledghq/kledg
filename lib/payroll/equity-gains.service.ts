@@ -30,6 +30,12 @@ const SELECT = {
   threeYearsInCompany: true,
   inDsn: true,
   accountKeptElsewhere: true,
+  optionsBase: true,
+  contributionValue: true,
+  noDividendSinceCreation: true,
+  companySize: true,
+  deMinimisRespected: true,
+  gainTaxedAsSalary: true,
 } as const satisfies Prisma.EquityGainSelect
 
 type Row = Prisma.EquityGainGetPayload<{ select: typeof SELECT }>
@@ -54,6 +60,12 @@ export function factsOf(row: Row): EquityGainFacts {
     threeYearsInCompany: row.threeYearsInCompany,
     inDsn: row.inDsn,
     accountKeptElsewhere: row.accountKeptElsewhere,
+    optionsBase: row.optionsBase === 'fair_value' || row.optionsBase === 'quarter_of_shares' ? row.optionsBase : null,
+    contributionValueCents: row.contributionValue === null ? null : (parseCents(row.contributionValue.toString()) ?? null),
+    noDividendSinceCreation: row.noDividendSinceCreation,
+    companySize: row.companySize === 'sme' || row.companySize === 'mid_cap' ? row.companySize : null,
+    deMinimisRespected: row.deMinimisRespected,
+    gainTaxedAsSalary: row.gainTaxedAsSalary,
   }
 }
 
@@ -90,6 +102,12 @@ async function dataOf(companyId: string, body: ReturnType<typeof EquityGainBodyS
     threeYearsInCompany: body.threeYearsInCompany,
     inDsn: body.inDsn,
     accountKeptElsewhere: body.accountKeptElsewhere,
+    optionsBase: body.plan === 'stock_options' ? (body.optionsBase ?? null) : null,
+    contributionValue: body.plan === 'bspce' || body.contributionValueCents === null || body.contributionValueCents === undefined ? null : centsToDecimal(body.contributionValueCents),
+    noDividendSinceCreation: body.noDividendSinceCreation,
+    companySize: body.companySize ?? null,
+    deMinimisRespected: body.deMinimisRespected,
+    gainTaxedAsSalary: body.gainTaxedAsSalary,
   }
 }
 

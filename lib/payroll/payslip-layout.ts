@@ -52,6 +52,7 @@ const MODEL: Group[] = [
     lines: [
       { key: 'sante-ss', label: 'Sécurité sociale - Maladie Maternité Invalidité Décès', keys: ['maladie'] },
       { key: 'sante-complementaire', label: 'Complémentaire Incapacité Invalidité Décès', keys: ['prevoyance-cadres'] },
+      { key: 'sante-mutuelle', label: 'Complémentaire Santé', keys: ['mutuelle'] },
     ],
   },
   { key: 'atmp', label: 'Accidents du travail - Maladies professionnelles', keys: ['atmp'] },

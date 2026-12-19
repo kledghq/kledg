@@ -11,13 +11,14 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { calendarDayOf, isoDateToUtc, parisIsoDay } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import type { ContractKind } from './compute-payslip'
 import type { ContractBenefits } from './benefits-in-kind'
 import { contractWarnings, payrollNotices, type PayrollNotice } from './officer-notices.service'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { taxDomicileAbroad } from './tax-domicile'
+import { checkHealthCoverWaiver, healthCoverActOf, healthCoverWaiverOf, type HealthCoverAct, type HealthCoverWaiverCheck, type HealthCoverWaiverFacts } from './health-cover'
 import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type ContractBenefitsInput, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
 
 /** Employees listed at most (no paging yet). */
@@ -69,6 +70,9 @@ export interface EmployeeView {
   city: string | null
   /** Country of the tax domicile when not France; null: domiciled in France. */
   taxCountry: string | null
+  /** Waiver of the collective health cover, and whether it holds today against the company's cover (null: no cover recorded or no rule). */
+  healthCoverWaiver: HealthCoverWaiverFacts | null
+  healthCoverWaiverCheck: HealthCoverWaiverCheck | null
   contracts: EmployeeContractView[]
 }
 
@@ -88,6 +92,10 @@ export const EMPLOYEE_SELECT = {
   postalCode: true,
   city: true,
   taxCountry: true,
+  healthCoverWaiver: true,
+  healthCoverWaiverProof: true,
+  healthCoverWaiverInAct: true,
+  healthCoverWaiverUntil: true,
   contracts: {
     select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true, benefits: true },
     orderBy: { startDate: 'desc' as const },
@@ -97,7 +105,16 @@ export const EMPLOYEE_SELECT = {
 
 type Row = Prisma.EmployeeGetPayload<{ select: typeof EMPLOYEE_SELECT }>
 
-export function toEmployeeView(row: Row): EmployeeView {
+/** The company's health cover, as the waiver check needs it; null when none is recorded. */
+type CoverContext = { act: HealthCoverAct | null; today: string; employeePartCents: number } | null
+
+export function toEmployeeView(row: Row, cover: CoverContext = null): EmployeeView {
+  const waiver = healthCoverWaiverOf({ ...row, healthCoverWaiverUntil: calendarDayOf(row.healthCoverWaiverUntil) })
+  const contract = row.contracts[0]
+  const healthCoverWaiverCheck =
+    waiver && cover && contract
+      ? checkHealthCoverWaiver(cover.today, waiver, { act: cover.act, contractStart: calendarDayOf(contract.startDate) as string, contractEnd: calendarDayOf(contract.endDate), employeeContributionCents: cover.employeePartCents, grossPayCents: parseCents(contract.monthlyGross) ?? 0 })
+      : null
   return {
     id: row.id,
     firstName: row.firstName,
@@ -114,6 +131,8 @@ export function toEmployeeView(row: Row): EmployeeView {
     postalCode: row.postalCode,
     city: row.city,
     taxCountry: taxDomicileAbroad(row.taxCountry) ? row.taxCountry : null,
+    healthCoverWaiver: waiver,
+    healthCoverWaiverCheck,
     contracts: row.contracts.map((c) => ({
       id: c.id,
       kind: contractKindOf(c.kind),
@@ -163,16 +182,26 @@ function nirConflict(error: unknown): never {
 
 const day = (value: string | null | undefined) => (value === undefined ? undefined : value === null ? null : isoDateToUtc(value))
 
-export async function listEmployees(companyId: string): Promise<{ employees: EmployeeView[]; notices: PayrollNotice[] }> {
-  const [rows, notices] = await Promise.all([
+/** The company's health cover for the waiver checks, on `today`. */
+async function coverContext(companyId: string, today: string): Promise<CoverContext> {
+  const s = await prisma.payrollSettings.findUnique({ where: { companyId }, select: { healthCoverMonthly: true, healthCoverEmployer: true, healthCoverAct: true } })
+  const monthly = s?.healthCoverMonthly ? (parseCents(s.healthCoverMonthly) ?? 0) : 0
+  if (!monthly) return null
+  return { act: healthCoverActOf(s?.healthCoverAct), today, employeePartCents: monthly - (s?.healthCoverEmployer ? (parseCents(s.healthCoverEmployer) ?? 0) : 0) }
+}
+
+export async function listEmployees(companyId: string, options: { today?: string } = {}): Promise<{ employees: EmployeeView[]; notices: PayrollNotice[] }> {
+  const today = options.today ?? parisIsoDay(new Date())
+  const [rows, notices, cover] = await Promise.all([
     prisma.employee.findMany({ where: { companyId }, select: EMPLOYEE_SELECT, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: MAX_EMPLOYEES }),
     payrollNotices(companyId),
+    coverContext(companyId, today),
   ])
-  return { employees: rows.map(toEmployeeView), notices }
+  return { employees: rows.map((r) => toEmployeeView(r, cover)), notices }
 }
 
 export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView & { warnings: string[] }> {
-  const { contract: c, birthDate, ...identity } = CreateEmployeeBodySchema.parse(input)
+  const { contract: c, birthDate, healthCoverWaiverUntil, ...identity } = CreateEmployeeBodySchema.parse(input)
   if (c.kind === 'corporate_officer') {
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
     if (!officerOffice(company?.legalType)) throw new ValidationError(OFFICER_FORMS)
@@ -183,6 +212,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
         companyId,
         ...identity,
         birthDate: day(birthDate),
+        healthCoverWaiverUntil: day(healthCoverWaiverUntil),
         contracts: {
           create: {
             companyId,
@@ -213,12 +243,12 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
 }
 
 export async function updateEmployee(companyId: string, input: UpdateEmployeeBody): Promise<EmployeeView> {
-  const { employeeId, contract, birthDate, ...identity } = UpdateEmployeeBodySchema.parse(input)
+  const { employeeId, contract, birthDate, healthCoverWaiverUntil, ...identity } = UpdateEmployeeBodySchema.parse(input)
   const employee = await prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { id: true } })
   if (!employee) throw new NotFoundError('Salarié introuvable')
 
   await prisma.$transaction(async (tx) => {
-    await tx.employee.update({ where: { id: employeeId }, data: { ...identity, birthDate: day(birthDate) } }).catch(nirConflict)
+    await tx.employee.update({ where: { id: employeeId }, data: { ...identity, birthDate: day(birthDate), healthCoverWaiverUntil: day(healthCoverWaiverUntil) } }).catch(nirConflict)
     if (!contract) return
     const { contractId, endDate, monthlyGrossCents, officerDeathCover, benefits, noticeStartDate, noticeEndDate, endNotifiedOn, lastPaidDay, ...fields } = contract
     const current = await tx.employmentContract.findFirst({ where: { id: contractId, companyId, employeeId }, select: { kind: true, startDate: true } })
@@ -242,5 +272,5 @@ export async function updateEmployee(companyId: string, input: UpdateEmployeeBod
   })
   await writeAuditLog('info', 'Employee updated', { action: 'UPDATE_EMPLOYEE', companyId, metadata: { employeeId, contractId: contract?.contractId ?? null } })
   const row = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, select: EMPLOYEE_SELECT })
-  return toEmployeeView(row)
+  return toEmployeeView(row, await coverContext(companyId, parisIsoDay(new Date())))
 }
