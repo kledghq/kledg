@@ -168,13 +168,22 @@ function FactsForm({ initial, saving, onSave, onCancel }: { initial: PayrollAnnu
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">Expositions aux facteurs de risques (C2P)</legend>
         {f.riskExposures.map((e, i) => (
-          <div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
+          <div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto_auto]">
             <Field label="Salarié" htmlFor={`an-c2p-${i}`}>
               <Input id={`an-c2p-${i}`} value={e.employeeName} onChange={(ev) => setItem('riskExposures', i, { employeeName: ev.target.value })} />
             </Field>
             <NumberField id={`an-c2p-night-${i}`} label="Nuits de travail de nuit" value={e.nightWorkNights ?? 0} onChange={(v) => setItem('riskExposures', i, { nightWorkNights: Math.round(v) })} />
             <NumberField id={`an-c2p-shift-${i}`} label="Nuits en équipes alternantes" value={e.alternatingShiftNights ?? 0} onChange={(v) => setItem('riskExposures', i, { alternatingShiftNights: Math.round(v) })} />
             <NumberField id={`an-c2p-rep-${i}`} label="Heures de travail répétitif" value={e.repetitiveWorkHours ?? 0} onChange={(v) => setItem('riskExposures', i, { repetitiveWorkHours: Math.round(v) })} />
+            <Field label="Fin du contrat dans l’année" htmlFor={`an-c2p-end-${i}`}>
+              <DateInput id={`an-c2p-end-${i}`} value={e.contractEnd ?? ''} onValueChange={(contractEnd) => setItem('riskExposures', i, { contractEnd: contractEnd || null })} />
+            </Field>
+            <div className="flex items-center gap-2 pb-2">
+              <Checkbox id={`an-c2p-short-${i}`} checked={e.shortContract ?? false} onCheckedChange={(c) => setItem('riskExposures', i, { shortContract: c === true })} />
+              <Label htmlFor={`an-c2p-short-${i}`} className="font-normal">
+                Moins d’un mois
+              </Label>
+            </div>
             <Button variant="ghost" size="sm" onClick={() => remove('riskExposures', i)} aria-label={`Retirer l’exposition de ${e.employeeName || 'ce salarié'}`}>
               <Trash2 aria-hidden />
             </Button>

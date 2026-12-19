@@ -35,7 +35,8 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
   const [incentive, setIncentive] = React.useState<number | null>(e.incentiveBonusCents || null)
   const [profitSharing, setProfitSharing] = React.useState<number | null>(e.profitSharingCents || null)
   const [termination, setTermination] = React.useState<number | null>(e.terminationIndemnityCents || null)
-  const [nonTaxable, setNonTaxable] = React.useState<number | null>(e.terminationNonTaxableCents || null)
+  const [conventional, setConventional] = React.useState<number | null>(e.terminationConventionalCents || null)
+  const [pensionEntitled, setPensionEntitled] = React.useState(e.terminationPensionEntitled ?? false)
   const [terminationKind, setTerminationKind] = React.useState<string>(e.terminationKind ?? '')
   const [leaveOwed, setLeaveOwed] = React.useState(e.leaveDaysOwed ? hours(e.leaveDaysOwed) : '')
   const [saving, setSaving] = React.useState(false)
@@ -53,7 +54,7 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
     if (termination && !terminationKind) return void toast.error('Indiquez comment le contrat a pris fin.')
     setSaving(true)
     try {
-      const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, meals: mealCount ? { count: mealCount, contributionPerMealCents: mealContribution ?? 0, canteen } : null, advanceCents: advance ?? 0, endIndemnityOwed: indemnity, transportPassCostCents: transport ?? 0, sickAllowancesCents: allowances ?? 0, incentiveBonusCents: incentive ?? 0, profitSharingCents: profitSharing ?? 0, terminationIndemnityCents: termination ?? 0, terminationNonTaxableCents: termination ? (nonTaxable ?? 0) : 0, terminationKind: termination ? terminationKind : null }
+      const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, meals: mealCount ? { count: mealCount, contributionPerMealCents: mealContribution ?? 0, canteen } : null, advanceCents: advance ?? 0, endIndemnityOwed: indemnity, transportPassCostCents: transport ?? 0, sickAllowancesCents: allowances ?? 0, incentiveBonusCents: incentive ?? 0, profitSharingCents: profitSharing ?? 0, terminationIndemnityCents: termination ?? 0, terminationConventionalCents: termination ? (conventional ?? 0) : 0, terminationPensionEntitled: termination !== null && terminationKind === 'agreed_termination' && pensionEntitled, terminationKind: termination ? terminationKind : null }
       await sendJson(`${base}/elements`, 'PUT', { month, contractId: contract.contractId, elements }, 'Les éléments du mois n’ont pas été enregistrés. Réessayez dans un instant.')
       toast.success(`Éléments de ${contract.employeeName} enregistrés`)
       onSaved()
@@ -153,9 +154,17 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
                 </Select>
               </Field>
               {termination ? (
-                <Field label="Dont part non imposable" htmlFor="el-non-taxable" className="sm:col-span-2" hint="Selon l’article 80 duodecies du CGI (indemnité légale ou conventionnelle, plafonds) : Kledg ne la calcule pas. Elle fixe la part exclue des cotisations.">
-                  <AmountInput id="el-non-taxable" value={nonTaxable} onValueChange={setNonTaxable} />
+                <Field label="Indemnité conventionnelle" htmlFor="el-conventional" className="sm:col-span-2" hint="Si la convention collective prévoit plus que l’indemnité légale, que Kledg calcule. Kledg en déduit la part non imposable (CGI, art. 80 duodecies), la part exclue des cotisations et l’assiette de la CSG.">
+                  <AmountInput id="el-conventional" value={conventional} onValueChange={setConventional} />
                 </Field>
+              ) : null}
+              {termination && terminationKind === 'agreed_termination' ? (
+                <div className="flex items-center gap-2 sm:col-span-2">
+                  <Checkbox id="el-pension" checked={pensionEntitled} onCheckedChange={(c) => setPensionEntitled(c === true)} />
+                  <Label htmlFor="el-pension" className="font-normal">
+                    Le salarié peut liquider une pension de retraite d’un régime obligatoire (indemnité alors imposable)
+                  </Label>
+                </div>
               ) : null}
             </>
           ) : null}

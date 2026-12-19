@@ -56,7 +56,7 @@ describe('indemnity of rupture', () => {
   const ending = { ...CADRE, endDate: '2026-03-31' }
 
   it('pays the excluded part outside the gross and the employer contribution of 40 % on it (rupture conventionnelle)', () => {
-    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 1_000_000, terminationNonTaxableCents: 800_000, terminationKind: 'agreed_termination' } })
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 1_000_000, terminationConventionalCents: 800_000, terminationKind: 'agreed_termination' } })
     expect(p.items.find((i) => i.key === 'indemnite-rupture')?.amountCents).toBe(200_000)
     expect(p.exemptItems).toEqual([expect.objectContaining({ key: 'indemnite-rupture-exoneree', amountCents: 800_000, account: '6414' })])
     const c = p.lines.find((l) => l.key === 'contribution-patronale-rupture')
@@ -66,17 +66,50 @@ describe('indemnity of rupture', () => {
   })
 
   it('bears no employer contribution on a dismissal', () => {
-    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 1_000_000, terminationNonTaxableCents: 800_000, terminationKind: 'dismissal' } })
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 1_000_000, terminationConventionalCents: 800_000, terminationKind: 'dismissal' } })
     expect(p.lines.some((l) => l.key === 'contribution-patronale-rupture')).toBe(false)
     expect(p.exemptItems[0]?.amountCents).toBe(800_000)
   })
 
   it('excludes nothing above ten yearly ceilings (30 million euros)', () => {
-    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 3_000_000_000, terminationNonTaxableCents: 3_000_000_000, terminationKind: 'agreed_termination' } })
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 3_000_000_000, terminationKind: 'agreed_termination' } })
     expect(p.exemptItems).toEqual([])
     expect(p.items.find((i) => i.key === 'indemnite-rupture')?.amountCents).toBe(3_000_000_000)
     expect(p.lines.some((l) => l.key === 'contribution-patronale-rupture')).toBe(false)
     expect(balanced(p)).toBe(0)
+  })
+
+  it('takes the part not taxable from CGI art. 80 duodecies and the CSG base from CSS art. L136-1-1, III, 5°', () => {
+    // 20 000 € of a rupture conventionnelle, 72 000 € paid in 2025, a conventional indemnity of 5 000 €: twice the pay
+    // of the year before covers it all (within 6 PASS), so it is wholly not taxable and excluded from contributions
+    // (within 2 PASS), but the CSG and CRDS bear the 15 000 € above the conventional amount, without the 1,75 %.
+    const previousPay = { last12MonthsCents: 12 * 600_000, months: 12, last3MonthsCents: 3 * 600_000, leavePeriodCents: 0, previousYearCents: 12 * 600_000 }
+    const without = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, previousPay })
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, previousPay, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 2_000_000, terminationConventionalCents: 500_000, terminationKind: 'agreed_termination' } })
+    expect(p.exemptItems).toEqual([expect.objectContaining({ key: 'indemnite-rupture-exoneree', amountCents: 2_000_000 })])
+    expect(p.items.some((i) => i.key === 'indemnite-rupture')).toBe(false)
+    const csg = (q: typeof p) => q.lines.find((l) => l.key === 'csg-deductible')?.baseCents ?? 0
+    expect(csg(p) - csg(without)).toBe(1_500_000)
+    // The CSG on a sum not taxable is not deductible: the net taxable pay is that of the month without the indemnity.
+    expect(p.taxableCents).toBe(without.taxableCents)
+    expect(p.notes.some((n) => /20\s000\s€ non imposables et 0\s€ imposables/.test(n) && /15\s000\s€ soumis à la CSG/.test(n))).toBe(true)
+    expect(balanced(p)).toBe(0)
+  })
+
+  it('makes the indemnity of a rupture conventionnelle taxable when the employee may claim a pension', () => {
+    const previousPay = { last12MonthsCents: 12 * 600_000, months: 12, last3MonthsCents: 3 * 600_000, leavePeriodCents: 0, previousYearCents: 12 * 600_000 }
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, previousPay, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 2_000_000, terminationPensionEntitled: true, terminationKind: 'agreed_termination' } })
+    expect(p.exemptItems).toEqual([])
+    expect(p.items.find((i) => i.key === 'indemnite-rupture')?.amountCents).toBe(2_000_000)
+    expect(p.lines.some((l) => l.key === 'contribution-patronale-rupture')).toBe(false)
+  })
+
+  it('takes half of a dismissal indemnity as not taxable without the pay of the year before in Kledg', () => {
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 1_000_000, terminationKind: 'dismissal' } })
+    expect(p.exemptItems.map((i) => i.amountCents)).toEqual([500_000])
+    expect(p.items.find((i) => i.key === 'indemnite-rupture')?.amountCents).toBe(500_000)
+    expect(p.notes.some((n) => n.startsWith('Aucune paie de 2025 dans Kledg'))).toBe(true)
+    expect(p.notes.some((n) => n.startsWith('Licenciement'))).toBe(true)
   })
 
   it('is paid only in the month the contract ends', () => {
@@ -100,7 +133,7 @@ describe('indemnity of rupture', () => {
 
   it('tells the shortfall of an agreed indemnity under the legal floor (L1237-13)', () => {
     const previousPay = { last12MonthsCents: 12 * 600_000, months: 12, last3MonthsCents: 3 * 600_000, leavePeriodCents: 0 }
-    const p = computePayslip({ month: '2026-03', contract: { ...ending, endReason: '043' }, employer: EMPLOYER, previousPay, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 100_000, terminationNonTaxableCents: 100_000, terminationKind: 'agreed_termination' } })
+    const p = computePayslip({ month: '2026-03', contract: { ...ending, endReason: '043' }, employer: EMPLOYER, previousPay, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 100_000, terminationKind: 'agreed_termination' } })
     expect(p.notes.some((n) => /il manque 2\s250\s€/.test(n))).toBe(true)
   })
 
@@ -117,6 +150,18 @@ describe('indemnity of rupture', () => {
     const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, endDate: '2026-03-31' }, employer: { ...EMPLOYER, healthCover: HEALTH } })
     // Contract from 1 September 2025 to 31 March 2026: seven months (CSS art. L911-8).
     expect(p.notes.some((n) => n.includes('7 mois') && n.includes('31 octobre 2026'))).toBe(true)
+  })
+})
+
+describe('employer prévoyance in the net taxable pay (CGI art. 83, 1° quater)', () => {
+  it('adds the employer health share and the deductible contributions above the limit of the month', () => {
+    const base = computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER })
+    const p = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, healthCover: { monthlyCents: 80_000, employerCents: 40_000, act: 'agreement' } } })
+    // Limit: 5 % of the ceiling of March (4 005 €) and 2 % of 6 000 €, 320,25 €; deductible: 400 € of the employee and
+    // 60,08 € of death cover, 139,83 € above. Net taxable: + 400 € employer share + 139,83 € − 400 € employee share
+    // − 27,20 € of deductible CSG on the employer share.
+    expect(p.taxableCents - base.taxableCents).toBe(40_000 + 13_983 - 40_000 - 2_720)
+    expect(p.notes.some((n) => /139,83\s€/.test(n) && n.includes('83, 1° quater'))).toBe(true)
   })
 })
 

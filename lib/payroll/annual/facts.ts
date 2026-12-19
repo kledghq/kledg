@@ -31,6 +31,9 @@ export const RiskExposureFactsSchema = z.object({
   noisePeaks: optionalWhole('Nombre de pics invalide', 100_000),
   extremeTemperatureHours: optionalWhole('Nombre d’heures invalide', 8_784),
   hyperbaricInterventions: optionalWhole('Nombre d’interventions invalide', 10_000),
+  /** The contract ended in the year (null: still running on 31 December), and lasted less than one month (C. trav. art. R4163-8, I and II). */
+  contractEnd: calendarDay('Date de fin du contrat invalide').nullable().optional(),
+  shortContract: z.boolean().optional(),
 })
 
 /** A foreign worker hired or admitted to work in France in the year (CESEDA art. L436-10, D436-1). */

@@ -189,13 +189,26 @@ export function dismissalNote(legal: LegalDismissalIndemnity, typedCents: number
 /**
  * The gross of the months of a contract before `month` (yyyy-mm): the last twelve within the twelve months before
  * and how many, the last three within the three months before (C. trav. art. R1234-4), and since the 1 June that
- * starts the reference period of paid leave of the end of the contract (R3141-4).
+ * starts the reference period of paid leave of the end of the contract (R3141-4), and in the calendar year before
+ * (CGI art. 80 duodecies, 1).
  */
-export function previousPayOf(months: ReadonlyArray<{ month: string; cents: number }>, month: string, endDate: string | null): { last12MonthsCents: number; months: number; last3MonthsCents: number; leavePeriodCents: number } {
+export function previousPayOf(
+  months: ReadonlyArray<{ month: string; cents: number }>,
+  month: string,
+  endDate: string | null,
+): { last12MonthsCents: number; months: number; last3MonthsCents: number; leavePeriodCents: number; previousYearCents: number } {
   const back = (n: number) => addIsoMonths(`${month}-01`, -n).slice(0, 7)
   const last12 = months.filter((m) => m.month >= back(12) && m.month < month)
   const last3 = months.filter((m) => m.month >= back(3) && m.month < month)
   const leaveStart = leaveReferenceStart(endDate ?? `${month}-01`).slice(0, 7)
   const total = (list: ReadonlyArray<{ cents: number }>) => list.reduce((s, m) => s + m.cents, 0)
-  return { last12MonthsCents: total(last12), months: new Set(last12.map((m) => m.month)).size, last3MonthsCents: total(last3), leavePeriodCents: total(months.filter((m) => m.month >= leaveStart && m.month < month)) }
+  // The gross pay of the calendar year before the end (CGI art. 80 duodecies, 1).
+  const previousYear = String(Number(month.slice(0, 4)) - 1)
+  return {
+    last12MonthsCents: total(last12),
+    months: new Set(last12.map((m) => m.month)).size,
+    last3MonthsCents: total(last3),
+    leavePeriodCents: total(months.filter((m) => m.month >= leaveStart && m.month < month)),
+    previousYearCents: total(months.filter((m) => m.month.startsWith(`${previousYear}-`))),
+  }
 }

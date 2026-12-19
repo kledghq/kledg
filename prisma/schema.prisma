@@ -4045,11 +4045,15 @@ model PayElement {
   endIndemnityOwed      Boolean  @default(true)
   /// Cost of the public transport or bike-hire passes the employee bought for the month (C. trav. art. R3261-1).
   transportPassCost     Decimal  @default(0) @db.Decimal(15, 2)
-  /// Indemnity paid at the end of the contract (licenciement, rupture conventionnelle, mise à la retraite), and its
-  /// part not taxable as the employer establishes it (CGI art. 80 duodecies); kind: agreed_termination,
-  /// forced_retirement or dismissal.
+  /// Indemnity paid at the end of the contract (licenciement, rupture conventionnelle, mise à la retraite); kind:
+  /// agreed_termination, forced_retirement or dismissal. terminationConventional: the indemnity of the collective
+  /// agreement when above the legal one; terminationPensionEntitled: on a rupture conventionnelle, the employee may
+  /// claim a pension (CGI art. 80 duodecies, 1, 6°). Kledg computes the part not taxable with @kledg/law;
+  /// terminationNonTaxable, the part the user entered before, is no longer read.
   terminationIndemnity  Decimal  @default(0) @db.Decimal(15, 2)
   terminationNonTaxable Decimal  @default(0) @db.Decimal(15, 2)
+  terminationConventional Decimal @default(0) @db.Decimal(15, 2)
+  terminationPensionEntitled Boolean @default(false)
   terminationKind       String?
   /// Intéressement and participation paid to the employee in the month (forfait social, CSS art. L137-15).
   incentiveBonus        Decimal  @default(0) @db.Decimal(15, 2)

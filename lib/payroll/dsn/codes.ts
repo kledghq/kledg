@@ -16,7 +16,12 @@
  * - AA: AGIRC-ARRCO "Cahier d'aide à la codification" CT2026 v1.0.
  *
  * A DSN must be checked with DSN-val (net-entreprises) before it is filed.
+ *
+ * The codes of the forfait social at 20 % and of the employer contribution of CSS art. L137-12 come from @kledg/law
+ * (dsnContributionCodes, by DSN period): lawUrssafCodes below.
  */
+
+import { dsnContributionCodes, type DsnContribution } from '@kledg/law'
 
 /** S10.G00.00.006: the norm of the months of 2026 (CT p. 129). P27V01 applies from January 2027. */
 export const NORM_BY_YEAR: Record<number, string> = { 2026: 'P26V01' }
@@ -135,6 +140,8 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
   crds: [{ ctp: '260', qualifier: QUALIFIER.other, base: BASE.csg, individual: '079' }],
   chomage: [{ ctp: '772', qualifier: QUALIFIER.other, base: BASE.unemployment, individual: '040' }],
   ags: [{ ctp: '937', qualifier: QUALIFIER.other, base: BASE.unemployment, individual: '048' }],
+  // The forfait social at 8 % on the prévoyance and health cover contributions (CTP 479, base 05); the one at 20 % on
+  // the intéressement and participation comes from @kledg/law (lawUrssafCodes).
   'forfait-social': [{ ctp: '479', qualifier: QUALIFIER.other, base: BASE.forfaitSocial, individual: '071' }],
   'formation-moins-11': [{ ctp: '959', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '128' }],
   'formation-11': [{ ctp: '971', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '128' }],
@@ -145,6 +152,32 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
   'reduction-generale-urssaf': [{ ctp: '668', qualifier: QUALIFIER.capped, base: BASE.uncapped, individual: '018', deduction: true }],
   'reduction-salariale-hs': [{ ctp: '003', qualifier: QUALIFIER.capped, base: BASE.uncapped, individual: '114', deduction: true }],
   'deduction-patronale-hs': [{ ctp: '004', qualifier: QUALIFIER.capped, base: BASE.uncapped, individual: '021', deduction: true }],
+}
+
+/** The payslip lines whose DSN codes @kledg/law gives (dsnContributionCodes). */
+const LAW_CONTRIBUTIONS: Record<string, DsnContribution> = {
+  'forfait-social-interessement': 'forfait_social_20',
+  'forfait-social-participation': 'forfait_social_20',
+  'contribution-patronale-rupture': 'termination_employer_contribution',
+}
+
+/**
+ * The URSSAF codes of a payslip line of the DSN of `month` (yyyy-mm) that @kledg/law gives: the forfait social at 20 %
+ * (individual code 071 on base 14, CTP 012) and the employer contribution of CSS art. L137-12 (individual code 093,
+ * CTP 719). The cahier gives no base for the latter: it goes with the uncapped base 03, its own base in
+ * S21.G00.81.003. Undefined when the line is not one of them, null when @kledg/law has no table for the period.
+ */
+export function lawUrssafCodes(key: string, month: string): UrssafCode[] | null | undefined {
+  const contribution = LAW_CONTRIBUTIONS[key]
+  if (!contribution) return undefined
+  const law = dsnContributionCodes({ asOf: `${month}-01`, contribution })
+  if (!law.applicable) return null
+  return [{ ctp: law.ctp, qualifier: QUALIFIER.other, base: law.baseCode ?? BASE.uncapped, individual: law.individualContributionCode }]
+}
+
+/** The individual codes lawUrssafCodes may give, for reading a DSN back (the cahier of the period of `month`). */
+export function lawUrssafIndividualCodes(month: string): string[] {
+  return Object.keys(LAW_CONTRIBUTIONS).flatMap((key) => lawUrssafCodes(key, month)?.map((c) => c.individual) ?? [])
 }
 
 /** S21.G00.81.001 (AA): AGIRC-ARRCO, retraite with CEG and CET together (131), APEC (132), réduction générale part (106). */

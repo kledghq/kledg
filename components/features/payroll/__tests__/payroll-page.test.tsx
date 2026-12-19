@@ -192,7 +192,7 @@ describe('Paie du mois', () => {
     expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({
       month: '2026-03',
       contractId: 'k1',
-      elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000, transportPassCostCents: 8_640, incentiveBonusCents: 100_000, profitSharingCents: 0, sickAllowancesCents: 15_000, terminationIndemnityCents: 0, terminationNonTaxableCents: 0, terminationKind: null, leaveDaysOwed: 0 },
+      elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000, transportPassCostCents: 8_640, incentiveBonusCents: 100_000, profitSharingCents: 0, sickAllowancesCents: 15_000, terminationIndemnityCents: 0, terminationConventionalCents: 0, terminationPensionEntitled: false, terminationKind: null, leaveDaysOwed: 0 },
     })
   })
 
@@ -211,6 +211,30 @@ describe('Paie du mois', () => {
     await user.type(screen.getByLabelText('Jours de congés payés dus'), '12,5')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toMatchObject({ contractId: 'k1', elements: { leaveDaysOwed: 12.5 } })
+  })
+
+  it('sends the conventional indemnity and, for a rupture conventionnelle, the pension entitlement (CGI art. 80 duodecies)', async () => {
+    const user = userEvent.setup()
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const response = await base(url, init)
+      if (!url.includes('/payroll/periods') || init?.method) return response
+      const view = await response.json()
+      return respond(200, { ...view, contracts: view.contracts.map((c: { endDate: string | null }) => ({ ...c, endDate: '2026-03-31' })) })
+    })
+    renderAs('accountant')
+    await user.click(await screen.findByRole('button', { name: 'Éléments de Alice Martin' }))
+    await user.type(screen.getByLabelText('Indemnité de rupture'), '20000')
+    await user.click(screen.getByRole('combobox', { name: 'Fin du contrat' }))
+    await user.click(await screen.findByRole('option', { name: 'Rupture conventionnelle' }))
+    await user.type(screen.getByLabelText('Indemnité conventionnelle'), '5000')
+    await user.click(screen.getByLabelText(/peut liquider une pension de retraite/))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toMatchObject({
+      contractId: 'k1',
+      elements: { terminationIndemnityCents: 2_000_000, terminationKind: 'agreed_termination', terminationConventionalCents: 500_000, terminationPensionEntitled: true },
+    })
+    expect(screen.queryByLabelText('Dont part non imposable')).not.toBeInTheDocument()
   })
 
   it('closes the month only once its DSN is exported, after a confirmation', async () => {

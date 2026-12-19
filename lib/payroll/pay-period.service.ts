@@ -281,7 +281,8 @@ type ElementsRow = {
   endIndemnityOwed: boolean
   transportPassCost?: Amount
   terminationIndemnity?: Amount
-  terminationNonTaxable?: Amount
+  terminationConventional?: Amount
+  terminationPensionEntitled?: boolean
   terminationKind?: string | null
   incentiveBonus?: Amount
   profitSharing?: Amount
@@ -311,7 +312,8 @@ function elementsOf(row: ElementsRow | undefined): PayElements {
     endIndemnityOwed: row.endIndemnityOwed,
     transportPassCostCents: row.transportPassCost ? cents(row.transportPassCost) : 0,
     terminationIndemnityCents: row.terminationIndemnity ? cents(row.terminationIndemnity) : 0,
-    terminationNonTaxableCents: row.terminationNonTaxable ? cents(row.terminationNonTaxable) : 0,
+    terminationConventionalCents: row.terminationConventional ? cents(row.terminationConventional) : 0,
+    terminationPensionEntitled: row.terminationPensionEntitled === true,
     terminationKind: TERMINATION_ENDS.find((k) => k === row.terminationKind) ?? null,
     incentiveBonusCents: row.incentiveBonus ? cents(row.incentiveBonus) : 0,
     profitSharingCents: row.profitSharing ? cents(row.profitSharing) : 0,
@@ -456,7 +458,6 @@ export async function savePayElements(companyId: string, input: SavePayElementsB
   if (period?.status === 'closed') throw new ConflictError(`La paie de ${month} est clôturée : ses éléments ne changent plus.`)
   const contract = (await contractsOfMonth(companyId, month)).find((c) => c.id === contractId)
   if (!contract) throw new NotFoundError(`Aucun contrat de ce salarié ne couvre ${month}.`)
-  if (elements.terminationNonTaxableCents > elements.terminationIndemnityCents) throw new ValidationError('La part non imposable dépasse l’indemnité de rupture.')
   if (elements.terminationIndemnityCents > 0 && !elements.terminationKind) throw new ValidationError('Indiquez comment le contrat a pris fin : rupture conventionnelle, mise à la retraite ou licenciement.')
   const firstDay = isoDateToUtc(`${month}-01`)
   const data = {
@@ -471,7 +472,8 @@ export async function savePayElements(companyId: string, input: SavePayElementsB
     endIndemnityOwed: elements.endIndemnityOwed,
     transportPassCost: centsToDecimal(elements.transportPassCostCents),
     terminationIndemnity: centsToDecimal(elements.terminationIndemnityCents),
-    terminationNonTaxable: centsToDecimal(elements.terminationNonTaxableCents),
+    terminationConventional: centsToDecimal(elements.terminationIndemnityCents > 0 ? elements.terminationConventionalCents : 0),
+    terminationPensionEntitled: elements.terminationIndemnityCents > 0 && elements.terminationKind === 'agreed_termination' && elements.terminationPensionEntitled,
     terminationKind: elements.terminationIndemnityCents > 0 ? elements.terminationKind : null,
     incentiveBonus: centsToDecimal(elements.incentiveBonusCents),
     profitSharing: centsToDecimal(elements.profitSharingCents),

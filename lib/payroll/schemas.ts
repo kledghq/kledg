@@ -219,9 +219,14 @@ export const PayElementsSchema = z.object({
   endIndemnityOwed: z.boolean().default(true),
   /** Public transport or bike-hire passes bought by the employee for the month (C. trav. art. R3261-1). */
   transportPassCostCents: centsField({ min: 0 }).default(0),
-  /** Indemnity of rupture paid with the last pay, its part not taxable (CGI art. 80 duodecies) and how the contract ended. */
+  /**
+   * Indemnity of rupture paid with the last pay, how the contract ended, the indemnity of the collective agreement when
+   * it is above the legal one, and for a rupture conventionnelle whether the employee may claim a pension (CGI art. 80
+   * duodecies, 1, 6°): Kledg computes the part not taxable with @kledg/law.
+   */
   terminationIndemnityCents: centsField({ min: 0 }).default(0),
-  terminationNonTaxableCents: centsField({ min: 0 }).default(0),
+  terminationConventionalCents: centsField({ min: 0 }).default(0),
+  terminationPensionEntitled: z.boolean().default(false),
   terminationKind: z.enum(['agreed_termination', 'forced_retirement', 'dismissal'], { error: 'Fin du contrat inconnue : agreed_termination, forced_retirement ou dismissal' }).nullable().default(null),
   /** Intéressement and participation paid in the month. */
   incentiveBonusCents: centsField({ min: 0 }).default(0),

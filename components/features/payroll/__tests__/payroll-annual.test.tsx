@@ -92,6 +92,20 @@ describe('AnnualObligationsCard', () => {
     expect(body.facts.disabledBeneficiaries).toBe(2)
   })
 
+  it('sends the end of the contract of an exposed employee (C. trav. art. R4163-8)', async () => {
+    const user = userEvent.setup()
+    render(<AnnualObligationsCard companyId="c1" canWrite />)
+    await user.click(await screen.findByRole('button', { name: 'Saisir les données de 2026' }))
+    await user.click(screen.getByRole('button', { name: 'Ajouter une exposition' }))
+    await user.type(screen.getByLabelText('Salarié', { selector: '#an-c2p-0' }), 'Bruno Petit')
+    await user.type(screen.getByLabelText('Fin du contrat dans l’année'), '15/06/2026')
+    await user.click(screen.getByLabelText('Moins d’un mois'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
+    const body = JSON.parse((put?.[1] as RequestInit).body as string)
+    expect(body.facts.riskExposures).toEqual([expect.objectContaining({ employeeName: 'Bruno Petit', contractEnd: '2026-06-15', shortContract: true })])
+  })
+
   it('offers no editing to a read-only view', async () => {
     render(<AnnualObligationsCard companyId="c1" canWrite={false} />)
     await screen.findByRole('heading', { level: 2, name: 'Obligations liées à l’effectif' })

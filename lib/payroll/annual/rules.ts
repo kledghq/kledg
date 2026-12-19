@@ -1,12 +1,26 @@
 /**
  * The rules of the deadline calendar (lib/deadlines/rules.ts) of the yearly
  * and headcount-threshold payroll obligations (./obligations.ts). Their days
- * come from @kledg/law (dsnDeadline, constructionEffortContribution,
- * foreignWorkerTaxFiling, apprenticeContractFilingDeadline); the sources
+ * come from @kledg/law (dsnDeadline, disabledEmploymentDeclarationPeriod,
+ * riskExposureDeclaration, constructionEffortContribution,
+ * foreignWorkerTaxFiling, apprenticeContractFilingDeadline), the headcount
+ * thresholds from yearlyObligationThreshold; the sources
  * quoted here are those @kledg/law gives for a sample case. Pure.
  */
 
-import { apprenticeContractFilingDeadline, apprenticeshipSurcharge, constructionEffort, constructionEffortContribution, disabledEmploymentObligation, foreignWorkerTaxFiling, riskExposure, type LawSource } from '@kledg/law'
+import {
+  apprenticeContractFilingDeadline,
+  apprenticeshipSurcharge,
+  constructionEffort,
+  constructionEffortContribution,
+  disabledEmploymentDeclarationPeriod,
+  disabledEmploymentObligation,
+  foreignWorkerTaxFiling,
+  riskExposure,
+  riskExposureDeclaration,
+  yearlyObligationThreshold,
+  type LawSource,
+} from '@kledg/law'
 import type { DeadlineRule } from '@/lib/deadlines/types'
 import { formatBp, formatLawDay, inForce } from '@/lib/utils/law-format'
 import type { AnnualPayrollRuleId } from './obligations'
@@ -15,6 +29,16 @@ const SAMPLE_DAY = '2026-06-30'
 const sourcesOf = (r: { applicable: false } | { applicable: true; sources: readonly LawSource[] }) => (r.applicable ? r.sources.map((s) => ({ label: s.label, url: s.url })) : [])
 
 const OETH = inForce(disabledEmploymentObligation({ asOf: SAMPLE_DAY, headcount: 25, thresholdCrossed: true }), 'C. trav. art. L5212-2')
+const OETH_THRESHOLD = inForce(yearlyObligationThreshold({ asOf: SAMPLE_DAY, obligation: 'disabled_employment' }), 'C. trav. art. L5212-1')
+const OETH_PERIOD = inForce(disabledEmploymentDeclarationPeriod({ asOf: '2027-01-01', year: 2026 }), 'C. trav. art. D5212-8')
+const PEEC_THRESHOLD = inForce(yearlyObligationThreshold({ asOf: SAMPLE_DAY, obligation: 'housing_contribution' }), 'CCH art. L313-1')
+const C2P = inForce(riskExposureDeclaration({ asOf: SAMPLE_DAY, year: 2026, runningAtYearEnd: true, dsnDueOnThe5th: true }), 'C. trav. art. R4163-8')
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+/** "d'avril", "de décembre": the month of a DSN period. */
+const ofMonth = (period: string) => {
+  const m = MONTHS[Number(period.slice(5, 7)) - 1]
+  return /^[aeiou]/.test(m) ? `d'${m}` : `de ${m}`
+}
 const PEEC = inForce(constructionEffort({ asOf: SAMPLE_DAY, thresholdCrossed: true, payrollTaxLiable: true, payCents: 100_000_00 }), 'CCH art. L313-1')
 const PEEC_CONTRIBUTION = inForce(constructionEffortContribution({ asOf: SAMPLE_DAY, payCents: 100_000_00, obligationCents: PEEC.minimumCents, investedCents: 0 }), 'CCH art. L313-4')
 /** "31 décembre", "30 avril": the day of a deadline without its year. */
@@ -28,13 +52,13 @@ export const ANNUAL_PAYROLL_RULES = {
   'paie-oeth': rule(
     'paie-oeth',
     'DSN (DOETH)',
-    `L'employeur d'au moins vingt salariés depuis cinq années civiles consécutives emploie des travailleurs handicapés à hauteur de ${formatBp(OETH.rateBp)} de son effectif ; il déclare chaque année l'obligation d'emploi et paie la contribution due pour les bénéficiaires manquants dans la DSN d'avril de l'année suivante. Kledg calcule l'effectif, le nombre de bénéficiaires à employer et la contribution sur la page Paie ; il ne dépose rien.`,
-    OETH.sources.map((s) => ({ label: s.label, url: s.url })),
+    `L'employeur d'au moins ${OETH_THRESHOLD.threshold} salariés depuis cinq années civiles consécutives emploie des travailleurs handicapés à hauteur de ${formatBp(OETH.rateBp)} de son effectif ; il déclare chaque année l'obligation d'emploi et paie la contribution due pour les bénéficiaires manquants dans la DSN ${ofMonth(OETH_PERIOD.period)} de l'année suivante. Kledg calcule l'effectif, le nombre de bénéficiaires à employer et la contribution sur la page Paie ; il ne dépose rien.`,
+    [...OETH_THRESHOLD.sources, ...OETH.sources, ...OETH_PERIOD.sources].map((s) => ({ label: s.label, url: s.url })).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i),
   ),
   'paie-peec-investissement': rule(
     'paie-peec-investissement',
     'PEEC (Action Logement)',
-    `L'employeur d'au moins cinquante salariés redevable de la taxe sur les salaires investit ${formatBp(PEEC.rateBp)} des rémunérations de l'année dans le logement des salariés, au plus tard le ${dayOf(PEEC_CONTRIBUTION.investmentDeadline)} de l'année suivante. Kledg calcule le montant sur la page Paie ; il ne verse rien.`,
+    `L'employeur d'au moins ${PEEC_THRESHOLD.threshold} salariés redevable de la taxe sur les salaires investit ${formatBp(PEEC.rateBp)} des rémunérations de l'année dans le logement des salariés, au plus tard le ${dayOf(PEEC_CONTRIBUTION.investmentDeadline)} de l'année suivante. Kledg calcule le montant sur la page Paie ; il ne verse rien.`,
     [...PEEC.sources, ...PEEC_CONTRIBUTION.sources].map((s) => ({ label: s.label, url: s.url })).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i),
   ),
   'paie-peec-2485': rule(
@@ -58,8 +82,8 @@ export const ANNUAL_PAYROLL_RULES = {
   'paie-c2p': rule(
     'paie-c2p',
     'DSN (C2P)',
-    "L'employeur déclare dans la DSN de décembre, ou dans celle de la fin du contrat, les salariés exposés au-delà des seuils aux facteurs de risques professionnels du compte professionnel de prévention (travail de nuit, équipes alternantes, travail répétitif, bruit, températures extrêmes, milieu hyperbare). Kledg compare les expositions saisies aux seuils sur la page Paie ; il ne dépose rien.",
-    sourcesOf(riskExposure({ asOf: SAMPLE_DAY, nightWorkNights: 120 })),
+    `L'employeur déclare au plus tard dans la DSN ${ofMonth(C2P.latestPayPeriod)}, ou dans celle de la dernière paie d'un contrat d'au moins un mois qui finit dans l'année, les salariés exposés au-delà des seuils aux facteurs de risques professionnels du compte professionnel de prévention (travail de nuit, équipes alternantes, travail répétitif, bruit, températures extrêmes, milieu hyperbare) ; il peut corriger la déclaration jusqu'au ${dayOf(C2P.correctionDeadline)} de l'année suivante (15 avril si sa DSN est due le 15). Kledg compare les expositions saisies aux seuils sur la page Paie ; il ne dépose rien.`,
+    [...sourcesOf(riskExposure({ asOf: SAMPLE_DAY, nightWorkNights: 120 })), ...C2P.sources.map((s) => ({ label: s.label, url: s.url }))],
   ),
   'paie-contrat-apprentissage': rule(
     'paie-contrat-apprentissage',
