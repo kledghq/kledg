@@ -21,6 +21,7 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollTaxView } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { PayrollTaxEntryResult } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
+import { PAYROLL_TAX_EXEMPT_LABELS } from '@/lib/payroll-tax/schemas'
 import { formatBp, formatEuros, formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
 import { annualReturnFigures, csgReductionBp, franchiseUpToCents, liabilityShareBp, payAccounts, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
 
@@ -90,7 +91,8 @@ function Line({ label, value, hint, strong }: { label: string; value: React.Reac
 
 function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: PayrollTaxView; canWrite: boolean; onSaved: () => void }) {
   // The employees of the payroll of Kledg come with their payslips; their row holds the months outside Kledg only
-  const [employees, setEmployees] = React.useState<Employee[]>(() => view.employeeBases.map((b) => ({ id: b.id.startsWith('payroll:') ? newId() : b.id, label: b.label, baseCents: b.enteredCents, employeeId: b.employeeId })))
+  const [employees, setEmployees] = React.useState<Employee[]>(() => view.employeeBases.map((b) => ({ id: b.id.startsWith('payroll:') ? newId() : b.id, label: b.label, baseCents: b.enteredCents, employeeId: b.employeeId, exemptions: view.data.employees.find((d) => d.id === b.id)?.exemptions ?? [] })))
+  const exemptOf = (id: string) => view.employeeBases.find((b) => b.id === id)?.exemptCents ?? 0
   const payslipsOf = (employeeId: string | null) => (employeeId ? (view.employeeBases.find((b) => b.employeeId === employeeId)?.payslipsCents ?? 0) : null)
   const [association, setAssociation] = React.useState(view.data.association)
   const [ratio, setRatio] = React.useState(view.data.ratioPercent === null ? '' : String(view.data.ratioPercent).replace('.', ','))
@@ -161,7 +163,14 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             <Field
               label={e.employeeId ? 'Mois hors de Kledg' : 'Base annuelle'}
               htmlFor={`ts-base-${e.id}`}
-              hint={e.employeeId ? `Bulletins de Kledg : ${eurosText(payslipsOf(e.employeeId) ?? 0)}, total ${eurosText((payslipsOf(e.employeeId) ?? 0) + e.baseCents)}.` : undefined}
+              hint={
+                [
+                  e.employeeId ? `Bulletins de Kledg : ${eurosText(payslipsOf(e.employeeId) ?? 0)}, total ${eurosText((payslipsOf(e.employeeId) ?? 0) + e.baseCents)}.` : null,
+                  exemptOf(e.id) > 0 ? `Dont ${eurosText(exemptOf(e.id))} exonérés hors base (${e.exemptions.map((x) => PAYROLL_TAX_EXEMPT_LABELS[x.kind]).join('\u00a0; ')}).` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
             >
               <AmountInput id={`ts-base-${e.id}`} value={e.baseCents} onValueChange={(v) => setEmployees(employees.map((x, j) => (j === i ? { ...x, baseCents: v ?? 0 } : x)))} disabled={!canWrite} />
             </Field>
@@ -171,7 +180,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
           </div>
         ))}
         {canWrite ? (
-          <Button variant="outline" size="sm" onClick={() => setEmployees([...employees, { id: newId(), label: `Salarié ${employees.length + 1}`, baseCents: 0, employeeId: null }])}>
+          <Button variant="outline" size="sm" onClick={() => setEmployees([...employees, { id: newId(), label: `Salarié ${employees.length + 1}`, baseCents: 0, employeeId: null, exemptions: [] }])}>
             <Plus aria-hidden />
             Ajouter un salarié
           </Button>

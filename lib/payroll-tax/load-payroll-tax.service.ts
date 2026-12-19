@@ -291,8 +291,8 @@ export async function buildPayrollTax(
   const instalmentsPaid: PayrollTaxView['instalmentsPaid'] = { paidCents: paid?.cents ?? 0, from: paid?.from ?? null, carriedCents, totalCents: (paid?.cents ?? 0) + carriedCents }
   // Each employee's annual base: its payslips in Kledg plus the months outside Kledg entered (payslip-bases.service.ts)
   const [payslips, previousPayslips] = await Promise.all([payslipBasesOf(companyId, year), payslipBasesOf(companyId, year - 1)])
-  const employeeBases = employeeBasesOf(data.employees, payslips)
-  const previousBases = employeeBasesOf(previousData?.employees ?? [], previousPayslips)
+  const employeeBases = employeeBasesOf(year, data.employees, payslips)
+  const previousBases = employeeBasesOf(year - 1, previousData?.employees ?? [], previousPayslips)
   const [core, previousCore, booksSalariesCents, entry, fiscalYears] = await Promise.all([
     coreOf(companyId, year, data, employeeBases.map((e) => e.totalCents), instalmentsPaid.totalCents),
     previousBases.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData ?? parsePayrollTaxData(null), previousBases.map((e) => e.totalCents)) : Promise.resolve(null),

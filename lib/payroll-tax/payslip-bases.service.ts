@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import type { PayrollTaxData } from './schemas'
+import { exemptPayOf } from './rules'
 
 export interface PayslipBases {
   employeeId: string
@@ -50,25 +51,29 @@ export interface EmployeeBase {
   employeeId: string | null
   payslipsCents: number
   enteredCents: number
+  /** Part of the pay exempt (CGI art. 231 bis), taken off the total. */
+  exemptCents: number
   totalCents: number
 }
 
 /**
- * The annual base of each employee: an employee of the payroll takes the bases of its payslips plus the pay entered
- * on its row (months outside Kledg); a row without an employee of the payroll is taken as entered.
+ * The annual base of each employee of `year`: an employee of the payroll takes the bases of its payslips plus the pay
+ * entered on its row (months outside Kledg); a row without an employee of the payroll is taken as entered. The parts
+ * of the pay the employer qualifies as exempt (CGI art. 231 bis, @kledg/law payrollTaxExemption) are taken off.
  */
-export function employeeBasesOf(entered: PayrollTaxData['employees'], payslips: readonly PayslipBases[]): EmployeeBase[] {
+export function employeeBasesOf(year: number, entered: PayrollTaxData['employees'], payslips: readonly PayslipBases[]): EmployeeBase[] {
   const rows: EmployeeBase[] = []
   const linked = new Set<string>()
   for (const e of entered) {
     const fromPayroll = e.employeeId ? payslips.find((p) => p.employeeId === e.employeeId) : undefined
     if (e.employeeId) linked.add(e.employeeId)
     const payslipsCents = fromPayroll?.totalCents ?? 0
-    rows.push({ id: e.id, label: e.label, employeeId: e.employeeId, payslipsCents, enteredCents: e.baseCents, totalCents: payslipsCents + e.baseCents })
+    const exemptCents = exemptPayOf(year, payslipsCents + e.baseCents, e.exemptions ?? [])
+    rows.push({ id: e.id, label: e.label, employeeId: e.employeeId, payslipsCents, enteredCents: e.baseCents, exemptCents, totalCents: payslipsCents + e.baseCents - exemptCents })
   }
   for (const p of payslips) {
     if (linked.has(p.employeeId)) continue
-    rows.push({ id: `payroll:${p.employeeId}`, label: p.label, employeeId: p.employeeId, payslipsCents: p.totalCents, enteredCents: 0, totalCents: p.totalCents })
+    rows.push({ id: `payroll:${p.employeeId}`, label: p.label, employeeId: p.employeeId, payslipsCents: p.totalCents, enteredCents: 0, exemptCents: 0, totalCents: p.totalCents })
   }
   return rows
 }
