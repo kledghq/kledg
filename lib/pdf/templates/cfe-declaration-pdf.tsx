@@ -29,6 +29,8 @@ const styles = StyleSheet.create({
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 const euros = (cents: number | null) => (cents === null ? 'inconnu' : `${formatAmount(cents / 100)} €`)
+/** A headcount of the 1447, decimals with a comma (the 1447-C counts the employees of the year prorated). */
+const headcount = (n: number) => String(n).replace('.', ',')
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -95,8 +97,8 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
             {w.cadres.origin ? <Field label="Origine de l’activité (A3)" value={w.cadres.origin === 'creation' ? 'création d’entreprise' : 'début d’activité d’un nouvel établissement'} /> : null}
             {w.cadres.created !== null ? <Field label="Colonne du cadre B1" value={w.cadres.created ? 'entreprise créée' : 'entreprise existante'} /> : null}
             {w.form === 'M' ? <Field label="Motifs du dépôt" value={w.cadres.reasons.length > 0 ? w.cadres.reasons.map((r) => r.label).join(', ') : 'à cocher sur le formulaire'} /> : null}
-            <Field label="Salariés au 31 décembre (hors mandataire social)" value={String(w.cadres.employees)} />
-            <Field label="Dont apprentis" value={String(w.cadres.apprentices)} />
+            <Field label={w.form === 'C' ? 'Salariés de l’année, au prorata du temps de travail (hors mandataire social)' : 'Salariés au 31 décembre (hors mandataire social)'} value={headcount(w.cadres.employees)} />
+            <Field label="Dont apprentis" value={headcount(w.cadres.apprentices)} />
             <Field label="Dont travailleurs handicapés (moyenne annuelle)" value={String(w.cadres.disabled)} />
             {w.cadres.b2 ? (
               <Field
@@ -106,7 +108,7 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
                     ? `${w.cadres.b2.principal ? 'oui' : 'non'}, d’après la commune du siège : à vérifier, salariés de l’établissement à indiquer`
                     : w.cadres.b2.employees === null
                       ? 'oui'
-                      : `oui, ${w.cadres.b2.employees} salarié${w.cadres.b2.employees > 1 ? 's' : ''}`
+                      : `oui, ${headcount(w.cadres.b2.employees)} salarié${w.cadres.b2.employees >= 2 ? 's' : ''}`
                 }
               />
             ) : null}
