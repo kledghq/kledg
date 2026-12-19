@@ -52,6 +52,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { formatPercent } from '@/lib/utils/law-format'
 import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, depreciationAllowanceAccounts, listedAccountFor, reversalAccounts, type ListedAccountRole, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
 import { contributionsPaid, exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type ContributionsPaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
 import { averageHeadcount } from '@/lib/annexe/headcount'
@@ -71,6 +72,7 @@ import {
   type ManualLine,
   type ManualResult,
   type SubsidiaryDividend,
+  FOREIGN_TAX_ACCOUNT,
 } from './adjustments'
 import { nonProfessionalAssetsTaxOf, nonProfessionalAssetsTest, parseNonProfessionalAssetsFacts, type NonProfessionalAssetsFacts, type NonProfessionalAssetsTaxResult } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
@@ -85,7 +87,7 @@ import { refundClaims, type RefundClaim } from './form-2573'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
-import { carriedBackOf, durationOf, LawNotHeldError, type FiscalYearDuration } from './rules'
+import { carriedBackOf, durationOf, LawNotHeldError, reducedRateNaturalPersonsShare, type FiscalYearDuration } from './rules'
 import { millesimeWarning } from '@/lib/forms/millesime'
 import type { CorporateTaxSource } from './sources'
 
@@ -1176,8 +1178,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const unanswered: string[] = []
   if (computation.eligibility.turnoverOk) {
     if (capitalPaidUp === null) unanswered.push('Le capital est-il entièrement libéré ?')
-    // LAW-MISSING: a parameter function giving the share natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %); reducedRateCapitalConditions answers only for a given share
-    if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
+    // The share natural persons must hold (CGI art. 219, I, b), from `corporateTaxRates` of @kledg/law
+    if (naturalPersons75 === null) unanswered.push(`Le capital est-il détenu à ${formatPercent(reducedRateNaturalPersonsShare(fy.endDate))} au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?`)
   }
   // What the payments of this exercice's own acomptes paid of the contribution sociale (CGI art. 1668 D; 2571-SD B05) and of the
   // contribution sur les revenus locatifs (B01, on the rents of the exercice before): recorded with each payment, else the
@@ -1269,8 +1271,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     otherDividendsCents: Math.max(dividends761 - qualifyingCents, 0),
     unreachableSubsidiaries: group.unreachable,
     receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
-    // LAW-MISSING: account 6954 (impôts sur les bénéfices dus hors de France), PCG art. 1121-1 list of accounts: incomeTaxChargeAccounts books the foreign tax in 695 and names no subdivision for it
-    foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
+    // 6954 « Impôts dus à l'étranger » (PCG art. 1121-1, `pcgAccount` through `listedAccount`)
+    foreignTaxCents: sumWhere(accounts, (code) => code.startsWith(FOREIGN_TAX_ACCOUNT)),
     // 698 « Intégration fiscale » (PCG art. 1221-69, `corporateTaxAccounts`)
     taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },

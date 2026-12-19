@@ -65,7 +65,7 @@
 import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { longDayFr, type Form2069RciPatronage } from './adjustments'
+import { FOREIGN_TAX_ACCOUNT, longDayFr, type Form2069RciPatronage } from './adjustments'
 import type { ForeignExpensesResult } from './foreign-expenses'
 import { internationalChecks, type InternationalCheckId, type InternationalContext, type InternationalFacts } from './international'
 import { activityChange, carryBackClaimRefund, cessationDeadlines, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
@@ -460,7 +460,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'foreign-tax',
       severity: 'info',
       title: 'Impôts dus à l’étranger',
-      detail: `${euros(input.foreignTaxCents)} au compte 6954. Selon la convention fiscale, l’impôt étranger ouvre un crédit d’impôt (il n’est alors pas déductible) ou se déduit : ajoutez la ligne à la main.`,
+      detail: `${euros(input.foreignTaxCents)} au compte ${FOREIGN_TAX_ACCOUNT}. Selon la convention fiscale, l’impôt étranger ouvre un crédit d’impôt (il n’est alors pas déductible) ou se déduit : ajoutez la ligne à la main.`,
     })
   }
   if (input.taxGroupCents !== 0) {

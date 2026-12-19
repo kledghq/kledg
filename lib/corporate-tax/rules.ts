@@ -150,6 +150,11 @@ export function corporateTaxRates(asOf: string): { normalBp: number; reducedBp: 
   return { normalBp: bpOf(rule.normalRatePercent), reducedBp: bpOf(rule.reducedRatePercent) }
 }
 
+/** Share of the capital natural persons must hold for the reduced rate of art. 219, I, b on `asOf`, in percent (`corporateTaxRates`). */
+export function reducedRateNaturalPersonsShare(asOf: string): number {
+  return held(lawCorporateTaxRates({ asOf }), 'la part du capital à détenir par des personnes physiques pour le taux réduit (CGI, art. 219, I, b)', asOf).reducedRateNaturalPersonsShareMinPercent
+}
+
 /** Profit taxed at the reduced rate for a fiscal year of `duration` (42 500 € per twelve months, art. 219, I, b), rounded to the euro. */
 export function reducedRateCeiling(asOf: string, duration: FiscalYearDuration = { months: 12, days: 365 }): number {
   const rule = held(corporateTax({ asOf, taxableProfitCents: 0, turnoverCents: 0, length: lengthOf(duration), capitalFullyPaidUp: true, heldByNaturalPersons75: true }), 'le plafond du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)

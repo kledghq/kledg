@@ -112,6 +112,9 @@ describe('form 2033-G-SD, filiales et participations', () => {
     const form = subsidiaries()
     expect(cellByBox(form, '905')).toMatchObject({ source: 'record', value: { kind: 'count', value: 1 } })
     expect(form.sections.find((s) => s.id === 'subsidiaries')!.rows.map((r) => r.label)).toEqual(['Lumen Lyon'])
+    // The share in the copy is form2033GListingThreshold of @kledg/law
+    expect(form.sections.find((s) => s.id === 'subsidiaries')!.title).toBe('Filiales et participations (10\u202f% du capital ou plus)')
+    expect(subsidiaries({ form: { id: '2059-G', number: '2059-G-SD', title: 'Filiales et participations' }, subsidiaries: [] }).sections.find((s) => s.id === 'subsidiaries')!.note).toBe("Aucune société dont l'entreprise détient directement 10\u202f% ou plus du capital.")
     expect(form.checks.every((c) => c.ok)).toBe(true)
   })
 
@@ -157,6 +160,7 @@ describe('form 2065-SD', () => {
     expect(byLabel('Montant brut des salaires (a)')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 90_000 } })
     expect(byLabel('PV à long terme imposables à 15\u202f%')).toMatchObject({ source: 'manual' })
     expect(byLabel('PV à long terme imposables à 0\u202f%')).toMatchObject({ source: 'manual' })
+    expect(byLabel('Autres PV imposables à 19\u202f%')).toMatchObject({ source: 'manual' })
     expect(cellsOf(form).some((x) => x.cell.label === 'Résultat net de cession, de concession ou de sous-concession des brevets et droits de propriété industrielle assimilés imposable à 10\u202f%')).toBe(true)
     expect(cellsOf(form).some((x) => x.cell.label === "Revenus distribués éligibles et non éligibles à l'abattement de 40\u202f%")).toBe(true)
     expect(form.checks).toEqual([{ id: 'corporate-tax', label: "Calcul de l'impôt sur les sociétés", ok: true, message: null }])

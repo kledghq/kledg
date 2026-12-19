@@ -17,7 +17,7 @@
  * the total a à h).
  */
 
-import { corporateTaxRates, dividendAbatementRate, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { article219IVRate, corporateTaxRates, dividendAbatementRate, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { millesimeWarning, readNearestMillesime } from '@/lib/forms/millesime'
@@ -93,7 +93,7 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
 
 /**
  * The rates the labels of the form name, in force at the closing (@kledg/law
- * `corporateTaxRates`, `longTermGainRate`, `dividendAbatementRate`), as "à
+ * `corporateTaxRates`, `longTermGainRate`, `article219IVRate`, `dividendAbatementRate`), as "à
  * 15 %"; when the law holds no rate for the day, the label says so.
  */
 function labelRates(closing: string) {
@@ -104,12 +104,14 @@ function labelRates(closing: string) {
     return law.applicable ? `à ${formatBp(law.rateBp)}` : unknown
   }
   const abatement = dividendAbatementRate({ asOf: closing })
+  const article219IV = article219IVRate({ asOf: closing })
   return {
     reduced: is.applicable ? `à ${formatBp(Math.round(is.reducedRatePercent * 100))}` : 'au taux réduit',
     patent: longTerm('patent_income'),
     ventureCapital: longTerm('venture_capital_units'),
     realEstate: longTerm('listed_real_estate_shares'),
     participations: longTerm('participation_shares'),
+    article219IV: article219IV.applicable ? `à ${formatBp(article219IV.rateBp)}` : unknown,
     abatement: abatement.applicable ? `de ${formatBp(Math.round(abatement.ratePercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
   }
 }
@@ -214,8 +216,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       "Seulement en cas d'option pour le régime de l'article 238 du CGI.",
     ),
   )
-  // LAW-MISSING: the rate of the "autres plus-values imposables à 19 %" of the 2065-SD (CGI art. 208 C, 210 E, 238 bis JA...): longTermGainRate covers the long-term regime only
-  const capitalGains = [`PV à long terme imposables ${rates.ventureCapital}`, `PV à long terme imposables ${rates.realEstate}`, 'PV exonérées (art. 238 quindecies)', 'Autres PV imposables à 19 %', `PV à long terme imposables ${rates.participations}`].map((label) =>
+  const capitalGains = [`PV à long terme imposables ${rates.ventureCapital}`, `PV à long terme imposables ${rates.realEstate}`, 'PV exonérées (art. 238 quindecies)', `Autres PV imposables ${rates.article219IV}`, `PV à long terme imposables ${rates.participations}`].map((label) =>
     manual(null, label, 'Les plus-values de cession ne sont pas calculées par Kledg (tableaux 2033-C cadre III, 2059-A à 2059-D).'),
   )
   const exemptions = manual(null, 'Abattements sur le bénéfice et exonérations (jeunes entreprises innovantes, entreprises nouvelles, zones...)', "Kledg n'applique aucun régime d'exonération : à remplir si la société en relève.")
