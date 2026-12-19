@@ -3904,8 +3904,19 @@ model EmploymentContract {
   conventionalStatus String?
   /// PCS-ESE code of the job (S21.G00.40.004).
   pcsEse             String?
-  /// IDCC of the collective agreement (S21.G00.40.017), 9999 without one.
+  /// IDCC of the collective agreement (S21.G00.40.017), 9999 without one; null: the one of the company (PayrollSettings.idcc).
   idcc               String?
+  /// Classification of the employee in the agreement's grid (lib/payroll/collective-agreement.ts, agreementMinimumWage of
+  /// @kledg/law): IDCC 1486 category (etam, ic) and coefficient; IDCC 1979 level and échelon; IDCC 2216 level and
+  /// période d'accueil. Null: not given.
+  agreementCategory      String?
+  agreementCoefficient   Int?
+  agreementLevel         Int?
+  agreementEchelon       Int?
+  agreementWelcomePeriod Boolean   @default(false)
+  /// Working-time arrangement of the accord du 22 juin 1999 (IDCC 1486, chap. II): standard, missions (réalisation de
+  /// missions, art. 3) or forfait-jours (art. 4); null: standard.
+  workingTimeArrangement String?
   /// Motif de la rupture (S21.G00.62.002), code of the DSN norm, when the contract ended.
   endReason          String?
   /// Motif de recours of a CDD (S21.G00.40.021).
@@ -3974,6 +3985,9 @@ model PayrollSettings {
   healthCoverMonthly        Decimal?  @db.Decimal(15, 2)
   healthCoverEmployer       Decimal?  @db.Decimal(15, 2)
   healthCoverAct            String?
+  /// IDCC of the collective agreement of the main activity (C. trav. art. L2261-2), 9999 without one: the default of
+  /// the contracts that name none.
+  idcc                      String?
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
