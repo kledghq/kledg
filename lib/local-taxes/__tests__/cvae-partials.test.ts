@@ -14,8 +14,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { corporateTaxReturnDue, cvaeInstalmentRules } from '@kledg/law'
-import { composeCvaeSettlement, computeCvae, cvaeAcomptes, cvaeInstalmentReferences, firstInstalmentAdjustment, splitCvaeInstalmentsPaid } from '../cvae'
-import { cvaeFormLine, cvaeFormLineLabel } from '../cvae-form-lines'
+import { computeCvae, cvaeAcomptes, cvaeInstalmentReferences, firstInstalmentAdjustment, splitCvaeInstalmentsPaid } from '../cvae'
+import { cvaeBoxPlace, cvaeFormLine, cvaeFormLineLabel } from '../cvae-form-lines'
 import { cvaeFactsOf } from '../cvae-deadline-facts.service'
 
 const e = (euros: number) => Math.round(euros * 100)
@@ -72,18 +72,28 @@ describe('which declaration of results each relevé takes (CGI art. 1679 septies
 })
 
 describe('liquidation 1329-DEF through the instalments paid', () => {
-  it('leaves the balance to pay (line 27) or the excess to refund (line 28)', () => {
-    // 50 000 € of CVAE and 4 615 € of taxe additionnelle due, 56 000 € and 5 169 € paid: 6 554 € refunded
-    expect(composeCvaeSettlement({ cvaeCents: e(50_000), additionalTaxCents: e(4_615), complementaryCents: 0 }, { cvaeCents: e(56_000), additionalTaxCents: e(5_169), complementaryCents: 0 }, 2026)).toMatchObject({
-      cvae: { dueCents: e(50_000), paidCents: e(56_000), balanceCents: 0, excessCents: e(6_000) },
-      additionalTax: { balanceCents: 0, excessCents: e(554) },
-      instalmentsPaidCents: e(61_169),
+  it('leaves the balance to pay (line 27) or the excess to refund (line 28) from cvaeSettlement', () => {
+    // 2026, no 1329-DEF held: 28 000 € of CVAE and 2 584 € of taxe additionnelle due, 30 000 € and 3 000 € paid: 2 416 € refunded
+    const year = { year: 2026, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000) }
+    expect(computeCvae({ ...year, instalmentsPaid: { cvaeCents: e(30_000), additionalTaxCents: e(3_000), complementaryCents: 0 } }).settlement).toEqual({
+      cvae: { dueCents: e(28_000), paidCents: e(30_000), balanceCents: 0, excessCents: e(2_000) },
+      additionalTax: { dueCents: e(2_584), paidCents: e(3_000), balanceCents: 0, excessCents: e(416) },
+      complementary: { dueCents: 0, paidCents: 0, balanceCents: 0, excessCents: 0 },
+      instalmentsPaidCents: e(33_000),
+      totalBalanceCents: 0,
+      totalExcessCents: e(2_416),
       toPayCents: 0,
-      refundCents: e(6_554),
+      refundCents: e(2_416),
       fromForm: false,
     })
     // Nothing paid: all of it to pay
-    expect(composeCvaeSettlement({ cvaeCents: e(50_000), additionalTaxCents: e(4_615), complementaryCents: 0 }, undefined, 2026)).toMatchObject({ instalmentsPaidCents: 0, toPayCents: e(54_615), refundCents: 0 })
+    expect(computeCvae(year).settlement).toMatchObject({ instalmentsPaidCents: 0, toPayCents: e(30_584), refundCents: 0 })
+  })
+
+  it('owes the cotisation minimum above 500 000 € of turnover when the rate rounds to nil (CGI art. 1586 septies, until 2023)', () => {
+    const c = computeCvae({ year: 2021, turnoverCents: e(510_000), turnoverAnnualCents: e(510_000), valueAddedCents: e(200_000) })
+    expect(c).toMatchObject({ taxable: true, ratePercent: 0, minimumApplied: true, cvaeCents: e(125), additionalTaxCents: e(4) })
+    expect(c.settlement).toMatchObject({ toPayCents: e(129), fromForm: false })
   })
 
   it('reads lines 27 and 28 of the 1329-DEF of 2025 from cvaeLiquidation1329Def', () => {
@@ -99,10 +109,24 @@ describe('liquidation 1329-DEF through the instalments paid', () => {
 
 describe('box letters of the forms', () => {
   it('labels each line with its box, as on the 1329-AC and the 1329-DEF', () => {
-    expect(cvaeFormLine('1329-AC', '12')).toMatchObject({ box: 'J' })
-    expect(cvaeFormLine('1329-AC', '13')).toMatchObject({ box: 'K' })
-    expect(cvaeFormLineLabel('1329-AC', '14')).toMatch(/^Ligne 14, case L\u00a0: /)
-    expect(cvaeFormLineLabel('1329-DEF', '28')).toMatch(/^Ligne 28, case Z\u00a0: /)
+    expect(cvaeFormLine('1329-AC', 2026, '12')).toMatchObject({ box: 'J' })
+    expect(cvaeFormLine('1329-AC', 2026, '13')).toMatchObject({ box: 'K' })
+    expect(cvaeFormLineLabel('1329-AC', 2026, '14')).toMatch(/^Ligne 14, case L\u00a0: /)
+    expect(cvaeFormLineLabel('1329-DEF', 2025, '28')).toMatch(/^Ligne 28, case Z\u00a0: /)
+    // The wording is the form's, from cvae1329AcBoxes and cvae1329DefBoxes
+    expect(cvaeFormLineLabel('1329-AC', 2026, '12')).toBe('Ligne 12, case J\u00a0: Augmentation')
+    expect(cvaeFormLine('1329-AC', 2025, '17')).toEqual({ box: 'O', label: 'Acompte de contribution complémentaire (L x 2 x 47,4 %)' })
+    expect(cvaeFormLine('1329-AC', 2026, '17')).toMatchObject({ box: 'O', label: 'CADRE RÉSERVÉ' })
+    expect(cvaeFormLineLabel('1329-DEF', 2025, '99')).toBe('Ligne 99')
+  })
+
+  it('places the boxes the user fills on the form of the year, else the nearest one held', () => {
+    expect(cvaeBoxPlace('1329-DEF', 2025, 'G')).toBe('ligne 09, case G')
+    expect(cvaeBoxPlace('1329-DEF', 2025, 'J0')).toBe('case J0')
+    expect(cvaeBoxPlace('1329-AC', 2026, 'M0')).toBe('case M0')
+    // 2028: no 1329-DEF held, the letters of the nearest millésime
+    expect(cvaeBoxPlace('1329-DEF', 2028, 'Y')).toBe('ligne 27, case Y')
+    expect(cvaeBoxPlace('1329-DEF', 2025, 'M0')).toBeNull()
   })
 })
 

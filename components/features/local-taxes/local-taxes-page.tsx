@@ -28,6 +28,7 @@ import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service
 import type { CvaeEntryResult } from '@/lib/local-taxes/prepare-cvae-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { bankBalances, otherTaxAccounts } from '@kledg/law'
+import { cvaeBoxPlace, type CvaeForm } from '@/lib/local-taxes/cvae-form-lines'
 import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeAbolishedIn, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
 
 const LOAD_ERROR = 'Les impôts locaux ne se sont pas chargés. Réessayez dans un instant.'
@@ -437,6 +438,12 @@ function AdjustmentsEditor({ companyId, view, canWrite, onSaved }: { companyId: 
   )
 }
 
+/** Where a box sits on the form of `year` (@kledg/law cvae1329DefBoxes and cvae1329AcBoxes): "1329-DEF, ligne 09, case G". */
+function boxPlace(form: CvaeForm, year: number, box: string): string {
+  const where = cvaeBoxPlace(form, year, box)
+  return where ? `${form}, ${where}` : form
+}
+
 /**
  * What the books do not say about the CVAE forms of the year: the exemption
  * from the taxe additionnelle (box M0 of the 1329-AC, J0 of the 1329-DEF),
@@ -451,6 +458,7 @@ function CvaeBoxesForm({ companyId, view, onSaved }: { companyId: string; view: 
   const [acompteExemptions, setAcompteExemptions] = React.useState<number | null>(boxes.acompteExemptionsCents)
   const [acompteReduction, setAcompteReduction] = React.useState<number | null>(boxes.acompteReductionCents)
   const { saving, save } = useSave(companyId, view.year, onSaved)
+  const place = (form: CvaeForm, box: string) => boxPlace(form, view.year, box)
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     void save(
@@ -464,8 +472,9 @@ function CvaeBoxesForm({ companyId, view, onSaved }: { companyId: string; view: 
       <div className="flex items-start gap-2">
         <Checkbox id="cvae-additional-tax-exempt" checked={exempt} onCheckedChange={(checked) => setExempt(checked === true)} aria-describedby="cvae-additional-tax-exempt-hint" />
         <div className="space-y-1">
-          {/* LAW-MISSING: box letters of the 1329-DEF and 1329-AC (D0, G, H, J0, M0) in the labels; cvaeLiquidation1329Def and cvaeInstalment1329Ac take the boxes as inputs, not their labels */}
-          <Label htmlFor="cvae-additional-tax-exempt">Société exonérée de la taxe additionnelle (cases M0 et J0)</Label>
+          <Label htmlFor="cvae-additional-tax-exempt">
+            Société exonérée de la taxe additionnelle ({place('1329-AC', 'M0')}&nbsp;; {place('1329-DEF', 'J0')})
+          </Label>
           <p id="cvae-additional-tax-exempt-hint" className="text-muted-foreground text-xs">
             Notamment&nbsp;: activité exclusivement non commerciale (CGI, art. 92), loueurs de chambres ou d’appartements meublés (CGI, art. 1459, 3°), chefs d’institution et maîtres de pension, sociétés d’assurance mutuelles, artisans inscrits au répertoire des
             métiers et non électeurs de la chambre de commerce et d’industrie, caisses de crédit agricole et de crédit mutuel, caisses d’épargne et de prévoyance, coopératives agricoles et sociétés d’intérêt collectif agricole, artisans pêcheurs et sociétés de
@@ -476,23 +485,23 @@ function CvaeBoxesForm({ companyId, view, onSaved }: { companyId: string; view: 
       <div className="flex items-start gap-2">
         <Checkbox id="cvae-no-cap" checked={noCap} onCheckedChange={(checked) => setNoCap(checked === true)} aria-describedby="cvae-no-cap-hint" />
         <div className="space-y-1">
-          <Label htmlFor="cvae-no-cap">Valeur ajoutée non plafonnée (case D0)</Label>
+          <Label htmlFor="cvae-no-cap">Valeur ajoutée non plafonnée ({place('1329-DEF', 'D0')})</Label>
           <p id="cvae-no-cap-hint" className="text-muted-foreground text-xs">
             Pour certaines entreprises, notamment à caractère financier (notice de la déclaration 1329-DEF)&nbsp;: la CVAE se calcule sur toute la valeur ajoutée. Leur valeur ajoutée suit des règles propres, à reprendre dans les ajustements.
           </p>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Exonérations (case G de la 1329-DEF)" htmlFor="cvae-exemptions" optional hint="Exonérations facultatives de CVAE acquises avant 2024 (CGI, art. 1586 nonies), que vous calculez.">
+        <Field label={`Exonérations (${place('1329-DEF', 'G')})`} htmlFor="cvae-exemptions" optional hint="Exonérations facultatives de CVAE acquises avant 2024 (CGI, art. 1586 nonies), que vous calculez.">
           <AmountInput id="cvae-exemptions" value={exemptions} onValueChange={setExemptions} />
         </Field>
-        <Field label="Réduction supplémentaire (case H de la 1329-DEF)" htmlFor="cvae-reduction" optional hint="Autre réduction à laquelle vous pouvez prétendre, sous votre responsabilité.">
+        <Field label={`Réduction supplémentaire (${place('1329-DEF', 'H')})`} htmlFor="cvae-reduction" optional hint="Autre réduction à laquelle vous pouvez prétendre, sous votre responsabilité.">
           <AmountInput id="cvae-reduction" value={reduction} onValueChange={setReduction} />
         </Field>
-        <Field label="Exonérations de chaque acompte (case G de la 1329-AC)" htmlFor="cvae-acompte-exemptions" optional hint="Par relevé : la part exonérée, ou la proportion tirée de l’avis de CFE de l’année précédente (CGI, art. 1679 septies).">
+        <Field label={`Exonérations de chaque acompte (${place('1329-AC', 'G')})`} htmlFor="cvae-acompte-exemptions" optional hint="Par relevé : la part exonérée, ou la proportion tirée de l’avis de CFE de l’année précédente (CGI, art. 1679 septies).">
           <AmountInput id="cvae-acompte-exemptions" value={acompteExemptions} onValueChange={setAcompteExemptions} />
         </Field>
-        <Field label="Réduction de chaque acompte (case H de la 1329-AC)" htmlFor="cvae-acompte-reduction" optional hint="Par relevé, pour ne pas verser plus que la CVAE que vous estimez due (CGI, art. 1679 septies).">
+        <Field label={`Réduction de chaque acompte (${place('1329-AC', 'H')})`} htmlFor="cvae-acompte-reduction" optional hint="Par relevé, pour ne pas verser plus que la CVAE que vous estimez due (CGI, art. 1679 septies).">
           <AmountInput id="cvae-acompte-reduction" value={acompteReduction} onValueChange={setAcompteReduction} />
         </Field>
       </div>
@@ -509,17 +518,18 @@ function CvaeSettlementLines({ view }: { view: LocalTaxesView }) {
   if (!c) return null
   const s = c.settlement
   const paid = view.cvae.instalmentsPaid
+  const place = (form: CvaeForm, box: string) => boxPlace(form, view.year, box)
   return (
     <div className="divide-y">
       <Line
-        label="Acomptes versés (1329-DEF, case M)"
+        label={`Acomptes versés (${place('1329-DEF', 'M')})`}
         value={<Amount value={euros(s.instalmentsPaidCents)} />}
         hint={paid ? (paid.from === 'books' ? 'Paiements de CVAE trouvés en comptabilité (63511, 63513 ou 447).' : 'Montants indiqués comme payés dans les échéances des acomptes.') : 'Aucun acompte trouvé en comptabilité ni dans les échéances.'}
       />
       {s.refundCents > 0 ? (
-        <Line label="Excédent de versement (1329-DEF, ligne 28)" value={<Amount value={euros(s.refundCents)} />} hint="Restitué dans les soixante jours, déduction faite des autres impôts directs dus (CGI, art. 1679 septies)." strong />
+        <Line label={`Excédent de versement (${place('1329-DEF', 'Z')})`} value={<Amount value={euros(s.refundCents)} />} hint="Restitué dans les soixante jours, déduction faite des autres impôts directs dus (CGI, art. 1679 septies)." strong />
       ) : (
-        <Line label="Solde à payer avec la 1329-DEF (ligne 27)" value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Calcul de Kledg : chaque impôt dû moins ses acomptes versés, comme sur la déclaration.'} strong />
+        <Line label={`Solde à payer avec la déclaration (${place('1329-DEF', 'Y')})`} value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Calcul de Kledg : chaque impôt dû moins ses acomptes versés, comme sur la déclaration.'} strong />
       )}
     </div>
   )

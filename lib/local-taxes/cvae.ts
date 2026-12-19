@@ -38,7 +38,7 @@
  *   the relevé 1329-AC (2025 and 2026) the boxes L, M and P from
  *   `cvaeInstalment1329Ac`, with its lines 01 to 18 and box N0; the other
  *   years compose the rules of the articles above the way the forms lay
- *   them out. The 1330-CVAE-SD (2025 and 2026) is `cvaeReference1330`:
+ *   them out (the 1329-DEF from `cvaeSettlement`). The 1330-CVAE-SD (2025 and 2026) is `cvaeReference1330`:
  *   boxes A3 and A2, whether it is due and whether the employees are to be
  *   split by establishment.
  * - Instalments (art. 1679 septies): two of 50 % of the CVAE computed on
@@ -69,7 +69,8 @@
  *   instalment paid (`cvaeAcomptes`, option `secondReference`).
  * - Liquidation through the instalments paid (lines 27 and 28 of the
  *   1329-DEF, last paragraph of art. 1679 septies): the balance to pay with
- *   the declaration or the excess the SIE refunds (`CvaeComputation.settlement`).
+ *   the declaration or the excess the SIE refunds (`CvaeComputation.settlement`,
+ *   from `cvaeLiquidation1329Def` or `cvaeSettlement`).
  *
  * Not covered: groups (consolidated turnover, art. 1586 quater, I bis), the
  * particular value added of the companies of box D0, the exemptions of box
@@ -77,7 +78,7 @@
  * gives them from the books).
  */
 
-import { cetCap, corporateTaxReturnDue, cvae, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeValueAddedCap, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import { cetCap, corporateTaxReturnDue, cvae, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeSettlement, cvaeValueAddedCap, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
 import { readNearestMillesime } from '@/lib/forms/millesime'
 import type { CvaePeriod } from './period'
 
@@ -224,8 +225,8 @@ interface Base {
   grossCents: number
 }
 
-// LAW-MISSING: the box layout of the 1329 (B to E) for the years @kledg/law holds no form of (it holds 1329-DEF and 1329-AC 2025 and 2026); the amounts come from cvaeRate, cvaeValueAddedCap and cvae (CGI art. 1586 sexies and 1586 quater)
-/** Boxes B to E, shared by the liquidation and the instalments; null when the law holds no rule for the year. */
+// LAW-MISSING: the box layout of the relevé 1329-AC (B to E) for the years @kledg/law holds no relevé of (it holds 2025 and 2026); the amounts come from cvaeRate, cvaeValueAddedCap and cvae (CGI art. 1586 sexies and 1586 quater)
+/** Boxes B to E, shared by the liquidation (then carried by cvaeSettlement) and the instalments; null when the law holds no rule for the year. */
 function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number, noValueAddedCap = false): Base | null {
   const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents, year) })
   const producedCents = roundToEuro(valueAddedCents, year)
@@ -351,7 +352,7 @@ export interface CvaeSettlement {
   /** Line 27: what is left to pay with the 1329-DEF (N - O); line 28: the excess refunded (O - N). */
   toPayCents: number
   refundCents: number
-  /** The boxes come from the 1329-DEF of @kledg/law (millésimes 2024 and 2025), else Kledg lays out the form (LAW-MISSING). */
+  /** The boxes come from the 1329-DEF of @kledg/law (millésimes 2024 and 2025), else from its `cvaeSettlement`, rounded to the euro by Kledg. */
   fromForm: boolean
 }
 
@@ -392,19 +393,62 @@ export function cvaeZeroRateBelowCents(year: number): number | null {
   return first && first.startPercent === 0 && first.risePercent === 0 ? first.toCents : null
 }
 
-const part = (dueCents: number, paidCents: number): CvaeSettlementPart => ({ dueCents, paidCents, balanceCents: Math.max(dueCents - paidCents, 0), excessCents: Math.max(paidCents - dueCents, 0) })
-
-// LAW-MISSING: boxes I2 to O and lines 27 and 28 of the 1329-DEF for the millésimes @kledg/law does not hold (it holds 2024 and 2025; CGI art. 1679 septies, last paragraph): each tax due less its instalments paid, as the form prints them
-/** The 1329-DEF carried through the instalments paid, from the amounts due and paid (whole euros, in cents). */
-export function composeCvaeSettlement(due: { cvaeCents: number; additionalTaxCents: number | null; complementaryCents: number }, paid: CvaeInstalmentsPaid | undefined, year: number): CvaeSettlement {
+/**
+ * The settlement of a year without CVAE (not in force, or nothing due): each
+ * instalment paid comes back as an excess (line 28). In cents, whole euros.
+ */
+function nothingDueSettlement(paid: CvaeInstalmentsPaid | undefined, additionalTaxHeld: boolean, year: number): CvaeSettlement {
   const euro = (cents: number) => Math.max(roundToEuro(cents, year), 0)
-  const cvaePart = part(due.cvaeCents, euro(paid?.cvaeCents ?? 0))
-  const additionalTax = due.additionalTaxCents === null ? null : part(due.additionalTaxCents, euro(paid?.additionalTaxCents ?? 0))
-  const complementary = part(due.complementaryCents, euro(paid?.complementaryCents ?? 0))
-  const parts = [cvaePart, additionalTax ?? part(0, euro(paid?.additionalTaxCents ?? 0)), complementary]
+  const refunded = (paidCents: number): CvaeSettlementPart => ({ dueCents: 0, paidCents, balanceCents: 0, excessCents: paidCents })
+  const cvaePart = refunded(euro(paid?.cvaeCents ?? 0))
+  const additionalPart = refunded(euro(paid?.additionalTaxCents ?? 0))
+  const complementary = refunded(euro(paid?.complementaryCents ?? 0))
+  const excess = cvaePart.excessCents + additionalPart.excessCents + complementary.excessCents
+  return { cvae: cvaePart, additionalTax: additionalTaxHeld ? additionalPart : null, complementary, instalmentsPaidCents: excess, totalBalanceCents: 0, totalExcessCents: excess, toPayCents: 0, refundCents: excess, fromForm: false }
+}
+
+/**
+ * The 1329-DEF of a year whose form @kledg/law does not hold, from
+ * `cvaeSettlement` (CGI art. 1586 quater and 1586 septies, loi n° 2025-127
+ * art. 62): box I1 and box L1. The value added is Kledg's box D, capped on
+ * the turnover of the period (art. 1586 sexies, I, 7: "la période retenue
+ * pour le chiffre d'affaires est la même que celle retenue pour la valeur
+ * ajoutée"), so the law takes it uncapped, with the turnover brought to
+ * twelve months for the rate (art. 1586 quinquies, II). The law gives the
+ * amounts to the cent and leaves their rounding to the euro to the caller:
+ * Kledg rounds I1 and L1, takes the taxe additionnelle on I1 as printed
+ * (box J1, `cvaeChamberTax`, as cvaeLiquidation1329Def does), then the
+ * balances, excesses, boxes M to O and lines 27 and 28 are the subtractions
+ * and sums of the boxes as printed (CGI art. 1679 septies, last paragraph).
+ */
+function lawSettlement(input: CvaeInput, keptCents: number, additionalTaxHeld: boolean) {
+  const year = input.year
+  const euro = (cents: number) => Math.max(roundToEuro(cents, year), 0)
+  const paid = { cvae: euro(input.instalmentsPaid?.cvaeCents ?? 0), additionalTax: euro(input.instalmentsPaid?.additionalTaxCents ?? 0), complementary: euro(input.instalmentsPaid?.complementaryCents ?? 0) }
+  const law = cvaeSettlement({
+    year,
+    turnoverCents: roundToEuro(input.turnoverAnnualCents, year),
+    valueAddedCents: Math.max(keptCents, 0),
+    uncapped: true,
+    exemptionsCents: euro(input.exemptionsCents ?? 0),
+    extraReductionCents: euro(input.reductionCents ?? 0),
+    instalmentsPaidCents: paid.cvae,
+    chamberInstalmentsPaidCents: paid.additionalTax,
+    complementaryInstalmentPaidCents: paid.complementary,
+    chamberTaxExempt: input.additionalTaxExempt === true,
+  })
+  if (!law.applicable) throw new Error(`CGI art. 1586 quater: no rule for ${year}`)
+  const part = (dueCents: number, paidCents: number): CvaeSettlementPart => ({ dueCents, paidCents, balanceCents: Math.max(dueCents - paidCents, 0), excessCents: Math.max(paidCents - dueCents, 0) })
+  const cvaeCents = euro(law.dueCents)
+  const additionalTaxCents = !additionalTaxHeld ? null : input.additionalTaxExempt ? 0 : additionalTaxOn(year, cvaeCents)
+  const cvaePart = part(cvaeCents, paid.cvae)
+  const additionalTax = additionalTaxCents === null ? null : part(additionalTaxCents, paid.additionalTax)
+  const complementary = part(euro(law.complementaryCents), paid.complementary)
+  // Without the rate of the taxe additionnelle, what was paid for it comes back as an excess
+  const parts = [cvaePart, additionalTax ?? part(0, paid.additionalTax), complementary]
   const totalBalanceCents = parts.reduce((sum, p) => sum + p.balanceCents, 0)
   const totalExcessCents = parts.reduce((sum, p) => sum + p.excessCents, 0)
-  return {
+  const settlement: CvaeSettlement = {
     cvae: cvaePart,
     additionalTax,
     complementary,
@@ -415,6 +459,7 @@ export function composeCvaeSettlement(due: { cvaeCents: number; additionalTaxCen
     refundCents: Math.max(totalExcessCents - totalBalanceCents, 0),
     fromForm: false,
   }
+  return { settlement, additionalTaxCents }
 }
 
 /** The settlement as the 1329-DEF of @kledg/law fills it (boxes I1 to O, lines 27 and 28, whole euros). */
@@ -454,15 +499,17 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   const nothing = { rateLabel: percentLabel(0), ratePercent: 0, grossCents: 0, degrevementCents: 0, exemptionsCents: 0, reductionCents: 0, cvaeCents: 0, franchise: false, minimumApplied: false, complementaryCents: 0, totalCents: 0, totalWithAdditionalTaxCents: 0, additionalTaxExempt, form1329Def }
   if (!base) {
     const beforeCapCents = roundToEuro(input.valueAddedCents, input.year)
-    const settlement = composeCvaeSettlement({ cvaeCents: 0, additionalTaxCents: null, complementaryCents: 0 }, input.instalmentsPaid, input.year)
+    const settlement = nothingDueSettlement(input.instalmentsPaid, false, input.year)
     return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable: false, zeroRateBelowCents, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null, settlement }
   }
   const valueAdded = { beforeCapCents: base.producedCents, capCents: base.capCents, capped: base.capped, cents: base.keptCents }
-  const taxable = declarationRequired && base.ratePercent > 0
+  // Until 2023 the cotisation minimum of art. 1586 septies is due above 500 000 € of turnover, even when the rate rounds to nil (`cvaeDue`)
+  const minimumOnNothing = cvaeDue({ year: input.year, turnoverCents: roundToEuro(input.turnoverAnnualCents, input.year), cvaeCents: 0 })
+  const taxable = declarationRequired && (base.ratePercent > 0 || (minimumOnNothing.applicable && minimumOnNothing.minimumApplied))
   if (!taxable) {
     const additionalTaxCents = additionalTaxRateLabel === null ? null : 0
     // Instalments paid on a year that owes no CVAE come back as an excess (line 28)
-    const settlement = form ? settlementOfForm(form, additionalTaxRateLabel !== null) : composeCvaeSettlement({ cvaeCents: 0, additionalTaxCents, complementaryCents: 0 }, input.instalmentsPaid, input.year)
+    const settlement = form ? settlementOfForm(form, additionalTaxRateLabel !== null) : lawSettlement(input, base.keptCents, additionalTaxRateLabel !== null).settlement
     return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable, zeroRateBelowCents, valueAdded, ...nothing, additionalTaxCents, additionalTaxRateLabel, settlement }
   }
   // Box F: the dégrèvement never makes the CVAE negative.
@@ -479,12 +526,16 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   if (!due.applicable) throw new Error(`CGI art. 1586 septies: no rule for ${input.year}`)
   const whollyExempt = exemptionsCents > 0 && exemptionsCents >= base.grossCents - degrevementCents
   const franchise = due.franchise && net > 0
+  // LAW-MISSING: no cotisation minimum for a value added wholly exempt (notice of the 1329-DEF 2025, box I1; cvaeSettlement raises it to the minimum of art. 1586 septies until 2023 whatever box G)
+  const minimumWaived = due.minimumApplied && whollyExempt
   const minimumApplied = due.minimumApplied && !whollyExempt
-  // Box I1, J1 (taxe additionnelle) and L1 (contribution complémentaire of 2025): the form's when the law holds it
-  const cvaeCents = form ? form.boxI1 * 100 : franchise ? 0 : minimumApplied ? dueToEuro(due.dueCents, input.year) : net
-  const additionalTaxCents = additionalTaxRateLabel === null ? null : additionalTaxExempt ? 0 : form ? form.boxJ1 * 100 : additionalTaxOn(input.year, cvaeCents)
-  const complementary = form ? null : complementaryOn(input.year, cvaeCents)
-  const complementaryCents = form ? form.boxL1 * 100 : complementary ? dueToEuro(complementary.contributionCents, input.year) : 0
+  // Boxes I1, J1 (taxe additionnelle) and L1 (contribution complémentaire of 2025): the form's when the law holds it, else `cvaeSettlement`
+  const additionalTaxHeld = additionalTaxRateLabel !== null
+  const law = form || minimumWaived ? null : lawSettlement(input, base.keptCents, additionalTaxHeld)
+  const cvaeCents = form ? form.boxI1 * 100 : law ? law.settlement.cvae.dueCents : 0
+  const additionalTaxCents = !additionalTaxHeld ? null : additionalTaxExempt ? 0 : form ? form.boxJ1 * 100 : law ? law.additionalTaxCents : 0
+  const complementaryCents = form ? form.boxL1 * 100 : law ? law.settlement.complementary.dueCents : 0
+  const settlement = form ? settlementOfForm(form, additionalTaxCents !== null) : law ? law.settlement : nothingDueSettlement(input.instalmentsPaid, additionalTaxHeld, input.year)
   return {
     year: input.year,
     status,
@@ -509,7 +560,7 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
     additionalTaxRateLabel,
     totalWithAdditionalTaxCents: cvaeCents + complementaryCents + (additionalTaxCents ?? 0),
     form1329Def,
-    settlement: form ? settlementOfForm(form, additionalTaxCents !== null) : composeCvaeSettlement({ cvaeCents, additionalTaxCents, complementaryCents }, input.instalmentsPaid, input.year),
+    settlement,
   }
 }
 
