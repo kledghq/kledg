@@ -2,7 +2,9 @@
  * Drafts of the letters a président sends about a late obligation: a
  * request for a payment plan (demande de délai de paiement) and a request
  * for the gracious remission of penalties (demande de remise gracieuse,
- * LPF art. L247; for contributions, CSS art. R243-20). Kledg never sends
+ * LPF art. L247; for contributions, CSS art. R243-20), worded from what
+ * @kledg/law says the request can obtain (penaltyRemission,
+ * socialSurchargeRemission, through assess.ts). Kledg never sends
  * them: the page offers them as text files the user completes, signs and
  * sends. What Kledg does not know is left as "[à compléter]".
  *
@@ -35,7 +37,15 @@ export interface LetterSubject {
   amountCents: number | null
   regime: RegimeOf['regime']
   actions: ReadonlyArray<{ letter: Letter['kind'] | null }>
-  risk: { lines: ReadonlyArray<{ label: string; amountCents: number | null; ceiling?: boolean }> }
+  risk: { lines: ReadonlyArray<{ label: string; amountCents: number | null; ceiling?: boolean; noAmount?: boolean }> }
+  /** What the law says the request can obtain; null when it gives no rule for the day. */
+  remission: {
+    social: boolean
+    graciousRemissionPossible: boolean
+    transactionPossible: boolean
+    complementaryRemissionPossible: boolean
+    fullRemission: boolean
+  } | null
 }
 
 const TODO = '[à compléter]'
@@ -90,9 +100,27 @@ function paymentPlan(item: LetterSubject, company: CompanyLetterhead, addressee:
   return { kind: 'payment-plan', title: 'Demande de délai de paiement', fileName: `demande-delai-paiement-${slug(item.deadlineId)}.txt`, body }
 }
 
+/** The request, as the law says it can be granted. */
+function requestOf(item: LetterSubject): string[] {
+  const basis = item.remission
+  if (item.regime === 'social') {
+    const lines = ['Je sollicite donc la remise des majorations de retard, conformément à l’article R243-20 du code de la sécurité sociale.']
+    if (basis?.complementaryRemissionPossible) lines.push('Les cotisations ayant été payées dans le délai prévu par cet article, je sollicite également la remise de la majoration complémentaire.')
+    if (basis && !basis.graciousRemissionPossible) lines.push(`Les cotisations ont été payées le ${TODO} (ou un échéancier a été signé le ${TODO}) : la demande est recevable à compter de ce jour.`)
+    return lines
+  }
+  if (basis?.transactionPossible && basis.graciousRemissionPossible) {
+    return [
+      'Si ces pénalités sont définitives, je sollicite leur remise gracieuse, conformément à l’article L247 du livre des procédures fiscales ; dans le cas contraire, je sollicite une transaction en vue de leur atténuation, prévue par le même article.',
+    ]
+  }
+  if (basis?.transactionPossible) return ['Je sollicite donc une transaction en vue de l’atténuation de ces pénalités, conformément à l’article L247 du livre des procédures fiscales.']
+  return ['Je sollicite donc la remise gracieuse de ces pénalités, conformément à l’article L247 du livre des procédures fiscales.']
+}
+
 function remission(item: LetterSubject, company: CompanyLetterhead, addressee: string, today: string): Letter {
   const social = item.regime === 'social'
-  const penalties = item.risk.lines.filter((l) => !l.ceiling && l.label)
+  const penalties = item.risk.lines.filter((l) => !l.ceiling && !l.noAmount && l.label)
   const listed = penalties.length
     ? penalties.map((l) => `- ${l.label} : ${amount(l.amountCents)}`).join('\n')
     : `- ${TODO} (majorations ou amendes figurant sur l’avis)`
@@ -110,9 +138,7 @@ function remission(item: LetterSubject, company: CompanyLetterhead, addressee: s
     '',
     `Ce retard est dû à ${TODO} (circonstances : maladie, événement exceptionnel, erreur de bonne foi...). La société a toujours respecté ses obligations ${social ? 'sociales' : 'fiscales'} jusqu’ici et a régularisé sa situation dès qu’elle a constaté le retard.`,
     '',
-    social
-      ? 'Je sollicite donc la remise des majorations de retard, conformément à l’article R243-20 du code de la sécurité sociale.'
-      : 'Je sollicite donc la remise gracieuse de ces pénalités, conformément à l’article L247 du livre des procédures fiscales.',
+    ...requestOf(item),
     signature(company),
   ].join('\n')
   return { kind: 'remission', title: 'Demande de remise gracieuse des pénalités', fileName: `demande-remise-gracieuse-${slug(item.deadlineId)}.txt`, body }

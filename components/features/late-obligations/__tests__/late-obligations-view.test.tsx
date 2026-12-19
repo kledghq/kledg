@@ -1,7 +1,7 @@
 /**
  * Page Obligations en retard (LateObligationsPage): each late deadline with
- * its risk (amounts from @kledg/law, notices where a rule is not published
- * yet), the projection, the next step of the administration, the actions
+ * its risk (amounts, stages and next increases from @kledg/law, a notice
+ * where the law gives no rule), the projection, the next step of the administration, the actions
  * with where to file, the letter drafts to download, and the mise en
  * demeure recorded through the declarations tracker. The data comes from
  * the pure assessment (lib/late-obligations/assess.ts) served by a mocked
@@ -84,7 +84,7 @@ afterEach(() => {
 const card = async (name: string) => (await screen.findByRole('heading', { level: 2, name })).closest('[data-slot="card"]') as HTMLElement
 
 describe('late obligations page', () => {
-  it('lists each late deadline with its risk: the 150 € fine from the law, the rules still to come as notices', async () => {
+  it('lists each late deadline with its risk: the figures, stages and next increase from the law, the exposure of the président', async () => {
     render(<LateObligationsPage companyId="c1" />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Obligations en retard' })).toBeInTheDocument()
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/companies/c1/late-obligations')
@@ -97,18 +97,40 @@ describe('late obligations page', () => {
     const vat = await card('Déclaration de TVA d’octobre 2026')
     expect(within(vat).getByText('Non déposée, Non payée')).toBeInTheDocument()
     expect(within(vat).getByText(/en retard de 30 jours/)).toBeInTheDocument()
-    expect(within(vat).getAllByText(/Règle bientôt disponible dans Kledg \(CGI, art\. 1728\)/).length).toBeGreaterThan(0)
-    expect(within(vat).getByText('Majoration pour dépôt tardif').closest('li')).toHaveTextContent('Non chiffré')
+    const surcharge = within(vat).getByText('Majoration pour dépôt tardif').closest('li') as HTMLElement
+    expect(surcharge).toHaveTextContent(/3\s000\s000,00\s€/)
+    expect(surcharge).toHaveTextContent(/10\s%, dépôt tardif/)
+    expect(within(surcharge).getByRole('link', { name: 'CGI, art. 1728' })).toHaveAttribute('href', expect.stringContaining('legifrance'))
+    const interest = within(vat).getByText('Intérêt de retard').closest('li') as HTMLElement
+    expect(interest).toHaveTextContent(/60\s000,00\s€/)
+    expect(interest).toHaveTextContent(/Passe à 120\s000,00\s€ le 01\/01\/2027 si rien n’est fait/)
     expect(within(vat).getByText('Si rien n’est fait')).toBeInTheDocument()
     expect(within(vat).getByText('Mise en demeure de déposer')).toBeInTheDocument()
+    expect(within(vat).getByText('Taxation d’office possible')).toBeInTheDocument()
+    expect(within(vat).getByText('Délai de reprise de l’administration').closest('li')).toHaveTextContent('31/12/2029')
     expect(within(vat).getByText('Prochaine étape')).toBeInTheDocument()
     expect(within(vat).getAllByRole('link', { name: /Espace professionnel impots\.gouv\.fr/ })[0]).toHaveAttribute('href', 'https://www.impots.gouv.fr/professionnel')
     expect(within(vat).getByText(/Payer 30\s000\s000,00\s€/)).toBeInTheDocument()
+    // What can be asked, and by when.
+    expect(within(vat).getByText('Contester une pénalité').closest('li')).toHaveTextContent('31/12/2028')
+    expect(within(vat).getByText('Demander une remise des pénalités').closest('li')).toHaveTextContent('transaction')
+    // The président's own exposure.
+    expect(within(vat).getByRole('heading', { level: 3, name: 'Votre responsabilité personnelle' })).toBeInTheDocument()
+    expect(within(vat).getByText('Fraude fiscale (pour information)')).toBeInTheDocument()
+    // Every case has a rule: no notice at the top.
+    expect(screen.queryByText('Cas que Kledg ne calcule pas')).toBeNull()
+  })
 
-    // The rules the figures wait for are named once, at the top.
-    const notice = screen.getByText('Montants en cours d’ajout').closest('[data-slot="alert"]') as HTMLElement
-    expect(within(notice).getByText(/^CGI, art\. 1727\s;\sLPF, art\. L62$/)).toBeInTheDocument()
-    expect(within(notice).getByText("CGI, art. 1728")).toBeInTheDocument()
+  it('says Kledg does not compute a case the law holds no rule for, with the article, and shows no figure', async () => {
+    view = viewOf([[deadline({ id: 'cfe:2026', ruleId: 'cfe', form: 'CFE', label: 'CFE 2026', category: 'cfe', date: '2026-12-15', legalDate: '2026-12-15' }), record({ amountCents: 50_000 })]])
+    render(<LateObligationsPage companyId="c1" />)
+    const cfe = await card('CFE 2026')
+    const line = within(cfe).getByText('Majoration pour paiement tardif').closest('li') as HTMLElement
+    expect(line).toHaveTextContent('Non chiffré')
+    expect(line).toHaveTextContent(/Kledg ne calcule pas ce cas \(CGI, art\. 1731 B \(CFE\)\)\s: aucun montant n’est affiché\./)
+    const notice = screen.getByText('Cas que Kledg ne calcule pas').closest('[data-slot="alert"]') as HTMLElement
+    expect(within(notice).getByText('CGI, art. 1731 B (CFE)')).toBeInTheDocument()
+    expect(within(notice).getByText('LPF, art. R*196-2 (impôts directs locaux)')).toBeInTheDocument()
   })
 
   it('downloads a letter draft as a text file, never sends it', async () => {

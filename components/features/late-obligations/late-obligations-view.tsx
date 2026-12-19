@@ -28,8 +28,7 @@ const euros = (cents: number) => formatAmount(cents / 100)
 
 /** Why a line has no amount, in the words of the page. */
 function lawNotice(law: LawStatus): string {
-  if (law.reason === 'law-missing') return `Règle bientôt disponible dans Kledg (${law.text}) : le montant n’est pas encore calculé.`
-  if (law.reason === 'no-rule') return `Kledg ne connaît pas la règle applicable à cette date (${law.text}).`
+  if (law.reason === 'no-rule') return `Kledg ne calcule pas ce cas (${law.text})\u00a0: aucun montant n’est affiché.`
   if (law.reason === 'unmapped') return `Sanction non chiffrée par Kledg${law.text ? ` (${law.text})` : ''}.`
   return ''
 }
@@ -51,18 +50,27 @@ function Sources({ law }: { law: LawStatus | null }) {
 }
 
 function RiskLineItem({ line }: { line: RiskLine }) {
-  const amount = line.amountCents !== null ? (line.ceiling ? `jusqu’à ${euros(line.amountCents)}` : euros(line.amountCents)) : null
+  const amount = line.amountCents !== null ? (line.ceiling ? `jusqu’à ${euros(line.amountCents)}` : line.minimum ? `au moins ${euros(line.amountCents)}` : euros(line.amountCents)) : null
   return (
     <li className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-      <div className="min-w-0">
-        <p className="text-sm">{line.label}</p>
-        {amount === null ? (
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-sm">
+          {line.label}
+          {line.stage ? <span className="text-muted-foreground">{` (${line.stage})`}</span> : null}
+        </p>
+        {line.detail ? <p className="text-muted-foreground text-xs">{line.detail}</p> : null}
+        {line.nextIncrease ? (
+          <p className="text-muted-foreground text-xs">
+            Passe à <span className="num">{euros(line.nextIncrease.amountCents)}</span> le <DateDisplay value={line.nextIncrease.date} /> si rien n’est fait.
+          </p>
+        ) : null}
+        {amount === null && !line.noAmount ? (
           <p className="text-muted-foreground text-xs">{line.needsAmount && line.law.available ? 'Indiquez le montant dû dans le suivi des échéances pour chiffrer cette ligne.' : lawNotice(line.law)}</p>
         ) : (
           <Sources law={line.law} />
         )}
       </div>
-      <span className="num shrink-0 text-sm font-medium">{amount ?? 'Non chiffré'}</span>
+      <span className="num shrink-0 text-sm font-medium">{amount ?? (line.noAmount ? 'Sans montant' : 'Non chiffré')}</span>
     </li>
   )
 }
@@ -92,7 +100,7 @@ function ActionItem({ action, item, onRecordNotice }: { action: LateAction; item
         ) : null}
       </div>
       <p className="text-muted-foreground text-sm">{action.detail}</p>
-      {action.law && !action.law.available ? <p className="text-muted-foreground text-xs">{lawNotice(action.law)}</p> : null}
+      {action.law && !action.law.available ? <p className="text-muted-foreground text-xs">{lawNotice(action.law)}</p> : <Sources law={action.law} />}
       <div className="flex flex-wrap gap-2 pt-1">
         {action.counter ? (
           <Button asChild size="sm" variant="outline">
@@ -210,6 +218,21 @@ function LateObligationCard({ item, today, onRecordNotice }: { item: LateObligat
           </section>
         ) : null}
 
+        {item.exposure.length > 0 ? (
+          <section className="space-y-1">
+            <h3 className="text-sm font-semibold">Votre responsabilité personnelle</h3>
+            <ul className="space-y-2">
+              {item.exposure.map((e) => (
+                <li key={e.code} className="text-sm">
+                  <p className="font-medium">{e.title}</p>
+                  <p className="text-muted-foreground">{e.detail}</p>
+                  {e.law.available ? <Sources law={e.law} /> : <p className="text-muted-foreground text-xs">{lawNotice(e.law)}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         <section className="space-y-1">
           <h3 className="text-sm font-semibold">Que faire</h3>
           <ul className="divide-y">
@@ -270,7 +293,9 @@ function FormalNoticeDialog({ companyId, item, onClose, onSaved }: { companyId: 
  * Page Obligations en retard (docs/obligations-en-retard.md): each deadline
  * missed or met late with its risk today and later, the next step of the
  * administration and what the président can do; the letters are drafts to
- * download. Kledg never files, pays or sends.
+ * download. Each line gives its stage and the day it grows; the procedure,
+ * the reassessment limit and what the président risks personally follow. Kledg
+ * never files, pays or sends.
  */
 export function LateObligationsPage({ companyId }: { companyId: string }) {
   const [state, setState] = React.useState<LoadState>({ status: 'loading' })
@@ -356,15 +381,15 @@ export function LateObligationsPage({ companyId }: { companyId: string }) {
                 </p>
               </CardContent>
             </Card>
-            {data.summary.missingRules.length > 0 ? (
+            {data.summary.notComputed.length > 0 ? (
               <Alert role="note">
                 <Info aria-hidden />
-                <AlertTitle>Montants en cours d’ajout</AlertTitle>
+                <AlertTitle>Cas que Kledg ne calcule pas</AlertTitle>
                 <AlertDescription>
-                  <p>Les règles suivantes arrivent bientôt dans Kledg&nbsp;; en attendant, les lignes qui en dépendent ne sont pas chiffrées&nbsp;:</p>
+                  <p>Pour ces cas, les textes ne sont pas encore traduits dans Kledg, ou ne s’appliquent pas comme le calcul les lit&nbsp;; les lignes qui en dépendent ne sont pas chiffrées&nbsp;:</p>
                   <ul className="list-disc pl-5">
-                    {data.summary.missingRules.map((r) => (
-                      <li key={r.rule}>{r.text}</li>
+                    {data.summary.notComputed.map((r) => (
+                      <li key={`${r.rule}-${r.text}`}>{r.text}</li>
                     ))}
                   </ul>
                 </AlertDescription>
