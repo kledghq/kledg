@@ -246,6 +246,22 @@ describe('form 2058-B-SD', () => {
     expect(cellByBox(withBooks, 'L1')?.source).toBe('manual')
     expect(cellByBox(form, 'ZT')?.source).toBe('manual')
   })
+
+  it('fills L1 and the net amount of the components table from what the user typed (form2058BLeaveAndComponents)', () => {
+    // 3 000 000 012,40 € to reintegrate at the opening, 1 000 000 004,10 € imputed: L1 3 000 000 012 €, 2 000 000 008 € left (above 2^31 cents)
+    const answers = { components2058B: { components: { opening: 300_000_001_240, imputations: 100_000_000_410 } } }
+    const typed = buildForm2058B({ deficits: null, deficitsWhy: '', register: [], answers }, 2026)
+    expect(cellByBox(typed, 'L1')).toMatchObject({ source: 'answer', value: { kind: 'amount', euros: 3_000_000_012 } })
+    const cells = typed.sections.find((s) => s.id === 'components')!.rows.flatMap((r) => r.cells)
+    expect(cells.map((c) => [c.label, c.value && 'euros' in c.value ? c.value.euros : null])).toEqual([
+      [expect.stringContaining('méthode par composants'), 3_000_000_012],
+      ["Imputations de l'exercice", 1_000_000_004],
+      ["Montant net à la fin de l'exercice", 2_000_000_008],
+    ])
+    // A deduction (negative) at the opening
+    const deduction = buildForm2058B({ deficits: null, deficitsWhy: '', register: [], answers: { components2058B: { components: { opening: -500_000 } } } }, 2026)
+    expect(v(deduction, 'L1')).toBe(-500_000)
+  })
 })
 
 describe('form 2058-C-SD', () => {

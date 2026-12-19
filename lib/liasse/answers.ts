@@ -44,6 +44,7 @@ export const LIASSE_GRID_IDS = [
   'relatedTo2057',
   'conditional2058C',
   'conditional2053',
+  'components2058B',
 ] as const
 export type LiasseGridId = (typeof LIASSE_GRID_IDS)[number]
 
@@ -370,6 +371,14 @@ export const LIASSE_GRIDS: Record<LiasseGridId, LiasseGridDef> = {
     help: "Le compte peut comprendre d'autres sommes que celles de la ligne (cotisations à d'autres organismes que les organisations syndicales et professionnelles) : indiquez la part de l'exercice qui en relève. Une ligne laissée vide reste à remplir à la main.",
     rows: CONDITIONAL_2058C_LINES.map((l) => row(l.line, `${l.label} (case ${l.boxes[0]})`)),
     columns: accountColumns(CONDITIONAL_2058C_LINES, (l) => l.accounts, (account) => `Part du compte ${account}`),
+  },
+  components2058B: {
+    id: 'components2058B',
+    form: '2058-B-SD',
+    title: 'Conséquences de la méthode par composants (art. 237 septies du CGI)',
+    help: "Seulement pour les entreprises qui ont étalé la réintégration ou la déduction de la première application de la méthode par composants : le montant restant au début de l'exercice (positif pour une réintégration, négatif pour une déduction) et celui imputé sur l'exercice. Kledg en déduit le montant net à la fin de l'exercice et la case L1.",
+    rows: [row('components', 'Réintégration ou déduction étalée')],
+    columns: [signed('opening', "Montant au début de l'exercice"), signed('imputations', "Imputations de l'exercice")],
   },
   conditional2053: {
     id: 'conditional2053',
