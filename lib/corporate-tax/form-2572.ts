@@ -31,9 +31,12 @@
  * - V (2026 form): the contribution exceptionnelle of large companies, its
  *   turnover, base and rate (`exceptionalContribution`, compute.ts) when the
  *   company is liable; its advance payment is not recorded;
- * - IV: the rents subject to the contribution sur les revenus locatifs and
- *   what was paid of it (IV-A03), when the caller gives them (Kledg does
- *   not know which rents are, nor which part of a 2571 payment is the CRL).
+ * - IV: the rents subject to the contribution sur les revenus locatifs (the
+ *   premises let, rental-income.ts, or the rents typed) and what was paid
+ *   of it (IV-A03): the part of the payments of the acomptes that is line
+ *   B01 (recorded with the payment, else the B01 of the last relevé due,
+ *   acomptes.ts contributionsPaid), taken out of the IS paid like the
+ *   contribution sociale, plus what the user typed as paid apart.
  * A refundable credit above the tax shows no excess here (box 06 is the
  * excess of payments): its refund is asked on form 2573-SD.
  * Not fed: I-A03 and I-A04 (long-term gains taxed at 10 %, 15 % or 19 %),
@@ -67,8 +70,10 @@ export interface Balance2572Input {
   socialContributionBaseCents: number
   /** Rents subject to the contribution sur les revenus locatifs; absent: none. */
   rentalIncomeCents?: number
-  /** Contribution sur les revenus locatifs paid for the exercice, IV-A03; absent: none. */
+  /** Contribution sur les revenus locatifs paid for the exercice apart from the acomptes (typed), IV-A03; absent: none. */
   rentalContributionPaidCents?: number
+  /** Part of `acomptesPaidCents` that paid the contribution sur les revenus locatifs (line B01 of the last relevé 2571-SD), IV-A03; absent: none. */
+  rentalContributionInstalmentPaidCents?: number
   /** Foreign tax credits set off against the contribution sociale, III-A02 (code 19); absent: none. */
   socialContributionForeignCreditsCents?: number
   /** IS excluded from the calculation of the next acomptes (net long-term gains), II-E01 (code 38); absent: none. */
@@ -106,6 +111,7 @@ export interface Balance2572 {
 export function balance2572(input: Balance2572Input): Balance2572 | null {
   // The versements anticipés of the contribution sociale come out of the payments recorded, which pay the IS and them together
   const socialPaidCents = Math.min(Math.max(input.socialContributionInstalmentsPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0))
+  const rentalInstalmentCents = Math.min(Math.max(input.rentalContributionInstalmentPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0) - socialPaidCents)
   const social = socialContributionBalance({ asOf: input.closingDate, contributionCents: Math.max(input.socialContributionCents ?? 0, 0), instalmentsPaidCents: socialPaidCents })
   const exceptional = input.exceptional ?? null
   const feed = (millesime: number) =>
@@ -115,13 +121,13 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       reducedRateBaseCents: Math.max(input.reducedRateBaseCents, 0),
       carriedCreditsCents: input.carriedCreditsCents.map((c) => Math.max(c, 0)),
       refundableCreditsCents: input.refundableCreditsCents.map((c) => Math.max(c, 0)),
-      isPaidCents: Math.max(input.acomptesPaidCents, 0) - socialPaidCents,
+      isPaidCents: Math.max(input.acomptesPaidCents, 0) - socialPaidCents - rentalInstalmentCents,
       socialContributionBaseCents: Math.max(input.socialContributionBaseCents, 0),
       socialContributionPaidCents: socialPaidCents,
       // Cadre V is on the form of 2026 and after only
       ...(exceptional && millesime >= 2026 ? { exceptionalTurnoverCents: Math.max(exceptional.turnoverCents, 0), exceptionalBaseCents: Math.max(exceptional.baseCents, 0), exceptionalRatePercent: exceptional.ratePercent } : {}),
       rentalIncomeCents: Math.max(input.rentalIncomeCents ?? 0, 0),
-      rentalContributionPaidCents: Math.max(input.rentalContributionPaidCents ?? 0, 0),
+      rentalContributionPaidCents: Math.max(input.rentalContributionPaidCents ?? 0, 0) + rentalInstalmentCents,
       socialContributionForeignCreditsCents: Math.max(input.socialContributionForeignCreditsCents ?? 0, 0),
       excludedFromInstalmentsCents: Math.max(input.excludedFromInstalmentsCents ?? 0, 0),
     })

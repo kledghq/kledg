@@ -525,6 +525,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       distributions,
       partnerLoansCents,
       rentalIncomeCents: is.acomptes?.rentalContribution?.rentsCents ?? null,
+      rentalIncomeFrom: is.rentalIncome?.from ?? null,
       exceptionalContribution: {
         turnoverCents: computation ? computation.eligibility.turnoverAnnualCents : null,
         previousTurnoverCents: contributionTurnover(previousYear, fiscalYear.endDate),

@@ -561,6 +561,33 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(view.acomptes?.items[1].amountCents).toBeGreaterThan(0)
   })
 
+  it('reads the rents of the premises let for the contribution sur les revenus locatifs (CGI art. 234 nonies)', async () => {
+    const lessor = await seedBooks(prisma, svc, { siren: '960000107', slug: 'is-lessor' })
+    await prisma.company.update({ where: { id: lessor.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z') } })
+    await addAccounts(lessor, lessor.fiscalYearId, [...IS_ACCOUNTS, ['752000', 'Revenus des immeubles']])
+    await book(lessor, 'BQ', '2026-03-10', 'Loyers', [['512000', 30_000, 0], ['752000', 0, 30_000]])
+    const premises = (label: string, completed: string, subjectToVat: boolean) => ({
+      companyId: lessor.companyId, label, street: '1 rue du Port', postalCode: '69002', city: 'Lyon', occupancy: 'owned', startOn: new Date('2015-01-01T00:00:00Z'),
+      realEstate: { right: 'owner', ownBusinessUse: false, letting: { buildingCompletedOn: completed, subjectToVat, incomeAccountCode: subjectToVat ? '706' : '752' } },
+    })
+    await prisma.premises.create({ data: premises('Entrepôt', '1990-06-30', false) })
+    // A recent building under VAT: outside the contribution
+    await prisma.premises.create({ data: premises('Bureaux neufs', '2020-06-30', true) })
+    const { view } = await load.buildCorporateTax(lessor.companyId, { fiscalYearId: lessor.fiscalYearId }, { now: NOW })
+    expect(view.rentalIncome).toMatchObject({ from: 'premises', cents: k(30_000) })
+    expect(view.rentalIncome?.premises?.lines.map((l) => [l.label, l.rentCents, l.scope?.liable])).toEqual([
+      ['Entrepôt', k(30_000), true],
+      ['Bureaux neufs', k(0), false],
+    ])
+    // The base feeds the 2572-SD (IV-A02: 2,5 % of 30 000 €) and line B01 of the last acompte of 2027
+    expect(view.balance?.form?.lines.find((l) => l.code === 'IV-A02')?.euros).toBe(750)
+    expect(view.acomptes?.rentalContribution).toMatchObject({ rentsCents: k(30_000), payableCents: k(750) })
+    // Rents typed on the worksheet win
+    await record.saveCorporateTaxInputs(lessor.companyId, { fiscalYearId: lessor.fiscalYearId, manualLines: [{ id: 'r', kind: 'rental-income', label: 'Loyers', amountCents: k(10_000) }] }, { now: NOW })
+    const { view: typed } = await load.buildCorporateTax(lessor.companyId, { fiscalYearId: lessor.fiscalYearId }, { now: NOW })
+    expect(typed.rentalIncome).toMatchObject({ from: 'typed', cents: k(10_000) })
+  })
+
   it('deducts the dividends of a subsidiary held at 60 %, read with the user’s own access', async () => {
     const sub = await prisma.company.create({ data: { name: 'Filiale Lumen', slug: 'filiale-lumen', siren: '960000199' } })
     await prisma.shareholder.create({ data: { companyId: sub.id, type: 'LEGAL', companyShareholderId: books.companyId, sharePercentage: 60 } })

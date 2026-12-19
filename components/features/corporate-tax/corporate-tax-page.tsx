@@ -592,15 +592,35 @@ function CarryBackCard({ view }: { view: CorporateTaxView }) {
   )
 }
 
+/** Why a rent let is outside the contribution sur les revenus locatifs (CGI art. 234 nonies, II; `rentalIncomeScope`). */
+const RENTAL_EXEMPTION_LABELS: Record<string, string> = {
+  'rent-at-most-threshold': 'loyer annuel de 1\u00a0830\u00a0€ au plus',
+  'subject-to-vat': 'location soumise à la TVA',
+  'lease-to-state': 'location à l’État ou à une collectivité',
+  'social-aid': 'location à un organisme d’aide sociale',
+  'life-or-unlimited-lease': 'bail à vie ou à durée illimitée',
+  'public-or-hlm-building': 'immeuble public ou HLM',
+  'agricultural-or-buyback': 'bail rural ou location-accession',
+  'mixed-economy-or-mines': 'société d’économie mixte ou mines',
+  'holiday-village': 'village de vacances',
+  'non-profit': 'organisme sans but lucratif',
+  'anah-rehabilitation': 'réhabilitation ANAH',
+  'vacancy-and-agreement': 'logement vacant remis en location sous convention',
+}
+
 function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
   const fy = view.fiscalYear
   const balance = view.balance
   const [number, setNumber] = React.useState('1')
   const [paidOn, setPaidOn] = React.useState(view.today)
   const [amount, setAmount] = React.useState<number | null>(null)
+  const [socialPart, setSocialPart] = React.useState<number | null>(null)
+  const [rentalPart, setRentalPart] = React.useState<number | null>(null)
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
   if (!fy || !balance) return null
   const paid = balance.acomptesPaid
+  const contributions = balance.contributionsPaid
+  const rentalIncome = view.rentalIncome
 
   const add = (event: React.FormEvent) => {
     event.preventDefault()
@@ -608,8 +628,22 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
       toast.error('Indiquez le montant versé.')
       return
     }
-    const entry: AcomptePaid = { number: Number(number), paidOn, amountCents: amount }
-    void save({ acomptesPaid: [...paid.filter((p) => p.number !== entry.number), entry] }, 'Acompte enregistré').then(() => setAmount(null))
+    if ((socialPart ?? 0) + (rentalPart ?? 0) > amount) {
+      toast.error('Les contributions dépassent le montant versé.')
+      return
+    }
+    const entry: AcomptePaid = {
+      number: Number(number),
+      paidOn,
+      amountCents: amount,
+      ...(socialPart !== null ? { socialContributionCents: socialPart } : {}),
+      ...(rentalPart !== null ? { rentalContributionCents: rentalPart } : {}),
+    }
+    void save({ acomptesPaid: [...paid.filter((p) => p.number !== entry.number), entry] }, 'Acompte enregistré').then(() => {
+      setAmount(null)
+      setSocialPart(null)
+      setRentalPart(null)
+    })
   }
   const remove = (n: number) => void save({ acomptesPaid: paid.filter((p) => p.number !== n) }, 'Acompte retiré')
 
@@ -650,6 +684,42 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             </dd>
           </div>
         </dl>
+        {contributions.socialCents > 0 || contributions.rentalCents > 0 ? (
+          <p className="text-muted-foreground text-xs">
+            Dont {contributions.socialCents > 0 ? <>versements de contribution sociale <Amount value={euros(contributions.socialCents)} /> (ligne III-A04)</> : null}
+            {contributions.socialCents > 0 && contributions.rentalCents > 0 ? ' et ' : null}
+            {contributions.rentalCents > 0 ? <>contribution sur les revenus locatifs <Amount value={euros(contributions.rentalCents)} /> (ligne IV-A03)</> : null}
+            {contributions.from === 'recorded' ? ', comme indiqué avec chaque acompte.' : ', d’après les relevés 2571-SD dus pour l’exercice (lignes B05 et B01)\u00a0; indiquez-les avec chaque acompte s’ils diffèrent.'}
+          </p>
+        ) : null}
+        {rentalIncome?.premises ? (
+          <div className="space-y-1 rounded-md border p-3 text-sm" aria-label="Locaux donnés en location">
+            <p className="font-medium">Contribution sur les revenus locatifs (CGI, art.&nbsp;234&nbsp;nonies)</p>
+            <ul className="divide-y">
+              {rentalIncome.premises.lines.map((line) => (
+                <li key={line.premisesId} className="flex items-center justify-between gap-3 py-1">
+                  <span>
+                    {line.label}
+                    <span className="text-muted-foreground text-xs">
+                      {' '}
+                      {line.scope === null
+                        ? '(loyer inconnu\u00a0: indiquez le loyer annuel du local, son compte de produits est partagé ou absent)'
+                        : line.scope.liable
+                          ? '(soumis)'
+                          : `(non soumis\u00a0: ${RENTAL_EXEMPTION_LABELS[line.scope.exemption ?? ''] ?? (line.scope.buildingOfFifteenYears ? 'exonéré' : 'immeuble achevé depuis moins de quinze ans')})`}
+                    </span>
+                  </span>
+                  {line.rentCents !== null ? <Amount value={euros(line.rentCents)} /> : null}
+                </li>
+              ))}
+            </ul>
+            <p className="text-muted-foreground text-xs">
+              {rentalIncome.from === 'typed'
+                ? 'Les loyers saisis sur cette page remplacent ceux des locaux.'
+                : 'Loyers soumis, reportés au cadre E de la 2065-SD, à la ligne IV-A01 du relevé de solde et à l’acompte B01 de l’exercice suivant.'}
+            </p>
+          </div>
+        ) : null}
         {balance.form ? (
           <details className="text-sm">
             <summary className="cursor-pointer">Lignes du {formHeading('2572-SD', balance.form, 'relevé')}</summary>
@@ -710,7 +780,7 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
           </ul>
         ) : null}
         {canWrite ? (
-          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr_auto] sm:items-end">
+          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr_1fr_1fr_auto] sm:items-end">
             <Field label="Acompte" htmlFor="is-paid-number">
               <Select value={number} onValueChange={setNumber}>
                 <SelectTrigger id="is-paid-number" className="w-full">
@@ -730,6 +800,12 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             </Field>
             <Field label="Montant versé" htmlFor="is-paid-amount">
               <AmountInput id="is-paid-amount" value={amount} onValueChange={setAmount} />
+            </Field>
+            <Field label="Dont contribution sociale (B05)" htmlFor="is-paid-social" optional>
+              <AmountInput id="is-paid-social" value={socialPart} onValueChange={setSocialPart} />
+            </Field>
+            <Field label="Dont revenus locatifs (B01)" htmlFor="is-paid-rental" optional>
+              <AmountInput id="is-paid-rental" value={rentalPart} onValueChange={setRentalPart} />
             </Field>
             <Button type="submit" variant="outline" loading={saving}>
               Enregistrer l’acompte

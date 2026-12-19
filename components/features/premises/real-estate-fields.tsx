@@ -12,8 +12,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Field } from '@/components/shared'
 import type { Occupancy } from '@/lib/premises/law-missing'
-import { PROPERTY_RIGHTS, ROLL_NOTICE_TAXES, type RollNoticeTax } from '@/lib/premises/real-estate-kinds'
-import type { IdfPremises, PropertyChange, RealEstate, RollNotice } from '@/lib/premises/schemas'
+import { PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES, type RollNoticeTax } from '@/lib/premises/real-estate-kinds'
+import type { IdfPremises, Letting, PropertyChange, RealEstate, RollNotice } from '@/lib/premises/schemas'
 
 const RIGHT_LABELS: Record<(typeof PROPERTY_RIGHTS)[number], string> = {
   owner: 'Pleine propriété',
@@ -28,6 +28,19 @@ const RIGHT_LABELS: Record<(typeof PROPERTY_RIGHTS)[number], string> = {
 }
 
 export const NOTICE_TAX_LABELS: Record<RollNoticeTax, string> = { propertyTax: 'Taxe foncière', housingTax: 'Taxe d’habitation', vacancyTax: 'Taxe sur les logements vacants' }
+
+const EXEMPTION_LABELS: Record<(typeof RENTAL_INCOME_EXEMPTIONS)[number], string> = {
+  'lease-to-state': 'Location à l’État, une collectivité ou un établissement public',
+  'social-aid': 'Location à un organisme d’aide sociale ou de santé',
+  'life-or-unlimited-lease': 'Bail à vie ou à durée illimitée',
+  'public-or-hlm-building': 'Immeuble d’un organisme public ou HLM',
+  'agricultural-or-buyback': 'Bail rural ou location-accession',
+  'mixed-economy-or-mines': 'Société d’économie mixte ou exploitation minière',
+  'holiday-village': 'Village de vacances ou maison familiale',
+  'non-profit': 'Organisme sans but lucratif',
+  'anah-rehabilitation': 'Logement réhabilité avec l’ANAH',
+  'vacancy-and-agreement': 'Logement vacant remis en location sous convention',
+}
 
 const IDF_FIELDS: Array<{ key: 'offices' | 'shops' | 'storage' | 'parking'; label: string }> = [
   { key: 'offices', label: 'Bureaux (m²)' },
@@ -96,7 +109,16 @@ export function RealEstateFields({ id, occupancy, value, onChange }: { id: strin
           <div className="space-y-2 sm:col-span-2">
             <Check id={`re-own-use-${id}`} label="Utilisé pour la propre activité de la société (ni loué ni mis à disposition)" checked={value.ownBusinessUse ?? true} onChange={(v) => set('ownBusinessUse', v)} />
             <Check id={`re-dwelling-${id}`} label="Local d’habitation (déclaration d’occupation, vacance)" checked={value.dwelling ?? false} onChange={(v) => set('dwelling', v)} />
+            {value.ownBusinessUse === false ? (
+              <Check
+                id={`re-let-${id}`}
+                label="Donné en location par la société (contribution sur les revenus locatifs)"
+                checked={Boolean(value.letting)}
+                onChange={(v) => set('letting', v ? { buildingCompletedOn: '', subjectToVat: false, incomeAccountCode: null, annualRentCents: null, exemption: null } : null)}
+              />
+            ) : null}
           </div>
+          {value.ownBusinessUse === false && value.letting ? <LettingFields id={id} value={value.letting} onChange={(v) => set('letting', v)} /> : null}
           {value.dwelling ? (
             <>
               <Field label="Dernier changement d’occupation (nouveau locataire, départ)" htmlFor={`re-changed-${id}`} optional>
@@ -222,5 +244,41 @@ export function RealEstateFields({ id, occupancy, value, onChange }: { id: strin
         </div>
       ) : null}
     </fieldset>
+  )
+}
+
+/** The letting of owned premises (lib/premises/schemas.ts LettingSchema): what the contribution sur les revenus locatifs needs (CGI art. 234 nonies). */
+function LettingFields({ id, value, onChange }: { id: string; value: Letting; onChange: (v: Letting) => void }) {
+  const set = <K extends keyof Letting>(key: K, v: Letting[K]) => onChange({ ...value, [key]: v })
+  return (
+    <>
+      <Field label="Achèvement de l’immeuble" htmlFor={`re-completed-${id}`}>
+        <DateInput id={`re-completed-${id}`} value={value.buildingCompletedOn} onValueChange={(v) => set('buildingCompletedOn', v)} />
+      </Field>
+      <Field label="Compte des loyers" htmlFor={`re-income-account-${id}`} optional>
+        <Input id={`re-income-account-${id}`} value={value.incomeAccountCode ?? ''} onChange={(e) => set('incomeAccountCode', digits(e.target.value) || null)} inputMode="numeric" maxLength={10} placeholder="752" />
+      </Field>
+      <Field label="Loyer annuel (si le compte porte d’autres loyers)" htmlFor={`re-rent-${id}`} optional>
+        <AmountInput id={`re-rent-${id}`} value={value.annualRentCents ?? null} onValueChange={(v) => set('annualRentCents', v)} />
+      </Field>
+      <Field label="Autre motif d’exonération" htmlFor={`re-exemption-${id}`} optional>
+        <Select value={value.exemption ?? 'none'} onValueChange={(v) => set('exemption', v === 'none' ? null : (v as Letting['exemption']))}>
+          <SelectTrigger id={`re-exemption-${id}`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Aucun</SelectItem>
+            {RENTAL_INCOME_EXEMPTIONS.map((e) => (
+              <SelectItem key={e} value={e}>
+                {EXEMPTION_LABELS[e]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <div className="sm:col-span-2">
+        <Check id={`re-vat-${id}`} label="Location soumise à la TVA (par option ou de plein droit)" checked={value.subjectToVat} onChange={(v) => set('subjectToVat', v)} />
+      </div>
+    </>
   )
 }

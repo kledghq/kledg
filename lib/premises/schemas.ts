@@ -6,9 +6,9 @@
 import { z } from 'zod'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { OCCUPANCIES } from './law-missing'
-import { PROPERTY_RIGHTS, ROLL_NOTICE_TAXES } from './real-estate-kinds'
+import { PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES } from './real-estate-kinds'
 
-export { IDF_CATEGORIES, PROPERTY_RIGHTS, ROLL_NOTICE_TAXES, type RollNoticeTax } from './real-estate-kinds'
+export { IDF_CATEGORIES, PROPERTY_RIGHTS, RENTAL_INCOME_EXEMPTIONS, ROLL_NOTICE_TAXES, type RollNoticeTax } from './real-estate-kinds'
 
 const year = z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide')
 
@@ -84,6 +84,30 @@ export const IdfPremisesSchema = z.object({
 export type IdfPremises = z.infer<typeof IdfPremisesSchema>
 
 /**
+ * Owned premises the company lets to others, for the contribution sur les
+ * revenus locatifs (CGI art. 234 nonies to 234 quindecies;
+ * lib/corporate-tax/rental-income.ts): the day the building was completed,
+ * whether the rent is subject to VAT, the income account the rent is booked
+ * to (read from the books for each exercice) or the yearly rent when the
+ * account holds other rents, and another ground of exemption of art. 234
+ * nonies, II.
+ */
+export const LettingSchema = z.object({
+  buildingCompletedOn: calendarDay('Date d’achèvement de l’immeuble invalide'),
+  subjectToVat: z.boolean(),
+  incomeAccountCode: z
+    .string()
+    .trim()
+    .regex(/^7\d{2,9}$/, 'Compte de loyers invalide : un compte de produits (752...)')
+    .nullable()
+    .optional()
+    .transform((v) => (v ? v : null)),
+  annualRentCents: centsField({ min: 0 }).nullable().optional(),
+  exemption: z.enum(RENTAL_INCOME_EXEMPTIONS, { error: 'Motif d’exonération invalide' }).nullable().optional(),
+})
+export type Letting = z.infer<typeof LettingSchema>
+
+/**
  * What the real-estate taxes need of a premises (lib/premises/rules.ts,
  * realEstateYear): the right on owned premises (taxe foncière, CGI art.
  * 1400), its market value on 1 January and whether the company uses it for
@@ -108,6 +132,8 @@ export const RealEstateSchema = z.object({
   idf: IdfPremisesSchema.nullable().optional(),
   notices: z.array(RollNoticeSchema).max(30, '30 avis au maximum').optional(),
   changes: z.array(PropertyChangeSchema).max(30, '30 changements au maximum').optional(),
+  /** The premises is let to others (contribution sur les revenus locatifs); null or absent: not let. */
+  letting: LettingSchema.nullable().optional(),
 })
 export type RealEstate = z.infer<typeof RealEstateSchema>
 
