@@ -415,6 +415,26 @@ export function DeadlinesPage({ companyId }: { companyId: string }) {
         </p>
       ) : null}
 
+      {data?.late && data.late.count > 0 ? (
+        <Alert variant={data.late.open > 0 ? 'destructive' : 'default'}>
+          <Info aria-hidden />
+          <AlertTitle>
+            {data.late.open > 0
+              ? `${data.late.open} obligation${data.late.open > 1 ? 's' : ''} en retard à régulariser`
+              : `${data.late.count} obligation${data.late.count > 1 ? 's' : ''} déposée${data.late.count > 1 ? 's' : ''} ou payée${data.late.count > 1 ? 's' : ''} en retard`}
+          </AlertTitle>
+          <AlertDescription>
+            <p>
+              Des déclarations ou paiements sont manqués ou ont été faits après leur échéance, sur cet exercice ou un précédent. Voyez ce qu&apos;ils coûtent, ce que fera
+              l&apos;administration et comment régulariser.{' '}
+              <Link href={`/${companyId}/obligations-en-retard`} className="text-link underline-offset-4 hover:underline">
+                Voir les obligations en retard
+              </Link>
+            </p>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {data?.franchiseAlert ? (
         <Alert variant="destructive">
           <Info aria-hidden />

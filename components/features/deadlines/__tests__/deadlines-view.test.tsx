@@ -75,6 +75,24 @@ const statusOf = (label: string) => {
 }
 
 describe('deadlines page', () => {
+  it('warns of the obligations late on any fiscal year and links to the page Obligations en retard', async () => {
+    view = { ...VIEW, late: { count: 3, open: 2 } }
+    render(<DeadlinesPage companyId="c1" />)
+    expect(await screen.findByText('2 obligations en retard à régulariser')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Voir les obligations en retard' })).toHaveAttribute('href', '/c1/obligations-en-retard')
+  })
+
+  it('says when the late ones are all settled, and shows nothing when none is late', async () => {
+    view = { ...VIEW, late: { count: 1, open: 0 } }
+    const { unmount } = render(<DeadlinesPage companyId="c1" />)
+    expect(await screen.findByText('1 obligation déposée ou payée en retard')).toBeInTheDocument()
+    unmount()
+    view = { ...VIEW, late: { count: 0, open: 0 } }
+    render(<DeadlinesPage companyId="c1" />)
+    await screen.findByRole('list', { name: 'Échéances de mai 2026' })
+    expect(screen.queryByRole('link', { name: 'Voir les obligations en retard' })).toBeNull()
+  })
+
   it('lets the server pick the fiscal year, then groups the deadlines by month with how far each one is', async () => {
     render(<DeadlinesPage companyId="c1" />)
     expect(await screen.findByRole('list', { name: 'Échéances de mai 2026' })).toBeInTheDocument()
