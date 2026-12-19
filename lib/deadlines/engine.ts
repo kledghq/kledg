@@ -614,6 +614,19 @@ export function shiftedCa12DueDate(exerciceEnd: string): { legalDate: string; es
   }
 }
 
+/**
+ * The first day the company existed, as far as Kledg knows: its creation day
+ * (Company.foundationDate), else the start of its first fiscal year in Kledg;
+ * null when Kledg knows neither. No deadline is due for a period that ended
+ * before it (computeDeadlines), whatever range is asked: a company founded
+ * in July 2026 owes no CA3 of June 2026, nor the DAS2 of 2025.
+ */
+export function existenceStartOf(input: { company: { foundationDate?: string | null }; fiscalYears: ReadonlyArray<Pick<DeadlineFiscalYear, 'startDate'>> }): string | null {
+  if (input.company.foundationDate) return input.company.foundationDate
+  const starts = input.fiscalYears.map((fy) => fy.startDate).sort()
+  return starts[0] ?? null
+}
+
 /** The company's first exercice: it starts with the company (a month of leeway for the registration). */
 export function firstExerciceOfCompany(foundationDate: string | null, fy: Pick<DeadlineFiscalYear, 'startDate' | 'endDate'>): boolean {
   return foundationDate !== null && foundationDate >= addIsoDays(fy.startDate, -31) && foundationDate <= fy.endDate
@@ -921,6 +934,8 @@ interface Candidate {
   period?: { start: string; end: string }
   /** The day the law already moved past weekends and public holidays (the DSN): used as given. */
   date?: string
+  /** Last day of the period the deadline is for (month, quarter, year): none is due for a period ended before the company existed (existenceStartOf). */
+  periodEnd?: string
 }
 
 function toDeadline(c: Candidate): Deadline {
@@ -1097,7 +1112,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
         if (!quarterly) {
           const filed = withImportVat(grid, ny, nm, [[y, m]])
           const note = [transition, threshold, filed.importNote].filter(Boolean).join(' ') || undefined
-          out.push({ key: `${y}-${pad(m)}`, ruleId: 'tva-ca3', legalDate: isoOf(ny, nm, filed.day), postpone: true, label: `Déclaration et paiement de la TVA de ${MONTHS[m - 1]} ${y}`, estimated: filed.estimated, note })
+          out.push({ key: `${y}-${pad(m)}`, ruleId: 'tva-ca3', legalDate: isoOf(ny, nm, filed.day), postpone: true, label: `Déclaration et paiement de la TVA de ${MONTHS[m - 1]} ${y}`, estimated: filed.estimated, note, periodEnd: addIsoDays(isoOf(ny, nm, 1), -1) })
         } else if (m % 3 === 0) {
           const filed = withImportVat(grid, ny, nm, [[y, m - 2], [y, m - 1], [y, m]])
           const note = [transition, threshold, filed.importNote].filter(Boolean).join(' ') || undefined
@@ -1105,6 +1120,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             key: `${y}-T${m / 3}`,
             ruleId: 'tva-ca3',
             legalDate: isoOf(ny, nm, filed.day),
+            periodEnd: addIsoDays(isoOf(ny, nm, 1), -1),
             postpone: true,
             label: `Déclaration et paiement de la TVA du ${QUARTERS[m / 3 - 1]} trimestre ${y}`,
             estimated: filed.estimated,
@@ -1161,7 +1177,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           : undefined
         const note = [lastNote, monthlyNote].filter(Boolean).join(' ') || undefined
         if (calendarExercice) {
-          out.push({ key: `${y}`, ruleId: 'tva-ca12', legalDate: ca12CalendarDueDate(y), label: `Déclaration annuelle de TVA ${y}`, note })
+          out.push({ key: `${y}`, ruleId: 'tva-ca12', legalDate: ca12CalendarDueDate(y), label: `Déclaration annuelle de TVA ${y}`, note, periodEnd: `${y}-12-31` })
         } else {
           // CIBS art. A161-28: "Trois mois après la clôture" for an exercice that does not end on 31 December.
           // CIBS art. D162-2, 1°: the first return of the regime, or the one after a year without closing, runs
@@ -1175,6 +1191,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           out.push({
             key: `exercice-${filing.exerciceEnd}`,
             ruleId: 'tva-ca12',
+            periodEnd: filing.exerciceEnd,
             legalDate: due.legalDate,
             estimated: due.estimated,
             postpone: true,
@@ -1207,6 +1224,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             ruleId: 'tva-ca12',
             legalDate: ca12MayDueDate(y),
             period: { start, end: yearEnd },
+            periodEnd: yearEnd,
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
               `Sortie du régime simplifié de TVA au 1er janvier ${y + 1} en cours d'exercice : une déclaration annuelle couvre la période de l'ouverture de l'exercice au 31 décembre (CIBS, art. D162-2, 2°).`,
@@ -1224,6 +1242,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             ruleId: 'tva-ca12',
             legalDate: ca12MayDueDate(y),
             period: { start, end: yearEnd },
+            periodEnd: yearEnd,
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
               `Aucun exercice n'est clos en ${y} : une déclaration annuelle couvre l'année civile, la suivante ira du 1er janvier à la clôture (CIBS, art. D162-2, 3° et 1°).`,
@@ -1471,6 +1490,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         key: `${y}`,
         ruleId: 'das2',
         legalDate: date,
+        periodEnd: `${y}-12-31`,
         label: `Déclaration des honoraires versés en ${y}`,
         condition: das2Condition(y),
         note: NO_ONLINE_EXTENSION_NOTE,
@@ -1485,6 +1505,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         key: `${y}`,
         ruleId: 'cvae',
         legalDate: date,
+        periodEnd: `${y}-12-31`,
         label: `Déclaration de valeur ajoutée et des effectifs ${y}`,
         condition: `Chiffre d'affaires supérieur à ${wholeEuros(cvaeThreshold.thresholdCents)} hors taxes.`,
         extendedDate: addIsoDays(date, 15),
@@ -1498,6 +1519,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
           key: `${y}:${i + 1}`,
           ruleId: 'cvae-acompte',
           legalDate,
+          periodEnd: `${y}-12-31`,
           postpone: true,
           label: `${ORDINALS[i]} acompte de CVAE ${y}`,
           condition: `Si la CVAE de l'année précédente dépassait ${wholeEuros(cvaeSchedule.thresholdCents)}.`,
@@ -1511,6 +1533,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         key: `${y}`,
         ruleId: 'cvae-solde',
         legalDate: cvaeSchedule.settlementDueOn,
+        periodEnd: `${y}-12-31`,
         label: `Liquidation et solde de la CVAE ${y}`,
         condition: cvaeZeroRate.applicable ? `Chiffre d'affaires supérieur à ${wholeEuros(cvaeZeroRate.zeroRateBelowCents)} hors taxes.` : undefined,
         note: cvaeZeroRate.applicable ? undefined : `Kledg ne connaît pas le taux de CVAE de ${y} (CGI, art. 1586 quater)\u00a0: vérifiez si la société la doit.`,
@@ -1539,6 +1562,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         key: `${y}`,
         ruleId: 'cfe-1447m',
         legalDate: cfeChangesDueOn(y),
+        periodEnd: `${y - 1}-12-31`,
         label: `Déclaration des changements de CFE survenus en ${y - 1}`,
         condition: changes.length > 0 ? undefined : 'Seulement si un élément de la CFE a changé (surface des locaux, activité, exonération).',
         note: changes.length > 0 ? changes.map((event) => event.reason).join(' ') : undefined,
@@ -1552,6 +1576,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         key: `${y}`,
         ruleId: 'cfe-acompte',
         legalDate: instalmentDay,
+        periodEnd: `${y}-12-31`,
         postpone: true,
         label: `Acompte de CFE ${y}`,
         condition: acompte.known ? undefined : `Si la CFE de l'année précédente atteignait ${cfeTerms(y).threshold}.`,
@@ -1566,6 +1591,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       key: `${y}`,
       ruleId: 'cfe',
       legalDate: payment.balance.legalDate,
+      periodEnd: `${y}-12-31`,
       postpone: true,
       label: acompte.due ? `Solde de la CFE ${y}` : `Paiement de la CFE ${y}`,
     })
@@ -2234,6 +2260,7 @@ function vatRegularisationDeadlines(input: DeadlineInput): Candidate[] {
       key: `${year}`,
       ruleId: 'tva-coefficient',
       legalDate: due,
+      periodEnd: `${year}-12-31`,
       date: due,
       label: `Coefficients de déduction définitifs ${year} et régularisation de la TVA déduite`,
       note: 'Calcul et écriture de régularisation sur la page Coefficient de TVA, à reporter sur la déclaration de TVA déposée au plus tard à cette date (complément de déduction ou TVA à reverser).',
@@ -2316,10 +2343,15 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...vigilanceDeadlines(input),
     ...periodClosingDeadlines(input),
   ]
+  // Nothing is due before the company existed, nor for a period that ended before (gap 207: a company
+  // founded in 2026 was given the CA3 of 2024 when the range reached back).
+  const existence = existenceStartOf(input)
   const byId = new Map<string, Deadline>()
   for (const candidate of candidates) {
+    if (existence !== null && candidate.periodEnd !== undefined && candidate.periodEnd < existence) continue
     const deadline = toDeadline(candidate)
     if (deadline.date < input.from || deadline.date > input.to) continue
+    if (existence !== null && deadline.date < existence) continue
     const existing = byId.get(deadline.id)
     // Two short exercices closing in one year file one DAS2: the earliest wins.
     if (!existing || deadline.date < existing.date) byId.set(deadline.id, deadline)

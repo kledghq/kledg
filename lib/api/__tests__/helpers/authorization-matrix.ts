@@ -49,7 +49,8 @@ export const ids = {} as Record<string, string>
 export const SECRET = 'qonto-secret-key-never-returned-9876'
 
 export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string, siren: string) {
-  const company = await prisma.company.create({ data: { name, slug, siren } })
+  // Founded before its first fiscal year in Kledg: the deadlines of 2025 (CFE 2025) are its own (gap 207)
+  const company = await prisma.company.create({ data: { name, slug, siren, foundationDate: new Date('2019-03-01T00:00:00Z') } })
   await prisma.organization.create({
     data: { id: `org-${prefix}`, name, slug: `org-${slug}`, createdAt: new Date(), companyId: company.id },
   })

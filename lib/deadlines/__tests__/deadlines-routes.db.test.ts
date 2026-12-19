@@ -315,6 +315,24 @@ describe.skipIf(!available)('deadline routes', () => {
     expect((await loadDeadlineContext(ids.company)).approvals[ids.fy2025].equityBelowHalfCapital).toBe(false)
   })
 
+  it('gives a company founded in July 2026 no deadline of a period before it, on the page, the dashboard and the late count (gap 207)', async () => {
+    const young = await prisma.company.create({ data: { name: 'Jeune Pousse', slug: 'jeune-pousse', siren: '333333333', legalType: 'SAS', vatRegime: 'normal', corporateTaxRegime: 'simplified', foundationDate: day('2026-07-01') } })
+    const first = await prisma.fiscalYear.create({ data: { companyId: young.id, year: 2027, startDate: day('2026-07-01'), endDate: day('2027-06-30') } })
+    const { loadDeadlinesView, loadDeadlinesWidget } = await import('../load-deadlines.service')
+    // Échéances page and the MCP deadlines tool (lib/mcp/deadline-tools.ts reads loadDeadlinesView)
+    const page = await loadDeadlinesView(young.id, { fiscalYearId: first.id }, new Date('2026-07-25T09:00:00Z'))
+    expect(page.deadlines.length).toBeGreaterThan(0)
+    expect(page.deadlines.filter((d) => d.date < '2026-07-01')).toEqual([])
+    expect(page.deadlines.find((d) => d.ruleId === 'tva-ca3')?.id).toBe('tva-ca3:2026-07')
+    // Late: only the déclaration d'existence, due on 16 July (CGI art. 286, I, 1°), not a return of a month before the company
+    expect(page.deadlines.filter((d) => d.date <= '2026-07-25').map((d) => d.id)).toEqual(['tva-existence:2026-07-01'])
+    expect(page.late).toEqual({ count: 1, open: 1 })
+    // Dashboard: from 15 days back, the CA3 of June 2026 (due in July) would show without the rule
+    const widget = await loadDeadlinesWidget(young.id, new Date('2026-07-25T09:00:00Z'))
+    expect(widget.deadlines.map((d) => d.id)).not.toContain('tva-ca3:2026-06')
+    expect(widget.deadlines.filter((d) => d.date < '2026-07-01')).toEqual([])
+  })
+
   it('answers 404 to a member of another company and 401 to an anonymous request', async () => {
     expect((await call('outsider', deadlinesRoute.GET, 'GET', `/api/deadlines?companyId=${ids.company}`)).status).toBe(404)
     expect((await call('outsider', settingsRoute.PUT, 'PUT', `/api/companies/${ids.company}/deadline-settings`, { id: ids.company }, SETTINGS)).status).toBe(404)

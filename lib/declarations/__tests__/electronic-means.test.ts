@@ -27,13 +27,17 @@ describe('electronicMeansOf', () => {
     expect(law.applicable && law.surchargeCents).toBe(10_000)
     expect(big.surcharge).toEqual({ surchargeCents: 10_000, reason: 'payment' })
     expect(big.message).toContain('100,00 €')
+    // The rate and the minimum in the copy come from electronicFilingSurcharge (gap 206), not from a local text
+    expect(big.message).toBe('Cet impôt se paie par télérèglement ou prélèvement. Payé autrement, elle entraîne une majoration de 0,2 % des droits, 60 € au moins\u00a0: 100,00 €.')
     expect(big.sources.map((s) => s.label)).toContain('CGI, art. 1681 septies')
     expect(electronicMeansOf({ ruleId: 'is-solde', date: '2026-05-15' }, record(null, 'other', 100_000)).surcharge?.surchargeCents).toBe(6_000)
     expect(electronicMeansOf({ ruleId: 'is-solde', date: '2026-05-15' }, record(null, 'debit', 100_000)).surcharge).toBeNull()
   })
 
   it('applies it to a return filed on paper, not to one filed by an EDI partner', () => {
-    expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record('other', null)).surcharge).toMatchObject({ reason: 'filing', surchargeCents: 6_000 })
+    const paper = electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record('other', null))
+    expect(paper.surcharge).toMatchObject({ reason: 'filing', surchargeCents: 6_000 })
+    expect(paper.message).toContain('majoration de 0,2 % des droits, 60 € au moins\u00a0: 60,00 € (montant non indiqué).')
     expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record('edi', null)).surcharge).toBeNull()
     // A method the deadline does not ask is ignored
     expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record(null, 'other')).surcharge).toBeNull()
