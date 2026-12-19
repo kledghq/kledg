@@ -89,6 +89,8 @@ export async function loadCvaeDeadlineFacts(companyId: string, fiscalYears: read
   const figuresOf = (year: number): Figures | null => {
     const period = cvaePeriodOf(year, fiscalYears, today)
     if (!period) return null
+    // Books with no revenue entry in the period say nothing (books kept elsewhere): the settings decide
+    if (!period.fiscalYears.some((fy) => turnoverOf.has(fy.id))) return null
     const turnoverCents = period.fiscalYears.reduce((sum, fy) => sum + (turnoverOf.get(fy.id) ?? 0), 0)
     return { period, turnoverCents, turnoverAnnualCents: cvaeTurnoverFullYear(year, turnoverCents, period) }
   }
