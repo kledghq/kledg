@@ -13,7 +13,9 @@
  * - the consequences of the méthode par composants (art. 237 septies, the
  *   reintegration or deduction spread from its first application, box L1,
  *   and the amounts imputed and left of the three columns of the table):
- *   Kledg does not hold them, L1 stays to fill by hand;
+ *   typed by the user (grid components2058B of answers.ts, the opening and
+ *   the imputations), L1 and the net amount at the end from
+ *   `form2058BLeaveAndComponents`; untyped, L1 stays to fill by hand;
  * - cadre III: dotations and reprises of the year of the provisions the
  *   register marks non deductible (CGI art. 39, 1-5° and 39, 2), in the
  *   slots of the form (8X to 9C for provisions pour risques et charges, 9D
@@ -30,6 +32,7 @@ import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
+import { centsAt, rowAnswered, type LiasseAnswers } from './answers'
 
 /** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `form2058BProvisionBoxes` of @kledg/law. */
 function slotsOf(kind: Form2058BProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
@@ -42,6 +45,8 @@ export interface Form2058BInput {
   register: readonly ProvisionRegisterItem[]
   /** The accounts of the year (opening, debits, credits): the paid-leave dotations of ZT. */
   accounts?: readonly AccountYear[]
+  /** What the user typed for the liasse: the components table (grid components2058B). */
+  answers?: LiasseAnswers
 }
 
 // LAW-MISSING: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
@@ -105,10 +110,15 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
   rows.push({ id: 'totals', label: 'Totaux', total: true, cells: [yn, yo] })
 
-  // ZT: the credits of the year of the paid-leave accounts, rounded to the euro (form2058BLeaveAndComponents of @kledg/law); L1 is not held by Kledg
+  // ZT: the credits of the year of the paid-leave accounts, rounded to the euro (form2058BLeaveAndComponents of @kledg/law)
   const leaveAccounts = (input.accounts ?? []).filter((a) => PAID_LEAVE_ACCOUNTS.some((p) => a.code.startsWith(p)))
   const leaveDotationsCents = leaveAccounts.reduce((s, a) => s + Math.max(a.creditCents, 0), 0)
-  const leave = lawForm(form2058BLeaveAndComponents({ millesime, paidLeaveDotationsCents: leaveDotationsCents }), '2058-B-SD')
+  // L1 and the net amount at the end of the components table: what the user typed of the opening and the imputations (grid components2058B)
+  const answers = input.answers ?? {}
+  const componentsTyped = rowAnswered(answers, 'components2058B', 'components')
+  const componentsOpeningCents = centsAt(answers, 'components2058B', 'components', 'opening')
+  const componentsImputationsCents = centsAt(answers, 'components2058B', 'components', 'imputations')
+  const leave = lawForm(form2058BLeaveAndComponents({ millesime, paidLeaveDotationsCents: leaveDotationsCents, ...(componentsTyped ? { componentsOpeningCents, componentsImputationsCents } : {}) }), '2058-B-SD')
   const ztLabel = "Montant déductible correspondant aux droits acquis par les salariés (article 39-1-1° bis, 1er alinéa du CGI), dotations de l'exercice"
   const zt: LiasseCell = input.accounts
     ? cell('ZT', ztLabel, eurosAmount(leave.lines.ZT), 'books', {
@@ -116,9 +126,14 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
         note: `Dotations de l'exercice aux comptes ${PAID_LEAVE_ACCOUNTS.join(' et ')}. Ajoutez les taxes sur les salaires correspondantes s'il y en a. Sous l'option de l'article 39-1-1° bis, 2e alinéa, ces dotations ne sont pas déductibles : portez-les en ${paidLeaveDotation} et laissez ZT à zéro.`,
       })
     : manual('ZT', ztLabel, 'Seulement pour les entreprises placées sous ce régime.')
-  const components: LiasseCell[] = [
-    manual('L1', 'Conséquences de la méthode par composants (art. 237 septies du CGI) : montant de la réintégration ou de la déduction', "Seulement pour la première application de la méthode par composants : Kledg ne tient ni le montant au début de l'exercice ni les imputations."),
-  ]
+  const l1Label = 'Conséquences de la méthode par composants (art. 237 septies du CGI) : montant de la réintégration ou de la déduction'
+  const components: LiasseCell[] = componentsTyped
+    ? [
+        cell('L1', l1Label, eurosAmount(leave.lines.L1), 'answer', { note: "Montant au début de l'exercice saisi dans les saisies de la liasse (tableau de la méthode par composants), positif pour une réintégration, négatif pour une déduction." }),
+        cell(null, "Imputations de l'exercice", amount(componentsImputationsCents, liasseDay(millesime)), 'answer', { note: 'Saisi dans les saisies de la liasse ; le formulaire n’imprime que la case L1.' }),
+        cell(null, "Montant net à la fin de l'exercice", eurosAmount(leave.componentsNetClosing), 'answer', { note: 'Montant au début de l’exercice diminué des imputations de l’exercice.' }),
+      ]
+    : [manual('L1', l1Label, "Seulement pour la première application de la méthode par composants : saisissez le montant au début de l'exercice et les imputations dans les saisies de la liasse (tableau 2058-B-SD).")]
   const dotations = risks.concat(impairments).reduce((s, p) => s + Math.max(p.movementCents, 0), 0)
   const reprises = risks.concat(impairments).reduce((s, p) => s + Math.max(-p.movementCents, 0), 0)
   return {

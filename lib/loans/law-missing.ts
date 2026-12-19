@@ -7,7 +7,7 @@
  * client-safe.
  */
 
-import { pcgAccount, type LawSource } from '@kledg/law'
+import { pcgAccount, type LawSource, type Lender } from '@kledg/law'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP_LOANS = 'https://bofip.impots.gouv.fr/bofip/8665-PGP.html/identifiant=BOI-RPPM-PVBMI-40-30-65-20130715'
@@ -27,6 +27,20 @@ export const LOAN_KIND_LABELS: Record<LoanKind, string> = {
   'associate-current-account': 'Compte courant d’associé',
   'associate-loan': 'Prêt de l’associé',
   'other-loan': 'Autre prêteur (famille, société, plateforme)',
+}
+
+/**
+ * Who the lender is to the company for CGI art. 212, I: the `Lender` of
+ * @kledg/law (relatedLoanInterest, interestDeductionLimits), which reads
+ * the article; only the French labels are Kledg's.
+ */
+export const LENDER_LINKS = ['related', 'associate', 'other'] as const satisfies readonly Lender[]
+export type LenderLink = (typeof LENDER_LINKS)[number]
+
+export const LENDER_LINK_LABELS: Record<LenderLink, string> = {
+  related: 'Entreprise liée (elle contrôle la société ou est sous le même contrôle, CGI, art. 39, 12)',
+  associate: 'Entreprise associée, sans être liée',
+  other: 'Ni l’un ni l’autre (associé personne physique, banque, autre prêteur)',
 }
 
 /** How the principal comes back: monthly constant instalments, constant principal, all at the end, on demand. */

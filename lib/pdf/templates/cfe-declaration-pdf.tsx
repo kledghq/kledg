@@ -96,7 +96,20 @@ export function CfeDeclarationPDF({ worksheet: w, generatedOn }: { worksheet: Cf
             {w.cadres.created !== null ? <Field label="Colonne du cadre B1" value={w.cadres.created ? 'entreprise créée' : 'entreprise existante'} /> : null}
             {w.form === 'M' ? <Field label="Motifs du dépôt" value={w.cadres.reasons.length > 0 ? w.cadres.reasons.map((r) => r.label).join(', ') : 'à cocher sur le formulaire'} /> : null}
             <Field label="Salariés au 31 décembre (hors mandataire social)" value={String(w.cadres.employees)} />
-            {w.cadres.b2 ? <Field label="Établissement principal (B2)" value={w.cadres.b2.employees === null ? 'oui' : `oui, ${w.cadres.b2.employees} salarié${w.cadres.b2.employees > 1 ? 's' : ''}`} /> : null}
+            <Field label="Dont apprentis" value={String(w.cadres.apprentices)} />
+            <Field label="Dont travailleurs handicapés (moyenne annuelle)" value={String(w.cadres.disabled)} />
+            {w.cadres.b2 ? (
+              <Field
+                label="Établissement principal (B2)"
+                value={
+                  w.cadres.b2.from === 'registered-office'
+                    ? `${w.cadres.b2.principal ? 'oui' : 'non'}, d’après la commune du siège : à vérifier, salariés de l’établissement à indiquer`
+                    : w.cadres.b2.employees === null
+                      ? 'oui'
+                      : `oui, ${w.cadres.b2.employees} salarié${w.cadres.b2.employees > 1 ? 's' : ''}`
+                }
+              />
+            ) : null}
             {w.cadres.checks && !w.cadres.checks.propertiesConsistent ? <Field label="Surfaces par usage" value="à revoir : leur somme ne fait pas la surface totale" /> : null}
           </>
         ) : null}

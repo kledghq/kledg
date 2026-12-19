@@ -16,7 +16,7 @@ import { Amount, ConfirmDeleteDialog, DateDisplay, EmptyState, Field, PageHeader
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { LoanRow, LoansView } from '@/lib/loans/load-loans.service'
-import type { LoanKind, Repayment } from '@/lib/loans/law-missing'
+import type { LenderLink, LoanKind, Repayment } from '@/lib/loans/law-missing'
 import { formatEuros } from '@/lib/utils/law-format'
 
 const LOAD_ERROR = 'Le registre des prêts ne s’est pas chargé. Réessayez dans un instant.'
@@ -41,9 +41,12 @@ interface Draft {
   repayment: Repayment
   firstRepaymentOn: string
   conditions: string
+  /** CGI art. 212, I: who the lender is to the company; 'unset': not answered. */
+  lenderLink: LenderLink | 'unset'
+  marketRatePercent: string
 }
 
-const emptyDraft = (): Draft => ({ kind: 'associate-current-account', lenderName: '', lenderAddress: '', accountCode: '', concludedOn: '', principalCents: null, ratePercent: '', durationMonths: '', repayment: 'on-demand', firstRepaymentOn: '', conditions: '' })
+const emptyDraft = (): Draft => ({ kind: 'associate-current-account', lenderName: '', lenderAddress: '', accountCode: '', concludedOn: '', principalCents: null, ratePercent: '', durationMonths: '', repayment: 'on-demand', firstRepaymentOn: '', conditions: '', lenderLink: 'unset', marketRatePercent: '' })
 
 const draftOf = (l: LoanRow): Draft => ({
   kind: l.kind,
@@ -57,7 +60,17 @@ const draftOf = (l: LoanRow): Draft => ({
   repayment: l.repayment,
   firstRepaymentOn: l.firstRepaymentOn ?? '',
   conditions: l.conditions ?? '',
+  lenderLink: l.lenderLink ?? 'unset',
+  marketRatePercent: l.marketRateBp === null ? '' : String(l.marketRateBp / 100).replace('.', ','),
 })
+
+const percentToBp = (text: string): number | null => {
+  const bp = text.trim() === '' ? null : Math.round(Number(text.replace(',', '.')) * 100)
+  return bp === null || Number.isNaN(bp) ? null : bp
+}
+
+/** The lender's link only matters for an enterprise (CGI art. 212, I): a bank is never one. */
+const enterpriseLink = (d: Draft) => d.kind !== 'bank' && (d.lenderLink === 'related' || d.lenderLink === 'associate')
 
 function bodyOf(d: Draft) {
   const rate = d.ratePercent.trim() === '' ? null : Math.round(Number(d.ratePercent.replace(',', '.')) * 100)
@@ -73,6 +86,8 @@ function bodyOf(d: Draft) {
     repayment: d.repayment,
     firstRepaymentOn: d.firstRepaymentOn || null,
     conditions: d.conditions.trim() || null,
+    lenderLink: d.kind === 'bank' ? 'other' : d.lenderLink === 'unset' ? null : d.lenderLink,
+    marketRateBp: enterpriseLink(d) ? percentToBp(d.marketRatePercent) : null,
   }
 }
 
@@ -148,6 +163,28 @@ function LoanForm({ companyId, view, loan, onDone }: { companyId: string; view: 
       <Field label="Première échéance" htmlFor={`loan-first-${id}`}>
         <DateInput id={`loan-first-${id}`} value={d.firstRepaymentOn} onValueChange={(v) => set('firstRepaymentOn', v)} />
       </Field>
+      {d.kind !== 'bank' ? (
+        <Field label="Lien du prêteur avec la société" htmlFor={`loan-link-${id}`} hint="Les intérêts versés à une entreprise liée ou associée ne sont déductibles qu’au taux de l’article 39, 1, 3° du CGI ou au taux du marché que la société justifie (CGI, art. 212, I).">
+          <Select value={d.lenderLink} onValueChange={(v) => set('lenderLink', v as Draft['lenderLink'])}>
+            <SelectTrigger id={`loan-link-${id}`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="unset">Non renseigné</SelectItem>
+              {view.lenderLinks.map((l) => (
+                <SelectItem key={l.link} value={l.link}>
+                  {l.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      ) : null}
+      {enterpriseLink(d) ? (
+        <Field label="Taux du marché justifié (%)" htmlFor={`loan-market-${id}`} hint="Le taux qu’aurait obtenu la société d’une banque indépendante dans des conditions analogues, si elle peut le justifier. Vide : aucun.">
+          <Input id={`loan-market-${id}`} value={d.marketRatePercent} onChange={(e) => set('marketRatePercent', e.target.value)} inputMode="decimal" maxLength={6} />
+        </Field>
+      ) : null}
       <Field label="Autres conditions" htmlFor={`loan-conditions-${id}`} className="sm:col-span-2">
         <Input id={`loan-conditions-${id}`} value={d.conditions} onChange={(e) => set('conditions', e.target.value)} maxLength={1000} />
       </Field>
@@ -195,6 +232,12 @@ function LoanCard({ companyId, view, loan, canWrite, reload }: { companyId: stri
         {loan.durationMonths !== null ? ` · ${loan.durationMonths} mois` : ''}
         {loan.accountCode ? ` · compte ${loan.accountCode}` : ''}
       </p>
+      {loan.lenderLink === 'related' || loan.lenderLink === 'associate' ? (
+        <p className="text-sm">
+          {loan.lenderLinkLabel}
+          {loan.marketRateBp !== null ? ` · taux du marché justifié ${(loan.marketRateBp / 100).toLocaleString('fr-FR')} %` : ''} : intérêts limités par l’article 212, I du CGI sur la page Impôt sur les sociétés.
+        </p>
+      ) : null}
       {loan.exemptReason ? <p className="text-sm">{loan.exemptReason}</p> : null}
       {loan.declaration === 'to-declare' && loan.missing.length > 0 ? <p className="text-sm">À compléter&nbsp;: {loan.missing.join(' ; ')}.</p> : null}
       {loan.schedule.length > 0 ? (

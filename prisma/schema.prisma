@@ -4834,6 +4834,10 @@ model Loan {
   firstRepaymentOn DateTime?
   /// Particular conditions the 2062 asks for (suspensive or resolutory condition, indexation clause).
   conditions       String?
+  /// Who the lender is to the company for CGI art. 212, I (lib/loans/schemas.ts): related (an enterprise related, CGI art. 39, 12), associate (an enterprise that is an associée without being related) or other (a natural person, a bank, a third party); null: not answered.
+  lenderLink       String?
+  /// Rate the company could have obtained from independent banks in similar conditions, when it justifies one (CGI art. 212, I, a), basis points; null: none justified.
+  marketRateBp     Int?
   note             String?
   createdById      String?
   createdAt        DateTime  @default(now())

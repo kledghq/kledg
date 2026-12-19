@@ -204,6 +204,25 @@ describe('corporate tax page', () => {
     expect(JSON.parse(String(put[1].body))).toEqual({ fiscalYearId: 'fy26', partnerLoansAverageCents: 10_000_000, partnerRateBp: null })
   })
 
+  it('shows the interest of a related enterprise above the rate of art. 212, I, on the line of the law', async () => {
+    const limits = {
+      nothingDisallowed: false, netChargesCents: 1_200_000, capCents: 300_000_000, taxEbitdaCents: null, addBackCents: 0, conditional: { chargesCents: 0, incomeCents: 0, accounts: [] }, legalPersonAssociate: true,
+      relatedLoans: [{ loanId: 'l1', lenderName: 'Holding Lumen', lender: 'related', interestPaidCents: 1_200_000, averageSumsCents: 20_000_000, sumsFrom: 'books', covered: true, appliedRateBp: 448, interestAtAppliedRateCents: 896_000, deductibleCents: 896_000, nonDeductibleCents: 304_000 }],
+      relatedNonDeductibleCents: 304_000, thinlyCapitalised: true, unansweredLenders: [{ loanId: 'l2', lenderName: 'Autre SAS' }], sources: [],
+    }
+    const adjustment = { id: 'related-interest', kind: 'reintegration', origin: 'books', label: 'Intérêts', amountCents: 304_000, form: { simplified: '330', normal: 'XZ' }, memo: { simplified: '247', normal: null, amountCents: 304_000, label: 'Dont' }, source: null }
+    view = { ...VIEW, regime: 'normal', partnerInterest: { interestPaidCents: 0, averageLoansCents: null, averageFrom: null, rateBp: 448, rateFrom: 'law', lawRate: null, result: null, limits, adjustments: [adjustment] } }
+    renderAs('accountant')
+    const title = await screen.findByText('Intérêts versés aux entreprises liées ou associées')
+    const card = title.closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText('Holding Lumen')).toBeInTheDocument()
+    expect(within(card).getByText('4,48 %')).toBeInTheDocument()
+    expect(within(card).getByText(/2058-A-SD, ligne XZ/)).toBeInTheDocument()
+    expect(within(card).getByText(/sous-capitalisée/)).toBeInTheDocument()
+    expect(within(card).getByText(/non renseigné pour Autre SAS/)).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: /Registre des emprunts/ })).toHaveAttribute('href', expect.stringContaining('/emprunts'))
+  })
+
   it('asks the limit rate of an exercice the law does not cover, and refuses one that is not a percentage', async () => {
     view = { ...VIEW, fiscalYear: { ...VIEW.fiscalYear, startDate: '2018-01-01', endDate: '2018-12-31' }, partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: null, rateFrom: null, lawRate: null, result: null, adjustments: [] } }
     renderAs('accountant')

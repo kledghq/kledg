@@ -100,7 +100,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'family-credit' | 'foreign-expenses' | 'cessation' | 'activity-change' | 'deferred-gains' | InternationalCheckId
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'related-lenders' | 'related-interest-rate' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'family-credit' | 'foreign-expenses' | 'cessation' | 'activity-change' | 'deferred-gains' | InternationalCheckId
   severity: CheckSeverity
   title: string
   detail: string
@@ -151,6 +151,8 @@ export interface CheckInput {
   partnerInterestComputed?: boolean
   /** Art. 212, I and 212 bis (interestDeductionLimits of @kledg/law); null when the law holds no version. */
   interestLimits?: InterestLimits | null
+  /** The limit rate of art. 39, 1, 3° of the exercice is known (the law's or typed). */
+  partnerLimitRateKnown?: boolean
   /** Debt waivers of art. 39, 1, 9° typed, and whether the text of art. 209, I at the closing counts them. */
   article39Waivers?: { cents: number; counted: boolean } | null
   /** Credits typed for the relevés d'acompte that no acompte could absorb. */
@@ -203,6 +205,7 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
   items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
   if (schedule) {
     items.push(`Versement anticipé dû\u00a0: ${euros(schedule.advancePaymentCents)}, 98\u00a0% ${schedule.estimateFrom === 'typed' ? `de l’estimation saisie (${euros(schedule.estimatedCents)})` : 'de la contribution calculée par Kledg, faute d’estimation saisie'}, avec le dernier acompte d’impôt sur les sociétés de l’exercice.`)
+    if (schedule.releve2571) items.push(`Relevé d’acompte 2571-SD du dernier acompte de l’exercice${schedule.releve2571.millesime !== schedule.releve2571.requestedMillesime ? ` (millésime ${schedule.releve2571.millesime}, le plus proche connu de Kledg)` : ''}\u00a0: ligne B07 ${euros(schedule.releve2571.b07Cents)}, ligne B08 ${euros(schedule.releve2571.b08Cents)} (case 35 de la page 1).`)
     if (schedule.paidFrom === 'due') {
       items.push(`Versement anticipé non saisi\u00a0: le relevé de solde ne le déduit pas. Saisissez-le dans les lignes ajoutées à la main (versement anticipé de la contribution exceptionnelle). S’il est versé tel quel, le solde sera de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} (cadre V du 2572-SD).`)
     } else {
@@ -644,12 +647,31 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
           : `Les charges financières nettes de l’exercice (${euros(limits.netChargesCents)}) dépassent 3 millions d’euros : la part au-delà de 30 % de l’EBITDA fiscal n’est pas déductible (CGI, art. 212 bis).${conditional}`,
     })
   }
-  if (limits?.legalPersonAssociate && (input.partnerInterestCents ?? 0) > 0) {
+  // Art. 212, I: the loans of the register lent by a related or associée enterprise (partner-interest.ts, interestDeductionLimits)
+  const relatedLoans = limits?.relatedLoans ?? []
+  if (limits && limits.unansweredLenders.length > 0 && limits.legalPersonAssociate) {
+    checks.push({
+      id: 'related-lenders',
+      severity: 'warning',
+      title: 'Lien des prêteurs associés à indiquer',
+      detail: `Un associé est une personne morale : indiquez dans le registre des emprunts si ${limits.unansweredLenders.map((l) => l.lenderName).join(', ')} est une entreprise liée ou associée. Ses intérêts ne sont alors déductibles qu’au taux de l’article 39, 1, 3° ou au taux du marché que la société justifie (CGI, art. 212, I) : Kledg réintègre l’excédent.`,
+      link: { label: 'Registre des emprunts', page: 'emprunts' },
+    })
+  } else if (limits?.legalPersonAssociate && relatedLoans.length === 0 && (input.partnerInterestCents ?? 0) > 0) {
     checks.push({
       id: 'related-interest',
       severity: 'info',
       title: 'Intérêts versés à un associé personne morale',
-      detail: `Un associé est une personne morale : les intérêts de son compte courant ne sont déductibles que dans la limite du taux de l’article 39, 1, 3° ou du taux qu’aurait obtenu la société auprès d’une banque, s’il est plus élevé (CGI, art. 212, I). Kledg ne distingue pas les prêteurs du compte 6615 : ajoutez l’excédent à la main s’il y en a.`,
+      detail: `Un associé est une personne morale : les intérêts de son compte courant ne sont déductibles que dans la limite du taux de l’article 39, 1, 3° ou du taux qu’aurait obtenu la société auprès d’une banque, s’il est plus élevé (CGI, art. 212, I). Enregistrez son compte courant ou son prêt dans le registre des emprunts en indiquant qu’il s’agit d’une entreprise liée ou associée : Kledg calcule alors l’excédent.`,
+      link: { label: 'Registre des emprunts', page: 'emprunts' },
+    })
+  }
+  if (relatedLoans.length > 0 && limits && relatedLoans.every((l) => l.appliedRateBp === 0) && limits.relatedNonDeductibleCents === 0 && input.partnerLimitRateKnown === false) {
+    checks.push({
+      id: 'related-interest-rate',
+      severity: 'warning',
+      title: 'Taux limite manquant pour les prêts d’entreprises liées',
+      detail: 'Kledg ne connaît pas le taux de l’article 39, 1, 3° pour cet exercice : indiquez-le dans la carte des comptes courants d’associés pour appliquer l’article 212, I aux prêts des entreprises liées ou associées.',
     })
   }
   if (input.article39Waivers && !input.article39Waivers.counted) {

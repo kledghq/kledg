@@ -53,6 +53,17 @@ describe('LoansPage', () => {
     expect(screen.getByRole('heading', { name: 'Prêts dans les écritures, absents du registre' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/acme/loans/export?year=2026')
   })
+
+  it('shows the link of a related lender and the market rate it justifies (CGI art. 212, I)', async () => {
+    serve('/api/companies/acme/loans', {
+      year: 2026, years: [2026], corporateTax: true, status: 'required', thresholdCents: 500_000, totalCents: 20_000_000, due: { date: '2027-05-04', exerciceEnd: '2026-12-31' }, company: { name: 'Atelier', siren: null, address: null },
+      loans: [{ id: 'l1', kind: 'associate-current-account', kindLabel: 'Compte courant d’associé', lenderName: 'Holding Lumen', lenderAddress: null, intermediaryName: null, accountCode: '455100', concludedOn: '2026-01-01', principalCents: 20_000_000, rateBp: 600, durationMonths: null, repayment: 'on-demand', repaymentLabel: 'À vue', firstRepaymentOn: null, conditions: null, note: null, declaration: 'to-declare', exemptReason: null, schedule: [], missing: [], lenderLink: 'related', lenderLinkLabel: 'Entreprise liée', marketRateBp: 520 }],
+      movements: [], fields: [], kinds: [{ kind: 'associate-current-account', label: 'Compte courant d’associé' }], repayments: [{ repayment: 'on-demand', label: 'À vue' }], lenderLinks: [{ link: 'related', label: 'Entreprise liée' }], truncated: false, warnings: [], sources: [],
+    })
+    render(<LoansPage companyId="acme" />)
+    expect(await screen.findByText(/Entreprise liée · taux du marché justifié 5,2/)).toBeInTheDocument()
+    expect(screen.getByText(/article 212, I du CGI/)).toBeInTheDocument()
+  })
 })
 
 describe('PremisesPage', () => {

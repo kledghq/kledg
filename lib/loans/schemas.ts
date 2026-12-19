@@ -5,7 +5,7 @@
 
 import { z } from 'zod'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
-import { LOAN_KINDS, REPAYMENTS } from './law-missing'
+import { LENDER_LINKS, LOAN_KINDS, REPAYMENTS } from './law-missing'
 
 const year = z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide')
 
@@ -34,6 +34,10 @@ export const LoanBodySchema = z.object({
   repayment: z.enum(REPAYMENTS, { error: 'Indiquez le mode de remboursement' }),
   firstRepaymentOn: optionalCalendarDay('Date de première échéance invalide').transform((v) => v ?? null),
   conditions: optionalText(1_000),
+  /** CGI art. 212, I: who the lender is to the company; null: not answered. */
+  lenderLink: z.enum(LENDER_LINKS, { error: 'Indiquez le lien du prêteur avec la société' }).nullable().optional(),
+  /** The market rate the company justifies (art. 212, I, a), basis points. */
+  marketRateBp: z.number({ error: 'Taux de marché invalide' }).int('Taux en points de base entiers').min(0, 'Taux de marché invalide').max(10_000, 'Taux de marché invalide').nullable().optional(),
   note: optionalText(1_000),
 })
 export type LoanBody = z.infer<typeof LoanBodySchema>

@@ -42,10 +42,14 @@
  * line of the 2058-A or 2033-B (`interestLimitsAdjustment`). A company with
  * net financial charges within 3 M€ and no loan from a related or associée
  * enterprise has nothing disallowed: the simple SASU, whose associé is a
- * natural person. Kledg does not tell which lender of 6615 is an enterprise
- * (no loan from a related enterprise is given to the law): with an associé
- * that is a legal person, the worksheet says so and the user adds the line
- * by hand. The carry-forward of disallowed charges and of unused capacity
+ * natural person. The loans of related and associée enterprises come from
+ * the loans register, where the user says who the lender is (Loan.lenderLink,
+ * related-loans.ts): they are passed to interestDeductionLimits with their
+ * interest, sums and market rate, the excess of art. 212, I goes on the line
+ * of the excess interest, and a current account of such an enterprise leaves
+ * the 6615 and the 455 average of art. 39, 1, 3°. Their average sums, all the
+ * loans of the register and the equity at both ends go to the thin
+ * capitalisation of art. 212 bis, VII. The carry-forward of disallowed charges and of unused capacity
  * (VIII) is not followed.
  *
  * Not covered: the indexation clauses and the parent companies lending the
@@ -60,6 +64,7 @@ import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
 import type { FiscalYearDuration } from './rules'
+import { lawRelatedLoans, withinBookedInterest, type RelatedLoanFigures } from './related-loans'
 
 export interface PartnerInterestInput {
   /** First day of the exercice. */
@@ -82,8 +87,38 @@ export interface PartnerInterestInput {
   financialIncomeCents?: number
   /** The balances of the conditional accounts of art. 212 bis, III, left out (financialChargeBalances). */
   conditionalFinancial?: ConditionalFinancialBalances
-  /** An associé is a legal person: its interest may fall under art. 212, I, which Kledg does not split. */
+  /** An associé is a legal person: its interest may fall under art. 212, I. */
   legalPersonAssociate?: boolean
+  /** The loans of the register lent by a related or associée enterprise (related-loans.ts), for art. 212, I. */
+  relatedLoans?: readonly RelatedLoanFigures[]
+  /** Art. 212 bis, VII: average sums of related enterprises and of every lender, equity at the opening and the closing. */
+  thinCapitalisation?: ThinCapitalisationInput
+  /** Associate loans of the register whose lender is not answered. */
+  unansweredLenders?: ReadonlyArray<{ loanId: string; lenderName: string }>
+}
+
+export interface ThinCapitalisationInput {
+  relatedSumsCents: number
+  totalSumsCents: number
+  openingEquityCents: number
+  closingEquityCents: number
+}
+
+/** One loan of a related or associée enterprise as art. 212, I reads it (relatedLoanInterest within interestDeductionLimits). */
+export interface RelatedLoanLimit {
+  loanId: string
+  lenderName: string
+  lender: 'related' | 'associate'
+  interestPaidCents: number
+  averageSumsCents: number
+  sumsFrom: 'books' | 'register'
+  /** Covered by art. 212, I on the closing day (an associée enterprise from 2026-02-21 only). */
+  covered: boolean
+  /** The higher of the limit rate of art. 39, 1, 3° and the market rate justified, hundredths of a percent. */
+  appliedRateBp: number
+  interestAtAppliedRateCents: number
+  deductibleCents: number
+  nonDeductibleCents: number
 }
 
 /** What art. 212, I and 212 bis (interestDeductionLimits) say of the exercice. */
@@ -101,6 +136,13 @@ export interface InterestLimits {
   conditional: ConditionalFinancialBalances
   /** An associé is a legal person: the interest paid to it may fall under art. 212, I. */
   legalPersonAssociate: boolean
+  /** Art. 212, I: the loans of related and associée enterprises recorded in the register, and their interest not deductible (2058-A XZ, 2033-B 330). */
+  relatedLoans: RelatedLoanLimit[]
+  relatedNonDeductibleCents: number
+  /** Art. 212 bis, VII: the related sums exceed one and a half times the equity. */
+  thinlyCapitalised: boolean
+  /** Associate loans of the register whose lender is not answered: art. 212, I is not applied to them. */
+  unansweredLenders: Array<{ loanId: string; lenderName: string }>
   sources: LawSource[]
 }
 
@@ -180,30 +222,81 @@ export interface EbitdaInputs {
  * EBITDA (taxEbitda) and the add-back of the excess. Null when the law
  * holds no version that day.
  */
-export function interestLimitsOf(input: Pick<PartnerInterestInput, 'closing' | 'duration' | 'financialChargesCents' | 'financialIncomeCents' | 'legalPersonAssociate' | 'conditionalFinancial'>, partnerNonDeductibleCents: number, limitRate: number | null, ebitda?: EbitdaInputs): InterestLimits | null {
+export type InterestLimitsInput = Pick<PartnerInterestInput, 'closing' | 'duration' | 'financialChargesCents' | 'financialIncomeCents' | 'legalPersonAssociate' | 'conditionalFinancial' | 'relatedLoans' | 'thinCapitalisation' | 'unansweredLenders'>
+
+export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibleCents: number, limitRate: number | null, ebitda?: EbitdaInputs): InterestLimits | null {
   const financialChargesCents = Math.max((input.financialChargesCents ?? 0) - partnerNonDeductibleCents, 0)
   const financialIncomeCents = Math.max(input.financialIncomeCents ?? 0, 0)
-  const ebitdaLaw = ebitda ? taxEbitda({ asOf: input.closing, financialChargesCents, financialIncomeCents, ...ebitda }) : null
+  const related = input.relatedLoans ?? []
+  // The interest of the loans of related enterprises is a financial charge of the books Kledg may have left out (a conditional account): at least theirs
+  const chargesCents = Math.max(financialChargesCents, related.reduce((s, l) => s + l.interestPaidCents, 0))
+  const ebitdaLaw = ebitda ? taxEbitda({ asOf: input.closing, financialChargesCents: chargesCents, financialIncomeCents, ...ebitda }) : null
+  const thin = input.thinCapitalisation
   const law = interestDeductionLimits({
     asOf: input.closing,
-    financialChargesCents,
+    financialChargesCents: chargesCents,
     financialIncomeCents,
     exerciceMonths: input.duration.months ?? (input.duration.days * 12) / 365,
     ...(limitRate !== null ? { limitRate } : {}),
+    // Art. 212, I needs the limit rate of art. 39, 1, 3°: without it the loans are not passed and the worksheet says so
+    ...(limitRate !== null && related.length > 0 ? { loans: lawRelatedLoans(related) } : {}),
+    ...(thin && thin.relatedSumsCents > 0 ? { relatedSumsCents: thin.relatedSumsCents, totalSumsCents: thin.totalSumsCents, openingEquityCents: Math.max(thin.openingEquityCents, 0), closingEquityCents: Math.max(thin.closingEquityCents, 0) } : {}),
     ...(ebitdaLaw?.applicable
       ? { taxResultCents: ebitda!.taxResultCents, depreciationCents: ebitdaLaw.netDepreciationCents, impairmentProvisionsCents: ebitdaLaw.netImpairmentProvisionsCents }
       : {}),
   })
   if (!law.applicable) return null
+  const lines = limitRate !== null ? law.relatedLoans.loans : []
+  const bp = (rate: number) => Math.round(rate * 10_000)
   return {
     nothingDisallowed: law.nothingDisallowed,
     netChargesCents: law.netCharges.netChargesCents,
     capCents: law.netCharges.capCents,
     taxEbitdaCents: ebitdaLaw?.applicable ? ebitdaLaw.taxEbitdaCents : null,
-    addBackCents: ebitdaLaw?.applicable ? law.addBackCents : 0,
+    // Art. 212 bis only: the excess of art. 212, I is its own line (relatedNonDeductibleCents)
+    addBackCents: ebitdaLaw?.applicable ? law.netCharges.addBackCents : 0,
     conditional: input.conditionalFinancial ?? NO_CONDITIONAL,
     legalPersonAssociate: input.legalPersonAssociate ?? false,
+    relatedLoans: related.map((l, i) => ({
+      loanId: l.loanId,
+      lenderName: l.lenderName,
+      lender: l.lender,
+      interestPaidCents: l.interestPaidCents,
+      averageSumsCents: l.averageSumsCents,
+      sumsFrom: l.sumsFrom,
+      covered: lines[i]?.covered ?? false,
+      appliedRateBp: lines[i] ? bp(lines[i].appliedRate) : 0,
+      interestAtAppliedRateCents: lines[i]?.interestAtAppliedRateCents ?? 0,
+      deductibleCents: lines[i]?.deductibleCents ?? l.interestPaidCents,
+      nonDeductibleCents: lines[i]?.nonDeductibleCents ?? 0,
+    })),
+    relatedNonDeductibleCents: limitRate !== null ? law.relatedLoans.nonDeductibleCents : 0,
+    thinlyCapitalised: law.netCharges.thinlyCapitalised,
+    unansweredLenders: [...(input.unansweredLenders ?? [])],
     sources: law.sources,
+  }
+}
+
+/**
+ * The add-back of art. 212, I: the interest paid to related and associée
+ * enterprises above the higher of the limit rate of art. 39, 1, 3° and the
+ * market rate the company justifies, on the line of the excess interest
+ * (2058-A-SD XZ, 2033-B-SD 330 with « dont » 247, liasseAdjustmentLine).
+ */
+export function relatedInterestAdjustment(limits: InterestLimits | null, closing: string): Adjustment | null {
+  if (!limits || limits.relatedNonDeductibleCents <= 0) return null
+  const lines = liasseLinesOf(closing, 'excessCurrentAccountInterest')
+  const lenders = limits.relatedLoans.filter((l) => l.nonDeductibleCents > 0)
+  return {
+    id: 'related-interest',
+    kind: 'reintegration',
+    origin: 'books',
+    label: 'Intérêts versés aux entreprises liées ou associées au-delà du taux admis (CGI, art. 212, I)',
+    amountCents: limits.relatedNonDeductibleCents,
+    form: lines.form,
+    memo: { ...lines.memo, amountCents: limits.relatedNonDeductibleCents, label: 'Dont intérêts excédentaires' },
+    source: null,
+    hint: `${lenders.map((l) => `${l.lenderName}, taux admis ${percent(l.appliedRateBp)} %`).join(' ; ')}. Les intérêts versés à une entreprise liée ou associée ne sont déductibles qu’au taux de l’article 39, 1, 3° ou, s’il est plus élevé, au taux du marché que la société justifie (prêts du registre des emprunts).`,
   }
 }
 
@@ -273,13 +366,32 @@ export function lawLimitRate(opening: string, closing: string): PartnerInterest[
   return { rateBp: bp(law.roundedRate), quarters: law.quarters.map((q) => ({ quarter: q.quarter, months: q.months, rateBp: bp(q.rate) })), sources: law.sources }
 }
 
-export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
+export function partnerInterest(given: PartnerInterestInput): PartnerInterest {
+  // The current accounts of related or associée enterprises follow art. 212, I: their interest and sums leave those of art. 39, 1, 3°
+  // Their interest, read from the terms of the register, never exceeds what 6615 holds: above it, it is brought down to it pro rata
+  const relatedLoans = given.relatedLoans ? withinBookedInterest(given.relatedLoans, given.interestPaidCents) : undefined
+  const onAccount = (relatedLoans ?? []).filter((l) => l.onCurrentAccount)
+  const input: PartnerInterestInput = onAccount.length === 0
+    ? given
+    : {
+        ...given,
+        relatedLoans,
+        interestPaidCents: Math.max(given.interestPaidCents - onAccount.reduce((s, l) => s + l.interestPaidCents, 0), 0),
+        averageLoansCents: given.averageLoansCents === null ? null : Math.max(given.averageLoansCents - onAccount.reduce((s, l) => s + l.averageSumsCents, 0), 0),
+      }
+  const related = (limits: InterestLimits | null) => {
+    const line = relatedInterestAdjustment(limits, input.closing)
+    return line ? [line] : []
+  }
   const lawRate = lawLimitRate(input.opening, input.closing)
   const rateBp = lawRate?.rateBp ?? input.rateBp
   const rateFrom = lawRate ? ('law' as const) : input.rateBp !== null ? ('typed' as const) : null
   const rate = rateBp === null ? null : rateBp / 10_000
   const base = { interestPaidCents: input.interestPaidCents, averageLoansCents: input.averageLoansCents, averageFrom: input.averageLoansCents === null ? null : (input.averageFrom ?? 'typed'), rateBp, rateFrom, lawRate }
-  if (input.interestPaidCents <= 0 || input.averageLoansCents === null || rateBp === null) return { ...base, result: null, limits: interestLimitsOf(input, 0, rate), adjustments: [] }
+  if (input.interestPaidCents <= 0 || input.averageLoansCents === null || rateBp === null) {
+    const limits = interestLimitsOf(input, 0, rate)
+    return { ...base, result: null, limits, adjustments: related(limits) }
+  }
   const yearFraction = input.duration.months !== null ? input.duration.months / 12 : input.duration.days / 365
   const rule = partnerInterestLimit({
     asOf: input.closing,
@@ -289,10 +401,13 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
     yearFraction,
     capitalFullyPaidUp: input.capitalPaidUp !== false,
   })
-  if (!rule.applicable) return { ...base, result: null, limits: interestLimitsOf(input, 0, rate), adjustments: [] }
+  if (!rule.applicable) {
+    const limits = interestLimitsOf(input, 0, rate)
+    return { ...base, result: null, limits, adjustments: related(limits) }
+  }
   const result = { interestAtLimitRateCents: rule.interestAtLimitRateCents, deductibleCents: rule.deductibleCents, nonDeductibleCents: rule.nonDeductibleCents, capitalAssumedPaidUp: input.capitalPaidUp === null }
   const limits = interestLimitsOf(input, rule.nonDeductibleCents, rate)
-  if (rule.nonDeductibleCents <= 0) return { ...base, result, limits, adjustments: [] }
+  if (rule.nonDeductibleCents <= 0) return { ...base, result, limits, adjustments: related(limits) }
   // 2033-B 330 with « dont » 247, 2058-A XZ (liasseAdjustmentLine)
   const lines = liasseLinesOf(input.closing, 'excessCurrentAccountInterest')
   return {
@@ -312,8 +427,9 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
         hint:
           input.capitalPaidUp === false
             ? 'Le capital n’est pas entièrement libéré : aucun intérêt versé aux associés n’est déductible (CGI, art. 39, 1, 3°, deuxième alinéa).'
-            : `Intérêts déductibles dans la limite de ${percent(rateBp)} % des sommes laissées par les associés (CGI, art. 39, 1, 3°), soit ${(rule.interestAtLimitRateCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € pour l’exercice.${input.capitalPaidUp === null ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question, la déduction en dépend.' : ''} Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I.`,
+            : `Intérêts déductibles dans la limite de ${percent(rateBp)} % des sommes laissées par les associés (CGI, art. 39, 1, 3°), soit ${(rule.interestAtLimitRateCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € pour l’exercice.${input.capitalPaidUp === null ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question, la déduction en dépend.' : ''}${onAccount.length > 0 ? ' Hors comptes courants des entreprises liées ou associées, qui suivent l’article 212, I.' : ' Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I.'}`,
       },
+      ...related(limits),
     ],
   }
 }
