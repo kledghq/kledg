@@ -21,6 +21,7 @@ import type { OtherTaxItem } from '@/lib/other-taxes/rules'
 import { INSURANCE_CATEGORIES } from '@/lib/other-taxes/kinds'
 import type { CryptoAccounts, ForeignInsurer } from '@/lib/other-taxes/schemas'
 import { formatEuros } from '@/lib/utils/law-format'
+import { TgapSection } from './tgap-section'
 
 const LOAD_ERROR = 'Les taxes diverses ne se sont pas chargées. Réessayez dans un instant.'
 const SAVE_ERROR = 'L’enregistrement a échoué. Réessayez dans un instant.'
@@ -210,6 +211,8 @@ export function OtherTaxesPage({ companyId }: { companyId: string }) {
               )}
             </CardContent>
           </Card>
+
+          <TgapSection key={`tgap-${view.year}`} companyId={companyId} year={view.year} canWrite={canWrite} />
 
           {view.cryptoQuestions.length > 0 ? (
             <Card>
