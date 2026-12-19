@@ -66,6 +66,7 @@ import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps,
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
+import type { ForeignExpensesResult } from './foreign-expenses'
 import { internationalChecks, type InternationalCheckId, type InternationalContext, type InternationalFacts } from './international'
 import { activityChange, carryBackClaimRefund, cessationDeadlines, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
 import type { ExceptionalContributionResult, ResearchCreditUse } from './compute'
@@ -99,7 +100,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'cessation' | 'activity-change' | 'deferred-gains' | InternationalCheckId
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'family-credit' | 'foreign-expenses' | 'cessation' | 'activity-change' | 'deferred-gains' | InternationalCheckId
   severity: CheckSeverity
   title: string
   detail: string
@@ -169,7 +170,11 @@ export interface CheckInput {
    */
   cessation?: { ceasedOn: string; kind: 'dissolution' | 'business-sale' | 'other-sale' | 'closure'; returnBy: string; noticeBy: string | null; estimated: boolean; returnDays: number; closesExercice: boolean } | null
   /** Turnover, headcount and gross fixed assets of the exercice and of the one before; `headcountKnown` false: the headcounts are not held (counted as 0). */
-  activity?: { before: ActivityFigures; after: ActivityFigures; headcountKnown: boolean } | null
+  activity?: { before: ActivityFigures; after: ActivityFigures; headcountKnown: boolean; /** The user's answer (facts.ts): an activity added, given up or transferred during the exercice, or none; null: not answered. */ operation?: 'none' | 'added' | 'given-up' | null } | null
+  /** A family credit typed as an amount before Kledg computed it: not counted. */
+  familyCreditTypedCents?: number
+  /** Expenses paid abroad typed (foreign-expenses.ts): their deductibility under CGI art. 238 A and the relevé of art. 54 quater. */
+  foreignExpenses?: ForeignExpensesResult | null
   /** Gains of mergers or contributions typed on the 2059-B-SD (cadre B), deficits transferred on a merger, and the day the return is due (the statement is filed with it). */
   deferredGains?: { contributionGainsCents: number; transferredDeficits: boolean; returnDueOn: string } | null
   /** The international facts typed for the exercice and the figures they are read on (international.ts). */
@@ -197,11 +202,13 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
   }
   items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
   if (schedule) {
-    const paid = input.advancePaidCents ?? null
-    items.push(`Versement anticipé de ${euros(schedule.advancePaymentCents)} avec le dernier acompte d’impôt sur les sociétés de l’exercice, solde de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} avec le relevé de solde (cadre V du 2572-SD).`)
-    items.push(paid === null
-      ? 'Versement anticipé non saisi\u00a0: le relevé de solde ne le déduit pas. Saisissez-le dans les lignes ajoutées à la main (versement anticipé de la contribution exceptionnelle).'
-      : `Versement anticipé saisi\u00a0: ${euros(paid)}, déduit sur le relevé de solde (ligne V-A07).`)
+    items.push(`Versement anticipé dû\u00a0: ${euros(schedule.advancePaymentCents)}, 98\u00a0% ${schedule.estimateFrom === 'typed' ? `de l’estimation saisie (${euros(schedule.estimatedCents)})` : 'de la contribution calculée par Kledg, faute d’estimation saisie'}, avec le dernier acompte d’impôt sur les sociétés de l’exercice.`)
+    if (schedule.paidFrom === 'due') {
+      items.push(`Versement anticipé non saisi\u00a0: le relevé de solde ne le déduit pas. Saisissez-le dans les lignes ajoutées à la main (versement anticipé de la contribution exceptionnelle). S’il est versé tel quel, le solde sera de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} (cadre V du 2572-SD).`)
+    } else {
+      items.push(`Versement anticipé saisi\u00a0: ${euros(schedule.paidCents)}, déduit sur le relevé de solde (ligne V-A07). ${schedule.refundCents > 0 ? `Excédent de ${euros(schedule.refundCents)} remboursé au plus tard le ${formatLawDay(schedule.refundBy)}.` : `Solde de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)}.`}`)
+    }
+    if (schedule.shortfallCents > 0) items.push(`Versement anticipé inférieur de ${euros(schedule.shortfallCents)} à 98\u00a0% de la contribution due${schedule.lateInterestAndSurcharge ? '\u00a0: l’écart dépasse 20\u00a0% et 1,2 million d’euros, l’intérêt de retard et la majoration de 5\u00a0% s’appliquent (CGI, art. 1727 et 1731)' : ', sans intérêt de retard ni majoration'}.`)
   }
   return {
     id: 'exceptional-contribution',
@@ -216,7 +223,11 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
 function researchCheck(input: NonNullable<CheckInput['research']>): CorporateTaxCheck {
   const { credit, use } = input
   const items = [`Crédit d’impôt recherche\u00a0: ${euros(credit.researchCreditCents)} sur une base de ${euros(credit.researchBaseCents)}.`]
-  if (credit.innovationCreditCents > 0 || credit.sme) items.push(`Crédit d’impôt innovation\u00a0: ${euros(credit.innovationCreditCents)} sur une base de ${euros(credit.innovationBaseCents)}, réservé aux petites et moyennes entreprises au sens du droit de l’Union, ce que Kledg ne vérifie pas.`)
+  const sizeLabel = credit.size === 'small' ? 'micro ou petite entreprise' : credit.size === 'medium' ? 'moyenne entreprise' : 'grande entreprise'
+  if (credit.innovationCreditCents > 0 || credit.sme) items.push(`Crédit d’impôt innovation\u00a0: ${euros(credit.innovationCreditCents)} sur une base de ${euros(credit.innovationBaseCents)}, réservé aux petites et moyennes entreprises au sens du droit de l’Union.`)
+  items.push(credit.sizeFrom === 'answer'
+    ? `Taille au sens du droit de l’Union (règlement n° 651/2014, annexe I)\u00a0: ${sizeLabel}, selon votre réponse.`
+    : `Taille au sens du droit de l’Union (règlement n° 651/2014, annexe I) non indiquée\u00a0: Kledg retient ${sizeLabel}${credit.sme ? ' parce que des dépenses d’innovation sont saisies' : ''}. Indiquez-la dans les informations de l’exercice, en comptant les entreprises partenaires et liées.`)
   if (use) {
     items.push(`Imputé sur l’impôt de l’exercice\u00a0: ${euros(use.imputedCents)}.`)
     if (use.claimCents > 0) {
@@ -276,17 +287,24 @@ function cessationCheck(cessation: NonNullable<CheckInput['cessation']>): Corpor
 /** A change of the activity figures beyond the bounds of CGI art. 221, 5, b against the exercice before. */
 function activityCheck(input: NonNullable<CheckInput['activity']>, closingDate: string): CorporateTaxCheck | null {
   const test = (operation: 'added' | 'given-up') => activityChange({ asOf: closingDate, operation, before: input.before, after: input.after })
+  const operation = input.operation ?? null
+  // Answered: no operation, nothing to examine; an operation, the test of that one only (CGI art. 221, 5, b)
+  if (operation === 'none') return null
   const added = test('added')
   const givenUp = test('given-up')
   if (!added.applicable || !givenUp.applicable) return null
-  const change = added.change ? added : givenUp.change ? givenUp : null
+  const change = operation === 'added' ? (added.change ? added : null) : operation === 'given-up' ? (givenUp.change ? givenUp : null) : added.change ? added : givenUp.change ? givenUp : null
   if (!change) return null
   const what = change.turnoverTest ? 'le chiffre d’affaires' : 'l’effectif moyen et l’actif immobilisé brut'
+  const direction = change === added ? 'augmente' : 'diminue'
+  const consequence = 'l’impôt est établi comme en cas de cessation et les déficits antérieurs ne sont plus reportables, sauf agrément (CGI, art. 221, 5, c)'
   return {
     id: 'activity-change',
     severity: 'warning',
-    title: 'Changement d’activité réelle à examiner',
-    detail: `Par rapport à l’exercice précédent, ${what} ${added.change ? 'augmente' : 'diminue'} au-delà de la limite de l’article 221, 5, b du CGI. Si cette variation vient de l’adjonction d’une activité ou de l’abandon ou du transfert d’une activité, c’est un changement de l’activité réelle\u00a0: l’impôt est établi comme en cas de cessation et les déficits antérieurs ne sont plus reportables, sauf agrément (CGI, art. 221, 5, c). Si la variation tient à l’activité existante, il n’y a rien à faire.`,
+    title: operation ? 'Changement de l’activité réelle' : 'Changement d’activité réelle à examiner',
+    detail: operation
+      ? `Une activité a été ${operation === 'added' ? 'ajoutée' : 'abandonnée ou transférée'} pendant l’exercice et, par rapport à l’exercice précédent, ${what} ${direction} au-delà de la limite de l’article 221, 5, b du CGI\u00a0: c’est un changement de l’activité réelle, ${consequence}.`
+      : `Par rapport à l’exercice précédent, ${what} ${direction} au-delà de la limite de l’article 221, 5, b du CGI. Si cette variation vient de l’adjonction d’une activité ou de l’abandon ou du transfert d’une activité, c’est un changement de l’activité réelle\u00a0: ${consequence}. Si la variation tient à l’activité existante, il n’y a rien à faire. Indiquez-le dans les informations de l’exercice.`,
     items: [
       `Chiffre d’affaires\u00a0: ${euros(input.before.turnoverCents)} pour l’exercice précédent, ${euros(input.after.turnoverCents)} pour l’exercice.`,
       `Actif immobilisé brut\u00a0: ${euros(input.before.grossFixedAssetsCents)} puis ${euros(input.after.grossFixedAssetsCents)}.`,
@@ -671,6 +689,25 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
   const exceptional = input.exceptional ? exceptionalCheck(input.exceptional) : null
   if (exceptional) checks.push(exceptional)
   if (input.research) checks.push(researchCheck(input.research))
+  const foreign = input.foreignExpenses
+  if (foreign && foreign.rows.some((r) => r.covered !== null)) {
+    const added = foreign.adjustments.reduce((sum, a) => sum + a.amountCents, 0)
+    checks.push({
+      id: 'foreign-expenses',
+      severity: 'warning',
+      title: 'Dépenses payées à un bénéficiaire établi dans un pays à fiscalité privilégiée',
+      detail: `${added > 0 ? `${euros(added)} de dépenses ne sont pas déductibles faute des preuves de l’article 238 A du CGI : Kledg les réintègre au résultat fiscal.` : 'Les preuves de l’article 238 A du CGI sont indiquées : les dépenses restent déductibles. Conservez-les pour un contrôle.'}${foreign.statement?.due ? ` Joignez à la déclaration de résultat le relevé des dépenses déduites payées dans un État ou territoire non coopératif (CGI, art. 54 quater), soit ${euros(foreign.statement.totalCents)}.` : ''}`,
+      items: foreign.rows.filter((r) => r.covered !== null).map((r) => `${r.label} : ${euros(r.amountCents)}, ${r.covered === 'non-cooperative-state' ? 'État ou territoire non coopératif' : 'régime fiscal privilégié'}, ${r.deductible ? 'déductible' : 'non déductible'}${r.onStatement ? ', porté sur le relevé' : ''}.`),
+    })
+  }
+  if (input.familyCreditTypedCents && input.familyCreditTypedCents > 0) {
+    checks.push({
+      id: 'family-credit',
+      severity: 'warning',
+      title: 'Crédit d’impôt famille à ressaisir',
+      detail: `Un crédit d’impôt famille de ${euros(input.familyCreditTypedCents)} a été saisi en montant. Kledg le calcule désormais à partir des dépenses de l’exercice (CGI, art. 244 quater F)\u00a0: le montant saisi n’est plus compté. Saisissez les dépenses de crèche, d’aide aux services à la personne et de formation ou de congés, et les subventions reçues, puis retirez l’ancienne ligne.`,
+    })
+  }
   if (input.cessation) checks.push(cessationCheck(input.cessation))
   const activity = input.activity ? activityCheck(input.activity, input.closingDate) : null
   if (activity) checks.push(activity)

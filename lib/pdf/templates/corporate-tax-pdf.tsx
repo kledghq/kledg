@@ -15,6 +15,7 @@ import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import { corporateTaxRates, held } from '@/lib/corporate-tax/rules'
 import { formatAmount } from '../utils'
 import { formHeading } from '@/lib/forms/millesime'
+import { formatLawDay } from '@/lib/utils/law-format'
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -113,13 +114,38 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
           </View>
         ) : null}
 
+        {view.familyCredit ? (
+          <View>
+            <Text style={styles.section}>Crédit d’impôt famille (CGI, art. 244 quater F)</Text>
+            <Row label={`${view.familyCredit.childcareRatePercent}\u00a0% des dépenses de garde, ${view.familyCredit.personalServicesRatePercent}\u00a0% des aides aux services à la personne, ${view.familyCredit.trainingAndLeaveRatePercent}\u00a0% des dépenses de formation et de congés, subventions déduites`} value={money(view.familyCredit.creditCents)} />
+          </View>
+        ) : null}
+
+        {view.form2069A ? (
+          <View>
+            <Text style={styles.section}>{formHeading('2069-A-SD', view.form2069A, 'Crédit d’impôt recherche et innovation')}</Text>
+            {view.form2069A.rows.map((row) => (
+              <Row key={row.line} label={`${row.line} ${row.label}${row.computed ? '' : ' (saisi)'}`} value={String(row.amount)} />
+            ))}
+          </View>
+        ) : null}
+
+        {view.foreignExpenses.rows.length > 0 ? (
+          <View>
+            <Text style={styles.section}>Dépenses payées à l’étranger (CGI, art. 238 A)</Text>
+            {view.foreignExpenses.rows.map((row, i) => (
+              <Row key={`${row.label}-${i}`} label={`${row.label}${row.deductible ? (row.onStatement ? ', déductible, sur le relevé de l’art. 54 quater' : ', déductible') : ', non déductible, réintégrée'}`} value={money(row.amountCents)} />
+            ))}
+          </View>
+        ) : null}
+
         {view.nonProfessionalAssets.tax?.due ? (
           <View>
             <Text style={styles.section}>Taxe sur les actifs non professionnels (CGI, art. 235 ter C)</Text>
             {view.nonProfessionalAssets.tax.taxCents === null ? (
               <Text style={styles.warning}>Les trois conditions sont remplies&nbsp;: la base de la taxe n’est pas saisie.</Text>
             ) : (
-              <Row label={`Taxe de ${String(view.nonProfessionalAssets.tax.ratePercent).replace('.', ',')}\u00a0% sur ${money(view.nonProfessionalAssets.tax.baseCents ?? 0)} €, payée avec le solde de l’impôt sur les sociétés`} value={money(view.nonProfessionalAssets.tax.taxCents)} />
+              <Row label={`Taxe de ${String(view.nonProfessionalAssets.tax.ratePercent).replace('.', ',')}\u00a0% sur ${money(view.nonProfessionalAssets.tax.baseCents ?? 0)} €, ${view.nonProfessionalAssets.tax.filing ? `à payer au plus tard le ${formatLawDay(view.nonProfessionalAssets.tax.filing.paymentDeadline)}${view.nonProfessionalAssets.tax.filing.annexToResultReturn ? ', déclarée sur une annexe à la déclaration de résultat' : ''}` : 'payée avec le solde de l’impôt sur les sociétés'}`} value={money(view.nonProfessionalAssets.tax.taxCents)} />
             )}
           </View>
         ) : null}

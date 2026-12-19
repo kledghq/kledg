@@ -3,8 +3,9 @@
  * computes or the user types on the impôt sur les sociétés worksheet: the
  * mécénat reduction (CGI art. 238 bis, from the gifts typed), the research
  * and innovation credit (art. 244 quater B, `researchTaxCredit` on the
- * expenses typed by category, declared on the 2069-A-SD and carried here),
- * the family credit (art. 244 quater F, typed: Kledg does not compute it)
+ * expenses typed by category, declared on the 2069-A-SD, form-2069a.ts, and
+ * carried here), the family credit (art. 244 quater F, `familyTaxCredit` on
+ * the expenses typed by base)
  * and the credit for productive investments overseas (art. 244 quater W,
  * `overseasInvestmentCredit` on the base typed for the investment). Each
  * line is placed, classed and totalled by @kledg/law `form2069RciLines` on
@@ -23,7 +24,7 @@ export interface Form2069RciInputs {
   turnoverCents: number
   /** Research and innovation credit computed (CGI art. 244 quater B). */
   researchCreditCents: number
-  /** Family credit typed (CGI art. 244 quater F). */
+  /** Family credit computed (CGI art. 244 quater F, `familyTaxCredit`). */
   familyCreditCents: number
   /** Credit for productive investments overseas (CGI art. 244 quater W). */
   overseasCreditCents: number
@@ -60,7 +61,6 @@ const LABELS: Partial<Record<Form2069RciLine, string>> = {
   OutreMerSecteurProductif: 'Crédit d’impôt pour investissement productif outre-mer (CGI, art. 244 quater W)',
 }
 
-// LAW-MISSING: no function of @kledg/law gives the boxes of the 2069-A-SD (crédit d'impôt recherche and innovation, CGI art. 244 quater B; form 2069-A-SD of millésime 2026): Kledg carries its total on the 2069-RCI-SD line Recherche, the special return is filled by hand.
 /** The 2069-RCI-SD of the exercice closed on `closing`; null when no credit is held or @kledg/law holds no millésime of the form. */
 export function form2069Rci(closing: string, inputs: Form2069RciInputs): Form2069RciView | null {
   const amounts: Array<{ line: Form2069RciLine; amountCents: number }> = [

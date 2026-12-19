@@ -32,7 +32,8 @@ import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
 import { formHeading } from '@/lib/forms/millesime'
 import { InternationalCard } from './international-card'
-import { CreditsCard } from './credits-card'
+import { CreditsCard, ResearchFormCard } from './credits-card'
+import { FactsCard } from './facts-card'
 import { NonProfessionalAssetsCard } from './non-professional-assets-card'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
@@ -73,7 +74,13 @@ const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   'research-entrusted': 'Crédit d’impôt recherche : opérations confiées à des organismes agréés non liés',
   'research-grants': 'Crédit d’impôt recherche : subventions publiques reçues pour la recherche',
   innovation: 'Crédit d’impôt innovation : dépenses d’innovation (petites et moyennes entreprises)',
-  'family-credit': 'Crédit d’impôt famille (CGI, art. 244 quater F), montant calculé à part',
+  'family-childcare': 'Crédit d’impôt famille : dépenses de crèche ou de garde des enfants de moins de trois ans des salariés',
+  'family-personal-services': 'Crédit d’impôt famille : aides versées aux salariés pour des services à la personne',
+  'family-training-leave': 'Crédit d’impôt famille : formation des salariés en congé parental, rémunération des congés familiaux, frais exceptionnels de garde',
+  'family-childcare-grants': 'Crédit d’impôt famille : subventions publiques reçues pour la garde des enfants',
+  'family-personal-services-grants': 'Crédit d’impôt famille : subventions publiques reçues pour les services à la personne',
+  'family-training-leave-grants': 'Crédit d’impôt famille : subventions publiques reçues pour la formation et les congés',
+  'family-credit': 'Crédit d’impôt famille saisi en montant (ancienne saisie, non compté)',
   'exceptional-advance-paid': 'Versement anticipé de la contribution exceptionnelle des grandes entreprises (relevé de solde ligne V-A07)',
 }
 
@@ -350,8 +357,6 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
     })
   }
   const remove = (id: string) => void save({ manualLines: lines.filter((l) => l.id !== id) }, 'Ligne retirée')
-  const addSuggested = (suggested: CorporateTaxView['suggestedLines'][number]) =>
-    void save({ manualLines: [...lines, { id: suggested.id, kind: suggested.kind, label: suggested.label, amountCents: suggested.amountCents }] }, 'Ligne ajoutée')
 
   return (
     <Card>
@@ -386,32 +391,6 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
             ))}
           </ul>
         )}
-        {view.suggestedLines.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-sm font-medium">Proposées par Kledg</p>
-            <ul className="divide-y rounded-md border">
-              {view.suggestedLines.map((line) => (
-                <li key={line.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="text-sm">{line.label}</p>
-                    <p className="text-muted-foreground text-xs">Réintégration diverse. {line.hint}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="num text-sm">
-                      <Amount value={euros(line.amountCents)} />
-                    </span>
-                    {canWrite ? (
-                      <Button variant="outline" size="sm" onClick={() => addSuggested(line)} disabled={saving} aria-label={`Ajouter ${line.label}`}>
-                        <Plus aria-hidden />
-                        Ajouter
-                      </Button>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
         {canWrite ? (
           <form onSubmit={add} className="grid gap-3 sm:grid-cols-[14rem_1fr_10rem_auto] sm:items-end">
             <Field label="Nature" htmlFor="is-line-kind">
@@ -420,7 +399,7 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {[...(Object.keys(KIND_LABELS) as ManualKind[]), ...INSTALMENT_CREDIT_KINDS].map((k) => (
+                  {[...(Object.keys(KIND_LABELS) as ManualKind[]).filter((k) => k !== 'family-credit'), ...INSTALMENT_CREDIT_KINDS].map((k) => (
                     <SelectItem key={k} value={k}>
                       {kindLabel(k, millesime)}
                     </SelectItem>
@@ -1497,7 +1476,11 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
 
           <CarryBackCard view={view} />
 
+          <FactsCard key={`${key}:facts`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
           <CreditsCard view={view} />
+
+          <ResearchFormCard view={view} />
 
           <NonProfessionalAssetsCard key={`${key}:tanp`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
 

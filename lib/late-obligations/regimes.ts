@@ -85,6 +85,8 @@ const REGIMES: Record<string, RegimeOf> = {
   'taxes-vehicules': taxReturn('vehicle-taxes', 'vehicle-taxes'),
   'is-acompte': taxPayment('is'),
   'is-solde': taxPayment('is'),
+  // The taxe sur les actifs non professionnels is paid with the IS balance and declared like it (CGI 235 ter C, VII, 1°)
+  'taxe-actifs-non-professionnels': taxPayment('is'),
   'is-cessation': taxReturn('is', 'is'),
   liasse: taxReturn('is', 'is'),
   // The 1330-CVAE declares the value added and the employees, with a fine per employee (CGI 1770 decies).

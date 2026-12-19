@@ -142,6 +142,42 @@ Restent en lignes libres :
 Les réceptions (6257) et les impôts étrangers (6954) sont signalés par les
 contrôles, jamais ajustés d'office.
 
+### Informations de l'exercice et lignes calculées par @kledg/law
+
+Les lignes sans case propre se placent avec `liasseAdjustmentLine`
+(`otherAddBack` : 330 / WQ ; `otherDeduction` : 350 / XG). Le bénéfice d'une
+entité étrangère imposable selon l'article 209 B du CGI est réintégré d'office
+(`controlledForeignCompanyProfit` : ligne L7 de la 2058-A-SD, 330 de la
+2033-B-SD), sans ligne à ajouter.
+
+Les informations de l'exercice (colonne `facts` de `corporate_tax_returns`,
+`lib/corporate-tax/facts.ts`) portent ce que les comptes ne disent pas :
+
+- la taille de l'entreprise au sens du règlement (UE) n° 651/2014, pour le
+  crédit d'impôt innovation (`researchTaxCredit`) ; sans réponse, Kledg
+  retient une moyenne entreprise et le dit ;
+- un changement d'activité réelle (activité ajoutée, abandonnée ou
+  transférée, CGI, art. 221, 5, b ; `activityChange`) : seul le test de
+  l'opération indiquée est fait ;
+- l'estimation de la contribution exceptionnelle retenue pour le versement
+  anticipé (`exceptionalContributionPayment`) : remboursement de l'excédent,
+  insuffisance, intérêt et majoration ;
+- les dépenses payées à l'étranger (CGI, art. 238 A ;
+  `foreignExpenseDeductibility`) : une dépense non déductible est réintégrée
+  sur la ligne des divers, celles qui vont sur le second relevé de l'article
+  54 quater (`returnStatements`) sont signalées ici et sur la page des frais
+  généraux.
+
+Le crédit d'impôt famille (CGI, art. 244 quater F) est calculé par
+`familyTaxCredit` sur les dépenses et subventions saisies par catégorie ; un
+montant de crédit saisi avec l'ancienne nature n'est plus compté et un
+contrôle demande de le ressaisir. La 2069-A-SD est remplie par
+`form2069ALines` (millésime 2026) à partir des dépenses de recherche et
+d'innovation saisies. La taxe sur les actifs non professionnels se déclare
+sur une annexe à la déclaration de résultat et se paie à la date du solde
+(`nonProfessionalAssetsTaxFiling`) : l'échéance `taxe-actifs-non-professionnels`
+apparaît quand une base est saisie.
+
 ## Déficits reportables
 
 CGI, art. 209, I ; BOI-IS-DEF-10-30. Les déficits antérieurs s'imputent sur

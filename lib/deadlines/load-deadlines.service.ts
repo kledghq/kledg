@@ -37,6 +37,8 @@ import { equityDeadlines, type EquityDeadline } from '@/lib/payroll/equity-gains
 import { loadEquityGainFacts } from '@/lib/payroll/equity-gains.service'
 import { loadInternationalDeadlines } from '@/lib/corporate-tax/international-deadlines.service'
 import type { InternationalDeadline } from '@/lib/corporate-tax/international'
+import { loadNonProfessionalAssetsDeadlines } from '@/lib/corporate-tax/non-professional-assets-deadlines.service'
+import type { NonProfessionalAssetsDeadline } from '@/lib/corporate-tax/non-professional-assets'
 import { loadAnnualPayrollDeadlines } from '@/lib/payroll/annual/annual.service'
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
 import { loadProvisionalDocumentDeadlines, type ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
@@ -135,7 +137,7 @@ export interface CompanyContext {
   /** Registrations of the transfers of shares, acts and purchases of a business (lib/registration-duties). */
   registrations: RegistrationDeadline[]
   /** Statements and withholdings of equity gains (lib/payroll/equity-gains.ts), 2257-SD and 2083-SD (lib/corporate-tax/international.ts). */
-  lawDated: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline | IferDeadline | TgapDeadline>
+  lawDated: Array<EquityDeadline | InternationalDeadline | NonProfessionalAssetsDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline | IferDeadline | TgapDeadline>
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
   /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
@@ -419,6 +421,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const lawDated = [
     ...equityDeadlines(await loadEquityGainFacts(companyId)),
     ...(await loadInternationalDeadlines(companyId)),
+    ...(await loadNonProfessionalAssetsDeadlines(companyId)),
     ...(await loadAnnualPayrollDeadlines(companyId)),
     ...(await loadProvisionalDocumentDeadlines(companyId, todayParis())),
     ...(await loadIferDeadlines(companyId)),

@@ -73,9 +73,27 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     rows.push(['Total', '', view.form2069Rci.total])
     if (view.form2069Rci.annexRequired) rows.push(['Annexe III des dons à joindre (bénéficiaires, montants, dates, contreparties)'])
   }
+  if (view.familyCredit) {
+    const f = view.familyCredit
+    rows.push([], ['Crédit d’impôt famille (CGI, art. 244 quater F)', 'Dépenses', 'Taux'],
+      ['Garde des enfants de moins de trois ans', amount(f.childcareCents), percentFr(f.childcareRatePercent)],
+      ['Services à la personne', amount(f.personalServicesCents), percentFr(f.personalServicesRatePercent)],
+      ['Formation et congés familiaux', amount(f.trainingAndLeaveCents), percentFr(f.trainingAndLeaveRatePercent)],
+      ['Subventions déduites', amount(f.grantsCents), ''],
+      ['Crédit', '', amount(f.creditCents)])
+  }
+  if (view.form2069A) {
+    rows.push([], [formHeading('2069-A-SD', view.form2069A, 'Crédit d’impôt recherche et innovation'), 'Libellé', 'Montant (€)', 'Origine'])
+    for (const row of view.form2069A.rows) rows.push([row.line, row.label, row.amount, row.computed ? 'calculé' : 'saisi'])
+  }
+  if (view.foreignExpenses.rows.length > 0) {
+    rows.push([], ['Dépenses payées à l’étranger (CGI, art. 238 A)', 'Montant', 'Déductible', 'Relevé de l’art. 54 quater'])
+    for (const row of view.foreignExpenses.rows) rows.push([row.label, amount(row.amountCents), row.deductible ? 'oui' : 'non, réintégrée', row.onStatement ? 'oui' : 'non'])
+  }
   const assetsTax = view.nonProfessionalAssets.tax
   if (assetsTax?.due) {
-    rows.push([], ['Taxe sur les actifs non professionnels (CGI, art. 235 ter C)', 'Base', 'Taxe'], [`Taux de ${percentFr(assetsTax.ratePercent)}`, assetsTax.baseCents === null ? 'non saisie' : amount(assetsTax.baseCents), assetsTax.taxCents === null ? '' : amount(assetsTax.taxCents)])
+    rows.push([], ['Taxe sur les actifs non professionnels (CGI, art. 235 ter C)', 'Base', 'Taxe', 'À payer au plus tard le'], [`Taux de ${percentFr(assetsTax.ratePercent)}`, assetsTax.baseCents === null ? 'non saisie' : amount(assetsTax.baseCents), assetsTax.taxCents === null ? '' : amount(assetsTax.taxCents), assetsTax.filing?.paymentDeadline ?? ''])
+    if (assetsTax.filing?.annexToResultReturn) rows.push(['Déclarée sur une annexe à la déclaration de résultat qui en détaille le calcul'])
   }
   if (view.balance) {
     rows.push([], ['Relevé de solde (2572-SD)', 'Échéance', view.balance.deadline?.date ?? '', view.balance.paidFrom === 'books' ? 'Acomptes versés (compte 444)' : 'Acomptes versés', amount(view.balance.paidCents), 'Solde', amount(view.balance.balanceCents)])

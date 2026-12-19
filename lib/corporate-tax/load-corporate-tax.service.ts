@@ -33,7 +33,10 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { controlledForeignReintegrations, grossAssetsCents, overseasCredits, parseInternationalFacts, type InternationalFacts, type OverseasCredit, type SuggestedManualLine } from './international'
+import { controlledForeignAdjustments, grossAssetsCents, overseasCredits, parseInternationalFacts, type InternationalFacts, type OverseasCredit } from './international'
+import { parseCorporateTaxFacts, type CorporateTaxFacts } from './facts'
+import { foreignExpensesOf, type ForeignExpensesResult } from './foreign-expenses'
+import { form2069A, type Form2069AView } from './form-2069a'
 import { form2069Rci, type Form2069RciView } from './form-2069-rci'
 import { addMonthsEom, computeDeadlines, corporateTaxCessation, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
 import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
@@ -206,8 +209,10 @@ export interface CorporateTaxView {
   }
   deficits: { openingTypedCents: number | null; history: DeficitHistoryRow[] }
   manualLines: ManualLine[]
-  /** Manual lines Kledg proposes prefilled and the user has not added: the profits of a controlled foreign company taxable under CGI art. 209 B. */
-  suggestedLines: SuggestedManualLine[]
+  /** What the user says of the exercice that the books cannot tell (facts.ts): EU size, activity added or given up, expenses paid abroad, estimate of the contribution exceptionnelle. */
+  facts: CorporateTaxFacts
+  /** The expenses paid abroad typed, as CGI art. 238 A and 54 quater read them (foreign-expenses.ts). */
+  foreignExpenses: ForeignExpensesResult
   /** International facts typed for the exercice (international.ts): links of 223 quinquies B, transactions, foreign entities of 209 B, overseas investments. */
   international: InternationalFacts
   /** Gross assets read from the books and turnover of the SIG: the bases of the 50 M€ test of the 2257-SD. */
@@ -219,6 +224,10 @@ export interface CorporateTaxView {
   patronage: ManualResult['patronage']
   /** Form 2069-RCI-SD of the reductions and credits held (mécénat, research, family, overseas); null when none. */
   form2069Rci: Form2069RciView | null
+  /** Form 2069-A-SD of the research and innovation expenses typed (form-2069a.ts, @kledg/law form2069ALines); null when none. */
+  form2069A: Form2069AView | null
+  /** The crédit d'impôt famille computed from the expenses typed (CGI art. 244 quater F, `familyTaxCredit`); null when none. */
+  familyCredit: ManualResult['family']
   /** Credits of the overseas productive investments typed (CGI art. 244 quater W). */
   overseasCredits: OverseasCredit[]
   /** Taxe sur les actifs non professionnels (CGI art. 235 ter C): the facts typed, and the tax on them (null when the exercice is not one it concerns). */
@@ -305,6 +314,7 @@ type ReturnRow = {
   partnerRateBp?: number | null
   international?: unknown
   nonProfessionalAssets?: unknown
+  facts?: unknown
 }
 
 /**
@@ -677,13 +687,16 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
     answers: { capitalPaidUp: { value: null, from: null }, naturalPersons75: { value: null, from: null }, shareholders: { naturalBp: 0, totalBp: 0, complete: false } },
     deficits: { openingTypedCents: null, history: [] },
     manualLines: [],
-    suggestedLines: [],
+    facts: {},
+    foreignExpenses: { rows: [], adjustments: [], statement: null },
     international: {},
     grossAssetsCents: 0,
     turnoverCents: 0,
     participation: null,
     patronage: null,
     form2069Rci: null,
+    form2069A: null,
+    familyCredit: null,
     overseasCredits: [],
     nonProfessionalAssets: { facts: {}, tax: null },
     parentSubsidiary: [],
@@ -749,6 +762,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       partnerRateBp: true,
       international: true,
       nonProfessionalAssets: true,
+      facts: true,
     },
   })
   const rowOf = new Map<string, ReturnRow>(rows.map((r) => [r.fiscalYearId, r]))
@@ -904,13 +918,19 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const derivedOpening = ordered.length === 0 ? (isFirstExercice(context, fy) ? 0 : null) : carried
   const deficitsOpeningCents = typedOpening ?? derivedOpening
 
-  const manualLines = parseList(ManualLineSchema, row?.manualLines)
+  const facts = parseCorporateTaxFacts(row?.facts)
+  const international = parseInternationalFacts(row?.international)
+  // The profits of art. 209 B on their line of the table (`liasseAdjustmentLine` controlledForeignCompanyProfit); a manual line Kledg proposed
+  // for them before carries the same id and is dropped, so the profit is counted once
+  const cfc = controlledForeignAdjustments(international, fy.endDate)
+  const manualLines = parseList(ManualLineSchema, row?.manualLines).filter((l) => !cfc.some((a) => a.id === l.id))
+  // Expenses paid abroad (CGI art. 238 A): the non-deductible ones added back, the relevé of art. 54 quater
+  const foreignExpenses = foreignExpensesOf(facts.foreignExpenses ?? [], fy.endDate)
   const books = bookAdjustments(accounts, fy.endDate)
   const goodwillLines = goodwillAdjustments(goodwill.assets, goodwill.bookedCents, fy.endDate)
   const provisionLines = provisionAdjustments(provisions, fy.endDate)
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
-  const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
-  const international = parseInternationalFacts(row?.international)
+  const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents, researchSize: facts.researchSize ?? null })
   // The taxe sur les actifs non professionnels (CGI art. 235 ter C) on the facts typed and the books; the largest natural person shareholder recorded
   const assetsFacts = parseNonProfessionalAssetsFacts(row?.nonProfessionalAssets)
   const naturalShares = shareholders.filter((s) => s.type === 'PHYSICAL').map((s) => percentToBp(s.sharePercentage.toString()) / 100)
@@ -958,7 +978,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   // The exercice before, as filed: the profit a deficit can be carried back to, and the reference of the first acompte.
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
   const previousSig = previousAccounts ? computeSig(previousAccounts) : null
-  const baseAdjustments = [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...firstInterest.adjustments, ...parent.adjustments, ...manual.adjustments]
+  const baseAdjustments = [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...firstInterest.adjustments, ...parent.adjustments, ...manual.adjustments, ...cfc, ...foreignExpenses.adjustments]
   // The global amount of the expenses of CGI art. 39, 4 submitted to the associés (art. 223 quater)
   const sumptuaryCents = baseAdjustments.filter((a) => a.sumptuary).reduce((s, a) => s + a.amountCents, 0)
   const taxInput = (adjustments: Adjustment[]): Parameters<typeof computeCorporateTax>[0] => ({
@@ -1213,9 +1233,11 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
     otherMillesimes,
     exceptional: computation.exceptionalContribution
-      ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents) : null, advancePaidCents: manual.exceptionalAdvancePaidCents }
+      ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents, { estimate: facts.exceptionalEstimate ?? null, paidCents: manual.exceptionalAdvancePaidCents }) : null, advancePaidCents: manual.exceptionalAdvancePaidCents }
       : null,
     research: manual.research ? { credit: manual.research, use: computation.research } : null,
+    familyCreditTypedCents: manual.familyCreditTypedCents,
+    foreignExpenses,
     cessation,
     activity: previousFy && previousAccounts && previousSig
       ? (() => {
@@ -1226,6 +1248,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
             before: { turnoverCents: Math.max(previousSig.chiffreAffairesCents, 0), headcount: known ? before : 0, grossFixedAssetsCents: grossFixedAssetsCents(previousAccounts) },
             after: { turnoverCents: Math.max(sig.chiffreAffairesCents, 0), headcount: known ? after : 0, grossFixedAssetsCents: grossFixedAssetsCents(accounts) },
             headcountKnown: known,
+            operation: facts.activityOperation ?? null,
           }
         })()
       : null,
@@ -1251,13 +1274,16 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     },
     deficits: { openingTypedCents: typedOpening, history },
     manualLines,
-    suggestedLines: controlledForeignReintegrations(international).filter((line) => !manualLines.some((l) => l.id === line.id)),
+    facts,
+    foreignExpenses,
     international,
     grossAssetsCents: grossAssets,
     turnoverCents: sig.chiffreAffairesCents,
     participation: manual.participation,
     patronage: manual.patronage,
     form2069Rci: rci,
+    form2069A: form2069A(fy.endDate, manualLines),
+    familyCredit: manual.family,
     overseasCredits: overseas,
     nonProfessionalAssets: { facts: assetsFacts, tax: assetsTax },
     parentSubsidiary: parent.qualifying,

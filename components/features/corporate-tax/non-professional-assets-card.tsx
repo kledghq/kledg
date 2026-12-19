@@ -62,7 +62,8 @@ export function NonProfessionalAssetsCard({ companyId, view, canWrite, onSaved }
     }
   }
   const condition = (met: boolean) => (met ? 'remplie' : 'non remplie')
-  const deadline = view.balance?.deadline ?? null
+  // The payment deadline from nonProfessionalAssetsTaxFiling (CGI art. 235 ter C, VII, 1°), the IS balance day as a fallback display
+  const deadlineDay = tax.filing?.paymentDeadline ?? view.balance?.deadline?.date ?? null
 
   return (
     <Card>
@@ -94,12 +95,12 @@ export function NonProfessionalAssetsCard({ companyId, view, canWrite, onSaved }
             ) : (
               <>
                 Taxe due de <Amount value={euros(tax.taxCents)} />
-                {deadline ? (
+                {deadlineDay ? (
                   <>
-                    , à payer au plus tard le <DateDisplay value={deadline.date} format="long" /> avec le solde de l’impôt sur les sociétés
+                    , à payer spontanément au plus tard le <DateDisplay value={deadlineDay} format="long" />, date du solde de l’impôt sur les sociétés
                   </>
                 ) : null}
-                , sur une annexe à la déclaration de résultat.
+                {tax.filing?.annexToResultReturn ? ', déclarée sur une annexe à la déclaration de résultat qui en détaille le calcul (CGI, art. 235 ter C, V). Aucun formulaire ni ligne du relevé de solde ne lui est consacré\u00a0: l’annexe est à rédiger.' : '.'}
               </>
             )}
           </li>

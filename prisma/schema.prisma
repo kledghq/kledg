@@ -3265,6 +3265,10 @@ model CorporateTaxReturn {
   /// NonProfessionalAssetsFactsSchema (lib/corporate-tax/non-professional-assets.ts): market value of the assets, share of
   /// a natural person, control in fact, base of the tax.
   nonProfessionalAssets Json     @default("{}")
+  /// What the books cannot tell for the IS rules, JSON validated by CorporateTaxFactsSchema (lib/corporate-tax/facts.ts):
+  /// EU size of the company (research and innovation credit), activity added or given up (CGI art. 221, 5), expenses
+  /// paid abroad (CGI art. 238 A), estimate of the contribution exceptionnelle.
+  facts                Json      @default("{}")
   createdById          String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt

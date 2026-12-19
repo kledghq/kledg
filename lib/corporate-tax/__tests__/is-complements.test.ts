@@ -74,7 +74,19 @@ describe('contribution exceptionnelle of large companies', () => {
   })
 
   it('schedules the advance payment of 98 % with the last acompte and the balance with the IS balance', () => {
-    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))).toEqual({ advancePaymentCents: k(40_376_000), balanceDue: '2026-05-15', balanceCents: k(824_000) })
+    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))).toMatchObject({ estimatedCents: k(41_200_000), estimateFrom: 'worksheet', advancePaymentCents: k(40_376_000), balanceDue: '2026-05-15', paidFrom: 'due', balanceCents: k(824_000), refundCents: 0, shortfallCents: 0 })
+  })
+
+  it('rests the advance payment on the estimate typed, and gives the refund or the shortfall on the advance typed (exceptionalContributionPayment)', () => {
+    // Estimate of 30 M€ for a contribution of 41,2 M€: 98 % of the estimate, 29,4 M€, paid
+    const low = exceptionalContributionSchedule('2025-12-31', k(41_200_000), { estimate: { estimatedCents: k(30_000_000) }, paidCents: k(29_400_000) })
+    expect(low).toMatchObject({ estimatedCents: k(30_000_000), estimateFrom: 'typed', advancePaymentCents: k(29_400_000), paidFrom: 'typed', balanceCents: k(11_800_000), refundCents: 0 })
+    // 98 % of 41,2 M€ less 98 % of 30 M€: 10 976 000 €, above 20 % and 1,2 M€
+    expect(low).toMatchObject({ shortfallCents: k(10_976_000), lateInterestAndSurcharge: true })
+    // From the forecast accounts: no interest nor surcharge
+    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000), { estimate: { estimatedCents: k(30_000_000), fromForecastAccounts: true }, paidCents: k(29_400_000) })?.lateInterestAndSurcharge).toBe(false)
+    // An advance above the contribution: refunded within thirty days of the balance day
+    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000), { paidCents: k(45_000_000) })).toMatchObject({ refundCents: k(3_800_000), balanceCents: 0 })
   })
 
   it('warns with the figures, and tells when the exercice before is not known', () => {

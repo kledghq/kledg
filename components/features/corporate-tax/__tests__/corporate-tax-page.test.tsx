@@ -61,8 +61,11 @@ const VIEW = {
   answers: { capitalPaidUp: { value: null, from: null }, naturalPersons75: { value: true, from: 'shareholders' }, shareholders: { naturalBp: 10_000, totalBp: 10_000, complete: true } },
   deficits: { openingTypedCents: null, history: [] },
   manualLines: [],
-  suggestedLines: [],
+  facts: {},
+  foreignExpenses: { rows: [], adjustments: [], statement: null },
   form2069Rci: null,
+  form2069A: null,
+  familyCredit: null,
   overseasCredits: [],
   nonProfessionalAssets: { facts: {}, tax: null },
   parentSubsidiary: [],
@@ -284,7 +287,7 @@ describe('corporate tax page', () => {
     expect(screen.getByLabelText(/Dont contribution sociale \(B05\)/)).toBeInTheDocument()
   })
 
-  it('shows the 2069-RCI-SD, the overseas credit, the 209 B line to add and the taxe sur les actifs non professionnels', async () => {
+  it('shows the 2069-RCI-SD, the 2069-A-SD, the family and overseas credits, the expenses paid abroad and the taxe sur les actifs non professionnels', async () => {
     view = {
       ...VIEW,
       form2069Rci: {
@@ -300,10 +303,23 @@ describe('corporate tax page', () => {
         sources: [],
       },
       overseasCredits: [{ label: 'Machine à La Réunion', baseCents: 10_000_000, ratePercent: 35, creditCents: 3_500_000 }],
-      suggestedLines: [{ id: 'cfc-filiale', kind: 'reintegration', label: 'Bénéfice imposable de Filiale (CGI, art. 209 B)', amountCents: 10_000_000, hint: '100 % du bénéfice de 100 000 €.' }],
+      form2069A: {
+        millesime: 2026,
+        requestedMillesime: 2027,
+        rows: [
+          { line: '3a', label: 'Dépenses de personnel des chercheurs et techniciens de recherche', amount: 30_000_000, computed: false },
+          { line: '36', label: 'Crédit d’impôt recherche', amount: 12_300_000, computed: true },
+        ],
+        frameIIIB: false,
+        totalCredit: 12_300_000,
+        sources: [],
+      },
+      familyCredit: { childcareCents: 240_000, personalServicesCents: 0, trainingAndLeaveCents: 0, grantsCents: 0, childcareRatePercent: 50, personalServicesRatePercent: 25, trainingAndLeaveRatePercent: 10, ceilingCents: 50_000_000, creditBeforeCeilingCents: 120_000, creditCents: 120_000 },
+      facts: { researchSize: 'small', foreignExpenses: [{ label: 'Redevances Offshore', kind: 'royalties', amountCents: 3_000_000_000, notTaxable: true }] },
+      foreignExpenses: { rows: [{ label: 'Redevances Offshore', kind: 'royalties', amountCents: 3_000_000_000, privilegedRegime: true, covered: 'privileged-regime', deductible: false, onStatement: false }], adjustments: [], statement: { due: false, totalCents: 0 } },
       nonProfessionalAssets: {
         facts: { baseCents: 500_000_000 },
-        tax: { asOf: '2026-12-31', assetsCents: 600_000_000, assetsFrom: 'books', sharePercent: 100, shareFrom: 'shareholders', passiveCents: 30_000_000, productsCents: 40_000_000, assetsConditionMet: true, holdingConditionMet: true, passiveIncomeConditionMet: true, due: true, ratePercent: 20, baseCents: 500_000_000, taxCents: 100_000_000, sources: [] },
+        tax: { asOf: '2026-12-31', assetsCents: 600_000_000, assetsFrom: 'books', sharePercent: 100, shareFrom: 'shareholders', passiveCents: 30_000_000, productsCents: 40_000_000, assetsConditionMet: true, holdingConditionMet: true, passiveIncomeConditionMet: true, due: true, ratePercent: 20, baseCents: 500_000_000, taxCents: 100_000_000, sources: [], filing: { annexToResultReturn: true, paymentDeadline: '2027-05-15' } },
       },
     }
     renderAs('accountant')
@@ -312,11 +328,22 @@ describe('corporate tax page', () => {
     expect(screen.getByText(/annexe III/)).toBeInTheDocument()
     expect(screen.getByText(/Machine à La Réunion/)).toHaveTextContent('taux de 35')
     expect(screen.getByRole('heading', { name: 'Taxe sur les actifs non professionnels' })).toBeInTheDocument()
-    expect(screen.getByText(/Taxe due de/)).toHaveTextContent(/1\s000\s000/)
+    expect(screen.getByText(/Taxe due de/)).toHaveTextContent(/1\s000\s000.*15 mai 2027.*annexe à la déclaration de résultat/)
+    // form2069ALines
+    expect(screen.getByRole('heading', { name: /Crédit d’impôt recherche et innovation \(formulaire 2069-A-SD/ })).toBeInTheDocument()
+    expect(screen.getByText('Crédit d’impôt recherche')).toBeInTheDocument()
+    // familyTaxCredit
+    expect(screen.getByText(/Crédit d’impôt famille \(CGI, art. 244 quater F\)/)).toHaveTextContent(/50\s%.*garde/)
+    // foreignExpenseDeductibility
+    expect(screen.getByRole('heading', { name: 'Informations de l’exercice' })).toBeInTheDocument()
+    expect(screen.getByText(/Redevances Offshore/).closest('li')).toHaveTextContent(/Non déductible\s?: réintégrée/)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Ajouter Bénéfice imposable de Filiale (CGI, art. 209 B)' }))
+    // The facts card saves the facts
+    const facts = screen.getByRole('heading', { name: 'Informations de l’exercice' }).closest('[data-slot="card"]') as HTMLElement
+    await userEvent.click(within(facts).getByRole('button', { name: 'Enregistrer les informations' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
-    expect(JSON.parse(String(put[1].body)).manualLines).toEqual([{ id: 'cfc-filiale', kind: 'reintegration', label: 'Bénéfice imposable de Filiale (CGI, art. 209 B)', amountCents: 10_000_000 }])
+    expect(JSON.parse(String(put[1].body)).facts).toMatchObject({ researchSize: 'small', foreignExpenses: [{ label: 'Redevances Offshore' }] })
 
     fetchMock.mockClear()
     const base = screen.getByLabelText(/Base de la taxe/)

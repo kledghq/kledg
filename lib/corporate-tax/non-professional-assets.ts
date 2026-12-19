@@ -36,7 +36,8 @@
  */
 
 import { z } from 'zod'
-import { nonProfessionalAssetsTax, nonProfessionalAssetsTaxRules } from '@kledg/law'
+import { nonProfessionalAssetsTax, nonProfessionalAssetsTaxFiling, nonProfessionalAssetsTaxRules } from '@kledg/law'
+import { formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
@@ -181,6 +182,8 @@ export interface NonProfessionalAssetsTaxResult {
   /** Base typed, and the tax at the rate of IV; null when the base is not typed. */
   baseCents: number | null
   taxCents: number | null
+  /** How the tax is declared and paid (`nonProfessionalAssetsTaxFiling`): an annex to the result return details its computation, paid spontaneously by the IS balance day; null when @kledg/law holds no text. */
+  filing: { annexToResultReturn: boolean; paymentDeadline: string } | null
 }
 
 /**
@@ -189,7 +192,6 @@ export interface NonProfessionalAssetsTaxResult {
  * Kledg reads in the books. Null when the exercice is not one the tax
  * concerns (closed before `firstClosing`) or @kledg/law holds no text.
  */
-// LAW-MISSING: nonProfessionalAssetsTax gives no form, box or due date of the tax (CGI art. 235 ter C, IV: declared on an annexe to the result return, paid with the relevé de solde 2572-SD; no 2572 line in isBalance2572). Provisional: the due day of the IS balance, the annexe filled by hand.
 export function nonProfessionalAssetsTaxOf(input: NonProfessionalAssetsInput & { facts: NonProfessionalAssetsFacts; largestNaturalPersonPercent: number | null }): NonProfessionalAssetsTaxResult | null {
   const { facts } = input
   const assetsFrom = facts.assetsMarketValueCents !== undefined ? 'typed' : 'books'
@@ -225,5 +227,44 @@ export function nonProfessionalAssetsTaxOf(input: NonProfessionalAssetsInput & {
     ratePercent: Math.round(rule.rate * 10_000) / 100,
     baseCents: facts.baseCents ?? null,
     taxCents: facts.baseCents === undefined ? null : due ? rule.taxCents : 0,
+    filing: filingOf(input.endDate),
+  }
+}
+
+/** How the tax of the exercice closed on `endDate` is declared and paid (CGI art. 235 ter C, V, 1° and VII, 1°; CGI art. 1668, 2). The article names no form and the relevé de solde 2572-SD no line: the annex is drafted by the company. */
+function filingOf(endDate: string): NonProfessionalAssetsTaxResult['filing'] {
+  const law = nonProfessionalAssetsTaxFiling({ asOf: endDate })
+  return law.applicable ? { annexToResultReturn: law.annexToResultReturn, paymentDeadline: law.paymentDeadline } : null
+}
+
+/** A payment date of the deadline calendar (lib/deadlines/rules.ts, rule taxe-actifs-non-professionnels). */
+export interface NonProfessionalAssetsDeadline {
+  key: string
+  ruleId: 'taxe-actifs-non-professionnels'
+  legalDate: string
+  label: string
+  form: string
+  note: string
+}
+
+/**
+ * The payment of the tax of an exercice whose base is typed on the IS page
+ * (the company reckons it is due): its last day from
+ * `nonProfessionalAssetsTaxFiling`. None for an exercice the tax does not
+ * concern, or a day @kledg/law holds no text for.
+ */
+export function nonProfessionalAssetsDeadline(endDate: string, facts: NonProfessionalAssetsFacts): NonProfessionalAssetsDeadline | null {
+  if (!facts.baseCents || facts.baseCents <= 0) return null
+  const rules = nonProfessionalAssetsTaxRules({ asOf: endDate })
+  if (!rules.applicable || endDate < rules.firstClosing) return null
+  const filing = filingOf(endDate)
+  if (!filing) return null
+  return {
+    key: endDate,
+    ruleId: 'taxe-actifs-non-professionnels',
+    legalDate: filing.paymentDeadline,
+    label: `Taxe sur les actifs non professionnels de l’exercice clos le ${formatLawDay(endDate)}`,
+    form: 'Annexe à la déclaration de résultat',
+    note: `Payée spontanément au plus tard à la date du solde de l’impôt sur les sociétés, déclarée sur une annexe à la déclaration de résultat qui détaille son calcul (CGI, art. 235 ter C, V et VII). Base saisie\u00a0: Kledg calcule la taxe sur la page Impôt sur les sociétés.`,
   }
 }

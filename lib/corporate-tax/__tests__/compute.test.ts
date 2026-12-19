@@ -230,7 +230,7 @@ describe('reintegrations and deductions read from the accounts', () => {
     const { adjustments, credits } = manualAdjustments([
       { id: 'a', kind: 'reintegration', label: 'Dépenses de chasse', amountCents: k(2_000) },
       { id: 'b', kind: 'credit', label: 'Crédit d’impôt mécénat', amountCents: k(1_000) },
-    ])
+    ], { closing: '2026-12-31', turnoverCents: 0 })
     const c = computeCorporateTax(input({ adjustments, credits }))
     expect(c.taxableProfitCents).toBe(k(62_000))
     expect(c.corporateTaxCents).toBe(k(11_250))
