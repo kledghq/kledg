@@ -452,6 +452,11 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(listed.stoppages.find((s) => s.id === id)).toMatchObject({ earlyReturn: true, stoppageSignal: { type: 'replace' }, returnSignal: { type: 'normal' }, returnDeadline: { deadline: '2026-04-22', shortDeadline: true } })
     const files = await prisma.dsnFile.findMany({ where: { companyId, workStoppageId: id }, select: { kind: true, declarationType: true, contractId: true } })
     expect(files).toHaveLength(3)
+    // Exported is not filed: both signalements stay in the calendar with their export day (GAPS 218)
+    const { loadDsnEventDeadlines } = await import('../dsn/deadline-facts.service')
+    const events = await loadDsnEventDeadlines(companyId)
+    expect(events.find((e) => e.key === `stoppage:${id}`)).toMatchObject({ deadline: '2026-04-16', exportedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+    expect(events.find((e) => e.key === `return:${id}`)).toMatchObject({ deadline: '2026-04-22', exportedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
     expect(files.every((f) => f.contractId === contractId)).toBe(true)
   })
 

@@ -2082,9 +2082,11 @@ function dsnDeadlines(input: DeadlineInput): Candidate[] {
 }
 
 /**
- * Each signalement d'évènement of the DSN recorded and not exported yet, on the day lib/payroll computed with
+ * Each signalement d'évènement of the DSN recorded, on the day lib/payroll computed with
  * workStoppageReportDeadline, earlyReturnReportDeadline or endOfContractReportDeadline of @kledg/law (already a
- * working day: 5 jours ouvrés, or the monthly DSN deadline). It leaves the calendar once exported.
+ * working day: 5 jours ouvrés, or the monthly DSN deadline). It stays in the calendar once exported: the export is
+ * a step, the deadline is settled only when its filing on net-entreprises.fr is recorded (lib/declarations,
+ * status filed), so a signalement exported but filed late or never filed shows late.
  */
 function dsnEventDeadlines(input: DeadlineInput): Candidate[] {
   return (input.dsnEvents ?? []).map((e) => ({
@@ -2093,9 +2095,11 @@ function dsnEventDeadlines(input: DeadlineInput): Candidate[] {
     legalDate: e.deadline,
     date: e.deadline,
     label: e.label,
-    note: e.shortDeadline
-      ? 'Cinq jours ouvrés : exportez le signalement sur la page DSN, contrôlez-le avec DSN-val et déposez-le sur net-entreprises.fr.'
-      : 'Avec la DSN mensuelle du mois : exportez le signalement sur la page DSN au plus tard avec elle.',
+    note: e.exportedOn
+      ? `Signalement exporté le ${formatIsoDateFr(e.exportedOn)}. L’export n’est pas le dépôt : contrôlez-le avec DSN-val, déposez-le sur net-entreprises.fr, puis marquez-le déposé avec la date du dépôt.`
+      : e.shortDeadline
+        ? 'Cinq jours ouvrés : exportez le signalement sur la page DSN, contrôlez-le avec DSN-val, déposez-le sur net-entreprises.fr, puis marquez-le déposé.'
+        : 'Avec la DSN mensuelle du mois : exportez le signalement sur la page DSN au plus tard avec elle, déposez-le sur net-entreprises.fr, puis marquez-le déposé.',
   }))
 }
 
