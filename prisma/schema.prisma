@@ -261,6 +261,7 @@ model Company {
   vigilanceDocuments         VigilanceDocument[]
   eInvoiceStatusEvents       EInvoiceStatusEvent[]
   employees                  Employee[]
+  equityGains                EquityGain[]
   employmentContracts        EmploymentContract[]
   workStoppages              WorkStoppage[]
   payrollPeriods             PayrollPeriod[]
@@ -3182,6 +3183,10 @@ model CorporateTaxReturn {
   partnerLoansAverage  Decimal?  @db.Decimal(15, 2)
   /// Limit rate of the year published for art. 39, 1, 3°, in hundredths of a percent (477 = 4,77 %); null: not given.
   partnerRateBp        Int?
+  /// Links abroad and overseas investments of the exercice, JSON validated by InternationalFactsSchema
+  /// (lib/corporate-tax/international.ts): transfer pricing (CGI art. 223 quinquies B, LPF L13 AA), foreign
+  /// enterprises and entities held (CGI art. 209 B), overseas investments (CGI art. 242 sexies).
+  international        Json      @default("{}")
   createdById          String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
@@ -3607,16 +3612,59 @@ model Employee {
   addressLine     String?
   postalCode      String?
   city            String?
+  /// ISO 3166 code of the country of the employee's tax domicile (CGI art. 4 B) when it is not France: the pay bears the
+  /// withholding of CGI art. 182 A instead of the prélèvement à la source; null: domiciled in France.
+  taxCountry      String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  company   Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contracts EmploymentContract[]
-  payslips  Payslip[]
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contracts   EmploymentContract[]
+  payslips    Payslip[]
+  equityGains EquityGain[]
 
   @@unique([companyId, nir])
   @@index([companyId])
   @@map("employees")
+}
+
+/// Payroll: an exercise of stock options or BSPCE, or a final acquisition of free shares, by a beneficiary of the company
+/// (docs/paie.md): the individual statement due by 1 March of the next year (CGI ann. III art. 38 septdecies, 41 V bis)
+/// and, when the shares are sold by a beneficiary not domiciled in France, the withholding of CGI art. 182 A ter on the
+/// gain (lib/payroll/equity-gains.ts). Kledg files and pays nothing.
+model EquityGain {
+  id                   String    @id @default(cuid())
+  companyId            String
+  /// The beneficiary, when an employee of the payroll; else the name below only.
+  employeeId           String?
+  beneficiaryName      String
+  /// stock_options (CGI art. 80 bis), free_shares (art. 80 quaterdecies) or bspce (art. 163 bis G).
+  plan                 String
+  /// Day the options or BSPCE were granted, or the free shares allotted (required for options and free shares).
+  grantedOn            DateTime? @db.Date
+  /// Day of the exercise of the options or BSPCE, or of the final acquisition of the free shares.
+  acquiredOn           DateTime  @db.Date
+  /// Day the shares were sold, when known: the gain bears the withholding of a non-resident then.
+  soldOn               DateTime? @db.Date
+  /// Gain of the BSPCE, or net amount of the gain of the options or free shares (CGI art. 182 A ter, II); null: not known.
+  gain                 Decimal?  @db.Decimal(15, 2)
+  /// The beneficiary is not domiciled in France for tax purposes (CGI art. 4 B) at the sale.
+  nonResident          Boolean   @default(false)
+  /// BSPCE: the beneficiary has worked in the company for three years at least at the sale (12,8 %, else 30 %).
+  threeYearsInCompany  Boolean   @default(true)
+  /// The information is sent in the DSN (CGI art. 87): no duplicate of the statement to the tax office.
+  inDsn                Boolean   @default(true)
+  /// The shares are on a securities account kept by another institution: it owes the withholding, and gets a copy of the statement.
+  accountKeptElsewhere Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("equity_gains")
 }
 
 /// Payroll: the employment contract a payslip is computed from (kind,
