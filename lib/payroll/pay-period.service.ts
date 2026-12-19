@@ -226,7 +226,8 @@ export const PAYSLIP_SELECT = {
   employerCost: true,
   detail: true,
   payrollPeriod: { select: { month: true, paymentDate: true } },
-  employee: { select: { firstName: true, lastName: true } },
+  employee: { select: { firstName: true, lastName: true, cashPaymentRequested: true, fortnightAdvanceRequested: true } },
+  contract: { select: { kind: true } },
 } as const
 
 type Amount = { toString(): string }
@@ -400,7 +401,14 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
           // L3242-1 counts the month from the payment before: the one of the month before, when Kledg recorded it.
           previousPaymentDate: before && monthOf(before.month) === previousMonth(month) ? calendarDayOf(before.paymentDate) : null,
           method: salaryPaymentMethodOf(period.paymentMethod),
-          payslips: period.payslips.map((p) => ({ employeeName: `${p.employee.firstName} ${p.employee.lastName}`, netPayCents: cents(p.netPay), advanceCents: cents(p.advance) })),
+          payslips: period.payslips.map((p) => ({
+            employeeName: `${p.employee.firstName} ${p.employee.lastName}`,
+            netPayCents: cents(p.netPay),
+            advanceCents: cents(p.advance),
+            cashRequested: p.employee.cashPaymentRequested,
+            advanceRequested: p.employee.fortnightAdvanceRequested,
+            contractKind: p.contract.kind,
+          })),
         })
       : [],
   }

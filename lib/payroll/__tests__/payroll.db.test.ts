@@ -37,6 +37,7 @@ import type { DsnImportResult } from '../dsn/dsn.service'
 import * as law from '@kledg/law'
 import { computePayslip, type YearToDate } from '../compute-payslip'
 import { writeDsn, type DsnInput } from '../dsn/write-dsn'
+import { formatEuros } from '@/lib/utils/law-format'
 
 const available = await testDatabaseAvailable()
 
@@ -195,6 +196,22 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(alice.advanceCents).toBe(30_000)
     expect(after.contracts.find((c) => c.contractId === contractId)?.elements.bonusCents).toBe(20_000)
     expect((await call('accountant', routes.elements.PUT, 'PUT', `${base()}/elements`, { month: '2026-03', contractId: 'nope', elements: {} })).status).toBe(404)
+  })
+
+  it('records the requests of an employee on the payment of its salary and checks the month against them (L3241-1, L3242-1)', async () => {
+    const list = (await (await call('accountant', routes.employees.GET, 'GET', `${base()}/employees`)).json()) as { employees: EmployeeView[] }
+    const alice = list.employees.find((e) => e.lastName === 'Martin')!
+    expect(alice).toMatchObject({ cashPaymentRequested: false, fortnightAdvanceRequested: false })
+    const changed = await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: alice.id, fortnightAdvanceRequested: true })
+    expect(((await changed.json()) as EmployeeView).fortnightAdvanceRequested).toBe(true)
+    const view = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
+    const payslip = view.payslips.find((p) => p.employeeName === 'Alice Martin')!
+    const half = Math.round((payslip.netPayCents + payslip.advanceCents) / 2)
+    const advance = view.paymentChecks.find((c) => c.kind === 'fortnight_advance')!
+    // Half the pay of the month (monthlySalaryPayment), more than the 300 € advance paid: a fault to fix
+    expect(advance.message).toBe(`Alice Martin\u00a0: acompte de quinzaine demandé, ${formatEuros(half)}, la moitié de la rémunération mensuelle (C. trav., art. L3242-1, alinéa 3)\u00a0; acompte versé ${formatEuros(30_000)} ce mois.`)
+    expect(advance.level).toBeUndefined()
+    await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: alice.id, fortnightAdvanceRequested: false })
   })
 
   it('changes an employee and ends a contract', async () => {

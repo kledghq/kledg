@@ -27,7 +27,41 @@ describe('salaryPaymentChecks', () => {
   it('counts the advance of the month in the cash limit (décret n° 85-1073, art. 2)', () => {
     const withAdvance = salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cash', payslips: [{ employeeName: 'Bob Durand', netPayCents: 120_000, advanceCents: 40_000 }] })
     expect(withAdvance).toEqual([{ kind: 'cash_above_limit', message: expect.stringMatching(/^Bob Durand\u00a0: paie du mois de 1\u202f600\u00a0€ avec l’acompte/) }])
-    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cash', payslips: [{ employeeName: 'Bob Durand', netPayCents: 100_000, advanceCents: 50_000 }] })).toEqual([])
+    // Within the limit, the advance in cash needs the employee's request (art. 2)
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cash', payslips: [{ employeeName: 'Bob Durand', netPayCents: 100_000, advanceCents: 50_000, cashRequested: true }] })).toEqual([])
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cash', payslips: [{ employeeName: 'Bob Durand', netPayCents: 100_000, advanceCents: 50_000 }] })).toEqual([
+      { kind: 'cash_advance_without_request', message: expect.stringMatching(/^Bob Durand\u00a0: acompte de 500\u00a0€ versé en espèces sans demande du salarié/) },
+    ])
+  })
+
+  it('pays in cash the employee who asked for it under the limit (L3241-1, alinéa 3), and lets cash without a request pass', () => {
+    const asked = [{ employeeName: 'Bob Durand', netPayCents: 120_000, cashRequested: true }]
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'transfer', payslips: asked })).toEqual([
+      { kind: 'cash_request_refused', message: expect.stringMatching(/^Bob Durand\u00a0: le salarié a demandé à être payé en espèces .* pas par virement\.$/) },
+    ])
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cash', payslips: asked })).toEqual([])
+    // Cash is one of the methods of alinéa 1: under the limit, without a request, no fault
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cash', payslips: [{ employeeName: 'Bob Durand', netPayCents: 120_000 }] })).toEqual([])
+    // Above the limit the request does not hold: cheque or transfer
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cheque', payslips: [{ employeeName: 'Chloé Petit', netPayCents: 3_000_000_000, cashRequested: true }] })).toEqual([])
+  })
+
+  it('gives the advance of the fortnight asked for, half the monthly pay (L3242-1, alinéa 3, monthlySalaryPayment)', () => {
+    const [due] = salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'transfer', payslips: [{ employeeName: 'Bob Durand', netPayCents: 75_000, advanceCents: 75_000, advanceRequested: true }] })
+    expect(due).toEqual({ kind: 'fortnight_advance', level: 'info', message: expect.stringMatching(/^Bob Durand\u00a0: acompte de quinzaine demandé, 750\u00a0€, la moitié de la rémunération mensuelle .*acompte versé 750\u00a0€ ce mois\.$/) })
+    expect(due.level).toBe('info')
+    // Above 2^31 cents; no advance paid: a fault to fix, not an information
+    const [short] = salaryPaymentChecks({ month: '2026-03', paymentDate: null, method: 'transfer', payslips: [{ employeeName: 'Chloé Petit', netPayCents: 3_000_000_000, advanceRequested: true }] })
+    expect(short).toMatchObject({ kind: 'fortnight_advance', message: expect.stringMatching(/15\u202f000\u202f000\u00a0€.*aucun acompte versé ce mois/) })
+    expect(short.level).toBeUndefined()
+  })
+
+  it('does not check the monthly payment of a corporate officer, who holds no contract of employment', () => {
+    const officer = [{ employeeName: 'Dan Roux', netPayCents: 500_000, contractKind: 'corporate_officer', advanceRequested: true }]
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-05-04', method: 'transfer', payslips: officer })).toEqual([])
+    expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-05-04', method: 'transfer', payslips: [...officer, { employeeName: 'Bob Durand', netPayCents: 120_000, contractKind: 'fixed_term' }] })).toEqual([
+      { kind: 'late_payment', message: expect.stringMatching(/après la fin du mois suivant/) },
+    ])
   })
 
   it('gives the cash limit of the day in the hint of the method', () => {

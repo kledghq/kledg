@@ -46,6 +46,9 @@ const identity = {
   healthCoverWaiverProof: z.boolean().optional(),
   healthCoverWaiverInAct: z.boolean().optional(),
   healthCoverWaiverUntil: optionalCalendarDay('Date de fin de la couverture invalide'),
+  /** The employee asked to be paid in cash (C. trav. art. L3241-1, alinéa 3) and for the advance of the fortnight (L3242-1, alinéa 3): lib/payroll/salary-payment.ts. */
+  cashPaymentRequested: z.boolean().optional(),
+  fortnightAdvanceRequested: z.boolean().optional(),
 }
 
 const optionalCents = (message: string) => z.number({ error: message }).int(message).min(0, message).max(10_000_000_000, message).optional()

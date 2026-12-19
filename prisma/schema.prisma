@@ -3789,6 +3789,10 @@ model Employee {
   healthCoverWaiverInAct Boolean   @default(false)
   /// Last day of the cover or of the right the waiver rests on (CSS, individual or other collective cover); null: still running.
   healthCoverWaiverUntil DateTime? @db.Date
+  /// The employee asked to be paid in cash (C. trav. art. L3241-1, alinéa 3; décret n° 85-1073, art. 2 for the advances).
+  cashPaymentRequested      Boolean @default(false)
+  /// The employee asked for the advance of the fortnight, half the monthly pay (C. trav. art. L3242-1, alinéa 3).
+  fortnightAdvanceRequested Boolean @default(false)
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 

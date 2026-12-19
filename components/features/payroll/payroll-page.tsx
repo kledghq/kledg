@@ -310,11 +310,22 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
 
       <Step n={3} title="Vérifier les bulletins" state={state(computed && entryDone, computed)} description={computed ? 'Ouvrez chaque bulletin pour son détail et ses sources, et téléchargez-le.' : undefined}>
         {view.payslips.length ? <PayslipsTable companyId={companyId} payslips={view.payslips} /> : null}
-        {view.paymentChecks.length ? (
+        {view.paymentChecks.some((c) => c.level !== 'info') ? (
           <ul className="text-warning list-disc space-y-1 pl-5 text-sm" aria-label="Paiement des salaires">
-            {view.paymentChecks.map((c) => (
-              <li key={c.message}>{c.message}</li>
-            ))}
+            {view.paymentChecks
+              .filter((c) => c.level !== 'info')
+              .map((c) => (
+                <li key={c.message}>{c.message}</li>
+              ))}
+          </ul>
+        ) : null}
+        {view.paymentChecks.some((c) => c.level === 'info') ? (
+          <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm" aria-label="Acomptes demandés">
+            {view.paymentChecks
+              .filter((c) => c.level === 'info')
+              .map((c) => (
+                <li key={c.message}>{c.message}</li>
+              ))}
           </ul>
         ) : null}
       </Step>
