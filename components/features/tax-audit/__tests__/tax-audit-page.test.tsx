@@ -7,6 +7,7 @@
  * of the ledger have their own test (ledger-archives-card.test.tsx).
  */
 
+import { cashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
@@ -29,7 +30,7 @@ beforeEach(() => {
   inquiriesMock.mockImplementation(async () => Response.json(NO_INQUIRIES))
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
     String(url).includes('/ledger-archives')
-      ? Promise.resolve(Response.json({ archives: [], archivable: [] }))
+      ? Promise.resolve(Response.json({ archives: [], archivable: [], cashRegister: cashRegisterStatus({ asOf: '2026-12-19', franchise: false }) }))
       : String(url).includes('/distribution-inquiries')
         ? inquiriesMock(url, init)
         : fetchMock(url, init),

@@ -5,11 +5,15 @@
  * software knows (name, version, the functions covered and not covered) and
  * leaves blank what only the publisher's legal representative (volet 1) and
  * the user company (volet 2) can state and sign. A false attestation is an
- * offence (C. pén. art. 441-1): the draft says so, as the model does.
+ * offence (C. pén. art. 441-1, the penalty of CASH_REGISTER_ATTESTATION_MODEL
+ * of @kledg/law): the draft says so, as the model does, and says when the
+ * law of the day no longer accepts an attestation (CIBS art. L216-40 and
+ * CGI art. 1770 duodecies from 2027: the certificate only).
  * Pure and client-safe.
  */
 
-import { BOI_ATTESTATION_MODEL, CGI_286_I_3_BIS, PUBLISHER_TODO } from './anti-fraud-law-missing'
+import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
+import { ATTESTATION_MODEL, cashRegisterStatus, PUBLISHER_TODO } from './cash-register'
 
 export const DRAFT_BANNER = 'PROJET NON SIGNÉ : ce document ne vaut pas attestation. Kledg ne le signe ni ne l’envoie.'
 
@@ -46,12 +50,26 @@ export function majorRoot(version: string): string {
 }
 
 /** The draft, as plain text (CRLF line ends). */
+/** The proof the law accepts on a day, as lines of the draft (none when the attestation is accepted then and on the next 1 January). */
+function proofNotice(today: string): string[] {
+  const status = cashRegisterStatus({ asOf: today, franchise: false })
+  if (!status.applicable) return [`Kledg ne connaît pas la règle en vigueur au ${formatLawDay(today)} (@kledg/law) : vérifiez si une attestation de l’éditeur est acceptée.`, '']
+  const cite = (sources: { label: string }[]) => sources.map((source) => source.label).join(' ; ')
+  if (!status.proof.publisherAttestationAccepted) return [`Au ${formatLawDay(today)}, l’attestation de l’éditeur n’est plus acceptée : seul le certificat d’un organisme accrédité prouve la conformité (${cite(status.proof.sources)}).`, '']
+  if (status.upcoming && !status.upcoming.publisherAttestationAccepted) return [`À partir du ${formatLawDay(status.upcoming.asOf)}, l’attestation de l’éditeur ne sera plus acceptée : seul le certificat d’un organisme accrédité prouvera la conformité (${cite(status.upcoming.sources)}).`, '']
+  return []
+}
+
 export function attestationDraft(input: AttestationDraftInput): string {
   const root = majorRoot(input.version)
+  const penalty = ATTESTATION_MODEL.falseAttestationPenalty
+  const falseAttestation = `l’établissement d’une fausse attestation est un délit puni de ${penalty.prisonYears} ans d’emprisonnement et de ${formatEuros(penalty.fineCents)} d’amende (${penalty.source.label})`
+  const basis = cashRegisterStatus({ asOf: input.today, franchise: false })
   const lines = [
     DRAFT_BANNER,
-    `Modèle : ${BOI_ATTESTATION_MODEL.label}. Base légale : ${CGI_286_I_3_BIS.label}. Projet produit le ${input.today}.`,
+    `Modèle : ${ATTESTATION_MODEL.source.label}. Base légale : ${basis.applicable ? basis.sources.map((source) => source.label).join(' ; ') : 'CGI, art. 286, I, 3° bis'}. Projet produit le ${input.today}.`,
     '',
+    ...proofNotice(input.today),
     'Volet 1 : partie à remplir par l’éditeur du logiciel',
     '',
     `Je soussigné, ${BLANK} (nom et prénom), représentant légal de la société ${BLANK} (raison sociale), éditeur du logiciel Kledg (logiciel de comptabilité libre), atteste que les fonctionnalités d’enregistrement de ce logiciel, mises sur le marché à compter du ${BLANK}, dans sa version n° ${input.version}, satisfont aux conditions d’inaltérabilité, de sécurisation, de conservation et d’archivage des données en vue du contrôle de l’administration fiscale, prévues au 3° bis du I de l’article 286 du code général des impôts.`,
@@ -67,7 +85,7 @@ export function attestationDraft(input: AttestationDraftInput): string {
     `Fait à ${BLANK}, le ${BLANK}.`,
     `Signature du représentant légal de l’éditeur : ${BLANK}`,
     '',
-    'Rappel : l’établissement d’une fausse attestation est un délit puni de trois ans d’emprisonnement et de 45 000 € d’amende (C. pén., art. 441-1) ; l’usage d’une fausse attestation est puni des mêmes peines.',
+    `Rappel : ${falseAttestation} ; l’usage d’une fausse attestation est puni des mêmes peines.`,
     '',
     'Volet 2 : partie à remplir par l’entreprise qui utilise le logiciel',
     '',
@@ -76,7 +94,7 @@ export function attestationDraft(input: AttestationDraftInput): string {
     `Fait à ${BLANK}, le ${BLANK}.`,
     `Signature du représentant légal : ${BLANK}`,
     '',
-    'Rappel : l’établissement d’une fausse attestation est un délit puni de trois ans d’emprisonnement et de 45 000 € d’amende (C. pén., art. 441-1).',
+    `Rappel : ${falseAttestation}.`,
     '',
     'Ce qui reste à faire par l’éditeur avant toute attestation',
     ...PUBLISHER_TODO.map((t) => `- ${t}`),

@@ -26,7 +26,7 @@ import { forAssistant } from '@/lib/mcp/euros'
 import { loadDistributionInquiries } from '@/lib/tax-audit/manage-distribution-inquiries.service'
 import { listLedgerArchives, verifyLedgerArchive } from '@/lib/accounting/integrity/ledger-archive.service'
 import { LEDGER_ARCHIVE_READ } from '@/lib/accounting/integrity/archive-permissions'
-import { ANTI_FRAUD_CONDITIONS, PUBLISHER_TODO } from '@/lib/accounting/integrity/anti-fraud-law-missing'
+import { PUBLISHER_TODO } from '@/lib/accounting/integrity/cash-register'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
 
@@ -117,10 +117,10 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
       title: 'Archives du grand livre',
       description: describeTool({
         summary:
-          'The archives of the ledger by closed period (CGI art. 286, I, 3° bis; CIBS L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): for each archive the fiscal year, the period (first and last day), what closed it (period_lock or closing), the validated entries it holds, the file name, its SHA-256 and size, the day it is kept until (the later of C. com. L123-22 and LPF L102 B, from @kledg/law) and when it was made; archivable lists the closed periods not archived yet. With verifyArchiveId, verification says whether the ZIP still has its SHA-256, the entries of the period still match and the ledger of the year has no problem. conditions gives the four conditions and what Kledg does for each; publisherTodo what stays for the publisher before any attestation. Archiving a period, downloading the ZIP and the draft attestation of the publisher stay in Kledg (Contrôle fiscal page).',
+          'The archives of the ledger by closed period (CGI art. 286, I, 3° bis; CIBS L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): for each archive the fiscal year, the period (first and last day), what closed it (period_lock or closing), the validated entries it holds, the file name, its SHA-256 and size, the day it is kept until (the later of C. com. L123-22 and LPF L102 B, from @kledg/law) and when it was made; archivable lists the closed periods not archived yet. With verifyArchiveId, verification says whether the ZIP still has its SHA-256, the entries of the period still match and the ledger of the year has no problem. cashRegister gives the obligation today from cashRegisterSoftware, cashRegisterSoftwareFine of @kledg/law (applicable false when no rule is held that day): exempt (franchise en base, CGI 286, II, 2), the proof accepted (certificate, publisher attestation: not from 2027), the fine per software (fine.perSoftware in euros, complyWithinDays), upcoming the rule of the next 1 January when the proof or the exemption changes; conditions gives the four conditions and what Kledg does for each; publisherTodo what stays for the publisher before any attestation. Archiving a period, downloading the ZIP and the draft attestation of the publisher stay in Kledg (Contrôle fiscal page).',
         access: 'read',
         permission: LEDGER_ARCHIVE_READ,
-        amounts: 'none',
+        amounts: 'euros',
         units: 'Dates as yyyy-mm-dd; sizes in bytes.',
         never: 'archives a period, signs or sends an attestation.',
       }),
@@ -133,7 +133,7 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
         await guard.require(args.companyId, LEDGER_ARCHIVE_READ)
         const view = await listLedgerArchives(args.companyId)
         const verification = args.verifyArchiveId ? await verifyLedgerArchive(args.companyId, args.verifyArchiveId) : undefined
-        return json({ ...view, verification, conditions: ANTI_FRAUD_CONDITIONS, publisherTodo: PUBLISHER_TODO, reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
+        return json({ ...view, cashRegister: forAssistant(view.cashRegister), verification, conditions: view.cashRegister.applicable ? view.cashRegister.conditions : [], publisherTodo: PUBLISHER_TODO, reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
       }),
   )
 }

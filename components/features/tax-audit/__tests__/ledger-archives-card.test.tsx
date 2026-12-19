@@ -15,6 +15,7 @@ import { LedgerArchivesCard } from '../ledger-archives-card'
 import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import { grantedPermissions } from '@/lib/rbac/granted-permissions'
 import type { LedgerArchivesView } from '@/lib/accounting/integrity/ledger-archive.service'
+import { cashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
 
 const VIEW: LedgerArchivesView = {
   archives: [
@@ -34,6 +35,7 @@ const VIEW: LedgerArchivesView = {
     },
   ],
   archivable: [{ fiscalYearId: 'fy26', fiscalYear: 2026, reason: 'period_lock', periodStart: '2026-02-01', periodEnd: '2026-02-28' }],
+  cashRegister: cashRegisterStatus({ asOf: '2026-12-19', franchise: false }),
 }
 
 const fetchMock = vi.fn()
@@ -66,6 +68,8 @@ describe('LedgerArchivesCard', () => {
     expect(screen.getByRole('link', { name: /^Télécharger$/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/arc-1')
     expect(screen.getByText(/Inaltérabilité/)).toBeInTheDocument()
     expect(screen.getByTestId('attestation-fine')).toHaveTextContent(/7\s500\s€ par logiciel, avec 60 jours/)
+    expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/certificat d’un organisme accrédité ou une attestation de l’éditeur/)
+    expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/À partir du 1er janvier 2027, la règle change et seul le certificat/)
     expect(screen.getByText(/PROJET NON SIGNÉ/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Télécharger le projet d’attestation/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/attestation')
 
@@ -83,5 +87,19 @@ describe('LedgerArchivesCard', () => {
     expect(await screen.findByText(/période close du 01\/02\/2026/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Archiver la période' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^Télécharger$/ })).not.toBeInTheDocument()
+  })
+
+  it('says a franchise company is exempt until 2026, and that only a certificate proves it from 2027', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ...VIEW, cashRegister: cashRegisterStatus({ asOf: '2026-12-19', franchise: true }) }))
+    renderAs('viewer')
+    expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/franchise en base\s: elle est dispensée/)
+    expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/À partir du 1er janvier 2027, la dispense ne vaudra plus et seul le certificat/)
+  })
+
+  it('says when Kledg holds no rule for the day', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ ...VIEW, cashRegister: { asOf: '2021-06-30', applicable: false } }))
+    renderAs('viewer')
+    expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/ne connaît pas la règle des logiciels d’encaissement en vigueur au 30 juin 2021/)
+    expect(screen.queryByTestId('attestation-fine')).not.toBeInTheDocument()
   })
 })

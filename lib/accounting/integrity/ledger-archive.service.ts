@@ -20,8 +20,8 @@
  * SHA-256 of the ZIP, the hash of the entries of the period from the books
  * and checks the seals of the year (verifyLedger).
  *
- * What @kledg/law does not hold (the four conditions, the attestation) is in
- * anti-fraud-law-missing.ts. Retention comes from @kledg/law
+ * The obligation itself, its proof, the fine and the attestation model come
+ * from @kledg/law through cash-register.ts. Retention comes from @kledg/law
  * (accountingRecordsRetention from the closing day of the year,
  * taxRecordsRetention from the last day of the period; the later of the two).
  */
@@ -40,7 +40,8 @@ import { zipStore } from '@/lib/tax-audit/zip'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { lawToday } from '@/lib/utils/law-format'
 import { getDeployedVersion } from '@/lib/updates/version'
-import { BOI_ANTI_FRAUD, CGI_286_I_3_BIS } from './anti-fraud-law-missing'
+import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
+import { archiveLegalBasis, cashRegisterStatus, type CashRegisterStatus } from './cash-register'
 import { attestationDraft } from './attestation-draft'
 
 export const ARCHIVE_NOTICE_NAME = 'LISEZMOI.txt'
@@ -74,6 +75,8 @@ export interface LedgerArchivesView {
   archives: LedgerArchiveSummary[]
   /** Closed periods not archived yet, oldest first. */
   archivable: ArchivablePeriod[]
+  /** The obligation of CGI art. 286, I, 3° bis today for the company (cash-register.ts, from @kledg/law). */
+  cashRegister: CashRegisterStatus
 }
 
 type FiscalYearRow = { id: string; year: number; startDate: Date; endDate: Date; isClosed: boolean; periodLockedThrough: Date | null }
@@ -129,7 +132,7 @@ export function archiveNotice(input: {
     `Archive du grand livre de ${input.companyName} (SIREN ${input.siren})`,
     `Exercice ${input.fiscalYear}, période du ${formatIsoDateFr(input.periodStart)} au ${formatIsoDateFr(input.periodEnd)}`,
     '',
-    `Cette archive fige les écritures validées datées dans la période close, en application du ${CGI_286_I_3_BIS.label} et du ${BOI_ANTI_FRAUD.label}. Elle a été produite par Kledg, logiciel de comptabilité libre.`,
+    `Cette archive fige les écritures validées datées dans la période close, en application des textes suivants : ${archiveLegalBasis(input.periodEnd).map((source) => source.label).join(' ; ')}. Elle a été produite par Kledg, logiciel de comptabilité libre.`,
     '',
     'Contenu',
     `- ${input.fecName} : les ${input.entryCount} écritures de la période au format du fichier des écritures comptables (LPF, art. A47 A-1), texte, une ligne par ligne d'écriture, champs séparés par une tabulation ou une barre verticale selon la version de l'article, montants avec une virgule décimale. Le fichier ne contient que les écritures de la période : les à-nouveaux n'y figurent que pour la première période de l'exercice.`,
@@ -202,14 +205,16 @@ function dayOfYear(fy: FiscalYearRow) {
 }
 
 /** Archives of the company, newest first, and the closed periods left to archive. */
-export async function listLedgerArchives(companyId: string): Promise<LedgerArchivesView> {
-  const [rows, years] = await Promise.all([
+export async function listLedgerArchives(companyId: string, now: Date = new Date()): Promise<LedgerArchivesView> {
+  const today = lawToday(now)
+  const [rows, years, regime] = await Promise.all([
     prisma.ledgerArchive.findMany({ where: { companyId }, select: SUMMARY_SELECT, orderBy: [{ periodEnd: 'desc' }, { createdAt: 'desc' }] }),
     prisma.fiscalYear.findMany({
       where: { companyId },
       select: { id: true, year: true, startDate: true, endDate: true, isClosed: true, periodLockedThrough: true },
       orderBy: { startDate: 'asc' },
     }),
+    vatRegimeOn(companyId, today),
   ])
   const archives = rows.map(summaryOf)
   const archivable: ArchivablePeriod[] = []
@@ -218,7 +223,7 @@ export async function listLedgerArchives(companyId: string): Promise<LedgerArchi
     const next = nextArchivablePeriod(dayOfYear(fy), last)
     if (next) archivable.push({ fiscalYearId: fy.id, fiscalYear: fy.year, ...next })
   }
-  return { archives, archivable }
+  return { archives, archivable, cashRegister: cashRegisterStatus({ asOf: today, franchise: regime.franchise }) }
 }
 
 /**
@@ -289,7 +294,7 @@ export async function archiveLedgerPeriod(companyId: string, fiscalYearId: strin
         JSON.stringify(
           {
             format: 'kledg-ledger-archive/1',
-            legalBasis: [CGI_286_I_3_BIS.label, BOI_ANTI_FRAUD.label],
+            legalBasis: archiveLegalBasis(period.periodEnd).map((source) => source.label),
             company: { name: company.name, siren },
             fiscalYear: { year: fy.year, start: calendarDayOf(fy.startDate), end: closingDay },
             period: { start: period.periodStart, end: period.periodEnd, closedBy: period.reason },
