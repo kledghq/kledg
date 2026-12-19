@@ -16,7 +16,7 @@ import { DateDisplay, Field, StatusBadge } from '@/components/shared'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import type { TgapLineFact, TgapYearFacts, WasteLineFact } from '@/lib/other-taxes/tgap'
 import type { TgapView } from '@/lib/other-taxes/tgap.service'
-import { TGAP_COMPONENT_LABELS, TGAP_COMPONENTS, TGAP_OPERATION_LABELS, TGAP_OPERATIONS_OF } from '@/lib/other-taxes/tgap-kinds'
+import { TGAP_COMPONENT_LABELS, TGAP_COMPONENTS, TGAP_OPERATION_LABELS, tgapOperationsOf } from '@/lib/other-taxes/tgap-kinds'
 import { formatEuros } from '@/lib/utils/law-format'
 
 const LOAD_ERROR = 'La TGAP ne s’est pas chargée. Réessayez dans un instant.'
@@ -34,12 +34,15 @@ interface Draft {
   components: TgapYearFacts['components']
   lines: Array<Omit<TgapLineFact, 'quantity'> & { quantity: string }>
   waste: Array<Omit<WasteLineFact, 'tonnes' | 'performancePercent'> & { tonnes: string; performancePercent: string }>
+  /** The indexation rate of the instalment, in percent, as typed. */
+  indexation: string
 }
 
 const draftOf = (facts: TgapYearFacts): Draft => ({
   components: facts.components,
   lines: facts.lines.map((l) => ({ ...l, quantity: String(l.quantity) })),
   waste: facts.waste.map((w) => ({ ...w, tonnes: String(w.tonnes), performancePercent: w.performancePercent === undefined ? '' : String(w.performancePercent) })),
+  indexation: facts.instalmentIndexationPercent === null || facts.instalmentIndexationPercent === undefined ? '' : String(facts.instalmentIndexationPercent).replace('.', ','),
 })
 
 function factsOf(year: number, d: Draft): TgapYearFacts {
@@ -48,6 +51,7 @@ function factsOf(year: number, d: Draft): TgapYearFacts {
     components: d.components,
     lines: d.lines.map((l) => ({ ...l, quantity: num(l.quantity) || 0, on: l.on || undefined })),
     waste: d.waste.map((w) => ({ ...w, tonnes: num(w.tonnes) || 0, on: w.on || undefined, performancePercent: w.performancePercent === '' ? undefined : num(w.performancePercent) })),
+    instalmentIndexationPercent: d.indexation.trim() === '' ? null : num(d.indexation),
   }
 }
 
@@ -55,7 +59,7 @@ function Editor({ year, draft, setDraft, saving, onSave, onCancel }: { year: num
   const has = (c: Component) => draft.components.some((o) => o.component === c)
   const toggle = (c: Component, on: boolean) => setDraft({ ...draft, components: on ? [...draft.components, { component: c }] : draft.components.filter((o) => o.component !== c) })
   const flag = (c: Component, patch: Partial<TgapYearFacts['components'][number]>) => setDraft({ ...draft, components: draft.components.map((o) => (o.component === c ? { ...o, ...patch } : o)) })
-  const operations = [...new Set(draft.components.flatMap((c) => TGAP_OPERATIONS_OF[c.component]))]
+  const operations = [...new Set(draft.components.flatMap((c) => tgapOperationsOf(c.component, year)))]
   const setLine = (i: number, patch: Partial<Draft['lines'][number]>) => setDraft({ ...draft, lines: draft.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
   const setWaste = (i: number, patch: Partial<Draft['waste'][number]>) => setDraft({ ...draft, waste: draft.waste.map((w, j) => (j === i ? { ...w, ...patch } : w)) })
   return (
@@ -187,6 +191,15 @@ function Editor({ year, draft, setDraft, saving, onSave, onCancel }: { year: num
           </Button>
         </div>
       ) : null}
+
+      <Field
+        label="Taux d’indexation de l’acompte (%)"
+        htmlFor="tgap-indexation"
+        optional
+        hint={`L’acompte de ${year} reprend les montants de ${year - 1} augmentés de ce taux (CGI, art. 299 quater, 1 bis\u00a0: l’inflation de l’année), que la loi ne donne pas.`}
+      >
+        <Input id="tgap-indexation" value={draft.indexation} onChange={(e) => setDraft({ ...draft, indexation: e.target.value.replace(/[^\d.,-]/g, '') })} inputMode="decimal" className="max-w-32" />
+      </Field>
 
       <div className="flex gap-2">
         <Button size="sm" disabled={saving} onClick={onSave}>
@@ -379,6 +392,30 @@ export function TgapSection({ companyId, year, canWrite }: { companyId: string; 
                 ) : null}
                 {view.calendar.dueNote ? ` ${view.calendar.dueNote}` : ''}
               </p>
+            ) : null}
+            {view.instalment ? (
+              <p data-testid="tgap-instalment">
+                Acompte {year}&nbsp;: {formatEuros(view.instalment.amountCents)}
+                {view.instalment.indexed ? '' : ' (avant indexation)'}, au plus tard le <DateDisplay value={view.instalment.dueOn} />
+                {view.instalment.estimated ? ' (date indicative)' : ''}.{view.instalment.note ? ` ${view.instalment.note}` : ''}
+              </p>
+            ) : null}
+            {view.wasteCalendar.length > 0 ? (
+              <ul className="space-y-1" aria-label="Déclarations des taxes sur les déchets">
+                {view.wasteCalendar.map((d) => (
+                  <li key={`${d.kind}-${d.periodEnd}`}>
+                    Taxe sur {d.kind === 'storage' ? 'le stockage' : 'le traitement thermique'} des déchets, période close le <DateDisplay value={d.periodEnd} />
+                    &nbsp;: avec la déclaration des taxes sur les biens et services
+                    {d.dueOn ? (
+                      <>
+                        , au plus tard le <DateDisplay value={d.dueOn} />
+                        {d.estimated ? ' (date indicative)' : ''}
+                      </>
+                    ) : null}
+                    .
+                  </li>
+                ))}
+              </ul>
             ) : null}
             {view.notices.map((n) => (
               <p key={n} className="text-muted-foreground">

@@ -45,7 +45,7 @@ describe('TgapSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’activité' }))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(put?.[0]).toBe('/api/companies/acme/other-taxes/tgap')
-    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ year: 2025, components: [{ component: 'extraction-materials' }], lines: [{ id: expect.any(String), operation: 'extraction-materials', quantity: 5000 }], waste: [] })
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ year: 2025, components: [{ component: 'extraction-materials' }], lines: [{ id: expect.any(String), operation: 'extraction-materials', quantity: 5000 }], waste: [], instalmentIndexationPercent: null })
   })
 
   it('says the indexed rate is not given by the law and saves the rate typed', async () => {
@@ -70,5 +70,17 @@ describe('TgapSection', () => {
     expect(await screen.findByTestId('tgap-total')).toHaveTextContent(/Total 2025\s:\s42\s065\s000\s€/)
     expect(screen.queryByRole('button', { name: 'Appliquer' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Modifier l’activité' })).not.toBeInTheDocument()
+  })
+
+  it('the instalment of the year on the amounts of the year before, and the days of the taxes on waste', async () => {
+    const returnDue = (_ret: unknown, y: number) => ({ legalDate: `${y + 1}-04-21`, estimated: false })
+    const previous = tgapYear({ year: 2025, facts: FACTS, vatRegime: 'normal', returnDue })
+    const facts: TgapYearFacts = { year: 2026, components: [{ component: 'waste-reception' }], lines: [], waste: [{ id: 'w', kind: 'storage', tonnes: 100, on: '2026-05-10' }], instalmentIndexationPercent: 1.5 }
+    const v = { ...tgapYear({ year: 2026, facts, vatRegime: 'normal', returnDue, previous, instalmentDue: (y) => ({ legalDate: `${y}-10-21`, estimated: false }), wasteRegime: { regime: 'monthly', filingDay: 21 } }), today: '2026-11-20', recordedYears: [2026, 2025] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(v), { status: 200 })))
+    render(<TgapSection companyId="acme" year={2026} canWrite={false} />)
+    // 65 000 € of storage in 2025 raised by 1,5 %
+    expect(await screen.findByTestId('tgap-instalment')).toHaveTextContent(/Acompte 2026\s:\s65\s975\s€, au plus tard le 21\/10\/2026/)
+    expect(screen.getByRole('list', { name: 'Déclarations des taxes sur les déchets' })).toHaveTextContent(/période close le 31\/05\/2026\s: avec la déclaration des taxes sur les biens et services, au plus tard le 21\/06\/2026/)
   })
 })
