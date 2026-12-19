@@ -160,7 +160,7 @@ export function RealEstateCard({ view }: { view: RealEstateYear }) {
               <span className="font-medium">
                 Taxe d’aménagement, {l.label} ({l.premisesLabel})
               </span>
-              &nbsp;: {l.areaM2} m² à {formatEuros(l.valuePerM2Cents)} par m²{l.reducedValuePerM2Cents !== l.valuePerM2Cents ? ` (${formatEuros(l.reducedValuePerM2Cents)} pour les surfaces à valeur réduite)` : ''}, base de {formatEuros(l.baseCents)} à multiplier par les taux votés
+              &nbsp;: {l.areaM2} m² à {formatEuros(l.valuePerM2Cents)} par m²{l.reducedValuePerM2Cents !== l.valuePerM2Cents ? ` (${formatEuros(l.reducedValuePerM2Cents)} pour les surfaces à valeur réduite)` : ''}, base de {formatEuros(l.baseCents)}, soit une taxe de {formatEuros(l.taxCents)} aux taux saisis (part communale {formatEuros(l.communalTaxCents)}, départementale {formatEuros(l.departmentalTaxCents)}{l.regionTaxCents > 0 ? `, régionale ${formatEuros(l.regionTaxCents)}` : ''})
               {l.archaeologyTaxCents > 0 ? ` ; taxe d’archéologie préventive ${formatEuros(l.archaeologyTaxCents)}` : ''}. Exigible le <DateDisplay value={l.exigibleOn} />, éléments à déclarer au plus tard le <DateDisplay value={l.declarationDeadline} />
               {l.declaredOn ? (
                 <>

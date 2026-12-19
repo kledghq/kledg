@@ -42,7 +42,7 @@ describe('RealEstateCard', () => {
           ...empty,
           tascom: [{ premisesId: 's', label: 'Magasin', salesAreaM2: 1000, turnoverCents: 300_000_000, turnoverFromBooks: true, ratePerM2: 5.74, taxCents: 574_000, additionalCents: 0, instalmentCents: 0, deadline: '2027-06-14' }],
           wastelandTax: [{ premisesId: 'o', label: 'Boutique fermée', yearsWithoutActivity: 2, taxYearRank: 1, ratePercent: 10, taxCents: 100_000, payment: null }],
-          developmentTax: [{ premisesId: 'o', premisesLabel: 'Entrepôt', index: 0, label: 'Extension', areaM2: 200, valuePerM2Cents: 93_000, reducedValuePerM2Cents: 46_500, baseCents: 9_300_000, ratesWithinBounds: true, archaeologyTaxCents: 37_200, exigibleOn: '2026-11-15', declarationDeadline: '2027-02-13', instalmentDeclarationDeadline: null, declaredOn: null }],
+          developmentTax: [{ premisesId: 'o', premisesLabel: 'Entrepôt', index: 0, label: 'Extension', areaM2: 200, valuePerM2Cents: 93_000, reducedValuePerM2Cents: 46_500, baseCents: 9_300_000, ratesWithinBounds: true, communalTaxCents: 465_000, departmentalTaxCents: 232_500, regionTaxCents: 0, taxCents: 697_500, archaeologyTaxCents: 37_200, exigibleOn: '2026-11-15', declarationDeadline: '2027-02-13', instalmentDeclarationDeadline: null, declaredOn: null }],
         } as unknown as RealEstateYear}
       />,
     )
@@ -50,6 +50,7 @@ describe('RealEstateCard', () => {
     expect(screen.getByText(/ventes de marchandises comptabilisées l’année précédente, à confirmer/)).toBeInTheDocument()
     expect(screen.getByText(/Taxe sur les friches commerciales, Boutique fermée/)).toBeInTheDocument()
     expect(screen.getByText(/Taxe d’aménagement, Extension \(Entrepôt\)/)).toBeInTheDocument()
+    expect(screen.getByText(/soit une taxe de 6.975.€ aux taux saisis \(part communale 4.650.€, départementale 2.325.€\)/)).toBeInTheDocument()
     expect(screen.getByText(/taxe d’archéologie préventive/)).toBeInTheDocument()
   })
 })

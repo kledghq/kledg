@@ -218,7 +218,8 @@ export interface WastelandTaxLine {
  * The taxe d'aménagement of works under a permit (@kledg/law
  * `developmentTax`): the parts the law gives (value per m², base, rates
  * within their bounds, taxe d'archéologie préventive, exigibility and the
- * declaration deadline). The tax itself (base × rates voted) is on the avis.
+ * declaration deadline), and the tax of each part, the base by the rate the
+ * company typed (developmentTaxParts, the law does not give the product).
  */
 export interface DevelopmentTaxLine {
   premisesId: string
@@ -230,11 +231,29 @@ export interface DevelopmentTaxLine {
   reducedValuePerM2Cents: number
   baseCents: number
   ratesWithinBounds: boolean
+  /** The base by the rate voted of each part (commune or EPCI, department, Île-de-France region), and their sum. */
+  communalTaxCents: number
+  departmentalTaxCents: number
+  regionTaxCents: number
+  taxCents: number
   archaeologyTaxCents: number
   exigibleOn: string
   declarationDeadline: string
   instalmentDeclarationDeadline: string | null
   declaredOn: string | null
+}
+
+/**
+ * The taxe d'aménagement of each part: the base by the rate voted (CGI art.
+ * 1635 quater H and L to N), rounded to the cent.
+ */
+// LAW-MISSING: the amount of the taxe d'aménagement (base × rate of each part), CGI art. 1635 quater H and 1635 quater L to N
+export function developmentTaxParts(baseCents: number, rates: { communalRatePercent: number; departmentalRatePercent: number; regionRatePercent?: number | null }) {
+  const part = (rate: number) => Math.round((baseCents * rate) / 100)
+  const communalTaxCents = part(rates.communalRatePercent)
+  const departmentalTaxCents = part(rates.departmentalRatePercent)
+  const regionTaxCents = part(rates.regionRatePercent ?? 0)
+  return { communalTaxCents, departmentalTaxCents, regionTaxCents, taxCents: communalTaxCents + departmentalTaxCents + regionTaxCents }
 }
 
 export interface RealEstateTax {
@@ -611,6 +630,7 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
       // Shown the year of completion and the year of the declaration deadline only
       if (!change.completedOn.startsWith(`${year}-`) && !law.declarationDeadline.startsWith(`${year}-`)) return
       cite(law.sources)
+      const parts = developmentTaxParts(law.baseCents, permit)
       out.developmentTax.push({
         premisesId: p.id,
         premisesLabel: p.label,
@@ -621,6 +641,7 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
         reducedValuePerM2Cents: law.reducedValuePerM2Cents,
         baseCents: law.baseCents,
         ratesWithinBounds: law.ratesWithinBounds,
+        ...parts,
         archaeologyTaxCents: law.archaeologyTaxCents,
         exigibleOn: law.exigibleOn,
         declarationDeadline: law.declarationDeadline,
@@ -634,7 +655,7 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
           ruleId: 'taxe-amenagement',
           legalDate: law.declarationDeadline,
           label: `Taxe d’aménagement : ${change.label} (${p.label}), achevés le ${formatIsoDateFr(change.completedOn)}`,
-          note: `Déclarez les éléments dans Gérer mes biens immobiliers. Base de ${euros(law.baseCents)} (${permit.areaM2} m² à ${euros(law.reducedValuePerM2Cents)} le m²), à multiplier par les taux votés ; taxe d’archéologie préventive de ${euros(law.archaeologyTaxCents)}. Enregistrez la date de déclaration sur la page Locaux.`,
+          note: `Déclarez les éléments dans Gérer mes biens immobiliers. Base de ${euros(law.baseCents)} (${permit.areaM2} m² à ${euros(law.reducedValuePerM2Cents)} le m²), taxe de ${euros(parts.taxCents)} aux taux saisis ; taxe d’archéologie préventive de ${euros(law.archaeologyTaxCents)}. Enregistrez la date de déclaration sur la page Locaux.`,
         })
       }
     })
