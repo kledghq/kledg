@@ -205,6 +205,7 @@ function exceptionalCheck(input: NonNullable<CheckInput['exceptional']>): Corpor
   items.push(`Assiette\u00a0: ${euros(result.baseCents)}, moyenne de l’impôt sur les sociétés de l’exercice et de l’exercice précédent. Taux\u00a0: ${percentFr(result.ratePercent)}.`)
   if (schedule) {
     items.push(`Versement anticipé dû\u00a0: ${euros(schedule.advancePaymentCents)}, 98\u00a0% ${schedule.estimateFrom === 'typed' ? `de l’estimation saisie (${euros(schedule.estimatedCents)})` : 'de la contribution calculée par Kledg, faute d’estimation saisie'}, avec le dernier acompte d’impôt sur les sociétés de l’exercice.`)
+    if (schedule.releve2571) items.push(`Relevé d’acompte 2571-SD du dernier acompte de l’exercice${schedule.releve2571.millesime !== schedule.releve2571.requestedMillesime ? ` (millésime ${schedule.releve2571.millesime}, le plus proche connu de Kledg)` : ''}\u00a0: ligne B07 ${euros(schedule.releve2571.b07Cents)}, ligne B08 ${euros(schedule.releve2571.b08Cents)} (case 35 de la page 1).`)
     if (schedule.paidFrom === 'due') {
       items.push(`Versement anticipé non saisi\u00a0: le relevé de solde ne le déduit pas. Saisissez-le dans les lignes ajoutées à la main (versement anticipé de la contribution exceptionnelle). S’il est versé tel quel, le solde sera de ${euros(schedule.balanceCents)} au plus tard le ${formatLawDay(schedule.balanceDue)} (cadre V du 2572-SD).`)
     } else {

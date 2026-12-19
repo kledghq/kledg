@@ -66,8 +66,10 @@
  *   concerned, the balance with the IS balance. Kledg takes the contribution
  *   its worksheet computes as the estimate and records no payment of it.
  * Not covered: the estimate of the IS of the exercice in progress (it is
- * the company's), patent income (A03), the exceptional contributions on the
- * relevés 2571-SD (B07 to B11) and the SIIC lines (C).
+ * the company's), patent income (A03), the contribution of shipping
+ * companies (B09 to B11) and the SIIC lines (C). Lines B07 and B08 of the
+ * contribution exceptionnelle are given for the last acompte of the
+ * exercice concerned (`exceptionalReleveLines`).
  * __tests__/law-rules.test.ts and __tests__/compute.test.ts check these
  * rules against @kledg/law (corporateTaxInstalment, isInstalment2571,
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
@@ -734,6 +736,12 @@ export interface ExceptionalContributionSchedule {
   /** Shortfall of the advance payment against 98 % of the contribution, and whether interest and surcharge apply to it (above 20 % and 1,2 M€, not from forecast accounts). */
   shortfallCents: number
   lateInterestAndSurcharge: boolean
+  /**
+   * The lines of the relevé 2571-SD of the last acompte of the exercice the advance payment is paid with
+   * (`isInstalment2571`): B07 the contribution estimated, B08 its 98 % (box 35 of page 1). B09 to B11 are the
+   * contribution of shipping companies, not this one. Null when @kledg/law holds no relevé.
+   */
+  releve2571: { millesime: number; requestedMillesime: number; b07Cents: number; b08Cents: number; box35Cents: number } | null
 }
 
 /**
@@ -764,5 +772,13 @@ export function exceptionalContributionSchedule(asOf: string, dueCents: number, 
     refundBy: paid.refundBy,
     shortfallCents: paid.shortfallCents,
     lateInterestAndSurcharge: paid.lateInterestAndSurcharge,
+    releve2571: exceptionalReleveLines(asOf, estimatedCents),
   }
+}
+
+/** Lines B07 and B08 of the relevé 2571-SD of `asOf` for a contribution estimated at `estimatedCents` (`isInstalment2571`, rounded to the euro). */
+export function exceptionalReleveLines(asOf: string, estimatedCents: number): ExceptionalContributionSchedule['releve2571'] {
+  const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571({ millesime, exceptionalContributionCents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf) }))
+  if (!form) return null
+  return { millesime: form.millesime, requestedMillesime: form.requestedMillesime, b07Cents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf), b08Cents: form.lineB08 * 100, box35Cents: form.boxes['35'] * 100 }
 }

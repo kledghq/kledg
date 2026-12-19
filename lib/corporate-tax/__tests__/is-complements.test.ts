@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { exceptionalContributionSchedule } from '../acomptes'
+import { exceptionalContributionSchedule, exceptionalReleveLines } from '../acomptes'
 import { manualAdjustments, type ManualLine } from '../adjustments'
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, exceptionalEarlierClosings, type ComputeInput } from '../compute'
@@ -75,6 +75,10 @@ describe('contribution exceptionnelle of large companies', () => {
 
   it('schedules the advance payment of 98 % with the last acompte and the balance with the IS balance', () => {
     expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))).toMatchObject({ estimatedCents: k(41_200_000), estimateFrom: 'worksheet', advancePaymentCents: k(40_376_000), balanceDue: '2026-05-15', paidFrom: 'due', balanceCents: k(824_000), refundCents: 0, shortfallCents: 0 })
+    // Lines B07 and B08 of the relevé 2571-SD of the last acompte (isInstalment2571): 98 % of the contribution estimated, box 35 of page 1
+    expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))?.releve2571).toMatchObject({ b07Cents: k(41_200_000), b08Cents: k(40_376_000), box35Cents: k(40_376_000) })
+    // Above 2^31 cents, rounded to the euro: 41 200 000,50 € gives B07 41 200 001 € and B08 40 376 001 €
+    expect(exceptionalReleveLines('2026-12-31', 4_120_000_050)).toMatchObject({ millesime: 2026, requestedMillesime: 2026, b07Cents: 4_120_000_100, b08Cents: 4_037_600_100 })
   })
 
   it('rests the advance payment on the estimate typed, and gives the refund or the shortfall on the advance typed (exceptionalContributionPayment)', () => {
@@ -95,6 +99,7 @@ describe('contribution exceptionnelle of large companies', () => {
     const liable = corporateTaxChecks({ ...base, exceptional: { result, schedule: exceptionalContributionSchedule('2025-12-31', result.contributionCents) } }).find((c) => c.id === 'exceptional-contribution')
     expect(liable?.severity).toBe('warning')
     expect(liable?.items?.join(' ')).toContain('41,2 %')
+    expect(liable?.items?.join(' ')).toMatch(/Relevé d’acompte 2571-SD du dernier acompte de l’exercice.*ligne B07 .*ligne B08 .*\(case 35 de la page 1\)/)
     const unknown = corporateTaxChecks({ ...base, exceptional: { result: { ...result, liable: false, previousKnown: false, contributionCents: 0 }, schedule: null } }).find((c) => c.id === 'exceptional-contribution')
     expect(unknown?.severity).toBe('info')
     expect(corporateTaxChecks({ ...base, exceptional: { result: { ...result, liable: false, contributionCents: 0 }, schedule: null } }).some((c) => c.id === 'exceptional-contribution')).toBe(false)
