@@ -10,7 +10,7 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
-import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
+import { addIsoDays, calendarDayOf, lastDayOfMonth } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { parseCents } from '@/lib/utils/money'
 import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
@@ -32,6 +32,10 @@ import { loadLoanReturnYears } from '@/lib/loans/load-loans.service'
 import { loadDecloyerYears, loadRealEstateDeadlines } from '@/lib/premises/load-premises.service'
 import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 import type { RegistrationDeadline } from '@/lib/registration-duties/rules'
+import { equityDeadlines, type EquityDeadline } from '@/lib/payroll/equity-gains'
+import { loadEquityGainFacts } from '@/lib/payroll/equity-gains.service'
+import { loadInternationalDeadlines } from '@/lib/corporate-tax/international-deadlines.service'
+import type { InternationalDeadline } from '@/lib/corporate-tax/international'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
@@ -115,6 +119,8 @@ export interface CompanyContext {
   realEstate: RealEstateDeadline[]
   /** Registrations of the transfers of shares, acts and purchases of a business (lib/registration-duties). */
   registrations: RegistrationDeadline[]
+  /** Statements and withholdings of equity gains (lib/payroll/equity-gains.ts), 2257-SD and 2083-SD (lib/corporate-tax/international.ts). */
+  lawDated: Array<EquityDeadline | InternationalDeadline>
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
   /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
@@ -201,14 +207,19 @@ async function loadDividendFacts(companyId: string): Promise<DeadlineDividends> 
   }
 }
 
+/** "2026-03-31": the last day of the month of a day. */
+const monthEndOf = (day: string) => `${day.slice(0, 7)}-${String(lastDayOfMonth(Number(day.slice(0, 4)), Number(day.slice(5, 7)))).padStart(2, '0')}`
+
 /** Purchase invoices with a withholding at source read for the 2494-SD, latest first. */
 const MAX_WITHHOLDING_INVOICES = 2_000
 
 /**
  * The withholdings at source booked on purchases from suppliers with no
  * establishment in France (post-invoice.service.ts: credited to 4425 in the
- * invoice's entry), each with its supplier and the day of the invoice, for
- * the 2494-SD of each quarter (CGI art. 1671 A).
+ * invoice's entry), each with its supplier and the day of the invoice, and
+ * those of CGI art. 182 A on the payslips of employees domiciled abroad,
+ * each with its employee and the day the pay is paid, for the 2494-SD of
+ * each quarter (CGI art. 1671 A).
  */
 async function loadNonResidentWithholdings(companyId: string): Promise<DeadlineNonResidentWithholding[]> {
   const root = NON_RESIDENT_WITHHOLDING_ACCOUNT.root
@@ -218,10 +229,23 @@ async function loadNonResidentWithholdings(companyId: string): Promise<DeadlineN
     take: MAX_WITHHOLDING_INVOICES,
     select: { tiersId: true, issueDate: true, entry: { select: { lines: { where: { account: { code: { startsWith: root } } }, select: { debit: true, credit: true } } } } },
   })
-  return rows.flatMap((row) => {
+  const invoices = rows.flatMap((row) => {
     const cents = (row.entry?.lines ?? []).reduce((sum, l) => sum + (parseCents(l.credit.toString()) ?? 0) - (parseCents(l.debit.toString()) ?? 0), 0)
     return cents > 0 ? [{ day: calendarDayOf(row.issueDate) as string, beneficiaryId: row.tiersId, cents }] : []
   })
+  // The withholding of CGI art. 182 A on the pay of employees domiciled abroad (lib/payroll/compute-payslip.ts), on the day the pay is paid
+  const payslips = await prisma.payslip.findMany({
+    where: { companyId, withholding: { gt: 0 }, detail: { path: ['withholdingKind'], equals: 'non-resident' } },
+    orderBy: { payrollPeriod: { month: 'desc' } },
+    take: MAX_WITHHOLDING_INVOICES,
+    select: { employeeId: true, withholding: true, payrollPeriod: { select: { month: true, paymentDate: true } } },
+  })
+  const pay = payslips.map((p) => ({
+    day: calendarDayOf(p.payrollPeriod.paymentDate) ?? monthEndOf(calendarDayOf(p.payrollPeriod.month) as string),
+    beneficiaryId: `employee:${p.employeeId}`,
+    cents: parseCents(p.withholding.toString()) ?? 0,
+  }))
+  return [...invoices, ...pay]
 }
 
 /**
@@ -372,6 +396,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const nonResidentWithholdings = await loadNonResidentWithholdings(companyId)
   const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
   const registrations = await loadRegistrationDeadlines(companyId)
+  const lawDated = [...equityDeadlines(await loadEquityGainFacts(companyId)), ...(await loadInternationalDeadlines(companyId))]
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -534,6 +559,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     decloyerYears,
     realEstate,
     registrations,
+    lawDated,
     vehicleTaxYears,
     vigilance,
     dsnMonths,
