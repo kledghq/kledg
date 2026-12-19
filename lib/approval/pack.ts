@@ -53,6 +53,9 @@ import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sour
 import { eur } from './documents/model'
 import { paymentDelaysTables, type DelayInvoice, type PaymentDelays } from '@/lib/late-payments/payment-delays'
 import { stakeMention, stakeOutcome, type StakeOutcome } from './stakes'
+import { auditorObligation, controlledLinks, type AuditorView, type ControlLink } from './auditor'
+import { provisionalDocumentsOf, type ProvisionalDocumentsView } from './provisional-documents'
+import { disclosureHolders, disclosureStakes, participationsDisclosureOf, type ParticipationsDisclosureView } from './participations-disclosure'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
 export interface ApprovalHolder {
@@ -106,6 +109,22 @@ export interface ApprovalContext {
   equityCents: number
   /** Invoices Kledg holds for the payment delays of the management report (lib/late-payments/load-payment-delays.service.ts); absent: not read. */
   delayInvoices?: { invoices: DelayInvoice[]; truncated: boolean } | null
+  /**
+   * What the payroll and the share register say for the commissaire aux comptes (auditor.ts) and the documents de
+   * gestion prévisionnelle (provisional-documents.ts): the average headcount of the exercice and of the one before
+   * (lib/annexe/headcount.ts, null when Kledg cannot tell), the employees at each closing, the companies the company
+   * holds a share of and its holders that are companies; the closing of the next exercice when Kledg holds it.
+   * Absent: not read (the headcount entered on the form is used).
+   */
+  companyFacts?: {
+    averageHeadcount: number | null
+    previousAverageHeadcount: number | null
+    employeesAtClosing: number | null
+    previousEmployeesAtClosing: number | null
+    holdings: ControlLink[]
+    corporateHolders: ControlLink[]
+    nextFiscalYearEnd: string | null
+  }
 }
 
 /** 'annexe' is added by get-approval.service.ts from lib/annexe (it reads the books, the pack is pure). */
@@ -207,7 +226,16 @@ export interface ApprovalPack {
      * holds, when the report gives them (accounts certified); `auditorAttestation`: the auditor attests their sincerity.
      */
     paymentDelays: (PaymentDelays & { auditorAttestation: boolean; sources: LegalSource[] }) | null
+    /**
+     * C. com. L233-6, L233-13, L233-15 (participationsDisclosure of @kledg/law): the stakes to mention, the holders of
+     * the capital the report names, whether the annexe carries the table of subsidiaries and participations.
+     */
+    disclosure: ParticipationsDisclosureView | null
   }
+  /** Commissaire aux comptes of a SAS or SASU (auditorRequired of @kledg/law); null for the other forms. */
+  auditor: AuditorView | null
+  /** Documents de gestion prévisionnelle of the next exercice (provisionalDocuments of @kledg/law); null when no rule is held. */
+  provisionalDocuments: ProvisionalDocumentsView | null
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
   deadlines: {
@@ -1049,9 +1077,55 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     warnings.push(`Les chiffres de Kledg suggèrent la catégorie ${SIZE_LABELS[proposal.category].toLowerCase()} : vérifiez la catégorie retenue (deux exercices consécutifs).`)
   }
 
+  // Commissaire aux comptes (C. com. L227-9-1, L821-43, L821-44): figures of the books, headcount of the payroll (else the one entered)
+  const facts = context.companyFacts
+  const formHeadcount = details.size.employees
+  const auditor = auditorObligation({
+    legalType: context.company.legalType,
+    fiscalYear: context.fiscalYear,
+    figures: { balanceSheetTotalCents: context.figures.totalAssetsCents, turnoverCents: context.figures.revenueCents, averageHeadcount: facts?.averageHeadcount ?? formHeadcount },
+    previous: context.figures.previous ? { balanceSheetTotalCents: context.figures.previous.totalAssetsCents, turnoverCents: context.figures.previous.revenueCents, averageHeadcount: facts?.previousAverageHeadcount ?? null } : null,
+    holdings: [...(facts?.holdings ?? []), ...details.stakesTaken.filter((s) => s.company).map((s) => ({ name: s.company as string, ownershipBp: Math.round(s.closingPercent * 100) }))],
+    corporateHolders: facts?.corporateHolders ?? [],
+    groupFigures: details.auditorFacts.groupFigures,
+    groupHeadRequired: details.auditorFacts.groupHeadRequired,
+    associatesRequest: details.auditorFacts.associatesRequest,
+    hasAuditor: details.hasAuditor ?? null,
+    auditorName: details.auditorName ?? null,
+  })
+  if (auditor?.warning) warnings.push(auditor.warning)
+
+  // Documents de gestion prévisionnelle of the next exercice (C. com. L232-2, R232-2, R232-3)
+  const provisionalDocuments = regime && regime.form !== 'SCI'
+    ? provisionalDocumentsOf({
+        closing: context.fiscalYear.endDate,
+        nextFiscalYearEnd: facts?.nextFiscalYearEnd ?? null,
+        employees: facts ? facts.employeesAtClosing : null,
+        turnoverCents: context.figures.revenueCents,
+        previous: context.figures.previous ? { employees: facts?.previousEmployeesAtClosing ?? null, turnoverCents: context.figures.previous.revenueCents } : null,
+        controlsCompanies: controlledLinks(facts?.holdings ?? [], context.fiscalYear.endDate).length > 0,
+        today: context.today,
+      })
+    : null
+  if (provisionalDocuments?.required) {
+    const firstDue = provisionalDocuments.documents.map((d) => d.dueBy).sort()[0]
+    warnings.push(`La société établit les documents de gestion prévisionnelle de l’exercice suivant (C. com., art. L232-2)${firstDue ? `, les premiers au plus tard le ${longDate(firstDue)}` : ''} : Kledg ne les établit pas, ils figurent dans les échéances.`)
+  }
+
+  // Participations and holders (C. com. L233-6, L233-13, L233-15)
+  const disclosure = commercialReport
+    ? participationsDisclosureOf({
+        asOf: end,
+        stakes: disclosureStakes(details.stakesTaken, facts?.holdings ?? []),
+        holders: disclosureHolders(context.holders, context.totalShares),
+      })
+    : null
+
   return {
     regime,
     unsupported,
+    auditor,
+    provisionalDocuments,
     decisionMode: mode,
     decisionTitle: regime && mode ? decisionTitle(regime, mode, continuation) : null,
     holders,
@@ -1075,6 +1149,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       intangibleResources: intangibleItem,
       stakes,
       paymentDelays,
+      disclosure,
     },
     confidentiality: { choices, chosen },
     resolutions,

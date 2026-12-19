@@ -29,6 +29,7 @@ import { toCents } from '@/lib/utils/money'
 import { buildApprovalPack, type ApprovalContext, type ApprovalPack } from './pack'
 import { ApprovalDetailsSchema, emptyDetails, type ApprovalDetails } from './schemas'
 import { fiscalYearMonths } from './size'
+import { averageHeadcount, employeesOn, salariesBookedIn } from '@/lib/annexe/headcount'
 import { SOURCES, type LegalSource } from './sources'
 import { loadAnnexe } from '@/lib/annexe/get-annexe.service'
 import { loadAgreementsReview } from '@/lib/registers/review-agreements.service'
@@ -99,7 +100,7 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const revenueCents = credit((c) => isTurnoverAccount(c, day(fy.endDate)))
   balances.equityCents = equity.equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
-  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }
+  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0, salariesBooked: salariesBookedIn(rows) }
 }
 
 /**
@@ -114,6 +115,43 @@ async function reportHints(companyId: string, fy: YearRow) {
   const debits = (prefixes: string[]) => rows.filter((r) => prefixes.some((p) => r.code.startsWith(p))).reduce((s, r) => s + r.debitCents, 0)
   // LAW-MISSING: accounts of gifts (6238, 6713) and of stakes acquired (261, 266) for the hints, PCG account list, C. com. L232-1 II 5° bis and L233-6
   return { donationsCents: debits(['6238', '6713']), participationsAcquiredCents: debits(['261', '266']) }
+}
+
+/** Contracts read at most for the headcounts (a small company holds a few). */
+const MAX_CONTRACTS = 500
+
+/**
+ * The payroll and the share register for the commissaire aux comptes and the
+ * documents de gestion prévisionnelle (pack.ts companyFacts): the average
+ * headcount of the exercice and of the one before (lib/annexe/headcount.ts),
+ * the employees at each closing, the companies the company holds a share of
+ * (share registers of the companies the caller can read) and its holders
+ * that are companies. Every query is scoped by the company or by the rows
+ * that name it as holder.
+ */
+async function companyFactsOf(
+  companyId: string,
+  fy: { startDate: string; endDate: string; salariesBooked: boolean },
+  previous: { startDate: string; endDate: string; salariesBooked: boolean } | null,
+  holders: ReadonlyArray<{ name: string; kind: 'PHYSICAL' | 'LEGAL'; shares: number | null }>,
+  totalShares: number | null,
+  nextFiscalYearEnd: string | null,
+): Promise<NonNullable<ApprovalContext['companyFacts']>> {
+  const [contracts, held] = await Promise.all([
+    prisma.employmentContract.findMany({ where: { companyId }, select: { kind: true, startDate: true, endDate: true, workingTimeShare: true }, take: MAX_CONTRACTS }),
+    prisma.shareholder.findMany({ where: { companyShareholderId: companyId }, select: { sharePercentage: true, company: { select: { name: true } } }, take: 200 }),
+  ])
+  const spans = contracts.map((c) => ({ kind: c.kind, startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null, workingTimeShare: Number(c.workingTimeShare.toString()) }))
+  const total = totalShares && totalShares > 0 ? totalShares : holders.reduce((s, h) => s + (h.shares ?? 0), 0)
+  return {
+    averageHeadcount: averageHeadcount(fy, spans, fy.salariesBooked),
+    previousAverageHeadcount: previous ? averageHeadcount(previous, spans, previous.salariesBooked) : null,
+    employeesAtClosing: employeesOn(fy.endDate, fy, spans, fy.salariesBooked),
+    previousEmployeesAtClosing: previous ? employeesOn(previous.endDate, previous, spans, previous.salariesBooked) : null,
+    holdings: held.map((h) => ({ name: h.company.name, ownershipBp: Math.round(Number(h.sharePercentage.toString()) * 100) })),
+    corporateHolders: total > 0 ? holders.filter((h) => h.kind === 'LEGAL' && (h.shares ?? 0) > 0).map((h) => ({ name: h.name, ownershipBp: Math.round(((h.shares ?? 0) * 10_000) / total) })) : [],
+    nextFiscalYearEnd,
+  }
 }
 
 /** What the books and the company record say about the approval of `fiscalYearId`. */
@@ -153,6 +191,15 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
   ])
   const [current, hints, delayInvoices] = await Promise.all([yearFigures(companyId, fiscalYear), reportHints(companyId, fiscalYear), loadDelayInvoices(companyId, day(fiscalYear.endDate))])
   const before = previous ? await yearFigures(companyId, previous) : null
+  const holders = capital.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, shares: r.shares }))
+  const companyFacts = await companyFactsOf(
+    companyId,
+    { startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate), salariesBooked: current.salariesBooked },
+    previous && before ? { startDate: day(previous.startDate), endDate: day(previous.endDate), salariesBooked: before.salariesBooked } : null,
+    holders,
+    company.totalShares,
+    following[0] ? day(following[0].endDate) : null,
+  )
   const address = company.headquartersAddress ?? company.address
   return {
     today: day(todayUtc(now)),
@@ -169,7 +216,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
     },
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate), isClosed: fiscalYear.isClosed },
     followingYears: following.map((y) => ({ startDate: day(y.startDate), endDate: day(y.endDate) })),
-    holders: capital.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, shares: r.shares })),
+    holders,
     totalShares: company.totalShares,
     balances: current.balances,
     figures: {
@@ -184,6 +231,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
     draftEntries: drafts,
     equityCents: current.equityCents,
     delayInvoices,
+    companyFacts,
     unallocatedPreviousCents: current.unallocatedPreviousCents,
   }
 }
@@ -292,6 +340,17 @@ async function prefillFromBooks(companyId: string, context: ApprovalContext, det
   return { details: next, prefilled }
 }
 
+/**
+ * The pack of an exercice alone (no annexe, no review of the agreements):
+ * what the company checks read of the commissaire aux comptes and the
+ * documents de gestion prévisionnelle.
+ */
+export async function loadApprovalPack(companyId: string, fiscalYearId: string, now?: Date): Promise<ApprovalPack> {
+  const context = await loadApprovalContext(companyId, fiscalYearId, now)
+  const row = await prisma.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: context.fiscalYear.id, companyId } }, select: { details: true } })
+  return buildApprovalPack(context, parseStoredDetails(row?.details))
+}
+
 export async function getApproval(companyId: string, fiscalYearId: string, now?: Date, options: ApprovalOptions = {}): Promise<ApprovalView> {
   const context = await loadApprovalContext(companyId, fiscalYearId, now)
   const [row, persons] = await Promise.all([
@@ -346,9 +405,10 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     figures: context.figures,
     draftEntries: context.draftEntries,
     equityCents: context.equityCents,
+    companyFacts: context.companyFacts,
   }
   const seen = new Set<string>()
-  const sources = [...pack.deadlines.sources, ...pack.managementReport.sources, ...pack.documents.flatMap((d) => d.sources)].filter((s) => {
+  const sources = [...pack.deadlines.sources, ...pack.managementReport.sources, ...pack.documents.flatMap((d) => d.sources), ...(pack.auditor?.sources ?? []), ...(pack.provisionalDocuments?.sources ?? []), ...(pack.managementReport.disclosure?.sources ?? [])].filter((s) => {
     if (seen.has(s.label)) return false
     seen.add(s.label)
     return true
