@@ -84,6 +84,7 @@ export async function loadEndOfContract(companyId: string, contractId: string): 
   if (!contract.employee.jobTitle) missing.push('l’emploi occupé (fiche du salarié), mention obligatoire du certificat de travail (C. trav., art. D1234-6)')
   if (!last) missing.push(`la paie de ${endDate.slice(5, 7)}/${endDate.slice(0, 4)} calculée dans Kledg, pour le reçu pour solde de tout compte`)
   if (!contract.endReason && contract.kind !== 'fixed_term') missing.push('le motif de fin du contrat (fiche du salarié)')
+  if (portabilityLaw && !portabilityLaw.applicable) missing.push(`la règle du maintien des garanties santé et prévoyance au ${endDate}, que Kledg ne connaît pas (CSS, art. L911-8) : ajoutez la mention vous-même`)
   const reason = contract.endReason ?? (contract.kind === 'fixed_term' ? '031' : null)
   return {
     contractId: contract.id,
@@ -108,6 +109,11 @@ export async function loadEndOfContract(companyId: string, contractId: string): 
 }
 
 const DRAFT_NOTE = 'Projet préparé par Kledg à partir de la paie : vérifiez-le, datez-le et signez-le avant de le remettre au salarié. Kledg n’envoie rien.'
+
+/** What the documents lack, told on them. */
+function missingNote(view: EndOfContractView): Block[] {
+  return view.missing.length > 0 ? [{ kind: 'note', text: `À compléter : ${view.missing.join(' ; ')}.` }] : []
+}
 
 function placeOf(employer: EmployerIdentity): string | null {
   return employer.establishment?.address?.city ?? employer.headOffice?.city ?? null
@@ -141,6 +147,7 @@ export function certificateDocument(view: EndOfContractView, employer: EmployerI
       ...portability,
       { kind: 'paragraph', text: `${view.employeeName} nous quitte libre de tout engagement.` },
       { kind: 'signatures', place: placeOf(employer), date: null, signers: [{ name: 'Pour l’employeur', role: employer.name }] },
+      ...missingNote(view),
       { kind: 'note', text: `Mentions du certificat de travail : dates d’entrée et de sortie, emplois occupés (C. trav., art. L1234-19 et D1234-6), maintien des garanties (CSS, art. L911-8). ${DRAFT_NOTE}` },
     ],
     footer: `${employer.name}, certificat de travail`,
@@ -189,6 +196,7 @@ export function franceTravailDocument(view: EndOfContractView, employer: Employe
           `Préavis : ${notice ? (NOTICE_TYPES[notice] ?? notice) : 'à renseigner dans la fiche du salarié'}`,
         ],
       },
+      ...missingNote(view),
       { kind: 'heading', text: 'Salaires des douze derniers mois' },
       view.months.length > 0
         ? { kind: 'table', columns: ['Mois', 'Salaire brut'], rows: view.months.map((m) => [`${m.month.slice(5)}/${m.month.slice(0, 4)}`, eur(m.grossCents)]), numeric: [1] }
