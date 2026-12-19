@@ -21,6 +21,7 @@ import { lockCapitalTable } from '@/lib/companies/manage-shareholders.service'
 import { hundredthsToDecimal } from '@/lib/companies/shareholder-values'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { isoDateToUtc } from '@/lib/utils/date'
+import { shareTransferRegistration } from '@/lib/registration-duties/rules'
 import { loadMovements } from './register-data'
 import { CAPITAL_KINDS, MOVEMENT_LABELS, holdingsAt, movementError, percentagesOf, totalShares } from './share-ledger'
 import { MovementBodySchema, OpenRegisterBodySchema, type MovementBody, type OpenRegisterBody } from './schemas'
@@ -136,6 +137,12 @@ export async function recordShareMovementInTx(tx: Tx, companyId: string, body: M
     select: { id: true },
   })
   const { totalShares } = await syncCapitalTable(tx, companyId)
+  if (body.kind === 'transfer') {
+    // The registration duty of the transfer and the 2759 (CGI art. 726, 639): a duty of the transferee, Kledg files nothing
+    const company = await tx.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+    const registration = shareTransferRegistration({ date: body.orderDate ?? body.date, priceCents: body.amountCents, legalType: company?.legalType ?? null, shares: body.shares, totalShares })
+    warnings.push(registration.message)
+  }
   return { id: row.id, number, totalShares, warnings }
 }
 
