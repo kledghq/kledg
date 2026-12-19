@@ -8,8 +8,8 @@
  * Each function answers a LawResult: the value with the sources of the
  * version that gave it, or `available: false` with reason `no-rule` when
  * the library holds no rule for the case asked (a day before its first
- * version, a tax the article does not cover, such as the CFE for CGI 1731 or
- * the CVAE for LPF L66). The page and the MCP tool show that as "Kledg ne
+ * version, a tax the article does not cover, such as the CVAE for LPF L66, or
+ * a CFE payment whose roll or instalment is not given). The page and the MCP tool show that as "Kledg ne
  * calcule pas ce cas", with the article, never a figure.
  *
  * Amounts in cents, days as yyyy-mm-dd, rates as the library gives them
@@ -86,9 +86,11 @@ export const lateFilingSurcharge = (input: In<typeof lawLateFilingSurcharge>) =>
 export const inaccuracySurcharge = (input: In<typeof lawInaccuracySurcharge>) => fromDated('inaccuracySurcharge', 'CGI, art. 1729', lawInaccuracySurcharge(input))
 
 /**
- * Majoration pour paiement tardif (CGI 1731). The CFE is answered no rule by
- * the library (it points to the roll taxes of CGI 1730); its late payment is
- * CGI 1731 B, which Kledg names in the notice.
+ * Majoration pour paiement tardif (CGI 1731). For the CFE, CGI 1731 B: the
+ * 5 % on the sums of a roll unpaid 45 days after `rollCollectionDate`, or on
+ * an `instalment` unpaid on the 15th of the month after it became due, with
+ * the last day without surcharge (`lastDayWithoutSurcharge`); without either
+ * input the library has no rule to apply.
  */
 export const latePaymentSurcharge = (input: In<typeof lawLatePaymentSurcharge>) =>
   fromDated('latePaymentSurcharge', input.tax === 'cfe' ? 'CGI, art. 1731 B (CFE)' : 'CGI, art. 1731', lawLatePaymentSurcharge(input))
@@ -102,8 +104,9 @@ export const reassessmentLimit = (input: In<typeof lawReassessmentLimit>) => fro
 /** What the administration may grant on an item of the debt: remise gracieuse, transaction (LPF L247, L251). */
 export const penaltyRemission = (input: In<typeof lawPenaltyRemission>) => fromDated('penaltyRemission', 'LPF, art. L247 et L251', lawPenaltyRemission(input))
 
-/** Last day of a réclamation (LPF R*196-1). `lastDay` null when the article gives none for the case (local direct taxes). */
-export const claimDeadline = (input: In<typeof lawClaimDeadline>) => fromDated('claimDeadline', 'LPF, art. R*196-1', lawClaimDeadline(input))
+/** Last day of a réclamation (LPF R*196-1; R*196-2 for the local direct taxes, the CFE among them, `localDirectTax`). `lastDay` null when the article gives none for the case. */
+export const claimDeadline = (input: In<typeof lawClaimDeadline>) =>
+  fromDated('claimDeadline', input.localDirectTax ? 'LPF, art. R*196-2' : 'LPF, art. R*196-1', lawClaimDeadline(input))
 
 /** Droit à l'erreur (CRPA L123-1; CGI 1727 V for the interest). */
 export const rightToError = (input: In<typeof lawRightToError>) => fromDated('rightToError', 'CRPA, art. L123-1', lawRightToError(input))

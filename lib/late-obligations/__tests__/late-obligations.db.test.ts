@@ -17,6 +17,9 @@
  *   payslip (CSS R243-16) and the DSN penalty for one employee (R243-12);
  * - the déclaration d'existence is not filed (a notice, no amount), and no
  *   deadline before the foundation or the first fiscal year is listed;
+ * - the CFE 2025 of a company formed in 2024, unpaid, with its avis entered
+ *   on the Impôts locaux page (roll put into collection on 20 November
+ *   2025): the 5 % of CGI 1731 B counted from that roll, not estimated;
  * - the Échéances view counts them; another company's records never show;
  * - readers by role (viewer 200, non-member 404, anonymous 401).
  * Fictitious data.
@@ -240,6 +243,21 @@ describe.skipIf(!available)('late obligations (PostgreSQL)', () => {
 
     expect((await mark('owner', { deadlineId: 'dsn:2026-08', filedOn: null })).status).toBe(200)
     await prisma.payrollPeriod.updateMany({ where: august, data: { dsnExportedAt: null } })
+  })
+
+  it('counts the CFE late payment from the roll date of the avis entered (CGI 1731 B)', async () => {
+    const older = await prisma.company.create({ data: { name: 'Forge Ancienne', slug: 'forge-ancienne', siren: '970000203', legalType: 'SAS', foundationDate: day('2024-03-01') } })
+    await prisma.fiscalYear.create({ data: { companyId: older.id, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
+    await prisma.localTaxYear.create({ data: { companyId: older.id, year: 2025, cfeTotal: 1_200, cfeNoticeOn: day('2025-11-20') } })
+    const view = await loader.loadLateObligations(older.id, NOW)
+    const cfe = view.items.find((i) => i.deadlineId === 'cfe:2025')
+    expect(cfe?.states).toContain('not-paid')
+    expect(cfe?.risk.lines.find((l) => l.kind === 'payment-surcharge')).toMatchObject({
+      amountCents: 6_000,
+      detail: 'Sans majoration jusqu’au 04/01/2026, d’après la mise en recouvrement du rôle le 20/11/2025.',
+      law: { available: true, rule: 'latePaymentSurcharge' },
+    })
+    expect(view.summary.notComputed.some((n) => n.rule === 'latePaymentSurcharge' || n.rule === 'claimDeadline')).toBe(false)
   })
 
   it('counts the same late deadlines on the Échéances view, and the loader matches the route', async () => {

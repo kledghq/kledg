@@ -10,8 +10,11 @@
  * URSSAF surcharge of CSS R243-16 (5 % plus 0,2 % a month or fraction), the
  * DSN penalty of CSS R243-12 (capped while the delay is five days or less),
  * 150 € for a document not filed (CGI 1729 B), 1 500 € at most for the
- * accounts not filed (C. com. R247-3). A case the library holds no rule for
- * (the CFE under CGI 1731, the CVAE under LPF L66) is a notice, no figure.
+ * accounts not filed (C. com. R247-3), the 5 % of CGI 1731 B on a CFE unpaid
+ * 45 days after its roll (the avis entered, else the roll of 31 October),
+ * the réclamation of a local direct tax until 31 December of the next year
+ * (LPF R*196-2). A case the library holds no rule for (the CVAE under LPF
+ * L66) is a notice, no figure.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -53,6 +56,8 @@ const record = (over: Partial<TrackerRecord>): TrackerRecord => ({
 })
 
 const tracked = (d: Deadline, rec: TrackerRecord | null, today = TODAY): TrackedDeadline => ({ ...d, status: deriveStatus(d, null, rec, today) })
+
+const cfeDeadline = (year: number) => deadline({ id: `cfe:${year}`, ruleId: 'cfe', form: 'CFE', label: `CFE ${year}`, category: 'cfe', date: `${year}-12-15`, legalDate: `${year}-12-15` })
 
 /** Above 2^31 cents: amounts are never squeezed into 32 bits. */
 const BIG = 3_000_000_000
@@ -172,18 +177,36 @@ describe('risk', () => {
     expect(filing('2026-12-20')).toMatchObject({ amountCents: 1_200_000_000, stage: '40\u00a0%, dépôt après le délai de la mise en demeure' })
   })
 
-  it('without the amount due, the lines ask for it; a case without rule says Kledg does not compute it', () => {
+  it('without the amount due, the lines ask for it', () => {
     const [facts] = lateFactsOf([tracked(deadline({}), null)], TODAY)
     expect(riskLinesAt(facts, regimeOf('tva-ca3')!, TODAY).map((l) => [l.amountCents, l.needsAmount])).toEqual([
       [null, true],
       [null, true],
     ])
-    const cfe = deadline({ id: 'cfe:2026', ruleId: 'cfe', form: 'CFE', label: 'CFE 2026', category: 'cfe', date: '2026-12-15', legalDate: '2026-12-15' })
-    const item = assessLateObligation(lateFactsOf([tracked(cfe, record({ amountCents: 50_000 }))], TODAY)[0], TODAY, COMPANY)
-    expect(item.risk.lines[0]).toMatchObject({ kind: 'payment-surcharge', amountCents: null, law: { available: false, reason: 'no-rule', text: 'CGI, art. 1731 B (CFE)' } })
-    expect(item.risk.complete).toBe(false)
-    // The réclamation of a local direct tax is another article: no day given.
-    expect(item.actions.find((a) => a.code === 'contest')).toMatchObject({ deadline: null, law: { reason: 'no-rule', text: 'LPF, art. R*196-2 (impôts directs locaux)' } })
+  })
+
+  it('a CFE unpaid 45 days after its roll carries the 5 % of CGI 1731 B; without the avis, the roll of 31 October is an estimate', () => {
+    const item = assessLateObligation(lateFactsOf([tracked(cfeDeadline(2026), record({ amountCents: BIG }))], TODAY)[0], TODAY, COMPANY)
+    expect(item.risk.lines[0]).toMatchObject({ kind: 'payment-surcharge', amountCents: 150_000_000, stage: '5\u00a0%', law: { available: true, rule: 'latePaymentSurcharge', reason: null } })
+    expect(item.risk.lines[0].law.text).toContain('CGI, art. 1731 B')
+    expect(item.risk.lines[0].detail).toBe('Sans majoration jusqu’au 15/12/2026, d’après la mise en recouvrement du rôle le 31/10/2026\u00a0: date estimée, saisissez la date de l’avis sur la page Impôts locaux.')
+    // The réclamation of a local direct tax: 31 December of the year after the avis (LPF R*196-2).
+    expect(item.actions.find((a) => a.code === 'contest')).toMatchObject({ deadline: '2027-12-31', law: { available: true, text: 'LPF, art. R*196-2' } })
+  })
+
+  it('the roll date of the avis entered moves the last day of the CFE: no surcharge before it', () => {
+    const [facts] = lateFactsOf([tracked(cfeDeadline(2026), record({ amountCents: 50_000 }))], TODAY, { cfe: { 2026: { rollCollectionDate: '2026-11-20' } } })
+    expect(facts.cfe).toEqual({ rollCollectionDate: '2026-11-20', estimated: false })
+    const [line] = riskLinesAt(facts, regimeOf('cfe')!, TODAY)
+    expect(line).toMatchObject({ kind: 'payment-surcharge', amountCents: 0, detail: 'Sans majoration jusqu’au 04/01/2027, d’après la mise en recouvrement du rôle le 20/11/2026.' })
+    expect(riskLinesAt(facts, regimeOf('cfe')!, '2027-01-05')[0].amountCents).toBe(2_500)
+  })
+
+  it('a CFE acompte unpaid carries the 5 % from the 15th of the month after it became due', () => {
+    const acompte = deadline({ id: 'cfe-acompte:2026', ruleId: 'cfe-acompte', form: 'CFE', label: 'Acompte de CFE 2026', category: 'cfe', date: '2026-06-15', legalDate: '2026-06-15' })
+    const [facts] = lateFactsOf([tracked(acompte, record({ amountCents: 400_000 }))], TODAY)
+    expect(facts.cfe).toEqual({ instalmentDueSince: '2026-05-31' })
+    expect(riskLinesAt(facts, regimeOf('cfe-acompte')!, TODAY)[0]).toMatchObject({ amountCents: 20_000, detail: 'Sans majoration jusqu’au 15/06/2026, le 15 du mois qui suit celui où l’acompte est devenu exigible (31/05/2026).' })
   })
 
   it('a return filed in time and paid late carries the payment surcharge (CGI 1731, 2), not the filing one', () => {
@@ -412,13 +435,10 @@ describe('assessLateObligations', () => {
     expect(summary.knownCents).toBe(items[0].risk.knownCents + items[1].risk.knownCents)
   })
 
-  it('lists once each case @kledg/law gives no rule for', () => {
-    const cfe = (year: number) => tracked(deadline({ id: `cfe:${year}`, ruleId: 'cfe', form: 'CFE', category: 'cfe', date: `${year}-12-15`, legalDate: `${year}-12-15` }), record({ amountCents: 50_000 }))
-    const { summary } = assessLateObligations([cfe(2025), cfe(2026)], TODAY, COMPANY)
-    expect(summary.complete).toBe(false)
-    expect(summary.notComputed).toEqual([
-      { rule: 'claimDeadline', text: 'LPF, art. R*196-2 (impôts directs locaux)' },
-      { rule: 'latePaymentSurcharge', text: 'CGI, art. 1731 B (CFE)' },
-    ])
+  it('computes the CFE now: no case left without rule, the totals complete', () => {
+    const cfe = (year: number) => tracked(cfeDeadline(year), record({ amountCents: 50_000 }))
+    const { items, summary } = assessLateObligations([cfe(2025), cfe(2026)], TODAY, COMPANY)
+    expect(summary.notComputed).toEqual([])
+    expect(items.map((i) => i.risk.lines.find((l) => l.kind === 'payment-surcharge')?.amountCents)).toEqual([2_500, 2_500])
   })
 })
