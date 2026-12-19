@@ -9,6 +9,7 @@ import { BookCheck, FileDown, FileText, Link2, Pencil, RotateCcw, Trash2, Undo2 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, DateDisplay, PageHeader, StatusBadge, useConfirm } from '@/components/shared'
@@ -60,6 +61,8 @@ interface Detail {
   ossThresholdWarning?: string | null
   /** A purchase from a supplier with no establishment in France: the withholding at source it may owe (CGI art. 182 B, 182 A bis). */
   nonResidentWithholding?: { note: string; booked: boolean; dueCents: number; dueDate: string | null } | null
+  /** A purchase from a supplier established outside France: what the user said of the withholding on it (null: the supplier's record decides). */
+  nonResidentWithholdingChoice?: { choice: 'withhold' | 'none' | null } | null
   /** A purchase whose VAT the company owes: what Kledg books and what to check. */
   reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
   /** A credit note: the invoice it corrects (CGI art. 289, I, 5). */
@@ -261,6 +264,12 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
       setBusy(false)
     }
   }
+  // What the user says of the withholding at source on this purchase (lib/invoices/non-resident-withholding.ts)
+  const saveWithholdingChoice = (value: string) =>
+    run(
+      () => send(`/api/invoices/${invoiceId}/lines`, 'PATCH', { lines: [], nonResidentWithholding: value === 'withhold' || value === 'none' ? value : null }),
+      'Retenue à la source enregistrée',
+    )
   const saveAccounts = () =>
     run(
       () => send(`/api/invoices/${invoiceId}/lines`, 'PATCH', { lines: invoice.lines.map((l) => ({ id: l.id, accountCode: accounts[l.id] || null })) }),
@@ -612,6 +621,23 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               <p className={invoice.nonResidentWithholding.booked ? 'text-muted-foreground text-sm' : 'text-warning text-sm'} role="note" data-testid="non-resident-withholding">
                 {invoice.nonResidentWithholding.note}
               </p>
+            ) : null}
+            {invoice.nonResidentWithholdingChoice && !posted && mayUpdate ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="non-resident-withholding-choice">
+                <label htmlFor="invoice-non-resident-withholding" className="text-muted-foreground">
+                  Retenue à la source sur cet achat (CGI, art. 182 B et 182 A bis){'\u00a0'}:
+                </label>
+                <Select value={invoice.nonResidentWithholdingChoice.choice ?? 'record'} onValueChange={(v) => void saveWithholdingChoice(v)} disabled={busy}>
+                  <SelectTrigger id="invoice-non-resident-withholding" className="w-auto min-w-64">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="record">Selon la fiche du fournisseur</SelectItem>
+                    <SelectItem value="withhold">Retenir et comptabiliser la retenue</SelectItem>
+                    <SelectItem value="none">Pas de retenue (prestation utilisée hors de France, convention)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             ) : null}
             {invoice.purchaseOrderReference || invoice.deliveryNoteReference ? (
               <p className="text-muted-foreground text-sm" data-testid="invoice-references">

@@ -11,7 +11,7 @@ import { prisma } from '@/lib/prisma'
 import { isNonResidentWithholdingChoice } from '@/lib/tiers/rules'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { purchaseWithholdingOf, type PurchaseWithholding } from './non-resident-withholding'
+import { isInvoiceWithholdingChoice, purchaseWithholdingOf, type PurchaseWithholding } from './non-resident-withholding'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -24,7 +24,8 @@ export const WITHHOLDING_INVOICE_SELECT = {
   typeCode: true,
   issueDate: true,
   sellerVatNumber: true,
-  tiers: { select: { id: true, defaultAccountCode: true, vatNumber: true, nonResidentWithholding: true, address: { select: { country: true } } } },
+  nonResidentWithholding: true,
+  tiers: { select: { id: true, defaultAccountCode: true, vatNumber: true, nonResidentWithholding: true, nonCooperativeState: true, address: { select: { country: true } } } },
   lines: { select: { totalExclTax: true, accountCode: true, nature: true } },
 } satisfies Prisma.InvoiceSelect
 
@@ -38,7 +39,9 @@ const inputOf = (invoice: WithholdingInvoice, otherMonthWithholdingCents: number
     country: invoice.tiers.address?.country ?? null,
     vatNumber: invoice.sellerVatNumber ?? invoice.tiers.vatNumber,
     choice: isNonResidentWithholdingChoice(invoice.tiers.nonResidentWithholding) ? invoice.tiers.nonResidentWithholding : null,
+    nonCooperativeState: invoice.tiers.nonCooperativeState,
   },
+  invoiceChoice: isInvoiceWithholdingChoice(invoice.nonResidentWithholding) ? invoice.nonResidentWithholding : null,
   // A line without an account takes the supplier's default one, as posting does
   lines: invoice.lines.map((l) => ({ totalExclTaxCents: parseCents(l.totalExclTax) ?? 0, accountCode: l.accountCode ?? invoice.tiers.defaultAccountCode, nature: l.nature })),
   otherMonthWithholdingCents,

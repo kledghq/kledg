@@ -75,6 +75,7 @@ import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
 import { deleteUnreferencedReceiptFiles } from '@/lib/receipts/receipt-file-store'
 import { invoiceWithholding, WITHHOLDING_INVOICE_SELECT } from './non-resident-withholding.service'
+import { establishedAbroad, INVOICE_WITHHOLDING_CHOICES, isInvoiceWithholdingChoice, supplierCountryOf } from './non-resident-withholding'
 
 export const INVOICE_NOT_FOUND = 'Facture introuvable'
 
@@ -280,7 +281,11 @@ export type CreateInvoiceInput = z.infer<typeof CreateInvoiceBodySchema>
 export const UpdateInvoiceBodySchema = z.object(invoiceFields)
 export type UpdateInvoiceInput = z.infer<typeof UpdateInvoiceBodySchema>
 
-/** Body of PATCH /api/invoices/[id]/lines: accounts and natures of the lines, the amounts unchanged. */
+/**
+ * Body of PATCH /api/invoices/[id]/lines: accounts and natures of the lines, the amounts unchanged; and, on a purchase from
+ * a supplier established abroad, whether it bears the withholding at source (non-resident-withholding.ts: withhold, none,
+ * null for the supplier's record; absent: unchanged).
+ */
 export const UpdateLineAccountsBodySchema = z.object({
   lines: z
     .array(
@@ -291,8 +296,9 @@ export const UpdateLineAccountsBodySchema = z.object({
         fixedAsset: z.boolean().optional(),
       }),
     )
-    .min(1)
-    .max(200),
+    .max(200)
+    .default([]),
+  nonResidentWithholding: z.enum(INVOICE_WITHHOLDING_CHOICES, { error: 'Retenue à la source inconnue' }).nullable().optional(),
 })
 
 /** ?companyId=&direction=&status=&search=&tiersId=&cursor=&limit= */
@@ -546,7 +552,10 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
       ? await ossThresholdOn(companyId, day, { db, unpostedCents: row.entryId ? 0 : (parseCents(row.totalExclTax) ?? 0), nature: { goods: row.lines.some((l) => l.nature === 'GOODS'), services: row.lines.some((l) => l.nature !== 'GOODS') } })
       : null
   // A purchase from a supplier established abroad: the withholding at source it may owe (non-resident-withholding.ts)
-  const withholding = row.direction === 'PURCHASE' ? await invoiceWithholding(db, companyId, await db.invoice.findUniqueOrThrow({ where: { id: row.id }, select: WITHHOLDING_INVOICE_SELECT })) : null
+  const withholdingInvoice = row.direction === 'PURCHASE' ? await db.invoice.findUniqueOrThrow({ where: { id: row.id }, select: WITHHOLDING_INVOICE_SELECT }) : null
+  const withholding = withholdingInvoice ? await invoiceWithholding(db, companyId, withholdingInvoice) : null
+  const foreignSupplier =
+    withholdingInvoice !== null && establishedAbroad(supplierCountryOf({ country: withholdingInvoice.tiers.address?.country, vatNumber: withholdingInvoice.sellerVatNumber ?? withholdingInvoice.tiers.vatNumber }))
   return {
     ...summaryOf(row),
     provisionalNumber,
@@ -582,6 +591,11 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
         ? { note: withholding.note, booked: withholding.booked, dueCents: withholding.dueCents, dueDate: withholding.dueDate, sources: withholding.sources }
         : { note: withholding.note, booked: false, dueCents: 0, dueDate: null, sources: [] }
       : null,
+    /**
+     * A purchase from a supplier established outside France: what the user said of the withholding at source on it
+     * (withhold, none, or null when the supplier's record decides); null for any other invoice.
+     */
+    nonResidentWithholdingChoice: foreignSupplier && withholdingInvoice ? { choice: isInvoiceWithholdingChoice(withholdingInvoice.nonResidentWithholding) ? withholdingInvoice.nonResidentWithholding : null } : null,
     /** A purchase whose VAT the company owes: the VAT Kledg books when the invoice is posted, and what to check (reverse-charge.ts). */
     reverseCharge:
       row.reverseCharge && row.reverseChargeRateBp
@@ -1049,7 +1063,9 @@ export async function updateInvoiceLineAccounts(companyId: string, id: string, i
       if (fixedAsset && current.direction === 'SALE') errors.push('Seule une facture d’achat porte une immobilisation.')
       if (fixedAsset && code && !code.startsWith('2')) errors.push('Une immobilisation se comptabilise en classe 2 (ex. 2183).')
     }
+    if (input.nonResidentWithholding && current.direction !== 'PURCHASE') errors.push('Seule une facture d’achat porte une retenue à la source.')
     if (errors.length > 0) throw new ValidationError([...new Set(errors)].join(' '))
+    if (input.nonResidentWithholding !== undefined) await tx.invoice.update({ where: { id }, data: { nonResidentWithholding: input.nonResidentWithholding } })
     for (const change of input.lines) {
       await tx.invoiceLine.update({
         where: { id: change.id },

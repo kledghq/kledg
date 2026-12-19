@@ -89,3 +89,34 @@ describe('InvoiceDetailView, Qonto', () => {
     expect(await screen.findByRole('button', { name: "Proposer avec l'IA" })).toBeInTheDocument()
   })
 })
+
+describe('InvoiceDetailView, withholding at source of a supplier abroad', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const purchase = {
+    direction: 'PURCHASE',
+    origin: 'MANUAL',
+    createdInQonto: false,
+    qontoDraft: false,
+    qontoId: null,
+    number: 'US-7',
+    source: 'MANUAL',
+    tiers: { id: 't2', name: 'Licences Inc.', auxiliaryAccountNumber: 'F00002' },
+    nonResidentWithholding: { note: 'Fournisseur établi hors de France (US), sans établissement en France\u00a0: retenue à la source de 75\u00a0% (libératoire).', booked: true, dueCents: 750_000, dueDate: '2026-10-15' },
+    nonResidentWithholdingChoice: { choice: 'withhold' },
+  }
+
+  it('lets the user say whether this draft purchase bears the withholding, and shows the note of @kledg/law', async () => {
+    mockInvoice(purchase)
+    render(<InvoiceDetailView companyId="atelier" invoiceId="inv_1" />)
+    expect(await screen.findByTestId('non-resident-withholding-choice')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Retenue à la source sur cet achat/)).toHaveTextContent('Retenir et comptabiliser la retenue')
+    expect(screen.getByTestId('non-resident-withholding')).toHaveTextContent(/de 75.%/)
+  })
+
+  it('hides the choice once the purchase is posted', async () => {
+    mockInvoice({ ...purchase, status: 'posted', entry: { id: 'e1', entryNumber: 'AC-1', status: 'draft', date: '2026-07-01' } })
+    render(<InvoiceDetailView companyId="atelier" invoiceId="inv_1" />)
+    expect(await screen.findByTestId('non-resident-withholding')).toBeInTheDocument()
+    expect(screen.queryByTestId('non-resident-withholding-choice')).toBeNull()
+  })
+})

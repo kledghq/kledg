@@ -53,6 +53,26 @@ describe('purchaseWithholdingOf', () => {
     expect(sports.parts[0]).toMatchObject({ kind: 'sports', ratePercent: 15, withholdingCents: 15_000 })
   })
 
+  it('withholds 75 %, final, from a supplier the record puts in a non-cooperative State (CGI art. 182 B, III; 182 A bis, VI), above 2^31 cents', () => {
+    // No 10 % allowance there, even for a company of the Union
+    const fee = due(purchaseWithholdingOf(input({ supplier: { country: 'IE', choice: 'withhold', nonCooperativeState: true }, lines: [services(3_000_000_001)] })))
+    expect(fee.parts).toEqual([{ kind: 'services', grossCents: 3_000_000_001, basisCents: 3_000_000_001, ratePercent: 75, withholdingCents: 2_250_000_001, final: true }])
+    expect(fee.note).toMatch(/Taux de 75\u00a0%\u00a0: la fiche du fournisseur/)
+    expect(fee.note).not.toMatch(/abattement/)
+    const artist = due(purchaseWithholdingOf(input({ supplier: { country: 'US', choice: 'artist', nonCooperativeState: true } })))
+    // 182 A bis, VI: 75 % of the base after the 10 % allowance of its II
+    expect(artist.parts[0]).toMatchObject({ kind: 'artist', basisCents: 90_000, ratePercent: 75, withholdingCents: 67_500, final: true })
+  })
+
+  it('follows what the user says of one purchase: withhold books it even under a treaty record, none sets it aside', () => {
+    expect(purchaseWithholdingOf(input({ supplier: { country: 'US', choice: 'treaty' } }))).toBeNull()
+    const forced = due(purchaseWithholdingOf(input({ supplier: { country: 'US', choice: 'treaty' }, invoiceChoice: 'withhold' })))
+    expect(forced).toMatchObject({ booked: true, invoiceChoice: 'withhold', withholdingCents: 25_000 })
+    const unsaid = due(purchaseWithholdingOf(input({ invoiceChoice: 'withhold' })))
+    expect(unsaid.booked).toBe(true)
+    expect(purchaseWithholdingOf(input({ supplier: { country: 'US', choice: 'withhold' }, invoiceChoice: 'none' }))).toBeNull()
+  })
+
   it('withholds nothing when the month’s withholding for the supplier does not exceed the threshold of 1671 A', () => {
     const small = due(purchaseWithholdingOf(input({ lines: [services(2_000)] })))
     expect(small).toMatchObject({ withholdingCents: 500, withheld: false, dueCents: 0, dueDate: null })

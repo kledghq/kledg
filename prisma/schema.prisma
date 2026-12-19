@@ -2133,6 +2133,13 @@ model Tiers {
   /// null: nothing said, Kledg warns. Suppliers only (database check,
   /// migration 20270318090000).
   nonResidentWithholding String?
+  /// A supplier with no establishment in France domiciled or established in
+  /// a non-cooperative State or territory (CGI art. 238-0 A, other than
+  /// those of its 2 bis, 2°): the withholding of CGI art. 182 B and 182 A bis
+  /// is at 75 % (lib/invoices/non-resident-withholding.ts). Kledg holds no
+  /// list of these States: the user says so. Suppliers only (database
+  /// check, migration 20270327090000).
+  nonCooperativeState    Boolean   @default(false)
   /// Id of the client or supplier at Qonto (idempotent import).
   qontoId                String?
   /// Id of the customer at Stripe (cus_..., idempotent import of Stripe invoices).
@@ -2218,6 +2225,14 @@ model Invoice {
   reverseCharge          InvoiceReverseCharge?
   /// Rate the company self-assesses on a reverse charged purchase, in basis points (2000 = 20 %). Null without reverseCharge.
   reverseChargeRateBp    Int?
+  /// A purchase from a supplier with no establishment in France: whether it
+  /// bears the withholding at source of CGI art. 182 B or 182 A bis
+  /// (lib/invoices/non-resident-withholding.ts). 'withhold': posting books
+  /// it, whatever the supplier's record says; 'none': the purchase is out of
+  /// its scope (a service used outside France, goods) or a treaty sets it
+  /// aside. Null: the supplier's record decides. Purchases only (database
+  /// check, migration 20270327090000).
+  nonResidentWithholding String?
   /// A credit note (381): the invoice it corrects, in the same company (EN 16931 BT-25, preceding invoice reference). Set by the Stripe import; lets the invoice be lettered with its credit note.
   creditedInvoiceId      String?
   /// Stripe customer balance (cents): on an invoice, the credit it used; on a credit note, what it credited to that balance. Lets them be lettered together.
