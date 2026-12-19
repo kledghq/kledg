@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { commercialWastelandTax, developmentTax, tascom } from '@kledg/law'
-import { realEstateYear, type RealEstateCompany, type RealEstatePremises } from '../rules'
+import { developmentTaxParts, realEstateYear, type RealEstateCompany, type RealEstatePremises } from '../rules'
 import { RealEstateSchema } from '../schemas'
 
 const BIG = 3_000_000_000_00 // 3 billion euros, far above 2^31 cents
@@ -217,6 +217,18 @@ describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () =>
     expect(realEstateYear(2027, [free], company()).wastelandTax).toEqual([])
   })
 
+  it('taxe d’aménagement: the tax of each part is the base of developmentTax by the rate voted, beyond 2^31 cents', () => {
+    // A logistics hub of 900 000 m² in Île-de-France: a base far beyond 2^31 cents
+    const law = developmentTax({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: true, areaM2: 900_000, premises: 'other', communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: 1, affectsSubsoil: false })
+    if (!law.applicable) throw new Error('not held')
+    expect(law.baseCents).toBeGreaterThan(2 ** 31)
+    const parts = developmentTaxParts(law.baseCents, { communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: 1 })
+    expect(parts.communalTaxCents).toBe(Math.round(law.baseCents * 0.05))
+    expect(parts.taxCents).toBe(parts.communalTaxCents + parts.departmentalTaxCents + parts.regionTaxCents)
+    expect(parts.taxCents).toBe(Math.round((law.baseCents * 8.5) / 100))
+    expect(developmentTaxParts(law.baseCents, { communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: null }).regionTaxCents).toBe(0)
+  })
+
   it('taxe d’aménagement: the base and archaeology tax of developmentTax, declared within ninety days of completion', () => {
     const law = developmentTax({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: false, areaM2: 200, premises: 'industrialWarehouseOrParking', communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true })
     if (!law.applicable) throw new Error('not held')
@@ -225,7 +237,9 @@ describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () =>
       realEstate: RealEstateSchema.parse({ changes: [{ label: 'Entrepôt', completedOn: '2026-11-15', permit: { permitDate: '2026-03-01', areaM2: 200, premises: 'industrialWarehouseOrParking', ileDeFrance: false, communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true } }] }),
     })
     const year = realEstateYear(2026, [p], company())
-    expect(year.developmentTax).toEqual([expect.objectContaining({ baseCents: law.baseCents, archaeologyTaxCents: law.archaeologyTaxCents, declarationDeadline: '2027-02-13', declaredOn: null })])
+    const communal = Math.round((law.baseCents * 5) / 100)
+    const departmental = Math.round((law.baseCents * 2.5) / 100)
+    expect(year.developmentTax).toEqual([expect.objectContaining({ baseCents: law.baseCents, communalTaxCents: communal, departmentalTaxCents: departmental, regionTaxCents: 0, taxCents: communal + departmental, archaeologyTaxCents: law.archaeologyTaxCents, declarationDeadline: '2027-02-13', declaredOn: null })])
     expect(law.baseCents).toBe(9_300_000)
     expect(year.deadlines).toContainEqual(expect.objectContaining({ ruleId: 'taxe-amenagement', key: 'o-0', legalDate: '2027-02-13' }))
     expect(realEstateYear(2028, [p], company()).developmentTax).toEqual([])

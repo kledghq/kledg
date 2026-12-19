@@ -9,10 +9,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { annex3310A, vatInstalment3514, vatRefund3519 } from '@kledg/law'
+import { annex3310A, printedAdvertisingTax, vatInstalment3514, vatRefund3519 } from '@kledg/law'
 import { classifyEntries, declaredRates, inferableRates, type VatEntry } from '../classify'
 import { computeVatReturn, refundRequestOf, type VatReturnComputation } from '../compute'
-import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, vehicleTaxYearOf, type VehicleTaxesOfYear } from '../annexes'
+import { instalment3514Worksheets, printedAdvertisingYearOf, refund3519Worksheet, vehicleTaxAnnex, vehicleTaxYearOf, type PrintedAdvertisingOfYear, type VehicleTaxesOfYear } from '../annexes'
 import { vehicleTaxDueMonth } from '../law-missing'
 
 const RATES = declaredRates('2026-12-31')
@@ -97,6 +97,53 @@ describe('vehicle taxes on the return that carries them (CIBS art. D. 421-48, A.
     const c = computeVatReturn({ form: 'CA12', movements, rates: RATES, creditCarriedCents: 0, periodEnd: '2026-12-31', vehicleTaxes: CAR_2026 })
     expect(line(c, '55')).toMatchObject({ status: 'computed', amount: 1335 })
     expect(line(c, '56').amount).toBe(line(c, '54').amount! + 1335)
+  })
+})
+
+/** Expenses 2026 of 6236 of 45 678 901,23 € (above 2^31 cents), turnover far above 763 000 €: the tax of printedAdvertisingTax. */
+const PRINTED_2026: PrintedAdvertisingOfYear = (() => {
+  const law = printedAdvertisingTax({ expensesYear: 2026, expensesCents: 4_567_890_123, turnoverExpensesYearCents: 900_000_000_000, turnoverYearBeforeCents: 900_000_000_000 })
+  if (!law.applicable) throw new Error('no rule')
+  return { expensesYear: 2026, baseCents: 4_567_890_123, taxCents: law.taxCents, sources: law.sources }
+})()
+
+describe('tax on printed advertising on the return that carries it (CIBS art. L454-34, D454-9, A161-28)', () => {
+  it('is 1 % of the expenses (printedAdvertisingTax)', () => {
+    expect(PRINTED_2026.taxCents).toBe(45_678_901)
+  })
+
+  it('goes on the CA3 of March or of the first quarter of the next year, filed in April, and the CA12 holding 31 December', () => {
+    expect(printedAdvertisingYearOf({ form: 'CA3', start: '2027-03-01', end: '2027-03-31' })).toBe(2026)
+    expect(printedAdvertisingYearOf({ form: 'CA3', start: '2027-01-01', end: '2027-03-31' })).toBe(2026)
+    expect(printedAdvertisingYearOf({ form: 'CA3', start: '2027-04-01', end: '2027-04-30' })).toBeNull()
+    expect(printedAdvertisingYearOf({ form: 'CA3', start: '2026-12-01', end: '2026-12-31' })).toBeNull()
+    expect(printedAdvertisingYearOf({ form: 'CA12', start: '2026-01-01', end: '2026-12-31' })).toBe(2026)
+    expect(printedAdvertisingYearOf({ form: 'CA12', start: '2026-07-01', end: '2027-06-30' })).toBe(2026)
+    expect(printedAdvertisingYearOf({ form: 'CA12', start: '2026-01-01', end: '2026-06-30' })).toBeNull()
+  })
+
+  it('fills line 47 of the annex 3310-A from its base and counts it in the total of line 29', () => {
+    const annex = vehicleTaxAnnex('CA3', null, undefined, PRINTED_2026)
+    expect(annex.lines.map((l) => [l.line, l.amount, l.status])).toEqual([
+      ['47', 456_789, 'computed'],
+      ['Total', 456_789, 'total'],
+    ])
+    expect(annex).toMatchObject({ year: null, printedAdvertisingYear: 2026, totalEuros: 456_789, totalCents: 45_678_900 })
+    expect(annex.subject).toContain('imprimés publicitaires des dépenses 2026 (ligne 47)')
+    expect(annex.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CIBS, art. L454-37', 'CIBS, art. D. 454-9', 'CIBS, art. A. 161-28']))
+    // With the vehicle taxes and a typed amount, every line counts
+    expect(vehicleTaxAnnex('CA3', CAR_2026, 5_000, PRINTED_2026).totalEuros).toBe(1335 + 50 + 456_789)
+  })
+
+  it('carries it to CA3 line 29 and line 32 of the April return, and to CA12 line 55', () => {
+    const movements = classifyEntries([sale(100_000, 20_000), purchase(50_000, 10_000)], { rates: MAINLAND })
+    const ca3 = computeVatReturn({ form: 'CA3', movements, rates: RATES, creditCarriedCents: 0, periodEnd: '2027-03-31', printedAdvertising: PRINTED_2026 })
+    expect(line(ca3, '29')).toMatchObject({ status: 'computed', amount: 456_789 })
+    expect(line(ca3, '29').hint).toContain('imprimés publicitaires')
+    expect(line(ca3, '32').amount).toBe(100 + 456_789)
+    const ca12 = computeVatReturn({ form: 'CA12', movements, rates: RATES, creditCarriedCents: 0, periodEnd: '2026-12-31', printedAdvertising: PRINTED_2026 })
+    expect(line(ca12, '55')).toMatchObject({ status: 'computed', amount: 456_789 })
+    expect(ca12.annex?.lines[0]).toMatchObject({ line: '36 à 94', amount: 456_789 })
   })
 })
 

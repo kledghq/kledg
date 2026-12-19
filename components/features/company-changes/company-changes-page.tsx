@@ -23,6 +23,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { CHANGE_KINDS, CHANGE_LABELS, CHANGE_STEP_LABELS, REDUCTION_REASONS, REDUCTION_REASON_LABELS, type ChangeKind, type ChangeStep } from '@/lib/company-changes/kinds'
 import type { CapitalPayUpView, ChangeView, CompanyChangesView } from '@/lib/company-changes/load-company-changes.service'
 import type { SubscriptionState } from '@/lib/company-changes/rules'
+import { ARTICLE_809_OBJECTS, ARTICLE_809_OBJECT_LABELS, REGISTRABLE_ACTS, REGISTRABLE_ACT_LABELS } from '@/lib/registration-duties/schemas'
 
 const LOAD_ERROR = 'Les modifications de la société ne se sont pas chargées. Réessayez dans un instant.'
 const SAVE_ERROR = 'L’enregistrement a échoué. Réessayez dans un instant.'
@@ -82,8 +83,12 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
         return { ...common, newName: text('newName') }
       case 'purpose':
         return { ...common, newPurpose: text('newPurpose'), previousPurpose: text('previousPurpose') }
-      case 'statutes':
-        return { ...common, articles: text('articles'), description: text('description') }
+      case 'statutes': {
+        // The act of corporateActRegistration (transformation, increase in kind or by reserves) and a contribution of CGI art. 809
+        const act = f.registrableAct && f.registrableAct !== 'none' ? f.registrableAct : null
+        const article809 = act === 'capital-increase-in-kind' && f.article809Object && f.article809Object !== 'none' ? { object: f.article809Object, threeYearHolding: Boolean(checks.threeYearHolding), vatBuilding: Boolean(checks.vatBuilding) } : null
+        return { ...common, articles: text('articles'), description: text('description'), registrableAct: act, article809 }
+      }
     }
   }
 
@@ -257,6 +262,56 @@ function ChangeForm({ companyId, view, holders, onDone }: { companyId: string; v
           <Field label="Modification" htmlFor="chg-description">
             <Textarea id="chg-description" rows={4} value={f.description ?? ''} onChange={set('description')} />
           </Field>
+          <Field label="Acte à enregistrer" htmlFor="chg-act" hint="Pour la formalité et le droit d’enregistrement de l’acte (CGI, art. 635, 810 à 816).">
+            <Select value={f.registrableAct ?? 'none'} onValueChange={(v) => setF({ ...f, registrableAct: v })}>
+              <SelectTrigger id="chg-act" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Aucun (simple modification des statuts)</SelectItem>
+                {REGISTRABLE_ACTS.map((a) => (
+                  <SelectItem key={a} value={a}>
+                    {REGISTRABLE_ACT_LABELS[a]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {f.registrableAct === 'capital-increase-in-kind' ? (
+            <div className="grid items-end gap-3 sm:grid-cols-2">
+              <Field label="Apport d’un associé non soumis à l’impôt sur les sociétés (CGI, art. 809)" htmlFor="chg-809">
+                <Select value={f.article809Object ?? 'none'} onValueChange={(v) => setF({ ...f, article809Object: v })}>
+                  <SelectTrigger id="chg-809" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Aucun</SelectItem>
+                    {ARTICLE_809_OBJECTS.map((o) => (
+                      <SelectItem key={o} value={o}>
+                        {ARTICLE_809_OBJECT_LABELS[o]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {f.article809Object && f.article809Object !== 'none' ? (
+                <div className="space-y-2 pb-2">
+                  <div className="flex items-center gap-2">
+                    <Checkbox id="chg-809-holding" checked={Boolean(checks.threeYearHolding)} onCheckedChange={(v) => setChecks({ ...checks, threeYearHolding: v === true })} />
+                    <Label htmlFor="chg-809-holding" className="text-sm font-normal">
+                      L’apporteur s’engage à conserver les titres trois ans
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox id="chg-809-vat" checked={Boolean(checks.vatBuilding)} onCheckedChange={(v) => setChecks({ ...checks, vatBuilding: v === true })} />
+                    <Label htmlFor="chg-809-vat" className="text-sm font-normal">
+                      Immeuble dans le champ de la TVA
+                    </Label>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

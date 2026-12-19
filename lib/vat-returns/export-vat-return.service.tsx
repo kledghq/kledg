@@ -48,7 +48,7 @@ function vatReturnCsv(view: VatReturnView, companyName: string): string {
   }
   const annex = view.computation?.annex
   if (annex) {
-    rows.push([], [annex.form === '3310-A' ? `Annexe 3310-A, taxes ${annex.year} sur les véhicules` : `CA12, taxes ${annex.year} sur les véhicules`], ['Ligne', 'Case', 'Libellé', 'Montant comptable', 'Montant à déclarer (€)', 'Explication'])
+    rows.push([], [annex.form === '3310-A' ? `Annexe 3310-A, ${annex.subject}` : `CA12, ${annex.subject}`], ['Ligne', 'Case', 'Libellé', 'Montant comptable', 'Montant à déclarer (€)', 'Explication'])
     for (const line of annex.lines) rows.push([line.line, line.box, line.label, books(line.amountCents), line.amount, line.hint])
     if (annex.notComputed.length > 0) rows.push(['Véhicules sans tarif connu, non comptés', annex.notComputed.join(', ')])
   }

@@ -345,7 +345,12 @@ Exporté de nouveau, un signalement est de type `03` et remplace le dernier
 déposé pour le même arrêt ou contrat, sans limite de temps (§1.4.3.4). Un
 signalement d'arrêt ou de reprise ne s'annule pas (contrôle CCH-13 de
 S20.G00.05.002) ; celui d'une fin de contrat peut être annulé (type `04`).
-Un arrêt déjà signalé ne se supprime pas.
+Un arrêt déjà signalé ne se supprime pas. Comme pour la DSN mensuelle,
+l'export n'est pas le dépôt : l'échéance `dsn-signalement:<évènement>` du
+calendrier reste ouverte, avec le jour de l'export, jusqu'au dépôt marqué
+dans le suivi des déclarations (page Échéances ou outil MCP
+`mark_declaration`) ; un signalement exporté mais non déposé après son
+échéance passe en retard.
 
 L'échéance de la DSN du mois (`dsnDeadline`, CSS, art. R133-14 et R243-6)
 s'affiche avec le mois dès qu'un effectif est saisi : le 5 du mois suivant

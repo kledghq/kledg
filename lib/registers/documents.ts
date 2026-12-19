@@ -97,7 +97,7 @@ export function transferOrder(view: RegistersView, movementId: string): Generate
   blocks.push({ kind: 'paragraph', text: `Ordre inscrit au registre des mouvements de titres sous le n° ${m.number}, le ${formatIsoDateFr(m.date)}.` })
   if (m.kind === 'transfer') {
     // The duty, its bearer, the 2759 and its deadline (shareTransferDuty and registrationDutyPayer of @kledg/law, CGI art. 726, 639, 1705, 1712)
-    const registration = shareTransferRegistration({ date: m.orderDate ?? m.date, priceCents: m.amountCents, legalType: view.company.legalType, shares: m.shares, totalShares: view.accounts.reduce((s, a) => s + a.shares, 0) })
+    const registration = shareTransferRegistration({ date: m.orderDate ?? m.date, priceCents: m.amountCents, legalType: view.company.legalType, shares: m.shares, totalShares: view.accounts.reduce((s, a) => s + a.shares, 0), registration: m.registration })
     blocks.push({ kind: 'note', text: registration.message })
   }
   blocks.push({ kind: 'signatures', place: null, date: formatIsoDateFr(m.orderDate ?? m.date), signers: [{ name: m.fromName ?? '', role: 'Le titulaire cédant' }, { name: m.toName ?? '', role: 'Le bénéficiaire (acceptation)' }] })

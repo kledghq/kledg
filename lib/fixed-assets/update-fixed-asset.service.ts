@@ -7,7 +7,7 @@
  * "RULE-...".
  */
 
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ValidationError } from '@/lib/accounting/errors'
 import { planDurationYears } from './depreciation-plan'
@@ -85,6 +85,8 @@ export function fixedAssetUpdateData(input: UpdateFixedAssetInput): Prisma.Fixed
   if (input.isFullyPaid !== undefined && input.isFullyPaid !== null) data.isFullyPaid = input.isFullyPaid
   if (input.isActive !== undefined && input.isActive !== null) data.isActive = input.isActive
   if (input.acquiredUsed !== undefined && input.acquiredUsed !== null) data.acquiredUsed = input.acquiredUsed
+  // The commune and the zone of a fonds commercial or a droit au bail bought (businessPurchaseDuty): null clears
+  if (input.registrationFacts !== undefined) data.registrationFacts = input.registrationFacts === null ? Prisma.DbNull : input.registrationFacts
   // VAT borne and reference coefficients (CGI ann. II art. 207, V): an empty value clears
   if (input.initialVat !== undefined) {
     const cents = amountCents(input.initialVat, "TVA supportée à l'acquisition")

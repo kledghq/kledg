@@ -1068,6 +1068,11 @@ model FixedAsset {
   /// Until 2026, for that transfer: the buyer is liable to VAT (CGI art.
   /// 257 bis, "entre redevables"); null outside a transfer.
   disposalBuyerLiableToVat Boolean?
+  /// For a fonds commercial or a droit au bail bought: the commune, the zone
+  /// of CGI art. 722 bis and its conditions (lib/registration-duties/schemas.ts
+  /// BusinessRegistrationFacts); null: a commune of more than 5 000
+  /// inhabitants, no zone.
+  registrationFacts Json?
   depreciationRate        Decimal?  @db.Decimal(5, 2) // Taux d'amortissement annuel (%)
   depreciationDuration    Int? // Durée d'amortissement en années
   depreciationMethod      String    @default("linear") // linear, declining
@@ -4551,6 +4556,10 @@ model ShareMovement {
   releasesId        String?
   /// The decision of the register of decisions behind it (capital change, approval of a transfer).
   decisionId        String?
+  /// For a transfer: the case of CGI art. 726, II and a real-estate company of
+  /// art. 726, I, 2° (lib/registration-duties/schemas.ts ShareRegistrationFacts);
+  /// null: a taxable transfer of the company's own shares.
+  registrationFacts Json?
   note              String?
   createdById       String?
   createdAt         DateTime  @default(now())

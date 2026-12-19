@@ -18,8 +18,8 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import type { OtherTaxesView } from '@/lib/other-taxes/load-other-taxes.service'
 import type { OtherTaxItem } from '@/lib/other-taxes/rules'
-import { INSURANCE_CATEGORIES } from '@/lib/other-taxes/kinds'
-import type { CryptoAccounts, ForeignInsurer } from '@/lib/other-taxes/schemas'
+import { FLEET_QUALIFICATIONS, INSURANCE_CATEGORIES, RISK_LOCATIONS, type FleetQualification } from '@/lib/other-taxes/kinds'
+import type { CryptoAccounts, FleetVan, FleetVehicleFact, ForeignInsurer } from '@/lib/other-taxes/schemas'
 import { formatEuros } from '@/lib/utils/law-format'
 
 const LOAD_ERROR = 'Les taxes diverses ne se sont pas chargées. Réessayez dans un instant.'
@@ -41,6 +41,18 @@ const CATEGORY_LABELS: Record<(typeof INSURANCE_CATEGORIES)[number], string> = {
   businessInterruptionAgricultural: 'Pertes d’exploitation agricoles',
   fireDepartmentalFund: 'Incendie, fonds départementaux',
   firePublicAdministrativeBuildings: 'Incendie, bâtiments administratifs publics',
+}
+
+const RISK_LABELS: Record<(typeof RISK_LOCATIONS)[number], string> = {
+  france: 'En France',
+  abroad: 'À l’étranger',
+  uncertain: 'Sans situation certaine (domicile du souscripteur)',
+}
+
+const QUALIFICATION_LABELS: Record<FleetQualification, string> = {
+  'low-emission': 'Faibles émissions',
+  'low-carbon': 'Faible empreinte carbone',
+  other: 'Ni l’un ni l’autre',
 }
 
 function ItemCard({ item }: { item: OtherTaxItem }) {
@@ -128,15 +140,15 @@ function CryptoForm({ exerciceEnd, stored, canWrite, onSave }: { exerciceEnd: st
  * its deadline, amount and articles, then the questions the books cannot
  * answer (crypto-asset accounts abroad, insurers established abroad).
  */
-export function OtherTaxesPage({ companyId }: { companyId: string }) {
+export function OtherTaxesPage({ companyId, initialYear = null }: { companyId: string; initialYear?: number | null }) {
   const { can } = useCompanyAccess()
   const canWrite = can({ entries: ['create'] })
-  const [year, setYear] = React.useState<number | null>(null)
+  const [year, setYear] = React.useState<number | null>(initialYear)
   const base = `/api/companies/${encodeURIComponent(companyId)}/other-taxes`
   const url = year ? `${base}?year=${year}` : base
   const { data: view, error, loading, reload } = useJson<OtherTaxesView>(url, LOAD_ERROR)
 
-  const save = async (body: { crypto?: CryptoAccounts[]; insurers?: ForeignInsurer[] }) => {
+  const save = async (body: { crypto?: CryptoAccounts[]; insurers?: ForeignInsurer[]; fleetVehicles?: FleetVehicleFact[]; fleetVans?: FleetVan[] }) => {
     try {
       await sendJson(url, 'PUT', body, SAVE_ERROR)
       toast.success('Enregistré')
@@ -227,7 +239,7 @@ export function OtherTaxesPage({ companyId }: { companyId: string }) {
             </Card>
           ) : null}
 
-          {view.foreignInsurers.length > 0 ? (
+          {view.foreignInsurers.some((f) => f.country !== null) ? (
             <Card>
               <CardHeader>
                 <CardTitle>
@@ -236,17 +248,46 @@ export function OtherTaxesPage({ companyId }: { companyId: string }) {
                 <CardDescription>Primes comptabilisées au compte 616 auprès de fournisseurs dont l’adresse ou le numéro de TVA est hors de France.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-sm">
-                {view.foreignInsurers.map((f) => (
-                  <InsurerForm
-                    key={f.tiersId}
-                    insurer={f}
-                    canWrite={canWrite}
-                    onSave={(r) => save({ insurers: [...view.facts.insurers.filter((i) => i.tiersId !== r.tiersId), r] })}
-                  />
-                ))}
+                {view.foreignInsurers
+                  .filter((f) => f.country !== null)
+                  .map((f) => (
+                    <InsurerForm key={f.tiersId} insurer={f} canWrite={canWrite} onSave={(r) => save({ insurers: [...view.facts.insurers.filter((i) => i.tiersId !== r.tiersId), r] })} />
+                  ))}
               </CardContent>
             </Card>
           ) : null}
+
+          {view.foreignInsurers.some((f) => f.country === null) ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2>Assureurs sans adresse ni numéro de TVA</h2>
+                </CardTitle>
+                <CardDescription>
+                  Primes du compte 616 de fournisseurs dont Kledg ne connaît pas le pays&nbsp;: Kledg les tient pour établis en France. Si l’un d’eux est établi à l’étranger sans représentant fiscal, indiquez-le pour calculer la taxe sur les conventions d’assurances.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                {view.foreignInsurers
+                  .filter((f) => f.country === null)
+                  .map((f) => (
+                    <InsurerForm key={f.tiersId} insurer={f} canWrite={canWrite} onSave={(r) => save({ insurers: [...view.facts.insurers.filter((i) => i.tiersId !== r.tiersId), r] })} />
+                  ))}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {view.fleet.vehicles.length > 0 ? (
+            <FleetCard
+              fleet={view.fleet}
+              facts={view.facts}
+              canWrite={canWrite}
+              onSaveVehicles={(rows) => save({ fleetVehicles: [...view.facts.fleetVehicles.filter((f) => !rows.some((r) => r.vehicleId === f.vehicleId)), ...rows] })}
+              onSaveVans={(vans) => save({ fleetVans: vans })}
+            />
+          ) : (
+            <FleetVansOnly canWrite={canWrite} year={view.fleet.year} vans={view.facts.fleetVans} onSaveVans={(vans) => save({ fleetVans: vans })} />
+          )}
 
           {view.sources.length > 0 ? (
             <Card>
@@ -279,12 +320,23 @@ function InsurerForm({ insurer, canWrite, onSave }: { insurer: OtherTaxesView['f
   const [category, setCategory] = React.useState<ForeignInsurer['category']>(insurer.recorded?.category ?? 'other')
   const [insurerPays, setInsurerPays] = React.useState(insurer.recorded?.insurerPays ?? false)
   const [intermediaryPays, setIntermediaryPays] = React.useState(insurer.recorded?.intermediaryPays ?? false)
+  const [riskLocation, setRiskLocation] = React.useState<NonNullable<ForeignInsurer['riskLocation']>>(insurer.recorded?.riskLocation ?? 'france')
+  const [establishedAbroad, setEstablishedAbroad] = React.useState(insurer.recorded?.establishedAbroad ?? false)
+  const unknownCountry = insurer.country === null
   return (
     <div className="grid items-end gap-2 rounded-md border p-3 sm:grid-cols-2">
       <p className="sm:col-span-2">
-        <span className="font-medium">{insurer.name}</span> ({insurer.country}), primes de {formatEuros(insurer.premiumsCents)}
-        {insurer.recorded ? null : <StatusBadge tone="warning">À préciser</StatusBadge>}
+        <span className="font-medium">{insurer.name}</span> ({insurer.country ?? 'pays inconnu'}), primes de {formatEuros(insurer.premiumsCents)}
+        {insurer.recorded || unknownCountry ? null : <StatusBadge tone="warning">À préciser</StatusBadge>}
       </p>
+      {unknownCountry ? (
+        <div className="flex items-center gap-2 sm:col-span-2">
+          <Checkbox id={`insurer-abroad-${insurer.tiersId}`} checked={establishedAbroad} onCheckedChange={(c) => setEstablishedAbroad(c === true)} disabled={!canWrite} />
+          <Label htmlFor={`insurer-abroad-${insurer.tiersId}`} className="text-sm font-normal">
+            Cet assureur est établi hors de France (ni adresse ni numéro de TVA dans Kledg)
+          </Label>
+        </div>
+      ) : null}
       <Field label="Nature du contrat" htmlFor={`insurer-category-${insurer.tiersId}`}>
         <Select value={category} onValueChange={(v) => setCategory(v as ForeignInsurer['category'])} disabled={!canWrite}>
           <SelectTrigger id={`insurer-category-${insurer.tiersId}`}>
@@ -299,7 +351,21 @@ function InsurerForm({ insurer, canWrite, onSave }: { insurer: OtherTaxesView['f
           </SelectContent>
         </Select>
       </Field>
-      <div className="space-y-2">
+      <Field label="Situation du risque" htmlFor={`insurer-risk-${insurer.tiersId}`}>
+        <Select value={riskLocation} onValueChange={(v) => setRiskLocation(v as NonNullable<ForeignInsurer['riskLocation']>)} disabled={!canWrite}>
+          <SelectTrigger id={`insurer-risk-${insurer.tiersId}`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RISK_LOCATIONS.map((r) => (
+              <SelectItem key={r} value={r}>
+                {RISK_LABELS[r]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <div className="space-y-2 sm:col-span-2">
         <div className="flex items-center gap-2">
           <Checkbox id={`insurer-pays-${insurer.tiersId}`} checked={insurerPays} onCheckedChange={(c) => setInsurerPays(c === true)} disabled={!canWrite} />
           <Label htmlFor={`insurer-pays-${insurer.tiersId}`} className="text-sm font-normal">
@@ -315,9 +381,182 @@ function InsurerForm({ insurer, canWrite, onSave }: { insurer: OtherTaxesView['f
       </div>
       {canWrite ? (
         <div className="sm:col-span-2">
-          <Button size="sm" onClick={() => onSave({ tiersId: insurer.tiersId, category, insurerPays, intermediaryPays })}>
+          <Button size="sm" onClick={() => onSave({ tiersId: insurer.tiersId, category, insurerPays, intermediaryPays, riskLocation, ...(unknownCountry ? { establishedAbroad } : {}) })}>
             Enregistrer
           </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+type FleetView = OtherTaxesView['fleet']
+
+/**
+ * The light vehicles of the fleet tax of the year before (CIBS art. L421-132-2 to L421-132-6): for each car of the
+ * vehicle register, what the register does not hold (a low carbon footprint, a lease of less than a year), and the
+ * vans of the fleet, which the register does not hold.
+ */
+function FleetCard({ fleet, facts, canWrite, onSaveVehicles, onSaveVans }: { fleet: FleetView; facts: OtherTaxesView['facts']; canWrite: boolean; onSaveVehicles: (rows: FleetVehicleFact[]) => Promise<void>; onSaveVans: (vans: FleetVan[]) => Promise<void> }) {
+  const cars = fleet.vehicles.filter((v) => v.category === 'tourist')
+  const stored = new Map(facts.fleetVehicles.map((f) => [f.vehicleId, f]))
+  const [rows, setRows] = React.useState<FleetVehicleFact[]>(() => cars.map((c) => stored.get(c.id) ?? { vehicleId: c.id, lowCarbon: c.qualification === 'low-carbon', shortLease: c.shortLease }))
+  const set = (vehicleId: string, patch: Partial<FleetVehicleFact>) => setRows((all) => all.map((r) => (r.vehicleId === vehicleId ? { ...r, ...patch } : r)))
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Flotte de véhicules légers en {fleet.year}</h2>
+        </CardTitle>
+        <CardDescription>
+          La taxe incitative à l’acquisition de véhicules à faibles émissions vise les flottes d’au moins 100 véhicules légers. Kledg lit les véhicules de tourisme du registre&nbsp;; précisez ce qu’il ne tient pas, et ajoutez les camionnettes.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        {cars.length > 0 ? (
+          <div className="space-y-2">
+            <h3 className="font-medium">Véhicules de tourisme du registre</h3>
+            <ul className="divide-y rounded-md border">
+              {cars.map((c) => {
+                const row = rows.find((r) => r.vehicleId === c.id) ?? { vehicleId: c.id, lowCarbon: false, shortLease: false }
+                return (
+                  <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-2">
+                    <span className="min-w-28 font-mono text-xs">{c.registration}</span>
+                    <span className="text-muted-foreground">{QUALIFICATION_LABELS[c.qualification]}{c.readFromRegister ? ' (lu au registre)' : ''}</span>
+                    <span className="flex items-center gap-2">
+                      <Checkbox id={`fleet-carbon-${c.id}`} checked={row.lowCarbon} onCheckedChange={(v) => set(c.id, { lowCarbon: v === true })} disabled={!canWrite} />
+                      <Label htmlFor={`fleet-carbon-${c.id}`} className="text-sm font-normal">
+                        Faible empreinte carbone
+                      </Label>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <Checkbox id={`fleet-short-${c.id}`} checked={row.shortLease} onCheckedChange={(v) => set(c.id, { shortLease: v === true })} disabled={!canWrite} />
+                      <Label htmlFor={`fleet-short-${c.id}`} className="text-sm font-normal">
+                        Loué moins d’un an
+                      </Label>
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+            {canWrite ? (
+              <Button size="sm" onClick={() => onSaveVehicles(rows)}>
+                Enregistrer les véhicules
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <VansEditor canWrite={canWrite} vans={facts.fleetVans} onSaveVans={onSaveVans} />
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Without any vehicle in the register for the year, the vans alone (collapsed until asked). */
+function FleetVansOnly({ canWrite, year, vans, onSaveVans }: { canWrite: boolean; year: number; vans: FleetVan[]; onSaveVans: (vans: FleetVan[]) => Promise<void> }) {
+  const [open, setOpen] = React.useState(vans.length > 0)
+  if (!canWrite && vans.length === 0) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Flotte de véhicules légers en {year}</h2>
+        </CardTitle>
+        <CardDescription>Aucun véhicule du registre n’est utilisé en {year}. Une flotte d’au moins 100 véhicules légers, camionnettes comprises, doit la taxe incitative à l’acquisition de véhicules à faibles émissions.</CardDescription>
+      </CardHeader>
+      <CardContent className="text-sm">
+        {open ? (
+          <VansEditor canWrite={canWrite} vans={vans} onSaveVans={onSaveVans} />
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+            Ajouter des camionnettes
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+const EMPTY_VAN: FleetVan = { registration: '', usedFrom: '', usedTo: null, qualification: 'other', shortLease: false }
+
+/** The vans of the fleet (light vehicles that are not passenger cars), stored with the company. */
+function VansEditor({ canWrite, vans, onSaveVans }: { canWrite: boolean; vans: FleetVan[]; onSaveVans: (vans: FleetVan[]) => Promise<void> }) {
+  const [draft, setDraft] = React.useState<FleetVan>(EMPTY_VAN)
+  return (
+    <div className="space-y-2">
+      <h3 className="font-medium">Camionnettes</h3>
+      {vans.length === 0 ? (
+        <p className="text-muted-foreground">Aucune camionnette enregistrée.</p>
+      ) : (
+        <ul className="divide-y rounded-md border">
+          {vans.map((v) => (
+            <li key={v.registration} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-2">
+              <span className="min-w-28 font-mono text-xs">{v.registration}</span>
+              <span>
+                du <DateDisplay value={v.usedFrom} />
+                {v.usedTo ? (
+                  <>
+                    {' '}
+                    au <DateDisplay value={v.usedTo} />
+                  </>
+                ) : null}
+              </span>
+              <span className="text-muted-foreground">
+                {QUALIFICATION_LABELS[v.qualification]}
+                {v.shortLease ? ', louée moins d’un an' : ''}
+              </span>
+              {canWrite ? (
+                <Button size="sm" variant="ghost" onClick={() => onSaveVans(vans.filter((o) => o.registration !== v.registration))}>
+                  Retirer
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canWrite ? (
+        <div className="grid items-end gap-2 rounded-md border p-3 sm:grid-cols-3">
+          <Field label="Immatriculation" htmlFor="van-registration">
+            <Input id="van-registration" value={draft.registration} onChange={(e) => setDraft({ ...draft, registration: e.target.value })} />
+          </Field>
+          <Field label="Utilisée du" htmlFor="van-from">
+            <Input id="van-from" type="date" value={draft.usedFrom} onChange={(e) => setDraft({ ...draft, usedFrom: e.target.value })} />
+          </Field>
+          <Field label="Au (vide : toujours utilisée)" htmlFor="van-to">
+            <Input id="van-to" type="date" value={draft.usedTo ?? ''} onChange={(e) => setDraft({ ...draft, usedTo: e.target.value || null })} />
+          </Field>
+          <Field label="Qualification environnementale" htmlFor="van-qualification">
+            <Select value={draft.qualification} onValueChange={(v) => setDraft({ ...draft, qualification: v as FleetQualification })}>
+              <SelectTrigger id="van-qualification">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FLEET_QUALIFICATIONS.map((q) => (
+                  <SelectItem key={q} value={q}>
+                    {QUALIFICATION_LABELS[q]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <div className="flex items-center gap-2">
+            <Checkbox id="van-short" checked={draft.shortLease} onCheckedChange={(c) => setDraft({ ...draft, shortLease: c === true })} />
+            <Label htmlFor="van-short" className="text-sm font-normal">
+              Louée moins d’un an
+            </Label>
+          </div>
+          <div>
+            <Button
+              size="sm"
+              disabled={draft.registration.trim() === '' || draft.usedFrom === ''}
+              onClick={async () => {
+                await onSaveVans([...vans, { ...draft, registration: draft.registration.trim() }])
+                setDraft(EMPTY_VAN)
+              }}
+            >
+              Ajouter la camionnette
+            </Button>
+          </div>
         </div>
       ) : null}
     </div>

@@ -101,7 +101,7 @@ export async function recordCompanyChange(companyId: string, input: ChangeBody, 
     }
     const warnings = [...decision.warnings]
     // Registration of the act and its duty (corporateActRegistration of @kledg/law, CGI art. 635, 810, 814 C)
-    const registration = corporateActOf({ kind: body.kind, decidedOn: body.decidedOn })
+    const registration = corporateActOf({ kind: body.kind, decidedOn: body.decidedOn, details: body })
     if (registration) warnings.push(registration.message)
     let applied = false
     const stored = storedChangeOf(await tx.companyChange.findUniqueOrThrow({ where: { id: change.id }, select: CHANGE_SELECT }))
@@ -183,6 +183,7 @@ async function applyChangeInTx(tx: Tx, companyId: string, changeId: string, toda
           pledgee: null,
           releasesId: null,
           decisionId,
+          registration: null,
           note: null,
         }
         const recorded = await recordShareMovementInTx(tx, companyId, movement, userId)

@@ -15,6 +15,7 @@
 
 import { businessPurchaseDuty, corporateActRegistration, otherTaxAccounts, registrationDutyPayer, shareTransferDuty, vatCessation, type BusinessPurchaseDuty, type CorporateAct, type LawSource, type ShareTransferDuty } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { SHARE_TRANSFER_CASE_LABELS, type Article809, type BusinessRegistrationFacts, type RegistrableAct, type ShareRegistrationFacts } from './schemas'
 import { formatEuros, formatPercent } from '@/lib/utils/law-format'
 
 /** The rule ids of the deadline calendar these deadlines belong to (lib/deadlines/rules.ts). */
@@ -50,6 +51,8 @@ export interface ShareTransferFacts {
   shares: number
   /** Shares of the company before the transfer (the allowance of the parts sociales is prorated to them). */
   totalShares: number
+  /** The case of CGI art. 726, II and a real-estate company, as recorded with the transfer; null: not said (a taxable transfer). */
+  registration?: ShareRegistrationFacts | null
 }
 
 export type ShareTransferRegistration =
@@ -64,13 +67,16 @@ const PARTS_FORMS = new Set(['SARL', 'EURL', 'SNC'])
  * price, the declaration (form 2759 without a deed, art. 639) or the
  * registration of the deed (art. 635) within one month, who bears and who
  * pays the duty. The ordre de mouvement Kledg prepares is not a deed: the
- * declaration is the case Kledg dates. The exemptions of art. 726, II (same
- * group, safeguard, buyback for a savings plan) are not applied.
+ * declaration is the case Kledg dates. The case of art. 726, II (same
+ * group, safeguard, buyback for a savings plan, repo) and a real-estate
+ * company of art. 726, I, 2° are the ones recorded with the transfer.
  */
 export function shareTransferRegistration(facts: ShareTransferFacts): ShareTransferRegistration {
   const parts = facts.legalType !== null && PARTS_FORMS.has(facts.legalType)
-  const shares = parts ? { kind: 'parts' as const, transferred: facts.shares, total: Math.max(facts.totalShares, facts.shares) } : { kind: 'shares' as const }
-  const ask = (priceCents: number, byAct: boolean) => shareTransferDuty({ asOf: facts.date, shares, priceCents, byAct })
+  const recorded = facts.registration ?? null
+  const shares = recorded?.realEstateCompany ? { kind: 'real-estate-company' as const } : parts ? { kind: 'parts' as const, transferred: facts.shares, total: Math.max(facts.totalShares, facts.shares) } : { kind: 'shares' as const }
+  const transferCase = recorded?.case ?? 'taxable'
+  const ask = (priceCents: number, byAct: boolean) => shareTransferDuty({ asOf: facts.date, shares, case: transferCase, priceCents, byAct })
   const declaration = ask(facts.priceCents ?? 0, false)
   const payer = registrationDutyPayer({ asOf: facts.date, form: 'private' })
   if (!declaration.applicable || !payer.applicable) return { status: 'no-rule', message: noRule('des droits sur les cessions de titres (CGI, art. 726)', facts.date) }
@@ -79,7 +85,9 @@ export function shareTransferRegistration(facts: ShareTransferFacts): ShareTrans
   const form = declaration.filing.form
   const filing = `Sans acte, la cession se déclare${form ? ` sur le formulaire ${form}` : ''} au plus tard le ${formatIsoDateFr(deadline)} (CGI, art. 639)${deed.applicable && deed.filing.required ? ` ; constatée par un acte, celui-ci s’enregistre au plus tard le ${formatIsoDateFr(deed.filing.deadline)} (CGI, art. 635)` : ''}.`
   const paidBy = payer.payer === 'parties' ? ' Les parties paient les droits d’un acte sous signature privée (CGI, art. 1705).' : ''
-  const exemptions = ' Kledg n’applique pas les exonérations de l’article 726, II du CGI (même groupe, sauvegarde ou redressement, rachat en vue d’une augmentation de capital) ; il ne dépose rien.'
+  const exemptions = recorded
+    ? ` Cas retenu : ${SHARE_TRANSFER_CASE_LABELS[transferCase].toLowerCase()}${recorded.realEstateCompany ? ', société à prépondérance immobilière (CGI, art. 726, I, 2°)' : ''}. Kledg ne dépose rien.`
+    : ' Si la cession relève d’un cas de l’article 726, II du CGI (même groupe, sauvegarde ou redressement, rachat en vue d’une augmentation de capital) ou si la société est à prépondérance immobilière, indiquez-le avec la cession au registre. Kledg ne dépose rien.'
   const sources = [...declaration.sources, ...payer.sources].filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
   if (facts.priceCents === null) {
     return { status: 'no-price', deadline, form, sources, message: `Droit d’enregistrement de la cession (CGI, art. 726) : indiquez le prix au registre pour que Kledg le calcule. ${filing}${paidBy}${exemptions}` }
@@ -112,16 +120,32 @@ export interface CorporateActView {
 }
 
 /**
+ * The act of corporateActRegistration a change of kind « statutes » records
+ * (details.registrableAct: a transformation, an increase by contribution in
+ * kind with its contribution of CGI art. 809, an increase by incorporation of
+ * reserves); null for any other change or when none is recorded.
+ */
+function registrableActOf(change: { kind: string; details?: unknown }): { act: RegistrableAct; article809: Article809 | null } | null {
+  if (change.kind !== 'statutes' || typeof change.details !== 'object' || change.details === null) return null
+  const d = change.details as { registrableAct?: unknown; article809?: unknown }
+  if (d.registrableAct !== 'transformation' && d.registrableAct !== 'capital-increase-in-kind' && d.registrableAct !== 'capital-increase-reserves') return null
+  const a = d.article809 as Article809 | null | undefined
+  return { act: d.registrableAct, article809: d.registrableAct === 'capital-increase-in-kind' && a && typeof a === 'object' ? a : null }
+}
+
+/**
  * The registration of a change of the company (corporateActRegistration):
  * whether its act (the decision inscribed in the register, an act under
  * private signature) must be registered within one month, and its duty
  * (free in most cases since 2019). Null for a change that is not a corporate
- * act of those articles (président, seat, name, purpose, statuts).
+ * act of those articles (président, seat, name, purpose, statuts that record
+ * no registrable act).
  */
-export function corporateActOf(change: { kind: string; decidedOn: string }): CorporateActView | null {
-  const act = ACTS[change.kind]
+export function corporateActOf(change: { kind: string; decidedOn: string; details?: unknown }): CorporateActView | null {
+  const recorded = registrableActOf(change)
+  const act = recorded?.act ?? ACTS[change.kind]
   if (!act) return null
-  const law = corporateActRegistration({ asOf: change.decidedOn, act, byAct: true })
+  const law = corporateActRegistration({ asOf: change.decidedOn, act, byAct: true, ...(recorded?.article809 ? { article809: recorded.article809 } : {}) })
   if (!law.applicable) return { required: false, deadline: null, message: noRule('de l’enregistrement des actes de société (CGI, art. 635)', change.decidedOn), sources: [] }
   const duty = law.duty
   const dutyText =
@@ -166,15 +190,17 @@ export type BusinessPurchaseView =
  * the month of the entry into possession, borne by the buyer; and the entry
  * of the duty, 6354 Droits d'enregistrement to 447 (otherTaxAccounts), or
  * the asset when the company adds its acquisition costs to the cost (PCG
- * art. 213-8). The zones of CGI art. 722 bis are not applied, and the
- * commune of the business is not held: the communal tax is the one of a
- * commune of more than 5 000 inhabitants, the same rates as the
- * departmental fund of art. 1595 bis.
+ * art. 213-8). The commune and the zone of CGI art. 722 bis are the ones
+ * recorded on the fixed asset; without them, a commune of more than 5 000
+ * inhabitants and no zone, the smaller commune shown beside.
  */
-export function businessPurchaseOf(facts: { date: string; valueCents: number; assetAccountCode: string }): BusinessPurchaseView {
-  const ask = (byAct: boolean, communeOver5000: boolean) => businessPurchaseDuty({ asOf: facts.date, taxableValueCents: facts.valueCents, communeOver5000, byAct })
-  const declaration = ask(false, true)
-  const deed = ask(true, true)
+export function businessPurchaseOf(facts: { date: string; valueCents: number; assetAccountCode: string; registration?: BusinessRegistrationFacts | null }): BusinessPurchaseView {
+  const recorded = facts.registration ?? null
+  const zone = recorded?.zone ? { zone: recorded.zone, fiveYearUndertaking: recorded.fiveYearUndertaking, deMinimisRespected: recorded.deMinimisRespected } : {}
+  const ask = (byAct: boolean, communeOver5000: boolean) => businessPurchaseDuty({ asOf: facts.date, taxableValueCents: facts.valueCents, communeOver5000, byAct, ...zone })
+  const over5000 = recorded?.communeOver5000 ?? true
+  const declaration = ask(false, over5000)
+  const deed = ask(true, over5000)
   const small = ask(false, false)
   if (!declaration.applicable || !deed.applicable || !small.applicable) return { status: 'no-rule', message: noRule('des droits sur les cessions de fonds de commerce (CGI, art. 719)', facts.date) }
   const d = declaration
@@ -187,12 +213,16 @@ export function businessPurchaseOf(facts: { date: string; valueCents: number; as
     : []
   const detail = `droit de l’État ${formatEuros(d.stateDutyCents)} (CGI, art. 719), taxe départementale ${formatEuros(d.departmentalTaxCents)} (art. 1595), taxe communale ${formatEuros(d.communalTaxCents)} (art. 1584)`
   const total = d.amountDueCents > d.totalCents ? `${formatEuros(d.totalCents)}, porté au minimum de perception de ${formatEuros(d.amountDueCents)} (CGI, art. 674)` : formatEuros(d.amountDueCents)
-  const commune = small.amountDueCents !== d.amountDueCents ? ` Dans une commune de 5 000 habitants au plus, le total est de ${formatEuros(small.amountDueCents)} (CGI, art. 1595 bis).` : ''
+  const commune = recorded
+    ? ` Commune ${recorded.communeOver5000 ? 'de plus de 5 000 habitants ou station classée (CGI, art. 1584)' : 'de 5 000 habitants au plus (CGI, art. 1595 bis)'}${recorded.zone ? `, ${d.reducedRate ? 'taux réduit de la zone appliqué' : 'taux réduit non appliqué : la zone n’y ouvre pas droit à cette date, ou l’engagement de cinq ans ou le plafond de minimis manque'} (CGI, art. 722 bis)` : ''}.`
+    : small.amountDueCents !== d.amountDueCents
+      ? ` Dans une commune de 5 000 habitants au plus, le total est de ${formatEuros(small.amountDueCents)} (CGI, art. 1595 bis) : précisez la commune et la zone éventuelle sur l’immobilisation.`
+      : ''
   const filing = `L’acte de cession s’enregistre au plus tard le ${formatIsoDateFr(deed.filing.deadline)} (CGI, art. 635) ; sans acte, la mutation se déclare${d.filing.form ? ` sur le formulaire ${d.filing.form}` : ''} au plus tard le ${formatIsoDateFr(d.filing.deadline)}, un mois après l’entrée en possession (CGI, art. 638).`
   const entry = lines.length > 0
     ? ` Écriture des droits : débit ${accounts.charge.number} ${accounts.charge.label}, crédit ${accounts.credit.number} ${accounts.credit.label}, ${formatEuros(d.amountDueCents)} ; au débit du compte ${facts.assetAccountCode} si la société incorpore les frais d’acquisition au coût de l’immobilisation (PCG, art. 213-8).`
     : ''
-  const message = `Droits d’enregistrement de l’acquisition (base : ${formatEuros(facts.valueCents)}, prix du fonds, du droit au bail et des objets mobiliers qui en dépendent) : ${detail}, soit ${total}, à la charge de l’acquéreur (CGI, art. 1712).${commune} ${filing}${entry} Kledg n’applique pas le taux réduit des zones de l’article 722 bis du CGI et ne dépose rien.`
+  const message = `Droits d’enregistrement de l’acquisition (base : ${formatEuros(facts.valueCents)}, prix du fonds, du droit au bail et des objets mobiliers qui en dépendent) : ${detail}, soit ${total}, à la charge de l’acquéreur (CGI, art. 1712).${commune} ${filing}${entry} Kledg ne dépose rien.`
   const sources = [...d.sources, ...deed.sources, ...accounts.sources].filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
   return { status: 'computed', duty: d, deadline: d.filing.deadline, form: d.filing.form, lines, message, sources }
 }

@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import { BusinessRegistrationFactsSchema } from '@/lib/registration-duties/schemas'
 
 const invalid = (field: string) => ({ error: `${field} invalide` })
 
@@ -45,6 +46,8 @@ const fixedAssetFields = {
   vatAdmissionPercent: numeric("Coefficient d'admission de référence"),
   /** How the asset entered the books (PCG art. 213-1 to 213-3): purchase, production, contribution, exchange or gift. */
   acquisitionType: text("Mode d'entrée"),
+  /** For a fonds commercial or a droit au bail bought (206, 207): the commune and the zone of CGI art. 722 bis (businessPurchaseDuty); null clears. */
+  registrationFacts: BusinessRegistrationFactsSchema.nullish(),
 }
 
 /** A contribution in kind of isolated assets (art. 213-2) and the facts of an exchange (art. 213-3), all four or none: checked on creation, not stored. */

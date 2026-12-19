@@ -439,7 +439,7 @@ function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: st
                 htmlFor="vat-adj-taxes"
                 hint={
                   view.computation?.annex
-                    ? `Hors taxes sur les véhicules, que Kledg calcule depuis le registre\u00a0: elles s’y ajoutent ligne ${formLines.assimilatedTaxes.line}.`
+                    ? `Hors ${[view.computation.annex.year !== null ? 'taxes sur les véhicules du registre' : null, view.computation.annex.printedAdvertisingYear !== null ? 'taxe sur les imprimés publicitaires' : null].filter((t) => t !== null).join(' et ')}, que Kledg calcule\u00a0: elles s’y ajoutent ligne ${formLines.assimilatedTaxes.line}.`
                     : formLines.assimilatedTaxes.annex
                       ? `Ligne ${formLines.assimilatedTaxes.line}\u00a0: total de l’annexe ${formLines.assimilatedTaxes.annex}.`
                       : `Ligne ${formLines.assimilatedTaxes.line}\u00a0: total des taxes assimilées.`

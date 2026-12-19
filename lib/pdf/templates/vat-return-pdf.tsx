@@ -112,7 +112,7 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
         {computation?.annex ? (
           <View wrap={false}>
             <Text style={styles.section}>
-              {computation.annex.form === '3310-A' ? 'Annexe 3310-A' : 'Taxes assimilées de la CA12'}&nbsp;: taxes {computation.annex.year} sur les véhicules de tourisme
+              {computation.annex.form === '3310-A' ? 'Annexe 3310-A' : 'Taxes assimilées de la CA12'}&nbsp;: {computation.annex.subject}
             </Text>
             {computation.annex.lines.map((line) => (
               <View key={line.line} style={styles.row}>

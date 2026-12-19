@@ -131,6 +131,7 @@ export async function recordShareMovementInTx(tx: Tx, companyId: string, body: M
       pledgee: body.kind === 'pledge' ? body.pledgee : null,
       releasesId: body.kind === 'pledge-release' ? body.releasesId : null,
       decisionId: body.decisionId,
+      ...(body.kind === 'transfer' && body.registration ? { registrationFacts: body.registration } : {}),
       note: body.note,
       createdById: userId,
     },
@@ -140,7 +141,7 @@ export async function recordShareMovementInTx(tx: Tx, companyId: string, body: M
   if (body.kind === 'transfer') {
     // The registration duty of the transfer and the 2759 (CGI art. 726, 639): a duty of the transferee, Kledg files nothing
     const company = await tx.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
-    const registration = shareTransferRegistration({ date: body.orderDate ?? body.date, priceCents: body.amountCents, legalType: company?.legalType ?? null, shares: body.shares, totalShares })
+    const registration = shareTransferRegistration({ date: body.orderDate ?? body.date, priceCents: body.amountCents, legalType: company?.legalType ?? null, shares: body.shares, totalShares, registration: body.registration })
     warnings.push(registration.message)
   }
   return { id: row.id, number, totalShares, warnings }

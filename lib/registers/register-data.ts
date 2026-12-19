@@ -14,6 +14,7 @@ import { parseCents } from '@/lib/utils/money'
 import { ownerHistory, type BoControl, type BoHolder, type BoInput, type BoPerson, type BoRepresentative, type ControlCriterion, type OwnerPeriod } from './beneficial-owners'
 import { holdingsAt, type LedgerMovement, type MovementKind } from './share-ledger'
 import type { DecisionKind } from './schemas'
+import { shareRegistrationFactsOf, type ShareRegistrationFacts } from '@/lib/registration-duties/schemas'
 
 export const MAX_MOVEMENTS = 5_000
 export const MAX_DECISIONS = 2_000
@@ -38,6 +39,7 @@ export const MOVEMENT_SELECT = {
   pledgee: true,
   releasesId: true,
   decisionId: true,
+  registrationFacts: true,
   note: true,
   createdAt: true,
 } as const
@@ -50,6 +52,8 @@ export interface MovementRow extends LedgerMovement {
   orderDate: string | null
   pledgee: string | null
   decisionId: string | null
+  /** For a transfer: the case of CGI art. 726, II and a real-estate company recorded with it; null: not said. */
+  registration: ShareRegistrationFacts | null
   note: string | null
 }
 
@@ -69,6 +73,7 @@ type MovementRecord = {
   pledgee: string | null
   releasesId: string | null
   decisionId: string | null
+  registrationFacts?: unknown
   note: string | null
 }
 
@@ -89,6 +94,7 @@ export function movementOf(r: MovementRecord): MovementRow {
     orderDate: r.orderDate ? day(r.orderDate) : null,
     pledgee: r.pledgee,
     decisionId: r.decisionId,
+    registration: shareRegistrationFactsOf(r.registrationFacts),
     note: r.note,
   }
 }

@@ -12,6 +12,8 @@ const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
 export const CIBS_A421_49: LawSource = { label: 'CIBS, art. A. 421-49', url: `${LEGIFRANCE}LEGIARTI000049804002` }
 export const CIBS_D421_48: LawSource = { label: 'CIBS, art. D. 421-48', url: `${LEGIFRANCE}LEGIARTI000049804000` }
+export const CIBS_D454_9: LawSource = { label: 'CIBS, art. D. 454-9', url: `${LEGIFRANCE}LEGIARTI000049804472` }
+export const CIBS_A161_28: LawSource = { label: 'CIBS, art. A. 161-28', url: `${LEGIFRANCE}LEGIARTI000051359502` }
 export const BOI_VEHICLE_TAXES: LawSource = {
   label: 'BOI-AIS-MOB-10-30-10, § 360 (déclaration et paiement des taxes sur les véhicules)',
   url: 'https://bofip.impots.gouv.fr/bofip/13932-PGP.html/identifiant=BOI-AIS-MOB-10-30-10-20260225',

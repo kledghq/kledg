@@ -12,7 +12,7 @@ taxe que si sa condition est remplie. `loadOtherTaxes`
 | Taxe | Fonction | Ce que Kledg lit | Échéance |
 | --- | --- | --- | --- |
 | C3S (CSS art. L137-30 à L137-35) | `c3sContribution` | comptes 70 de l'année précédente, forme juridique | `c3s`, 15 mai |
-| Taxe sur les imprimés publicitaires (CIBS art. L454-36, L454-37) | `printedAdvertisingTax`, `annex3310A` (ligne 47) | compte 6236 de l'année précédente, chiffre d'affaires | sur la déclaration de TVA (pas d'échéance à part) |
+| Taxe sur les imprimés publicitaires (CIBS art. L454-36, L454-37) | `printedAdvertisingTax`, `annex3310A` (ligne 47) | compte 6236 de l'année précédente, chiffre d'affaires | portée par Kledg sur la ligne 47 de l'annexe de la déclaration de mars ou du 1er trimestre, ou sur la CA12 ([TVA](declarations-tva.md)) |
 | Taxe sur les conventions d'assurances payée par l'assuré (CGI art. 1000, 1001 ; ann. III art. 390) | `insurancePremiumTax` | compte 616 d'un fournisseur dont l'adresse ou le numéro de TVA est hors de France | `tsca-2787`, le 15 du mois suivant |
 | Taxe incitative à l'acquisition de véhicules à faibles émissions (CIBS art. L421-94, L421-132-2 à L421-132-6) | `fleetIncentiveTaxLiability`, `fleetIncentiveTax` | registre des véhicules (`CompanyVehicle`) | avec les taxes sur les véhicules (3310-A de janvier) |
 | Comptes d'actifs numériques à l'étranger (CGI art. 1649 bis C, 1736, X) | `cryptoAssetAccountsDeclaration`, `cryptoAssetAccountsFine` | réponse par exercice | `3916-bis`, avec la déclaration de résultat |
@@ -27,8 +27,19 @@ Colonne `companies.otherTaxFacts` (`OtherTaxFactsSchema`) :
 - `crypto` : par exercice (`exerciceEnd`), nombre de comptes à l'étranger,
   omissions, valeur la plus haute, déclarés ou non ;
 - `insurers` : par fournisseur établi à l'étranger (`tiersId`), nature du
-  contrat (taux de l'article 1001) et qui verse la taxe (assureur ou
-  représentant fiscal, intermédiaire).
+  contrat (taux de l'article 1001), situation du risque (France, étranger,
+  incertaine) et qui verse la taxe (assureur ou représentant fiscal,
+  intermédiaire) ; un fournisseur du compte 616 sans adresse ni numéro de
+  TVA est listé à part et ne compte qu'une fois dit établi hors de France
+  (`establishedAbroad`) ;
+- `fleetVehicles` : par véhicule de tourisme du registre, faible empreinte
+  carbone et location de moins d'un an (CIBS art. L421-132-5 et
+  L421-132-6), que le registre ne tient pas ;
+- `fleetVans` : les camionnettes de la flotte, absentes du registre
+  (immatriculation, jours d'utilisation, qualification, location de moins
+  d'un an). La taxe des flottes compte l'écart sur les véhicules entrés
+  depuis la troisième année précédente (art. L421-132-4) et le taux de
+  renouvellement sur toute la flotte.
 
 Une liste envoyée remplace la liste enregistrée, une liste absente est
 gardée. Un fournisseur doit appartenir à la société. Journal d'audit
@@ -42,10 +53,12 @@ gardée. Un fournisseur doit appartenir à la société. Journal d'audit
 - Comptes lus : 70 (C3S), 6236 (imprimés), 616 (primes), faute de schéma
   d'écritures dans `@kledg/law`.
 - Déclaration qui porte la taxe sur les imprimés à partir des dépenses de
-  2024 : la déclaration de TVA d'avril (ou la CA12).
-- Véhicule à faibles émissions de la taxe des flottes : WLTP de 50 g/km au
-  plus ; camionnettes, empreinte carbone et locations de moins d'un an
-  non lues.
+  2024 : la déclaration de TVA de mars ou du 1er trimestre, déposée en
+  avril, ou la CA12 de l'exercice qui comprend le 31 décembre
+  (`printedAdvertisingYearOf`, CIBS art. D. 454-9 et A. 161-28).
+- Véhicule de tourisme à faibles émissions de la taxe des flottes, faute
+  de précision : WLTP de 50 g/km au plus ; les véhicules de tourisme à
+  usage spécial ne sont pas distingués.
 
 ## Tests
 

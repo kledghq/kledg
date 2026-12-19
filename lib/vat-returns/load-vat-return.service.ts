@@ -54,7 +54,8 @@ import {
   type VatMovements,
 } from './classify'
 import { computeVatReturn, importsWithoutBaseBuckets, type VatReturnComputation } from './compute'
-import { vehicleTaxYearOf } from './annexes'
+import { loadPrintedAdvertisingOfYear } from '@/lib/other-taxes/load-other-taxes.service'
+import { printedAdvertisingYearOf, vehicleTaxYearOf } from './annexes'
 import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
 import { importsWithoutBaseCheck, importVatCheck } from './imports'
@@ -501,6 +502,10 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   // fourth quarter, filed in January (CIBS art. A. 421-49), the CA12 of a calendar exercice
   const vehicleYear = vehicleTaxYearOf(period)
   const vehicleTaxes = vehicleYear === null ? null : await loadVehicleTaxesOfYear(companyId, 'year' in vehicleYear ? vehicleYear.year : Number(period.end.slice(0, 4)))
+  // The tax on printed advertising of the expenses of the year before on the CA3 of March or of the first quarter,
+  // filed in April, or on the CA12 of the exercice holding 31 December (annexes.ts): line 47 of the annex 3310-A
+  const printedYear = printedAdvertisingYearOf(period)
+  const printedAdvertising = printedYear === null ? null : await loadPrintedAdvertisingOfYear(companyId, printedYear)
   const computation = computeVatReturn({
     form: period.form,
     movements,
@@ -511,6 +516,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     adjustments: instalments ? { ...computeAdjustments, instalments } : computeAdjustments,
     lastReturn,
     vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
+    printedAdvertising,
   })
 
   // Balances at the end of the period, without this period's settlement (classify left settlements out).

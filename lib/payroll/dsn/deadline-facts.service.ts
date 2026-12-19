@@ -67,22 +67,26 @@ export interface DsnEventFact {
   label: string
   deadline: string
   shortDeadline: boolean
+  /** Day the signalement was last exported (yyyy-mm-dd); null: not exported. Filing it is a separate step. */
+  exportedOn: string | null
 }
 
 /**
- * The signalements d'évènement still to send, for the deadlines calendar (lib/deadlines/engine.ts,
- * dsnEventDeadlines): a work stoppage not signalled, an early return not signalled, the end of a contract not
- * signalled (or whose signalement was cancelled), each with the deadline listDsnEvents takes from @kledg/law.
+ * The signalements d'évènement Kledg tracks, for the deadlines calendar (lib/deadlines/engine.ts,
+ * dsnEventDeadlines): each work stoppage, early return and end of contract with a deadline, with the day its
+ * signalement was exported, if it was (a cancelled signalement of an end counts as not exported). An export is
+ * not a filing: the deadline is settled only once the filing on net-entreprises.fr is recorded in the declarations
+ * tracker (lib/declarations), as for the DSN mensuelle.
  */
 export async function loadDsnEventDeadlines(companyId: string): Promise<DsnEventFact[]> {
   const { stoppages, contractEnds } = await listDsnEvents(companyId)
   const out: DsnEventFact[] = []
   for (const s of stoppages) {
-    if (!s.stoppageSignal && s.stoppageDeadline) out.push({ key: `stoppage:${s.id}`, label: `Signalement de l’arrêt de ${s.employeeName}`, deadline: s.stoppageDeadline.deadline, shortDeadline: s.stoppageDeadline.shortDeadline })
-    if (s.earlyReturn && !s.returnSignal && s.returnDeadline) out.push({ key: `return:${s.id}`, label: `Signalement de la reprise de ${s.employeeName}`, deadline: s.returnDeadline.deadline, shortDeadline: s.returnDeadline.shortDeadline })
+    if (s.stoppageDeadline) out.push({ key: `stoppage:${s.id}`, label: `Signalement de l’arrêt de ${s.employeeName}`, deadline: s.stoppageDeadline.deadline, shortDeadline: s.stoppageDeadline.shortDeadline, exportedOn: s.stoppageSignal?.createdOn ?? null })
+    if (s.earlyReturn && s.returnDeadline) out.push({ key: `return:${s.id}`, label: `Signalement de la reprise de ${s.employeeName}`, deadline: s.returnDeadline.deadline, shortDeadline: s.returnDeadline.shortDeadline, exportedOn: s.returnSignal?.createdOn ?? null })
   }
   for (const c of contractEnds) {
-    if (!c.signal && c.deadline) out.push({ key: `end:${c.contractId}`, label: `Signalement de la fin du contrat de ${c.employeeName}`, deadline: c.deadline.deadline, shortDeadline: c.deadline.shortDeadline })
+    if (c.deadline) out.push({ key: `end:${c.contractId}`, label: `Signalement de la fin du contrat de ${c.employeeName}`, deadline: c.deadline.deadline, shortDeadline: c.deadline.shortDeadline, exportedOn: c.signal && c.signal.type !== 'cancel' ? c.signal.createdOn : null })
   }
   return out
 }

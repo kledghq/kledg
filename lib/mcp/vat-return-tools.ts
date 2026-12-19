@@ -312,7 +312,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
               }
             : null,
           annex: c?.annex
-            ? { form: c.annex.form, year: c.annex.year, carriedTo: c.annex.carriedTo, total: c.annex.totalEuros, lines: c.annex.lines.map((l) => ({ line: l.line, box: l.box, label: l.label, amount: l.amount, books: euros(l.amountCents), source: l.status })), notComputed: c.annex.notComputed }
+            ? { form: c.annex.form, year: c.annex.year, printedAdvertisingYear: c.annex.printedAdvertisingYear, subject: c.annex.subject, carriedTo: c.annex.carriedTo, total: c.annex.totalEuros, lines: c.annex.lines.map((l) => ({ line: l.line, box: l.box, label: l.label, amount: l.amount, books: euros(l.amountCents), source: l.status })), notComputed: c.annex.notComputed }
             : null,
           refund3519: c?.refund3519
             ? { credit: c.refund3519.creditEuros, requested: c.refund3519.requestedEuros, simulated: c.refund3519.simulated, boxR: c.refund3519.boxR, threshold: c.refund3519.thresholdEuros, admissible: c.refund3519.admissible, carriedForward: c.refund3519.carriedForwardEuros, notarisedMandateRequired: c.refund3519.notarisedMandateRequired, timing: c.refund3519.timing }
