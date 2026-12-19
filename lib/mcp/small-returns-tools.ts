@@ -7,7 +7,9 @@
  * - get_vigilance as GET /api/companies/[id]/vigilance: the suppliers of the
  *   obligation of vigilance and their documents (docs/vigilance.md);
  * - get_other_taxes as GET /api/companies/[id]/other-taxes: the other taxes
- *   of a calendar year (docs/taxes-diverses.md).
+ *   of a calendar year (docs/taxes-diverses.md);
+ * - get_tgap as GET /api/companies/[id]/other-taxes/tgap: the TGAP and the
+ *   taxes on waste of a calendar year.
  * The company guard first; Kledg never files any of them.
  */
 
@@ -27,6 +29,7 @@ import { PremisesQuerySchema } from '@/lib/premises/schemas'
 import { loadOtherTaxes } from '@/lib/other-taxes/load-other-taxes.service'
 import { OTHER_TAXES_READ } from '@/lib/other-taxes/permissions'
 import { OtherTaxesQuerySchema } from '@/lib/other-taxes/schemas'
+import { loadTgap } from '@/lib/other-taxes/tgap.service'
 import { loadVigilance } from '@/lib/vigilance/load-vigilance.service'
 import { VIGILANCE_READ } from '@/lib/vigilance/permissions'
 
@@ -111,6 +114,31 @@ export function registerSmallReturnsReadTools(server: McpServer, guard: CompanyG
         await guard.require(args.companyId, OTHER_TAXES_READ)
         const query = OtherTaxesQuerySchema.parse({ year: args.year })
         const view = await loadOtherTaxes(args.companyId, { year: query.year })
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'taxes-diverses') })
+      }),
+  )
+
+  server.registerTool(
+    'get_tgap',
+    {
+      title: 'TGAP et taxes sur les déchets',
+      description: describeTool({
+        summary:
+          'The TGAP and the taxes on waste of a calendar year from the activity recorded with save_tgap_facts (active false and nothing computed when none): components (waste-reception, waste-transfer, radioactive-metallic-waste, emissions, lubricants, washing-products, extraction-materials) with liable from @kledg/law tgapLiability (C. douanes art. 266 sexies, CGI art. 299) and providedAtYearEnd; lines, one per operation and day of taxable event, from tgap (C. douanes art. 266 nonies, CGI art. 299 quater): provided, rateGiven (false: the rate is indexed each year and the text gives only its base, shown as rate; the amount comes from indexedRate when the user typed it, else null), rate per unit, unit (tonne or kilogram), amount, amountFrom (law, indexed or missing), baseAmount; waste, the operations of the taxes on storage and thermal treatment of waste from 1 March 2026 (CIBS art. L433-45 to L433-90, wasteTax): taxed, rate, surcharge of an irregular operation, amount; total of the known amounts and complete; minimumPerInstallation (450 euros per waste installation until 1 March 2026); calendar from tgapCalendar by the VAT regime of the company (return: annual-tgap-return, vat-return-april, vat-return-q1-or-april, vat-annual-return or collection-office; dueOn, from the law or the day of the VAT return Kledg dates, estimated; instalmentsDueOn, maxInstalments, instalmentsByRegulation); notices; sources. The deadlines appear in list_declarations_status (rules tgap, tgap-acompte).',
+        access: 'read',
+        permission: OTHER_TAXES_READ,
+        amounts: 'euros',
+        units: 'Amounts and rates in euros with cents. Quantities in tonnes, or kilograms for metals, benzene and PAH. Dates as yyyy-mm-dd.',
+        never: 'files a return, pays a tax, posts an entry or changes the books.',
+      }),
+      inputSchema: OtherTaxesInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(OtherTaxesInput, raw)
+        await guard.require(args.companyId, OTHER_TAXES_READ)
+        const view = await loadTgap(args.companyId, { year: args.year })
         return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'taxes-diverses') })
       }),
   )

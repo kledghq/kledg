@@ -6,7 +6,9 @@
  * - list_declarations_status: every deadline of a fiscal year with its
  *   status (à faire, déposée, payée, en retard, non due), as the Échéances
  *   page, GET /api/deadlines.
- * Both check the company guard with reports:read first. Kledg never files
+ * - get_ifer: the IFER of a year from the installations held on 1 January,
+ *   as GET /api/companies/[id]/local-taxes/ifer.
+ * Each checks the company guard with reports:read first. Kledg never files
  * nor pays: the user does on impots.gouv.fr.
  */
 
@@ -22,6 +24,8 @@ import { DECLARATIONS_READ } from '@/lib/declarations/permissions'
 import { DECLARATION_STATUS_CODES, type TrackedDeadline } from '@/lib/declarations/status'
 import { electronicMeansOf } from '@/lib/declarations/electronic-means'
 import { loadLocalTaxes } from '@/lib/local-taxes/load-local-taxes.service'
+import { loadIfer } from '@/lib/local-taxes/ifer.service'
+import { forAssistant } from '@/lib/mcp/euros'
 import { cvaeStatusText } from '@/lib/local-taxes/export-local-taxes.service'
 import { LOCAL_TAXES_READ } from '@/lib/local-taxes/permissions'
 import { cvaeFormNotHeldNotice } from '@/lib/local-taxes/cvae'
@@ -277,6 +281,31 @@ export function registerLocalTaxReadTools(server: McpServer, guard: CompanyGuard
           deadlines: deadlines.map(deadlineStatusJson),
           reviewUrl: kledgPageUrl(args.companyId, 'echeances'),
         })
+      }),
+  )
+
+  server.registerTool(
+    'get_ifer',
+    {
+      title: 'IFER (imposition forfaitaire sur les entreprises de réseaux)',
+      description: describeTool({
+        summary:
+          'The IFER of a calendar year (CGI art. 1519 D to 1519 H, tariffs revalued by art. 1635-0 quinquies, @kledg/law ifer) for the installations the company held on 1 January, as recorded with save_ifer_installations: installations (kind wind, thermal, photovoltaic, hydraulic, transformer, radio-station, with power in kW or MW, commissioning day, voltage, category of station), computed (null when none is recorded or the law holds no tariff for the year: lines with subject, tariffYear, tariff per kW or MW or per unit, reducedTariff, amount; total to the cent; due, the total rounded to the euro of CGI art. 1724; declarationDueOn, the day of the 1447-M-SD; subject), cfeAvis (the IFER part of the CFE avis entered with save_local_taxes: total of the avis, ifer, other: the IFER is paid with the CFE, on the same avis), previousYear (installations of the year before, to start from), notices and sources. Not covered: IFER on gas, rail and telephone equipment.',
+        access: 'read',
+        permission: LOCAL_TAXES_READ,
+        amounts: 'euros',
+        units: 'Amounts and tariffs in euros with cents. Power in kW (MW for thermal plants), voltage in kV. Dates as yyyy-mm-dd.',
+        never: 'files the 1447-M, pays a tax, posts an entry or changes the books.',
+      }),
+      inputSchema: LocalTaxesInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(LocalTaxesInput, raw)
+        await guard.require(args.companyId, LOCAL_TAXES_READ)
+        const view = await loadIfer(args.companyId, { year: args.year })
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'impots-locaux') })
       }),
   )
 }

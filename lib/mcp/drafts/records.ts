@@ -28,6 +28,8 @@ import { UpdateExpenseReportBodySchema, updateExpenseReport } from '@/lib/expens
 import { expenseActorOf } from '@/lib/expense-reports/actor'
 import { ReclassifyBodySchema, reclassifyDoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { SaveLocalTaxesBodySchema, saveLocalTaxes } from '@/lib/local-taxes/save-local-taxes.service'
+import { IferBodySchema } from '@/lib/local-taxes/ifer'
+import { saveIferInstallations } from '@/lib/local-taxes/ifer.service'
 import { CfeEntryBodySchema, prepareCfeEntry } from '@/lib/local-taxes/prepare-cfe-entry.service'
 import { CorporateTaxInputsBodySchema, saveCorporateTaxInputs } from '@/lib/corporate-tax/record-corporate-tax.service'
 import { LinkDepreciationEntrySchema, SaveDepreciationRecordSchema } from '@/lib/fixed-assets/schemas'
@@ -239,6 +241,26 @@ const saveLocalTaxesTool = draftTool({
   audit: (args) => ({ year: args.year }),
 })
 
+const saveIferTool = draftTool({
+  name: 'save_ifer_installations',
+  title: 'Saisir les installations soumises à l’IFER',
+  summary:
+    'Records the installations subject to the IFER the company held on 1 January of a calendar year (get_ifer): each with an id and a label, its kind and the facts its article asks: wind (powerKw, CGI art. 1519 D), thermal (powerMw, selfConsumption, 1519 E), photovoltaic or hydraulic (powerKw, commissionedOn, selfConsumption, concessionTerminatedLastYear, 1519 F), transformer (publicNetwork, upstreamVoltageKv, 1519 G), radio-station (category station, emitter-without-agreement or audiovisual; newStation, taxYearRank, whiteZone, noHighSpeedZone, mountain2017To2020, digitalPlanning, localRadio, users, 1519 H). The list sent replaces the stored one for the year; an empty list records none. Answers the IFER computed.',
+  never: 'files the 1447-M, pays or books anything.',
+  amounts: 'none',
+  units: 'Power in kW (MW for thermal plants), voltage in kV. Dates as yyyy-mm-dd.',
+  input: assistantShape(IferBodySchema),
+  permission: { entries: ['create'] },
+  destructive: true,
+  idempotent: true,
+  async execute(args, ctx) {
+    const { companyId, ...body } = args
+    const view = await saveIferInstallations(companyId, routeBody(IferBodySchema, body), { userId: ctx.access.user.id })
+    return { changes: forAssistant({ year: view.year, installations: view.installations.length, computed: view.computed }), reviewUrl: kledgPageUrl(companyId, 'impots-locaux'), message: 'Installations de l’IFER enregistrées.' }
+  },
+  audit: (args) => ({ year: args.year }),
+})
+
 const prepareCfeTool = draftTool({
   name: 'prepare_cfe_entry',
   title: 'Préparer l’écriture de CFE',
@@ -389,6 +411,7 @@ export function registerRecordDraftTools(register: RegisterDraftTool) {
   register(updateExpenseReportTool)
   register(reclassifyTool)
   register(saveLocalTaxesTool)
+  register(saveIferTool)
   register(prepareCfeTool)
   register(corporateTaxInputsTool)
   register(depreciationRecordTool)
