@@ -15,6 +15,7 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import type { TaxAuditView } from '@/lib/tax-audit/get-tax-audit.service'
 import { Article117Card } from './article-117-card'
+import { LedgerArchivesCard } from './ledger-archives-card'
 
 const LOAD_ERROR = 'La page ne s’est pas chargée. Réessayez dans un instant.'
 const SEAL_ERROR = 'Le scellement a échoué. Réessayez dans un instant.'
@@ -26,7 +27,8 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString('fr
  * (LPF L102 C), the check of their integrity (LPF L102 B bis), the
  * documentation of the processing (LPF L13, IV), the retention schedule
  * and the pack of a fiscal year's documents for the administration (LPF
- * L81, L85), and the answer to a request of CGI art. 117 (article-117-card).
+ * L81, L85), the answer to a request of CGI art. 117 (article-117-card)
+ * and the archives of the closed periods (ledger-archives-card).
  */
 export function TaxAuditPage({ companyId }: { companyId: string }) {
   const { can } = useCompanyAccess()
@@ -137,6 +139,8 @@ export function TaxAuditPage({ companyId }: { companyId: string }) {
           </Card>
 
           <Article117Card companyId={companyId} today={view.today} />
+
+          <LedgerArchivesCard companyId={companyId} />
 
           <Card>
             <CardHeader>

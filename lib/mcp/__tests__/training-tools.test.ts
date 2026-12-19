@@ -122,12 +122,16 @@ describe('read tools', () => {
       data: EMPTY_TRAINING_REPORT,
       totals: { trainees: { count: 0, hours: 0 }, objectives: { count: 0, hours: 0 }, specialities: { count: 0, hours: 0 } },
       checks: [],
+      form: { millesime: 2026, requestedMillesime: 2026 },
+      proposals: { externalTrainers: { count: 1, suppliers: ['Cabinet B'] }, individualTrainees: { count: 2 }, entrustedProductsEuros: 0 },
       sources: [],
     } as unknown as TrainingReportView)
     const data = parse(await tools(false).get('get_training_report')!({ companyId: 'c1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', READ)
     expect(data.frameC).toMatchObject({ total: 10_000, sharePercent: 100, lines: [{ line: '1', euros: 10_000 }] })
     expect(data.reviewUrl).toMatch(/bilan-pedagogique-financier\?exercice=fy25$/)
+    expect(data.form).toEqual({ millesime: 2026, requestedMillesime: 2026 })
+    expect(data.proposals).toEqual({ externalTrainers: { count: 1, suppliers: ['Cabinet B'] }, individualTrainees: { count: 2 }, entrustedProducts: 0 })
   })
 
   it('get_payroll_tax reads the computation in euros', async () => {

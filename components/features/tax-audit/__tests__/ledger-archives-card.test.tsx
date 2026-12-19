@@ -1,0 +1,87 @@
+/**
+ * Archives of the ledger (LedgerArchivesCard, CGI art. 286, I, 3° bis): the
+ * closed period left to archive with its button for closing:execute, the
+ * archives with their download and check, the four conditions, the fine of
+ * CGI art. 1770 duodecies and the draft attestation, marked unsigned, with
+ * what stays for the publisher. fetch is mocked.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+
+import { LedgerArchivesCard } from '../ledger-archives-card'
+import { CompanyAccessProvider } from '@/components/features/companies/company-access'
+import { grantedPermissions } from '@/lib/rbac/granted-permissions'
+import type { LedgerArchivesView } from '@/lib/accounting/integrity/ledger-archive.service'
+
+const VIEW: LedgerArchivesView = {
+  archives: [
+    {
+      id: 'arc-1',
+      fiscalYearId: 'fy26',
+      fiscalYear: 2026,
+      reason: 'period_lock',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-01-31',
+      entryCount: 2,
+      fileName: '123456789_archive_20260101_20260131.zip',
+      sha256: 'a'.repeat(64),
+      sizeBytes: 1200,
+      keepUntil: '2036-12-31',
+      createdAt: '2026-02-01T09:00:00.000Z',
+    },
+  ],
+  archivable: [{ fiscalYearId: 'fy26', fiscalYear: 2026, reason: 'period_lock', periodStart: '2026-02-01', periodEnd: '2026-02-28' }],
+}
+
+const fetchMock = vi.fn()
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  fetchMock.mockReset()
+})
+
+function renderAs(role: 'companyAdmin' | 'viewer') {
+  return render(
+    <CompanyAccessProvider value={{ granted: grantedPermissions([role], false), roleLabel: role }}>
+      <LedgerArchivesCard companyId="c1" />
+    </CompanyAccessProvider>,
+  )
+}
+
+describe('LedgerArchivesCard', () => {
+  it('lists the archives and the period to archive, and archives it after confirmation', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return Response.json({ ...VIEW.archives[0], id: 'arc-2' }, { status: 201 })
+      if (String(url).endsWith('/verify')) return Response.json({ archiveId: 'arc-1', fileIntact: true, entriesMatch: false, ledgerProblems: [], ok: false })
+      return Response.json(VIEW)
+    })
+    renderAs('companyAdmin')
+    expect(await screen.findByText(/période close du 01\/02\/2026 au 28\/02\/2026/)).toBeInTheDocument()
+    expect(screen.getByText(/Exercice 2026, du 01\/01\/2026 au 31\/01\/2026/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Télécharger$/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/arc-1')
+    expect(screen.getByText(/Inaltérabilité/)).toBeInTheDocument()
+    expect(screen.getByTestId('attestation-fine')).toHaveTextContent(/7\s500\s€ par logiciel, avec 60 jours/)
+    expect(screen.getByText(/PROJET NON SIGNÉ/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Télécharger le projet d’attestation/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/attestation')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vérifier' }))
+    expect(await screen.findByTestId('archive-check-arc-1')).toHaveTextContent('Les écritures de la période ne correspondent plus à l’archive.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archiver la période' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Archiver' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/companies/c1/ledger-archives', expect.objectContaining({ method: 'POST', body: JSON.stringify({ fiscalYearId: 'fy26' }) })))
+  })
+
+  it('shows no archive button nor download to a viewer', async () => {
+    fetchMock.mockImplementation(async () => Response.json(VIEW))
+    renderAs('viewer')
+    expect(await screen.findByText(/période close du 01\/02\/2026/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archiver la période' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Télécharger$/ })).not.toBeInTheDocument()
+  })
+})

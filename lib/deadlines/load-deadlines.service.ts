@@ -44,6 +44,7 @@ import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { loadOtherTaxDeadlines } from '@/lib/other-taxes/load-other-taxes.service'
 import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
+import { loadCvaeDeadlineFacts, type CvaeYearFacts } from '@/lib/local-taxes/cvae-deadline-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
 import { loadVigilanceDeadlines } from '@/lib/vigilance/load-vigilance.service'
 import { loadDsnEventDeadlines, loadDsnMonths, type DsnEventFact, type DsnMonthFact } from '@/lib/payroll/dsn/deadline-facts.service'
@@ -105,6 +106,8 @@ export interface CompanyContext {
   cfeDeclarations: CfeDeadlineFacts['cfeDeclarations']
   /** Years whose CFE acompte cannot be due on the minimum base alone (lib/local-taxes/cfe-check.ts). */
   cfeInstalmentNotDueYears: number[]
+  /** What the books say of the CVAE of each year: 1330 due, CVAE due, instalments due (lib/local-taxes/cvae-deadline-facts.service.ts). */
+  cvaeFacts: Record<number, CvaeYearFacts>
   /** An establishment is an organisme de formation (bilan pédagogique et financier). */
   trainingOrganisation: boolean
   /** Taxe sur les salaires as last saved, by calendar year (lib/payroll-tax). */
@@ -508,6 +511,11 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     exercices: fiscalYears.map((fy) => ({ startDate: day(fy.startDate), endDate: day(fy.endDate) })),
     today: todayParis(),
   })
+  const cvaeFacts = await loadCvaeDeadlineFacts(
+    companyId,
+    fiscalYears.map((fy) => ({ id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed })),
+    todayParis(),
+  )
   const local = localTaxes.map((row) => ({ year: row.year, cfeTotalCents: row.cfeTotal === null ? null : parseCents(row.cfeTotal), cfeAcompteCents: row.cfeAcompte === null ? null : parseCents(row.cfeAcompte) }))
   return {
     company: {
@@ -562,6 +570,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     cfeAmounts: Object.fromEntries(local.filter((row) => row.cfeTotalCents !== null).map((row) => [row.year, row.cfeTotalCents as number])),
     vatInstalmentFacts,
     ...cfeFacts,
+    cvaeFacts,
     trainingOrganisation: trainingEstablishments > 0,
     payrollTax: Object.fromEntries(
       payrollRows.flatMap((row) => {

@@ -10,6 +10,7 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import type { GeneratedFile } from '@/lib/api/download'
+import { formHeading } from '@/lib/forms/millesime'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { loadTrainingReport, TrainingReportQuerySchema, type TrainingReportView } from './load-training-report.service'
@@ -26,7 +27,7 @@ const pair = (label: string, value: CountHours, code = ''): Row => [code, label,
 function trainingReportCsv(view: TrainingReportView, companyName: string): string {
   const { data, frameC: c, frameD: d, fiscalYear } = view
   const rows: Row[] = [
-    ['Bilan pédagogique et financier (cerfa 10443*17)', companyName],
+    [view.form ? formHeading('cerfa 10443', view.form, 'Bilan pédagogique et financier,') : 'Bilan pédagogique et financier (cerfa 10443)', companyName],
     ['Document de travail à recopier sur Mon Activité Formation, pas le formulaire officiel'],
     [],
     ['A. Identification'],
@@ -61,12 +62,18 @@ function trainingReportCsv(view: TrainingReportView, companyName: string): strin
     ['E. Personnes dispensant des heures de formation', '', 'Nombre', 'Heures'],
     pair('Personnes de votre organisme', data.trainers.internal),
     pair('Personnes extérieures (sous-traitance)', data.trainers.external),
+    ...(view.proposals && view.proposals.externalTrainers.count > 0
+      ? [['', `Proposé d’après les comptes : ${view.proposals.externalTrainers.count} fournisseur(s) de prestations ou d’honoraires de formation`, view.proposals.externalTrainers.count, 'Heures non tenues'] as Row]
+      : []),
     [],
     ['F-1. Type de stagiaires', '', 'Nombre', 'Heures'],
     pair('Salariés d’employeurs privés hors apprentis', data.trainees.employees, 'a'),
     pair('Apprentis', data.trainees.apprentices, 'b'),
     pair('Personnes en recherche d’emploi', data.trainees.jobSeekers, 'c'),
     pair('Particuliers à leurs propres frais', data.trainees.individuals, 'd'),
+    ...(view.proposals && view.proposals.individualTrainees.count > 0
+      ? [['', 'Proposé d’après les comptes : clients de la ligne 9 du cadre C', view.proposals.individualTrainees.count, 'Heures non tenues'] as Row]
+      : []),
     pair('Autres stagiaires', data.trainees.others, 'e'),
     pair('Total (a + b + c + d + e)', view.totals.trainees, '1'),
     [],
@@ -95,6 +102,9 @@ function trainingReportCsv(view: TrainingReportView, companyName: string): strin
     [],
     ['G. Stagiaires confiés par un autre organisme de formation', '', 'Nombre', 'Heures'],
     pair('Formations confiées à votre organisme par un autre organisme de formation', data.entrusted, '5'),
+    ...(view.proposals && view.proposals.entrustedProductsEuros > 0
+      ? [['', `Produits de la ligne 10 du cadre C : ${view.proposals.entrustedProductsEuros} €, stagiaires et heures non tenus par la comptabilité`] as Row]
+      : []),
     [],
     ['Contrôles'],
     ...(view.checks.length ? view.checks.map((check): Row => ['', check]) : [['', 'Aucune incohérence']]),

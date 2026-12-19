@@ -3,6 +3,8 @@
  * (docs/controle-fiscal.md): get_tax_audit, as GET /api/tax-audit, and
  * get_company_checks, as GET /api/company-checks, and
  * get_distribution_inquiries, as GET /api/tax-audit/distribution-inquiries,
+ * get_ledger_archives, as GET /api/companies/[id]/ledger-archives (and its
+ * verify route),
  * each with its permission
  * checked by the company guard first. The pack of documents for the
  * administration and the sealing of old invoices stay in Kledg
@@ -22,8 +24,13 @@ import { loadCompanyChecks } from '@/lib/company-checks/load-company-checks.serv
 import { COMPANY_CHECKS_READ } from '@/lib/company-checks/permissions'
 import { forAssistant } from '@/lib/mcp/euros'
 import { loadDistributionInquiries } from '@/lib/tax-audit/manage-distribution-inquiries.service'
+import { listLedgerArchives, verifyLedgerArchive } from '@/lib/accounting/integrity/ledger-archive.service'
+import { LEDGER_ARCHIVE_READ } from '@/lib/accounting/integrity/archive-permissions'
+import { ANTI_FRAUD_CONDITIONS, PUBLISHER_TODO } from '@/lib/accounting/integrity/anti-fraud-law-missing'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
+
+const ArchivesInput = Input.extend({ verifyArchiveId: z.string().min(1).max(64).optional().describe('Also verify this archive (id from archives).') })
 
 export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(
@@ -101,6 +108,32 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
         await guard.require(args.companyId, COMPANY_CHECKS_READ)
         const { checks } = await loadCompanyChecks(args.companyId)
         return json({ checks: checks.map((c) => ({ ...c, action: c.action ? { label: c.action.label, url: kledgPageUrl(args.companyId, c.action.path) } : null })) })
+      }),
+  )
+
+  server.registerTool(
+    'get_ledger_archives',
+    {
+      title: 'Archives du grand livre',
+      description: describeTool({
+        summary:
+          'The archives of the ledger by closed period (CGI art. 286, I, 3° bis; CIBS L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): for each archive the fiscal year, the period (first and last day), what closed it (period_lock or closing), the validated entries it holds, the file name, its SHA-256 and size, the day it is kept until (the later of C. com. L123-22 and LPF L102 B, from @kledg/law) and when it was made; archivable lists the closed periods not archived yet. With verifyArchiveId, verification says whether the ZIP still has its SHA-256, the entries of the period still match and the ledger of the year has no problem. conditions gives the four conditions and what Kledg does for each; publisherTodo what stays for the publisher before any attestation. Archiving a period, downloading the ZIP and the draft attestation of the publisher stay in Kledg (Contrôle fiscal page).',
+        access: 'read',
+        permission: LEDGER_ARCHIVE_READ,
+        amounts: 'none',
+        units: 'Dates as yyyy-mm-dd; sizes in bytes.',
+        never: 'archives a period, signs or sends an attestation.',
+      }),
+      inputSchema: ArchivesInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(ArchivesInput, raw)
+        await guard.require(args.companyId, LEDGER_ARCHIVE_READ)
+        const view = await listLedgerArchives(args.companyId)
+        const verification = args.verifyArchiveId ? await verifyLedgerArchive(args.companyId, args.verifyArchiveId) : undefined
+        return json({ ...view, verification, conditions: ANTI_FRAUD_CONDITIONS, publisherTodo: PUBLISHER_TODO, reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
       }),
   )
 }

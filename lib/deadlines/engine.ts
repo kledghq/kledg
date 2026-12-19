@@ -344,6 +344,14 @@ export interface DeadlineInput {
    * (lib/local-taxes/cfe-check.ts, cfeInstalmentNotDueYears).
    */
   cfeInstalmentNotDueYears?: number[]
+  /**
+   * What the books say of the CVAE of each calendar year
+   * (lib/local-taxes/cvae-deadline-facts.service.ts): the 1330-CVAE due
+   * (CGI art. 1586 ter), a CVAE due and so the 1329-DEF, the instalments due
+   * (art. 1679 septies). A known fact decides the deadline whatever the
+   * settings cvae, cvaeDue and cvaeAcomptes; null leaves it to them.
+   */
+  cvaeFacts?: Record<number, { declaration: boolean | null; liquidation: boolean | null; instalments: boolean | null }>
   /** An establishment is an organisme de formation: the bilan pédagogique et financier of each fiscal year. */
   trainingOrganisation?: boolean
   /**
@@ -1592,7 +1600,11 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
     // CVAE: nothing for the years after its abolition (2030 on).
     const cvaeDue = cvaeInForce(y) ? cvaeDeclarationDue({ year: y }) : null
     const cvaeThreshold = cvaeLiability({ year: y, turnoverCents: 0 })
-    if (settings.cvae && cvaeDue?.applicable && cvaeThreshold.applicable) {
+    // The books decide when they can (turnover and CVAE of the fiscal years closed in the year), else the settings.
+    // The 1330 only goes away under the threshold: above it a single establishment without employees working outside
+    // files the CVAE frame of its liasse instead (BOI-CVAE-DECLA-10, § 20), which the setting says.
+    const facts = input.cvaeFacts?.[y]
+    if ((facts?.declaration === false ? false : settings.cvae) && cvaeDue?.applicable && cvaeThreshold.applicable) {
       const date = cvaeDue.dueOn
       out.push({
         key: `${y}`,
@@ -1606,7 +1618,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       })
     }
     const cvaeSchedule = cvaeInForce(y) ? cvaeInstalments({ year: y, previousYearCvaeCents: 0, referenceCvaeCents: 0 }) : null
-    if (settings.cvaeAcomptes && cvaeSchedule?.applicable) {
+    if ((facts?.instalments ?? settings.cvaeAcomptes) && cvaeSchedule?.applicable) {
       ;[cvaeSchedule.firstDueOn, cvaeSchedule.secondDueOn].forEach((legalDate, i) =>
         out.push({
           key: `${y}:${i + 1}`,
@@ -1619,7 +1631,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         }),
       )
     }
-    if (settings.cvaeDue && cvaeSchedule?.applicable) {
+    if ((facts?.liquidation ?? settings.cvaeDue) && cvaeSchedule?.applicable) {
       // The rate is nil under 500 000 € of turnover (CGI art. 1586 quater, I, a)
       const cvaeZeroRate = cvaeRate({ year: y, turnoverCents: 0 })
       out.push({

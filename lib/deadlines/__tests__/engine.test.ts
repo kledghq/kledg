@@ -95,6 +95,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     ossQuarters: overrides.ossQuarters,
     otherTaxes: overrides.otherTaxes,
     businessTransfers: overrides.businessTransfers,
+    cvaeFacts: overrides.cvaeFacts,
   })
 }
 
@@ -789,6 +790,22 @@ describe('DAS2 and CVAE (on demand)', () => {
 
   it('conditions the CVAE balance on the turnover under which the rate is nil (CGI art. 1586 quater, I, a; @kledg/law cvaeRate)', () => {
     expect(byId(run({ settings: { cvaeDue: true } }), 'cvae-solde:2025')?.condition).toBe("Chiffre d'affaires supérieur à 500 000 € hors taxes.")
+  })
+
+  it('shows the CVAE deadlines the books settle, whatever the settings (cvae-deadline-facts.service.ts)', () => {
+    // Liable from the books: the instalments and the 1329-DEF appear without the settings cvaeAcomptes and cvaeDue
+    const liable = run({ cvaeFacts: { 2025: { declaration: true, liquidation: true, instalments: true }, 2026: { declaration: true, liquidation: true, instalments: true } } })
+    expect(ofRule(liable, 'cvae-acompte').map((d) => d.id)).toEqual(['cvae-acompte:2026:1', 'cvae-acompte:2026:2'])
+    expect(byId(liable, 'cvae-solde:2025')).toBeDefined()
+    // The 1330 still follows the setting above the threshold (the CVAE frame of the liasse may replace it), and goes away below it
+    expect(byId(liable, 'cvae:2025')).toBeUndefined()
+    expect(byId(run({ settings: { cvae: true }, cvaeFacts: { 2025: { declaration: false, liquidation: false, instalments: false } } }), 'cvae:2025')).toBeUndefined()
+    // Not liable from the books: no deadline even when the settings ask for it
+    const none = run({ settings: { cvaeAcomptes: true, cvaeDue: true }, cvaeFacts: { 2025: { declaration: false, liquidation: false, instalments: false }, 2026: { declaration: false, liquidation: false, instalments: false } } })
+    expect(byId(none, 'cvae-acompte:2026:1')).toBeUndefined()
+    expect(byId(none, 'cvae-solde:2025')).toBeUndefined()
+    // Unknown: the settings decide
+    expect(byId(run({ settings: { cvaeDue: true }, cvaeFacts: { 2025: { declaration: null, liquidation: null, instalments: null } } }), 'cvae-solde:2025')).toBeDefined()
   })
 })
 

@@ -61,13 +61,25 @@
  *   a relevé is paid as a whole, so a payment carries each part in that
  *   proportion (notice of the 1329-DEF: "acomptes versés").
  *
+ * - Adjustment of the first instalment (boxes J and K of the relevé of
+ *   September, art. 1679 septies, third paragraph): when the declaration of
+ *   results whose value added the June instalment used is no longer the
+ *   last one required on 15 September, the September relevé is computed on
+ *   the newer value added and carries the difference with the first
+ *   instalment paid (`cvaeAcomptes`, option `secondReference`).
+ * - Liquidation through the instalments paid (lines 27 and 28 of the
+ *   1329-DEF, last paragraph of art. 1679 septies): the balance to pay with
+ *   the declaration or the excess the SIE refunds (`CvaeComputation.settlement`).
+ *
  * Not covered: groups (consolidated turnover, art. 1586 quater, I bis), the
- * adjustment of the first instalment (boxes J and K of the 1329-AC), the
- * particular value added of the companies of box D0.
+ * particular value added of the companies of box D0, the exemptions of box
+ * G and the réduction of box H, which the user enters (no rule of @kledg/law
+ * gives them from the books).
  */
 
-import { cetCap, cvae, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeValueAddedCap, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import { cetCap, corporateTaxReturnDue, cvae, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeValueAddedCap, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
 import { readNearestMillesime } from '@/lib/forms/millesime'
+import type { CvaePeriod } from './period'
 
 // LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
 /**
@@ -308,6 +320,39 @@ export interface CvaeComputation {
   totalWithAdditionalTaxCents: number
   /** The 1329-DEF of the year as @kledg/law fills it (2024 and 2025): its numbered lines in whole euros (04 in percent) and box K0; null for another year. */
   form1329Def: { millesime: number; lines: Record<string, number>; boxK0: boolean } | null
+  /** The liquidation through the instalments paid (boxes I2 to O, lines 27 and 28 of the 1329-DEF). */
+  settlement: CvaeSettlement
+}
+
+/** One tax of the liquidation: due (I1, J1, L1), instalments paid (I2, J2, L2), balance to pay (I3, J3, L3), excess (I4, J4, L4); in cents, whole euros. */
+export interface CvaeSettlementPart {
+  dueCents: number
+  paidCents: number
+  balanceCents: number
+  excessCents: number
+}
+
+/**
+ * The 1329-DEF carried through the instalments paid (CGI art. 1679 septies,
+ * last paragraph): the balance is paid with the declaration, an excess is
+ * refunded within sixty days, less the other direct taxes due. In cents,
+ * whole euros as the form prints them.
+ */
+export interface CvaeSettlement {
+  cvae: CvaeSettlementPart
+  /** Null when Kledg does not hold the rate of the taxe additionnelle of the year. */
+  additionalTax: CvaeSettlementPart | null
+  complementary: CvaeSettlementPart
+  /** Box M: the instalments paid, I2 + J2 + L2. */
+  instalmentsPaidCents: number
+  /** Box N (I3 + J3 + L3) and box O (I4 + J4 + L4). */
+  totalBalanceCents: number
+  totalExcessCents: number
+  /** Line 27: what is left to pay with the 1329-DEF (N - O); line 28: the excess refunded (O - N). */
+  toPayCents: number
+  refundCents: number
+  /** The boxes come from the 1329-DEF of @kledg/law (millésimes 2024 and 2025), else Kledg lays out the form (LAW-MISSING). */
+  fromForm: boolean
 }
 
 /**
@@ -347,6 +392,48 @@ export function cvaeZeroRateBelowCents(year: number): number | null {
   return first && first.startPercent === 0 && first.risePercent === 0 ? first.toCents : null
 }
 
+const part = (dueCents: number, paidCents: number): CvaeSettlementPart => ({ dueCents, paidCents, balanceCents: Math.max(dueCents - paidCents, 0), excessCents: Math.max(paidCents - dueCents, 0) })
+
+// LAW-MISSING: boxes I2 to O and lines 27 and 28 of the 1329-DEF for the millésimes @kledg/law does not hold (it holds 2024 and 2025; CGI art. 1679 septies, last paragraph): each tax due less its instalments paid, as the form prints them
+/** The 1329-DEF carried through the instalments paid, from the amounts due and paid (whole euros, in cents). */
+export function composeCvaeSettlement(due: { cvaeCents: number; additionalTaxCents: number | null; complementaryCents: number }, paid: CvaeInstalmentsPaid | undefined, year: number): CvaeSettlement {
+  const euro = (cents: number) => Math.max(roundToEuro(cents, year), 0)
+  const cvaePart = part(due.cvaeCents, euro(paid?.cvaeCents ?? 0))
+  const additionalTax = due.additionalTaxCents === null ? null : part(due.additionalTaxCents, euro(paid?.additionalTaxCents ?? 0))
+  const complementary = part(due.complementaryCents, euro(paid?.complementaryCents ?? 0))
+  const parts = [cvaePart, additionalTax ?? part(0, euro(paid?.additionalTaxCents ?? 0)), complementary]
+  const totalBalanceCents = parts.reduce((sum, p) => sum + p.balanceCents, 0)
+  const totalExcessCents = parts.reduce((sum, p) => sum + p.excessCents, 0)
+  return {
+    cvae: cvaePart,
+    additionalTax,
+    complementary,
+    instalmentsPaidCents: parts.reduce((sum, p) => sum + p.paidCents, 0),
+    totalBalanceCents,
+    totalExcessCents,
+    toPayCents: Math.max(totalBalanceCents - totalExcessCents, 0),
+    refundCents: Math.max(totalExcessCents - totalBalanceCents, 0),
+    fromForm: false,
+  }
+}
+
+/** The settlement as the 1329-DEF of @kledg/law fills it (boxes I1 to O, lines 27 and 28, whole euros). */
+function settlementOfForm(form: NonNullable<ReturnType<typeof liquidationForm>>, additionalTaxHeld: boolean): CvaeSettlement {
+  const c = (euros: number) => euros * 100
+  const of = (due: number, paid: number, balance: number, excess: number): CvaeSettlementPart => ({ dueCents: c(due), paidCents: c(paid), balanceCents: c(balance), excessCents: c(excess) })
+  return {
+    cvae: of(form.boxI1, form.boxI2, form.boxI3, form.boxI4),
+    additionalTax: additionalTaxHeld ? of(form.boxJ1, form.boxJ2, form.boxJ3, form.boxJ4) : null,
+    complementary: of(form.boxL1, form.boxL2, form.boxL3, form.boxL4),
+    instalmentsPaidCents: c(form.boxM),
+    totalBalanceCents: c(form.boxN),
+    totalExcessCents: c(form.boxO),
+    toPayCents: c(form.line27),
+    refundCents: c(form.line28),
+    fromForm: true,
+  }
+}
+
 export function computeCvae(input: CvaeInput): CvaeComputation {
   const status = cvaeYearStatus(input.year)
   const liability = status === 'in-force' ? cvaeLiability({ year: input.year, turnoverCents: input.turnoverAnnualCents }) : null
@@ -367,12 +454,16 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   const nothing = { rateLabel: percentLabel(0), ratePercent: 0, grossCents: 0, degrevementCents: 0, exemptionsCents: 0, reductionCents: 0, cvaeCents: 0, franchise: false, minimumApplied: false, complementaryCents: 0, totalCents: 0, totalWithAdditionalTaxCents: 0, additionalTaxExempt, form1329Def }
   if (!base) {
     const beforeCapCents = roundToEuro(input.valueAddedCents, input.year)
-    return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable: false, zeroRateBelowCents, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null }
+    const settlement = composeCvaeSettlement({ cvaeCents: 0, additionalTaxCents: null, complementaryCents: 0 }, input.instalmentsPaid, input.year)
+    return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable: false, zeroRateBelowCents, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null, settlement }
   }
   const valueAdded = { beforeCapCents: base.producedCents, capCents: base.capCents, capped: base.capped, cents: base.keptCents }
   const taxable = declarationRequired && base.ratePercent > 0
   if (!taxable) {
-    return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable, zeroRateBelowCents, valueAdded, ...nothing, additionalTaxCents: additionalTaxRateLabel === null ? null : 0, additionalTaxRateLabel }
+    const additionalTaxCents = additionalTaxRateLabel === null ? null : 0
+    // Instalments paid on a year that owes no CVAE come back as an excess (line 28)
+    const settlement = form ? settlementOfForm(form, additionalTaxRateLabel !== null) : composeCvaeSettlement({ cvaeCents: 0, additionalTaxCents, complementaryCents: 0 }, input.instalmentsPaid, input.year)
+    return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable, zeroRateBelowCents, valueAdded, ...nothing, additionalTaxCents, additionalTaxRateLabel, settlement }
   }
   // Box F: the dégrèvement never makes the CVAE negative.
   const degrevementCents = Math.min(base.grossCents, base.reliefCents)
@@ -418,17 +509,18 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
     additionalTaxRateLabel,
     totalWithAdditionalTaxCents: cvaeCents + complementaryCents + (additionalTaxCents ?? 0),
     form1329Def,
+    settlement: form ? settlementOfForm(form, additionalTaxCents !== null) : composeCvaeSettlement({ cvaeCents, additionalTaxCents, complementaryCents }, input.instalmentsPaid, input.year),
   }
 }
 
 export interface CvaeAcomptes {
   /** Null when the CVAE of the year before is not known. */
   due: boolean | null
-  /** Box L of the 1329-AC: each instalment of CVAE, to the euro; null when it cannot be computed. */
+  /** Box L of the relevé 1329-AC of June: the first instalment of CVAE, to the euro; null when it cannot be computed. */
   eachCents: number | null
-  /** Box M: taxe additionnelle on each instalment; null when the rate of the year is not held. */
+  /** Box M: taxe additionnelle on the first instalment; null when the rate of the year is not held. */
   additionalTaxCents: number | null
-  /** Box P: what each relevé asks, CVAE and taxe additionnelle. */
+  /** Box P: what the relevé of June asks, CVAE and taxe additionnelle. */
   totalCents: number | null
   /** Box P of 750 € at most on a relevé @kledg/law holds (2025 and 2026): no payment (line 19 of the 1329-AC-SD). */
   dispensed: boolean
@@ -448,19 +540,48 @@ export interface CvaeAcomptes {
   complementaryDueOn: string | null
   /** The relevé 1329-AC of June as @kledg/law fills it (2025 and 2026): its numbered lines 01 to 18 in whole euros (04 in percent) and box N0; null for another year. */
   form1329Ac: { millesime: number; lines: Record<string, number>; boxN0: boolean } | null
+  /** The relevé of 15 September, with the adjustment of the first instalment (boxes J and K); null when the instalments cannot be computed. */
+  second: CvaeSecondInstalment | null
+}
+
+/** The relevé 1329-AC of September (CGI art. 1679 septies), in cents, whole euros. */
+export interface CvaeSecondInstalment {
+  /**
+   * The value added of the declaration of results required on 15 September
+   * is not the one the June relevé used: box I is computed on the newer one
+   * and boxes J or K adjust the first instalment.
+   */
+  adjusted: boolean
+  /** Box I: the instalment due on the value added of the last declaration required on 15 September. */
+  dueCents: number
+  /** Box J: what the first instalment paid lacks (I of September above L of June); box K: what it paid too much. Never both. */
+  increaseCents: number
+  decreaseCents: number
+  /** Box L: I + J - K, never negative. */
+  eachCents: number
+  /** Box M; null when the rate of the year is not held. */
+  additionalTaxCents: number | null
+  /** Box P. */
+  totalCents: number
+  dispensed: boolean
+  dispenseNotChecked: boolean
+  /** The relevé of September as @kledg/law fills it (2025 and 2026); null for another year. */
+  form1329Ac: { millesime: number; lines: Record<string, number>; boxN0: boolean } | null
 }
 
 /**
  * The instalments of a year paid, `paidCents` in all, split between the CVAE
  * (box I2 of the 1329-DEF), the taxe additionnelle (J2) and the contribution
  * complémentaire (L2) in the proportion of what the relevés of the year ask:
- * twice box L, twice box M and box O. Without a relevé computed, all goes to
- * the CVAE. Each part to the cent, the CVAE taking the rounding.
+ * box L and box M of June and of September, and box O. Without a relevé
+ * computed, all goes to the CVAE. Each part to the cent, the CVAE taking the
+ * rounding.
  */
-export function splitCvaeInstalmentsPaid(paidCents: number, acomptes: Pick<CvaeAcomptes, 'eachCents' | 'additionalTaxCents' | 'complementaryCents'>): CvaeInstalmentsPaid {
+export function splitCvaeInstalmentsPaid(paidCents: number, acomptes: Pick<CvaeAcomptes, 'eachCents' | 'additionalTaxCents' | 'complementaryCents'> & { second?: Pick<CvaeSecondInstalment, 'eachCents' | 'additionalTaxCents'> | null }): CvaeInstalmentsPaid {
   const paid = Math.max(paidCents, 0)
-  const cvaePart = 2 * Math.max(acomptes.eachCents ?? 0, 0)
-  const additionalPart = 2 * Math.max(acomptes.additionalTaxCents ?? 0, 0)
+  const second = acomptes.second ?? { eachCents: acomptes.eachCents ?? 0, additionalTaxCents: acomptes.additionalTaxCents }
+  const cvaePart = Math.max(acomptes.eachCents ?? 0, 0) + Math.max(second.eachCents, 0)
+  const additionalPart = Math.max(acomptes.additionalTaxCents ?? 0, 0) + Math.max(second.additionalTaxCents ?? 0, 0)
   const complementaryPart = Math.max(acomptes.complementaryCents ?? 0, 0)
   const expected = cvaePart + additionalPart + complementaryPart
   if (expected === 0) return { cvaeCents: paid, additionalTaxCents: 0, complementaryCents: 0 }
@@ -469,7 +590,10 @@ export function splitCvaeInstalmentsPaid(paidCents: number, acomptes: Pick<CvaeA
   return { cvaeCents: paid - additionalTaxCents - complementaryCents, additionalTaxCents, complementaryCents }
 }
 
-const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null } as const
+const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null, second: null } as const
+
+/** The figures of a declaration of results the relevés take: turnover, turnover over twelve months, value added. */
+export type CvaeReference = Pick<CvaeInput, 'turnoverCents' | 'turnoverAnnualCents' | 'valueAddedCents'>
 
 /** What the user ticks or enters on the relevé 1329-AC of a year: boxes D0, G, H and M0. */
 export interface CvaeAcompteOptions {
@@ -479,48 +603,74 @@ export interface CvaeAcompteOptions {
   /** Box H of each relevé. */
   reductionCents?: number
   additionalTaxExempt?: boolean
+  /**
+   * The figures of the declaration of results required on 15 September
+   * when it is not the one of `reference` (a declaration filed between the
+   * two instalments, CGI art. 1679 septies, third paragraph): the second
+   * instalment is computed on it and adjusts the first (boxes J and K).
+   */
+  secondReference?: CvaeReference | null
+}
+
+// LAW-MISSING: boxes J and K of the relevé 1329-AC of September, the second instalment on the newer value added less the first instalment paid (CGI art. 1679 septies, third paragraph; notice of the 1329-AC-SD, "Ajustement du premier acompte"): cvaeInstalment1329Ac takes them as inputs
+/** Boxes J and K: the first instalment (box L of June) set against box I of September on the newer value added. */
+export function firstInstalmentAdjustment(firstPaidCents: number, secondDueCents: number): { increaseCents: number; decreaseCents: number } {
+  return { increaseCents: Math.max(secondDueCents - firstPaidCents, 0), decreaseCents: Math.max(firstPaidCents - secondDueCents, 0) }
 }
 
 /**
  * The two instalments of `year` (1329-AC, art. 1679 septies): due when the
  * CVAE of the year before exceeds the threshold (1 500 € since 2021), each
- * 50 % of the CVAE computed with the scale of the year on the last value
- * added declared (`reference`, the figures of the year before), after the
+ * 50 % of the CVAE computed with the scale of the year on the value added
+ * of the last declaration of results required on the day of the
+ * instalment (`reference` for June, `options.secondReference` for
+ * September when a newer declaration was required in between), after the
  * dégrèvement, less the exemptions and the réduction supplémentaire of the
  * relevé (boxes G and H), plus the taxe additionnelle unless the company is
- * exempt (box M0); no payment when the total of a relevé is 750 € at most
- * (2026). None after the abolition.
+ * exempt (box M0); the September relevé adjusts the first instalment
+ * (boxes J and K); no payment when the total of a relevé is 750 € at most
+ * (2025 and 2026). None after the abolition.
  */
-export function cvaeAcomptes(
-  year: number,
-  previousCvaeCents: number | null,
-  reference: Pick<CvaeInput, 'turnoverCents' | 'turnoverAnnualCents' | 'valueAddedCents'> | null,
-  options: CvaeAcompteOptions = {},
-): CvaeAcomptes {
+export function cvaeAcomptes(year: number, previousCvaeCents: number | null, reference: CvaeReference | null, options: CvaeAcompteOptions = {}): CvaeAcomptes {
   if (cvaeYearStatus(year) !== 'in-force') return { due: false, ...NO_ACOMPTE }
   if (previousCvaeCents === null) return { due: null, ...NO_ACOMPTE }
   const law = cvaeInstalments({ year, previousYearCvaeCents: previousCvaeCents, referenceCvaeCents: 0 })
   if (!law.applicable) return { due: null, ...NO_ACOMPTE }
   if (!law.due) return { due: false, ...NO_ACOMPTE }
-  // The relevé of the year, when @kledg/law holds it (1329-AC-SD 2025 and 2026): boxes L, M and P, line 19
-  // that dispenses an instalment of 750 € at most, and in 2025 box O of the relevé of September, the single
+  const secondReference = options.secondReference ?? null
+  const boxes = { noValueAddedCap: options.noValueAddedCap, exemptionsCents: options.exemptionsCents, reductionCents: options.reductionCents, additionalTaxExempt: options.additionalTaxExempt }
+  // The relevé of the year, when @kledg/law holds it (1329-AC-SD 2025 and 2026): boxes I to P, line 19 that
+  // dispenses an instalment of 750 € at most, and in 2025 box O of the relevé of September, the single
   // instalment of the contribution complémentaire (L x 2 x 47,4 %, loi n° 2025-127, art. 62, V, F).
-  const releveOf = (period: 'june' | 'september') => {
-    if (!reference) return null
-    const form = cvaeInstalment1329Ac({
-      millesime: year,
-      ...formFigures({ ...reference, noValueAddedCap: options.noValueAddedCap, exemptionsCents: options.exemptionsCents, reductionCents: options.reductionCents, additionalTaxExempt: options.additionalTaxExempt }, year),
-      period,
-    })
+  const releveOf = (figures: CvaeReference, period: 'june' | 'september', adjustment?: { increaseCents: number; decreaseCents: number }) => {
+    const form = cvaeInstalment1329Ac({ millesime: year, ...formFigures({ ...figures, ...boxes }, year), period, ...(adjustment ?? {}) })
     return form.available ? form : null
   }
-  const releve = releveOf('june')
-  // The contribution complémentaire is computed on the CVAE kept for the second instalment (V, F): twice box L.
-  const complementary = releve ? complementaryOn(year, releve.boxL * 2 * 100) : null
-  const september = complementary ? releveOf('september') : null
+  const releve = reference ? releveOf(reference, 'june') : null
   const additionalTaxHeld = cvaeAdditionalTaxRateLabel(year) !== null
-  if (releve) {
+  if (releve && reference) {
+    // September: box I on the value added of the declaration required on 15 September, then J or K against box L of June
+    const septemberFigures = secondReference ?? reference
+    const unadjusted = releveOf(septemberFigures, 'september')
+    const adjustment = secondReference && unadjusted ? firstInstalmentAdjustment(releve.boxL * 100, unadjusted.boxI * 100) : { increaseCents: 0, decreaseCents: 0 }
+    const september = unadjusted && (adjustment.increaseCents > 0 || adjustment.decreaseCents > 0) ? releveOf(septemberFigures, 'september', adjustment) : unadjusted
+    // The contribution complémentaire is computed on the CVAE kept for the second instalment (V, F): twice box L of September.
+    const complementary = september ? complementaryOn(year, september.boxL * 2 * 100) : null
     const additionalTaxCents = additionalTaxHeld ? releve.boxM * 100 : null
+    const second: CvaeSecondInstalment | null = september
+      ? {
+          adjusted: secondReference !== null,
+          dueCents: september.boxI * 100,
+          increaseCents: adjustment.increaseCents,
+          decreaseCents: adjustment.decreaseCents,
+          eachCents: september.boxL * 100,
+          additionalTaxCents: additionalTaxHeld ? september.boxM * 100 : null,
+          totalCents: additionalTaxHeld ? september.boxP * 100 : september.boxL * 100,
+          dispensed: september.exempt,
+          dispenseNotChecked: false,
+          form1329Ac: { millesime: september.millesime, lines: september.lines, boxN0: september.boxN0 },
+        }
+      : null
     return {
       due: true,
       eachCents: releve.boxL * 100,
@@ -528,21 +678,33 @@ export function cvaeAcomptes(
       totalCents: additionalTaxCents === null ? releve.boxL * 100 : releve.boxP * 100,
       dispensed: releve.exempt,
       dispenseNotChecked: false,
-      complementaryCents: september ? september.boxO * 100 : null,
+      complementaryCents: september && complementary ? september.boxO * 100 : null,
       complementaryDueOn: september && complementary ? complementary.instalmentDueDate : null,
       form1329Ac: { millesime: releve.millesime, lines: releve.lines, boxN0: releve.boxN0 },
+      second,
     }
   }
   // Other years: the rules of the articles laid out as the relevé
-  const base = reference ? baseOf(year, reference.turnoverCents, reference.turnoverAnnualCents, reference.valueAddedCents, options.noValueAddedCap) : null
-  if (!base) return { due: true, ...NO_ACOMPTE }
-  // Box F: (E - dégrèvement) x 50 %, nothing when E does not exceed the dégrèvement.
-  const beforeReductionCents = base.grossCents <= base.reliefCents ? 0 : shareToEuro(base.grossCents - base.reliefCents, 50, 100, year)
-  // Box I: F - G - H, never negative; box L is box I without the adjustment of the first instalment (J and K).
-  const eachCents = Math.max(beforeReductionCents - Math.max(roundToEuro(options.exemptionsCents ?? 0, year), 0) - Math.max(roundToEuro(options.reductionCents ?? 0, year), 0), 0)
-  const additionalTaxCents = !additionalTaxHeld ? null : options.additionalTaxExempt ? 0 : additionalTaxOn(year, eachCents)
+  const instalmentOf = (figures: CvaeReference | null): number | null => {
+    const base = figures ? baseOf(year, figures.turnoverCents, figures.turnoverAnnualCents, figures.valueAddedCents, options.noValueAddedCap) : null
+    if (!base) return null
+    // Box F: (E - dégrèvement) x 50 %, nothing when E does not exceed the dégrèvement.
+    const beforeReductionCents = base.grossCents <= base.reliefCents ? 0 : shareToEuro(base.grossCents - base.reliefCents, 50, 100, year)
+    // Box I: F - G - H, never negative.
+    return Math.max(beforeReductionCents - Math.max(roundToEuro(options.exemptionsCents ?? 0, year), 0) - Math.max(roundToEuro(options.reductionCents ?? 0, year), 0), 0)
+  }
+  const eachCents = instalmentOf(reference)
+  if (eachCents === null) return { due: true, ...NO_ACOMPTE }
+  const taxOn = (cents: number) => (!additionalTaxHeld ? null : options.additionalTaxExempt ? 0 : additionalTaxOn(year, cents))
+  const additionalTaxCents = taxOn(eachCents)
   const totalCents = eachCents + (additionalTaxCents ?? 0)
-  const ownComplementary = complementaryOn(year, eachCents * 2)
+  // September: box I on the newer value added, then J or K; box L = I + J - K
+  const secondDue = secondReference ? instalmentOf(secondReference) : eachCents
+  const adjustment = secondReference && secondDue !== null ? firstInstalmentAdjustment(eachCents, secondDue) : { increaseCents: 0, decreaseCents: 0 }
+  const secondEach = Math.max((secondDue ?? eachCents) + adjustment.increaseCents - adjustment.decreaseCents, 0)
+  const secondTax = taxOn(secondEach)
+  const secondTotal = secondEach + (secondTax ?? 0)
+  const ownComplementary = complementaryOn(year, secondEach * 2)
   return {
     due: true,
     eachCents,
@@ -553,7 +715,48 @@ export function cvaeAcomptes(
     complementaryCents: ownComplementary ? dueToEuro(ownComplementary.contributionCents, year) : null,
     complementaryDueOn: ownComplementary ? ownComplementary.instalmentDueDate : null,
     form1329Ac: null,
+    second: {
+      adjusted: secondReference !== null && secondDue !== null,
+      dueCents: secondDue ?? eachCents,
+      ...adjustment,
+      eachCents: secondEach,
+      additionalTaxCents: secondTax,
+      totalCents: secondTotal,
+      dispensed: false,
+      dispenseNotChecked: secondTotal <= CVAE_INSTALMENT_DISPENSE_CENTS,
+      form1329Ac: null,
+    },
   }
+}
+
+/** Whose figures a relevé of `year` takes: the declaration of results of the fiscal years closed the year before, or of those closed in `year`. */
+export interface CvaeInstalmentReferences {
+  june: 'previous' | 'current'
+  september: 'previous' | 'current'
+  /** The day the declaration of results of the fiscal years closed in `year` is due (CGI art. 223, 1, `corporateTaxReturnDue`); null without a closed period. */
+  currentDeclarationDueOn: string | null
+}
+
+/**
+ * Which declaration of results each instalment of `year` is computed on:
+ * "la valeur ajoutée mentionnée dans la dernière déclaration de résultat
+ * exigée en application de l'article 53 A à la date du paiement des
+ * acomptes" (CGI art. 1679 septies). The declaration of the fiscal years
+ * closed in `year` is required on the day @kledg/law `corporateTaxReturnDue`
+ * gives (second working day after 1 May for a closing on 31 December, three
+ * months after the closing otherwise); before it, the one of the year
+ * before. The days of the instalments are those of `cvaeInstalmentRules`.
+ * A period still running (an estimate) is never taken.
+ */
+export function cvaeInstalmentReferences(year: number, period: Pick<CvaePeriod, 'fiscalYears' | 'estimate'> | null): CvaeInstalmentReferences {
+  const previous: CvaeInstalmentReferences = { june: 'previous', september: 'previous', currentDeclarationDueOn: null }
+  const rules = cvaeInstalmentRules({ year })
+  const last = period && !period.estimate ? period.fiscalYears[period.fiscalYears.length - 1] : undefined
+  if (!rules.applicable || !last) return previous
+  const declaration = corporateTaxReturnDue(last.endDate)
+  if (!declaration.applicable) return previous
+  const due = declaration.dueDate
+  return { june: due <= rules.firstDueOn ? 'current' : 'previous', september: due <= rules.secondDueOn ? 'current' : 'previous', currentDeclarationDueOn: due }
 }
 
 /** The 1330-CVAE-SD of a year (`cvaeDeclaration1330`). */

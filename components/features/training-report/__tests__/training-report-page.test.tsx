@@ -40,6 +40,8 @@ const VIEW = {
   checks: ['1 client(s) et des comptes n’ont pas d’origine : affectez chaque compte de produits ou chaque client à une ligne du cadre C.'],
   customers: [{ id: 't2', name: 'OPCO Atlas', auxiliaryAccountNumber: 'C00002', trainingOrigin: null, cents: 4_000_000 }],
   accountOrigins: [],
+  form: { millesime: 2026, requestedMillesime: 2027 },
+  proposals: { externalTrainers: { count: 2, suppliers: ['Formatrice A', 'Cabinet B'] }, individualTrainees: { count: 3 }, entrustedProductsEuros: 4_500 },
   sources: [{ label: 'Formulaire cerfa n° 10443*17', url: 'https://www.formulaires.service-public.gouv.fr/gf/cerfa_10443_17.do' }],
 }
 
@@ -73,6 +75,10 @@ describe('bilan pédagogique et financier page', () => {
     expect(screen.getByText('Code du travail, art. R6352-23')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enregistrer le bilan' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'CSV' })).not.toBeInTheDocument()
+    // Counts proposed from the books for the frames entered by hand, never hours
+    expect(screen.getByText(/Proposé d’après les comptes\s: 2 fournisseurs facturant des prestations ou des honoraires de formation dans l’exercice \(Formatrice A, Cabinet B\)/)).toBeInTheDocument()
+    expect(screen.getByText(/3 clients de la ligne 9 du cadre C \(particuliers à leurs frais\)/)).toBeInTheDocument()
+    expect(screen.getByText(/4\s500 € cet exercice\s; la comptabilité ne tient ni les stagiaires ni les heures/)).toBeInTheDocument()
   })
 
   it('saves the frames for an accountant and offers the CSV', async () => {

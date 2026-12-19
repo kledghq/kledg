@@ -15,7 +15,8 @@ import { NotFoundError } from '@/lib/accounting/errors'
 import { isTrainingOrganisation } from '@/lib/companies/nav-features'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { loadAccountSettings } from '@/lib/vat-deduction/coefficient'
-import { assignRevenue, BPF_MILLESIME, frameC, frameD, frameDAccounts, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
+import { millesimeWarning, type MillesimeChoice } from '@/lib/forms/millesime'
+import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccounts, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
 import { isTrainingOrigin, type TrainingOrigin } from './origins'
 import { parseTrainingReportData, type TrainingReportData } from './schemas'
 import { TRAINING_REPORT_SOURCES, type TrainingReportSource } from './sources'
@@ -43,13 +44,53 @@ export interface TrainingReportView {
   data: TrainingReportData
   totals: PedagogicalTotals
   checks: string[]
+  /** The form filled: the millésime of the filing year, else the nearest @kledg/law holds (`bpfMillesime`). */
+  form: MillesimeChoice | null
+  /**
+   * What the books suggest for the frames entered by hand, never saved on
+   * their own. LAW-MISSING: @kledg/law 0.36.0 holds no rule of frames E, F
+   * and G of the BPF (notice 50199#17); Kledg proposes counts only from the
+   * data it holds, never hours.
+   */
+  proposals: TrainingReportProposals | null
   /** Customers with revenue in the year and their origin, for the assignment. */
   customers: Array<{ id: string; name: string; auxiliaryAccountNumber: string; trainingOrigin: TrainingOrigin | null; cents: number }>
   accountOrigins: Array<{ accountCode: string; trainingOrigin: TrainingOrigin }>
   sources: TrainingReportSource[]
 }
 
+export interface TrainingReportProposals {
+  /** Frame E, people outside the organisation (subcontracting): the suppliers billed on the accounts of training purchases and fees of frame D (604, 6226). */
+  externalTrainers: { count: number; suppliers: string[] }
+  /** Frame F-1 d, individuals at their own expense: the customers whose revenue goes to line 9 of frame C, one trainee each. */
+  individualTrainees: { count: number }
+  /** Frame G: the products of line 10 of frame C (contracts with other training organisations), whose trainees and hours the books do not hold. */
+  entrustedProductsEuros: number
+}
+
 const day = (value: Date) => calendarDayOf(value) as string
+
+/** The suppliers (auxiliary accounts of 40) of the entries of the fiscal year that charge the training purchases and fees of frame D. */
+async function trainingSuppliersOf(companyId: string, fiscalYearId: string, accounts: string[]): Promise<string[]> {
+  if (accounts.length === 0) return []
+  const prefixes = accounts.map((code) => `${code}%`)
+  const rows = await prisma.$queryRaw<Array<{ name: string }>>`
+    SELECT DISTINCT coalesce(t."name", l."auxiliaryAccountNumber") AS name
+    FROM "entry_lines" l
+    JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
+    JOIN "accounts" a ON a."id" = l."accountId"
+    LEFT JOIN "tiers" t ON t."companyId" = e."companyId" AND t."auxiliaryAccountNumber" = l."auxiliaryAccountNumber"
+    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
+      AND a."code" LIKE '40%' AND l."auxiliaryAccountNumber" IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM "entry_lines" l2 JOIN "accounts" a2 ON a2."id" = l2."accountId"
+        WHERE l2."accountingEntryId" = e."id" AND a2."code" LIKE ANY(${prefixes}::text[])
+      )
+    ORDER BY 1
+    LIMIT 500
+  `
+  return rows.map((r) => r.name)
+}
 
 /** Revenue (70 and 74) of a fiscal year by account and by the one customer of each entry. */
 async function revenueByTiers(companyId: string, fiscalYearId: string): Promise<RevenueByTiersRow[]> {
@@ -79,9 +120,9 @@ async function revenueByTiers(companyId: string, fiscalYearId: string): Promise<
 }
 
 /** Charges of the fiscal year from the books: class 6 without 69, and the accounts of frame D (`frameDAccounts`: 6411, 604 and 6226 per `trainingReportFrameDAccounts` of @kledg/law). */
-async function chargesOf(companyId: string, fiscalYearId: string) {
+async function chargesOf(companyId: string, fiscalYearId: string, millesime: number) {
   const prefixes = (codes: string[]) => codes.map((code) => `${code}%`)
-  const accounts = frameDAccounts()
+  const accounts = frameDAccounts(millesime)
   const [salaries, purchases, fees] = [prefixes(accounts.trainerSalaries), prefixes(accounts.trainingPurchases), prefixes(accounts.trainingFees)]
   const [row] = await prisma.$queryRaw<Array<{ total: bigint | null; salaries: bigint | null; purchases: bigint | null; fees: bigint | null }>>`
     SELECT
@@ -99,11 +140,10 @@ async function chargesOf(companyId: string, fiscalYearId: string) {
   return { totalCents: Number(row?.total ?? 0), trainerSalariesCents: Number(row?.salaries ?? 0), trainingPurchasesCents: Number(row?.purchases ?? 0), trainingFeesCents: Number(row?.fees ?? 0) }
 }
 
-/** The bilan of a fiscal year is filed the year after its closing: a notice when that year's form is not the one Kledg prepares. */
-function formNotice(endDate: string): string[] {
-  const filingYear = Number(endDate.slice(0, 4)) + 1
-  if (filingYear === BPF_MILLESIME) return []
-  return [`Le bilan de cet exercice se dépose en ${filingYear}\u00a0: Kledg le prépare sur le formulaire de ${BPF_MILLESIME} (cerfa 10443*17), à vérifier sur celui de l’année.`]
+/** The bilan of a fiscal year is filed the year after its closing: a notice when that year's form is not the one Kledg fills. */
+function formNotice(form: MillesimeChoice): string[] {
+  const warning = millesimeWarning('du bilan pédagogique et financier (cerfa 10443)', form)
+  return warning ? [`Le bilan de cet exercice se dépose en ${form.requestedMillesime}. ${warning}`] : []
 }
 
 export async function loadTrainingReport(companyId: string, query: TrainingReportQuery, options: { now?: Date } = {}): Promise<TrainingReportView> {
@@ -131,14 +171,17 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
   }
   if (!fiscalYear) {
     const data = parseTrainingReportData({})
-    return { ...base, deadline: null, revenue: [], turnoverCents: 0, frameC: null, frameD: null, data, totals: pedagogicalTotals(data), checks: [], customers: [], accountOrigins: [] }
+    return { ...base, deadline: null, revenue: [], turnoverCents: 0, frameC: null, frameD: null, data, totals: pedagogicalTotals(data), checks: [], form: null, proposals: null, customers: [], accountOrigins: [] }
   }
 
-  const [rows, charges, report, settings] = await Promise.all([
+  const form = bpfMillesime(bpfFilingYear(fiscalYear.endDate))
+  const accounts = frameDAccounts(form.millesime)
+  const [rows, charges, report, settings, suppliers] = await Promise.all([
     revenueByTiers(companyId, fiscalYear.id),
-    chargesOf(companyId, fiscalYear.id),
+    chargesOf(companyId, fiscalYear.id, form.millesime),
     prisma.trainingReport.findUnique({ where: { companyId_fiscalYearId: { companyId, fiscalYearId: fiscalYear.id } }, select: { data: true } }),
     loadAccountSettings(companyId),
+    trainingSuppliersOf(companyId, fiscalYear.id, [...accounts.trainingPurchases, ...accounts.trainingFees]),
   ])
   const auxiliaries = [...new Set(rows.map((r) => r.auxiliary).filter((a): a is string => a !== null))]
   const tiers = auxiliaries.length
@@ -152,12 +195,19 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
   const accountOrigins = settings.flatMap((s) => (isTrainingOrigin(s.trainingOrigin) ? [{ accountCode: s.accountCode, trainingOrigin: s.trainingOrigin }] : []))
   const revenue = assignRevenue(rows, { tiers: tiersInputs, accounts: accountOrigins })
   const turnoverCents = rows.filter((r) => r.code.startsWith('70')).reduce((s, r) => s + r.cents, 0)
-  const c = frameC(revenue, turnoverCents)
+  const c = frameC(revenue, turnoverCents, form.millesime)
   const data = parseTrainingReportData(report?.data)
   const customers = tiersInputs
     .map((t) => ({ ...t, cents: rows.filter((r) => r.auxiliary === t.auxiliaryAccountNumber).reduce((s, r) => s + r.cents, 0) }))
     .sort((a, b) => b.cents - a.cents)
   const unassignedTiers = new Set(revenue.filter((r) => r.source === 'unassigned' && r.tiers).map((r) => r.tiers!.id)).size
+  // LAW-MISSING: frames E, F-1 and G of the BPF (notice 50199#17), counts proposed from the books only
+  const individuals = new Set(revenue.filter((r) => r.origin === 'c9' && r.tiers && r.cents > 0).map((r) => r.tiers!.id))
+  const proposals: TrainingReportProposals = {
+    externalTrainers: { count: suppliers.length, suppliers },
+    individualTrainees: { count: individuals.size },
+    entrustedProductsEuros: c.lines.find((l) => l.line === '10')?.euros ?? 0,
+  }
 
   return {
     ...base,
@@ -165,10 +215,12 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
     revenue,
     turnoverCents,
     frameC: c,
-    frameD: frameD(charges, data.charges),
+    frameD: frameD(charges, data.charges, form.millesime),
     data,
     totals: pedagogicalTotals(data),
-    checks: [...formNotice(fiscalYear.endDate), ...trainingReportChecks(data, c, unassignedTiers)],
+    checks: [...formNotice(form), ...trainingReportChecks(data, c, unassignedTiers)],
+    form,
+    proposals,
     customers,
     accountOrigins,
   }

@@ -146,9 +146,21 @@ const VIEW = {
       additionalTaxRateLabel: '9,23 %',
       totalWithAdditionalTaxCents: 131_100,
       totalCents: 120_000,
+      settlement: {
+        cvae: { dueCents: 120_000, paidCents: 0, balanceCents: 120_000, excessCents: 0 },
+        additionalTax: { dueCents: 11_100, paidCents: 0, balanceCents: 11_100, excessCents: 0 },
+        complementary: { dueCents: 0, paidCents: 0, balanceCents: 0, excessCents: 0 },
+        instalmentsPaidCents: 0,
+        totalBalanceCents: 131_100,
+        totalExcessCents: 0,
+        toPayCents: 131_100,
+        refundCents: 0,
+        fromForm: false,
+      },
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null, second: null },
+    instalmentReferences: { june: 2025, september: 2025, currentDeclarationDueOn: null },
     hints: [],
     obligation: { declaration: 'required', cvaeDue: true, text: 'Déclaration 1330-CVAE due.' },
   },
@@ -178,7 +190,9 @@ describe('get_local_taxes', () => {
     expect(data.cvae).toMatchObject({ status: 'in-force', maxRate: '0,28 %', rate: '0,08 %', cvae: 1_200, valueAdded: { retained: 1_500_000, adjustments: [{ label: 'Loyers de crédit-bail', amount: 300_000 }] } })
     expect(data.cvae.summary).toMatch(/0,08 %/)
     // Taxe additionnelle of CGI art. 1600, III: 1 200 x 9,23 % = 110,76 €, 111 €
-    expect(data.cvae).toMatchObject({ additionalTax: 111, additionalTaxRate: '9,23 %', totalWithAdditionalTax: 1_311, acomptes: { due: false, each: null, additionalTax: null, total: null, dispensed: false, dispenseNotChecked: false, complementaryInstalment: null } })
+    expect(data.cvae).toMatchObject({ additionalTax: 111, additionalTaxRate: '9,23 %', totalWithAdditionalTax: 1_311, acomptes: { due: false, each: null, additionalTax: null, total: null, dispensed: false, dispenseNotChecked: false, complementaryInstalment: null, second: null, references: { june: 2025, september: 2025 } } })
+    // The liquidation: nothing paid, the whole 1329-DEF to pay (line 27)
+    expect(data.cvae.settlement).toMatchObject({ instalmentsPaid: 0, toPay: 1_311, refund: 0, fromForm: false })
     // What the user entered: the boxes of the forms and the cotisation minimum of the commune, floor of the plafonnement
     expect(data.cvae).toMatchObject({ minimumApplied: false, boxes: { additionalTaxExempt: false, noValueAddedCap: false, exemptions: 50, reduction: null, acompteExemptions: null, acompteReduction: null } })
     expect(data.cfe.cotisationMinimum.cotisation).toBe(3_900)

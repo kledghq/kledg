@@ -22,7 +22,7 @@ import { loadVatDeduction } from '@/lib/vat-deduction/load-vat-deduction.service
 import { VAT_DEDUCTION_READ } from '@/lib/vat-deduction/permissions'
 import { regularisationLine } from '@/lib/vat-deduction/rules'
 import { loadTrainingReport } from '@/lib/training-report/load-training-report.service'
-import { BPF_MILLESIME, frameDAccounts } from '@/lib/training-report/compute'
+import { bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
@@ -80,10 +80,14 @@ function trainingReportBefore(asOf: string): string {
  * `trainingReportFrameD`, millésime of lib/training-report): the cerfa as their first source names it, the lines of
  * frame C in the order of the form (numbered lines, then the detail of line 2 by letter).
  */
+/** The millésime of the BPF filed this year (`bpfMillesime`: that year's form, else the nearest @kledg/law holds). */
+const bpfOfThisYear = () => bpfMillesime(Number(lawToday().slice(0, 4))).millesime
+
 function trainingReportForm(): { cerfa: string; frameCLines: string } {
-  const frameC = trainingReportFrameC({ millesime: BPF_MILLESIME, linesCents: {}, turnoverCents: 0 })
-  const frameD = trainingReportFrameD({ millesime: BPF_MILLESIME, trainingChargesCents: 0, trainerSalaries6411Cents: 0, trainingPurchases604Cents: 0, trainingFees6226Cents: 0 })
-  if (!frameC.available || !frameD.available) throw new Error(`No frame C or D of the BPF held for the millésime ${BPF_MILLESIME}`)
+  const millesime = bpfOfThisYear()
+  const frameC = trainingReportFrameC({ millesime, linesCents: {}, turnoverCents: 0 })
+  const frameD = trainingReportFrameD({ millesime, trainingChargesCents: 0, trainerSalaries6411Cents: 0, trainingPurchases604Cents: 0, trainingFees6226Cents: 0 })
+  if (!frameC.available || !frameD.available) throw new Error(`No frame C or D of the BPF held for the millésime ${millesime}`)
   const cerfa = /cerfa n° [\d*]+/.exec(frameC.sources[0]?.label ?? '')?.[0]
   if (!cerfa) throw new Error('trainingReportFrameC names no cerfa')
   const keys = Object.keys(frameC.lines)
@@ -172,7 +176,7 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
       title: 'Bilan pédagogique et financier',
       description: describeTool({
         summary:
-          `The bilan pédagogique et financier (${trainingReportForm().cerfa}) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; next due before ${trainingReportBefore(lawToday())}, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines ${trainingReportForm().frameCLines}, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries ${frameDAccounts().trainerSalaries.join(', ')} and training purchases ${[...frameDAccounts().trainingPurchases, ...frameDAccounts().trainingFees].join(' and ')}, accounts named by trainingReportFrameDAccounts) from the books unless entered, the frames entered by hand (B distance learning, E trainers, F-1 to F-4 trainees, objectives, specialities, G entrusted), the consistency checks of the notice, the deadline and the sources.`,
+          `The bilan pédagogique et financier (${trainingReportForm().cerfa}) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; next due before ${trainingReportBefore(lawToday())}, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines ${trainingReportForm().frameCLines}, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries ${frameDAccounts(bpfOfThisYear()).trainerSalaries.join(', ')} and training purchases ${[...frameDAccounts(bpfOfThisYear()).trainingPurchases, ...frameDAccounts(bpfOfThisYear()).trainingFees].join(' and ')}, accounts named by trainingReportFrameDAccounts) from the books unless entered, the frames entered by hand (B distance learning, E trainers, F-1 to F-4 trainees, objectives, specialities, G entrusted), proposals for those frames from the books (counts only, never hours, never saved on their own: externalTrainers, the suppliers billed on the training purchases and fees of frame D, for frame E outside; individualTrainees, the customers whose revenue goes to line 9, for frame F-1 d; entrustedProducts, the products of line 10 that frame G matches, whose trainees the books do not hold), the form filled (millesime of the filing year, the year after the closing, else the nearest held, requestedMillesime; a check says when they differ), the consistency checks of the notice, the deadline and the sources.`,
         access: 'read',
         permission: TRAINING_REPORT_READ,
         amounts: 'euros',
@@ -202,6 +206,10 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
           frames: view.data,
           totals: view.totals,
           checks: view.checks,
+          form: view.form,
+          proposals: view.proposals
+            ? { externalTrainers: view.proposals.externalTrainers, individualTrainees: view.proposals.individualTrainees, entrustedProducts: view.proposals.entrustedProductsEuros }
+            : null,
           sources: view.sources,
           reviewUrl: kledgPageUrl(args.companyId, view.fiscalYear ? `bilan-pedagogique-financier?exercice=${view.fiscalYear.id}` : 'bilan-pedagogique-financier'),
         })

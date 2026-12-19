@@ -29,6 +29,7 @@ import { expenseActorOf } from '@/lib/expense-reports/actor'
 import { ReclassifyBodySchema, reclassifyDoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { SaveLocalTaxesBodySchema, saveLocalTaxes } from '@/lib/local-taxes/save-local-taxes.service'
 import { CfeEntryBodySchema, prepareCfeEntry } from '@/lib/local-taxes/prepare-cfe-entry.service'
+import { CvaeEntryBodySchema, prepareCvaeEntry } from '@/lib/local-taxes/prepare-cvae-entry.service'
 import { CorporateTaxInputsBodySchema, saveCorporateTaxInputs } from '@/lib/corporate-tax/record-corporate-tax.service'
 import { LinkDepreciationEntrySchema, SaveDepreciationRecordSchema } from '@/lib/fixed-assets/schemas'
 import { linkDepreciationRecord, saveDepreciationRecord } from '@/lib/fixed-assets/manage-depreciation-records.service'
@@ -258,6 +259,24 @@ const prepareCfeTool = draftTool({
   audit: (args, result) => ({ year: args.year, kind: args.kind, entryId: (result.changes as { entryId?: string | null }).entryId ?? null }),
 })
 
+const prepareCvaeTool = draftTool({
+  name: 'prepare_cvae_entry',
+  title: 'Préparer l’écriture de CVAE',
+  summary: `Prepares a CVAE entry of a year as a DRAFT, from the figures of get_local_taxes: kind acompte-1 or acompte-2, the payment of the relevé 1329-AC of 15 June or 15 September (box L, with box O of September in 2025, to ${CET.charge.number}; the taxe additionnelle, box M, to ${otherTaxAccounts('otherLocalTax').charge.number}; credit ${BANK_ACCOUNT}), nothing when the relevé is dispensed of payment; kind liquidation, the balance of the 1329-DEF paid through the bank, or the excess of line 28 as a receivable on ${CET.credit.number}. Dated the day the tracker says it was paid, else the day it is due. A matching draft is kept, a stale one replaced, a validated entry left alone.`,
+  never: 'validates the entry, pays or files anything.',
+  amounts: 'euros',
+  input: CvaeEntryBodySchema.shape,
+  permission: { entries: ['create'] },
+  destructive: true,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const result = await prepareCvaeEntry(companyId, routeBody(CvaeEntryBodySchema, body), { source: 'mcp' })
+    return { changes: forAssistant(result), reviewUrl: kledgPageUrl(companyId, 'impots-locaux'), message: result.message }
+  },
+  audit: (args, result) => ({ year: args.year, kind: args.kind, entryId: (result.changes as { entryId?: string | null }).entryId ?? null }),
+})
+
 const corporateTaxInputsTool = draftTool({
   name: 'save_corporate_tax_inputs',
   title: 'Saisir les données de l’impôt sur les sociétés',
@@ -390,6 +409,7 @@ export function registerRecordDraftTools(register: RegisterDraftTool) {
   register(reclassifyTool)
   register(saveLocalTaxesTool)
   register(prepareCfeTool)
+  register(prepareCvaeTool)
   register(corporateTaxInputsTool)
   register(depreciationRecordTool)
   register(openingBalancesTool)

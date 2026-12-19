@@ -19,6 +19,7 @@ import { centsToFecAmount, formatCentsFr } from '@/lib/utils/money'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { cfePaymentLabels } from './cfe'
 import { cvaeAbolishedFrom, cvaeFirstCoveredYear, cvaeFormNotHeldNotice } from './cvae'
+import { cvaeFormLineLabel, type CvaeForm } from './cvae-form-lines'
 import { formHeading, millesimeWarning } from '@/lib/forms/millesime'
 import { loadLocalTaxes, LocalTaxesQuerySchema, type LocalTaxesView } from './load-local-taxes.service'
 
@@ -105,21 +106,51 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
       [`${form}, répartition des salariés par établissement`, d1330.employeeSplitRequired ? 'Oui' : 'Non'],
     )
   }
-  const formLines = (form: string, lines: Record<string, number>) =>
+  // Each line with its box letter and wording, as on the form (cvae-form-lines.ts)
+  const formLines = (heading: string, form: CvaeForm, lines: Record<string, number>) =>
     Object.entries(lines)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([line, value]) => [`${form}, ligne ${line}`, line === '04' ? `${String(value).replace('.', ',')} %` : amount(value * 100)])
-  if (c?.form1329Def) rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, c.form1329Def.lines), [`Déclaration 1329-DEF ${c.form1329Def.millesime}, case K0`, c.form1329Def.boxK0 ? 'Cochée' : 'Non cochée'])
+      .map(([line, value]) => [`${heading}, ${cvaeFormLineLabel(form, line)}`, line === '04' ? `${String(value).replace('.', ',')} %` : amount(value * 100)])
+  if (c?.form1329Def) {
+    rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, '1329-DEF', c.form1329Def.lines), [`Déclaration 1329-DEF ${c.form1329Def.millesime}, case K0`, c.form1329Def.boxK0 ? 'Cochée' : 'Non cochée'])
+    rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, '1329-DEF', { '27': c.settlement.toPayCents / 100, '28': c.settlement.refundCents / 100 }))
+  }
+  // The liquidation through the instalments paid (1329-DEF, boxes I to O, lines 27 and 28)
+  if (c && view.cvae.status === 'in-force' && (c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0)) {
+    const s = c.settlement
+    const origin = s.fromForm ? '' : 'Calcul de Kledg sur les montants dus et versés'
+    rows.push(
+      ['Liquidation 1329-DEF, acomptes versés (case M)', amount(s.instalmentsPaidCents), cvae.instalmentsPaid ? (cvae.instalmentsPaid.from === 'books' ? 'Paiements trouvés en comptabilité' : 'Montants indiqués dans les échéances') : 'Aucun acompte trouvé'],
+      ['Liquidation 1329-DEF, solde de CVAE (case I3)', amount(s.cvae.balanceCents), origin],
+      ...(s.additionalTax ? [['Liquidation 1329-DEF, solde de taxe additionnelle (case J3)', amount(s.additionalTax.balanceCents), origin]] : []),
+      ...(s.complementary.dueCents > 0 || s.complementary.paidCents > 0 ? [['Liquidation 1329-DEF, solde de contribution complémentaire (case L3)', amount(s.complementary.balanceCents), origin]] : []),
+      ['Liquidation 1329-DEF, à payer avec la déclaration (ligne 27)', amount(s.toPayCents), origin],
+      ['Liquidation 1329-DEF, excédent restitué (ligne 28)', amount(s.refundCents), s.refundCents > 0 ? 'Restitué dans les soixante jours, déduction faite des autres impôts directs dus (CGI, art. 1679 septies)' : origin],
+    )
+  }
   // A 1329 of a year @kledg/law does not hold: said, never left out silently
   if (c && view.cvae.status === 'in-force' && !c.form1329Def && c.cvaeCents > 0) rows.push([`Déclaration 1329-DEF de ${view.year}`, '', cvaeFormNotHeldNotice('1329-DEF', view.year)])
   if (cvae.acomptes.due && !cvae.acomptes.form1329Ac) rows.push([`Relevé 1329-AC de ${view.year}`, '', cvaeFormNotHeldNotice('1329-AC', view.year)])
-  if (cvae.acomptes.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime}`, cvae.acomptes.form1329Ac.lines), [`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime}, case N0`, cvae.acomptes.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
+  if (cvae.acomptes.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime} de juin`, '1329-AC', cvae.acomptes.form1329Ac.lines), [`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime} de juin, case N0`, cvae.acomptes.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
+  const second = cvae.acomptes.second
+  if (second?.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${second.form1329Ac.millesime} de septembre`, '1329-AC', second.form1329Ac.lines), [`Relevé 1329-AC ${second.form1329Ac.millesime} de septembre, case N0`, second.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
   if (cvae.acomptes.due && cvae.acomptes.eachCents !== null) {
+    const dispense = (r: { dispensed: boolean; dispenseNotChecked: boolean }) => (r.dispensed ? 'Dispense de paiement : 750 € ou moins' : r.dispenseNotChecked ? 'Dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année' : '')
+    const refs = cvae.instalmentReferences
     rows.push(
-      ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],
-      ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
-      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année' : ''],
+      ['Premier acompte 1329-AC (case L)', amount(cvae.acomptes.eachCents), refs.june !== null ? `Valeur ajoutée des exercices clos en ${refs.june}` : ''],
+      ['Taxe additionnelle du premier acompte (case M)', amount(cvae.acomptes.additionalTaxCents)],
+      ['Total du relevé de juin (case P)', amount(cvae.acomptes.totalCents), dispense(cvae.acomptes)],
     )
+    if (second) {
+      rows.push(
+        ['Second acompte 1329-AC, acompte dû (case I)', amount(second.dueCents), refs.september !== null ? `Valeur ajoutée des exercices clos en ${refs.september}` : ''],
+        ...(second.adjusted ? [['Ajustement du premier acompte, augmentation (case J)', amount(second.increaseCents)], ['Ajustement du premier acompte, diminution (case K)', amount(second.decreaseCents)]] : []),
+        ['Second acompte à verser (case L)', amount(second.eachCents)],
+        ['Taxe additionnelle du second acompte (case M)', amount(second.additionalTaxCents)],
+        ['Total du relevé de septembre (case P)', amount(second.totalCents), dispense(second)],
+      )
+    }
     if (cvae.acomptes.complementaryCents !== null) rows.push([`Acompte unique de contribution complémentaire${cvae.acomptes.complementaryDueOn ? `, ${formatLawDay(cvae.acomptes.complementaryDueOn)}` : ''}`, amount(cvae.acomptes.complementaryCents)])
   }
   if (view.plafonnement) {

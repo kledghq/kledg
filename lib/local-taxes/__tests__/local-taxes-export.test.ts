@@ -61,6 +61,8 @@ function viewOf(year: number, turnover: number, valueAdded: number, boxes: Parti
       computation: computeCvae({ year, ...figures, additionalTaxExempt: all.additionalTaxExempt, noValueAddedCap: all.noValueAddedCap, exemptionsCents: all.exemptionsCents ?? 0, reductionCents: all.reductionCents ?? 0 }),
       previous: { year: year - 1, cvaeCents: e(20_000) },
       acomptes: cvaeAcomptes(year, e(20_000), figures, { additionalTaxExempt: all.additionalTaxExempt, noValueAddedCap: all.noValueAddedCap, exemptionsCents: all.acompteExemptionsCents ?? 0, reductionCents: all.acompteReductionCents ?? 0 }),
+      instalmentReferences: { june: year - 1, september: year - 1, currentDeclarationDueOn: `${year}-05-05` },
+      instalmentsPaid: null,
       hints: [],
       obligation: { declaration: 'required', cvaeDue: true, text: 'Déclaration 1330-CVAE due.' },
     },
@@ -82,26 +84,37 @@ describe('export of the local taxes: rows of the relevés 1329-AC', () => {
   it('prints each instalment of 2026 with its taxe additionnelle and the total of the relevé', async () => {
     // 28 000 € of CVAE: 14 000 € each, plus 9,23 % = 1 292 €, 15 292 € per relevé
     const { csv, pdf } = await files(viewOf(2026, 60_000_000, 10_000_000))
-    expect(csv).toMatch(/Acompte 1329-AC, chacun;14000,00/)
-    expect(csv).toMatch(/Taxe additionnelle sur chaque acompte;1292,00/)
-    expect(csv).toMatch(/Total de chaque relevé 1329-AC;15292,00;\r?\n/)
+    expect(csv).toMatch(/Premier acompte 1329-AC \(case L\);14000,00;Valeur ajoutée des exercices clos en 2025/)
+    expect(csv).toMatch(/Taxe additionnelle du premier acompte \(case M\);1292,00/)
+    expect(csv).toMatch(/Total du relevé de juin \(case P\);15292,00;\r?\n/)
     expect(csv).toMatch(/9,23\s% de la CVAE;2584,00;Sauf exonération/)
     expect(csv).toMatch(/Total avec la taxe additionnelle;30584,00/)
     expect(csv).not.toMatch(/contribution complémentaire, 15 septembre/)
-    expect(pdf).toMatch(/Acompte 1329-AC, chacun 14 000,00/)
-    expect(pdf).toMatch(/Taxe additionnelle sur chaque acompte 1 292,00/)
-    expect(pdf).toMatch(/Total de chaque relevé 1329-AC 15 292,00/)
+    expect(pdf).toMatch(/Premier acompte 1329-AC \(case L\) 14 000,00/)
+    expect(pdf).toMatch(/Taxe additionnelle du premier acompte \(case M\) 1 292,00/)
+    expect(pdf).toMatch(/Total du relevé de juin \(case P\) 15 292,00/)
     expect(pdf).toMatch(/sauf exonération 2 584,00/)
     expect(pdf).toMatch(/Total avec la taxe additionnelle 30 584,00/)
+    // September repeats June (no newer declaration between the two): box I, L, M and P, no J nor K
+    expect(csv).toMatch(/Second acompte 1329-AC, acompte dû \(case I\);14000,00/)
+    expect(csv).toMatch(/Total du relevé de septembre \(case P\);15292,00/)
+    expect(csv).not.toMatch(/case J\)/)
+    expect(pdf).toMatch(/Total du relevé de septembre \(case P\) 15 292,00/)
+    // The liquidation: no instalment found, the whole 1329-DEF to pay (line 27)
+    expect(csv).toMatch(/Liquidation 1329-DEF, acomptes versés \(case M\);0,00;Aucun acompte trouvé/)
+    expect(csv).toMatch(/Liquidation 1329-DEF, à payer avec la déclaration \(ligne 27\);30584,00/)
+    // @kledg/law 0.36.0 holds the 1329-DEF of 2024 and 2025 only: 2026 is composed by Kledg and said so
+    expect(csv).toMatch(/Liquidation 1329-DEF, solde de CVAE \(case I3\);28000,00;Calcul de Kledg/)
+    expect(csv).toMatch(/Déclaration 1329-DEF de 2026;;Kledg ne tient pas encore le formulaire 1329-DEF de 2026/)
   })
 
   it('says the dispense of 750 € in 2026, and that it is not checked for another year', async () => {
     // 1 800 000 € and 1 440 000 € kept at 0,05 %: 266 € each, 291 € with the taxe additionnelle
     const y2026 = await files(viewOf(2026, 1_800_000, 1_500_000))
-    expect(y2026.csv).toMatch(/Total de chaque relevé 1329-AC;291,00;Dispense de paiement\s: 750 € ou moins/)
-    expect(y2026.pdf).toMatch(/Total de chaque relevé 1329-AC \(dispense de paiement : 750 € ou moins\) 291,00/)
+    expect(y2026.csv).toMatch(/Total du relevé de juin \(case P\);291,00;Dispense de paiement\s: 750 € ou moins/)
+    expect(y2026.pdf).toMatch(/Total du relevé de juin \(case P\) \(dispense de paiement\s: 750 € ou moins\) 291,00/)
     const y2027 = await files(viewOf(2027, 1_800_000, 1_500_000))
-    expect(y2027.csv).toMatch(/Total de chaque relevé 1329-AC;291,00;Dispense de 750 € des relevés 2025 et 2026\s: à vérifier sur le relevé de l’année/)
+    expect(y2027.csv).toMatch(/Total du relevé de juin \(case P\);291,00;Dispense de 750 € des relevés 2025 et 2026\s: à vérifier sur le relevé de l’année/)
     expect(y2027.pdf).not.toMatch(/dispense de paiement/)
     expect(y2027.pdf).toMatch(/dispense de 750 € des relevés 2025 et 2026\s: à vérifier sur le relevé de l’année\) 291,00/)
   })
@@ -109,8 +122,8 @@ describe('export of the local taxes: rows of the relevés 1329-AC', () => {
   it('prints the single instalment of the contribution complémentaire of 2025, and a company exempt from the taxe additionnelle', async () => {
     // 19 000 € of CVAE in 2025: 9 500 € each, contribution complémentaire 19 000 x 47,4 % = 9 006 €
     const { csv, pdf } = await files(viewOf(2025, 60_000_000, 10_000_000, { additionalTaxExempt: true }))
-    expect(csv).toMatch(/Acompte 1329-AC, chacun;9500,00/)
-    expect(csv).toMatch(/Taxe additionnelle sur chaque acompte;0,00/)
+    expect(csv).toMatch(/Premier acompte 1329-AC \(case L\);9500,00/)
+    expect(csv).toMatch(/Taxe additionnelle du premier acompte \(case M\);0,00/)
     expect(csv).toMatch(/Acompte unique de contribution complémentaire, 15 septembre 2025;9006,00/)
     expect(csv).toMatch(/Contribution complémentaire;9006,00/)
     expect(csv).toMatch(/13,84\s% de la CVAE;0,00;Exonérée \(case J0\)/)

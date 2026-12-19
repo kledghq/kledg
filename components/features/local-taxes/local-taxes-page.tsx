@@ -24,6 +24,7 @@ import { MarkDeclarationDialog } from '@/components/features/deadlines/mark-decl
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-local-taxes.service'
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
+import type { CvaeEntryResult } from '@/lib/local-taxes/prepare-cvae-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { bankBalances, otherTaxAccounts } from '@kledg/law'
 import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeAbolishedIn, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
@@ -501,6 +502,72 @@ function CvaeBoxesForm({ companyId, view, onSaved }: { companyId: string; view: 
   )
 }
 
+/** The 1329-DEF through the instalments paid: box M, line 27 (to pay) or line 28 (excess refunded). */
+function CvaeSettlementLines({ view }: { view: LocalTaxesView }) {
+  const c = view.cvae.computation
+  if (!c) return null
+  const s = c.settlement
+  const paid = view.cvae.instalmentsPaid
+  return (
+    <div className="divide-y">
+      <Line
+        label="Acomptes versés (1329-DEF, case M)"
+        value={<Amount value={euros(s.instalmentsPaidCents)} />}
+        hint={paid ? (paid.from === 'books' ? 'Paiements de CVAE trouvés en comptabilité (63511, 63513 ou 447).' : 'Montants indiqués comme payés dans les échéances des acomptes.') : 'Aucun acompte trouvé en comptabilité ni dans les échéances.'}
+      />
+      {s.refundCents > 0 ? (
+        <Line label="Excédent de versement (1329-DEF, ligne 28)" value={<Amount value={euros(s.refundCents)} />} hint="Restitué dans les soixante jours, déduction faite des autres impôts directs dus (CGI, art. 1679 septies)." strong />
+      ) : (
+        <Line label="Solde à payer avec la 1329-DEF (ligne 27)" value={<Amount value={euros(s.toPayCents)} />} hint={s.fromForm ? 'Montant de la déclaration 1329-DEF de l’année.' : 'Calcul de Kledg : chaque impôt dû moins ses acomptes versés, comme sur la déclaration.'} strong />
+      )}
+    </div>
+  )
+}
+
+/** Draft entries of the relevés 1329-AC and of the liquidation 1329-DEF (prepare-cvae-entry.service.ts). */
+function CvaeEntries({ companyId, view, onSaved }: { companyId: string; view: LocalTaxesView; onSaved: () => void }) {
+  const [busy, setBusy] = React.useState<string | null>(null)
+  const { year, cvae } = view
+  const prepare = async (kind: 'acompte-1' | 'acompte-2' | 'liquidation') => {
+    setBusy(kind)
+    try {
+      const result = await sendJson<CvaeEntryResult>(`/api/companies/${encodeURIComponent(companyId)}/local-taxes/cvae-entries`, 'POST', { year, kind }, 'L’écriture n’a pas été préparée. Réessayez dans un instant.')
+      if (result) toast.success(result.message)
+      onSaved()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const instalments = cvae.acomptes.due === true && cvae.acomptes.eachCents !== null
+  const settlement = cvae.computation?.settlement
+  const liquidation = settlement ? settlement.toPayCents > 0 || settlement.refundCents > 0 : false
+  if (!instalments && !liquidation) return null
+  return (
+    <div className="flex flex-wrap gap-2">
+      {instalments ? (
+        <>
+          <Button variant="outline" onClick={() => void prepare('acompte-1')} loading={busy === 'acompte-1'} disabled={cvae.acomptes.dispensed}>
+            <FilePlus2 aria-hidden />
+            Préparer le premier acompte
+          </Button>
+          <Button variant="outline" onClick={() => void prepare('acompte-2')} loading={busy === 'acompte-2'} disabled={cvae.acomptes.second?.dispensed ?? false}>
+            <FilePlus2 aria-hidden />
+            Préparer le second acompte
+          </Button>
+        </>
+      ) : null}
+      {liquidation ? (
+        <Button variant="outline" onClick={() => void prepare('liquidation')} loading={busy === 'liquidation'}>
+          <FilePlus2 aria-hidden />
+          {settlement && settlement.refundCents > 0 ? 'Préparer l’excédent à restituer' : 'Préparer le solde de la 1329-DEF'}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: LocalTaxesView; canWrite: boolean; onSaved: () => void }) {
   const { cvae, year } = view
   const c = cvae.computation
@@ -624,6 +691,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
                 ) : null}
               </div>
             ) : null}
+            {c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0 ? <CvaeSettlementLines view={view} /> : null}
             {cvae.acomptes.due ? (
               <p className="text-sm">
                 Acomptes 1329-AC{instalments ? ` des ${dayMonth(instalments.firstDueOn)} et ${dayMonth(instalments.secondDueOn)}` : ''}&nbsp;: {cvae.acomptes.eachCents === null ? 'à calculer' : <Amount value={euros(cvae.acomptes.eachCents)} />} chacun, la CVAE {year - 1} dépassant{' '}
@@ -643,6 +711,24 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
                 {instalments?.complementaryPercent != null ? `${formatPercent(instalments.complementaryPercent)} de la CVAE retenue pour le second acompte` : 'sur la CVAE retenue pour le second acompte'}, loi n° 2025-127, art. 62).
                   </>
                 ) : null}
+                {cvae.acomptes.second?.adjusted ? (
+                  <>
+                    {' '}
+                    La déclaration de résultat des exercices clos en {cvae.instalmentReferences.september} est exigée{cvae.instalmentReferences.currentDeclarationDueOn ? ` le ${formatLawDay(cvae.instalmentReferences.currentDeclarationDueOn)}` : ''}, entre les deux acomptes&nbsp;: le second acompte est calculé sur sa valeur ajoutée (<Amount value={euros(cvae.acomptes.second.dueCents)} />) et ajuste le premier (
+                    {cvae.acomptes.second.increaseCents > 0 ? (
+                      <>
+                        case J, augmentation de <Amount value={euros(cvae.acomptes.second.increaseCents)} />
+                      </>
+                    ) : cvae.acomptes.second.decreaseCents > 0 ? (
+                      <>
+                        case K, diminution de <Amount value={euros(cvae.acomptes.second.decreaseCents)} />
+                      </>
+                    ) : (
+                      'sans écart'
+                    )}
+                    , CGI, art. 1679 septies). Relevé de septembre&nbsp;: <Amount value={euros(cvae.acomptes.second.totalCents)} />.
+                  </>
+                ) : null}
               </p>
             ) : cvae.acomptes.due === false ? (
               <p className="text-muted-foreground text-sm">
@@ -651,6 +737,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
             ) : null}
           </>
         )}
+        {canWrite && cvae.status === 'in-force' && cvae.computation ? <CvaeEntries companyId={companyId} view={view} onSaved={onSaved} /> : null}
         {canWrite ? <CvaeBoxesForm companyId={companyId} view={view} onSaved={onSaved} /> : null}
       </CardContent>
     </Card>

@@ -88,6 +88,25 @@ Page États, FEC ; `GET /api/fec` ; outil MCP `export_fec`. Code : `lib/fec`.
 | ValidDate obligatoire (§ 250) | Date de validation de l'écriture, en heure de Paris. |
 | Contrôle | Kledg contrôle le fichier à l'export (nom, zones, formats, équilibre de chaque écriture et du fichier, continuité de la numérotation). Ce contrôle est celui de Kledg, pas celui de **Test Compta Demat** de la DGFiP. Aucun de ces contrôles ne vaut certificat de conformité. |
 
+## Archivage des périodes closes
+
+Page Contrôle fiscal, carte « Archives du grand livre » ; `GET` et `POST /api/companies/[id]/ledger-archives` (liste, droit `reports:read` ; archiver, droit `closing:execute`), `GET /api/companies/[id]/ledger-archives/[archiveId]` (le ZIP, droit `reports:export`), `GET .../[archiveId]/verify` (vérification, `reports:read`), `GET /api/companies/[id]/ledger-archives/attestation` (projet d'attestation, `reports:read`) ; outil MCP `get_ledger_archives` (lecture et vérification ; archiver et télécharger restent dans Kledg). Code : `lib/accounting/integrity/ledger-archive.service.ts`, table `ledger_archives` (migration `20270330090000_ledger_archives`).
+
+L'assujetti qui enregistre dans un logiciel des ventes à des particuliers sans facture doit utiliser un logiciel qui satisfait aux conditions d'inaltérabilité, de sécurisation, de conservation et d'archivage des données, justifiées par un certificat d'un organisme accrédité ou par une attestation individuelle de l'éditeur (CGI, art. 286, I, 3° bis, rétablie par la loi n° 2026-103 du 19 février 2026, art. 125 ; CIBS, art. L216-40 à partir du 1er janvier 2027 ; BOI-TVA-DECLA-30-10-30). Sans l'un ou l'autre, l'amende est de 7 500 € par logiciel, avec soixante jours pour se mettre en conformité (CGI, art. 1770 duodecies). Kledg n'est pas un système de caisse : la condition vise ici ses fonctions d'enregistrement des écritures.
+
+| Exigence (BOI-TVA-DECLA-30-10-30) | Ce que fait Kledg |
+| --- | --- |
+| Archivage à une périodicité choisie, au plus annuelle ou par exercice (§ 220) | Chaque période close (clôture des périodes ou de l'exercice) s'archive une fois, du lendemain de l'archive précédente de l'exercice (ou du premier jour de l'exercice) au dernier jour clos. Une période non close ne s'archive pas. |
+| Figer les données et leur donner date certaine (§ 220) | L'archive repose sur le scellement de la clôture (`ledger_seals`) ; elle porte l'empreinte SHA-256 des écritures validées de la période (dans l'ordre des numéros), celle du scellement et la date de l'horloge de la base. La table est en ajout seul (déclencheur `kledg_guard_ledger_archive`). |
+| Intégrité dans le temps et conformité aux données initiales (§ 220) | Kledg garde le ZIP et son SHA-256 ; la vérification recalcule l'empreinte du ZIP, celle des écritures de la période depuis les livres, et les scellements de l'exercice. |
+| Format ouvert et notice en français (§ 230) | Le ZIP (sans compression) contient le FEC de la période (format de l'art. A47 A-1 du LPF), `LISEZMOI.txt` et `manifeste.json`. |
+| Traçabilité de la génération (§ 240) | Chaque archive est inscrite au journal d'audit (`LEDGER_ARCHIVED`) avec son auteur. |
+| Conservation six ans (§ 250, LPF art. L102 B) | `keepUntil` : la plus tardive des durées de `accountingRecordsRetention` (depuis la clôture de l'exercice) et `taxRecordsRetention` (depuis le dernier jour de la période) de `@kledg/law`. Kledg ne purge rien. |
+
+**Attestation de l'éditeur.** Kledg produit un projet d'attestation suivant le modèle BOI-LETTRE-000242 (`lib/accounting/integrity/attestation-draft.ts`) : nom et version du logiciel, racine de la version majeure, fonctions couvertes et non couvertes, volets 1 et 2 à compléter. Le projet est marqué « PROJET NON SIGNÉ » : il ne vaut pas attestation, Kledg ne le signe ni ne l'envoie. Restent à l'éditeur : désigner l'éditeur responsable et son représentant légal, seul habilité à signer le volet 1 ; vérifier les conditions version par version ; fixer la racine de version et le périmètre ; décider d'une certification par un organisme accrédité ; signer et remettre l'attestation. La société signe le volet 2. Une fausse attestation est un délit (C. pén., art. 441-1).
+
+LAW-MISSING (`lib/accounting/integrity/anti-fraud-law-missing.ts`) : les quatre conditions, le modèle d'attestation et l'amende de l'art. 1770 duodecies ne sont pas dans `@kledg/law` 0.36.0.
+
 ## Factures
 
 Kledg **enregistre** les factures d'achat et de vente ; il produit la facture électronique d'une vente ([facturation électronique](facturation-electronique.md)) mais ne l'envoie pas ([factures et tiers](factures-et-tiers.md)). Il **numérote** les factures de vente (série chronologique et continue, numéro donné à la comptabilisation, [numérotation](factures-et-tiers.md#numérotation-des-factures-de-vente)), ou les crée dans Qonto qui les numérote et produit le PDF.
@@ -137,6 +156,7 @@ Kledg applique les textes tels qu'ils sont cités dans ce document, avec leurs s
 
 - Code de commerce, art. L123-12 à L123-28, R123-172 à R123-209 ; Livre des procédures fiscales, art. L47 A, L102 B (version en vigueur au 1er janvier 2027, LEGIARTI000054566874), A47 A-1 ; Code général des impôts, art. 219, 235 ter ZC, 289 bis, 290, 293 B, annexe II art. 242 nonies A ([codes.droit.org](https://codes.droit.org/), mise à jour d'octobre 2026).
 - Règlement ANC n° 2014-03 relatif au plan comptable général, modifié par le règlement n° 2022-06 ([anc.gouv.fr](https://www.anc.gouv.fr/files/anc/files/1_Normes_fran%C3%A7aises/Reglements/2022/R2022_06/R2022_06.pdf)).
+- [BOI-TVA-DECLA-30-10-30](https://bofip.impots.gouv.fr/bofip/10691-PGP.html/identifiant=BOI-TVA-DECLA-30-10-30-20260325) (logiciels et systèmes de caisse sécurisés) ; [BOI-LETTRE-000242](https://bofip.impots.gouv.fr/bofip/10692-PGP.html/identifiant=BOI-LETTRE-000242-20260325) (modèle d'attestation de l'éditeur).
 - [BOI-CF-IOR-60-40-20](https://bofip.impots.gouv.fr/bofip/9028-PGP.html/identifiant=BOI-CF-IOR-60-40-20-20170607) (FEC) ; [BOI-BIC-DECLA-30-10-20-40](https://bofip.impots.gouv.fr/bofip/2899-PGP.html/identifiant=BOI-BIC-DECLA-30-10-20-40-20180720) (comptabilités informatisées) ; [BOI-TVA-DECLA-30-20-20-20](https://bofip.impots.gouv.fr/bofip/142-PGP.html/identifiant=BOI-TVA-DECLA-30-20-20-20-20220119) (factures rectificatives).
 - Facturation électronique : [impots.gouv.fr](https://www.impots.gouv.fr/professionnel/questions/partir-de-quand-suis-je-concerne-par-la-reforme-de-la-facturation).
 - Régime simplifié de TVA : [impots.gouv.fr](https://www.impots.gouv.fr/actualite/le-regime-simplifie-dimposition-la-tva-est-supprime-compter-du-1er-janvier-2027).

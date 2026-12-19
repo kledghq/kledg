@@ -3,7 +3,8 @@
  * the storage place of the invoices (LPF L102 C), their integrity (LPF
  * L102 B bis) with the altered ones listed and the old ones sealed on
  * demand, the retention schedule, the requests of CGI art. 117 with their
- * beneficiaries, due day and draft answer. fetch is mocked.
+ * beneficiaries, due day and draft answer. fetch is mocked; the archives
+ * of the ledger have their own test (ledger-archives-card.test.tsx).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,7 +27,13 @@ const inquiriesMock = vi.fn()
 const NO_INQUIRIES: DistributionInquiriesView = { today: '2026-12-14', answerDays: 30, inquiries: [] }
 beforeEach(() => {
   inquiriesMock.mockImplementation(async () => Response.json(NO_INQUIRIES))
-  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(url).includes('/distribution-inquiries') ? inquiriesMock(url, init) : fetchMock(url, init)))
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    String(url).includes('/ledger-archives')
+      ? Promise.resolve(Response.json({ archives: [], archivable: [] }))
+      : String(url).includes('/distribution-inquiries')
+        ? inquiriesMock(url, init)
+        : fetchMock(url, init),
+  )
 })
 afterEach(() => {
   vi.unstubAllGlobals()

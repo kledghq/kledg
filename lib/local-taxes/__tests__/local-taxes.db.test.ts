@@ -36,6 +36,7 @@ import { seedMembership } from '@/lib/__tests__/helpers/membership'
 import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
 import type { LocalTaxesView } from '../load-local-taxes.service'
 import type { CfeEntryResult } from '../prepare-cfe-entry.service'
+import type { CvaeEntryResult } from '../prepare-cvae-entry.service'
 import { pdfTextLines } from '@/lib/receipts/read/pdf-text'
 
 const available = await testDatabaseAvailable()
@@ -49,6 +50,7 @@ let routes: {
   view: Record<'GET' | 'PUT', Handler>
   exportFile: Record<'GET', Handler>
   entries: Record<'POST', Handler>
+  cvaeEntries: Record<'POST', Handler>
   status: Record<'PUT', Handler>
 }
 
@@ -107,6 +109,7 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
       view: (await import('@/app/api/companies/[id]/local-taxes/route')) as unknown as typeof routes.view,
       exportFile: (await import('@/app/api/companies/[id]/local-taxes/export/route')) as unknown as typeof routes.exportFile,
       entries: (await import('@/app/api/companies/[id]/local-taxes/entries/route')) as unknown as typeof routes.entries,
+      cvaeEntries: (await import('@/app/api/companies/[id]/local-taxes/cvae-entries/route')) as unknown as typeof routes.cvaeEntries,
       status: (await import('@/app/api/companies/[id]/declarations/status/route')) as unknown as typeof routes.status,
     }
 
@@ -160,11 +163,16 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
     expect(v.cvae.period?.estimate).toBe(true)
     expect(v.cvae.books).toMatchObject({ turnoverCents: e(2_700_000), sigValueAddedCents: e(1_200_000), valueAddedCents: e(1_200_000) })
     expect(v.cvae.computation).toMatchObject({ declarationRequired: true, taxable: true, rateLabel: '0,08 %', cvaeCents: e(960), totalCents: e(960), additionalTaxCents: e(89), additionalTaxRateLabel: '9,23 %', totalWithAdditionalTaxCents: e(1_049) }) // 960 x 9,23 % = 88,61 €
-    // The calendar does not ask for the 1330 nor the 1329-DEF yet: the page says so
+    // The 1330 follows the setting (a single establishment files the CVAE frame of its liasse instead): the page says so.
+    // The 1329-DEF comes from the books: 2 700 000 € already exceed the threshold, the CVAE is due, the calendar shows it
     expect(v.cvae.hints.join(' ')).toMatch(/1330-CVAE/)
-    expect(v.cvae.hints.join(' ')).toMatch(/1329-DEF/)
+    expect(v.cvae.hints.join(' ')).not.toMatch(/1329-DEF/)
+    expect(v.deadlines.map((d) => d.id)).toContain('cvae-solde:2026')
+    expect(v.deadlines.map((d) => d.id)).not.toContain('cvae-acompte:2026:1')
+    // The liquidation: no instalment, the whole of it to pay with the 1329-DEF (line 27)
+    expect(v.cvae.computation?.settlement).toMatchObject({ instalmentsPaidCents: 0, toPayCents: e(1_049), refundCents: 0, fromForm: false })
     // CVAE of 2025: no turnover in the closed year, no acompte in 2026
-    expect(v.cvae.acomptes).toEqual({ due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null })
+    expect(v.cvae.acomptes).toEqual({ due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null, second: null })
     expect(v.cvae.boxes).toEqual({ additionalTaxExempt: false, noValueAddedCap: false, exemptionsCents: null, reductionCents: null, acompteExemptionsCents: null, acompteReductionCents: null })
     expect(v.sources.some((s) => /2025-127/.test(s.label))).toBe(true)
   })
@@ -402,6 +410,47 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
     })
     expect(await cvaeInstalmentsPaidOf(paid.companyId, 2025)).toEqual({ totalCents: e(750), from: 'deadlines' })
     expect(await cvaeInstalmentsPaidOf(paid.companyId, 2024)).toBeNull()
+  })
+
+  it('prepares the liquidation of the CVAE as a draft, in the fiscal year of its deadline (1329-DEF, line 27)', async () => {
+    const liable = await seedBooks(prisma, svc, { siren: '980000111', slug: 'lt-cvae-def' })
+    await seedMembership(prisma, USERS.accountant.id, liable.companyId, 'accountant')
+    await seedMembership(prisma, USERS.viewer.id, liable.companyId, 'viewer')
+    const sale = (date: string, amount: string, debit: string, credit: string, journal: string) =>
+      svc.createEntry({ companyId: liable.companyId, journalId: liable.journals[journal], date, description: 'Mouvement', status: 'validated', lines: [{ accountId: liable.accounts[debit], debit: amount, credit: '0' }, { accountId: liable.accounts[credit], debit: '0', credit: amount }] })
+    await sale('2026-03-31', '2700000.00', '512000', '706000', 'VE')
+    await sale('2026-04-30', '1500000.00', '6064', '512000', 'AC')
+    const post = (who: Who, body: unknown) => call(who, routes.cvaeEntries.POST, 'POST', `${base(liable.companyId)}/cvae-entries`, body, liable.companyId)
+    // The CVAE of 2025 was nil: no instalment in 2026
+    let response = await post('accountant', { year: 2026, kind: 'acompte-1' })
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as CvaeEntryResult).status).toBe('nothing')
+    // The 1329-DEF of 2026 is due in May 2027: no fiscal year holds that day yet
+    response = await post('accountant', { year: 2026, kind: 'liquidation' })
+    expect(response.status).toBe(404)
+    expect(((await response.json()) as { error: string }).error).toMatch(/Aucun exercice ne contient le \d\d\/05\/2027/)
+    await prisma.fiscalYear.create({ data: { companyId: liable.companyId, year: 2027, startDate: new Date('2027-01-01T00:00:00Z'), endDate: new Date('2027-12-31T00:00:00Z') } })
+    expect((await post('viewer', { year: 2026, kind: 'liquidation' })).status).toBe(403)
+    response = await post('accountant', { year: 2026, kind: 'liquidation' })
+    expect(response.status).toBe(201)
+    const result = (await response.json()) as CvaeEntryResult
+    // 960 € of CVAE to 63511 and 89 € of taxe additionnelle to 63513, paid through the bank
+    expect(result).toMatchObject({ status: 'created', reference: 'CVAE-2026-DEF' })
+    expect(result.lines.map((l) => [l.code.slice(0, 5), l.debitCents, l.creditCents])).toEqual([
+      ['63511', e(960), 0],
+      ['63513', e(89), 0],
+      ['512', 0, e(1_049)],
+    ])
+    const entry = await prisma.accountingEntry.findFirstOrThrow({ where: { companyId: liable.companyId, reference: 'CVAE-2026-DEF' }, select: { status: true, date: true, journal: { select: { code: true } } } })
+    expect(entry.status).toBe('draft')
+    expect(entry.journal.code).toBe('BQ')
+    expect(entry.date.toISOString().slice(0, 7)).toBe('2027-05')
+    // Idempotent
+    const again = (await (await post('accountant', { year: 2026, kind: 'liquidation' })).json()) as CvaeEntryResult
+    expect(again.status).toBe('unchanged')
+    const { writeAuditLog } = await import('@/lib/audit')
+    expect(vi.mocked(writeAuditLog).mock.calls.filter(([, , meta]) => (meta as { action?: string; companyId?: string })?.action === 'PREPARE_CVAE_ENTRY' && (meta as { companyId?: string }).companyId === liable.companyId)).toHaveLength(1)
+    expect((await post('accountant', { year: 2026, kind: 'solde' })).status).toBe(400)
   })
 
   it('refuses rows the database forbids, whatever the code path', async () => {
