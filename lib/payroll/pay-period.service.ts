@@ -359,7 +359,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
       where: { companyId_month: { companyId, month: firstDay } },
       select: { ...PERIOD_SETTINGS, status: true, source: true, dsnExportedAt: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
     }),
-    prisma.payrollPeriod.findFirst({ where: { companyId, month: { lt: firstDay }, source: 'kledg' }, select: PERIOD_SETTINGS, orderBy: { month: 'desc' } }),
+    prisma.payrollPeriod.findFirst({ where: { companyId, month: { lt: firstDay }, source: 'kledg' }, select: { ...PERIOD_SETTINGS, month: true }, orderBy: { month: 'desc' } }),
     contractsOfMonth(companyId, month),
     prisma.payElement.findMany({ where: { companyId, month: firstDay }, take: MAX_CONTRACTS }),
     prisma.accountingEntry.findFirst({ where: { companyId, reference }, select: { id: true, status: true, entryNumber: true }, orderBy: { createdAt: 'desc' } }),
@@ -397,6 +397,8 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
       ? salaryPaymentChecks({
           month,
           paymentDate: calendarDayOf(period.paymentDate),
+          // L3242-1 counts the month from the payment before: the one of the month before, when Kledg recorded it.
+          previousPaymentDate: before && monthOf(before.month) === previousMonth(month) ? calendarDayOf(before.paymentDate) : null,
           method: salaryPaymentMethodOf(period.paymentMethod),
           payslips: period.payslips.map((p) => ({ employeeName: `${p.employee.firstName} ${p.employee.lastName}`, netPayCents: cents(p.netPay), advanceCents: cents(p.advance) })),
         })
