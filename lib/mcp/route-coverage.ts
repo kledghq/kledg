@@ -397,6 +397,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/dashboard/layout': { excluded: 'ui' },
   'GET /api/dashboard/widgets': { excluded: 'ui' },
   'GET /api/deadlines': { tools: ['list_tax_deadlines'] },
+  'GET /api/companies/[id]/late-obligations': { tools: ['list_late_obligations'] },
   'POST /api/entries/[id]/duplicate': { tools: ['duplicate_entry'] },
   'POST /api/entries/[id]/reverse': { tools: ['reverse_entry'] },
   'GET /api/entries/[id]': { tools: ['get_entry'] },

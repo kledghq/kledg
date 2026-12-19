@@ -49,6 +49,7 @@ import { registerApprovalReadTools } from '@/lib/mcp/approval-tools'
 import { registerAnnexeReadTools } from '@/lib/mcp/annexe-tools'
 import { registerLiasseReadTools } from '@/lib/mcp/liasse-tools'
 import { registerDeadlineReadTools } from '@/lib/mcp/deadline-tools'
+import { registerLateObligationTools } from '@/lib/mcp/late-obligation-tools'
 import { registerCashForecastTools } from '@/lib/mcp/cash-forecast-tools'
 import { registerVatReturnReadTools } from '@/lib/mcp/vat-return-tools'
 import { registerCorporateTaxReadTools } from '@/lib/mcp/corporate-tax-tools'
@@ -892,6 +893,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerApprovalReadTools(server, guard)
   registerAnnexeReadTools(server, access, guard)
   registerDeadlineReadTools(server, guard)
+  registerLateObligationTools(server, guard)
   registerCashForecastTools(server, guard)
   registerVatReturnReadTools(server, guard)
   registerCorporateTaxReadTools(server, access, guard)

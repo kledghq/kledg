@@ -1,0 +1,142 @@
+/**
+ * Which penalty regime each deadline of the calendar (lib/deadlines/rules.ts)
+ * falls under when it is missed, and where the user files or pays it. This
+ * is Kledg's classing of its own deadlines over the penalty articles: the
+ * rates, amounts and day counts of each regime come from @kledg/law through
+ * ./law.ts, never from here.
+ *
+ * - tax-return: a return that sets duties (CGI 1728 on late filing, 1727
+ *   interest, LPF L66 to L68 official assessment);
+ * - tax-payment: a sum paid to the comptable public (CGI 1731 surcharge,
+ *   1727 interest);
+ * - tax-document: a document other than a return of CGI 1728 (CGI 1729 B);
+ * - statement-1763: a statement of CGI 1763, I (relevé des frais généraux);
+ * - vat-statement: a VAT statement of intra-EU trade (CGI 1788 A);
+ * - third-party-return: DAS2 and IFU (CGI 1736, I), not in @kledg/law yet;
+ * - accounts-approval, accounts-filing: approval and filing of the accounts
+ *   (C. com.);
+ * - social: the DSN and the contributions it declares (CSS);
+ * - other: an obligation whose sanction Kledg does not compute yet.
+ *
+ * Pure and client-safe.
+ */
+
+import type { FinedDocument, StatementFineDocument } from '@kledg/law'
+import type { RecoveredTax, ReturnKind } from './law'
+
+export type PenaltyRegime =
+  | 'tax-return'
+  | 'tax-payment'
+  | 'tax-document'
+  | 'statement-1763'
+  | 'vat-statement'
+  | 'third-party-return'
+  | 'accounts-approval'
+  | 'accounts-filing'
+  | 'social'
+  | 'other'
+
+/** Where the obligation is filed or paid. */
+export interface Counter {
+  label: string
+  url: string
+}
+
+export interface RegimeOf {
+  regime: PenaltyRegime
+  /** The tax recovered (latePaymentSurcharge, reassessmentLimit). */
+  tax?: RecoveredTax
+  /** The return kind (officialAssessment). */
+  returnKind?: ReturnKind
+  /** tax-document: the document of CGI 1729 B. */
+  document?: FinedDocument
+  /** statement-1763: the document of CGI 1763, I. */
+  statement?: StatementFineDocument
+  /**
+   * The texts of the obligation and its sanction, which neither @kledg/law 0.30.0 nor its planned API
+   * (late-api, src/api/retards.ts) computes yet (regimes other and
+   * third-party-return): shown as a notice, no amount.
+   */
+  unmapped?: string
+  counter: Counter
+  /** Who the letters are addressed to. */
+  addressee: 'sie' | 'urssaf' | 'greffe' | null
+}
+
+export const IMPOTS_PRO: Counter = { label: 'Espace professionnel impots.gouv.fr', url: 'https://www.impots.gouv.fr/professionnel' }
+const GUICHET_UNIQUE: Counter = { label: 'Guichet unique des formalités (INPI)', url: 'https://formalites.entreprises.gouv.fr' }
+const NET_ENTREPRISES: Counter = { label: 'net-entreprises.fr', url: 'https://www.net-entreprises.fr' }
+const URSSAF: Counter = { label: 'Espace en ligne URSSAF', url: 'https://www.urssaf.fr' }
+const KLEDG: Counter = { label: 'Kledg', url: '' }
+
+const taxReturn = (tax: RecoveredTax, returnKind: ReturnKind): RegimeOf => ({ regime: 'tax-return', tax, returnKind, counter: IMPOTS_PRO, addressee: 'sie' })
+const taxPayment = (tax: RecoveredTax): RegimeOf => ({ regime: 'tax-payment', tax, counter: IMPOTS_PRO, addressee: 'sie' })
+const other = (text: string, counter: Counter = IMPOTS_PRO, addressee: RegimeOf['addressee'] = null): RegimeOf => ({ regime: 'other', unmapped: text, counter, addressee })
+
+/**
+ * The regime of each rule of the calendar. Rules absent here are not
+ * obligations that can be late: the closing of an accounting period (an
+ * internal step) and a refund claim (a right).
+ */
+const REGIMES: Record<string, RegimeOf> = {
+  'tva-ca3': taxReturn('vat', 'vat'),
+  'tva-ca12': taxReturn('vat', 'vat'),
+  'tva-acompte': taxPayment('vat'),
+  'taxes-vehicules': taxReturn('vehicle-taxes', 'vehicle-taxes'),
+  'is-acompte': taxPayment('is'),
+  'is-solde': taxPayment('is'),
+  'is-cessation': taxReturn('is', 'is'),
+  liasse: taxReturn('is', 'is'),
+  // The 1330-CVAE declares the value added and the employees, with a fine per employee (CGI 1770 decies).
+  cvae: other('CGI, art. 1770 decies'),
+  'cvae-acompte': taxPayment('cvae'),
+  'cvae-solde': taxReturn('cvae', 'cvae'),
+  'cfe-acompte': taxPayment('cfe'),
+  cfe: taxPayment('cfe'),
+  // The 1447-C and 1447-M declare the elements of the CFE base (CGI 1728 applies to such a declaration).
+  'cfe-1447c': taxReturn('cfe', 'cfe'),
+  'cfe-1447m': taxReturn('cfe', 'cfe'),
+  'ts-releve': taxReturn('payroll-tax', 'payroll-tax'),
+  'ts-2502': taxReturn('payroll-tax', 'payroll-tax'),
+  'dividendes-2777': taxReturn('withholding', 'withholding'),
+  'retenue-2494': taxReturn('withholding', 'withholding'),
+  '2067': { regime: 'statement-1763', statement: 'expenses-statement', counter: IMPOTS_PRO, addressee: 'sie' },
+  // The rents of professional premises are declared with the return of results (CGI 1498 bis): a document of CGI 1729 B.
+  decloyer: { regime: 'tax-document', document: 'ordinary', counter: IMPOTS_PRO, addressee: 'sie' },
+  '2062': { regime: 'tax-document', document: 'ordinary', counter: IMPOTS_PRO, addressee: 'sie' },
+  das2: { regime: 'third-party-return', unmapped: 'CGI, art. 1736, I', counter: IMPOTS_PRO, addressee: 'sie' },
+  'dividendes-ifu': { regime: 'third-party-return', unmapped: 'CGI, art. 1736, I', counter: IMPOTS_PRO, addressee: 'sie' },
+  'tva-etat-biens': { regime: 'vat-statement', counter: { label: 'Portail de la douane (EMEBI)', url: 'https://www.douane.gouv.fr' }, addressee: null },
+  'tva-des': { regime: 'vat-statement', counter: IMPOTS_PRO, addressee: 'sie' },
+  'tva-existence': other('CGI, art. 286 (déclaration d’existence)'),
+  'reponse-117': other('CGI, art. 1759 (page Contrôle fiscal)'),
+  'etat-ir-pme': other('CGI, art. 1729 B'),
+  approbation: { regime: 'accounts-approval', counter: KLEDG, addressee: null },
+  'depot-comptes': { regime: 'accounts-filing', counter: GUICHET_UNIQUE, addressee: 'greffe' },
+  'capitaux-propres-decision': other('C. com., art. L225-248 par L227-1', KLEDG),
+  'capitaux-propres-reconstitution': other('C. com., art. L225-248 par L227-1', KLEDG),
+  'capitaux-propres-reduction': other('C. com., art. L225-248 par L227-1', KLEDG),
+  'dividendes-paiement': other('C. com., art. L232-13 (mise en paiement des dividendes)', KLEDG),
+  'liberation-capital': other('C. com., art. L225-144 par L227-1', KLEDG),
+  'modification-societe': other('C. com., art. R123-66', GUICHET_UNIQUE),
+  'beneficiaires-effectifs': other('Code monétaire et financier (registre des bénéficiaires effectifs)', GUICHET_UNIQUE),
+  vigilance: other('C. trav., art. L8222-2', KLEDG),
+  bpf: other('Code du travail (bilan pédagogique et financier)', { label: 'Mon activité formation', url: 'https://www.monactiviteformation.emploi.gouv.fr' }),
+  'facturation-reception': other('CGI, art. 1737'),
+  'facturation-emission': other('CGI, art. 1737'),
+  'facturation-e-reporting': other('CGI, art. 1737'),
+  'facturation-encaissements': other('CGI, art. 1737'),
+  dsn: { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
+  'dsn-signalement': { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
+}
+
+/** The regime of a deadline rule, or null when a missed deadline of that rule is not a late obligation. */
+export function regimeOf(ruleId: string): RegimeOf | null {
+  return REGIMES[ruleId] ?? null
+}
+
+/** The rules a late deadline can come from (for the tests and the docs). */
+export const LATE_OBLIGATION_RULES: readonly string[] = Object.keys(REGIMES)
+
+/** The URSSAF counter, for the payment of contributions declared by the DSN. */
+export const URSSAF_COUNTER = URSSAF
