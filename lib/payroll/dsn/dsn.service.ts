@@ -320,6 +320,7 @@ function declaredPayslip(payment: ReadPayment, contract: ReadContract, month: st
     hourlySmicCents: null,
     ceilingCents: yearToDate.ceilingsCents - ytd.ceilingsCents,
     withholdingRateBp: payment.withholdingRateBp,
+    withholdingKind: 'pas',
     netBeforeTaxCents: payment.grossCents - employeeContributionsCents,
     socialNetCents: payment.socialNetCents,
     leaveDaysTaken: 0,

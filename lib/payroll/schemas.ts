@@ -37,6 +37,8 @@ const identity = {
   addressLine: optionalText(120),
   postalCode: optionalText(10),
   city: optionalText(60),
+  /** Country of the tax domicile when it is not France (CGI art. 4 B): the withholding of CGI art. 182 A replaces the prélèvement à la source. */
+  taxCountry: pattern(/^[A-Z]{2}$/, 'Pays du domicile fiscal invalide : le code ISO à deux lettres, BE par exemple.'),
 }
 
 const optionalCents = (message: string) => z.number({ error: message }).int(message).min(0, message).max(10_000_000_000, message).optional()
@@ -288,3 +290,31 @@ export const ExportSignalQuerySchema = z.object({
 export type ExportSignalQuery = z.input<typeof ExportSignalQuerySchema>
 
 export const WorkStoppageQuerySchema = z.object({ stoppageId: z.string({ error: 'Arrêt requis' }).min(1, 'Arrêt requis') })
+
+/** An exercise of options or BSPCE, or a final acquisition of free shares (lib/payroll/equity-gains.ts). */
+const EquityGainFields = z.object({
+  employeeId: z.string().min(1).max(100).nullable().optional(),
+  beneficiaryName: name('Le nom du bénéficiaire'),
+  plan: z.enum(['stock_options', 'free_shares', 'bspce'], { error: 'Dispositif inconnu\u00a0: stock_options, free_shares ou bspce' }),
+  grantedOn: optionalCalendarDay('Date d’attribution invalide'),
+  acquiredOn: calendarDay('Date de levée ou d’acquisition définitive invalide'),
+  soldOn: optionalCalendarDay('Date de cession invalide'),
+  gainCents: centsField({ min: 0, negative: 'Le gain ne peut pas être négatif' }).nullable().optional(),
+  nonResident: z.boolean().default(false),
+  threeYearsInCompany: z.boolean().default(true),
+  inDsn: z.boolean().default(true),
+  accountKeptElsewhere: z.boolean().default(false),
+})
+type EquityGainFieldsOut = z.output<typeof EquityGainFields>
+const grantDated = (b: EquityGainFieldsOut) => b.plan === 'bspce' || !!b.grantedOn
+const soldAfter = (b: EquityGainFieldsOut) => !b.soldOn || b.soldOn >= b.acquiredOn
+const GRANT_MESSAGE = { message: 'Indiquez la date d’attribution des options ou des actions gratuites.', path: ['grantedOn'] }
+const SALE_MESSAGE = { message: 'La cession ne peut pas précéder la levée ou l’acquisition.', path: ['soldOn'] }
+
+export const EquityGainBodySchema = EquityGainFields.refine(grantDated, GRANT_MESSAGE).refine(soldAfter, SALE_MESSAGE)
+export type EquityGainBody = z.input<typeof EquityGainBodySchema>
+
+export const UpdateEquityGainBodySchema = EquityGainFields.extend({ equityGainId: z.string({ error: 'Gain requis' }).min(1, 'Gain requis') }).refine(grantDated, GRANT_MESSAGE).refine(soldAfter, SALE_MESSAGE)
+export type UpdateEquityGainBody = z.input<typeof UpdateEquityGainBodySchema>
+
+export const EquityGainQuerySchema = z.object({ equityGainId: z.string({ error: 'Gain requis' }).min(1, 'Gain requis') })

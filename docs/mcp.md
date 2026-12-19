@@ -304,6 +304,9 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_work_stoppage` | Saisir un arrêt de travail pour son signalement DSN (motif, dates, subrogation, reprise anticipée) | `entries:create` | Oui | Non |
 | `update_work_stoppage` | Modifier un arrêt de travail, sa reprise par exemple | `entries:create` | Oui | Oui |
 | `delete_work_stoppage` | Supprimer un arrêt saisi par erreur, pas encore signalé | `entries:create` | Oui | Non |
+| `save_equity_gain` | Saisir une levée de stock-options ou de BSPCE ou une acquisition définitive d'actions gratuites (état individuel avant le 1er mars, retenue à la source de l'article 182 A ter du CGI d'un bénéficiaire non résident) | `entries:create` | Oui | Non |
+| `update_equity_gain` | Modifier une levée, sa cession et son gain par exemple | `entries:create` | Oui | Oui |
+| `delete_equity_gain` | Supprimer une levée saisie par erreur | `entries:create` | Oui | Non |
 | `prepare_payroll_entry` | Préparer l'écriture de paie du mois en **brouillon** (référence `PAIE-<mois>`) | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_local_taxes` | Saisir l'avis de CFE (total, acompte, date, note), la cotisation minimum de la commune (plancher du plafonnement), les ajustements de la valeur ajoutée de la CVAE et les cases des formulaires de CVAE (D0, G, H, M0 / J0) d'une année | `entries:create` | Oui | Oui |
 | `prepare_cfe_entry` | Préparer l'écriture de CFE (acompte ou solde, 63511 / 512 ou 63511 / 447) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
@@ -861,6 +864,10 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/companies/[id]/payroll/stoppages` | entries:create | `save_work_stoppage` (B) |
 | `PATCH /api/companies/[id]/payroll/stoppages` | entries:create | `update_work_stoppage` (B) |
 | `DELETE /api/companies/[id]/payroll/stoppages` | entries:create | `delete_work_stoppage` (B) |
+| `GET /api/companies/[id]/payroll/equity-gains` | entries:create | `get_payroll` (L) |
+| `POST /api/companies/[id]/payroll/equity-gains` | entries:create | `save_equity_gain` (B) |
+| `PATCH /api/companies/[id]/payroll/equity-gains` | entries:create | `update_equity_gain` (B) |
+| `DELETE /api/companies/[id]/payroll/equity-gains` | entries:create | `delete_equity_gain` (B) |
 | `GET /api/companies/[id]/payroll-tax` | reports:read | `get_payroll_tax` (L) |
 | `PUT /api/companies/[id]/payroll-tax` | entries:create | `save_payroll_tax` (B) |
 | `POST /api/companies/[id]/payroll-tax/entries` | entries:create | `prepare_payroll_tax_entry` (B) |

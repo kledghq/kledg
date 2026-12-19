@@ -152,7 +152,10 @@ function urssafCodes(line: PayslipLine): UrssafCode[] | null {
 }
 
 /** The withholding rate applied is one the DGFiP sent (not the neutral grid). */
-const transmittedRate = (payslip: PayslipView) => payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre'))
+const transmittedRate = (payslip: PayslipView) => payslip.withholdingKind === 'pas' && payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre'))
+
+/** The prélèvement à la source the DSN declares: none for an employee domiciled abroad, whose withholding of CGI art. 182 A goes on the 2494-SD (CGI art. 1671 A). */
+const pasOf = (payslip: PayslipView) => (payslip.withholdingKind === 'non-resident' ? { rateBp: 0, cents: 0 } : { rateBp: payslip.withholdingRateBp ?? 0, cents: payslip.withholdingCents })
 
 /** What the DSN needs and is missing, by person: a French 400 listing it. */
 function checkInput(input: DsnInput) {
@@ -242,7 +245,9 @@ export function writeDsn(input: DsnInput): DsnOutput {
   const balance = input.month.endsWith('-04') ? (input.apprenticeshipBalance ?? null) : null
   const urssafTotalCents = sumOf(allLines.filter((l) => l.collector === 'urssaf').map((l) => l.employeeCents + l.employerCents)) + (balance?.amountCents ?? 0)
   const pensionTotalCents = sumOf(allLines.filter((l) => l.collector === 'retraite').map((l) => l.employeeCents + l.employerCents))
-  const withholdingTotalCents = sumOf(input.payslips.map((p) => p.payslip.withholdingCents))
+  const withholdingTotalCents = sumOf(input.payslips.map((p) => pasOf(p.payslip).cents))
+  const abroad = input.payslips.filter((p) => p.payslip.withholdingKind === 'non-resident' && p.payslip.withholdingCents > 0)
+  if (abroad.length) warnings.push(`Retenue à la source des salariés domiciliés hors de France (CGI, art. 182 A)\u00a0: ${abroad.map((p) => `${p.employee.firstName} ${p.employee.lastName}, ${dsnAmount(p.payslip.withholdingCents).replace('.', ',')}\u00a0€`).join('\u00a0; ')}. Elle ne se déclare pas comme prélèvement à la source dans la DSN mais sur la 2494-SD du trimestre (page Échéances).`)
   if (input.month.endsWith('-04') && !balance && allLines.some((l) => l.key === 'taxe-apprentissage')) warnings.push(`Taxe d’apprentissage : aucun bulletin de ${Number(input.month.slice(0, 4)) - 1} dans Kledg, le solde de cette année-là (0,09 % de la masse salariale) n’est pas déclaré ; importez ses DSN ou déclarez-le vous-même.`)
   if (balance) warnings.push(`Taxe d’apprentissage : le solde de ${balance.year} (${dsnAmount(balance.amountCents).replace('.', ',')} €) est déclaré dans cette DSN ; il n’est pas dans l’écriture de paie du mois, comptabilisez-le (6333 et 431).`)
   if (allLines.some((l) => l.key === 'maladie' || l.key === 'allocations-familiales')) warnings.push('Maladie et allocations familiales : le bordereau déclare les assiettes des CTP 635 et 430, mais chaque salarié porte la cotisation entière sous les codes 075 et 074 ; vérifiez avec DSN-val la répartition avec les codes 907 et 102.')
@@ -376,10 +381,10 @@ export function writeDsn(input: DsnInput): DsnOutput {
       ['001', input.paymentDate ? dsnDate(input.paymentDate) : last],
       ['002', dsnAmount(payslip.taxableCents)],
       ['004', dsnAmount(payslip.netPayCents)],
-      ['006', dsnRate(payslip.withholdingRateBp ?? 0)],
+      ['006', dsnRate(pasOf(payslip).rateBp)],
       ['007', transmitted ? WITHHOLDING_TYPE.transmitted : WITHHOLDING_TYPE.grid],
       ['008', transmitted ? c.withholdingRateId : null],
-      ['009', dsnAmount(payslip.withholdingCents)],
+      ['009', dsnAmount(pasOf(payslip).cents)],
       ['013', dsnAmount(payslip.taxableCents)],
     ])
 

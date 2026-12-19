@@ -381,6 +381,8 @@ export async function seed() {
   })
   await prisma.workStoppage.create({ data: { id: 'stoppage-a', companyId: ids.aCompany, contractId: 'contract-a', reason: '01', lastWorkedDay: new Date('2026-01-09T00:00:00Z'), expectedEndDate: new Date('2026-01-20T00:00:00Z'), knownOn: new Date('2026-01-10T00:00:00Z') } })
   await prisma.workStoppage.create({ data: { id: 'stoppage-a-del', companyId: ids.aCompany, contractId: 'contract-a', reason: '01', lastWorkedDay: new Date('2026-01-09T00:00:00Z'), expectedEndDate: new Date('2026-01-20T00:00:00Z'), knownOn: new Date('2026-01-10T00:00:00Z') } })
+  await prisma.equityGain.create({ data: { id: 'equity-gain-a', companyId: ids.aCompany, beneficiaryName: 'Alice Martin', plan: 'bspce', acquiredOn: new Date('2026-02-02T00:00:00Z') } })
+  await prisma.equityGain.create({ data: { id: 'equity-gain-a-del', companyId: ids.aCompany, beneficiaryName: 'Alice Martin', plan: 'bspce', acquiredOn: new Date('2026-02-02T00:00:00Z') } })
   // A saved remuneration scenario, so deleting it or proposing its dividends is allowed by role (not a 404)
   await prisma.remunerationScenario.create({
     data: {
@@ -615,6 +617,7 @@ export const ROUTE_MODULES = {
   payrollDsnSignals: () => import('@/app/api/companies/[id]/payroll/dsn/signals/route'),
   payrollPeriodReopen: () => import('@/app/api/companies/[id]/payroll/periods/reopen/route'),
   payrollStoppages: () => import('@/app/api/companies/[id]/payroll/stoppages/route'),
+  payrollEquityGains: () => import('@/app/api/companies/[id]/payroll/equity-gains/route'),
   declarationStatus: () => import('@/app/api/companies/[id]/declarations/status/route'),
   users: () => import('@/app/api/users/route'),
   reconciliation: () => import('@/app/api/banking/reconciliation/route'),
@@ -1052,6 +1055,10 @@ export const WRITES: Call[] = [
   { label: 'record work stoppage', route: 'payrollStoppages', method: 'POST', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }), body: () => ({ contractId: 'contract-a', reason: '01', lastWorkedDay: '2026-02-02', expectedEndDate: '2026-02-10', knownOn: '2026-02-03' }) },
   { label: 'update work stoppage', route: 'payrollStoppages', method: 'PATCH', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }), body: () => ({ stoppageId: 'stoppage-a', returnDate: '2026-01-15', returnReason: '01' }) },
   { label: 'delete work stoppage', route: 'payrollStoppages', method: 'DELETE', path: () => `/api/companies/${A()}/payroll/stoppages?stoppageId=stoppage-a-del`, params: p({ id: A }) },
+  { label: 'equity gains', route: 'payrollEquityGains', method: 'GET', path: () => `/api/companies/${A()}/payroll/equity-gains`, params: p({ id: A }) },
+  { label: 'record equity gain', route: 'payrollEquityGains', method: 'POST', path: () => `/api/companies/${A()}/payroll/equity-gains`, params: p({ id: A }), body: () => ({ beneficiaryName: 'Alice Martin', plan: 'bspce', acquiredOn: '2026-02-02' }) },
+  { label: 'update equity gain', route: 'payrollEquityGains', method: 'PATCH', path: () => `/api/companies/${A()}/payroll/equity-gains`, params: p({ id: A }), body: () => ({ equityGainId: 'equity-gain-a', beneficiaryName: 'Alice Martin', plan: 'bspce', acquiredOn: '2026-02-02' }) },
+  { label: 'delete equity gain', route: 'payrollEquityGains', method: 'DELETE', path: () => `/api/companies/${A()}/payroll/equity-gains?equityGainId=equity-gain-a-del`, params: p({ id: A }) },
   { label: 'export DSN signalement', route: 'payrollDsnSignals', method: 'GET', path: () => `/api/companies/${A()}/payroll/dsn/signals?kind=work_stoppage&id=stoppage-a&test=true`, params: p({ id: A }) },
   { label: 'prepare payroll entry', route: 'payrollEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll/entries`, params: p({ id: A }), body: () => ({ month: '2026-03' }) },
   { label: 'prepare payroll tax entry', route: 'payrollTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll-tax/entries`, params: p({ id: A }), body: () => ({ year: 2026 }) },

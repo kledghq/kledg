@@ -45,9 +45,10 @@ interface IdentityForm {
   addressLine: string
   postalCode: string
   city: string
+  taxCountry: string
 }
 
-const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '' }
+const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '', taxCountry: '' }
 
 const identityOf = (e: EmployeeView): IdentityForm => ({
   firstName: e.firstName,
@@ -63,6 +64,7 @@ const identityOf = (e: EmployeeView): IdentityForm => ({
   addressLine: e.addressLine ?? '',
   postalCode: e.postalCode ?? '',
   city: e.city ?? '',
+  taxCountry: e.taxCountry ?? '',
 })
 
 const identityBody = (f: IdentityForm) => ({
@@ -79,6 +81,7 @@ const identityBody = (f: IdentityForm) => ({
   addressLine: orNull(f.addressLine),
   postalCode: orNull(f.postalCode),
   city: orNull(f.city),
+  taxCountry: orNull(f.taxCountry),
 })
 
 function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch: Partial<IdentityForm>) => void; prefix: string }) {
@@ -104,6 +107,7 @@ function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch
       {text('addressLine', 'Adresse', { optional: true })}
       {text('postalCode', 'Code postal', { optional: true, inputMode: 'numeric' })}
       {text('city', 'Commune', { optional: true })}
+      {text('taxCountry', 'Domicile fiscal hors de France', { optional: true, hint: 'Code ISO du pays, BE par exemple, si le salarié n’est pas domicilié fiscalement en France : sa paie supporte alors la retenue à la source de l’article 182 A du CGI au lieu du prélèvement à la source. Vide s’il est domicilié en France.' })}
     </>
   )
 }

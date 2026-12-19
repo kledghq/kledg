@@ -5,7 +5,8 @@
  * - get_payroll: GET .../payroll/employees, GET .../payroll/settings,
  *   GET .../payroll/months (the months and their status),
  *   GET .../payroll/periods (a month with its payslips) and
- *   GET .../payroll/stoppages (work stoppages and ends of contract);
+ *   GET .../payroll/stoppages (work stoppages and ends of contract) and
+ *   GET .../payroll/equity-gains (stock options, free shares and BSPCE);
  * - export_payroll_file: GET .../payroll/payslips (payslip PDF) and
  *   GET .../payroll/dsn (DSN mensuelle of a month) and
  *   GET .../payroll/dsn/signals (signalement d'évènement), returned as an embedded
@@ -23,6 +24,7 @@ import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { parseInput } from '@/lib/api/zod-fields'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { listEmployees } from '@/lib/payroll/manage-employees.service'
+import { listEquityGains } from '@/lib/payroll/equity-gains.service'
 import { loadPayrollSettings } from '@/lib/payroll/payroll-settings.service'
 import { listPayMonths, loadPayPeriod } from '@/lib/payroll/pay-period.service'
 import { parisIsoDay } from '@/lib/utils/date'
@@ -39,7 +41,9 @@ const month = z
 
 const GetPayrollInput = z.strictObject({
   companyId,
-  section: z.enum(['employees', 'settings', 'months', 'period', 'events'], { error: 'Section inconnue : employees, settings, months, period ou events' }).describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements.'),
+  section: z
+    .enum(['employees', 'settings', 'months', 'period', 'events', 'equity-gains'], { error: 'Section inconnue : employees, settings, months, period, events ou equity-gains' })
+    .describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements; equity-gains: stock options, free shares and BSPCE with their statement and withholding.'),
   month: month.optional().describe('period: the month, yyyy-mm (required).'),
 })
 
@@ -61,7 +65,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Paie',
       description: describeTool({
         summary:
-          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate and the identifier of a rate sent by the DGFiP, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared and the INSEE code of its commune, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, death-cover contract and insurer, headcounts of the five previous years, the compte AT/MP (accidentAccountOpenedOn) and the rate it notified with the day it applies from (the default rate of the months). section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry, dsnExportedAt (a month computed in Kledg closes only once its DSN is exported) and replaceableUntil (the last day its DSN can be replaced, and a closed month reopened). section events: the work stoppages (reason, dates, subrogation, early return) and the contracts with an end date, each with the last signalement exported (order number, day, normal, replace or cancel). The section employees also carries notices: an unpaid président (no DSN, no contributions, no social protection; SAS dividends bear no social contributions), the compte AT/MP not opened or no rate notified for the year.',
+          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate and the identifier of a rate sent by the DGFiP, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared and the INSEE code of its commune, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, death-cover contract and insurer, headcounts of the five previous years, the compte AT/MP (accidentAccountOpenedOn) and the rate it notified with the day it applies from (the default rate of the months). section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry, dsnExportedAt (a month computed in Kledg closes only once its DSN is exported) and replaceableUntil (the last day its DSN can be replaced, and a closed month reopened). section events: the work stoppages (reason, dates, subrogation, early return) and the contracts with an end date, each with the last signalement exported (order number, day, normal, replace or cancel). section equity-gains: the exercises of stock options and BSPCE and final acquisitions of free shares, each with its individual statement (due day, duplicate to the tax office, copy to the account keeper; CGI ann. III art. 38 septdecies, 41 V bis) and, for a beneficiary not domiciled in France who sold, the withholding of CGI art. 182 A ter (rate or tariff, amount, final or not, 2494-BIS-SD and due day, or the account keeper withholds), from @kledg/law. An employee’s taxCountry other than France puts its pay under the withholding of CGI art. 182 A instead of the PAS (payslip withholdingKind non-resident, account 4425, 2494-SD). The section employees also carries notices: an unpaid président (no DSN, no contributions, no social protection; SAS dividends bear no social contributions), the compte AT/MP not opened or no rate notified for the year.',
         access: 'read',
         permission: PAYROLL_READ,
         amounts: 'euros',
@@ -77,6 +81,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         await guard.require(args.companyId, PAYROLL_READ)
         if (args.section === 'employees') return json({ ...(forAssistant(await listEmployees(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (args.section === 'settings') return json({ ...(forAssistant(await loadPayrollSettings(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
+        if (args.section === 'equity-gains') return json({ ...(forAssistant(await listEquityGains(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/salaries') })
         if (args.section === 'events') return json({ ...(forAssistant(await listDsnEvents(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/dsn') })
         if (args.section === 'months') return json({ ...(forAssistant(await listPayMonths(args.companyId, parisIsoDay(new Date()))) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (!args.month) throw new ValidationError('Mois requis (AAAA-MM) pour la section period.')

@@ -143,7 +143,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
           <Text style={styles.cell}>Montant</Text>
         </View>
         <View style={styles.row}>
-          <Text style={styles.label}>{payslip.notes.some((n) => n.includes('taux neutre')) ? 'Taux non personnalisé (grille)' : 'Taux personnalisé transmis par l’administration'}</Text>
+          <Text style={styles.label}>{payslip.withholdingKind === 'non-resident' ? 'Retenue à la source des non-résidents (CGI, art. 182 A), taux effectif' : payslip.notes.some((n) => n.includes('taux neutre')) ? 'Taux non personnalisé (grille)' : 'Taux personnalisé transmis par l’administration'}</Text>
           <Text style={styles.cell}>{formatAmount(payslip.taxableCents / 100)}</Text>
           <Text style={styles.rate}>{rate(payslip.withholdingRateBp)}</Text>
           <Text style={styles.cell}>{formatAmount(-payslip.withholdingCents / 100)}</Text>

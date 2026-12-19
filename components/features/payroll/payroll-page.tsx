@@ -22,6 +22,7 @@ import { ElementsTable } from './payroll-elements'
 import { DsnExportCard, DsnImportCard } from './payroll-dsn'
 import { DsnEventsCard } from './payroll-dsn-events'
 import { EmployeesCard } from './payroll-employees'
+import { EquityGainsCard } from './payroll-equity-gains'
 import { LOAD_ERROR, monthLabel, parseRateBp, rateInput } from './payroll-format'
 import { MonthSelect, monthStatus, useMonthParam, usePayMonths } from './payroll-months'
 import { PayrollSettingsCard } from './payroll-settings-card'
@@ -489,7 +490,14 @@ export function EmployeesPage({ companyId }: { companyId: string }) {
   return (
     <div className="space-y-6">
       <PageHeader title="Salariés" description="Les salariés et le président rémunéré, avec l’identité que déclare la DSN et leurs contrats." />
-      {!canWrite ? <Restricted /> : <EmployeesCard companyId={companyId} canWrite={canWrite} version={version} onChange={() => setVersion((v) => v + 1)} />}
+      {!canWrite ? (
+        <Restricted />
+      ) : (
+        <>
+          <EmployeesCard companyId={companyId} canWrite={canWrite} version={version} onChange={() => setVersion((v) => v + 1)} />
+          <EquityGainsCard companyId={companyId} canWrite={canWrite} />
+        </>
+      )}
     </div>
   )
 }

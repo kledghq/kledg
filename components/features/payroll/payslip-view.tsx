@@ -166,7 +166,12 @@ export function PayslipDetail({ base, payslip }: { base: string; payslip: Paysli
               ['Salaire brut', payslip.grossCents],
               ['Net imposable', payslip.taxableCents],
               ['Net à payer avant impôt', payslip.netBeforeTaxCents],
-              [`Prélèvement à la source (${formatRate(payslip.withholdingRateBp) || 'taux non communiqué'} sur le net imposable)`, payslip.withholdingCents],
+              [
+                payslip.withholdingKind === 'non-resident'
+                  ? `Retenue à la source des non-résidents (CGI, art. 182 A\u00a0; ${formatRate(payslip.withholdingRateBp) || '0'} du net imposable)`
+                  : `Prélèvement à la source (${formatRate(payslip.withholdingRateBp) || 'taux non communiqué'} sur le net imposable)`,
+                payslip.withholdingCents,
+              ],
               ['Avantages en nature', payslip.benefitsInKindCents],
               ['Acompte', payslip.advanceCents],
               ['Net payé', payslip.netPayCents],
