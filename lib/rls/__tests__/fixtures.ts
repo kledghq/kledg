@@ -600,6 +600,27 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('ledger_seals'), companyId, fiscalYearId: id('fiscal_years'), reason: 'period_lock', entryCount: 0, sealHash: p.charCodeAt(0).toString(16).padStart(64, '0') },
       })
       record('ledger_seals', p, id('ledger_seals'))
+      // An archive of a closed period resting on that seal (migration 20270330090000)
+      await prisma.ledgerArchive.create({
+        data: {
+          id: id('ledger_archives'),
+          companyId,
+          fiscalYearId: id('fiscal_years'),
+          sealId: id('ledger_seals'),
+          reason: 'period_lock',
+          periodStart: day('2026-01-01'),
+          periodEnd: day('2026-03-31'),
+          entryCount: 0,
+          entriesHash: p.charCodeAt(0).toString(16).padStart(64, '0'),
+          sealHash: p.charCodeAt(0).toString(16).padStart(64, '0'),
+          fileName: 'archive.zip',
+          sha256: p.charCodeAt(0).toString(16).padStart(64, '0'),
+          sizeBytes: 4,
+          content: Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+          keepUntil: day('2032-12-31'),
+        },
+      })
+      record('ledger_archives', p, id('ledger_archives'))
       // A receipt photographed in an assistant, staged with its stored file (migration 20261201090000)
       const sha256 = p.charCodeAt(0).toString(16).padStart(64, '0')
       await prisma.receiptFile.create({ data: { id: id('receipt_files'), companyId, sha256, contentType: 'image/jpeg', size: 4, content: Buffer.from([0xff, 0xd8, 0xff, 0xe0]) } })

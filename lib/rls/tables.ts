@@ -121,6 +121,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'company_statutes',
   'company_invitations',
   'ledger_seals',
+  'ledger_archives',
   'receipt_files',
   'staged_receipts',
 ]

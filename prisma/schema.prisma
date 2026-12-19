@@ -285,6 +285,7 @@ model Company {
   beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
+  ledgerArchives             LedgerArchive[]
   receiptFiles               ReceiptFile[]
   stagedReceipts             StagedReceipt[]
 
@@ -387,6 +388,7 @@ model FiscalYear {
   accounts                  Account[]                  @relation("FiscalYearAccounts")
   accountingEntries         AccountingEntry[]
   ledgerSeals               LedgerSeal[]
+  ledgerArchives            LedgerArchive[]
   fixedAssetDepreciations   FixedAssetDepreciation[]
   budgets                   Budget[]
   provisionAssessments      ProvisionAssessment[]
@@ -4218,12 +4220,47 @@ model LedgerSeal {
   createdById  String?
   createdAt    DateTime  @default(now())
 
-  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear      @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  archives   LedgerArchive[]
 
   @@index([companyId])
   @@index([fiscalYearId, createdAt])
   @@map("ledger_seals")
+}
+
+/// Archive of the ledger of a closed period (CGI art. 286, I, 3° bis; CIBS art. L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): the FEC of the period, a French notice and a manifest in a ZIP, frozen once on a seal. Append only (trigger of migration 20270330090000_ledger_archives).
+model LedgerArchive {
+  id           String   @id @default(cuid())
+  companyId    String
+  fiscalYearId String
+  sealId       String
+  /// period_lock or closing: the seal the archive rests on.
+  reason       String
+  periodStart  DateTime @db.Date
+  periodEnd    DateTime @db.Date
+  /// Validated entries dated in the period, and the SHA-256 of their content hashes in number order.
+  entryCount   Int
+  entriesHash  String
+  sealHash     String
+  fileName     String
+  /// SHA-256 of the ZIP.
+  sha256       String
+  sizeBytes    Int
+  content      Bytes
+  /// Last day the archive is kept (LPF art. L102 B, C. com. art. L123-22, the later).
+  keepUntil    DateTime @db.Date
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  seal       LedgerSeal @relation(fields: [sealId], references: [id], onDelete: Cascade)
+
+  @@unique([fiscalYearId, periodEnd])
+  @@index([companyId])
+  @@index([sealId])
+  @@map("ledger_archives")
 }
 
 /// The transaction of a company purge (#161): kledg_purge_companies writes

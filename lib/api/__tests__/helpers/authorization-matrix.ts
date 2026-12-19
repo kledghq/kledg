@@ -442,6 +442,27 @@ export async function seed() {
   // Two requests of CGI art. 117, so answering one and deleting the other is allowed by role (not a 404)
   await prisma.distributionInquiry.create({ data: { id: 'inq-a', companyId: ids.aCompany, receivedOn: new Date('2026-09-01T00:00:00Z'), amount: 1_200 } })
   await prisma.distributionInquiry.create({ data: { id: 'inq-a-del', companyId: ids.aCompany, receivedOn: new Date('2026-09-02T00:00:00Z') } })
+  // An archive of the ledger on its seal, so downloading and verifying it is allowed by role (not a 404)
+  await prisma.ledgerSeal.create({ data: { id: 'seal-a', companyId: ids.aCompany, fiscalYearId: ids.aFy, reason: 'period_lock', entryCount: 0, sealHash: 'a'.repeat(64) } })
+  await prisma.ledgerArchive.create({
+    data: {
+      id: 'archive-a',
+      companyId: ids.aCompany,
+      fiscalYearId: ids.aFy,
+      sealId: 'seal-a',
+      reason: 'period_lock',
+      periodStart: new Date('2026-01-01T00:00:00Z'),
+      periodEnd: new Date('2026-01-31T00:00:00Z'),
+      entryCount: 0,
+      entriesHash: 'a'.repeat(64),
+      sealHash: 'a'.repeat(64),
+      fileName: 'archive.zip',
+      sha256: 'a'.repeat(64),
+      sizeBytes: 4,
+      content: Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+      keepUntil: new Date('2036-12-31T00:00:00Z'),
+    },
+  })
   const members: Array<[string, string, string]> = [
     ['u-cadmin', 'org-a', 'companyAdmin'],
     ['u-accountant', 'org-a', 'accountant'],
@@ -550,6 +571,10 @@ export const ROUTE_MODULES = {
   localTaxesCfeDeclaration: () => import('@/app/api/companies/[id]/local-taxes/cfe-declaration/route'),
   localTaxesEntries: () => import('@/app/api/companies/[id]/local-taxes/entries/route'),
   localTaxesCvaeEntries: () => import('@/app/api/companies/[id]/local-taxes/cvae-entries/route'),
+  ledgerArchives: () => import('@/app/api/companies/[id]/ledger-archives/route'),
+  ledgerArchive: () => import('@/app/api/companies/[id]/ledger-archives/[archiveId]/route'),
+  ledgerArchiveVerify: () => import('@/app/api/companies/[id]/ledger-archives/[archiveId]/verify/route'),
+  ledgerArchiveAttestation: () => import('@/app/api/companies/[id]/ledger-archives/attestation/route'),
   vatDeduction: () => import('@/app/api/companies/[id]/vat-deduction/route'),
   vatRegularisation: () => import('@/app/api/companies/[id]/vat-deduction/regularisation/route'),
   vatFixedAssetRegularisation: () => import('@/app/api/companies/[id]/vat-deduction/fixed-assets/route'),
@@ -1077,6 +1102,8 @@ export const WRITES: Call[] = [
   { label: 'prepare payroll entry', route: 'payrollEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll/entries`, params: p({ id: A }), body: () => ({ month: '2026-03' }) },
   { label: 'prepare payroll tax entry', route: 'payrollTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll-tax/entries`, params: p({ id: A }), body: () => ({ year: 2026 }) },
   { label: 'prepare CFE entry', route: 'localTaxesEntries', method: 'POST', path: () => `/api/companies/${A()}/local-taxes/entries`, params: p({ id: A }), body: () => ({ year: 2026, kind: 'solde' }) },
+  { label: 'archive ledger period', route: 'ledgerArchives', method: 'POST', path: () => `/api/companies/${A()}/ledger-archives`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy }) },
+  { label: 'download ledger archive', route: 'ledgerArchive', method: 'GET', path: () => `/api/companies/${A()}/ledger-archives/archive-a`, params: p({ id: A, archiveId: () => 'archive-a' }) },
   { label: 'prepare CVAE entry', route: 'localTaxesCvaeEntries', method: 'POST', path: () => `/api/companies/${A()}/local-taxes/cvae-entries`, params: p({ id: A }), body: () => ({ year: 2026, kind: 'liquidation' }) },
   { label: 'mark declaration', route: 'declarationStatus', method: 'PUT', path: () => `/api/companies/${A()}/declarations/status`, params: p({ id: A }), body: () => ({ deadlineId: 'cfe:2026', paidOn: '2026-01-15', amountCents: 100 }) },
   { label: 'clear declaration', route: 'declarationStatus', method: 'DELETE', path: () => `/api/companies/${A()}/declarations/status?deadlineId=cfe:2025`, params: p({ id: A }) },
@@ -1472,17 +1499,21 @@ export const READS: Call[] = [
   { label: 'read income statement line', route: 'incomeStatementLineOne', method: 'GET', path: () => `/api/companies/${A()}/income-statement/config/line/${ids.aIsLine}`, params: p({ id: A, lineId: () => ids.aIsLine }) },
   { label: 'reconciliation context of a transaction', route: 'reconcile', method: 'GET', path: () => `/api/transactions/${ids.aTransaction}/reconcile`, params: p({ id: () => ids.aTransaction }) },
   { label: 'Stripe app availability', route: 'stripeApp', method: 'GET', path: () => `/api/banking/stripe/app?companyId=${A()}` },
+  { label: 'ledger archives', route: 'ledgerArchives', method: 'GET', path: () => `/api/companies/${A()}/ledger-archives`, params: p({ id: A }) },
+  { label: 'verify ledger archive', route: 'ledgerArchiveVerify', method: 'GET', path: () => `/api/companies/${A()}/ledger-archives/archive-a/verify`, params: p({ id: A, archiveId: () => 'archive-a' }) },
 ]
 
 /**
  * Reads of company A that do not answer 200 with the seeded data: those that
  * reach the bank (Qonto, Ponto: the call fails locally, closed port), the
  * fee preview of a convention without subsidiary (400) and the file of a
- * vigilance document (a PDF, not JSON). The viewer is let
+ * vigilance document (a PDF, not JSON) or the draft attestation of the
+ * publisher (text). The viewer is let
  * through (not 401 nor 403), the non-member gets a 404, anonymous a 401.
  * KLEDG-R3-AUTHZ-06.
  */
 export const READS_LET_THROUGH: Call[] = [
+  { label: 'draft publisher attestation', route: 'ledgerArchiveAttestation', method: 'GET', path: () => `/api/companies/${A()}/ledger-archives/attestation`, params: p({ id: A }) },
   { label: 'preview management fees', route: 'feePreview', method: 'GET', path: () => `/api/management-fees/conventions/${ids.aFeeConvention}/preview?periodStart=2026-01-01&periodEnd=2026-03-31`, params: p({ id: () => ids.aFeeConvention }) },
   { label: 'read vigilance document file', route: 'vigilanceDocumentFile', method: 'GET', path: () => `/api/companies/${A()}/vigilance/documents/vigdoc-a/file`, params: p({ id: A, documentId: () => 'vigdoc-a' }) },
   { label: 'read Qonto receipt', route: 'qontoReceiptProxy', method: 'GET', path: () => `/api/banking/attachments/unknown-receipt/proxy?companyId=${A()}`, params: () => ({ attachmentId: 'unknown-receipt' }) },
