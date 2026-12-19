@@ -26,8 +26,8 @@ import { DistributionBodySchema, parseBeneficiaries } from '../schemas'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 
 const noExemption = { withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false }
-const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 1_000_000 }
-const holding: DividendBeneficiary = { id: 'h', shareholderId: 'sh-h', name: 'Holding SAS', kind: 'legal', resident: true, ...noExemption, rateOverrideBp: null, grossCents: 500_000 }
+const alice: DividendBeneficiary = { id: 'a', shareholderId: 'sh-a', name: 'Alice Martin', kind: 'natural', resident: true, ...noExemption, rateOverrideBp: null, treatyFormsHeld: false, grossCents: 1_000_000 }
+const holding: DividendBeneficiary = { id: 'h', shareholderId: 'sh-h', name: 'Holding SAS', kind: 'legal', resident: true, ...noExemption, rateOverrideBp: null, treatyFormsHeld: false, grossCents: 500_000 }
 /** Alice asked the exemption on 2025-11-20 with a revenu fiscal de référence 2024 of 30 000 €. */
 /** The kinds of the beneficiaries of the tests, as form2777Of reads them. */
 const kinds = (...list: Array<[string, DividendBeneficiary]>) => new Map(list.map(([id, b]) => [`d1:${id}`, b]))
@@ -81,8 +81,12 @@ describe('withholding on a payment', () => {
     expect(nonResidentRateBp({ asOf: '2026-06-15', kind: 'legal', nonCooperativeState: true })?.rateBp).toBe(7_500)
     const w = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false } })
     expect(w).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 1_280, incomeTaxCents: 128_000, socialCents: 0, netCents: 872_000 })
-    const treaty = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, rateOverrideBp: 1_500 } })
-    expect(treaty).toMatchObject({ incomeTaxRateBp: 1_500, incomeTaxCents: 150_000, netCents: 850_000 })
+    // The treaty rate once the company holds the forms 5000 and 5001; the rate of art. 187 and a notice without them
+    const treaty = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, rateOverrideBp: 1_500, treatyFormsHeld: true } })
+    expect(treaty).toMatchObject({ incomeTaxRateBp: 1_500, incomeTaxCents: 150_000, netCents: 850_000, treatyNotice: null })
+    const withoutForms = withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, rateOverrideBp: 1_500 } })
+    expect(withoutForms).toMatchObject({ incomeTaxRateBp: 1_280, incomeTaxCents: 128_000 })
+    expect(withoutForms.treatyNotice).toMatch(/5000 et 5001/)
     expect(withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, withholdingExempt: true } })).toMatchObject({ regime: 'non-resident-exempt', netCents: 1_000_000 })
     // A legal person abroad, above 2^31 cents: 25 % (the normal rate of art. 219), CGI art. 119 bis cited
     const company = withholdingOn({ paidOn: '2026-06-15', grossCents: 3_000_000_001, beneficiary: { ...holding, resident: false } })
@@ -94,12 +98,32 @@ describe('withholding on a payment', () => {
     // A legal person, above 2^31 cents: 75 % of 3 000 000 001 cents, rounded to the cent
     const etnc = withholdingOn({ paidOn: '2026-06-15', grossCents: 3_000_000_001, beneficiary: { ...holding, resident: false, nonCooperativeState: true } })
     expect(etnc).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 7_500, incomeTaxCents: 2_250_000_001, netCents: 750_000_000 })
-    // A treaty rate typed by the user still prevails
-    expect(withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, nonCooperativeState: true, rateOverrideBp: 1_000 } })).toMatchObject({ incomeTaxRateBp: 1_000, incomeTaxCents: 100_000 })
+    // A treaty rate typed by the user still prevails, the forms held
+    expect(withholdingOn({ paidOn: '2026-06-15', grossCents: 1_000_000, beneficiary: { ...alice, resident: false, nonCooperativeState: true, rateOverrideBp: 1_000, treatyFormsHeld: true } })).toMatchObject({ incomeTaxRateBp: 1_000, incomeTaxCents: 100_000 })
     const natural = withholdingOn({ paidOn: '2026-08-05', grossCents: 100_000, beneficiary: { ...alice, resident: false, nonCooperativeState: true } })
     expect(natural).toMatchObject({ incomeTaxRateBp: 7_500, incomeTaxCents: 75_000 })
     const august = form2777Of('2026-08', [{ id: 'p', distributionId: 'd', beneficiaryId: 'n', paidOn: '2026-08-05', regime: natural.regime, incomeTaxRateBp: natural.incomeTaxRateBp, grossCents: 100_000, incomeTaxCents: natural.incomeTaxCents, csgCents: 0, crdsCents: 0, solidarityCents: 0, netCents: natural.netCents }], new Map([['d:n', { kind: 'natural' as const }]]))
     expect(august?.lines.find((l) => l.code === 'HF')).toBeDefined()
+  })
+
+  it('withholds 75 % on a resident paid outside France in a non-cooperative State (CGI art. 119 bis, 2), instead of the prélèvement forfaitaire, with the prélèvements sociaux', () => {
+    const w = withholdingOn({ paidOn: '2026-08-05', grossCents: 100_000, beneficiary: { ...alice, nonCooperativeState: true } })
+    expect(w).toMatchObject({ regime: 'non-resident', incomeTaxRateBp: 7_500, incomeTaxCents: 75_000 })
+    expect(w.socialCents).toBeGreaterThan(0)
+    expect(w.netCents).toBe(100_000 - 75_000 - w.socialCents)
+    expect(withholdingOn({ paidOn: '2026-08-05', grossCents: 100_000, beneficiary: { ...holding, nonCooperativeState: true } })).toMatchObject({ regime: 'non-resident', incomeTaxCents: 75_000, socialCents: 0 })
+    const august = form2777Of('2026-08', [{ id: 'p', distributionId: 'd', beneficiaryId: 'n', paidOn: '2026-08-05', regime: w.regime, incomeTaxRateBp: w.incomeTaxRateBp, grossCents: 100_000, incomeTaxCents: w.incomeTaxCents, csgCents: w.csgCents, crdsCents: w.crdsCents, solidarityCents: w.solidarityCents, netCents: w.netCents }], new Map([['d:n', { kind: 'natural' as const }]]))
+    expect(august?.lines.find((l) => l.code === 'HF')).toBeDefined()
+  })
+
+  it('puts a non-resident on zones BN and BP of the IFU through ifuBoxes', () => {
+    const bob: DividendBeneficiary = { ...alice, id: 'bob', name: 'Bob', resident: false }
+    const p: RecordedPayment = { id: 'nr', distributionId: 'd', beneficiaryId: 'bob', paidOn: '2026-06-15', regime: 'non-resident', incomeTaxRateBp: 1_280, grossCents: 1_000_000, incomeTaxCents: 128_000, csgCents: 0, crdsCents: 0, solidarityCents: 0, netCents: 872_000 }
+    const ifu = ifuOf(2026, [p], new Map([['d:bob', bob]]), true)
+    expect(ifu?.beneficiaries[0].boxes).toEqual([
+      expect.objectContaining({ zone: 'BN', box: null, amountCents: 1_000_000 }),
+      expect.objectContaining({ zone: 'BP', box: null, amountCents: 128_000 }),
+    ])
   })
 
   it('refuses a payment to a non-resident legal person on a day @kledg/law holds no rate of art. 219 for', () => {
@@ -171,7 +195,7 @@ describe('2777-SD', () => {
   })
 
   it('puts the retenue of non-residents on HE, HK, HF, HA or a conventional line of cadre 7, in the total QR, above 2^31 cents', () => {
-    const nonResident = (b: DividendBeneficiary, rateOverrideBp: number | null) => ({ ...b, resident: false, rateOverrideBp })
+    const nonResident = (b: DividendBeneficiary, rateOverrideBp: number | null) => ({ ...b, resident: false, rateOverrideBp, treatyFormsHeld: true })
     const payments = [
       recorded('p1', nonResident({ ...alice, id: 'n' }, null), '2026-08-03', 3_000_000_000),
       recorded('p2', nonResident({ ...holding, id: 'm' }, null), '2026-08-04', 1_000_000),

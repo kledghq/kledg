@@ -157,7 +157,8 @@ function BeneficiaryRecord({ b, identity }: { b: IfuBeneficiary; identity: IfuId
         <View key={box.zone} style={styles.row}>
           <Text style={styles.box}>{box.zone}</Text>
           <Text style={styles.label}>
-            {box.label} (case {box.box} de la 2042)
+            {box.label}
+            {box.box ? ` (case ${box.box} de la 2042)` : ''}
           </Text>
           <Text style={styles.amount}>{money(box.amountCents)}</Text>
         </View>

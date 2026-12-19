@@ -48,7 +48,7 @@ import {
   type LawSource,
 } from '@kledg/law'
 import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
-import { form2777LineLabels, ifuZoneLabels, type Form2777LineCode, type IfuZone } from './law-missing'
+import { form2777LineLabels, ifuZoneLabels, nonResidentIfuAmounts, TREATY_FORMS, type Form2777LineCode, type IfuZone } from './law-missing'
 
 export const BENEFICIARY_KINDS = ['natural', 'legal'] as const
 export type BeneficiaryKind = (typeof BENEFICIARY_KINDS)[number]
@@ -85,6 +85,12 @@ export interface DividendBeneficiary {
   nonCooperativeState?: boolean
   /** Non-resident: rate of a tax treaty, applied instead of the one of art. 187 (the treaty stays the caller's), basis points. */
   rateOverrideBp: number | null
+  /**
+   * Non-resident: the company holds the forms 5000 and 5001 filled by the
+   * beneficiary (law-missing.ts, TREATY_FORMS); the treaty rate applies only
+   * then, the rate of art. 187 otherwise.
+   */
+  treatyFormsHeld?: boolean
   grossCents: number
 }
 
@@ -104,6 +110,8 @@ export interface PaymentWithholding {
   netCents: number
   /** The exemption from the prélèvement forfaitaire was asked but @kledg/law does not grant it: why, in French. */
   exemptionRefused: string | null
+  /** A treaty rate typed without the forms 5000 and 5001 held: the rate of art. 187 applies; why, in French. */
+  treatyNotice: string | null
   sources: LawSource[]
 }
 
@@ -149,9 +157,13 @@ export function flatWithholdingOn(paidOn: string, grossCents: number, beneficiar
 }
 
 /** What is withheld on a payment of `grossCents` to `beneficiary` on `paidOn`. Throws LawNotHeldError when @kledg/law holds no rule that day. */
-export function withholdingOn(input: { paidOn: string; grossCents: number; beneficiary: Pick<DividendBeneficiary, 'kind' | 'resident' | 'withholdingExempt' | 'rateOverrideBp' | 'referenceIncomeCents' | 'jointTaxation' | 'exemptionRequestedOn' | 'nonCooperativeState'> }): PaymentWithholding {
+export function withholdingOn(input: {
+  paidOn: string
+  grossCents: number
+  beneficiary: Pick<DividendBeneficiary, 'kind' | 'resident' | 'withholdingExempt' | 'rateOverrideBp' | 'referenceIncomeCents' | 'jointTaxation' | 'exemptionRequestedOn' | 'nonCooperativeState' | 'treatyFormsHeld'>
+}): PaymentWithholding {
   const { paidOn, grossCents, beneficiary } = input
-  const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0, exemptionRefused: null }
+  const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0, exemptionRefused: null, treatyNotice: null }
   if (!beneficiary.resident) {
     if (beneficiary.withholdingExempt) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: [] }
     // Scope, rate and amount of CGI art. 119 bis, 2 and 187, the 75 % of a non-cooperative State included; Kledg records no beneficial owner or fund apart: the beneficiary is the beneficial owner
@@ -164,17 +176,44 @@ export function withholdingOn(input: { paidOn: string; grossCents: number; benef
     })
     if (!law.applicable) throw new LawNotHeldError('la retenue à la source sur les revenus distribués (CGI, art. 119 bis, 2 et 187)', paidOn)
     if (!law.inScope) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: law.sources }
-    // A treaty rate typed by the user replaces the rate of art. 187 (the treaty stays the caller's)
-    const rateBp = beneficiary.rateOverrideBp ?? Math.round(law.ratePercent * 100)
-    const tax = beneficiary.rateOverrideBp === null ? law.withholdingCents : Math.round((grossCents * rateBp) / 10_000)
+    // A treaty rate typed by the user replaces the rate of art. 187 (the treaty stays the caller's), once the company holds the forms 5000 and 5001
+    const statutoryBp = Math.round(law.ratePercent * 100)
+    const treaty = beneficiary.rateOverrideBp !== null && beneficiary.rateOverrideBp !== statutoryBp
+    const formsHeld = beneficiary.treatyFormsHeld ?? false
+    if (treaty && !formsHeld) {
+      const typed = `${((beneficiary.rateOverrideBp as number) / 100).toLocaleString('fr-FR')}\u00a0%`
+      const notice = `Le taux conventionnel de ${typed} suppose que la société détienne, avant le paiement, les formulaires ${TREATY_FORMS.forms} remplis par le bénéficiaire et visés par l’administration de son pays (${TREATY_FORMS.source})\u00a0: Kledg applique le taux de l’article 187 du CGI tant qu’ils ne sont pas indiqués comme reçus.`
+      return { regime: 'non-resident', ...none, incomeTaxRateBp: statutoryBp, incomeTaxCents: law.withholdingCents, netCents: grossCents - law.withholdingCents, treatyNotice: notice, sources: law.sources }
+    }
+    const rateBp = treaty ? (beneficiary.rateOverrideBp as number) : statutoryBp
+    const tax = treaty ? Math.round((grossCents * rateBp) / 10_000) : law.withholdingCents
     return { regime: 'non-resident', ...none, incomeTaxRateBp: rateBp, incomeTaxCents: tax, netCents: grossCents - tax, sources: law.sources }
+  }
+  // Domiciled or seated in France but paid outside France in a non-cooperative State or territory: the retenue of CGI art. 119 bis, 2 at the 75 % of art. 187, 2
+  // (nonResidentDividendWithholding with beneficiaryAbroad false). Kledg's reading: it replaces the prélèvement forfaitaire of art. 117 quater; the prélèvements sociaux stay due by a natural person domiciled in France.
+  if (beneficiary.nonCooperativeState) {
+    const law = nonResidentDividendWithholding({ asOf: paidOn, grossCents, beneficiary: beneficiary.kind === 'natural' ? 'natural_person' : 'legal_person', beneficiaryAbroad: false, nonCooperativeState: true })
+    if (!law.applicable) throw new LawNotHeldError('la retenue à la source sur les revenus distribués payés dans un État ou territoire non coopératif (CGI, art. 119 bis, 2 et 187, 2)', paidOn)
+    if (law.inScope) {
+      const social = beneficiary.kind === 'natural' ? socialLeviesOn(paidOn, grossCents) : null
+      const levies = social ? { csgCents: social.csgCents, crdsCents: social.crdsCents, solidarityCents: social.solidarityCents, socialCents: social.totalCents } : { csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0 }
+      return {
+        regime: 'non-resident',
+        ...none,
+        ...levies,
+        incomeTaxRateBp: Math.round(law.ratePercent * 100),
+        incomeTaxCents: law.withholdingCents,
+        netCents: grossCents - law.withholdingCents - levies.socialCents,
+        sources: [...law.sources, ...(social?.sources ?? [])],
+      }
+    }
   }
   if (beneficiary.kind === 'legal') return { regime: 'none', ...none, netCents: grossCents, sources: [] }
   const social = socialLeviesOn(paidOn, grossCents)
   const levies = { csgCents: social.csgCents, crdsCents: social.crdsCents, solidarityCents: social.solidarityCents, socialCents: social.totalCents }
   const flat = flatWithholdingOn(paidOn, grossCents, beneficiary)
   const sources = [...flat.sources, ...social.sources]
-  if (!flat.withheldByPayer) return { regime: 'pfnl-dispensed', incomeTaxRateBp: 0, incomeTaxCents: 0, ...levies, netCents: grossCents - social.totalCents, exemptionRefused: null, sources }
+  if (!flat.withheldByPayer) return { regime: 'pfnl-dispensed', incomeTaxRateBp: 0, incomeTaxCents: 0, ...levies, netCents: grossCents - social.totalCents, exemptionRefused: null, treatyNotice: null, sources }
   return {
     regime: 'pfnl',
     incomeTaxRateBp: bpOf(flat.rate),
@@ -182,6 +221,7 @@ export function withholdingOn(input: { paidOn: string; grossCents: number; benef
     ...levies,
     netCents: grossCents - flat.withholdingCents - social.totalCents,
     exemptionRefused: beneficiary.withholdingExempt ? exemptionRefusal(flat, beneficiary) : null,
+    treatyNotice: null,
     sources,
   }
 }
@@ -362,8 +402,8 @@ export function form2777Months(payments: readonly RecordedPayment[], kinds: Bene
 export interface IfuBox {
   /** Zone of the IFU (ifuBoxes of @kledg/law). */
   zone: IfuZone
-  /** Box of the 2042 it prefills. */
-  box: string
+  /** Box of the 2042 it prefills; null for the zones of a non-resident (BN, BP). */
+  box: string | null
   label: string
   /** Whole euros, in cents. */
   amountCents: number
@@ -436,7 +476,15 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
   const chosen = formMillesime(year + 1, (m) => ifuBoxes({ millesime: m, payments: [] }).available, '2561')
   const zones = ifuZoneLabels()
   for (const record of records.values()) {
-    if (record.kind !== 'natural' || !record.resident || !chosen) continue
+    if (!chosen) continue
+    if (!record.resident) {
+      // A beneficiary not domiciled in France: the gross in BN and the retenue in BP (law-missing.ts, nonResidentIfuAmounts), through the amounts of ifuBoxes
+      const law = ifuBoxes({ millesime: chosen.millesime, payments: [], amounts: nonResidentIfuAmounts(record.grossCents, record.nonResidentCents), beneficiary: record.kind === 'legal' ? 'legal_person' : 'man' })
+      if (!law.available) continue
+      record.boxes = (['BN', 'BP'] as const).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: law.zones[zone] })).filter((b) => b.zone === 'BN' || b.amountCents > 0)
+      continue
+    }
+    if (record.kind !== 'natural') continue
     const lawPayments: IfuPayment[] = record.payments.map((p) => ({
       income: eligible ? 'eligible_dividends' : 'ineligible_dividends',
       grossCents: p.grossCents,
@@ -445,7 +493,7 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
     }))
     const law = ifuBoxes({ millesime: chosen.millesime, payments: lawPayments })
     if (!law.available) continue
-    const amounts: Record<IfuZone, number> = { AY: law.zoneAYCents, AZ: law.zoneAZCents, AR: law.zoneARCents, AD: law.zoneADCents, DQ: law.zoneDQCents, BX: law.zoneBXCents }
+    const amounts: Record<IfuZone, number> = { AY: law.zoneAYCents, AZ: law.zoneAZCents, AR: law.zoneARCents, AD: law.zoneADCents, DQ: law.zoneDQCents, BX: law.zoneBXCents, BN: 0, BP: 0 }
     record.boxes = (Object.keys(amounts) as IfuZone[]).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: amounts[zone] })).filter((b) => b.amountCents > 0)
   }
   const formSources = chosen ? (ifuBoxes({ millesime: chosen.millesime, payments: [] }) as { sources?: LawSource[] }).sources ?? [] : []
