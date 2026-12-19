@@ -140,13 +140,20 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     const v = await view('?year=2028')
     const item = v.items.find((i) => i.kind === 'printed-advertising')
     // The 2028 millésime of the annex is not known yet: the tax itself, with a notice
-    expect(item).toMatchObject({ id: 'printed-advertising:2027', form: '3310-A ligne 47', amountCents: law.taxCents })
+    expect(item).toMatchObject({ id: 'printed-advertising:2027', form: '3310-A', amountCents: law.taxCents })
     expect(v.notices.join(' ')).toMatch(/millésime 2028/)
     expect(item?.dueLabel).toMatch(/mars ou du 1er trimestre 2028/)
     expect(item?.dueLabel).toMatch(/Kledg la porte sur cette déclaration/)
     expect(await service.loadPrintedAdvertisingOfYear(books.companyId, 2027)).toMatchObject({ expensesYear: 2027, baseCents: 3_456_789, taxCents: law.taxCents })
     // The CA3 of March 2028, filed in April, carries it on line 47 of its annex and line 29
+    expect(item?.dueDate).toBeNull()
     await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'normal', deadlineSettings: { vatFilingDay: 21, vatCa3Frequency: 'monthly' } } })
+    // With the regime, printedAdvertisingReturn dates it: the CA3 of March 2028 filed on the company's day, also in the calendar
+    const dated = (await view('?year=2028')).items.find((i) => i.kind === 'printed-advertising')
+    expect(dated).toMatchObject({ dueDate: '2028-04-21', form: '3310-A' })
+    // The 2028 millésime is not held: no line named
+    expect(dated?.dueLabel).toMatch(/annexe 3310-A de la déclaration de TVA de mars 2028 \(base 34.567,89.€\), au plus tard le 21\/04\/2028/)
+    expect(await service.loadOtherTaxDeadlines(books.companyId, '2028-01-10')).toContainEqual(expect.objectContaining({ ruleId: 'imprimes-publicitaires', key: '2027', legalDate: '2028-04-21' }))
     const { buildVatReturn } = await import('@/lib/vat-returns/load-vat-return.service')
     const { view: march } = await buildVatReturn(books.companyId, '2028-03', new Date('2028-04-10T09:00:00Z'))
     expect(march.computation?.annex?.lines.find((l) => l.line === '47')).toMatchObject({ amountCents: law.taxCents, amount: 346, status: 'computed' })

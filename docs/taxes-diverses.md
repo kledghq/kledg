@@ -48,17 +48,20 @@ gardée. Un fournisseur doit appartenir à la société. Journal d'audit
 
 ## Hypothèses provisoires (`LAW-MISSING`)
 
-- Formes de la C3S : SAS, SASU et SELAS comme SAS ; SARL, EURL et SELARL
-  comme SARL (`c3sLegalFormOf`).
 - Comptes lus : 70 (C3S), 6236 (imprimés), 616 (primes), faute de schéma
   d'écritures dans `@kledg/law`.
-- Déclaration qui porte la taxe sur les imprimés à partir des dépenses de
-  2024 : la déclaration de TVA de mars ou du 1er trimestre, déposée en
-  avril, ou la CA12 de l'exercice qui comprend le 31 décembre
-  (`printedAdvertisingYearOf`, CIBS art. D. 454-9 et A. 161-28).
-- Véhicule de tourisme à faibles émissions de la taxe des flottes, faute
-  de précision : WLTP de 50 g/km au plus ; les véhicules de tourisme à
-  usage spécial ne sont pas distingués.
+- Les véhicules de tourisme à usage spécial ne sont pas distingués dans la
+  taxe des flottes.
+
+Viennent de `@kledg/law` : la forme de la C3S (`c3sLiableForm`, CSS art.
+L137-30 : une SCS est une société en commandite, redevable), la
+déclaration qui porte la taxe sur les imprimés et sa date limite
+(`printedAdvertisingReturn`, CIBS art. L454-34, D454-9, D161-27, A161-28 ;
+CGI art. 302 bis MA, V jusqu'aux dépenses de 2024), sa ligne 47, code 4213,
+de la 3310-A et de la CA12 (`printedAdvertisingTaxLine`), et le véhicule à
+faibles émissions (`lowEmissionVehicle`, C. env. art. L224-6-2 : électrique
+ou à hydrogène, ou WLTP sous le plafond de CO2 avec des polluants dans la
+limite, que la société confirme véhicule par véhicule).
 
 ## Tests
 

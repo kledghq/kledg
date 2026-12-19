@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { annex3310A, c3sContribution, cryptoAssetAccountsFine, fleetIncentiveTax, insurancePremiumTax, printedAdvertisingTax } from '@kledg/law'
-import { c3sLegalFormOf, otherTaxesYear, type FleetVehicle, type OtherTaxesFacts } from '../rules'
+import { otherTaxesYear, type FleetVehicle, type OtherTaxesFacts } from '../rules'
 
 const base = (over: Partial<OtherTaxesFacts> = {}): OtherTaxesFacts => ({
   year: 2026,
@@ -41,9 +41,24 @@ describe('otherTaxesYear', () => {
     expect(y.deadlines).toContainEqual(expect.objectContaining({ ruleId: 'c3s', key: '2026', legalDate: '2026-05-15' }))
   })
 
-  it('C3S: an EI is not a liable form', () => {
-    expect(c3sLegalFormOf('EI')).toBe('other')
+  it('C3S: an EI or an SCI is not a liable form (c3sLiableForm)', () => {
     expect(otherTaxesYear(base({ legalType: 'EI', salesCentsByYear: { 2025: 25_000_000_00 } })).items).toEqual([])
+    expect(otherTaxesYear(base({ legalType: 'SCI', salesCentsByYear: { 2025: 25_000_000_00 } })).items).toEqual([])
+  })
+
+  it('C3S: an SCS is liable as a société en commandite (CSS art. L137-30, 3°), above 2^31 cents', () => {
+    const y = otherTaxesYear(base({ legalType: 'SCS', salesCentsByYear: { 2025: 300_000_000_00 } }))
+    const law = held(c3sContribution({ year: 2026, legalForm: 'SCA', turnoverCents: 300_000_000_00 }))
+    const item = y.items.find((i) => i.kind === 'c3s')!
+    expect(item.amountCents).toBe(law.contributionCents)
+    expect(item.amountCents).toBe(449_600_00)
+    expect(item.sources.filter((s) => s.label === 'CSS, art. L137-30')).toHaveLength(1)
+  })
+
+  it('C3S: without a legal form, a notice instead of a silent nothing', () => {
+    const y = otherTaxesYear(base({ legalType: null, salesCentsByYear: { 2025: 25_000_000_00 } }))
+    expect(y.items).toEqual([])
+    expect(y.notices.join(' ')).toMatch(/forme juridique de la société n’est pas renseignée/)
   })
 
   it('printed advertising: 1 % of the 6236 of the year before, with line 47 of the 3310-A', () => {
@@ -55,6 +70,27 @@ describe('otherTaxesYear', () => {
     expect(annex.available && annex.line47).toBe(500)
     expect(item.amountCents).toBe(500_00)
     expect(item.amountLabel).toContain('ligne 47')
+  })
+
+  it('printed advertising: dated by printedAdvertisingReturn on the CA3 of March, of the first quarter or on the CA12, and in the calendar', () => {
+    const facts = { printedAdvertisingCentsByYear: { 2025: 4_000_000_000 }, salesCentsByYear: { 2024: 900_000_000_00, 2025: 900_000_000_00 } }
+    const monthly = otherTaxesYear(base({ ...facts, printedAdvertisingFiling: () => ({ vatRegime: 'monthly', filingDay: 19, estimated: false }) }))
+    const item = monthly.items.find((i) => i.kind === 'printed-advertising')!
+    expect(item).toMatchObject({ dueDate: '2026-04-19', amountCents: 40_000_000, form: '3310-A ligne 47' })
+    expect(item.dueLabel).toMatch(/annexe 3310-A de la déclaration de TVA de mars 2026 \(ligne 47, code 4213/)
+    expect(item.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CIBS, art. L454-34', 'CIBS, art. D454-9']))
+    expect(monthly.deadlines).toContainEqual(expect.objectContaining({ ruleId: 'imprimes-publicitaires', key: '2025', legalDate: '2026-04-19', postpone: true }))
+    const quarterly = otherTaxesYear(base({ ...facts, printedAdvertisingFiling: () => ({ vatRegime: 'quarterly', filingDay: 15, estimated: true }) }))
+    expect(quarterly.items.find((i) => i.kind === 'printed-advertising')?.dueLabel).toMatch(/du 1er trimestre 2026.*Jour de dépôt de la CA3 indicatif/)
+    const ca12 = otherTaxesYear(base({ ...facts, printedAdvertisingFiling: () => ({ vatRegime: 'simplified', exerciceEnd: '2025-12-31' }) }))
+    const annual = ca12.items.find((i) => i.kind === 'printed-advertising')!
+    expect(annual.form).toBe('CA12 ligne 47')
+    expect(annual.dueLabel).toMatch(/Sur la CA12 de l’exercice clos le 31\/12\/2025/)
+    expect(annual.dueDate).toMatch(/^2026-05-0/)
+    // Regime unknown: no date, no deadline
+    const unknown = otherTaxesYear(base(facts))
+    expect(unknown.items.find((i) => i.kind === 'printed-advertising')?.dueDate).toBeNull()
+    expect(unknown.deadlines.filter((d) => d.ruleId === 'imprimes-publicitaires')).toEqual([])
   })
 
   it('insurance premium tax: a premium of 616 with an insurer abroad, on the 2787 by the 15th of the next month', () => {
@@ -98,7 +134,8 @@ describe('otherTaxesYear', () => {
   })
 
   it('fleet tax: from 100 vehicles of the register, the amount of fleetIncentiveTax', () => {
-    const vehicles: FleetVehicle[] = Array.from({ length: 120 }, (_, i) => ({ id: `v${i}`, holding: 'owned', usedFrom: i < 20 ? '2025-01-01' : '2020-01-01', usedTo: null, co2Scale: 'wltp', co2GramsPerKm: i < 10 ? 0 : 120 }))
+    // 10 electric cars (pollutant category E) joined in 2025: low-emission under lowEmissionVehicle
+    const vehicles: FleetVehicle[] = Array.from({ length: 120 }, (_, i) => ({ id: `v${i}`, holding: 'owned', usedFrom: i < 20 ? '2025-01-01' : '2020-01-01', usedTo: null, co2Scale: 'wltp', co2GramsPerKm: i < 10 ? 0 : 120, pollutantCategory: i < 10 ? 'E' : '1' }))
     const y = otherTaxesYear(base({ vehicles }))
     // The gap counts the 20 vehicles that joined the fleet from 2022 (CIBS art. L421-132-4, last paragraph), the renewal rate the 120
     const law = held(fleetIncentiveTax({ year: 2025, vehicles: 120, fleetSize: 20, touristLowEmission: 10, touristLowCarbon: 0, otherLowEmission: 0, otherLowCarbon: 0, integratedVehicles: 10, shortLeaseDays: 0, renewalFleetSize: 120 }))
@@ -106,12 +143,13 @@ describe('otherTaxesYear', () => {
     expect(item.amountCents).toBe(law.taxCents)
     expect(item.dueLabel).toContain('janvier 2026')
     expect(item.toConfirm).toMatch(/120 véhicules du registre sans précision/)
+    expect(item.sources.map((s) => s.label)).toContain('C. env., art. L224-6-2')
     expect(y.fleet.vehicles).toHaveLength(120)
     expect(y.fleet.vehicles[0]).toMatchObject({ category: 'tourist', qualification: 'low-emission', shortLease: false, readFromRegister: true })
   })
 
   it('fleet tax: vans, a low carbon footprint and short leases go to their inputs of fleetIncentiveTax', () => {
-    const cars: FleetVehicle[] = Array.from({ length: 80 }, (_, i) => ({ id: `c${i}`, category: 'tourist', registration: `AA-${i}`, holding: 'owned', usedFrom: '2024-01-01', usedTo: null, co2Scale: 'wltp', co2GramsPerKm: i < 10 ? 0 : 130, ...(i < 4 ? { qualification: 'low-carbon' as const } : {}), shortLease: false }))
+    const cars: FleetVehicle[] = Array.from({ length: 80 }, (_, i) => ({ id: `c${i}`, category: 'tourist', registration: `AA-${i}`, holding: 'owned', usedFrom: '2024-01-01', usedTo: null, co2Scale: 'wltp', co2GramsPerKm: i < 10 ? 0 : 130, pollutantCategory: i < 10 ? 'E' : '1', ...(i < 4 ? { qualification: 'low-carbon' as const } : {}), shortLease: false }))
     // 30 vans: 6 low-emission, 3 low-carbon, 21 others of which 5 leased for less than a year from 1 July 2025 (184 days each)
     const vans: FleetVehicle[] = Array.from({ length: 30 }, (_, i) => ({
       id: `van:${i}`,
@@ -148,6 +186,21 @@ describe('otherTaxesYear', () => {
     expect(item.detail).toMatch(/920 jours de locations de moins d’un an/)
     expect(item.toConfirm).toBeNull()
     expect(y.fleet.vehicles.find((v) => v.id === 'c0')).toMatchObject({ qualification: 'low-carbon', readFromRegister: false })
+  })
+
+  it('fleet tax: a plug-in hybrid at 50 g/km counts low-emission only once its pollutants are said within the limit; a non-WLTP car only if electric', () => {
+    const car = (i: number, over: Partial<FleetVehicle>): FleetVehicle => ({ id: `v${i}`, holding: 'owned', usedFrom: '2025-01-01', usedTo: null, co2Scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1', ...over })
+    const others = Array.from({ length: 100 }, (_, i) => car(i + 10, {}))
+    const qualify = (v: FleetVehicle) => otherTaxesYear(base({ vehicles: [v, ...others] })).fleet.vehicles.find((x) => x.id === v.id)?.qualification
+    // WLTP 50 g/km, pollutants not said: not low-emission (C. env. art. L224-6-2 asks both), and the company is asked
+    const hybrid = car(1, { co2GramsPerKm: 50 })
+    expect(qualify(hybrid)).toBe('other')
+    expect(otherTaxesYear(base({ vehicles: [hybrid, ...others] })).items.find((i) => i.kind === 'fleet')?.toConfirm).toMatch(/1 véhicule du registre, ni électrique ni à hydrogène/)
+    expect(qualify({ ...hybrid, pollutantsWithin80Percent: true })).toBe('low-emission')
+    expect(qualify(car(2, { co2GramsPerKm: 51, pollutantsWithin80Percent: true }))).toBe('other')
+    // Not WLTP (NEDC): electricity or hydrogen only
+    expect(qualify(car(3, { co2Scale: 'nedc', co2GramsPerKm: 0, pollutantCategory: 'E' }))).toBe('low-emission')
+    expect(qualify(car(4, { co2Scale: 'nedc', co2GramsPerKm: 40, pollutantsWithin80Percent: true }))).toBe('other')
   })
 
   it('fleet tax: nothing under 100 vehicles', () => {

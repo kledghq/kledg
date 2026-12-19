@@ -416,7 +416,6 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   // Transfers of a universality recorded with a sale of fixed asset: the cessation when none is recorded (CGI art. 257 bis, 287, 4)
   const businessTransfers = await loadBusinessTransfers(companyId)
   const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
-  const otherTaxes = await loadOtherTaxDeadlines(companyId, todayParis())
   const registrations = await loadRegistrationDeadlines(companyId)
   const lawDated = [
     ...equityDeadlines(await loadEquityGainFacts(companyId)),
@@ -526,40 +525,44 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     todayParis(),
   )
   const local = localTaxes.map((row) => ({ year: row.year, cfeTotalCents: row.cfeTotal === null ? null : parseCents(row.cfeTotal), cfeAcompteCents: row.cfeAcompte === null ? null : parseCents(row.cfeAcompte) }))
+  const deadlineCompany: DeadlineCompany = {
+    legalType: company.legalType,
+    siren: company.siren,
+    postalCode: company.address?.postalCode ?? null,
+    importVatMonths: importMonths.map((r) => r.month),
+    vatRegime: company.vatRegime,
+    isVatExempt: company.isVatExempt,
+    corporateTaxRegime: company.corporateTaxRegime,
+    foundationDate: company.foundationDate ? day(company.foundationDate) : null,
+    liquidationStartedOn: company.liquidationStartedOn ? day(company.liquidationStartedOn) : null,
+    vatActivityEndedOn: company.vatActivityEndedOn ? day(company.vatActivityEndedOn) : null,
+    cessationKind: company.cessationKind === 'business-sale' || company.cessationKind === 'other-sale' || company.cessationKind === 'closure' ? company.cessationKind : null,
+    cessationPublishedOn: company.cessationPublishedOn ? day(company.cessationPublishedOn) : null,
+    regimeHistory: history.map((r) => ({
+      regimeType: r.regimeType,
+      regime: r.regime,
+      startDate: day(r.startDate),
+      endDate: r.endDate ? day(r.endDate) : null,
+      isVatExempt: r.isVatExempt,
+      establishmentId: r.establishmentId,
+    })),
+    // Chiffre d'affaires majoré des acquisitions taxables per calendar year: the threshold of the quarterly CA3 from 2027
+    turnoverCentsByYear: Object.fromEntries(thresholdCents),
+    // Chiffre d'affaires alone: the thresholds of the régime simplifié (CIBS art. L162-4 and L162-5)
+    salesCentsByYear: Object.fromEntries(turnover.map((row) => [row.year, Number(row.cents)])),
+    partialVatDeduction: company.partialVatDeduction,
+    collectedVatCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0)])),
+    vatDueCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0) + Number(r.selfAssessed ?? 0) - Number(r.deducted ?? 0)])),
+    goodsAcquisitionFirstDayByYear: Object.fromEntries(acquisitions.map((r) => [r.year, day(r.first)])),
+    exercices: fiscalYears.map((fy) => ({ startDate: day(fy.startDate), endDate: day(fy.endDate) })),
+  }
+  const settings = parseDeadlineSettings(company.deadlineSettings)
+  // The other taxes date the return of the tax on printed advertising with the VAT regime of the calendar (vatFilingAt)
+  const otherTaxes = await loadOtherTaxDeadlines(companyId, todayParis(), { company: deadlineCompany, settings })
   return {
-    company: {
-      legalType: company.legalType,
-      siren: company.siren,
-      postalCode: company.address?.postalCode ?? null,
-      importVatMonths: importMonths.map((r) => r.month),
-      vatRegime: company.vatRegime,
-      isVatExempt: company.isVatExempt,
-      corporateTaxRegime: company.corporateTaxRegime,
-      foundationDate: company.foundationDate ? day(company.foundationDate) : null,
-      liquidationStartedOn: company.liquidationStartedOn ? day(company.liquidationStartedOn) : null,
-      vatActivityEndedOn: company.vatActivityEndedOn ? day(company.vatActivityEndedOn) : null,
-      cessationKind: company.cessationKind === 'business-sale' || company.cessationKind === 'other-sale' || company.cessationKind === 'closure' ? company.cessationKind : null,
-      cessationPublishedOn: company.cessationPublishedOn ? day(company.cessationPublishedOn) : null,
-      regimeHistory: history.map((r) => ({
-        regimeType: r.regimeType,
-        regime: r.regime,
-        startDate: day(r.startDate),
-        endDate: r.endDate ? day(r.endDate) : null,
-        isVatExempt: r.isVatExempt,
-        establishmentId: r.establishmentId,
-      })),
-      // Chiffre d'affaires majoré des acquisitions taxables per calendar year: the threshold of the quarterly CA3 from 2027
-      turnoverCentsByYear: Object.fromEntries(thresholdCents),
-      // Chiffre d'affaires alone: the thresholds of the régime simplifié (CIBS art. L162-4 and L162-5)
-      salesCentsByYear: Object.fromEntries(turnover.map((row) => [row.year, Number(row.cents)])),
-      partialVatDeduction: company.partialVatDeduction,
-      collectedVatCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0)])),
-      vatDueCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0) + Number(r.selfAssessed ?? 0) - Number(r.deducted ?? 0)])),
-      goodsAcquisitionFirstDayByYear: Object.fromEntries(acquisitions.map((r) => [r.year, day(r.first)])),
-      exercices: fiscalYears.map((fy) => ({ startDate: day(fy.startDate), endDate: day(fy.endDate) })),
-    },
+    company: deadlineCompany,
     fiscalYears: fiscalYears.map((fy) => ({ id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed })),
-    settings: parseDeadlineSettings(company.deadlineSettings),
+    settings,
     approvals: Object.fromEntries(
       approvals.map((a) => [
         a.fiscalYearId,

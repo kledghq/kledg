@@ -11,6 +11,7 @@
  */
 
 import { Prisma } from '@prisma/client'
+import { printedAdvertisingReturn } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -18,11 +19,17 @@ import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-c
 import { writeAuditLog } from '@/lib/audit'
 import { loadVehicles, vehicleVatRegime } from '@/lib/corporate-tax/vehicle-register.service'
 import { vehicleTaxDeclaration } from '@/lib/corporate-tax/vehicle-taxes'
-import { liasseLegalDate } from '@/lib/deadlines/engine'
+import { liasseLegalDate, vatFilingAt } from '@/lib/deadlines/engine'
+import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
+
+/** What the deadline calendar knows of the VAT returns of the company (lib/deadlines, vatFilingAt). */
+export type VatCalendar = Pick<CompanyContext, 'company' | 'settings'>
+import { defaultVatFilingDay } from '@/lib/deadlines/settings'
+import { legalVatFilingDay } from '@/lib/deadlines/vat-filing-day'
 import { supplierCountryOf } from '@/lib/invoices/non-resident-withholding'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
-import { otherTaxesYear, printedAdvertisingOfYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear } from './rules'
+import { otherTaxesYear, printedAdvertisingOfYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear, type PrintedAdvertisingFiling } from './rules'
 import { otherTaxFactsOf, type OtherTaxFactsBody, type StoredOtherTaxFacts } from './schemas'
 
 export interface OtherTaxesView extends OtherTaxesYear {
@@ -94,7 +101,30 @@ async function loadForeignInsurancePremiums(companyId: string, year: number): Pr
   })
 }
 
-async function computeYear(companyId: string, year: number, today: string): Promise<OtherTaxesYear & { facts: OtherTaxesView['facts'] }> {
+/**
+ * The VAT return that declares the tax on printed advertising of an expenses year (rules.ts, printedAdvertisingReturn
+ * of @kledg/law): the CA12 of the exercice that holds the day the law names when the company is then at the
+ * simplified regime, else the CA3 of March or of the first quarter of the next year (the return of the calendar,
+ * vatFilingAt), filed on the company's CA3 day (the deadline settings, else the grid of CIBS art. A161-29, else the
+ * earliest day of its legal form, indicative). Null when it files no VAT return or its regime is not set.
+ */
+function printedAdvertisingFilingOf(context: VatCalendar): (expensesYear: number) => PrintedAdvertisingFiling | null {
+  return (expensesYear) => {
+    const probe = printedAdvertisingReturn({ expensesYear, vatRegime: 'simplified' })
+    const holding = probe.applicable ? probe.exerciceHolding : null
+    if (holding !== null) {
+      const atHolding = vatFilingAt(context.company, context.settings, `${holding.slice(0, 7)}-01`)
+      if (atHolding?.form === 'CA12') return { vatRegime: 'simplified', exerciceEnd: atHolding.exerciceEnd }
+    }
+    const march = vatFilingAt(context.company, context.settings, `${expensesYear + 1}-03-01`)
+    if (march?.form !== 'CA3') return null
+    const asOf = `${expensesYear + 1}-04-15`
+    const legal = context.settings.vatFilingDay ?? legalVatFilingDay({ legalType: context.company.legalType, siren: context.company.siren ?? undefined, postalCode: context.company.postalCode ?? undefined }, asOf)
+    return { vatRegime: march.quarterly ? 'quarterly' : 'monthly', filingDay: legal ?? defaultVatFilingDay(context.company.legalType, asOf), estimated: legal === null }
+  }
+}
+
+async function computeYear(companyId: string, year: number, today: string, vat?: VatCalendar): Promise<OtherTaxesYear & { facts: OtherTaxesView['facts'] }> {
   const [company, fiscalYears, amounts, premiums, vehicles] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true, otherTaxFacts: true } }),
     prisma.fiscalYear.findMany({ where: { companyId }, orderBy: { startDate: 'asc' }, take: MAX_FISCAL_YEARS, select: { endDate: true } }),
@@ -103,6 +133,8 @@ async function computeYear(companyId: string, year: number, today: string): Prom
     loadVehicles(companyId),
   ])
   if (!company) throw new NotFoundError('Société introuvable')
+  // The VAT calendar dates the return of the tax on printed advertising: loaded only when expenses of 6236 call for it
+  const calendar = vat ?? ((amounts.printed[year - 1] ?? 0) > 0 ? await loadDeadlineContext(companyId) : null)
   const facts = otherTaxFactsOf(company.otherTaxFacts)
   const fleetFactOf = new Map(facts.fleetVehicles.map((v) => [v.vehicleId, v]))
   const vatRegime = vehicleVatRegime(company.vatRegime, company.isVatExempt)
@@ -125,20 +157,32 @@ async function computeYear(companyId: string, year: number, today: string): Prom
     vehicles: [
       ...vehicles.map((v) => {
         const fact = fleetFactOf.get(v.id)
-        return { id: v.id, category: 'tourist' as const, registration: v.registration, holding: v.holding, usedFrom: v.usedFrom, usedTo: v.usedTo, co2Scale: v.co2Scale, co2GramsPerKm: v.co2GramsPerKm, ...(fact ? { shortLease: fact.shortLease, ...(fact.lowCarbon ? { qualification: 'low-carbon' as const } : {}) } : {}) }
+        return {
+          id: v.id,
+          category: 'tourist' as const,
+          registration: v.registration,
+          holding: v.holding,
+          usedFrom: v.usedFrom,
+          usedTo: v.usedTo,
+          co2Scale: v.co2Scale,
+          co2GramsPerKm: v.co2GramsPerKm,
+          pollutantCategory: v.pollutantCategory,
+          ...(fact ? { shortLease: fact.shortLease, ...(fact.pollutantsWithin80Percent !== undefined ? { pollutantsWithin80Percent: fact.pollutantsWithin80Percent } : {}), ...(fact.lowCarbon ? { qualification: 'low-carbon' as const } : {}) } : {}),
+        }
       }),
       ...facts.fleetVans.map((van) => ({ id: `van:${van.registration}`, category: 'van' as const, registration: van.registration, holding: 'owned' as const, usedFrom: van.usedFrom, usedTo: van.usedTo, co2Scale: 'wltp', co2GramsPerKm: null, qualification: van.qualification, shortLease: van.shortLease })),
     ],
     vehicleDeclaration: (y) => vehicleTaxDeclaration(y, vatRegime),
     exercices,
     crypto: facts.crypto,
+    ...(calendar ? { printedAdvertisingFiling: printedAdvertisingFilingOf(calendar) } : {}),
   })
   return { ...view, facts }
 }
 
 /**
  * The tax on printed advertising of the expenses of `expensesYear`, for the VAT return that carries it
- * (lib/vat-returns/load-vat-return.service.ts, annexes.ts printedAdvertisingYearOf); null when none is due or
+ * (lib/vat-returns/load-vat-return.service.ts, annexes.ts printedAdvertisingYearOf, from printedAdvertisingReturn); null when none is due or
  * @kledg/law holds no version for that year (the Taxes diverses page says so).
  */
 export async function loadPrintedAdvertisingOfYear(companyId: string, expensesYear: number): Promise<PrintedAdvertisingOfYear | null> {
@@ -161,11 +205,15 @@ export async function loadOtherTaxes(companyId: string, options: { year?: number
   return { ...view, today, years }
 }
 
-/** The deadlines of the other taxes for the calendar (lib/deadlines): the year before to the year after `asOf`, keyed once. */
-export async function loadOtherTaxDeadlines(companyId: string, asOf: string): Promise<OtherTaxDeadline[]> {
+/**
+ * The deadlines of the other taxes for the calendar (lib/deadlines): the year before to the year after `asOf`, keyed
+ * once. `vat`: the company and settings of the calendar, which date the return of the tax on printed advertising
+ * (absent: read from the calendar when the expenses call for it).
+ */
+export async function loadOtherTaxDeadlines(companyId: string, asOf: string, vat?: VatCalendar): Promise<OtherTaxDeadline[]> {
   const current = Number(asOf.slice(0, 4))
   const byKey = new Map<string, OtherTaxDeadline>()
-  for (let y = current - 1; y <= current + 1; y++) for (const d of (await computeYear(companyId, y, asOf)).deadlines) byKey.set(`${d.ruleId}:${d.key}`, d)
+  for (let y = current - 1; y <= current + 1; y++) for (const d of (await computeYear(companyId, y, asOf, vat)).deadlines) byKey.set(`${d.ruleId}:${d.key}`, d)
   return [...byKey.values()]
 }
 
