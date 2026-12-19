@@ -69,8 +69,8 @@ importers:
         specifier: ^7.0.8
         version: 7.0.8(@standard-schema/spec@1.1.0)(ajv@8.20.0)(effect@3.22.5)(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@6.0.3))(zod@4.6.7)
       '@kledg/law':
-        specifier: 0.36.0
-        version: 0.36.0
+        specifier: 0.37.0
+        version: 0.37.0
       '@modelcontextprotocol/server':
         specifier: ^2.4.0
         version: 2.4.0
@@ -1088,8 +1088,8 @@ packages:
   '@kledg/catala-runtime@0.1.0':
     resolution: {integrity: sha512-nfAphvnyckOwvaPsZMtb+W82GhLrJE47fPNEFxrOJ3kPz1NtsLwQe2ZIRf/0SGYAqOo8MzwZMOg3bWotzu2brw==}
 
-  '@kledg/law@0.36.0':
-    resolution: {integrity: sha512-3/DM12NUw5ebKDksYYeOz1YW/PSkabRC5rDx9SR79tJNco82Zy1i8NXR7wSY8BqsNszsjm5zyDW6ubHNTnYdtw==}
+  '@kledg/law@0.37.0':
+    resolution: {integrity: sha512-/KUZByF3LFCQ+pEyI8HFxLDMqVAkMip24apMWXQmh9LlElUDaXs8IOgGBNv2I08iWV/0hjsQ7h6FdXRSscthvA==}
     engines: {node: '>=20'}
 
   '@modelcontextprotocol/core@2.4.0':
@@ -6060,7 +6060,7 @@ snapshots:
 
   '@kledg/catala-runtime@0.1.0': {}
 
-  '@kledg/law@0.36.0':
+  '@kledg/law@0.37.0':
     dependencies:
       '@kledg/catala-runtime': 0.1.0
 
