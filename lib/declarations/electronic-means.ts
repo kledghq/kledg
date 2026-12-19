@@ -48,6 +48,24 @@ export interface ElectronicMeans {
 }
 
 const euros = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+const wholeOrCents = (cents: number) => (cents % 100 === 0 ? `${(cents / 100).toLocaleString('fr-FR')} €` : euros(cents))
+
+/** Duties large enough for the rate of CGI 1738, 1 to pass the minimum and read exactly: 10 000 000 €. */
+const RATE_PROBE_CENTS = 1_000_000_000
+
+/**
+ * The terms of the surcharge on `asOf`, as electronicFilingSurcharge of
+ * @kledg/law gives them: its rate (the surcharge on large duties) and its
+ * minimum (the surcharge on one cent of duties). Null when the law holds no
+ * version for that day.
+ */
+function surchargeTerms(asOf: string): { percent: string; minimum: string } | null {
+  const onLarge = electronicFilingSurcharge({ asOf, dutiesCents: RATE_PROBE_CENTS, documents: 1 })
+  const onCent = electronicFilingSurcharge({ asOf, dutiesCents: 1, documents: 1 })
+  if (!onLarge.applicable || !onCent.applicable) return null
+  const percent = ((onLarge.surchargeCents / RATE_PROBE_CENTS) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 4 })
+  return { percent: `${percent} %`, minimum: wholeOrCents(onCent.surchargeCents) }
+}
 
 export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, record: Pick<TrackerRecord, 'amountCents' | 'filingMethod' | 'paymentMethod'> | null): ElectronicMeans {
   const kind = declarationKindOf(deadline)
@@ -63,8 +81,9 @@ export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, r
       : onlineFiling
         ? 'Cette déclaration se dépose en ligne.'
         : 'Cet impôt se paie par télérèglement ou prélèvement.'
+  const terms = surcharge ? surchargeTerms(deadline.date) : null
   const warning = surcharge
-    ? ` ${surcharge.reason === 'filing' ? 'Déposée autrement' : 'Payé autrement'}, elle entraîne une majoration de 0,2 % des droits, 60 € au moins : ${euros(surcharge.surchargeCents)}${record?.amountCents ? '' : ' (montant non indiqué)'}.`
+    ? ` ${surcharge.reason === 'filing' ? 'Déposée autrement' : 'Payé autrement'}, elle entraîne une majoration${terms ? ` de ${terms.percent} des droits, ${terms.minimum} au moins` : ''} : ${euros(surcharge.surchargeCents)}${record?.amountCents ? '' : ' (montant non indiqué)'}.`
     : ''
   return { onlineFiling, onlinePayment, surcharge, message: `${duty}${warning}`, sources: [...ELECTRONIC_MEANS_SOURCES, ...(law?.applicable ? law.sources : [])] }
 }
