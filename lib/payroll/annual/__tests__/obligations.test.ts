@@ -100,6 +100,30 @@ describe('annual payroll obligations, an employer of 300 for years', () => {
   })
 })
 
+describe('thresholds of @kledg/law (yearlyObligationThreshold)', () => {
+  it('applies the higher CSA rates only above 2 000 employees, not at 2 000 (C. trav. art. L6242-1, « excède »)', () => {
+    const at = of(annualPayrollObligations(input({ headcounts: flat(2_000) })), 'csa')
+    const above = of(annualPayrollObligations(input({ headcounts: flat(2_001) })), 'csa')
+    expect(at.applies).toBe(true)
+    expect(above.applies).toBe(true)
+    expect(above.amountCents).toBeGreaterThan(at.amountCents ?? 0)
+    expect(at.sources.map((x) => x.label).join(' ')).toContain('L6242-1')
+  })
+
+  it('takes the OETH threshold and the DSN period of its declaration from the law (C. trav. art. L5212-1, D5212-8)', () => {
+    const o = of(annualPayrollObligations(input({ headcounts: flat(20) })), 'oeth')
+    expect(o.applies).toBe(true)
+    expect(o.deadlines[0].label).toContain('(DSN d’avril 2027)')
+    expect(o.sources.map((x) => x.label).join(' ')).toMatch(/L5212-1.*D5212-8|D5212-8.*L5212-1/)
+    expect(of(annualPayrollObligations(input({ headcounts: flat(19) })), 'oeth').applies).toBe(false)
+  })
+
+  it('takes the PEEC threshold of 50 from CCH art. L313-1 since 2020', () => {
+    expect(of(annualPayrollObligations(input({ headcounts: flat(49) })), 'peec')).toMatchObject({ applies: false, reason: 'Effectif de 49, sous le seuil de 50\u00a0salariés.' })
+    expect(of(annualPayrollObligations(input({ headcounts: flat(50) })), 'peec').applies).toBe(true)
+  })
+})
+
 describe('five consecutive years of CSS L130-1, II', () => {
   it('does not apply a threshold reached for two years only', () => {
     const headcounts = { ...flat(10), 2025: payroll(30), 2026: payroll(30) }
@@ -164,8 +188,21 @@ describe('facts of the year', () => {
   it('declares only the exposures beyond the thresholds, in the DSN of December', () => {
     const o = of(r, 'c2p')
     expect(o.applies).toBe(true)
-    expect(o.lines[0]).toBe('À déclarer\u00a0: Bruno Petit (travail de nuit).')
+    // A contract running on 31 December: the December pay at the latest, correctable until 15 April when the DSN is due on the 15th (C. trav. art. R4163-8).
+    expect(o.lines[0]).toMatch(/^À déclarer au plus tard dans la DSN de décembre 2026, due le 15\sjanvier 2027\s: Bruno Petit \(travail de nuit\)\. Correction possible jusqu’au 15\savril 2027 \(C\. trav\., art\. R4163-8\)\.$/)
     expect(o.deadlines[0].date).toBe('2027-01-15')
+  })
+
+  it('dates the declaration of a contract ended in the year with its last pay, and none for a contract under one month (R4163-8)', () => {
+    const ended = annualPayrollObligations(
+      input({ headcounts: flat(3) }, { riskExposures: [{ employeeName: 'Bruno Petit', nightWorkNights: 130, contractEnd: '2026-06-15' }, { employeeName: 'Chloé Roux', nightWorkNights: 130, contractEnd: '2026-03-20', shortContract: true }] }),
+    )
+    const o = of(ended, 'c2p')
+    expect(o.applies).toBe(true)
+    expect(plain(o.lines[0])).toBe('À déclarer au plus tard dans la DSN de juin 2026, due le 15 juillet 2026 : Bruno Petit (travail de nuit). Correction possible jusqu’au 15 avril 2027 (C. trav., art. R4163-8).')
+    expect(plain(o.lines[1])).toBe('Contrat de moins d’un mois terminé en 2026, pas de déclaration (C. trav., art. R4163-8, II) : Chloé Roux (travail de nuit).')
+    expect(ended.deadlines).toEqual([expect.objectContaining({ key: '2026-06', ruleId: 'paie-c2p', legalDate: '2026-07-15' })])
+    expect(o.sources.map((x) => x.label).join(' ')).toContain('R4163-8')
   })
 
   it('dates the filing of an apprenticeship contract five working days after its start', () => {
@@ -195,5 +232,9 @@ describe('calendar rules', () => {
     }
     expect(ANNUAL_PAYROLL_RULES['paie-oeth'].summary).toContain('à hauteur de 6\u202f% de son effectif')
     expect(ANNUAL_PAYROLL_RULES['paie-peec-2485'].summary).toContain('au plus tard le 30 avril de la deuxième année')
+    expect(ANNUAL_PAYROLL_RULES['paie-oeth'].summary).toContain("L'employeur d'au moins 20 salariés")
+    expect(ANNUAL_PAYROLL_RULES['paie-oeth'].summary).toContain("dans la DSN d'avril de l'année suivante")
+    expect(ANNUAL_PAYROLL_RULES['paie-c2p'].summary).toContain("au plus tard dans la DSN de décembre")
+    expect(ANNUAL_PAYROLL_RULES['paie-c2p'].summary).toContain("jusqu'au 5 avril de l'année suivante")
   })
 })
