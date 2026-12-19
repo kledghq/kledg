@@ -337,9 +337,10 @@ export async function saveCorrectiveReturn(companyId: string, body: z.output<typ
 }
 
 /** Removes the draft (or the dismissal) of a correction. */
-export async function deleteCorrectiveReturn(companyId: string, deadlineId: string): Promise<{ deadlineId: string }> {
+/** Idempotent: removing a draft that is not there changes nothing. */
+export async function deleteCorrectiveReturn(companyId: string, deadlineId: string): Promise<{ deadlineId: string; removed: boolean }> {
   const { count } = await prisma.correctiveReturn.deleteMany({ where: { companyId, deadlineId } })
-  if (count === 0) throw new NotFoundError('Aucune déclaration rectificative pour cette échéance')
+  if (count === 0) return { deadlineId, removed: false }
   await writeAuditLog('info', `Corrective return of ${deadlineId} removed`, { action: 'DELETE_CORRECTIVE_RETURN', companyId, metadata: { deadlineId } })
-  return { deadlineId }
+  return { deadlineId, removed: true }
 }
