@@ -1,6 +1,6 @@
 /**
- * Archives of the ledger by closed period against PostgreSQL (CGI art. 286,
- * I, 3° bis; BOI-TVA-DECLA-30-10-30 § 220 to 260): a closed period is
+ * Archives of Kledg's own books by closed period against PostgreSQL
+ * (archive-basis.ts: C. com. L123-22, LPF L102 B and L47 A): a closed period is
  * archived once, with the FEC of its entries, a notice and a manifest; the
  * archive cannot change; verifying it finds an entry changed in the
  * database. Skipped without the test database server.
@@ -149,14 +149,7 @@ describe.skipIf(!available)('ledger archives (PostgreSQL)', () => {
     expect(await prisma.auditLog.count({ where: { companyId: ids.company, action: 'LEDGER_ARCHIVED' } })).toBe(2)
   }, 60_000)
 
-  it('drafts the publisher attestation without signing it', async () => {
-    const draft = await archives.attestationDraftOf(ids.company, new Date('2026-12-19T10:00:00Z'))
-    expect(draft.fileName).toBe('projet-attestation-editeur-kledg-2026-12-19.txt')
-    expect(draft.content).toMatch(/^PROJET NON SIGNÉ/)
-    expect(draft.content).toContain('représentant légal de la société Boulangerie')
-  })
-
-  it('serves the archives, the archiving, the download, the check and the draft through their routes, by role', async () => {
+  it('serves the archives, the archiving, the download, and the check through their routes, by role', async () => {
     for (const [id, role] of [['u-arc-owner', 'companyAdmin'], ['u-arc-viewer', 'viewer']] as const) await seedMembership(prisma, id, ids.company, role)
     type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
     const call = (who: 'owner' | 'viewer' | null, handler: Handler, method: string, path: string, params: Record<string, string>, body?: unknown) => {
@@ -166,7 +159,6 @@ describe.skipIf(!available)('ledger archives (PostgreSQL)', () => {
     const list = await import('@/app/api/companies/[id]/ledger-archives/route')
     const one = (await import('@/app/api/companies/[id]/ledger-archives/[archiveId]/route')).GET as unknown as Handler
     const verify = (await import('@/app/api/companies/[id]/ledger-archives/[archiveId]/verify/route')).GET as unknown as Handler
-    const draft = (await import('@/app/api/companies/[id]/ledger-archives/attestation/route')).GET as unknown as Handler
     const c = ids.company
     const base = `/api/companies/${c}/ledger-archives`
 
@@ -193,9 +185,5 @@ describe.skipIf(!available)('ledger archives (PostgreSQL)', () => {
     const check = await call('viewer', verify, 'GET', `${base}/${first}/verify`, { id: c, archiveId: first })
     expect(check.status).toBe(200)
     expect(await check.json()).toMatchObject({ fileIntact: true, ok: false })
-
-    const text = await call('viewer', draft, 'GET', `${base}/attestation`, { id: c })
-    expect(text.status).toBe(200)
-    expect(await text.text()).toMatch(/^PROJET NON SIGNÉ/)
   }, 60_000)
 })
