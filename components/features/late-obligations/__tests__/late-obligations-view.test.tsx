@@ -121,16 +121,23 @@ describe('late obligations page', () => {
     expect(screen.queryByText('Cas que Kledg ne calcule pas')).toBeNull()
   })
 
-  it('says Kledg does not compute a case the law holds no rule for, with the article, and shows no figure', async () => {
+  it('computes the CFE late payment (CGI 1731 B) and says the roll date is an estimate without the avis', async () => {
     view = viewOf([[deadline({ id: 'cfe:2026', ruleId: 'cfe', form: 'CFE', label: 'CFE 2026', category: 'cfe', date: '2026-12-15', legalDate: '2026-12-15' }), record({ amountCents: 50_000 })]])
     render(<LateObligationsPage companyId="c1" />)
     const cfe = await card('CFE 2026')
     const line = within(cfe).getByText('Majoration pour paiement tardif').closest('li') as HTMLElement
-    expect(line).toHaveTextContent('Non chiffré')
-    expect(line).toHaveTextContent(/Kledg ne calcule pas ce cas \(CGI, art\. 1731 B \(CFE\)\)\s: aucun montant n’est affiché\./)
+    expect(line).not.toHaveTextContent('Non chiffré')
+    expect(line).toHaveTextContent(/25,00\s€/)
+    expect(line).toHaveTextContent('date estimée, saisissez la date de l’avis sur la page Impôts locaux')
+    expect(screen.queryByText('Cas que Kledg ne calcule pas')).not.toBeInTheDocument()
+  })
+
+  it('says Kledg does not compute a case the law holds no rule for, with the article, and shows no figure', async () => {
+    view = viewOf([[deadline({ id: 'cvae-solde:2025', ruleId: 'cvae-solde', form: '1329-DEF', label: 'CVAE 2025', category: 'cvae', date: '2026-05-05', legalDate: '2026-05-05' }), record({ amountCents: 50_000 })]])
+    render(<LateObligationsPage companyId="c1" />)
+    await card('CVAE 2025')
     const notice = screen.getByText('Cas que Kledg ne calcule pas').closest('[data-slot="alert"]') as HTMLElement
-    expect(within(notice).getByText('CGI, art. 1731 B (CFE)')).toBeInTheDocument()
-    expect(within(notice).getByText('LPF, art. R*196-2 (impôts directs locaux)')).toBeInTheDocument()
+    expect(within(notice).getByText('LPF, art. L66, L67 et L68')).toBeInTheDocument()
   })
 
   it('downloads a letter draft as a text file, never sends it', async () => {
