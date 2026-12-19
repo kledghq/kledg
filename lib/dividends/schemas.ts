@@ -24,6 +24,7 @@ export const BeneficiarySchema = z.object({
   referenceIncomeCents: centsField({ min: 0, negative: 'Le revenu fiscal de référence ne peut pas être négatif' }).nullable().default(null),
   jointTaxation: z.boolean().default(false),
   exemptionRequestedOn: calendarDay('Date de la demande de dispense invalide : utilisez le format AAAA-MM-JJ').nullable().default(null),
+  nonCooperativeState: z.boolean().default(false),
   rateOverrideBp: z.number().int('Taux en points de base entiers').min(0, 'Taux invalide').max(10_000, 'Taux invalide').nullable().default(null),
   grossCents: centsField({ min: 1, negative: 'Le dividende brut doit être positif' }),
 })

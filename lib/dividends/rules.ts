@@ -15,8 +15,9 @@
  * - beneficiary whose tax domicile or seat is outside France: the retenue à
  *   la source of art. 119 bis, 2 when the payment is in its scope, at the
  *   rate of art. 187 (nonResidentDividendWithholding: scope, rate and
- *   amount), or the rate the user enters (treaty, non-cooperative State),
- *   or none when exempt (parent company of art. 119 ter, treaty); no
+ *   amount, the 75 % of art. 187, 2 when the user says the payment is made
+ *   in a non-cooperative State), or the treaty rate the user enters, or
+ *   none when exempt (parent company of art. 119 ter, treaty); no
  *   prélèvements sociaux (L136-7, I: persons domiciled in France);
  * - legal person established in France: nothing withheld (the dividend
  *   enters its own result).
@@ -76,7 +77,13 @@ export interface DividendBeneficiary {
   jointTaxation: boolean
   /** Exemption asked: day the associé gave the company the attestation. */
   exemptionRequestedOn: string | null
-  /** Non-resident: rate of the retenue applied when it is not the one of art. 187 (treaty, 75 % of art. 187, 2), basis points. */
+  /**
+   * Non-resident: paid outside France in a non-cooperative State or
+   * territory (CGI art. 238-0 A): the 75 % of art. 187, 2, from
+   * @kledg/law. Kledg holds no list of these States: the user says so.
+   */
+  nonCooperativeState?: boolean
+  /** Non-resident: rate of a tax treaty, applied instead of the one of art. 187 (the treaty stays the caller's), basis points. */
   rateOverrideBp: number | null
   grossCents: number
 }
@@ -142,17 +149,18 @@ export function flatWithholdingOn(paidOn: string, grossCents: number, beneficiar
 }
 
 /** What is withheld on a payment of `grossCents` to `beneficiary` on `paidOn`. Throws LawNotHeldError when @kledg/law holds no rule that day. */
-export function withholdingOn(input: { paidOn: string; grossCents: number; beneficiary: Pick<DividendBeneficiary, 'kind' | 'resident' | 'withholdingExempt' | 'rateOverrideBp' | 'referenceIncomeCents' | 'jointTaxation' | 'exemptionRequestedOn'> }): PaymentWithholding {
+export function withholdingOn(input: { paidOn: string; grossCents: number; beneficiary: Pick<DividendBeneficiary, 'kind' | 'resident' | 'withholdingExempt' | 'rateOverrideBp' | 'referenceIncomeCents' | 'jointTaxation' | 'exemptionRequestedOn' | 'nonCooperativeState'> }): PaymentWithholding {
   const { paidOn, grossCents, beneficiary } = input
   const none = { incomeTaxRateBp: 0, incomeTaxCents: 0, csgCents: 0, crdsCents: 0, solidarityCents: 0, socialCents: 0, exemptionRefused: null }
   if (!beneficiary.resident) {
     if (beneficiary.withholdingExempt) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: [] }
-    // Scope, rate and amount of CGI art. 119 bis, 2 and 187; Kledg records no beneficial owner, fund or non-cooperative State apart: the beneficiary is the beneficial owner
+    // Scope, rate and amount of CGI art. 119 bis, 2 and 187, the 75 % of a non-cooperative State included; Kledg records no beneficial owner or fund apart: the beneficiary is the beneficial owner
     const law = nonResidentDividendWithholding({
       asOf: paidOn,
       grossCents,
       beneficiary: beneficiary.kind === 'natural' ? 'natural_person' : 'legal_person',
       beneficiaryAbroad: true,
+      nonCooperativeState: beneficiary.nonCooperativeState ?? false,
     })
     if (!law.applicable) throw new LawNotHeldError('la retenue à la source sur les revenus distribués (CGI, art. 119 bis, 2 et 187)', paidOn)
     if (!law.inScope) return { regime: 'non-resident-exempt', ...none, netCents: grossCents, sources: law.sources }
