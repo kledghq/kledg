@@ -31,6 +31,7 @@ function dataOf(body: PremisesBody) {
     annualRent: body.annualRentCents === null || body.annualRentCents === undefined ? null : centsToDecimal(body.annualRentCents),
     rentAccountCode: body.rentAccountCode,
     note: body.note ?? null,
+    realEstate: body.realEstate ?? Prisma.DbNull,
   }
 }
 

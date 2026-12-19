@@ -16,10 +16,11 @@ import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-c
 import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { firstResultsReturnFiledIn } from '@/lib/deadlines/results-return'
 import { addIsoDays, calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
-import { parseCents } from '@/lib/utils/money'
+import { parseCents, toCents } from '@/lib/utils/money'
 import { CGI_ANN4_121_DC, DECLOYER_FILING, OCCUPANCY_LABELS, decloyerFields, rentAccount, type Occupancy } from './law-missing'
-import { decloyerStatus, rentOf, type DecloyerStatus, type PremisesFacts } from './rules'
-import { areaByUseOf, type AreaByUse } from './schemas'
+import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
+import { decloyerStatus, realEstateYear, rentOf, type DecloyerStatus, type PremisesFacts, type RealEstateCompany, type RealEstateDeadline, type RealEstatePenalty, type RealEstateYear } from './rules'
+import { PROPERTY_RIGHTS, areaByUseOf, realEstateOf, type AreaByUse, type RealEstate } from './schemas'
 
 const day = (value: Date) => calendarDayOf(value) as string
 export const MAX_PREMISES = 200
@@ -42,6 +43,7 @@ export const PREMISES_SELECT = {
   annualRent: true,
   rentAccountCode: true,
   note: true,
+  realEstate: true,
 } satisfies Prisma.PremisesSelect
 
 type PremisesRecord = Prisma.PremisesGetPayload<{ select: typeof PREMISES_SELECT }>
@@ -64,6 +66,8 @@ export interface PremisesRow {
   annualRentCents: number | null
   rentAccountCode: string | null
   note: string | null
+  /** Real-estate taxes (owned premises, dwellings, Île-de-France, avis, works); null: none. */
+  realEstate: RealEstate | null
 }
 
 export interface DecloyerPremises extends PremisesRow {
@@ -91,6 +95,9 @@ export interface PremisesView {
   fields: string[]
   warnings: string[]
   sources: LawSource[]
+  /** The real-estate taxes of the year (lib/premises/rules.ts realEstateYear). */
+  realEstate: RealEstateYear
+  rights: Array<(typeof PROPERTY_RIGHTS)[number]>
 }
 
 export function premisesOf(row: PremisesRecord): PremisesRow {
@@ -112,6 +119,7 @@ export function premisesOf(row: PremisesRecord): PremisesRow {
     annualRentCents: row.annualRent ? (parseCents(row.annualRent.toString()) ?? null) : null,
     rentAccountCode: row.rentAccountCode,
     note: row.note,
+    realEstate: realEstateOf(row.realEstate),
   }
 }
 
@@ -181,6 +189,8 @@ export async function loadPremises(companyId: string, options: { year?: number; 
   if (!corporateTax) warnings.push('La société n’est pas à l’impôt sur les sociétés : Kledg ne date pas la déclaration des loyers.')
   else if (!due && result.status !== 'not-required') warnings.push(`Kledg ne trouve pas d’exercice dont la déclaration de résultat est due en ${year} : créez-le pour dater la déclaration.`)
 
+  const realEstate = realEstateYear(year, premises, await realEstateCompanyOf(companyId, year, today, premises))
+
   const firstYear = fiscalYears[0] ? Number(fiscalYears[0].startDate.slice(0, 4)) + 1 : year
   const years: number[] = []
   for (let y = Number(today.slice(0, 4)) + 1; y >= Math.min(firstYear, year) && years.length < 30; y--) years.push(y)
@@ -202,7 +212,52 @@ export async function loadPremises(companyId: string, options: { year?: number; 
     fields: decloyerFields(),
     warnings,
     sources: [...DECLOYER_FILING.sources, CGI_ANN4_121_DC],
+    realEstate,
+    rights: [...PROPERTY_RIGHTS],
   }
+}
+
+/**
+ * What the real-estate taxes of `year` need of the company: the total of
+ * the balance sheet of the last exercice closed before 1 January (only
+ * when it owns premises then: the 3 % tax compares its buildings to its
+ * assets, CGI art. 990 E, 2°) and the associés above 1 % (the 2746).
+ */
+async function realEstateCompanyOf(companyId: string, year: number, today: string, premises: Array<Pick<PremisesRow, 'occupancy' | 'startOn' | 'endOn'>>): Promise<RealEstateCompany> {
+  const jan1 = `${year}-01-01`
+  const ownsOnJan1 = premises.some((p) => p.occupancy === 'owned' && p.startOn <= jan1 && (p.endOn === null || p.endOn >= jan1))
+  if (!ownsOnJan1) return { today, totalAssetsCents: null, associatesAbove1Percent: 0 }
+  const [closed, shareholders] = await Promise.all([
+    prisma.fiscalYear.findFirst({ where: { companyId, endDate: { lt: isoDateToUtc(jan1) } }, orderBy: { endDate: 'desc' }, select: { id: true } }),
+    prisma.shareholder.count({ where: { companyId, sharePercentage: { gt: 1 } } }),
+  ])
+  const totalAssetsCents = closed ? (toCents((await generateBalanceSheet(companyId, closed.id, 'complete')).actifTotal) ?? null) : null
+  return { today, totalAssetsCents, associatesAbove1Percent: shareholders }
+}
+
+/** The real-estate taxes of the years around `asOf` (the year before to the year after), with their deadlines and penalties. */
+async function realEstateYearsAround(companyId: string, asOf: string): Promise<RealEstateYear[]> {
+  const rows = await prisma.premises.findMany({ where: { companyId }, take: MAX_PREMISES, select: PREMISES_SELECT })
+  const premises = rows.map(premisesOf)
+  if (!premises.some((p) => p.occupancy === 'owned' || p.realEstate?.furnishedNotMainResidence)) return []
+  const current = Number(asOf.slice(0, 4))
+  const out: RealEstateYear[] = []
+  for (let y = current - 1; y <= current + 1; y++) out.push(realEstateYear(y, premises, await realEstateCompanyOf(companyId, y, asOf, premises)))
+  return out
+}
+
+/** The deadlines of the real-estate taxes for the deadline calendar (lib/deadlines): one per tax, declaration or work, keyed once. */
+export async function loadRealEstateDeadlines(companyId: string, asOf: string): Promise<RealEstateDeadline[]> {
+  const byKey = new Map<string, RealEstateDeadline>()
+  for (const y of await realEstateYearsAround(companyId, asOf)) for (const d of y.deadlines) byKey.set(`${d.ruleId}:${d.key}`, d)
+  return [...byKey.values()]
+}
+
+/** The fines and surcharges that apply (the year before and the current one), for the dashboard checks: shown to the président. */
+export async function loadRealEstatePenalties(companyId: string, asOf: string): Promise<RealEstatePenalty[]> {
+  const byTitle = new Map<string, RealEstatePenalty>()
+  for (const y of await realEstateYearsAround(companyId, asOf)) if (y.year <= Number(asOf.slice(0, 4))) for (const p of y.penalties) byTitle.set(p.title, p)
+  return [...byTitle.values()]
 }
 
 /**

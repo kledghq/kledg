@@ -82,3 +82,17 @@ export function rentAccount(asOf: string): { number: string; label: string } {
   const account = pcgAccount('6132', asOf)
   return { number: '6132', label: account.applicable && account.label ? account.label : '6132' }
 }
+
+/**
+ * The date of mise en recouvrement of the roll of a tax on the premises
+ * before its avis is received: CGI art. 1730, 2, a counts the last day to
+ * pay from the date the avis prints, which Kledg does not know before it.
+ * The calendar of the DGFiP puts the taxe foncière on the roll of 31
+ * August (paid by 15 October), the taxe d'habitation on secondary
+ * residences and the tax on vacant dwellings on the roll of 31 October
+ * (paid by 15 December). Shown as an estimate until the avis is entered.
+ */
+// LAW-MISSING: the date of the roll of the taxe foncière, of the taxe d'habitation and of the tax on vacant dwellings before the avis (CGI art. 1730, 2, a takes the date the avis prints; the yearly calendar of the DGFiP is not a text): provisional 31 August and 31 October
+export function provisionalRollDate(tax: 'propertyTax' | 'housingTax' | 'vacancyTax', year: number): string {
+  return tax === 'propertyTax' ? `${year}-08-31` : `${year}-10-31`
+}
