@@ -56,6 +56,30 @@ Valeurs provisoires de `lib/premises/law-missing.ts` (rien dans
 Outils MCP : `get_premises`, `save_premises`, `delete_premises`,
 `export_report` (rapport `decloyer`), voir [MCP](mcp.md).
 
+## Impôts immobiliers
+
+`realEstateYear` (`lib/premises/rules.ts`) calcule, pour une année, les
+impôts des locaux à partir des faits saisis avec chaque local (colonne
+`realEstate`, schéma `RealEstateSchema`), chacun par sa fonction de
+`@kledg/law` :
+
+| Obligation | Fonction | Ce que Kledg montre |
+| --- | --- | --- |
+| Taxe foncière (CGI art. 1400, 1415) | `propertyTaxLiability` | local détenu au 1er janvier, comptes 63512 / 447 |
+| Paiement des avis par rôle (CGI art. 1730) | `rollTaxLatePayment` | date limite d'après l'avis saisi (sinon estimée au 15 octobre ou au 15 décembre), majoration de 10 % |
+| Taxe d'habitation, résidence secondaire (CGI art. 1407) | `secondHomeTaxScope` | logement meublé qui n'est la résidence principale de personne |
+| Taxe sur les logements vacants (CGI art. 232) | `vacantDwellingTax` | 2023 à 2026 seulement ; avis visible au-delà |
+| Déclaration d'occupation (CGI art. 1418, 1770 terdecies) | `housingOccupancyDeclaration`, `housingOccupancyFine` | échéance du 30 juin, amende par local |
+| Travaux, 90 jours (CGI art. 1406, 1729 C) | `propertyChangeDeclaration`, `propertyDeclarationFine` | échéance, amende, report de l'exonération |
+| Taxe sur les bureaux en Île-de-France (CGI art. 231 ter) | `idfOfficeTax` | à partir de 2025 ; tarifs non fixés à partir de 2027 : pas de montant |
+| Taxe de 3 % et 2746 (CGI art. 990 D à 990 G) | `realEstateTax3Percent` | exonération, taxe sans 2746, échéance du 15 mai ; actif du dernier bilan clos |
+
+Les échéances vont au calendrier (catégorie Immobilier), les amendes et
+majorations qui s'appliquent aux contrôles du tableau de bord
+(`real-estate-penalty`). Hypothèses provisoires (`LAW-MISSING`) : date du
+rôle avant l'avis (`provisionalRollDate`), redevable de la taxe sur les
+bureaux (tout local détenu au 1er janvier).
+
 ## Limites
 
 - Feuille de travail seulement : la déclaration se saisit dans l'espace
@@ -70,4 +94,7 @@ Outils MCP : `get_premises`, `save_premises`, `delete_premises`,
 - `lib/premises/__tests__/rules.test.ts` : locaux loués au 1er janvier,
   domiciliation, rien n'a changé, loyer.
 - `lib/premises/__tests__/premises.db.test.ts` (PostgreSQL) : routes par
-  rôle, loyer comptabilisé, PDF, échéance.
+  rôle, loyer comptabilisé, PDF, échéance ; impôts immobiliers d'un local
+  détenu (page, échéances, contrôles).
+- `lib/premises/__tests__/real-estate.test.ts` : chaque impôt immobilier,
+  années non couvertes.

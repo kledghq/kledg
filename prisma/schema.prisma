@@ -4538,6 +4538,8 @@ model Premises {
   /// Account of the rent in the books; null: 6132.
   rentAccountCode String?
   note            String?
+  /// Real-estate taxes of the premises (lib/premises/schemas.ts RealEstateSchema): right on owned premises, market value and own use (CGI 990 D), dwelling and occupation (1418, 232, 1407), Île-de-France surfaces (231 ter), avis by roll (1730) and works (1406). Null: none.
+  realEstate      Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

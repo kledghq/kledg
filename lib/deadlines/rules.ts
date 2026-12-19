@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -28,7 +28,7 @@ import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_D
 import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
 import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
 import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
-import type { DeadlineRule } from './types'
+import type { DeadlineRule, DeadlineSource } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
 import { isoDaysBetween, toIsoDateUtc, todayUtc } from '@/lib/utils/date'
@@ -378,6 +378,49 @@ const COEFFICIENT_SOURCES = lawSources(COEFFICIENT)
 const OSS_DUE = heldValue(ossReturnDueDate({ asOf: '2026-03-31' }), 'CGI ann. IV art. 41 nonies (2026)')
 const OSS_SOURCES = [...lawSources(ossScheme({ asOf: '2026-01-15', operation: 'services' })), ...lawSources(OSS_DUE)].filter((s, i, all) => all.findIndex((o) => o.url === s.url && o.label === s.label) === i)
 const EU_REFUND = heldValue(euVatRefundClaim({ asOf: '2026-12-31', periodStart: '2026-01-01', vatCents: 0 }), 'CGI art. 289 D (2026)')
+
+/**
+ * The figures and texts of the real-estate rules on the day of the
+ * summaries, from @kledg/law (CGI art. 1730, 1418, 1770 terdecies, 1406,
+ * 1729 C, 990 D): a rule without a version that day throws (heldValue).
+ */
+const SUMMARY_YEAR = Number(SUMMARY_DAY.slice(0, 4))
+const ROLL_SURCHARGE = heldValue(rollTaxLatePayment({ tax: 'propertyTax', year: SUMMARY_YEAR, assessedOn: `${SUMMARY_YEAR}-08-31` }), 'CGI art. 1730')
+const OCCUPANCY_RULE = heldValue(housingOccupancyDeclaration({ year: SUMMARY_YEAR, ownsDwellings: true, declaredBefore: false, changedSinceLastDeclaration: true }), 'CGI art. 1418')
+const OCCUPANCY_FINE = heldValue(housingOccupancyFine({ asOf: SUMMARY_DAY, undeclaredPremises: 1 }), 'CGI art. 1770 terdecies')
+const CHANGE_RULE = heldValue(propertyChangeDeclaration({ completedOn: SUMMARY_DAY }), 'CGI art. 1406')
+const CHANGE_FINE = heldValue(propertyDeclarationFine({ asOf: SUMMARY_DAY, notFiledInTime: true }), 'CGI art. 1729 C')
+const CHANGE_OMISSION_FINE = heldValue(propertyDeclarationFine({ asOf: SUMMARY_DAY, omissions: 1 }), 'CGI art. 1729 C')
+const REAL_ESTATE_TAX = heldValue(realEstateTax3Percent({ year: SUMMARY_YEAR, ownsFrenchRealEstate: true, marketValueCents: 100_000_00, qualifyingSeat: false, frenchRealEstateAssetsCents: 100_000_00, frenchAssetsCents: 100_000_00 }), 'CGI art. 990 D')
+const TF_RULE = heldValue(propertyTaxLiability({ year: SUMMARY_YEAR, right: 'owner', heldFrom: `${SUMMARY_YEAR - 1}-01-01` }), 'CGI art. 1400')
+const TH_RULE = heldValue(secondHomeTaxScope({ year: SUMMARY_YEAR, furnishedDwellingNotMainResidence: true }), 'CGI art. 1407')
+/** The days between the roll and the last day to pay (CGI art. 1730, 2, a), on a roll of 31 October. */
+const ROLL_DAYS = isoDaysBetween(`${SUMMARY_YEAR}-10-31`, heldValue(rollTaxLatePayment({ tax: 'propertyTax', year: SUMMARY_YEAR, assessedOn: `${SUMMARY_YEAR}-10-31` }), 'CGI art. 1730').lastDayWithoutSurcharge)
+/** The tax on vacant dwellings is held for 2023 to 2026 only: its rates and sources from the last year held. */
+function vacancyTerms(): { first: number; next: number; sources: LawSource[] } {
+  for (let year = SUMMARY_YEAR; year >= 2023; year--) {
+    const ask = (first: boolean) => vacantDwellingTax({ year, instituted: true, vacantSince: `${year - 2}-01-01`, occupiedOver90ConsecutiveDays: false, heldSinceVacancyStart: true, firstYearOfImposition: first, rentalValueCents: 0 })
+    const first = ask(true)
+    const next = ask(false)
+    if (first.applicable && next.applicable) return { first: first.ratePercent, next: next.ratePercent, sources: first.sources }
+  }
+  throw new Error('No version of CGI art. 232 held by @kledg/law')
+}
+const VACANCY = vacancyTerms()
+/** The tax on offices in Île-de-France from 2025 (rules held from the version of 2 June 2024): the surface under which each category is exempt, and the sources. */
+function idfTerms(): { thresholds: Record<'offices' | 'shops' | 'storage' | 'parking', number>; sources: LawSource[] } {
+  for (let year = SUMMARY_YEAR; year >= 2025; year--) {
+    const ask = (category: 'offices' | 'shops' | 'storage' | 'parking') => idfOfficeTax({ year, category, district: 1, surfaceSquareMeters: 0 })
+    const laws = { offices: ask('offices'), shops: ask('shops'), storage: ask('storage'), parking: ask('parking') }
+    if (laws.offices.applicable && laws.shops.applicable && laws.storage.applicable && laws.parking.applicable) {
+      return { thresholds: { offices: laws.offices.exemptBelowSquareMeters, shops: laws.shops.exemptBelowSquareMeters, storage: laws.storage.exemptBelowSquareMeters, parking: laws.parking.exemptBelowSquareMeters }, sources: laws.offices.sources }
+    }
+  }
+  throw new Error('No version of CGI art. 231 ter held by @kledg/law')
+}
+const IDF = idfTerms()
+const m2 = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0m²`
+const plain = (list: LawSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
 
 export const RULES = {
   'tva-ca3': {
@@ -772,6 +815,56 @@ export const RULES = {
     summary:
       "Une comptabilité tenue au moyen de systèmes informatisés met en œuvre, pour chaque période (le mois dans Kledg), une procédure de clôture qui fige la chronologie et garantit l'intangibilité des enregistrements, au plus tard avant l'expiration de la période suivante. Une opération qui se rattache à une période clôturée est enregistrée au premier jour de la période non encore clôturée, avec sa date d'origine. Kledg affiche chaque mois d'un exercice ouvert qui n'est pas encore clôturé ; le dernier mois se clôture avec l'exercice.",
     sources: periodClosingDeadline({ nextPeriodEnd: '2026-02-28', closedOn: '2026-02-28' }).sources,
+  },
+  'taxe-fonciere': {
+    id: 'taxe-fonciere',
+    category: 'immobilier',
+    form: 'Taxe foncière',
+    summary: `La taxe foncière de l'année est établie d'après la situation au 1er janvier, au nom du propriétaire, de l'usufruitier, du preneur d'un bail réel ou du fiduciaire (CGI art. 1400 et 1415) ; elle se comptabilise au compte ${TF_RULE.chargeAccount.number} par le crédit du compte ${TF_RULE.creditAccount.number}. Elle se paie au plus tard ${ROLL_DAYS} jours après la mise en recouvrement du rôle imprimée sur l'avis, et pas avant le 15 octobre pour le rôle du 31 août ; au-delà, une majoration de ${ROLL_SURCHARGE.ratePercent} % s'ajoute (CGI art. 1730). Kledg l'affiche pour chaque local dont la société est propriétaire au 1er janvier, à la date de l'avis saisi sur la page Locaux, ou au 15 octobre en attendant.`,
+    sources: plain([...TF_RULE.sources, ...ROLL_SURCHARGE.sources]),
+  },
+  'taxe-habitation-rs': {
+    id: 'taxe-habitation-rs',
+    category: 'immobilier',
+    form: "Taxe d'habitation",
+    summary: `Un logement meublé dont la société dispose au 1er janvier et qui n'est la résidence principale de personne (logement du dirigeant, des invités) relève de la taxe d'habitation sur les résidences secondaires (CGI art. 1407 et 1415). L'avis se paie au plus tard ${ROLL_DAYS} jours après la mise en recouvrement du rôle, en général le 15 décembre, sous peine d'une majoration de ${ROLL_SURCHARGE.ratePercent} % (CGI art. 1730). Kledg l'affiche pour les locaux marqués comme tels sur la page Locaux.`,
+    sources: plain([...TH_RULE.sources, ...ROLL_SURCHARGE.sources]),
+  },
+  'taxe-logements-vacants': {
+    id: 'taxe-logements-vacants',
+    category: 'immobilier',
+    form: 'Taxe sur les logements vacants',
+    summary: `Dans une commune de la liste du décret, un logement vacant depuis au moins un an au 1er janvier doit une taxe de ${VACANCY.first} % de sa valeur locative la première année, ${VACANCY.next} % ensuite (CGI art. 232, jusqu'en 2026), recouvrée comme la taxe foncière avec la même majoration de ${ROLL_SURCHARGE.ratePercent} % en cas de retard (CGI art. 1730). Kledg l'affiche pour les logements vacants enregistrés sur la page Locaux, de 2023 à 2026.`,
+    sources: plain([...VACANCY.sources, ...ROLL_SURCHARGE.sources]),
+  },
+  'occupation-logements': {
+    id: 'occupation-logements',
+    category: 'immobilier',
+    form: 'Gérer mes biens immobiliers',
+    summary: `Le propriétaire de locaux d'habitation déclare chaque année, avant le 1er juillet, s'il les occupe, les loue (et à qui) ou s'ils sont vacants, sauf si rien n'a changé depuis sa dernière déclaration (CGI art. 1418), dans l'espace Gérer mes biens immobiliers. À défaut, une amende de ${euros(OCCUPANCY_FINE.finePerPremisesCents)} par local non déclaré ou déclaré avec une erreur s'applique (CGI art. 1770 terdecies). Kledg l'affiche quand un logement de la société n'a jamais été déclaré ou que son occupation a changé depuis.`,
+    sources: plain([...OCCUPANCY_RULE.sources, ...OCCUPANCY_FINE.sources]),
+  },
+  'declaration-1406': {
+    id: 'declaration-1406',
+    category: 'immobilier',
+    form: 'H1, H2, IL, 6660-REV',
+    summary: `Une construction nouvelle, un agrandissement, une démolition ou un changement d'affectation ou d'usage d'un bien de la société se déclare dans les ${isoDaysBetween(SUMMARY_DAY, CHANGE_RULE.dueDate)} jours de son achèvement (CGI art. 1406). En retard, l'exonération temporaire de taxe foncière liée au changement ne s'applique qu'à partir du 1er janvier de la deuxième année qui suit le dépôt, et une amende de ${euros(CHANGE_FINE.fineCents)} s'applique, ou de ${euros(CHANGE_OMISSION_FINE.fineCents)} par omission (CGI art. 1729 C). Kledg l'affiche pour chaque changement enregistré sur la page Locaux sans date de dépôt.`,
+    sources: plain([...CHANGE_RULE.sources, ...CHANGE_FINE.sources]),
+  },
+  'taxe-bureaux-idf': {
+    id: 'taxe-bureaux-idf',
+    category: 'immobilier',
+    form: '6705-B',
+    summary:
+      `Le propriétaire ou le titulaire d'un droit réel au 1er janvier de bureaux, de locaux commerciaux, de stockage ou de surfaces de stationnement en Île-de-France doit la taxe annuelle de l'article 231 ter du CGI à partir de ${m2(IDF.thresholds.offices)} de bureaux, ${m2(IDF.thresholds.shops)} de locaux commerciaux, ${m2(IDF.thresholds.storage)} de stockage ou ${m2(IDF.thresholds.parking)} de stationnement, au tarif de la circonscription de la commune. La déclaration 6705-B se dépose avec le paiement avant le 1er mars ; la taxe n'est pas déductible du résultat. Kledg l'affiche pour les locaux de la société dont les surfaces en Île-de-France sont saisies sur la page Locaux.`,
+    sources: plain(IDF.sources),
+  },
+  '2746': {
+    id: '2746',
+    category: 'immobilier',
+    form: '2746-SD',
+    summary: `Une société qui possède des immeubles en France au 1er janvier doit une taxe de ${REAL_ESTATE_TAX.ratePercent} % de leur valeur vénale (CGI art. 990 D), sauf exonération (CGI art. 990 E) : ses immeubles hors ceux de sa propre activité font moins de la moitié de ses actifs en France, ou elle dépose chaque année la déclaration 2746 avec ses associés de plus de 1 %. La déclaration et le paiement se font au plus tard le 15 mai (CGI art. 990 F) ; la taxe n'est pas déductible (CGI art. 990 G). Kledg l'affiche d'après les locaux détenus et leur valeur vénale saisis sur la page Locaux, et l'actif du dernier bilan.`,
+    sources: plain(REAL_ESTATE_TAX.sources),
   },
 } as const satisfies Record<string, DeadlineRule>
 

@@ -29,7 +29,8 @@ import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/li
 import { beneficiariesByKey } from '@/lib/dividends/schemas'
 import { loadFeesReturnYears, loadGeneralExpensesStatuses } from '@/lib/general-expenses/deadline-facts.service'
 import { loadLoanReturnYears } from '@/lib/loans/load-loans.service'
-import { loadDecloyerYears } from '@/lib/premises/load-premises.service'
+import { loadDecloyerYears, loadRealEstateDeadlines } from '@/lib/premises/load-premises.service'
+import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
 import { loadVigilanceDeadlines } from '@/lib/vigilance/load-vigilance.service'
@@ -107,6 +108,8 @@ export interface CompanyContext {
   loanReturnYears: Record<number, 'required' | 'to-check'>
   /** Years of filing whose DECLOYER is due or to check (lib/premises). */
   decloyerYears: Record<number, 'required' | 'to-check'>
+  /** Deadlines of the real-estate taxes (lib/premises/rules.ts realEstateYear). */
+  realEstate: RealEstateDeadline[]
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
   /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
@@ -362,6 +365,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadOssDeadlineQuarters(companyId, addIsoDays(todayParis(), -460), todayParis()),
   ])
   const nonResidentWithholdings = await loadNonResidentWithholdings(companyId)
+  const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -519,6 +523,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     feesReturnYears,
     loanReturnYears,
     decloyerYears,
+    realEstate,
     vehicleTaxYears,
     vigilance,
     dsnMonths,

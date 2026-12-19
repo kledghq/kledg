@@ -1,12 +1,33 @@
 /**
- * Rules of the declaration of rents DECLOYER (CGI art. 1498 bis; ann. IV
- * art. 121 quinquies-0 DC; docs/locaux-decloyer.md) on plain values: which
- * premises the company rents on 1 January of the year of filing, whether
- * the declaration is due, whether anything changed since the year before,
- * and the rent of each local. Pure and client-safe; amounts in cents.
+ * Rules of the premises on plain values. Pure and client-safe; amounts in
+ * cents.
+ *
+ * - The declaration of rents DECLOYER (CGI art. 1498 bis; ann. IV art. 121
+ *   quinquies-0 DC; docs/locaux-decloyer.md): which premises the company
+ *   rents on 1 January of the year of filing, whether the declaration is
+ *   due, whether anything changed since the year before, and the rent of
+ *   each local.
+ * - The real-estate taxes of a year (realEstateYear), each from its
+ *   @kledg/law function: the taxe foncière of owned premises
+ *   (propertyTaxLiability, CGI art. 1400 and 1415), the taxe d'habitation
+ *   on a furnished dwelling nobody has as main residence
+ *   (secondHomeTaxScope, CGI art. 1407), the tax on vacant dwellings
+ *   (vacantDwellingTax, CGI art. 232, 2023 to 2026), the last day to pay
+ *   each avis and the 10 % surcharge (rollTaxLatePayment, CGI art. 1730),
+ *   the declaration of the occupation of dwellings (housingOccupancyDeclaration
+ *   and housingOccupancyFine, CGI art. 1418 and 1770 terdecies), the
+ *   declaration of works within ninety days (propertyChangeDeclaration and
+ *   propertyDeclarationFine, CGI art. 1406 and 1729 C), the tax on offices
+ *   in Île-de-France (idfOfficeTax, CGI art. 231 ter) and the taxe de 3 %
+ *   with its 2746 (realEstateTax3Percent, CGI art. 990 D to 990 G).
  */
 
-import { declaredOccupancy, type Occupancy } from './law-missing'
+import { housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
+import { formatCentsFr } from '@/lib/utils/money'
+import { declaredOccupancy, provisionalRollDate, type Occupancy } from './law-missing'
+import { IDF_CATEGORIES, type RollNoticeTax } from './real-estate-kinds'
+import type { PropertyChange, RealEstate, RollNotice } from './schemas'
 
 export interface PremisesFacts {
   id: string
@@ -65,4 +86,403 @@ export function rentOf(p: PremisesFacts, declared: PremisesFacts[], booksByAccou
   const books = [...booksByAccount.entries()].filter(([code]) => code.startsWith(account)).reduce((s, [, c]) => s + c, 0)
   if (sharing.length === 1 && books > 0) return { cents: books, origin: 'books' }
   return { cents: null, origin: 'missing' }
+}
+
+// ------------------------------------------------------------ real-estate taxes
+
+export interface RealEstatePremises {
+  id: string
+  label: string
+  occupancy: Occupancy
+  startOn: string
+  endOn: string | null
+  realEstate: RealEstate | null
+}
+
+export interface RealEstateCompany {
+  /** The day of the view: a deadline passed before it with nothing filed or paid bears its fine. */
+  today: string
+  /** Total of the balance sheet of the last exercice closed before 1 January (the French assets of CGI art. 990 E, 2°); null: no exercice closed yet. */
+  totalAssetsCents: number | null
+  /** Associés holding more than 1 % of the capital (named on the 2746, CGI art. 990 E, 3°). */
+  associatesAbove1Percent: number
+}
+
+/** The payment of an avis by roll (CGI art. 1730): the last day without the surcharge, from the avis when entered (else estimated), and the surcharge. */
+export interface RollPayment {
+  tax: RollNoticeTax
+  amountCents: number | null
+  assessedOn: string
+  /** No avis entered: the roll date is the usual one (law-missing.ts provisionalRollDate). */
+  estimated: boolean
+  lastDayWithoutSurcharge: string
+  paidOn: string | null
+  ratePercent: number
+  /** The 10 % surcharge: of a payment after the last day, or of an avis still unpaid after it (counted on the day of the view). */
+  surchargeCents: number
+}
+
+export interface PropertyTaxLine {
+  premisesId: string
+  label: string
+  forItsShare: boolean
+  chargeAccount: AccountRef
+  creditAccount: AccountRef
+  payment: RollPayment | null
+}
+
+export interface HousingTaxLine {
+  premisesId: string
+  label: string
+  payment: RollPayment | null
+}
+
+export interface VacancyTaxLine {
+  premisesId: string
+  label: string
+  ratePercent: number
+  /** From the rental value entered; null without it (the avis gives it). */
+  taxCents: number | null
+  payment: RollPayment | null
+}
+
+export interface OccupancyDeclaration {
+  dueDate: string
+  /** Dwellings whose occupation is to declare this year, with the day it was declared when it was. */
+  premises: Array<{ premisesId: string; label: string; declaredOn: string | null }>
+  finePerPremisesCents: number
+  /** The fine of CGI art. 1770 terdecies once the day passed with dwellings undeclared. */
+  fineCents: number
+}
+
+export interface PropertyChangeLine {
+  premisesId: string
+  premisesLabel: string
+  index: number
+  change: PropertyChange
+  dueDate: string
+  late: boolean
+  /** A temporary exemption of taxe foncière motivated by the change applies again from this day (late filing). */
+  exemptionResumesOn: string | null
+  fineCents: number
+}
+
+export interface IdfOfficeTaxLine {
+  premisesId: string
+  label: string
+  category: 'offices' | 'shops' | 'storage' | 'parking'
+  surfaceSquareMeters: number
+  exempt: boolean
+  exemptBelowSquareMeters: number
+  tariffDistrict: number
+  rateCents: number | null
+  taxCents: number | null
+  returnDueDate: string
+}
+
+export interface RealEstateTax {
+  marketValueCents: number
+  /** Market value of the buildings the company does not use for its own business (CGI art. 990 E, 2°). */
+  realEstateAssetsCents: number
+  totalAssetsCents: number | null
+  exemption: RealEstateTaxExemption
+  liable: boolean
+  /** The tax when the company files no 2746 with its associés (3 % of the market value). */
+  taxCents: number
+  /** Exempt when it files the 2746 every year with its associés above 1 % (CGI art. 990 E, 3°, d). */
+  exemptWithAnnualReturn: boolean
+  returnDue: boolean
+  returnDueDate: string
+}
+
+/** A deadline of the real-estate taxes, in the shape of the deadline calendar (lib/deadlines/engine.ts). */
+export interface RealEstateDeadline {
+  key: string
+  ruleId: 'taxe-fonciere' | 'taxe-habitation-rs' | 'taxe-logements-vacants' | 'occupation-logements' | 'declaration-1406' | 'taxe-bureaux-idf' | '2746'
+  legalDate: string
+  label: string
+  postpone?: boolean
+  estimated?: boolean
+  condition?: string
+  note?: string
+}
+
+/** A fine or a surcharge that applies: shown to the président on the dashboard. */
+export interface RealEstatePenalty {
+  title: string
+  message: string
+  cents: number
+  sources: LawSource[]
+}
+
+export interface RealEstateYear {
+  year: number
+  propertyTax: PropertyTaxLine[]
+  housingTax: HousingTaxLine[]
+  vacancyTax: VacancyTaxLine[]
+  occupancy: OccupancyDeclaration | null
+  changes: PropertyChangeLine[]
+  idfOfficeTax: IdfOfficeTaxLine[]
+  tax3Percent: RealEstateTax | null
+  deadlines: RealEstateDeadline[]
+  penalties: RealEstatePenalty[]
+  /** What Kledg cannot compute for the year (no rule of the law, tariffs not set, a fact missing), in French. */
+  notices: string[]
+  sources: LawSource[]
+}
+
+const ROLL: Record<RollNoticeTax, RollTax> = { propertyTax: 'propertyTax', housingTax: 'housingTax', vacancyTax: 'assimilated' }
+const TAX_LABELS: Record<RollNoticeTax, string> = { propertyTax: 'Taxe foncière', housingTax: 'Taxe d’habitation (résidence secondaire)', vacancyTax: 'Taxe sur les logements vacants' }
+const IDF_LABELS: Record<IdfOfficeTaxLine['category'], string> = { offices: 'bureaux', shops: 'locaux commerciaux', storage: 'locaux de stockage', parking: 'surfaces de stationnement' }
+const euros = (cents: number) => formatCentsFr(cents)
+
+/** The day after the last one: the first day the company no longer holds the premises (propertyTaxLiability `heldUntil`). */
+const heldUntilOf = (p: RealEstatePremises) => (p.endOn ? addIsoDays(p.endOn, 1) : null)
+
+/**
+ * The real-estate taxes of `year` for the premises recorded (see the module
+ * comment). Owned premises (occupancy `owned`) carry the taxe foncière, the
+ * occupation of dwellings, the works, the vacancy, Île-de-France and the
+ * 3 % tax; any premises at the company's disposal on 1 January can carry
+ * the taxe d'habitation of a secondary residence. Where @kledg/law holds no
+ * rule for the year, a notice says so and nothing is computed.
+ */
+export function realEstateYear(year: number, premises: RealEstatePremises[], company: RealEstateCompany): RealEstateYear {
+  const jan1 = `${year}-01-01`
+  const out: RealEstateYear = { year, propertyTax: [], housingTax: [], vacancyTax: [], occupancy: null, changes: [], idfOfficeTax: [], tax3Percent: null, deadlines: [], penalties: [], notices: [], sources: [] }
+  const sources = new Map<string, LawSource>()
+  const cite = (list: LawSource[]) => list.forEach((s) => sources.set(s.url + s.label, s))
+  const notice = (text: string) => {
+    if (!out.notices.includes(text)) out.notices.push(text)
+  }
+  const owned = premises.filter((p) => p.occupancy === 'owned')
+  const ownedOnJan1 = owned.filter((p) => occupiedOn(p, jan1))
+
+  const payment = (p: RealEstatePremises, tax: RollNoticeTax): RollPayment | null => {
+    const avis: RollNotice | undefined = p.realEstate?.notices?.find((n) => n.year === year && n.tax === tax)
+    const assessedOn = avis?.assessedOn ?? provisionalRollDate(tax, year)
+    const law = rollTaxLatePayment({ tax: ROLL[tax], year, assessedOn, unpaidCents: avis?.amountCents ?? 0, paidOn: avis?.paidOn ?? null })
+    if (!law.applicable) {
+      notice(`Kledg ne connaît pas la date limite de paiement de ${TAX_LABELS[tax].toLowerCase()} ${year} : @kledg/law ne tient pas de version de l’article 1730 du CGI à cette date.`)
+      return null
+    }
+    cite(law.sources)
+    let surchargeCents = law.surchargeCents
+    // An avis still unpaid after its last day: the surcharge already runs (counted on the day of the view)
+    if (avis && !avis.paidOn && company.today > law.lastDayWithoutSurcharge) {
+      const now = rollTaxLatePayment({ tax: ROLL[tax], year, assessedOn, unpaidCents: avis.amountCents, paidOn: company.today })
+      if (now.applicable) surchargeCents = now.surchargeCents
+    }
+    const result: RollPayment = { tax, amountCents: avis?.amountCents ?? null, assessedOn, estimated: !avis, lastDayWithoutSurcharge: law.lastDayWithoutSurcharge, paidOn: avis?.paidOn ?? null, ratePercent: law.ratePercent, surchargeCents }
+    const ruleId = tax === 'propertyTax' ? 'taxe-fonciere' : tax === 'housingTax' ? 'taxe-habitation-rs' : 'taxe-logements-vacants'
+    out.deadlines.push({
+      key: `${year}-${p.id}`,
+      ruleId,
+      legalDate: law.lastDayWithoutSurcharge,
+      postpone: true,
+      estimated: !avis,
+      label: `${TAX_LABELS[tax]} ${year} de ${p.label}`,
+      note: avis
+        ? `Avis de ${euros(avis.amountCents)} mis en recouvrement le ${formatIsoDateFr(assessedOn)}${avis.paidOn ? `, payé le ${formatIsoDateFr(avis.paidOn)}` : ''}. Majoration de ${law.ratePercent} % après ce jour.`
+        : `Date estimée : saisissez l’avis sur la page Locaux (montant et date de mise en recouvrement) pour la date exacte. Majoration de ${law.ratePercent} % après ce jour.`,
+    })
+    if (surchargeCents > 0 && avis) {
+      out.penalties.push({
+        title: `Majoration de ${law.ratePercent} % : ${TAX_LABELS[tax].toLowerCase()} ${year} de ${p.label}`,
+        message: `${TAX_LABELS[tax]} ${year} de ${euros(avis.amountCents)} ${avis.paidOn ? `payée le ${formatIsoDateFr(avis.paidOn)}` : 'non payée'} après le ${formatIsoDateFr(law.lastDayWithoutSurcharge)} : majoration de ${euros(surchargeCents)} (CGI, art. 1730).${avis.paidOn ? '' : ' Payez au plus tôt : la majoration porte sur la somme restant due.'}`,
+        cents: surchargeCents,
+        sources: law.sources,
+      })
+    }
+    return result
+  }
+
+  // Taxe foncière: the owner, or the usufructuary, the lessee under a real-right lease or the trustee, on 1 January (CGI art. 1400, 1415)
+  for (const p of owned) {
+    if (p.startOn > `${year}-12-31` || (p.endOn !== null && p.endOn < jan1)) continue
+    const law = propertyTaxLiability({ year, right: p.realEstate?.right ?? 'owner', heldFrom: p.startOn, heldUntil: heldUntilOf(p) })
+    if (!law.applicable) {
+      notice(`Kledg ne dit pas qui doit la taxe foncière ${year} : @kledg/law ne tient pas de version de l’article 1400 du CGI à cette date.`)
+      continue
+    }
+    cite(law.sources)
+    if (!law.liable) continue
+    out.propertyTax.push({ premisesId: p.id, label: p.label, forItsShare: law.forItsShare, chargeAccount: law.chargeAccount, creditAccount: law.creditAccount, payment: payment(p, 'propertyTax') })
+  }
+
+  // Taxe d'habitation on a furnished dwelling at the company's disposal on 1 January that is nobody's main residence (CGI art. 1407)
+  for (const p of premises.filter((x) => occupiedOn(x, jan1) && x.realEstate?.furnishedNotMainResidence)) {
+    const law = secondHomeTaxScope({ year, furnishedDwellingNotMainResidence: true })
+    if (!law.applicable) {
+      notice(`Kledg ne dit pas si ${p.label} est dans le champ de la taxe d’habitation ${year} : @kledg/law ne tient pas de version de l’article 1407 du CGI à cette date.`)
+      continue
+    }
+    cite(law.sources)
+    if (law.inScope) out.housingTax.push({ premisesId: p.id, label: p.label, payment: payment(p, 'housingTax') })
+  }
+
+  // Tax on vacant dwellings (CGI art. 232): held for 2023 to 2026
+  for (const p of ownedOnJan1.filter((x) => x.realEstate?.dwelling && x.realEstate.vacantSince)) {
+    const re = p.realEstate as RealEstate
+    const vacantSince = re.vacantSince as string
+    const ask = (y: number, first: boolean) =>
+      vacantDwellingTax({ year: y, instituted: re.vacancyTaxInstituted ?? false, vacantSince, occupiedOver90ConsecutiveDays: false, heldSinceVacancyStart: p.startOn <= vacantSince, firstYearOfImposition: first, rentalValueCents: re.rentalValueCents ?? 0, involuntary: re.vacancyInvoluntary ?? false })
+    const probe = ask(year, true)
+    if (!probe.applicable) {
+      notice(`La taxe sur les logements vacants n’est calculée que pour 2023 à 2026 (CGI, art. 232) : pour ${year}, Kledg ne dit rien de ${p.label}${year >= 2027 ? ' (la taxe sur la vacance des locaux d’habitation, CGI art. 1406 bis, n’est pas encore tenue)' : ''}. Vérifiez l’avis reçu.`)
+      continue
+    }
+    cite(probe.sources)
+    if (!probe.due) continue
+    let first: boolean
+    if (re.vacancyFirstTaxedYear !== null && re.vacancyFirstTaxedYear !== undefined) first = year === re.vacancyFirstTaxedYear
+    else {
+      const before = ask(year - 1, true)
+      first = !before.applicable || !before.due
+      if (!before.applicable) notice(`${p.label} : Kledg ne sait pas si la taxe sur les logements vacants était déjà due avant ${year} ; indiquez la première année d’imposition (taux de 17 % la première année, 34 % ensuite).`)
+    }
+    const law = first ? probe : ask(year, false)
+    if (!law.applicable) continue
+    if (re.rentalValueCents === null || re.rentalValueCents === undefined) notice(`${p.label} : saisissez la valeur locative (avis de taxe foncière) pour calculer la taxe sur les logements vacants ${year}.`)
+    out.vacancyTax.push({ premisesId: p.id, label: p.label, ratePercent: law.ratePercent, taxCents: re.rentalValueCents === null || re.rentalValueCents === undefined ? null : law.taxCents, payment: payment(p, 'vacancyTax') })
+  }
+
+  // Declaration of the occupation of the dwellings owned, before 1 July (CGI art. 1418), and its fine (CGI art. 1770 terdecies)
+  const dwellings = owned.filter((p) => p.realEstate?.dwelling && occupiedOn(p, `${year}-06-30`))
+  if (dwellings.length > 0) {
+    const declaredOn = (p: RealEstatePremises) => p.realEstate?.occupancyDeclaredOn ?? null
+    const thisYear = (d: string | null) => d !== null && d >= jan1 && d <= `${year}-12-31`
+    const pending = dwellings.filter((p) => {
+      const last = declaredOn(p)
+      if (last === null || thisYear(last)) return true
+      if (last > `${year}-12-31`) return false
+      const changed = p.realEstate?.occupancyChangedOn ?? p.startOn
+      return changed > last
+    })
+    const declaredBefore = dwellings.every((p) => declaredOn(p) !== null && (declaredOn(p) as string) < jan1)
+    const law = housingOccupancyDeclaration({ year, ownsDwellings: true, declaredBefore, changedSinceLastDeclaration: pending.length > 0 })
+    if (!law.applicable) notice(`Kledg ne dit pas si la déclaration d’occupation des logements ${year} est due : @kledg/law ne tient pas de version de l’article 1418 du CGI à cette date.`)
+    else {
+      cite(law.sources)
+      if (law.due && pending.length > 0) {
+        const undeclared = pending.filter((p) => !thisYear(declaredOn(p)) || (declaredOn(p) as string) > law.dueDate)
+        const fine = company.today > law.dueDate && undeclared.length > 0 ? housingOccupancyFine({ asOf: addIsoDays(law.dueDate, 1), undeclaredPremises: undeclared.length }) : null
+        const fineCents = fine?.applicable ? fine.fineCents : 0
+        out.occupancy = { dueDate: law.dueDate, premises: pending.map((p) => ({ premisesId: p.id, label: p.label, declaredOn: thisYear(declaredOn(p)) ? declaredOn(p) : null })), finePerPremisesCents: law.finePerPremisesCents ?? 0, fineCents }
+        out.deadlines.push({
+          key: `${year}`,
+          ruleId: 'occupation-logements',
+          legalDate: law.dueDate,
+          label: `Déclaration d’occupation des logements ${year} (Gérer mes biens immobiliers)`,
+          note: `${pending.map((p) => p.label).join(', ')}${law.managerDeclares ? ' ; le gestionnaire à qui la mise à jour est confiée déclare' : ''}. Amende de ${euros(law.finePerPremisesCents ?? 0)} par local non déclaré.`,
+        })
+        if (fine?.applicable && fineCents > 0) {
+          cite(fine.sources)
+          out.penalties.push({
+            title: `Déclaration d’occupation des logements ${year} non déposée`,
+            message: `${undeclared.map((p) => p.label).join(', ')} : occupation non déclarée au ${formatIsoDateFr(law.dueDate)} dans Gérer mes biens immobiliers. Amende de ${euros(fine.finePerPremisesCents)} par local, ${euros(fineCents)} en tout (CGI, art. 1770 terdecies). Déclarez au plus tôt et enregistrez la date sur la page Locaux.`,
+            cents: fineCents,
+            sources: fine.sources,
+          })
+        }
+      }
+    }
+  }
+
+  // Works and changes declared within ninety days (CGI art. 1406), fines of CGI art. 1729 C
+  for (const p of owned) {
+    ;(p.realEstate?.changes ?? []).forEach((change, index) => {
+      const law = propertyChangeDeclaration({ completedOn: change.completedOn, filedOn: change.filedOn })
+      if (!law.applicable) {
+        notice(`Kledg ne date pas la déclaration de ${change.label} (${p.label}) : @kledg/law ne tient pas de version de l’article 1406 du CGI au ${formatIsoDateFr(change.completedOn)}.`)
+        return
+      }
+      cite(law.sources)
+      const late = law.late || (!change.filedOn && company.today > law.dueDate)
+      const omissions = change.omissions ?? 0
+      const fine = late || omissions > 0 ? propertyDeclarationFine({ asOf: change.filedOn ?? (late ? addIsoDays(law.dueDate, 1) : law.dueDate), notFiledInTime: late, omissions }) : null
+      const fineCents = fine?.applicable ? fine.fineCents : 0
+      out.changes.push({ premisesId: p.id, premisesLabel: p.label, index, change, dueDate: law.dueDate, late, exemptionResumesOn: law.exemptionResumesOn, fineCents })
+      if (!change.filedOn) {
+        out.deadlines.push({
+          key: `${p.id}-${index}`,
+          ruleId: 'declaration-1406',
+          legalDate: law.dueDate,
+          label: `Déclaration des travaux : ${change.label} (${p.label}), achevés le ${formatIsoDateFr(change.completedOn)}`,
+          note: 'Formulaire H1, H2, IL ou 6660-REV selon le changement, dans Gérer mes biens immobiliers. Enregistrez la date de dépôt sur la page Locaux.',
+        })
+      }
+      if (fine?.applicable && fineCents > 0) {
+        cite(fine.sources)
+        out.penalties.push({
+          title: `Déclaration des travaux ${late ? 'en retard' : 'incomplète'} : ${change.label} (${p.label})`,
+          message: `${late ? `Déclaration due le ${formatIsoDateFr(law.dueDate)}, ${change.filedOn ? `déposée le ${formatIsoDateFr(change.filedOn)}` : 'non déposée'}` : `${omissions} omission${omissions > 1 ? 's' : ''} relevée${omissions > 1 ? 's' : ''}`} : amende de ${euros(fineCents)} (CGI, art. 1729 C).${law.exemptionResumesOn ? ` Une exonération temporaire de taxe foncière liée au changement ne s’applique qu’à partir du ${formatIsoDateFr(law.exemptionResumesOn)}.` : ''}`,
+          cents: fineCents,
+          sources: fine.sources,
+        })
+      }
+    })
+  }
+
+  // Tax on offices, shops, storage and parking in Île-de-France (CGI art. 231 ter), owed by the owner or the holder of a real right on 1 January
+  // LAW-MISSING: the debtor of CGI art. 231 ter, VII (owner or holder of a real right on the premises; not in idfOfficeTax): provisional, every premises the company owns on 1 January
+  for (const p of ownedOnJan1.filter((x) => x.realEstate?.idf)) {
+    const idf = p.realEstate?.idf as NonNullable<RealEstate['idf']>
+    for (const { key, category } of IDF_CATEGORIES) {
+      const surface = idf[key] ?? 0
+      if (surface <= 0) continue
+      const law = idfOfficeTax({ year, category, district: idf.district, surfaceSquareMeters: surface, dsuAndFsrif: idf.dsuAndFsrif ?? false, reducedOfficeRate: category === 'offices' && (idf.reducedOfficeRate ?? false) })
+      if (!law.applicable) {
+        notice(`Taxe sur les bureaux en Île-de-France ${year} : Kledg tient les règles de l’article 231 ter du CGI à partir de 2025 ; pour ${year}, rien n’est calculé.`)
+        continue
+      }
+      cite(law.sources)
+      if (!law.tariffsSet) notice(`Taxe sur les bureaux en Île-de-France ${year} : le texte ne fixe pas encore les tarifs de ${year} (actualisés chaque année par l’administration) ; Kledg dit si les locaux sont imposables, pas le montant.`)
+      out.idfOfficeTax.push({ premisesId: p.id, label: p.label, category, surfaceSquareMeters: surface, exempt: law.exempt, exemptBelowSquareMeters: law.exemptBelowSquareMeters, tariffDistrict: law.tariffDistrict, rateCents: law.rateCents, taxCents: law.exempt ? 0 : law.taxCents, returnDueDate: law.returnDueDate })
+    }
+  }
+  const taxedIdf = out.idfOfficeTax.filter((l) => !l.exempt)
+  if (taxedIdf.length > 0) {
+    const total = taxedIdf.every((l) => l.taxCents !== null) ? taxedIdf.reduce((s, l) => s + (l.taxCents ?? 0), 0) : null
+    out.deadlines.push({
+      key: `${year}`,
+      ruleId: 'taxe-bureaux-idf',
+      legalDate: taxedIdf[0].returnDueDate,
+      postpone: true,
+      label: `Taxe annuelle sur les bureaux en Île-de-France ${year} (déclaration 6705-B et paiement)`,
+      note: `${taxedIdf.map((l) => `${l.label}, ${IDF_LABELS[l.category]} ${l.surfaceSquareMeters} m²`).join(' ; ')}.${total !== null ? ` Montant : ${euros(total)}, non déductible du résultat.` : ' Tarifs de l’année non fixés par le texte : montant à lire sur le barème publié.'}`,
+    })
+  }
+
+  // Taxe de 3 % on the market value of the real estate held on 1 January and its 2746 (CGI art. 990 D to 990 G)
+  if (ownedOnJan1.length > 0) {
+    const marketValueCents = ownedOnJan1.reduce((s, p) => s + (p.realEstate?.marketValueCents ?? 0), 0)
+    const realEstateAssetsCents = ownedOnJan1.filter((p) => p.realEstate?.ownBusinessUse === false).reduce((s, p) => s + (p.realEstate?.marketValueCents ?? 0), 0)
+    if (ownedOnJan1.some((p) => p.realEstate?.marketValueCents === null || p.realEstate?.marketValueCents === undefined)) notice(`Taxe de 3 % ${year} : saisissez la valeur vénale au 1er janvier de chaque local détenu ; Kledg compte zéro pour ceux qui n’en ont pas.`)
+    if (company.totalAssetsCents === null) notice(`Taxe de 3 % ${year} : aucun exercice clos avant le 1er janvier ${year}, Kledg ne connaît pas l’actif de la société et ne peut pas dire si ses immeubles en sont la part minoritaire (CGI, art. 990 E, 2°).`)
+    const ask = (filesAnnualReturn: boolean) => realEstateTax3Percent({ year, ownsFrenchRealEstate: true, marketValueCents, qualifyingSeat: true, frenchRealEstateAssetsCents: realEstateAssetsCents, frenchAssetsCents: company.totalAssetsCents ?? 0, filesAnnualReturn })
+    const without = ask(false)
+    const withReturn = ask(true)
+    if (!without.applicable || !withReturn.applicable) notice(`Taxe de 3 % ${year} : @kledg/law ne tient pas de version des articles 990 D à 990 G du CGI à cette date.`)
+    else {
+      cite(without.sources)
+      out.tax3Percent = { marketValueCents, realEstateAssetsCents, totalAssetsCents: company.totalAssetsCents, exemption: without.exemption, liable: without.liable, taxCents: without.taxCents, exemptWithAnnualReturn: withReturn.exempt, returnDue: without.returnDue, returnDueDate: without.returnDueDate }
+      if (without.liable || without.returnDue) {
+        out.deadlines.push({
+          key: `${year}`,
+          ruleId: '2746',
+          legalDate: without.returnDueDate,
+          postpone: true,
+          label: `Déclaration 2746 des immeubles détenus au 1er janvier ${year} (taxe de 3 %)`,
+          condition: company.totalAssetsCents === null ? 'Sauf si les immeubles que la société n’utilise pas pour sa propre activité font moins de la moitié de ses actifs en France : Kledg ne connaît pas encore son actif.' : undefined,
+          note: withReturn.exempt
+            ? `Exonérée en déposant la 2746 avec ses ${company.associatesAbove1Percent} associé${company.associatesAbove1Percent > 1 ? 's' : ''} de plus de 1 % ; sans elle, taxe de ${euros(without.taxCents)}, non déductible.`
+            : `Taxe de ${euros(without.taxCents)} à payer avec la déclaration, non déductible.`,
+        })
+      }
+    }
+  }
+
+  out.sources = [...sources.values()]
+  return out
 }

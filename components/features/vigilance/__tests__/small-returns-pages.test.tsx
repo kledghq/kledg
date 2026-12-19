@@ -73,6 +73,21 @@ describe('PremisesPage', () => {
       fields: [],
       warnings: ['Rien n’a changé depuis le 1er janvier 2026.'],
       sources: [],
+      rights: ['owner'],
+      realEstate: {
+        year: 2027,
+        propertyTax: [{ premisesId: 'p2', label: 'Entrepôt de Vénissieux', forItsShare: false, chargeAccount: { number: '63512', label: 'Taxes foncières' }, creditAccount: { number: '447', label: 'Autres impôts' }, payment: { tax: 'propertyTax', amountCents: null, assessedOn: '2027-08-31', estimated: true, lastDayWithoutSurcharge: '2027-10-15', paidOn: null, ratePercent: 10, surchargeCents: 0 } }],
+        housingTax: [],
+        vacancyTax: [],
+        occupancy: null,
+        changes: [],
+        idfOfficeTax: [],
+        tax3Percent: null,
+        deadlines: [],
+        penalties: [{ title: 'Déclaration des travaux en retard', message: 'Amende de 150,00 € (CGI, art. 1729 C).', cents: 15_000, sources: [] }],
+        notices: ['La taxe sur les logements vacants n’est calculée que pour 2023 à 2026.'],
+        sources: [],
+      },
     })
     render(<PremisesPage companyId="acme" />)
     expect(await screen.findByRole('heading', { name: 'Déclaration de 2027' })).toBeInTheDocument()
@@ -80,6 +95,12 @@ describe('PremisesPage', () => {
     expect(screen.getByText(/comptabilisé l’an dernier/)).toBeInTheDocument()
     expect(screen.getByText(/Rien n’a changé/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/acme/premises/export?year=2027')
+    // The real-estate taxes of the year: the taxe foncière of owned premises, the fines, what Kledg does not compute
+    expect(screen.getByRole('heading', { name: 'Impôts immobiliers 2027' })).toBeInTheDocument()
+    expect(screen.getByText('Taxe foncière, Entrepôt de Vénissieux')).toBeInTheDocument()
+    expect(screen.getByText(/date estimée en attendant l’avis/)).toBeInTheDocument()
+    expect(screen.getByText(/Amende de 150,00/)).toBeInTheDocument()
+    expect(screen.getByText(/2023 à 2026/)).toBeInTheDocument()
   })
 })
 

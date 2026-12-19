@@ -3,7 +3,8 @@
  * accounts and bank ledger accounts used, its legal form, the current
  * président (registers), and the balances of the associés' current
  * accounts (455) over the fiscal year containing today (else the latest),
- * à-nouveaux and drafts included: a debit shows as soon as it is entered.
+ * à-nouveaux and drafts included: a debit shows as soon as it is entered;
+ * the fines and surcharges of the real-estate taxes (lib/premises).
  * Read with reports:read; every query is scoped by the company.
  */
 
@@ -13,6 +14,7 @@ import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { fiscalYearContaining } from '@/lib/accounting/entry-guards'
 import { isBankLedgerAccount } from '@/lib/banking/ledger-code'
+import { loadRealEstatePenalties } from '@/lib/premises/load-premises.service'
 import { loadRegisterData } from '@/lib/registers/register-data'
 import { toCents } from '@/lib/utils/money'
 import { companyChecks, type CompanyCheck } from './rules'
@@ -25,10 +27,11 @@ export async function loadCompanyChecks(companyId: string, options: { now?: Date
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
   if (!company) throw new NotFoundError('Société non trouvée')
   const partners = currentAccountAccounts().partners.number
-  const [bankAccounts, fiscalYears, register] = await Promise.all([
+  const [bankAccounts, fiscalYears, register, realEstatePenalties] = await Promise.all([
     prisma.bankAccount.count({ where: { bankConnection: { companyId } } }),
     prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, year: true, startDate: true, endDate: true }, orderBy: { year: 'desc' }, take: 50 }),
     loadRegisterData(prisma, companyId, today),
+    loadRealEstatePenalties(companyId, today),
   ])
   const fiscalYear = fiscalYearContaining(fiscalYears, today) ?? fiscalYears[0] ?? null
   const sums = fiscalYear
@@ -53,6 +56,7 @@ export async function loadCompanyChecks(companyId: string, options: { now?: Date
       .map((s) => ({ code: s.account.code, label: s.account.label, debitBalanceCents: s.cents }))
       .sort((a, b) => a.code.localeCompare(b.code)),
     fiscalYear: fiscalYear ? { year: fiscalYear.year } : null,
+    realEstatePenalties,
   })
   return { checks }
 }
