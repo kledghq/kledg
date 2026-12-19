@@ -42,12 +42,13 @@ const ROWS = [
   row('levies', 'Prélèvements sociaux', 'dividends', (s) => s.dividends.socialLeviesCents + s.dividends.familySocialLeviesCents),
   row('tns-dividends', 'Cotisations sur la part des dividendes au-delà du seuil', 'dividends', (s) => s.dividends.tnsContributionsCents),
   row('ir', 'Impôt sur le revenu dû à ces revenus', 'tax', (s) => s.person.incomeTaxCents),
+  row('withholding-182a', 'Dont retenue à la source sur la rémunération (CGI, art. 182 A), payée par la société', 'tax', (s) => s.incomeTax.nonResident?.withholdingCents ?? 0),
   row('net', 'Net pour vous, après impôt', 'result', (s) => s.person.netIncomeCents, true),
   row('total-levies', 'Total des impôts et cotisations', 'result', (s) => s.leviesCents, true),
 ]
 
 /** Rows shown only when a scenario has a figure for them. */
-const OPTIONAL_ROWS = new Set(['family-received'])
+const OPTIONAL_ROWS = new Set(['family-received', 'withholding-182a'])
 
 /** The largest dividends one scenario of the simulation gives the director: the base the rates of the labels are read on. */
 export function simulatedDividendsCents(simulation: Simulation): number {

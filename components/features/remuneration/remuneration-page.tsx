@@ -251,6 +251,21 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
               </Select>
             </Field>
           ) : null}
+          <Field
+            label="Domicile fiscal"
+            htmlFor="rem-non-resident"
+            hint="Hors de France (CGI, art. 4 B) : l’impôt est au moins l’impôt minimum de l’article 197 A du CGI, et la rémunération supporte la retenue à la source de l’article 182 A, imputée sur l’impôt. Repris de la fiche du président sur la page Salariés de la paie."
+          >
+            <Select value={inputs.nonResident ? 'abroad' : 'france'} onValueChange={(v) => onChange({ nonResident: v === 'abroad' })}>
+              <SelectTrigger id="rem-non-resident" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="france">En France</SelectItem>
+                <SelectItem value="abroad">Hors de France</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
           <Field label="Autres revenus imposables du foyer" htmlFor="rem-other" hint={`Revenu net imposable hors cette rémunération et ces dividendes (salaires du conjoint après ${law.expenses === null ? 'la déduction forfaitaire' : formatBp(law.expenses)}, pensions...).`}>
             <AmountInput id="rem-other" value={inputs.otherIncomeCents} onValueChange={(v) => onChange({ otherIncomeCents: v ?? 0 })} />
           </Field>

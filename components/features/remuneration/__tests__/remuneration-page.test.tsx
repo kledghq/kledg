@@ -177,6 +177,16 @@ describe('RemunerationPage', () => {
     })
   })
 
+  it('takes the tax domicile abroad of the président and shows the 182 A withholding (CGI art. 182 A, 197 A)', async () => {
+    const abroad = { ...INPUTS, nonResident: true }
+    view = { ...VIEW, defaults: abroad, inputs: abroad, simulation: simulate(abroad) }
+    renderAs('viewer')
+    await screen.findByText('Simulation indicative, pas un conseil')
+    expect(screen.getByRole('combobox', { name: 'Domicile fiscal' })).toHaveTextContent('Hors de France')
+    expect(screen.getAllByText(/Dont retenue à la source sur la rémunération/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Dirigeant domicilié fiscalement hors de France/)).toBeInTheDocument()
+  })
+
   it('saves a scenario and proposes its dividends for an accountant', async () => {
     const user = userEvent.setup()
     renderAs('accountant')
