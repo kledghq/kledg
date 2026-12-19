@@ -23,13 +23,19 @@
  * - CGI art. 224 (highIncomeDifferentialContribution): the contribution
  *   différentielle sur les hauts revenus, from the incomes of 2025.
  *
+ * - CGI art. 197 A, a (nonResidentMinimumTax): a director not domiciled in
+ *   France pays the higher of the scale and the minimum tax of 20 % (30 %
+ *   above the second bracket) on the income of French source; the
+ *   withholding of CGI art. 182 A on the pay (nonResidentSalaryWithholding,
+ *   yearly tariff) is set off against it (182 A, V).
+ *
  * Not modelled: reductions and credits, the half parts of CGI art. 195, the
  * special caps of art. 197, I, 2, the change of family situation of 223
  * sexies, II, 2 and the exceptional income of art. 224, II, ninth paragraph
  * (counted for a quarter).
  */
 
-import { familyQuotientParts, flatRateExpenseDeduction, highIncomeContribution as lawHighIncomeContribution, highIncomeDifferentialContribution, incomeTaxByScale, type FamilySituation } from '@kledg/law'
+import { familyQuotientParts, flatRateExpenseDeduction, highIncomeContribution as lawHighIncomeContribution, highIncomeDifferentialContribution, incomeTaxByScale, nonResidentMinimumTax, nonResidentSalaryWithholding, type FamilySituation } from '@kledg/law'
 import { held, roundTaxToEuro } from '@/lib/corporate-tax/rules'
 import { RULES_YEAR } from './rules'
 
@@ -99,6 +105,41 @@ export function incomeTax(netTaxableIncomeCents: number, household: Household, a
     marginalRateBp: Math.round(r.marginalRate * 10_000),
     capped: r.quotientCapApplied,
   }
+}
+
+/** Income tax of a director not domiciled in France (CGI art. 197 A), with the withholding on the pay set off (182 A, V). */
+export interface NonResidentTaxResult {
+  /** 182 A withholding on the yearly pay after the deduction for professional expenses, 0 when nothing is withheld. */
+  withholdingCents: number
+  /** 20 % of the income up to the upper limit of the second bracket, 30 % above. */
+  minimumTaxCents: number
+  /** The higher of the scale tax and the minimum. */
+  taxCents: number
+  /** Tax left after the withholding. */
+  dueCents: number
+  /** The minimum is above the scale. */
+  minimumApplied: boolean
+}
+
+/**
+ * The withholding of CGI art. 182 A on a year's pay of a director not domiciled in France, `payAfterDeductionCents`
+ * being the taxable pay after the deduction for professional expenses (182 A, II); the yearly tariff of the year of
+ * the pay (`incomeYear`), paid on its last day. 0 under the first limit or within the 8 € threshold of CGI art. 1671 A.
+ */
+export function nonResidentPayWithholding(payAfterDeductionCents: number, incomeYear: number): number {
+  const asOf = `${incomeYear}-12-31`
+  const r = held(nonResidentSalaryWithholding({ asOf, netCents: Math.max(payAfterDeductionCents, 0), period: 'year' }), 'la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)', asOf)
+  return r.withheld ? r.withholdingCents : 0
+}
+
+/** The income tax of a director not domiciled in France on `scale` (incomeTax of the income of French source): the minimum tax of CGI art. 197 A, a, less the withholdings. */
+export function nonResidentIncomeTax(scale: IncomeTaxResult, withholdingCents: number, asOf: string): NonResidentTaxResult {
+  const r = held(
+    nonResidentMinimumTax({ asOf, netTaxableIncomeCents: scale.taxableIncomeCents, scaleTaxCents: scale.taxCents, withholdingsCents: withholdingCents }),
+    'l’impôt minimum des non-résidents (CGI, art. 197 A)',
+    asOf,
+  )
+  return { withholdingCents, minimumTaxCents: r.minimumTaxCents, taxCents: r.taxCents, dueCents: r.dueCents, minimumApplied: r.taxCents > scale.taxCents }
 }
 
 /** Family of the household as the simulator takes it (CGI art. 6 and 194 to 196 B). */

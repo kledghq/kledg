@@ -48,9 +48,12 @@
 
 import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
 import * as law from '@kledg/law'
+import { flatRateExpenseDeductionRules, nonResidentSalaryWithholding } from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { lastDayOfMonth } from '@/lib/utils/date'
+import { formatLawDay } from '@/lib/utils/law-format'
+import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 
 /** First month Kledg computes: the reductions of the maladie and allocations familiales rates of CSS art. L241-2-1 and L241-6-1 are repealed from that day. */
 export const FIRST_PAYROLL_MONTH = '2026-01'
@@ -173,7 +176,15 @@ export interface PayslipInput {
   yearToDate?: YearToDate
   /** Gross pay of this contract before this month (end-of-contract indemnity). */
   contractGrossToDateCents?: number
+  /**
+   * The employee is not domiciled in France for tax purposes (CGI art. 4 B, Employee.taxCountry): the pay bears the
+   * withholding of CGI art. 182 A, not the prélèvement à la source (CGI art. 204 A, II, 1°). Default false.
+   */
+  taxDomicileAbroad?: boolean
 }
+
+/** The tax taken from the pay: the prélèvement à la source (CGI art. 204 A) or the withholding of a non-resident (art. 182 A). */
+export type WithholdingKind = 'pas' | 'non-resident'
 
 export interface Payslip {
   month: string
@@ -194,6 +205,10 @@ export interface Payslip {
   taxableCents: number
   withholdingCents: number
   withholdingRateBp: number
+  /** The prélèvement à la source, or the withholding of CGI art. 182 A of an employee domiciled abroad. */
+  withholdingKind: WithholdingKind
+  /** Non-resident: last day to declare (2494-SD) and pay the withholding (CGI art. 1671 A), null when nothing is withheld. */
+  withholdingDueDate: string | null
   /** Net pay before the prélèvement à la source. */
   netBeforeTaxCents: number
   /** Montant net social (arrêté du 25 février 2016, art. 1, II), shown on the payslip and declared in DSN block S21.G00.58 type 03. */
@@ -228,6 +243,28 @@ const ofRate = (baseCents: number, rateBp: number) => Math.round((baseCents * ra
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
 const isCents = (v: number) => Number.isInteger(v) && v >= 0
 const frNumber = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+
+const euroFr = (cents: number) => `${frNumber(cents / 100)}\u00a0€`
+
+/**
+ * The withholding of CGI art. 182 A on the pay of the month of an employee not domiciled in France, paid on `paymentDay`:
+ * its base is the net taxable pay after the deduction for professional expenses (182 A, II excludes only the real
+ * expenses), at the rate of CGI art. 83, 3° (flatRateExpenseDeductionRules); the monthly tariff, the 8 € threshold and
+ * the due date of the 2494-SD come from nonResidentSalaryWithholding. Kledg applies the rate of the deduction to the
+ * month: its yearly floor and cap are not applied month by month. A treaty that sets the withholding aside is the
+ * employer's to apply.
+ */
+function nonResidentWithholdingOf(taxableCents: number, paymentDay: string): { withholdingCents: number; dueDate: string | null; note: string } {
+  const deduction = need(flatRateExpenseDeductionRules({ asOf: paymentDay }), 'de la déduction forfaitaire pour frais professionnels (CGI, art. 83, 3°)')
+  const baseCents = Math.max(taxableCents - Math.round((taxableCents * deduction.ratePercent) / 100), 0)
+  const r = need(nonResidentSalaryWithholding({ asOf: paymentDay, netCents: baseCents, period: 'month' }), 'de la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)')
+  const withholdingCents = r.withheld ? r.withholdingCents : 0
+  const tariff = `0\u00a0% jusqu’à ${euroFr(r.lowerLimitCents)}, puis le taux moyen jusqu’à ${euroFr(r.upperLimitCents)} et le taux supérieur au-delà, pour le mois`
+  const note = r.withheld
+    ? `Salarié domicilié fiscalement hors de France : retenue à la source de l’article 182 A du CGI de ${euroFr(withholdingCents)} au lieu du prélèvement à la source, sur ${euroFr(baseCents)} (net imposable après la déduction de ${frNumber(deduction.ratePercent)}\u00a0% pour frais professionnels, appliquée au mois sans son plancher ni son plafond annuels\u00a0; tarif ${tariff}). Elle se déclare sur la 2494-SD et se verse au plus tard le ${r.dueDate ? formatLawDay(r.dueDate) : 'jour que fixe l’article 1671 A'}${r.byTransfer ? ' par virement au Trésor' : ''}, et s’impute sur l’impôt du salarié (CGI, art. 197 A). Une convention fiscale peut l’écarter\u00a0: Kledg ne l’applique pas.`
+    : `Salarié domicilié fiscalement hors de France\u00a0: aucune retenue de l’article 182 A du CGI ce mois (base de ${euroFr(baseCents)}, sous le seuil du tarif ou retenue de ${NON_RESIDENT_THRESHOLD_WORDING.replace(' ', '\u00a0')} au plus, CGI art. 1671 A), et pas de prélèvement à la source.`
+  return { withholdingCents, dueDate: r.withheld ? r.dueDate : null, note }
+}
 
 function validate(input: PayslipInput, elements: PayElements) {
   const { month, contract, employer } = input
@@ -517,9 +554,19 @@ export function computePayslip(input: PayslipInput): Payslip {
   const taxableCents = taxableBeforeExemption - overtimeExemptCents
 
   // Prélèvement à la source (CGI art. 204 A, 204 H): the rate sent by the administration, else the default grid.
+  // An employee domiciled abroad: the withholding of CGI art. 182 A instead (204 A, II, 1°).
   let withholdingCents: number
   let withholdingRateBp: number
-  if (contract.withholdingRateBp !== null) {
+  let withholdingKind: WithholdingKind = 'pas'
+  let withholdingDueDate: string | null = null
+  if (input.taxDomicileAbroad) {
+    const nonResident = nonResidentWithholdingOf(taxableCents, monthEnd)
+    withholdingKind = 'non-resident'
+    withholdingCents = nonResident.withholdingCents
+    withholdingRateBp = taxableCents > 0 ? Math.round((withholdingCents * 10_000) / taxableCents) : 0
+    withholdingDueDate = nonResident.dueDate
+    notes.push(nonResident.note)
+  } else if (contract.withholdingRateBp !== null) {
     withholdingRateBp = contract.withholdingRateBp
     withholdingCents = ofRate(taxableCents, withholdingRateBp)
   } else {
@@ -558,6 +605,8 @@ export function computePayslip(input: PayslipInput): Payslip {
     taxableCents,
     withholdingCents,
     withholdingRateBp,
+    withholdingKind,
+    withholdingDueDate,
     netBeforeTaxCents,
     socialNetCents: socialNet.socialNetCents,
     benefitsInKindCents: benefitsCents,

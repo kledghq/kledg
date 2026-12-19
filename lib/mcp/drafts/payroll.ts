@@ -9,7 +9,9 @@
  * - delete_pay_period: DELETE .../payroll/periods;
  * - prepare_payroll_entry: POST .../payroll/entries (DRAFT entry);
  * - save_work_stoppage, update_work_stoppage, delete_work_stoppage:
- *   POST, PATCH, DELETE .../payroll/stoppages.
+ *   POST, PATCH, DELETE .../payroll/stoppages;
+ * - save_equity_gain, update_equity_gain, delete_equity_gain: POST, PATCH,
+ *   DELETE .../payroll/equity-gains.
  * Closing or reopening a month and importing a DSN are full control tools
  * (lib/mcp/full-control/payroll.ts). None files a DSN or pays.
  */
@@ -22,7 +24,8 @@ import { computePayPeriod, deletePayPeriod, savePayElements } from '@/lib/payrol
 import { preparePayrollEntry } from '@/lib/payroll/prepare-payroll-entry.service'
 import { PAYROLL_WRITE } from '@/lib/payroll/permissions'
 import { createWorkStoppage, deleteWorkStoppage, updateWorkStoppage } from '@/lib/payroll/dsn/dsn-events.service'
-import { ComputePayPeriodBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, WorkStoppageQuerySchema } from '@/lib/payroll/schemas'
+import { createEquityGain, deleteEquityGain, updateEquityGain } from '@/lib/payroll/equity-gains.service'
+import { ComputePayPeriodBodySchema, EquityGainBodySchema, EquityGainQuerySchema, UpdateEquityGainBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, WorkStoppageQuerySchema } from '@/lib/payroll/schemas'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const PAGE = 'paie'
@@ -215,8 +218,66 @@ const deleteWorkStoppageTool = draftTool({
   audit: (args) => ({ stoppageId: args.stoppageId }),
 })
 
+const EQUITY_FACTS =
+  'beneficiary (employeeId from get_payroll section employees, or a name), plan (stock_options, free_shares, bspce), grant date (options and free shares), day of the exercise or of the final acquisition, day of the sale of the shares, gain (euros), non-resident at the sale, three years in the company (BSPCE), gain carried by the DSN (no duplicate to the tax office), shares on an account kept by another institution (which then owes the withholding)'
+
+const saveEquityGainTool = draftTool({
+  name: 'save_equity_gain',
+  title: 'Saisir une levée de stock-options, d’actions gratuites ou de BSPCE',
+  summary: `Records an exercise of options or BSPCE or a final acquisition of free shares: ${EQUITY_FACTS}. Kledg then dates the individual statement due by 1 March of the next year (CGI ann. III art. 38 septdecies, 41 V bis) and, for a non-resident who sold, computes the withholding of CGI art. 182 A ter and its 2494-BIS-SD (CGI art. 1671 A), from @kledg/law; read them with get_payroll section equity-gains and list_tax_deadlines.`,
+  never: 'sends the statement, files the 2494-BIS-SD or pays the withholding.',
+  amounts: 'euros',
+  input: assistantShape(EquityGainBodySchema),
+  permission: PAYROLL_WRITE,
+  destructive: false,
+  idempotent: false,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const { id } = await createEquityGain(companyId, routeBody(EquityGainBodySchema, body))
+    return { changes: { equityGainId: id }, reviewUrl: kledgPageUrl(companyId, `${PAGE}/salaries`), message: 'Levée enregistrée.' }
+  },
+  audit: (_args, result) => ({ equityGainId: (result.changes as { equityGainId?: string }).equityGainId ?? null }),
+})
+
+const updateEquityGainTool = draftTool({
+  name: 'update_equity_gain',
+  title: 'Modifier une levée de stock-options, d’actions gratuites ou de BSPCE',
+  summary: `Replaces the facts of an exercise or acquisition (from get_payroll section equity-gains), the sale and the gain for instance: ${EQUITY_FACTS}.`,
+  never: 'sends the statement, files the 2494-BIS-SD or pays the withholding.',
+  amounts: 'euros',
+  input: assistantShape(UpdateEquityGainBodySchema),
+  permission: PAYROLL_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const { id } = await updateEquityGain(companyId, routeBody(UpdateEquityGainBodySchema, body))
+    return { changes: { equityGainId: id }, reviewUrl: kledgPageUrl(companyId, `${PAGE}/salaries`), message: 'Levée modifiée.' }
+  },
+  audit: (args) => ({ equityGainId: args.equityGainId }),
+})
+
+const deleteEquityGainTool = draftTool({
+  name: 'delete_equity_gain',
+  title: 'Supprimer une levée de stock-options, d’actions gratuites ou de BSPCE',
+  summary: 'Deletes an exercise or acquisition entered by mistake, with the statement and withholding Kledg dated for it.',
+  never: 'deletes anything else.',
+  amounts: 'none',
+  input: EquityGainQuerySchema.shape,
+  permission: PAYROLL_WRITE,
+  destructive: true,
+  idempotent: false,
+  async execute(args) {
+    await deleteEquityGain(args.companyId, args.equityGainId)
+    return { changes: { equityGainId: args.equityGainId, deleted: true }, reviewUrl: kledgPageUrl(args.companyId, `${PAGE}/salaries`), message: 'Levée supprimée.' }
+  },
+  audit: (args) => ({ equityGainId: args.equityGainId }),
+})
 
 export function registerPayrollDraftTools(register: RegisterDraftTool): void {
+  register(saveEquityGainTool)
+  register(updateEquityGainTool)
+  register(deleteEquityGainTool)
   register(saveWorkStoppageTool)
   register(updateWorkStoppageTool)
   register(deleteWorkStoppageTool)

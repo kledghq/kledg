@@ -44,7 +44,7 @@ import { deductibleCsg, distributableProfit, dividendAbatement, dividendAbatemen
 import { formatEuros, formatPercent } from '@/lib/utils/law-format'
 import { held, taxAtRates } from '@/lib/corporate-tax/rules'
 import { legalReserveFor } from '@/lib/accounting/result-allocation/compute'
-import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult } from './income-tax'
+import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, nonResidentIncomeTax, nonResidentPayWithholding, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult, type NonResidentTaxResult } from './income-tax'
 import { contributionContext, dividendSocialLeviesOn, RULES_YEAR, type ContributionContext } from './rules'
 import { employeePayForCost, tnsContributions, tnsPayForCost, type ContributionLine } from './social-contributions'
 import type { DividendTaxation, RemunerationInputs } from './schemas'
@@ -119,6 +119,8 @@ export interface ScenarioResult {
     marginalRateBp: number
     /** The other way to tax the dividends, for comparison. */
     other: { taxation: 'pfu' | 'bareme'; directorCents: number } | null
+    /** A director domiciled abroad (inputs.nonResident): the withholding of CGI art. 182 A on the pay and the minimum tax of art. 197 A of the household's income with these incomes; null otherwise. */
+    nonResident: NonResidentTaxResult | null
   }
   person: {
     netIncomeCents: number
@@ -204,15 +206,27 @@ function taxSetting(inputs: RemunerationInputs): TaxSetting {
 function householdTax(inputs: RemunerationInputs, tax: TaxSetting, payTaxableCents: number, dividendCents: number, leviedCents: number, taxation: 'pfu' | 'bareme') {
   const pay = salaryAfterDeduction(payTaxableCents, tax.asOf)
   if (taxation === 'pfu') {
-    const scale = incomeTax(inputs.otherIncomeCents + pay, tax.household, tax.asOf)
+    const scale = scaleTaxOf(inputs, tax, inputs.otherIncomeCents + pay, pay)
     const pfuCents = held(dividendFlatTax({ asOf: tax.incomeAsOf, grossCents: dividendCents }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', tax.incomeAsOf).taxCents
-    return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, tax, scale, dividendCents, pfuCents, 0) }
+    return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, nonResident: scale.nonResident, ...highIncomeLevies(inputs, tax, scale, dividendCents, pfuCents, 0) }
   }
   const abatement = held(dividendAbatement({ asOf: tax.incomeAsOf, dividendsCents: dividendCents }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf).abatementCents
   const dividends = dividendCents - abatement
   const csgDeductible = held(deductibleCsg({ asOf: tax.incomeAsOf, income: 'capital_on_scale', baseCents: leviedCents }), 'la CSG déductible (CGI, art. 154 quinquies, II)', tax.incomeAsOf).deductibleCents
-  const scale = incomeTax(Math.max(inputs.otherIncomeCents + pay + dividends - csgDeductible, 0), tax.household, tax.asOf)
-  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, tax, scale, 0, 0, abatement) }
+  const scale = scaleTaxOf(inputs, tax, Math.max(inputs.otherIncomeCents + pay + dividends - csgDeductible, 0), pay)
+  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp, nonResident: scale.nonResident, ...highIncomeLevies(inputs, tax, scale, 0, 0, abatement) }
+}
+
+/**
+ * The household's tax by the scale on `incomeCents`; for a director not domiciled in France (inputs.nonResident) the
+ * higher of it and the minimum tax of CGI art. 197 A, with the withholding of art. 182 A on the pay after deduction
+ * `payCents` set off (nonResidentIncomeTax, nonResidentPayWithholding of income-tax.ts).
+ */
+function scaleTaxOf(inputs: RemunerationInputs, tax: TaxSetting, incomeCents: number, payCents: number): IncomeTaxResult & { nonResident: NonResidentTaxResult | null } {
+  const scale = incomeTax(incomeCents, tax.household, tax.asOf)
+  if (!inputs.nonResident) return { ...scale, nonResident: null }
+  const nonResident = nonResidentIncomeTax(scale, nonResidentPayWithholding(payCents, tax.incomeYear), tax.asOf)
+  return { ...scale, taxCents: nonResident.taxCents, nonResident }
 }
 
 /** One scenario: `costCents` of the budget spent on the remuneration. */
@@ -313,7 +327,7 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
 
   // 5. Income tax
   const tax = taxSetting(inputs)
-  const before = incomeTax(inputs.otherIncomeCents, tax.household, tax.asOf)
+  const before = scaleTaxOf(inputs, tax, inputs.otherIncomeCents, 0)
   const leviesBefore = highIncomeLevies(inputs, tax, before, 0, 0, 0)
   const without = before.taxCents + leviesBefore.highIncomeCents + leviesBefore.differentialCents
   const options = (['pfu', 'bareme'] as const).map((taxation) => {
@@ -366,6 +380,7 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
       referenceIncomeCents: chosen.referenceIncomeCents,
       marginalRateBp: chosen.marginalRateBp,
       other: other ? { taxation: other.taxation, directorCents: other.withCents - without } : null,
+      nonResident: chosen.nonResident,
     },
     person: { netIncomeCents: net, socialCents: social, incomeTaxCents: directorTax },
     leviesCents: corporateTax + social + directorTax,
@@ -470,6 +485,12 @@ function simulationNotes(inputs: RemunerationInputs, scenarios: Record<ScenarioI
   }
   if (inputs.status === 'tns' && context.tnsRulesSubstituted) {
     notes.push(`Le simulateur ne calcule les cotisations d’un non salarié que selon l’assiette unique (périodes à partir du 1er\u00a0janvier 2025, CSS, art. L131-6 et L136-3)\u00a0: les règles de 2025 sont appliquées à ${context.year}, sur le plafond de ${context.year}.`)
+  }
+  if (inputs.nonResident) {
+    const withheld = scenarios.mix.incomeTax.nonResident
+    notes.push(
+      `Dirigeant domicilié fiscalement hors de France : l’impôt sur le revenu de source française est au moins égal à l’impôt minimum de l’article 197 A du CGI (taux minimum sur le revenu net imposable, sauf taux moyen plus faible justifié sur le revenu mondial), et la rémunération supporte la retenue à la source de l’article 182 A, imputée sur cet impôt${withheld && withheld.withholdingCents > 0 ? ` (${formatEuros(withheld.withholdingCents)} sur la rémunération du scénario mixte)` : ''}. Une convention fiscale peut changer ces règles, et les dividendes sont comptés comme pour un résident (retenue de l’article 119 bis et prélèvements sociaux non simulés) : vérifiez-les avec un conseil.`,
+    )
   }
   if (tax.household.fromSavedParts) {
     notes.push(`Scénario enregistré avec des parts seulement\u00a0: la situation du foyer en est déduite (${tax.household.joint ? 'couple marié ou pacsé' : 'personne seule'}, ${tax.household.mainChildren}\u00a0enfant${tax.household.mainChildren > 1 ? 's' : ''} à charge). Vérifiez-la.`)

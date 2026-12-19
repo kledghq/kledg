@@ -31,6 +31,7 @@ import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } 
 import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
 import { formHeading } from '@/lib/forms/millesime'
+import { InternationalCard } from './international-card'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -1455,6 +1456,19 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
           <ManualLinesCard companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
 
           <CarryBackCard view={view} />
+
+          {view.fiscalYear ? (
+            <InternationalCard
+              key={`${key}:international`}
+              companyId={companyId}
+              fiscalYearId={view.fiscalYear.id}
+              facts={view.international ?? {}}
+              turnoverCents={view.turnoverCents ?? 0}
+              grossAssetsCents={view.grossAssetsCents ?? 0}
+              canWrite={canWrite}
+              onSaved={reload}
+            />
+          ) : null}
 
           <div className="grid gap-4 lg:grid-cols-2">
             <VehiclesCard companyId={companyId} view={view} />

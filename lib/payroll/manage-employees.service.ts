@@ -17,6 +17,7 @@ import type { ContractKind } from './compute-payslip'
 import type { ContractBenefits } from './benefits-in-kind'
 import { contractWarnings, payrollNotices, type PayrollNotice } from './officer-notices.service'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
+import { taxDomicileAbroad } from './tax-domicile'
 import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type ContractBenefitsInput, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
 
 /** Employees listed at most (no paging yet). */
@@ -66,6 +67,8 @@ export interface EmployeeView {
   addressLine: string | null
   postalCode: string | null
   city: string | null
+  /** Country of the tax domicile when not France; null: domiciled in France. */
+  taxCountry: string | null
   contracts: EmployeeContractView[]
 }
 
@@ -84,6 +87,7 @@ export const EMPLOYEE_SELECT = {
   addressLine: true,
   postalCode: true,
   city: true,
+  taxCountry: true,
   contracts: {
     select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true, benefits: true },
     orderBy: { startDate: 'desc' as const },
@@ -109,6 +113,7 @@ export function toEmployeeView(row: Row): EmployeeView {
     addressLine: row.addressLine,
     postalCode: row.postalCode,
     city: row.city,
+    taxCountry: taxDomicileAbroad(row.taxCountry) ? row.taxCountry : null,
     contracts: row.contracts.map((c) => ({
       id: c.id,
       kind: contractKindOf(c.kind),

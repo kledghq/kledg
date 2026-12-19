@@ -33,6 +33,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
+import { grossAssetsCents, parseInternationalFacts, type InternationalFacts } from './international'
 import { addMonthsEom, computeDeadlines, corporateTaxCessation, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
 import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
@@ -204,6 +205,11 @@ export interface CorporateTaxView {
   }
   deficits: { openingTypedCents: number | null; history: DeficitHistoryRow[] }
   manualLines: ManualLine[]
+  /** International facts typed for the exercice (international.ts): links of 223 quinquies B, transactions, foreign entities of 209 B, overseas investments. */
+  international: InternationalFacts
+  /** Gross assets read from the books and turnover of the SIG: the bases of the 50 M€ test of the 2257-SD. */
+  grossAssetsCents: number
+  turnoverCents: number
   /** Gains and losses on titres de participation typed by the user, with the 12 % quote-part (CGI art. 219, I, a quinquies). */
   participation: ManualResult['participation']
   /** Mécénat gifts typed by the user and their reduction (CGI art. 238 bis). */
@@ -288,6 +294,7 @@ type ReturnRow = {
   reducedRate: boolean | null
   partnerLoansAverage?: { toString(): string } | null
   partnerRateBp?: number | null
+  international?: unknown
 }
 
 /**
@@ -660,6 +667,9 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
     answers: { capitalPaidUp: { value: null, from: null }, naturalPersons75: { value: null, from: null }, shareholders: { naturalBp: 0, totalBp: 0, complete: false } },
     deficits: { openingTypedCents: null, history: [] },
     manualLines: [],
+    international: {},
+    grossAssetsCents: 0,
+    turnoverCents: 0,
     participation: null,
     patronage: null,
     parentSubsidiary: [],
@@ -723,6 +733,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       reducedRate: true,
       partnerLoansAverage: true,
       partnerRateBp: true,
+      international: true,
     },
   })
   const rowOf = new Map<string, ReturnRow>(rows.map((r) => [r.fiscalYearId, r]))
@@ -1127,6 +1138,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     typed: answered(answers, 'contributionGains2059B'),
     cents: CONTRIBUTION_GAIN_ROWS.reduce((sum, r) => sum + Math.max(centsAt(answers, 'contributionGains2059B', r.id, 'netGain') - centsAt(answers, 'contributionGains2059B', r.id, 'previously') - centsAt(answers, 'contributionGains2059B', r.id, 'reintegrated'), 0), 0),
   }
+  const international = parseInternationalFacts(row?.international)
+  const grossAssets = grossAssetsCents(accounts)
   const checks = corporateTaxChecks({
     closingDate: fy.endDate,
     drafts: { count: draftCount, numbers: drafts.map((x) => x.entryNumber) },
@@ -1188,6 +1201,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     deferredGains: contributionGains.typed || manual.transferredDeficitsCents > 0
       ? { contributionGainsCents: contributionGains.cents, transferredDeficits: manual.transferredDeficitsCents > 0, returnDueOn: liasse?.legalDate ?? liasseLegalDate(fy.endDate) }
       : null,
+    international: { facts: international, context: { startDate: fy.startDate, closingDate: fy.endDate, turnoverCents: sig.chiffreAffairesCents, grossAssetsCents: grossAssets } },
   })
 
   const view: CorporateTaxView = {
@@ -1206,6 +1220,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     },
     deficits: { openingTypedCents: typedOpening, history },
     manualLines,
+    international,
+    grossAssetsCents: grossAssets,
+    turnoverCents: sig.chiffreAffairesCents,
     participation: manual.participation,
     patronage: manual.patronage,
     parentSubsidiary: parent.qualifying,

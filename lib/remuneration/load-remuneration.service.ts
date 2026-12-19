@@ -21,6 +21,7 @@
 import { z } from 'zod'
 import { corporateTaxRates, currentAccountAccounts, managerTreatedAsEmployee, type ManagerOffice } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
+import { taxDomicileAbroad } from '@/lib/payroll/tax-domicile'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { allocationBalances } from '@/lib/accounting/result-allocation/allocate-result.service'
 import { legalReserveApplies } from '@/lib/accounting/result-allocation/compute'
@@ -253,7 +254,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   if (tax.status !== 'ready') return emptyView(today, tax.status === 'not-subject' ? 'not-subject' : tax.status === 'missing-regime' ? 'missing-regime' : 'no-fiscal-year', { legalType, fiscalYears: listed, fiscalYear: fy })
 
   const closed = [...fiscalYears].reverse().find((y) => y.isClosed && y.endDate <= fy.endDate) ?? null
-  const [current, projection, closedFigure, balances, shareholders, savedRows, approval, currentAccounts, approvals] = await Promise.all([
+  const [current, projection, closedFigure, balances, shareholders, savedRows, approval, currentAccounts, approvals, officer] = await Promise.all([
     figureOf(companyId, fy, 'current', today),
     figureOf(companyId, fy, 'projection', today),
     closed ? figureOf(companyId, closed, 'closed', today) : Promise.resolve(null),
@@ -277,6 +278,8 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     }),
     // The officers named on the approvals of the accounts: the gérants among them (CSS art. L311-3, 11°)
     prisma.accountsApproval.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' }, take: 10, select: { fiscalYearId: true, details: true } }),
+    // The président paid on the payroll (mandat social): his tax domicile (Employee.taxCountry, CGI art. 4 B)
+    prisma.employee.findFirst({ where: { companyId, contracts: { some: { kind: 'corporate_officer' } } }, orderBy: { createdAt: 'asc' }, select: { taxCountry: true } }),
   ])
 
   const bases = [current, projection, ...(closedFigure && closedFigure.fiscalYear.id !== fy.id ? [closedFigure] : [])]
@@ -327,6 +330,8 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     dividendTaxation: 'best',
     distributionBp: 10_000,
     mixBp: 5_000,
+    // A président domiciled abroad on the payroll: the minimum tax of CGI art. 197 A and the withholding of art. 182 A
+    ...(taxDomicileAbroad(officer?.taxCountry) && { nonResident: true }),
     // The ceiling, the SMIC and the rates are those of the calendar year the fiscal year ends in (@kledg/law).
     ceilingYear: Number(fy.endDate.slice(0, 4)),
     // A fiscal year that is not of twelve months: the ceiling of its months (CSS art. R242-2).

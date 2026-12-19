@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -375,9 +375,18 @@ const WITHHOLDING_2494 = heldValue(nonResidentWithholdingPayment({ asOf: '2026-0
 const WITHHOLDING_2494_SOURCES = [
   ...heldValue(nonResidentFeeWithholding({ asOf: '2026-05-12', kind: 'services', grossCents: 100_000 }), 'CGI art. 182 B (2026)').sources,
   ...heldValue(nonResidentArtistWithholding({ asOf: '2026-05-12', grossCents: 100_000 }), 'CGI art. 182 A bis (2026)').sources,
+  ...heldValue(nonResidentSalaryWithholding({ asOf: '2026-05-12', netCents: 300_000, period: 'month' }), 'CGI art. 182 A (2026)').sources,
 ]
   .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
   .map((s) => ({ label: s.label, url: s.url }))
+/** The 2494-BIS-SD of the gains of stock options, free shares and BSPCE (CGI art. 182 A ter), and the individual statements of these gains (CGI ann. III art. 38 septdecies, 41 V bis). */
+const EQUITY_WITHHOLDING = heldValue(nonResidentEquityWithholding({ asOf: '2026-05-12', kind: 'bspce', amountCents: 100_000 }), 'CGI art. 182 A ter (2026)')
+const EQUITY_WITHHOLDING_SHORT = heldValue(nonResidentEquityWithholding({ asOf: '2026-05-12', kind: 'bspce', amountCents: 100_000, threeYearsInCompany: false }), 'CGI art. 182 A ter (2026)')
+const EQUITY_WITHHOLDING_SOURCES = uniqueSources([...lawSources(EQUITY_WITHHOLDING), ...lawSources(WITHHOLDING_2494)])
+const EQUITY_STATEMENT = heldValue(equityGainStatement({ asOf: '2026-05-12', kind: 'freeShares', grantDate: '2024-05-12', inDsn: false }), 'CGI ann. III art. 38 septdecies (2026)')
+/** The 2257-SD (CGI art. 223 quinquies B) and the 2083-SD (CGI art. 242 sexies), on an exercice closed on 31 December. */
+const TRANSFER_PRICING_RETURN = heldValue(transferPricingReturn({ asOf: '2026-12-31', turnoverCents: 0, grossAssetsCents: 0 }), 'CGI art. 223 quinquies B (2026)')
+const OVERSEAS_DECLARATION = heldValue(overseasInvestmentDeclaration({ asOf: '2026-12-31', scheme: '217 undecies' }), 'CGI art. 242 sexies (2026)')
 
 /** Sources of the états récapitulatifs (CGI art. 289 B; CGI ann. III art. 96 K and 96 N) and of the refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R to U), as @kledg/law gives them. */
 const EU_GOODS_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'intraEuSupply', vatIdentified: true }))
@@ -671,8 +680,36 @@ export const RULES = {
     category: 'is',
     form: '2494-SD',
     summary:
-      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue.`,
+      `La société qui paie une personne ou une société sans établissement en France pour des prestations utilisées en France, des redevances (licences, logiciels) ou des prestations artistiques ou sportives retient l'impôt à la source, sauf convention fiscale qui l'écarte. Elle déclare les retenues sur la 2494-SD et les verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre civil du paiement${WITHHOLDING_2494.byTransfer ? ', par virement au Trésor' : ''}, sauf si la retenue du mois pour un bénéficiaire ne dépasse pas ${NON_RESIDENT_THRESHOLD_WORDING}. Kledg compte les retenues comptabilisées sur les factures des fournisseurs dont la fiche demande la retenue, et celles des bulletins de paie des salariés et du président domiciliés fiscalement hors de France (CGI, art. 182 A).`,
     sources: WITHHOLDING_2494_SOURCES,
+  },
+  'retenue-2494-bis': {
+    id: 'retenue-2494-bis',
+    category: 'paie',
+    form: EQUITY_WITHHOLDING.form,
+    summary: `Quand un bénéficiaire domicilié fiscalement hors de France cède les titres reçus de stock-options, d'actions gratuites ou de BSPCE, la société retient l'impôt à la source sur le gain (CGI, art. 182 A ter) : ${percent(EQUITY_WITHHOLDING.ratePercent)} libératoire sur les BSPCE (${percent(EQUITY_WITHHOLDING_SHORT.ratePercent)} sous trois ans d'activité dans la société), le tarif de l'article 182 A sur les autres gains, sauf convention fiscale. Elle la déclare sur la ${EQUITY_WITHHOLDING.form} et la verse au plus tard le ${Number(WITHHOLDING_2494.dueDate.slice(8))} du mois qui suit le trimestre de la cession (CGI, art. 1671 A). Quand un autre établissement tient le compte titres, c'est lui qui retient. Kledg calcule la retenue de chaque cession saisie sur la page Salariés de la paie et ne dépose ni ne paie rien.`,
+    sources: EQUITY_WITHHOLDING_SOURCES,
+  },
+  'etats-gains-actions': {
+    id: 'etats-gains-actions',
+    category: 'paie',
+    form: 'État individuel des gains',
+    summary: `Chaque levée de stock-options ou de BSPCE et chaque acquisition définitive d'actions gratuites appelle un état individuel que la société remet au bénéficiaire au plus tard le ${formatLawDay(EQUITY_STATEMENT.dueDate).replace(/ \d{4}$/, '')} de l'année suivante, avec un duplicata au service des impôts quand la DSN ne transmet pas l'information, et une copie à l'établissement qui tient le compte titres (CGI, ann. III, art. 38 septdecies et 41 V bis). Kledg date les états de chaque levée ou acquisition saisie sur la page Salariés de la paie et n'envoie rien.`,
+    sources: lawSources(EQUITY_STATEMENT),
+  },
+  'prix-transfert-2257': {
+    id: 'prix-transfert-2257',
+    category: 'is',
+    form: TRANSFER_PRICING_RETURN.form,
+    summary: `La société dont le chiffre d'affaires ou l'actif brut atteint 50 millions d'euros, ou liée à plus de la moitié à une telle entité, ou membre d'un groupe intégré qui en compte une, dépose la déclaration ${TRANSFER_PRICING_RETURN.form} sur sa politique de prix de transfert dans les six mois qui suivent la déclaration de résultat (CGI, art. 223 quinquies B). Kledg la date d'après les liens et les opérations saisis sur la page Impôt sur les sociétés et ne la dépose pas.`,
+    sources: lawSources(TRANSFER_PRICING_RETURN),
+  },
+  'investissement-outre-mer': {
+    id: 'investissement-outre-mer',
+    category: 'is',
+    form: OVERSEAS_DECLARATION.form,
+    summary: `L'investissement productif outre-mer qui bénéficie d'un dispositif d'aide fiscale (CGI, art. 199 undecies A à C, 217 undecies, 217 duodecies, 244 quater W à Y) se déclare sur le formulaire ${OVERSEAS_DECLARATION.form} avec la déclaration de résultat de l'exercice de sa réalisation (CGI, art. 242 sexies), sous peine de l'amende de l'article 1729 B du CGI. Kledg la date pour chaque investissement saisi sur la page Impôt sur les sociétés et ne la dépose pas.`,
+    sources: lawSources(OVERSEAS_DECLARATION),
   },
   'facturation-reception': {
     id: 'facturation-reception',

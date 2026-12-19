@@ -13,7 +13,10 @@
  *   the month, now deducted;
  * - credit 431 "Sécurité sociale" (everything the URSSAF collects), 437
  *   "Autres organismes sociaux" (AGIRC-ARRCO, prévoyance), 4421
- *   "Prélèvements à la source": employee and employer parts together.
+ *   "Prélèvements à la source": employee and employer parts together;
+ * - credit 4425 (lib/invoices/non-resident-withholding.ts) instead of 4421
+ *   for the withholding of CGI art. 182 A of an employee domiciled abroad,
+ *   paid with the 2494-SD like the other withholdings on non-residents.
  *
  * Accounts of the PCG list of accounts (art. 932-1). Pure: it balances by
  * construction (gross = net + employee parts + withholding + benefits in
@@ -22,7 +25,8 @@
  */
 
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
-import type { Collector, PayslipLine } from './compute-payslip'
+import type { Collector, PayslipLine, WithholdingKind } from './compute-payslip'
+import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from '@/lib/invoices/non-resident-withholding'
 
 export interface PayslipTotals {
   grossCents: number
@@ -30,6 +34,8 @@ export interface PayslipTotals {
   withholdingCents: number
   benefitsInKindCents: number
   advanceCents: number
+  /** The withholding of an employee domiciled abroad (CGI art. 182 A) goes to 4425, like the other withholdings on non-residents, not 4421. Default 'pas'. */
+  withholdingKind?: WithholdingKind
   lines: Pick<PayslipLine, 'employeeCents' | 'employerCents' | 'collector' | 'chargeAccount'>[]
 }
 
@@ -46,6 +52,7 @@ const LABELS: Record<string, string> = {
   '431': 'Sécurité sociale',
   '437': 'Autres organismes sociaux',
   '4421': 'Prélèvements à la source (Impôt sur le revenu)',
+  [NON_RESIDENT_WITHHOLDING_ACCOUNT.root]: NON_RESIDENT_WITHHOLDING_ACCOUNT.label,
 }
 
 const PAYABLE: Record<Collector, string> = { urssaf: '431', retraite: '437', prevoyance: '437', etat: '4421' }
@@ -58,7 +65,7 @@ export function payrollEntryLines(payslips: PayslipTotals[]): SettlementLine[] {
     move('6411', p.grossCents - p.benefitsInKindCents)
     move('421', -p.netPayCents)
     if (p.advanceCents) move('425', -p.advanceCents)
-    if (p.withholdingCents) move(PAYABLE.etat, -p.withholdingCents)
+    if (p.withholdingCents) move(p.withholdingKind === 'non-resident' ? NON_RESIDENT_WITHHOLDING_ACCOUNT.root : PAYABLE.etat, -p.withholdingCents)
     for (const l of p.lines) {
       if (l.employerCents) {
         move(l.chargeAccount, l.employerCents)

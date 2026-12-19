@@ -66,6 +66,7 @@ import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps,
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
+import { internationalChecks, type InternationalCheckId, type InternationalContext, type InternationalFacts } from './international'
 import { activityChange, carryBackClaimRefund, cessationDeadlines, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
 import type { ExceptionalContributionResult, ResearchCreditUse } from './compute'
 import type { ResearchCredit } from './adjustments'
@@ -98,7 +99,7 @@ const goodwillWindowFr = (window: { start: string; end: string } | null) => (win
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'cessation' | 'activity-change' | 'deferred-gains'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'interest-limits' | 'related-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits' | 'form-millesimes' | 'exceptional-contribution' | 'research-credit' | 'cessation' | 'activity-change' | 'deferred-gains' | InternationalCheckId
   severity: CheckSeverity
   title: string
   detail: string
@@ -169,6 +170,8 @@ export interface CheckInput {
   activity?: { before: ActivityFigures; after: ActivityFigures; headcountKnown: boolean } | null
   /** Gains of mergers or contributions typed on the 2059-B-SD (cadre B), deficits transferred on a merger, and the day the return is due (the statement is filed with it). */
   deferredGains?: { contributionGainsCents: number; transferredDeficits: boolean; returnDueOn: string } | null
+  /** The international facts typed for the exercice and the figures they are read on (international.ts). */
+  international?: { facts: InternationalFacts; context: InternationalContext } | null
 }
 
 /** "9,27 %": a percent of @kledg/law in French. */
@@ -643,6 +646,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
   if (activity) checks.push(activity)
   const deferred = input.deferredGains ? deferredGainsCheck(input.deferredGains, input.closingDate) : null
   if (deferred) checks.push(deferred)
+  if (input.international) checks.push(...internationalChecks(input.international.facts, input.international.context))
   return checks
 }
 

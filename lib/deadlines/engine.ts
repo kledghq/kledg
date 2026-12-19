@@ -98,6 +98,8 @@ import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { vatCessationOf, type RegistrationDeadline } from '@/lib/registration-duties/rules'
+import type { EquityDeadline } from '@/lib/payroll/equity-gains'
+import type { InternationalDeadline } from '@/lib/corporate-tax/international'
 
 export interface RegimePeriod {
   regimeType: string
@@ -444,6 +446,11 @@ export interface DeadlineInput {
    * the purchase of a fonds de commerce (art. 635, 638).
    */
   registrations?: RegistrationDeadline[]
+  /**
+   * Returns dated by @kledg/law outside the calendar's own rules: the individual statements of equity gains and the
+   * 2494-BIS-SD (lib/payroll/equity-gains.ts equityDeadlines), the 2257-SD and the 2083-SD (lib/corporate-tax/international.ts).
+   */
+  lawDated?: Array<EquityDeadline | InternationalDeadline>
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /**
@@ -2214,6 +2221,11 @@ function registrationDeadlines(input: DeadlineInput): Candidate[] {
   return (input.registrations ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, form: d.form, note: d.note }))
 }
 
+/** The returns of equity gains and of the international obligations, as their modules dated them with @kledg/law; kept as written. */
+function lawDatedDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.lawDated ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, form: d.form, note: d.note }))
+}
+
 /** The VAT regime is unknown: the earliest day (réel normal) is shown, with the delay of the simplified regime. */
 function unknownRegimeCondition(ceasedOn: string): string | undefined {
   const simplified = vatCessationOf({ ceasedOn, simplifiedRegime: true })
@@ -2398,6 +2410,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...smeStatementDeadlines(input),
     ...realEstateDeadlines(input),
     ...registrationDeadlines(input),
+    ...lawDatedDeadlines(input),
     ...vatCessationDeadlines(input),
     ...euStatementDeadlines(input),
     ...euVatRefundDeadlines(input),

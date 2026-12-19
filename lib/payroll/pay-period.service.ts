@@ -23,7 +23,8 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type YearToDate } from './compute-payslip'
+import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type WithholdingKind, type YearToDate } from './compute-payslip'
+import { taxDomicileAbroad } from './tax-domicile'
 import { dsnDeadlineOf, monthlyReplaceableUntil, type DsnDeadlineView } from './dsn/deadline'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import type { MealFacts } from './benefits-in-kind'
@@ -50,6 +51,8 @@ export interface PayslipDetail {
   hourlySmicCents: number | null
   ceilingCents: number | null
   withholdingRateBp: number | null
+  /** The prélèvement à la source, or the withholding of CGI art. 182 A of an employee domiciled abroad (2494-SD, not the DSN). */
+  withholdingKind: WithholdingKind
   netBeforeTaxCents: number
   /** Montant net social; null for a month imported from a DSN that did not declare it. */
   socialNetCents: number | null
@@ -153,6 +156,7 @@ export function parseDetail(json: unknown): PayslipDetail {
     hourlySmicCents: num(d.hourlySmicCents),
     ceilingCents: num(d.ceilingCents),
     withholdingRateBp: num(d.withholdingRateBp),
+    withholdingKind: d.withholdingKind === 'non-resident' ? 'non-resident' : 'pas',
     netBeforeTaxCents: num(d.netBeforeTaxCents) ?? 0,
     socialNetCents: num(d.socialNetCents),
     leaveDaysTaken: num(d.leaveDaysTaken) ?? 0,
@@ -175,6 +179,7 @@ export function detailOf(payslip: Payslip): PayslipDetail {
     hourlySmicCents: payslip.hourlySmicCents,
     ceilingCents: payslip.ceilingCents,
     withholdingRateBp: payslip.withholdingRateBp,
+    withholdingKind: payslip.withholdingKind,
     netBeforeTaxCents: payslip.netBeforeTaxCents,
     socialNetCents: payslip.socialNetCents,
     leaveDaysTaken: payslip.leaveDaysTaken,
@@ -274,7 +279,7 @@ async function contractsOfMonth(companyId: string, month: string) {
   const { first, last } = monthBounds(month)
   return prisma.employmentContract.findMany({
     where: { companyId, startDate: { lte: isoDateToUtc(last) }, OR: [{ endDate: null }, { endDate: { gte: isoDateToUtc(first) } }] },
-    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, employee: { select: { firstName: true, lastName: true } } },
+    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, employee: { select: { firstName: true, lastName: true, taxCountry: true } } },
     orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }, { employeeId: 'asc' }, { startDate: 'asc' }],
     take: MAX_CONTRACTS,
   })
@@ -463,6 +468,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
       elements: elementsOf(elementsByContract.get(c.id)),
       yearToDate: yearToDate.get(c.employeeId) ?? EMPTY_YEAR_TO_DATE,
       contractGrossToDateCents: contractGross.get(c.id) ?? 0,
+      taxDomicileAbroad: taxDomicileAbroad(c.employee.taxCountry),
     })
     // Two contracts of the same employee in the month: the second continues the year of the first.
     yearToDate.set(c.employeeId, payslip.yearToDate)

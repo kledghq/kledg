@@ -122,6 +122,12 @@ export const RemunerationInputsSchema = z.object({
       liableBothYears: z.boolean({ error: 'Indiquez si le foyer était imposable les deux années précédentes' }),
     })
     .optional(),
+  /**
+   * The director is not domiciled in France for tax purposes (CGI art. 4 B): the income tax is the higher of the scale
+   * and the minimum tax of CGI art. 197 A, and the pay bears the withholding of art. 182 A, set off against it.
+   * Absent: domiciled in France.
+   */
+  nonResident: z.boolean({ error: 'Indiquez si le dirigeant est domicilié fiscalement hors de France' }).optional(),
   /** Dependants of the household (CGI art. 196 to 196 B), for the contribution différentielle of art. 224. Absent: the children. */
   dependents: z.number({ error: 'Nombre de personnes à charge invalide' }).int('Nombre de personnes à charge invalide').min(0, 'Nombre de personnes à charge invalide').max(40, 'Nombre de personnes à charge trop élevé').optional(),
 })
