@@ -91,6 +91,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     euStatements: overrides.euStatements,
     foreignVatByYear: overrides.foreignVatByYear,
     nonResidentWithholdings: overrides.nonResidentWithholdings,
+    ossQuarters: overrides.ossQuarters,
   })
 }
 
@@ -1262,5 +1263,28 @@ describe('withholding at source on payments to non-residents: 2494-SD (CGI art. 
     expect(rows[1].note).toBe('Montant à verser\u00a0: 25,00 €.')
     expect(RULES['retenue-2494'].summary).toContain('au plus tard le 15 du mois qui suit le trimestre civil')
     expect(RULES['retenue-2494'].sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 1671 A', 'CGI, art. 182 B', 'CGI, art. 182 A bis']))
+  })
+})
+
+describe('one-stop shop returns (CGI art. 298 sexdecies G; CGI ann. IV art. 41 nonies)', () => {
+  it('lists each quarter from the first OSS sale on the last day of the next month, a nil return included', () => {
+    const deadlines = run({ from: '2026-01-01', to: '2027-12-31', ossQuarters: [{ quarter: '2026-T3', vatCents: 300_000_000_000 }, { quarter: '2026-T4', vatCents: 0 }] })
+    expect(byId(deadlines, 'tva-oss:2026-T3')).toMatchObject({ date: '2026-10-31', legalDate: '2026-10-31', category: 'tva', form: 'Déclaration OSS', label: 'Déclaration OSS (guichet unique) du 3e trimestre 2026' })
+    expect(byId(deadlines, 'tva-oss:2026-T3')?.note).toContain('3 000 000 000,00')
+    expect(byId(deadlines, 'tva-oss:2026-T4')).toMatchObject({ date: '2027-01-31', label: 'Déclaration OSS (guichet unique) du 4e trimestre 2026' })
+    expect(byId(deadlines, 'tva-oss:2026-T4')?.note).toContain('déclaration néant')
+    expect(RULES['tva-oss'].sources.map((s) => s.label)).toEqual(['CGI, art. 298 sexdecies G', 'CGI, annexe IV, art. 41 nonies', 'CGI, art. 298 sexdecies G, VIII'])
+    expect(ofRule(run(), 'tva-oss')).toHaveLength(0)
+  })
+})
+
+describe('yearly regularisation of the deduction coefficient (CGI ann. II art. 206, V, 2)', () => {
+  it('is due by the day deductionCoefficient gives, for a company that deducts at a coefficient only', () => {
+    const partial = run({ from: '2026-01-01', to: '2027-12-31', company: { ...SAS, partialVatDeduction: true } })
+    expect(byId(partial, 'tva-coefficient:2026')).toMatchObject({ date: '2027-04-24', legalDate: '2027-04-24', category: 'tva', label: 'Coefficients de déduction définitifs 2026 et régularisation de la TVA déduite' })
+    expect(byId(partial, 'tva-coefficient:2025')).toMatchObject({ date: '2026-04-24' })
+    expect(RULES['tva-coefficient'].summary).toContain('au plus tard le 24 avril')
+    expect(RULES['tva-coefficient'].sources.map((s) => s.label)).toEqual(['CGI, ann. II, art. 206'])
+    expect(ofRule(run({ from: '2026-01-01', to: '2027-12-31' }), 'tva-coefficient')).toHaveLength(0)
   })
 })

@@ -46,7 +46,7 @@ let settle: typeof import('../prepare-vat-settlement.service')
 let filing: typeof import('../record-vat-filing.service')
 let forDeadline: typeof import('../vat-return-for-deadline.service')
 let simpleHome: typeof import('@/lib/simple/load-simple-home.service')
-let routes: { view: Record<'GET', Handler>; exportFile: Record<'GET', Handler>; settlement: Record<'POST', Handler>; filing: Record<'PUT' | 'DELETE', Handler> }
+let routes: { view: Record<'GET', Handler>; exportFile: Record<'GET', Handler>; ossExport: Record<'GET', Handler>; settlement: Record<'POST', Handler>; filing: Record<'PUT' | 'DELETE', Handler> }
 
 const USERS = {
   owner: { id: 'u-vat-owner', email: 'owner@vat.test', name: 'Gérante', role: 'user' },
@@ -112,6 +112,7 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     routes = {
       view: (await import('@/app/api/companies/[id]/vat-returns/route')) as unknown as typeof routes.view,
       exportFile: (await import('@/app/api/companies/[id]/vat-returns/export/route')) as unknown as typeof routes.exportFile,
+      ossExport: (await import('@/app/api/companies/[id]/vat-returns/oss/export/route')) as unknown as typeof routes.ossExport,
       settlement: (await import('@/app/api/companies/[id]/vat-returns/settlement/route')) as unknown as typeof routes.settlement,
       filing: (await import('@/app/api/companies/[id]/vat-returns/filing/route')) as unknown as typeof routes.filing,
     }
@@ -301,6 +302,16 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     const { view } = await load.buildVatReturn(franchise.companyId, undefined, NOW)
     expect(view.franchiseCheck).toMatchObject({ status: 'current', endsOn: '2026-09-02', year: 2026 })
     expect(view.franchiseCheck?.message).toMatch(/02\/09\/2026/)
+    // From the day of the excess a sale bears VAT, before the regime history is changed (CGI art. 293 B, II); the day before it does not
+    const { createInvoice } = await import('@/lib/invoices/manage-invoices.service')
+    const { franchiseEndedOn } = await import('../franchise-check.service')
+    expect(await franchiseEndedOn(franchise.companyId, '2026-09-01')).toBeNull()
+    expect(await franchiseEndedOn(franchise.companyId, '2026-09-10')).toBe('2026-09-02')
+    const taxed = (number: string, issueDate: string) =>
+      createInvoice(franchise.companyId, { direction: 'SALE', tiersId: franchise.customerId, number, issueDate, typeCode: '380', lines: [{ label: 'Conseil', quantity: '1', unitPriceCents: 10_000, vatRateBp: 2000, accountCode: null, nature: 'SERVICES', fixedAsset: false }] })
+    await prisma.company.update({ where: { id: franchise.companyId }, data: { invoiceNumbering: { mode: 'MANUAL' } } })
+    await expect(taxed('FR-AVANT', '2026-09-01')).rejects.toThrow(/franchise en base/)
+    expect((await taxed('FR-APRES', '2026-09-10')).number).toBe('FR-APRES')
     const { loadFranchiseCheck } = await import('../franchise-check.service')
     expect(await loadFranchiseCheck(books.companyId, NOW)).toBeNull()
     // Lawyer ceilings (CGI art. 293 B, I bis): 55 000 € already exceeded on 10 March
@@ -442,6 +453,18 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
       expect(pdf.headers.get('content-type')).toBe('application/pdf')
       expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString()).toBe('%PDF')
       expect((await call('viewer', routes.exportFile.GET, 'GET', `${base()}/export?period=2026-09&format=csv`)).status).toBe(403)
+    })
+
+    it('exports the OSS return of a quarter as CSV (reports:export), due on the day of ossReturnDueDate', async () => {
+      expect((await call('anonymous', routes.ossExport.GET, 'GET', `${base()}/oss/export?quarter=2026-T3`)).status).toBe(401)
+      expect((await call('owner', routes.ossExport.GET, 'GET', `${base()}/oss/export?quarter=2026-T9`)).status).toBe(400)
+      const csv = await call('accountant', routes.ossExport.GET, 'GET', `${base()}/oss/export?quarter=2026-T3`)
+      expect(csv.status).toBe(200)
+      expect(csv.headers.get('content-type')).toContain('text/csv')
+      expect(csv.headers.get('content-disposition')).toContain('TVA_OSS_2026-T3_vat_a.csv')
+      const text = Buffer.from(await csv.arrayBuffer()).toString('utf8')
+      expect(text).toContain('Échéance (dépôt et paiement);2026-10-31')
+      expect(text).toContain('Code État membre;État membre de consommation;Nature;Taux (%)')
     })
 
     it('prepares the settlement for entries:create only', async () => {

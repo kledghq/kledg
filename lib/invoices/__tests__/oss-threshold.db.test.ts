@@ -103,4 +103,27 @@ describe.skipIf(!available)('threshold on the books (PostgreSQL)', () => {
     // The first sale, examined on its own day, was below
     expect((await invoices.getInvoice(books.companyId, first)).ossThresholdWarning).not.toBeNull()
   })
+
+  it('lists the quarters of the one-stop shop returns from the first sale with another member state\'s VAT, nil quarters included', async () => {
+    const { loadOssDeadlineQuarters } = await import('@/lib/vat-returns/oss-return.service')
+    const quarters = await loadOssDeadlineQuarters(books.companyId, '2025-01-01', '2026-08-10')
+    expect(quarters).toEqual([
+      { quarter: '2026-T1', vatCents: 200_000 },
+      { quarter: '2026-T2', vatCents: 0 },
+      { quarter: '2026-T3', vatCents: 0 },
+    ])
+    expect(await loadOssDeadlineQuarters(books.companyId, '2026-04-01', '2026-05-10')).toEqual([{ quarter: '2026-T2', vatCents: 0 }])
+  })
+})
+
+describe('place of the sale from @kledg/law (pure)', () => {
+  it('places goods by distanceSalePlace and services by digitalServicePlace, the threshold of distanceSalesThreshold from 2027 for services', async () => {
+    const { judgeOssThreshold } = await import('../oss-threshold.service')
+    for (const nature of [{ goods: true, services: false }, { goods: false, services: true }, { goods: true, services: true }]) {
+      expect(judgeOssThreshold({ asOf: '2026-06-01', previousYearCents: 0, currentYearCents: 500_000, nature })).toMatchObject({ exceeded: false })
+      expect(judgeOssThreshold({ asOf: '2026-06-01', previousYearCents: 0, currentYearCents: 5_000_000_000, nature })).toMatchObject({ exceeded: true, warning: null })
+      expect(judgeOssThreshold({ asOf: '2027-06-01', previousYearCents: 1_000_001, currentYearCents: 0, nature })).toMatchObject({ exceeded: true })
+      expect(judgeOssThreshold({ asOf: '2027-06-01', previousYearCents: 0, currentYearCents: 500_000, nature })).toMatchObject({ exceeded: false })
+    }
+  })
 })

@@ -125,6 +125,17 @@ const DeadlineSettingsSchema = z.object({
   partnersAllLimitedCompanies: z.boolean().default(false),
   /** Ceilings of the franchise en base: general, or avocat, auteur, artiste-interprète; optional in the body. */
   vatFranchiseActivity: z.enum(VAT_FRANCHISE_ACTIVITIES, { error: 'Activité inconnue pour les plafonds de la franchise' }).default('general'),
+  /**
+   * Day of the request of the option (2015, 2016) or of the decision of
+   * authorisation (2017 to 2021) to self-assess import VAT on the return
+   * (CGI art. 1695, II, lib/vat-returns/imports.ts); null: none. Since 2022
+   * no option is needed. Optional in the body.
+   */
+  importVatAuthorisationOn: z
+    .string({ error: 'Date invalide' })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Date invalide' })
+    .nullable()
+    .default(null),
   /** Automatic period closing (PCG art. 1031-4); optional in the body, off by default. */
   periodAutoLock: z.enum(PERIOD_AUTO_LOCK_MODES, { error: 'Mode de clôture automatique des périodes inconnu' }).default('off'),
   /** Monthly mode: days after the end of a month before it is closed. */
@@ -153,6 +164,7 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   accountsFiledOnline: false,
   partnersAllLimitedCompanies: false,
   vatFranchiseActivity: 'general',
+  importVatAuthorisationOn: null,
   periodAutoLock: 'off',
   periodAutoLockDelayDays: 20,
 }

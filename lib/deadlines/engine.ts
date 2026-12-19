@@ -88,6 +88,8 @@ import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { smeStatementProposedDay } from '@/lib/registers/law-missing'
+import { ossQuarterOf } from '@/lib/vat-returns/oss-return'
+import { becameLiableDuring, regularisationDeadline } from '@/lib/vat-deduction/rules'
 import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
@@ -427,6 +429,13 @@ export interface DeadlineInput {
   euStatements?: Array<{ statement: 'goods' | 'services'; month: string; dueDate: string; customers: number }>
   /** VAT of another member state on the purchase invoices, by calendar year (lib/vat-returns/eu-statements.service.ts): claimed back through the French portal (CGI art. 289 D). */
   foreignVatByYear?: Array<{ year: number; vatCents: number }>
+  /**
+   * Quarters of the one-stop shop returns (lib/vat-returns/oss-return.service.ts,
+   * loadOssDeadlineQuarters): from the first sale booked with another member
+   * state's VAT, each quarter, with the VAT of the quarter on 44579 (0: a nil
+   * return). Due on the day `ossReturnDueDate` of @kledg/law gives.
+   */
+  ossQuarters?: Array<{ quarter: string; vatCents: number }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -2113,6 +2122,61 @@ function euVatRefundDeadlines(input: DeadlineInput): Candidate[] {
   })
 }
 
+/** One deadline per quarter of the one-stop shop (CGI art. 298 sexdecies G; CGI ann. IV art. 41 nonies): the return and its payment, due on the day of `ossReturnDueDate` (oss-return.ts, ossQuarterOf). */
+function ossDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.ossQuarters ?? []).flatMap(({ quarter, vatCents }) => {
+    const q = ossQuarterOf(quarter)
+    if (!q) return []
+    const ordinal = q.quarter === 1 ? '1er' : `${q.quarter}e`
+    return [
+      {
+        key: quarter,
+        ruleId: 'tva-oss' as const,
+        legalDate: q.dueDate,
+        date: q.dueDate,
+        label: `Déclaration OSS (guichet unique) du ${ordinal} trimestre ${q.year}`,
+        note:
+          vatCents !== 0
+            ? `TVA du trimestre au compte 44579 : ${formatCentsFr(vatCents)}, déclarée et payée le même jour. Détail par État membre et par taux, et export, sur la page Déclarations de TVA ; dépôt sur le guichet unique d'impots.gouv.fr, Kledg ne dépose rien.`
+            : "Aucune vente taxée dans un autre État membre comptabilisée ce trimestre : la société inscrite au guichet unique dépose une déclaration néant. Dépôt sur le guichet unique d'impots.gouv.fr ; Kledg ne dépose rien.",
+      },
+    ]
+  })
+}
+
+/**
+ * The yearly regularisation of the VAT deducted by a company that deducts
+ * at a coefficient (exempt or partly exempt, Company.isVatExempt or
+ * partialVatDeduction, as lib/vat-deduction/coefficient.ts reads it): the
+ * definitive coefficients of a year are set, and the gap with the VAT
+ * deducted regularised, by the day `deductionCoefficient` of @kledg/law
+ * gives (CGI ann. II art. 206, V, 2: before 25 April of the next year,
+ * 31 December for a company that became liable during the year), through
+ * lib/vat-deduction/rules.ts. Only for a year the company files VAT
+ * returns (never under the franchise, nor exempt without taxable operations).
+ */
+function vatRegularisationDeadlines(input: DeadlineInput): Candidate[] {
+  const company = input.company
+  if (!company.isVatExempt && !company.partialVatDeduction) return []
+  const first = Math.max(Number(input.from.slice(0, 4)) - 1, company.foundationDate ? Number(company.foundationDate.slice(0, 4)) : 0)
+  const out: Candidate[] = []
+  for (let year = first; year <= Number(input.to.slice(0, 4)); year++) {
+    // Only a year the company files VAT returns (taxable operations, not under the franchise): it deducted VAT
+    const regime = vatRegimeAt(company, `${year}-12-31`)
+    if (regime !== 'normal' && regime !== 'simplified') continue
+    const due = regularisationDeadline(year, becameLiableDuring(company, year))
+    out.push({
+      key: `${year}`,
+      ruleId: 'tva-coefficient',
+      legalDate: due,
+      date: due,
+      label: `Coefficients de déduction définitifs ${year} et régularisation de la TVA déduite`,
+      note: 'Calcul et écriture de régularisation sur la page Coefficient de TVA, à reporter sur la déclaration de TVA déposée au plus tard à cette date (complément de déduction ou TVA à reverser).',
+    })
+  }
+  return out
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11 } as const
@@ -2179,6 +2243,8 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...smeStatementDeadlines(input),
     ...euStatementDeadlines(input),
     ...euVatRefundDeadlines(input),
+    ...ossDeadlines(input),
+    ...vatRegularisationDeadlines(input),
     ...vigilanceDeadlines(input),
     ...periodClosingDeadlines(input),
   ]

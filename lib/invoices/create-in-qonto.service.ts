@@ -42,6 +42,7 @@ import { limitBankCalls } from '@/lib/banking/guard'
 import { getQontoCredentials, QONTO_NOT_CONNECTED_MESSAGE } from '@/lib/integrations/providers/qonto/get-credentials'
 import { QontoInvoicing, type QontoClientInvoice, type QontoCreateOutcome, type QontoNewClientInvoice } from '@/lib/integrations/providers/qonto/invoicing'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
+import { franchiseEndedOn } from '@/lib/vat-returns/franchise-check.service'
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToDecimal, parseCents, toCents } from '@/lib/utils/money'
 import { createInvoice, getInvoice, lockInvoice, originOfNewInvoice, type CreateInvoiceInput, type InvoiceDetail } from './manage-invoices.service'
@@ -471,7 +472,8 @@ async function send(companyId: string, invoiceId: string, qonto: QontoInvoicing,
     }
   }
   const issueDay = calendarDayOf(invoice.issueDate) as string
-  const { franchise } = await vatRegimeOn(companyId, issueDay)
+  // Under the franchise unless a ceiling was exceeded on or before the issue day (franchiseEndedOn): no franchise mention then
+  const franchise = (await vatRegimeOn(companyId, issueDay)).franchise && (await franchiseEndedOn(companyId, issueDay)) === null
   const professionalCustomer = Boolean(invoice.tiers?.siren || invoice.tiers?.vatNumber)
   const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay) }))
   if (outcome.kind === 'created') {
