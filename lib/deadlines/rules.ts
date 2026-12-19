@@ -505,7 +505,7 @@ export const RULES = {
     category: 'is',
     form: '2572',
     summary:
-      `Le solde de l'impôt sur les sociétés est payé au plus tard le ${IS_BALANCE_RULE.day} du ${rankWord(IS_BALANCE_RULE.months)} mois qui suit la clôture (le ${IS_BALANCE.march} pour une clôture au 31 mars), et le ${IS_BALANCE.december} de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.`,
+      `Le solde de l'impôt sur les sociétés est payé au plus tard le ${IS_BALANCE_RULE.day} du ${rankWord(IS_BALANCE_RULE.months)} mois qui suit la clôture (le ${IS_BALANCE.march} pour une clôture au 31 mars), et le ${IS_BALANCE.december} de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés la calcule sur la valeur vénale, la détention et la base saisies.`,
     sources: [CGI_1668, BOI_IS_ACOMPTES, CGI_235_TER_C],
   },
   'is-cessation': {

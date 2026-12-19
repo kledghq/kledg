@@ -61,6 +61,10 @@ const VIEW = {
   answers: { capitalPaidUp: { value: null, from: null }, naturalPersons75: { value: true, from: 'shareholders' }, shareholders: { naturalBp: 10_000, totalBp: 10_000, complete: true } },
   deficits: { openingTypedCents: null, history: [] },
   manualLines: [],
+  suggestedLines: [],
+  form2069Rci: null,
+  overseasCredits: [],
+  nonProfessionalAssets: { facts: {}, tax: null },
   parentSubsidiary: [],
   checks: [
     { id: 'drafts', severity: 'blocking', title: '1 écriture en brouillon sur l’exercice', detail: 'Validez-la.', link: { label: 'Voir les brouillons', page: 'entries?statut=brouillon' }, items: ['BR-3'] },
@@ -278,6 +282,52 @@ describe('corporate tax page', () => {
     expect(premises).toHaveTextContent(/Bureaux\s?\(loyer inconnu/)
     expect(premises).toHaveTextContent(/cadre E de la 2065-SD/)
     expect(screen.getByLabelText(/Dont contribution sociale \(B05\)/)).toBeInTheDocument()
+  })
+
+  it('shows the 2069-RCI-SD, the overseas credit, the 209 B line to add and the taxe sur les actifs non professionnels', async () => {
+    view = {
+      ...VIEW,
+      form2069Rci: {
+        millesime: 2026,
+        requestedMillesime: 2027,
+        rows: [
+          { line: 'Mecenat', label: 'Réduction d’impôt mécénat (CGI, art. 238 bis)', amount: 9_000, frame: 1, category: 'reportable', specialReturn: false },
+          { line: 'OutreMerSecteurProductif', label: 'Crédit d’impôt investissements outre-mer (CGI, art. 244 quater W)', amount: 35_000, frame: 2, category: 'nonReportableRefundable', specialReturn: true },
+        ],
+        totals: { nonReportableNonRefundable: 0, reportable: 9_000, reportableNonRefundable: 0, nonReportableRefundable: 35_000 },
+        total: 44_000,
+        annexRequired: true,
+        sources: [],
+      },
+      overseasCredits: [{ label: 'Machine à La Réunion', baseCents: 10_000_000, ratePercent: 35, creditCents: 3_500_000 }],
+      suggestedLines: [{ id: 'cfc-filiale', kind: 'reintegration', label: 'Bénéfice imposable de Filiale (CGI, art. 209 B)', amountCents: 10_000_000, hint: '100 % du bénéfice de 100 000 €.' }],
+      nonProfessionalAssets: {
+        facts: { baseCents: 500_000_000 },
+        tax: { asOf: '2026-12-31', assetsCents: 600_000_000, assetsFrom: 'books', sharePercent: 100, shareFrom: 'shareholders', passiveCents: 30_000_000, productsCents: 40_000_000, assetsConditionMet: true, holdingConditionMet: true, passiveIncomeConditionMet: true, due: true, ratePercent: 20, baseCents: 500_000_000, taxCents: 100_000_000, sources: [] },
+      },
+    }
+    renderAs('accountant')
+    expect(await screen.findByRole('heading', { name: /Réductions et crédits d’impôt \(formulaire 2069-RCI-SD/ })).toBeInTheDocument()
+    expect(screen.getByText('Réduction d’impôt mécénat (CGI, art. 238 bis)')).toBeInTheDocument()
+    expect(screen.getByText(/annexe III/)).toBeInTheDocument()
+    expect(screen.getByText(/Machine à La Réunion/)).toHaveTextContent('taux de 35')
+    expect(screen.getByRole('heading', { name: 'Taxe sur les actifs non professionnels' })).toBeInTheDocument()
+    expect(screen.getByText(/Taxe due de/)).toHaveTextContent(/1\s000\s000/)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter Bénéfice imposable de Filiale (CGI, art. 209 B)' }))
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
+    expect(JSON.parse(String(put[1].body)).manualLines).toEqual([{ id: 'cfc-filiale', kind: 'reintegration', label: 'Bénéfice imposable de Filiale (CGI, art. 209 B)', amountCents: 10_000_000 }])
+
+    fetchMock.mockClear()
+    const base = screen.getByLabelText(/Base de la taxe/)
+    await userEvent.clear(base)
+    await userEvent.type(base, '4000000')
+    await userEvent.type(screen.getByLabelText(/Part des droits/), '80')
+    const card = screen.getByRole('heading', { name: 'Taxe sur les actifs non professionnels' }).closest('[data-slot="card"]') as HTMLElement
+    await userEvent.click(within(card).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true))
+    const saved = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
+    expect(JSON.parse(String(saved[1].body))).toEqual({ fiscalYearId: 'fy26', nonProfessionalAssets: { baseCents: 400_000_000, naturalPersonSharePercent: 80 } })
   })
 
   it('offers no drafts, no inputs and no exports to a viewer', async () => {

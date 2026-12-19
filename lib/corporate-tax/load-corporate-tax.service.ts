@@ -33,7 +33,8 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { grossAssetsCents, parseInternationalFacts, type InternationalFacts } from './international'
+import { controlledForeignReintegrations, grossAssetsCents, overseasCredits, parseInternationalFacts, type InternationalFacts, type OverseasCredit, type SuggestedManualLine } from './international'
+import { form2069Rci, type Form2069RciView } from './form-2069-rci'
 import { addMonthsEom, computeDeadlines, corporateTaxCessation, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
 import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
@@ -68,9 +69,9 @@ import {
   type ManualResult,
   type SubsidiaryDividend,
 } from './adjustments'
-import { nonProfessionalAssetsTest } from './non-professional-assets'
+import { nonProfessionalAssetsTaxOf, nonProfessionalAssetsTest, parseNonProfessionalAssetsFacts, type NonProfessionalAssetsFacts, type NonProfessionalAssetsTaxResult } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
-import { computeCorporateTax, exceptionalEarlierClosings, type Adjustment, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
+import { computeCorporateTax, exceptionalEarlierClosings, type Adjustment, type CorporateTaxComputation, type CorporateTaxRegime, type CreditLine } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
 import { carryBackForm2039, FORM_TITLES, notFromTheBooks, sourcesFor, type CarryBackForm } from './forms'
 import { averageSumsLeftCents, financialChargeBalances, interestLimitsAdjustment, interestLimitsOf, partnerInterest, type EbitdaInputs, type PartnerInterest } from './partner-interest'
@@ -205,6 +206,8 @@ export interface CorporateTaxView {
   }
   deficits: { openingTypedCents: number | null; history: DeficitHistoryRow[] }
   manualLines: ManualLine[]
+  /** Manual lines Kledg proposes prefilled and the user has not added: the profits of a controlled foreign company taxable under CGI art. 209 B. */
+  suggestedLines: SuggestedManualLine[]
   /** International facts typed for the exercice (international.ts): links of 223 quinquies B, transactions, foreign entities of 209 B, overseas investments. */
   international: InternationalFacts
   /** Gross assets read from the books and turnover of the SIG: the bases of the 50 M€ test of the 2257-SD. */
@@ -214,6 +217,12 @@ export interface CorporateTaxView {
   participation: ManualResult['participation']
   /** Mécénat gifts typed by the user and their reduction (CGI art. 238 bis). */
   patronage: ManualResult['patronage']
+  /** Form 2069-RCI-SD of the reductions and credits held (mécénat, research, family, overseas); null when none. */
+  form2069Rci: Form2069RciView | null
+  /** Credits of the overseas productive investments typed (CGI art. 244 quater W). */
+  overseasCredits: OverseasCredit[]
+  /** Taxe sur les actifs non professionnels (CGI art. 235 ter C): the facts typed, and the tax on them (null when the exercice is not one it concerns). */
+  nonProfessionalAssets: { facts: NonProfessionalAssetsFacts; tax: NonProfessionalAssetsTaxResult | null }
   /** Dividends of subsidiaries deducted under the parent-subsidiary regime. */
   parentSubsidiary: SubsidiaryDividend[]
   /** Figures of form 2039-SD when a carry-back is asked and the previous profit is known. */
@@ -295,6 +304,7 @@ type ReturnRow = {
   partnerLoansAverage?: { toString(): string } | null
   partnerRateBp?: number | null
   international?: unknown
+  nonProfessionalAssets?: unknown
 }
 
 /**
@@ -667,11 +677,15 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
     answers: { capitalPaidUp: { value: null, from: null }, naturalPersons75: { value: null, from: null }, shareholders: { naturalBp: 0, totalBp: 0, complete: false } },
     deficits: { openingTypedCents: null, history: [] },
     manualLines: [],
+    suggestedLines: [],
     international: {},
     grossAssetsCents: 0,
     turnoverCents: 0,
     participation: null,
     patronage: null,
+    form2069Rci: null,
+    overseasCredits: [],
+    nonProfessionalAssets: { facts: {}, tax: null },
     parentSubsidiary: [],
     carryBackForm: null,
     article39Waivers: null,
@@ -734,6 +748,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       partnerLoansAverage: true,
       partnerRateBp: true,
       international: true,
+      nonProfessionalAssets: true,
     },
   })
   const rowOf = new Map<string, ReturnRow>(rows.map((r) => [r.fiscalYearId, r]))
@@ -895,6 +910,22 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const provisionLines = provisionAdjustments(provisions, fy.endDate)
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
+  const international = parseInternationalFacts(row?.international)
+  // The taxe sur les actifs non professionnels (CGI art. 235 ter C) on the facts typed and the books; the largest natural person shareholder recorded
+  const assetsFacts = parseNonProfessionalAssetsFacts(row?.nonProfessionalAssets)
+  const naturalShares = shareholders.filter((s) => s.type === 'PHYSICAL').map((s) => percentToBp(s.sharePercentage.toString()) / 100)
+  const assetsTax = nonProfessionalAssetsTaxOf({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI', facts: assetsFacts, largestNaturalPersonPercent: naturalShares.length > 0 ? Math.max(...naturalShares) : null })
+  // The credits of the exercice: the manual ones, and those of the overseas investments of CGI art. 244 quater W (refundable)
+  const overseas = overseasCredits(international, fy.endDate)
+  const credits: CreditLine[] = [...manual.credits, ...overseas.map((c, i) => ({ id: `overseas-credit-${i + 1}`, label: `Crédit d’impôt outre-mer (CGI, art. 244 quater W)\u00a0: ${c.label}`, amountCents: c.creditCents }))]
+  // Form 2069-RCI-SD of the credits held (@kledg/law form2069RciLines)
+  const rci = form2069Rci(fy.endDate, {
+    giftsCents: manual.patronage?.giftsCents ?? 0,
+    turnoverCents: sig.chiffreAffairesCents,
+    researchCreditCents: manual.research?.creditCents ?? 0,
+    familyCreditCents: manual.familyCreditCents,
+    overseasCreditCents: overseas.reduce((sum, c) => sum + c.creditCents, 0),
+  })
   // A cessation or a dissolution in the exercice (CGI art. 201 and 221, 2): the last exercice, closed on that day, no carry-back
   const ceased = corporateTaxCessation(context.company)
   const cessation = ceased && ceased.ceasedOn >= fy.startDate && ceased.ceasedOn <= fy.endDate ? { ...ceased, closesExercice: ceased.ceasedOn === fy.endDate } : null
@@ -936,7 +967,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     duration,
     accountingResultCents: sig.resultatExerciceCents,
     adjustments,
-    credits: manual.credits,
+    credits,
     deficitsOpeningCents,
     turnoverCents: sig.chiffreAffairesCents,
     capitalPaidUp,
@@ -1093,8 +1124,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     closingDate: fy.endDate,
     normalRateBaseCents: computation.normalRate.baseCents,
     reducedRateBaseCents: computation.reducedRate.baseCents,
-    carriedCreditsCents: manual.credits.filter((credit) => credit.nonRefundable).map((credit) => credit.amountCents),
-    refundableCreditsCents: manual.credits.filter((credit) => !credit.nonRefundable).map((credit) => credit.amountCents),
+    carriedCreditsCents: credits.filter((credit) => credit.nonRefundable).map((credit) => credit.amountCents),
+    refundableCreditsCents: credits.filter((credit) => !credit.nonRefundable).map((credit) => credit.amountCents),
     acomptesPaidCents: paidCents,
     socialContributionBaseCents: computation.socialContribution.baseCents,
     rentalIncomeCents: rentalIncome?.cents,
@@ -1105,7 +1136,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     socialContributionCents: computation.socialContribution.cents,
     socialContributionInstalmentsPaidCents: contributions.socialCents,
     exceptional: computation.exceptionalContribution?.liable
-      ? { turnoverCents: computation.exceptionalContribution.turnoverCents, baseCents: computation.exceptionalContribution.baseCents, ratePercent: computation.exceptionalContribution.ratePercent }
+      ? { turnoverCents: computation.exceptionalContribution.turnoverCents, baseCents: computation.exceptionalContribution.baseCents, ratePercent: computation.exceptionalContribution.ratePercent, ...(manual.exceptionalAdvancePaidCents !== null ? { paidCents: manual.exceptionalAdvancePaidCents } : {}) }
       : null,
   })
   // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
@@ -1128,7 +1159,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     millesimeWarning(regime === 'simplified' ? '2033-B-SD' : '2058-A-SD', computation.tableMillesime),
     millesimeWarning('2572-SD', form2572),
     ...claims.map((claim) => (claim.form ? millesimeWarning('2573-SD', claim.form) : null)),
-    manual.patronage?.form ? millesimeWarning('2069-RCI-SD', manual.patronage.form) : null,
+    rci ? millesimeWarning('2069-RCI-SD', rci) : manual.patronage?.form ? millesimeWarning('2069-RCI-SD', manual.patronage.form) : null,
     ...schedule.items.map((item) => (item.releve ? millesimeWarning('2571-SD', item.releve) : null)),
     carryBackForm?.millesime ? millesimeWarning('2039-SD', carryBackForm.millesime) : null,
   ].filter((w, i, all): w is string => w !== null && all.indexOf(w) === i)
@@ -1138,7 +1169,6 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     typed: answered(answers, 'contributionGains2059B'),
     cents: CONTRIBUTION_GAIN_ROWS.reduce((sum, r) => sum + Math.max(centsAt(answers, 'contributionGains2059B', r.id, 'netGain') - centsAt(answers, 'contributionGains2059B', r.id, 'previously') - centsAt(answers, 'contributionGains2059B', r.id, 'reintegrated'), 0), 0),
   }
-  const international = parseInternationalFacts(row?.international)
   const grossAssets = grossAssetsCents(accounts)
   const checks = corporateTaxChecks({
     closingDate: fy.endDate,
@@ -1156,6 +1186,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
     nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
+    nonProfessionalAssetsTax: assetsTax,
     provisionNotices: provisions.notices,
     goodwill: {
       deductibleLabels: goodwillLines.deductible.map((a) => a.label),
@@ -1182,7 +1213,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
     otherMillesimes,
     exceptional: computation.exceptionalContribution
-      ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents) : null }
+      ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents) : null, advancePaidCents: manual.exceptionalAdvancePaidCents }
       : null,
     research: manual.research ? { credit: manual.research, use: computation.research } : null,
     cessation,
@@ -1220,11 +1251,15 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     },
     deficits: { openingTypedCents: typedOpening, history },
     manualLines,
+    suggestedLines: controlledForeignReintegrations(international).filter((line) => !manualLines.some((l) => l.id === line.id)),
     international,
     grossAssetsCents: grossAssets,
     turnoverCents: sig.chiffreAffairesCents,
     participation: manual.participation,
     patronage: manual.patronage,
+    form2069Rci: rci,
+    overseasCredits: overseas,
+    nonProfessionalAssets: { facts: assetsFacts, tax: assetsTax },
     parentSubsidiary: parent.qualifying,
     carryBackForm,
     article39Waivers: manual.article39Waivers,

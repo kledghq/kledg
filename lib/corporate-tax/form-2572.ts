@@ -30,7 +30,8 @@
  *   D, I), paid with the IS balance;
  * - V (2026 form): the contribution exceptionnelle of large companies, its
  *   turnover, base and rate (`exceptionalContribution`, compute.ts) when the
- *   company is liable; its advance payment is not recorded;
+ *   company is liable, and its advance payment when the user typed it
+ *   (V-A07, manual kind exceptional-advance-paid);
  * - IV: the rents subject to the contribution sur les revenus locatifs (the
  *   premises let, rental-income.ts, or the rents typed) and what was paid
  *   of it (IV-A03): the part of the payments of the acomptes that is line
@@ -81,8 +82,8 @@ export interface Balance2572Input {
   /** Contribution sociale of the exercice and its versements anticipés paid, part of `acomptesPaidCents` (III-A04); absent: none paid. */
   socialContributionCents?: number
   socialContributionInstalmentsPaidCents?: number
-  /** Contribution exceptionnelle (cadre V, form 2026): turnover brought to twelve months, base and rate; absent: not liable. */
-  exceptional?: { turnoverCents: number; baseCents: number; ratePercent: number } | null
+  /** Contribution exceptionnelle (cadre V, form 2026): turnover brought to twelve months, base and rate, and the advance payment made with the last acompte as typed (V-A07; absent: none recorded); absent: not liable. */
+  exceptional?: { turnoverCents: number; baseCents: number; ratePercent: number; paidCents?: number } | null
 }
 
 export interface Balance2572Line {
@@ -125,7 +126,7 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       socialContributionBaseCents: Math.max(input.socialContributionBaseCents, 0),
       socialContributionPaidCents: socialPaidCents,
       // Cadre V is on the form of 2026 and after only
-      ...(exceptional && millesime >= 2026 ? { exceptionalTurnoverCents: Math.max(exceptional.turnoverCents, 0), exceptionalBaseCents: Math.max(exceptional.baseCents, 0), exceptionalRatePercent: exceptional.ratePercent } : {}),
+      ...(exceptional && millesime >= 2026 ? { exceptionalTurnoverCents: Math.max(exceptional.turnoverCents, 0), exceptionalBaseCents: Math.max(exceptional.baseCents, 0), exceptionalRatePercent: exceptional.ratePercent, exceptionalPaidCents: Math.max(exceptional.paidCents ?? 0, 0) } : {}),
       rentalIncomeCents: Math.max(input.rentalIncomeCents ?? 0, 0),
       rentalContributionPaidCents: Math.max(input.rentalContributionPaidCents ?? 0, 0) + rentalInstalmentCents,
       socialContributionForeignCreditsCents: Math.max(input.socialContributionForeignCreditsCents ?? 0, 0),
@@ -175,6 +176,7 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       ? [
           { code: 'V-A01', label: 'Chiffre d’affaires de la contribution exceptionnelle', euros: form.lines.lineVA01 ?? 0 },
           { code: 'V-A04', label: `Contribution exceptionnelle sur les bénéfices des grandes entreprises (${String(exceptional.ratePercent).replace('.', ',')}\u00a0%)`, euros: form.lineVA04 },
+          ...(exceptional.paidCents !== undefined ? [{ code: 'V-A07', label: 'Versement anticipé de la contribution exceptionnelle', euros: form.lines.lineVA07 ?? 0 }] : []),
           { code: 'A0', label: 'Contribution exceptionnelle à payer', euros: form.boxA0 ?? 0 },
           { code: 'A3', label: 'Excédent de contribution exceptionnelle', euros: form.boxA3 ?? 0 },
         ]

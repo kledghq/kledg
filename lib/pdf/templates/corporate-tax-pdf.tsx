@@ -96,8 +96,31 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
             <Row label={`Taux normal${rates ? ` de ${percent(rates.normalBp)}` : ''} sur ${money(c.normalRate.baseCents)} €`} value={money(c.normalRate.taxCents)} />
             <Row label="Impôt sur les sociétés" value={money(c.corporateTaxCents)} />
             <Row label={c.socialContribution.exempt ? 'Contribution sociale (exonérée)' : `Contribution sociale${rates ? ` de ${percent(rates.socialBp)}` : ''}`} value={money(c.socialContribution.cents)} />
+            {c.exceptionalContribution?.liable ? <Row label={`Contribution exceptionnelle des grandes entreprises de ${String(c.exceptionalContribution.ratePercent).replace('.', ',')}\u00a0%`} value={money(c.exceptionalContribution.contributionCents)} /> : null}
             <Row label="Crédits d’impôt" value={money(c.creditsCents)} />
             <Row label="Total de l’exercice" value={money(c.totalCents)} />
+          </View>
+        ) : null}
+
+        {view.form2069Rci ? (
+          <View>
+            <Text style={styles.section}>{formHeading('2069-RCI-SD', view.form2069Rci, 'Réductions et crédits d’impôt')}</Text>
+            {view.form2069Rci.rows.map((row) => (
+              <Row key={row.line} label={`${row.label}, cadre ${row.frame}`} value={String(row.amount)} />
+            ))}
+            <Row label="Total" value={String(view.form2069Rci.total)} />
+            {view.form2069Rci.annexRequired ? <Text style={styles.item}>Annexe III des dons à joindre (bénéficiaires, montants, dates, contreparties).</Text> : null}
+          </View>
+        ) : null}
+
+        {view.nonProfessionalAssets.tax?.due ? (
+          <View>
+            <Text style={styles.section}>Taxe sur les actifs non professionnels (CGI, art. 235 ter C)</Text>
+            {view.nonProfessionalAssets.tax.taxCents === null ? (
+              <Text style={styles.warning}>Les trois conditions sont remplies&nbsp;: la base de la taxe n’est pas saisie.</Text>
+            ) : (
+              <Row label={`Taxe de ${String(view.nonProfessionalAssets.tax.ratePercent).replace('.', ',')}\u00a0% sur ${money(view.nonProfessionalAssets.tax.baseCents ?? 0)} €, payée avec le solde de l’impôt sur les sociétés`} value={money(view.nonProfessionalAssets.tax.taxCents)} />
+            )}
           </View>
         ) : null}
 
