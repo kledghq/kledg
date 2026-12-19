@@ -527,10 +527,10 @@ Kledg ne dépose aucun d'eux.
   A. 161-28) : Kledg la porte sur la ligne 47 de l'annexe de la
   déclaration de mars ou du 1er trimestre de l'année suivante (base : les
   dépenses, 1 %, `annex3310A`), comptée ligne 29. Au régime simplifié, elle
-  va dans les taxes assimilées de la CA12 de l'exercice qui comprend le
-  31 décembre de l'année des dépenses, comptée ligne 55 (sa ligne de la
-  CA12 est à repérer). Ces règles de déclaration, absentes de
-  @kledg/law, sont `printedAdvertisingYearOf` (`LAW-MISSING`). Ne la
+  va sur la ligne 47 (code 4213) de la CA12 de l'exercice qui comprend le
+  31 décembre de l'année des dépenses (le mois de mars suivant jusqu'aux
+  dépenses de 2024), comptée ligne 55. La déclaration et la ligne viennent
+  de `printedAdvertisingReturn` et `printedAdvertisingTaxLine`. Ne la
   saisissez plus dans « Montants hors comptabilité ».
 - **Demande de remboursement 3519.** Sur une CA3 avec un crédit (ligne
   25) : le remboursement enregistré avec le dépôt, sinon une simulation sur

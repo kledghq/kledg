@@ -120,13 +120,17 @@ describe('tax on printed advertising on the return that carries it (CIBS art. L4
     expect(printedAdvertisingYearOf({ form: 'CA12', start: '2026-01-01', end: '2026-12-31' })).toBe(2026)
     expect(printedAdvertisingYearOf({ form: 'CA12', start: '2026-07-01', end: '2027-06-30' })).toBe(2026)
     expect(printedAdvertisingYearOf({ form: 'CA12', start: '2026-01-01', end: '2026-06-30' })).toBeNull()
+    // printedAdvertisingReturn: up to the 2024 expenses, at the simplified regime, the CA12 that declares March of the next year (CGI art. 302 bis MA, V)
+    expect(printedAdvertisingYearOf({ form: 'CA12', start: '2024-01-01', end: '2024-12-31' })).toBe(2023)
+    expect(printedAdvertisingYearOf({ form: 'CA12', start: '2024-07-01', end: '2025-06-30' })).toBe(2024)
+    expect(printedAdvertisingYearOf({ form: 'CA3', start: '2025-01-01', end: '2025-03-31' })).toBe(2024)
   })
 
   it('fills line 47 of the annex 3310-A from its base and counts it in the total of line 29', () => {
     const annex = vehicleTaxAnnex('CA3', null, undefined, PRINTED_2026)
-    expect(annex.lines.map((l) => [l.line, l.amount, l.status])).toEqual([
-      ['47', 456_789, 'computed'],
-      ['Total', 456_789, 'total'],
+    expect(annex.lines.map((l) => [l.line, l.box, l.amount, l.status])).toEqual([
+      ['47', '4213', 456_789, 'computed'],
+      ['Total', null, 456_789, 'total'],
     ])
     expect(annex).toMatchObject({ year: null, printedAdvertisingYear: 2026, totalEuros: 456_789, totalCents: 45_678_900 })
     expect(annex.subject).toContain('imprimés publicitaires des dépenses 2026 (ligne 47)')
@@ -143,7 +147,8 @@ describe('tax on printed advertising on the return that carries it (CIBS art. L4
     expect(line(ca3, '32').amount).toBe(100 + 456_789)
     const ca12 = computeVatReturn({ form: 'CA12', movements, rates: RATES, creditCarriedCents: 0, periodEnd: '2026-12-31', printedAdvertising: PRINTED_2026 })
     expect(line(ca12, '55')).toMatchObject({ status: 'computed', amount: 456_789 })
-    expect(ca12.annex?.lines[0]).toMatchObject({ line: '36 à 94', amount: 456_789 })
+    // Line 47, code 4213 of the CA12 (printedAdvertisingTaxLine)
+    expect(ca12.annex?.lines[0]).toMatchObject({ line: '47', box: '4213', amount: 456_789 })
   })
 })
 
