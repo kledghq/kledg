@@ -48,7 +48,7 @@ export function EuGoodsRegisterCard({ companyId, canWrite, suggested }: { compan
   const { data, error, reload } = useJson<EuGoodsRegisterView>(base, 'Le registre des biens déplacés ne s’est pas chargé.')
   const [draft, setDraft] = React.useState<Draft | null>(null)
   const [saving, setSaving] = React.useState(false)
-  if (error || !data || (!suggested && data.entries.length === 0)) return null
+  if (error || !Array.isArray(data?.entries) || (!suggested && data.entries.length === 0)) return null
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => (d ? { ...d, [key]: value } : d))
 
   const save = async () => {
