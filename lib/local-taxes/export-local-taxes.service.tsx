@@ -107,13 +107,13 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     )
   }
   // Each line with its box letter and wording, as on the form (cvae-form-lines.ts)
-  const formLines = (heading: string, form: CvaeForm, lines: Record<string, number>) =>
+  const formLines = (heading: string, form: CvaeForm, millesime: number, lines: Record<string, number>) =>
     Object.entries(lines)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([line, value]) => [`${heading}, ${cvaeFormLineLabel(form, line)}`, line === '04' ? `${String(value).replace('.', ',')} %` : amount(value * 100)])
+      .map(([line, value]) => [`${heading}, ${cvaeFormLineLabel(form, millesime, line)}`, line === '04' ? `${String(value).replace('.', ',')} %` : amount(value * 100)])
   if (c?.form1329Def) {
-    rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, '1329-DEF', c.form1329Def.lines), [`Déclaration 1329-DEF ${c.form1329Def.millesime}, case K0`, c.form1329Def.boxK0 ? 'Cochée' : 'Non cochée'])
-    rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, '1329-DEF', { '27': c.settlement.toPayCents / 100, '28': c.settlement.refundCents / 100 }))
+    rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, '1329-DEF', c.form1329Def.millesime, c.form1329Def.lines), [`Déclaration 1329-DEF ${c.form1329Def.millesime}, case K0`, c.form1329Def.boxK0 ? 'Cochée' : 'Non cochée'])
+    rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, '1329-DEF', c.form1329Def.millesime, { '27': c.settlement.toPayCents / 100, '28': c.settlement.refundCents / 100 }))
   }
   // The liquidation through the instalments paid (1329-DEF, boxes I to O, lines 27 and 28)
   if (c && view.cvae.status === 'in-force' && (c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0)) {
@@ -131,9 +131,9 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
   // A 1329 of a year @kledg/law does not hold: said, never left out silently
   if (c && view.cvae.status === 'in-force' && !c.form1329Def && c.cvaeCents > 0) rows.push([`Déclaration 1329-DEF de ${view.year}`, '', cvaeFormNotHeldNotice('1329-DEF', view.year)])
   if (cvae.acomptes.due && !cvae.acomptes.form1329Ac) rows.push([`Relevé 1329-AC de ${view.year}`, '', cvaeFormNotHeldNotice('1329-AC', view.year)])
-  if (cvae.acomptes.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime} de juin`, '1329-AC', cvae.acomptes.form1329Ac.lines), [`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime} de juin, case N0`, cvae.acomptes.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
+  if (cvae.acomptes.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime} de juin`, '1329-AC', cvae.acomptes.form1329Ac.millesime, cvae.acomptes.form1329Ac.lines), [`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime} de juin, case N0`, cvae.acomptes.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
   const second = cvae.acomptes.second
-  if (second?.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${second.form1329Ac.millesime} de septembre`, '1329-AC', second.form1329Ac.lines), [`Relevé 1329-AC ${second.form1329Ac.millesime} de septembre, case N0`, second.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
+  if (second?.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${second.form1329Ac.millesime} de septembre`, '1329-AC', second.form1329Ac.millesime, second.form1329Ac.lines), [`Relevé 1329-AC ${second.form1329Ac.millesime} de septembre, case N0`, second.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
   if (cvae.acomptes.due && cvae.acomptes.eachCents !== null) {
     const dispense = (r: { dispensed: boolean; dispenseNotChecked: boolean }) => (r.dispensed ? 'Dispense de paiement : 750 € ou moins' : r.dispenseNotChecked ? 'Dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année' : '')
     const refs = cvae.instalmentReferences

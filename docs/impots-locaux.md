@@ -185,7 +185,8 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   1). Pour les années dont `@kledg/law` tient le formulaire, les cases
   viennent de `cvaeLiquidation1329Def` (1329-DEF, millésimes 2024 et 2025)
   et de `cvaeInstalment1329Ac` (1329-AC, millésimes 2025 et 2026) ; les
-  autres années, des règles des articles. Le chiffre d'affaires ramené à douze mois (art. 1586
+  autres années, la 1329-DEF de `cvaeSettlement` (cases I1 et L1, au
+  centime, que Kledg arrondit) et les relevés des règles des articles. Le chiffre d'affaires ramené à douze mois (art. 1586
   quinquies, II) vient de `cvaeFullYearTurnover`.
 - **Seuils** : déclaration 1330-CVAE au-delà de 152 500 € de chiffre
   d'affaires (art. 1586 octies, BOI-CVAE-DECLA-10), CVAE au-delà de
@@ -209,8 +210,9 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   [LEGIARTI000042908052](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908052)
   et [LEGIARTI000046875474](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046875474)) :
   au-delà de 500 000 € de chiffre d'affaires, la CVAE ne peut pas être
-  inférieure à 250 € (jusqu'en 2020), 125 € (2021 et 2022), 63 € (2023).
-  Kledg porte la CVAE à ce montant, sauf quand la case G couvre toute la
+  inférieure à 250 € (jusqu'en 2020), 125 € (2021 et 2022), 63 € (2023),
+  même quand le taux arrondi au centième est nul (de 500 000 € à environ
+  520 000 €). Kledg porte la CVAE à ce montant, sauf quand la case G couvre toute la
   cotisation (valeur ajoutée « intégralement exonérée », notice de la
   1329-DEF 2025, cadre I1). Le minimum vient de `cvaeDue` de
   `@kledg/law`, qui tient les quatre versions de l'article.
@@ -303,10 +305,13 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   paie avec la déclaration (ligne 27), l'excédent est restitué dans les
   soixante jours, déduction faite des autres impôts directs dus (ligne 28 ;
   CGI, art. 1679 septies). `cvaeLiquidation1329Def` les donne pour 2024 et
-  2025 ; pour les autres années Kledg les compose de la même façon
-  (`composeCvaeSettlement`, LAW-MISSING) et l'indique. Page, exports (lignes
-  avec leur lettre de case) et `get_local_taxes` (`settlement`) les
-  montrent.
+  2025 ; pour les autres années `cvaeSettlement` donne la CVAE due (I1)
+  et la contribution complémentaire (L1) au centime : Kledg les arrondit à
+  l'euro, prend la taxe additionnelle sur la case I1 arrondie (J1, comme la
+  1329-DEF de `@kledg/law`), puis soustrait et additionne les cases telles
+  qu'imprimées. Page, exports (lignes avec leur lettre de case et le libellé
+  du formulaire, de `cvae1329DefBoxes` et `cvae1329AcBoxes`) et
+  `get_local_taxes` (`settlement`) les montrent.
 - **Écritures** (`prepare-cvae-entry.service.ts`, bouton de la page et outil
   MCP `prepare_cvae_entry`, droit `entries:create`) : en brouillon, jamais
   validées. Chaque relevé : 63511 (CVAE, et en 2025 la case O de septembre)

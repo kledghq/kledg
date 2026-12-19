@@ -1,10 +1,11 @@
 /**
  * Constants of the TGAP the client also needs (no server import): the
  * components of @kledg/law `tgapLiability`, the operations of `tgap`, the
- * component each operation belongs to, and their French labels.
+ * component each operation belongs to (`tgapOperationComponents`), and their
+ * French labels.
  */
 
-import type { TgapComponent, TgapOperation } from '@kledg/law'
+import { tgapOperationComponents, type TgapComponent, type TgapOperation } from '@kledg/law'
 
 export const TGAP_COMPONENTS = ['waste-reception', 'waste-transfer', 'radioactive-metallic-waste', 'emissions', 'lubricants', 'washing-products', 'extraction-materials'] as const satisfies readonly TgapComponent[]
 
@@ -60,16 +61,19 @@ export const TGAP_COMPONENT_LABELS: Record<TgapComponent, string> = {
   'extraction-materials': 'Matériaux d’extraction',
 }
 
-/** The operations the company records under each component. */
-// LAW-MISSING: the operations of each component of the TGAP (C. douanes art. 266 sexies and 266 nonies; CGI art. 299 and 299 quater), tgap takes an operation without its component: provisional grouping by the tables of art. 266 nonies
-export const TGAP_OPERATIONS_OF: Record<TgapComponent, readonly TgapOperation[]> = {
-  'waste-reception': TGAP_OPERATIONS.filter((o) => o.startsWith('storage-') || o.startsWith('incineration-') || o.startsWith('hazardous-')),
-  'waste-transfer': TGAP_OPERATIONS.filter((o) => o.startsWith('storage-') || o.startsWith('incineration-') || o.startsWith('hazardous-')),
-  'radioactive-metallic-waste': [],
-  emissions: ['sulphur-oxides', 'hydrochloric-acid', 'nitrous-oxide', 'nitrogen-oxides', 'volatile-organic-compounds', 'dust', 'arsenic', 'selenium', 'mercury', 'benzene', 'polycyclic-aromatic-hydrocarbons', 'lead', 'zinc', 'chromium', 'copper', 'nickel', 'cadmium', 'vanadium'],
-  lubricants: ['lubricants'],
-  'washing-products': ['washing-phosphate-under-5', 'washing-phosphate-5-to-30', 'washing-phosphate-over-30'],
-  'extraction-materials': ['extraction-materials'],
+/**
+ * The operations the company records under a component in `year`: those the
+ * tariff table puts in it on 1 January or on 31 December
+ * (`tgapOperationComponents`; C. douanes art. 266 sexies, then CGI art.
+ * 299). None for a year the law holds no table for (before 2018).
+ */
+export function tgapOperationsOf(component: TgapComponent, year: number): TgapOperation[] {
+  return TGAP_OPERATIONS.filter((operation) =>
+    [`${year}-01-01`, `${year}-12-31`].some((asOf) => {
+      const of = tgapOperationComponents({ asOf, operation })
+      return of.applicable && of.components.includes(component)
+    }),
+  )
 }
 
 export const TGAP_OPERATION_LABELS: Record<TgapOperation, string> = {

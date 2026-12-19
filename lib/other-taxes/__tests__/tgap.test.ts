@@ -9,7 +9,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { tgap, tgapCalendar, wasteTax } from '@kledg/law'
+import { tgap, tgapCalendar, tgapInstalment, wasteTax, wasteTaxCalendar } from '@kledg/law'
+import { tgapOperationsOf } from '../tgap-kinds'
 import { TgapBodySchema, tgapDeadlines, tgapFactsOf, tgapYear, type TgapReturnDue, type TgapYearFacts } from '../tgap'
 
 const due: TgapReturnDue = (ret, year) => (ret === 'vat-return-q1-or-april' ? { legalDate: `${year + 1}-04-21`, estimated: false } : ret === 'vat-annual-return' ? { legalDate: `${year + 1}-05-05`, estimated: true, note: 'Exercice supposé clos le 31 décembre.' } : null)
@@ -52,7 +53,31 @@ describe('tgapYear', () => {
     const cal = tgapCalendar({ asOf: '2025-12-31', vatRegime: 'normal', waste: true })
     if (!cal.applicable) throw new Error('not held')
     expect(v.calendar).toMatchObject({ return: cal.return, dueOn: '2026-04-21', estimated: false, maxInstalments: cal.maxInstalments, instalmentsByRegulation: true })
-    expect(v.notices.some((n) => n.includes('texte réglementaire'))).toBe(true)
+    // From 2020 the single instalment of tgapInstalment: nothing recorded for 2024, nothing to pay; at the normal regime it goes with the VAT return filed in October
+    expect(v.instalment).toMatchObject({ amountCents: 0, indexed: false, dueOn: '2025-10-31', estimated: true })
+    expect(v.notices.some((n) => n.includes('texte réglementaire'))).toBe(false)
+  })
+
+  it('the instalment of 2026 on the amounts of 2025, raised by the indexation rate typed, on the day of the October CA3', () => {
+    const previous = tgapYear({ year: 2025, facts: facts2025, vatRegime: 'normal', returnDue: due })
+    const instalmentDue = (year: number) => ({ legalDate: `${year}-10-21`, estimated: false })
+    const facts: TgapYearFacts = { year: 2026, components: [{ component: 'washing-products' }], lines: [], waste: [], instalmentIndexationPercent: 1.2 }
+    const v = tgapYear({ year: 2026, facts, vatRegime: 'normal', returnDue: due, previous, instalmentDue })
+    // 65 000 € of storage in 2025 (waste-reception, tgapOperationComponents), the other lines without an amount: partial
+    const law = tgapInstalment({ asOf: '2026-10-01', year: 2026, vatRegime: 'normal', inflationRate: 0.012, components: [{ component: 'waste-reception', previousYearCents: 6_500_000 }] })
+    if (!law.applicable) throw new Error('not held')
+    expect(v.instalment).toMatchObject({ amountCents: law.instalmentCents, indexed: true, partial: true, dueOn: '2026-10-21', estimated: false })
+    expect(v.instalment?.lines[0]).toMatchObject({ component: 'waste-reception', previousYearCents: 6_500_000 })
+    expect(tgapDeadlines(v).find((d) => d.key === 'tgap-2026-acompte')).toMatchObject({ ruleId: 'tgap-acompte', legalDate: '2026-10-21' })
+    // At the simplified regime the decree dates it: 24 October
+    const simplified = tgapYear({ year: 2026, facts, vatRegime: 'simplified', returnDue: due, previous })
+    expect(simplified.instalment).toMatchObject({ dueOn: '2026-10-24', estimated: false })
+    // Nothing recorded for 2026: the instalment is still due on the amounts of 2025, beyond 2^31 cents
+    const big = tgapYear({ year: 2025, facts: { ...facts2025, lines: [{ id: 'g', operation: 'extraction-materials', quantity: 200_000_000, indexedRateCents: 21 }] }, vatRegime: 'normal', returnDue: due })
+    const none = tgapYear({ year: 2026, facts: null, vatRegime: 'normal', returnDue: due, previous: big, instalmentDue })
+    expect(none.active).toBe(false)
+    expect(none.instalment?.amountCents).toBe(4_200_000_000)
+    expect(tgapDeadlines(none)).toEqual([expect.objectContaining({ key: 'tgap-2026-acompte', legalDate: '2026-10-21' })])
   })
 
   it('the indexed rate typed: quantity × rate, beyond 2^31 cents', () => {
@@ -84,7 +109,23 @@ describe('tgapYear', () => {
     expect(v.waste.find((w) => w.id === 'w3')).toMatchObject({ provided: true, amountFrom: 'law' })
     expect(v.waste.find((w) => w.id === 'feb')).toMatchObject({ provided: false, amountCents: null })
     expect(v.notices.some((n) => n.includes('01/02/2026'))).toBe(true)
-    expect(v.notices.some((n) => n.includes('calendrier propre aux taxes sur les déchets'))).toBe(true)
+    // Without the regime of the company, no calendar of the taxes on waste
+    expect(v.wasteCalendar).toEqual([])
+    // At the simplified regime, with the CA12 of the exercice (wasteTaxCalendar)
+    const withRegime = tgapYear({ year: 2026, facts, vatRegime: 'simplified', returnDue: due, wasteRegime: { regime: 'simplified', exerciceEndOf: () => '2026-12-31' } })
+    const cal = wasteTaxCalendar({ asOf: '2026-12-31', kind: 'storage', regime: 'simplified', periodEnd: '2026-12-31', exerciceEnd: '2026-12-31' })
+    if (!cal.applicable) throw new Error('not held')
+    expect(withRegime.wasteCalendar).toEqual([
+      { kind: 'storage', period: 'exercice', periodEnd: '2026-12-31', dueOn: cal.dueOn, estimated: false },
+      { kind: 'thermal', period: 'exercice', periodEnd: '2026-12-31', dueOn: cal.dueOn, estimated: false },
+    ])
+    // Monthly CA3: one return per month of a taxable event
+    const monthly = tgapYear({ year: 2026, facts, vatRegime: 'normal', returnDue: due, wasteRegime: { regime: 'monthly', filingDay: 19 } })
+    expect(monthly.wasteCalendar.map((d) => [d.kind, d.periodEnd, d.dueOn])).toEqual([
+      ['thermal', '2026-06-30', '2026-07-19'],
+      ['storage', '2026-12-31', '2027-01-19'],
+    ])
+    expect(monthly.notices.some((n) => n.includes('CIBS, art. L172-3'))).toBe(true)
     expect(v.calendar).toMatchObject({ return: 'vat-annual-return', dueOn: '2027-05-05', estimated: true })
   })
 
@@ -118,5 +159,19 @@ describe('schemas', () => {
   it('refuses a negative quantity and an unknown operation', () => {
     expect(TgapBodySchema.safeParse({ ...facts2025, lines: [{ id: 'x', operation: 'storage-other', quantity: -1 }] }).success).toBe(false)
     expect(TgapBodySchema.safeParse({ ...facts2025, lines: [{ id: 'x', operation: 'noise', quantity: 1 }] }).success).toBe(false)
+  })
+})
+
+describe('tgapOperationsOf', () => {
+  it('offers the operations the tariff table puts in each component in the year (tgapOperationComponents)', () => {
+    expect(tgapOperationsOf('waste-reception', 2025)).toContain('storage-other')
+    expect(tgapOperationsOf('waste-reception', 2025)).not.toContain('sulphur-oxides')
+    expect(tgapOperationsOf('emissions', 2025)).toContain('sulphur-oxides')
+    expect(tgapOperationsOf('washing-products', 2026)).toEqual(['washing-phosphate-under-5', 'washing-phosphate-5-to-30', 'washing-phosphate-over-30'])
+    // 2026: the waste operations still belong to the reception of waste on 1 January (until 1 March)
+    expect(tgapOperationsOf('waste-reception', 2026)).toContain('storage-other')
+    expect(tgapOperationsOf('radioactive-metallic-waste', 2025)).toEqual([])
+    // Before 2018 the law holds no table: nothing offered
+    expect(tgapOperationsOf('lubricants', 2017)).toEqual([])
   })
 })

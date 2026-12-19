@@ -18,7 +18,7 @@ import { ca12MayDueDate, shiftedCa12DueDate } from '@/lib/deadlines/engine'
 import { parseDeadlineSettings, defaultVatFilingDay } from '@/lib/deadlines/settings'
 import { legalVatFilingDay } from '@/lib/deadlines/vat-filing-day'
 import { calendarDayOf } from '@/lib/utils/date'
-import { tgapDeadlines, tgapFactsOf, tgapYear, type TgapBody, type TgapDeadline, type TgapReturnDue, type TgapYear } from './tgap'
+import { tgapDeadlines, tgapFactsOf, tgapYear, type TgapBody, type TgapDeadline, type TgapInstalmentDue, type TgapReturnDue, type TgapYear, type WasteTaxRegime } from './tgap'
 
 export interface TgapView extends TgapYear {
   today: string
@@ -39,6 +39,46 @@ async function loadCompany(companyId: string): Promise<{ company: CompanyFacts; 
   return { company, exerciceEnds: fiscalYears.map((fy) => `${day(fy.startDate)}|${day(fy.endDate)}`) }
 }
 
+/** The company's CA3 day for the period ending on `periodEnd` (the deadline settings, else the grid of CIBS art. A161-29, else the earliest day of its legal form) and whether it is indicative. */
+function ca3FilingDayOf(company: CompanyFacts, asOf: string): { filingDay: number; estimated: boolean } {
+  const set = parseDeadlineSettings(company.deadlineSettings).vatFilingDay
+  const legal = set ?? legalVatFilingDay({ legalType: company.legalType, siren: company.siren, postalCode: company.address?.postalCode }, asOf)
+  return { filingDay: legal ?? defaultVatFilingDay(company.legalType, asOf), estimated: legal === null }
+}
+
+const INDICATIVE_CA3 = 'Jour de dépôt de la CA3 indicatif : indiquez le vôtre dans les paramètres des échéances.'
+
+/** The CA3 of the month ending on `periodEnd`, filed the month after. */
+function ca3DueOf(company: CompanyFacts, periodEnd: string, asOf: string): { legalDate: string; estimated: boolean; note?: string } | null {
+  const { filingDay, estimated } = ca3FilingDayOf(company, asOf)
+  const law = vatReturnDueDate({ asOf: periodEnd, regime: 'monthly_or_quarterly', period: 'calendar_month', periodEnd, filingDay })
+  if (!law.applicable || law.dueDate === null) return null
+  return { legalDate: law.dueDate, estimated, note: estimated ? INDICATIVE_CA3 : undefined }
+}
+
+/** The VAT return filed in October of `year` (CA3 of September or of the third quarter), with which the instalment is paid at the normal regime. */
+function instalmentDueOf(company: CompanyFacts): TgapInstalmentDue {
+  return (year) => ca3DueOf(company, `${year}-09-30`, `${year}-10-15`)
+}
+
+/**
+ * The regime of the common return of the taxes on goods and services the
+ * taxes on waste go with (CIBS art. D161-27): the CA3 monthly or quarterly
+ * at the normal regime (the frequency of the deadline settings), the CA12 of
+ * the exercice at the simplified one, annual without VAT.
+ */
+function wasteRegimeOf(company: CompanyFacts, exercices: string[], year: number): WasteTaxRegime {
+  const vat = vehicleVatRegime(company.vatRegime, company.isVatExempt)
+  if (vat === 'simplified') {
+    const exerciceEndOf = (d: string) => exercices.map((e) => e.split('|')).find(([start, end]) => start <= d && d <= end)?.[1] ?? null
+    return { regime: 'simplified', exerciceEndOf, estimated: !exercices.length }
+  }
+  if (vat === 'none') return { regime: 'annual' }
+  const frequency = parseDeadlineSettings(company.deadlineSettings).vatCa3Frequency
+  const { filingDay, estimated } = ca3FilingDayOf(company, `${year}-06-15`)
+  return { regime: frequency === 'quarterly' ? 'quarterly' : 'monthly', filingDay, estimated }
+}
+
 /**
  * The day of the VAT return the TGAP of `year` goes with, for the returns
  * tgapCalendar does not date: the CA3 filed in April of the next year (the
@@ -48,16 +88,7 @@ async function loadCompany(companyId: string): Promise<{ company: CompanyFacts; 
  */
 function returnDueOf(company: CompanyFacts, exercices: string[]): TgapReturnDue {
   return (ret, year) => {
-    if (ret === 'vat-return-april' || ret === 'vat-return-q1-or-april') {
-      const periodEnd = `${year + 1}-03-31`
-      const asOf = `${year + 1}-04-15`
-      const set = parseDeadlineSettings(company.deadlineSettings).vatFilingDay
-      const legal = set ?? legalVatFilingDay({ legalType: company.legalType, siren: company.siren, postalCode: company.address?.postalCode }, asOf)
-      const filingDay = legal ?? defaultVatFilingDay(company.legalType, asOf)
-      const law = vatReturnDueDate({ asOf: periodEnd, regime: 'monthly_or_quarterly', period: 'calendar_month', periodEnd, filingDay })
-      if (!law.applicable || law.dueDate === null) return null
-      return { legalDate: law.dueDate, estimated: legal === null, note: legal === null ? 'Jour de dépôt de la CA3 indicatif : indiquez le vôtre dans les paramètres des échéances.' : undefined }
-    }
+    if (ret === 'vat-return-april' || ret === 'vat-return-q1-or-april') return ca3DueOf(company, `${year + 1}-03-31`, `${year + 1}-04-15`)
     if (ret === 'vat-annual-return') {
       const yearEnd = `${year}-12-31`
       const holding = exercices.map((e) => e.split('|')).find(([start, end]) => start <= yearEnd && yearEnd <= end)
@@ -71,8 +102,14 @@ function returnDueOf(company: CompanyFacts, exercices: string[]): TgapReturnDue 
 }
 
 function yearView(company: CompanyFacts, exercices: string[], year: number): TgapYear {
-  const facts = tgapFactsOf(company.tgapFacts).find((f) => f.year === year) ?? null
-  return tgapYear({ year, facts, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt), returnDue: returnDueOf(company, exercices) })
+  const all = tgapFactsOf(company.tgapFacts)
+  const vatRegime = vehicleVatRegime(company.vatRegime, company.isVatExempt)
+  const returnDue = returnDueOf(company, exercices)
+  const previousFacts = all.find((f) => f.year === year - 1) ?? null
+  // The year before, for the amounts the instalment takes (décret n° 2020-442, art. 6)
+  const previous = previousFacts ? tgapYear({ year: year - 1, facts: previousFacts, vatRegime, returnDue }) : null
+  const facts = all.find((f) => f.year === year) ?? null
+  return tgapYear({ year, facts, vatRegime, returnDue, previous, instalmentDue: instalmentDueOf(company), wasteRegime: wasteRegimeOf(company, exercices, year) })
 }
 
 /** GET /api/companies/[id]/other-taxes/tgap?year=: the TGAP of a calendar year (the current one by default). */
@@ -110,5 +147,7 @@ export async function saveTgapFacts(companyId: string, body: TgapBody, options: 
 /** The deadlines of the TGAP of the years recorded (lib/deadlines, rules tgap and tgap-acompte). */
 export async function loadTgapDeadlines(companyId: string): Promise<TgapDeadline[]> {
   const { company, exerciceEnds } = await loadCompany(companyId)
-  return tgapFactsOf(company.tgapFacts).flatMap((f) => tgapDeadlines(yearView(company, exerciceEnds, f.year)))
+  // The years recorded, and the year after each: its instalment takes the amounts of the year before
+  const years = [...new Set(tgapFactsOf(company.tgapFacts).flatMap((f) => [f.year, f.year + 1]))].sort((a, b) => a - b)
+  return years.flatMap((year) => tgapDeadlines(yearView(company, exerciceEnds, year)))
 }
