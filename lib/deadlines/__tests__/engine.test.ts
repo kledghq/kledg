@@ -1090,6 +1090,13 @@ describe('DSN mensuelle (CSS art. R133-14, R243-6, dsnDeadline)', () => {
     expect(dates(run({ dsnMonths: [{ month: '2026-01', headcount: 60, paymentDate: '2026-02-02', computed: true }] }), 'dsn')).toEqual(['2026-02-16'])
   })
 
+  it('an exported DSN stays in the calendar: the export is a step, the filing recorded settles it', () => {
+    const [dsn] = ofRule(run({ dsnMonths: [{ month: '2026-02', headcount: 3, paymentDate: '2026-02-27', computed: true, exportedOn: '2026-03-02' }] }), 'dsn')
+    expect(dsn).toMatchObject({ id: 'dsn:2026-02', date: '2026-03-16', estimated: false })
+    expect(dsn.note).toMatch(/exportée le 02\/03\/2026\. L’export n’est pas le dépôt/)
+    expect(dsn.note).toMatch(/marquez-la déposée/)
+  })
+
   it('a month not computed yet is estimated and says to compute it; none without months', () => {
     const [dsn] = ofRule(run({ dsnMonths: [{ month: '2026-05', headcount: 1, paymentDate: null, computed: false }] }), 'dsn')
     expect(dsn).toMatchObject({ date: '2026-06-15', estimated: true })

@@ -199,7 +199,12 @@ importée rend la nature `80` en mandat social.
   calculé dans Kledg seulement une fois sa DSN exportée (`dsnExportedAt`,
   posé par un export qui n'est pas un fichier de test) : la DSN est due
   avec la paie du mois (CSS, art. L133-5-3). Un mois clos ne change plus,
-  une correction passe par un mois suivant.
+  une correction passe par un mois suivant. L'export n'est pas le dépôt :
+  l'échéance `dsn:<mois>` du calendrier reste ouverte jusqu'au dépôt
+  marqué dans le suivi des déclarations (`declaration_statuses.filedOn`,
+  page Échéances ou outil MCP `mark_declaration`) ; la page Paie du mois
+  le rappelle (`dsnFiledOn`), et une DSN exportée mais non déposée après
+  son échéance figure dans les obligations en retard.
 - `reopenPayPeriod` rouvre le dernier mois clos calculé dans Kledg tant que
   sa DSN peut être remplacée (jusqu'à la veille de son échéance, voir
   plus bas) : recalculé, le mois efface `dsnExportedAt` ; la DSN exportée

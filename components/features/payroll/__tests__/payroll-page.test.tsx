@@ -93,6 +93,7 @@ const PERIOD = {
   draft: { reference: 'PAIE-2026-03', status: 'none', entryId: null, entryNumber: null },
   dsnDeadline: { deadline: '2026-04-15', postponed: false },
   dsnExportedAt: null as string | null,
+  dsnFiledOn: null as string | null,
 }
 const MONTHS = {
   current: '2026-03',
@@ -197,6 +198,19 @@ describe('Paie du mois', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Clôturer' }))
     expect(bodyOf((url) => url.endsWith('/payroll/periods/close'))).toEqual({ month: '2026-03' })
     expect(toast.success).toHaveBeenCalledWith('Paie de mars 2026 clôturée')
+  })
+
+  it('keeps the filing a step after the export: exported but not marked filed, then filed', async () => {
+    period = { ...PERIOD, draft: { ...PERIOD.draft, status: 'draft', entryId: 'x', entryNumber: 'BR-1' }, dsnExportedAt: '2026-04-03T09:00:00.000Z' }
+    const { unmount } = renderAs('accountant')
+    expect(await screen.findByText(/L’export n’est pas le dépôt/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Échéances' })).toHaveAttribute('href', '/c1/echeances')
+    unmount()
+
+    period = { ...period, dsnFiledOn: '2026-04-06' }
+    renderAs('accountant')
+    expect(await screen.findByText(/Déposée le/)).toBeInTheDocument()
+    expect(screen.queryByText(/L’export n’est pas le dépôt/)).not.toBeInTheDocument()
   })
 
   it('shows nothing of the salaries to the read-only role', () => {

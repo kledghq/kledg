@@ -263,21 +263,31 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
 
   it('lists the months whose DSN is still to send, for the deadlines calendar', async () => {
     const { loadDsnMonths } = await import('../dsn/deadline-facts.service')
-    // January to March are exported: April to June run contracts and are not computed yet (headcount of March)
-    expect(await loadDsnMonths(books.companyId, '2026-06-10')).toEqual([
-      { month: '2026-04', headcount: 3, paymentDate: null, computed: false },
-      { month: '2026-05', headcount: 3, paymentDate: null, computed: false },
-      { month: '2026-06', headcount: 3, paymentDate: null, computed: false },
+    // January to March are exported: they stay listed with their export day (an export is not a filing); April to June run contracts and are not computed yet (headcount of March)
+    const exported = (await loadDsnMonths(books.companyId, '2026-06-10')).filter((m) => m.computed)
+    expect(exported.length).toBeGreaterThan(0)
+    expect(exported.every((m) => m.exportedOn === '2026-04-02')).toBe(true)
+    expect((await loadDsnMonths(books.companyId, '2026-06-10')).filter((m) => !m.computed)).toEqual([
+      { month: '2026-04', headcount: 3, paymentDate: null, computed: false, exportedOn: null },
+      { month: '2026-05', headcount: 3, paymentDate: null, computed: false, exportedOn: null },
+      { month: '2026-06', headcount: 3, paymentDate: null, computed: false, exportedOn: null },
     ])
     expect((await compute('2026-04', { ...SETTINGS, paymentDate: '2026-04-30' })).status).toBe(200)
-    expect((await loadDsnMonths(books.companyId, '2026-05-02'))).toEqual([
-      { month: '2026-04', headcount: 3, paymentDate: '2026-04-30', computed: true },
-      { month: '2026-05', headcount: 3, paymentDate: null, computed: false },
+    expect((await loadDsnMonths(books.companyId, '2026-05-02')).filter((m) => m.month >= '2026-04')).toEqual([
+      { month: '2026-04', headcount: 3, paymentDate: '2026-04-30', computed: true, exportedOn: null },
+      { month: '2026-05', headcount: 3, paymentDate: null, computed: false, exportedOn: null },
     ])
     const { loadDeadlinesView } = await import('@/lib/deadlines/load-deadlines.service')
     const view = await loadDeadlinesView(books.companyId, {}, new Date('2026-05-02T10:00:00Z'))
     // 15 May 2026 is a Friday
     expect(view.deadlines.find((d) => d.id === 'dsn:2026-04')).toMatchObject({ date: '2026-05-15', category: 'paie', estimated: false })
+    // March, exported on 2 April and never marked filed, stays in the calendar and says the filing is a step of its own.
+    expect(view.deadlines.find((d) => d.id === 'dsn:2026-03')?.note).toMatch(/L’export n’est pas le dépôt/)
+    const march = async () => (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
+    expect((await march()).dsnFiledOn).toBeNull()
+    await prisma.declarationStatus.create({ data: { companyId: books.companyId, deadlineId: 'dsn:2026-03', filedOn: new Date('2026-04-06T00:00:00Z') } })
+    expect((await march()).dsnFiledOn).toBe('2026-04-06')
+    await prisma.declarationStatus.deleteMany({ where: { companyId: books.companyId, deadlineId: 'dsn:2026-03' } })
     expect((await call('accountant', routes.periods.DELETE, 'DELETE', `${base()}/periods?month=2026-04`)).status).toBe(200)
   })
 

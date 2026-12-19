@@ -399,11 +399,13 @@ export interface DeadlineInput {
   /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
   vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /**
-   * Months of pay whose DSN is not declared yet (lib/payroll): computed in
-   * Kledg without a real DSN exported, or not computed yet while a contract
-   * runs; with the headcount and the payment date that set the deadline.
+   * Months of pay whose DSN Kledg tracks (lib/payroll): computed in Kledg
+   * (with the day its DSN was exported, if it was), or not computed yet while
+   * a contract runs; with the headcount and the payment date that set the
+   * deadline. An export is not a filing: the deadline is settled by the
+   * filing recorded in the declarations tracker.
    */
-  dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean }>
+  dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean; exportedOn?: string | null }>
   /**
    * Signalements d'évènement of the DSN not exported yet (lib/payroll): a work stoppage, an early return or the end
    * of a contract, with the last day to send it that @kledg/law gives (CSS art. R133-14, II).
@@ -2023,8 +2025,10 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
  * The DSN mensuelle of each month of pay not declared yet (lib/payroll):
  * dsnDeadline of @kledg/law gives the 5th (50 employees or more, pay made in
  * the month) or the 15th of the next month (CSS art. R133-14, R243-6), moved
- * past weekends and public holidays. A month computed in Kledg leaves the
- * calendar once its DSN is exported.
+ * past weekends and public holidays. A month stays in the calendar once its
+ * DSN is exported: the export is a step, the deadline is settled only when
+ * its filing on net-entreprises.fr is recorded (lib/declarations, status
+ * filed), so a DSN exported but filed late or never filed shows late.
  */
 function dsnDeadlines(input: DeadlineInput): Candidate[] {
   return (input.dsnMonths ?? []).flatMap((m) => {
@@ -2039,8 +2043,10 @@ function dsnDeadlines(input: DeadlineInput): Candidate[] {
         date: law.deadline,
         estimated: !m.computed,
         label: `DSN de ${MONTHS[month - 1]} ${y}`,
-        note: m.computed
-          ? 'Paie calculée : exportez la DSN sur la page DSN, contrôlez-la avec DSN-val et déposez-la sur net-entreprises.fr. Le mois se clôture ensuite.'
+        note: m.exportedOn
+          ? `DSN exportée le ${formatIsoDateFr(m.exportedOn)}. L’export n’est pas le dépôt : contrôlez-la avec DSN-val, déposez-la sur net-entreprises.fr, puis marquez-la déposée avec la date du dépôt.`
+          : m.computed
+          ? 'Paie calculée : exportez la DSN sur la page DSN, contrôlez-la avec DSN-val et déposez-la sur net-entreprises.fr, puis marquez-la déposée. Le mois se clôture une fois exportée.'
           : 'Calculez la paie du mois sur la page Paie du mois, puis exportez sa DSN.',
       },
     ]
