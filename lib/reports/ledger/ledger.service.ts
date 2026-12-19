@@ -9,7 +9,8 @@
  *   every entry of the year dated before the period;
  * - movements: the other entries dated within the period;
  * - closing balance: opening + movements.
- * Only validated entries count. Dates are calendar days (UTC), so an entry
+ * Only validated entries count, unless the draft entries are asked for
+ * (includeDrafts: a provisional report, lib/reports/draft-preview.ts). Dates are calendar days (UTC), so an entry
  * dated 31/12 is in the period ending on 31/12 whatever the server timezone.
  *
  * Totals: the sum of the debit balances equals the sum of the credit
@@ -17,11 +18,12 @@
  * ledger.
  */
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { endOfDay, normalizeDate, startOfDay } from '@/lib/utils/date'
 import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { UNTAGGED, lineAmountsSql, sqlTimestamp, sumLedgerTotals, type AnalyticTagFilter } from './aggregate'
+import { UNTAGGED, entryStatusSql, lineAmountsSql, sqlTimestamp, sumLedgerTotals, type AnalyticTagFilter } from './aggregate'
 import { fromCents } from '@/lib/utils/money'
 
 export interface LedgerLine {
@@ -36,6 +38,8 @@ export interface LedgerLine {
   credit: number
   /** Running balance of the account after this line (debit - credit). */
   runningBalance: number
+  /** Only in a provisional report: the line belongs to a draft entry. */
+  draft?: true
 }
 
 export interface LedgerAccount {
@@ -44,6 +48,8 @@ export interface LedgerAccount {
   movements: { debit: number; credit: number }
   closing: { debit: number; credit: number; balance: number }
   lines: LedgerLine[]
+  /** Only in a provisional report: a draft entry has a line on the account. */
+  hasDrafts?: true
 }
 
 export interface LedgerTotals {
@@ -59,6 +65,8 @@ export interface LedgerReport {
   totals: LedgerTotals
   /** The tag the report is filtered on, with its names (tagId "none": what no tag of the axis received). */
   analyticTag?: { axisId: string; axisName: string; tagId: string; tagName: string }
+  /** Only when the drafts are included: the figures are not final (« État provisoire »). */
+  provisional?: true
 }
 
 export interface LedgerQuery {
@@ -72,6 +80,8 @@ export interface LedgerQuery {
   withLines?: boolean
   /** Only the share of the lines a tag received (#197, docs/analytique.md). */
   analyticTag?: AnalyticTagFilter
+  /** The draft entries too (preview, never the FEC); validated entries only by default. */
+  includeDrafts?: boolean
 }
 
 /** Splits a signed balance (cents) into a debit or a credit balance. */
@@ -109,15 +119,18 @@ interface PeriodLine {
   entryDescription: string | null
   journalCode: string
   journalLabel: string
+  /** Only selected with includeDrafts. */
+  isDraft?: boolean
 }
 
-/** Validated lines of the fiscal year dated within the period, opening entry (AN) excluded. */
-async function loadPeriodLines(companyId: string, fiscalYearId: string, periodStart: Date, periodEnd: Date, analyticTag?: AnalyticTagFilter): Promise<PeriodLine[]> {
+/** Validated lines (and drafts when asked) of the fiscal year dated within the period, opening entry (AN) excluded. */
+async function loadPeriodLines(companyId: string, fiscalYearId: string, periodStart: Date, periodEnd: Date, analyticTag?: AnalyticTagFilter, includeDrafts?: boolean): Promise<PeriodLine[]> {
   const amount = lineAmountsSql(companyId, analyticTag)
   const rows = await prisma.$queryRaw<Array<Omit<PeriodLine, 'debitCents' | 'creditCents'> & { debit: bigint; credit: bigint }>>`
     SELECT l."id", l."accountId", (${amount.debit} * 100)::bigint AS debit, (${amount.credit} * 100)::bigint AS credit,
            l."description", e."id" AS "entryId", e."entryNumber", e."date", e."reference",
            e."description" AS "entryDescription", j."code" AS "journalCode", j."label" AS "journalLabel"
+           ${includeDrafts ? Prisma.sql`, (e."status" = 'draft') AS "isDraft"` : Prisma.empty}
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "journals" j ON j."id" = e."journalId"
@@ -125,7 +138,7 @@ async function loadPeriodLines(companyId: string, fiscalYearId: string, periodSt
     WHERE l."accountFiscalYearId" = ${fiscalYearId}
       AND e."companyId" = ${companyId}
       AND e."fiscalYearId" = ${fiscalYearId}
-      AND e."status" = 'validated'
+      AND ${entryStatusSql(includeDrafts)}
       AND e."date" >= ${sqlTimestamp(periodStart)}
       AND e."date" <= ${sqlTimestamp(periodEnd)}
       AND j."code" <> ${OPENING_JOURNAL.code}
@@ -182,8 +195,8 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
       where: { companyId, fiscalYearId: fiscalYear.id },
       select: { id: true, code: true, label: true },
     }),
-    sumLedgerTotals({ companyId, fiscalYearId: fiscalYear.id, periodStart, periodEnd, analyticTag: query.analyticTag }),
-    query.withLines ? loadPeriodLines(companyId, fiscalYear.id, periodStart, periodEnd, query.analyticTag) : Promise.resolve([]),
+    sumLedgerTotals({ companyId, fiscalYearId: fiscalYear.id, periodStart, periodEnd, analyticTag: query.analyticTag, includeDrafts: query.includeDrafts }),
+    query.withLines ? loadPeriodLines(companyId, fiscalYear.id, periodStart, periodEnd, query.analyticTag, query.includeDrafts) : Promise.resolve([]),
   ])
 
   const linesByAccount = new Map<string, PeriodLine[]>()
@@ -226,6 +239,7 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
               debit: fromCents(line.debitCents),
               credit: fromCents(line.creditCents),
               runningBalance: fromCents(running),
+              ...(line.isDraft && { draft: true as const }),
             }
           })
       : []
@@ -236,6 +250,7 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
       movements: { debit: fromCents(acc.debitCents), credit: fromCents(acc.creditCents) },
       closing,
       lines: ledgerLines,
+      ...(acc.hasDrafts && { hasDrafts: true as const }),
     })
   }
 
@@ -250,6 +265,7 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
     period: { startDate: start.toISOString(), endDate: end.toISOString() },
     accounts: result,
     ...(tag && { analyticTag: { axisId: tag.axis.id, axisName: tag.axis.name, tagId: tag.id, tagName: tag.name } }),
+    ...(query.includeDrafts && { provisional: true as const }),
     totals: {
       opening: { debit: fromCents(totals.openingDebit), credit: fromCents(totals.openingCredit) },
       movements: { debit: fromCents(totals.debit), credit: fromCents(totals.credit) },

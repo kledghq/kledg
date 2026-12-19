@@ -22,9 +22,11 @@ export async function getGrandLivre(query: Omit<LedgerQuery, 'withLines'>) {
       entryLines: a.lines.map((line) => ({ ...line, reference: line.entryNumber || line.reference })),
       // Movements of the period, and the closing balance.
       totals: { debit: a.movements.debit, credit: a.movements.credit, balance: a.closing.balance },
+      ...(a.hasDrafts && { hasDrafts: a.hasDrafts }),
     })),
     grandTotals: ledger.totals.movements,
     totals: ledger.totals,
     ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }),
+    ...(ledger.provisional && { provisional: ledger.provisional }),
   }
 }

@@ -111,4 +111,23 @@ describe('GrandLivreTable', () => {
     expect(balance).toHaveAttribute('data-label', 'Solde')
     expect(balance).toHaveTextContent(amount(1250.51))
   })
+
+  it('marks the draft lines and their account in a provisional ledger (#269)', () => {
+    const [bank] = data.accounts
+    render(
+      <GrandLivreTable
+        data={{
+          ...data,
+          provisional: true,
+          accounts: [{ ...bank, hasDrafts: true, entryLines: [bank.entryLines[0], { ...bank.entryLines[1], draft: true }] }],
+        }}
+      />,
+    )
+    const loyer = screen.getByText('Loyer').closest('tr')!
+    expect(loyer).toHaveAttribute('data-draft')
+    expect(within(loyer).getByText('Brouillon')).toBeInTheDocument()
+    expect(screen.getByText('Règlement client DUPONT').closest('tr')).not.toHaveAttribute('data-draft')
+    expect(screen.getAllByText('Brouillon')).toHaveLength(2) // the line and the account title
+  })
 })
+

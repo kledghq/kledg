@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event'
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ companyId: 'c1' }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/c1/reports/trial-balance',
 }))
@@ -73,13 +74,19 @@ beforeEach(() => {
         ],
       })
     }
-    if (url.startsWith('/api/reports/trial-balance?')) return respond(TRIAL_BALANCE)
+    if (url.startsWith('/api/reports/trial-balance?')) {
+      if (!url.includes('includeDrafts=1')) return respond(TRIAL_BALANCE)
+      // With the drafts: provisional, the bank account touched by a draft
+      const [bank, ...rest] = TRIAL_BALANCE.balances
+      return respond({ ...TRIAL_BALANCE, provisional: true, balances: [{ ...bank, hasDrafts: true }, ...rest] })
+    }
     return new Response('{}', { status: 404 })
   })
   vi.stubGlobal('fetch', fetchMock)
 })
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/')
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -153,5 +160,26 @@ describe('trial balance page', () => {
     await waitFor(() =>
       expect(trialBalanceQueries()).toContainEqual({ companyId: 'c1', startDate: '2026-03-01', endDate: '2026-03-31' }),
     )
+  })
+
+  it('includes the draft entries on request (#269), says the balance is provisional and marks the accounts they touch', async () => {
+    const user = userEvent.setup()
+    render(<TrialBalancePage />)
+    await table()
+    const checkbox = screen.getByRole('checkbox', { name: 'Inclure les écritures en brouillon' })
+    expect(checkbox).not.toBeChecked()
+    expect(screen.queryByText('État provisoire')).not.toBeInTheDocument()
+
+    await user.click(checkbox)
+    await waitFor(() => expect(trialBalanceQueries()).toContainEqual({ companyId: 'c1', fiscalYearId: 'fy-2026', includeDrafts: '1' }))
+    expect(await screen.findByText('État provisoire')).toBeInTheDocument()
+    const t = await table()
+    const bank = t.getByText('512000').closest('tr') as HTMLElement
+    expect(within(bank).getByText('Brouillon')).toBeInTheDocument()
+    expect(t.getByText('706000').closest('tr')?.textContent).not.toContain('Brouillon')
+
+    await user.click(checkbox)
+    await waitFor(() => expect(screen.queryByText('État provisoire')).not.toBeInTheDocument())
+    expect(trialBalanceQueries().at(-1)).toEqual({ companyId: 'c1', fiscalYearId: 'fy-2026' })
   })
 })

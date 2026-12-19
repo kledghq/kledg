@@ -5,7 +5,7 @@ import { getGrandLivre } from '@/lib/reports/ledger/grand-livre'
 import { LedgerReportQuerySchema } from '@/lib/reports/report-query'
 
 /**
- * GET /api/reports/grand-livre?companyId=&fiscalYearId= | &startDate=&endDate= [&axisId=&tagId=]
+ * GET /api/reports/grand-livre?companyId=&fiscalYearId= | &startDate=&endDate= [&axisId=&tagId=] [&includeDrafts=1]
  * General ledger of a period within one fiscal year (lib/reports/ledger/grand-livre.ts).
  */
 export const GET = companyRoute(

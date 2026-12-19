@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event'
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ companyId: 'c1' }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/c1/reports/balance-sheet',
 }))
@@ -61,7 +62,13 @@ beforeEach(() => {
         { id: 'fy-2025', year: 2025, startDate: '2025-01-01', endDate: '2025-12-31' },
       ])
     }
-    if (url.pathname === '/api/companies/c1/balance-sheet') return respond(200, sheet)
+    if (url.pathname === '/api/companies/c1/balance-sheet') {
+      // With the drafts: a provisional sheet, the bank line touched by a draft
+      if (url.searchParams.get('includeDrafts') === '1') {
+        return respond(200, { ...sheet, provisional: true, actif: { lines: [line('512', 'Disponibilités', 4400, { hasDrafts: true })] } })
+      }
+      return respond(200, sheet)
+    }
     if (url.pathname === '/api/companies/c1/balance-sheet/export-excel') return new Response(new Blob(['xlsx']), { status: 200 })
     return respond(404, { error: 'unexpected' })
   })
@@ -72,6 +79,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -156,5 +164,28 @@ describe('balance sheet page', () => {
     expect(screen.getByRole('link', { name: 'OD-7' })).toHaveAttribute('href', '/c1/entries/e7')
     expect(screen.getByText('OD-7').closest('li')?.textContent).toContain('(30/04/2026)')
     expect(screen.getByText('471000')).toBeInTheDocument()
+  })
+
+  it('previews the sheet with the draft entries on request (#269), exports it provisional, and goes back to the validated figures', async () => {
+    const user = userEvent.setup()
+    render(<BalanceSheetPage />)
+    await screen.findByText('TOTAL PASSIF')
+    const checkbox = screen.getByRole('checkbox', { name: 'Inclure les écritures en brouillon' })
+    expect(checkbox).not.toBeChecked()
+    expect(screen.queryByText('État provisoire')).not.toBeInTheDocument()
+
+    await user.click(checkbox)
+    await waitFor(() =>
+      expect(queries('/api/companies/c1/balance-sheet')).toContainEqual({ fiscalYearId: 'fy-2026', variant: 'complete', includeDrafts: '1' }),
+    )
+    expect(await screen.findByText('État provisoire')).toBeInTheDocument()
+    expect(screen.getByText('Brouillon')).toBeInTheDocument()
+    expect(window.location.search).toBe('?includeDrafts=1')
+    expect(await exportExcel(user)).toEqual({ fiscalYearId: 'fy-2026', variant: 'complete', includeDrafts: '1', previousFiscalYearId: 'fy-2025' })
+
+    await user.click(checkbox)
+    await waitFor(() => expect(screen.queryByText('État provisoire')).not.toBeInTheDocument())
+    expect(window.location.search).toBe('')
+    expect(await exportExcel(user)).toEqual({ fiscalYearId: 'fy-2026', variant: 'complete', previousFiscalYearId: 'fy-2025' })
   })
 })

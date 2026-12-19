@@ -77,6 +77,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
         journalId: z.string().max(64).optional().describe('Journal report: one journal id (from list_journals), all journals by default.'),
         axisId: z.string().min(1).max(64).optional().describe('General ledger, with tagId: an analytic axis, from list_analytic_axes.'),
         tagId: z.string().min(1).max(64).optional().describe('General ledger, with axisId: only the share of the lines this tag received; none for the lines no tag of the axis received (its "Sans étiquette" row).'),
+        includeDrafts: z.boolean().optional().describe('General ledger preview: include the draft entries (provisional figures, lines flagged draft, never the FEC); validated entries only by default.'),
       }),
       annotations: READ_ONLY,
     },
@@ -94,7 +95,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
           })
           return json(forAssistant({ journals, grandTotals: report.grandTotals, truncated: budget < 0 }))
         }
-        const query = parseInput(LedgerReportQuerySchema, { fiscalYearId: args.fiscalYearId, startDate: args.startDate, endDate: args.endDate, axisId: args.axisId, tagId: args.tagId })
+        const query = parseInput(LedgerReportQuerySchema, { fiscalYearId: args.fiscalYearId, startDate: args.startDate, endDate: args.endDate, axisId: args.axisId, tagId: args.tagId, includeDrafts: args.includeDrafts ? '1' : undefined })
         const ledger = await getGrandLivre({ companyId: args.companyId, ...query })
         const accounts = args.accountPrefix ? ledger.accounts.filter((a) => a.account.code.startsWith(args.accountPrefix!)) : ledger.accounts
         let budget = MAX_LINES
@@ -103,7 +104,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
           budget -= a.entryLines.length
           return { ...a, entryLines }
         })
-        return json(forAssistant({ fiscalYear: ledger.fiscalYear, period: ledger.period, ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }), accounts: limited, totals: ledger.totals, truncated: budget < 0 }))
+        return json(forAssistant({ fiscalYear: ledger.fiscalYear, period: ledger.period, ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }), ...(ledger.provisional && { provisional: true }), accounts: limited, totals: ledger.totals, truncated: budget < 0 }))
       }),
   )
 

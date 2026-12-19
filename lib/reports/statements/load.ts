@@ -9,6 +9,8 @@ import { getAllAccountBalances } from '../account-balances'
 import type { ImbalanceDiagnostic } from '../balance-sheet/types'
 import { fromCents, toCents } from '@/lib/utils/money'
 import type { AccountTotals } from './allocation'
+import type { DraftPreviewOption } from '../draft-preview'
+import { entryStatusSql } from '../ledger/aggregate'
 
 function requireCents(euros: number): number {
   const cents = toCents(euros)
@@ -28,16 +30,22 @@ export async function loadFiscalYearOf(companyId: string, fiscalYearId: string) 
  * Balances of every account of the fiscal year from its validated entries,
  * in cents, without the year's closing entries (journal CL): the statements
  * of a closed year show its real result, not the zeroed accounts.
+ *
+ * With includeDrafts, the draft entries count too (provisional statements,
+ * lib/reports/draft-preview.ts) and the accounts they touch are flagged
+ * (`hasDrafts`).
  */
 export async function loadStatementAccounts(
   companyId: string,
-  fiscalYear: { id: string; startDate: Date; endDate: Date }
+  fiscalYear: { id: string; startDate: Date; endDate: Date },
+  options: DraftPreviewOption = {}
 ): Promise<AccountTotals[]> {
   const balances = await getAllAccountBalances(
     companyId,
     { startDate: fiscalYear.startDate, endDate: fiscalYear.endDate },
     fiscalYear.id,
-    true
+    true,
+    options.includeDrafts === true
   )
   // Balances are sums of cents divided by 100: toCents gives those cents back.
   return balances.map((b) => ({
@@ -46,13 +54,20 @@ export async function loadStatementAccounts(
     label: b.label,
     debitCents: requireCents(b.debit),
     creditCents: requireCents(b.credit),
+    ...(b.hasDrafts && { hasDrafts: b.hasDrafts }),
   }))
 }
 
-/** Validated entries of the year whose debits and credits differ (a cause of an unbalanced bilan). */
+/** The ids of the accounts the drafts touch (empty without the preview). */
+export function draftAccountIdsOf(accounts: AccountTotals[]): Set<string> {
+  return new Set(accounts.filter((a) => a.hasDrafts && a.accountId).map((a) => a.accountId as string))
+}
+
+/** Validated entries (and drafts in a preview) of the year whose debits and credits differ (a cause of an unbalanced bilan). */
 export async function findUnbalancedEntries(
   companyId: string,
-  fiscalYearId: string
+  fiscalYearId: string,
+  options: DraftPreviewOption = {}
 ): Promise<ImbalanceDiagnostic['causes']['unbalancedEntries']> {
   // Summed by PostgreSQL in cents (no line loading); same rule as before:
   // an entry is listed when its debits and credits differ.
@@ -63,7 +78,7 @@ export async function findUnbalancedEntries(
            SUM(l."debit" * 100)::bigint AS debit, SUM(l."credit" * 100)::bigint AS credit
     FROM "accounting_entries" e
     JOIN "entry_lines" l ON l."accountingEntryId" = e."id"
-    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
+    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND ${entryStatusSql(options.includeDrafts)}
     GROUP BY e."id"
     HAVING SUM(l."debit") <> SUM(l."credit")
     ORDER BY e."date", e."id"

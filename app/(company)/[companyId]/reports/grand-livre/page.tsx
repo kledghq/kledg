@@ -18,6 +18,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { formatTransactionDate } from '@/lib/utils/date'
 import { LEDGER } from '@/components/features/accounting/ledger-layout'
 import { GrandLivreTable, type GrandLivreData } from '@/components/features/reports/grand-livre-table'
+import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 
 interface FiscalYear {
   id: string
@@ -50,6 +51,7 @@ export default function GrandLivrePage() {
   const [startDate, setStartDate] = useState(linked.range?.startDate ?? '')
   const [endDate, setEndDate] = useState(linked.range?.endDate ?? '')
   const [analyticTag, setAnalyticTag] = useState<AnalyticTagFilterValue>(linked.analyticTag)
+  const [includeDrafts, setIncludeDrafts] = useIncludeDrafts()
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -80,7 +82,7 @@ export default function GrandLivrePage() {
       loadGrandLivre()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, fiscalYears, analyticTag])
+  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, fiscalYears, analyticTag, includeDrafts])
 
   const loadGrandLivre = async () => {
     if (!companyId) return
@@ -98,6 +100,7 @@ export default function GrandLivrePage() {
         if (endDate) params.append('endDate', endDate)
       }
       for (const [name, value] of Object.entries(analyticTagParams(analyticTag))) params.append(name, value)
+      for (const [name, value] of Object.entries(includeDraftsParams(includeDrafts))) params.append(name, value)
 
       const response = await fetch(`/api/reports/grand-livre?${params.toString()}`)
       if (response.ok) {
@@ -198,6 +201,7 @@ export default function GrandLivrePage() {
             </div>
           )}
           <AnalyticTagFilter companyId={companyId} value={analyticTag} onChange={setAnalyticTag} />
+          <IncludeDraftsToggle id="includeDrafts" checked={includeDrafts} onCheckedChange={setIncludeDrafts} />
         </CardContent>
       </Card>
 
@@ -224,6 +228,7 @@ export default function GrandLivrePage() {
       ) : (
         <Card>
           <CardHeader>
+            {grandLivre.provisional && <ProvisionalBanner />}
             <CardTitle>Grand Livre</CardTitle>
             <CardDescription>
               Exercice {grandLivre.fiscalYear.year}, du {formatDate(grandLivre.period.startDate)} au{' '}
