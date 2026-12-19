@@ -42,6 +42,21 @@ describe('ApprovalForm', () => {
     expect(screen.getByRole('table', { name: 'Factures reçues non réglées à la clôture' })).toBeInTheDocument()
   })
 
+  it('asks a SAS that controls a company for the group figures and the request of a third of the capital (C. com. L227-9-1)', async () => {
+    const context = contextFor('SAS', {
+      companyFacts: { averageHeadcount: 3, previousAverageHeadcount: null, employeesAtClosing: 3, previousEmployeesAtClosing: null, holdings: [{ name: 'Filiale Gamma', ownershipBp: 8_000 }], corporateHolders: [], nextFiscalYearEnd: '2026-12-31' },
+    })
+    const saved = complete()
+    const onSave = vi.fn(async () => {})
+    render(<ApprovalForm view={{ context, details: saved, saved: null, pack: buildApprovalPack(context, saved), persons: [], sources: [] }} saving={false} onSave={onSave} />)
+    expect(screen.getByLabelText(/Total du bilan cumulé du groupe/)).toBeInTheDocument()
+    expect(screen.getByText('Avec Filiale Gamma.')).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(/Des associés détenant au moins le tiers du capital/))
+    await userEvent.click(screen.getByRole('button', { name: /Enregistrer/ }))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect((onSave.mock.calls[0] as unknown as [{ auditorFacts: unknown }])[0].auditorFacts).toEqual({ groupFigures: null, groupHeadRequired: null, associatesRequest: true })
+  })
+
   it('asks a SASU for its président and the date of the decision, without votes', () => {
     render(<ApprovalForm view={viewFor('SASU')} saving={false} onSave={vi.fn()} />)
     expect(screen.getByText(/Le président signe les documents/)).toBeInTheDocument()
