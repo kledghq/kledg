@@ -439,6 +439,11 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         },
       })
       record('company_vehicles', p, id('company_vehicles'))
+      // A gain on stock options, free shares or BSPCE (migration 20270325090000, lib/payroll/equity-gains.ts)
+      await prisma.equityGain.create({
+        data: { id: id('equity_gains'), companyId, beneficiaryName: `Bénéficiaire ${p}`, plan: 'free_shares', acquiredOn: day('2026-03-01') },
+      })
+      record('equity_gains', p, id('equity_gains'))
       // Approval of the accounts (lib/approval)
       await prisma.accountsApproval.create({
         data: { id: id('accounts_approvals'), companyId, fiscalYearId: id('fiscal_years'), details: {}, approvedOn: day('2026-06-15') },
