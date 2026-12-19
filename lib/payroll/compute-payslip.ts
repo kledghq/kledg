@@ -48,7 +48,7 @@
 
 import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
 import { checkHealthCoverWaiver, type HealthCoverAct, type HealthCoverWaiverFacts } from './health-cover'
-import { agreedTerminationShortfall, compensatoryLeave, dismissalNote, leaveReferenceStart, legalDismissalIndemnity } from './end-of-contract'
+import { compensatoryLeave, dismissalNote, leaveReferenceStart, legalDismissalIndemnity } from './end-of-contract'
 import {
   apprenticeshipTax,
   cappedBase,
@@ -208,8 +208,13 @@ export interface PayslipContract {
 }
 
 export interface PayslipEmployer {
-  /** Annual headcount of the year (CSS art. L130-1, I). */
+  /** Annual headcount of the year (CSS art. L130-1, I), whole: the one of the month. */
   headcount: number
+  /**
+   * The same headcount with its decimals, when the month takes the one Kledg computed (its whole part is
+   * `headcount`): FNAL, AT/MP pricing and forfait social take it as it is. Null or absent: `headcount`.
+   */
+  annualHeadcount?: number | null
   /** Annual headcounts of the five previous years (CSS art. L130-1, II). */
   previousHeadcounts: number[]
   accidentRateBp: number
@@ -603,6 +608,8 @@ export function computePayslip(input: PayslipInput): Payslip {
 
   // SMIC and working time (C. trav. art. L3121-27, L3242-1; SMIC decrees).
   const smic = need(minimumWage({ asOf }), 'du SMIC')
+  // The decimals of the computed headcount for the rules that take them; the whole headcount of the month otherwise.
+  const decimalHeadcount = employer.annualHeadcount !== null && employer.annualHeadcount !== undefined && Math.floor(employer.annualHeadcount) === employer.headcount ? employer.annualHeadcount : employer.headcount
   const legalTime = need(legalWorkingTime({ asOf }), 'de la durée légale du travail (C. trav., art. L3121-27)')
   const contractHours = officer ? 0 : legalTime.monthlyHours * contract.workingTimeShare
   const weeklyContractHours = legalTime.weeklyHours * contract.workingTimeShare
@@ -694,19 +701,18 @@ export function computePayslip(input: PayslipInput): Payslip {
           last12MonthsCents: input.previousPay?.last12MonthsCents ?? 0,
           months: input.previousPay?.months ?? 0,
           last3MonthsCents: input.previousPay?.last3MonthsCents ?? 0,
+          agreedIndemnityCents: elements.terminationIndemnityCents ?? 0,
         })
       : null
   const typedTerminationCents = elements.terminationIndemnityCents ?? 0
   if (legal) {
     notes.push(dismissalNote(legal, typedTerminationCents))
-    if (legal.kind === 'agreed_termination' && typedTerminationCents > 0 && legal.entitled) {
-      const floor = agreedTerminationShortfall(contract.endDate as string, typedTerminationCents, legal.indemnityCents)
-      if (!floor.compliant) notes.push(`La convention de rupture doit prévoir au moins l’indemnité légale de licenciement\u00a0: il manque ${formatEuros(floor.shortfallCents)} (C. trav., art. L1237-13).`)
-    }
+    if (legal.kind === 'agreed_termination' && legal.entitled && legal.agreedShortfallCents !== null && legal.agreedShortfallCents > 0)
+      notes.push(`La convention de rupture doit prévoir au moins l’indemnité légale de licenciement\u00a0: il manque ${formatEuros(legal.agreedShortfallCents)} (C. trav., art. L1237-13).`)
   }
   const autoTermination = legal !== null && legal.entitled && legal.indemnityCents > 0 && typedTerminationCents === 0
   const terminationCents = autoTermination && legal ? legal.indemnityCents : typedTerminationCents
-  const terminationKindOf: TerminationEnd | null = autoTermination && legal ? legal.kind : (elements.terminationKind ?? null)
+  const terminationKindOf: TerminationEnd | null = autoTermination && legal ? (legal.kind === 'unfitness' ? 'dismissal' : legal.kind) : (elements.terminationKind ?? null)
   let termination: { excludedCents: number; nonTaxableCents: number; taxableCents: number; csgSubjectCents: number; inGrossCents: number; kind: TerminationEnd; endDate: string } | null = null
   if (terminationCents > 0) {
     if (!endsThisMonth || contract.endDate === null) throw new ValidationError('L’indemnité de rupture se verse avec la paie du mois où le contrat prend fin : indiquez d’abord la date de fin du contrat.')
@@ -771,11 +777,11 @@ export function computePayslip(input: PayslipInput): Payslip {
   const dialogue = need(dialogueSocialContribution({ asOf, baseCents: gross }), 'de la contribution au dialogue social (C. trav., art. D2135-34)')
   add({ key: 'dialogue-social', label: 'Contribution au dialogue social', baseCents: gross, employeeRateBp: null, employerRateBp: dialogue.rateBp, employeeCents: 0, employerCents: dialogue.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: dialogue.version, sources: dialogue.sources })
 
-  const fnal = need(fnalContribution({ asOf, headcount: employer.headcount, cappedBaseCents: periodCappedBase, totalBaseCents: gross }), 'du FNAL (CCH, art. L813-5)')
+  const fnal = need(fnalContribution({ asOf, headcount: decimalHeadcount, cappedBaseCents: periodCappedBase, totalBaseCents: gross }), 'du FNAL (CCH, art. L813-5)')
   add({ key: 'fnal', label: 'FNAL', baseCents: fnal.baseCents, employeeRateBp: null, employerRateBp: fnal.rateBp, employeeCents: 0, employerCents: fnal.contributionCents, collector: 'urssaf', chargeAccount: '6451', variant: fnal.capped ? 'plafonne' : 'totalite', version: fnal.version, sources: fnal.sources })
 
   // AT/MP: the rate is notified to the establishment; the law gives how it is set (D242-6-2), shown with it.
-  const pricing = need(workAccidentPricingMode({ asOf, headcount: employer.headcount }), 'de la tarification AT/MP (CSS, art. D242-6-2)')
+  const pricing = need(workAccidentPricingMode({ asOf, headcount: decimalHeadcount }), 'de la tarification AT/MP (CSS, art. D242-6-2)')
   add({ key: 'atmp', label: `Accidents du travail et maladies professionnelles (taux notifié, tarification ${pricing.mode === 'collective' ? 'collective' : pricing.mode === 'mixed' ? 'mixte' : 'individuelle'})`, baseCents: gross, employeeRateBp: null, employerRateBp: employer.accidentRateBp, employeeCents: 0, employerCents: ofRate(gross, employer.accidentRateBp), collector: 'urssaf', chargeAccount: '6451', version: pricing.version, sources: pricing.sources })
 
   // Unemployment insurance and AGS, collected by the URSSAF; none for a corporate officer (C. trav. art. L5422-13).
@@ -847,7 +853,7 @@ export function computePayslip(input: PayslipInput): Payslip {
   // annual headcounts of the previous years.
   const supplementaryCents = (deathCover?.employerCents ?? 0) + healthEmployerCents
   if (supplementaryCents > 0) {
-    const liability = need(forfaitSocialLiability({ asOf, sum: 'supplementary_benefits', headcount: employer.headcount, participationRequired: false }), 'du forfait social (CSS, art. L137-15)')
+    const liability = need(forfaitSocialLiability({ asOf, sum: 'supplementary_benefits', headcount: decimalHeadcount, participationRequired: false }), 'du forfait social (CSS, art. L137-15)')
     if (liability.liable) {
       const forfait = need(forfaitSocial({ asOf, category: 'supplementary_benefits', baseCents: supplementaryCents }), 'du forfait social (CSS, art. L137-16)')
       add({ key: 'forfait-social', label: healthEmployerCents > 0 ? 'Forfait social sur la prévoyance et la complémentaire santé' : 'Forfait social sur la prévoyance', baseCents: supplementaryCents, employeeRateBp: null, employerRateBp: forfait.rateBp, employeeCents: 0, employerCents: forfait.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: forfait.version, sources: forfait.sources })
@@ -865,7 +871,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     for (const s of savings) {
       savingsCents += s.cents
       exemptItems.push({ key: s.key, label: s.label, quantity: null, unit: null, rateCents: null, amountCents: s.cents, account: s.account, version: required.version, sources: required.sources })
-      const liability = need(forfaitSocialLiability({ asOf, sum: s.sum, headcount: employer.headcount, participationRequired: required.required }), 'du forfait social (CSS, art. L137-15)')
+      const liability = need(forfaitSocialLiability({ asOf, sum: s.sum, headcount: decimalHeadcount, participationRequired: required.required }), 'du forfait social (CSS, art. L137-15)')
       if (!liability.liable) continue
       const forfait = need(forfaitSocial({ asOf, category: 'standard', baseCents: s.cents }), 'du forfait social (CSS, art. L137-16)')
       add({ key: `forfait-social-${s.key}`, label: `Forfait social sur ${s.key === 'interessement' ? 'l’intéressement' : 'la participation'}`, baseCents: s.cents, employeeRateBp: null, employerRateBp: forfait.rateBp, employeeCents: 0, employerCents: forfait.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: forfait.version, sources: [...liability.sources, ...forfait.sources] })

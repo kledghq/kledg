@@ -99,6 +99,20 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
   })
 })
 
+describe('computePayslip, decimal headcount of L130-1 (FNAL, CCH art. L813-5)', () => {
+  it('gives the decimals of the computed headcount to the FNAL, the whole one of the month otherwise', () => {
+    // 49,6: under 50 employees, FNAL at 0,10 % of the capped base
+    const under = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, headcount: 49, annualHeadcount: 49.6 } })
+    expect(line(under, 'fnal').employer).toBe(401)
+    // 50 in the month, 50,4 computed: 0,50 % of the whole pay
+    const over = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, headcount: 50, annualHeadcount: 50.4 } })
+    expect(line(over, 'fnal').employer).toBe(3_000)
+    // A headcount entered for the month that is not the computed one's whole part: the month's
+    const entered = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, headcount: 49, annualHeadcount: 50.4 } })
+    expect(line(entered, 'fnal').employer).toBe(401)
+  })
+})
+
 describe('computePayslip, cadre at 6 000 € (above the ceiling)', () => {
   const p = computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER })
 

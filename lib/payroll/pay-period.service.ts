@@ -553,7 +553,8 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   // The headcounts of the five years before (CSS art. L130-1, II) computed from the contracts and the settings; the
   // list entered in the settings when one of these years is unknown.
   const computedHeadcount = await loadEmployerHeadcount(companyId, Number(year))
-  const employer = { ...settings, previousHeadcounts: computedHeadcount.previousFiveYears ?? settingsRow?.previousHeadcounts ?? [], benefitRevaluationRatesBp: settingsRow?.benefitRevaluationRatesBp ?? [], healthCover }
+  // The month that takes the headcount Kledg computed gives its decimals to the rules that take them (FNAL, AT/MP, forfait social).
+  const employer = { ...settings, annualHeadcount: computedHeadcount.payslipHeadcount === settings.headcount ? computedHeadcount.headcount : null, previousHeadcounts: computedHeadcount.previousFiveYears ?? settingsRow?.previousHeadcounts ?? [], benefitRevaluationRatesBp: settingsRow?.benefitRevaluationRatesBp ?? [], healthCover }
   const office = contracts.some((c) => c.kind === 'corporate_officer') ? officerOffice((await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } }))?.legalType) : null
   if (contracts.some((c) => c.kind === 'corporate_officer') && !office) throw new ValidationError(OFFICER_FORMS)
   const computed: Array<{ contract: ContractRow; payslip: Payslip }> = []
