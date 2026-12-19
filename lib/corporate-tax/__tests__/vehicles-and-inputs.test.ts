@@ -396,3 +396,10 @@ describe('what the vehicle register does not cover, from @kledg/law', () => {
     expect(lines.some((line) => line.includes('100 véhicules'))).toBe(false)
   })
 })
+
+describe('foreign tax check', () => {
+  it('names account 6954 of the PCG list for the foreign tax booked, above 2^31 cents', () => {
+    const check = corporateTaxChecks({ ...CHECKS_BASE, foreignTaxCents: 2_500_000_000 }).find((c) => c.id === 'foreign-tax')
+    expect(check?.detail).toContain('au compte 6954.')
+  })
+})

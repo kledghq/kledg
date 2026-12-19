@@ -18,7 +18,7 @@ import { corporateTaxAtCeiling, patronageReductionImputation } from '@kledg/law'
 import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
-import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, taxAtRates } from '../rules'
+import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, reducedRateNaturalPersonsShare, taxAtRates } from '../rules'
 
 const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')
@@ -317,5 +317,12 @@ describe('taxAtRates for the remuneration simulator', () => {
     expect(taxAtRates(CLOSING, 5_000_049, true, 3_000_000)).toEqual({ reducedBaseCents: 3_000_000, normalBaseCents: 2_000_000, reducedTaxCents: 450_000, normalTaxCents: 500_000, taxCents: 950_000 })
     expect(taxAtRates(CLOSING, 5_000_049, false, 3_000_000)).toMatchObject({ reducedBaseCents: 0, taxCents: 1_250_000 })
     expect(corporateTaxAtCeiling({ asOf: CLOSING, taxableProfitCents: 5_000_049, reducedRate: true, reducedRateCeilingCents: 3_000_000 })).toMatchObject({ applicable: true, taxCents: 950_000 })
+  })
+})
+
+describe('reducedRateNaturalPersonsShare', () => {
+  it('gives the share natural persons must hold for the reduced rate (CGI art. 219, I, b), and throws on a day @kledg/law holds no rule for', () => {
+    expect(reducedRateNaturalPersonsShare('2025-12-31')).toBe(75)
+    expect(() => reducedRateNaturalPersonsShare('1990-12-31')).toThrow(LawNotHeldError)
   })
 })

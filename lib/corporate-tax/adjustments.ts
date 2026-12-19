@@ -126,11 +126,12 @@ const VEHICLE_TAX_ACCOUNT = otherTaxAccounts('companyVehicleTax').charge.number
 const LIST_DAY = '2025-01-01'
 // 696 « Suppléments d'impôt sur les sociétés liés aux distributions » (PCG art. 1221-69, `incomeTaxChargeAccounts`)
 const SUPPLEMENTARY_TAX = incomeTaxChargeAccounts().distributionSupplement.number
-const FOREIGN_TAX = listedAccount('6954', LIST_DAY).code
+/** 6954 « Impôts dus à l'étranger », a subdivision of 695 in the list of PCG art. 1121-1 (and of art. 932-1 before 2025): `listedAccount`. */
+export const FOREIGN_TAX_ACCOUNT = listedAccount('6954', LIST_DAY).code
 const PENALTIES = listedAccount('6582', LIST_DAY).code
 const CONTRACTUAL_PENALTIES = listedAccount('6581', LIST_DAY).code
 const FORMER_PENALTIES = listedAccountBefore2025('6712', '2024-01-01').code
-const isIncomeTax = (code: string) => (code.startsWith(IS_ACCOUNTS.charge.number) && !code.startsWith(FOREIGN_TAX)) || code.startsWith(SUPPLEMENTARY_TAX)
+const isIncomeTax = (code: string) => (code.startsWith(IS_ACCOUNTS.charge.number) && !code.startsWith(FOREIGN_TAX_ACCOUNT)) || code.startsWith(SUPPLEMENTARY_TAX)
 const isVehicleTax = (code: string) => code.startsWith(VEHICLE_TAX_ACCOUNT)
 const isPenalty = (code: string) => code.startsWith(PENALTIES) || code.startsWith(FORMER_PENALTIES)
 const isCarryBack = (code: string) => code.startsWith(IS_ACCOUNTS.carryBack.number)
