@@ -15,6 +15,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { taxResultOf } from '@/lib/corporate-tax/load-corporate-tax.service'
+import { parseCorporateTaxFacts, toLawForeignExpense } from '@/lib/corporate-tax/facts'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { millesimeWarning } from '@/lib/forms/millesime'
 import { CGI_ANN2_36, generalExpensesAccounts, type CategoryAccounts } from './law-missing'
@@ -112,7 +113,12 @@ function cadreCOf(statement: ExerciceStatement | null): GeneralExpensesFacts['pr
 
 async function statementOf(companyId: string, fy: FiscalYearRow, inputs: GeneralExpensesInputs, previous: ExerciceStatement | null = null): Promise<ExerciceStatement> {
   const accounts = generalExpensesAccounts(day(fy.endDate))
-  const [{ facts, paidPersons, books }, taxResult] = await Promise.all([factsOf(companyId, fy, accounts, inputs), taxResultOf(companyId, fy.id)])
+  const [{ facts, paidPersons, books }, taxResult, isFacts] = await Promise.all([
+    factsOf(companyId, fy, accounts, inputs),
+    taxResultOf(companyId, fy.id),
+    prisma.corporateTaxReturn.findFirst({ where: { companyId, fiscalYearId: fy.id }, select: { facts: true } }),
+  ])
+  const foreignExpenses = (parseCorporateTaxFacts(isFacts?.facts).foreignExpenses ?? []).map(toLawForeignExpense)
   return {
     ...generalExpensesStatement({
       ...facts,
@@ -120,6 +126,7 @@ async function statementOf(companyId: string, fy: FiscalYearRow, inputs: General
       months: durationOf(day(fy.startDate), day(fy.endDate)).months,
       taxResult,
       previous: cadreCOf(previous),
+      foreignExpenses,
     }),
     fiscalYear: { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed },
     employees: facts.employees,

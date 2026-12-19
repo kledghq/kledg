@@ -716,25 +716,53 @@ export function acomptesNotDue(input: AcompteExemptionInput): number[] {
 
 /** The advance payment and the balance of the contribution exceptionnelle of an exercice (loi n° 2025-127, art. 48, VIII). */
 export interface ExceptionalContributionSchedule {
+  /** The estimate of the contribution the advance payment rests on: typed (facts.ts exceptionalEstimate), else the contribution computed. */
+  estimatedCents: number
+  estimateFrom: 'typed' | 'worksheet'
   /** 98 % of the contribution estimated, paid with the last acompte of IS of the exercice. */
   advancePaymentCents: number
   /** Day the balance is due: that of the IS balance (CGI art. 1668, 2). */
   balanceDue: string
-  /** The contribution less the advance payment, when that was paid. */
+  /** The advance payment taken: the one typed (2572-SD V-A07), else the one due on the estimate. */
+  paidCents: number
+  paidFrom: 'typed' | 'due'
+  /** The contribution less the advance payment. */
   balanceCents: number
+  /** Advance payment above the contribution, refunded within thirty days of the balance day. */
+  refundCents: number
+  refundBy: string
+  /** Shortfall of the advance payment against 98 % of the contribution, and whether interest and surcharge apply to it (above 20 % and 1,2 M€, not from forecast accounts). */
+  shortfallCents: number
+  lateInterestAndSurcharge: boolean
 }
 
 /**
  * The payment of the contribution exceptionnelle due for the exercice closed
- * on `asOf` (`exceptionalContributionPayment`): the contribution the
- * worksheet computes serves as the estimate, and the balance is what is
- * left once the advance payment is made (Kledg records no payment of it).
- * Null when @kledg/law holds no text for that day.
+ * on `asOf` (`exceptionalContributionPayment`): the advance payment on the
+ * estimate the user typed (else the contribution the worksheet computes),
+ * the balance and refund on the advance typed (else the one due), and the
+ * shortfall and its interest. Null when @kledg/law holds no text for that
+ * day.
  */
-export function exceptionalContributionSchedule(asOf: string, dueCents: number): ExceptionalContributionSchedule | null {
-  const advance = exceptionalContributionPayment({ asOf, estimatedCents: dueCents, dueCents, paidCents: 0 })
+export function exceptionalContributionSchedule(asOf: string, dueCents: number, options: { estimate?: { estimatedCents: number; fromForecastAccounts?: boolean } | null; paidCents?: number | null } = {}): ExceptionalContributionSchedule | null {
+  const estimatedCents = options.estimate?.estimatedCents ?? dueCents
+  const fromForecastAccounts = options.estimate?.fromForecastAccounts ?? false
+  const advance = exceptionalContributionPayment({ asOf, estimatedCents, dueCents, paidCents: 0, fromForecastAccounts })
   if (!advance.applicable) return null
-  const paid = exceptionalContributionPayment({ asOf, estimatedCents: dueCents, dueCents, paidCents: advance.advancePaymentCents })
+  const paidCents = options.paidCents ?? advance.advancePaymentCents
+  const paid = exceptionalContributionPayment({ asOf, estimatedCents, dueCents, paidCents, fromForecastAccounts })
   if (!paid.applicable) return null
-  return { advancePaymentCents: advance.advancePaymentCents, balanceDue: paid.balanceDue, balanceCents: paid.balanceCents }
+  return {
+    estimatedCents,
+    estimateFrom: options.estimate ? 'typed' : 'worksheet',
+    advancePaymentCents: advance.advancePaymentCents,
+    balanceDue: paid.balanceDue,
+    paidCents,
+    paidFrom: options.paidCents == null ? 'due' : 'typed',
+    balanceCents: paid.balanceCents,
+    refundCents: paid.refundCents,
+    refundBy: paid.refundBy,
+    shortfallCents: paid.shortfallCents,
+    lateInterestAndSurcharge: paid.lateInterestAndSurcharge,
+  }
 }

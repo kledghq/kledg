@@ -92,15 +92,17 @@
  *   inventors, linked bodies, patents, standardisation, collections,
  *   consulting fees, overseas and Corsica) are not typed: a research credit
  *   that needs them stays a plain credit line;
- * - the crédit d'impôt famille (CGI art. 244 quater F), typed as an amount:
- *   a refundable credit, line Famille of the 2069-RCI-SD;
+ * - the expenses of the crédit d'impôt famille by base (CGI art. 244 quater
+ *   F: childcare, aid for services to persons, training and family leave)
+ *   and the grants received for each: `familyTaxCredit` gives the credit, a
+ *   refundable credit, line Famille of the 2069-RCI-SD;
  * - the advance payment of the contribution exceptionnelle of large
  *   companies (loi n° 2025-127, art. 48, VIII), made with the last acompte:
  *   2572-SD line V-A07.
  */
 
-import { miscellaneousAdjustmentLine, sumptuaryExpensesLine } from './law-missing'
-import { corporateTaxAccounts, deficitCarryForwardLimits, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit } from '@kledg/law'
+import { sumptuaryExpensesLine } from './law-missing'
+import { corporateTaxAccounts, deficitCarryForwardLimits, familyTaxCredit, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit, type ResearchCompanySize } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -438,6 +440,12 @@ export const MANUAL_KINDS = [
   'research-entrusted',
   'research-grants',
   'innovation',
+  'family-childcare',
+  'family-personal-services',
+  'family-training-leave',
+  'family-childcare-grants',
+  'family-personal-services-grants',
+  'family-training-leave-grants',
   'family-credit',
   'exceptional-advance-paid',
   'acompte-a07',
@@ -467,6 +475,8 @@ export interface ManualContext {
   closing: string
   /** Chiffre d'affaires of the exercice (ceiling of the mécénat gifts: 20 000 € or 5 per mille). */
   turnoverCents: number
+  /** Size in the sense of annex I of regulation (EU) No 651/2014 the user answered (facts.ts); null or absent: not answered. */
+  researchSize?: ResearchCompanySize | null
 }
 
 export interface ManualResult {
@@ -515,16 +525,23 @@ export interface ManualResult {
   patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form: Form2069RciPatronage | null } | null
   /** Crédit d'impôt recherche and innovation computed from the expenses typed (CGI art. 244 quater B, `researchTaxCredit`); null when none is typed. */
   research: ResearchCredit | null
-  /** Crédit d'impôt famille typed (CGI art. 244 quater F): 2069-RCI-SD line Famille, a refundable credit (II-C of the 2572-SD). */
+  /** Crédit d'impôt famille computed from the expenses typed (CGI art. 244 quater F, `familyTaxCredit`): 2069-RCI-SD line Famille, a refundable credit (II-C of the 2572-SD); 0 without expenses. */
   familyCreditCents: number
+  /** The family credit computed, its rates and ceiling; null when no family expense is typed or @kledg/law holds no text for the closing. */
+  family: FamilyCredit | null
+  /** A family credit typed as an amount before Kledg computed it (kind family-credit): not counted, the user retypes the expenses. */
+  familyCreditTypedCents: number
   /** Advance payment of the contribution exceptionnelle of large companies made with the last acompte (2572-SD V-A07); null when none is typed. */
   exceptionalAdvancePaidCents: number | null
 }
 
 /** The research and innovation credit of the expenses typed by category (`researchTaxCredit` of @kledg/law). */
 export interface ResearchCredit {
-  /** Innovation expenses were typed: the company claims to be a micro, small or medium company in the sense of the EU regulation, which Kledg cannot check. */
+  /** The company is a micro, small or medium company in the sense of the EU regulation: answered, else assumed from innovation expenses typed. */
   sme: boolean
+  /** The size given to `researchTaxCredit`, and whether the user answered it (facts.ts) or Kledg assumed it. */
+  size: ResearchCompanySize
+  sizeFrom: 'answer' | 'assumed'
   researchBaseCents: number
   innovationBaseCents: number
   researchCreditCents: number
@@ -535,25 +552,73 @@ export interface ResearchCredit {
   doctorsStatement: boolean
 }
 
+/** The crédit d'impôt famille of the expenses typed (`familyTaxCredit` of @kledg/law, CGI art. 244 quater F). */
+export interface FamilyCredit {
+  childcareCents: number
+  personalServicesCents: number
+  trainingAndLeaveCents: number
+  /** Grants received, deducted from each base. */
+  grantsCents: number
+  childcareRatePercent: number
+  personalServicesRatePercent: number
+  trainingAndLeaveRatePercent: number
+  ceilingCents: number
+  creditBeforeCeilingCents: number
+  creditCents: number
+}
+
+/** The manual kinds that are expenses or grants of the family credit (CGI art. 244 quater F, I and II). */
+export const FAMILY_KINDS = ['family-childcare', 'family-personal-services', 'family-training-leave', 'family-childcare-grants', 'family-personal-services-grants', 'family-training-leave-grants'] as const satisfies readonly ManualKind[]
+
+/** The family credit of the expenses typed by base (`familyTaxCredit`); null when none is typed or @kledg/law holds no text for the closing. */
+function familyCreditOf(lines: readonly ManualLine[], closing: string): FamilyCredit | null {
+  if (!lines.some((l) => (FAMILY_KINDS as readonly string[]).includes(l.kind))) return null
+  const input = {
+    childcareCents: sumOf(lines, 'family-childcare'),
+    personalServicesAidCents: sumOf(lines, 'family-personal-services'),
+    trainingAndLeaveCents: sumOf(lines, 'family-training-leave'),
+    childcareGrantsCents: sumOf(lines, 'family-childcare-grants'),
+    personalServicesGrantsCents: sumOf(lines, 'family-personal-services-grants'),
+    trainingAndLeaveGrantsCents: sumOf(lines, 'family-training-leave-grants'),
+  }
+  const rule = familyTaxCredit({ asOf: closing, ...input })
+  if (!rule.applicable) return null
+  return {
+    childcareCents: input.childcareCents,
+    personalServicesCents: input.personalServicesAidCents,
+    trainingAndLeaveCents: input.trainingAndLeaveCents,
+    grantsCents: input.childcareGrantsCents + input.personalServicesGrantsCents + input.trainingAndLeaveGrantsCents,
+    childcareRatePercent: rule.childcareRatePercent,
+    personalServicesRatePercent: rule.personalServicesRatePercent,
+    trainingAndLeaveRatePercent: rule.trainingAndLeaveRatePercent,
+    ceilingCents: rule.ceilingCents,
+    creditBeforeCeilingCents: rule.creditBeforeCeilingCents,
+    creditCents: rule.creditCents,
+  }
+}
+
 /** The manual kinds that are categories of the research and innovation credit (CGI art. 244 quater B, II and III). */
 export const RESEARCH_KINDS = ['research-depreciation', 'research-staff', 'research-entrusted', 'research-grants', 'innovation'] as const satisfies readonly ManualKind[]
 
 /**
  * The research and innovation credit of the expenses typed (`researchTaxCredit`,
  * CGI art. 244 quater B, I to III bis). The size of the company in the sense
- * of annex I of regulation (EU) No 651/2014 is not held: innovation expenses
- * typed mean the company claims it is a small or medium company ('medium':
- * the two sizes differ only for the innovation expenses in Corsica, which
- * Kledg does not take), else 'other' (no innovation credit). Null when no
+ * of annex I of regulation (EU) No 651/2014 is the user's answer (facts.ts):
+ * the regulation adds up partner and linked enterprises Kledg does not hold.
+ * Unanswered, innovation expenses typed mean the company claims it is a
+ * small or medium company ('medium': the two sizes differ only for the
+ * innovation expenses in Corsica, which Kledg does not take), else 'other'
+ * (no innovation credit), and a check asks for the answer. Null when no
  * expense is typed, or when @kledg/law holds no text for the closing.
  */
-function researchCreditOf(lines: readonly ManualLine[], closing: string): ResearchCredit | null {
+function researchCreditOf(lines: readonly ManualLine[], closing: string, answered: ResearchCompanySize | null): ResearchCredit | null {
   if (!lines.some((l) => (RESEARCH_KINDS as readonly string[]).includes(l.kind))) return null
   const innovationCents = sumOf(lines, 'innovation')
-  const sme = innovationCents > 0
+  const size: ResearchCompanySize = answered ?? (innovationCents > 0 ? 'medium' : 'other')
+  const sme = size !== 'other'
   const rule = researchTaxCredit({
     asOf: closing,
-    size: sme ? 'medium' : 'other',
+    size,
     depreciationCents: sumOf(lines, 'research-depreciation'),
     staffCents: sumOf(lines, 'research-staff'),
     entrustedCents: sumOf(lines, 'research-entrusted'),
@@ -563,6 +628,8 @@ function researchCreditOf(lines: readonly ManualLine[], closing: string): Resear
   if (!rule.applicable) return null
   return {
     sme,
+    size,
+    sizeFrom: answered ? 'answer' : 'assumed',
     researchBaseCents: rule.researchBaseCents,
     innovationBaseCents: rule.innovationBaseCents,
     researchCreditCents: rule.researchCreditCents,
@@ -636,13 +703,15 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
       continue
     }
     if (line.kind !== 'reintegration' && line.kind !== 'deduction') continue
+    // The « divers » lines of the table of the closing's millésime (`liasseAdjustmentLine` otherAddBack / otherDeduction: 330 / WQ, 350 / XG); dated, so left out without a context
+    if (!context) continue
     adjustments.push({
       id: `manual-${line.id}`,
       kind: line.kind,
       origin: 'manual',
       label: line.label,
       amountCents: line.amountCents,
-      form: miscellaneousAdjustmentLine(line.kind).form,
+      form: liasseLinesOf(context.closing, line.kind === 'reintegration' ? 'otherAddBack' : 'otherDeduction').form,
       source: null,
       hint: 'Ligne ajoutée à la main. Portez-la sur la ligne du formulaire qui lui correspond ; à défaut, sur les lignes « divers ».',
     })
@@ -721,7 +790,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           origin: 'manual',
           label: 'Dons ouvrant droit à la réduction d’impôt mécénat',
           amountCents: giftsCents,
-          form: miscellaneousAdjustmentLine('reintegration').form,
+          // No line names the gifts: the « divers à réintégrer » line (`liasseAdjustmentLine` otherAddBack; notices 2032-NOT-SD and 2033-NOT-SD)
+          form: liasseLinesOf(context.closing, 'otherAddBack').form,
           source: 'cgi238bis',
           hint: 'Les dons qui ouvrent droit à la réduction d’impôt ne sont pas déductibles du résultat (CGI, art. 238 bis) : ils sont réintégrés, et la réduction vient en moins de l’impôt.',
         })
@@ -731,12 +801,12 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   }
 
   // Research and innovation credit (CGI art. 244 quater B): a refundable credit, set off against the IS of the year by compute.ts (researchCreditImputation)
-  const research = context ? researchCreditOf(lines, context.closing) : null
+  const research = context ? researchCreditOf(lines, context.closing, context.researchSize ?? null) : null
   if (research && research.creditCents > 0) credits.push({ id: 'research-credit', label: 'Crédit d’impôt recherche et innovation (CGI, art. 244 quater B)', amountCents: research.creditCents, research: { sme: research.sme } })
 
-  // Family credit (CGI art. 244 quater F): refundable, typed
-  // LAW-MISSING: the crédit d'impôt famille of CGI art. 244 quater F (base and rate, ceiling of 500 000 €, special return 2069-FA-SD); no function of @kledg/law computes it. Provisional: the amount the user types.
-  const familyCreditCents = sumOf(lines, 'family-credit')
+  // Family credit (CGI art. 244 quater F): refundable, computed from the expenses and grants typed by base (`familyTaxCredit`)
+  const family = context ? familyCreditOf(lines, context.closing) : null
+  const familyCreditCents = family?.creditCents ?? 0
   if (familyCreditCents > 0) credits.push({ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: familyCreditCents })
 
   // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (deficitCarryForwardLimits).
@@ -767,6 +837,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     patronage,
     research,
     familyCreditCents,
+    family,
+    familyCreditTypedCents: sumOf(lines, 'family-credit'),
     exceptionalAdvancePaidCents: has('exceptional-advance-paid') ? sumOf(lines, 'exceptional-advance-paid') : null,
   }
 }

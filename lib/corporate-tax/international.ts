@@ -22,16 +22,17 @@
  * balances of classes 2 to 5 before depreciation and impairment, accounts 28,
  * 29, 39, 49 and 59 left out), an approximation of the « actif brut » of the
  * balance sheet; the turnover is that of the SIG. The share of a controlled
- * entity's profit taxed under 209 B has no line of the 2058-A in
- * @kledg/law: Kledg proposes it prefilled as a manual « divers »
- * reintegration (controlledForeignReintegrations), which the user adds.
- * Pure, client-safe.
+ * entity's profit taxed under 209 B is added back on the line
+ * `liasseAdjustmentLine` names (controlledForeignAdjustments). Pure,
+ * client-safe.
  */
 
 import { z } from 'zod'
 import { controlledForeignCompany, overseasInvestmentCredit, overseasInvestmentDeclaration, transferPricingDocumentation, transferPricingDocumentationFine, transferPricingReturn, type OverseasInvestmentScheme } from '@kledg/law'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
+import type { Adjustment } from './compute'
+import { liasseLinesOf } from './liasse-lines'
 
 export const OVERSEAS_SCHEMES = ['199 undecies A', '199 undecies B', '199 undecies C', '217 undecies', '217 duodecies', '244 quater W', '244 quater X', '244 quater Y', 'other'] as const satisfies readonly OverseasInvestmentScheme[]
 
@@ -165,25 +166,19 @@ function controlledForeignOf(e: ForeignEntity) {
   })
 }
 
-/** A manual line Kledg proposes, prefilled: the user adds it to the worksheet (it is not counted before). */
-export interface SuggestedManualLine {
-  /** Stable id of the suggestion, also the id the line takes once added. */
-  id: string
-  kind: 'reintegration'
-  label: string
-  amountCents: number
-  hint: string
-}
-
 /**
  * The share of the profits of each foreign enterprise or entity taxable in
  * France under CGI art. 209 B (`controlledForeignCompany`, taxableIncomeCents),
- * as a reintegration to add to the tax result: the law package gives no line
- * of the 2058-A or 2033-B for it, so it stays a manual « divers » line,
- * prefilled. Ids derive from the name and closing day of the entity.
+ * added back to the tax result on the line `liasseAdjustmentLine` gives the
+ * profits of art. 209 B: L7 of the 2058-A-SD (« Résultats bénéficiaires visés
+ * à l'article 209 B du CGI », part of K7) and, the 2033-B-SD naming none,
+ * 330 (reading of @kledg/law). Ids derive from the name and closing day of
+ * the entity; they are also those of the manual lines Kledg proposed before
+ * it placed the profit itself (the loader drops such a line, so the profit
+ * is not counted twice).
  */
-export function controlledForeignReintegrations(facts: InternationalFacts): SuggestedManualLine[] {
-  const out: SuggestedManualLine[] = []
+export function controlledForeignAdjustments(facts: InternationalFacts, closing: string): Adjustment[] {
+  const out: Adjustment[] = []
   for (const e of facts.foreignEntities ?? []) {
     const cfc = controlledForeignOf(e)
     if (!cfc.applicable || !cfc.taxable || cfc.taxableIncomeCents <= 0) continue
@@ -191,9 +186,12 @@ export function controlledForeignReintegrations(facts: InternationalFacts): Sugg
     out.push({
       id: `cfc-${slug}`,
       kind: 'reintegration',
+      origin: 'manual',
       label: `Bénéfice imposable de ${e.name} (CGI, art. 209 B)`.slice(0, 200),
       amountCents: cfc.taxableIncomeCents,
-      hint: `Part des bénéfices de l’exercice clos le ${formatLawDay(e.closingOn)}, réputée acquise le ${formatLawDay(cfc.deemedReceivedOn)} (CGI, art. 209 B, I).`,
+      form: liasseLinesOf(closing, 'controlledForeignCompanyProfit').form,
+      source: null,
+      hint: `Part des bénéfices de l’exercice clos le ${formatLawDay(e.closingOn)}, réputée acquise le ${formatLawDay(cfc.deemedReceivedOn)} (CGI, art. 209 B, I), calculée sur l’entité saisie dans les liens à l’étranger.`,
     })
   }
   return out
@@ -257,7 +255,7 @@ export function internationalChecks(facts: InternationalFacts, ctx: Internationa
     if (cfc.safeHarbour === 'eu') items.push('Établie dans l’Union européenne sans montage artificiel\u00a0: les bénéfices ne sont pas imposés en France (CGI, art. 209 B, II).')
     if (cfc.safeHarbour === 'purpose') items.push('Activité industrielle ou commerciale effective ou autre objet principal établi\u00a0: les bénéfices ne sont pas imposés en France (CGI, art. 209 B, III).')
     if (cfc.taxable) {
-      items.push(`Bénéfice imposable en France dans la part détenue\u00a0: ${formatEuros(cfc.taxableIncomeCents)}, réputé acquis le ${formatLawDay(cfc.deemedReceivedOn)}. Kledg le propose en réintégration diverse dans les lignes ajoutées à la main\u00a0: ajoutez-la pour qu’elle entre au résultat fiscal.`)
+      items.push(`Bénéfice imposable en France dans la part détenue\u00a0: ${formatEuros(cfc.taxableIncomeCents)}, réputé acquis le ${formatLawDay(cfc.deemedReceivedOn)}. Kledg le réintègre au résultat fiscal, sur la ligne des résultats visés à l’article 209 B.`)
       if (cfc.localTaxCreditCents > 0) items.push(`Impôt local imputable sur l’impôt sur les sociétés\u00a0: ${formatEuros(cfc.localTaxCreditCents)}.`)
       if (cfc.withholdingCreditCents > 0) items.push(`Retenues à la source d’un État tiers imputables\u00a0: ${formatEuros(cfc.withholdingCreditCents)}.`)
     }

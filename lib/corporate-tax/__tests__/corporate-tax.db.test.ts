@@ -424,9 +424,13 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     const { view: taxed } = await load.buildCorporateTax(holding.companyId, { fiscalYearId: holding.fiscalYearId }, { now: NOW })
     expect(taxed.nonProfessionalAssets.tax).toMatchObject({ assetsCents: k(6_000_000), assetsFrom: 'typed', sharePercent: 100, shareFrom: 'typed', due: true, ratePercent: 20, taxCents: k(1_000_000) })
     expect(taxed.checks.find((c) => c.id === 'non-professional-assets')).toMatchObject({ severity: 'warning', title: expect.stringMatching(/^Taxe sur les actifs non professionnels de 1\s000\s000,00\s€$/) })
+    // nonProfessionalAssetsTaxFiling: an annex to the return, paid by the IS balance day, in the calendar
+    expect(taxed.nonProfessionalAssets.tax?.filing).toEqual({ annexToResultReturn: true, paymentDeadline: '2027-05-15' })
+    const { loadNonProfessionalAssetsDeadlines } = await import('../non-professional-assets-deadlines.service')
+    expect(await loadNonProfessionalAssetsDeadlines(holding.companyId)).toEqual([expect.objectContaining({ ruleId: 'taxe-actifs-non-professionnels', legalDate: '2027-05-15' })])
   })
 
-  it('computes the credits a small company meets and carries them to the 2069-RCI-SD and the 2572-SD, and proposes the 209 B profit as a line (CGI art. 238 bis, 244 quater F and W, 209 B)', async () => {
+  it('computes the credits a small company meets and carries them to the 2069-RCI-SD and the 2572-SD, adds back the 209 B profit on its line (CGI art. 238 bis, 244 quater F and W, 209 B)', async () => {
     const credits = await seedBooks(prisma, svc, { siren: '960000191', slug: 'is-credits' })
     await prisma.company.update({ where: { id: credits.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2015-01-01T00:00:00Z') } })
     await book(credits, 'BQ', '2026-03-10', 'Ventes', [['512000', 1_000_000, 0], ['706000', 0, 1_000_000]])
@@ -436,7 +440,8 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
       naturalPersons75: true,
       manualLines: [
         { id: 'don', kind: 'patronage', label: 'Dons à une fondation', amountCents: k(4_000) },
-        { id: 'famille', kind: 'family-credit', label: 'Crèche', amountCents: k(1_200) },
+        { id: 'famille', kind: 'family-childcare', label: 'Crèche', amountCents: k(2_400) },
+        { id: 'cfc-filiale-offshore-2026-12-31', kind: 'reintegration', label: 'Ancienne ligne proposée par Kledg', amountCents: k(100_000) },
       ],
       international: {
         overseasInvestments: [{ label: 'Machine à La Réunion', scheme: '244 quater W', creditBaseCents: k(100_000), inServiceOn: '2026-06-01' }],
@@ -455,15 +460,28 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(view.form2069Rci?.total).toBe(38_600)
     // The refundable credits on the 2572-SD, II-C
     expect(view.balance?.form?.lines.find((l) => l.code.startsWith('II-C24'))?.euros).toBe(36_200)
-    // 209 B: the profit of the entity proposed as a « divers » reintegration, added once the user adds it
-    expect(view.suggestedLines).toEqual([expect.objectContaining({ id: 'cfc-filiale-offshore-2026-12-31', kind: 'reintegration', amountCents: k(100_000) })])
+    // familyTaxCredit: 50 % of the childcare expenses
+    expect(view.familyCredit).toMatchObject({ childcareCents: k(2_400), childcareRatePercent: 50, creditCents: k(1_200) })
+    // 209 B: the profit of the entity added back on its line (liasseAdjustmentLine controlledForeignCompanyProfit, 330 on the 2033-B), once:
+    // the manual line Kledg proposed before under the same id is dropped
+    expect(lineOf(view, 'cfc-filiale-offshore-2026-12-31')).toMatchObject({ formLine: '330', amountCents: k(100_000) })
+    expect(view.manualLines.map((l) => l.id)).toEqual(['don', 'famille'])
+    expect(view.computation!.lines.filter((l) => l.amountCents === k(100_000))).toHaveLength(1)
+
+    // The facts the books cannot tell: an expense paid to a payee under a privileged regime without proof, added back on 330
     const before = view.computation!.taxableProfitCents
-    const line = view.suggestedLines[0]
-    await record.saveCorporateTaxInputs(credits.companyId, { fiscalYearId: credits.fiscalYearId, manualLines: [...view.manualLines, { id: line.id, kind: line.kind, label: line.label, amountCents: line.amountCents }] }, { now: NOW })
+    await record.saveCorporateTaxInputs(credits.companyId, {
+      fiscalYearId: credits.fiscalYearId,
+      facts: { researchSize: 'small', activityOperation: 'none', foreignExpenses: [{ label: 'Redevances Offshore', kind: 'royalties', amountCents: k(30_000_000), notTaxable: true }], exceptionalEstimate: { estimatedCents: k(1_000) } },
+    }, { now: NOW })
+    const stored = await prisma.corporateTaxReturn.findFirstOrThrow({ where: { companyId: credits.companyId, fiscalYearId: credits.fiscalYearId }, select: { facts: true } })
+    expect(stored.facts).toMatchObject({ researchSize: 'small', foreignExpenses: [{ label: 'Redevances Offshore', amountCents: k(30_000_000) }] })
     const { view: after } = await load.buildCorporateTax(credits.companyId, { fiscalYearId: credits.fiscalYearId }, { now: NOW })
-    expect(after.suggestedLines).toEqual([])
-    expect(lineOf(after, `manual-${line.id}`)).toMatchObject({ formLine: '330', amountCents: k(100_000) })
-    expect(after.computation!.taxableProfitCents).toBe(before + k(100_000))
+    expect(after.facts.researchSize).toBe('small')
+    expect(after.foreignExpenses.rows).toEqual([expect.objectContaining({ label: 'Redevances Offshore', covered: 'privileged-regime', deductible: false, onStatement: false })])
+    expect(lineOf(after, 'foreign-expense-1')).toMatchObject({ formLine: '330', amountCents: k(30_000_000) })
+    expect(after.computation!.taxableProfitCents).toBe(before + k(30_000_000))
+    expect(after.checks.find((c) => c.id === 'foreign-expenses')?.severity).toBe('warning')
   })
 
   it('keeps a register of vehicles that feeds the taxes and the depreciation cap, and limits the partners’ interest (CGI art. 39, 1, 3° and 4)', async () => {

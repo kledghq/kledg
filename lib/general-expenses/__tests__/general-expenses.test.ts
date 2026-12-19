@@ -86,6 +86,16 @@ describe('generalExpensesStatement', () => {
     expect(generalExpensesStatement(facts({ persons: [person('p1', 'Claire Martin', 49_000, 1_000)] })).returnStatements).toMatchObject({ generalExpenses: false })
   })
 
+  it('says the relevé of the expenses of art. 238 A, third paragraph, deducted is due on the expenses typed on the IS page', () => {
+    const nonCooperative = { kind: 'royalties' as const, amountCents: 3_000_000_000, nonCooperativeState: true, notTaxable: false, realOperationsProven: true, mainPurposeProven: true }
+    const s = generalExpensesStatement(facts({ persons: [person('p1', 'Claire Martin', 10_000)], foreignExpenses: [nonCooperative] }))
+    expect(s.returnStatements).toMatchObject({ generalExpenses: false, nonCooperativeState: true })
+    expect(s.reasons.at(-1)).toMatch(/^Le second relevé de l’article 54 quater est aussi à joindre.*30\s000\s000\s€/)
+    // Not deducted (no proof): not on the relevé
+    const added = generalExpensesStatement(facts({ persons: [person('p1', 'Claire Martin', 10_000)], foreignExpenses: [{ ...nonCooperative, mainPurposeProven: false }] }))
+    expect(added.returnStatements).toMatchObject({ nonCooperativeState: false })
+  })
+
   it('is due when the five best-paid persons receive more than 270 000 € (closing after 2 February 2025), not 150 000 € before', () => {
     const five = [1, 2, 3, 4, 5].map((i) => person(`p${i}`, `Personne ${i}`, 45_000))
     const persons = [...five, person('p6', 'Personne 6', 44_000)]
