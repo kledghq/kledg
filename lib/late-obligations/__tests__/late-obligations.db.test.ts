@@ -10,6 +10,11 @@
  *   its next step to the taxation d'office; a notice dated before the
  *   deadline or in the future is refused, and a row holding only the notice
  *   is kept;
+ * - the CA3 figures come from @kledg/law: the 10 % of CGI 1728 and the
+ *   interest of CGI 1727 on 30 000 000 € (above 2^31 cents);
+ * - the DSN of August 2026, computed in Kledg (one payslip) and never
+ *   exported, is late: the URSSAF surcharge on the contributions of the
+ *   payslip (CSS R243-16) and the DSN penalty for one employee (R243-12);
  * - the déclaration d'existence is not filed (a notice, no amount), and no
  *   deadline before the foundation or the first fiscal year is listed;
  * - the Échéances view counts them; another company's records never show;
@@ -113,6 +118,27 @@ describe.skipIf(!available)('late obligations (PostgreSQL)', () => {
     await prisma.vatReturnFiling.create({
       data: { companyId: company.id, form: 'CA3', periodKey: '2026-08', periodStart: day('2026-08-01'), periodEnd: day('2026-08-31'), filedOn: day('2026-09-25'), amountDue: 30_000_000, creditAmount: 0 },
     })
+    // Payroll of August 2026 computed in Kledg, its DSN never exported: 600 € to the URSSAF (employee and employer parts), 120 € to the retirement fund.
+    const employee = await prisma.employee.create({ data: { companyId: company.id, firstName: 'Lou', lastName: 'Martin' } })
+    const contract = await prisma.employmentContract.create({ data: { companyId: company.id, employeeId: employee.id, startDate: day('2026-08-01'), monthlyGross: 3_000 } })
+    const period = await prisma.payrollPeriod.create({ data: { companyId: company.id, month: day('2026-08-01'), headcount: 1, source: 'kledg', status: 'open', accidentRateBp: 100 } })
+    const line = (collector: string, employeeCents: number, employerCents: number) => ({ key: collector, label: collector, baseCents: 300_000, employeeRateBp: null, employerRateBp: null, employeeCents, employerCents, collector, chargeAccount: '6451', version: 'v', sources: [] })
+    await prisma.payslip.create({
+      data: {
+        companyId: company.id,
+        payrollPeriodId: period.id,
+        employeeId: employee.id,
+        contractId: contract.id,
+        gross: 3_000,
+        employeeContributions: 250,
+        employerContributions: 470,
+        taxable: 2_750,
+        withholding: 0,
+        netPay: 2_750,
+        employerCost: 3_470,
+        detail: { lines: [line('urssaf', 20_000, 40_000), line('retraite', 5_000, 7_000)] },
+      },
+    })
     // Another company's record of the same deadline never shows.
     await prisma.declarationStatus.create({ data: { companyId: other.id, deadlineId: 'tva-ca3:2026-07', formalNoticeReceivedOn: day('2026-09-02') } })
   }, 120_000)
@@ -139,10 +165,26 @@ describe.skipIf(!available)('late obligations (PostgreSQL)', () => {
     const july = byId.get('tva-ca3:2026-07')
     expect(july).toMatchObject({ states: ['not-filed', 'not-paid'], open: true, formalNoticeReceivedOn: null, canRecordNotice: true })
     expect(july?.nextStep?.code).toBe('formal-notice')
-    expect(july?.risk.lines.map((l) => [l.kind, l.law.rule, l.law.available])).toEqual([
-      ['filing-surcharge', 'lateFilingSurcharge', false],
-      ['interest', 'lateInterest', false],
+    // Not filed, so nothing to pay is known: the lines ask for the amount.
+    expect(july?.risk.lines.map((l) => [l.kind, l.law.rule, l.law.available, l.needsAmount])).toEqual([
+      ['filing-surcharge', 'lateFilingSurcharge', true, true],
+      ['interest', 'lateInterest', true, true],
     ])
+    // The CA3 of August, filed and paid four days late with 30 000 000 € due: 10 % (CGI 1728); paid within the due month, no month of interest yet (CGI 1727, IV).
+    expect(byId.get('tva-ca3:2026-08')?.risk.lines.map((l) => [l.kind, l.amountCents])).toEqual([
+      ['filing-surcharge', 300_000_000],
+      ['interest', 0],
+    ])
+
+    // The DSN of August, due on 15 September: the payroll gives the contributions and the employee.
+    const dsn = byId.get('dsn:2026-08')
+    expect(dsn).toMatchObject({ states: ['not-filed'], regime: 'social', open: true })
+    expect(dsn?.risk.lines.map((l) => [l.kind, l.amountCents, l.minimum ?? false])).toEqual([
+      ['social-surcharge', 3_120, false],
+      ['dsn-penalty', 6_008, false],
+    ])
+    expect(dsn?.risk.lines[0].detail).toContain('bulletins du mois calculés dans Kledg')
+    expect(dsn?.risk.lines[1].detail).toContain('1 salarié déclaré')
     expect(july?.letters.map((l) => l.kind)).toEqual(['payment-plan', 'remission'])
     expect(july?.letters[0].body).toContain('Atelier Retard\nSIREN 970000201')
 
@@ -154,7 +196,7 @@ describe.skipIf(!available)('late obligations (PostgreSQL)', () => {
     // The open ones come first.
     expect(result.items.findIndex((i) => !i.open)).toBeGreaterThan(result.items.findLastIndex((i) => i.open))
     expect(result.summary.open).toBe(result.items.filter((i) => i.open).length)
-    expect(result.summary.missingRules.map((r) => r.rule)).toEqual(expect.arrayContaining(['lateFilingSurcharge', 'lateInterest']))
+    expect(result.summary.notComputed).toEqual([])
   })
 
   it('records a mise en demeure received, which moves the next step to the taxation d’office', async () => {

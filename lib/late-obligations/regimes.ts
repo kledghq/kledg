@@ -12,17 +12,17 @@
  * - tax-document: a document other than a return of CGI 1728 (CGI 1729 B);
  * - statement-1763: a statement of CGI 1763, I (relevé des frais généraux);
  * - vat-statement: a VAT statement of intra-EU trade (CGI 1788 A);
- * - third-party-return: DAS2 and IFU (CGI 1736, I), not in @kledg/law yet;
+ * - third-party-return: DAS2 and IFU (CGI 1736, I), not in @kledg/law;
  * - accounts-approval, accounts-filing: approval and filing of the accounts
  *   (C. com.);
- * - social: the DSN and the contributions it declares (CSS);
+ * - social: the DSN and the contributions it declares (CSS R243-12, R243-16,
+ *   R243-20);
  * - other: an obligation whose sanction Kledg does not compute yet.
  *
  * Pure and client-safe.
  */
 
-import type { FinedDocument, StatementFineDocument } from '@kledg/law'
-import type { RecoveredTax, ReturnKind } from './law'
+import type { FinedDocument, OfficialAssessmentReturn, RecoveredTax, StatementFineDocument } from '@kledg/law'
 
 export type PenaltyRegime =
   | 'tax-return'
@@ -47,15 +47,15 @@ export interface RegimeOf {
   /** The tax recovered (latePaymentSurcharge, reassessmentLimit). */
   tax?: RecoveredTax
   /** The return kind (officialAssessment). */
-  returnKind?: ReturnKind
+  returnKind?: OfficialAssessmentReturn
   /** tax-document: the document of CGI 1729 B. */
   document?: FinedDocument
   /** statement-1763: the document of CGI 1763, I. */
   statement?: StatementFineDocument
   /**
-   * The texts of the obligation and its sanction, which neither @kledg/law 0.30.0 nor its planned API
-   * (late-api, src/api/retards.ts) computes yet (regimes other and
-   * third-party-return): shown as a notice, no amount.
+   * The texts of the obligation and its sanction, which @kledg/law does not
+   * compute (regimes other and third-party-return): shown as a notice, no
+   * amount.
    */
   unmapped?: string
   counter: Counter
@@ -69,7 +69,7 @@ const NET_ENTREPRISES: Counter = { label: 'net-entreprises.fr', url: 'https://ww
 const URSSAF: Counter = { label: 'Espace en ligne URSSAF', url: 'https://www.urssaf.fr' }
 const KLEDG: Counter = { label: 'Kledg', url: '' }
 
-const taxReturn = (tax: RecoveredTax, returnKind: ReturnKind): RegimeOf => ({ regime: 'tax-return', tax, returnKind, counter: IMPOTS_PRO, addressee: 'sie' })
+const taxReturn = (tax: RecoveredTax, returnKind: OfficialAssessmentReturn): RegimeOf => ({ regime: 'tax-return', tax, returnKind, counter: IMPOTS_PRO, addressee: 'sie' })
 const taxPayment = (tax: RecoveredTax): RegimeOf => ({ regime: 'tax-payment', tax, counter: IMPOTS_PRO, addressee: 'sie' })
 const other = (text: string, counter: Counter = IMPOTS_PRO, addressee: RegimeOf['addressee'] = null): RegimeOf => ({ regime: 'other', unmapped: text, counter, addressee })
 

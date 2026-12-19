@@ -1,38 +1,52 @@
 /**
  * The one door of lib/late-obligations to @kledg/law: every rate, amount,
- * stage, day count and deadline of the risk of a late obligation comes
- * through a function of this module, named as the law library names it
- * (src/api/retards.ts of kledghq/law, planned API), so the day the rules are
- * published the bodies below become named imports and nothing else changes.
+ * stage, day count and deadline of the risk of a late obligation comes from
+ * a function of @kledg/law called here by its name (src/api/retards.ts,
+ * societes-decisions.ts and the fines of the other modules). Kledg writes
+ * none of these rules.
  *
- * Kledg never writes these rules itself. A rule the pinned @kledg/law does
- * not hold yet is marked `LAW-MISSING` and answers `available: false` with
- * the rule and the text it will apply: the page and the MCP tool show it as
- * a notice, never a figure. A rule the library holds but not for the day
- * asked (`applicable: false`) answers the same way, with reason `no-rule`.
+ * Each function answers a LawResult: the value with the sources of the
+ * version that gave it, or `available: false` with reason `no-rule` when
+ * the library holds no rule for the case asked (a day before its first
+ * version, a tax the article does not cover, such as the CFE for CGI 1731 or
+ * the CVAE for LPF L66). The page and the MCP tool show that as "Kledg ne
+ * calcule pas ce cas", with the article, never a figure.
  *
  * Amounts in cents, days as yyyy-mm-dd, rates as the library gives them
  * (basis points `Bp`, percents `Percent`). Pure and client-safe.
  */
 
-import { accountsFilingSanction as lawAccountsFilingSanction, electronicFilingSurcharge as lawElectronicFilingSurcharge, lateDocumentFine as lawLateDocumentFine, missingStatementFine as lawMissingStatementFine, vatFormalityFine as lawVatFormalityFine } from '@kledg/law'
-import type { Dated, FinedDocument, LawSource, StatementFineDocument, VatFineBreach } from '@kledg/law'
+import {
+  accountsApprovalDeadline as lawAccountsApprovalDeadline,
+  accountsFilingSanction as lawAccountsFilingSanction,
+  claimDeadline as lawClaimDeadline,
+  directorTaxLiability as lawDirectorTaxLiability,
+  dsnLatePenalty as lawDsnLatePenalty,
+  electronicFilingSurcharge as lawElectronicFilingSurcharge,
+  inaccuracySurcharge as lawInaccuracySurcharge,
+  lateDocumentFine as lawLateDocumentFine,
+  lateFilingSurcharge as lawLateFilingSurcharge,
+  lateInterest as lawLateInterest,
+  latePaymentSurcharge as lawLatePaymentSurcharge,
+  missingStatementFine as lawMissingStatementFine,
+  officialAssessment as lawOfficialAssessment,
+  penaltyRemission as lawPenaltyRemission,
+  reassessmentLimit as lawReassessmentLimit,
+  rightToError as lawRightToError,
+  socialLateSurcharge as lawSocialLateSurcharge,
+  socialSurchargeRemission as lawSocialSurchargeRemission,
+  taxFraudOffence as lawTaxFraudOffence,
+  vatFormalityFine as lawVatFormalityFine,
+} from '@kledg/law'
+import type { Dated, LawSource } from '@kledg/law'
 
-/** A rule the pinned @kledg/law does not publish yet (being written in Catala). */
-export interface LawMissing {
-  available: false
-  reason: 'law-missing'
-  /** The function of @kledg/law that will give it ("lateInterest"). */
-  rule: string
-  /** The texts it applies ("CGI, art. 1727"). */
-  text: string
-}
-
-/** The rule exists in @kledg/law but holds no version for that day. */
-export interface NoRuleForDate {
+/** The rule exists in @kledg/law but gives nothing for the case asked (`applicable: false`). */
+export interface NoRuleForCase {
   available: false
   reason: 'no-rule'
+  /** The function of @kledg/law ("latePaymentSurcharge"). */
   rule: string
+  /** The texts of the case, as the notice names them ("CGI, art. 1731 B"). */
   text: string
   asOf: string
 }
@@ -44,182 +58,100 @@ export interface LawAnswer<T> {
   value: T
 }
 
-export type LawResult<T> = LawAnswer<T> | LawMissing | NoRuleForDate
-export type LawUnavailable = LawMissing | NoRuleForDate
+export type LawResult<T> = LawAnswer<T> | NoRuleForCase
 
-const missing = (rule: string, text: string): LawMissing => ({ available: false, reason: 'law-missing', rule, text })
+/** What a Dated result of @kledg/law holds besides its version and sources. */
+type Value<D> = Omit<Extract<D, { applicable: true }>, 'applicable' | 'asOf' | 'version' | 'sources'>
 
-/** A Dated result of @kledg/law as a LawResult, the value picked from it. */
-function fromDated<D, T>(rule: string, text: string, dated: Dated<D>, pick: (result: D) => T): LawResult<T> {
+function fromDated<D extends Dated<object>>(rule: string, text: string, dated: D): LawResult<Value<D>> {
   if (!dated.applicable) return { available: false, reason: 'no-rule', rule, text, asOf: dated.asOf }
-  return { available: true, rule, sources: dated.sources, value: pick(dated as unknown as D) }
+  const { applicable, asOf, version, sources, ...value } = dated as Extract<D, { applicable: true }>
+  void applicable
+  void asOf
+  void version
+  return { available: true, rule, sources, value: value as unknown as Value<D> }
 }
 
-// ---------------------------------------------------------------- tax (CGI, LPF), planned in src/api/retards.ts
+type In<F extends (input: never) => unknown> = Parameters<F>[0]
 
-/** How an amount left unpaid or undeclared comes to light. */
-export type Correction = 'none' | 'spontaneous-return' | 'audit-regularisation'
+// ---------------------------------------------------------------- tax (CGI, LPF): src/api/retards.ts
 
-/** Taxes recovered by the comptable public (CGI 1731), as Kledg's calendar names them. */
-export type RecoveredTax = 'is' | 'vat' | 'cvae' | 'cfe' | 'tvs' | 'payroll-tax' | 'withholding' | 'vehicle-taxes'
+/** Intérêt de retard (CGI 1727; LPF L62 in an audit). No rule when the count would start before 2018. */
+export const lateInterest = (input: In<typeof lawLateInterest>) => fromDated('lateInterest', 'CGI, art. 1727', lawLateInterest(input))
 
-/** Returns the official assessment procedure knows (LPF L66 to L68), as Kledg's calendar names them. */
-export type ReturnKind = 'vat' | 'is' | 'cvae' | 'cfe' | 'payroll-tax' | 'withholding' | 'vehicle-taxes'
+/** Majoration pour dépôt tardif (CGI 1728): its stage, rate, amount and the last day after a mise en demeure. */
+export const lateFilingSurcharge = (input: In<typeof lawLateFilingSurcharge>) => fromDated('lateFilingSurcharge', 'CGI, art. 1728', lawLateFilingSurcharge(input))
 
-export interface LateInterest {
-  monthlyRateBp: number
-  months: number
-  reductionPercent: number
-  interestCents: number
-}
+/** Majoration pour insuffisance (CGI 1729), by the conduct the caller states. */
+export const inaccuracySurcharge = (input: In<typeof lawInaccuracySurcharge>) => fromDated('inaccuracySurcharge', 'CGI, art. 1729', lawInaccuracySurcharge(input))
 
-// LAW-MISSING: lateInterest, CGI art. 1727 (intérêt de retard, months counted as in its IV, reductions of its II) and LPF art. L62
-export function lateInterest(input: { asOf: string; dueDate: string; paidOn?: string | null; baseCents: number; correction?: Correction }): LawResult<LateInterest> {
-  void input
-  return missing('lateInterest', 'CGI, art. 1727 ; LPF, art. L62')
-}
+/**
+ * Majoration pour paiement tardif (CGI 1731). The CFE is answered no rule by
+ * the library (it points to the roll taxes of CGI 1730); its late payment is
+ * CGI 1731 B, which Kledg names in the notice.
+ */
+export const latePaymentSurcharge = (input: In<typeof lawLatePaymentSurcharge>) =>
+  fromDated('latePaymentSurcharge', input.tax === 'cfe' ? 'CGI, art. 1731 B (CFE)' : 'CGI, art. 1731', lawLatePaymentSurcharge(input))
 
-export type SurchargeStage = 'on-time' | 'late' | 'late-after-notice' | 'hidden-activity'
+/** Taxation d'office of a return not filed (LPF L66, L67, L68). No rule for the CVAE, the CFE, the withholding and the vehicle taxes. */
+export const officialAssessment = (input: In<typeof lawOfficialAssessment>) => fromDated('officialAssessment', 'LPF, art. L66, L67 et L68', lawOfficialAssessment(input))
 
-export interface LateFilingSurcharge {
-  stage: SurchargeStage
-  ratePercent: number
-  surchargeCents: number
-  /** Last day to file after the mise en demeure before the next stage; null without one. */
-  noticeDeadline: string | null
-}
+/** Last day of the droit de reprise (LPF L169, L174, L176, L180, L186). No rule for the taxe sur les salaires, the vehicle taxes and the withholding. */
+export const reassessmentLimit = (input: In<typeof lawReassessmentLimit>) => fromDated('reassessmentLimit', 'LPF, art. L169 à L186', lawReassessmentLimit(input))
 
-// LAW-MISSING: lateFilingSurcharge, CGI art. 1728 (majoration pour dépôt tardif, its stages after a mise en demeure)
-export function lateFilingSurcharge(input: { asOf: string; dueDate: string; filedOn?: string | null; formalNoticeReceivedOn?: string | null; dutiesCents: number; hiddenActivity?: boolean }): LawResult<LateFilingSurcharge> {
-  void input
-  return missing('lateFilingSurcharge', 'CGI, art. 1728')
-}
+/** What the administration may grant on an item of the debt: remise gracieuse, transaction (LPF L247, L251). */
+export const penaltyRemission = (input: In<typeof lawPenaltyRemission>) => fromDated('penaltyRemission', 'LPF, art. L247 et L251', lawPenaltyRemission(input))
 
-export interface LatePaymentSurcharge {
-  ratePercent: number
-  surchargeCents: number
-}
+/** Last day of a réclamation (LPF R*196-1). `lastDay` null when the article gives none for the case (local direct taxes). */
+export const claimDeadline = (input: In<typeof lawClaimDeadline>) => fromDated('claimDeadline', 'LPF, art. R*196-1', lawClaimDeadline(input))
 
-// LAW-MISSING: latePaymentSurcharge, CGI art. 1731 (majoration pour paiement tardif des impositions versées au comptable public)
-export function latePaymentSurcharge(input: { asOf: string; tax: RecoveredTax; dueDate: string; paidOn?: string | null; unpaidCents: number }): LawResult<LatePaymentSurcharge> {
-  void input
-  return missing('latePaymentSurcharge', 'CGI, art. 1731')
-}
+/** Droit à l'erreur (CRPA L123-1; CGI 1727 V for the interest). */
+export const rightToError = (input: In<typeof lawRightToError>) => fromDated('rightToError', 'CRPA, art. L123-1', lawRightToError(input))
 
-export interface OfficialAssessment {
-  formalNoticeRequired: boolean
-  taxationOfficeOpen: boolean
-  regularisationDeadline: string | null
-}
+/** Director held jointly liable for the company's taxes (LPF L267): the conditions, for the court to judge. */
+export const directorTaxLiability = (input: In<typeof lawDirectorTaxLiability>) => fromDated('directorTaxLiability', 'LPF, art. L267', lawDirectorTaxLiability(input))
 
-// LAW-MISSING: officialAssessment, LPF art. L66, L67 and L68 (taxation d'office, mise en demeure préalable, délai de régularisation)
-export function officialAssessment(input: { asOf: string; returnKind: ReturnKind; dueDate: string; filedOn?: string | null; formalNoticeReceivedOn?: string | null }): LawResult<OfficialAssessment> {
-  void input
-  return missing('officialAssessment', 'LPF, art. L66, L67 et L68')
-}
+/** Tax fraud offence (CGI 1741), as information only: threshold and penalties. */
+export const taxFraudOffence = (input: In<typeof lawTaxFraudOffence>) => fromDated('taxFraudOffence', 'CGI, art. 1741', lawTaxFraudOffence(input))
 
-// LAW-MISSING: reassessmentLimit, LPF art. L169, L174, L176 and L180 (droit de reprise de l'administration)
-export function reassessmentLimit(input: { asOf: string; tax: RecoveredTax; periodEnd: string; unfiledAfterNotice?: boolean; hiddenActivity?: boolean }): LawResult<{ lastDay: string }> {
-  void input
-  return missing('reassessmentLimit', 'LPF, art. L169, L174, L176 et L180')
-}
+// ---------------------------------------------------------------- social (CSS): src/api/retards.ts
 
-export type RemissionItem = 'interest' | 'surcharge' | 'fine' | 'duty'
+/** Majorations de retard on URSSAF contributions (CSS R243-16, R243-18). */
+export const socialLateSurcharge = (input: In<typeof lawSocialLateSurcharge>) => fromDated('socialLateSurcharge', 'CSS, art. R243-16', lawSocialLateSurcharge(input))
 
-// LAW-MISSING: penaltyRemission, LPF art. L247 and L251 (remise gracieuse, transaction)
-export function penaltyRemission(input: { asOf: string; item: RemissionItem }): LawResult<{ graciousRemissionPossible: boolean; transactionPossible: boolean }> {
-  void input
-  return missing('penaltyRemission', 'LPF, art. L247 et L251')
-}
+/** Whether the URSSAF can remit a surcharge (CSS R243-20). */
+export const socialSurchargeRemission = (input: In<typeof lawSocialSurchargeRemission>) => fromDated('socialSurchargeRemission', 'CSS, art. R243-20', lawSocialSurchargeRemission(input))
 
-// LAW-MISSING: claimDeadline, LPF art. R*196-1 (délai de réclamation)
-export function claimDeadline(input: { asOf: string; kind: string; eventDate: string }): LawResult<{ lastDay: string }> {
-  void input
-  return missing('claimDeadline', 'LPF, art. R*196-1')
-}
-
-// LAW-MISSING: rightToError, CRPA art. L123-1, LPF art. L62 and CGI art. 1727 (droit à l'erreur)
-export function rightToError(input: { asOf: string; firstOffence: boolean; goodFaith: boolean; regularisedSpontaneously: boolean }): LawResult<{ surchargeWaived: boolean; interestReductionPercent: number }> {
-  void input
-  return missing('rightToError', 'CRPA, art. L123-1 ; LPF, art. L62 ; CGI, art. 1727')
-}
-
-// LAW-MISSING: directorTaxLiability, LPF art. L267 (responsabilité solidaire du dirigeant)
-export function directorTaxLiability(input: { asOf: string }): LawResult<{ conditions: string[] }> {
-  void input
-  return missing('directorTaxLiability', 'LPF, art. L267')
-}
-
-// ---------------------------------------------------------------- social (CSS), planned in src/api/retards.ts
-
-export interface SocialLateSurcharge {
-  initialRateBp: number
-  monthlyRateBp: number
-  months: number
-  surchargeCents: number
-}
-
-// LAW-MISSING: socialLateSurcharge, CSS art. R243-16 (majorations de retard des cotisations)
-export function socialLateSurcharge(input: { asOf: string; dueDate: string; paidOn?: string | null; contributionsCents: number }): LawResult<SocialLateSurcharge> {
-  void input
-  return missing('socialLateSurcharge', 'CSS, art. R243-16')
-}
-
-// LAW-MISSING: socialSurchargeRemission, CSS art. R243-20 (remise des majorations)
-export function socialSurchargeRemission(input: { asOf: string; paidWithinDays: number; dsnFiledOnTime: boolean }): LawResult<{ remissionPossible: boolean; fullRemission: boolean }> {
-  void input
-  return missing('socialSurchargeRemission', 'CSS, art. R243-20')
-}
-
-// LAW-MISSING: dsnLatePenalty, CSS art. R133-14 (pénalité pour DSN tardive; src/api/paie-dsn.ts of @kledg/law 0.30.0 has no such function).
-// The planned input counts employees and months late: Kledg passes the due and filing days and leaves the count of months to the law.
-export function dsnLatePenalty(input: { asOf: string; dueDate: string; filedOn?: string | null; employees?: number }): LawResult<{ penaltyCents: number }> {
-  void input
-  return missing('dsnLatePenalty', 'CSS, art. R133-14')
-}
+/** Pénalité pour DSN tardive (CSS R243-12); monthsLate is the library's count. */
+export const dsnLatePenalty = (input: In<typeof lawDsnLatePenalty>) => fromDated('dsnLatePenalty', 'CSS, art. R243-12', lawDsnLatePenalty(input))
 
 // ---------------------------------------------------------------- company law (C. com.)
 
-// LAW-MISSING: accountsApprovalDeadline, C. com. art. L225-100 by L227-1 and the statutes (approbation dans les six mois, prorogation par le tribunal)
-export function accountsApprovalDeadline(input: { asOf: string; fiscalYearEnd: string; extensionGranted?: boolean }): LawResult<{ approvalBy: string; extensionPossible: boolean }> {
-  void input
-  return missing('accountsApprovalDeadline', 'C. com., art. L225-100 et L227-1')
-}
+/** Last day to approve the accounts and whether a court may extend it (C. com. L223-26, L225-100, L227-9; L227-1). */
+export const accountsApprovalDeadline = (input: In<typeof lawAccountsApprovalDeadline>) =>
+  fromDated('accountsApprovalDeadline', 'C. com., art. L227-9 et L225-100', lawAccountsApprovalDeadline(input))
 
-/** Failure to file the accounts at the greffe (C. com. R247-3, L123-5-1): accountsFilingSanction of @kledg/law. */
-export function accountsFilingSanction(input: { asOf: string; filingMissing: boolean; recidivism?: boolean }) {
-  return fromDated('accountsFilingSanction', 'C. com., art. R247-3 et L123-5-1', lawAccountsFilingSanction(input), (r) => ({
-    fifthClassContravention: r.fifthClassContravention,
-    maximumFineCents: r.maximumFineCents,
-    injunctionPossible: r.injunctionPossible,
-  }))
-}
+/** Failure to file the accounts at the greffe (C. com. R247-3, L123-5-1). */
+export const accountsFilingSanction = (input: In<typeof lawAccountsFilingSanction>) =>
+  fromDated('accountsFilingSanction', 'C. com., art. R247-3 et L123-5-1', lawAccountsFilingSanction(input))
 
-// ---------------------------------------------------------------- fines already in @kledg/law 0.30.0
+// ---------------------------------------------------------------- fines of the other modules
 
-/** A document due to the tax administration not filed in time (CGI 1729 B): lateDocumentFine of @kledg/law. */
-export function lateDocumentFine(input: { asOf: string; document: FinedDocument; notFiled: boolean; omissions: number; firstOffenceRepaired: boolean }) {
-  return fromDated('lateDocumentFine', 'CGI, art. 1729 B', lawLateDocumentFine(input), (r) => ({ fineCents: r.fineCents }))
-}
+/** A document due to the tax administration not filed in time (CGI 1729 B). */
+export const lateDocumentFine = (input: In<typeof lawLateDocumentFine>) => fromDated('lateDocumentFine', 'CGI, art. 1729 B', lawLateDocumentFine(input))
 
-/** A statement of CGI 1763, I (relevé des frais généraux...) not filed: missingStatementFine of @kledg/law. */
-export function missingStatementFine(input: { asOf: string; document: StatementFineDocument; omittedCents: number; firstOffence?: boolean; repairedOn?: string }) {
-  return fromDated('missingStatementFine', 'CGI, art. 1763', lawMissingStatementFine(input), (r) => ({ covered: r.covered, ratePercent: r.ratePercent, repairedInTime: r.repairedInTime, fineCents: r.fineCents }))
-}
+/** A statement of CGI 1763, I (relevé des frais généraux...) not filed. */
+export const missingStatementFine = (input: In<typeof lawMissingStatementFine>) => fromDated('missingStatementFine', 'CGI, art. 1763', lawMissingStatementFine(input))
 
-/** A VAT statement of intra-EU trade filed late (CGI 1788 A): vatFormalityFine of @kledg/law. */
-export function vatFormalityFine(input: { asOf: string; breach: VatFineBreach; formalNoticeIgnored?: boolean }) {
-  return fromDated('vatFormalityFine', 'CGI, art. 1788 A', lawVatFormalityFine(input), (r) => ({ provided: r.provided, fineCents: r.fineCents }))
-}
+/** A VAT statement of intra-EU trade filed late (CGI 1788 A). */
+export const vatFormalityFine = (input: In<typeof lawVatFormalityFine>) => fromDated('vatFormalityFine', 'CGI, art. 1788 A', lawVatFormalityFine(input))
 
-/** A return filed or a tax paid otherwise than online when it is due online (CGI 1738, 1): electronicFilingSurcharge of @kledg/law. */
-export function electronicFilingSurcharge(input: { asOf: string; dutiesCents: number; documents: number }) {
-  return fromDated('electronicFilingSurcharge', 'CGI, art. 1738', lawElectronicFilingSurcharge(input), (r) => ({ surchargeCents: r.surchargeCents }))
-}
+/** A return filed or a tax paid otherwise than online when it is due online (CGI 1738, 1). */
+export const electronicFilingSurcharge = (input: In<typeof lawElectronicFilingSurcharge>) => fromDated('electronicFilingSurcharge', 'CGI, art. 1738', lawElectronicFilingSurcharge(input))
 
-/** The rules of this adapter still waiting for @kledg/law, as the page lists them. */
-export function missingRulesOf(results: ReadonlyArray<LawResult<unknown>>): LawMissing[] {
-  const byRule = new Map<string, LawMissing>()
-  for (const r of results) if (!r.available && r.reason === 'law-missing') byRule.set(r.rule, r)
-  return [...byRule.values()]
+/** The cases of this adapter answered without a rule, once each, as the page lists them. */
+export function notComputedOf(results: ReadonlyArray<{ rule: string; text: string }>): Array<{ rule: string; text: string }> {
+  const byKey = new Map<string, { rule: string; text: string }>()
+  for (const r of results) byKey.set(`${r.rule}|${r.text}`, { rule: r.rule, text: r.text })
+  return [...byKey.values()].sort((a, b) => a.rule.localeCompare(b.rule) || a.text.localeCompare(b.text))
 }

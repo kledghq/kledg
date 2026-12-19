@@ -1,27 +1,33 @@
 /**
  * Late obligations of a company (docs/obligations-en-retard.md): which
  * deadlines of the calendar were missed or met late, what each one costs
- * today and later (interest, surcharges, fines), what the administration
- * does next, and what the président can do about it.
+ * today and later (interest, surcharges, fines, with their stage and the
+ * day the next one starts), what the administration does next, the
+ * reassessment limit, what the président can ask (remission, transaction,
+ * droit à l'erreur, réclamation and its deadline) and what the président
+ * risks personally.
  *
  * Invariants:
  * - a deadline is late when its filing or its payment is missing after the
  *   day it was due (the online extension included), or was made after it;
  * - every figure, stage, rate and day comes from ./law.ts (@kledg/law); a
- *   rule not published yet is a notice, never a figure, and the totals say
- *   they are incomplete;
+ *   case the library holds no rule for is a notice naming the article,
+ *   never a figure, and the totals say they are incomplete;
+ * - what Kledg does not know (the URSSAF contributions of a month not
+ *   computed, the headcount of the DSN) is said, never guessed: the line
+ *   asks for the amount, or gives a minimum and says so;
  * - Kledg never files, pays or sends: actions say where the user does it,
  *   letters are drafts the user downloads.
  *
  * Pure and client-safe: the loader (load-late-obligations.service.ts) and
- * the MCP tool call it with what the tracker holds.
+ * the MCP tool call it with what the tracker and the payroll hold.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { ApprovalDeadlineForm, LawSource } from '@kledg/law'
 import type { DeclarationKind, TrackedDeadline } from '@/lib/declarations/status'
 import { electronicMeansOf } from '@/lib/declarations/electronic-means'
 import { existenceStartOf } from '@/lib/deadlines/engine'
-import { addIsoDays, isoDateToUtc } from '@/lib/utils/date'
+import { addIsoDays, formatIsoDateFr, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import {
   accountsApprovalDeadline,
@@ -29,20 +35,21 @@ import {
   claimDeadline,
   directorTaxLiability,
   dsnLatePenalty,
+  inaccuracySurcharge,
   lateDocumentFine,
   lateFilingSurcharge,
   lateInterest,
   latePaymentSurcharge,
-  missingRulesOf,
   missingStatementFine,
+  notComputedOf,
   officialAssessment,
   penaltyRemission,
   reassessmentLimit,
   rightToError,
   socialLateSurcharge,
   socialSurchargeRemission,
+  taxFraudOffence,
   vatFormalityFine,
-  type LawMissing,
   type LawResult,
 } from './law'
 import { IMPOTS_PRO, regimeOf, URSSAF_COUNTER, type Counter, type PenaltyRegime, type RegimeOf } from './regimes'
@@ -57,15 +64,15 @@ const STATE_LABELS: Record<LateState, string> = {
   'paid-late': 'Payée en retard',
 }
 
-/** What a line, step or action owes to @kledg/law: the rule and its sources, or why it is not available. */
+/** What a line, step or action owes to @kledg/law: the rule and its sources, or why it gives nothing. */
 export interface LawStatus {
   available: boolean
-  /** The function of @kledg/law, null for a sanction it does not plan yet. */
+  /** The function of @kledg/law, null for a sanction it does not hold. */
   rule: string | null
   text: string
   sources: LawSource[]
-  /** law-missing: not published yet; no-rule: no version for the day; unmapped: no rule planned. */
-  reason: 'law-missing' | 'no-rule' | 'unmapped' | null
+  /** no-rule: the library holds no rule for this case; unmapped: no function of the library for this sanction. */
+  reason: 'no-rule' | 'unmapped' | null
 }
 
 export type RiskKind = 'interest' | 'filing-surcharge' | 'payment-surcharge' | 'fine' | 'electronic-surcharge' | 'social-surcharge' | 'dsn-penalty' | 'sanction'
@@ -77,9 +84,17 @@ export interface RiskLine {
   amountCents: number | null
   /** The amount is a ceiling ("jusqu'à"), not what is due. */
   ceiling?: boolean
+  /** The amount is a floor: a fact Kledg does not know may raise it (the headcount of the DSN). */
+  minimum?: boolean
+  /** The text sets no sum for this line: it informs, it does not count as missing. */
+  noAmount?: boolean
   /** The amount due is not recorded, so the line cannot be computed. */
   needsAmount?: boolean
+  /** The stage the law gives today ("10 %, déposée sans mise en demeure", "0,20 % par mois, 2 mois"). */
+  stage?: string
   detail?: string
+  /** The next day the amount grows if nothing is done, with the amount from then (open obligations). */
+  nextIncrease?: { date: string; amountCents: number } | null
   law: LawStatus
 }
 
@@ -88,12 +103,12 @@ export interface RiskAt {
   lines: RiskLine[]
   /** Sum of the lines that have an amount (ceilings left out). */
   knownCents: number
-  /** Every line has an amount: the total is the whole risk. */
+  /** Every line has an exact amount: the total is the whole risk. */
   complete: boolean
 }
 
 export interface ProcedureStep {
-  code: 'formal-notice' | 'official-assessment' | 'recovery' | 'reassessment' | 'director-liability' | 'injunction' | 'extension'
+  code: 'formal-notice' | 'official-assessment' | 'recovery' | 'reassessment' | 'injunction' | 'extension'
   title: string
   detail: string
   date: string | null
@@ -102,7 +117,7 @@ export interface ProcedureStep {
 }
 
 export interface LateAction {
-  code: 'file' | 'pay' | 'regularise' | 'record-notice' | 'payment-plan' | 'remission' | 'contest'
+  code: 'file' | 'pay' | 'regularise' | 'correct' | 'record-notice' | 'payment-plan' | 'remission' | 'contest'
   title: string
   detail: string
   /** The day to act by, when the law gives one. */
@@ -110,6 +125,48 @@ export interface LateAction {
   counter: Counter | null
   letter: Letter['kind'] | null
   law: LawStatus | null
+}
+
+/** What the président risks personally: the director's liability (LPF L267) and, as information, the tax fraud offence (CGI 1741). */
+export interface Exposure {
+  code: 'director-liability' | 'tax-fraud'
+  title: string
+  detail: string
+  /** The conditions the court checks (director-liability). */
+  conditions: string[]
+  /** The highest fine the text sets (tax-fraud). */
+  maxFineCents: number | null
+  law: LawStatus
+}
+
+/** What a remission request can obtain, as the law says (the letters word it). */
+export interface RemissionBasis {
+  social: boolean
+  /** Tax: remise gracieuse once the penalties are final; social: remission admissible (contributions paid). */
+  graciousRemissionPossible: boolean
+  /** Tax: transaction while the penalties are not final. */
+  transactionPossible: boolean
+  /** Social: the complementary surcharge can be remitted too (paid within 30 days). */
+  complementaryRemissionPossible: boolean
+  /** Social: the text allows a total remission. */
+  fullRemission: boolean
+  sources: LawSource[]
+}
+
+/** What Kledg knows of the contributions and headcount of a DSN month (lib/payroll), for the social lines. */
+export interface SocialFacts {
+  /** Employees declared that month (payslips computed in Kledg); null: not known. */
+  employees: number | null
+  /** URSSAF contributions of the month (employer and employee parts of the payslips); null: not computed. */
+  contributionsCents: number | null
+}
+
+/** What the loader adds to the tracker: the company's form for the approval, its fiscal years, the payroll of the DSN months. */
+export interface LateContext {
+  approvalForm?: ApprovalDeadlineForm | null
+  fiscalYears?: ReadonlyArray<{ startDate: string; endDate: string }>
+  /** By deadline id of a DSN ("dsn:2026-11"). */
+  social?: Readonly<Record<string, SocialFacts>>
 }
 
 export interface LateObligation {
@@ -142,6 +199,8 @@ export interface LateObligation {
   steps: ProcedureStep[]
   nextStep: ProcedureStep | null
   actions: LateAction[]
+  exposure: Exposure[]
+  remission: RemissionBasis | null
   letters: Letter[]
 }
 
@@ -150,21 +209,56 @@ export interface LateObligationsSummary {
   open: number
   knownCents: number
   complete: boolean
-  /** Rules of @kledg/law the figures wait for. */
-  missingRules: LawMissing[]
+  /** The cases @kledg/law gives no rule for, with their article: shown as not computed by Kledg. */
+  notComputed: Array<{ rule: string; text: string }>
 }
 
 /** Days after today the projection looks at. */
 export const PROJECTION_DAYS = [30, 90, 180] as const
 
+/** How far the next increase of a line is looked for. */
+const NEXT_INCREASE_HORIZON = 400
+
 const daysBetween = (from: string, to: string) => Math.round((isoDateToUtc(to).getTime() - isoDateToUtc(from).getTime()) / 86_400_000)
+const percent = (n: number) => `${String(n).replace('.', ',')}\u00a0%`
+const bpPercent = (bp: number) => percent(Math.round(bp) / 100)
 
 function statusOf(result: LawResult<unknown>): LawStatus {
   if (result.available) return { available: true, rule: result.rule, text: result.sources.map((s) => s.label).join(', '), sources: result.sources, reason: null }
   return { available: false, rule: result.rule, text: result.text, sources: [], reason: result.reason }
 }
 
+/** The statuses of several results as one: available when all are, the sources of all. */
+function statusOfAll(results: ReadonlyArray<LawResult<unknown>>): LawStatus {
+  const missing = results.find((r) => !r.available)
+  if (missing) return statusOf(missing)
+  const sources = results.flatMap((r) => (r.available ? r.sources : [])).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  return { available: true, rule: [...new Set(results.map((r) => r.rule))].join(', '), text: sources.map((s) => s.label).join(', '), sources, reason: null }
+}
+
 const unmapped = (text: string): LawStatus => ({ available: false, rule: null, text, sources: [], reason: 'unmapped' })
+
+/**
+ * The first day after `from` the amount `at` gives grows, and the amount
+ * from then; null when it does not grow within the horizon. The amounts of
+ * these rules never decrease with time, so a search by halves finds it.
+ */
+export function nextIncreaseOf(from: string, at: (day: string) => number | null, horizon = NEXT_INCREASE_HORIZON): { date: string; amountCents: number } | null {
+  const now = at(from)
+  if (now === null) return null
+  const far = at(addIsoDays(from, horizon))
+  if (far === null || far <= now) return null
+  let lo = 0
+  let hi = horizon
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    const value = at(addIsoDays(from, mid))
+    if (value !== null && value > now) hi = mid
+    else lo = mid
+  }
+  const date = addIsoDays(from, hi)
+  return { date, amountCents: at(date) as number }
+}
 
 /** The facts of a late deadline, before any law. */
 export interface LateFacts {
@@ -178,6 +272,11 @@ export interface LateFacts {
   formalNoticeReceivedOn: string | null
   filingMethod: 'online' | 'edi' | 'other' | null
   paymentMethod: 'online' | 'debit' | 'other' | null
+  /** The DSN month as the payroll knows it (social regime). */
+  social?: SocialFacts & { contributionsFrom: 'tracker' | 'payroll' | null }
+  approvalForm?: ApprovalDeadlineForm | null
+  /** The closing of the fiscal year the period falls in, when it is not 31 December (VAT reassessment, LPF L176). */
+  fiscalYearEnd?: string | null
 }
 
 /**
@@ -192,16 +291,28 @@ export function lateObligationsFrom(context: { company: { foundationDate?: strin
   return days[days.length - 1]
 }
 
+/** The period a deadline is for: its own period, else the period its key names ("2026-10", "2026", "2025-12-31"), else the day the text sets. */
+export function periodEndOf(f: Pick<LateFacts, 'deadline'>): string {
+  if (f.deadline.period?.end) return f.deadline.period.end
+  const key = f.deadline.id.slice(f.deadline.id.indexOf(':') + 1)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key
+  const month = /^(\d{4})-(\d{2})$/.exec(key)
+  if (month) return `${key}-${String(lastDayOfMonth(Number(month[1]), Number(month[2]))).padStart(2, '0')}`
+  if (/^\d{4}$/.test(key)) return `${key}-12-31`
+  return f.deadline.legalDate
+}
+
 /**
  * The deadlines of the tracker that are late on `today`: past due with the
  * filing or payment it asks missing, or made after the day. Deadlines not
  * due, and rules that are not obligations (regimeOf null), are left out.
  */
-export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string): LateFacts[] {
+export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string, context: LateContext = {}): LateFacts[] {
   const out: LateFacts[] = []
   for (const d of tracked) {
     const s = d.status
-    if (s.notDue || !regimeOf(d.ruleId)) continue
+    const regime = regimeOf(d.ruleId)
+    if (s.notDue || !regime) continue
     const due = s.lateAfter
     const files = s.kind !== 'pay'
     const pays = s.kind !== 'file'
@@ -213,7 +324,7 @@ export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string):
     if (pays && !nothingToPay && !s.paidOn && today > due) states.push('not-paid')
     if (pays && s.paidOn && s.paidOn > due) states.push('paid-late')
     if (states.length === 0) continue
-    out.push({
+    const facts: LateFacts = {
       deadline: d,
       kind: s.kind,
       dueDate: due,
@@ -224,7 +335,19 @@ export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string):
       formalNoticeReceivedOn: s.record?.formalNoticeReceivedOn ?? null,
       filingMethod: s.record?.filingMethod ?? null,
       paymentMethod: s.record?.paymentMethod ?? null,
-    })
+    }
+    if (regime.regime === 'social') {
+      const payroll = context.social?.[d.id]
+      const contributionsFrom = s.amountCents !== null ? 'tracker' : payroll?.contributionsCents != null ? 'payroll' : null
+      facts.social = { employees: payroll?.employees ?? null, contributionsCents: s.amountCents ?? payroll?.contributionsCents ?? null, contributionsFrom }
+    }
+    if (regime.regime === 'accounts-approval') facts.approvalForm = context.approvalForm ?? null
+    if (regime.tax === 'vat' && context.fiscalYears) {
+      const end = periodEndOf(facts)
+      const fy = context.fiscalYears.find((y) => y.startDate <= end && end <= y.endDate)
+      facts.fiscalYearEnd = fy && !fy.endDate.endsWith('-12-31') ? fy.endDate : null
+    }
+    out.push(facts)
   }
   return out
 }
@@ -233,40 +356,88 @@ const isOpen = (f: LateFacts) => f.states.includes('not-filed') || f.states.incl
 const filingLate = (f: LateFacts) => f.states.includes('not-filed') || f.states.includes('filed-late')
 const paymentLate = (f: LateFacts) => f.states.includes('not-paid') || f.states.includes('paid-late')
 
-/** The period a deadline is for: its own period, else the day the text sets. */
-const periodEndOf = (f: LateFacts) => f.deadline.period?.end ?? f.deadline.legalDate
+/** The day the contributions of a DSN month were paid: the one recorded, else the filing of the DSN (they are paid with it). */
+const socialPaidOn = (f: LateFacts) => f.paidOn ?? f.filedOn
+
+/** The day of the closing of the exercice an approval is for. */
+const closingOf = (f: LateFacts) => periodEndOf(f)
+
+const FILING_STAGES: Record<string, string> = {
+  'on-time': 'déposée à temps',
+  late: 'dépôt tardif',
+  'late-after-notice': 'dépôt après le délai de la mise en demeure',
+  'hidden-activity': 'activité occulte',
+}
 
 /** The lines of the risk of one late deadline on `asOf`, nothing being done before then for what is still open. */
-export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string): RiskLine[] {
+export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string, options: { withNext?: boolean } = {}): RiskLine[] {
   const lines: RiskLine[] = []
   const base = f.amountCents
   const needsAmount = base === null
+  const open = isOpen(f)
+  const next = (at: (day: string) => number | null) => (options.withNext && open ? nextIncreaseOf(asOf, at) : undefined)
   const amountOr = <T>(law: LawResult<T>, pick: (v: T) => number): number | null => (law.available && !needsAmount ? pick(law.value) : null)
-  const paidOn = f.paidOn && f.paidOn <= asOf ? f.paidOn : null
-  const filedOn = f.filedOn && f.filedOn <= asOf ? f.filedOn : null
+  const upTo = (day: string | null, at: string) => (day && day <= at ? day : null)
+  const paidOn = upTo(f.paidOn, asOf)
+  const filedOn = upTo(f.filedOn, asOf)
 
   const interest = () => {
-    const law = lateInterest({ asOf, dueDate: f.dueDate, paidOn, baseCents: base ?? 0, correction: 'none' })
-    lines.push({ kind: 'interest', label: 'Intérêt de retard', amountCents: amountOr(law, (v) => v.interestCents), needsAmount, law: statusOf(law) })
+    const at = (day: string) => lateInterest({ asOf: day, dueDate: f.dueDate, paidOn: upTo(f.paidOn, day), baseCents: base ?? 0, correction: 'none' })
+    const law = at(asOf)
+    lines.push({
+      kind: 'interest',
+      label: 'Intérêt de retard',
+      amountCents: amountOr(law, (v) => v.interestCents),
+      needsAmount,
+      stage: law.available ? `${bpPercent(law.value.monthlyRateBp)} par mois, ${law.value.months} mois` : undefined,
+      detail: law.available ? (law.value.months > 0 ? `Compté du ${formatIsoDateFr(law.value.countFrom)} au ${formatIsoDateFr(law.value.countTo)}.` : `L’intérêt court à partir du ${formatIsoDateFr(law.value.countFrom)}.`) : undefined,
+      nextIncrease: needsAmount ? undefined : next((day) => {
+        const r = at(day)
+        return r.available ? r.value.interestCents : null
+      }),
+      law: statusOf(law),
+    })
+  }
+
+  const paymentSurcharge = () => {
+    const law = latePaymentSurcharge({ asOf, tax: regime.tax ?? 'is', dueDate: f.dueDate, paidOn, unpaidCents: base ?? 0 })
+    lines.push({ kind: 'payment-surcharge', label: 'Majoration pour paiement tardif', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, stage: law.available ? percent(law.value.ratePercent) : undefined, law: statusOf(law) })
   }
 
   switch (regime.regime) {
     case 'tax-return': {
       if (filingLate(f)) {
-        const law = lateFilingSurcharge({ asOf, dueDate: f.dueDate, filedOn, formalNoticeReceivedOn: f.formalNoticeReceivedOn, dutiesCents: base ?? 0 })
-        lines.push({ kind: 'filing-surcharge', label: 'Majoration pour dépôt tardif', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, law: statusOf(law) })
+        const at = (day: string) => lateFilingSurcharge({ asOf: day, dueDate: f.dueDate, filedOn: upTo(f.filedOn, day), formalNoticeReceivedOn: f.formalNoticeReceivedOn, dutiesCents: base ?? 0 })
+        const law = at(asOf)
+        let detail: string | undefined
+        if (law.available && law.value.stage === 'late') {
+          detail = law.value.noticeDeadline
+            ? `Déposez au plus tard le ${formatIsoDateFr(law.value.noticeDeadline)}, dernier jour du délai de la mise en demeure\u00a0: passé ce jour, la majoration augmente.`
+            : 'Sans dépôt dans le délai d’une mise en demeure, la majoration augmente.'
+        }
+        lines.push({
+          kind: 'filing-surcharge',
+          label: 'Majoration pour dépôt tardif',
+          amountCents: amountOr(law, (v) => v.surchargeCents),
+          needsAmount,
+          stage: law.available ? `${percent(law.value.ratePercent)}, ${FILING_STAGES[law.value.stage] ?? law.value.stage}` : undefined,
+          detail,
+          nextIncrease: needsAmount || !filingLate(f) || f.filedOn ? undefined : next((day) => {
+            const r = at(day)
+            return r.available ? r.value.surchargeCents : null
+          }),
+          law: statusOf(law),
+        })
       } else if (paymentLate(f)) {
         // CGI 1731, 2: the payment surcharge is for a return filed in time and paid late (a late return carries the filing surcharge).
-        const law = latePaymentSurcharge({ asOf, tax: regime.tax ?? 'is', dueDate: f.dueDate, paidOn, unpaidCents: base ?? 0 })
-        lines.push({ kind: 'payment-surcharge', label: 'Majoration pour paiement tardif', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, law: statusOf(law) })
+        paymentSurcharge()
       }
       // Interest runs on the duties of a return that carries its payment; a return without payment (liasse) has its own payment deadline.
       if (f.kind !== 'file') interest()
       break
     }
     case 'tax-payment': {
-      const law = latePaymentSurcharge({ asOf, tax: regime.tax ?? 'is', dueDate: f.dueDate, paidOn, unpaidCents: base ?? 0 })
-      lines.push({ kind: 'payment-surcharge', label: 'Majoration pour paiement tardif', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, law: statusOf(law) })
+      paymentSurcharge()
       interest()
       break
     }
@@ -303,18 +474,71 @@ export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string): RiskL
       break
     }
     case 'accounts-approval': {
-      const law = accountsApprovalDeadline({ asOf, fiscalYearEnd: periodEndOf(f) })
-      lines.push({ kind: 'sanction', label: 'Approbation hors délai', amountCents: null, law: statusOf(law) })
+      const law = accountsApprovalDeadline({ form: f.approvalForm ?? 'SASU', closing: closingOf(f) })
+      const filing = accountsFilingSanction({ asOf, filingMissing: true })
+      let detail = 'Kledg ne connaît pas la date limite fixée par les statuts.'
+      if (law.available && law.value.approvalBy) {
+        detail = `Les comptes devaient être approuvés au plus tard le ${formatIsoDateFr(law.value.approvalBy)}. ${law.value.extensionPossible ? 'Le président du tribunal peut prolonger ce délai, sur demande faite avant son expiration.' : 'Ce délai ne peut pas être prolongé par le tribunal pour cette forme de société.'}`
+      }
+      if (filing.available && filing.value.fifthClassContravention) detail += ` Tant que les comptes ne sont pas approuvés, ils ne peuvent pas être déposés au greffe\u00a0: ce défaut de dépôt est puni d’une amende jusqu’à ${formatCentsFr(filing.value.maximumFineCents)}.`
+      lines.push({ kind: 'sanction', label: 'Approbation des comptes hors délai', amountCents: null, noAmount: law.available, detail, law: statusOfAll([law, filing]) })
       break
     }
     case 'social': {
-      if (paymentLate(f) || f.kind !== 'file') {
-        const law = socialLateSurcharge({ asOf, dueDate: f.dueDate, paidOn, contributionsCents: base ?? 0 })
-        lines.push({ kind: 'social-surcharge', label: 'Majorations de retard des cotisations', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, law: statusOf(law) })
+      if (f.deadline.ruleId !== 'dsn') {
+        lines.push({ kind: 'sanction', label: 'Pénalité pour signalement tardif', amountCents: null, law: unmapped('CSS, art. R243-12 (signalement d’évènement, non chiffré par Kledg)') })
+        break
       }
+      const social = f.social ?? { employees: null, contributionsCents: null, contributionsFrom: null }
+      const contributions = social.contributionsCents
+      const paid = (day: string) => upTo(socialPaidOn(f), day)
+      const at = (day: string) => socialLateSurcharge({ asOf: day, dueDate: f.dueDate, paidOn: paid(day), contributionsCents: contributions ?? 0 })
+      const law = at(asOf)
+      const from =
+        social.contributionsFrom === 'payroll'
+          ? 'Cotisations Urssaf des bulletins du mois calculés dans Kledg.'
+          : social.contributionsFrom === 'tracker'
+            ? 'Cotisations indiquées dans le suivi des échéances.'
+            : 'Kledg ne connaît pas les cotisations de ce mois\u00a0: calculez la paie, ou indiquez le montant dans le suivi des échéances.'
+      const when = f.paidOn ? '' : f.filedOn ? ' Kledg les considère payées avec la DSN, le jour de son dépôt.' : ' Kledg les considère impayées tant que la DSN n’est pas déposée.'
+      lines.push({
+        kind: 'social-surcharge',
+        label: 'Majorations de retard des cotisations',
+        amountCents: law.available && contributions !== null ? law.value.surchargeCents : null,
+        needsAmount: contributions === null,
+        stage: law.available ? `${bpPercent(law.value.initialRateBp)} puis ${bpPercent(law.value.monthlyRateBp)} par mois, ${law.value.months} mois` : undefined,
+        detail: `${from}${when}`,
+        nextIncrease:
+          contributions === null || socialPaidOn(f)
+            ? undefined
+            : next((day) => {
+                const r = at(day)
+                return r.available ? r.value.surchargeCents : null
+              }),
+        law: statusOf(law),
+      })
       if (filingLate(f)) {
-        const law = dsnLatePenalty({ asOf, dueDate: f.dueDate, filedOn })
-        lines.push({ kind: 'dsn-penalty', label: 'Pénalité pour DSN tardive', amountCents: law.available ? law.value.penaltyCents : null, law: statusOf(law) })
+        const employees = social.employees
+        const dsnAt = (day: string) => dsnLatePenalty({ asOf: day, dueDate: f.dueDate, filedOn: upTo(f.filedOn, day), employees: employees ?? 1 })
+        const dsn = dsnAt(asOf)
+        lines.push({
+          kind: 'dsn-penalty',
+          label: 'Pénalité pour DSN tardive',
+          amountCents: dsn.available ? dsn.value.penaltyCents : null,
+          minimum: employees === null,
+          stage: dsn.available ? `${dsn.value.monthsLate} mois de retard${dsn.value.capped ? ', plafonnée pour un retard court' : ''}` : undefined,
+          detail:
+            employees === null
+              ? 'Kledg ne connaît pas l’effectif de cette DSN\u00a0: le montant est celui d’un salarié, la pénalité étant due par salarié.'
+              : `${employees} salarié${employees > 1 ? 's' : ''} déclaré${employees > 1 ? 's' : ''} dans les bulletins du mois.${dsn.available && dsn.value.capped ? ' Le plafonnement ne vaut qu’une fois par année civile.' : ''}`,
+          nextIncrease: f.filedOn
+            ? undefined
+            : next((day) => {
+                const r = dsnAt(day)
+                return r.available ? r.value.penaltyCents : null
+              }),
+          law: statusOf(dsn),
+        })
       }
       break
     }
@@ -338,14 +562,14 @@ export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string): RiskL
   return lines
 }
 
-function riskAt(f: LateFacts, regime: RegimeOf, date: string): RiskAt {
-  const lines = riskLinesAt(f, regime, date)
-  const counted = lines.filter((l) => !l.ceiling)
+function riskAt(f: LateFacts, regime: RegimeOf, date: string, withNext = false): RiskAt {
+  const lines = riskLinesAt(f, regime, date, { withNext })
+  const counted = lines.filter((l) => !l.ceiling && !l.noAmount)
   return {
     date,
     lines,
     knownCents: counted.reduce((sum, l) => sum + (l.amountCents ?? 0), 0),
-    complete: counted.every((l) => l.amountCents !== null),
+    complete: counted.every((l) => l.amountCents !== null && !l.minimum),
   }
 }
 
@@ -366,16 +590,24 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
       code: 'formal-notice',
       title: 'Mise en demeure de déposer',
       detail: f.formalNoticeReceivedOn
-        ? 'Vous avez reçu une mise en demeure : déposez la déclaration dans le délai qu’elle fixe. Passé ce délai, la majoration augmente et l’impôt peut être fixé d’office.'
+        ? `Vous avez reçu une mise en demeure\u00a0: déposez la déclaration${filing.available && filing.value.noticeDeadline ? ` au plus tard le ${formatIsoDateFr(filing.value.noticeDeadline)}` : ' dans le délai qu’elle fixe'}. Passé ce délai, la majoration augmente.`
         : 'Le service des impôts vous adresse d’abord une relance, puis une mise en demeure de déposer dans un délai. Passé ce délai, la majoration augmente.',
-      date: f.formalNoticeReceivedOn ?? (filing.available ? filing.value.noticeDeadline : null),
+      date: f.formalNoticeReceivedOn,
       done: f.formalNoticeReceivedOn !== null,
-      law: statusOf(filing.available || !assessment.available ? filing : assessment),
+      law: statusOf(filing),
     })
+    let detail = 'Sans déclaration, l’administration peut fixer elle-même l’impôt dû, d’après ce qu’elle sait, et la société doit prouver que ce montant est exagéré.'
+    if (assessment.available) {
+      const a = assessment.value
+      if (!a.formalNoticeRequired) detail += ' Pour cette déclaration, aucune mise en demeure préalable n’est exigée\u00a0: la taxation d’office est déjà possible.'
+      else if (a.taxationOfficeOpen) detail += ' Le délai de la mise en demeure est passé\u00a0: la taxation d’office est possible.'
+      else if (a.regularisationDeadline) detail += ` Elle n’est possible qu’après une mise en demeure restée sans réponse\u00a0: déposez au plus tard le ${formatIsoDateFr(a.regularisationDeadline)} pour l’éviter.`
+      else detail += ' Elle n’est possible qu’après une mise en demeure restée sans réponse.'
+    }
     steps.push({
       code: 'official-assessment',
-      title: 'Taxation d’office',
-      detail: 'Sans déclaration après la mise en demeure, l’administration fixe elle-même l’impôt dû, d’après ce qu’elle sait, et la société doit prouver que ce montant est exagéré.',
+      title: assessment.available && assessment.value.taxationOfficeOpen ? 'Taxation d’office possible' : 'Taxation d’office',
+      detail,
       date: assessment.available ? assessment.value.regularisationDeadline : null,
       done: false,
       law: statusOf(assessment),
@@ -392,26 +624,14 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
     })
   }
   if (TAX_REGIMES.has(regime.regime) && regime.tax) {
-    const limit = reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: periodEndOf(f), unfiledAfterNotice: notFiled && f.formalNoticeReceivedOn !== null })
+    const limit = reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: periodEndOf(f), ...(f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}) })
     steps.push({
       code: 'reassessment',
       title: 'Délai de reprise de l’administration',
-      detail: 'Jusqu’à cette date, l’administration peut contrôler la période et rectifier l’impôt, avec intérêts et majorations.',
+      detail: 'Jusqu’à cette date, l’administration peut contrôler la période et rectifier l’impôt, avec intérêts et majorations. Une activité occulte allonge ce délai.',
       date: limit.available ? limit.value.lastDay : null,
       done: false,
       law: statusOf(limit),
-    })
-  }
-  if ((regime.regime === 'tax-return' || regime.regime === 'tax-payment') && (notPaid || notFiled)) {
-    const liability = directorTaxLiability({ asOf: today })
-    steps.push({
-      code: 'director-liability',
-      title: 'Responsabilité personnelle du président',
-      detail:
-        'En cas de manœuvres frauduleuses ou d’inobservation grave et répétée des obligations fiscales rendant impossible le recouvrement, le juge peut rendre le président solidairement responsable des impôts et pénalités de la société.',
-      date: null,
-      done: false,
-      law: statusOf(liability),
     })
   }
   if (regime.regime === 'social' && (notPaid || notFiled)) {
@@ -438,11 +658,16 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
     }
   }
   if (regime.regime === 'accounts-approval' && notFiled) {
-    const law = accountsApprovalDeadline({ asOf: today, fiscalYearEnd: periodEndOf(f) })
+    const law = accountsApprovalDeadline({ form: f.approvalForm ?? 'SASU', closing: closingOf(f) })
+    const possible = law.available && law.value.extensionPossible
     steps.push({
       code: 'extension',
-      title: 'Prolongation du délai par le tribunal',
-      detail: 'Le délai d’approbation peut être prolongé par une ordonnance du président du tribunal de commerce, demandée avant son expiration.',
+      title: possible ? 'Prolongation du délai par le tribunal' : 'Pas de prolongation par le tribunal',
+      detail: possible
+        ? 'Le délai d’approbation peut être prolongé par une ordonnance du président du tribunal de commerce, demandée avant son expiration.'
+        : law.available && law.value.approvalBy === null
+          ? 'Le délai d’approbation est celui des statuts\u00a0: approuvez les comptes au plus tôt, puis déposez-les au greffe.'
+          : `Pour cette forme de société, le délai${law.available && law.value.monthsAfterClosing ? ` de ${law.value.monthsAfterClosing} mois` : ''} ne peut pas être prolongé par le tribunal\u00a0: approuvez les comptes au plus tôt, puis déposez-les au greffe.`,
       date: law.available ? law.value.approvalBy : null,
       done: false,
       law: statusOf(law),
@@ -451,21 +676,97 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
   return steps
 }
 
+/** The kind of penalty a remission would be asked for, as LPF L247 names it. */
+const remissionItemOf = (regime: RegimeOf) => (regime.regime === 'tax-document' || regime.regime === 'statement-1763' || regime.regime === 'vat-statement' ? 'fine' : 'surcharge')
+
+/**
+ * The last day, from today on, a payment of the contributions still lets the
+ * URSSAF remit the complementary surcharge (CSS R243-20), read from the law
+ * by the payment day; null when no such day is left.
+ */
+function complementaryRemissionUntil(f: LateFacts, today: string): string | null {
+  const possible = (paidOn: string) => {
+    const r = socialSurchargeRemission({ asOf: paidOn, item: 'complementary', dueDate: f.dueDate, paidOn, contributionsPaid: true })
+    return r.available && r.value.remissionPossible
+  }
+  if (!possible(today)) return null
+  let lo = 0
+  let hi = NEXT_INCREASE_HORIZON
+  if (possible(addIsoDays(today, hi))) return null
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (possible(addIsoDays(today, mid))) lo = mid
+    else hi = mid
+  }
+  return addIsoDays(today, lo)
+}
+
+/** What a remission request can obtain, from penaltyRemission or socialSurchargeRemission. */
+export function remissionOf(f: LateFacts, regime: RegimeOf, today: string): { basis: RemissionBasis | null; law: LawStatus | null; detail: string } {
+  if (regime.regime === 'social') {
+    const paidOn = socialPaidOn(f)
+    const initial = socialSurchargeRemission({ asOf: today, item: 'initial', ...(paidOn ? { dueDate: f.dueDate, paidOn } : {}), contributionsPaid: paidOn !== null })
+    const complementary = socialSurchargeRemission({ asOf: today, item: 'complementary', ...(paidOn ? { dueDate: f.dueDate, paidOn } : {}), contributionsPaid: paidOn !== null })
+    const law = statusOfAll([initial, complementary])
+    if (!initial.available || !complementary.available) return { basis: null, law, detail: 'Vous pouvez demander à l’URSSAF une remise des majorations en expliquant les circonstances du retard.' }
+    const basis: RemissionBasis = {
+      social: true,
+      graciousRemissionPossible: initial.value.remissionPossible,
+      transactionPossible: false,
+      complementaryRemissionPossible: complementary.value.remissionPossible,
+      fullRemission: initial.value.fullRemission,
+      sources: law.sources,
+    }
+    const parts = [
+      initial.value.requestAdmissible
+        ? `La demande de remise des majorations est recevable${initial.value.fullRemission ? ', et la remise peut être totale' : ''}.`
+        : 'La demande de remise n’est recevable qu’une fois les cotisations payées, ou un échéancier signé avec l’URSSAF.',
+      paidOn
+        ? complementary.value.remissionPossible
+          ? 'La majoration complémentaire peut aussi être remise.'
+          : 'La majoration complémentaire ne peut plus être remise, les cotisations ayant été payées trop tard, sauf force majeure.'
+        : complementaryRemissionUntil(f, today)
+          ? `La majoration complémentaire pourra aussi être remise si les cotisations sont payées au plus tard le ${formatIsoDateFr(complementaryRemissionUntil(f, today) as string)}.`
+          : 'La majoration complémentaire ne pourra plus être remise, sauf force majeure.',
+      'Kledg prépare le courrier, vous l’envoyez.',
+    ]
+    return { basis, law, detail: parts.join(' ') }
+  }
+  const item = remissionItemOf(regime)
+  const notFinal = penaltyRemission({ asOf: today, item, final: false })
+  const final = penaltyRemission({ asOf: today, item, final: true })
+  const law = statusOfAll([notFinal, final])
+  if (!notFinal.available || !final.available) return { basis: null, law, detail: 'Vous pouvez demander une remise des pénalités en expliquant les circonstances du retard.' }
+  const basis: RemissionBasis = {
+    social: false,
+    graciousRemissionPossible: final.value.graciousRemissionPossible,
+    transactionPossible: notFinal.value.transactionPossible,
+    complementaryRemissionPossible: false,
+    fullRemission: false,
+    sources: law.sources,
+  }
+  const parts: string[] = []
+  if (basis.transactionPossible) parts.push(`Tant que les pénalités ne sont pas définitives, vous pouvez demander une transaction qui les atténue${notFinal.value.transactionClosesLitigation ? '\u00a0; une fois conclue, elle met fin à toute contestation de ces pénalités et des droits' : ''}.`)
+  if (basis.graciousRemissionPossible) parts.push('Une fois les pénalités définitives et les sommes payées, vous pouvez demander leur remise gracieuse en expliquant les circonstances du retard.')
+  parts.push('L’administration décide. Kledg prépare le courrier, vous l’envoyez.')
+  return { basis, law, detail: parts.join(' ') }
+}
+
 /** What the président can do now, with the day to act by when the law gives one. */
-export function actionsOf(f: LateFacts, regime: RegimeOf, today: string): LateAction[] {
+export function actionsOf(f: LateFacts, regime: RegimeOf, today: string, remission = remissionOf(f, regime, today)): LateAction[] {
   const actions: LateAction[] = []
   const notFiled = f.states.includes('not-filed')
   const notPaid = f.states.includes('not-paid')
   const tax = TAX_REGIMES.has(regime.regime)
   const counter = regime.regime === 'social' && notPaid && !notFiled ? URSSAF_COUNTER : regime.counter
   const where = counter.url ? `sur ${counter.label}` : 'dans Kledg'
+  const filing = regime.regime === 'tax-return' && notFiled ? lateFilingSurcharge({ asOf: today, dueDate: f.dueDate, filedOn: null, formalNoticeReceivedOn: f.formalNoticeReceivedOn, dutiesCents: f.amountCents ?? 0 }) : null
 
   if (notFiled) {
-    const filing = regime.regime === 'tax-return' ? lateFilingSurcharge({ asOf: today, dueDate: f.dueDate, filedOn: null, formalNoticeReceivedOn: f.formalNoticeReceivedOn, dutiesCents: f.amountCents ?? 0 }) : null
     actions.push({
       code: 'file',
       title: `Déposer ${f.deadline.form || 'la déclaration'} maintenant`,
-      detail: `Kledg ne dépose rien : déposez ${where}, puis indiquez la date de dépôt dans le suivi des échéances. Chaque mois de retard compte.`,
+      detail: `Kledg ne dépose rien\u00a0: déposez ${where}, puis indiquez la date de dépôt dans le suivi des échéances. Chaque mois de retard compte.`,
       deadline: filing?.available ? filing.value.noticeDeadline : null,
       counter: counter.url ? counter : null,
       letter: null,
@@ -476,7 +777,7 @@ export function actionsOf(f: LateFacts, regime: RegimeOf, today: string): LateAc
     actions.push({
       code: 'pay',
       title: f.amountCents !== null ? `Payer ${formatCentsFr(f.amountCents)}` : 'Payer les sommes dues',
-      detail: `Kledg ne paie rien : payez ${where}${f.amountCents === null ? ' et indiquez le montant dans le suivi des échéances pour chiffrer le risque' : ''}. L’intérêt de retard court jusqu’au paiement.`,
+      detail: `Kledg ne paie rien\u00a0: payez ${where}${f.amountCents === null ? ' et indiquez le montant dans le suivi des échéances pour chiffrer le risque' : ''}. L’intérêt de retard court jusqu’au paiement.`,
       deadline: null,
       counter: counter.url ? counter : null,
       letter: null,
@@ -487,7 +788,7 @@ export function actionsOf(f: LateFacts, regime: RegimeOf, today: string): LateAc
     actions.push({
       code: 'record-notice',
       title: f.formalNoticeReceivedOn ? 'Modifier la date de la mise en demeure' : 'Indiquer une mise en demeure reçue',
-      detail: 'La date de réception d’une mise en demeure change la majoration et ouvre la taxation d’office : indiquez-la pour suivre le délai.',
+      detail: 'La date de réception d’une mise en demeure change la majoration et ouvre la taxation d’office\u00a0: indiquez-la pour suivre le délai.',
       deadline: null,
       counter: null,
       letter: null,
@@ -495,14 +796,26 @@ export function actionsOf(f: LateFacts, regime: RegimeOf, today: string): LateAc
     })
   }
   if (tax && (notFiled || notPaid)) {
-    const correction = lateInterest({ asOf: today, dueDate: f.dueDate, paidOn: null, baseCents: f.amountCents ?? 0, correction: 'spontaneous-return' })
-    const error = rightToError({ asOf: today, firstOffence: true, goodFaith: true, regularisedSpontaneously: true })
-    let detail = 'Déposer et payer avant toute demande de l’administration limite les pénalités ; une première erreur de bonne foi régularisée spontanément peut ne pas être sanctionnée (droit à l’erreur).'
-    let law = statusOf(error.available ? correction : error)
+    let detail = 'Déposer et payer avant toute demande de l’administration limite les pénalités\u00a0: l’intérêt de retard s’arrête au paiement.'
+    let law: LawStatus | null = null
+    if (filing?.available) {
+      // The stage after a mise en demeure, read from the law with a notice received today (or the one recorded).
+      const noticeOn = f.formalNoticeReceivedOn ?? today
+      const withNotice = lateFilingSurcharge({ asOf: today, dueDate: f.dueDate, filedOn: null, formalNoticeReceivedOn: noticeOn, dutiesCents: f.amountCents ?? 0 })
+      const noticeDeadline = withNotice.available ? withNotice.value.noticeDeadline : null
+      const after = noticeDeadline ? lateFilingSurcharge({ asOf: addIsoDays(noticeDeadline, 1), dueDate: f.dueDate, filedOn: null, formalNoticeReceivedOn: noticeOn, dutiesCents: f.amountCents ?? 0 }) : null
+      detail = `Déposée aujourd’hui, la déclaration porte une majoration de ${percent(filing.value.ratePercent)}.`
+      if (noticeDeadline && after?.available && after.value.ratePercent > filing.value.ratePercent) {
+        detail += f.formalNoticeReceivedOn
+          ? ` Déposée après le ${formatIsoDateFr(noticeDeadline)}, elle portera ${percent(after.value.ratePercent)}.`
+          : ` Sans dépôt dans le délai d’une mise en demeure, elle passe à ${percent(after.value.ratePercent)}.`
+      }
+      law = statusOfAll(after ? [filing, after] : [filing])
+    }
     if (regime.regime === 'tax-document') {
       const repaired = lateDocumentFine({ asOf: f.dueDate, document: regime.document ?? 'ordinary', notFiled: true, omissions: 0, firstOffenceRepaired: true })
+      law = statusOf(repaired)
       if (repaired.available) {
-        law = statusOf(repaired)
         detail =
           repaired.value.fineCents === 0
             ? 'Pour une première infraction de l’année et des trois années précédentes, réparée spontanément ou dans les trente jours d’une demande, l’amende n’est pas due.'
@@ -511,7 +824,21 @@ export function actionsOf(f: LateFacts, regime: RegimeOf, today: string): LateAc
     }
     actions.push({ code: 'regularise', title: 'Régulariser spontanément', detail, deadline: null, counter: null, letter: null, law })
   }
-  if ((tax || regime.regime === 'social') && (notPaid || f.amountCents)) {
+  if (regime.regime === 'tax-return' && f.filedOn) {
+    // A return filed (late or in time) that proves short: corrective return, droit à l'erreur, inaccuracy surcharge (CGI 1729).
+    const error = rightToError({ asOf: today, firstOffence: true, goodFaith: true, regularisedSpontaneously: true })
+    const goodFaith = inaccuracySurcharge({ asOf: today, conduct: 'good-faith', dutiesCents: 0 })
+    const deliberate = inaccuracySurcharge({ asOf: today, conduct: 'deliberate', dutiesCents: 0 })
+    const parts = ['Si la déclaration déposée comporte une erreur, déposez une déclaration rectificative avant toute demande de l’administration.']
+    if (goodFaith.available && deliberate.available) {
+      parts.push(
+        `De bonne foi, l’insuffisance porte une majoration de ${percent(goodFaith.value.ratePercent)} et l’intérêt de retard${error.available && error.value.interestReductionPercent > 0 ? `, réduit de ${percent(error.value.interestReductionPercent)} si vous payez les droits avec la rectification` : ''}\u00a0; un manquement délibéré porte une majoration de ${percent(deliberate.value.ratePercent)}.`,
+      )
+    }
+    if (error.available && error.value.surchargeWaived) parts.push('Une première erreur de bonne foi régularisée spontanément n’est pas sanctionnée (droit à l’erreur).')
+    actions.push({ code: 'correct', title: 'Corriger une déclaration déposée', detail: parts.join(' '), deadline: null, counter: IMPOTS_PRO, letter: null, law: statusOfAll([error, goodFaith, deliberate]) })
+  }
+  if ((tax || regime.regime === 'social') && (notPaid || f.amountCents || f.social?.contributionsCents)) {
     actions.push({
       code: 'payment-plan',
       title: 'Demander un délai de paiement',
@@ -523,30 +850,75 @@ export function actionsOf(f: LateFacts, regime: RegimeOf, today: string): LateAc
     })
   }
   if (tax || regime.regime === 'social') {
-    const law = regime.regime === 'social' ? socialSurchargeRemission({ asOf: today, paidWithinDays: 0, dsnFiledOnTime: !filingLate(f) }) : penaltyRemission({ asOf: today, item: 'surcharge' })
-    actions.push({
-      code: 'remission',
-      title: 'Demander une remise des pénalités',
-      detail: 'Une fois les sommes payées, vous pouvez demander une remise gracieuse des majorations et amendes en expliquant les circonstances du retard. Kledg prépare le courrier, vous l’envoyez.',
-      deadline: null,
-      counter: null,
-      letter: 'remission',
-      law: statusOf(law),
-    })
+    actions.push({ code: 'remission', title: 'Demander une remise des pénalités', detail: remission.detail, deadline: null, counter: null, letter: 'remission', law: remission.law })
   }
   if (tax) {
-    const law = claimDeadline({ asOf: today, kind: 'penalty', eventDate: f.dueDate })
+    // Contesting the tax paid runs from the payment (R*196-1, b); a penalty, from the avis that puts it in recovery (a), read here for an avis received today.
+    const localDirectTax = regime.tax === 'cfe'
+    const paid = f.paidOn ? claimDeadline({ asOf: today, kind: 'payment', eventDate: f.paidOn, localDirectTax }) : null
+    const notice = claimDeadline({ asOf: today, kind: 'assessment', eventDate: today, localDirectTax })
+    const parts = ['Si une pénalité vous paraît injustifiée, adressez une réclamation au service des impôts.']
+    if (notice.available && notice.value.lastDay) parts.push(`Pour une pénalité mise en recouvrement par un avis reçu aujourd’hui, le délai court jusqu’au ${formatIsoDateFr(notice.value.lastDay)}.`)
+    if (paid?.available && paid.value.lastDay) parts.push(`Pour contester l’impôt payé le ${formatIsoDateFr(f.paidOn as string)}, jusqu’au ${formatIsoDateFr(paid.value.lastDay)}.`)
+    const law: LawStatus =
+      notice.available && notice.value.lastDay === null
+        ? { available: false, rule: 'claimDeadline', text: 'LPF, art. R*196-2 (impôts directs locaux)', sources: [], reason: 'no-rule' }
+        : statusOfAll(paid ? [notice, paid] : [notice])
     actions.push({
       code: 'contest',
       title: 'Contester une pénalité',
-      detail: 'Si une pénalité vous paraît injustifiée, adressez une réclamation au service des impôts avant la date limite.',
-      deadline: law.available ? law.value.lastDay : null,
+      detail: parts.join(' '),
+      deadline: (paid?.available ? paid.value.lastDay : null) ?? (notice.available ? notice.value.lastDay : null),
       counter: IMPOTS_PRO,
       letter: null,
-      law: statusOf(law),
+      law,
     })
   }
   return actions
+}
+
+const DIRECTOR_CONDITIONS: Record<string, string> = {
+  'fraudulent-manoeuvres-or-serious-repeated-breach': 'des manœuvres frauduleuses ou une inobservation grave et répétée des obligations fiscales',
+  'recovery-made-impossible': 'qui ont rendu impossible le recouvrement des impôts et pénalités de la société',
+  'not-already-liable-under-another-text': 'le président n’en est pas déjà tenu par un autre texte',
+}
+
+const COURTS: Record<string, string> = { 'tribunal-judiciaire': 'le président du tribunal judiciaire', 'tribunal-de-grande-instance': 'le président du tribunal de grande instance' }
+
+/** What the président risks personally for a tax left unfiled or unpaid: LPF L267, and CGI 1741 as information. */
+export function exposureOf(f: LateFacts, regime: RegimeOf, today: string): Exposure[] {
+  const out: Exposure[] = []
+  const notFiled = f.states.includes('not-filed')
+  const notPaid = f.states.includes('not-paid')
+  if ((regime.regime === 'tax-return' || regime.regime === 'tax-payment') && (notPaid || notFiled)) {
+    const law = directorTaxLiability({ asOf: today })
+    const conditions = law.available ? law.value.conditions.map((c) => DIRECTOR_CONDITIONS[c] ?? c) : []
+    out.push({
+      code: 'director-liability',
+      title: 'Responsabilité personnelle du président',
+      detail: law.available
+        ? `Sur demande du comptable public, ${COURTS[law.value.court] ?? 'le juge'} peut rendre le président solidairement responsable des impôts et pénalités de la société si ces conditions sont réunies\u00a0: ${conditions.join('\u00a0; ')}. Le juge les apprécie\u00a0; un retard isolé ne suffit pas.`
+        : 'Le juge peut rendre le président solidairement responsable des impôts et pénalités de la société en cas d’inobservation grave et répétée des obligations fiscales.',
+      conditions,
+      maxFineCents: null,
+      law: statusOf(law),
+    })
+  }
+  if (regime.regime === 'tax-return' && notFiled && f.amountCents) {
+    // The whole duty of a return not filed is left out: its share of the sum due is the whole.
+    const law = taxFraudOffence({ asOf: today, dutiesCents: f.amountCents, dutiesShareBp: 10_000 })
+    out.push({
+      code: 'tax-fraud',
+      title: 'Fraude fiscale (pour information)',
+      detail: law.available
+        ? `Pour information seulement\u00a0: une omission volontaire de déclarer visant à dissimuler l’impôt est un délit au-delà d’un seuil fixé par le texte\u00a0; ici, les droits non déclarés ${law.value.thresholdExceeded ? 'le dépassent' : 'ne l’atteignent pas'}. Le texte prévoit jusqu’à ${law.value.maxPrisonYears} ans d’emprisonnement et ${formatCentsFr(law.value.maxFineCents)} d’amende${law.value.fineUpToTwiceProceeds ? ', ou le double du produit tiré de l’infraction' : ''}. Seul le juge apprécie l’intention frauduleuse\u00a0; un retard de bonne foi n’en est pas une.`
+        : 'Pour information seulement\u00a0: une omission volontaire de déclarer visant à dissimuler l’impôt peut constituer le délit de fraude fiscale.',
+      conditions: [],
+      maxFineCents: law.available ? law.value.maxFineCents : null,
+      law: statusOf(law),
+    })
+  }
+  return out
 }
 
 /** One late deadline, assessed on `today`. */
@@ -555,7 +927,8 @@ export function assessLateObligation(f: LateFacts, today: string, company: Compa
   const open = isOpen(f)
   const end = open ? today : [f.filedOn, f.paidOn].filter((d): d is string => d !== null).sort().pop() ?? today
   const steps = procedureOf(f, regime, today)
-  const risk = riskAt(f, regime, today)
+  const risk = riskAt(f, regime, today, true)
+  const remission = TAX_REGIMES.has(regime.regime) || regime.regime === 'social' ? remissionOf(f, regime, today) : null
   const item: Omit<LateObligation, 'letters'> = {
     deadlineId: f.deadline.id,
     label: f.deadline.label,
@@ -580,20 +953,22 @@ export function assessLateObligation(f: LateFacts, today: string, company: Compa
     projection: open ? PROJECTION_DAYS.map((days) => riskAt(f, regime, addIsoDays(today, days))) : [],
     steps,
     nextStep: steps.find((s) => !s.done) ?? null,
-    actions: actionsOf(f, regime, today),
+    actions: remission ? actionsOf(f, regime, today, remission) : actionsOf(f, regime, today),
+    exposure: exposureOf(f, regime, today),
+    remission: remission?.basis ?? null,
   }
   return { ...item, letters: lettersFor(item, regime, company, today) }
 }
 
 /** Every late deadline of the tracker, the open ones first, then the longest late. */
-export function assessLateObligations(tracked: readonly TrackedDeadline[], today: string, company: CompanyLetterhead): { items: LateObligation[]; summary: LateObligationsSummary } {
-  const items = lateFactsOf(tracked, today)
+export function assessLateObligations(tracked: readonly TrackedDeadline[], today: string, company: CompanyLetterhead, context: LateContext = {}): { items: LateObligation[]; summary: LateObligationsSummary } {
+  const items = lateFactsOf(tracked, today, context)
     .map((f) => assessLateObligation(f, today, company))
     .sort((a, b) => Number(b.open) - Number(a.open) || b.daysLate - a.daysLate || a.deadlineId.localeCompare(b.deadlineId))
-  const laws: LawResult<unknown>[] = []
+  const notComputed: Array<{ rule: string; text: string }> = []
   for (const item of items) {
-    for (const line of [...item.risk.lines, ...item.projection.flatMap((p) => p.lines)]) if (line.law.reason === 'law-missing' && line.law.rule) laws.push({ available: false, reason: 'law-missing', rule: line.law.rule, text: line.law.text })
-    for (const x of [...item.steps, ...item.actions]) if (x.law?.reason === 'law-missing' && x.law.rule) laws.push({ available: false, reason: 'law-missing', rule: x.law.rule, text: x.law.text })
+    const laws = [...item.risk.lines.map((l) => l.law), ...item.steps.map((s) => s.law), ...item.actions.map((a) => a.law), ...item.exposure.map((e) => e.law)]
+    for (const law of laws) if (law?.reason === 'no-rule' && law.rule) notComputed.push({ rule: law.rule, text: law.text })
   }
   return {
     items,
@@ -602,7 +977,7 @@ export function assessLateObligations(tracked: readonly TrackedDeadline[], today
       open: items.filter((i) => i.open).length,
       knownCents: items.reduce((sum, i) => sum + i.risk.knownCents, 0),
       complete: items.every((i) => i.risk.complete),
-      missingRules: missingRulesOf(laws).sort((a, b) => a.rule.localeCompare(b.rule)),
+      notComputed: notComputedOf(notComputed),
     },
   }
 }

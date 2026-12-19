@@ -2,7 +2,8 @@
  * MCP read tool list_late_obligations (lib/mcp/late-obligation-tools.ts):
  * reports:read through the company guard, the same view as the page
  * (lib/late-obligations, loader mocked with the pure assessment), amounts
- * in euros, the rules not published yet in @kledg/law without an amount,
+ * in euros (the figures of @kledg/law, cases without a rule listed without
+ * an amount),
  * open only on request, the letter texts only on request.
  */
 
@@ -61,7 +62,7 @@ beforeEach(() => {
 })
 
 describe('list_late_obligations', () => {
-  it('reads with reports:read and answers in euros, the rules to come without an amount', async () => {
+  it('reads with reports:read and answers in euros, the figures from @kledg/law', async () => {
     const data = parse(await tool('list_late_obligations')({ companyId: 'c1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(loadLateObligations).toHaveBeenCalledWith('c1')
@@ -69,10 +70,14 @@ describe('list_late_obligations', () => {
     const [vat, decloyer] = data.items
     expect(vat).toMatchObject({ deadlineId: 'tva-ca3:2026-10', states: ['not-filed', 'not-paid'], amount: 30_000_000, open: true })
     expect(vat.amountCents).toBeUndefined()
-    expect(vat.risk.lines[0]).toMatchObject({ kind: 'filing-surcharge', amount: null, law: { available: false, rule: 'lateFilingSurcharge', reason: 'law-missing' } })
+    // 10 % of 30 000 000 € (CGI 1728), the next interest month on 1 January (CGI 1727).
+    expect(vat.risk.lines[0]).toMatchObject({ kind: 'filing-surcharge', amount: 3_000_000, law: { available: true, rule: 'lateFilingSurcharge' } })
+    expect(vat.risk.lines[1]).toMatchObject({ kind: 'interest', amount: 60_000, nextIncrease: { date: '2027-01-01', amount: 120_000 } })
+    expect(vat.exposure.map((e: { code: string }) => e.code)).toEqual(['director-liability', 'tax-fraud'])
+    expect(vat.exposure[1].maxFine).toBe(500_000)
     // 1729 B: 150 €, from @kledg/law.
     expect(decloyer).toMatchObject({ states: ['filed-late'], open: false, risk: { known: 150, complete: true } })
-    expect(data.summary.missingRules.map((r: { rule: string }) => r.rule)).toContain('lateInterest')
+    expect(data.summary.notComputed).toEqual([])
     // Letter texts only on request.
     expect(vat.letters).toEqual([
       { kind: 'payment-plan', title: 'Demande de délai de paiement', fileName: 'demande-delai-paiement-tva-ca3-2026-10.txt' },
