@@ -245,7 +245,15 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
           liability: view.liability,
           reference: { year: view.reference.year, withoutDeduction: euros(view.reference.nonDeductibleCents), total: euros(view.reference.totalCents), toClassify: euros(view.reference.toClassifyCents) },
           ratio: view.ratio,
-          employees: view.data.employees.map((e) => ({ id: e.id, label: e.label, base: euros(e.baseCents), employeeId: e.employeeId, exemptions: (e.exemptions ?? []).map((x) => ({ kind: x.kind, pay: euros(x.payCents) })) })),
+          employees: view.data.employees.map((e) => ({ id: e.id, label: e.label, base: euros(e.baseCents), employeeId: e.employeeId, exemptions: (e.exemptions ?? []).map((x) => ({ kind: x.kind, pay: euros(x.payCents), month: x.month })), sectorId: e.sectorId })),
+          sectors: view.sectors
+            ? {
+                applied: view.sectors.applied,
+                commonPay: euros(view.sectors.commonPayCents),
+                rows: view.sectors.rows.map((r) => ({ id: r.id, label: r.label, pay: euros(r.payCents), exactRatioPercent: r.exactRatioPercent, ratioPercent: r.ratioPercent, base: r.baseCents === null ? null : euros(r.baseCents) })),
+                entered: view.data.sectors.map((x) => ({ id: x.id, label: x.label, totalReceipts: euros(x.totalReceiptsCents), nonDeductibleReceipts: euros(x.nonDeductibleReceiptsCents) })),
+              }
+            : null,
           employeeBases: view.employeeBases.map((e) => ({ id: e.id, label: e.label, employeeId: e.employeeId, payslips: euros(e.payslipsCents), entered: euros(e.enteredCents), exempt: euros(e.exemptCents), total: euros(e.totalCents) })),
           releves: view.releves.map((r) => ({ period: r.period, dueDate: r.date, base: euros(r.baseCents), tax: euros(r.taxCents) })),
           association: view.data.association,
@@ -267,6 +275,10 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
                 decote: euros(c.decoteCents),
                 abatement: euros(c.abatementCents),
                 due: euros(c.dueCents),
+                // Annual regularisation of the higher rates (CGI ann. II art. 143), before the rapport, to the cent
+                regularisation: c.regularisation ? { months: c.regularisation.months, increase: euros(c.regularisation.increaseCents) } : null,
+                // The columns of the 2502 with distinct sectors: line 13 of each, at its rapport (line H)
+                columns: c.columns ? c.columns.map((col) => ({ sectorId: col.sectorId, label: col.label, baseA: euros(col.baseCents), baseA1: euros(col.firstBracketCents), baseA2: euros(col.secondBracketCents), gross: euros(col.grossCents), ratioPercent: col.ratioPercent, afterRatio: euros(col.afterRatioCents) })) : null,
                 // Lines 18 to 23 of the 2502 (millésimes held): null for another year
                 balance: c.balance
                   ? {

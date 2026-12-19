@@ -211,8 +211,18 @@ describe('draft tools', () => {
   it('save_payroll_tax sends the bases in cents, prepare_payroll_tax_entry prepares the draft', async () => {
     vi.mocked(savePayrollTax).mockResolvedValue({ year: 2026, computed: { liable: true, frequency: 'annual', dueCents: 219_800, known: true, annualTaxCents: 219_800, association: false, event: null } })
     vi.mocked(preparePayrollTaxEntry).mockResolvedValue({ status: 'created', reference: 'TS-2026', entryId: 'e2', entryNumber: 'BR-2', lines: [], message: 'Écriture préparée' })
-    parse(await tools(true).get('save_payroll_tax')!({ companyId: 'c1', year: 2026, data: { employees: [{ id: 'e1', label: 'Formatrice', base: 30000 }] } }))
-    expect(savePayrollTax).toHaveBeenCalledWith('c1', expect.objectContaining({ year: 2026, data: expect.objectContaining({ employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [] }] }) }), { userId: 'u1' })
+    parse(await tools(true).get('save_payroll_tax')!({ companyId: 'c1', year: 2026, data: { employees: [{ id: 'e1', label: 'Formatrice', base: 30000, sectorId: 'fin', exemptions: [{ kind: 'cfa_teacher', pay: 1000, month: '2026-03' }] }], sectors: [{ id: 'fin', label: 'Financier', totalReceipts: 200000, nonDeductibleReceipts: 200000 }] } }))
+    expect(savePayrollTax).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({
+        year: 2026,
+        data: expect.objectContaining({
+          employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [{ kind: 'cfa_teacher', payCents: 100_000, month: '2026-03' }], sectorId: 'fin' }],
+          sectors: [{ id: 'fin', label: 'Financier', totalReceiptsCents: 20_000_000, nonDeductibleReceiptsCents: 20_000_000 }],
+        }),
+      }),
+      { userId: 'u1' },
+    )
     parse(await tools(true).get('prepare_payroll_tax_entry')!({ companyId: 'c1', year: 2026 }))
     expect(preparePayrollTaxEntry).toHaveBeenCalledWith('c1', { year: 2026 }, { source: 'mcp' })
   })

@@ -14,6 +14,7 @@ import {
   nothingToFile,
   receiptsOf,
   releveDates,
+  sectorRatios,
   withinFranchiseCeilings,
   franchiseCeilingsForPay,
   payrollTaxRates,
@@ -145,6 +146,74 @@ describe('computation of the 2502', () => {
     expect(c.dueCents).toBe(c.afterDecoteCents - euro(24_256))
     const below = computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(40_000)], ratioPercent: 100, association: true })
     expect(below.dueCents).toBe(0)
+  })
+})
+
+describe('annual regularisation of the higher rates (PAY-120; CGI ann. II art. 143)', () => {
+  it('gives the increase of the year of each employee over twelve months, which lines D1 and D2 give at the euro', () => {
+    // 30 000 €: 4,25 % of 9 194 € (390,75 €) and 9,35 % of 11 577 € (1 082,45 €) = 1 473,20 €; 8 000 €: none
+    const c = computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(30_000), euro(8_000)], ratioPercent: 100, association: false })
+    expect(c.regularisation).toEqual({ months: 12, increaseCents: 147_320 })
+    expect(c.taxFirstCents + c.taxSecondCents).toBe(euro(1_473))
+    // Amounts above 2^31 cents
+    const big = computePayrollTax({ rules: Y2026, employeeBasesCents: [3_000_000_000], ratioPercent: 100, association: false })
+    // 4,25 % of 9 194 € (390,745 €, 390,75 €) and 9,35 % of 29 981 577 € (2 803 277,4495 €, 2 803 277,45 €), each to the cent
+    expect(big.regularisation!.increaseCents).toBe(39_075 + 280_327_745)
+  })
+
+  it('has no regularisation overseas (no higher rates) nor for a year the article does not hold', () => {
+    expect(computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false, territory: 'guyane_mayotte' }).regularisation).toBeNull()
+    const y2022 = payrollTaxYearRules(2022)!
+    const old = computePayrollTax({ rules: y2022, employeeBasesCents: [euro(30_000)], ratioPercent: 100, association: false })
+    expect(old.regularisation).toBeNull()
+    expect(old.taxFirstCents).toBeGreaterThan(0)
+  })
+})
+
+describe('distinct sectors (PAY-119; BOI-TPS-TS-20-30 § 190, notice 2502 line H)', () => {
+  it('gives each sector its own rapport from its receipts, truncated to the whole percent', () => {
+    const r = sectorRatios({
+      year: 2026,
+      sectors: [
+        { payCents: euro(30_000), totalReceiptsCents: 2_000_000_000, nonDeductibleReceiptsCents: 2_000_000_000 },
+        { payCents: euro(40_000), totalReceiptsCents: 3_000_000_000, nonDeductibleReceiptsCents: 457_000_000 },
+      ],
+      commonPayCents: euro(50_000),
+      totalReceiptsCents: 5_000_000_000,
+      nonDeductibleReceiptsCents: 2_457_000_000,
+    })!
+    // 100 %; 15,2333 % truncated to 15 % (§ 80), without the table of § 220
+    expect(r.sectors.map((s) => s.ratioPercent)).toEqual([100, 15])
+    expect(r.sectors[0].baseCents).toBe(euro(30_000))
+    // Common staff: 50 000 € x 49,14 %
+    expect(r.commonBaseCents).toBe(euro(24_570))
+    expect(sectorRatios({ year: 2024, sectors: [], commonPayCents: 0, totalReceiptsCents: 1, nonDeductibleReceiptsCents: 0 })).toBeNull()
+  })
+
+  it('computes one column a sector and one for the common staff, then franchise and décote on the total', () => {
+    const c = computePayrollTax({
+      rules: Y2026,
+      employeeBasesCents: [],
+      ratioPercent: 0,
+      association: false,
+      instalmentsPaidCents: euro(1_000),
+      sectors: [
+        { sectorId: 'fin', label: 'Secteur financier', ratioPercent: 100, employeeBasesCents: [euro(30_000)] },
+        { sectorId: 'tva', label: 'Prestations', ratioPercent: 0, employeeBasesCents: [euro(40_000)] },
+        { sectorId: null, label: 'Personnel commun', ratioPercent: 49, employeeBasesCents: [euro(30_000), euro(8_000)] },
+      ],
+    })
+    // Financial sector: 30 000 € gives 2 748 € at 100 %; common staff: 3 088 € x 49 % = 1 513 €
+    expect(c.columns!.map((col) => [col.sectorId, col.grossCents, col.ratioPercent, col.afterRatioCents])).toEqual([
+      ['fin', euro(2_748), 100, euro(2_748)],
+      ['tva', expect.any(Number), 0, 0],
+      [null, euro(3_088), 49, euro(1_513)],
+    ])
+    expect(c).toMatchObject({ afterRatioCents: euro(4_261), franchise: false, decoteCents: 0, dueCents: euro(4_261), ratioPercent: 49 })
+    expect(c.baseCents).toBe(euro(108_000))
+    expect(c.balance).toEqual({ instalmentsPaidCents: euro(1_000), toPayCents: euro(3_261), surplusCents: 0, surplusUse: null })
+    // The regularisation of the higher rates adds the employees of every column
+    expect(c.regularisation?.months).toBe(12)
   })
 })
 
