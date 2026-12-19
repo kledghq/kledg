@@ -14,12 +14,18 @@
  * président is not one; payroll), the receipts, and each premises of the
  * establishments (C: occupation, start and end, total area, its split by
  * use as recorded on the premises), and with a single establishment part
- * B2 (the principal establishment, with the employees of the company); the
- * law checks them. The motifs of a 1447-M Kledg can tell are ticked: area
+ * B2 (the principal establishment, with the employees of the company); with
+ * several establishments, B2 principal when the establishment described is
+ * in the commune of the registered office (to check, its employees stay to
+ * the company). Among the employees of B1, the apprentices (the
+ * apprenticeship contracts of the payroll annual facts, of the three years
+ * a contract lasts at most, of an employee under contract on 31 December)
+ * and the disabled workers (the beneficiaries of the OETH of the year,
+ * annual average). The law checks them. The motifs of a 1447-M Kledg can tell are ticked: area
  * increased or decreased (premises taken or left), headcount changed (31
  * December of the year against the year before), cessation (every premises
- * given up during the year, on the last day). Apprentices, disabled and craft employees, B2 with
- * several establishments, the area at home (A2), parking and SCM areas,
+ * given up during the year, on the last day). Craft employees, the
+ * employees of B2 with several establishments, the area at home (A2), parking and SCM areas,
  * furnished letting, the reduction of CGI 1518 A bis, the motifs "élément
  * d'imposition" and "autre", bare rental receipts and the exemptions of
  * part D stay to the company: Kledg does not hold them. A
@@ -34,6 +40,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { CfeDeclarationPDF } from '@/lib/pdf/templates/cfe-declaration-pdf'
+import { parseAnnualFacts } from '@/lib/payroll/annual/facts'
 import { OCCUPANCY_LABELS } from '@/lib/premises/law-missing'
 import type { AreaByUse } from '@/lib/premises/schemas'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
@@ -89,10 +96,17 @@ export interface CfeDeclarationWorksheet {
     created: boolean | null
     creationDate: string | null
     employees: number
+    /** B1, of which: apprentices under contract on 31 December, and disabled workers (OETH beneficiaries of the year, annual average); from the payroll annual facts. */
+    apprentices: number
+    disabled: number
     /** 1447-M: the motifs of the filing Kledg can tell from its data (premises, payroll); the others stay to tick. */
     reasons: Array<{ kind: string; label: string }>
-    /** B2: the establishment is the principal one, with the employees of the company; null with several establishments (Kledg cannot tell). */
-    b2: { principal: boolean; employees: number | null } | null
+    /**
+     * B2: the establishment is the principal one, with the employees of the company (`from` single: the only establishment
+     * at the end of the year); with several establishments (`from` registered-office), principal when it is in the commune
+     * of the registered office, to check, employees not given; null with several establishments and no registered office.
+     */
+    b2: { principal: boolean; employees: number | null; from: 'single' | 'registered-office' } | null
     properties: Array<{ label: string; occupation: string; occupiedFrom: string; occupiedUntil: string | null; totalArea: number; areaByUseGiven: boolean }>
     checks: Cfe1447CCadres | Cfe1447MCadres | null
   } | null
@@ -186,6 +200,36 @@ function originOf(events: CfeDeclarationEvent[]): Cfe1447CCadresInput['origin'] 
  * LAW-MISSING: the count of the employees of B1 and B2 (renvois 2 and 6 of the 1447-C-SD: employed during the calendar year,
  * part-time and arrivals or departures in proportion of their working time); cfeDeclaration1447 takes the number, it does not count it.
  */
+/** A name compared without case, accents or spacing. */
+function nameKey(name: string): string {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+}
+
+/**
+ * B1, of which: the apprentices and the disabled workers of the year, from the payroll annual facts (lib/payroll/annual).
+ * An apprenticeship contract lasts three years at most (C. trav. art. L6222-7-1): those recorded for the year and the two
+ * before count when their apprentice is under contract on 31 December. The disabled workers are the OETH beneficiaries of
+ * the year (annual average, C. trav. art. D5212-3). Each is at most the employees.
+ */
+async function apprenticesAndDisabled(companyId: string, year: number, employees: number): Promise<{ apprentices: number; disabled: number }> {
+  const on = new Date(`${year}-12-31T00:00:00Z`)
+  const [rows, contracts] = await Promise.all([
+    prisma.payrollAnnualFacts.findMany({ where: { companyId, year: { gte: year - 2, lte: year } }, select: { year: true, facts: true } }),
+    prisma.employmentContract.findMany({
+      where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: on }, OR: [{ endDate: null }, { endDate: { gte: on } }] },
+      select: { employee: { select: { firstName: true, lastName: true, usageName: true } } },
+    }),
+  ])
+  const names = new Set(contracts.flatMap(({ employee: e }) => [e.lastName, ...(e.usageName ? [e.usageName] : [])].flatMap((last) => [nameKey(`${e.firstName} ${last}`), nameKey(`${last} ${e.firstName}`)])))
+  const facts = rows.map((r) => ({ year: r.year, facts: parseAnnualFacts(r.facts) }))
+  const apprentices = new Set(
+    facts.flatMap((f) => f.facts.apprenticeContracts).filter((c) => c.startDate <= `${year}-12-31` && names.has(nameKey(c.employeeName))).map((c) => nameKey(c.employeeName)),
+  ).size
+  const ofYear = facts.find((f) => f.year === year)?.facts
+  const disabled = ofYear ? ofYear.disabledBeneficiaries + ofYear.disabledBeneficiaries50AndOver : 0
+  return { apprentices: Math.min(apprentices, employees), disabled: Math.min(disabled, employees) }
+}
+
 function headcountOn(companyId: string, iso: string): Promise<number> {
   const on = new Date(`${iso}T00:00:00Z`)
   return prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: on }, OR: [{ endDate: null }, { endDate: { gte: on } }] } })
@@ -195,7 +239,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   const [company, premises] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { name: true, siren: true, activityCode: true, foundationDate: true, address: { select: { street: true, postalCode: true, city: true } } },
+      select: { name: true, siren: true, activityCode: true, foundationDate: true, address: { select: { street: true, postalCode: true, city: true } }, headquartersAddress: { select: { postalCode: true, city: true } } },
     }),
     loadCfePremises(companyId),
   ])
@@ -211,7 +255,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
     headcountOn(companyId, `${year}-12-31`),
   ])
   // 1447-M, motif "variation des effectifs": the headcount at the end of the year against the end of the year before
-  const employeesBefore = form === 'M' ? await headcountOn(companyId, `${year - 1}-12-31`) : employees
+  const [employeesBefore, ofWhich] = await Promise.all([form === 'M' ? headcountOn(companyId, `${year - 1}-12-31`) : employees, apprenticesAndDisabled(companyId, year, employees)])
   const minimum = view.cfe.minimum
   const due = form === 'C' ? cfeDeclarationsDue({ year }) : cfeDeclarationsDue({ year: year + 1 })
   const dueOn = events[0]?.dueOn ?? (due.applicable ? (form === 'C' ? due.creationDueOn : due.changesDueOn) : null)
@@ -230,13 +274,23 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   const creationDate = company.foundationDate ? day(company.foundationDate) : null
   const created = foundationYear === null ? null : foundationYear === year
   const receiptsCents = Math.max(minimum.turnoverTwelveMonthsCents ?? 0, 0)
-  const b1 = creationDate ? { creationDate, employees, turnoverCents: receiptsCents } : null
+  const b1 = creationDate ? { creationDate, employees, ...ofWhich, turnoverCents: receiptsCents } : null
   // B2 of the establishment: with a single establishment at the end of the year, it is the one where the activity is
-  // exercised principally (renvoi 5) and its employees are those of the company (renvoi 6); with several, Kledg cannot tell
+  // exercised principally (renvoi 5) and its employees are those of the company (renvoi 6); with several, the establishment
+  // described is taken as the principal one when it is in the commune of the registered office (to check), its employees
+  // stay to the company
   const single = establishments.length === 1
+  const seat = company.headquartersAddress ?? company.address
+  const office = seat ? communeOf(seat) : null
+  const b2Several = !single && establishments.length > 0 && office !== null ? { principal: establishments[0].commune === office } : null
+  const b2: NonNullable<CfeDeclarationWorksheet['cadres']>['b2'] = single
+    ? { principal: true, employees: form === 'C' ? employees : null, from: 'single' }
+    : b2Several
+      ? { ...b2Several, employees: null, from: 'registered-office' }
+      : null
   const cadresC: Cfe1447CCadresInput | undefined =
     form === 'C' && b1 && created !== null
-      ? { origin: originOf(events), b1: { ...b1, created }, ...(single ? { b2: { principal: true, employees } } : {}), properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447C[p.occupancy] })) }
+      ? { origin: originOf(events), b1: { ...b1, created }, ...(single ? { b2: { principal: true, employees } } : b2Several ? { b2: b2Several } : {}), properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447C[p.occupancy] })) }
       : undefined
   const endedIn = premises.filter((p) => p.endOn !== null && p.endOn >= `${year}-01-01` && p.endOn <= `${year}-12-31`)
   const reasons: Cfe1447MCadresInput['reasons'] = [
@@ -248,7 +302,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   ]
   const cadresM: Cfe1447MCadresInput | undefined =
     form === 'M' && b1
-      ? { reasons, b1, ...(single ? { b2: { principal: true } } : {}), properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447M[p.occupancy], ...(p.endOn && p.endOn <= `${year}-12-31` ? { occupiedUntil: p.endOn } : {}) })) }
+      ? { reasons, b1, ...(single ? { b2: { principal: true } } : b2Several ? { b2: b2Several } : {}), properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447M[p.occupancy], ...(p.endOn && p.endOn <= `${year}-12-31` ? { occupiedUntil: p.endOn } : {}) })) }
       : undefined
   const law = minimum.turnoverTwelveMonthsCents !== null ? form1447(form === 'C' ? year : year + 1, form, minimum.turnoverTwelveMonthsCents, { c: cadresC, m: cadresM }) : null
   const checks = law ? (law.cadres1447C ?? law.cadres1447M ?? null) : null
@@ -314,8 +368,10 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
           created,
           creationDate,
           employees,
+          apprentices: ofWhich.apprentices,
+          disabled: ofWhich.disabled,
           reasons: (cadresM?.reasons ?? []).map((r) => ({ kind: r.kind, label: r.kind === 'cessation' ? `${REASON_LABELS.cessation} le ${formatIsoDateFr(r.date)}` : REASON_LABELS[r.kind] })),
-          b2: single ? { principal: true, employees: form === 'C' ? employees : null } : null,
+          b2,
           properties: described.map((p) => ({
             label: p.label,
             occupation: OCCUPANCY_LABELS[p.occupancy],

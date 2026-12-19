@@ -163,7 +163,7 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     expect(sheet.cadres?.properties).toEqual([{ label: 'Bureau de Lyon', occupation: 'Locataire (bail)', occupiedFrom: '2026-09-01', occupiedUntil: null, totalArea: 22, areaByUseGiven: false }])
     expect(sheet.cadres?.checks).toMatchObject({ b1EmployeesConsistent: true, exemptFromMinimumContribution: false, propertiesConsistent: false })
     // B2: the single establishment at the end of the year is the principal one, with the employees of the company
-    expect({ count: sheet.establishments.length, b2: sheet.cadres?.b2 }).toEqual({ count: 1, b2: { principal: true, employees: 0 } })
+    expect({ count: sheet.establishments.length, b2: sheet.cadres?.b2 }).toEqual({ count: 1, b2: { principal: true, employees: 0, from: 'single' } })
     expect(sheet.missing.join(' ')).toMatch(/Répartition de la surface de Bureau de Lyon par usage/)
     // The areas by use recorded on the premises (lines 8 to 15): 22 m² of offices
     const lyon = await prisma.premises.findFirstOrThrow({ where: { companyId: books.companyId, label: 'Bureau de Lyon' } })
@@ -232,5 +232,29 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     const closed = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
     expect(closed.cadres?.reasons.map((r) => r.label)).toEqual(['Variation des effectifs', 'Cessation d’activité le 30/11/2026'])
     expect(closed.cadres?.checks).not.toBeNull()
+  })
+
+  it('counts the apprentices and the disabled workers of B1 from the payroll annual facts, and B2 with several establishments from the registered office', async () => {
+    // Lou Martin, under contract on 31 December 2026, signed an apprenticeship contract in 2025; another apprentice left
+    await prisma.premises.updateMany({ where: { companyId: books.companyId, label: 'Bureau de Lyon' }, data: { endOn: null } })
+    await prisma.payrollAnnualFacts.createMany({
+      data: [
+        { companyId: books.companyId, year: 2025, facts: { apprenticeContracts: [{ employeeName: 'MARTIN Lou', startDate: '2025-09-01' }, { employeeName: 'Sam Petit', startDate: '2025-09-01' }] } },
+        { companyId: books.companyId, year: 2026, facts: { disabledBeneficiaries: 1 } },
+      ],
+    })
+    const sheet = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
+    expect(sheet.cadres).toMatchObject({ employees: 1, apprentices: 1, disabled: 1, b2: { principal: true, employees: null, from: 'single' } })
+    expect(sheet.cadres?.checks).toMatchObject({ b1EmployeesConsistent: true })
+    // A new establishment in Marseille, the registered office in Lyon: the 1447-C of Marseille is not the principal establishment, to check
+    await prisma.premises.create({ data: { companyId: books.companyId, label: 'Atelier de Marseille', street: '1 quai du Port', postalCode: '13002', city: 'Marseille', occupancy: 'lease', surfaceM2: 40, startOn: new Date('2026-06-01T00:00:00Z') } })
+    const seat = await prisma.address.create({ data: { companyId: books.companyId, street: '5 quai Saint-Antoine', postalCode: '69002', city: 'LYON' } })
+    await prisma.company.update({ where: { id: books.companyId }, data: { headquartersAddressId: seat.id } })
+    const several = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'C' })
+    expect(several.establishments.map((x) => x.label)).toEqual(['13002 Marseille', '69002 Lyon'])
+    expect(several.cadres?.b2).toEqual({ principal: false, employees: null, from: 'registered-office' })
+    const text = await pdfText(await call('owner', routes.declaration.GET, 'GET', `${base()}/cfe-declaration?year=2026&form=C`))
+    expect(text).toMatch(/Dont apprentis 1/)
+    expect(text).toMatch(/d’après la commune du siège/)
   })
 })
