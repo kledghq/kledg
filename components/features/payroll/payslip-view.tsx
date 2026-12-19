@@ -174,6 +174,7 @@ export function PayslipDetail({ base, payslip }: { base: string; payslip: Paysli
               ],
               ['Avantages en nature', payslip.benefitsInKindCents],
               ['Acompte', payslip.advanceCents],
+              ...(payslip.exemptItems ?? []).map((i) => [i.label, i.amountCents] as const),
               ['Net payé', payslip.netPayCents],
               ...(payslip.socialNetCents === null ? [] : ([['Montant net social', payslip.socialNetCents]] as const)),
               ['Coût employeur', payslip.employerCostCents],

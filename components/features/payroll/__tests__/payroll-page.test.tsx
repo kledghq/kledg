@@ -180,8 +180,16 @@ describe('Paie du mois', () => {
     await user.type(screen.getByLabelText('Heures d’absence non payées'), '7')
     await user.type(screen.getByLabelText('Heures au-delà de la durée du contrat, par semaine'), '4 ; 2,5')
     await user.type(screen.getByLabelText('Prime'), '200')
+    // Transport passes (refunded at half, C. trav. art. R3261-1), intéressement and the daily allowances of a stoppage.
+    await user.type(screen.getByLabelText('Titres de transport achetés pour le mois'), '86,40')
+    await user.type(screen.getByLabelText('Intéressement versé'), '1000')
+    await user.type(screen.getByLabelText('Indemnités journalières du mois'), '150')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({ month: '2026-03', contractId: 'k1', elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000 } })
+    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({
+      month: '2026-03',
+      contractId: 'k1',
+      elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000, transportPassCostCents: 8_640, incentiveBonusCents: 100_000, profitSharingCents: 0, sickAllowancesCents: 15_000, terminationIndemnityCents: 0, terminationNonTaxableCents: 0, terminationKind: null },
+    })
   })
 
   it('closes the month only once its DSN is exported, after a confirmation', async () => {

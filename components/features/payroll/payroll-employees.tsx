@@ -20,6 +20,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { ContractKind } from '@/lib/payroll/compute-payslip'
 import type { EmployeeContractView, EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { NOTICE_TYPES } from '@/lib/payroll/dsn/codes'
+import { HEALTH_COVER_WAIVER_LABELS, HEALTH_COVER_WAIVERS, type HealthCoverWaiverKind } from '@/lib/payroll/health-cover'
 import { BenefitsFields, benefitsBody, benefitsForm } from './payroll-benefits'
 import type { PayrollNotice } from '@/lib/payroll/officer-notices.service'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -46,9 +47,16 @@ interface IdentityForm {
   postalCode: string
   city: string
   taxCountry: string
+  /** Waiver of the collective health cover ('' when covered), its proof, whether the act provides it, its end. */
+  waiver: string
+  waiverProof: boolean
+  waiverInAct: boolean
+  waiverUntil: string
 }
 
-const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '', taxCountry: '' }
+type TextKey = Exclude<keyof IdentityForm, 'waiverProof' | 'waiverInAct'>
+
+const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '', taxCountry: '', waiver: '', waiverProof: false, waiverInAct: false, waiverUntil: '' }
 
 const identityOf = (e: EmployeeView): IdentityForm => ({
   firstName: e.firstName,
@@ -65,6 +73,10 @@ const identityOf = (e: EmployeeView): IdentityForm => ({
   postalCode: e.postalCode ?? '',
   city: e.city ?? '',
   taxCountry: e.taxCountry ?? '',
+  waiver: e.healthCoverWaiver?.kind ?? '',
+  waiverProof: e.healthCoverWaiver?.proofGiven ?? false,
+  waiverInAct: e.healthCoverWaiver?.providedByAct ?? false,
+  waiverUntil: e.healthCoverWaiver?.until ?? '',
 })
 
 const identityBody = (f: IdentityForm) => ({
@@ -82,10 +94,14 @@ const identityBody = (f: IdentityForm) => ({
   postalCode: orNull(f.postalCode),
   city: orNull(f.city),
   taxCountry: orNull(f.taxCountry),
+  healthCoverWaiver: (f.waiver || null) as HealthCoverWaiverKind | null,
+  healthCoverWaiverProof: f.waiver ? f.waiverProof : false,
+  healthCoverWaiverInAct: f.waiver ? f.waiverInAct : false,
+  healthCoverWaiverUntil: f.waiver ? orNull(f.waiverUntil) : null,
 })
 
 function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch: Partial<IdentityForm>) => void; prefix: string }) {
-  const text = (key: keyof IdentityForm, label: string, extra: { optional?: boolean; hint?: string; inputMode?: 'numeric' } = {}) => (
+  const text = (key: TextKey, label: string, extra: { optional?: boolean; hint?: string; inputMode?: 'numeric' } = {}) => (
     <Field label={label} htmlFor={`${prefix}-${key}`} optional={extra.optional} hint={extra.hint}>
       <Input id={`${prefix}-${key}`} inputMode={extra.inputMode} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
     </Field>
@@ -108,6 +124,49 @@ function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch
       {text('postalCode', 'Code postal', { optional: true, inputMode: 'numeric' })}
       {text('city', 'Commune', { optional: true })}
       {text('taxCountry', 'Domicile fiscal hors de France', { optional: true, hint: 'Code ISO du pays, BE par exemple, si le salarié n’est pas domicilié fiscalement en France : sa paie supporte alors la retenue à la source de l’article 182 A du CGI au lieu du prélèvement à la source. Vide s’il est domicilié en France.' })}
+      <HealthCoverWaiverFields form={form} set={set} prefix={prefix} />
+    </>
+  )
+}
+
+/** The waiver of the collective health cover, with its proof (CSS art. R242-1-6, D911-2). */
+function HealthCoverWaiverFields({ form, set, prefix }: { form: IdentityForm; set: (patch: Partial<IdentityForm>) => void; prefix: string }) {
+  return (
+    <>
+      <Field label="Dispense de la complémentaire santé" htmlFor={`${prefix}-waiver`} optional hint="Le cas de dispense que le salarié a demandé par écrit (CSS, art. R242-1-6 et D911-2).">
+        <Select value={form.waiver || 'none'} onValueChange={(v) => set({ waiver: v === 'none' ? '' : v })}>
+          <SelectTrigger id={`${prefix}-waiver`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Aucune, le salarié est couvert</SelectItem>
+            {HEALTH_COVER_WAIVERS.map((k) => (
+              <SelectItem key={k} value={k}>
+                {HEALTH_COVER_WAIVER_LABELS[k]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      {form.waiver ? (
+        <>
+          <Field label="Fin de la couverture ou du droit invoqué" htmlFor={`${prefix}-waiverUntil`} optional hint="Vide si elle court toujours.">
+            <DateInput id={`${prefix}-waiverUntil`} value={form.waiverUntil} onValueChange={(v) => set({ waiverUntil: v })} />
+          </Field>
+          <div className="flex items-center gap-2">
+            <Checkbox id={`${prefix}-waiverProof`} checked={form.waiverProof} onCheckedChange={(c) => set({ waiverProof: c === true })} />
+            <Label htmlFor={`${prefix}-waiverProof`} className="font-normal">
+              Justificatif reçu et conservé
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox id={`${prefix}-waiverInAct`} checked={form.waiverInAct} onCheckedChange={(c) => set({ waiverInAct: c === true })} />
+            <Label htmlFor={`${prefix}-waiverInAct`} className="font-normal">
+              Dispense prévue par l’acte de mise en place
+            </Label>
+          </div>
+        </>
+      ) : null}
     </>
   )
 }
@@ -373,6 +432,11 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
                     <TableCell>
                       {e.firstName} {e.lastName}
                       {e.nir ? null : <span className="text-warning ml-2 text-xs">NIR manquant</span>}
+                      {e.healthCoverWaiver ? (
+                        <span className={`ml-2 text-xs ${e.healthCoverWaiverCheck?.allowed === false ? 'text-warning' : 'text-muted-foreground'}`}>
+                          {e.healthCoverWaiverCheck?.allowed === false ? `Dispense de mutuelle non admise (CSS, art. ${e.healthCoverWaiverCheck.rule})` : 'Dispensé de mutuelle'}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell>{c ? `${KIND_LABEL[c.kind]}${c.executive && c.kind !== 'corporate_officer' ? ', cadre' : ''}${c.workingTimeShare < 1 ? `, ${Math.round(c.workingTimeShare * 100)} %` : ''}` : 'Aucun'}</TableCell>
                     <TableCell>{c ? <DateDisplay value={c.startDate} /> : null}</TableCell>

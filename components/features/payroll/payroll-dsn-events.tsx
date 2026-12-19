@@ -13,8 +13,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { DateDisplay, EmptyState, Field } from '@/components/shared'
-import { sendJson, useJson } from '@/components/features/year-end/shared'
+import { Amount, DateDisplay, EmptyState, Field } from '@/components/shared'
+import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { downloadFile } from '@/components/features/reports/download-file'
 import { ACCIDENT_REASONS, NOTICE_TYPES, RETURN_REASONS, STOPPAGE_REASONS } from '@/lib/payroll/dsn/codes'
 import type { ContractEndView, SignalKind, SignalSent, WorkStoppageView } from '@/lib/payroll/dsn/dsn-events.service'
@@ -66,9 +66,10 @@ interface StoppageForm {
   subrogationEndDate: string
   returnDate: string
   returnReason: string
+  certifiedWithin48Hours: boolean
 }
 
-const EMPTY: StoppageForm = { id: null, contractId: '', reason: '01', lastWorkedDay: '', expectedEndDate: '', knownOn: '', accidentDate: '', subrogation: false, subrogationStartDate: '', subrogationEndDate: '', returnDate: '', returnReason: '' }
+const EMPTY: StoppageForm = { id: null, contractId: '', reason: '01', lastWorkedDay: '', expectedEndDate: '', knownOn: '', accidentDate: '', subrogation: false, subrogationStartDate: '', subrogationEndDate: '', returnDate: '', returnReason: '', certifiedWithin48Hours: true }
 const orNull = (v: string) => (v.trim() ? v : null)
 
 const formOf = (s: WorkStoppageView): StoppageForm => ({
@@ -84,7 +85,22 @@ const formOf = (s: WorkStoppageView): StoppageForm => ({
   subrogationEndDate: s.subrogationEndDate ?? '',
   returnDate: s.returnDate ?? '',
   returnReason: s.returnReason ?? '',
+  certifiedWithin48Hours: s.certifiedWithin48Hours,
 })
+
+/** The employer's sick pay of a stoppage, from @kledg/law (C. trav. art. L1226-1, D1226-1 to D1226-4). */
+function SickPayLine({ sickPay }: { sickPay: WorkStoppageView['sickPay'] }) {
+  if (!sickPay) return null
+  if (!sickPay.entitled) {
+    return <div className="text-muted-foreground text-xs">{sickPay.enoughService ? 'Pas de maintien de salaire : avis reçu après 48 heures.' : 'Pas de maintien de salaire : moins d’un an d’ancienneté.'}</div>
+  }
+  return (
+    <div className="text-muted-foreground text-xs">
+      Maintien de salaire : {sickPay.waitingDays ? `${sickPay.waitingDays} jours de carence, ` : ''}
+      {sickPay.daysAt90} jours à 90 %{sickPay.daysAtTwoThirds ? `, ${sickPay.daysAtTwoThirds} jours aux deux tiers` : ''}, soit <Amount value={euros(sickPay.guaranteeCents)} /> avant indemnités journalières.
+    </div>
+  )
+}
 
 function StoppageFields({ form, set, contracts }: { form: StoppageForm; set: (patch: Partial<StoppageForm>) => void; contracts: Array<{ id: string; label: string }> }) {
   return (
@@ -133,6 +149,12 @@ function StoppageFields({ form, set, contracts }: { form: StoppageForm; set: (pa
           <DateInput id="stop-accident" value={form.accidentDate} onValueChange={(accidentDate) => set({ accidentDate })} />
         </Field>
       ) : null}
+      <div className="flex items-center gap-2 self-end pb-2">
+        <Checkbox id="stop-certified" checked={form.certifiedWithin48Hours} onCheckedChange={(c) => set({ certifiedWithin48Hours: c === true })} />
+        <Label htmlFor="stop-certified" className="font-normal">
+          Avis d’arrêt reçu dans les 48 heures (maintien de salaire, C. trav., art. L1226-1)
+        </Label>
+      </div>
       <div className="flex items-center gap-2 self-end pb-2">
         <Checkbox id="stop-subrogation" checked={form.subrogation} onCheckedChange={(c) => set({ subrogation: c === true })} />
         <Label htmlFor="stop-subrogation" className="font-normal">
@@ -203,6 +225,7 @@ export function DsnEventsCard({ companyId }: { companyId: string }) {
         subrogationEndDate: form.subrogation ? orNull(form.subrogationEndDate) : null,
         returnDate: orNull(form.returnDate),
         returnReason: form.returnDate ? orNull(form.returnReason) : null,
+        certifiedWithin48Hours: form.certifiedWithin48Hours,
       }
       if (form.id) await sendJson(`${api(companyId)}/stoppages`, 'PATCH', { stoppageId: form.id, ...facts }, SAVE_ERROR)
       else await sendJson(`${api(companyId)}/stoppages`, 'POST', { contractId: form.contractId, ...facts }, SAVE_ERROR)
@@ -312,6 +335,7 @@ export function DsnEventsCard({ companyId }: { companyId: string }) {
                               (reprise le <DateDisplay value={s.returnDate} />)
                             </>
                           ) : null}
+                          <SickPayLine sickPay={s.sickPay} />
                         </TableCell>
                         <TableCell className="space-y-1">
                           <SignalBadge sent={s.stoppageSignal} deadline={s.stoppageDeadline} />

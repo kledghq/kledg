@@ -152,6 +152,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
           [
             ['Avantages en nature (non versés)', -payslip.benefitsInKindCents],
             ['Acompte déjà versé', -payslip.advanceCents],
+            ...(payslip.exemptItems ?? []).map((i) => [i.label, i.amountCents] as const),
           ] as const
         )
           .filter(([, cents]) => cents !== 0)

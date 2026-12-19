@@ -33,9 +33,15 @@ interface GainForm {
   threeYearsInCompany: boolean
   inDsn: boolean
   accountKeptElsewhere: boolean
+  optionsBase: '' | 'fair_value' | 'quarter_of_shares'
+  contributionValueCents: number | null
+  noDividendSinceCreation: boolean
+  companySize: '' | 'sme' | 'mid_cap'
+  deMinimisRespected: boolean
+  gainTaxedAsSalary: boolean
 }
 
-const EMPTY: GainForm = { beneficiaryName: '', plan: 'free_shares', grantedOn: '', acquiredOn: '', soldOn: '', gainCents: null, nonResident: false, threeYearsInCompany: true, inDsn: true, accountKeptElsewhere: false }
+const EMPTY: GainForm = { beneficiaryName: '', plan: 'free_shares', grantedOn: '', acquiredOn: '', soldOn: '', gainCents: null, nonResident: false, threeYearsInCompany: true, inDsn: true, accountKeptElsewhere: false, optionsBase: '', contributionValueCents: null, noDividendSinceCreation: false, companySize: '', deMinimisRespected: false, gainTaxedAsSalary: false }
 
 function Flag({ id, checked, onChange, label }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -66,7 +72,15 @@ export function EquityGainsCard({ companyId, canWrite }: { companyId: string; ca
       await sendJson(
         api(companyId),
         'POST',
-        { ...form, grantedOn: form.plan === 'bspce' ? null : form.grantedOn || null, soldOn: form.soldOn || null, gainCents: form.gainCents },
+        {
+          ...form,
+          grantedOn: form.plan === 'bspce' ? null : form.grantedOn || null,
+          soldOn: form.soldOn || null,
+          gainCents: form.gainCents,
+          optionsBase: form.plan === 'stock_options' ? form.optionsBase || null : null,
+          contributionValueCents: form.plan === 'bspce' ? null : form.contributionValueCents,
+          companySize: form.companySize || null,
+        },
         SAVE_ERROR,
       )
       toast.success('Levée enregistrée.')
@@ -164,7 +178,47 @@ export function EquityGainsCard({ companyId, canWrite }: { companyId: string; ca
             <Field label="Gain" htmlFor="eq-gain" optional hint="Gain de levée ou d’acquisition imposable, ou gain de cession des BSPCE.">
               <AmountInput id="eq-gain" value={form.gainCents} onValueChange={(v) => set({ gainCents: v ?? null })} />
             </Field>
+            {form.plan === 'stock_options' ? (
+              <Field label="Base de la contribution patronale" htmlFor="eq-options-base" hint="Choix de l’employeur, irrévocable pour le plan (CSS, art. L137-13).">
+                <Select value={form.optionsBase || 'none'} onValueChange={(v) => set({ optionsBase: v === 'none' ? '' : (v as GainForm['optionsBase']) })}>
+                  <SelectTrigger id="eq-options-base" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Non indiquée</SelectItem>
+                    <SelectItem value="fair_value">Juste valeur des options (normes IFRS)</SelectItem>
+                    <SelectItem value="quarter_of_shares">Quart de la valeur des actions sous option</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
+            {form.plan !== 'bspce' ? (
+              <Field label={form.plan === 'free_shares' ? 'Valeur des actions à l’acquisition définitive' : 'Valeur retenue à l’attribution'} htmlFor="eq-contribution-value" optional hint="Base de la contribution patronale (CSS, art. L137-13).">
+                <AmountInput id="eq-contribution-value" value={form.contributionValueCents} onValueChange={(v) => set({ contributionValueCents: v ?? null })} />
+              </Field>
+            ) : null}
+            {form.plan === 'free_shares' ? (
+              <Field label="Taille de la société" htmlFor="eq-company-size" optional hint="Pour l’exonération des PME qui n’ont jamais distribué de dividendes (CSS, art. L137-13, II bis).">
+                <Select value={form.companySize || 'none'} onValueChange={(v) => set({ companySize: v === 'none' ? '' : (v as GainForm['companySize']) })}>
+                  <SelectTrigger id="eq-company-size" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Autre</SelectItem>
+                    <SelectItem value="sme">PME</SelectItem>
+                    <SelectItem value="mid_cap">Entreprise de taille intermédiaire</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
             <div className="space-y-2 sm:col-span-2">
+              {form.plan === 'free_shares' ? (
+                <>
+                  <Flag id="eq-no-dividend" checked={form.noDividendSinceCreation} onChange={(noDividendSinceCreation) => set({ noDividendSinceCreation })} label="Aucun dividende distribué depuis la création de la société" />
+                  <Flag id="eq-de-minimis" checked={form.deMinimisRespected} onChange={(deMinimisRespected) => set({ deMinimisRespected })} label="Plafond des aides de minimis respecté" />
+                </>
+              ) : null}
+              {form.plan !== 'bspce' ? <Flag id="eq-taxed-salary" checked={form.gainTaxedAsSalary} onChange={(gainTaxedAsSalary) => set({ gainTaxedAsSalary })} label="Gain imposé comme un salaire (contribution salariale de 10 %, CSS, art. L137-14)" /> : null}
               <Flag id="eq-non-resident" checked={form.nonResident} onChange={(nonResident) => set({ nonResident })} label="Bénéficiaire domicilié fiscalement hors de France à la cession" />
               {form.plan === 'bspce' ? <Flag id="eq-three-years" checked={form.threeYearsInCompany} onChange={(threeYearsInCompany) => set({ threeYearsInCompany })} label="Trois ans au moins d’activité dans la société à la cession" /> : null}
               <Flag id="eq-dsn" checked={form.inDsn} onChange={(inDsn) => set({ inDsn })} label="Gain déclaré dans la DSN (pas de duplicata au service des impôts)" />
