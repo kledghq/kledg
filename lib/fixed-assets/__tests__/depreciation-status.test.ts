@@ -24,6 +24,8 @@ const asset = {
   disposalKind: null,
   disposalPrice: null,
   disposalEntryId: null,
+  disposalUniversalityTransfer: null,
+  disposalBuyerLiableToVat: null,
   depreciationRate: null,
   depreciationDuration: 3,
   depreciationMethod: 'linear',

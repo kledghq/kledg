@@ -1054,6 +1054,14 @@ model FixedAsset {
   disposalPrice           Decimal?  @db.Decimal(15, 2)
   /// Exit entry Kledg prepared as a draft (record-disposal.service.ts).
   disposalEntryId         String?
+  /// A sale that is part of the transfer of a universality of goods (CGI
+  /// art. 257 bis; CIBS art. L211-107 and L211-108 from 2027), as the user
+  /// recorded it with the exit; null: not a sale, or not said. Read by
+  /// vatBusinessTransfer for the cessation deadline (lib/deadlines).
+  disposalUniversalityTransfer Boolean?
+  /// Until 2026, for that transfer: the buyer is liable to VAT (CGI art.
+  /// 257 bis, "entre redevables"); null outside a transfer.
+  disposalBuyerLiableToVat Boolean?
   depreciationRate        Decimal?  @db.Decimal(5, 2) // Taux d'amortissement annuel (%)
   depreciationDuration    Int? // Durée d'amortissement en années
   depreciationMethod      String    @default("linear") // linear, declining

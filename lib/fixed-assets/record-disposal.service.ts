@@ -261,6 +261,12 @@ function universalityOf(disposalDate: string, buyerLiableToVat: boolean): { cont
   return { continues: false, message: `TVA : la cession n'est pas une transmission d'universalité dispensée de TVA (${article}${buyerLiableToVat ? '' : ' : l’acquéreur n’est pas redevable de la TVA'}) : la régularisation est calculée comme pour une cession isolée.${cessation}` }
 }
 
+/** The columns of the transfer of a universality: on a sale only, the buyer liable to VAT when not said (CGI art. 257 bis). */
+export function universalityColumns(kind: string, input: Pick<RecordDisposalInput, 'universalityTransfer' | 'buyerLiableToVat'>): { disposalUniversalityTransfer: boolean | null; disposalBuyerLiableToVat: boolean | null } {
+  if (kind !== 'sale' || input.universalityTransfer === undefined || input.universalityTransfer === null) return { disposalUniversalityTransfer: null, disposalBuyerLiableToVat: null }
+  return { disposalUniversalityTransfer: input.universalityTransfer, disposalBuyerLiableToVat: input.universalityTransfer ? input.buyerLiableToVat !== false : null }
+}
+
 async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, input: RecordDisposalInput): Promise<DisposalPreview> {
   if (!isDisposableAssetAccount(asset.assetAccount.code)) {
     throw new ValidationError(
@@ -564,6 +570,8 @@ export async function recordDisposal(companyId: string, fixedAssetId: string, in
           disposalKind: preview.kind,
           disposalPrice: centsToDecimal(preview.priceCents),
           disposalEntryId: created.id,
+          // The transfer of a universality, kept for the cessation deadline (vatBusinessTransfer, lib/deadlines)
+          ...universalityColumns(preview.kind, input),
         },
       })
       const entry = await tx.accountingEntry.findUniqueOrThrow({ where: { id: created.id }, select: { id: true, entryNumber: true } })
@@ -609,7 +617,7 @@ export async function cancelDisposal(companyId: string, fixedAssetId: string): P
     }
     await tx.fixedAsset.update({
       where: { id: asset.id },
-      data: { disposalDate: null, disposalKind: null, disposalPrice: null, disposalEntryId: null },
+      data: { disposalDate: null, disposalKind: null, disposalPrice: null, disposalEntryId: null, disposalUniversalityTransfer: null, disposalBuyerLiableToVat: null },
     })
     const draft = asset.disposalEntry?.status === 'draft' ? asset.disposalEntry.id : null
     if (draft) await tx.accountingEntry.deleteMany({ where: { id: draft, companyId, status: 'draft' } })
