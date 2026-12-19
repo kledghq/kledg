@@ -21,6 +21,10 @@
  * state without a sale (GET .../vat-returns/eu-goods-register,
  * eu-goods-register.service.ts), same right.
  *
+ * get_vat_stock_regularisations: the events on stock and services whose
+ * VAT was deducted (GET .../vat-returns/stock-regularisations,
+ * stock-regularisations.service.ts), same right.
+ *
  * get_vat_instalments: the July and December instalments of the réel
  * simplifié of a year (GET .../vat-returns/instalments,
  * instalments.service.ts), same right.
@@ -36,6 +40,8 @@ import { loadVatReturn } from '@/lib/vat-returns/load-vat-return.service'
 import { loadOssReturn } from '@/lib/vat-returns/oss-return.service'
 import { loadEuStatements } from '@/lib/vat-returns/eu-statements.service'
 import { loadEuGoodsRegister } from '@/lib/vat-returns/eu-goods-register.service'
+import { loadStockRegularisations } from '@/lib/vat-returns/stock-regularisations.service'
+import type { StockRegularisationResult } from '@/lib/vat-returns/stock-regularisations'
 import { loadEuVatRefund } from '@/lib/vat-returns/eu-vat-refund.service'
 import { loadVatInstalments } from '@/lib/vat-returns/instalments.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
@@ -59,6 +65,33 @@ const ca3 = (key: keyof Ca3Totals & `line${string}`) => lineOf<Ca3Totals>(key)
 const ca12 = (key: keyof Ca12Totals & `line${string}`) => lineOf<Ca12Totals>(key)
 /** The account of the VAT to pay (PCG art. 1214-44, vatSettlementAccounts). */
 const VAT_TO_PAY = vatSettlementAccounts().toPay.number
+
+
+/** An event on stock or services as the tools return it (stockRegularisationOf of compute.ts, vatRegularisationNonFixedAssets of @kledg/law). */
+export const stockRegularisationOut = (e: StockRegularisationResult) => ({
+  id: e.id,
+  eventOn: e.eventOn,
+  kind: e.kind,
+  cause: e.cause,
+  proven: e.proven,
+  proof: e.proof,
+  description: e.description,
+  deductedVat: fromCents(e.vatCents),
+  lawHeld: e.held,
+  regime: e.regime,
+  due: e.due,
+  exempt: e.exempt,
+  repayment: fromCents(e.repaymentCents),
+  additionalDeduction: fromCents(e.additionalDeductionCents),
+  deemedSupply: e.deemedSupply,
+  deadline: e.deadline,
+  chargeableOn: e.chargeableOn,
+  ca3Line: e.ca3Line,
+  ca12Line: e.ca12Line,
+  explanation: e.explanation,
+  entry: e.entry,
+  sources: e.sources.map((s) => s.label),
+})
 
 const InputSchema = z.object({
   companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
@@ -163,6 +196,31 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
           fines: view.fines ? { registerNotKept: fromCents(view.fines.notKeptCents), perOmission: fromCents(view.fines.perOmissionCents), sources: view.fines.sources.map((s) => s.label) } : null,
           reviewUrl: kledgPageUrl(args.companyId, 'declarations-tva'),
         })
+      }),
+  )
+
+  server.registerTool(
+    'get_vat_stock_regularisations',
+    {
+      title: 'Régularisations de TVA sur stocks et services',
+      description: describeTool({
+        summary:
+          'Lists the events on goods other than fixed assets (stock, overheads) and on services whose VAT was deducted, as the user recorded them (disappearance with its cause and proof, use for an operation not taxed, goods in stock coming to serve taxed operations, goods held on cessation), each with what vatRegularisationNonFixedAssets of @kledg/law says (CGI ann. II art. 207, IV, 2 and VI until 2026; CIBS art. L221-17, L224-8 and L211-45 from 2027): VAT to pay back or to deduct, exemption of a proven destruction or theft, deadline (until 2026) or day it becomes chargeable (from 2027), line of the CA3 (15 or 21) and of the CA12 (18 or 25), a deemed supply on cessation from 2027 (its tax not computed: declare it as a taxed supply), and the draft or validated entry that books it. Record, delete or book an event with manage_vat_stock_regularisations.',
+        access: 'read',
+        permission: VAT_RETURN_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'files or submits a return, posts an entry or changes the books.',
+      }),
+      inputSchema: z.object({ companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.') }),
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(z.object({ companyId: z.string().min(1, 'La société est requise') }), raw)
+        await guard.require(args.companyId, VAT_RETURN_READ)
+        const view = await loadStockRegularisations(args.companyId)
+        return json({ events: view.events.map(stockRegularisationOut), reviewUrl: kledgPageUrl(args.companyId, 'declarations-tva') })
       }),
   )
 
@@ -314,6 +372,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
           annex: c?.annex
             ? { form: c.annex.form, year: c.annex.year, printedAdvertisingYear: c.annex.printedAdvertisingYear, subject: c.annex.subject, carriedTo: c.annex.carriedTo, total: c.annex.totalEuros, lines: c.annex.lines.map((l) => ({ line: l.line, box: l.box, label: l.label, amount: l.amount, books: euros(l.amountCents), source: l.status })), notComputed: c.annex.notComputed }
             : null,
+          stockRegularisations: (c?.stockRegularisations ?? []).map(stockRegularisationOut),
           refund3519: c?.refund3519
             ? { credit: c.refund3519.creditEuros, requested: c.refund3519.requestedEuros, simulated: c.refund3519.simulated, boxR: c.refund3519.boxR, threshold: c.refund3519.thresholdEuros, admissible: c.refund3519.admissible, carriedForward: c.refund3519.carriedForwardEuros, notarisedMandateRequired: c.refund3519.notarisedMandateRequired, timing: c.refund3519.timing }
             : null,

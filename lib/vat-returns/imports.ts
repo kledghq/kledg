@@ -26,10 +26,12 @@
  * `importVatOptionEligibility` of @kledg/law, named imports.
  */
 
-import { importVatCollection, importVatOptionEligibility, importVatOptionPeriod, type ImportVatOptionInput, type LawSource } from '@kledg/law'
+import { ca12ImportLine, importVatCollection, importVatOptionEligibility, importVatOptionPeriod, type ImportVatOptionInput, type LawSource } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { VatCheck } from './checks'
+import { VAT_FORMS_MILLESIME } from './forms'
+import type { VatForm } from './periods'
 
 export interface ImportVatCollection {
   /** The import VAT of the period goes on the VAT return (self-assessed). */
@@ -133,5 +135,31 @@ export function importsWithoutBaseCheck(entries: ReadonlyArray<{ number: string;
     title: `${entries.length > 1 ? `${entries.length} importations` : 'Une importation'} sans base dans l’écriture`,
     detail: `La TVA à l’importation de ${entries.length > 1 ? 'ces écritures' : 'cette écriture'} (sous-compte 44575) n’a pas de base en charges ou en immobilisations : Kledg la déclare au taux normal de ${rateLabel}, sur une base reconstituée à partir de la TVA (ligne A4 et ligne de taux des importations). Comparez avec la déclaration en douane (valeur en douane et taux) et corrigez la ligne si besoin.`,
     items: entries.map((e) => `N° ${e.number} du ${formatIsoDateFr(e.date)} : TVA ${formatCentsFr(e.vatCents)}, base reconstituée ${formatCentsFr(e.baseCents)}`),
+  }
+}
+
+/**
+ * The check of a CA12 whose period holds self-assessed import VAT
+ * (`importVatCents` > 0): the CA12 has no line for it (ca12ImportLine of
+ * @kledg/law, notice 3517-S-NOT-SD: the importer files « une déclaration
+ * de TVA selon le régime réel normal », the CA3, base on line A4, VAT due
+ * on lines I1 to I6, deducted on line 24), and from 2022 a company under
+ * the simplified regime that imports files monthly or quarterly CA3
+ * returns (CGI art. 287, 3 ter). Kledg leaves the imports on the rate lines
+ * of the CA12, so the return still matches the books: the check is
+ * blocking until the company files CA3 returns. Null on a CA3, without
+ * import VAT, or when @kledg/law holds no CA12 of the millésime.
+ */
+export function ca12ImportsCheck(input: { form: VatForm; importVatCents: number }): VatCheck | null {
+  if (input.form !== 'CA12' || input.importVatCents <= 0) return null
+  const law = ca12ImportLine(VAT_FORMS_MILLESIME)
+  if (!law.available || law.line !== null) return null
+  const form = law.form === '3310-CA3-SD' ? 'la CA3 (formulaire 3310-CA3-SD)' : law.form
+  return {
+    id: 'import-ca12',
+    severity: 'blocking',
+    title: 'Importations sur une CA12\u00a0: elles se déclarent sur une CA3',
+    detail: `Les écritures de la période portent ${formatCentsFr(input.importVatCents)} de TVA à l’importation autoliquidée (sous-compte 44575, 44527 avant). La CA12 n’a aucune ligne pour cette TVA\u00a0: la notice de la 3517-S-SD renvoie les importateurs vers ${form}, base ligne A4, TVA due lignes I1 à I6, TVA déductible ligne 24 (${law.sources.map((s) => s.label).join(', ')}). Une société au régime simplifié qui importe dépose des CA3 mensuelles ou trimestrielles (CGI, art. 287, 3 ter)\u00a0: changez le régime de TVA de la société. En attendant, Kledg laisse ces importations sur les lignes de taux de la CA12 pour que la déclaration corresponde aux écritures.`,
+    link: { label: 'Régime de TVA', page: 'informations' },
   }
 }

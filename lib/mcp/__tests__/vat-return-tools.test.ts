@@ -41,6 +41,13 @@ vi.mock('@/lib/vat-returns/eu-goods-register.service', async (importOriginal) =>
   addEuGoodsMovement: vi.fn(),
   deleteEuGoodsMovement: vi.fn(),
 }))
+vi.mock('@/lib/vat-returns/stock-regularisations.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/vat-returns/stock-regularisations.service')>()),
+  loadStockRegularisations: vi.fn(),
+  addStockRegularisation: vi.fn(),
+  deleteStockRegularisation: vi.fn(),
+  prepareStockRegularisationEntry: vi.fn(),
+}))
 vi.mock('@/lib/vat-returns/eu-vat-refund.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/eu-vat-refund.service')>()),
   loadEuVatRefund: vi.fn(),
@@ -68,6 +75,8 @@ import { addEuGoodsMovement, deleteEuGoodsMovement, loadEuGoodsRegister } from '
 import { euGoodsRegisterEntries, euGoodsRegisterFines } from '@/lib/vat-returns/eu-goods-register'
 import { loadEuVatRefund } from '@/lib/vat-returns/eu-vat-refund.service'
 import { euVatRefundYear } from '@/lib/invoices/foreign-vat'
+import { addStockRegularisation, loadStockRegularisations, prepareStockRegularisationEntry } from '@/lib/vat-returns/stock-regularisations.service'
+import { stockRegularisationOf } from '@/lib/vat-returns/compute'
 
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>
 
@@ -287,5 +296,29 @@ describe('get_eu_goods_register and manage_eu_goods_register', () => {
     expect(deleteEuGoodsMovement).toHaveBeenCalledWith('c1', 'm1')
     const refused = await tools(true).get('manage_eu_goods_register')!({ companyId: 'c1', action: 'add', situation: 'callOffStockSent', memberState: 'FR', movedOn: '2027-02-01', description: 'Pièces' })
     expect(refused.isError).toBe(true)
+  })
+})
+
+describe('get_vat_stock_regularisations and manage_vat_stock_regularisations', () => {
+  const stolen = stockRegularisationOf({ id: 's1', eventOn: '2026-09-12', kind: 'disappearance', cause: 'theft', proven: false, proof: null, usedOrSoldBefore: false, lossInTheBusiness: true, deductiblePercent: null, vatCents: 20_000, description: 'Marchandises' })
+
+  it('reads with reports:read the VAT @kledg/law has an event pay back, in euros', async () => {
+    vi.mocked(loadStockRegularisations).mockResolvedValue({ events: [stolen] })
+    const data = parse(await tools(false).get('get_vat_stock_regularisations')!({ companyId: 'c1' }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(data.events).toEqual([expect.objectContaining({ id: 's1', repayment: 200, deductedVat: 200, ca3Line: '15', ca12Line: '18', deadline: '2026-10-24', regime: 'cgi' })])
+  })
+
+  it('records with entries:create, the VAT sent in euros, and prepares the draft entry', async () => {
+    expect(tools(false).has('manage_vat_stock_regularisations')).toBe(false)
+    vi.mocked(addStockRegularisation).mockResolvedValue({ events: [stolen] })
+    const data = parse(await tools(true).get('manage_vat_stock_regularisations')!({ companyId: 'c1', action: 'add', eventOn: '2026-09-12', kind: 'disappearance', cause: 'theft', deductedVat: 200, description: 'Marchandises' }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
+    expect(addStockRegularisation).toHaveBeenCalledWith('c1', expect.objectContaining({ kind: 'disappearance', cause: 'theft', vatCents: 20_000 }), { userId: 'u1' })
+    expect(data.changes.added).toMatchObject({ id: 's1', repayment: 200, ca3Line: '15' })
+    vi.mocked(prepareStockRegularisationEntry).mockResolvedValue({ status: 'created', reference: 'REGUL-STOCK-s1', entryId: 'e1', entryNumber: 'OD-1', lines: [{ code: '658000', label: 'Pénalités', debitCents: 20_000, creditCents: 0 }], message: 'ok' })
+    const prepared = parse(await tools(true).get('manage_vat_stock_regularisations')!({ companyId: 'c1', action: 'prepare_entry', eventId: 's1' }))
+    expect(prepareStockRegularisationEntry).toHaveBeenCalledWith('c1', 's1', { source: 'mcp' })
+    expect(prepared.lines).toEqual([{ account: '658000', label: 'Pénalités', debit: 200, credit: 0 }])
   })
 })

@@ -58,7 +58,9 @@ import { loadPrintedAdvertisingOfYear } from '@/lib/other-taxes/load-other-taxes
 import { printedAdvertisingYearOf, vehicleTaxYearOf } from './annexes'
 import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
-import { importsWithoutBaseCheck, importVatCheck } from './imports'
+import { stockRegularisationEvents } from './stock-regularisations.service'
+import { stockRegularisationChecks } from './stock-regularisation-checks'
+import { ca12ImportsCheck, importsWithoutBaseCheck, importVatCheck } from './imports'
 import { loadEuPeriodFacts } from './eu-statements.service'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
 import { isRangePeriodKey } from './period-keys'
@@ -517,6 +519,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     lastReturn,
     vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
     printedAdvertising,
+    // The events on stock and services of the period the user recorded (vatRegularisationNonFixedAssets through compute.ts)
+    stockRegularisations: await stockRegularisationEvents(companyId, { start: period.start, end: period.end }),
   })
 
   // Balances at the end of the period, without this period's settlement (classify left settlements out).
@@ -573,6 +577,11 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0),
   })
   if (importCheck) checks.push(importCheck)
+  // Imports on a CA12: no line of the form holds them (ca12ImportLine), an importer files CA3 returns (CGI art. 287, 3 ter)
+  const ca12Imports = ca12ImportsCheck({ form: period.form, importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0) })
+  if (ca12Imports) checks.push(ca12Imports)
+  // Regularisations on stock and services left to book, and goods held on cessation to declare as a supply
+  checks.push(...stockRegularisationChecks(period.form, computation.stockRegularisations))
   // Import VAT booked without its base (the customs declaration alone): declared at the normal rate on a base reconstituted
   const withoutBase = importsWithoutBaseBuckets(movements, rates)
   const baseCheck = importsWithoutBaseCheck(
