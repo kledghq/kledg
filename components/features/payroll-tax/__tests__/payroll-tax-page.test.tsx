@@ -35,7 +35,7 @@ const VIEW = {
   enteredBasesCents: 3_800_000,
   // Formatrice entered by hand; Alice paid in Kledg (payslips) and two months outside Kledg
   employeeBases: [
-    { id: 'e1', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, totalCents: 3_000_000 },
+    { id: 'e1', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, exemptCents: 0, totalCents: 3_000_000 },
     { id: 'payroll:emp1', label: 'Alice Martin', employeeId: 'emp1', payslipsCents: 600_000, enteredCents: 0, totalCents: 600_000 },
   ],
   releves: [] as Array<{ key: string; period: string; date: string; baseCents: number; taxCents: number }>,
@@ -83,6 +83,19 @@ describe('taxe sur les salaires page', () => {
     expect(screen.queryByRole('button', { name: 'Enregistrer' })).not.toBeInTheDocument()
   })
 
+  it('shows and keeps the exempt pay of an employee (CGI art. 231 bis)', async () => {
+    const exemptions = [{ kind: 'partial_activity_or_unemployment', payCents: 200_000 }]
+    const view = { ...VIEW, data: { ...VIEW.data, employees: [{ ...VIEW.data.employees[0], exemptions }] }, employeeBases: [{ ...VIEW.employeeBases[0], exemptCents: 200_000, totalCents: 2_800_000 }, VIEW.employeeBases[1]] }
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => (init?.method === 'PUT' ? respond(200, { year: 2026, computed: { liable: true, frequency: 'annual', dueCents: 117_200 } }) : respond(200, view)))
+    const user = userEvent.setup()
+    renderAs('accountant')
+    expect(await screen.findByText(/^Dont 2\s000.*exonérés hors base \(Indemnités d’activité partielle ou de chômage \(CGI, art\. 231 bis D\)\)\.$/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
+    expect(JSON.parse(String((put?.[1] as RequestInit).body)).data.employees[0].exemptions).toEqual(exemptions)
+  })
+
   it('saves the bases in cents for an accountant', async () => {
     const user = userEvent.setup()
     renderAs('accountant')
@@ -92,7 +105,7 @@ describe('taxe sur les salaires page', () => {
     const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
     const body = JSON.parse(String((put?.[1] as RequestInit).body))
     expect(body.year).toBe(2026)
-    expect(body.data.employees[0]).toEqual({ id: 'e1', label: 'Formatrice', baseCents: 3_000_000, employeeId: null })
+    expect(body.data.employees[0]).toEqual({ id: 'e1', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [] })
     // The employee of the payroll keeps its link, its row holding the months outside Kledg only
     expect(body.data.employees[1]).toMatchObject({ label: 'Alice Martin', baseCents: 0, employeeId: 'emp1' })
     expect(body.data.employees).toHaveLength(3)

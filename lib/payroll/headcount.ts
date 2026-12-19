@@ -6,8 +6,10 @@
  * monthlyHeadcountShare and annualHeadcount of @kledg/law, else the
  * headcounts entered in the payroll settings).
  *
- * - The headcount of year Y (L130-1, I) is the average of the months of
- *   the year before, Y - 1, to the hundredth (R130-1, I).
+ * - The headcount of year Y (L130-1, I, @kledg/law yearHeadcount) is the
+ *   average of the months of the year before, Y - 1, to the hundredth
+ *   (R130-1, I); in the year of the first hire, the headcount on the last
+ *   day of the month of that hire.
  * - A threshold crossed upwards counts after five consecutive calendar
  *   years at or above it (L130-1, II): the headcounts of Y - 1 to Y - 5,
  *   so the averages of Y - 2 to Y - 6 (headcountThresholds lists the
@@ -15,12 +17,15 @@
  *   whether each is reached and applies, headcountThreshold of each one is
  *   what employerThresholds calls).
  *
- * The payslip rules of @kledg/law take a whole headcount: since every
- * threshold is a whole number, the headcount cut to its whole part reaches
- * exactly the same thresholds (`payslipHeadcount`). Pure, client-safe.
+ * The month of the payroll stores a whole headcount, and some payslip rules
+ * of @kledg/law (DSN deadlines, réduction générale) take a whole one: since
+ * every threshold is a whole number, the headcount cut to its whole part
+ * reaches exactly the same thresholds (`payslipHeadcount`). The rules that
+ * take a decimal headcount (FNAL, AT/MP pricing, forfait social) get the
+ * headcount itself. Pure, client-safe.
  */
 
-import { employerThresholds, headcountThresholds, type HeadcountMeasure, type LawSource } from '@kledg/law'
+import { employerThresholds, headcountThresholds, yearHeadcount, type HeadcountMeasure, type LawSource } from '@kledg/law'
 
 /** The average headcount of a calendar year and where Kledg read it. */
 export interface YearHeadcount {
@@ -58,8 +63,8 @@ export interface EmployerHeadcount {
   year: number
   /** Headcount of the year under L130-1, I: the average of the year before; null when Kledg cannot tell. */
   headcount: number | null
-  /** Where the average of the year before comes from. */
-  from: YearHeadcount['from'] | null
+  /** Where the average of the year before comes from; `first_hire`: the year of the first hire, the headcount at the end of its month. */
+  from: YearHeadcount['from'] | 'first_hire' | null
   /** The whole headcount the payslip rules take (whole part: the same thresholds). Null when unknown. */
   payslipHeadcount: number | null
   /** Headcounts under L130-1 of the five years before, most recent first (fewer when the employer did not exist); null when one is unknown. */
@@ -86,15 +91,23 @@ export function previousFiveYearsOf(year: number, averages: Readonly<Record<numb
 
 /**
  * The headcount of the pay of `year` and the thresholds in force on its last day, from the averages of the
- * calendar years (the year before and the five before it are read).
+ * calendar years (the year before and the five before it are read). `firstHire`: `year` is the year of the
+ * employer's first hire, with the headcount on the last day of its month (L130-1, I, second sentence).
  */
-export function employerHeadcountOf(year: number, averages: Readonly<Record<number, YearHeadcount | null>>): EmployerHeadcount {
+export function employerHeadcountOf(year: number, averages: Readonly<Record<number, YearHeadcount | null>>, firstHire: { headcountAtEndOfMonth: number } | null = null): EmployerHeadcount {
   const asOf = `${year}-12-31`
   const own = averages[year - 1] ?? null
-  const headcount = own ? own.value : null
+  // The average of the months of the year before is Kledg's annualHeadcount of @kledg/law (lib/annexe/headcount.ts):
+  // given as the one monthly value of that year, yearHeadcount gives it back.
+  const law = firstHire
+    ? yearHeadcount({ asOf, firstHireYear: true, headcountAtEndOfFirstHireMonth: firstHire.headcountAtEndOfMonth })
+    : own
+      ? yearHeadcount({ asOf, firstHireYear: false, monthlyHeadcounts: [own.value] })
+      : null
+  const headcount = law && law.applicable ? law.headcount : null
   const previousFiveYears = previousFiveYearsOf(year, averages)
   const listed = headcountThresholds({ asOf })
-  const base = { year, headcount, from: own?.from ?? null, payslipHeadcount: headcount === null ? null : Math.floor(headcount), previousFiveYears }
+  const base = { year, headcount, from: headcount === null ? null : firstHire ? ('first_hire' as const) : (own?.from ?? null), payslipHeadcount: headcount === null ? null : Math.floor(headcount), previousFiveYears }
   if (!listed.applicable) return { ...base, thresholds: [], covered: false, sources: [] }
   const reached = headcount === null ? null : employerThresholds({ asOf, headcount, previousFiveYears: previousFiveYears ?? [] })
   const thresholds = listed.thresholds.map((t): HeadcountThresholdView => {
@@ -103,6 +116,6 @@ export function employerHeadcountOf(year: number, averages: Readonly<Record<numb
     const applies = r === undefined ? null : r.reachedThisYear && t.fiveYearRule && previousFiveYears === null ? null : r.applies
     return { measure: t.measure, label: HEADCOUNT_MEASURE_LABELS[t.measure], threshold: t.threshold, fiveYearRule: t.fiveYearRule, reachedThisYear: r ? r.reachedThisYear : null, applies, source: t.source ? link(t.source) : null }
   })
-  const sources = [...listed.sources, ...(reached && reached.applicable ? reached.sources : [])].map(link).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  const sources = [...(law && law.applicable ? law.sources : []), ...listed.sources, ...(reached && reached.applicable ? reached.sources : [])].map(link).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
   return { ...base, thresholds, covered: true, sources }
 }

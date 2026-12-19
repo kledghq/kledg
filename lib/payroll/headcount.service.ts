@@ -12,7 +12,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { calendarDayOf } from '@/lib/utils/date'
+import { addIsoDays, addIsoMonths, calendarDayOf } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { averageHeadcount, type ContractSpan } from '@/lib/annexe/headcount'
 import { employerHeadcountOf, type EmployerHeadcount, type YearHeadcount } from './headcount'
@@ -84,9 +84,26 @@ export function yearHeadcounts(data: CompanyPayrollData, from: number, to: numbe
   return out
 }
 
-/** The headcount of the pay of `year` (the average of the year before) and the thresholds it crosses. */
+/**
+ * The year of the employer's first hire and the headcount on the last day of its month (CSS art. L130-1, I), when
+ * the contracts of Kledg show it: the first employment contract starts in `year` and the year before had no
+ * employee (an average of 0, or before the company existed). Each employee counts for its working time, as R130-1,
+ * II counts the month (a reading: L130-1, I says "l'effectif présent le dernier jour du mois"). Null otherwise.
+ */
+export function firstHireOf(data: CompanyPayrollData, year: number, previous: YearHeadcount | null): { headcountAtEndOfMonth: number } | null {
+  const employees = data.contracts.filter((c) => c.kind !== 'corporate_officer')
+  if (!employees.length || previous === null || previous.value !== 0) return null
+  const first = employees.reduce((min, c) => (c.startDate < min ? c.startDate : min), employees[0].startDate)
+  if (Number(first.slice(0, 4)) !== year) return null
+  const monthEnd = addIsoDays(addIsoMonths(`${first.slice(0, 7)}-01`, 1), -1)
+  const present = employees.filter((c) => c.startDate <= monthEnd && (c.endDate === null || c.endDate >= monthEnd))
+  return { headcountAtEndOfMonth: Math.round(present.reduce((sum, c) => sum + c.workingTimeShare, 0) * 100) / 100 }
+}
+
+/** The headcount of the pay of `year` (the average of the year before, or the first hire's) and the thresholds it crosses. */
 export function employerHeadcountFrom(data: CompanyPayrollData, year: number, currentYear: number): EmployerHeadcount {
-  return employerHeadcountOf(year, yearHeadcounts(data, year - 1, year - 6, currentYear))
+  const averages = yearHeadcounts(data, year - 1, year - 6, currentYear)
+  return employerHeadcountOf(year, averages, firstHireOf(data, year, averages[year - 1] ?? null))
 }
 
 export async function loadEmployerHeadcount(companyId: string, year: number, options: { today?: string } = {}): Promise<EmployerHeadcount> {

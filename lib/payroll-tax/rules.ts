@@ -64,6 +64,7 @@ import {
   pcgAccountBefore2025,
   payrollTaxAnnualReturnDueDate,
   payrollTaxAssociationAbatement,
+  payrollTaxAssociationAbatementAmount,
   payrollTaxLiability,
   csgBase,
   payrollTaxOnEmployee,
@@ -71,6 +72,8 @@ import {
   payrollTaxPaymentFrequency,
   payrollTaxRates as lawPayrollTaxRates,
   payrollTaxRelief,
+  payrollTaxReleve,
+  payrollTaxExemption,
   payrollTaxReliefRules,
   payrollTaxStatementRequired,
   payrollTaxThresholds,
@@ -79,6 +82,8 @@ import {
   payrollTaxFilingExemption,
   type LawSource,
 } from '@kledg/law'
+import { ValidationError } from '@/lib/accounting/errors'
+import { PAYROLL_TAX_EXEMPT_LABELS, type PayrollTaxExemptKind } from './schemas'
 
 export interface PayrollTaxYearRules {
   /** Year of the remunerations. */
@@ -98,8 +103,7 @@ export interface PayrollTaxYearRules {
  */
 export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sources: LawSource[] }) | null {
   const thresholds = payrollTaxThresholds({ year })
-  // LAW-MISSING: a parameter function giving the abattement of CGI art. 1679 A for the pay of a year; read here as what payrollTaxAssociationAbatement takes off a tax larger than any abattement
-  const abatement = payrollTaxAssociationAbatement({ year, taxCents: Number.MAX_SAFE_INTEGER })
+  const abatement = payrollTaxAssociationAbatementAmount({ year })
   if (!thresholds.applicable || !abatement.applicable) return null
   return {
     year,
@@ -128,8 +132,8 @@ export function payrollTaxRates(year: number, territory: PayrollTaxTerritory): {
   if (!law.applicable) return null
   const hundredths = (percent: number) => Math.round(percent * 100)
   const base = hundredths(law.normalRatePercent)
-  // LAW-MISSING: whether the higher rates of art. 231, 2 bis apply to a territory (not overseas, art. 231, 5); payrollTaxRates gives them for every territory, payrollTaxOnEmployee leaves the higher bases nil overseas
-  if (territory !== 'mainland') return { base, first: 0, second: 0 }
+  // No higher rates overseas (art. 231, 2 bis, second alinéa): the law says whether they apply to the territory
+  if (!law.higherRatesApply) return { base, first: 0, second: 0 }
   return { base, first: hundredths(law.firstHigherRatePercent) - base, second: hundredths(law.secondHigherRatePercent) - base }
 }
 
@@ -209,8 +213,9 @@ export interface PayrollTaxSurplusUse {
   carryForwardCents?: number
 }
 
-// LAW-MISSING: the pay exempt of the taxe sur les salaires (CGI art. 231 bis D to 231 bis U: apprentices' and contrats aidés' pay, the bonus of art. 231 bis N...), taken off the bases by the employer
-// LAW-MISSING: the distinct sectors of activity (CGI ann. III art. 52; BOI-TPS-TS-20-30), each with its own rapport d'assujettissement; Kledg applies one rapport to all the pay
+// Kledg applies one rapport to all the pay: the distinct sectors of activity of BOI-TPS-TS-20-30 § 190 and § 200
+// (@kledg/law payrollTaxSectorBase) need the pay and the receipts of each sector, which neither the books nor the
+// payslips hold, and give a base where the 2502 applies the rapport to the tax.
 export function computePayrollTax(input: {
   rules: PayrollTaxYearRules
   employeeBasesCents: readonly number[]
@@ -318,6 +323,22 @@ export function computePayrollTax(input: {
     dueCents: afterDecote - abatement,
     balance: null,
   }
+}
+
+/**
+ * The part of an employee's annual pay `payCents` of `year` that is exempt (CGI art. 231 bis D, N, R, S, U, V, from
+ * @kledg/law `payrollTaxExemption`, read on 31 December): the sums the employer qualified, each kind for the whole
+ * sum, never more than the pay. Throws a French error when the law holds no version of an article for the year.
+ */
+export function exemptPayOf(year: number, payCents: number, exemptions: ReadonlyArray<{ kind: PayrollTaxExemptKind; payCents: number }>): number {
+  let exempt = 0
+  for (const e of exemptions) {
+    if (e.payCents <= 0) continue
+    const law = payrollTaxExemption({ asOf: `${year}-12-31`, payCents: e.payCents, kind: e.kind })
+    if (!law.applicable) throw new ValidationError(`Exonération de taxe sur les salaires non connue de Kledg pour ${year}\u00a0: ${PAYROLL_TAX_EXEMPT_LABELS[e.kind]}.`)
+    exempt += law.exemptCents
+  }
+  return Math.min(exempt, Math.max(payCents, 0))
 }
 
 export type PayrollTaxFrequency = 'monthly' | 'quarterly' | 'annual'
@@ -555,12 +576,10 @@ export interface ReleveAmount {
 
 /**
  * The tax each relevé 2501 of the year pays, from the bases of the payslips of each employee by month: the tax of
- * the period is that of the pay of the period with the limits of the brackets divided by twelve (a month) or by
- * four (a quarter), times the rapport d'assujettissement (CGI ann. II art. 142 and 143, BOI-TPS-TS-30 § 140). @kledg/law
- * `payrollTaxOnEmployee` computes the annual tax of one employee: Kledg applies it to the pay of the period times
- * twelve or four and divides the tax back, which divides the limits.
+ * the period is that of the pay of the period with the limits of the brackets brought to the twelfths of the months
+ * of the period (CGI ann. II art. 142, @kledg/law `payrollTaxReleve`, 1 month or 3), each employee apart, times the
+ * rapport d'assujettissement, rounded to the euro.
  */
-// LAW-MISSING: the tax of a monthly or quarterly relevé 2501 (limits brought to a twelfth or a quarter, CGI ann. II art. 142 and 143, BOI-TPS-TS-30 § 140); Kledg annualises payrollTaxOnEmployee
 export function releveAmounts(input: {
   year: number
   frequency: PayrollTaxFrequency
@@ -571,19 +590,20 @@ export function releveAmounts(input: {
   event?: PayrollTaxEvent | null
 }): ReleveAmount[] {
   const periods = releveDates(input.year, input.frequency, input.event)
-  const factor = input.frequency === 'monthly' ? 12 : 4
   return periods.map((p) => {
     const months = monthsOfPeriod(p.period)
+    const periodEnd = months[months.length - 1]
+    const asOf = `${periodEnd}-${String(new Date(Date.UTC(input.year, Number(periodEnd.slice(5)), 0)).getUTCDate()).padStart(2, '0')}`
     let baseCents = 0
     let taxCents = 0
     for (const bases of input.monthlyBases) {
       const pay = months.reduce((s, m) => s + Math.max(bases[m] ?? 0, 0), 0)
       if (pay === 0) continue
-      const law = payrollTaxOnEmployee({ year: input.year, annualPayCents: pay * factor, territory: input.territory })
-      if (!law.applicable) throw new Error(`No rule of CGI art. 231 held for ${input.year}`)
+      const law = payrollTaxReleve({ asOf, year: input.year, payCents: pay, months: months.length, territory: input.territory })
+      if (!law.applicable) throw new Error(`No rule of CGI ann. II art. 142 held for ${input.year}`)
       baseCents += pay
-      taxCents += law.taxCents / factor
+      taxCents += law.taxCents
     }
-    return { key: p.key, period: p.period, date: p.date, baseCents, taxCents: Math.round((taxCents * input.ratioPercent) / 100 / 100) * 100 }
+    return { key: p.key, period: p.period, date: p.date, baseCents, taxCents: roundEuro(Number((BigInt(taxCents) * BigInt(input.ratioPercent) * BigInt(2) + BigInt(100)) / BigInt(200))) }
   })
 }

@@ -19,7 +19,8 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { parisIsoDay } from '@/lib/utils/date'
 import type { PayMonthView, PayPeriodView, PayslipView } from '@/lib/payroll/pay-period.service'
 import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.service'
-import { SALARY_PAYMENT_LABELS, SALARY_PAYMENT_METHODS, type SalaryPaymentMethod } from '@/lib/payroll/salary-payment'
+import { SALARY_PAYMENT_LABELS, SALARY_PAYMENT_METHODS, salaryPaymentHint, type SalaryPaymentMethod } from '@/lib/payroll/salary-payment'
+import { mobilityRateCapHint } from '@/lib/payroll/mobility'
 import { ElementsTable } from './payroll-elements'
 import { DsnExportCard, DsnImportCard } from './payroll-dsn'
 import { DsnEventsCard } from './payroll-dsn-events'
@@ -257,7 +258,7 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
           <Field label="Date de paiement des salaires" htmlFor="pay-date" optional hint="Imprimée sur les bulletins. Vide : le dernier jour du mois.">
             <DateInput id="pay-date" value={form.paymentDate} onValueChange={(v) => set({ paymentDate: v })} disabled={!editable} />
           </Field>
-          <Field label="Mode de paiement des salaires" htmlFor="pay-method" hint="Au-delà de 1 500 € par mois, par chèque barré ou virement (C. trav., art. L3241-1).">
+          <Field label="Mode de paiement des salaires" htmlFor="pay-method" hint={salaryPaymentHint(form.paymentDate || `${month}-01`)}>
             <Select value={form.paymentMethod} onValueChange={(v) => set({ paymentMethod: v as SalaryPaymentMethod })} disabled={!editable}>
               <SelectTrigger id="pay-method">
                 <SelectValue />
@@ -274,7 +275,7 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
           <Field label="Taux de versement mobilité" htmlFor="pay-mobility" hint="0 hors périmètre d’une autorité de la mobilité.">
             <Input id="pay-mobility" inputMode="decimal" value={form.mobility} onChange={(e) => set({ mobility: e.target.value })} disabled={!editable} />
           </Field>
-          <Field label="Population de l’autorité de la mobilité" htmlFor="pay-population" optional>
+          <Field label="Population de l’autorité de la mobilité" htmlFor="pay-population" optional hint={mobilityRateCapHint(form.paymentDate || `${month}-01`, form.population.trim() ? Number(form.population) : null)}>
             <Input id="pay-population" inputMode="numeric" value={form.population} onChange={(e) => set({ population: e.target.value })} disabled={!editable} />
           </Field>
         </div>

@@ -8,6 +8,20 @@
 
 import { z } from 'zod'
 
+/** Kinds of pay exempt as a whole from the taxe sur les salaires (CGI art. 231 bis D, N, R, S, U, V), as @kledg/law payrollTaxExemption names them. */
+export const PAYROLL_TAX_EXEMPT_KINDS = ['partial_activity_or_unemployment', 'cae_or_contrat_avenir', 'cfa_teacher', 'reserved_capital_increase', 'technical_industrial_centre', 'consular_school_staff'] as const
+export type PayrollTaxExemptKind = (typeof PAYROLL_TAX_EXEMPT_KINDS)[number]
+
+/** The kinds of exempt pay, as the page and the MCP tools name them. */
+export const PAYROLL_TAX_EXEMPT_LABELS: Record<PayrollTaxExemptKind, string> = {
+  partial_activity_or_unemployment: 'Indemnités d’activité partielle ou de chômage (CGI, art. 231 bis D)',
+  cae_or_contrat_avenir: 'Contrat d’accompagnement dans l’emploi ou contrat d’avenir (CGI, art. 231 bis N)',
+  cfa_teacher: 'Enseignant d’un centre de formation d’apprentis (CGI, art. 231 bis R)',
+  reserved_capital_increase: 'Avantage d’une augmentation de capital réservée (CGI, art. 231 bis S)',
+  technical_industrial_centre: 'Centre technique industriel (CGI, art. 231 bis U)',
+  consular_school_staff: 'Personnel mis à disposition d’un établissement d’enseignement supérieur consulaire (CGI, art. 231 bis V)',
+}
+
 const cents = z.number({ error: 'Montant invalide' }).int('Montant en centimes').min(0, 'Pas de montant négatif').max(100_000_000_000, 'Montant trop élevé')
 /** Turnover of a VAT group: larger than a pay. */
 const groupCents = z.number({ error: 'Montant invalide' }).int('Montant en centimes').min(0, 'Pas de montant négatif').max(100_000_000_000_000, 'Montant trop élevé')
@@ -19,7 +33,22 @@ export const PayrollTaxDataSchema = z.object({
    * months outside Kledg, added to the bases of its payslips (lib/payroll-tax/payslip-bases.service.ts).
    */
   employees: z
-    .array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1, 'Le libellé est requis').max(120), baseCents: cents, employeeId: z.string().min(1).max(40).nullable().default(null) }))
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        label: z.string().trim().min(1, 'Le libellé est requis').max(120),
+        baseCents: cents,
+        employeeId: z.string().min(1).max(40).nullable().default(null),
+        /**
+         * Parts of the annual base the employer qualifies as exempt (CGI art. 231 bis D, N, R, S, U, V: the whole sum),
+         * by kind; @kledg/law payrollTaxExemption takes the exempt part off the base of the 2502.
+         */
+        exemptions: z
+          .array(z.object({ kind: z.enum(PAYROLL_TAX_EXEMPT_KINDS, { error: 'Exonération inconnue' }), payCents: cents }))
+          .max(10, '10 exonérations au plus par salarié')
+          .default([]),
+      }),
+    )
     .max(500, '500 salariés au plus')
     .default([]),
   /** Association, foundation, union or mutual entitled to the abattement of art. 1679 A. */

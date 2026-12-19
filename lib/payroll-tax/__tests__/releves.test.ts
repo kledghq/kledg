@@ -1,7 +1,7 @@
 /**
  * The tax of each relevé 2501 from the payslips of its period (CGI ann. II art. 142 and 143, BOI-TPS-TS-30 § 140:
- * the limits of the brackets brought to a twelfth or a quarter), from the real annual tax of @kledg/law
- * `payrollTaxOnEmployee`, and the annual base of each employee from its payslips and the months entered.
+ * the limits of the brackets brought to a twelfth or a quarter), the tax of @kledg/law `payrollTaxReleve` checked
+ * against the annual tax of `payrollTaxOnEmployee` divided back, and the annual base of each employee from its payslips and the months entered.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -28,6 +28,12 @@ describe('releveAmounts', () => {
     expect(releves[2]).toMatchObject({ baseCents: 0, taxCents: 0 })
   })
 
+  it('taxes a pay above 2^31 cents on the twelfths of the limits', () => {
+    const [january] = releveAmounts({ year: 2026, frequency: 'monthly', territory: 'mainland', ratioPercent: 100, monthlyBases: [{ '2026-01': 3_000_000_000 }] })
+    // 4,25 % of 30 000 000 €, 4,25 % more between 769,08 € and 1 535,25 €, 9,35 % more above
+    expect(january).toEqual({ key: '2026-01', period: '2026-01', date: '2026-02-15', baseCents: 3_000_000_000, taxCents: 407_988_900 })
+  })
+
   it('sums the three months of a quarter and divides the limits by four', () => {
     const releves = releveAmounts({ year: 2026, frequency: 'quarterly', territory: 'mainland', ratioPercent: 100, monthlyBases: [{ '2026-01': 250_000, '2026-02': 250_000, '2026-03': 250_000 }] })
     expect(releves.map((r) => r.key)).toEqual(['2026-T1', '2026-T2', '2026-T3'])
@@ -49,16 +55,30 @@ describe('employeeBasesOf', () => {
 
   it('adds the months outside Kledg of a linked row to the payslips, and takes an unlinked row as entered', () => {
     const bases = employeeBasesOf(
+      2026,
       [
-        { id: 'r1', label: 'Alice Martin', baseCents: 500_000, employeeId: 'emp1' },
-        { id: 'r2', label: 'Formatrice', baseCents: 3_000_000, employeeId: null },
+        { id: 'r1', label: 'Alice Martin', baseCents: 500_000, employeeId: 'emp1', exemptions: [] },
+        { id: 'r2', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [] },
       ],
       payslips,
     )
     expect(bases).toEqual([
-      { id: 'r1', label: 'Alice Martin', employeeId: 'emp1', payslipsCents: 250_000, enteredCents: 500_000, totalCents: 750_000 },
-      { id: 'r2', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, totalCents: 3_000_000 },
-      { id: 'payroll:emp2', label: 'Bob Durand', employeeId: 'emp2', payslipsCents: 180_000, enteredCents: 0, totalCents: 180_000 },
+      { id: 'r1', label: 'Alice Martin', employeeId: 'emp1', payslipsCents: 250_000, enteredCents: 500_000, exemptCents: 0, totalCents: 750_000 },
+      { id: 'r2', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, exemptCents: 0, totalCents: 3_000_000 },
+      { id: 'payroll:emp2', label: 'Bob Durand', employeeId: 'emp2', payslipsCents: 180_000, enteredCents: 0, exemptCents: 0, totalCents: 180_000 },
     ])
+  })
+
+  it('takes the exempt pay off the base (CGI art. 231 bis D and S), never more than the pay', () => {
+    const [alice, cfa] = employeeBasesOf(
+      2026,
+      [
+        { id: 'r1', label: 'Alice Martin', baseCents: 0, employeeId: 'emp1', exemptions: [{ kind: 'partial_activity_or_unemployment', payCents: 40_000 }] },
+        { id: 'r2', label: 'Enseignant CFA', baseCents: 3_000_000_000, employeeId: null, exemptions: [{ kind: 'cfa_teacher', payCents: 3_000_000_000 }, { kind: 'reserved_capital_increase', payCents: 10_000 }] },
+      ],
+      payslips,
+    )
+    expect(alice).toMatchObject({ payslipsCents: 250_000, exemptCents: 40_000, totalCents: 210_000 })
+    expect(cfa).toMatchObject({ enteredCents: 3_000_000_000, exemptCents: 3_000_000_000, totalCents: 0 })
   })
 })

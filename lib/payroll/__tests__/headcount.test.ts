@@ -71,4 +71,23 @@ describe('yearHeadcount and employerHeadcountFrom (contracts, settings, books)',
     expect(h.previousFiveYears).toBeNull()
     expect(employerHeadcountFrom(data({ previousHeadcounts: [12, 12], foundedYear: 2024 }), 2026, 2026).previousFiveYears).toEqual([12])
   })
+
+  it('takes the headcount at the end of the month of the first hire, the year of that hire (L130-1, I)', () => {
+    const d = data({
+      contracts: [
+        { kind: 'permanent', startDate: '2026-03-10', endDate: null, workingTimeShare: 1 },
+        { kind: 'permanent', startDate: '2026-03-20', endDate: null, workingTimeShare: 0.5 },
+        { kind: 'fixed_term', startDate: '2026-04-01', endDate: '2026-06-30', workingTimeShare: 1 },
+        { kind: 'corporate_officer', startDate: '2025-01-01', endDate: null, workingTimeShare: 1 },
+      ],
+      foundedYear: 2025,
+    })
+    const h = employerHeadcountFrom(d, 2026, 2026)
+    expect(h).toMatchObject({ headcount: 1.5, from: 'first_hire', payslipHeadcount: 1 })
+    expect(h.sources.some((s) => s.label.includes('L130-1, I'))).toBe(true)
+    // The year after: the average of the months of 2026
+    expect(employerHeadcountFrom(d, 2027, 2027).from).toBe('payroll')
+    // Employees the year before: not the first hire
+    expect(employerHeadcountFrom(data({ contracts: [{ kind: 'permanent', startDate: '2026-03-10', endDate: null, workingTimeShare: 1 }], previousHeadcounts: [3], foundedYear: 2020 }), 2026, 2026).from).toBe('settings')
+  })
 })
