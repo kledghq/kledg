@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { commercialWastelandTax, developmentTax, tascom } from '@kledg/law'
-import { developmentTaxParts, realEstateYear, type RealEstateCompany, type RealEstatePremises } from '../rules'
+import { realEstateYear, type RealEstateCompany, type RealEstatePremises } from '../rules'
 import { RealEstateSchema } from '../schemas'
 
 const BIG = 3_000_000_000_00 // 3 billion euros, far above 2^31 cents
@@ -217,16 +217,29 @@ describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () =>
     expect(realEstateYear(2027, [free], company()).wastelandTax).toEqual([])
   })
 
-  it('taxe d’aménagement: the tax of each part is the base of developmentTax by the rate voted, beyond 2^31 cents', () => {
+  it('taxe d’aménagement: the tax of each part is the base of developmentTax by the rate voted (developmentTaxAmount), beyond 2^31 cents', () => {
     // A logistics hub of 900 000 m² in Île-de-France: a base far beyond 2^31 cents
     const law = developmentTax({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: true, areaM2: 900_000, premises: 'other', communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: 1, affectsSubsoil: false })
     if (!law.applicable) throw new Error('not held')
     expect(law.baseCents).toBeGreaterThan(2 ** 31)
-    const parts = developmentTaxParts(law.baseCents, { communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: 1 })
-    expect(parts.communalTaxCents).toBe(Math.round(law.baseCents * 0.05))
-    expect(parts.taxCents).toBe(parts.communalTaxCents + parts.departmentalTaxCents + parts.regionTaxCents)
-    expect(parts.taxCents).toBe(Math.round((law.baseCents * 8.5) / 100))
-    expect(developmentTaxParts(law.baseCents, { communalRatePercent: 5, departmentalRatePercent: 2.5, regionRatePercent: null }).regionTaxCents).toBe(0)
+    const hub = (permit: Record<string, unknown>) =>
+      realEstateYear(2026, [office({ startOn: '2015-01-01', realEstate: RealEstateSchema.parse({ changes: [{ label: 'Hub', completedOn: '2026-11-15', permit: { permitDate: '2026-03-01', areaM2: 900_000, premises: 'other', ileDeFrance: true, departmentalRatePercent: 2.5, regionRatePercent: 1, affectsSubsoil: false, ...permit } }] }) })], company()).developmentTax[0]
+    const line = hub({ communalRatePercent: 5 })
+    expect(line.baseCents).toBe(law.baseCents)
+    expect(line.communalTaxCents).toBe(Math.round(law.baseCents * 0.05))
+    expect(line.departmentalTaxCents).toBe(Math.round(law.baseCents * 0.025))
+    expect(line.regionTaxCents).toBe(Math.round(law.baseCents * 0.01))
+    expect(line.taxCents).toBe(line.communalTaxCents + line.departmentalTaxCents + line.regionTaxCents)
+    expect(line.taxCents).toBe(Math.round((law.baseCents * 8.5) / 100))
+    expect(line).toMatchObject({ communalRateBp: 500, communalRateByDefault: false, communalMinRateBp: 100, communalMaxRateBp: 500, departmentalMaxRateBp: 250, regionalMaxRateBp: 100, ratesWithinBounds: true })
+    // No deliberation where the tax applies by right: 1 % for the commune (CGI art. 1635 quater L)
+    const byRight = hub({ communalRatePercent: null })
+    expect(byRight).toMatchObject({ communalRateBp: 100, communalRateByDefault: true, communalTaxCents: Math.round(law.baseCents * 0.01) })
+    // Not instituted by right and no deliberation: no communal part
+    expect(hub({ communalRatePercent: null, instituteByRight: false })).toMatchObject({ communalRateBp: 0, communalTaxCents: 0 })
+    // 8 % is out of bounds, except in a raised sector (up to 20 %, art. 1635 quater N)
+    expect(hub({ communalRatePercent: 8 }).ratesWithinBounds).toBe(false)
+    expect(hub({ communalRatePercent: 8, raisedSector: true })).toMatchObject({ ratesWithinBounds: true, communalMaxRateBp: 2000 })
   })
 
   it('taxe d’aménagement: the base and archaeology tax of developmentTax, declared within ninety days of completion', () => {

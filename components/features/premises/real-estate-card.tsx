@@ -8,6 +8,9 @@ import { DateDisplay, StatusBadge } from '@/components/shared'
 import type { RealEstateYear, RollPayment } from '@/lib/premises/rules'
 import { formatEuros } from '@/lib/utils/law-format'
 
+/** A rate in basis points (450) as French percent (4,5 %). */
+const ratePercent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR')}\u00a0%`
+
 const IDF_LABELS = { offices: 'bureaux', shops: 'locaux commerciaux', storage: 'locaux de stockage', parking: 'surfaces de stationnement' } as const
 const EXEMPTIONS: Record<string, string> = {
   none: 'aucune exonération',
@@ -160,7 +163,7 @@ export function RealEstateCard({ view }: { view: RealEstateYear }) {
               <span className="font-medium">
                 Taxe d’aménagement, {l.label} ({l.premisesLabel})
               </span>
-              &nbsp;: {l.areaM2} m² à {formatEuros(l.valuePerM2Cents)} par m²{l.reducedValuePerM2Cents !== l.valuePerM2Cents ? ` (${formatEuros(l.reducedValuePerM2Cents)} pour les surfaces à valeur réduite)` : ''}, base de {formatEuros(l.baseCents)}, soit une taxe de {formatEuros(l.taxCents)} aux taux saisis (part communale {formatEuros(l.communalTaxCents)}, départementale {formatEuros(l.departmentalTaxCents)}{l.regionTaxCents > 0 ? `, régionale ${formatEuros(l.regionTaxCents)}` : ''})
+              &nbsp;: {l.areaM2} m² à {formatEuros(l.valuePerM2Cents)} par m²{l.reducedValuePerM2Cents !== l.valuePerM2Cents ? ` (${formatEuros(l.reducedValuePerM2Cents)} pour les surfaces à valeur réduite)` : ''}, base de {formatEuros(l.baseCents)}, soit une taxe de {formatEuros(l.taxCents)} (part communale {formatEuros(l.communalTaxCents)} au taux de {ratePercent(l.communalRateBp)}{l.communalRateByDefault ? ', faute de délibération' : ''}, départementale {formatEuros(l.departmentalTaxCents)}{l.regionTaxCents > 0 ? `, régionale ${formatEuros(l.regionTaxCents)}` : ''})
               {l.archaeologyTaxCents > 0 ? ` ; taxe d’archéologie préventive ${formatEuros(l.archaeologyTaxCents)}` : ''}. Exigible le <DateDisplay value={l.exigibleOn} />, éléments à déclarer au plus tard le <DateDisplay value={l.declarationDeadline} />
               {l.declaredOn ? (
                 <>
@@ -168,6 +171,10 @@ export function RealEstateCard({ view }: { view: RealEstateYear }) {
                 </>
               ) : null}
               .{l.ratesWithinBounds ? '' : <StatusBadge tone="warning">Taux hors des limites légales</StatusBadge>}
+              <span className="block text-muted-foreground">
+                Limites légales des taux&nbsp;: communal de {ratePercent(l.communalMinRateBp)} à {ratePercent(l.communalMaxRateBp)}, départemental au plus {ratePercent(l.departmentalMaxRateBp)}
+                {l.regionTaxCents > 0 ? `, régional au plus ${ratePercent(l.regionalMaxRateBp)}` : ''}.
+              </span>
             </li>
           ))}
           {t3 ? (

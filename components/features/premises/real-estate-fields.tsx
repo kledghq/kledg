@@ -222,7 +222,7 @@ export function RealEstateFields({ id, occupancy, value, onChange }: { id: strin
                     id={`re-change-permit-${i}-${id}`}
                     label="Travaux sous permis de construire ou d’aménager (taxe d’aménagement)"
                     checked={Boolean(c.permit)}
-                    onChange={(v) => setChange(i, { permit: v ? { permitDate: '', areaM2: 0, premises: 'other', ileDeFrance: false, communalRatePercent: 0, departmentalRatePercent: 0, regionRatePercent: null, affectsSubsoil: false, declaredOn: null } : null })}
+                    onChange={(v) => setChange(i, { permit: v ? { permitDate: '', areaM2: 0, premises: 'other', ileDeFrance: false, communalRatePercent: null, departmentalRatePercent: 0, regionRatePercent: null, affectsSubsoil: false, declaredOn: null } : null })}
                   />
                 </div>
                 {c.permit ? <PermitFields id={`${i}-${id}`} value={c.permit} onChange={(v) => setChange(i, { permit: v })} /> : null}
@@ -393,8 +393,8 @@ function PermitFields({ id, value, onChange }: { id: string; value: DevelopmentP
           </SelectContent>
         </Select>
       </Field>
-      <Field label="Taux communal (%)" htmlFor={`re-permit-communal-${id}`}>
-        <Input id={`re-permit-communal-${id}`} value={rate(value.communalRatePercent)} onChange={(e) => set('communalRatePercent', decimalOrUndefined(e.target.value) ?? 0)} inputMode="decimal" maxLength={5} />
+      <Field label="Taux communal ou intercommunal voté (%)" htmlFor={`re-permit-communal-${id}`} optional>
+        <Input id={`re-permit-communal-${id}`} value={rate(value.communalRatePercent)} onChange={(e) => set('communalRatePercent', decimalOrUndefined(e.target.value) ?? null)} inputMode="decimal" maxLength={5} />
       </Field>
       <Field label="Taux départemental (%)" htmlFor={`re-permit-departmental-${id}`}>
         <Input id={`re-permit-departmental-${id}`} value={rate(value.departmentalRatePercent)} onChange={(e) => set('departmentalRatePercent', decimalOrUndefined(e.target.value) ?? 0)} inputMode="decimal" maxLength={5} />
@@ -409,6 +409,10 @@ function PermitFields({ id, value, onChange }: { id: string; value: DevelopmentP
       </Field>
       <div className="space-y-2 sm:col-span-2">
         <Check id={`re-permit-idf-${id}`} label="Construction en Île-de-France" checked={value.ileDeFrance} onChange={(v) => set('ileDeFrance', v)} />
+        {value.communalRatePercent === null || value.communalRatePercent === undefined ? (
+          <Check id={`re-permit-by-right-${id}`} label="Sans délibération, taxe instituée de plein droit (commune dotée d’un PLU ou d’un POS)" checked={value.instituteByRight ?? true} onChange={(v) => set('instituteByRight', v)} />
+        ) : null}
+        <Check id={`re-permit-raised-${id}`} label="Secteur à taux communal majoré par délibération motivée" checked={value.raisedSector ?? false} onChange={(v) => set('raisedSector', v)} />
         <Check id={`re-permit-subsoil-${id}`} label="Travaux qui affectent le sous-sol (redevance d’archéologie préventive)" checked={value.affectsSubsoil} onChange={(v) => set('affectsSubsoil', v)} />
       </div>
     </div>
