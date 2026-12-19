@@ -3333,29 +3333,31 @@ model LocalTaxYear {
 /// approval of the accounts) are never stored here: they feed the same
 /// status (lib/declarations).
 model DeclarationStatus {
-  id                  String    @id @default(cuid())
-  companyId           String
+  id                     String    @id @default(cuid())
+  companyId              String
   /// The deadline id of the engine: "<rule>:<key>" (cfe:2026, is-solde:2026-12-31).
-  deadlineId          String
-  filedOn             DateTime?
-  paidOn              DateTime?
+  deadlineId             String
+  filedOn                DateTime?
+  paidOn                 DateTime?
   /// Amount filed or paid, in euros with cents.
-  amount              Decimal?  @db.Decimal(15, 2)
+  amount                 Decimal?  @db.Decimal(15, 2)
   /// The conditional deadline does not apply this time (acompte under its threshold...).
-  notDue              Boolean   @default(false)
+  notDue                 Boolean   @default(false)
   /// A receipt already in Kledg (a Qonto attachment): Kledg stores no file.
-  attachmentId        String?
+  attachmentId           String?
   /// Reference of a receipt kept elsewhere (accusé de réception, avis).
-  attachmentReference String?
-  note                String?
+  attachmentReference    String?
+  note                   String?
   /// How the return was filed (lib/declarations/electronic-means.ts): online (espace professionnel), edi (a partner), other (paper or e-mail, liable to CGI art. 1738). Null: not said.
-  filingMethod        String?
+  filingMethod           String?
   /// How the tax was paid: online (télérèglement, or online payment), debit (prélèvement), other (cheque, transfer, liable to CGI art. 1738). Null: not said.
-  paymentMethod       String?
-  createdById         String?
-  updatedById         String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  paymentMethod          String?
+  /// Day the company received a mise en demeure to file this return (lib/late-obligations: it changes the surcharge stage of CGI art. 1728). Null: none recorded.
+  formalNoticeReceivedOn DateTime? @db.Date
+  createdById            String?
+  updatedById            String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   attachment Attachment? @relation(fields: [attachmentId], references: [id], onDelete: SetNull)

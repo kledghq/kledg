@@ -76,6 +76,7 @@ export function deadlineStatusJson(d: TrackedDeadline) {
     attachmentReference: d.status.record?.attachmentReference ?? null,
     filingMethod: d.status.record?.filingMethod ?? null,
     paymentMethod: d.status.record?.paymentMethod ?? null,
+    formalNoticeReceivedOn: d.status.record?.formalNoticeReceivedOn ?? null,
     /** The return is due online and/or the tax by télérèglement (CGI 1649 quater B quater, 1681 septies, 1695 quater), and the surcharge of CGI 1738 when recorded otherwise. */
     electronicMeans: (() => {
       const means = electronicMeansOf(d, d.status.record)
