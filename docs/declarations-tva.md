@@ -519,6 +519,19 @@ Kledg ne dépose aucun d'eux.
   la CA12, ou la fin de janvier sans déclaration de TVA. Le mois de
   janvier de l'art. A. 421-49, absent de @kledg/law, est dans
   `lib/vat-returns/law-missing.ts`.
+- **Annexe 3310-A, taxe sur les imprimés publicitaires.** La taxe des
+  dépenses d'une année civile (compte 6236, `printedAdvertisingTax`, page
+  [Taxes diverses](taxes-diverses.md)) est exigible à la fin de l'année
+  (CIBS, art. L454-34) et se déclare, au régime mensuel ou trimestriel,
+  entre le 15 et le 24 avril suivant (CIBS, art. D. 454-9, D. 161-27 et
+  A. 161-28) : Kledg la porte sur la ligne 47 de l'annexe de la
+  déclaration de mars ou du 1er trimestre de l'année suivante (base : les
+  dépenses, 1 %, `annex3310A`), comptée ligne 29. Au régime simplifié, elle
+  va dans les taxes assimilées de la CA12 de l'exercice qui comprend le
+  31 décembre de l'année des dépenses, comptée ligne 55 (sa ligne de la
+  CA12 est à repérer). Ces règles de déclaration, absentes de
+  @kledg/law, sont `printedAdvertisingYearOf` (`LAW-MISSING`). Ne la
+  saisissez plus dans « Montants hors comptabilité ».
 - **Demande de remboursement 3519.** Sur une CA3 avec un crédit (ligne
   25) : le remboursement enregistré avec le dépôt, sinon une simulation sur
   tout le crédit, la case R plafonnée au crédit et le minimum imprimé sur

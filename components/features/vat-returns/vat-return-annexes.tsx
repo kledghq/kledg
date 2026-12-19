@@ -49,15 +49,31 @@ export function VehicleTaxAnnexCard({ companyId, annex }: { companyId: string; a
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>{ca3 ? 'Annexe 3310-A' : 'Taxes assimilées de la CA12'}&nbsp;: taxes {annex.year} sur les véhicules de tourisme</h2>
+          <h2>
+            {ca3 ? 'Annexe 3310-A' : 'Taxes assimilées de la CA12'}&nbsp;: {annex.subject}
+          </h2>
         </CardTitle>
         <CardDescription>
-          {ca3
-            ? `Les taxes d’une année civile se déclarent et se paient en janvier de l’année suivante, sur l’annexe 3310-A de la déclaration de décembre ou du 4e trimestre. Le total va ligne ${annex.carriedTo}.`
-            : `Au régime simplifié, elles se déclarent sur la CA12 de l’exercice, lignes 70B et 70C, comptées ligne ${annex.carriedTo}.`}{' '}
-          <Link href={`/${companyId}/impot-societes/vehicules`} className="text-link underline-offset-4 hover:underline">
-            Voir le registre des véhicules
-          </Link>
+          {annex.year !== null ? (
+            <>
+              {ca3
+                ? `Les taxes sur les véhicules d’une année civile se déclarent et se paient en janvier de l’année suivante, sur l’annexe 3310-A de la déclaration de décembre ou du 4e trimestre. Le total va ligne ${annex.carriedTo}.`
+                : `Au régime simplifié, les taxes sur les véhicules se déclarent sur la CA12 de l’exercice, lignes 70B et 70C, comptées ligne ${annex.carriedTo}.`}{' '}
+              <Link href={`/${companyId}/impot-societes/vehicules`} className="text-link underline-offset-4 hover:underline">
+                Voir le registre des véhicules
+              </Link>{' '}
+            </>
+          ) : null}
+          {annex.printedAdvertisingYear !== null ? (
+            <>
+              {ca3
+                ? `La taxe sur les imprimés publicitaires des dépenses ${annex.printedAdvertisingYear} se déclare sur l’annexe de la déclaration de mars ou du 1er trimestre ${annex.printedAdvertisingYear + 1}, déposée en avril, ligne 47. Le total va ligne ${annex.carriedTo}.`
+                : `Au régime simplifié, la taxe sur les imprimés publicitaires des dépenses ${annex.printedAdvertisingYear} se déclare sur la CA12 de l’exercice qui comprend le 31 décembre ${annex.printedAdvertisingYear}, comptée ligne ${annex.carriedTo}.`}{' '}
+              <Link href={`/${companyId}/taxes-diverses?year=${annex.printedAdvertisingYear + 1}`} className="text-link underline-offset-4 hover:underline">
+                Voir les taxes diverses
+              </Link>
+            </>
+          ) : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

@@ -22,7 +22,7 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { c3sContribution, insurancePremiumTax } from '@kledg/law'
+import { c3sContribution, insurancePremiumTax, printedAdvertisingTax } from '@kledg/law'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
 import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
@@ -86,6 +86,10 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     insurerId = (await prisma.tiers.create({ data: { companyId: books.companyId, kind: 'SUPPLIER', name: 'Assurances du Grand-Duché', auxiliaryAccountNumber: 'F00099', addressId: address.id } })).id
     const premiums = (await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '616000', label: 'Primes d’assurances' } })).id
     await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2026-11-10', description: 'Prime multirisque', status: 'validated', lines: [{ accountId: premiums, debit: '1000.00', credit: '0' }, { accountId: books.accounts['401000'], debit: '0', credit: '1000.00', auxiliaryAccountNumber: 'F00099' }] })
+    // 34 567,89 € of prospectuses in 2027 (catalogues et imprimés), the turnover of 2026 above 763 000 € (CIBS art. L454-36)
+    const fy2027 = await prisma.fiscalYear.create({ data: { companyId: books.companyId, year: 2027, startDate: new Date('2027-01-01T00:00:00Z'), endDate: new Date('2027-12-31T00:00:00Z') } })
+    const of2027 = async (code: string, label: string) => (await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: fy2027.id, code, label } })).id
+    await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2027-09-15', description: 'Prospectus', status: 'validated', lines: [{ accountId: await of2027('623600', 'Catalogues et imprimés'), debit: '34567.89', credit: '0' }, { accountId: await of2027('401000', 'Fournisseurs'), debit: '0', credit: '34567.89', auxiliaryAccountNumber: 'F00001' }] })
     // A premium of a French insurer stays out
     await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2026-11-12', description: 'Prime RC', status: 'validated', lines: [{ accountId: premiums, debit: '500.00', credit: '0' }, { accountId: books.accounts['401000'], debit: '0', credit: '500.00', auxiliaryAccountNumber: 'F00001' }] })
   })
@@ -118,6 +122,32 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     if (!law.applicable) throw new Error('not held')
     expect(v.items.find((i) => i.kind === 'c3s')).toMatchObject({ amountCents: law.contributionCents, dueDate: law.deadline })
     expect(v.cryptoQuestions).toEqual([{ exerciceEnd: '2026-12-31', returnDueDate: liasseLegalDate('2026-12-31'), answer: null }])
+  })
+
+  it('2028: the tax on the printed advertising of 2027, on line 47 of the April return that Kledg fills (printedAdvertisingTax)', async () => {
+    const law = printedAdvertisingTax({ expensesYear: 2027, expensesCents: 3_456_789, turnoverExpensesYearCents: 0, turnoverYearBeforeCents: 2_500_000_000 })
+    if (!law.applicable) throw new Error('not held')
+    expect(law).toMatchObject({ liable: true, taxCents: 34_568 })
+    const v = await view('?year=2028')
+    const item = v.items.find((i) => i.kind === 'printed-advertising')
+    // The 2028 millésime of the annex is not known yet: the tax itself, with a notice
+    expect(item).toMatchObject({ id: 'printed-advertising:2027', form: '3310-A ligne 47', amountCents: law.taxCents })
+    expect(v.notices.join(' ')).toMatch(/millésime 2028/)
+    expect(item?.dueLabel).toMatch(/mars ou du 1er trimestre 2028/)
+    expect(item?.dueLabel).toMatch(/Kledg la porte sur cette déclaration/)
+    expect(await service.loadPrintedAdvertisingOfYear(books.companyId, 2027)).toMatchObject({ expensesYear: 2027, baseCents: 3_456_789, taxCents: law.taxCents })
+    // The CA3 of March 2028, filed in April, carries it on line 47 of its annex and line 29
+    await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'normal', deadlineSettings: { vatFilingDay: 21, vatCa3Frequency: 'monthly' } } })
+    const { buildVatReturn } = await import('@/lib/vat-returns/load-vat-return.service')
+    const { view: march } = await buildVatReturn(books.companyId, '2028-03', new Date('2028-04-10T09:00:00Z'))
+    expect(march.computation?.annex?.lines.find((l) => l.line === '47')).toMatchObject({ amountCents: law.taxCents, amount: 346, status: 'computed' })
+    expect(march.computation?.lines.find((l) => l.code === '29')).toMatchObject({ status: 'computed', amount: 346 })
+    const { view: april } = await buildVatReturn(books.companyId, '2028-04', new Date('2028-05-10T09:00:00Z'))
+    expect(april.computation?.annex ?? null).toBeNull()
+    await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: null, deadlineSettings: {} } })
+    // No expenses in 2026: nothing to carry on the return of April 2027; nothing for the other company
+    expect(await service.loadPrintedAdvertisingOfYear(books.companyId, 2026)).toBeNull()
+    expect(await service.loadPrintedAdvertisingOfYear(other.companyId, 2027)).toBeNull()
   })
 
   it('saves the facts: the insurer pays, the crypto-asset accounts are dated with the return; a supplier of another company is refused', async () => {

@@ -40,6 +40,7 @@ import {
 } from '@kledg/law'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
+import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
 import type { CryptoAccounts, ForeignInsurer } from './schemas'
 
 export type OtherTaxKind = 'c3s' | 'printed-advertising' | 'insurance-premium' | 'fleet' | 'crypto'
@@ -168,6 +169,21 @@ function daysIn(year: number, from: string, to: string | null): number {
 // LAW-MISSING: the low-emission vehicle of CIBS art. L421-132-4 (C. env. art. L224-7 and D224-15-12: at most 50 g/km of CO2 under the WLTP scale), not in fleetIncentiveTax: provisional WLTP at most 50 g/km
 const lowEmission = (v: FleetVehicle) => v.co2Scale === 'wltp' && v.co2GramsPerKm !== null && v.co2GramsPerKm <= 50
 
+/**
+ * The tax on printed advertising of the expenses of `expensesYear` (printedAdvertisingTax of @kledg/law): the
+ * expenses of 6236 of that year, the turnover of that year (CGI art. 302 bis MA) and of the year before (CIBS art.
+ * L454-36). Null when there are no expenses or the company is exempt; 'not-applicable' when the law holds no version.
+ * Also read by the VAT return that carries it (lib/vat-returns/annexes.ts, line 47 of the annex 3310-A).
+ */
+export function printedAdvertisingOfYear(f: { expensesYear: number; salesCentsByYear: Record<number, number>; printedAdvertisingCentsByYear: Record<number, number>; vatRegistered: boolean }): (PrintedAdvertisingOfYear & { marchReturnOf: string | null }) | 'not-applicable' | null {
+  const expenses = f.printedAdvertisingCentsByYear[f.expensesYear] ?? 0
+  if (expenses <= 0) return null
+  const law = printedAdvertisingTax({ expensesYear: f.expensesYear, expensesCents: expenses, turnoverExpensesYearCents: f.salesCentsByYear[f.expensesYear] ?? 0, turnoverYearBeforeCents: f.salesCentsByYear[f.expensesYear - 1] ?? 0, vatRegistered: f.vatRegistered })
+  if (!law.applicable) return 'not-applicable'
+  if (!law.liable || law.taxCents === 0) return null
+  return { expensesYear: f.expensesYear, baseCents: expenses, taxCents: law.taxCents, sources: law.sources, marchReturnOf: law.marchReturnOf }
+}
+
 export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   const { year } = f
   const out: OtherTaxesYear = { year, items: [], deadlines: [], cryptoQuestions: [], foreignInsurers: [], notices: [], sources: [] }
@@ -201,33 +217,30 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
 
   // Tax on printed advertising: the expenses of the year before, declared in the year
   const expensesYear = year - 1
-  const expenses = f.printedAdvertisingCentsByYear[expensesYear] ?? 0
-  if (expenses > 0) {
-    const law = printedAdvertisingTax({ expensesYear, expensesCents: expenses, turnoverExpensesYearCents: f.salesCentsByYear[expensesYear] ?? 0, turnoverYearBeforeCents: f.salesCentsByYear[expensesYear - 1] ?? 0, vatRegistered: f.vatRegistered })
-    if (!law.applicable) notice(`Taxe sur les imprimés publicitaires des dépenses ${expensesYear} : @kledg/law ne tient pas de version du texte pour cette année.`)
-    else if (law.liable && law.taxCents > 0) {
-      cite(law.sources)
-      const annex = annex3310A({ millesime: year, printedAdvertisingBaseCents: expenses })
-      const line47 = annex.available ? annex.line47 : null
-      if (annex.available) cite(annex.sources)
-      else notice(`Annexe 3310-A : Kledg ne connaît pas le millésime ${year} du formulaire ; la ligne 47 n’est pas calculée.`)
-      out.items.push({
-        id: `printed-advertising:${expensesYear}`,
-        kind: 'printed-advertising',
-        title: `Taxe sur les imprimés publicitaires, dépenses ${expensesYear}`,
-        form: '3310-A ligne 47',
-        dueDate: null,
-        // LAW-MISSING: the return that carries the tax of CIBS art. L454-36 for expenses from 2024 (printedAdvertisingTax gives marchReturnOf only under CGI art. 302 bis MA): provisional the 3310-A of the return filed in April, or the CA12
-        dueLabel: law.marchReturnOf
-          ? `Sur l’annexe 3310-A de la déclaration de TVA de ${law.marchReturnOf}.`
-          : `Sur l’annexe 3310-A de la déclaration de TVA déposée en avril ${year} (ligne 47, base ${euros(expenses)}), ou sur la CA12 au régime simplifié. Kledg ne la porte pas seul sur la ligne 29 : saisissez-la dans les montants hors comptabilité de cette déclaration.`,
-        amountCents: line47 !== null ? line47 * 100 : law.taxCents,
-        amountLabel: `1 % des dépenses${line47 !== null ? `, ligne 47 : ${line47.toLocaleString('fr-FR')} €` : ''}`,
-        detail: `Dépenses ${expensesYear} de catalogues et imprimés (compte 6236) de ${euros(expenses)} ; chiffre d’affaires au-delà du seuil de l’exonération.`,
-        toConfirm: 'Seules les dépenses d’imprimés publicitaires et de journaux gratuits distribués en France entrent dans la base : Kledg lit le compte 6236.',
-        sources: [...law.sources, ...(annex.available ? annex.sources : [])],
-      })
-    }
+  const printed = printedAdvertisingOfYear({ expensesYear, salesCentsByYear: f.salesCentsByYear, printedAdvertisingCentsByYear: f.printedAdvertisingCentsByYear, vatRegistered: f.vatRegistered })
+  if (printed === 'not-applicable') notice(`Taxe sur les imprimés publicitaires des dépenses ${expensesYear} : @kledg/law ne tient pas de version du texte pour cette année.`)
+  else if (printed) {
+    const expenses = printed.baseCents
+    cite(printed.sources)
+    const annex = annex3310A({ millesime: year, printedAdvertisingBaseCents: expenses })
+    const line47 = annex.available ? annex.line47 : null
+    if (annex.available) cite(annex.sources)
+    else notice(`Annexe 3310-A : Kledg ne connaît pas le millésime ${year} du formulaire ; la ligne 47 n’est pas calculée.`)
+    out.items.push({
+      id: `printed-advertising:${expensesYear}`,
+      kind: 'printed-advertising',
+      title: `Taxe sur les imprimés publicitaires, dépenses ${expensesYear}`,
+      form: '3310-A ligne 47',
+      dueDate: null,
+      dueLabel: printed.marchReturnOf
+        ? `Sur l’annexe 3310-A de la déclaration de TVA de ${new Date(`${printed.marchReturnOf.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })} ou du 1er trimestre, ou sur la CA12 au régime simplifié. Kledg la porte sur cette déclaration.`
+        : `Sur l’annexe 3310-A de la déclaration de TVA de mars ou du 1er trimestre ${year}, déposée en avril (ligne 47, base ${euros(expenses)}), ou sur la CA12 de l’exercice qui comprend le 31 décembre ${expensesYear} au régime simplifié. Kledg la porte sur cette déclaration : ne la saisissez pas dans ses montants hors comptabilité.`,
+      amountCents: line47 !== null ? line47 * 100 : printed.taxCents,
+      amountLabel: `1 % des dépenses${line47 !== null ? `, ligne 47 : ${line47.toLocaleString('fr-FR')} €` : ''}`,
+      detail: `Dépenses ${expensesYear} de catalogues et imprimés (compte 6236) de ${euros(expenses)} ; chiffre d’affaires au-delà du seuil de l’exonération.`,
+      toConfirm: 'Seules les dépenses d’imprimés publicitaires et de journaux gratuits distribués en France entrent dans la base : Kledg lit le compte 6236.',
+      sources: [...printed.sources, ...(annex.available ? annex.sources : [])],
+    })
   }
 
   // Insurance premium tax paid by the insured: premiums of the year booked with a supplier established abroad

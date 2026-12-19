@@ -39,9 +39,21 @@
 
 import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, vatRefundRequestOfReturn, type LawSource } from '@kledg/law'
 import { VAT_FORMS_MILLESIME } from './forms'
-import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A421_49, CIBS_D421_48, refund3519Timing } from './law-missing'
+import { formatCentsFr } from '@/lib/utils/money'
+import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A161_28, CIBS_A421_49, CIBS_D421_48, CIBS_D454_9, refund3519Timing } from './law-missing'
 import type { VatForm } from './periods'
 import { roundEuros } from './round'
+
+/**
+ * The tax on printed advertising of the expenses of a calendar year (lib/other-taxes, printedAdvertisingTax of
+ * @kledg/law): the expenses of 6236, the base of line 47 of the annex 3310-A, and the tax.
+ */
+export interface PrintedAdvertisingOfYear {
+  expensesYear: number
+  baseCents: number
+  taxCents: number
+  sources: LawSource[]
+}
 
 /** The vehicle taxes of a calendar year, from the register (lib/corporate-tax/vehicle-register.service.ts). */
 export interface VehicleTaxesOfYear {
@@ -69,8 +81,12 @@ export interface AnnexLine {
 export interface TaxesAssimileesAnnex {
   /** 3310-A: annex of the CA3; 3517-S: lines 36 to 94 of the CA12. */
   form: '3310-A' | '3517-S'
-  /** The calendar year of the vehicle taxes. */
-  year: number
+  /** The calendar year of the vehicle taxes; null when the return carries none. */
+  year: number | null
+  /** The year of the expenses whose tax on printed advertising the annex carries; null for none. */
+  printedAdvertisingYear: number | null
+  /** What the annex carries, in French (« taxes 2026 sur les véhicules de tourisme du registre (lignes 117 et 118) »). */
+  subject: string
   lines: AnnexLine[]
   /** Line of the return the total goes to: CA3 29, CA12 55. */
   carriedTo: '29' | '55'
@@ -79,6 +95,8 @@ export interface TaxesAssimileesAnnex {
   notComputed: string[]
   sources: LawSource[]
 }
+
+const PRINTED_ADVERTISING_LABEL = 'Taxe sur la publicité diffusée au moyen de documents imprimés'
 
 const TAX_LABELS = {
   co2: 'Taxe annuelle sur les émissions de dioxyde de carbone des véhicules de tourisme',
@@ -95,59 +113,112 @@ function cibsEuros(cents: number, year: number): number {
 /**
  * The annex of the return that carries the vehicle taxes of `vehicles.year`
  * (CA3: annex 3310-A, total on line 29; CA12: lines 70B and 70C, total of
- * lines 36 to 94 on line 55), with the other taxes of the annex the user
- * typed (`otherTaxesCents`, undefined when none).
+ * lines 36 to 94 on line 55) and the tax on printed advertising of
+ * `printedAdvertising.expensesYear` (line 47 of the annex 3310-A, base the
+ * expenses at 1 %; on the CA12, its line of taxes assimilées), with the
+ * other taxes of the annex the user typed (`otherTaxesCents`, undefined when
+ * none). Null when it carries neither tax and nothing was typed.
  */
-export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear, otherTaxesCents: number | undefined): TaxesAssimileesAnnex {
+export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | null, otherTaxesCents: number | undefined, printedAdvertising: PrintedAdvertisingOfYear | null = null): TaxesAssimileesAnnex {
   const annexForm = form === 'CA3' ? '3310-A' : '3517-S'
-  const taxLine = (tax: 'co2' | 'pollutants') => {
-    const law = touristVehicleTaxLine({ form: annexForm, millesime: VAT_FORMS_MILLESIME, tax })
-    if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de l’annexe ${annexForm} (millésime ${law.millesime}).`)
-    return law
+  const lines: AnnexLine[] = []
+  const subjects: string[] = []
+  let formSources: LawSource[] = []
+  const amounts: number[] = []
+  let booksCents = 0
+  if (vehicles) {
+    const taxLine = (tax: 'co2' | 'pollutants') => {
+      const law = touristVehicleTaxLine({ form: annexForm, millesime: VAT_FORMS_MILLESIME, tax })
+      if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de l’annexe ${annexForm} (millésime ${law.millesime}).`)
+      return law
+    }
+    const co2 = taxLine('co2')
+    const pollutants = taxLine('pollutants')
+    const co2Euros = cibsEuros(vehicles.co2Cents, vehicles.year)
+    const pollutantsEuros = cibsEuros(vehicles.pollutantsCents, vehicles.year)
+    const from = `Registre des véhicules, année ${vehicles.year}`
+    lines.push(
+      { line: co2.line, box: String(co2.code).padStart(4, '0'), label: TAX_LABELS.co2, amountCents: vehicles.co2Cents, amount: co2Euros, status: 'computed', hint: `${from} : ${vehicles.vehicleCount} véhicule${vehicles.vehicleCount > 1 ? 's' : ''}, tarif annuel au prorata des jours d’utilisation (CIBS, art. L. 421-107), arrondi à l’euro.` },
+      { line: pollutants.line, box: String(pollutants.code).padStart(4, '0'), label: TAX_LABELS.pollutants, amountCents: vehicles.pollutantsCents, amount: pollutantsEuros, status: 'computed', hint: `${from} : tarif de la catégorie de chaque véhicule au prorata des jours d’utilisation, arrondi à l’euro.` },
+    )
+    amounts.push(co2Euros * 100, pollutantsEuros * 100)
+    booksCents += vehicles.co2Cents + vehicles.pollutantsCents
+    subjects.push(`taxes ${vehicles.year} sur les véhicules de tourisme du registre (lignes ${co2.line} et ${pollutants.line})`)
+    formSources = co2.sources
   }
-  const co2 = taxLine('co2')
-  const pollutants = taxLine('pollutants')
-  const co2Euros = cibsEuros(vehicles.co2Cents, vehicles.year)
-  const pollutantsEuros = cibsEuros(vehicles.pollutantsCents, vehicles.year)
-  const from = `Registre des véhicules, année ${vehicles.year}`
-  const lines: AnnexLine[] = [
-    { line: co2.line, box: String(co2.code).padStart(4, '0'), label: TAX_LABELS.co2, amountCents: vehicles.co2Cents, amount: co2Euros, status: 'computed', hint: `${from} : ${vehicles.vehicleCount} véhicule${vehicles.vehicleCount > 1 ? 's' : ''}, tarif annuel au prorata des jours d’utilisation (CIBS, art. L. 421-107), arrondi à l’euro.` },
-    { line: pollutants.line, box: String(pollutants.code).padStart(4, '0'), label: TAX_LABELS.pollutants, amountCents: vehicles.pollutantsCents, amount: pollutantsEuros, status: 'computed', hint: `${from} : tarif de la catégorie de chaque véhicule au prorata des jours d’utilisation, arrondi à l’euro.` },
-  ]
+  if (printedAdvertising) {
+    const expenses = `Dépenses ${printedAdvertising.expensesYear} de catalogues et imprimés (compte 6236) de ${formatCentsFr(printedAdvertising.baseCents)}, à 1 %`
+    if (form === 'CA3') {
+      const law = annex3310A({ millesime: VAT_FORMS_MILLESIME, printedAdvertisingBaseCents: printedAdvertising.baseCents })
+      if (!law.available) throw new Error(`Kledg ne connaît pas l’annexe 3310-A (millésime ${law.millesime}).`)
+      lines.push({ line: '47', box: null, label: PRINTED_ADVERTISING_LABEL, amountCents: printedAdvertising.taxCents, amount: law.line47, status: 'computed', hint: `${expenses} : base de la ligne 47, taxe arrondie à l’euro. Page Taxes diverses.` })
+      amounts.push(law.line47 * 100)
+      subjects.push(`taxe sur les imprimés publicitaires des dépenses ${printedAdvertising.expensesYear} (ligne 47)`)
+    } else {
+      // LAW-MISSING: the line of the CA12 (3517-S) that carries the tax on printed advertising (CIBS art. D454-9), not in @kledg/law: provisional the tax rounded to the euro among lines 36 to 94, its line left to the user
+      const amount = roundEuros(printedAdvertising.taxCents)
+      lines.push({ line: '36 à 94', box: null, label: PRINTED_ADVERTISING_LABEL, amountCents: printedAdvertising.taxCents, amount, status: 'computed', hint: `${expenses}, arrondie à l’euro : à porter sur sa ligne du cadre des taxes assimilées de la CA12. Page Taxes diverses.` })
+      amounts.push(amount * 100)
+      subjects.push(`taxe sur les imprimés publicitaires des dépenses ${printedAdvertising.expensesYear}`)
+    }
+    booksCents += printedAdvertising.taxCents
+  }
   const other = otherTaxesCents === undefined ? 0 : Math.max(otherTaxesCents, 0)
   if (otherTaxesCents !== undefined) {
-    lines.push({ line: 'Autres', box: null, label: 'Autres taxes de l’annexe, saisies pour cette période', amountCents: other, amount: roundEuros(other), status: 'entered', hint: 'Montant saisi dans « Montants hors comptabilité », hors taxes sur les véhicules calculées par Kledg.' })
+    const computed = [vehicles ? 'taxes sur les véhicules' : null, printedAdvertising ? 'taxe sur les imprimés publicitaires' : null].filter((t) => t !== null).join(' et ')
+    lines.push({ line: 'Autres', box: null, label: 'Autres taxes de l’annexe, saisies pour cette période', amountCents: other, amount: roundEuros(other), status: 'entered', hint: `Montant saisi dans « Montants hors comptabilité », hors ${computed} calculée${computed.includes(' et ') || vehicles ? 's' : ''} par Kledg.` })
+    amounts.push(other)
+    booksCents += other
   }
   let totalEuros: number
-  let formSources: LawSource[] = co2.sources
   if (form === 'CA3') {
-    const law = annex3310A({ millesime: VAT_FORMS_MILLESIME, taxesCents: [co2Euros * 100, pollutantsEuros * 100, other] })
+    const law = annex3310A({ millesime: VAT_FORMS_MILLESIME, taxesCents: amounts })
     if (!law.available) throw new Error(`Kledg ne connaît pas l’annexe 3310-A (millésime ${law.millesime}).`)
     totalEuros = law.totalLines47To133
     formSources = law.sources
   } else {
-    totalEuros = co2Euros + pollutantsEuros + roundEuros(other)
+    totalEuros = amounts.reduce((s, cents) => s + roundEuros(cents), 0)
   }
   const carriedTo = form === 'CA3' ? '29' : '55'
   lines.push({
     line: form === 'CA3' ? 'Total' : '55',
     box: null,
     label: form === 'CA3' ? 'Total des lignes 47 à 133, à reporter ligne 29 de la CA3' : 'Total des lignes 36 à 94, ligne 55 de la CA12',
-    amountCents: vehicles.co2Cents + vehicles.pollutantsCents + other,
+    amountCents: booksCents,
     amount: totalEuros,
     status: 'total',
     hint: 'Somme des lignes arrondies.',
   })
   return {
     form: annexForm,
-    year: vehicles.year,
+    year: vehicles?.year ?? null,
+    printedAdvertisingYear: printedAdvertising?.expensesYear ?? null,
+    subject: subjects.length > 0 ? subjects.join(' et ') : 'autres taxes saisies',
     lines,
     carriedTo,
     totalCents: totalEuros * 100,
     totalEuros,
-    notComputed: vehicles.notComputed,
-    sources: [...formSources, CIBS_D421_48, ...(form === 'CA3' ? [CIBS_A421_49] : []), BOI_VEHICLE_TAXES],
+    notComputed: vehicles?.notComputed ?? [],
+    sources: [...formSources, ...(printedAdvertising?.sources ?? []), ...(vehicles ? [CIBS_D421_48, ...(form === 'CA3' ? [CIBS_A421_49] : []), BOI_VEHICLE_TAXES] : []), ...(printedAdvertising ? [CIBS_D454_9, CIBS_A161_28] : [])],
   }
+}
+
+/**
+ * The year of the expenses whose tax on printed advertising a return
+ * carries, null for none. The tax falls due at the end of the calendar year
+ * of the expenses (CIBS art. L454-34); its declarative period is that year
+ * (CIBS art. D161-27, last paragraph, through D454-9), declared at the
+ * monthly or quarterly regime between the 15 and the 24 April of the next
+ * year (CIBS art. A161-28): on the annex of the CA3 of March or of the first
+ * quarter, filed in April, as CGI art. 302 bis MA said for expenses up to
+ * 2024 (CIBS art. L454-29, nota); at the simplified regime, on the CA12 of
+ * the exercice in which it fell due (the one holding 31 December).
+ */
+// LAW-MISSING: the return that carries the tax on printed advertising for expenses from 2024 (CIBS art. D454-9, D161-27 and A161-28; printedAdvertisingTax gives marchReturnOf only under CGI art. 302 bis MA): provisional the CA3 of March or of the first quarter of the next year, the CA12 whose exercice holds 31 December of the expenses year
+export function printedAdvertisingYearOf(period: { form: VatForm; start: string; end: string }): number | null {
+  if (period.form === 'CA3') return period.end.slice(5) === '03-31' ? Number(period.end.slice(0, 4)) - 1 : null
+  for (let y = Number(period.start.slice(0, 4)); y <= Number(period.end.slice(0, 4)); y++) if (`${y}-12-31` >= period.start && `${y}-12-31` <= period.end) return y
+  return null
 }
 
 /**

@@ -21,7 +21,8 @@ import { vehicleTaxDeclaration } from '@/lib/corporate-tax/vehicle-taxes'
 import { liasseLegalDate } from '@/lib/deadlines/engine'
 import { supplierCountryOf } from '@/lib/invoices/non-resident-withholding'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
-import { otherTaxesYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear } from './rules'
+import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
+import { otherTaxesYear, printedAdvertisingOfYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear } from './rules'
 import { otherTaxFactsOf, type CryptoAccounts, type ForeignInsurer, type OtherTaxFactsBody } from './schemas'
 
 export interface OtherTaxesView extends OtherTaxesYear {
@@ -125,6 +126,19 @@ async function computeYear(companyId: string, year: number, today: string): Prom
     crypto: facts.crypto,
   })
   return { ...view, facts }
+}
+
+/**
+ * The tax on printed advertising of the expenses of `expensesYear`, for the VAT return that carries it
+ * (lib/vat-returns/load-vat-return.service.ts, annexes.ts printedAdvertisingYearOf); null when none is due or
+ * @kledg/law holds no version for that year (the Taxes diverses page says so).
+ */
+export async function loadPrintedAdvertisingOfYear(companyId: string, expensesYear: number): Promise<PrintedAdvertisingOfYear | null> {
+  const [company, amounts] = await Promise.all([prisma.company.findUnique({ where: { id: companyId }, select: { vatRegime: true, isVatExempt: true } }), loadYearAmounts(companyId, expensesYear - 1, expensesYear)])
+  if (!company) throw new NotFoundError('Société introuvable')
+  const printed = printedAdvertisingOfYear({ expensesYear, salesCentsByYear: amounts.sales, printedAdvertisingCentsByYear: amounts.printed, vatRegistered: !company.isVatExempt && company.vatRegime !== null && company.vatRegime !== 'none' })
+  if (printed === null || printed === 'not-applicable') return null
+  return { expensesYear: printed.expensesYear, baseCents: printed.baseCents, taxCents: printed.taxCents, sources: printed.sources }
 }
 
 /** GET /api/companies/[id]/other-taxes?year=: the other taxes of a calendar year (the current one by default). */
