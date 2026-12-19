@@ -1,10 +1,10 @@
 /**
- * Archives of the ledger by closed period (CGI art. 286, I, 3° bis; CIBS
- * art. L216-40 from 2027-01-01; BOI-TVA-DECLA-30-10-30 § 220 to 260): "la
- * procédure d'archivage a pour objet de figer les données et de donner date
- * certaine aux données archivées", at most yearly or per fiscal year, in an
- * open format with a notice in French, its generation traced, kept six
- * years (LPF art. L102 B).
+ * Archives of Kledg's own books by closed period, at most yearly or per
+ * fiscal year, in an open format (the FEC of LPF art. L47 A, I) with a
+ * notice in French, its generation traced, kept ten years (C. com. art.
+ * L123-22) and six years for tax on a medium that keeps them unaltered
+ * (LPF art. L102 B). Kledg's books are not a cash system: the texts are
+ * those of archive-basis.ts, not CGI art. 286, I, 3° bis.
  *
  * An archive covers the validated entries dated in a closed period: from
  * the day after the previous archive of the year (or the first day of the
@@ -41,7 +41,8 @@ import { zipStore } from '@/lib/tax-audit/zip'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { lawToday } from '@/lib/utils/law-format'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
-import { archiveLegalBasis, cashRegisterStatus, type CashRegisterStatus } from './cash-register'
+import { cashRegisterStatus, type CashRegisterStatus } from './cash-register'
+import { archiveLegalBasis } from './archive-basis'
 
 export const ARCHIVE_NOTICE_NAME = 'LISEZMOI.txt'
 export const ARCHIVE_MANIFEST_NAME = 'manifeste.json'

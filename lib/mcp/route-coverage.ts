@@ -42,7 +42,7 @@ export const EXCLUSIONS = {
   receiptMailbox: 'Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft)\u00a0; ses identifiants restent dans l\'interface, comme ceux d\'une banque.',
   receiptInbox: 'Adresse e-mail des justificatifs de la société\u00a0: qui la connaît peut envoyer des justificatifs, elle reste dans l\'interface.',
   auditPack: 'Dossier ZIP des documents d\'un exercice pour l\'administration fiscale, téléchargé et remis par l\'utilisateur ; ses pièces se lisent par export_fec, export_report et get_invoice.',
-  ledgerArchive: 'Archive d\'une période close du grand livre (CGI art. 286, I, 3° bis), figée une fois et téléchargée dans Kledg depuis la page Contrôle fiscal ; un assistant la lit et la vérifie par get_ledger_archives.',
+  ledgerArchive: 'Archive d\'une période close du grand livre (C. com. art. L123-22, LPF art. L102 B et L47 A), figée une fois et téléchargée dans Kledg depuis la page Contrôle fiscal ; un assistant la lit et la vérifie par get_ledger_archives.',
   invoiceSeal: 'Scellement, une fois, des factures comptabilisées avant que Kledg ne calcule leur empreinte ; il se lance depuis la page Contrôle fiscal, après la vérification.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const

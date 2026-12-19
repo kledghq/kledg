@@ -9,7 +9,8 @@
 import { describe, expect, it } from 'vitest'
 import { accountingRecordsRetention, taxRecordsRetention } from '@kledg/law'
 import { archiveKeepUntil, archiveNotice, nextArchivablePeriod } from '../ledger-archive.service'
-import { archiveLegalBasis, cashRegisterStatus } from '../cash-register'
+import { cashRegisterStatus } from '../cash-register'
+import { archiveLegalBasis } from '../archive-basis'
 
 const year = { startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false, periodLockedThrough: null as string | null }
 
@@ -41,7 +42,9 @@ describe('archiveKeepUntil', () => {
 describe('archiveNotice', () => {
   it('describes the content in French and cites the legal basis', () => {
     const notice = archiveNotice({ companyName: 'Boulangerie', siren: '123456789', fiscalYear: 2026, periodStart: '2026-01-01', periodEnd: '2026-01-31', fecName: '123456789FEC20260131.txt', entryCount: 2, keepUntil: '2036-12-31' })
-    expect(notice).toContain('CGI, art. 286, I, 3° bis')
+    expect(notice).toContain('Code de commerce, art. L123-22')
+    expect(notice).toContain('LPF, art. L47 A')
+    expect(notice).not.toContain('286')
     expect(notice).toContain('123456789FEC20260131.txt')
     expect(notice).toContain("jusqu'au 31/12/2036")
     expect(notice).not.toMatch(/\u2014/)
@@ -86,6 +89,18 @@ describe('cash register software (CGI art. 286, I, 3° bis; CGI art. 1770 duodec
   })
   it('holds no rule before 2022: nothing is assumed', () => {
     expect(cashRegisterStatus({ asOf: '2021-06-30', franchise: false })).toEqual({ asOf: '2021-06-30', applicable: false })
-    expect(archiveLegalBasis('2021-06-30').map((s) => s.label)).toEqual(['CGI, art. 286, I, 3° bis', 'BOI-TVA-DECLA-30-10-30, § 220 à 260'])
+  })
+})
+
+describe('archiveLegalBasis (Kledg\'s own books, not a cash system)', () => {
+  it('rests on the accounting and FEC texts from @kledg/law, not on CGI art. 286', () => {
+    const labels = archiveLegalBasis('2026-03-31').map((s) => s.label)
+    expect(labels).toEqual(['PCG, art. 1031-3', 'Code de commerce, art. L123-22, al. 2', 'LPF, art. L102 B, I (version 2023-2026)', 'LPF, art. L47 A (version 2018-2026)', 'CGI, art. 1734, premier alinéa', 'CGI, art. 1729 D'])
+  })
+  it('cites the article when @kledg/law holds no version that day', () => {
+    const labels = archiveLegalBasis('2010-06-30').map((s) => s.label)
+    expect(labels).toContain('LPF, art. L47 A, I')
+    expect(labels).toContain('CGI, art. 1729 D')
+    expect(labels.some((l) => l.includes('286'))).toBe(false)
   })
 })

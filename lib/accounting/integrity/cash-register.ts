@@ -14,19 +14,10 @@
  * nor certificate. Kledg does not know whether the company makes such
  * sales, so the obligation is stated as conditional. The inalterability of
  * Kledg's own books (validation, FEC, ledger archives) is another duty,
- * handled in ledger-archive.service.ts. Pure and client-safe.
+ * handled in ledger-archive.service.ts and archive-basis.ts. Pure and client-safe.
  */
 
 import { CASH_REGISTER_ATTESTATION_MODEL, cashRegisterSoftware, cashRegisterSoftwareFine, type CashRegisterCondition, type LawSource } from '@kledg/law'
-
-/** The doctrine on cash systems (citation; @kledg/law cites the code articles). */
-export const BOI_ANTI_FRAUD: LawSource = {
-  label: 'BOI-TVA-DECLA-30-10-30, § 220 à 260',
-  url: 'https://bofip.impots.gouv.fr/bofip/10691-PGP.html/identifiant=BOI-TVA-DECLA-30-10-30-20260325',
-}
-
-/** The article named when @kledg/law holds no version on a day (citation only, never a rule). */
-const CGI_286_I_3_BIS: LawSource = { label: 'CGI, art. 286, I, 3° bis', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054337091' }
 
 /** Names of the four conditions the law lists (labels only). */
 const CONDITION_LABELS: Record<CashRegisterCondition, string> = {
@@ -140,8 +131,3 @@ export function cashRegisterStatus(input: { asOf: string; franchise: boolean }):
   }
 }
 
-/** The texts an archive of a period ending on `periodEnd` rests on: those @kledg/law gives that day, else the article of the code, and the doctrine. */
-export function archiveLegalBasis(periodEnd: string): LawSource[] {
-  const law = recorded(periodEnd, false)
-  return [...(law.applicable ? law.sources : [CGI_286_I_3_BIS]), BOI_ANTI_FRAUD]
-}

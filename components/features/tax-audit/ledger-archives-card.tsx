@@ -14,7 +14,8 @@ import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ArchivablePeriod, LedgerArchivesView, LedgerArchiveVerification } from '@/lib/accounting/integrity/ledger-archive.service'
 import type { CashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
-import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
+import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
+import { archiveLegalBasis } from '@/lib/accounting/integrity/archive-basis'
 
 const LOAD_ERROR = 'Les archives ne se sont pas chargées. Réessayez dans un instant.'
 const ARCHIVE_ERROR = 'L’archivage a échoué. Réessayez dans un instant.'
@@ -92,7 +93,7 @@ function CashRegisterObligation({ status }: { status: CashRegisterStatus }) {
 }
 
 /**
- * Archives of the ledger by closed period (CGI art. 286, I, 3° bis,
+ * Archives of Kledg's own books by closed period (archive-basis.ts,
  * docs/conformite.md): the archives made, the closed periods left to
  * archive, the check of an archive; then, apart, the obligation of the
  * company's own cash system, for which Kledg gives no attestation.
@@ -149,7 +150,7 @@ export function LedgerArchivesCard({ companyId }: { companyId: string }) {
           Archives du grand livre
         </CardTitle>
         <CardDescription>
-          Chaque période close s’archive une fois&nbsp;: FEC de la période, notice en français et manifeste, avec leur empreinte (CGI, art. 286, I, 3° bis&nbsp;; BOI-TVA-DECLA-30-10-30, § 220 à 260).
+          Chaque période close s’archive une fois&nbsp;: FEC de la période, notice en français et manifeste, avec leur empreinte ({cite(archiveLegalBasis(lawToday()))}).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">

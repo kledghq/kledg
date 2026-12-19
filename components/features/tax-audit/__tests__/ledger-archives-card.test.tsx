@@ -1,5 +1,5 @@
 /**
- * Archives of the ledger (LedgerArchivesCard, CGI art. 286, I, 3° bis): the
+ * Archives of the ledger (LedgerArchivesCard, Kledg's own books): the
  * closed period left to archive with its button for closing:execute, the
  * archives with their download and check; then the obligation of the
  * company's own cash system, conditional (the proof, what the publisher's
@@ -67,6 +67,7 @@ describe('LedgerArchivesCard', () => {
     expect(await screen.findByText(/période close du 01\/02\/2026 au 28\/02\/2026/)).toBeInTheDocument()
     expect(screen.getByText(/Exercice 2026, du 01\/01\/2026 au 31\/01\/2026/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^Télécharger$/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/arc-1')
+    expect(screen.getByText(/avec leur empreinte \(PCG, art\. 1031-3 ; Code de commerce, art\. L123-22/)).toBeInTheDocument()
     const obligation = screen.getByTestId('cash-register-obligation')
     expect(obligation).toHaveTextContent(/^Si la société enregistre des ventes à des clients particuliers sans facture dans une caisse/)
     expect(obligation).toHaveTextContent(/conditions d’inaltérabilité, sécurisation, conservation et archivage des données/)

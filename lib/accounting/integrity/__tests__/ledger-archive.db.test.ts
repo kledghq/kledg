@@ -1,6 +1,6 @@
 /**
- * Archives of the ledger by closed period against PostgreSQL (CGI art. 286,
- * I, 3° bis; BOI-TVA-DECLA-30-10-30 § 220 to 260): a closed period is
+ * Archives of Kledg's own books by closed period against PostgreSQL
+ * (archive-basis.ts: C. com. L123-22, LPF L102 B and L47 A): a closed period is
  * archived once, with the FEC of its entries, a notice and a manifest; the
  * archive cannot change; verifying it finds an entry changed in the
  * database. Skipped without the test database server.
