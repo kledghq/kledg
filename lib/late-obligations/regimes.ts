@@ -137,6 +137,11 @@ const REGIMES: Record<string, RegimeOf> = {
   'declaration-1406': other('CGI, art. 1406 et 1729 C (page Locaux)'),
   'taxe-bureaux-idf': other('CGI, art. 231 ter (déclaration 6705-B)'),
   '2746': other('CGI, art. 990 D (déclaration 2746)'),
+  // The last VAT return after a cessation is a VAT return (CGI 287); registration declarations bear the interest and surcharges of CGI 1727 and 1728 on the duty, not computed here yet.
+  'tva-cessation': taxReturn('vat', 'vat'),
+  'enregistrement-cession-titres': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2759)'),
+  'enregistrement-acte': other('CGI, art. 1727 et 1728 (droits d’enregistrement)'),
+  'enregistrement-fonds': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2672)'),
   dsn: { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
   'dsn-signalement': { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
 }
