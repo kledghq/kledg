@@ -19,7 +19,7 @@ import { manualAdjustments } from '../adjustments'
 import { balance2572 } from '../form-2572'
 import { refundClaims } from '../form-2573'
 import { sumptuaryExpensesLine } from '../law-missing'
-import { averageSumsLeftCents, partnerInterest } from '../partner-interest'
+import { averageSumsLeftCents, financialChargeBalances, interestLimitsAdjustment, interestLimitsOf, partnerInterest } from '../partner-interest'
 import { releveRows } from '../releve-rows'
 import { durationOf } from '../rules'
 
@@ -134,6 +134,37 @@ describe('partners’ current accounts (CGI art. 39, 1, 3°)', () => {
     expect(big.limits).toMatchObject({ nothingDisallowed: false, netChargesCents: k(4_900_000), capCents: k(3_000_000) })
     expect(big.adjustments).toEqual([])
     expect(partnerInterest({ opening: '2018-01-01', closing: '2018-12-31', duration: YEAR, interestPaidCents: 0, averageLoansCents: null, rateBp: null, capitalPaidUp: true }).limits).toBeNull()
+  })
+
+  it('reads the financial charges and income of art. 212 bis, III in the books, the conditional accounts apart (financialChargeAccounts)', () => {
+    const balances = [
+      { code: '661100', balanceCents: k(30_000_000) },
+      { code: '661500', balanceCents: k(1_000) },
+      { code: '661200', balanceCents: k(500) },
+      { code: '762700', balanceCents: -k(2_000) },
+      { code: '768000', balanceCents: -k(300) },
+      { code: '612200', balanceCents: k(4_000) },
+      { code: '761000', balanceCents: -k(9_000) },
+    ]
+    expect(financialChargeBalances('2026-12-31', balances)).toMatchObject({
+      chargesCents: k(30_001_000),
+      incomeCents: k(2_000),
+      conditional: { chargesCents: k(4_000), incomeCents: k(300), accounts: ['768000', '612200'] },
+    })
+    expect(financialChargeBalances('2018-12-31', balances)).toBeNull()
+  })
+
+  it('caps the net financial charges at 30 % of the tax EBITDA above 3 M€ and adds the excess back (taxEbitda, art. 212 bis, II)', () => {
+    const input = { closing: '2026-12-31', duration: YEAR, financialChargesCents: k(5_000_000), financialIncomeCents: k(100_000) }
+    const ebitda = (taxResultCents: number) => ({ taxResultCents, depreciationDeductedCents: k(2_000_000), depreciationReversalsCents: 0, impairmentProvisionsDeductedCents: 0, impairmentProvisionReversalsCents: 0 })
+    // EBITDA 10 M€ + 4.9 M€ + 2 M€ = 16.9 M€: 30 % is 5.07 M€, above the net charges of 4.9 M€
+    expect(interestLimitsOf(input, 0, null, ebitda(k(10_000_000)))).toMatchObject({ nothingDisallowed: true, taxEbitdaCents: k(16_900_000), capCents: k(5_070_000), addBackCents: 0 })
+    // EBITDA 1 M€ + 4.9 M€ + 2 M€ = 7.9 M€: 30 % is 2.37 M€, the cap is 3 M€
+    const capped = interestLimitsOf(input, 0, null, ebitda(k(1_000_000)))
+    // Excess 1.9 M€, 75 % of it deducted by a stand-alone entity (VI bis): 475 000 € added back
+    expect(capped).toMatchObject({ nothingDisallowed: false, taxEbitdaCents: k(7_900_000), capCents: k(3_000_000), addBackCents: k(475_000) })
+    expect(interestLimitsAdjustment(capped, '2026-12-31')).toMatchObject({ id: 'interest-limits', kind: 'reintegration', amountCents: capped!.addBackCents })
+    expect(interestLimitsAdjustment(interestLimitsOf(input, 0, null), '2026-12-31')).toBeNull()
   })
 })
 

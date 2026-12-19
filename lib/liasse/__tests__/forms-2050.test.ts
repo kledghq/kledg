@@ -287,6 +287,12 @@ describe('form 2058-C-SD', () => {
     expect(cellByBox(form, 'ZK')).toMatchObject({ source: 'manual' })
   })
 
+  it('gives ZK, the highest rate of the associés current accounts and loans of the register (form2058CMiscellaneous, partnerSums)', () => {
+    expect(cellByBox(build(null, { partnerLoanRatesBp: [250, 375, null] }), 'ZK')).toMatchObject({ source: 'record', value: { kind: 'percent', hundredths: 375 } })
+    expect(cellByBox(build(null, { partnerLoanRatesBp: [null] }), 'ZK')).toMatchObject({ source: 'record', value: { kind: 'percent', hundredths: 0 } })
+    expect(cellByBox(build(null, { partnerLoanRatesBp: null }), 'ZK')).toMatchObject({ source: 'manual' })
+  })
+
   it('reads ES on 6281 under condition: zero without it, asked, then the part typed', () => {
     expect(cellByBox(build(null), 'ES')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
     const dues = [...accounts, year('628100', 0, 40_000, 0)]

@@ -557,11 +557,17 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
   }
   const limits = input.interestLimits
   if (limits && !limits.nothingDisallowed) {
+    const conditional = limits.conditional.accounts.length > 0
+      ? ` Les comptes ${limits.conditional.accounts.join(', ')} ne sont pas retenus : seule une partie de leur solde est une charge ou un produit financier de l’article 212 bis, III (crédit-bail, pertes de change sur financements, intérêts de titres de créance...) ; ajoutez-la à la main s’il y a lieu.`
+      : ''
     checks.push({
       id: 'interest-limits',
       severity: 'warning',
       title: 'Charges financières nettes au-delà de leur plafond',
-      detail: `Les charges financières nettes de l’exercice (${euros(limits.netChargesCents)}) dépassent le plafond de ${euros(limits.capCents)} : la part au-delà de 30 % du résultat fiscal retraité (EBITDA fiscal) n’est pas déductible (CGI, art. 212 bis). Kledg ne calcule pas cet EBITDA : ajoutez la réintégration à la main (2058-A ligne XZ, 2033-B ligne 330).`,
+      detail:
+        limits.addBackCents > 0
+          ? `Les charges financières nettes de l’exercice (${euros(limits.netChargesCents)}) dépassent le plafond de ${euros(limits.capCents)}, le plus élevé de 3 millions d’euros et de 30 % de l’EBITDA fiscal (${euros(limits.taxEbitdaCents ?? 0)}) : Kledg réintègre ${euros(limits.addBackCents)} (CGI, art. 212 bis ; 2058-A ligne XZ, 2033-B ligne 330). Le report des charges non déduites sur les exercices suivants n’est pas suivi.${conditional}`
+          : `Les charges financières nettes de l’exercice (${euros(limits.netChargesCents)}) dépassent 3 millions d’euros : la part au-delà de 30 % de l’EBITDA fiscal n’est pas déductible (CGI, art. 212 bis).${conditional}`,
     })
   }
   if (limits?.legalPersonAssociate && (input.partnerInterestCents ?? 0) > 0) {

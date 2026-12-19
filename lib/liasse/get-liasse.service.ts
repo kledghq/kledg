@@ -40,6 +40,8 @@ import { readIfAllowed } from '@/lib/group/perimeter'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { getCapitalComposition } from '@/lib/reports/capital-composition/get-capital-composition.service'
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
+import { generateIncomeStatement } from '@/lib/reports/income-statement/generate-income-statement.service'
+import type { IncomeStatementLine, IncomeStatementSection } from '@/lib/reports/income-statement/types'
 import type { BalanceSheetLine } from '@/lib/reports/balance-sheet/types'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
@@ -64,7 +66,7 @@ import { buildForm2056 } from './form-2056'
 import { buildForm2057 } from './form-2057'
 import { buildForm2058B } from './form-2058b'
 import { buildForm2058C } from './form-2058c'
-import { buildRenvois2033A, buildRenvois2050, type RenvoisInput } from './renvois'
+import { buildRenvois2033A, buildRenvois2050, buildRenvois2053, type RenvoisInput } from './renvois'
 import { buildValueAddedForm, quarterEndHeadcounts, VALUE_ADDED_CODES_2033E, VALUE_ADDED_CODES_2059E } from './value-added'
 import { VAT_COLLECTED_PREFIX, VAT_DEDUCTIBLE_PREFIX, VAT_SETTLEMENT_PREFIXES, vatTotals, type VatLine } from './vat'
 
@@ -96,6 +98,24 @@ function findLine(lines: readonly BalanceSheetLine[], formCode: string): Balance
  * of a line without columns) and the depreciation column of the actif, the
  * passif. A box on two lines keeps the first.
  */
+/** The boxes of the income statement of the company's layout (2052-SD and 2053-SD), in cents: the first line bearing each form code. */
+function incomeBoxesOf(sections: readonly IncomeStatementSection[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  const walkLines = (lines: readonly IncomeStatementLine[]) => {
+    for (const line of lines) {
+      if (line.formCode && !(line.formCode in out)) out[line.formCode] = toCents(line.value) ?? 0
+      if (line.children) walkLines(line.children)
+    }
+  }
+  const walk = (section: IncomeStatementSection | undefined) => {
+    if (!section) return
+    walkLines(section.lines)
+    for (const sub of Object.values(section.subsections ?? {})) walk(sub)
+  }
+  for (const section of sections) walk(section)
+  return out
+}
+
 function sheetBoxesOf(actif: readonly BalanceSheetLine[], passif: readonly BalanceSheetLine[]): Record<string, number> {
   const out: Record<string, number> = {}
   const put = (box: string | null | undefined, euros: number | undefined) => {
@@ -554,12 +574,19 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       buildSubsidiariesForm({ form: { id: '2033-G', number: '2033-G-SD', title: 'Filiales et participations' }, countBox: '905', identifier: 'siren', company: identity, subsidiaries, unreachable, titresCents, unattributed }, millesime),
     )
   } else {
-    const [previousAllocation, payroll] = await Promise.all([loadPreviousAllocation(companyId, fy.startDate), loadPayrollGross(companyId, fy.startDate, fy.endDate)])
+    const [previousAllocation, payroll, incomeStatement, partnerLoans] = await Promise.all([
+      loadPreviousAllocation(companyId, fy.startDate),
+      loadPayrollGross(companyId, fy.startDate, fy.endDate),
+      generateIncomeStatement(companyId, fy.id, 'complete'),
+      // The current accounts and loans of the associés of the loan register opened by the closing (2058-C ZK)
+      prisma.loan.findMany({ where: { companyId, kind: { in: ['associate-current-account', 'associate-loan'] }, concludedOn: { lte: fy.endDate } }, select: { rateBp: true }, take: 500 }),
+    ])
     const partners = holders.holders.length > 0 ? { naturalPersons: holders.holders.filter((h) => h.kind === 'PHYSICAL').length, legalPersons: holders.holders.filter((h) => h.kind === 'LEGAL').length } : null
     const debts = findLine(sheet.passif.lines, 'EC')
     const leasing = annexe.commitments?.items.filter((c) => c.kind === 'leasing' && c.amountCents !== null).reduce((sum, c) => sum + (c.amountCents ?? 0), 0) ?? null
     forms.push(
       buildRenvois2050(renvoisInput, millesime),
+      buildRenvois2053({ accounts: accountYears, incomeBoxes: incomeBoxesOf([incomeStatement.produits, incomeStatement.charges]), answers }, millesime),
       buildForm2054Bis(answers, millesime),
       buildForm2055({ movements: provisions.movements, accounts: accountYears, answers }, millesime),
       buildForm2056({ ...provisions, statementAccounts: accounts }, millesime),
@@ -572,7 +599,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         partners,
       }, millesime),
       buildForm2058B({ deficits, deficitsWhy, register, accounts: accountYears }, millesime),
-      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers }, millesime),
+      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers, partnerLoanRatesBp: partnerLoans.length > 0 ? partnerLoans.map((l) => l.rateBp) : null }, millesime),
       buildForm2059B(answers, millesime),
       buildForm2059D(answers, millesime),
       buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees, quarterEnds, millesime }),

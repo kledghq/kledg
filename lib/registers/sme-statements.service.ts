@@ -17,11 +17,10 @@ import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { renderDocumentPdf } from '@/lib/approval/documents/render'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { smeSubscriptionConditions } from './law-missing'
 import { addressText, loadRegisterData, type MovementRow } from './register-data'
 import type { SmeStatementQuery } from './schemas'
 import { holdingsAt } from './share-ledger'
-import { answeredConditions, prefilledConditions, smeStatementDeliverBy, smeStatementDocument, smeStatementRule, smeWarnings, subscriberPayments, type SmeCapitalRecord, type SmeCompany, type SmeOrigin, type SmeStatementView } from './sme-statement'
+import { answeredConditions, prefilledConditions, smeConditionsRule, smeStatementDeliverBy, smeStatementDocument, smeStatementRule, smeWarnings, subscriberPayments, type SmeCapitalRecord, type SmeCompany, type SmeOrigin, type SmeStatementView } from './sme-statement'
 
 const ADDRESS = { street: true, street2: true, postalCode: true, city: true, country: true } as const
 const day = (value: Date) => calendarDayOf(value) as string
@@ -128,7 +127,7 @@ export async function loadSmeStatements(companyId: string, options: { now?: Date
       president: president?.person.name ?? null,
     },
     statements,
-    sources: [...(smeStatementRule(today)?.sources ?? []), ...smeSubscriptionConditions().sources].map((s) => ({ label: s.label, url: s.url })),
+    sources: [...(smeStatementRule(today)?.sources ?? []), ...(smeConditionsRule(today)?.sources ?? [])].filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i).map((s) => ({ label: s.label, url: s.url })),
   }
 }
 
@@ -137,6 +136,7 @@ export async function exportSmeStatement(companyId: string, movementId: string, 
   const loaded = await loadSmeStatements(companyId, options)
   const view = loaded.statements.find((s) => s.movementId === movementId)
   if (!view) throw new NotFoundError('Souscription introuvable : l’état IR-PME concerne la souscription en numéraire d’une personne physique inscrite au registre des mouvements de titres.')
+  if (view.conditions.length === 0) throw new ValidationError(`Kledg ne connaît pas les conditions de l’article 199 terdecies-0 A du CGI en vigueur le ${view.payments[0]?.date ?? view.date} : l’état de ce versement ne peut pas être préparé.`)
   const { answered, missing, unknown } = answeredConditions(view.conditions, query)
   if (unknown.length > 0) throw new ValidationError(`Condition inconnue : ${unknown.join(', ')}.`)
   if (missing.length > 0) throw new ValidationError(`Indiquez pour chaque condition si elle est satisfaite (oui ou non) : ${missing.join(', ')}.`).withDetails({ missing })

@@ -1,13 +1,13 @@
 /**
  * The rules of @kledg/law the registers read (the fallback beneficial
- * owner, the conditions of the état IR-PME of law-missing.ts), the text
+ * owner, the conditions of the état IR-PME), the text
  * Kledg writes for a decision of the associé unique (decision-text.ts,
  * C. com. L227-9, L227-10) and the zod bodies of the registers.
  * Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { smeStatementProposedDay, smeSubscriptionConditions } from '../law-missing'
+import { prefilledConditions, smeConditionsRule, smeStatementDeliverBy, smeStatementProposedDay } from '../sme-statement'
 import { fallbackTitle } from '../register-data'
 import { writtenDecision } from '../decision-text'
 import { DecisionBodySchema, MovementBodySchema, RegistersExportQuerySchema, type WrittenDecision } from '../schemas'
@@ -21,10 +21,22 @@ describe('rules the registers read', () => {
     expect(fallbackTitle(null, '2026-12-14')).toBe('représentant légal')
   })
 
-  it('lists the conditions of the état IR-PME and proposes 15 April of the next year (law-missing.ts, CGI art. 199 terdecies-0 A)', () => {
-    expect(smeSubscriptionConditions().conditions.map((c) => c.id)).toEqual(['A1a', 'A1b', 'A1c', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'])
+  it('lists the conditions of the état IR-PME and proposes 15 April of the next year, no text setting a day (smeSubscriptionConditions, CGI art. 199 terdecies-0 A)', () => {
+    expect(prefilledConditions({ origin: 'incorporation', sharesHeldBefore: 0, legalType: 'SASU', corporateTax: true, paidOn: '2026-06-30' }).map((c) => c.id)).toEqual(['A1a', 'A1b', 'A1c', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'])
     expect(smeStatementProposedDay('2026-06-30')).toBe('2027-04-15')
-    for (const s of smeSubscriptionConditions().sources) expect(s.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\/codes\/article_lc\/LEGIARTI\d{12}$/)
+    expect(smeStatementDeliverBy('2026-06-30')).toEqual({ deliverBy: '2027-04-15', deliverByIsLegal: false })
+    for (const s of smeConditionsRule('2026-06-30')?.sources ?? []) expect(s.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\/codes\/article_lc\/LEGIARTI\d{12}$/)
+  })
+
+  it('shows the ceiling of C, 10° in force on the day of the payment: 15 M€, 16.5 M€ from 2026-02-21', () => {
+    const c10 = (paidOn: string) => prefilledConditions({ origin: 'incorporation', sharesHeldBefore: 0, legalType: 'SASU', corporateTax: true, paidOn }).find((c) => c.id === 'C10')?.label
+    expect(c10('2025-06-30')).toMatch(/15\s000\s000,00\s€$/)
+    expect(c10('2026-06-30')).toMatch(/16\s500\s000,00\s€$/)
+  })
+
+  it('has no conditions before the first version @kledg/law holds (2024-01-01): the état cannot be prepared', () => {
+    expect(prefilledConditions({ origin: 'incorporation', sharesHeldBefore: 0, legalType: 'SASU', corporateTax: true, paidOn: '2023-06-30' })).toEqual([])
+    expect(smeConditionsRule('2023-06-30')).toBeNull()
   })
 })
 

@@ -28,15 +28,25 @@
  *
  * Then the limits of art. 212, I and 212 bis (`interestDeductionLimits` of
  * @kledg/law, which runs `relatedLoanInterest` then `netFinancialChargesCap`)
- * on the financial charges of the books after the add-back above: interest
- * charges (661) against taxable financial income (762 to 765 and 768). A
- * company with net financial charges within 3 M€ per twelve months and no
- * loan from a related or associée enterprise has nothing disallowed: the
- * simple SASU, whose associé is a natural person. Kledg does not tell which
- * lender of 6615 is an enterprise (no loan from a related enterprise is
- * given to the law) and does not compute the tax EBITDA of art. 212 bis,
- * II: beyond 3 M€ of net charges, or with an associé that is a legal
- * person, the worksheet says so and the user adds the line by hand.
+ * on the financial charges of the books after the add-back above. The
+ * accounts are those of art. 212 bis, III, 2 (financialChargeAccounts and
+ * financialChargeAccountsOf of @kledg/law): charges 661 but 6612, income
+ * 7617, 7626, 7627 and 763. The conditional accounts (612, 6272, 665, 666,
+ * 6861, 6862; 7621, 764, 765, 766, 768), of which only a part goes there by
+ * a fact the number does not tell, are left out and listed for the user.
+ * The tax EBITDA of art. 212 bis, II (`taxEbitda` of @kledg/law) comes from
+ * the tax result before deficits and before the article, the depreciation
+ * and the impairment provisions deducted net of their taxable reversals
+ * (`EbitdaInputs`, read by the worksheet): above 3 M€ of net charges per
+ * twelve months, the cap is the law's and the excess is added back on the
+ * line of the 2058-A or 2033-B (`interestLimitsAdjustment`). A company with
+ * net financial charges within 3 M€ and no loan from a related or associée
+ * enterprise has nothing disallowed: the simple SASU, whose associé is a
+ * natural person. Kledg does not tell which lender of 6615 is an enterprise
+ * (no loan from a related enterprise is given to the law): with an associé
+ * that is a legal person, the worksheet says so and the user adds the line
+ * by hand. The carry-forward of disallowed charges and of unused capacity
+ * (VIII) is not followed.
  *
  * Not covered: the indexation clauses and the parent companies lending the
  * proceeds of a bond issue (art. 39, 1, 3°, third and fifth paragraphs).
@@ -45,7 +55,7 @@
  * CGI art. 212, 212 bis; notice n° 2032-NOT-SD 2026.
  */
 
-import { interestDeductionLimits, partnerInterestLimit, partnerInterestLimitRate, type LawSource } from '@kledg/law'
+import { financialChargeAccounts, financialChargeAccountsOf, interestDeductionLimits, partnerInterestLimit, partnerInterestLimitRate, taxEbitda, type LawSource } from '@kledg/law'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
@@ -66,10 +76,12 @@ export interface PartnerInterestInput {
   rateBp: number | null
   /** Capital fully paid up; null: not answered. */
   capitalPaidUp: boolean | null
-  /** Financial charges of the books for art. 212 and 212 bis: interest charges (661, the 6615 included), cents; default 0. */
+  /** Financial charges of the books for art. 212 and 212 bis (financialChargeBalances: 661 but 6612, the 6615 included), cents; default 0. */
   financialChargesCents?: number
-  /** Taxable financial income of the books (762 to 765, 768), cents; default 0. */
+  /** Financial income of the books of art. 212 bis, III (financialChargeBalances: 7617, 7626, 7627, 763), cents; default 0. */
   financialIncomeCents?: number
+  /** The balances of the conditional accounts of art. 212 bis, III, left out (financialChargeBalances). */
+  conditionalFinancial?: ConditionalFinancialBalances
   /** An associé is a legal person: its interest may fall under art. 212, I, which Kledg does not split. */
   legalPersonAssociate?: boolean
 }
@@ -81,6 +93,12 @@ export interface InterestLimits {
   netChargesCents: number
   /** The higher of 3 M€ (per twelve months) and 30 % of the tax EBITDA, as the law reads it from the inputs Kledg gives. */
   capCents: number
+  /** The tax EBITDA of art. 212 bis, II (taxEbitda); null before the worksheet gives its inputs. */
+  taxEbitdaCents: number | null
+  /** Added back on the return: the excess of the net financial charges over their cap; 0 before the tax EBITDA is known. */
+  addBackCents: number
+  /** The conditional accounts with a balance, left out of the charges and income. */
+  conditional: ConditionalFinancialBalances
   /** An associé is a legal person: the interest paid to it may fall under art. 212, I. */
   legalPersonAssociate: boolean
   sources: LawSource[]
@@ -103,21 +121,112 @@ export interface PartnerInterest {
   adjustments: Adjustment[]
 }
 
+/** The conditional accounts of art. 212 bis, III with a balance: only a part goes to the financial charges or income, which Kledg cannot tell. */
+export interface ConditionalFinancialBalances {
+  chargesCents: number
+  incomeCents: number
+  accounts: string[]
+}
+
+const NO_CONDITIONAL: ConditionalFinancialBalances = { chargesCents: 0, incomeCents: 0, accounts: [] }
+
+/**
+ * The financial charges and income of CGI art. 212 bis, III, 2 in the books
+ * on `closing`: each account whose number starts with one of
+ * financialChargeAccounts goes to the lines financialChargeAccountsOf gives
+ * it (a charge in debit, an income in credit); the conditional ones are
+ * kept apart. `balances`: the signed balance (debit positive) of each
+ * account of the year. Null when @kledg/law holds no version that day.
+ */
+export function financialChargeBalances(closing: string, balances: ReadonlyArray<{ code: string; balanceCents: number }>): { chargesCents: number; incomeCents: number; conditional: ConditionalFinancialBalances; sources: LawSource[] } | null {
+  const law = financialChargeAccounts({ asOf: closing })
+  if (!law.applicable) return null
+  const roots = law.accounts.flatMap((l) => l.accounts)
+  let chargesCents = 0
+  let incomeCents = 0
+  const conditional = { chargesCents: 0, incomeCents: 0, accounts: [] as string[] }
+  for (const { code, balanceCents } of balances) {
+    if (balanceCents === 0 || !roots.some((r) => code.startsWith(r))) continue
+    const lines = financialChargeAccountsOf({ asOf: closing, account: code })
+    const line = lines.applicable ? lines.accounts[0] : undefined
+    if (!line) continue
+    const cents = line.side === 'charge' ? balanceCents : -balanceCents
+    if (line.conditional) {
+      if (line.side === 'charge') conditional.chargesCents += cents
+      else conditional.incomeCents += cents
+      conditional.accounts.push(code)
+    } else if (line.side === 'charge') chargesCents += cents
+    else incomeCents += cents
+  }
+  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: law.sources }
+}
+
+/** The inputs of the tax EBITDA of art. 212 bis, II, from the worksheet (cents). */
+export interface EbitdaInputs {
+  /** Tax result before deficits and before art. 212 bis (a loss is negative). */
+  taxResultCents: number
+  /** II, 2°: depreciation deducted, and its taxable reversals. */
+  depreciationDeductedCents: number
+  depreciationReversalsCents: number
+  /** II, 3°: impairment provisions deducted, and their taxable reversals. */
+  impairmentProvisionsDeductedCents: number
+  impairmentProvisionReversalsCents: number
+}
+
 /**
  * Art. 212, I and 212 bis on the financial charges left after the add-back
  * of art. 39, 1, 3° (interestDeductionLimits of @kledg/law), with no loan
- * from a related enterprise; null when the law holds no version that day.
+ * from a related enterprise; with `ebitda`, the cap of 30 % of the tax
+ * EBITDA (taxEbitda) and the add-back of the excess. Null when the law
+ * holds no version that day.
  */
-export function interestLimitsOf(input: Pick<PartnerInterestInput, 'closing' | 'duration' | 'financialChargesCents' | 'financialIncomeCents' | 'legalPersonAssociate'>, partnerNonDeductibleCents: number, limitRate: number | null): InterestLimits | null {
+export function interestLimitsOf(input: Pick<PartnerInterestInput, 'closing' | 'duration' | 'financialChargesCents' | 'financialIncomeCents' | 'legalPersonAssociate' | 'conditionalFinancial'>, partnerNonDeductibleCents: number, limitRate: number | null, ebitda?: EbitdaInputs): InterestLimits | null {
+  const financialChargesCents = Math.max((input.financialChargesCents ?? 0) - partnerNonDeductibleCents, 0)
+  const financialIncomeCents = Math.max(input.financialIncomeCents ?? 0, 0)
+  const ebitdaLaw = ebitda ? taxEbitda({ asOf: input.closing, financialChargesCents, financialIncomeCents, ...ebitda }) : null
   const law = interestDeductionLimits({
     asOf: input.closing,
-    financialChargesCents: Math.max((input.financialChargesCents ?? 0) - partnerNonDeductibleCents, 0),
-    financialIncomeCents: Math.max(input.financialIncomeCents ?? 0, 0),
+    financialChargesCents,
+    financialIncomeCents,
     exerciceMonths: input.duration.months ?? (input.duration.days * 12) / 365,
     ...(limitRate !== null ? { limitRate } : {}),
+    ...(ebitdaLaw?.applicable
+      ? { taxResultCents: ebitda!.taxResultCents, depreciationCents: ebitdaLaw.netDepreciationCents, impairmentProvisionsCents: ebitdaLaw.netImpairmentProvisionsCents }
+      : {}),
   })
   if (!law.applicable) return null
-  return { nothingDisallowed: law.nothingDisallowed, netChargesCents: law.netCharges.netChargesCents, capCents: law.netCharges.capCents, legalPersonAssociate: input.legalPersonAssociate ?? false, sources: law.sources }
+  return {
+    nothingDisallowed: law.nothingDisallowed,
+    netChargesCents: law.netCharges.netChargesCents,
+    capCents: law.netCharges.capCents,
+    taxEbitdaCents: ebitdaLaw?.applicable ? ebitdaLaw.taxEbitdaCents : null,
+    addBackCents: ebitdaLaw?.applicable ? law.addBackCents : 0,
+    conditional: input.conditionalFinancial ?? NO_CONDITIONAL,
+    legalPersonAssociate: input.legalPersonAssociate ?? false,
+    sources: law.sources,
+  }
+}
+
+/**
+ * The add-back of art. 212 bis once the tax EBITDA is known: the excess of
+ * the net financial charges over their cap, on line XZ of the 2058-A-SD
+ * ("Charges financières (art. 39-1-3° et 212 bis du CGI)") or line 330 of
+ * the 2033-B-SD. None when nothing is disallowed.
+ */
+export function interestLimitsAdjustment(limits: InterestLimits | null, closing: string): Adjustment | null {
+  if (!limits || limits.addBackCents <= 0) return null
+  const lines = liasseLinesOf(closing, 'excessCurrentAccountInterest')
+  const euros = (cents: number) => (cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return {
+    id: 'interest-limits',
+    kind: 'reintegration',
+    origin: 'books',
+    label: 'Charges financières nettes au-delà de leur plafond (CGI, art. 212 bis)',
+    amountCents: limits.addBackCents,
+    form: lines.form,
+    source: null,
+    hint: `Charges financières nettes de ${euros(limits.netChargesCents)} € pour un plafond de ${euros(limits.capCents)} €, le plus élevé de 3 millions d’euros et de 30 % de l’EBITDA fiscal (${euros(limits.taxEbitdaCents ?? 0)} €) ; l’excédent n’est pas déductible cet exercice (CGI, art. 212 bis, I et II). Kledg ne suit pas son report sur les exercices suivants (VIII).`,
+  }
 }
 
 /** One day's movement of the partners' current accounts: credits less debits. */

@@ -87,9 +87,9 @@ import { loanContractThreshold } from '@/lib/loans/law-missing'
 import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
-import { smeStatementProposedDay } from '@/lib/registers/law-missing'
 import { ossQuarterOf } from '@/lib/vat-returns/oss-return'
 import { becameLiableDuring, regularisationDeadline } from '@/lib/vat-deduction/rules'
+import { smeStatementProposedDay } from '@/lib/registers/sme-statement'
 import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
@@ -2079,7 +2079,7 @@ function distributionInquiryDeadlines(input: DeadlineInput): Candidate[] {
   })
 }
 
-/** One deadline per cash subscription of a natural person: the état individuel IR-PME, by the day Kledg proposes (smeStatementProposedDay: the texts set none). */
+/** One deadline per cash subscription of a natural person: the état individuel IR-PME, by the day Kledg proposes (smeStatementProposedDay: no text sets one, deliveryDaySetByLaw of smeSubscriptionConditions). */
 function smeStatementDeadlines(input: DeadlineInput): Candidate[] {
   return (input.smeStatements ?? []).map((s) => ({
     key: s.id,

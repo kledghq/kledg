@@ -3,14 +3,15 @@
  * to 5, notice 2033-NOT-SD), 2033-B-SD (box 018), 2050-SD and 2051-SD
  * (notice 2032-NOT-SD), the boxes rounded and checked by form2033ABalanceSheet,
  * form2033BAccountingResult, form2050Assets and form2051Liabilities of
- * @kledg/law.
+ * @kledg/law; renvois of the 2053-SD, their accounts from
+ * form2053RenvoiAccounts and their checks from form2053Result.
  */
 
 import { describe, expect, it } from 'vitest'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { receivableMaturities } from '@/lib/annexe/maturities'
 import { cellByBox, eurosOf } from '../cells'
-import { buildRenvois2033A, buildRenvois2050 } from '../renvois'
+import { buildRenvois2033A, buildRenvois2050, buildRenvois2053 } from '../renvois'
 
 const year = (code: string, openingCents: number, debitCents: number, creditCents: number): AccountYear => ({ code, label: code, openingCents, debitCents, creditCents })
 
@@ -84,5 +85,44 @@ describe('renvois of the 2050-SD and 2051-SD', () => {
   it('leaves the revaluation reserves to fill by hand', () => {
     expect(cellByBox(form, '1B')).toMatchObject({ source: 'manual', value: null })
     expect(eurosOf(cellByBox(form, 'CR'))).toBe(0)
+  })
+})
+
+describe('renvois of the 2053-SD', () => {
+  // Amounts above 2^31 cents: crédit-bail mobilier 6122 of 25 000 000,49 €
+  const accounts = [year('612200', 0, 2_500_000_049, 0), year('612500', 0, 120_000, 20_000), year('623800', 0, 300_000, 0), year('681110', 0, 0, 0), year('606000', 0, 50_000, 0)]
+  const incomeBoxes = { FW: 2_500_400_049, HH: 0 }
+  const build = (answers = {}) => buildRenvois2053({ accounts, incomeBoxes, answers }, 2026)
+
+  it('takes the balance of the unconditional renvois: HP 6122, HQ 6125, A2 646', () => {
+    const form = build()
+    expect(eurosOf(cellByBox(form, 'HP'))).toBe(25_000_000)
+    expect(cellByBox(form, 'HP')).toMatchObject({ source: 'books', accounts: ['612200'] })
+    expect(eurosOf(cellByBox(form, 'HQ'))).toBe(1_000)
+    expect(eurosOf(cellByBox(form, 'A2'))).toBe(0)
+  })
+
+  it('proposes the balance of a conditional renvoi to confirm (HX, 6238), zero when its accounts have none (HS, 68111)', () => {
+    const form = build()
+    expect(cellByBox(form, 'HX')).toMatchObject({ source: 'manual', value: null, hint: { kind: 'amount', euros: 3_000 } })
+    expect(eurosOf(cellByBox(form, 'HS'))).toBe(0)
+  })
+
+  it('takes the part typed in the liasse answers', () => {
+    const form = build({ conditional2053: { HX: { '6238': 120_050 } } })
+    expect(cellByBox(form, 'HX')).toMatchObject({ source: 'answer' })
+    expect(eurosOf(cellByBox(form, 'HX'))).toBe(1_201)
+  })
+
+  it('leaves the renvois no account bears to fill by hand (HO, 1J)', () => {
+    const form = build()
+    expect(cellByBox(form, 'HO')).toMatchObject({ source: 'manual', value: null })
+    expect(cellByBox(form, '1J')).toMatchObject({ source: 'manual', value: null })
+  })
+
+  it('checks each renvoi against its poste of the layout, and flags one that exceeds it', () => {
+    expect(build().checks.every((c) => c.ok)).toBe(true)
+    const over = buildRenvois2053({ accounts, incomeBoxes: { FW: 100_000 }, answers: {} }, 2026)
+    expect(over.checks.find((c) => c.id === '2053-HP')?.ok).toBe(false)
   })
 })
