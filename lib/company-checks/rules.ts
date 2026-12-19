@@ -13,6 +13,11 @@
  *   the président, a natural person, a loan forbidden on pain of nullity
  *   (C. com. L227-12, L225-43; isForbiddenDirectorLoan of @kledg/law, an
  *   overdraft of the président's current account).
+ * - A fine or a surcharge of the real-estate taxes that applies
+ *   (lib/premises/rules.ts realEstateYear, from @kledg/law): an avis by
+ *   roll paid late (CGI art. 1730), the occupation of dwellings not
+ *   declared (CGI art. 1770 terdecies), works declared late (CGI art.
+ *   1729 C). The président answers for them.
  *
  * The rules are read on `asOf`, the day of the check. Pure: facts in,
  * checks out.
@@ -43,9 +48,11 @@ export interface CompanyCheckFacts {
   currentAccounts: CurrentAccountBalance[]
   /** The fiscal year the balances are read on. */
   fiscalYear: { year: number } | null
+  /** Fines and surcharges of the real-estate taxes that apply (lib/premises). */
+  realEstatePenalties?: Array<{ title: string; message: string; sources: LawSource[] }>
 }
 
-export type CompanyCheckId = 'bank-account' | 'partner-current-account-debit'
+export type CompanyCheckId = 'bank-account' | 'partner-current-account-debit' | 'real-estate-penalty'
 
 export interface CompanyCheck {
   id: CompanyCheckId
@@ -97,6 +104,17 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
       message: sentences.join(' '),
       action: { label: 'Voir le grand livre', path: 'reports/grand-livre' },
       sources: [...presumption.sources, ...(forbidden?.applicable && forbidden.forbidden ? forbidden.sources : [])],
+    })
+  }
+
+  for (const penalty of facts.realEstatePenalties ?? []) {
+    checks.push({
+      id: 'real-estate-penalty',
+      severity: 'danger',
+      title: penalty.title,
+      message: `${penalty.message}${facts.president ? ` Le président (${facts.president.name}) en répond.` : ''}`,
+      action: { label: 'Voir les locaux', path: 'locaux' },
+      sources: penalty.sources,
     })
   }
   return checks
