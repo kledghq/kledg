@@ -356,6 +356,7 @@ function ChangeCard({ companyId, change, canWrite, canExport, onChanged }: { com
               Immatriculation au greffe du nouveau siège au plus tard le <DateDisplay value={change.newRegistrationDeadline} />.
             </>
           ) : null}
+          {change.registration ? <> {change.registration.message}</> : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

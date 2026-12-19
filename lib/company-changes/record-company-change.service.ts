@@ -23,6 +23,7 @@ import { nominalCents, openShareRegisterInTx, recordShareMovementInTx } from '@/
 import { loadMovements } from '@/lib/registers/register-data'
 import { holdingsAt } from '@/lib/registers/share-ledger'
 import type { MovementBody } from '@/lib/registers/schemas'
+import { corporateActOf } from '@/lib/registration-duties/rules'
 import { formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'
 import { centsToDecimal } from '@/lib/utils/money'
 import { loadChangeContext, loadSubscriptionStates, storedChangeOf, CHANGE_SELECT } from './load-company-changes.service'
@@ -99,6 +100,9 @@ export async function recordCompanyChange(companyId: string, input: ChangeBody, 
       })
     }
     const warnings = [...decision.warnings]
+    // Registration of the act and its duty (corporateActRegistration of @kledg/law, CGI art. 635, 810, 814 C)
+    const registration = corporateActOf({ kind: body.kind, decidedOn: body.decidedOn })
+    if (registration) warnings.push(registration.message)
     let applied = false
     const stored = storedChangeOf(await tx.companyChange.findUniqueOrThrow({ where: { id: change.id }, select: CHANGE_SELECT }))
     if (!applyBlocker(stored, today)) {

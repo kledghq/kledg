@@ -8,6 +8,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { seatTransferRegistration } from '@kledg/law'
+import { corporateActOf } from '@/lib/registration-duties/rules'
 import { prisma } from '@/lib/prisma'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { NotFoundError } from '@/lib/accounting/errors'
@@ -117,6 +118,11 @@ export function storedChangeOf(r: ChangeRecord): StoredChange {
   }
 }
 
+function registrationOf(change: StoredChange): ChangeView['registration'] {
+  const view = corporateActOf(change)
+  return view ? { required: view.required, deadline: view.deadline, message: view.message } : null
+}
+
 export interface ChangeView extends StoredChange {
   title: string
   step: ChangeStep
@@ -133,6 +139,8 @@ export interface ChangeView extends StoredChange {
   /** Why the company data does not follow the change yet; null once applied or when it can be. */
   applyBlocker: string | null
   overdue: boolean
+  /** Whether the act of the change must be registered, by when, and its duty (corporateActRegistration of @kledg/law, CGI art. 635, 810 to 816); null for a change that is not such an act. */
+  registration: { required: boolean; deadline: string | null; message: string } | null
 }
 
 export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssociate: boolean, today: string): ChangeView {
@@ -152,6 +160,7 @@ export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssoci
     checklist: filingChecklist(change),
     applyBlocker: change.appliedOn ? null : applyBlocker(change, today),
     overdue: !change.filedOn && filingDeadline !== null && filingDeadline < today,
+    registration: registrationOf(change),
   }
 }
 
