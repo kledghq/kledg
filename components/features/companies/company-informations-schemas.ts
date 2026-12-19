@@ -63,6 +63,8 @@ export const companySchema = z.object({
   foundationDate: z.string().optional(),
   /** Day of the first taxable operation (CGI art. 286, I, 1°): starts the fifteen days of the déclaration d'existence. */
   vatActivityStartedOn: z.string().optional(),
+  /** Day the taxable operations ceased (CGI art. 287, 4): starts the delay of the last VAT return. */
+  vatActivityEndedOn: z.string().optional(),
   closingDay: z.number().min(1).max(31).optional(),
   closingMonth: z.number().min(1).max(12).optional(),
   vatRegime: z.string().optional(),

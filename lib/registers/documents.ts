@@ -10,6 +10,7 @@
 
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { shareTransferRegistration } from '@/lib/registration-duties/rules'
 import { CONTROL_LABELS } from './beneficial-owners'
 import type { RegistersView, MovementView, OwnerPeriodView } from './load-registers.service'
 import { ORDER_KINDS } from './share-ledger'
@@ -94,7 +95,11 @@ export function transferOrder(view: RegistersView, movementId: string): Generate
   ]
   if (m.amountCents !== null) blocks.push({ kind: 'paragraph', text: `${m.kind === 'transfer' ? 'Prix de cession' : 'Valeur déclarée'} : ${eur(m.amountCents)}.` })
   blocks.push({ kind: 'paragraph', text: `Ordre inscrit au registre des mouvements de titres sous le n° ${m.number}, le ${formatIsoDateFr(m.date)}.` })
-  if (m.kind === 'transfer') blocks.push({ kind: 'note', text: 'La cession d’actions est soumise à l’enregistrement (déclaration 2759 dans le mois de la cession quand elle n’est pas constatée par un acte).' })
+  if (m.kind === 'transfer') {
+    // The duty, its bearer, the 2759 and its deadline (shareTransferDuty and registrationDutyPayer of @kledg/law, CGI art. 726, 639, 1705, 1712)
+    const registration = shareTransferRegistration({ date: m.orderDate ?? m.date, priceCents: m.amountCents, legalType: view.company.legalType, shares: m.shares, totalShares: view.accounts.reduce((s, a) => s + a.shares, 0) })
+    blocks.push({ kind: 'note', text: registration.message })
+  }
   blocks.push({ kind: 'signatures', place: null, date: formatIsoDateFr(m.orderDate ?? m.date), signers: [{ name: m.fromName ?? '', role: 'Le titulaire cédant' }, { name: m.toName ?? '', role: 'Le bénéficiaire (acceptation)' }] })
   return {
     header: headerOf(view),

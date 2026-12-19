@@ -617,6 +617,11 @@ const recordDisposalTool = fullControlTool({
       .boolean()
       .optional()
       .describe('Kinds scrap, destruction, theft, under the CIBS: true when the asset leaves the economic activity (CIBS art. L223-35, 5°: residual tax not deductible), false when it only stops being an investment good (1°, art. L223-38; a destruction or theft linked to the activity, art. L221-17). Read as true for a scrap, false otherwise, when omitted.'),
+    universalityTransfer: z
+      .boolean()
+      .optional()
+      .describe('Kind sale: the sale is part of the transfer of a universality (the whole business or a branch able to go on by itself) that the buyer continues (CGI art. 257 bis until 2026, CIBS art. L211-107 and L211-108 from 2027, vatBusinessTransfer): no VAT supply and no regularisation of the deductions, the buyer taking them over (CGI ann. II art. 207, III, 4).'),
+    buyerLiableToVat: z.boolean().optional().describe('With universalityTransfer, until 2026: the buyer is liable to VAT (CGI art. 257 bis applies between redevables). Read as true when omitted.'),
   },
   permission: { ledger: ['manage'] },
   actions: { record: { ledger: ['manage'], entries: ['create'] }, cancel: { ledger: ['manage'], entries: ['delete'] } },
@@ -626,14 +631,14 @@ const recordDisposalTool = fullControlTool({
   targetState: ({ companyId, fixedAssetId }) => [companyLock(companyId), ...rowTargets('fixed_assets', companyId, fixedAssetId)],
   confirmation: true,
   destructive: true,
-  async preview({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken }) {
+  async preview({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat }) {
     if (action === 'cancel') return { action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }
-    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken })
+    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat })
     return { action, ...(forAssistant(await previewDisposal(companyId, fixedAssetId, body)) as object) }
   },
-  async execute({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken }) {
+  async execute({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat }) {
     if (action === 'cancel') return { action, ...(await cancelDisposal(companyId, fixedAssetId)) }
-    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken })
+    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat })
     return { action, ...(forAssistant(await recordDisposal(companyId, fixedAssetId, body)) as object) }
   },
   audit: ({ action, fixedAssetId, kind }) => ({ action, fixedAssetId, kind: kind ?? null }),

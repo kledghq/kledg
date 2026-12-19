@@ -244,6 +244,11 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
     expect(increase.status).toBe(201)
     expect(increase.body).toMatchObject({ decisionNumber: 3, applied: true })
     expect(increase.body.warnings.join(' ')).toContain('registre des mouvements de titres est ouvert')
+    // A cash increase is not an act to register, and is registered free when presented (corporateActRegistration: CGI art. 635, 810)
+    expect(increase.body.warnings.some((w) => w.includes('n’est pas soumis à l’enregistrement obligatoire') && w.includes('gratuitement') && w.includes('art. 810'))).toBe(true)
+    const shown = (await changes()).changes.find((x) => x.id === increase.body.id)
+    expect(shown?.registration).toMatchObject({ required: false, deadline: null })
+    expect((await changes()).changes.find((x) => x.kind === 'president')?.registration ?? null).toBeNull()
     const movements = await prisma.shareMovement.findMany({ where: { companyId: ids.company }, orderBy: { number: 'asc' }, select: { kind: true, shares: true, decisionId: true, amount: true } })
     expect(movements.map((m) => [m.kind, m.shares, m.decisionId, Number(m.amount ?? 0)])).toEqual([
       ['opening', 1000, null, 0],

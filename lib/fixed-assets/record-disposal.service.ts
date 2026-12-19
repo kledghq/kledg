@@ -48,9 +48,9 @@ import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-clos
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
 import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
-import { calendarDayOf } from '@/lib/utils/date'
+import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
-import { businessRealEstateGainAllowance, highCostSharesThreshold, longTermGainRate, parentSubsidiaryThresholds, smallBusinessGainExemption, type LongTermGainKind } from '@kledg/law'
+import { businessRealEstateGainAllowance, highCostSharesThreshold, longTermGainRate, parentSubsidiaryThresholds, smallBusinessGainExemption, vatBusinessTransfer, type LongTermGainKind } from '@kledg/law'
 import { formatBp, formatEuros, formatFraction, formatPercent } from '@/lib/utils/law-format'
 import { cumulativeDepreciationCents } from './cumulative-depreciation'
 import { buildDepreciationPlan, closingMonthOf, sumPlanCentsForPeriod } from './depreciation-plan'
@@ -167,6 +167,14 @@ export const RecordDisposalSchema = z.object({
    * activity (art. L221-17). Read as true for a scrap and false for a destruction or a theft when absent.
    */
   vatLinkBroken: z.boolean({ error: 'Indicateur de rupture du lien invalide' }).nullish(),
+  /**
+   * The sale is part of the transfer of a universality of goods: the whole business or a branch able to go on by itself,
+   * which the buyer continues (CGI art. 257 bis until 2026, CIBS art. L211-107 and L211-108 from 2027): no VAT supply,
+   * and the buyer takes over the regularisations of the deductions (CGI ann. II art. 207, III, 4).
+   */
+  universalityTransfer: z.boolean({ error: 'Indicateur de transmission d’universalité invalide' }).nullish(),
+  /** Until 2026, for a transfer of a universality: the buyer is liable to VAT (CGI art. 257 bis, "entre redevables"); read as true when absent. */
+  buyerLiableToVat: z.boolean({ error: 'Indicateur d’acquéreur redevable de la TVA invalide' }).nullish(),
   /** Only compute: nothing is written. */
   dryRun: z.boolean({ error: 'Indicateur de simulation invalide' }).nullish(),
 })
@@ -221,6 +229,36 @@ async function loadAsset(db: Db, companyId: string, fixedAssetId: string): Promi
   const asset = await db.fixedAsset.findFirst({ where: { id: fixedAssetId, companyId }, select: DISPOSAL_ASSET_SELECT })
   if (!asset) throw new NotFoundError(FIXED_ASSET_NOT_FOUND)
   return asset
+}
+
+/** The VAT the asset bore and its reference coefficients, as lib/vat-deduction follows them. */
+function vatFollowedOf(asset: DisposalAsset, acquisitionDate: string): VatFollowedAsset {
+  return {
+    assetAccountCode: asset.assetAccount.code,
+    acquisitionDate,
+    inServiceDate: day(asset.depreciationStartDate),
+    initialVatCents: cents(asset.initialVat),
+    liabilityPercent: asset.vatLiabilityPercent,
+    taxationPercent: asset.vatTaxationPercent,
+    admissionPercent: asset.vatAdmissionPercent,
+  }
+}
+
+/**
+ * A sale that is part of the transfer of a universality (vatBusinessTransfer
+ * of @kledg/law: CGI art. 257 bis until 2026, CIBS art. L211-107 and
+ * L211-108 from 2027): whether the buyer continues the seller, with the
+ * French sentence of the preview.
+ */
+function universalityOf(disposalDate: string, buyerLiableToVat: boolean): { continues: boolean; message: string } {
+  const law = vatBusinessTransfer({ asOf: disposalDate, continuesActivity: true, sufficientForAutonomousActivity: true, betweenTaxablePersons: buyerLiableToVat })
+  if (!law.applicable) return { continues: false, message: `TVA : Kledg ne connaît pas la règle de la transmission d'universalité en vigueur le ${formatIsoDateFr(disposalDate)} : la régularisation est calculée comme pour une cession isolée.` }
+  const article = law.sources.map((s) => s.label).join(' et ')
+  const cessation = " Si la société cesse son activité, renseignez la date de cessation sur la page Informations : Kledg affiche la dernière déclaration de TVA dans le calendrier des échéances."
+  if (law.noSupply && law.beneficiaryContinues) {
+    return { continues: true, message: `TVA : transmission d'une universalité de biens (${article}) : la cession n'est pas une livraison, le prix ne porte pas de TVA et l'acquéreur continue la société, régularisations des déductions comprises ; aucune régularisation de la TVA déduite n'est faite à la sortie (CGI, annexe II, art. 207, III, 4).${cessation}` }
+  }
+  return { continues: false, message: `TVA : la cession n'est pas une transmission d'universalité dispensée de TVA (${article}${buyerLiableToVat ? '' : ' : l’acquéreur n’est pas redevable de la TVA'}) : la régularisation est calculée comme pour une cession isolée.${cessation}` }
 }
 
 async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, input: RecordDisposalInput): Promise<DisposalPreview> {
@@ -333,16 +371,17 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
 
   // VAT deducted on the asset: global regularisation of the years left (CGI ann. II art. 207, III)
   let vatRegularisation: DisposalPreview['vatRegularisation'] = null
-  if (!participation) {
-    const followed: VatFollowedAsset = {
-      assetAccountCode: asset.assetAccount.code,
-      acquisitionDate,
-      inServiceDate: day(asset.depreciationStartDate),
-      initialVatCents: cents(asset.initialVat),
-      liabilityPercent: asset.vatLiabilityPercent,
-      taxationPercent: asset.vatTaxationPercent,
-      admissionPercent: asset.vatAdmissionPercent,
+  const universality = !participation && input.kind === 'sale' && input.universalityTransfer === true ? universalityOf(disposalDate, input.buyerLiableToVat !== false) : null
+  if (universality) warnings.push(universality.message)
+  if (universality?.continues) {
+    // The buyer continues the seller, its regularisations included: none here (CGI ann. II art. 207, III, 4: globalVatRegularisation exempted)
+    const followed = vatFollowedOf(asset, acquisitionDate)
+    if (exitInsideVatPeriod(followed, disposalDate) && !cibsInvestmentGoodsOn(disposalDate) && followed.initialVatCents > 0) {
+      const exempt = disposalVatRegularisation(followed, disposalDate, 'sale_without_vat', true)
+      if (exempt) vatRegularisation = { regime: 'cgi-ann2-207', event: 'sale_without_vat', treatment: null, remainingYears: exempt.remainingYears, regularisationCents: exempt.regularisationCents, certificateVatCents: exempt.certificateVatCents, residualCents: null }
     }
+  } else if (!participation) {
+    const followed = vatFollowedOf(asset, acquisitionDate)
     const ART_207 = 'CGI, annexe II, art. 207, III'
     if (exitInsideVatPeriod(followed, disposalDate)) {
       if (cibsInvestmentGoodsOn(disposalDate)) {

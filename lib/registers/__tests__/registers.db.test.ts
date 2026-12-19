@@ -37,6 +37,7 @@ vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { pdfTextLines } from '@/lib/receipts/read/pdf-text'
 import type { RegistersView } from '../load-registers.service'
+import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 
 const available = await testDatabaseAvailable()
 
@@ -228,6 +229,10 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     expect(sold.status).toBe(201)
     expect(sold.body.number).toBe(2)
     ids.transfer = sold.body.id
+    // The registration duty of the transfer (shareTransferDuty: 0,1 % of 9 000 €, the 25 € minimum, the 2759 a month after the order)
+    expect(sold.body.warnings.some((w: string) => /0,1\s% de 9\s000\s€, soit 9\s€, porté au minimum de perception de 25\s€/.test(w) && w.includes('2759 au plus tard le 08/05/2026'))).toBe(true)
+    const registrations = await loadRegistrationDeadlines(ids.company)
+    expect(registrations.filter((d) => d.ruleId === 'enregistrement-cession-titres').map((d) => [d.key, d.legalDate, d.form])).toEqual([[ids.transfer, '2026-05-08', '2759']])
     expect(await capitalTable()).toEqual({
       rows: [
         [ids.claire, 700, 70, 700],
@@ -410,6 +415,8 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     const order = await pdfText(await file('owner', `document=transfer-order&movementId=${ids.transfer}`))
     expect(order).toMatch(/ORDRE DE MOUVEMENT DE TITRES/i)
     expect(order).toMatch(/701 à 1000/)
+    expect(order).toMatch(/2759/)
+    expect(order).toMatch(/cessionnaire/)
     expect((await file('owner', `document=transfer-order&movementId=${ids.president}`)).status).toBe(404)
     expect((await file('owner', 'document=transfer-order')).status).toBe(400)
     const owners = await pdfText(await file('owner', 'document=beneficial-owners'))

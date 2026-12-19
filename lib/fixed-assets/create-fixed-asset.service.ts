@@ -10,6 +10,11 @@
  * and expense accounts fall back to the asset account, never debited since no
  * allowance is generated for it.
  *
+ * A fonds commercial (207) or a droit au bail (206) bought comes with the
+ * registration duties of its purchase (lib/registration-duties: amount,
+ * deadline, form 2672 without a deed, entry), returned as a warning; the
+ * deadline calendar shows the registration.
+ *
  * createFixedAssetInTx runs in the caller's transaction: simple mode creates
  * the asset of a durable purchase with the entry that books it
  * (lib/simple/confirm-expense.service.ts), and records that entry as the
@@ -29,6 +34,7 @@ import { calendarDayOf } from '@/lib/utils/date'
 import { assertAllOwned } from '@/lib/api/resources'
 import { validateFixedAssetBeforeCreation, type PCGWarning } from '@/lib/pcg/services/fixed-assets'
 import type { ExchangeFactsInput } from '@/lib/pcg/assets/initial-valuation'
+import { businessPurchaseOf, isBusinessAccount } from '@/lib/registration-duties/rules'
 
 export interface CreateFixedAssetInput {
   label?: string | null
@@ -222,6 +228,11 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   const category = decliningCategoryWarning(method, assetAccountCode)
   if (category) warnings = [...warnings, ruleWarning('CGI-ann-II-22', category)]
   warnings = [...warnings, ...usefulLifeWarnings({ assetAccountCode, method, durationYears: planYears }).map((message) => ruleWarning('214-3', message))]
+  // A fonds commercial or a droit au bail bought: its registration duties, deadline and entry (businessPurchaseDuty of @kledg/law, CGI art. 719, 635, 638)
+  if (acquisitionType === 'purchase' && isBusinessAccount(assetAccountCode)) {
+    const registration = businessPurchaseOf({ date: calendarDayOf(acquisitionDate) as string, valueCents: acquisitionCents, assetAccountCode })
+    warnings = [...warnings, ruleWarning('CGI-719', registration.message)]
+  }
 
   const fixedAsset = await db.fixedAsset.create({
     data: {

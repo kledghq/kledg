@@ -95,6 +95,7 @@ import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
+import { vatCessationOf, type RegistrationDeadline } from '@/lib/registration-duties/rules'
 
 export interface RegimePeriod {
   regimeType: string
@@ -124,6 +125,8 @@ export interface DeadlineCompany {
   foundationDate: string | null
   /** Day the company entered liquidation (decision of dissolution, or judgment opening a judicial liquidation): the IS is then established as on a cessation (CGI art. 221, 2). Absent or null: none. */
   liquidationStartedOn?: string | null
+  /** Day the company ceased its taxable activity (sale of the business, cessation: Company.vatActivityEndedOn): the last VAT return of CGI art. 287, 4. Absent or null: the day of the liquidation stands for it. */
+  vatActivityEndedOn?: string | null
   /** TaxRegimeHistory rows: they win over the company fields for the periods they cover. */
   regimeHistory: RegimePeriod[]
   /**
@@ -428,6 +431,13 @@ export interface DeadlineInput {
    * the 2746 (CGI art. 990 F).
    */
   realEstate?: RealEstateDeadline[]
+  /**
+   * Registrations of the events of the company (lib/registration-duties,
+   * each dated by @kledg/law): a transfer of shares of the register (CGI
+   * art. 639, 635), an act of the company to register (art. 635, 638 A),
+   * the purchase of a fonds de commerce (art. 635, 638).
+   */
+  registrations?: RegistrationDeadline[]
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /**
@@ -2108,6 +2118,44 @@ function realEstateDeadlines(input: DeadlineInput): Candidate[] {
   return (input.realEstate ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, postpone: d.postpone, estimated: d.estimated, condition: d.condition, note: d.note }))
 }
 
+// ------------------------------------------------------------ registration duties, VAT cessation
+
+/** The registrations of the events of the company, as lib/registration-duties dated them with @kledg/law; kept as written. */
+function registrationDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.registrations ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, form: d.form, note: d.note }))
+}
+
+/** The VAT regime is unknown: the earliest day (réel normal) is shown, with the delay of the simplified regime. */
+function unknownRegimeCondition(ceasedOn: string): string | undefined {
+  const simplified = vatCessationOf({ ceasedOn, simplifiedRegime: true })
+  return simplified.status === 'computed' ? `Régime de TVA non renseigné : au régime simplifié, le délai est de ${simplified.returnDays} jours (au plus tard le ${formatIsoDateFr(simplified.returnDeadline)}).` : undefined
+}
+
+/**
+ * The last VAT return after the cessation of the activity (vatCessation of
+ * @kledg/law, CGI art. 287, 4: thirty days, sixty at the simplified regime),
+ * from the day recorded on the company, else the day of its liquidation;
+ * none for a company that files no VAT return that day. Kept as written.
+ */
+function vatCessationDeadlines(input: DeadlineInput): Candidate[] {
+  const ceasedOn = input.company.vatActivityEndedOn ?? input.company.liquidationStartedOn ?? null
+  if (!ceasedOn) return []
+  const regime = vatRegimeAt(input.company, ceasedOn)
+  if (regime === 'none') return []
+  const view = vatCessationOf({ ceasedOn, simplifiedRegime: regime === 'simplified' })
+  if (view.status !== 'computed') return []
+  return [
+    {
+      key: ceasedOn,
+      ruleId: 'tva-cessation' as const,
+      legalDate: view.returnDeadline,
+      label: `Dernière déclaration de TVA après la cessation du ${formatIsoDateFr(ceasedOn)}`,
+      note: `${view.message}${input.company.vatActivityEndedOn ? '' : ' Date de l’entrée en liquidation, à défaut de date de cessation de l’activité sur la page Informations.'} Kledg ne dépose rien.`,
+      ...(regime === null ? { estimated: true, condition: unknownRegimeCondition(ceasedOn) } : {}),
+    },
+  ]
+}
+
 // ------------------------------------------------------------ trade with other member states
 
 /** One deadline per kind and month of état récapitulatif (CGI art. 289 B), on the day @kledg/law gives (already a working day). */
@@ -2259,6 +2307,8 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...distributionInquiryDeadlines(input),
     ...smeStatementDeadlines(input),
     ...realEstateDeadlines(input),
+    ...registrationDeadlines(input),
+    ...vatCessationDeadlines(input),
     ...euStatementDeadlines(input),
     ...euVatRefundDeadlines(input),
     ...ossDeadlines(input),

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -354,6 +354,18 @@ const CHANGE_FILING_SOURCES = lawSources(changeFilingDeadline({ decidedOn: '2026
 const CAPITAL_PAYUP_SOURCES = (['incorporation', 'increase'] as const)
   .flatMap((origin) => lawSources(cashSharesPayUp({ origin, form: 'SAS', subscribedOn: '2026-01-01', startsOn: '2026-01-01', nominalCents: 100 })))
   .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+const uniqueSources = (list: DeadlineSource[]) => list.filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+/** The registration rules the summaries quote, on the day of the summaries (CGI art. 726, 635, 639, 674, 719, 1595, 1584, 638, 1705, 1712; 286, 287, 4): a rule without a version that day throws. */
+const SHARE_TRANSFER = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726')
+const SHARE_TRANSFER_PARTS = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726')
+const DUTY_PAYER = heldValue(registrationDutyPayer({ asOf: SUMMARY_DAY, form: 'private' }), 'CGI art. 1705')
+const ACT_IN_KIND = heldValue(corporateActRegistration({ asOf: SUMMARY_DAY, act: 'capital-increase-in-kind', byAct: true }), 'CGI art. 635')
+const ACT_CASH = heldValue(corporateActRegistration({ asOf: SUMMARY_DAY, act: 'capital-increase-cash', byAct: true }), 'CGI art. 635')
+const ACT_REDUCTION = heldValue(corporateActRegistration({ asOf: SUMMARY_DAY, act: 'capital-reduction', byAct: true }), 'CGI art. 635')
+const BUSINESS_DEED = heldValue(businessPurchaseDuty({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: true }), 'CGI art. 719')
+const BUSINESS_DECLARATION = heldValue(businessPurchaseDuty({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: false }), 'CGI art. 719')
+const VAT_CESSATION = heldValue(vatCessation({ asOf: SUMMARY_DAY, simplifiedRegime: false }), 'CGI art. 287, 4')
+const VAT_CESSATION_SIMPLIFIED = heldValue(vatCessation({ asOf: SUMMARY_DAY, simplifiedRegime: true }), 'CGI art. 287, 4')
 const BENEFICIAL_OWNER_SOURCES = lawSources(beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }))
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
@@ -727,6 +739,34 @@ export const RULES = {
     summary:
       "Après un changement de président, un transfert du siège, une modification du capital, de la dénomination, de l'objet ou des statuts, la société publie une annonce légale dans un support habilité du département du siège, puis dépose sur le guichet unique, dans le mois de la décision, la décision, les statuts mis à jour et les pièces justificatives, pour l'inscription modificative au registre du commerce et des sociétés. Kledg prépare la décision, l'annonce et la liste des pièces ; il ne publie et ne dépose rien.",
     sources: CHANGE_FILING_SOURCES,
+  },
+  'enregistrement-cession-titres': {
+    id: 'enregistrement-cession-titres',
+    category: 'juridique',
+    form: `Déclaration ${SHARE_TRANSFER.filing.form ?? ''}`.trim(),
+    summary: `Une cession d'actions est soumise à un droit d'enregistrement de ${percent(SHARE_TRANSFER.ratePercent)} du prix (${percent(SHARE_TRANSFER_PARTS.ratePercent)} pour des parts sociales, après un abattement), d'au moins ${euros(SHARE_TRANSFER.amountDueCents)}, à la charge du cessionnaire sauf stipulation contraire. Sans acte, la cession se déclare dans le mois sur le formulaire ${SHARE_TRANSFER.filing.form ?? ''}\u00a0; constatée par un acte, celui-ci s'enregistre dans le même délai, les parties payant les droits d'un acte sous signature privée. Kledg calcule le droit et l'échéance de chaque cession inscrite au registre des mouvements de titres et ne dépose rien.`,
+    sources: uniqueSources([...lawSources(SHARE_TRANSFER), ...lawSources(DUTY_PAYER)]),
+  },
+  'enregistrement-acte': {
+    id: 'enregistrement-acte',
+    category: 'juridique',
+    form: "Enregistrement d'un acte de société",
+    summary: `La transformation de la société et l'augmentation du capital autrement qu'en numéraire, par incorporation de réserves ou de capital variable sont des actes à enregistrer dans le mois de leur date${ACT_IN_KIND.duty.kind === 'free' ? ', gratuitement dans la plupart des cas depuis 2019' : ''}. ${ACT_CASH.filing.required ? '' : "L'augmentation de capital en numéraire n'y est pas soumise"}${ACT_REDUCTION.filing.required ? '' : ', ni la réduction du capital'}. Kledg l'indique pour chaque modification du capital inscrite sur la page Modifications de la société et ne dépose rien.`,
+    sources: uniqueSources([...lawSources(ACT_IN_KIND), ...lawSources(ACT_CASH), ...lawSources(ACT_REDUCTION)]),
+  },
+  'enregistrement-fonds': {
+    id: 'enregistrement-fonds',
+    category: 'juridique',
+    form: `Enregistrement de l'acquisition d'un fonds (${BUSINESS_DECLARATION.filing.form ?? 'acte'})`,
+    summary: `L'achat d'un fonds de commerce, d'une clientèle ou d'un droit au bail est soumis aux droits d'enregistrement, à la charge de l'acquéreur, sur le prix du fonds et des objets mobiliers qui en dépendent\u00a0: droit de l'État, taxe départementale et taxe communale par tranches du prix, d'au moins ${euros(BUSINESS_DECLARATION.amountDueCents)}. L'acte s'enregistre dans le mois de sa date\u00a0; sans acte, la mutation se déclare dans le mois de l'entrée en possession sur le formulaire ${BUSINESS_DECLARATION.filing.form ?? ''}. Kledg calcule les droits et l'écriture pour chaque fonds commercial ou droit au bail acquis inscrit aux immobilisations et ne dépose rien.`,
+    sources: uniqueSources([...lawSources(BUSINESS_DEED), ...lawSources(BUSINESS_DECLARATION)]),
+  },
+  'tva-cessation': {
+    id: 'tva-cessation',
+    category: 'tva',
+    form: 'Dernière déclaration de TVA',
+    summary: `En cas de cession ou de cessation de l'activité, la société déclare la cessation au service des impôts et dépose sa dernière déclaration de TVA dans les ${countWord(VAT_CESSATION.returnDays)} jours, ${countWord(VAT_CESSATION_SIMPLIFIED.returnDays)} au régime simplifié, avec les régularisations de la TVA déduite sur les biens qu'elle détient. Sur une transmission d'universalité (le fonds entier ou une branche autonome, que l'acquéreur poursuit), aucune livraison n'a lieu et l'acquéreur continue la société, régularisations comprises. Kledg affiche l'échéance à partir de la date de cessation de l'activité renseignée sur la société (à défaut, de l'entrée en liquidation) et ne dépose rien.`,
+    sources: uniqueSources(lawSources(VAT_CESSATION)),
   },
   'tva-etat-biens': {
     id: 'tva-etat-biens',
