@@ -13,6 +13,8 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc, parisIsoDay } from '@/lib/utils/date'
 import { contractKindOf } from '../officer'
+import { parseCents } from '@/lib/utils/money'
+import { stoppageSickPay, type StoppageFacts, type StoppageSickPay } from '../compute-payslip'
 import { ExportSignalQuerySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, type ExportSignalQuery, type UpdateWorkStoppageBody, type WorkStoppageBody } from '../schemas'
 import { DECLARATION_TYPE, STOPPAGE_REASONS } from './codes'
 import { earlyReturnDeadlineOf, endOfContractDeadlineOf, workStoppageDeadlineOf, type EventDeadlineView, type EventEmployer } from './deadline'
@@ -50,6 +52,10 @@ export interface WorkStoppageView {
   /** Last day to send each signalement (CSS art. R133-14, II, @kledg/law); null without a deadline to show. */
   stoppageDeadline: EventDeadlineView | null
   returnDeadline: EventDeadlineView | null
+  /** The medical certificate reached the employer within 48 hours (C. trav. art. L1226-1). */
+  certifiedWithin48Hours: boolean
+  /** The employer's sick pay over the whole stoppage (C. trav. art. L1226-1, D1226-1 to D1226-4); null for another motif. */
+  sickPay: StoppageSickPay | null
 }
 
 export interface ContractEndView {
@@ -80,7 +86,8 @@ const STOPPAGE_SELECT = {
   subrogationEndDate: true,
   returnDate: true,
   returnReason: true,
-  contract: { select: { employee: { select: { firstName: true, lastName: true } } } },
+  certifiedWithin48Hours: true,
+  contract: { select: { kind: true, startDate: true, monthlyGross: true, employee: { select: { firstName: true, lastName: true } } } },
 } as const
 
 const TYPES: Record<string, SignalSent['type']> = { [DECLARATION_TYPE.normal]: 'normal', [DECLARATION_TYPE.replace]: 'replace', [DECLARATION_TYPE.cancel]: 'cancel' }
@@ -142,7 +149,7 @@ export async function listDsnEvents(companyId: string): Promise<{ stoppages: Wor
   })
   const paid = new Set(computed.map((p) => `${p.contractId}:${(calendarDayOf(p.payrollPeriod.month) as string).slice(0, 7)}`))
   return {
-    stoppages: stoppages.map((s) => toStoppageView(s, signals, employerOn)),
+    stoppages: stoppages.map((s) => toStoppageView(s, signals, employerOn, stoppages)),
     contractEnds: ended.map((c) => {
       const endDate = calendarDayOf(c.endDate) as string
       return {
@@ -161,10 +168,17 @@ export async function listDsnEvents(companyId: string): Promise<{ stoppages: Wor
 
 type StoppageRow = Awaited<ReturnType<typeof prisma.workStoppage.findFirstOrThrow<{ where: { id: string }; select: typeof STOPPAGE_SELECT }>>>
 
-function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastSignals>>, employerOn: ((day: string) => EventEmployer) | null): WorkStoppageView {
+const factsOf = (s: StoppageRow): StoppageFacts => ({ id: s.id, reason: s.reason, lastWorkedDay: day(s.lastWorkedDay) as string, expectedEndDate: day(s.expectedEndDate) as string, returnDate: day(s.returnDate), certifiedWithin48Hours: s.certifiedWithin48Hours, allowancesBeforeCents: 0 })
+
+function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastSignals>>, employerOn: ((day: string) => EventEmployer) | null, all: readonly StoppageRow[] = [s]): WorkStoppageView {
   const returnDate = day(s.returnDate)
   const expectedEndDate = day(s.expectedEndDate) as string
   const knownOn = day(s.knownOn) as string
+  // The employer's sick pay, for an employee (a corporate officer has no employment contract).
+  const sickPay =
+    contractKindOf(s.contract.kind) === 'corporate_officer'
+      ? null
+      : stoppageSickPay({ startDate: day(s.contract.startDate) as string, monthlyGrossCents: parseCents(s.contract.monthlyGross) ?? 0 }, factsOf(s), all.filter((o) => o.contractId === s.contractId).map(factsOf))
   return {
     id: s.id,
     contractId: s.contractId,
@@ -185,6 +199,8 @@ function toStoppageView(s: StoppageRow, signals: Awaited<ReturnType<typeof lastS
     returnSignal: sentOf(signals.get(`work_return:${s.id}`)),
     stoppageDeadline: employerOn ? workStoppageDeadlineOf({ knownOn, subrogation: s.subrogation }, employerOn(knownOn)) : null,
     returnDeadline: employerOn && returnDate ? earlyReturnDeadlineOf({ returnDate, expectedEndDate, subrogation: s.subrogation }, employerOn(returnDate)) : null,
+    certifiedWithin48Hours: s.certifiedWithin48Hours,
+    sickPay,
   }
 }
 
@@ -220,6 +236,7 @@ export async function createWorkStoppage(companyId: string, input: WorkStoppageB
       subrogationEndDate: dateOrNull(facts.subrogationEndDate),
       returnDate: dateOrNull(facts.returnDate),
       returnReason: facts.returnReason,
+      certifiedWithin48Hours: body.certifiedWithin48Hours,
     },
     select: STOPPAGE_SELECT,
   })
@@ -255,6 +272,7 @@ export async function updateWorkStoppage(companyId: string, input: UpdateWorkSto
       subrogationEndDate: asDate(body.subrogationEndDate),
       returnDate: asDate(body.returnDate),
       returnReason: body.returnReason,
+      certifiedWithin48Hours: body.certifiedWithin48Hours,
     },
     select: { id: true },
   })

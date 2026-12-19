@@ -4,6 +4,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { Save } from 'lucide-react'
 
+import { AmountInput } from '@/components/ui/amount-input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -21,6 +22,7 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/settings`
   const { data, error, loading, reload } = useJson<PayrollSettingsView>(url, LOAD_ERROR)
   const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts' | 'accidentAccountOpenedOn' | 'notifiedAccidentRate' | 'notifiedAccidentRateFrom' | 'benefitRates', string> | null>(null)
+  const [cover, setCover] = React.useState<{ monthly: number | null; employer: number | null; act: string } | null>(null)
   const [saving, setSaving] = React.useState(false)
 
   if (error) return <EmptyState bordered title="Les réglages de la paie ne se sont pas chargés" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
@@ -45,6 +47,8 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
     benefitRates: data.benefitRevaluationRatesBp.map(rateInput).join(' ; '),
   }
   const set = (patch: Partial<typeof shown>) => setForm({ ...shown, ...patch })
+  const shownCover = cover ?? { monthly: data.healthCoverMonthlyCents, employer: data.healthCoverEmployerCents, act: data.healthCoverAct ?? '' }
+  const setHealth = (patch: Partial<typeof shownCover>) => setCover({ ...shownCover, ...patch })
 
   const save = async () => {
     const headcounts = shown.headcounts
@@ -82,11 +86,15 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
           notifiedAccidentRateBp,
           notifiedAccidentRateFrom: orNull(shown.notifiedAccidentRateFrom),
           benefitRevaluationRatesBp,
+          healthCoverMonthlyCents: shownCover.monthly || null,
+          healthCoverEmployerCents: shownCover.monthly ? (shownCover.employer ?? 0) : null,
+          healthCoverAct: shownCover.monthly && shownCover.act ? shownCover.act : null,
         },
         'Les réglages de la paie n’ont pas été enregistrés. Réessayez dans un instant.',
       )
       toast.success('Réglages de la paie enregistrés')
       setForm(null)
+      setCover(null)
       reload()
     } catch (e) {
       toast.error((e as Error).message)
@@ -160,6 +168,25 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
         </Field>
         <Field label="Code délégataire de gestion" htmlFor="pay-cover-delegate" hint="Seulement si l’organisme vous l’a demandé.">
           <Input id="pay-cover-delegate" value={shown.deathCoverDelegateCode} onChange={(e) => set({ deathCoverDelegateCode: e.target.value })} />
+        </Field>
+        <Field label="Complémentaire santé, cotisation mensuelle" htmlFor="pay-health-monthly" hint="Par salarié, sur le contrat de l’organisme (CSS, art. L911-7). Vide sans couverture collective.">
+          <AmountInput id="pay-health-monthly" value={shownCover.monthly} onValueChange={(monthly) => setHealth({ monthly })} />
+        </Field>
+        <Field label="Dont part patronale" htmlFor="pay-health-employer" hint="La moitié au moins de la cotisation.">
+          <AmountInput id="pay-health-employer" value={shownCover.employer} onValueChange={(employer) => setHealth({ employer })} />
+        </Field>
+        <Field label="Mise en place par" htmlFor="pay-health-act" hint="L’acte qui ouvre les dispenses d’adhésion (CSS, art. L911-1 et R242-1-6).">
+          <Select value={shownCover.act || 'none'} onValueChange={(v) => setHealth({ act: v === 'none' ? '' : v })}>
+            <SelectTrigger id="pay-health-act" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Non indiqué</SelectItem>
+              <SelectItem value="unilateral">Décision unilatérale de l’employeur</SelectItem>
+              <SelectItem value="agreement">Accord collectif</SelectItem>
+              <SelectItem value="referendum">Ratification par référendum</SelectItem>
+            </SelectContent>
+          </Select>
         </Field>
         <Field label="Revalorisation des avantages en nature (%)" htmlFor="pay-benefit-rates" className="sm:col-span-3" hint="Un taux par année depuis 2026, séparés par des points-virgules : la prévision d’inflation hors tabac du rapport annexé au projet de loi de finances (arrêté du 25 février 2025, art. 8). Les montants qui en résultent sont publiés chaque année par l’URSSAF.">
           <Input id="pay-benefit-rates" value={shown.benefitRates} onChange={(e) => set({ benefitRates: e.target.value })} />

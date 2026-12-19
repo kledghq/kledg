@@ -13,6 +13,12 @@
  *   shares (BSPCE at 12,8 % or 30 %, final; the other gains at the yearly
  *   tariff of 182 A on the year's total with the company), with its return
  *   and due date (CGI art. 1671 A).
+ * - equityGrantContribution: the employer contribution on stock options (at
+ *   the grant) and free shares (at the final acquisition, with the exemption
+ *   of SMEs that never paid a dividend), and the month whose DSN pays it
+ *   (CSS art. L137-13);
+ * - equityGainContribution: the employee contribution of 10 % on a gain
+ *   taxed as salary (CSS art. L137-14).
  *
  * What Kledg decides: the gain of options and free shares is taken as the
  * gain at the sale (182 A ter, I, the « avantage à la cession »), the
@@ -24,7 +30,7 @@
  * art. 1671 A): Kledg shows no deadline for it. Pure, client-safe.
  */
 
-import { equityGainStatement, nonResidentEquityWithholding, type EquityStatementKind, type LawSource } from '@kledg/law'
+import { equityGainContribution, equityGainStatement, equityGrantContribution, nonResidentEquityWithholding, socialSecurityCeiling, type EquityGrantInput, type EquityStatementKind, type LawSource } from '@kledg/law'
 import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 
@@ -52,6 +58,35 @@ export interface EquityGainFacts {
   threeYearsInCompany: boolean
   inDsn: boolean
   accountKeptElsewhere: boolean
+  /** Employer contribution of CSS art. L137-13: the base of the options and its value at the grant, or the value of the free shares acquired. */
+  optionsBase?: 'fair_value' | 'quarter_of_shares' | null
+  contributionValueCents?: number | null
+  /** Exemption of free shares (L137-13, II bis): no dividend since the company was created, SME or mid-cap, de minimis respected. */
+  noDividendSinceCreation?: boolean
+  companySize?: 'sme' | 'mid_cap' | null
+  deMinimisRespected?: boolean
+  /** The gain is taxed as salary (CSS art. L137-14). */
+  gainTaxedAsSalary?: boolean
+}
+
+/** The employer contribution on the grant (CSS art. L137-13). */
+export interface EquityEmployerContribution {
+  eligibleCompany: boolean
+  valueCents: number
+  exemptCents: number
+  baseCents: number
+  rateBp: number
+  contributionCents: number
+  /** First day of the month whose DSN declares and pays it. */
+  dueMonth: string
+  sources: LawSource[]
+}
+
+/** The employee contribution of 10 % on a gain taxed as salary (CSS art. L137-14). */
+export interface EquityEmployeeContribution {
+  rateBp: number
+  contributionCents: number
+  sources: LawSource[]
 }
 
 export interface EquityStatementResult {
@@ -82,6 +117,10 @@ export interface EquityGainObligations {
   statement: EquityStatementResult | null
   /** Null when no withholding is in question: a resident, no sale or no gain recorded yet. */
   withholding: EquityWithholdingResult | null
+  /** Null for BSPCE, or when the value or the rule is missing (a notice says which). */
+  employerContribution: EquityEmployerContribution | null
+  /** Null when the gain is not taxed as salary or not known. */
+  employeeContribution: EquityEmployeeContribution | null
   /** What Kledg could not decide, in French. */
   notices: string[]
 }
@@ -142,7 +181,69 @@ export function equityGainObligations(gain: EquityGainFacts, all: readonly Equit
       }
     } else notices.push(`Kledg ne connaît pas la règle de la retenue à la source sur ce gain au ${formatLawDay(gain.soldOn)}.`)
   } else if (gain.nonResident && gain.soldOn && gain.gainCents === null) notices.push('Saisissez le montant du gain pour calculer la retenue à la source due sur la cession (CGI, art. 182 A ter).')
-  return { statement, withholding, notices }
+  const employerContribution = employerContributionOf(gain, all, notices)
+  let employeeContribution: EquityEmployeeContribution | null = null
+  if (gain.plan !== 'bspce' && gain.gainTaxedAsSalary && gain.gainCents !== null) {
+    const asOf = gain.soldOn ?? gain.acquiredOn
+    const c = equityGainContribution({ asOf, gainCents: gain.gainCents, taxedAsSalary: true })
+    if (c.applicable) employeeContribution = { rateBp: c.rateBp, contributionCents: c.contributionCents, sources: sourcesOf(c.sources) }
+    else notices.push(`Kledg ne connaît pas la règle de la contribution salariale sur ce gain au ${formatLawDay(asOf)}.`)
+  }
+  return { statement, withholding, employerContribution, employeeContribution, notices }
+}
+
+/** Free shares of the same beneficiary acquired before `gain`, in its year of acquisition and the three before (L137-13, II bis). */
+function acquiredLastFourYears(gain: EquityGainFacts, all: readonly EquityGainFacts[]): number {
+  const from = `${Number(gain.acquiredOn.slice(0, 4)) - 3}-01-01`
+  return all
+    .filter((g) => g.id !== gain.id && g.plan === 'free_shares' && beneficiaryKey(g) === beneficiaryKey(gain) && g.acquiredOn >= from && (g.acquiredOn < gain.acquiredOn || (g.acquiredOn === gain.acquiredOn && g.id < gain.id)))
+    .reduce((sum, g) => sum + (g.contributionValueCents ?? 0), 0)
+}
+
+/**
+ * The employer contribution of CSS art. L137-13 on stock options (at the grant, on the base the employer chose) and on
+ * free shares (at the final acquisition, with the exemption of SMEs that never paid a dividend within the annual
+ * ceiling); none on BSPCE.
+ */
+function employerContributionOf(gain: EquityGainFacts, all: readonly EquityGainFacts[], notices: string[]): EquityEmployerContribution | null {
+  if (gain.plan === 'bspce' || !gain.grantedOn) return null
+  const value = gain.contributionValueCents ?? null
+  if (value === null || (gain.plan === 'stock_options' && !gain.optionsBase)) {
+    notices.push(
+      gain.plan === 'stock_options'
+        ? 'Indiquez la base retenue (juste valeur des options ou quart de la valeur des actions) et sa valeur à l’attribution pour calculer la contribution patronale (CSS, art. L137-13).'
+        : 'Indiquez la valeur des actions à leur acquisition définitive pour calculer la contribution patronale (CSS, art. L137-13).',
+    )
+    return null
+  }
+  let input: EquityGrantInput
+  if (gain.plan === 'stock_options') {
+    input = { asOf: gain.grantedOn, kind: 'stock_options', optionsBase: gain.optionsBase as 'fair_value' | 'quarter_of_shares', ...(gain.optionsBase === 'fair_value' ? { optionsFairValueCents: value } : { sharesUnderOptionsValueCents: value }) }
+  } else {
+    const ceiling = socialSecurityCeiling({ asOf: gain.acquiredOn })
+    if (!ceiling.applicable) {
+      notices.push(`Kledg ne connaît pas le plafond de la sécurité sociale au ${formatLawDay(gain.acquiredOn)}.`)
+      return null
+    }
+    input = {
+      asOf: gain.grantedOn,
+      kind: 'free_shares',
+      acquisitionDate: gain.acquiredOn,
+      acquiredSharesValueCents: value,
+      noDividendSinceCreation: gain.noDividendSinceCreation === true,
+      sme: gain.companySize === 'sme',
+      midCap: gain.companySize === 'mid_cap',
+      deMinimisRespected: gain.deMinimisRespected === true,
+      annualCeilingCents: ceiling.yearlyCents,
+      acquiredLastFourYearsCents: acquiredLastFourYears(gain, all),
+    }
+  }
+  const c = equityGrantContribution(input)
+  if (!c.applicable) {
+    notices.push(`Kledg ne connaît pas la règle de la contribution patronale sur cette attribution au ${formatLawDay(gain.grantedOn)}.`)
+    return null
+  }
+  return { eligibleCompany: c.eligibleCompany, valueCents: c.valueCents, exemptCents: c.exemptCents, baseCents: c.baseCents, rateBp: c.rateBp, contributionCents: c.contributionCents, dueMonth: c.dueMonth, sources: sourcesOf(c.sources) }
 }
 
 /** One line of the obligations of a gain, in French, for the page. */
@@ -153,6 +254,13 @@ export function equityGainSummary(gain: EquityGainFacts, o: EquityGainObligation
     const copy = o.statement.copyToAccountKeeper && o.statement.copyDueDate ? `, et une copie à l’établissement teneur du compte titres au plus tard le ${formatLawDay(o.statement.copyDueDate)}` : ''
     lines.push(`État individuel à remettre à ${gain.beneficiaryName} au plus tard le ${formatLawDay(o.statement.dueDate)}${duplicate}${copy}.`)
   } else if (o.statement) lines.push('Pas d’état individuel à remettre pour cette attribution.')
+  const c = o.employerContribution
+  if (c) {
+    const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${c.dueMonth.slice(0, 7)}-01T00:00:00Z`))
+    if (c.contributionCents > 0) lines.push(`Contribution patronale de ${formatEuros(c.contributionCents)} (${formatPercent(c.rateBp / 100)} de ${formatEuros(c.baseCents)}${c.exemptCents ? `, après ${formatEuros(c.exemptCents)} exonérés` : ''}), à déclarer et payer avec la DSN de ${month} (CSS, art. L137-13).`)
+    else lines.push(`Pas de contribution patronale sur cette attribution${c.exemptCents ? ` (${formatEuros(c.exemptCents)} exonérés, CSS, art. L137-13, II bis)` : ''}.`)
+  }
+  if (o.employeeContribution) lines.push(`Contribution salariale de ${formatEuros(o.employeeContribution.contributionCents)} (${formatPercent(o.employeeContribution.rateBp / 100)} du gain imposé comme un salaire, CSS, art. L137-14), à précompter et verser à l’URSSAF.`)
   const w = o.withholding
   if (w) {
     if (!w.byCompany) lines.push('Bénéficiaire non domicilié en France\u00a0: l’établissement qui tient le compte titres opère et verse la retenue à la source sur le gain (CGI, art. 182 A ter, IV).')

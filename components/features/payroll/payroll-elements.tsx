@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, Field } from '@/components/shared'
 import { euros, sendJson } from '@/components/features/year-end/shared'
@@ -29,8 +30,16 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
   const [canteen, setCanteen] = React.useState(e.meals?.canteen ?? false)
   const [leave, setLeave] = React.useState(e.leaveDaysTaken ? hours(e.leaveDaysTaken) : '')
   const [indemnity, setIndemnity] = React.useState(e.endIndemnityOwed)
+  const [transport, setTransport] = React.useState<number | null>(e.transportPassCostCents || null)
+  const [allowances, setAllowances] = React.useState<number | null>(e.sickAllowancesCents || null)
+  const [incentive, setIncentive] = React.useState<number | null>(e.incentiveBonusCents || null)
+  const [profitSharing, setProfitSharing] = React.useState<number | null>(e.profitSharingCents || null)
+  const [termination, setTermination] = React.useState<number | null>(e.terminationIndemnityCents || null)
+  const [nonTaxable, setNonTaxable] = React.useState<number | null>(e.terminationNonTaxableCents || null)
+  const [terminationKind, setTerminationKind] = React.useState<string>(e.terminationKind ?? '')
   const [saving, setSaving] = React.useState(false)
   const endsInMonth = contract.kind === 'fixed_term' && contract.endDate?.startsWith(month)
+  const contractEndsInMonth = contract.kind !== 'corporate_officer' && contract.endDate?.startsWith(month)
   // A corporate officer has no working time: no absence, overtime nor paid leave (docs/paie.md).
   const officer = contract.kind === 'corporate_officer'
 
@@ -40,9 +49,10 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
     if (Object.values(numbers).some((n) => n === null) || weeks.some((n) => n === null)) return void toast.error('Les heures et les jours sont des nombres, 7,5 par exemple.')
     const mealCount = meals.trim() ? Number(meals) : 0
     if (!Number.isInteger(mealCount) || mealCount < 0) return void toast.error('Le nombre de repas est un nombre entier.')
+    if (termination && !terminationKind) return void toast.error('Indiquez comment le contrat a pris fin.')
     setSaving(true)
     try {
-      const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, meals: mealCount ? { count: mealCount, contributionPerMealCents: mealContribution ?? 0, canteen } : null, advanceCents: advance ?? 0, endIndemnityOwed: indemnity }
+      const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, meals: mealCount ? { count: mealCount, contributionPerMealCents: mealContribution ?? 0, canteen } : null, advanceCents: advance ?? 0, endIndemnityOwed: indemnity, transportPassCostCents: transport ?? 0, sickAllowancesCents: allowances ?? 0, incentiveBonusCents: incentive ?? 0, profitSharingCents: profitSharing ?? 0, terminationIndemnityCents: termination ?? 0, terminationNonTaxableCents: termination ? (nonTaxable ?? 0) : 0, terminationKind: termination ? terminationKind : null }
       await sendJson(`${base}/elements`, 'PUT', { month, contractId: contract.contractId, elements }, 'Les éléments du mois n’ont pas été enregistrés. Réessayez dans un instant.')
       toast.success(`Éléments de ${contract.employeeName} enregistrés`)
       onSaved()
@@ -101,13 +111,50 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
           <Field label="Acompte versé dans le mois" htmlFor="el-advance">
             <AmountInput id="el-advance" value={advance} onValueChange={setAdvance} />
           </Field>
+          <Field label="Intéressement versé" htmlFor="el-incentive" hint="Hors du brut, soumis à la CSG et au forfait social selon l’effectif (CSS, art. L137-15).">
+            <AmountInput id="el-incentive" value={incentive} onValueChange={setIncentive} />
+          </Field>
+          <Field label="Participation versée" htmlFor="el-profit-sharing" hint="Prélevée sur la réserve spéciale de participation (compte 4246).">
+            <AmountInput id="el-profit-sharing" value={profitSharing} onValueChange={setProfitSharing} />
+          </Field>
           {officer ? null : (
             <>
+              <Field label="Titres de transport achetés pour le mois" htmlFor="el-transport" hint="Abonnements de transport public ou de vélos en libre-service : l’employeur en rembourse la moitié (C. trav., art. R3261-1).">
+                <AmountInput id="el-transport" value={transport} onValueChange={setTransport} />
+              </Field>
+              <Field label="Indemnités journalières du mois" htmlFor="el-allowances" hint="Pour un arrêt de travail : indemnités de la sécurité sociale et de la prévoyance financée par l’employeur, déduites du maintien de salaire (C. trav., art. D1226-5).">
+                <AmountInput id="el-allowances" value={allowances} onValueChange={setAllowances} />
+              </Field>
               <Field label="Jours de congés payés pris" htmlFor="el-leave" hint="Salaire maintenu ; indiqués sur le bulletin.">
                 <Input id="el-leave" inputMode="decimal" value={leave} onChange={(ev) => setLeave(ev.target.value)} />
               </Field>
             </>
           )}
+          {contractEndsInMonth ? (
+            <>
+              <Field label="Indemnité de rupture" htmlFor="el-termination" hint="Licenciement, rupture conventionnelle ou mise à la retraite, versée avec la dernière paie.">
+                <AmountInput id="el-termination" value={termination} onValueChange={setTermination} />
+              </Field>
+              <Field label="Fin du contrat" htmlFor="el-termination-kind">
+                <Select value={terminationKind || 'none'} onValueChange={(v) => setTerminationKind(v === 'none' ? '' : v)}>
+                  <SelectTrigger id="el-termination-kind" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Non indiquée</SelectItem>
+                    <SelectItem value="agreed_termination">Rupture conventionnelle</SelectItem>
+                    <SelectItem value="forced_retirement">Mise à la retraite</SelectItem>
+                    <SelectItem value="dismissal">Licenciement</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              {termination ? (
+                <Field label="Dont part non imposable" htmlFor="el-non-taxable" className="sm:col-span-2" hint="Selon l’article 80 duodecies du CGI (indemnité légale ou conventionnelle, plafonds) : Kledg ne la calcule pas. Elle fixe la part exclue des cotisations.">
+                  <AmountInput id="el-non-taxable" value={nonTaxable} onValueChange={setNonTaxable} />
+                </Field>
+              ) : null}
+            </>
+          ) : null}
           {endsInMonth ? (
             <div className="flex items-center gap-2 sm:col-span-2">
               <Checkbox id="el-indemnity" checked={indemnity} onCheckedChange={(c) => setIndemnity(c === true)} />

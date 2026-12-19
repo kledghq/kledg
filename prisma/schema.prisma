@@ -3655,32 +3655,42 @@ model PayrollTaxYear {
 /// the DSN declares (NIR, birth, address). The NIR is personal data that only
 /// payroll readers see (lib/payroll/permissions.ts).
 model Employee {
-  id              String    @id @default(cuid())
-  companyId       String
-  firstName       String
+  id                     String    @id @default(cuid())
+  companyId              String
+  firstName              String
   /// Nom de famille.
-  lastName        String
+  lastName               String
   /// Nom d'usage, when it differs.
-  usageName       String?
-  jobTitle        String?
+  usageName              String?
+  jobTitle               String?
   /// Matricule.
-  employeeNumber  String?
+  employeeNumber         String?
   /// NIR without its key (13 characters, 2A/2B for Corsica).
-  nir             String?
-  birthDate       DateTime? @db.Date
-  birthPlace      String?
+  nir                    String?
+  birthDate              DateTime? @db.Date
+  birthPlace             String?
   /// Department of birth (2 or 3 characters, 99 abroad).
-  birthDepartment String?
+  birthDepartment        String?
   /// ISO 3166 code of the country of birth.
-  birthCountry    String?
-  addressLine     String?
-  postalCode      String?
-  city            String?
+  birthCountry           String?
+  addressLine            String?
+  postalCode             String?
+  city                   String?
   /// ISO 3166 code of the country of the employee's tax domicile (CGI art. 4 B) when it is not France: the pay bears the
   /// withholding of CGI art. 182 A instead of the prélèvement à la source; null: domiciled in France.
-  taxCountry      String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  taxCountry             String?
+  /// Waiver of the mandatory collective health cover (lib/payroll/health-cover.ts): the case of CSS art. R242-1-6 or
+  /// D911-2 (hired_before_unilateral_decision, fixed_term_12_months_or_more, fixed_term_under_12_months,
+  /// part_time_or_apprentice, css, acs, individual_insurance, other_collective_cover); null: covered.
+  healthCoverWaiver      String?
+  /// The employee gave the written request and its proof (R242-1-6), kept by the employer.
+  healthCoverWaiverProof Boolean   @default(false)
+  /// The act that set up the cover provides for this waiver (R242-1-6, cases a to c).
+  healthCoverWaiverInAct Boolean   @default(false)
+  /// Last day of the cover or of the right the waiver rests on (CSS, individual or other collective cover); null: still running.
+  healthCoverWaiverUntil DateTime? @db.Date
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   contracts   EmploymentContract[]
@@ -3697,31 +3707,43 @@ model Employee {
 /// and, when the shares are sold by a beneficiary not domiciled in France, the withholding of CGI art. 182 A ter on the
 /// gain (lib/payroll/equity-gains.ts). Kledg files and pays nothing.
 model EquityGain {
-  id                   String    @id @default(cuid())
-  companyId            String
+  id                      String    @id @default(cuid())
+  companyId               String
   /// The beneficiary, when an employee of the payroll; else the name below only.
-  employeeId           String?
-  beneficiaryName      String
+  employeeId              String?
+  beneficiaryName         String
   /// stock_options (CGI art. 80 bis), free_shares (art. 80 quaterdecies) or bspce (art. 163 bis G).
-  plan                 String
+  plan                    String
   /// Day the options or BSPCE were granted, or the free shares allotted (required for options and free shares).
-  grantedOn            DateTime? @db.Date
+  grantedOn               DateTime? @db.Date
   /// Day of the exercise of the options or BSPCE, or of the final acquisition of the free shares.
-  acquiredOn           DateTime  @db.Date
+  acquiredOn              DateTime  @db.Date
   /// Day the shares were sold, when known: the gain bears the withholding of a non-resident then.
-  soldOn               DateTime? @db.Date
+  soldOn                  DateTime? @db.Date
   /// Gain of the BSPCE, or net amount of the gain of the options or free shares (CGI art. 182 A ter, II); null: not known.
-  gain                 Decimal?  @db.Decimal(15, 2)
+  gain                    Decimal?  @db.Decimal(15, 2)
   /// The beneficiary is not domiciled in France for tax purposes (CGI art. 4 B) at the sale.
-  nonResident          Boolean   @default(false)
+  nonResident             Boolean   @default(false)
   /// BSPCE: the beneficiary has worked in the company for three years at least at the sale (12,8 %, else 30 %).
-  threeYearsInCompany  Boolean   @default(true)
+  threeYearsInCompany     Boolean   @default(true)
   /// The information is sent in the DSN (CGI art. 87): no duplicate of the statement to the tax office.
-  inDsn                Boolean   @default(true)
+  inDsn                   Boolean   @default(true)
   /// The shares are on a securities account kept by another institution: it owes the withholding, and gets a copy of the statement.
-  accountKeptElsewhere Boolean   @default(false)
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  accountKeptElsewhere    Boolean   @default(false)
+  /// Employer contribution of CSS art. L137-13 (lib/payroll/equity-gains.ts): options, the base chosen (fair_value or
+  /// quarter_of_shares) and its value at the grant (fair value of the options, or value of the shares under option);
+  /// free shares, the value of the shares at the final acquisition.
+  optionsBase             String?
+  contributionValue       Decimal?  @db.Decimal(15, 2)
+  /// Exemption of the free shares (L137-13, II bis): no dividend since the company was created, SME or mid-cap
+  /// (company_size sme or mid_cap; null: neither), within the de minimis aid ceiling.
+  noDividendSinceCreation Boolean   @default(false)
+  companySize             String?
+  deMinimisRespected      Boolean   @default(false)
+  /// The gain is taxed as salary: it bears the employee contribution of 10 % (CSS art. L137-14).
+  gainTaxedAsSalary       Boolean   @default(false)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
@@ -3843,6 +3865,11 @@ model PayrollSettings {
   deathCoverDelegateCode    String?
   /// Annual headcounts of the five previous calendar years, most recent first.
   previousHeadcounts        Int[]     @default([])
+  /// Collective health cover (mutuelle, CSS art. L911-7): monthly contribution per employee, the employer's part, and
+  /// the act that set it up (unilateral, agreement or referendum, CSS art. L911-1); null: none recorded.
+  healthCoverMonthly        Decimal?  @db.Decimal(15, 2)
+  healthCoverEmployer       Decimal?  @db.Decimal(15, 2)
+  healthCoverAct            String?
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 
@@ -3894,28 +3921,42 @@ model PayrollPeriod {
 /// before the payslip is computed (absences, overtime by week, bonus,
 /// benefits in kind, advance, paid leave taken).
 model PayElement {
-  id               String   @id @default(cuid())
-  companyId        String
-  contractId       String
+  id                    String   @id @default(cuid())
+  companyId             String
+  contractId            String
   /// First day of the month.
-  month            DateTime @db.Date
+  month                 DateTime @db.Date
   /// Unpaid hours of absence, deducted from the pay.
-  absenceHours     Decimal  @default(0) @db.Decimal(7, 2)
+  absenceHours          Decimal  @default(0) @db.Decimal(7, 2)
   /// Calendar days of these absences, that reduce the ceiling (CSS art. R242-2).
-  absenceDays      Int      @default(0)
+  absenceDays           Int      @default(0)
   /// Overtime or complementary hours of each week of the month.
-  weeklyOvertime   Json     @default("[]")
-  bonus            Decimal  @default(0) @db.Decimal(15, 2)
-  benefitInKind    Decimal  @default(0) @db.Decimal(15, 2)
+  weeklyOvertime        Json     @default("[]")
+  bonus                 Decimal  @default(0) @db.Decimal(15, 2)
+  benefitInKind         Decimal  @default(0) @db.Decimal(15, 2)
   /// Meals provided in the month, valued under the arrêté du 25 février 2025, art. 1: { count, contributionPerMealCents, canteen }.
-  meals            Json?
+  meals                 Json?
   /// Advance paid during the month, deducted from the net pay.
-  advance          Decimal  @default(0) @db.Decimal(15, 2)
-  leaveDaysTaken   Decimal  @default(0) @db.Decimal(5, 2)
+  advance               Decimal  @default(0) @db.Decimal(15, 2)
+  leaveDaysTaken        Decimal  @default(0) @db.Decimal(5, 2)
   /// The end-of-contract indemnity of a CDD is owed (C. trav. art. L1243-8, L1243-10).
-  endIndemnityOwed Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  endIndemnityOwed      Boolean  @default(true)
+  /// Cost of the public transport or bike-hire passes the employee bought for the month (C. trav. art. R3261-1).
+  transportPassCost     Decimal  @default(0) @db.Decimal(15, 2)
+  /// Indemnity paid at the end of the contract (licenciement, rupture conventionnelle, mise à la retraite), and its
+  /// part not taxable as the employer establishes it (CGI art. 80 duodecies); kind: agreed_termination,
+  /// forced_retirement or dismissal.
+  terminationIndemnity  Decimal  @default(0) @db.Decimal(15, 2)
+  terminationNonTaxable Decimal  @default(0) @db.Decimal(15, 2)
+  terminationKind       String?
+  /// Intéressement and participation paid to the employee in the month (forfait social, CSS art. L137-15).
+  incentiveBonus        Decimal  @default(0) @db.Decimal(15, 2)
+  profitSharing         Decimal  @default(0) @db.Decimal(15, 2)
+  /// Daily allowances of the sécurité sociale and employer-funded prévoyance benefits for the days of a work stoppage
+  /// in the month, deducted from the sick pay the employer guarantees (C. trav. art. D1226-5).
+  sickAllowances        Decimal  @default(0) @db.Decimal(15, 2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
@@ -3944,6 +3985,8 @@ model Payslip {
   benefitsInKind        Decimal  @default(0) @db.Decimal(15, 2)
   /// Advance already paid, deducted from the net pay.
   advance               Decimal  @default(0) @db.Decimal(15, 2)
+  /// Sums paid outside the gross (transport refund, excluded rupture indemnity, intéressement, participation): in the net pay and the employer cost.
+  exempt                Decimal  @default(0) @db.Decimal(15, 2)
   netPay                Decimal  @db.Decimal(15, 2)
   employerCost          Decimal  @db.Decimal(15, 2)
   detail                Json     @default("{}")
@@ -4001,28 +4044,30 @@ model DsnFile {
 /// a signalement (DSN nature 04) and, on an early return, a second one
 /// (nature 05).
 model WorkStoppage {
-  id                   String    @id @default(cuid())
-  companyId            String
-  contractId           String
+  id                     String    @id @default(cuid())
+  companyId              String
+  contractId             String
   /// Motif de l'arrêt (S21.G00.60.001), code of the DSN norm.
-  reason               String
+  reason                 String
   /// Dernier jour travaillé (S21.G00.60.002).
-  lastWorkedDay        DateTime  @db.Date
+  lastWorkedDay          DateTime  @db.Date
   /// Date de fin prévisionnelle (S21.G00.60.003).
-  expectedEndDate      DateTime  @db.Date
+  expectedEndDate        DateTime  @db.Date
   /// Day the employer learned of it: the deadline of the signalement runs from it.
-  knownOn              DateTime  @db.Date
+  knownOn                DateTime  @db.Date
   /// Date de l'accident ou de la première constatation (S21.G00.60.012), for an accident or occupational disease.
-  accidentDate         DateTime? @db.Date
+  accidentDate           DateTime? @db.Date
   /// Subrogation (S21.G00.60.004 to .006): the employer receives the daily allowances.
-  subrogation          Boolean   @default(false)
-  subrogationStartDate DateTime? @db.Date
-  subrogationEndDate   DateTime? @db.Date
+  subrogation            Boolean   @default(false)
+  subrogationStartDate   DateTime? @db.Date
+  subrogationEndDate     DateTime? @db.Date
   /// Date de la reprise (S21.G00.60.010) and its motif (.011).
-  returnDate           DateTime? @db.Date
-  returnReason         String?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  returnDate             DateTime? @db.Date
+  returnReason           String?
+  /// The medical certificate reached the employer within 48 hours (C. trav. art. L1226-1): a condition of the sick pay.
+  certifiedWithin48Hours Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
