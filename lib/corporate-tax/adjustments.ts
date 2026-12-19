@@ -101,7 +101,6 @@
  *   2572-SD line V-A07.
  */
 
-import { sumptuaryExpensesLine } from './law-missing'
 import { corporateTaxAccounts, deficitCarryForwardLimits, familyTaxCredit, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit, type ResearchCompanySize } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
@@ -688,14 +687,15 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
       continue
     }
     if (line.kind === 'sumptuary') {
-      // Sumptuary expenses and other charges of CGI art. 39, 4: added back, and their global amount approved by the associés (art. 223 quater)
+      // Sumptuary expenses and other charges of CGI art. 39, 4: added back (`liasseAdjustmentLine` sumptuaryExpenses: 330 / WF), and their global amount approved by the associés (art. 223 quater); dated, so left out without a context
+      if (!context) continue
       adjustments.push({
         id: `manual-${line.id}`,
         kind: 'reintegration',
         origin: 'manual',
         label: line.label,
         amountCents: line.amountCents,
-        form: sumptuaryExpensesLine().form,
+        form: liasseLinesOf(context.closing, 'sumptuaryExpenses').form,
         source: 'cgi39',
         sumptuary: true,
         hint: 'Dépense somptuaire ou charge de l’article 39, 4 du CGI : non déductible, et son montant est soumis à l’approbation des associés avec les comptes (CGI, art. 223 quater).',
