@@ -18,6 +18,15 @@ import { json, run } from '@/lib/mcp/tool-result'
 import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { getApproval } from '@/lib/approval/get-approval.service'
 import { fromCents } from '@/lib/utils/money'
+import type { PaymentDelaysTable } from '@/lib/late-payments/payment-delays'
+
+/** One table of the payment delays with euros for cents: the share in percent. */
+const delaysInEuros = (table: PaymentDelaysTable) => ({
+  direction: table.direction,
+  cells: table.cells.map((c) => ({ band: c.band, label: c.label, count: c.count, amount: fromCents(c.amountCents), sharePercent: c.shareBp === null ? null : c.shareBp / 100 })),
+  yearTotal: fromCents(table.yearTotalCents),
+  excluded: { count: table.excluded.count, amount: fromCents(table.excluded.amountCents) },
+})
 
 export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(
@@ -79,7 +88,17 @@ export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard
           votes: { total: pack.totalVotes, presentOrRepresented: pack.presentVotes },
           resolutions: pack.resolutions.map((r) => ({ id: r.id, title: r.title, adopted: r.outcome.adopted, quorumMet: r.outcome.quorumMet })),
           size: pack.size,
-          managementReport: pack.managementReport,
+          managementReport: {
+            ...pack.managementReport,
+            // The tables of C. com. D441-6, I, amounts in euros
+            paymentDelays: pack.managementReport.paymentDelays
+              ? {
+                  ...pack.managementReport.paymentDelays,
+                  received: delaysInEuros(pack.managementReport.paymentDelays.received),
+                  issued: delaysInEuros(pack.managementReport.paymentDelays.issued),
+                }
+              : null,
+          },
           confidentiality: pack.confidentiality,
           documents: pack.documents.map((d) => ({ id: d.id, title: d.title, required: d.required, reason: d.reason, missing: d.missing })),
           publication: pack.publication,

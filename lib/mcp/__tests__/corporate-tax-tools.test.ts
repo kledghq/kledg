@@ -111,7 +111,8 @@ const VIEW = {
   reliable: true,
   sumptuaryCents: 0,
   refundClaims: [],
-  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 1_075_000, acomptesBookedCents: 0, paidFrom: 'recorded', form: null },
+  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 1_075_000, acomptesBookedCents: 0, paidFrom: 'recorded', form: null, contributionsPaid: { socialCents: 0, rentalCents: 0, from: 'none' } },
+  rentalIncome: null,
   acomptes: {
     referenceTaxCents: 1_075_000,
     form: { normalBaseCents: 1_750_000, reducedBaseCents: 4_250_000, a01Cents: 109_400, a02Cents: 159_400, a04Cents: 268_800 },
@@ -143,7 +144,8 @@ describe('get_corporate_tax', () => {
     expect(data.worksheet[0]).toEqual({ formLine: '312', label: 'Bénéfice comptable de l’exercice', kind: 'result', origin: 'books', amount: 60_000.4, formEuros: 60_000, hint: 'Résultat', memo: null })
     expect(data.tax).toMatchObject({ corporateTax: 10_750, total: 10_750, reducedRate: { applied: true, tax: 6_375 } })
     expect(data.acomptes.items[0]).toMatchObject({ number: 1, amount: 2_688, deadlineId: 'is-acompte:2027-12-31:1' })
-    expect(data.balance).toEqual({ deadline: '2027-05-18', acomptesPaid: 0, acomptesPaidFrom: 'recorded', balance: 10_750, acomptesBooked: 0, form2572: null })
+    expect(data.balance).toEqual({ deadline: '2027-05-18', acomptesPaid: 0, acomptesPaidFrom: 'recorded', balance: 10_750, acomptesBooked: 0, form2572: null, contributionsPaid: { socialContribution: 0, rentalContribution: 0, from: 'none' } })
+    expect(data.rentalIncome).toBeNull()
     expect(data.acomptes).toMatchObject({ form2571: { a01: 1_094, a02: 1_594, a04: 2_688 }, socialContributionInstalment: null, lastAcompteFloorPercent: null })
     expect(data.reviewUrl).toMatch(/\/c1\/impot-societes\?exercice=fy26$/)
     // Credits A07 to A16 set off on the relevé, the rental contribution, the vehicles and the partners' interest

@@ -123,6 +123,42 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
           </View>
         ) : null}
 
+        {view.carryBackForm ? (
+          <View>
+            <Text style={styles.section}>{view.carryBackForm.millesime ? formHeading('2039-SD', view.carryBackForm.millesime, 'Report en arrière du déficit') : 'Report en arrière du déficit (2039-SD)'}</Text>
+            {view.carryBackForm.notice ? <Text style={styles.warning}>{view.carryBackForm.notice}</Text> : null}
+            {view.carryBackForm.rates ? (
+              <View>
+                <View style={styles.headRow}>
+                  <Text style={styles.code}>Ligne</Text>
+                  <Text style={styles.label}>Libellé</Text>
+                  <Text style={styles.amount}>Taux de {percent(view.carryBackForm.rates.normalBp)}</Text>
+                  <Text style={styles.amount}>Taux de {percent(view.carryBackForm.rates.reducedBp)}</Text>
+                </View>
+                {view.carryBackForm.columns.map((line) => (
+                  <View key={line.line} style={styles.row} wrap={false}>
+                    <Text style={styles.code}>{line.line}</Text>
+                    <Text style={styles.label}>{line.label}</Text>
+                    <Text style={styles.amount}>{String(line.normal)}</Text>
+                    <Text style={styles.amount}>{String(line.reduced)}</Text>
+                  </View>
+                ))}
+                {view.carryBackForm.boxes.map((box) => (
+                  <View key={box.line} style={styles.row} wrap={false}>
+                    <Text style={styles.code}>{box.line}</Text>
+                    <Text style={styles.label}>{box.label}</Text>
+                    <Text style={styles.amount}>{String(box.euros)}</Text>
+                  </View>
+                ))}
+                {view.carryBackForm.split === 'prorata' ? <Text style={styles.item}>Lignes 3 et 5 réparties entre les colonnes au prorata de leur bénéfice.</Text> : null}
+              </View>
+            ) : null}
+            <Text style={styles.item}>
+              La créance sert à payer l’impôt des exercices clos du {frDay(view.carryBackForm.useFrom)} au {frDay(view.carryBackForm.refundAfter)}&nbsp;; la part non utilisée est remboursée ensuite.
+            </Text>
+          </View>
+        ) : null}
+
         {view.acomptes ? (
           <View>
             <Text style={styles.section}>Acomptes de l’exercice {view.acomptes.exercice.year} (2571-SD)</Text>

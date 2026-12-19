@@ -69,7 +69,8 @@ const VIEW = {
   reliable: false,
   sumptuaryCents: 0,
   refundClaims: [],
-  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 3_750_000, acomptesBookedCents: 0, paidFrom: 'recorded', form: null },
+  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 3_750_000, acomptesBookedCents: 0, paidFrom: 'recorded', form: null, contributionsPaid: { socialCents: 0, rentalCents: 0, from: 'none' } },
+  rentalIncome: null,
   acomptes: {
     referenceTaxCents: 3_750_000,
     exempt: false,
@@ -217,6 +218,13 @@ describe('corporate tax page', () => {
           { id: 'carried-back', label: 'Déficit reporté en arrière', euros: 120_000 },
           { id: 'receivable', label: 'Créance née du report en arrière', euros: 30_000 },
         ],
+        rates: { normalBp: 2_500, reducedBp: 1_500 },
+        columns: [
+          { line: '2', label: 'Bénéfice déclaré de l’exercice N-1 imposé au taux de la colonne', normal: 157_500, reduced: 42_500 },
+          { line: '13', label: 'Fraction du déficit reporté en arrière', normal: 85_000, reduced: 35_000 },
+        ],
+        boxes: [{ line: '19', label: 'Montant de la créance (total des lignes 14)', euros: 30_000 }],
+        split: 'prorata',
         useFrom: '2027-01-01',
         refundAfter: '2031-12-31',
       },
@@ -236,8 +244,40 @@ describe('corporate tax page', () => {
     expect(screen.getByText(/comme si le capital était entièrement libéré/)).toBeInTheDocument()
     expect(screen.getByText('Report en arrière du déficit (formulaire 2039-SD)')).toBeInTheDocument()
     expect(screen.getByText('Déficit reporté en arrière').closest('tr')).toHaveTextContent(/120\s?000/)
+    const boxes = screen.getByRole('table', { name: 'Cases du formulaire 2039-SD' })
+    expect(within(boxes).getByText('Fraction du déficit reporté en arrière').closest('tr')).toHaveTextContent(/13.*85\s?000.*35\s?000/)
+    expect(within(boxes).getByText('Montant de la créance (total des lignes 14)').closest('tr')).toHaveTextContent(/19.*30\s?000/)
+    expect(screen.getByText(/répartis entre les colonnes au prorata/)).toBeInTheDocument()
     expect(screen.getByText(/Imputations \(ligne A17, A10\)/)).toHaveTextContent(/à payer \(ligne A18\)\s?:\s?1\s?000,00/)
     expect(screen.getByText(/Contribution sur les revenus locatifs \(ligne B01\)/)).toHaveTextContent(/un acompte unique/)
+  })
+
+  it('shows the contributions the acomptes paid and the rents of the premises let', async () => {
+    view = {
+      ...VIEW,
+      balance: { ...VIEW.balance, paidCents: 31_000_000, contributionsPaid: { socialCents: 15_241_000, rentalCents: 200_000, from: 'schedule' } },
+      rentalIncome: {
+        from: 'premises',
+        cents: 2_400_000,
+        premises: {
+          baseCents: 2_400_000,
+          unknown: 1,
+          lines: [
+            { premisesId: 'a', label: 'Entrepôt de Lyon', rentCents: 2_400_000, from: 'books', scope: { buildingOfFifteenYears: true, thresholdPerPremisesCents: 183_000, exemption: null, liable: true } },
+            { premisesId: 'b', label: 'Boutique', rentCents: 1_200_000, from: 'books', scope: { buildingOfFifteenYears: true, thresholdPerPremisesCents: 183_000, exemption: 'subject-to-vat', liable: false } },
+            { premisesId: 'c', label: 'Bureaux', rentCents: null, from: null, scope: null },
+          ],
+        },
+      },
+    }
+    renderAs('accountant')
+    expect(await screen.findByText(/Dont versements de contribution sociale/)).toHaveTextContent(/152\s?410,00.*ligne III-A04.*2\s?000,00.*ligne IV-A03.*lignes B05 et B01/)
+    const premises = screen.getByLabelText('Locaux donnés en location')
+    expect(premises).toHaveTextContent(/Entrepôt de Lyon\s?\(soumis\)/)
+    expect(premises).toHaveTextContent(/Boutique\s?\(non soumis\s?:\s?location soumise à la TVA\)/)
+    expect(premises).toHaveTextContent(/Bureaux\s?\(loyer inconnu/)
+    expect(premises).toHaveTextContent(/cadre E de la 2065-SD/)
+    expect(screen.getByLabelText(/Dont contribution sociale \(B05\)/)).toBeInTheDocument()
   })
 
   it('offers no drafts, no inputs and no exports to a viewer', async () => {

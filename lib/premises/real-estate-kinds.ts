@@ -4,7 +4,7 @@
  * roll of an avis (CGI art. 1730), the categories of CGI art. 231 ter.
  */
 
-import type { IdfPremisesCategory, PropertyRight } from '@kledg/law'
+import type { IdfPremisesCategory, PropertyRight, RentalIncomeExemption } from '@kledg/law'
 
 /** The right the company has on owned premises (CGI art. 1400; @kledg/law `PropertyRight`). */
 export const PROPERTY_RIGHTS = ['owner', 'bareOwner', 'usufructuary', 'lessorUnderRealRightLease', 'lesseeUnderRealRightLease', 'coownershipCompanyMember', 'coownershipCompany', 'trustSettlor', 'trustee'] as const satisfies readonly PropertyRight[]
@@ -20,3 +20,6 @@ export const IDF_CATEGORIES: Array<{ key: 'offices' | 'shops' | 'storage' | 'par
   { key: 'storage', category: 'storage' },
   { key: 'parking', category: 'parking' },
 ]
+
+/** The grounds of exemption of the contribution sur les revenus locatifs other than the rent and VAT (CGI art. 234 nonies, II, 2° to 11°; @kledg/law `RentalIncomeExemption`). */
+export const RENTAL_INCOME_EXEMPTIONS = ['lease-to-state', 'social-aid', 'life-or-unlimited-lease', 'public-or-hlm-building', 'agricultural-or-buyback', 'mixed-economy-or-mines', 'holiday-village', 'non-profit', 'anah-rehabilitation', 'vacancy-and-agreement'] as const satisfies readonly RentalIncomeExemption[]

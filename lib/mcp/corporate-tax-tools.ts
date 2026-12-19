@@ -140,7 +140,8 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
             : null,
           answers: view.answers,
           deficits: c ? { ...Object.fromEntries(Object.entries(c.deficits).map(([k, v]) => [k, typeof v === 'number' ? euros(v) : v])), history: view.deficits.history.map((h) => ({ year: h.year, opening: euros(h.openingCents), imputed: euros(h.imputedCents), created: euros(h.createdCents), closing: euros(h.closingCents), basis: h.basis })) } : null,
-          balance: view.balance ? { deadline: view.balance.deadline?.date ?? null, acomptesPaid: euros(view.balance.paidCents), acomptesPaidFrom: view.balance.paidFrom, balance: euros(view.balance.balanceCents), acomptesBooked: euros(view.balance.acomptesBookedCents), form2572: view.balance.form, paidOnline: view.balance.paidOnline } : null,
+          balance: view.balance ? { deadline: view.balance.deadline?.date ?? null, acomptesPaid: euros(view.balance.paidCents), acomptesPaidFrom: view.balance.paidFrom, balance: euros(view.balance.balanceCents), acomptesBooked: euros(view.balance.acomptesBookedCents), form2572: view.balance.form, contributionsPaid: { socialContribution: euros(view.balance.contributionsPaid.socialCents), rentalContribution: euros(view.balance.contributionsPaid.rentalCents), from: view.balance.contributionsPaid.from }, paidOnline: view.balance.paidOnline } : null,
+          rentalIncome: view.rentalIncome ? { from: view.rentalIncome.from, subjectRents: euros(view.rentalIncome.cents), premises: view.rentalIncome.premises?.lines.map((l) => ({ label: l.label, rent: l.rentCents === null ? null : euros(l.rentCents), rentFrom: l.from, liable: l.scope?.liable ?? null, exemption: l.scope?.exemption ?? null })) ?? null } : null,
           acomptes: view.acomptes
             ? {
                 exercice: view.acomptes.exercice,

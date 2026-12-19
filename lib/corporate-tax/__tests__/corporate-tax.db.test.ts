@@ -561,6 +561,72 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(view.acomptes?.items[1].amountCents).toBeGreaterThan(0)
   })
 
+  it('reads the rents of the premises let for the contribution sur les revenus locatifs (CGI art. 234 nonies)', async () => {
+    const lessor = await seedBooks(prisma, svc, { siren: '960000107', slug: 'is-lessor' })
+    await prisma.company.update({ where: { id: lessor.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z') } })
+    await addAccounts(lessor, lessor.fiscalYearId, [...IS_ACCOUNTS, ['752000', 'Revenus des immeubles']])
+    await book(lessor, 'BQ', '2026-03-10', 'Loyers', [['512000', 30_000, 0], ['752000', 0, 30_000]])
+    const premises = (label: string, completed: string, subjectToVat: boolean) => ({
+      companyId: lessor.companyId, label, street: '1 rue du Port', postalCode: '69002', city: 'Lyon', occupancy: 'owned', startOn: new Date('2015-01-01T00:00:00Z'),
+      realEstate: { right: 'owner', ownBusinessUse: false, letting: { buildingCompletedOn: completed, subjectToVat, incomeAccountCode: subjectToVat ? '706' : '752' } },
+    })
+    await prisma.premises.create({ data: premises('Entrepôt', '1990-06-30', false) })
+    // A recent building under VAT: outside the contribution
+    await prisma.premises.create({ data: premises('Bureaux neufs', '2020-06-30', true) })
+    const { view } = await load.buildCorporateTax(lessor.companyId, { fiscalYearId: lessor.fiscalYearId }, { now: NOW })
+    expect(view.rentalIncome).toMatchObject({ from: 'premises', cents: k(30_000) })
+    expect(view.rentalIncome?.premises?.lines.map((l) => [l.label, l.rentCents, l.scope?.liable])).toEqual([
+      ['Entrepôt', k(30_000), true],
+      ['Bureaux neufs', k(0), false],
+    ])
+    // The base feeds the 2572-SD (IV-A02: 2,5 % of 30 000 €) and line B01 of the last acompte of 2027
+    expect(view.balance?.form?.lines.find((l) => l.code === 'IV-A02')?.euros).toBe(750)
+    expect(view.acomptes?.rentalContribution).toMatchObject({ rentsCents: k(30_000), payableCents: k(750) })
+    // Rents typed on the worksheet win
+    await record.saveCorporateTaxInputs(lessor.companyId, { fiscalYearId: lessor.fiscalYearId, manualLines: [{ id: 'r', kind: 'rental-income', label: 'Loyers', amountCents: k(10_000) }] }, { now: NOW })
+    const { view: typed } = await load.buildCorporateTax(lessor.companyId, { fiscalYearId: lessor.fiscalYearId }, { now: NOW })
+    expect(typed.rentalIncome).toMatchObject({ from: 'typed', cents: k(10_000) })
+  })
+
+  it('fills the 2039-SD box by box on the page, the PDF and the CSV of a deficit carried back (CGI art. 220 quinquies)', async () => {
+    const loss = await seedBooks(prisma, svc, { siren: '960000108', slug: 'is-carryback' })
+    await prisma.company.update({ where: { id: loss.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z') } })
+    await addAccounts(loss, loss.fiscalYearId, IS_ACCOUNTS)
+    await book(loss, 'AC', '2026-04-10', 'Achats', [['6064', 30_000, 0], ['512000', 0, 30_000]])
+    // 2025 filed: 40 000 € at 15 %
+    await prisma.corporateTaxReturn.create({ data: { companyId: loss.companyId, fiscalYearId: loss.closedFiscalYearId, deficitsOpening: 0, filedOn: new Date('2026-05-05T00:00:00Z'), resultBeforeDeficits: 40_000, deficitsImputed: 0, corporateTax: 6_000, reducedRate: true } })
+    await record.saveCorporateTaxInputs(loss.companyId, { fiscalYearId: loss.fiscalYearId, manualLines: [{ id: 'cb', kind: 'carry-back', label: 'Report en arrière', amountCents: k(30_000) }] }, { now: NOW })
+    const { view } = await load.buildCorporateTax(loss.companyId, { fiscalYearId: loss.fiscalYearId }, { now: NOW })
+    const form = view.carryBackForm!
+    expect(form.columns.find((l) => l.line === '2')).toMatchObject({ normal: 0, reduced: 40_000 })
+    expect(form.columns.find((l) => l.line === '13')).toMatchObject({ normal: 0, reduced: 30_000 })
+    expect(form.boxes.map((b) => [b.line, b.euros])).toEqual([['15', 30_000], ['16', 30_000], ['17', 30_000], ['18', 0], ['19', 4_500], ['20', 0]])
+    const exporter = await import('../export-corporate-tax.service')
+    const csv = await exporter.exportCorporateTax(loss.companyId, { fiscalYearId: loss.fiscalYearId, format: 'csv' }, { now: NOW })
+    const text = String(csv.content)
+    expect(text).toContain('Taux de 25\u202f% (€)')
+    expect(text).toMatch(/Créance \(ligne 13 x taux de la colonne\);0;4500/)
+    expect(text).toMatch(/19;Montant de la créance \(total des lignes 14\);4500/)
+    const pdf = await exporter.exportCorporateTax(loss.companyId, { fiscalYearId: loss.fiscalYearId, format: 'pdf' }, { now: NOW })
+    expect(Buffer.from(pdf.content as Uint8Array).subarray(0, 4).toString()).toBe('%PDF')
+  })
+
+  it('closes the last exercice on the cessation and dates its return sixty days later (CGI art. 201, 1 and 3)', async () => {
+    const ceasing = await seedBooks(prisma, svc, { siren: '960000109', slug: 'is-ceasing' })
+    await prisma.company.update({ where: { id: ceasing.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z'), vatActivityEndedOn: new Date('2026-06-30T00:00:00Z'), cessationKind: 'closure' } })
+    await addAccounts(ceasing, ceasing.fiscalYearId, IS_ACCOUNTS)
+    await book(ceasing, 'BQ', '2026-03-10', 'Ventes', [['512000', 20_000, 0], ['706000', 0, 20_000]])
+    const { view } = await load.buildCorporateTax(ceasing.companyId, { fiscalYearId: ceasing.fiscalYearId }, { now: NOW })
+    // The exercice still runs to 31 December: blocking, it must close on 30 June
+    expect(view.checks.find((c) => c.id === 'cessation')).toMatchObject({ severity: 'blocking', link: { page: 'fiscal-years' } })
+    expect(view.reliable).toBe(false)
+    await prisma.fiscalYear.update({ where: { id: ceasing.fiscalYearId }, data: { endDate: new Date('2026-06-30T00:00:00Z') } })
+    const { view: short } = await load.buildCorporateTax(ceasing.companyId, { fiscalYearId: ceasing.fiscalYearId }, { now: NOW })
+    expect(short.checks.find((c) => c.id === 'cessation')?.severity).toBe('warning')
+    expect(short.liasse?.legalDate).toBe('2026-08-29')
+    await expect(prisma.company.update({ where: { id: ceasing.companyId }, data: { cessationKind: 'bankruptcy' } })).rejects.toThrow()
+  })
+
   it('deducts the dividends of a subsidiary held at 60 %, read with the user’s own access', async () => {
     const sub = await prisma.company.create({ data: { name: 'Filiale Lumen', slug: 'filiale-lumen', siren: '960000199' } })
     await prisma.shareholder.create({ data: { companyId: sub.id, type: 'LEGAL', companyShareholderId: books.companyId, sharePercentage: 60 } })

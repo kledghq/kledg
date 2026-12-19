@@ -318,7 +318,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, liquidationStartedOn: true, vatActivityStartedOn: true, vatActivityEndedOn: true, vatNumber: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
+      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, liquidationStartedOn: true, vatActivityStartedOn: true, vatActivityEndedOn: true, cessationKind: true, cessationPublishedOn: true, vatNumber: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
     }),
     prisma.fiscalYear.findMany({
       where: { companyId },
@@ -478,6 +478,8 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       foundationDate: company.foundationDate ? day(company.foundationDate) : null,
       liquidationStartedOn: company.liquidationStartedOn ? day(company.liquidationStartedOn) : null,
       vatActivityEndedOn: company.vatActivityEndedOn ? day(company.vatActivityEndedOn) : null,
+      cessationKind: company.cessationKind === 'business-sale' || company.cessationKind === 'other-sale' || company.cessationKind === 'closure' ? company.cessationKind : null,
+      cessationPublishedOn: company.cessationPublishedOn ? day(company.cessationPublishedOn) : null,
       regimeHistory: history.map((r) => ({
         regimeType: r.regimeType,
         regime: r.regime,

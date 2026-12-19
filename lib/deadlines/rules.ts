@@ -488,7 +488,7 @@ export const RULES = {
     category: 'is',
     form: '2065',
     summary:
-      `La dissolution d'une société à l'impôt sur les sociétés entraîne l'imposition immédiate du bénéfice, comme une cessation d'entreprise (CGI, art. 221, 2)\u00a0: la déclaration du résultat de l'exercice arrêté à la date de la dissolution est due dans les ${CESSATION_RETURN_DAYS} jours (CGI, art. 201, 3). Kledg l'affiche quand la date d'entrée en liquidation est renseignée sur la société.`,
+      `Une société à l'impôt sur les sociétés qui cède son fonds, cesse son activité ou est dissoute est imposée immédiatement sur le bénéfice de son dernier exercice, arrêté à cette date (CGI, art. 201, 1 et 3, et 221, 2)\u00a0: la déclaration du résultat est due dans les ${CESSATION_RETURN_DAYS} jours de la publication de la cession du fonds, de la prise de possession par l'acquéreur, de la fermeture définitive ou de la dissolution. Kledg l'affiche à partir de la date de cessation des opérations et de sa nature, ou de la date d'entrée en liquidation, renseignées sur la page Informations\u00a0; quand l'exercice clos à cette date existe dans Kledg, la date s'applique à sa déclaration de résultat.`,
     sources: [CGI_201, CGI_221],
   },
   liasse: {

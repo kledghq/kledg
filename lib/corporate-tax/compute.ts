@@ -103,6 +103,8 @@ export interface CarryBackInput {
   distributedCents?: number
   /** Part of that profit whose tax was paid with credits or reductions: its undistributed share comes off the ceiling (`carryBack` creditPaidProfitCents; form 2039-SD, lines 5 and 7). */
   excludedCents?: number
+  /** The exercice is that of a sale or total cessation, or of a dissolution (CGI art. 220 quinquies, II): no carry-back. */
+  optionExcluded?: boolean
 }
 
 export interface ComputeInput {
@@ -234,6 +236,8 @@ export interface CorporateTaxComputation {
     receivableCents: number
     /** The exercice before: its closing day and its profit by rate (the two columns of form 2039-SD); null when not known. */
     previous: { closingDate: string; normalProfitCents: number; reducedProfitCents: number } | null
+    /** The option is excluded on this exercice (sale, cessation, dissolution: CGI art. 220 quinquies, II): nothing carried back. */
+    optionExcluded: boolean
   } | null
   /** Taxable profit after deficits (2033-B 370, 2058-A XN), 0 for a loss. */
   taxableProfitCents: number
@@ -349,7 +353,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     const excludedCents = roundToEuro(Math.max(input.carryBack.excludedCents ?? 0, 0), input.closingDate)
     // "dans la limite de la fraction non distribuée de ce bénéfice et à l'exclusion du bénéfice [...] dont l'impôt a été payé au moyen de crédits d'impôt" (I, first paragraph); "dans la limite du montant le plus faible entre le bénéfice déclaré [...] et un montant de 1 000 000 €" (third paragraph): `carryBack` of @kledg/law.
     // The excluded profit typed is the one whose tax was paid with credits or reductions, as on form 2039-SD (lines 5 and 7): only its undistributed share comes off (BOI-IS-DEF-20-10 § 180).
-    const rule = held(lawCarryBack({ asOf: input.closingDate, deficitCents, optionCents: requestedCents, previousProfitCents: previousProfit, distributedCents, creditPaidProfitCents: excludedCents }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
+    const rule = held(lawCarryBack({ asOf: input.closingDate, deficitCents, optionCents: requestedCents, previousProfitCents: previousProfit, distributedCents, creditPaidProfitCents: excludedCents, optionExcluded: input.carryBack.optionExcluded === true }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
     const ceilingCents = rule.limitCents
     const carriedBackCents = Math.min(rule.carriedBackCents, deficitCents)
     // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph, `carryBackClaim`).
@@ -382,6 +386,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
       carriedBackCents,
       receivableCents,
       previous: previous && previousBases ? { closingDate: previous.closingDate, normalProfitCents: previousBases.normalBaseCents, reducedProfitCents: previousBases.reducedBaseCents } : null,
+      optionExcluded: input.carryBack.optionExcluded === true,
     }
   }
   const carriedBackCents = carryBack?.carriedBackCents ?? 0

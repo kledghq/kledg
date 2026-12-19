@@ -568,7 +568,58 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
 export interface AcomptePaid {
   number: number
   paidOn: string
+  /** The whole payment of the relevé 2571-SD: the acompte of IS, the versement of the contribution sociale and the contribution sur les revenus locatifs. */
   amountCents: number
+  /** Part of the payment that is the versement of the contribution sociale (line B05), as the relevé printed it; absent: Kledg infers it. */
+  socialContributionCents?: number
+  /** Part of the payment that is the contribution sur les revenus locatifs (line B01); absent: Kledg infers it. */
+  rentalContributionCents?: number
+}
+
+/** What the payments of the acomptes of an exercice paid of the contribution sociale and of the contribution sur les revenus locatifs. */
+export interface ContributionsPaid {
+  socialCents: number
+  rentalCents: number
+  /** recorded: every payment counted gives its parts; schedule: some or all are inferred from the relevés due; none: nothing paid. */
+  from: 'recorded' | 'schedule' | 'none'
+}
+
+/**
+ * The parts of the payments of the acomptes of an exercice (one amount per
+ * relevé 2571-SD, CGI art. 1668 and 1668 D) that pay the contribution
+ * sociale (2572-SD III-A04) and the contribution sur les revenus locatifs
+ * (IV-A03): those recorded with each payment, else the lines B05 and B01 of
+ * the relevé due for that acompte (`schedule`, the acomptes of the
+ * exercice on its own reference: the first on the exercice before when it
+ * falls before that return is due, regularised on the second by B04). With
+ * payments read from the books, the relevés due by `asOf` count. The parts
+ * never exceed what was paid.
+ */
+export function contributionsPaid(input: { schedule: AcompteSchedule | null; paid: readonly AcomptePaid[]; paidFrom: 'recorded' | 'books'; paidCents: number; asOf: string }): ContributionsPaid {
+  if (input.paidCents <= 0) return { socialCents: 0, rentalCents: 0, from: 'none' }
+  const items = input.schedule?.items ?? []
+  const lines = (number: number) => items.find((item) => item.number === number)?.releve ?? null
+  let social = 0
+  let rental = 0
+  let inferred = false
+  if (input.paidFrom === 'recorded') {
+    for (const p of input.paid) {
+      const releve = lines(p.number)
+      if (p.socialContributionCents === undefined || p.rentalContributionCents === undefined) inferred = true
+      social += p.socialContributionCents ?? releve?.b05Cents ?? 0
+      rental += p.rentalContributionCents ?? releve?.b01Cents ?? 0
+    }
+  } else {
+    inferred = true
+    for (const item of items) {
+      if (item.legalDate > input.asOf) continue
+      social += item.releve?.b05Cents ?? 0
+      rental += item.releve?.b01Cents ?? 0
+    }
+  }
+  const socialCents = Math.min(social, input.paidCents)
+  const rentalCents = Math.min(rental, input.paidCents - socialCents)
+  return { socialCents, rentalCents, from: inferred ? 'schedule' : 'recorded' }
 }
 
 export interface AcompteExemptionInput {

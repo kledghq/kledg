@@ -51,6 +51,7 @@ import { equityBelowHalfCapital, type EquityAlert } from './equity'
 import { fiscalYearMonths, mediumCategoryExists, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sources'
 import { eur } from './documents/model'
+import { paymentDelaysTables, type DelayInvoice, type PaymentDelays } from '@/lib/late-payments/payment-delays'
 import { stakeMention, stakeOutcome, type StakeOutcome } from './stakes'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
@@ -103,6 +104,8 @@ export interface ApprovalContext {
   draftEntries: number
   /** Capitaux propres at the close, classes 10 to 14 with the result of the year (equity.ts). */
   equityCents: number
+  /** Invoices Kledg holds for the payment delays of the management report (lib/late-payments/load-payment-delays.service.ts); absent: not read. */
+  delayInvoices?: { invoices: DelayInvoice[]; truncated: boolean } | null
 }
 
 /** 'annexe' is added by get-approval.service.ts from lib/annexe (it reads the books, the pack is pure). */
@@ -199,6 +202,11 @@ export interface ApprovalPack {
      * (null: none required).
      */
     stakes: Array<StakeOutcome & { company: string | null; mention: string | null }>
+    /**
+     * The tables of the payment delays of suppliers and customers (C. com. L441-14, D441-6, I), from the invoices Kledg
+     * holds, when the report gives them (accounts certified); `auditorAttestation`: the auditor attests their sincerity.
+     */
+    paymentDelays: (PaymentDelays & { auditorAttestation: boolean; sources: LegalSource[] }) | null
   }
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
@@ -986,12 +994,24 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (approvalDeadline && !details.approvedOn && context.today > approvalDeadline) warnings.push(`Le délai d'approbation est dépassé depuis le ${longDate(approvalDeadline)}.`)
   const approval = resolutions.find((r) => r.id === 'approval')
   if (approval?.outcome.adopted === false) warnings.push("Les comptes ne sont pas approuvés : la délibération de refus est à déposer au greffe dans le même délai.")
-  // Payment delays in the management report of a company whose accounts are certified (paymentDelaysReport of @kledg/law, C. com. L441-14, D441-6)
-  const paymentDelays = reportProduced && regime?.form !== 'SCI' ? paymentDelaysReport({ asOf: end, certifiedAccounts: details.hasAuditor === true }) : null
-  if (paymentDelays?.applicable && paymentDelays.required) {
-    warnings.push(
-      `Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (${paymentDelays.sources.map((source) => source.label).join(', ')})\u00a0: ajoutez ce tableau, Kledg ne le génère pas encore.`,
-    )
+  // Payment delays in the management report of a company whose accounts are certified (paymentDelaysReport of @kledg/law, C. com. L441-14, D441-6):
+  // the tables of D441-6, I from the invoices Kledg holds
+  const paymentDelaysLaw = reportProduced && regime?.form !== 'SCI' ? paymentDelaysReport({ asOf: end, certifiedAccounts: details.hasAuditor === true }) : null
+  let paymentDelays: ApprovalPack['managementReport']['paymentDelays'] = null
+  if (paymentDelaysLaw?.applicable && paymentDelaysLaw.required) {
+    const read = context.delayInvoices ?? { invoices: [], truncated: false }
+    paymentDelays = {
+      ...paymentDelaysTables({ startDate: context.fiscalYear.startDate, closingDate: end, invoices: read.invoices, law: paymentDelaysLaw }),
+      auditorAttestation: paymentDelaysLaw.auditorAttestation,
+      sources: paymentDelaysLaw.sources,
+    }
+    if (read.invoices.length === 0) {
+      warnings.push(
+        `Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (${paymentDelaysLaw.sources.map((source) => source.label).join(', ')})\u00a0: Kledg ne tient aucune facture de l'exercice, les tableaux du rapport sont vides. Saisissez les factures dans Kledg ou complétez les tableaux.`,
+      )
+    } else if (read.truncated) {
+      warnings.push(`Kledg n'a lu que les ${read.invoices.length} factures les plus récentes pour les tableaux des délais de paiement du rapport de gestion\u00a0: vérifiez-les.`)
+    }
   }
   const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
   const donations = context.figures.donationsCents ?? 0
@@ -1054,6 +1074,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       financialInstruments: financialInstrumentsItem,
       intangibleResources: intangibleItem,
       stakes,
+      paymentDelays,
     },
     confidentiality: { choices, chosen },
     resolutions,

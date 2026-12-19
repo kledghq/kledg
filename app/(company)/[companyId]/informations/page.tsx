@@ -184,6 +184,8 @@ export default function CompanyInformationsPage() {
               : '',
             vatActivityStartedOn: typeof companyData.vatActivityStartedOn === 'string' ? companyData.vatActivityStartedOn.slice(0, 10) : '',
             vatActivityEndedOn: typeof companyData.vatActivityEndedOn === 'string' ? companyData.vatActivityEndedOn.slice(0, 10) : '',
+            cessationKind: typeof companyData.cessationKind === 'string' ? companyData.cessationKind : '',
+            cessationPublishedOn: typeof companyData.cessationPublishedOn === 'string' ? companyData.cessationPublishedOn.slice(0, 10) : '',
             closingDay,
             closingMonth,
             vatRegime: companyData.vatRegime || '',
@@ -276,6 +278,9 @@ export default function CompanyInformationsPage() {
         },
         body: JSON.stringify({
           ...data,
+          // No cessation: no kind nor publication of a sale
+          cessationKind: data.vatActivityEndedOn && data.cessationKind ? data.cessationKind : null,
+          cessationPublishedOn: data.vatActivityEndedOn && data.cessationKind === 'business-sale' ? data.cessationPublishedOn ?? '' : '',
           shareCapital: calculatedShareCapital,
         }),
       })
@@ -618,6 +623,39 @@ export default function CompanyInformationsPage() {
                 Jour de la cession du fonds ou de la cessation de l&apos;activité. La cessation se déclare au service des impôts et la dernière déclaration de TVA se dépose dans un délai court (CGI, art. 287, 4)&nbsp;: Kledg l&apos;affiche dans le calendrier des échéances. Laissez vide tant que l&apos;activité continue.
               </p>
             </div>
+
+            {watch('vatActivityEndedOn') ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="cessationKind">Nature de la cessation</Label>
+                  <Select value={watch('cessationKind') || 'closure'} onValueChange={(v) => setValue('cessationKind', v, { shouldDirty: true })}>
+                    <SelectTrigger id="cessationKind">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="closure">Fermeture définitive de l&apos;entreprise</SelectItem>
+                      <SelectItem value="business-sale">Cession du fonds de commerce</SelectItem>
+                      <SelectItem value="other-sale">Autre cession de l&apos;entreprise</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    À l&apos;impôt sur les sociétés, le résultat du dernier exercice, arrêté à cette date, se déclare dans le délai de l&apos;article 201 du CGI, compté de la fermeture, de la publication de la cession du fonds ou de la prise de possession par l&apos;acquéreur&nbsp;: Kledg en affiche la date dans le calendrier.
+                  </p>
+                </div>
+                {watch('cessationKind') === 'business-sale' ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="cessationPublishedOn">Publication de la cession du fonds</Label>
+                    <DateInput
+                      id="cessationPublishedOn"
+                      className="md:w-56"
+                      value={watch('cessationPublishedOn') ?? ''}
+                      onValueChange={(iso) => setValue('cessationPublishedOn', iso, { shouldDirty: true })}
+                    />
+                    <p className="text-xs text-muted-foreground">Jour de la publication dans un journal d&apos;annonces légales. Sans cette date, Kledg compte à partir de la cession.</p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <p className="text-sm text-muted-foreground">
               L&apos;adresse du siège social est celle de l&apos;établissement principal&nbsp;: saisissez-la plus bas, dans

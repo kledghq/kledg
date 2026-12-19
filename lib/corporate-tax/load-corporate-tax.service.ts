@@ -33,7 +33,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { addMonthsEom, computeDeadlines, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
+import { addMonthsEom, computeDeadlines, corporateTaxCessation, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
 import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
 import { INCOME_TAX_REGIME } from '@/lib/companies/profit-taxation'
@@ -48,10 +48,12 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, depreciationAllowanceAccounts, listedAccountFor, reversalAccounts, type ListedAccountRole, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
-import { exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, socialContributionAcompte, type AcomptePaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
+import { contributionsPaid, exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type ContributionsPaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
 import { averageHeadcount } from '@/lib/annexe/headcount'
 import { CONTRIBUTION_GAIN_ROWS, answered, centsAt, parseStoredLiasseAnswers } from '@/lib/liasse/answers'
 import { balance2572, type Balance2572 } from './form-2572'
+import { rentalIncomeOfPremises, type LetPremises, type RentalIncome } from './rental-income'
+import { realEstateOf } from '@/lib/premises/schemas'
 import {
   bookAdjustments,
   goodwillAdjustments,
@@ -118,6 +120,8 @@ const MAX_PROVISIONS = 500
 const MAX_CONTRACTS = 500
 /** Lines of the partners' current accounts read for their average balance (a SASU books a few a month). */
 const MAX_CURRENT_ACCOUNT_LINES = 5_000
+/** Premises read for the contribution sur les revenus locatifs. */
+const MAX_PREMISES = 200
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
 export const chargeReference = (year: number) => `IS-${year}`
 /** "IS-AC-2027-1": the reference of an acompte payment draft, by the year of the exercice paying it. */
@@ -133,6 +137,10 @@ export const AcomptePaidSchema = z.object({
   number: z.number().int().min(1).max(8),
   paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amountCents: z.number().int().min(0).max(100_000_000_000_000),
+  /** Part of the payment that is the versement of the contribution sociale (2571-SD line B05); absent: inferred. */
+  socialContributionCents: z.number().int().min(0).max(100_000_000_000_000).optional(),
+  /** Part of the payment that is the contribution sur les revenus locatifs (2571-SD line B01); absent: inferred. */
+  rentalContributionCents: z.number().int().min(0).max(100_000_000_000_000).optional(),
 })
 
 export interface FiscalYearOption {
@@ -233,9 +241,17 @@ export interface CorporateTaxView {
     acomptesBookedCents: number
     /** The relevé de solde line by line, credits set off in the order of the form; null when no form is held. */
     form: Balance2572 | null
+    /** What the payments of the acomptes paid of the contribution sociale (III-A04) and of the contribution sur les revenus locatifs (IV-A03). */
+    contributionsPaid: ContributionsPaid
     /** The solde is paid by télérèglement (CGI art. 1681 septies, 4, `paidOnline`); null when the law holds no rule for its day. */
     paidOnline: boolean | null
   } | null
+  /**
+   * Rents subject to the contribution sur les revenus locatifs of this year (CGI art. 234 nonies): typed on the worksheet
+   * (manual line rental-income), else read from the premises let and the books (rental-income.ts, `rentalIncomeScope`); null
+   * when neither gives any.
+   */
+  rentalIncome: { from: 'typed' | 'premises'; cents: number; premises: RentalIncome | null } | null
   /** Acomptes (2571-SD) of the next fiscal year. */
   acomptes: (AcompteSchedule & { exercice: { year: number; startDate: string; endDate: string; exists: boolean; id: string | null }; drafts: DraftEntryState[] }) | null
   /** Declaration of results (2065-SD and liasse) of this year. */
@@ -281,6 +297,41 @@ type ReturnRow = {
  */
 function grossFixedAssetsCents(accounts: readonly AccountTotals[]): number {
   return accounts.filter((a) => a.code.startsWith('2') && !a.code.startsWith('28') && !a.code.startsWith('29')).reduce((sum, a) => sum + Math.max(a.debitCents - a.creditCents, 0), 0)
+}
+
+/**
+ * The acomptes of the exercice `fy` itself (2571-SD), on its own reference: the exercice before as filed, the first acompte
+ * on the one before that when it falls before that return is due (CGI ann. III art. 359, 1), and the contribution sur les
+ * revenus locatifs on the rents of the exercice before (line B01 of the last relevé). Null when the exercice before is not
+ * filed (no reference known).
+ */
+function ownAcompteSchedule(input: {
+  context: CompanyContext
+  fy: Fy
+  previousFy: Fy | null
+  previousFiling: CorporateTaxFiling | null
+  beforePreviousFiling: AcompteReference | 'none' | null
+  dues: Parameters<typeof scheduleAcomptes>[0]['dues']
+  socialContributionExempt: boolean
+  previousRentalIncomeCents: number | null
+}): AcompteSchedule | null {
+  const { previousFy, previousFiling } = input
+  if (!previousFy || !previousFiling || input.dues.length === 0) return null
+  return scheduleAcomptes({
+    dues: input.dues,
+    asOf: previousFy.endDate,
+    current: {
+      label: `exercice ${previousFy.year}`,
+      profitCents: Math.max(previousFiling.resultBeforeDeficitsCents - previousFiling.deficitsImputedCents, 0),
+      duration: durationOf(previousFy.startDate, previousFy.endDate),
+      reducedRate: previousFiling.reducedRate,
+      filed: true,
+    },
+    previous: input.beforePreviousFiling,
+    firstOnPrevious: firstAcompteOnPrevious(input.dues[0]?.legalDate ?? null, previousFy.endDate, liasseLegalDate(previousFy.endDate)),
+    socialContributionExempt: input.socialContributionExempt,
+    rentalIncomeCents: input.previousRentalIncomeCents,
+  })
 }
 
 function filingOf(row: ReturnRow | undefined): CorporateTaxFiling | null {
@@ -621,6 +672,7 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
     checks: [],
     reliable: false,
     balance: null,
+    rentalIncome: null,
     acomptes: null,
     liasse: null,
     charge: { reference: '', status: 'none', entryId: null, entryNumber: null },
@@ -733,11 +785,17 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   // activity of CGI art. 221, 5, b), the payroll contracts (the average headcount of both) and the liasse answers of the year
   // (the gains of mergers and contributions of the 2059-B-SD, CGI art. 54 septies)
   const previousFy = context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === fy.startDate) ?? null
-  const [previousAccounts, contracts, liasseNote] = await Promise.all([
+  const [previousAccounts, contracts, liasseNote, premisesRows] = await Promise.all([
     previousFy ? loadStatementAccounts(companyId, { id: previousFy.id, startDate: utc(previousFy.startDate), endDate: utc(previousFy.endDate) }) : Promise.resolve(null),
     prisma.employmentContract.findMany({ where: { companyId }, select: { kind: true, startDate: true, endDate: true, workingTimeShare: true }, take: MAX_CONTRACTS }),
     prisma.annexeNote.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } }, select: { liasseAnswers: true } }),
+    // The premises the company owns: those it lets carry the facts of the contribution sur les revenus locatifs
+    prisma.premises.findMany({ where: { companyId, occupancy: 'owned' }, select: { id: true, label: true, startOn: true, endOn: true, realEstate: true }, orderBy: { startOn: 'asc' }, take: MAX_PREMISES }),
   ])
+  const letPremises: LetPremises[] = premisesRows.flatMap((p) => {
+    const letting = realEstateOf(p.realEstate)?.letting
+    return letting ? [{ id: p.id, label: p.label, startOn: day(p.startOn), endOn: p.endOn ? day(p.endOn) : null, letting }] : []
+  })
   const contractSpans = contracts.map((c) => ({ kind: c.kind, startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null, workingTimeShare: Number(c.workingTimeShare.toString()) }))
   const headcountOf = (year: { startDate: string; endDate: string }, yearAccounts: readonly AccountTotals[]) =>
     averageHeadcount(year, contractSpans, yearAccounts.some((a) => a.code.startsWith('641') && a.debitCents - a.creditCents !== 0))
@@ -826,6 +884,16 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const provisionLines = provisionAdjustments(provisions, fy.endDate)
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
+  // A cessation or a dissolution in the exercice (CGI art. 201 and 221, 2): the last exercice, closed on that day, no carry-back
+  const ceased = corporateTaxCessation(context.company)
+  const cessation = ceased && ceased.ceasedOn >= fy.startDate && ceased.ceasedOn <= fy.endDate ? { ...ceased, closesExercice: ceased.ceasedOn === fy.endDate } : null
+  // The rents subject to the contribution sur les revenus locatifs: typed, else those of the premises let (CGI art. 234 nonies)
+  const premisesRental = rentalIncomeOfPremises(letPremises, accounts, fy.startDate, fy.endDate)
+  const rentalIncome: CorporateTaxView['rentalIncome'] = manual.rentalIncomeCents !== null
+    ? { from: 'typed', cents: manual.rentalIncomeCents, premises: premisesRental }
+    : premisesRental
+      ? { from: 'premises', cents: premisesRental.baseCents, premises: premisesRental }
+      : null
   const interestBookedCents = Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0)
   const typedLoans = row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage)
   const booksLoans = typedLoans === null && interestBookedCents > 0 ? await averagePartnerSumsOf(companyId, fy) : null
@@ -878,6 +946,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
             requestedCents: manual.carryBackRequestedCents,
             distributedCents: manual.carryBackDistributedCents,
             excludedCents: manual.carryBackExcludedCents,
+            optionExcluded: cessation !== null,
             previous:
               previousFy && previousFiling
                 ? {
@@ -957,7 +1026,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     firstOnPrevious,
     socialContributionExempt: computation.socialContribution.exempt,
     turnoverTwelveMonthsCents: computation.eligibility.turnoverAnnualCents,
-    rentalIncomeCents: manual.rentalIncomeCents,
+    rentalIncomeCents: rentalIncome?.cents ?? null,
     credits: manual.acompteCredits.map((credit) => ({ line: credit.line, cents: credit.cents })),
   })
   const acompteDrafts = await Promise.all(dues.map((due) => draftState(companyId, acompteReference(next.year, due.number))))
@@ -979,10 +1048,35 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     // LAW-MISSING: a parameter function giving the share natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %); reducedRateCapitalConditions answers only for a given share
     if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
   }
-  // The versements anticipés of the contribution sociale due for this exercice on the IS of the exercice before as filed (CGI
-  // art. 1668 D; 2571-SD line B03), one with each acompte of the exercice: paid with the acomptes recorded or booked
-  const ownDues = deadlines.filter((x) => x.ruleId === 'is-acompte' && x.id.startsWith(`is-acompte:${fy.endDate}:`)).length
-  const socialInstalmentsCents = previousFiling && paidCents > 0 ? socialContributionAcompte(fy.endDate, previousFiling.corporateTaxCents, computation.socialContribution.exempt).instalmentCents * ownDues : 0
+  // What the payments of this exercice's own acomptes paid of the contribution sociale (CGI art. 1668 D; 2571-SD B05) and of the
+  // contribution sur les revenus locatifs (B01, on the rents of the exercice before): recorded with each payment, else the
+  // relevés due on the exercice's own reference (the exercice before as filed, its first acompte on the one before that)
+  const ownSchedule = ownAcompteSchedule({
+    context,
+    fy,
+    previousFy,
+    previousFiling,
+    beforePreviousFiling: (() => {
+      const before = previousFy ? context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === previousFy.startDate) ?? null : null
+      if (!previousFy) return null
+      if (newlySubjectToCorporateTax(context.company, previousFy.startDate)) return 'none'
+      if (!before) return isFirstExercice(context, previousFy) ? 'none' : null
+      const f = filingOf(rowOf.get(before.id))
+      return f ? { label: `exercice ${before.year}`, profitCents: Math.max(f.resultBeforeDeficitsCents - f.deficitsImputedCents, 0), duration: durationOf(before.startDate, before.endDate), reducedRate: f.reducedRate, filed: true } : null
+    })(),
+    dues: deadlines
+      .filter((x) => x.ruleId === 'is-acompte' && x.id.startsWith(`is-acompte:${fy.endDate}:`))
+      .map((x) => ({ number: Number(x.id.split(':')[2]), date: x.date, legalDate: x.legalDate, deadlineId: x.id }))
+      .sort((a, b) => a.number - b.number),
+    socialContributionExempt: computation.socialContribution.exempt,
+    previousRentalIncomeCents: previousFy
+      ? manualAdjustments(parseList(ManualLineSchema, rowOf.get(previousFy.id)?.manualLines)).rentalIncomeCents
+        ?? (previousAccounts ? rentalIncomeOfPremises(letPremises, previousAccounts, previousFy.startDate, previousFy.endDate)?.baseCents ?? null : null)
+      : null,
+  })
+  const contributions = contributionsPaid({ schedule: ownSchedule, paid: acomptesPaid, paidFrom, paidCents, asOf: today })
+  // The contribution sur les revenus locatifs typed as paid replaces the part inferred from the acomptes
+  const rentalTyped = manual.rentalContributionPaidCents !== null
   const form2572 = balance2572({
     filingYear: Number((solde?.legalDate ?? addMonthsEom(fy.endDate, 4)).slice(0, 4)),
     closingDate: fy.endDate,
@@ -992,12 +1086,13 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     refundableCreditsCents: manual.credits.filter((credit) => !credit.nonRefundable).map((credit) => credit.amountCents),
     acomptesPaidCents: paidCents,
     socialContributionBaseCents: computation.socialContribution.baseCents,
-    rentalIncomeCents: manual.rentalIncomeCents ?? undefined,
+    rentalIncomeCents: rentalIncome?.cents,
     rentalContributionPaidCents: manual.rentalContributionPaidCents ?? undefined,
+    rentalContributionInstalmentPaidCents: rentalTyped ? 0 : contributions.rentalCents,
     socialContributionForeignCreditsCents: manual.socialContributionForeignCreditsCents,
     excludedFromInstalmentsCents: manual.longTermGainTaxCents,
     socialContributionCents: computation.socialContribution.cents,
-    socialContributionInstalmentsPaidCents: socialInstalmentsCents,
+    socialContributionInstalmentsPaidCents: contributions.socialCents,
     exceptional: computation.exceptionalContribution?.liable
       ? { turnoverCents: computation.exceptionalContribution.turnoverCents, baseCents: computation.exceptionalContribution.baseCents, ratePercent: computation.exceptionalContribution.ratePercent }
       : null,
@@ -1017,7 +1112,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   })
 
   // The forms filled on another millésime than their year's (lib/forms/millesime.ts): one check lists them on the page, the PDF, the CSV and the MCP output
-  const carryBackForm = carryBackForm2039(computation.carryBack, fy.endDate)
+  const carryBackForm = carryBackForm2039(computation.carryBack, fy.endDate, { distributedCents: manual.carryBackDistributedReducedCents, excludedCents: manual.carryBackExcludedReducedCents })
   const otherMillesimes = [
     millesimeWarning(regime === 'simplified' ? '2033-B-SD' : '2058-A-SD', computation.tableMillesime),
     millesimeWarning('2572-SD', form2572),
@@ -1026,7 +1121,6 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     ...schedule.items.map((item) => (item.releve ? millesimeWarning('2571-SD', item.releve) : null)),
     carryBackForm?.millesime ? millesimeWarning('2039-SD', carryBackForm.millesime) : null,
   ].filter((w, i, all): w is string => w !== null && all.indexOf(w) === i)
-  const dissolvedOn = context.company.liquidationStartedOn ?? null
   // Gains of mergers, contributions and splits on depreciable assets typed on the 2059-B-SD (cadre B): the part still deferred
   const answers = parseStoredLiasseAnswers(liasseNote?.liasseAnswers)
   const contributionGains = {
@@ -1078,7 +1172,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents) : null }
       : null,
     research: manual.research ? { credit: manual.research, use: computation.research } : null,
-    dissolvedOn: dissolvedOn !== null && dissolvedOn >= fy.startDate && dissolvedOn <= fy.endDate ? dissolvedOn : null,
+    cessation,
     activity: previousFy && previousAccounts && previousSig
       ? (() => {
           const before = headcountOf(previousFy, previousAccounts)
@@ -1131,8 +1225,10 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       balanceCents,
       acomptesBookedCents,
       form: form2572,
+      contributionsPaid: { ...contributions, rentalCents: rentalTyped ? 0 : contributions.rentalCents },
       paidOnline: paidOnline(solde?.legalDate ?? addMonthsEom(fy.endDate, 4)),
     },
+    rentalIncome,
     acomptes: { ...schedule, exercice: next, drafts: acompteDrafts },
     liasse: liasse ? { date: liasse.date, legalDate: liasse.legalDate } : null,
     charge,

@@ -16,7 +16,8 @@ import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, exceptionalEarlierClosings, type ComputeInput } from '../compute'
 import { balance2572 } from '../form-2572'
 import { durationOf } from '../rules'
-import { computeDeadlines, type DeadlineCompany } from '@/lib/deadlines/engine'
+import { computeDeadlines, corporateTaxCessation, type DeadlineCompany } from '@/lib/deadlines/engine'
+import { carryBackForm2039 } from '../forms'
 import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
 
 const k = (euros: number) => Math.round(euros * 100)
@@ -163,11 +164,56 @@ function checkBase(): CheckInput {
 }
 
 describe('cessation, change of activity, deferred gains', () => {
+  const company: DeadlineCompany = { legalType: 'SAS', vatRegime: 'normal', isVatExempt: false, corporateTaxRegime: 'simplified', foundationDate: '2020-01-06', regimeHistory: [] }
+  const year = [{ id: 'fy', startDate: '2026-01-01', endDate: '2026-12-31' }]
+  const short = [{ id: 'fy', startDate: '2026-01-01', endDate: '2026-06-30' }]
+  const calendar = (over: Partial<DeadlineCompany>, fiscalYears = year) => computeDeadlines({ company: { ...company, ...over }, fiscalYears, settings: DEFAULT_DEADLINE_SETTINGS, from: '2026-01-01', to: '2027-06-30' })
+
   it('a dissolution in the exercice: the return within sixty days, the notice within forty-five', () => {
-    const check = corporateTaxChecks({ ...checkBase(), dissolvedOn: '2026-06-30' }).find((c) => c.id === 'cessation')
+    const cessation = corporateTaxCessation({ ...company, liquidationStartedOn: '2026-06-30' })
+    expect(cessation).toMatchObject({ kind: 'dissolution', returnBy: '2026-08-29', noticeBy: null, returnDays: 60 })
+    const check = corporateTaxChecks({ ...checkBase(), cessation: { ...cessation!, closesExercice: true } }).find((c) => c.id === 'cessation')
     expect(check?.severity).toBe('warning')
     expect(check?.items?.[0]).toContain('29 août 2026')
     expect(check?.items?.[1]).toContain('14 août 2026')
+  })
+
+  it('a cessation of the activity: sixty days from the closure, the publication of a sale of the fonds or the taking over (CGI art. 201, 1 and 3)', () => {
+    expect(corporateTaxCessation({ ...company, vatActivityEndedOn: '2026-06-30' })).toMatchObject({ kind: 'closure', startsOn: '2026-06-30', returnBy: '2026-08-29', noticeBy: '2026-08-14', estimated: false })
+    // A sale of the fonds: from its publication; not published yet, from the sale, flagged
+    expect(corporateTaxCessation({ ...company, vatActivityEndedOn: '2026-06-30', cessationKind: 'business-sale', cessationPublishedOn: '2026-07-10' })).toMatchObject({ kind: 'business-sale', startsOn: '2026-07-10', returnBy: '2026-09-08', estimated: false })
+    expect(corporateTaxCessation({ ...company, vatActivityEndedOn: '2026-06-30', cessationKind: 'business-sale' })).toMatchObject({ startsOn: '2026-06-30', estimated: true })
+    expect(corporateTaxCessation({ ...company, vatActivityEndedOn: '2026-06-30', cessationKind: 'other-sale' })).toMatchObject({ kind: 'other-sale', returnBy: '2026-08-29' })
+    // A company at the impôt sur le revenu: none
+    expect(corporateTaxCessation({ ...company, corporateTaxRegime: null, vatActivityEndedOn: '2026-06-30' })).toBeNull()
+  })
+
+  it('puts the return in the calendar, on the liasse of the short last exercice once it closes that day', () => {
+    // The exercice still runs to 31 December: an is-cessation deadline reminds the last exercice closes on 30 June
+    const open = calendar({ vatActivityEndedOn: '2026-06-30' })
+    const reminder = open.find((d) => d.ruleId === 'is-cessation')
+    expect(reminder).toMatchObject({ legalDate: '2026-08-29' })
+    expect(reminder?.note).toContain('Le dernier exercice se clôt le 30/06/2026')
+    expect(open.find((d) => d.ruleId === 'liasse' && d.id.endsWith('2026-12-31'))?.legalDate).toBe('2027-05-04')
+    // The short exercice closed on 30 June: its own liasse carries the sixty days, no second deadline
+    const closed = calendar({ vatActivityEndedOn: '2026-06-30' }, short)
+    expect(closed.some((d) => d.ruleId === 'is-cessation')).toBe(false)
+    const liasse = closed.find((d) => d.ruleId === 'liasse' && d.id.endsWith('2026-06-30'))
+    expect(liasse?.legalDate).toBe('2026-08-29')
+    expect(liasse?.note).toContain('Dernier exercice, arrêté à la cessation du 30/06/2026')
+  })
+
+  it('asks to close the exercice on the day of the cessation and excludes the carry-back (CGI art. 220 quinquies, II)', () => {
+    const cessation = corporateTaxCessation({ ...company, vatActivityEndedOn: '2026-06-30' })!
+    const open = corporateTaxChecks({ ...checkBase(), cessation: { ...cessation, closesExercice: false } }).find((c) => c.id === 'cessation')
+    expect(open).toMatchObject({ severity: 'blocking', title: 'Cessation de l’activité le 30 juin 2026\u00a0: imposition immédiate', link: { page: 'fiscal-years' } })
+    expect(open?.items?.at(-1)).toContain('L’exercice doit être arrêté au 30 juin 2026')
+    const previous = { profitCents: k(200_000), reducedRate: true, duration: durationOf('2025-01-01', '2025-12-31'), closingDate: '2025-12-31' }
+    const at = (optionExcluded: boolean) => computeCorporateTax({ ...input({ accountingResultCents: k(-50_000) }), carryBack: { requestedCents: k(50_000), previous, optionExcluded } })
+    expect(at(false).carryBack?.carriedBackCents).toBe(k(50_000))
+    const excluded = at(true)
+    expect(excluded.carryBack).toMatchObject({ carriedBackCents: 0, receivableCents: 0, optionExcluded: true })
+    expect(carryBackForm2039(excluded.carryBack, '2026-12-31')?.boxes.find((b) => b.line === '17')?.euros).toBe(0)
   })
 
   it('a dissolution recorded on the company puts the return in the calendar', () => {

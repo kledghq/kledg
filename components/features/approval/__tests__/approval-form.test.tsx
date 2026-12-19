@@ -31,6 +31,17 @@ describe('ApprovalForm', () => {
     expect(screen.getByText('Deuxième consultation')).toBeInTheDocument()
   })
 
+  it('shows the payment delays Kledg writes in the report of a company whose accounts are certified (C. com. D441-6)', () => {
+    const saved = complete({ hasAuditor: true, size: { category: 'medium', employees: 60 }, managementReport: { produce: true, activity: 'Ventes.', outlook: 'Stable.' } })
+    const late = { direction: 'SALE' as const, creditNote: false, issueDate: '2025-10-01', dueDate: '2025-10-31', totalInclTaxCents: 300_000, paidAtClosingCents: 0, paymentDayUnknown: false }
+    const context = contextFor('SAS', { delayInvoices: { invoices: [late], truncated: false } })
+    render(<ApprovalForm view={{ context, details: saved, saved: null, pack: buildApprovalPack(context, saved), persons: [], sources: [] }} saving={false} onSave={vi.fn()} />)
+    const issued = screen.getByRole('table', { name: 'Factures émises non réglées à la clôture' })
+    expect(issued).toHaveTextContent('61 à 90 jours')
+    expect(issued).toHaveTextContent('Total (1 jour et plus)')
+    expect(screen.getByRole('table', { name: 'Factures reçues non réglées à la clôture' })).toBeInTheDocument()
+  })
+
   it('asks a SASU for its président and the date of the decision, without votes', () => {
     render(<ApprovalForm view={viewFor('SASU')} saving={false} onSave={vi.fn()} />)
     expect(screen.getByText(/Le président signe les documents/)).toBeInTheDocument()

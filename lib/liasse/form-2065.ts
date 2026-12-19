@@ -59,8 +59,10 @@ export interface CoverInput {
   distributions?: { grossCents: number; eligibleCents: number } | null
   /** Debit balance of the partners' current accounts (455) at the closing: sums the company lent its associés. */
   partnerLoansCents?: number
-  /** Rents subject to the contribution sur les revenus locatifs typed on the worksheet (cadre E); null when none is typed. */
+  /** Rents subject to the contribution sur les revenus locatifs of the IS worksheet (cadre E); null when none. */
   rentalIncomeCents?: number | null
+  /** Where those rents come from: typed on the worksheet, or read from the premises let and the books (CGI art. 234 nonies, `rentalIncomeScope`). */
+  rentalIncomeFrom?: 'typed' | 'premises' | null
 }
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
@@ -273,8 +275,8 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
         manual(null, "Imputations au titre des revenus mobiliers (certificats de crédits d'impôt)", 'Selon les certificats reçus.'),
         manual(null, "Imputations au titre des revenus étrangers ouvrant droit à un crédit d'impôt conventionnel", 'Selon les conventions fiscales.'),
         input.rentalIncomeCents != null
-          ? cell(null, 'Recettes nettes soumises à la contribution de 2,5 %', amount(input.rentalIncomeCents, input.fiscalYear.endDate), 'worksheet', { note: 'Loyers indiqués comme soumis sur la page Impôt sur les sociétés.' })
-          : manual(null, 'Recettes nettes soumises à la contribution de 2,5 %', 'Seulement pour les revenus locatifs concernés : indiquez-les sur la page Impôt sur les sociétés.'),
+          ? cell(null, 'Recettes nettes soumises à la contribution de 2,5 %', amount(input.rentalIncomeCents, input.fiscalYear.endDate), 'worksheet', { note: input.rentalIncomeFrom === 'premises' ? 'Loyers des locaux donnés en location (immeubles achevés depuis quinze ans au moins, hors TVA), lus dans les comptes.' : 'Loyers indiqués comme soumis sur la page Impôt sur les sociétés.' })
+          : manual(null, 'Recettes nettes soumises à la contribution de 2,5 %', 'Seulement pour les revenus locatifs concernés : décrivez les locaux donnés en location sur la page Locaux, ou indiquez les loyers sur la page Impôt sur les sociétés.'),
       ],
     ],
     [
