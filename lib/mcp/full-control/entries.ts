@@ -18,7 +18,7 @@ import { day } from '@/lib/mcp/tool-result'
 import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, entryTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
-import { accountIdsByCode, entryLineAnalytics, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
+import { accountIdsByCode, auxiliaryOfLines, entryLineAnalytics, entryLineTiers, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
 import { entryCanChange } from '@kledg/law'
 
 /** Whether an entry may still change, and the article that says so (PCG art. 1031-3), from @kledg/law. */
@@ -41,7 +41,7 @@ const ENTRY_SUMMARY_SELECT = {
   fiscalYearId: true,
   journal: { select: { code: true } },
   lines: {
-    select: { debit: true, credit: true, description: true, account: { select: { code: true, label: true } } },
+    select: { debit: true, credit: true, description: true, auxiliaryAccountNumber: true, auxiliaryAccountLabel: true, account: { select: { code: true, label: true } } },
     orderBy: { createdAt: 'asc' as const },
   },
 }
@@ -54,7 +54,14 @@ type EntrySummaryRow = {
   description: string | null
   reference: string | null
   journal: { code: string }
-  lines: Array<{ debit: { toString(): string }; credit: { toString(): string }; description: string | null; account: { code: string; label: string } }>
+  lines: Array<{
+    debit: { toString(): string }
+    credit: { toString(): string }
+    description: string | null
+    auxiliaryAccountNumber?: string | null
+    auxiliaryAccountLabel?: string | null
+    account: { code: string; label: string }
+  }>
 }
 
 function cents(value: { toString(): string }): number {
@@ -81,6 +88,7 @@ function summarize(entry: EntrySummaryRow) {
       debit: cents(l.debit) / 100,
       credit: cents(l.credit) / 100,
       label: l.description,
+      ...(l.auxiliaryAccountNumber && { tiers: l.auxiliaryAccountNumber, tiersName: l.auxiliaryAccountLabel }),
     })),
   }
 }
@@ -217,6 +225,7 @@ const lineInput = z.object({
   debit: euros.default(0),
   credit: euros.default(0),
   label: z.string().max(500).optional(),
+  tiers: entryLineTiers,
   analytics: entryLineAnalytics,
 })
 
@@ -237,7 +246,7 @@ const updateInput = {
 const updateDraftEntryTool = fullControlTool({
   name: 'update_draft_entry',
   title: 'Modifier un brouillon',
-  description: `Edits a DRAFT entry: journal, date, description, reference or all its lines (amounts in euros, balanced, with their analytic tags if any: a line given again unchanged keeps its tags, and analytics on a line set a tag or a key per axis). A validated entry is refused: reverse it with reverse_entry instead. The entry stays a draft; use validate_entries to validate it. ${ACTS_AS_USER}`,
+  description: `Edits a DRAFT entry: journal, date, description, reference or all its lines (amounts in euros, balanced, a customer or supplier on 411 and 401 lines with tiers, with their analytic tags if any: a line given again unchanged keeps its tags, and analytics on a line set a tag or a key per axis). A validated entry is refused: reverse it with reverse_entry instead. The entry stays a draft; use validate_entries to validate it. ${ACTS_AS_USER}`,
   input: updateInput,
   permission: { entries: ['update'] },
   amounts: 'euros',
@@ -252,11 +261,13 @@ const updateDraftEntryTool = fullControlTool({
     if (lines) {
       const fiscalYear = await fiscalYearOfDay(companyId, date ?? calendarDayOf(existing.date)!)
       const byCode = await accountIdsByCode(companyId, fiscalYear.id, lines.map((l) => l.accountCode))
-      accountLines = lines.map((l) => ({
+      const auxiliary = await auxiliaryOfLines(companyId, lines)
+      accountLines = lines.map((l, i) => ({
         accountId: byCode.get(l.accountCode)!,
         debit: l.debit,
         credit: l.credit,
         description: l.label ?? null,
+        ...auxiliary[i],
         ...(l.analytics?.length && { analytics: l.analytics }),
       }))
     }

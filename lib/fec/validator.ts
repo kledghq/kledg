@@ -38,7 +38,7 @@ import {
 } from '@kledg/law'
 import { centsToFecAmount } from '@/lib/utils/money'
 import { entryBalance } from '@/lib/accounting/entry-balance'
-import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
+import { isProvisionalEntryNumber } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { FEC_FILE_NAME, isOpeningJournal, type FecField } from './format'
 
@@ -59,8 +59,27 @@ export interface FecValidationReport {
     totalDebit: string
     totalCredit: string
     separator: 'tab' | 'pipe' | null
-    numbering: 'global' | 'journal' | 'unchecked'
+    /**
+     * How the entry numbers read (see checkNumbering): one sequence for all
+     * journals, one per journal, ambiguous (the file does not tell), or
+     * unchecked (no number follows a counter).
+     */
+    numbering: FecNumbering
+    /** The sequences found, one per shape of number. */
+    sequences: FecSequence[]
+    /** Entries whose number follows no counter ("TEST-T2" beside 1, 2, 3): their continuity is not checked. */
+    references: number
   }
+}
+
+export type FecNumbering = 'global' | 'journal' | 'ambiguous' | 'unchecked'
+
+export interface FecSequence {
+  /** One number of the sequence, as in the file. */
+  example: string
+  reading: Exclude<FecNumbering, 'unchecked'>
+  entries: number
+  journals: string[]
 }
 
 export interface FecValidationOptions {
@@ -139,6 +158,8 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     totalCredit: '0,00',
     separator: null,
     numbering: 'unchecked',
+    sequences: [],
+    references: 0,
   }
   const done = (): FecValidationReport => ({ valid: errors.length === 0, errors, warnings, stats })
 
@@ -359,81 +380,323 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     error(null, `Fichier non équilibré : total débit ${stats.totalDebit}, total crédit ${stats.totalCredit}`)
   }
 
-  checkEntryOrder(asOf, order, stats, error, warn)
+  // Opening entries (à-nouveaux) first (BOI-CF-IOR-60-40-20 § 100)
+  const firstOther = order.findIndex((e) => !isOpeningJournal(e.journal))
+  const lateOpening = firstOther >= 0 ? order.slice(firstOther).find((e) => isOpeningJournal(e.journal)) : undefined
+  if (lateOpening) {
+    warn(lateOpening.firstLine, `Écriture d'à-nouveaux ${lateOpening.journal} n° ${lateOpening.number} après d'autres écritures : les à-nouveaux sont en principe les premières écritures`)
+  }
+
+  const groups = checkNumbering(asOf, order, stats, error, warn)
+  checkChronology(asOf, order, groups, error, warn)
   return done()
 }
 
+interface NumberedEntry {
+  journal: string
+  number: string
+  firstLine: number
+  /** EcritureDate of the first record of the entry. */
+  date: string
+  /** ValidDate of the first record of the entry. */
+  validDate: string
+}
+
+interface CounterMember {
+  entry: NumberedEntry
+  seq: number
+}
+
+/** The counter of an entry number: its last group of digits, and the shape of the rest. */
+export interface EntryCounter {
+  /** The number with its counter as "#" and a leading journal code left out ("#", "2025-#", "TEST-T#"). */
+  pattern: string
+  seq: number
+}
+
+/** Longer groups of digits are not counters (timestamps, "TR-1732000000000"). */
+const MAX_COUNTER_DIGITS = 9
+
 /**
- * The entries of the file and their order (VII 1° and 3°, information 3),
- * by @kledg/law: global numbering, or per journal when a number is used by
- * two journals; then the chronological recording of L123-12.
+ * The counter of an entry number, or null when it has none (no digits, a
+ * provisional draft number, a timestamp). A leading journal code is left out
+ * of the pattern ("VT-12" in journal VT reads "#", 12): "VT-12" and "AC-12"
+ * may then be one counter per journal, and "OD-42", "VT-43" one counter for
+ * all journals, as Kledg numbered them.
  */
-function checkEntryOrder(
+export function entryCounterOf(journal: string, entryNumber: string): EntryCounter | null {
+  const value = entryNumber.trim()
+  if (isProvisionalEntryNumber(value)) return null
+  const m = /^(.*?)(\d+)(\D*)$/.exec(value)
+  if (!m) return null
+  const digits = m[2].replace(/^0+(?=\d)/, '')
+  if (digits.length > MAX_COUNTER_DIGITS) return null
+  let prefix = m[1]
+  const code = journal.trim().toUpperCase()
+  const rest = prefix.slice(code.length)
+  if (code !== '' && prefix.toUpperCase().startsWith(code) && !/^[A-Za-z]/.test(rest)) prefix = rest.replace(/^[-_/. ]/, '')
+  return { pattern: `${prefix}#${m[3]}`, seq: Number(digits) }
+}
+
+/** The pairs of consecutive numbers with numbers missing between them. */
+function gapsOf(seqs: number[]): Array<[number, number]> {
+  const sorted = [...new Set(seqs)].sort((a, b) => a - b)
+  const gaps: Array<[number, number]> = []
+  for (let k = 1; k < sorted.length; k++) if (sorted[k] !== sorted[k - 1] + 1) gaps.push([sorted[k - 1], sorted[k]])
+  return gaps
+}
+
+/** Numbers given to more than one entry, with those entries. */
+function duplicatesOf(members: CounterMember[]): Map<number, CounterMember[]> {
+  const bySeq = new Map<number, CounterMember[]>()
+  for (const m of members) {
+    const list = bySeq.get(m.seq)
+    if (list) list.push(m)
+    else bySeq.set(m.seq, [m])
+  }
+  return new Map([...bySeq].filter(([, list]) => list.length > 1))
+}
+
+function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+  const map = new Map<string, T[]>()
+  for (const item of items) {
+    const k = key(item)
+    const list = map.get(k)
+    if (list) list.push(item)
+    else map.set(k, [item])
+  }
+  return map
+}
+
+const entryName = (e: NumberedEntry) => `${e.journal} n° ${e.number}`
+const listed = (items: string[], max = 5) => (items.length > max ? `${items.slice(0, max).join(', ')}, etc.` : items.join(', '))
+const between = (gaps: Array<[number, number]>) => listed(gaps.map(([a, b]) => `entre ${a} et ${b}`))
+const dayOf = (fecDate: string) => `${fecDate.slice(6, 8)}/${fecDate.slice(4, 6)}/${fecDate.slice(0, 4)}`
+
+/** A run of numbers that must follow each other in time: a whole sequence, or the part of one journal. */
+export type CounterGroup = CounterMember[]
+
+/**
+ * EcritureNum: "le numéro sur une séquence continue de l'écriture comptable"
+ * (A47 A-1), numbering "croissante dans le temps et [sans] rupture", either
+ * one sequence for all journals or one per journal (BOI-CF-IOR-60-40-20
+ * § 100). The file says neither which one applies nor which part of a
+ * number is the counter, so:
+ *
+ * - The counter is the last group of digits; numbers of the same shape
+ *   ("#", "2025-#", a leading journal code left out) form one sequence. A
+ *   shape used by a single entry beside a sequence is a reference, not a
+ *   counter ("TEST-T2" beside 1, 2, 3): it is reported as unchecked, never
+ *   read as number 2 of the sequence.
+ * - A sequence is read as one counter for all journals when no number
+ *   repeats across journals, as one counter per journal when the same number
+ *   appears in several journals; when both readings explain the numbers
+ *   equally, or the per-journal reading is the only continuous one without
+ *   any shared number to confirm it (each side of every gap in a journal
+ *   with entries of its own), the sequence is reported as ambiguous rather
+ *   than as gaps.
+ *
+ * Returns the groups whose numbers must grow with the validation date.
+ */
+function checkNumbering(
   asOf: string,
-  order: Array<{ journal: string; number: string; firstLine: number; date: string; validDate: string }>,
+  order: NumberedEntry[],
   stats: FecValidationReport['stats'],
   error: (line: number | null, message: string) => void,
   warn: (line: number | null, message: string) => void,
-): void {
-  if (order.length === 0) return
-  const sequences = order.map((e) => sequentialPartOf(e.number))
-  if (sequences.some((s) => s === null) || order.some((e) => !isFecDate(e.validDate) || !isFecDate(e.date))) {
-    warn(null, "Numéros d'écriture non numériques ou dates illisibles : l'ordre et la continuité de la numérotation n'ont pas pu être vérifiés")
-    return
+): CounterGroup[] {
+  if (order.length === 0) return []
+  const outside: NumberedEntry[] = []
+  const counted: Array<CounterMember & { pattern: string }> = []
+  for (const entry of order) {
+    const counter = entryCounterOf(entry.journal, entry.number)
+    if (counter) counted.push({ entry, ...counter })
+    else outside.push(entry)
   }
-  // Same sequence number in two journals ("1" and "1", or "VT-1" and "AC-1"): per-journal numbering
-  const journalsByNumber = new Map<number, Set<string>>()
-  order.forEach((e, i) => {
-    const seq = sequences[i] as number
-    const set = journalsByNumber.get(seq) ?? new Set<string>()
-    set.add(e.journal)
-    journalsByNumber.set(seq, set)
-  })
-  const perJournal = [...journalsByNumber.values()].some((s) => s.size > 1)
-  stats.numbering = perJournal ? 'journal' : 'global'
+  const families = [...groupBy(counted, (m) => m.pattern).values()]
+  const sequences = families.length === 1 ? families : families.filter((f) => f.length > 1)
+  for (const family of families) if (!sequences.includes(family)) outside.push(family[0].entry)
+  outside.sort((a, b) => a.firstLine - b.firstLine)
 
-  const groups = new Map<string, Array<{ seq: number; entry: (typeof order)[number] }>>()
-  order.forEach((e, i) => {
-    const key = perJournal ? e.journal : ''
-    const list = groups.get(key) ?? []
-    list.push({ seq: sequences[i] as number, entry: e })
-    groups.set(key, list)
-  })
+  if (outside.length === 1) {
+    warn(
+      outside[0].firstLine,
+      `Numéro d'écriture ${entryName(outside[0])} hors séquence : il ne suit aucun compteur du fichier, sa continuité n'a pas pu être vérifiée`,
+    )
+  } else if (outside.length > 1) {
+    warn(
+      null,
+      `${outside.length} numéros d'écriture hors séquence (${listed(outside.map(entryName))}) : ils ne suivent aucun compteur du fichier, leur continuité n'a pas pu être vérifiée`,
+    )
+  }
+  stats.references = outside.length
+  if (sequences.length === 0) return []
 
-  for (const [journal, list] of groups) {
-    const scope = perJournal ? ` du journal ${journal}` : ''
-    const check = fecEntryOrder({
-      asOf,
-      entries: list.map(({ seq, entry }) => ({
-        number: seq,
-        validatedOn: isoOfFecDate(entry.validDate),
-        opening: isOpeningJournal(entry.journal),
-        incomeExpenseClosing: entry.journal.trim().toUpperCase() === CLOSING_JOURNAL.code,
-      })),
-    })
-    if (!check.applicable) return
+  const groups: CounterGroup[] = []
+  const readings = new Set<FecNumbering>()
+  for (const family of sequences) {
+    const members: CounterMember[] = family.map(({ entry, seq }) => ({ entry, seq }))
+    const scope = sequences.length > 1 ? ` des numéros du type « ${members[0].entry.number} »` : ''
+    const byJournal = groupBy(members, (m) => m.entry.journal)
+    const duplicates = duplicatesOf(members)
+    const collision = [...duplicates.values()].some((list) => new Set(list.map((m) => m.entry.journal)).size > 1)
+    const globalGaps = gapsOf(members.map((m) => m.seq))
+    const perJournal = [...byJournal].map(([journal, list]) => ({
+      journal,
+      list,
+      gaps: gapsOf(list.map((m) => m.seq)),
+      duplicates: duplicatesOf(list),
+    }))
+    const globalCount = duplicates.size + globalGaps.length
+    const journalCount = perJournal.reduce((n, j) => n + j.gaps.length + j.duplicates.size, 0)
+
+    // Without a shared number, only journals with runs of their own (two entries or more on each side of every gap) hint at counters per journal
+    const journalOf = new Map(members.map((m) => [m.seq, m.entry.journal]))
+    const ownRuns = globalGaps.every((gap) => gap.every((seq) => (byJournal.get(journalOf.get(seq) ?? '')?.length ?? 0) > 1))
+    let reading: 'global' | 'journal' | 'ambiguous'
+    if (!collision) reading = globalCount === 0 || journalCount > 0 || !ownRuns ? 'global' : 'ambiguous'
+    else reading = journalCount < globalCount ? 'journal' : globalCount < journalCount ? 'global' : 'ambiguous'
+    readings.add(reading)
+    stats.sequences.push({ example: members[0].entry.number, reading, entries: members.length, journals: [...byJournal.keys()] })
+
+    const repeated = (dups: Map<number, CounterMember[]>) =>
+      [...dups].map(([seq, list]) => `le n° ${seq} (${list.map((m) => entryName(m.entry)).join(', ')})`)
+    // The breaks and the opening entries of each counter are decided by fecEntryOrder of @kledg/law
+    const report = (counter: CounterMember[], name: string) => {
+      const breaks = counterBreaks(asOf, counter)
+      if (!breaks) return
+      for (const [a, b] of breaks.gaps) error(null, `Numérotation${name} non continue : rupture entre ${a} et ${b}`)
+      for (const text of repeated(breaks.duplicates)) error(null, `Numérotation${name} : ${text} est attribué à plusieurs écritures`)
+      for (const e of breaks.openings) {
+        error(e.firstLine, `Écriture d'à-nouveaux ${entryName(e)} : les à-nouveaux portent les premiers numéros du fichier (art. A47 A-1, VII 3°)`)
+      }
+    }
+    if (reading === 'global') {
+      report(members, scope)
+      groups.push(members)
+    } else if (reading === 'journal') {
+      for (const j of perJournal) report(j.list, ` du journal ${j.journal}${scope}`)
+      groups.push(...perJournal.map((j) => j.list))
+    } else if (!collision) {
+      warn(
+        null,
+        `Numérotation${scope} ambiguë : continue dans chaque journal (${listed([...byJournal.keys()])}), elle présente des ruptures si elle est commune à tous les journaux (${between(globalGaps)}). Aucun numéro n'étant repris d'un journal à l'autre, le fichier ne dit pas laquelle s'applique : justifiez le mode de numérotation retenu.`,
+      )
+      groups.push(...perJournal.map((j) => j.list))
+    } else {
+      const asOne = [...repeated(duplicates).map((t) => `${t} attribué plusieurs fois`), ...(globalGaps.length > 0 ? [`des ruptures ${between(globalGaps)}`] : [])]
+      const asJournals = perJournal
+        .filter((j) => j.gaps.length > 0 || j.duplicates.size > 0)
+        .map((j) => `${j.journal} : ${listed([...j.gaps.map(([a, b]) => `rupture entre ${a} et ${b}`), ...repeated(j.duplicates).map((t) => `${t} attribué plusieurs fois`)])}`)
+      error(
+        null,
+        `Numérotation${scope} ambiguë et non continue : commune à tous les journaux, elle présente ${listed(asOne)} ; propre à chaque journal, elle présente ${listed(asJournals)}. Vérifiez les numéros de ces écritures.`,
+      )
+      groups.push(...perJournal.map((j) => j.list))
+    }
+  }
+  stats.numbering = readings.has('ambiguous') ? 'ambiguous' : readings.has('journal') ? 'journal' : 'global'
+  return groups
+}
+
+/**
+ * The breaks of one counter by fecEntryOrder of @kledg/law ("séquence
+ * continue", information 3; opening entries on the first numbers, VII 3°):
+ * the numbers missing, the numbers given twice and the opening entries that
+ * do not carry the first numbers. Null when the law has no rule on the day.
+ */
+function counterBreaks(
+  asOf: string,
+  members: CounterMember[],
+): { gaps: Array<[number, number]>; duplicates: Map<number, CounterMember[]>; openings: NumberedEntry[] } | null {
+  const check = fecEntryOrder({
+    asOf,
+    entries: members.map((m) => ({
+      number: m.seq,
+      validatedOn: isFecDate(m.entry.validDate) ? isoOfFecDate(m.entry.validDate) : asOf,
+      opening: isOpeningJournal(m.entry.journal),
+    })),
+  })
+  if (!check.applicable) return null
+  const sorted = [...new Set(members.map((m) => m.seq))].sort((a, b) => a - b)
+  const repeated = duplicatesOf(members)
+  const gaps: Array<[number, number]> = []
+  const duplicates = new Map<number, CounterMember[]>()
+  for (const n of new Set(check.sequenceBreaks)) {
+    const list = repeated.get(n)
+    if (list) duplicates.set(n, list)
+    const next = sorted.find((seq) => seq > n)
+    if (next !== undefined && next !== n + 1) gaps.push([n, next])
+  }
+  const misnumbered = new Set(check.misnumberedOpenings)
+  const openings = members.filter((m) => misnumbered.has(m.seq) && isOpeningJournal(m.entry.journal)).map((m) => m.entry)
+  return { gaps, duplicates, openings }
+}
+
+/**
+ * Validation chronology (ValidDate), checked apart from the numbering: the
+ * file lists the entries in validation order (opening entries first, BOFiP
+ * § 100) and, within a sequence, a later number is never validated before
+ * an earlier one (numbering "croissante dans le temps", BOFiP § 100; "sans
+ * rupture ni inversion", § 40). Opening entries are left aside: they may be
+ * validated after the year has begun (BOFiP § 110).
+ */
+function checkChronology(
+  asOf: string,
+  order: NumberedEntry[],
+  groups: CounterGroup[],
+  error: (line: number | null, message: string) => void,
+  warn: (line: number | null, message: string) => void,
+): void {
+  const dated = (e: NumberedEntry) => !isOpeningJournal(e.journal) && isFecDate(e.validDate)
+  const placeOf = new Map<NumberedEntry, { group: number; seq: number }>()
+  groups.forEach((group, g) => group.forEach((m) => placeOf.set(m.entry, { group: g, seq: m.seq })))
+
+  // The entries the file must not hold and the order of validation, by fecEntryOrder of @kledg/law (VII 1°), on the
+  // dated entries in file order (their positions stand for numbers: the numbering is checked counter by counter)
+  const timeline = order.filter(dated)
+  const check = fecEntryOrder({
+    asOf,
+    entries: timeline.map((e, i) => ({
+      number: i + 1,
+      validatedOn: isoOfFecDate(e.validDate),
+      incomeExpenseClosing: e.journal.trim().toUpperCase() === CLOSING_JOURNAL.code,
+    })),
+  })
+  if (check.applicable) {
     for (const i of check.excluded) {
-      const e = list[i].entry
-      error(e.firstLine, `Écriture ${e.journal} n° ${e.number} : écriture de solde des comptes de charges et de produits, hors du FEC (art. A47 A-1, VII 1°)`)
+      const e = timeline[i]
+      error(e.firstLine, `Écriture ${entryName(e)} : écriture de solde des comptes de charges et de produits, hors du FEC (art. A47 A-1, VII 1°)`)
     }
-    const sorted = [...new Set(list.map((x) => x.seq))].sort((a, b) => a - b)
-    for (const n of check.sequenceBreaks) {
-      const next = sorted.find((s) => s > n)
-      if (next === undefined || next === n + 1) error(null, `Numérotation${scope} non continue : n° ${n} en double`)
-      else error(null, `Numérotation${scope} non continue : rupture entre ${n} et ${next}`)
-    }
-    for (const n of check.misnumberedOpenings) {
-      const e = list.find((x) => x.seq === n)?.entry
-      error(e?.firstLine ?? null, `Écriture d'à-nouveaux${e ? ` ${e.journal}` : ''} n° ${e?.number ?? n} : les à-nouveaux portent les premiers numéros du fichier (art. A47 A-1, VII 3°)`)
-    }
-    for (const i of check.outOfValidationOrder) {
-      const e = list[i].entry
-      warn(e.firstLine, `Écriture ${e.journal} n° ${e.number} validée avant la précédente : le fichier suit l'ordre chronologique de validation (art. A47 A-1, VII 1°)`)
-    }
+  }
+  const late = new Set(check.applicable ? check.outOfValidationOrder.map((i) => timeline[i]) : [])
 
-    // Entries dated before the one numbered before them (L123-12, "enregistrés chronologiquement")
-    const byNumber = list.filter((x) => !isOpeningJournal(x.entry.journal)).sort((a, b) => a.seq - b.seq)
-    const chronology = recordingChronology({ asOf, dates: byNumber.map((x) => isoOfFecDate(x.entry.date)) })
+  let previous: NumberedEntry | null = null
+  for (const entry of timeline) {
+    if (previous && late.has(entry)) {
+      warn(
+        entry.firstLine,
+        `Écriture ${entryName(entry)} (validée le ${dayOf(entry.validDate)}) classée après l'écriture ${entryName(previous)} (validée le ${dayOf(previous.validDate)}) : les écritures se suivent dans l'ordre de leur validation`,
+      )
+    } else if (previous && entry.validDate === previous.validDate) {
+      const here = placeOf.get(entry)
+      const before = placeOf.get(previous)
+      if (here && before && here.group === before.group && here.seq < before.seq) {
+        warn(
+          entry.firstLine,
+          `Écriture ${entryName(entry)} classée après l'écriture ${entryName(previous)}, validée le même jour : les écritures d'une même séquence se suivent dans l'ordre de leur numéro`,
+        )
+      }
+    }
+    previous = entry
+  }
+
+  for (const group of groups) {
+    // Entries dated before the one numbered before them (C. com. L123-12, "enregistrés chronologiquement"), by @kledg/law
+    const journals = new Set(group.map((m) => m.entry.journal))
+    const scope = groups.length > 1 && journals.size === 1 ? ` du journal ${[...journals][0]}` : ''
+    const byNumber = group.filter((m) => !isOpeningJournal(m.entry.journal) && isFecDate(m.entry.date)).sort((a, b) => a.seq - b.seq)
+    const chronology = recordingChronology({ asOf, dates: byNumber.map((m) => isoOfFecDate(m.entry.date)) })
     if (chronology.applicable && !chronology.chronological) {
       const shown = chronology.outOfOrder.slice(0, 5).map((i) => `n° ${byNumber[i].entry.number}`)
       const more = chronology.outOfOrder.length > shown.length ? ` et ${chronology.outOfOrder.length - shown.length} autre(s)` : ''
@@ -441,6 +704,17 @@ function checkEntryOrder(
         null,
         `Numérotation${scope} : ${chronology.outOfOrder.length} écriture(s) datée(s) avant celle qui la précède (${shown.join(', ')}${more}) : les écritures sont enregistrées chronologiquement (Code de commerce, art. L123-12)`,
       )
+    }
+
+    const timeline = group.filter((m) => dated(m.entry)).sort((a, b) => a.seq - b.seq)
+    for (let k = 1; k < timeline.length; k++) {
+      const [earlier, later] = [timeline[k - 1].entry, timeline[k].entry]
+      if (later.validDate < earlier.validDate) {
+        warn(
+          later.firstLine,
+          `Numérotation non chronologique : l'écriture ${entryName(later)} a été validée le ${dayOf(later.validDate)}, avant l'écriture ${entryName(earlier)} (validée le ${dayOf(earlier.validDate)}) : les numéros croissent avec la date de validation`,
+        )
+      }
     }
   }
 }

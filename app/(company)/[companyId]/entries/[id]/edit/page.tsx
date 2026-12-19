@@ -34,6 +34,8 @@ interface EntryLine {
   description?: string | null
   currencyAmount?: number | string | null
   currencyCode?: string | null
+  auxiliaryAccountNumber?: string | null
+  auxiliaryAccountLabel?: string | null
   account: {
     id: string
     code: string
@@ -127,6 +129,9 @@ export default function EditEntryPage() {
         // Foreign amount and currency of the line, kept by the form (stored unsigned or signed: the side of the line decides)
         currencyAmountCents: line.currencyAmount == null ? null : Math.abs(parseCents(String(line.currencyAmount)) ?? 0) || null,
         currencyCode: line.currencyCode ?? null,
+        // Its customer or supplier (#268), kept when the draft is saved again
+        auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? null,
+        auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
       })),
     }
   }, [entry])

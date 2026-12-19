@@ -216,7 +216,7 @@ const allocateResultTool = fullControlTool({
 const exportFecTool = fullControlTool({
   name: 'export_fec',
   title: 'Exporter le FEC',
-  description: `Exports the FEC (fichier des écritures comptables, LPF art. A47 A-1) of a fiscal year: the file name (SIREN, FEC and the closing date, e.g. ${FEC_EXAMPLE}.txt), its content (tab separated, validated entries only) and the compliance report of the file (errors and warnings). A FEC above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB is refused, like export_report: the user downloads it from Kledg. Within the export limit of the user. ${ACTS_AS_USER}`,
+  description: `Exports the FEC (fichier des écritures comptables, LPF art. A47 A-1) of a fiscal year: the file name (SIREN, FEC and the closing date, e.g. ${FEC_EXAMPLE}.txt), its content (tab separated, validated entries only, in validation order) and the compliance report of the file (errors and warnings). A FEC above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB is refused, like export_report: the user downloads it from Kledg. Within the export limit of the user. ${ACTS_AS_USER}`,
   input: { fiscalYearId },
   permission: { reports: ['export'] },
   amounts: 'euros',

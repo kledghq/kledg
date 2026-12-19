@@ -20,7 +20,7 @@ import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balan
 import { generateIncomeStatement } from '@/lib/reports/income-statement/generate-income-statement.service'
 import { createAccountingEntry } from '@/lib/accounting/services'
 import { linesHaveAnalytics } from '@/lib/analytics/set-entry-analytics.service'
-import { entryLineAnalytics } from '@/lib/mcp/full-control/resolve'
+import { auxiliaryOfLines, entryLineAnalytics, entryLineTiers } from '@/lib/mcp/full-control/resolve'
 import { toEntryDate } from '@/lib/accounting/entry-date'
 import { assertEntryWritableInFiscalYear, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
 import { getFiscalYearForDate } from '@/lib/accounting/fiscal-year-utils'
@@ -947,7 +947,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Proposer une écriture',
       description: describeTool({
         summary:
-          'Creates a DRAFT accounting entry. Debits must equal credits. Class 6 and 7 lines may take analytic tags (analytics: per axis a tagId or a keyId, from list_analytic_axes), saved with the entry. A person reviews and validates it in Kledg, which then gives it its definitive number. Use search_accounts and list_journals first to pick existing account numbers and journal codes. Answers the entry id and the link to review it.',
+          'Creates a DRAFT accounting entry. Debits must equal credits. A 411 or 401 line may name its customer or supplier (tiers: auxiliary account number from list_tiers), so it counts in the auxiliary balance. Class 6 and 7 lines may take analytic tags (analytics: per axis a tagId or a keyId, from list_analytic_axes), saved with the entry. A person reviews and validates it in Kledg, which then gives it its definitive number. Use search_accounts and list_journals first to pick existing account numbers and journal codes. Answers the entry id and the link to review it.',
         access: 'write',
         permission: { entries: ['create'] },
         amounts: 'euros',
@@ -966,6 +966,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
               debit: z.number().min(0).default(0),
               credit: z.number().min(0).default(0),
               label: z.string().optional(),
+              tiers: entryLineTiers,
               analytics: entryLineAnalytics,
             }),
           )
@@ -1001,6 +1002,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
         const byCode = new Map(accounts.map((a) => [a.code, a.id]))
         const missing = codes.filter((c) => !byCode.has(c))
         if (missing.length) return fail(`Comptes introuvables : ${missing.join(', ')}. Utilisez search_accounts.`)
+        const auxiliary = await auxiliaryOfLines(args.companyId, args.lines)
 
         const entry = await createAccountingEntry({
           companyId: args.companyId,
@@ -1010,11 +1012,12 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
           reference: args.reference,
           status: 'draft',
           fiscalYearId: fiscalYear.id,
-          lines: args.lines.map((l) => ({
+          lines: args.lines.map((l, i) => ({
             accountId: byCode.get(l.accountCode)!,
             debit: l.debit,
             credit: l.credit,
             description: l.label,
+            ...auxiliary[i],
             ...(l.analytics?.length && { analytics: l.analytics }),
           })),
         })

@@ -7,7 +7,7 @@ import { readFileSync } from 'fs'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
 import { FEC_FIELDS } from '../format'
-import { validateFec } from '../validator'
+import { entryCounterOf, validateFec } from '../validator'
 
 const GOLDEN = readFileSync(path.join(__dirname, 'fixtures', '123456789FEC20251231.txt'), 'utf8')
 const HEADER = FEC_FIELDS.join('\t')
@@ -154,7 +154,7 @@ describe('validateFec', () => {
   it('refuses opening entries that do not carry the first numbers, warns on the validation order (A47 A-1, VII 1° and 3°)', () => {
     const report = validateFec(file(...balanced('1', { ValidDate: '20250120' }), ...balanced('2'), ...balanced('3', { JournalCode: 'AN' })))
     expect(report.errors.map((e) => e.message).join('\n')).toContain("Écriture d'à-nouveaux AN n° 3")
-    expect(report.warnings.map((w) => w.message).join('\n')).toContain("validée avant la précédente")
+    expect(report.warnings.map((w) => w.message).join('\n')).toContain("dans l'ordre de leur validation")
     expect(validateFec(file(...balanced('1', { JournalCode: 'AN' }), ...balanced('2'))).errors).toEqual([])
   })
 
@@ -162,6 +162,13 @@ describe('validateFec', () => {
     const report = validateFec(file(...balanced('1', { EcritureDate: '20250120', PieceDate: '20250120' }), ...balanced('2')))
     expect(report.errors).toEqual([])
     expect(report.warnings.map((w) => w.message).join('\n')).toContain('L123-12')
+  })
+
+  it('warns when entries of a day are out of number order or opening entries come late', () => {
+    const report = validateFec(file(...balanced('2'), ...balanced('1'), ...balanced('3', { JournalCode: 'AN' })))
+    const warnings = report.warnings.map((w) => w.message).join('\n')
+    expect(warnings).toContain('Écriture OD n° 1 classée après l’écriture OD n° 2, validée le même jour'.replace('’', "'"))
+    expect(warnings).toContain("d'à-nouveaux")
   })
 
   it('checks the file name SirenFECAAAAMMJJ', () => {
@@ -175,5 +182,151 @@ describe('validateFec', () => {
     const warnings = report.warnings.map((w) => w.message).join('\n')
     expect(warnings).toContain('EcritureLet renseignée sans DateLet')
     expect(warnings).toContain('CompAuxNum et CompAuxLib')
+  })
+})
+
+/** A balanced entry of journal `journal`, number `n`, dated and validated on 2025-01-`day`. */
+const entry = (journal: string, n: string, day: number, validDay = day) => {
+  const date = `202501${String(day).padStart(2, '0')}`
+  const valid = `202501${String(validDay).padStart(2, '0')}`
+  return balanced(n, { JournalCode: journal, JournalLib: journal, EcritureDate: date, PieceDate: date, ValidDate: valid })
+}
+const warningsOf = (content: string) => validateFec(content).warnings.map((w) => w.message).join('\n')
+
+describe('validateFec: numbering and validation chronology (#270)', () => {
+  it('reads the example of #270 as one sequence for all journals, TEST-T2 as a reference', () => {
+    // In validation order, on distinct days: AN 1, BQ 2, VE 3, BQ 4, OD TEST-T2
+    const content = file(...entry('AN', '1', 1), ...entry('BQ', '2', 2), ...entry('VE', '3', 3), ...entry('BQ', '4', 4), ...entry('OD', 'TEST-T2', 5))
+    const report = validateFec(content)
+    expect(report.errors).toEqual([])
+    expect(messages(content)).not.toContain('rupture')
+    expect(report.stats).toMatchObject({ numbering: 'global', references: 1 })
+    expect(report.stats.sequences).toEqual([{ example: '1', reading: 'global', entries: 4, journals: ['AN', 'BQ', 'VE'] }])
+    expect(report.warnings.map((w) => w.message)).toEqual([
+      "Numéro d'écriture OD n° TEST-T2 hors séquence\u00a0: il ne suit aucun compteur du fichier, sa continuité n'a pas pu être vérifiée",
+    ])
+    expect(report.warnings[0].line).toBe(10)
+  })
+
+  it('flags TEST-T2 listed next to entry 2, out of validation order', () => {
+    const content = file(...entry('AN', '1', 1), ...entry('BQ', '2', 2), ...entry('OD', 'TEST-T2', 5), ...entry('VE', '3', 3), ...entry('BQ', '4', 4))
+    expect(validateFec(content).errors).toEqual([])
+    expect(warningsOf(content)).toContain(
+      "Écriture VE n° 3 (validée le 03/01/2025) classée après l'écriture OD n° TEST-T2 (validée le 05/01/2025)\u00a0: les écritures se suivent dans l'ordre de leur validation",
+    )
+  })
+
+  it('checks one sequence for all journals', () => {
+    const ok = file(...entry('VE', '1', 1), ...entry('BQ', '2', 2), ...entry('AC', '3', 3))
+    expect(validateFec(ok).errors).toEqual([])
+    expect(validateFec(ok).stats.numbering).toBe('global')
+    const gap = file(...entry('VE', '1', 1), ...entry('BQ', '2', 2), ...entry('AC', '4', 3))
+    expect(messages(gap)).toBe('Numérotation non continue\u00a0: rupture entre 2 et 4')
+  })
+
+  it('reports a number given twice in one sequence, not gaps in every journal', () => {
+    const content = file(...entry('OD', '1', 1), ...entry('VE', '2', 2), ...entry('BQ', '2', 3), ...entry('OD', '3', 4), ...entry('VE', '4', 5), ...entry('BQ', '5', 6))
+    const report = validateFec(content)
+    expect(report.stats.numbering).toBe('global')
+    expect(messages(content)).toBe('Numérotation\u00a0: le n° 2 (VE n° 2, BQ n° 2) est attribué à plusieurs écritures')
+  })
+
+  it('checks one sequence per journal, prefixed by the journal code or not', () => {
+    const prefixed = file(...entry('VT', 'VT-1', 1), ...entry('AC', 'AC-1', 2), ...entry('VT', 'VT-2', 3), ...entry('AC', 'AC-2', 4), ...entry('BQ', '1', 5))
+    const report = validateFec(prefixed)
+    expect(report.errors).toEqual([])
+    expect(report.stats).toMatchObject({ numbering: 'journal', references: 0 })
+    const gap = file(...entry('VT', 'VT-1', 1), ...entry('AC', 'AC-1', 2), ...entry('VT', 'VT-2', 3), ...entry('AC', 'AC-3', 4), ...entry('VT', 'VT-3', 5))
+    expect(messages(gap)).toBe('Numérotation du journal AC non continue\u00a0: rupture entre 1 et 3')
+  })
+
+  it('keeps Kledg legacy numbers "OD-42", "VE-43" as one sequence', () => {
+    const content = file(...entry('OD', 'OD-42', 1), ...entry('VE', 'VE-43', 2), ...entry('VE', '44', 3))
+    const report = validateFec(content)
+    expect(report.errors).toEqual([])
+    expect(report.stats.numbering).toBe('global')
+  })
+
+  it('reports as ambiguous numbers continuous per journal only, with no shared number', () => {
+    const content = file(...entry('VE', '1', 1), ...entry('VE', '2', 2), ...entry('BQ', '5', 3), ...entry('BQ', '6', 4))
+    const report = validateFec(content)
+    expect(report.errors).toEqual([])
+    expect(report.stats.numbering).toBe('ambiguous')
+    expect(warningsOf(content)).toContain(
+      'Numérotation ambiguë\u00a0: continue dans chaque journal (VE, BQ), elle présente des ruptures si elle est commune à tous les journaux (entre 2 et 5)',
+    )
+  })
+
+  it('reports as ambiguous numbers that both readings explain equally badly', () => {
+    // One sequence with number 2 given twice, or one per journal with a gap in BQ
+    const content = file(...entry('AN', '1', 1), ...entry('BQ', '2', 2), ...entry('VE', '3', 3), ...entry('BQ', '4', 4), ...entry('VE', '2', 5))
+    const report = validateFec(content)
+    expect(report.stats.numbering).toBe('ambiguous')
+    expect(messages(content)).toBe(
+      'Numérotation ambiguë et non continue\u00a0: commune à tous les journaux, elle présente le n° 2 (BQ n° 2, VE n° 2) attribué plusieurs fois\u00a0; propre à chaque journal, elle présente BQ\u00a0: rupture entre 2 et 4. Vérifiez les numéros de ces écritures.',
+    )
+  })
+
+  it('takes the last group of digits of mixed alphanumeric numbers, and leaves references aside', () => {
+    const content = file(
+      ...entry('OD', '2025-0001', 1),
+      ...entry('VE', '2025-0002', 2),
+      ...entry('VE', 'FA-0012', 3),
+      ...entry('BQ', '2025-0003', 4),
+      ...entry('BQ', 'VIREMENT', 5),
+      ...entry('OD', 'TR-1732000000000', 6),
+    )
+    const report = validateFec(content)
+    expect(report.errors).toEqual([])
+    expect(report.stats).toMatchObject({ numbering: 'global', references: 3 })
+    expect(warningsOf(content)).toContain('3 numéros d\'écriture hors séquence (VE n° FA-0012, BQ n° VIREMENT, OD n° TR-1732000000000)')
+    const gap = file(...entry('OD', '2025-0001', 1), ...entry('VE', '2025-0003', 2), ...entry('VE', 'FA-2', 3))
+    expect(messages(gap)).toBe('Numérotation non continue\u00a0: rupture entre 1 et 3')
+  })
+
+  it('checks each sequence of a file with several shapes of number', () => {
+    const content = file(...entry('VE', 'F1', 1), ...entry('VE', 'F2', 2), ...entry('OD', 'X-1', 3), ...entry('OD', 'X-3', 4))
+    expect(messages(content)).toBe('Numérotation des numéros du type « X-1 » non continue\u00a0: rupture entre 1 et 3')
+  })
+
+  it('leaves the numbering unchecked when no number follows a counter', () => {
+    const report = validateFec(file(...entry('OD', 'A', 1), ...entry('VE', 'B', 2)))
+    expect(report.errors).toEqual([])
+    expect(report.stats).toMatchObject({ numbering: 'unchecked', references: 2 })
+  })
+
+  it('checks the validation chronology apart from the numbering', () => {
+    // Continuous numbers, but number 2 was validated before number 1
+    const content = file(...entry('OD', '1', 1, 10), ...entry('VE', '2', 2, 5), ...entry('BQ', '3', 3, 11))
+    const report = validateFec(content)
+    expect(report.errors).toEqual([])
+    const warnings = warningsOf(content)
+    expect(warnings).toContain(
+      "Numérotation non chronologique\u00a0: l'écriture VE n° 2 a été validée le 05/01/2025, avant l'écriture OD n° 1 (validée le 10/01/2025)",
+    )
+    expect(warnings).toContain("Écriture VE n° 2 (validée le 05/01/2025) classée après l'écriture OD n° 1 (validée le 10/01/2025)")
+    // Opening entries may be validated late (BOFiP § 110)
+    expect(validateFec(file(...entry('AN', '3', 1, 20), ...entry('VE', '1', 2), ...entry('BQ', '2', 3))).warnings).toEqual([])
+  })
+})
+
+describe('entryCounterOf', () => {
+  it.each([
+    ['OD', '42', '#', 42],
+    ['OD', '0042', '#', 42],
+    ['VT', 'VT-12', '#', 12],
+    ['VT', 'vt12', '#', 12],
+    ['OD', '2026-2', '2026-#', 2],
+    ['OD', 'TEST-T2', 'TEST-T#', 2],
+    ['A', 'AN-3', 'AN-#', 3],
+    ['OD', 'F12-B', 'F#-B', 12],
+  ])('%s %s -> %s %d', (journal, number, pattern, seq) => {
+    expect(entryCounterOf(journal, number)).toEqual({ pattern, seq })
+  })
+
+  it('finds no counter in numbers without digits, provisional numbers and timestamps', () => {
+    expect(entryCounterOf('OD', 'VIREMENT')).toBeNull()
+    expect(entryCounterOf('OD', 'BR-1A2B3C')).toBeNull()
+    expect(entryCounterOf('OD', 'TR-1732000000000')).toBeNull()
   })
 })

@@ -285,8 +285,9 @@ describe.skipIf(!available)('group space routes (PostgreSQL)', () => {
       ['grp-sud', 1, 0],
     ])
     expect(report.totals).toMatchObject({ unreconciled: 4, drafts: 1 })
-    // Every company has months left to close (PCG art. 1031-4); the other overdue deadlines are Nord's.
-    expect(report.overdue.filter((d) => !d.deadlineId.startsWith('cloture-periode')).every((d) => d.companyId === nord.companyId)).toBe(true)
+    // Every company has months left to close (PCG art. 1031-4) and the CFE is due by every company whatever its regimes
+    // (overdue in each one after 15 December); the other overdue deadlines are Nord's, the one company with tax regimes.
+    expect(report.overdue.filter((d) => !d.deadlineId.startsWith('cloture-periode') && d.category !== 'cfe').every((d) => d.companyId === nord.companyId)).toBe(true)
   })
 
   it('merges the transactions of the companies newest first, page by page', async () => {
