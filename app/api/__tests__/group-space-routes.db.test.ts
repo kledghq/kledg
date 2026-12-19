@@ -283,7 +283,8 @@ describe.skipIf(!available)('group space routes (PostgreSQL)', () => {
       ['grp-sud', 1, 0],
     ])
     expect(report.totals).toMatchObject({ unreconciled: 4, drafts: 1 })
-    expect(report.overdue.every((d) => d.companyId === nord.companyId)).toBe(true)
+    // Only Nord has tax regimes. The CFE is due by every company whatever its regimes, so after 15 December it is overdue in each one.
+    expect(report.overdue.filter((d) => d.category !== 'cfe').every((d) => d.companyId === nord.companyId)).toBe(true)
   })
 
   it('merges the transactions of the companies newest first, page by page', async () => {
