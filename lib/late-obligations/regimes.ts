@@ -12,7 +12,8 @@
  * - tax-document: a document other than a return of CGI 1728 (CGI 1729 B);
  * - statement-1763: a statement of CGI 1763, I (relevé des frais généraux);
  * - vat-statement: a VAT statement of intra-EU trade (CGI 1788 A);
- * - third-party-return: DAS2 and IFU (CGI 1736, I), not in @kledg/law;
+ * - third-party-return: DAS2 and IFU (CGI 1736, I, 1 and 2: the fine on the
+ *   sums not declared, undeclaredSumsFine);
  * - accounts-approval, accounts-filing: approval and filing of the accounts
  *   (C. com.);
  * - social: the DSN and the contributions it declares (CSS R243-12, R243-16,
@@ -22,7 +23,7 @@
  * Pure and client-safe.
  */
 
-import type { FinedDocument, OfficialAssessmentReturn, RecoveredTax, StatementFineDocument } from '@kledg/law'
+import type { FinedDocument, OfficialAssessmentReturn, ReassessedWithholding, RecoveredTax, StatementFineDocument } from '@kledg/law'
 
 export type PenaltyRegime =
   | 'tax-return'
@@ -48,14 +49,17 @@ export interface RegimeOf {
   tax?: RecoveredTax
   /** The return kind (officialAssessment). */
   returnKind?: OfficialAssessmentReturn
+  /** tax 'withholding': which withholding the return declares (reassessmentLimit). */
+  withholding?: ReassessedWithholding
+  /** third-party-return: the return of CGI 242 ter (IFU), whose fine is capped for income wrongly declared not eligible to the 40 % allowance (CGI 1736, I, 2). */
+  distributions?: boolean
   /** tax-document: the document of CGI 1729 B. */
   document?: FinedDocument
   /** statement-1763: the document of CGI 1763, I. */
   statement?: StatementFineDocument
   /**
    * The texts of the obligation and its sanction, which @kledg/law does not
-   * compute (regimes other and third-party-return): shown as a notice, no
-   * amount.
+   * compute (regime other): shown as a notice, no amount.
    */
   unmapped?: string
   counter: Counter
@@ -69,7 +73,7 @@ const NET_ENTREPRISES: Counter = { label: 'net-entreprises.fr', url: 'https://ww
 const URSSAF: Counter = { label: 'Espace en ligne URSSAF', url: 'https://www.urssaf.fr' }
 const KLEDG: Counter = { label: 'Kledg', url: '' }
 
-const taxReturn = (tax: RecoveredTax, returnKind: OfficialAssessmentReturn): RegimeOf => ({ regime: 'tax-return', tax, returnKind, counter: IMPOTS_PRO, addressee: 'sie' })
+const taxReturn = (tax: RecoveredTax, returnKind: OfficialAssessmentReturn, withholding?: ReassessedWithholding): RegimeOf => ({ regime: 'tax-return', tax, returnKind, ...(withholding ? { withholding } : {}), counter: IMPOTS_PRO, addressee: 'sie' })
 const taxPayment = (tax: RecoveredTax): RegimeOf => ({ regime: 'tax-payment', tax, counter: IMPOTS_PRO, addressee: 'sie' })
 const other = (text: string, counter: Counter = IMPOTS_PRO, addressee: RegimeOf['addressee'] = null): RegimeOf => ({ regime: 'other', unmapped: text, counter, addressee })
 
@@ -100,9 +104,11 @@ const REGIMES: Record<string, RegimeOf> = {
   'cfe-1447m': taxReturn('cfe', 'cfe'),
   'ts-releve': taxReturn('payroll-tax', 'payroll-tax'),
   'ts-2502': taxReturn('payroll-tax', 'payroll-tax'),
-  'dividendes-2777': taxReturn('withholding', 'withholding'),
-  'retenue-2494': taxReturn('withholding', 'withholding'),
-  'retenue-2494-bis': taxReturn('withholding', 'withholding'),
+  // The 2777 of the dividends declares the prélèvement of CGI 117 quater (L169 A, 2°) and the retenue of 119 bis of non-residents (L169 A, last paragraph): the same limit without a hidden activity.
+  'dividendes-2777': taxReturn('withholding', 'withholding', 'levy-117-quater-125-a'),
+  // The 2494 declares the retenues of CGI 182 A, 182 A bis, 182 A ter and 182 B (BOI-CF-PGR-10-20, § 290: the limit of LPF L169).
+  'retenue-2494': taxReturn('withholding', 'withholding', 'non-resident-182'),
+  'retenue-2494-bis': taxReturn('withholding', 'withholding', 'non-resident-182'),
   '2067': { regime: 'statement-1763', statement: 'expenses-statement', counter: IMPOTS_PRO, addressee: 'sie' },
   // The rents of professional premises are declared with the return of results (CGI 1498 bis): a document of CGI 1729 B.
   decloyer: { regime: 'tax-document', document: 'ordinary', counter: IMPOTS_PRO, addressee: 'sie' },
@@ -110,8 +116,8 @@ const REGIMES: Record<string, RegimeOf> = {
   'etats-gains-actions': { regime: 'tax-document', document: 'ordinary', counter: IMPOTS_PRO, addressee: 'sie' },
   'prix-transfert-2257': { regime: 'tax-document', document: 'ordinary', counter: IMPOTS_PRO, addressee: 'sie' },
   'investissement-outre-mer': { regime: 'tax-document', document: 'return-242-sexies', counter: IMPOTS_PRO, addressee: 'sie' },
-  das2: { regime: 'third-party-return', unmapped: 'CGI, art. 1736, I', counter: IMPOTS_PRO, addressee: 'sie' },
-  'dividendes-ifu': { regime: 'third-party-return', unmapped: 'CGI, art. 1736, I', counter: IMPOTS_PRO, addressee: 'sie' },
+  das2: { regime: 'third-party-return', counter: IMPOTS_PRO, addressee: 'sie' },
+  'dividendes-ifu': { regime: 'third-party-return', distributions: true, counter: IMPOTS_PRO, addressee: 'sie' },
   'tva-etat-biens': { regime: 'vat-statement', counter: { label: 'Portail de la douane (EMEBI)', url: 'https://www.douane.gouv.fr' }, addressee: null },
   'tva-des': { regime: 'vat-statement', counter: IMPOTS_PRO, addressee: 'sie' },
   'tva-existence': other('CGI, art. 286 (déclaration d’existence)'),

@@ -183,6 +183,8 @@ interface DraftForm {
   deadlineId: string
   label: string
   duties: boolean
+  /** DAS2: the sums left out of the return as filed, held in correctedCents (CGI art. 1736, I, 1). */
+  omittedSums: boolean
   correctedCents: number | null
   conduct: TaxConduct
   firstOffence: boolean
@@ -204,7 +206,7 @@ function CorrectionDialog({ companyId, form: initial, onClose, onSaved }: { comp
         'PUT',
         {
           deadlineId: form.deadlineId,
-          ...(form.duties ? { correctedCents: form.correctedCents } : { omissions: form.omissions }),
+          ...(form.duties || form.omittedSums ? { correctedCents: form.correctedCents } : { omissions: form.omissions }),
           conduct: form.conduct,
           firstOffence: form.firstOffence,
           reason: form.reason || null,
@@ -233,6 +235,10 @@ function CorrectionDialog({ companyId, form: initial, onClose, onSaved }: { comp
           {form.duties ? (
             <Field label="Droits après correction" htmlFor="correction-amount" hint="Négatif pour un crédit de TVA.">
               <AmountInput id="correction-amount" allowNegative value={form.correctedCents} onValueChange={(v) => set({ correctedCents: v })} />
+            </Field>
+          ) : form.omittedSums ? (
+            <Field label="Sommes omises sur la déclaration déposée" htmlFor="correction-amount" hint="Total des sommes ajoutées par la rectificative.">
+              <AmountInput id="correction-amount" value={form.correctedCents} onValueChange={(v) => set({ correctedCents: v })} />
             </Field>
           ) : (
             <Field label="Omissions ou erreurs corrigées" htmlFor="correction-omissions">
@@ -281,6 +287,7 @@ const formOf = (item: CorrectiveReturnItem): DraftForm => ({
   deadlineId: item.deadlineId,
   label: item.label,
   duties: CORRECTABLE_RULES[item.ruleId]?.duties ?? false,
+  omittedSums: CORRECTABLE_RULES[item.ruleId]?.kind === 'das2',
   correctedCents: item.correction.correctedCents,
   conduct: item.correction.conduct,
   firstOffence: item.correction.firstOffence,
@@ -394,7 +401,7 @@ export function CorrectiveReturnsSection({ companyId, canWrite }: { companyId: s
                   const f = markable.find((m) => m.deadlineId === marking)
                   if (!f) return
                   const ruleId = f.deadlineId.slice(0, f.deadlineId.indexOf(':'))
-                  setEditing({ deadlineId: f.deadlineId, label: f.label, duties: CORRECTABLE_RULES[ruleId]?.duties ?? false, correctedCents: f.filedCents, conduct: 'good-faith', firstOffence: true, omissions: 1, reason: '', correctionFiledOn: '' })
+                  setEditing({ deadlineId: f.deadlineId, label: f.label, duties: CORRECTABLE_RULES[ruleId]?.duties ?? false, omittedSums: CORRECTABLE_RULES[ruleId]?.kind === 'das2', correctedCents: f.filedCents, conduct: 'good-faith', firstOffence: true, omissions: 1, reason: '', correctionFiledOn: '' })
                 }}
               >
                 Préparer la rectificative

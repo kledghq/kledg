@@ -26,7 +26,7 @@ obligations.
 | `tax-document` | DECLOYER, 2062 | CGI 1729 B |
 | `statement-1763` | 2067 | CGI 1763 |
 | `vat-statement` | état récapitulatif des biens, DES | CGI 1788 A |
-| `third-party-return` | DAS2, IFU | CGI 1736 (non chiffré) |
+| `third-party-return` | DAS2, IFU | CGI 1736, I, 1 et 2 (`undeclaredSumsFine` sur le montant indiqué dans le suivi des échéances) |
 | `accounts-approval`, `accounts-filing` | approbation et dépôt des comptes | C. com. L227-9, L225-100 écarté par L227-1, R247-3, L123-5-1 |
 | `social` | DSN, signalements | CSS R243-12, R243-16, R243-20 |
 | `other` | le reste (facturation électronique, bénéficiaires effectifs, capitaux propres...) | non chiffré, texte affiché |
@@ -119,8 +119,8 @@ déposées (CA3, CA12, liasse avec la 2065 et la 2572, 1447-C et M, DAS2, 2777) 
   `inaccuracySurcharge` selon le comportement indiqué par l'utilisateur (CGI 1729),
   `rightToError` (CRPA L123-1), `lateDocumentFine` pour une 1447 (CGI 1729 B),
   `reassessmentLimit` pour la date limite, `claimDeadline` quand la correction est en
-  faveur de la société. L'amende de la DAS2 (CGI 1736, I) n'est pas dans la bibliothèque :
-  la ligne est sans montant.
+  faveur de la société, `undeclaredSumsFine` pour les sommes omises d'une DAS2 (CGI 1736, I, 1 :
+  50 %, aucune amende pour une première infraction réparée avant la fin de l'année du dépôt).
 
 Kledg prépare un brouillon ; il ne dépose jamais la rectificative. Les pages TVA, IS, CFE,
 DAS2 et dividendes renvoient à cette section quand une rectificative est proposée ou en
