@@ -126,6 +126,17 @@ const REGIMES: Record<string, RegimeOf> = {
   'facturation-emission': other('CGI, art. 1737'),
   'facturation-e-reporting': other('CGI, art. 1737'),
   'facturation-encaissements': other('CGI, art. 1737'),
+  // VAT additions: the OSS return is filed on the one-stop shop; the coefficient regularisation goes on a CA3.
+  'tva-oss': other('CGI, art. 298 sexdecies G (déclaration OSS)', { label: 'Guichet unique OSS (impots.gouv.fr)', url: 'https://www.impots.gouv.fr/professionnel' }),
+  'tva-coefficient': other('CGI, ann. II, art. 206 (régularisation sur la déclaration de TVA)'),
+  // Real-estate taxes: their surcharges and fines are computed on the Locaux page (rollTaxLatePayment, housingOccupancyFine, propertyDeclarationFine).
+  'taxe-fonciere': other('CGI, art. 1730 (majoration de 10 %, page Locaux)'),
+  'taxe-habitation-rs': other('CGI, art. 1730 (majoration de 10 %, page Locaux)'),
+  'taxe-logements-vacants': other('CGI, art. 1730 (majoration de 10 %, page Locaux)'),
+  'occupation-logements': other('CGI, art. 1770 terdecies (amende, page Locaux)'),
+  'declaration-1406': other('CGI, art. 1406 et 1729 C (page Locaux)'),
+  'taxe-bureaux-idf': other('CGI, art. 231 ter (déclaration 6705-B)'),
+  '2746': other('CGI, art. 990 D (déclaration 2746)'),
   dsn: { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
   'dsn-signalement': { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
 }
