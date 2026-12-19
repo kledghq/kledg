@@ -25,7 +25,7 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2033FCapital, form2033FListingThreshold, form2059FCapital, form2059FListingThreshold, form2059GSubsidiaries } from '@kledg/law'
+import { form2033FCapital, form2033FListingThreshold, form2059FCapital, form2059FListingThreshold, form2059GSubsidiaries, form2033GListingThreshold, form2059GListingThreshold } from '@kledg/law'
 import { formatPercent } from '@/lib/utils/law-format'
 import { cell, check, count, field, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
@@ -256,7 +256,8 @@ export interface SubsidiariesInput {
 
 /** Filiales et participations (2033-G-SD, 2059-G-SD). */
 export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: number): LiasseForm {
-  // LAW-MISSING: the share from which a company is listed on the 2033-G-SD and 2059-G-SD (10 %), for the copy below: form2033GSubsidiaries and form2059GSubsidiaries apply it, no parameter function gives it (as form2033FListingThreshold does for the F forms)
+  // The share from which a company is listed, for the copy below: form2033GListingThreshold or form2059GListingThreshold of @kledg/law
+  const threshold = formatPercent(lawForm((input.form.number === '2033-G-SD' ? form2033GListingThreshold : form2059GListingThreshold)({ millesime }), input.form.number).thresholdPercent)
   const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths), millesime)
   const listed = input.subsidiaries.filter((_, i) => listedFlags[i])
   const countCell: LiasseCell =
@@ -286,7 +287,7 @@ export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: numbe
     ...input.unattributed.map((u) => `Le compte ${u.accountCode} (${u.label || 'sans libellé'}, ${formatCentsFr(u.cents)}) ne nomme aucune filiale accessible dans Kledg : vérifiez qu'elle figure au tableau.`),
     ...(listed.length > 8 ? ['Plus de huit filiales : utilisez des tableaux supplémentaires numérotés (notice).'] : []),
   ]
-  const required = notRequiredForIndividual(input.company.legalType) ?? (listed.length === 0 && input.unreachable === 0 ? { value: true, reason: 'Aucune filiale ni participation de 10 % ou plus : cochez « Néant ».' } : { value: true, reason: null })
+  const required = notRequiredForIndividual(input.company.legalType) ?? (listed.length === 0 && input.unreachable === 0 ? { value: true, reason: `Aucune filiale ni participation de ${threshold} ou plus : cochez « Néant ».` } : { value: true, reason: null })
   return {
     id: input.form.id,
     number: input.form.number,
@@ -296,10 +297,10 @@ export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: numbe
       { id: 'count', title: "I. Nombre total de filiales détenues par l'entreprise", columns: null, rows: [{ ...field('count', countCell), total: true }] },
       {
         id: 'subsidiaries',
-        title: 'Filiales et participations (10 % du capital ou plus)',
+        title: `Filiales et participations (${threshold} du capital ou plus)`,
         columns: ['Forme juridique', 'Dénomination', 'N° SIREN', '% de détention', 'Adresse'],
         rows,
-        note: rows.length === 0 ? "Aucune société dont l'entreprise détient directement 10 % ou plus du capital." : undefined,
+        note: rows.length === 0 ? `Aucune société dont l'entreprise détient directement ${threshold} ou plus du capital.` : undefined,
       },
     ],
     checks,
