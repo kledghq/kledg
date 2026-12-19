@@ -48,7 +48,7 @@ import {
   type LawSource,
 } from '@kledg/law'
 import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
-import { form2777LineLabels, ifuZoneLabels, nonResidentIfuAmounts, TREATY_FORMS, type Form2777LineCode, type IfuZone } from './law-missing'
+import { form2777LineLabels, ifuZoneLabels, TREATY_FORMS, type Form2777LineCode, type IfuZone } from './law-missing'
 
 export const BENEFICIARY_KINDS = ['natural', 'legal'] as const
 export type BeneficiaryKind = (typeof BENEFICIARY_KINDS)[number]
@@ -478,8 +478,9 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
   for (const record of records.values()) {
     if (!chosen) continue
     if (!record.resident) {
-      // A beneficiary not domiciled in France: the gross in BN and the retenue in BP (law-missing.ts, nonResidentIfuAmounts), through the amounts of ifuBoxes
-      const law = ifuBoxes({ millesime: chosen.millesime, payments: [], amounts: nonResidentIfuAmounts(record.grossCents, record.nonResidentCents), beneficiary: record.kind === 'legal' ? 'legal_person' : 'man' })
+      // A beneficiary not domiciled in France: ifuBoxes puts the gross in BN and the retenue operated (social levies excluded, 0 when exempted) in BP
+      const nonResidentPayments = record.payments.map((p) => ({ grossCents: p.grossCents, withholdingCents: p.incomeTaxCents }))
+      const law = ifuBoxes({ millesime: chosen.millesime, payments: [], nonResidentPayments, beneficiary: record.kind === 'legal' ? 'legal_person' : 'man' })
       if (!law.available) continue
       record.boxes = (['BN', 'BP'] as const).map((zone) => ({ zone, box: zones[zone].box, label: zones[zone].label, amountCents: law.zones[zone] })).filter((b) => b.zone === 'BN' || b.amountCents > 0)
       continue

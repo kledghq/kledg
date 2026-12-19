@@ -250,7 +250,6 @@ Provisoires (LAW-MISSING) :
 | --- | --- |
 | Libellé du taux des pénalités de retard | C. com. L441-10, II |
 | Libellé de l'escompte | C. com. L441-9, I |
-| Mentions de livraison intracommunautaire, d'exportation, de prestation hors de France | CGI ann. II art. 242 nonies A, I, 12° ; CGI art. 262 ter, I, 262, I et 259 (`vatExemption` ne les couvre pas) |
 
 ## Limites
 

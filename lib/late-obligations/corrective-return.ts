@@ -18,6 +18,9 @@
  *   spontaneously is not sanctioned;
  * - lateDocumentFine for the omissions of a return without duties (the
  *   1447, CGI art. 1729 B, 2);
+ * - undeclaredSumsFine for the sums left out of a DAS2 (CGI art. 1736, I,
+ *   1: 50 %, none for a first breach made good before the end of the year
+ *   the return was due);
  * - reassessmentLimit: the day the administration can no longer reassess,
  *   until which the corrective return keeps the reduction of 1727, V;
  * - claimDeadline when the correction is in the company's favour (LPF art.
@@ -30,8 +33,8 @@
 import type { TaxConduct } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
-import { statusOf, statusOfAll, unmapped, type LawStatus } from './assess'
-import { claimDeadline, inaccuracySurcharge, lateDocumentFine, lateInterest, reassessmentLimit, rightToError } from './law'
+import { statusOf, statusOfAll, type LawStatus } from './assess'
+import { claimDeadline, inaccuracySurcharge, lateDocumentFine, lateInterest, reassessmentLimit, rightToError, undeclaredSumsFine } from './law'
 import { IMPOTS_PRO, type Counter } from './regimes'
 import { CONDUCT_LABELS, CORRECTABLE_RULES, type CorrectableKind } from './corrective-return-kinds'
 
@@ -49,7 +52,11 @@ export interface CorrectionFacts {
   filedOn: string
   /** The day the duties were paid, when known (a claim runs from it). */
   paidOn: string | null
-  /** Duties as filed and as corrected, cents (a VAT credit negative); null when not known, or for a return without duties. */
+  /**
+   * Duties as filed and as corrected, cents (a VAT credit negative); null when
+   * not known. For the DAS2, which sets no duties, `correctedCents` is the sum
+   * left out of the return as filed and added by the correction.
+   */
   filedCents: number | null
   correctedCents: number | null
   /** The end of the period of the return (VAT period, closing of the exercice, year of the 1447 or the DAS2). */
@@ -127,7 +134,16 @@ export function assessCorrection(f: CorrectionFacts, today: string): CorrectionA
   const direction: CorrectionDirection = !rule.duties ? 'no-duties' : difference === null ? 'unknown' : difference > 0 ? 'more-duties' : difference < 0 ? 'less-duties' : 'no-change'
 
   const tax = REASSESSED[kind]
-  const limit = tax ? reassessmentLimit({ asOf, tax, periodEnd: reassessmentPeriodOf(f, kind), ...(kind === 'vat' && f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}) }) : null
+  const limit = tax
+    ? reassessmentLimit({
+        asOf,
+        tax,
+        periodEnd: reassessmentPeriodOf(f, kind),
+        ...(kind === 'vat' && f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}),
+        // The 2777 declares the prélèvement of CGI 117 quater and the retenue of 119 bis: the same limit of L169 A without a hidden activity
+        ...(kind === 'withholding-2777' ? { withholding: 'levy-117-quater-125-a' as const } : {}),
+      })
+    : null
   const correctBy = limit ? { date: limit.available ? limit.value.lastDay : null, law: statusOf(limit) } : null
   const beforeLimitationEnds = limit?.available ? asOf <= limit.value.lastDay : true
 
@@ -200,7 +216,23 @@ export function assessCorrection(f: CorrectionFacts, today: string): CorrectionA
     })
   }
   if (kind === 'das2') {
-    lines.push({ code: 'fine', label: 'Amende pour sommes non déclarées', amountCents: null, detail: 'Déposez la DAS2 rectificative dès l’erreur connue.', law: unmapped('CGI, art. 1736, I') })
+    // Made good before the end of the year the DAS2 was due (CGI 1736, I, 1), the corrective return being spontaneous
+    const yearEnd = `${f.filingDueDate.slice(0, 4)}-12-31`
+    const omitted = f.correctedCents
+    const fine = undeclaredSumsFine({ asOf: f.filingDueDate, undeclaredCents: Math.max(omitted ?? 0, 0), firstBreach: f.firstOffence, madeGoodWithinYear: asOf <= yearEnd })
+    lines.push({
+      code: 'fine',
+      label: 'Amende pour sommes non déclarées',
+      amountCents: fine.available && omitted !== null ? fine.value.fineCents : null,
+      detail: !fine.available
+        ? undefined
+        : omitted === null
+          ? 'Indiquez les sommes omises sur la DAS2 déposée pour chiffrer l’amende.'
+          : fine.value.waived
+            ? `Pas d’amende : première infraction réparée avant le ${formatIsoDateFr(yearEnd)}.`
+            : `${percent(fine.value.rateBp / 100)} des sommes omises${f.firstOffence ? `, la rectificative étant déposée après le ${formatIsoDateFr(yearEnd)}` : ''}.`,
+      law: statusOf(fine),
+    })
   }
 
   let claimBy: CorrectionAssessment['claimBy'] = null

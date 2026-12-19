@@ -138,9 +138,9 @@ describe.skipIf(!available)('corporate tax of a simple SASU (PostgreSQL)', () =>
     expect(view.partnerInterest?.result?.interestAtLimitRateCents).toBe(Math.round((average * 448) / 10_000))
   })
 
-  it('adds the sumptuary expense back on line 322 and gives the amount the associés approve', async () => {
+  it('adds the sumptuary expense back on line 330 (divers à réintégrer of the 2033-B) and gives the amount the associés approve', async () => {
     const { view } = await load.buildCorporateTax(books.companyId, { fiscalYearId: books.fiscalYearId }, { now: NOW })
-    expect(view.computation?.lines.find((l) => l.id === 'manual-yacht')).toMatchObject({ formLine: '322', amountCents: k(1_500) })
+    expect(view.computation?.lines.find((l) => l.id === 'manual-yacht')).toMatchObject({ formLine: '330', amountCents: k(1_500) })
     expect(view.sumptuaryCents).toBe(k(1_500))
   })
 

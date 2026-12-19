@@ -87,10 +87,14 @@ describe('buildOutboundInvoice', () => {
     expect(categoryOf({ lines: zero('SERVICES'), mentions: { ...record().mentions, franchise: 'TVA non applicable, art. 293 B du CGI' } })).toMatchObject({ category: 'E', exemptionReason: 'TVA non applicable, art. 293 B du CGI' })
     const german = { ...BUYER, siren: null, siret: null, vatNumber: 'DE123456789', address: { ...BUYER.address, country: 'DE' } }
     expect(categoryOf({ lines: zero('SERVICES'), buyer: german, mentions: { ...record().mentions, customerSelfAssesses: true } })).toMatchObject({ category: 'AE', exemptionReason: 'Autoliquidation' })
-    expect(categoryOf({ lines: zero('GOODS'), buyer: german })).toMatchObject({ category: 'K' })
+    // The reference of the exemption (12°, exemptionReference): the CGI until 2026, the CIBS from 2027
+    expect(categoryOf({ issueDate: '2026-06-01', lines: zero('GOODS'), buyer: german })).toMatchObject({ category: 'K', exemptionReason: 'Exonération de TVA, CGI, art. 262 ter, I (livraison intracommunautaire)' })
+    expect(categoryOf({ issueDate: '2027-01-04', lines: zero('GOODS'), buyer: german })).toMatchObject({ category: 'K', exemptionReason: 'Exonération de TVA, CIBS, art. L. 213-12, 1° (livraison intracommunautaire)' })
     const swiss = { ...german, vatNumber: 'CHE123456789', address: { ...BUYER.address, country: 'CH' } }
-    expect(categoryOf({ lines: zero('GOODS'), buyer: swiss })).toMatchObject({ category: 'G' })
-    expect(categoryOf({ lines: zero('SERVICES'), buyer: swiss })).toMatchObject({ category: 'O' })
+    expect(categoryOf({ issueDate: '2026-06-01', lines: zero('GOODS'), buyer: swiss })).toMatchObject({ category: 'G', exemptionReason: 'Exonération de TVA, CGI, art. 262, I (exportation)' })
+    expect(categoryOf({ issueDate: '2027-01-04', lines: zero('GOODS'), buyer: swiss })).toMatchObject({ category: 'G', exemptionReason: 'Exonération de TVA, CIBS, art. L. 213-12, 2° (exportation)' })
+    // A service located outside France: no reference is due, EN 16931 asks a reason
+    expect(categoryOf({ lines: zero('SERVICES'), buyer: swiss })).toMatchObject({ category: 'O', exemptionReason: 'TVA non applicable, prestation située hors de France' })
     // A French 0 % line without a recorded exemption: refused (BR-E-10)
     const unexplained = buildOutboundInvoice(record({ lines: zero('SERVICES'), breakdown: at0 }))
     expect(blockingIssues(validateOutbound(unexplained)).map((i) => i.rule)).toContain('BR-E-10')

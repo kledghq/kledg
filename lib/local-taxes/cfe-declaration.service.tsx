@@ -9,9 +9,11 @@
  * of the cotisation minimum are @kledg/law `cfeDeclaration1447`, the band
  * and its limits `cfeMinimumBase`, the due days `cfeDeclarationsDue`. The
  * cadres of the form go to `cfeDeclaration1447` too (cadres1447C or
- * cadres1447M): the origin (A3), the creation date, the employees under
- * contract on 31 December of the year (B1, the mandat social of the
- * président is not one; payroll), the receipts, and each premises of the
+ * cadres1447M): the origin (A3), the creation date, the employees (B1,
+ * the mandat social of the président is not one; payroll): on the 1447-C
+ * those of the calendar year, prorated by time worked (cfe1447EmployeeCount,
+ * lib/local-taxes/cfe-employees.ts), on the 1447-M those under contract on
+ * 31 December of the year, the receipts, and each premises of the
  * establishments (C: occupation, start and end, total area, its split by
  * use as recorded on the premises), and with a single establishment part
  * B2 (the principal establishment, with the employees of the company); with
@@ -37,7 +39,7 @@ import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
 import { cfeDeclaration1447, cfeDeclarationsDue, type Cfe1447CCadres, type Cfe1447CCadresInput, type Cfe1447CProperty, type Cfe1447MCadres, type Cfe1447MCadresInput, type Cfe1447MProperty, type LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { CfeDeclarationPDF } from '@/lib/pdf/templates/cfe-declaration-pdf'
 import { parseAnnualFacts } from '@/lib/payroll/annual/facts'
@@ -46,6 +48,7 @@ import type { AreaByUse } from '@/lib/premises/schemas'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, formatIsoDateFr, todayUtc } from '@/lib/utils/date'
 import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import { employeesOfYear1447 } from './cfe-employees'
 import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent, type CfePremises } from './establishments'
 import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
@@ -195,11 +198,6 @@ function originOf(events: CfeDeclarationEvent[]): Cfe1447CCadresInput['origin'] 
   return events.some((e) => e.kind === 'company-creation') ? 'creation' : 'start'
 }
 
-/**
- * B1: the employees under contract on a day (payroll), the mandat social of the président is not one.
- * LAW-MISSING: the count of the employees of B1 and B2 (renvois 2 and 6 of the 1447-C-SD: employed during the calendar year,
- * part-time and arrivals or departures in proportion of their working time); cfeDeclaration1447 takes the number, it does not count it.
- */
 /** A name compared without case, accents or spacing. */
 function nameKey(name: string): string {
   return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -230,6 +228,26 @@ async function apprenticesAndDisabled(companyId: string, year: number, employees
   return { apprentices: Math.min(apprentices, employees), disabled: Math.min(disabled, employees) }
 }
 
+/**
+ * B1 and B2 of the 1447-C: the employees of the calendar year (renvois 2 and 6), from the contracts of the payroll that
+ * ran during it (cfe1447EmployeeCount of @kledg/law), the mandat social of the président is not one.
+ */
+async function employeesOfYear(companyId: string, year: number, millesime: number): Promise<number> {
+  const contracts = await prisma.employmentContract.findMany({
+    where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: new Date(`${year}-12-31T00:00:00Z`) }, OR: [{ endDate: null }, { endDate: { gte: new Date(`${year}-01-01T00:00:00Z`) } }] },
+    select: { startDate: true, endDate: true, workingTimeShare: true },
+  })
+  const employees = employeesOfYear1447(
+    year,
+    millesime,
+    contracts.map((c) => ({ startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null, workingTimeShare: Number(c.workingTimeShare) })),
+  )
+  if (employees === null) throw new ValidationError(`Kledg ne connaît pas le décompte des salariés de la déclaration 1447-C-SD pour ${year}.`)
+  return employees
+}
+
+/** B1 of the 1447-M: the employees under contract on a day (payroll), the mandat social of the président is not one. */
+// LAW-MISSING: the employees of B1 of the 1447-M-SD and the motif "variation des effectifs" (cfe1447EmployeeCount is the count of the 1447-C, renvois 2 and 6): provisional, the contracts running on 31 December
 function headcountOn(companyId: string, iso: string): Promise<number> {
   const on = new Date(`${iso}T00:00:00Z`)
   return prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: on }, OR: [{ endDate: null }, { endDate: { gte: on } }] } })
@@ -251,8 +269,8 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   const taxYear = year + 1
   const [view, employees] = await Promise.all([
     loadLocalTaxes(companyId, { year: taxYear }, options),
-    // B1: the employees under contract on 31 December of the year
-    headcountOn(companyId, `${year}-12-31`),
+    // B1: the employees of the year on the 1447-C (of the millésime the form is read in), under contract on 31 December on the 1447-M
+    form === 'C' ? employeesOfYear(companyId, year, year) : headcountOn(companyId, `${year}-12-31`),
   ])
   // 1447-M, motif "variation des effectifs": the headcount at the end of the year against the end of the year before
   const [employeesBefore, ofWhich] = await Promise.all([form === 'M' ? headcountOn(companyId, `${year - 1}-12-31`) : employees, apprenticesAndDisabled(companyId, year, employees)])

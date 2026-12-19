@@ -36,6 +36,7 @@ import {
   socialLateSurcharge as lawSocialLateSurcharge,
   socialSurchargeRemission as lawSocialSurchargeRemission,
   taxFraudOffence as lawTaxFraudOffence,
+  undeclaredSumsFine as lawUndeclaredSumsFine,
   vatFormalityFine as lawVatFormalityFine,
 } from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
@@ -95,10 +96,15 @@ export const inaccuracySurcharge = (input: In<typeof lawInaccuracySurcharge>) =>
 export const latePaymentSurcharge = (input: In<typeof lawLatePaymentSurcharge>) =>
   fromDated('latePaymentSurcharge', input.tax === 'cfe' ? 'CGI, art. 1731 B (CFE)' : 'CGI, art. 1731', lawLatePaymentSurcharge(input))
 
-/** Taxation d'office of a return not filed (LPF L66, L67, L68). No rule for the CVAE, the CFE, the withholding and the vehicle taxes. */
+/** Taxation d'office of a return not filed (LPF L66, L67, L68; the vehicle taxes by L66, 3°, through CIBS L180-1). No rule for the CVAE, the CFE and the withholding. */
 export const officialAssessment = (input: In<typeof lawOfficialAssessment>) => fromDated('officialAssessment', 'LPF, art. L66, L67 et L68', lawOfficialAssessment(input))
 
-/** Last day of the droit de reprise (LPF L169, L174, L176, L180, L186). No rule for the taxe sur les salaires, the vehicle taxes and the withholding. */
+/**
+ * Last day of the droit de reprise (LPF L169, L169 A, L174, L176, L180, L186):
+ * the taxe sur les salaires and the 2777 levies (L169 A), the withholding of
+ * the 2494 (`withholding: 'non-resident-182'`, doctrine), the vehicle taxes
+ * as VAT (CIBS L180-1, L176). No rule for the TVS of CGI 1010 (before 2022).
+ */
 export const reassessmentLimit = (input: In<typeof lawReassessmentLimit>) => fromDated('reassessmentLimit', 'LPF, art. L169 à L186', lawReassessmentLimit(input))
 
 /** What the administration may grant on an item of the debt: remise gracieuse, transaction (LPF L247, L251). */
@@ -148,6 +154,9 @@ export const missingStatementFine = (input: In<typeof lawMissingStatementFine>) 
 
 /** A VAT statement of intra-EU trade filed late (CGI 1788 A). */
 export const vatFormalityFine = (input: In<typeof lawVatFormalityFine>) => fromDated('vatFormalityFine', 'CGI, art. 1788 A', lawVatFormalityFine(input))
+
+/** Sums not declared on the DAS2 or the IFU (CGI 1736, I, 1): 50 %, waived for a first breach made good within the year; capped at 750 € per return for distributed income wrongly declared not eligible to the 40 % allowance (I, 2). */
+export const undeclaredSumsFine = (input: In<typeof lawUndeclaredSumsFine>) => fromDated('undeclaredSumsFine', 'CGI, art. 1736, I', lawUndeclaredSumsFine(input))
 
 /** A return filed or a tax paid otherwise than online when it is due online (CGI 1738, 1). */
 export const electronicFilingSurcharge = (input: In<typeof lawElectronicFilingSurcharge>) => fromDated('electronicFilingSurcharge', 'CGI, art. 1738', lawElectronicFilingSurcharge(input))

@@ -18,7 +18,6 @@ import { referenceTax, scheduleAcomptes, socialContributionAcompte, type Acompte
 import { manualAdjustments } from '../adjustments'
 import { balance2572 } from '../form-2572'
 import { refundClaims } from '../form-2573'
-import { sumptuaryExpensesLine } from '../law-missing'
 import { averageSumsLeftCents, financialChargeBalances, interestLimitsAdjustment, interestLimitsOf, partnerInterest } from '../partner-interest'
 import { releveRows } from '../releve-rows'
 import { durationOf } from '../rules'
@@ -169,10 +168,10 @@ describe('partners’ current accounts (CGI art. 39, 1, 3°)', () => {
 })
 
 describe('sumptuary expenses (CGI art. 39, 4 and 223 quater)', () => {
-  it('adds a sumptuary line back on 2033-B line 322 or 2058-A WF, counted in the amount the associés approve', () => {
-    const result = manualAdjustments([{ id: 'yacht', kind: 'sumptuary', label: 'Location de yacht', amountCents: k(1_200) }], { closing: '2026-12-31', turnoverCents: k(100_000) })
-    expect(result.adjustments).toEqual([expect.objectContaining({ kind: 'reintegration', amountCents: k(1_200), form: sumptuaryExpensesLine().form, sumptuary: true })])
-    expect(sumptuaryExpensesLine().form).toEqual({ simplified: '322', normal: 'WF' })
+  it('adds a sumptuary line back on 2033-B line 330 (divers à réintégrer) or 2058-A WF, counted in the amount the associés approve', () => {
+    const result = manualAdjustments([{ id: 'yacht', kind: 'sumptuary', label: 'Location de yacht', amountCents: k(30_000_000) }], { closing: '2026-12-31', turnoverCents: k(100_000) })
+    expect(result.adjustments).toEqual([expect.objectContaining({ kind: 'reintegration', amountCents: k(30_000_000), form: { simplified: '330', normal: 'WF' }, sumptuary: true })])
+    expect(manualAdjustments([{ id: 'yacht', kind: 'sumptuary', label: 'Location de yacht', amountCents: k(1_200) }]).adjustments).toEqual([])
   })
 })
 

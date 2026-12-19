@@ -15,15 +15,19 @@
  * - a service whose customer self-assesses the VAT (customerSelfAssesses):
  *   AE, "Autoliquidation" (13°);
  * - goods at 0 % to a customer identified in another member state: K
- *   (exempt intra-Community supply), outside the EU: G (export);
- * - a service at 0 % to a customer abroad: O (outside the scope of French VAT);
+ *   (exempt intra-Community supply), outside the EU: G (export), with the
+ *   reference of the exemption (12°, exemptionReference of @kledg/law,
+ *   lib/invoices/zero-rated.ts);
+ * - a service at 0 % to a customer abroad: O (outside the scope of French
+ *   VAT), which the text asks no reference for; EN 16931 asks a reason
+ *   (BR-O-10), Kledg's wording;
  * - any other 0 % line: E without a mention, which the validator refuses
  *   (BR-E-10): the user records the exemption.
  */
 
-import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import { zeroRatedMention, zeroRatedOperationOf } from '@/lib/invoices/zero-rated'
 import { defaultPenaltyMargin } from '@/lib/late-payments/rules'
-import { billingFrameworkCode, EN16931_SPECIFICATION_ID, latePaymentPenaltyMention, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
+import { billingFrameworkCode, EN16931_SPECIFICATION_ID, latePaymentPenaltyMention, NO_DISCOUNT_MENTION } from './law-missing'
 import type { OutboundAddress, OutboundInvoice, OutboundLine, OutboundNote, OutboundParty, OutboundVat, VatCategory } from './document'
 
 export interface InvoiceRecordLine {
@@ -79,13 +83,15 @@ function categoryOf(line: InvoiceRecordLine, record: InvoiceRecord): { category:
   if (line.vatExemption) return { category: 'E', reason: record.mentions.exemptions[line.vatExemption] ?? null }
   if (record.mentions.franchise) return { category: 'E', reason: record.mentions.franchise }
   if (line.nature === 'SERVICES' && record.mentions.customerSelfAssesses) return { category: 'AE', reason: 'Autoliquidation' }
-  const country = record.buyer.address?.country ?? record.buyer.vatNumber?.slice(0, 2) ?? 'FR'
-  if (country !== 'FR') {
-    if (line.nature === 'GOODS') return EU_MEMBER_STATES.has(country) && record.buyer.vatNumber ? { category: 'K', reason: zeroRateMention('K') } : !EU_MEMBER_STATES.has(country) ? { category: 'G', reason: zeroRateMention('G') } : { category: 'E', reason: null }
-    return { category: 'O', reason: zeroRateMention('O') }
-  }
+  const operation = zeroRatedOperationOf(line, { country: record.buyer.address?.country ?? null, vatNumber: record.buyer.vatNumber })
+  if (operation === 'intra-eu-supply') return { category: 'K', reason: zeroRatedMention(operation, record.issueDate) }
+  if (operation === 'export') return { category: 'G', reason: zeroRatedMention(operation, record.issueDate) }
+  if (operation === 'service-outside-france') return { category: 'O', reason: OUTSIDE_SCOPE_REASON }
   return { category: 'E', reason: null }
 }
+
+/** The reason EN 16931 asks for a line outside the scope of French VAT (BR-O-10): no reference is due under the 12° (exemptionReference). */
+const OUTSIDE_SCOPE_REASON = 'TVA non applicable, prestation située hors de France'
 
 /** "Adresse de facturation : 3 rue X, 75001 Paris" (C. com. L441-9, I). */
 export function billingAddressNote(a: OutboundAddress): string {

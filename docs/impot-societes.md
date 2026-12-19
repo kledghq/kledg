@@ -116,8 +116,8 @@ Restent en lignes libres :
 
 - dépenses somptuaires et charges de l'article 39, 4 du CGI, dont le
   montant est soumis à l'approbation des associés (art. 223 quater) : une
-  ligne de nature « dépense somptuaire » va en 322 (2033-B) ou WF (2058-A)
-  (`sumptuaryExpensesLine`, `law-missing.ts`) ; avec l'amortissement des
+  ligne de nature « dépense somptuaire » va en 330 (2033-B) ou WF (2058-A)
+  (`liasseAdjustmentLine`, `sumptuaryExpenses`) ; avec l'amortissement des
   véhicules au-delà du plafond, elle forme le montant global (`sumptuaryCents`)
   que la page Approbation des comptes reprend tant qu'aucun montant n'est
   enregistré ;

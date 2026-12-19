@@ -135,13 +135,12 @@ describe('late obligations page', () => {
   })
 
   it('says Kledg does not compute a case the law holds no rule for, with the article, and shows no figure', async () => {
-    // The 2777 of the withholding: LPF L66 does not name it and its reassessment limit is not held
-    view = viewOf([[deadline({ id: 'dividendes-2777:2026-05', ruleId: 'dividendes-2777', form: '2777-SD', label: '2777 de mai 2026', category: 'dividendes', date: '2026-06-15', legalDate: '2026-06-15' }), record({ amountCents: 50_000 })]])
+    // A CA3 due in 2017: the interest of CGI 1727 is held from 2018 only
+    view = viewOf([[deadline({ id: 'tva-ca3:2017-10', label: 'Déclaration de TVA d’octobre 2017', date: '2017-11-19', legalDate: '2017-11-19' }), record({ amountCents: 50_000 })]])
     render(<LateObligationsPage companyId="c1" />)
-    const w = await card('2777 de mai 2026')
-    expect(within(w).getByText('Pas de taxation d’office')).toBeInTheDocument()
+    await card('Déclaration de TVA d’octobre 2017')
     const notice = screen.getByText('Cas que Kledg ne calcule pas').closest('[data-slot="alert"]') as HTMLElement
-    expect(within(notice).getByText('LPF, art. L66, L67 et L68')).toBeInTheDocument()
+    expect(within(notice).getByText('CGI, art. 1727')).toBeInTheDocument()
   })
 
   it('downloads a letter draft as a text file, never sends it', async () => {

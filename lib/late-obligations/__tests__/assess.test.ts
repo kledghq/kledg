@@ -17,6 +17,7 @@
  * L66) is a notice, no figure.
  */
 
+import { formatCentsFr } from '@/lib/utils/money'
 import { describe, expect, it } from 'vitest'
 import type { Deadline } from '@/lib/deadlines/types'
 import { RULE_LIST } from '@/lib/deadlines/rules'
@@ -80,7 +81,12 @@ describe('regimes', () => {
     expect(regimeOf('decloyer')).toMatchObject({ regime: 'tax-document', document: 'ordinary' })
     expect(regimeOf('2067')).toMatchObject({ regime: 'statement-1763', statement: 'expenses-statement' })
     expect(regimeOf('tva-des')).toMatchObject({ regime: 'vat-statement' })
-    expect(regimeOf('das2')).toMatchObject({ regime: 'third-party-return', unmapped: 'CGI, art. 1736, I' })
+    expect(regimeOf('das2')).toMatchObject({ regime: 'third-party-return' })
+    expect(regimeOf('das2')?.unmapped).toBeUndefined()
+    expect(regimeOf('dividendes-ifu')).toMatchObject({ regime: 'third-party-return', distributions: true })
+    expect(regimeOf('retenue-2494')).toMatchObject({ regime: 'tax-return', tax: 'withholding', withholding: 'non-resident-182' })
+    expect(regimeOf('dividendes-2777')).toMatchObject({ regime: 'tax-return', tax: 'withholding', withholding: 'levy-117-quater-125-a' })
+    expect(regimeOf('taxes-vehicules')).toMatchObject({ regime: 'tax-return', tax: 'vehicle-taxes', returnKind: 'vehicle-taxes' })
     expect(regimeOf('depot-comptes')).toMatchObject({ regime: 'accounts-filing', addressee: 'greffe' })
     expect(regimeOf('approbation')).toMatchObject({ regime: 'accounts-approval' })
     expect(regimeOf('dsn')).toMatchObject({ regime: 'social', addressee: 'urssaf' })
@@ -269,10 +275,30 @@ describe('risk', () => {
     expect(line).toMatchObject({ amountCents: 6_000_000, law: { available: true, rule: 'electronicFilingSurcharge' } })
   })
 
-  it('an obligation whose sanction is not in @kledg/law: a notice naming the text, no amount', () => {
+  it('a DAS2 not filed: 50 % of the sums not declared (CGI 1736, I, 1), at most while a first breach can still be made good this year', () => {
     const das2 = deadline({ id: 'das2:2025', ruleId: 'das2', form: 'DAS2', category: 'liasse', date: '2026-05-05', legalDate: '2026-05-05' })
-    const item = assessLateObligation(lateFactsOf([tracked(das2, null)], TODAY)[0], TODAY, COMPANY)
-    expect(item.risk.lines).toEqual([expect.objectContaining({ amountCents: null, law: expect.objectContaining({ reason: 'unmapped', rule: null, text: 'CGI, art. 1736, I' }) })])
+    const [line] = assessLateObligation(lateFactsOf([tracked(das2, record({ amountCents: BIG }))], TODAY)[0], TODAY, COMPANY).risk.lines
+    expect(line).toMatchObject({ kind: 'fine', amountCents: 1_500_000_000, ceiling: true, stage: '50 %', law: { available: true, rule: 'undeclaredSumsFine', text: 'CGI, art. 1736, I, 1' } })
+    expect(line.detail).toContain('déposée au plus tard le 31/12/2026')
+    // Without the sums, the line asks for them
+    const [unknown] = assessLateObligation(lateFactsOf([tracked(das2, null)], TODAY)[0], TODAY, COMPANY).risk.lines
+    expect(unknown).toMatchObject({ amountCents: null, needsAmount: true, law: { available: true, rule: 'undeclaredSumsFine' } })
+    expect(unknown.detail).toContain('total des sommes à déclarer')
+  })
+
+  it('a DAS2 filed after the end of the year it was due: the whole fine, no waiver', () => {
+    const das2 = deadline({ id: 'das2:2024', ruleId: 'das2', form: 'DAS2', category: 'liasse', date: '2025-05-05', legalDate: '2025-05-05' })
+    const item = assessLateObligation(lateFactsOf([tracked(das2, record({ filedOn: '2026-02-01', amountCents: BIG }))], TODAY)[0], TODAY, COMPANY)
+    expect(item.risk.lines[0]).toMatchObject({ amountCents: 1_500_000_000, law: { rule: 'undeclaredSumsFine' } })
+    expect(item.risk.lines[0].ceiling).toBeUndefined()
+    expect(item.risk.complete).toBe(true)
+  })
+
+  it('an IFU not filed: the same fine, and its cap of 750 € for income wrongly declared not eligible to the 40 % allowance (CGI 1736, I, 2)', () => {
+    const ifu = deadline({ id: 'dividendes-ifu:2025', ruleId: 'dividendes-ifu', form: '2561', category: 'dividendes', date: '2026-02-15', legalDate: '2026-02-15' })
+    const [line] = assessLateObligation(lateFactsOf([tracked(ifu, record({ amountCents: 10_000_000 }))], TODAY)[0], TODAY, COMPANY).risk.lines
+    expect(line).toMatchObject({ amountCents: 5_000_000, law: { rule: 'undeclaredSumsFine' } })
+    expect(line.detail).toContain(`plafonnée à ${formatCentsFr(75_000)} par déclaration`)
   })
 })
 
@@ -375,6 +401,20 @@ describe('procedure and actions', () => {
     const step = item.steps.find((s) => s.code === 'official-assessment')
     expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2029-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L169 A, LPF, art. L169' } })
     expect(step?.detail).toContain('LPF, art. L55')
+  })
+
+  it('a 2494 of the fourth quarter: the limit of LPF L169 counted from the day its retenues were due (doctrine), no taxation d’office', () => {
+    const w = deadline({ id: 'retenue-2494:2025-T4', ruleId: 'retenue-2494', form: '2494-SD', label: '2494 du 4e trimestre 2025', category: 'paie', date: '2026-01-15', legalDate: '2026-01-15', period: { start: '2025-10-01', end: '2025-12-31' } })
+    const item = assessLateObligation(lateFactsOf([tracked(w, record({ amountCents: BIG }))], TODAY)[0], TODAY, COMPANY)
+    expect(item.steps.find((s) => s.code === 'official-assessment')).toMatchObject({ title: 'Pas de taxation d’office', date: '2029-12-31' })
+    expect(item.steps.find((s) => s.code === 'reassessment')).toMatchObject({ date: '2029-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L169, BOI-CF-PGR-10-20, § 290 (doctrine)' } })
+  })
+
+  it('the vehicle taxes: taxation d’office without notice (LPF L66, 3°, by CIBS L180-1) and the limit of VAT (LPF L176)', () => {
+    const v = deadline({ id: 'taxes-vehicules:2025', ruleId: 'taxes-vehicules', form: '3310-A', label: 'Taxes sur les véhicules 2025', category: 'tva', date: '2026-01-26', legalDate: '2026-01-26', period: { start: '2025-01-01', end: '2025-12-31' } })
+    const item = assessLateObligation(lateFactsOf([tracked(v, record({ amountCents: BIG }))], TODAY)[0], TODAY, COMPANY)
+    expect(item.steps.find((s) => s.code === 'official-assessment')).toMatchObject({ title: 'Taxation d’office possible', law: { available: true, rule: 'officialAssessment' } })
+    expect(item.steps.find((s) => s.code === 'reassessment')).toMatchObject({ date: '2028-12-31', law: { available: true, text: 'CIBS, art. L180-1 (version 2022-2026), LPF, art. L176' } })
   })
 
   it('a return filed: correcting it, with the rates of CGI 1729 and the droit à l’erreur', () => {

@@ -86,7 +86,10 @@ Les cadres du formulaire passent aussi à `cfeDeclaration1447`
 (`cadres1447C` ou `cadres1447M`), qui les contrôle : A3 l'origine
 (création de l'entreprise, sinon début d'activité d'un établissement), B1
 la colonne « entreprise créée » ou « existante », la date de création, les
-salariés sous contrat au 31 décembre de l'année (paie, hors mandat social),
+salariés (paie, hors mandat social) : sur la 1447-C ceux de l'année civile, au
+prorata du temps de travail pour ceux qui ne sont pas à temps plein toute
+l'année (`cfe1447EmployeeCount`, renvois 2 et 6), sur la 1447-M ceux sous
+contrat au 31 décembre,
 le chiffre d'affaires ; C chaque local (occupation, entrée et sortie,
 surface totale, surfaces par usage des lignes 8 à 15 saisies sur le local,
 colonne `areaByUse` de `premises`) ; motifs de la 1447-M (surface en hausse

@@ -63,21 +63,6 @@ export function ifuZoneLabels(): Record<IfuZone, { box: string | null; label: st
 }
 
 /**
- * Where the payments to a beneficiary not domiciled in France go on the
- * IFU: the notice of the 2561 puts the income in zone BN and the retenue à
- * la source in zone BP (an income exempt under a treaty or CGI art. 119
- * ter in BN, BP at 0). ifuBoxes of @kledg/law adds amounts zone by zone
- * but sorts no non-resident payment into its zones.
- */
-// LAW-MISSING: the zones of the IFU 2561 of a payment to a non-resident (ifuBoxes takes amounts by zone, no rule sorts them): provisional, the gross in BN and the retenue in BP, after the notice of the 2561
-export function nonResidentIfuAmounts(grossCents: number, withholdingCents: number): Array<{ zone: 'BN' | 'BP'; cents: number }> {
-  return [
-    { zone: 'BN', cents: grossCents },
-    { zone: 'BP', cents: withholdingCents },
-  ]
-}
-
-/**
  * The forms of a treaty rate on dividends paid to a non-resident: the
  * beneficiary fills the 5000 (attestation of residence, certified by its
  * tax office) and the 5001 (dividends), the company keeps them before it

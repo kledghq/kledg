@@ -276,27 +276,6 @@ export function latePaymentPenaltyMention(marginPoints: number): string {
 // LAW-MISSING: wording of the early payment discount terms (C. com. L441-9, I): provisional "Pas d’escompte pour paiement anticipé"
 export const NO_DISCOUNT_MENTION = 'Pas d’escompte pour paiement anticipé.'
 
-/**
- * The mention of a sale at 0 % that is not one of the exemptions of
- * vatExemption (@kledg/law) nor the franchise (CGI ann. II art. 242 nonies
- * A, I, 12°: the reference of the provision): an exempt intra-Community
- * supply of goods (category K, CGI art. 262 ter, I), an exempt export of
- * goods (G, art. 262, I), a service located outside France under the
- * general rule of art. 259, 1° (O). From 2027 the CIBS renumbers them; until
- * the law gives the mentions, Kledg writes the CGI ones.
- */
-// LAW-MISSING: invoice mentions of the exempt intra-Community supply, the exempt export and the service located abroad (CGI ann. II art. 242 nonies A, I, 12°; CGI art. 262 ter, I, 262, I and 259; CIBS from 2027): provisional CGI wordings
-export function zeroRateMention(category: 'K' | 'G' | 'O'): string {
-  switch (category) {
-    case 'K':
-      return 'Exonération de TVA, article 262 ter, I du CGI (livraison intracommunautaire)'
-    case 'G':
-      return 'Exonération de TVA, article 262, I du CGI (exportation)'
-    case 'O':
-      return 'TVA non applicable, article 259 du CGI (prestation située hors de France)'
-  }
-}
-
 // ------------------------------------------------------------ formats
 
 /** The specification identifier (BT-24) of an invoice at the EN 16931 profile: the standard's, not a text's. */

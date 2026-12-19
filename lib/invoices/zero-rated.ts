@@ -1,0 +1,56 @@
+/**
+ * The 0 % sales that are neither an exemption recorded on the line nor the
+ * franchise en base, and the reference the invoice carries for them (CGI
+ * ann. II art. 242 nonies A, I, 12°; @kledg/law `exemptionReference`): an
+ * exempt intra-Community supply of goods to a customer identified in another
+ * member state (CGI art. 262 ter, I until 2026, CIBS art. L213-12, 1° from
+ * 2027), an export of goods outside the EU (CGI art. 262, I, then CIBS art.
+ * L213-12, 2°), a service located outside France, which needs no reference
+ * (outside French VAT; "Autoliquidation" when the customer owes it,
+ * reverseChargeMention). The provision is the law's, the wording around it
+ * Kledg's. Shared by the e-invoice (lib/e-invoicing/build-document.ts) and
+ * the invoice sent to Qonto. Pure, client-safe.
+ */
+
+import { exemptionReference, type ZeroRatedOperation } from '@kledg/law'
+import { ValidationError } from '@/lib/accounting/errors'
+import { EU_MEMBER_STATES } from './oss'
+
+export type { ZeroRatedOperation }
+
+/** The zero-rated operation of a 0 % line without a recorded exemption, sold to a customer outside France; 'other' for goods to a customer of another member state without a VAT number; null otherwise. */
+export function zeroRatedOperationOf(line: { vatRateBp: number; vatExemption: string | null; nature: string }, buyer: { country: string | null; vatNumber: string | null }): ZeroRatedOperation | 'other' | null {
+  if (line.vatRateBp > 0 || line.vatExemption) return null
+  const country = buyer.country ?? buyer.vatNumber?.slice(0, 2) ?? 'FR'
+  if (country === 'FR') return null
+  if (line.nature !== 'GOODS') return 'service-outside-france'
+  if (!EU_MEMBER_STATES.has(country)) return 'export'
+  // Goods to a customer of another member state without a VAT number: not an exempt intra-Community supply
+  return buyer.vatNumber ? 'intra-eu-supply' : 'other'
+}
+
+/** The zero-rated operations the 0 % lines of an invoice are, once each (lines that are none left out). */
+export function zeroRatedOperationsOf(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null; address?: { country: string } | null } | null }): ZeroRatedOperation[] {
+  const buyer = { country: invoice.tiers?.address?.country ?? null, vatNumber: invoice.tiers?.vatNumber ?? null }
+  const operations = invoice.lines.map((line) => zeroRatedOperationOf(line, buyer)).filter((op): op is ZeroRatedOperation => op !== null && op !== 'other')
+  return [...new Set(operations)]
+}
+
+const OPERATION_LABELS: Record<Exclude<ZeroRatedOperation, 'service-outside-france'>, string> = {
+  'intra-eu-supply': 'livraison intracommunautaire',
+  export: 'exportation',
+}
+
+/**
+ * The exemption mention of a zero-rated operation on an invoice issued on
+ * `issueDate` ("Exonération de TVA, CGI, art. 262 ter, I (livraison
+ * intracommunautaire)"); null when the text asks none (a service located
+ * outside France). Throws when @kledg/law holds no version of the 12° for
+ * the day.
+ */
+export function zeroRatedMention(operation: ZeroRatedOperation, issueDate: string): string | null {
+  const law = exemptionReference({ issueDate, operation })
+  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la mention d’exonération des factures émises le ${issueDate} (CGI, annexe II, art. 242 nonies A, I, 12°).`)
+  if (!law.required || law.provision === null || operation === 'service-outside-france') return null
+  return `Exonération de TVA, ${law.provision} (${OPERATION_LABELS[operation]})`
+}

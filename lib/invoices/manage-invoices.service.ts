@@ -64,6 +64,7 @@ import { computeInvoiceTotals, formatVatRate, parseQuantity, type InvoiceTotals 
 import { assertInvoiceAmountsFit, assertLineTotalsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
+import { zeroRatedMention, zeroRatedOperationsOf } from './zero-rated'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
 import { foreignVatNote, isEuVatRate, isForeignVatCountry } from './foreign-vat'
 import { intraEuDueDayOfMonth, REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
@@ -579,6 +580,12 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   // A purchase from a supplier established abroad: the withholding at source it may owe (non-resident-withholding.ts)
   const withholdingInvoice = row.direction === 'PURCHASE' ? await db.invoice.findUniqueOrThrow({ where: { id: row.id }, select: WITHHOLDING_INVOICE_SELECT }) : null
   const withholding = withholdingInvoice ? await invoiceWithholding(db, companyId, withholdingInvoice) : null
+  // A sale at 0 % outside France without a recorded exemption: the reference of the exemption the invoice carries (12°, exemptionReference)
+  const zeroRatedBuyer =
+    sale && row.lines.some((l) => l.vatRateBp === 0 && !l.vatExemption) ? await db.tiers.findFirst({ where: { id: row.tiers.id, companyId }, select: { vatNumber: true, address: { select: { country: true } } } }) : null
+  const zeroRatedMentions = zeroRatedBuyer
+    ? zeroRatedOperationsOf({ lines: row.lines, tiers: { vatNumber: row.buyerVatNumber ?? zeroRatedBuyer.vatNumber, address: zeroRatedBuyer.address } }).flatMap((operation) => zeroRatedMention(operation, day) ?? [])
+    : []
   const foreignSupplier =
     withholdingInvoice !== null && establishedAbroad(supplierCountryOf({ country: withholdingInvoice.tiers.address?.country, vatNumber: withholdingInvoice.sellerVatNumber ?? withholdingInvoice.tiers.vatNumber }))
   return {
@@ -683,6 +690,8 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     })),
     /** Mentions the invoice carries for its exempt lines (CGI ann. II art. 242 nonies A, I, 12°). */
     vatExemptionMentions: row.direction === 'SALE' ? invoiceExemptionMentions(row.lines, companyMention, day) : [],
+    /** The reference of the exemption of an intra-Community supply or an export the invoice carries (12°, exemptionReference of @kledg/law). */
+    zeroRatedMentions,
     vatBreakdown: row.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
     payments: row.payments.map((p) => ({
       id: p.id,

@@ -86,6 +86,7 @@ interface Detail {
   lines: Array<{ id: string; label: string; quantity: string; unitPriceCents: number; vatRateBp: number; totalExclTaxCents: number; accountCode: string | null; nature: 'GOODS' | 'SERVICES'; fixedAsset: boolean; vatExemption?: 'training' | null }>
   /** Mentions of the exempt lines (CGI ann. II art. 242 nonies A, I, 12°). */
   vatExemptionMentions?: Array<{ code: string; text: string; positions: number[] }>
+  zeroRatedMentions?: string[]
   vatBreakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
   payments: Array<{ id: string; amountCents: number; entry: { id: string; entryNumber: string; date: string; description: string | null }; vatTransferEntry: { id: string; entryNumber: string; status: string } | null }>
 }
@@ -675,6 +676,17 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
                 <p className="text-sm font-medium">Mention de date</p>
                 <p className="text-sm">{invoice.deliveryMention}</p>
                 <p className="text-muted-foreground text-xs">À porter sur la facture émise, cette date différant de celle de la facture (CGI, ann. II, art. 242 nonies A, I, 10°).</p>
+              </div>
+            ) : null}
+            {invoice.zeroRatedMentions?.length ? (
+              <div className="space-y-1" data-testid="zero-rated-mentions">
+                <p className="text-sm font-medium">Mention d’exonération</p>
+                {invoice.zeroRatedMentions.map((m) => (
+                  <p key={m} className="text-sm">
+                    {m}
+                  </p>
+                ))}
+                <p className="text-muted-foreground text-xs">À porter sur la facture émise (CGI, ann. II, art. 242 nonies A, I, 12°).</p>
               </div>
             ) : null}
             {invoice.vatExemptionMentions?.length ? (

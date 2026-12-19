@@ -11,6 +11,9 @@ import { describe, expect, it } from 'vitest'
 import { assessCorrection, type CorrectionFacts } from '../corrective-return'
 
 const TODAY = '2026-12-19'
+/** Above 2^31 cents. */
+const BIG_SUMS = 3_000_000_000
+
 const CA3: CorrectionFacts = {
   deadlineId: 'tva-ca3:2026-03',
   ruleId: 'tva-ca3',
@@ -93,10 +96,17 @@ describe('assessCorrection', () => {
     expect(amounts(assessCorrection({ ...f, firstOffence: false }, TODAY))).toEqual([['fine', 6_000]])
   })
 
-  it('a DAS2: the fine of CGI 1736 is not in @kledg/law, said without an amount', () => {
-    const a = assessCorrection({ ...CA3, deadlineId: 'das2:2025', ruleId: 'das2', filedCents: null, correctedCents: null, periodEnd: '2025-12-31' }, TODAY)
-    expect(a).toMatchObject({ direction: 'no-duties', complete: false, correctBy: null })
-    expect(a.lines[0]).toMatchObject({ amountCents: null, law: { reason: 'unmapped', text: 'CGI, art. 1736, I' } })
+  it('a DAS2: 50 % of the sums left out (CGI 1736, I, 1), none for a first breach made good before the end of the year it was due', () => {
+    const das2 = { ...CA3, deadlineId: 'das2:2025', ruleId: 'das2', filingDueDate: '2026-05-05', dueDate: '2026-05-05', filedOn: '2026-05-04', filedCents: null, correctedCents: BIG_SUMS, periodEnd: '2025-12-31' }
+    const first = assessCorrection(das2, TODAY)
+    expect(first).toMatchObject({ direction: 'no-duties', complete: true, correctBy: null })
+    expect(first.lines[0]).toMatchObject({ code: 'fine', amountCents: 0, law: { available: true, rule: 'undeclaredSumsFine' } })
+    expect(first.lines[0].detail).toContain('31/12/2026')
+    expect(assessCorrection({ ...das2, firstOffence: false }, TODAY).lines[0]).toMatchObject({ amountCents: 1_500_000_000 })
+    // Filed after the end of 2026: the first breach is no longer waived
+    expect(assessCorrection({ ...das2, correctionFiledOn: '2027-01-04' }, '2027-01-05').lines[0]).toMatchObject({ amountCents: 1_500_000_000 })
+    // The sums not given: no amount, the line asks for them
+    expect(assessCorrection({ ...das2, correctedCents: null }, TODAY)).toMatchObject({ complete: false, lines: [{ amountCents: null }] })
   })
 
   it('a 2777: interest and surcharge apply; it can be corrected until the end of the third year (LPF L169 A)', () => {

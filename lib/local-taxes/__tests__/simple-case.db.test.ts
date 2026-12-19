@@ -227,6 +227,10 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     await prisma.employmentContract.create({ data: { companyId: books.companyId, employeeId: employee.id, startDate: new Date('2026-10-01T00:00:00Z'), monthlyGross: 3_000 } })
     const sheet = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
     expect(sheet.cadres).toMatchObject({ employees: 1, reasons: [{ kind: 'employeesChange', label: 'Variation des effectifs' }] })
+    // The 1447-C counts the employees of the year (renvois 2 and 6, cfe1447EmployeeCount): 92 days of 365, so 0,25, in B1 and B2
+    const initial = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'C' })
+    expect(initial.cadres).toMatchObject({ employees: 0.25, b2: { principal: true, employees: 0.25, from: 'single' } })
+    expect(await pdfText(await call('owner', routes.declaration.GET, 'GET', `${base()}/cfe-declaration?year=2026&form=C`))).toMatch(/Salariés de l’année, au prorata du temps de travail \(hors mandataire social\) 0,25/)
     // The office of Lyon given up on 30 November 2026: no premises at the end of the year
     await prisma.premises.updateMany({ where: { companyId: books.companyId, label: 'Bureau de Lyon' }, data: { endOn: new Date('2026-11-30T00:00:00Z') } })
     const closed = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
@@ -254,7 +258,8 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     expect(several.establishments.map((x) => x.label)).toEqual(['13002 Marseille', '69002 Lyon'])
     expect(several.cadres?.b2).toEqual({ principal: false, employees: null, from: 'registered-office' })
     const text = await pdfText(await call('owner', routes.declaration.GET, 'GET', `${base()}/cfe-declaration?year=2026&form=C`))
-    expect(text).toMatch(/Dont apprentis 1/)
+    // Lou Martin, the apprentice, counts 0,25 of an employee on the 1447-C (hired on 1 October)
+    expect(text).toMatch(/Dont apprentis 0,25/)
     expect(text).toMatch(/d’après la commune du siège/)
   })
 })

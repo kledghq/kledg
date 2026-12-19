@@ -51,6 +51,7 @@ import {
   socialLateSurcharge,
   socialSurchargeRemission,
   taxFraudOffence,
+  undeclaredSumsFine,
   vatFormalityFine,
   type LawResult,
 } from './law'
@@ -313,6 +314,11 @@ export function periodEndOf(f: Pick<LateFacts, 'deadline'>): string {
   if (month) return `${key}-${String(lastDayOfMonth(Number(month[1]), Number(month[2]))).padStart(2, '0')}`
   if (/^\d{4}$/.test(key)) return `${key}-12-31`
   return f.deadline.legalDate
+}
+
+/** The day reassessmentLimit counts from: for a withholding the day its sums were due to the Trésor (BOI-CF-PGR-10-20, § 270: the year of their exigibility), else the period of the deadline. */
+function reassessedPeriodOf(f: Pick<LateFacts, 'deadline'>, regime: RegimeOf): string {
+  return regime.tax === 'withholding' ? f.deadline.legalDate : periodEndOf(f)
 }
 
 /**
@@ -586,7 +592,40 @@ export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string, option
       }
       break
     }
-    case 'third-party-return':
+    case 'third-party-return': {
+      // CGI 1736, I, 1: 50 % of the sums not declared, none for a first breach (of the year and the three before) made good before the end of the year the return was due
+      const yearEnd = `${f.dueDate.slice(0, 4)}-12-31`
+      const madeGood = filedOn !== null && filedOn <= yearEnd
+      const stillPossible = madeGood || (filedOn === null && asOf <= yearEnd)
+      const fine = (firstBreach: boolean, more: { madeGoodWithinYear?: boolean; wronglyDeclaredIneligible?: boolean } = {}) =>
+        undeclaredSumsFine({ asOf: f.deadline.legalDate, undeclaredCents: base ?? 0, firstBreach, madeGoodWithinYear: madeGood, ...more })
+      const law = fine(false)
+      const waiver = fine(true, { madeGoodWithinYear: true })
+      const parts: string[] = []
+      if (needsAmount) parts.push('Indiquez dans le suivi des échéances le total des sommes à déclarer pour chiffrer l’amende.')
+      if (stillPossible && waiver.available && waiver.value.waived) {
+        parts.push(
+          madeGood
+            ? `Pas d’amende s’il s’agit de la première infraction de l’année et des trois précédentes : la déclaration a été déposée avant le ${formatIsoDateFr(yearEnd)}.`
+            : `Pas d’amende s’il s’agit de la première infraction de l’année et des trois précédentes et que la déclaration est déposée au plus tard le ${formatIsoDateFr(yearEnd)}.`,
+        )
+      }
+      if (regime.distributions) {
+        const ineligible = fine(false, { wronglyDeclaredIneligible: true })
+        if (ineligible.available && ineligible.value.capCents !== null) parts.push(`Pour des revenus distribués déclarés à tort comme non éligibles à l’abattement de 40 %, l’amende est plafonnée à ${formatCentsFr(ineligible.value.capCents)} par déclaration.`)
+      }
+      lines.push({
+        kind: 'fine',
+        label: 'Amende pour sommes non déclarées',
+        amountCents: amountOr(law, (v) => v.fineCents),
+        needsAmount,
+        ...(stillPossible && waiver.available && waiver.value.waived ? { ceiling: true } : {}),
+        stage: law.available ? bpPercent(law.value.rateBp) : undefined,
+        detail: parts.length > 0 ? parts.join(' ') : undefined,
+        law: statusOf(law),
+      })
+      break
+    }
     case 'other':
       lines.push({ kind: 'sanction', label: 'Sanction prévue par les textes', amountCents: null, law: unmapped(regime.unmapped ?? '') })
       break
@@ -641,9 +680,9 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
       law: statusOf(filing),
     })
     if (!assessment.available) {
-      // LPF L66 does not name this return (CVAE, CFE, withholding, vehicle taxes as @kledg/law reads it): no taxation d'office.
+      // LPF L66 does not name this return (CVAE, CFE, withholding as @kledg/law reads it): no taxation d'office.
       // The administration reassesses by the procédure de rectification contradictoire (LPF L55) within its reassessment limit.
-      const limit = regime.tax ? reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: periodEndOf(f), ...(f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}) }) : null
+      const limit = regime.tax ? reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: reassessedPeriodOf(f, regime), ...(f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}), ...(regime.withholding ? { withholding: regime.withholding } : {}) }) : null
       steps.push({
         code: 'official-assessment',
         title: 'Pas de taxation d’office',
@@ -686,7 +725,7 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
     })
   }
   if (TAX_REGIMES.has(regime.regime) && regime.tax) {
-    const limit = reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: periodEndOf(f), ...(f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}) })
+    const limit = reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: reassessedPeriodOf(f, regime), ...(f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}), ...(regime.withholding ? { withholding: regime.withholding } : {}) })
     steps.push({
       code: 'reassessment',
       title: 'Délai de reprise de l’administration',

@@ -10,6 +10,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
 import { customerSelfAssesses, payloadOf } from '../create-in-qonto.service'
+import { zeroRatedOperationsOf } from '../zero-rated'
 
 const line = (position: number, vatRateBp: number, vatExemption: string | null) => ({ position, label: `Ligne ${position}`, quantity: { toString: () => '1' }, unitPrice: { toString: () => '100' }, vatRateBp, vatExemption }) as never
 
@@ -25,6 +26,17 @@ const invoice = (over: object = {}) =>
   }) as never
 
 describe('payload of a Qonto client invoice (GAPS 148)', () => {
+  it('carries the reference of the exemption of an intra-Community supply or an export (12°, exemptionReference)', () => {
+    const goods = (position: number) => ({ ...(line(position, 0, null) as object), nature: 'GOODS' }) as never
+    const payload = payloadOf(invoice({ lines: [goods(1)] }), 'c', 'FR76', { franchise: false, professionalCustomer: false, zeroRated: ['intra-eu-supply', 'export', 'service-outside-france'] })
+    expect(payload.terms_and_conditions).toBe('Exonération de TVA, CGI, art. 262 ter, I (livraison intracommunautaire)\nExonération de TVA, CGI, art. 262, I (exportation)')
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }, { vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: 'DE123456789', address: { country: 'DE' } } })).toEqual(['intra-eu-supply'])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'US' } } })).toEqual(['export'])
+    // Goods to a customer of another member state without a VAT number, or to a French customer: none
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 0, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'DE' } } })).toEqual([])
+    expect(zeroRatedOperationsOf({ lines: [{ vatRateBp: 2000, vatExemption: null, nature: 'GOODS' }], tiers: { vatNumber: null, address: { country: 'FR' } } })).toEqual([])
+  })
+
   it('gives the legal basis and the mention of an exempt line', () => {
     const payload = payloadOf(invoice(), 'client', 'FR7600000000000000000000000')
     expect(payload.items[0]).toMatchObject({ vat_rate: '0', vat_exemption_reason: 'S261' })
