@@ -417,6 +417,44 @@ Par le serveur MCP ([mcp.md](mcp.md)) : `get_payroll` et
 `close_pay_period`, `reopen_pay_period` et `import_dsn` en contrôle total, approuvés dans Kledg
 en mode validation.
 
+## Obligations liées à l'effectif
+
+Le module `lib/payroll/annual` calcule, pour une année civile, les
+obligations annuelles et celles qui dépendent d'un seuil d'effectif, chacune
+par `@kledg/law` :
+
+| Obligation | Fonctions de `@kledg/law` | Échéance (règle du calendrier) |
+|---|---|---|
+| Emploi des travailleurs handicapés (OETH) | `headcountThreshold`, `disabledEmploymentObligation`, `disabledEmploymentContribution`, `minimumWage`, `dsnDeadline` | DSN d'avril de l'année suivante (`paie-oeth`) |
+| Participation | `participationRequired`, `participationReserve` | aucune |
+| Partage de la valeur (11 salariés) | `valueSharingRequired` | aucune |
+| Effort de construction (PEEC) | `headcountThreshold`, `constructionEffort`, `constructionEffortContribution` | investissement (`paie-peec-investissement`), 2485-SD (`paie-peec-2485`) |
+| Contribution supplémentaire à l'apprentissage | `employerThresholds`, `headcountThreshold`, `apprenticeshipSurcharge`, `dsnDeadline` | DSN d'avril de l'année suivante (`paie-csa`) |
+| Taxe sur les travailleurs étrangers | `minimumWage`, `foreignWorkerTax`, `foreignWorkerTaxFiling` | 25 février hors TVA (`paie-taxe-etrangers`) ; sinon avec la déclaration de TVA |
+| Compte professionnel de prévention | `riskExposure`, `dsnDeadline` | DSN de décembre (`paie-c2p`) |
+| Caisse de congés payés du BTP | `paidLeaveFundMembership` | aucune |
+| Contrats d'apprentissage | `apprenticeContractFilingDeadline` | cinq jours ouvrables (`paie-contrat-apprentissage`) |
+
+L'effectif moyen de chaque année civile vient des contrats de la paie
+(`averageHeadcount` de `lib/annexe/headcount.ts`, par `annualHeadcount` et
+`monthlyHeadcountShare`), sinon des effectifs des cinq années précédentes
+des réglages, sinon il est inconnu et l'obligation reste « à vérifier ».
+L'effectif d'une année au sens de CSS, art. L130-1 est la moyenne de
+l'année précédente ; l'OETH (C. trav., art. D5212-1) et la CSA (L6242-1)
+retiennent celle de l'année de la déclaration. Les faits que la paie ne
+tient pas (bénéficiaires de l'OETH, alternants, PEEC investie, dispositif de
+partage de la valeur, activité BTP, expositions, travailleurs étrangers,
+contrats d'apprentissage) se saisissent par année (table
+`payroll_annual_facts`). La participation et le partage de la valeur lisent
+les comptes (valeur ajoutée, capitaux propres, chiffre d'affaires) et le
+résultat fiscal de l'IS, seulement quand le seuil d'effectif est atteint.
+
+Routes : `GET /api/companies/[id]/payroll/annual?year=2026`, `PUT` avec
+`{ year, facts }` ; MCP : `get_payroll` section `annual`,
+`save_payroll_annual_facts`. Seuils non fournis par `@kledg/law` 0.36.0
+(marqués `LAW-MISSING`) : 20 (OETH), 50 (participation, PEEC), 2 000 (CSA),
+et le mois de la DSN de l'OETH, de la CSA et du C2P.
+
 ## Limites
 
 - Congés payés : jours pris notés, ni acquisition ni comparaison avec la

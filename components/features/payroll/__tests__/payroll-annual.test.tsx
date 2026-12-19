@@ -1,0 +1,87 @@
+/**
+ * Obligations liées à l'effectif on the Paie du mois page: the obligations that apply with their reason, amount and
+ * deadline, one line for those whose condition is not met, the facts of the year sent back with PUT, nothing to edit
+ * for a read-only view. fetch is mocked; the obligations come from the service (computed by @kledg/law).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+
+import { AnnualObligationsCard } from '../payroll-annual'
+import { EMPTY_ANNUAL_FACTS } from '@/lib/payroll/annual/facts'
+
+const VIEW = {
+  year: 2026,
+  years: [2026, 2025],
+  inProgress: true,
+  facts: EMPTY_ANNUAL_FACTS,
+  needs: { participationFinancials: false, valueSharingProfits: false, payrollTax: false },
+  headcounts: [
+    { year: 2026, value: 25.5, from: 'payroll' },
+    { year: 2025, value: 24, from: 'settings' },
+  ],
+  deadlines: [],
+  obligations: [
+    {
+      id: 'oeth',
+      title: 'Obligation d’emploi des travailleurs handicapés (OETH)',
+      applies: true,
+      reason: 'Effectif de 25,5, au moins 20\u00a0salariés depuis cinq années civiles consécutives (CSS, art. L130-1, II).',
+      lines: ['Taux d’emploi de 6\u202f%\u00a0: 1 bénéficiaire à employer.'],
+      amountCents: 3_000_000_000,
+      deadlines: [{ date: '2027-05-05', label: 'Déclaration annuelle de l’obligation d’emploi des travailleurs handicapés de 2026 (DSN d’avril 2027)' }],
+      sources: [],
+    },
+    { id: 'csa', title: 'Contribution supplémentaire à l’apprentissage (CSA)', applies: false, reason: 'Effectif de 25,5, sous le seuil de 250\u00a0salariés.', lines: [], amountCents: null, deadlines: [], sources: [] },
+  ],
+}
+
+let fetchMock: ReturnType<typeof vi.fn>
+const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+beforeEach(() => {
+  fetchMock = vi.fn(async () => respond(200, VIEW))
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('AnnualObligationsCard', () => {
+  it('shows what applies with its reason, amount and deadline, and one line for the rest', async () => {
+    render(<AnnualObligationsCard companyId="c1" canWrite />)
+    expect(await screen.findByRole('heading', { level: 2, name: 'Obligations liées à l’effectif' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Obligation d’emploi des travailleurs handicapés (OETH)' })).toBeInTheDocument()
+    expect(screen.getByText(/au moins 20 salariés depuis cinq années/)).toBeInTheDocument()
+    expect(screen.getByText(/DSN d’avril 2027/)).toBeInTheDocument()
+    expect(screen.getByText(/30 000 000/)).toBeInTheDocument()
+    expect(screen.getByText(/sous le seuil de 250/)).toBeInTheDocument()
+    expect(screen.getByText(/25,5 \(paie\)/)).toBeInTheDocument()
+  })
+
+  it('sends the facts of the year with PUT', async () => {
+    const user = userEvent.setup()
+    render(<AnnualObligationsCard companyId="c1" canWrite />)
+    await user.click(await screen.findByRole('button', { name: 'Saisir les données de 2026' }))
+    const field = screen.getByLabelText('Bénéficiaires de moins de 50 ans')
+    await user.clear(field)
+    await user.type(field, '2')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
+    expect(put?.[0]).toBe('/api/companies/c1/payroll/annual')
+    const body = JSON.parse((put?.[1] as RequestInit).body as string)
+    expect(body.year).toBe(2026)
+    expect(body.facts.disabledBeneficiaries).toBe(2)
+  })
+
+  it('offers no editing to a read-only view', async () => {
+    render(<AnnualObligationsCard companyId="c1" canWrite={false} />)
+    await screen.findByRole('heading', { level: 2, name: 'Obligations liées à l’effectif' })
+    expect(screen.queryByRole('button', { name: /Saisir les données/ })).toBeNull()
+  })
+})

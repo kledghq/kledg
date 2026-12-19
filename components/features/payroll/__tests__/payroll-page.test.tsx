@@ -116,6 +116,7 @@ beforeEach(() => {
   nav.search = new URLSearchParams()
   fetchMock = vi.fn(async (url: string) => {
     if (url.includes('/payroll/months')) return respond(200, MONTHS)
+    if (url.includes('/payroll/annual')) return respond(200, { year: 2026, years: [2026], inProgress: true, facts: {}, headcounts: [], obligations: [], deadlines: [], needs: {} })
     if (url.includes('/payroll/stoppages')) return respond(200, { stoppages: [], contractEnds: [] })
     if (url.includes('/employees')) return respond(200, EMPLOYEES)
     if (url.includes('/payroll/settings')) return respond(200, PAYROLL_SETTINGS)
@@ -144,7 +145,7 @@ describe('Paie du mois', () => {
     renderAs('accountant')
     expect(await screen.findByRole('heading', { level: 2, name: '1. Éléments du mois' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/companies/c1/payroll/periods?month=2026-03'))).toBe(true)
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['1. Éléments du mois', '2. Calculer les bulletins', '3. Vérifier les bulletins', '4. Écriture de paie', '5. DSN', '6. Clôturer le mois'])
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['1. Éléments du mois', '2. Calculer les bulletins', '3. Vérifier les bulletins', '4. Écriture de paie', '5. DSN', '6. Clôturer le mois', 'Obligations liées à l’effectif'])
     expect(screen.getByRole('combobox', { name: 'Mois' })).toHaveTextContent('mars 2026 · Calculée')
     expect(screen.getByRole('link', { name: 'Alice Martin' })).toHaveAttribute('href', '/c1/paie/bulletins/p1')
     expect(screen.getByRole('link', { name: 'Bulletin PDF de Alice Martin' })).toHaveAttribute('href', '/api/companies/c1/payroll/payslips?payslipId=p1')
