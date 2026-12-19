@@ -18,6 +18,7 @@ import {
   fecAtAuditStart,
   fecFine,
   invoiceStorageIntegrity,
+  invoiceStorageIntegrityFirstDay,
   remoteAuditDeadlines,
   type LawSource,
 } from '@kledg/law'
@@ -80,18 +81,12 @@ export function auditRules(asOf: string): AuditRules {
 }
 
 /**
- * The day LPF L102 B bis enters into force: invoiceStorageIntegrity answers
- * day by day (not applicable before it) and gives no first day.
- */
-// LAW-MISSING: the first day of LPF art. L102 B bis (LEGIARTI000054566884, in force 2027-01-01): invoiceStorageIntegrity is not applicable before it but does not give the day; provisional, 2027-01-01
-export const INVOICE_INTEGRITY_FROM = '2027-01-01'
-
-/**
  * LPF L102 B bis on `asOf`, from what Kledg checks: each posted invoice
  * sealed at posting (origin, through a reliable audit trail), its seal and
  * the SHA-256 of each received file still matching (integrity), every
  * received file readable (legibility). `required: false` before the
- * article is in force.
+ * article is in force; `requiredFrom` is its first day
+ * (invoiceStorageIntegrityFirstDay), with its source before it.
  */
 export function invoiceIntegrityRule(input: { asOf: string; unsealed: number; alteredInvoices: number; alteredFiles: number }): { required: boolean; requiredFrom: string; compliant: boolean | null; sources: LawSource[] } {
   const law = invoiceStorageIntegrity({
@@ -100,6 +95,7 @@ export function invoiceIntegrityRule(input: { asOf: string; unsealed: number; al
     contentIntegrity: input.alteredInvoices === 0 && input.alteredFiles === 0,
     legibility: input.alteredFiles === 0,
   })
-  if (!law.applicable) return { required: false, requiredFrom: INVOICE_INTEGRITY_FROM, compliant: null, sources: [] }
-  return { required: true, requiredFrom: INVOICE_INTEGRITY_FROM, compliant: law.compliant, sources: law.sources }
+  const first = invoiceStorageIntegrityFirstDay()
+  if (!law.applicable) return { required: false, requiredFrom: first.firstDay, compliant: null, sources: first.sources }
+  return { required: true, requiredFrom: first.firstDay, compliant: law.compliant, sources: law.sources }
 }
