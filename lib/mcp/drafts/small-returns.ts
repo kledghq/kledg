@@ -43,7 +43,7 @@ const saveLoanTool = draftTool({
   name: 'save_loan',
   title: 'Enregistrer un prêt reçu',
   summary:
-    'Records a loan the company received in its loans register (the 2062 is prepared from it), or replaces one (loanId from get_loans): kind (bank, associate-current-account, associate-loan, other-loan), lender name and address, intermediary if any, account of the books (164..., 168..., 455...), date of the contract, principal, rate in basis points, duration in months, repayment (constant-instalments, linear, in-fine, on-demand), first repayment, other conditions. Read the result with get_loans.',
+    'Records a loan the company received in its loans register (the 2062 is prepared from it), or replaces one (loanId from get_loans): kind (bank, associate-current-account, associate-loan, other-loan), lender name and address, intermediary if any, account of the books (164..., 168..., 455...), date of the contract, principal, rate in basis points, duration in months, repayment (constant-instalments, linear, in-fine, on-demand), first repayment, other conditions, lenderLink (related: an enterprise related to the company, CGI art. 39, 12; associate: an enterprise that is an associée without being related; other: a natural person, a bank, a third party; for CGI art. 212, I, which get_corporate_tax then applies) and marketRate (the market rate the company justifies, in percent). Read the result with get_loans.',
   never: 'books an entry, files the 2062 or moves money.',
   amounts: 'euros',
   input: { loanId: id('The loan to replace, from get_loans; omit to add one.').optional(), ...assistantShape(LoanBodySchema) },

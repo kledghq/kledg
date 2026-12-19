@@ -610,6 +610,52 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     await expect(prisma.companyVehicle.create({ data: { companyId: fleet.companyId, registration: 'XX', firstRegistrationDate: new Date('2024-01-01T00:00:00Z'), co2Scale: 'power', pollutantCategory: '1', usedFrom: new Date('2024-01-01T00:00:00Z'), holding: 'owned' } })).rejects.toThrow()
   })
 
+  it('limits the interest of a current account of a related enterprise recorded in the loans register (CGI art. 212, I)', async () => {
+    const lent = await seedBooks(prisma, svc, { siren: '960000117', slug: 'is-related-lender' })
+    await prisma.company.update({ where: { id: lent.companyId }, data: { legalType: 'SASU', corporateTaxRegime: 'normal', vatRegime: 'normal', foundationDate: new Date('2020-01-01T00:00:00Z') } })
+    await addAccounts(lent, lent.fiscalYearId, [
+      ['455100', 'Associés - comptes courants'],
+      ['661500', 'Intérêts des comptes courants'],
+    ])
+    await seedMembership(prisma, USERS.accountant.id, lent.companyId, 'accountant')
+    const holding = await prisma.company.create({ data: { name: 'Holding Lumen', slug: 'holding-lumen-212', siren: '960000118' } })
+    await prisma.shareholder.create({ data: { companyId: lent.companyId, type: 'LEGAL', companyShareholderId: holding.id, sharePercentage: 100 } })
+    await book(lent, 'BQ', '2026-01-01', 'Avance de la holding', [['512000', 200_000, 0], ['455100', 0, 200_000]])
+    await book(lent, 'BQ', '2026-03-10', 'Ventes', [['512000', 100_000, 0], ['706000', 0, 100_000]])
+    await book(lent, 'OD', '2026-12-31', 'Intérêts du compte courant', [['661500', 12_000, 0], ['455100', 0, 12_000]])
+    await record.saveCorporateTaxInputs(lent.companyId, { fiscalYearId: lent.fiscalYearId, capitalPaidUp: true })
+
+    // Before the lender is answered: the worksheet asks for it, nothing under art. 212, I
+    const loans = (await import('@/app/api/companies/[id]/loans/route')) as unknown as Record<'POST', Handler>
+    const body = { kind: 'associate-current-account', lenderName: 'Holding Lumen', accountCode: '455100', concludedOn: '2026-01-01', principalCents: k(200_000), rateBp: 600, repayment: 'on-demand' }
+    state.user = { ...USERS.accountant }
+    const post = (b: unknown) => loans.POST(new NextRequest(`http://localhost/api/companies/${lent.companyId}/loans`, { method: 'POST', body: JSON.stringify(b), headers: { 'content-type': 'application/json' } }), { params: Promise.resolve({ id: lent.companyId }) })
+    const first = await post(body)
+    expect(first.status).toBe(201)
+    const unanswered = (await load.buildCorporateTax(lent.companyId, { fiscalYearId: lent.fiscalYearId }, { now: NOW })).view
+    expect(unanswered.checks.find((c) => c.id === 'related-lenders')?.detail).toContain('Holding Lumen')
+    expect(lineOf(unanswered, 'related-interest')).toBeUndefined()
+    // Art. 39, 1, 3° on the whole 6615: 200 032,88 € on average (the interest credited on 31 December counts one day) at 4,48 % = 8 961,47 € of 12 000 €
+    expect(lineOf(unanswered, 'partner-interest')).toMatchObject({ amountCents: 303_853 })
+
+    // The holding is a related enterprise: its current account leaves art. 39, 1, 3° and art. 212, I adds back the same excess on XZ
+    const id = ((await first.json()) as { id: string }).id
+    await prisma.loan.update({ where: { id }, data: { lenderLink: 'related' } })
+    const view = (await load.buildCorporateTax(lent.companyId, { fiscalYearId: lent.fiscalYearId }, { now: NOW })).view
+    expect(view.partnerInterest?.limits?.relatedLoans).toEqual([expect.objectContaining({ lenderName: 'Holding Lumen', lender: 'related', covered: true, sumsFrom: 'books', appliedRateBp: 448, averageSumsCents: 20_003_288, deductibleCents: 896_147, nonDeductibleCents: 303_853 })])
+    expect(lineOf(view, 'partner-interest')).toBeUndefined()
+    expect(lineOf(view, 'related-interest')).toMatchObject({ kind: 'reintegration', amountCents: 303_853, formLine: 'XZ' })
+    expect(view.checks.some((c) => c.id === 'related-lenders' || c.id === 'related-interest')).toBe(false)
+    // 1,5 times the equity (100 000 € of profit before tax, no capital booked) is below the 200 000 € lent: thinly capitalised
+    expect(view.partnerInterest?.limits?.thinlyCapitalised).toBe(true)
+
+    // A market rate of 6 % justified: nothing is added back
+    await prisma.loan.update({ where: { id }, data: { marketRateBp: 600 } })
+    const market = (await load.buildCorporateTax(lent.companyId, { fiscalYearId: lent.fiscalYearId }, { now: NOW })).view
+    expect(lineOf(market, 'related-interest')).toBeUndefined()
+    expect(market.partnerInterest?.limits?.relatedLoans[0]).toMatchObject({ appliedRateBp: 600, nonDeductibleCents: 0 })
+  })
+
   it('pays no acompte resting on an exercice at the impôt sur le revenu (CGI art. 1668, 1)', async () => {
     const snc = await seedBooks(prisma, svc, { siren: '960000106', slug: 'is-snc' })
     await prisma.company.update({ where: { id: snc.companyId }, data: { legalType: 'SNC', corporateTaxRegime: null, foundationDate: new Date('2018-01-01T00:00:00Z') } })

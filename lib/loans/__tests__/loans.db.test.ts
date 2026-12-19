@@ -140,6 +140,13 @@ describe.skipIf(!available)('loans register and 2062 (PostgreSQL)', () => {
     expect((await view()).loans.find((l) => l.id === loan.id)?.declaration).toBe('under-threshold')
     expect((await call('outsider', routes.one.PUT, 'PUT', path, CURRENT_ACCOUNT, { loanId: loan.id }, other.companyId)).status).toBe(404)
     expect((await call('owner', routes.one.PUT, 'PUT', path, CURRENT_ACCOUNT, { loanId: loan.id })).status).toBe(200)
+    // CGI art. 212, I: who the lender is, and the market rate justified; an unknown link is refused
+    expect((await call('owner', routes.one.PUT, 'PUT', path, { ...CURRENT_ACCOUNT, lenderLink: 'parent' }, { loanId: loan.id })).status).toBe(400)
+    expect((await call('owner', routes.one.PUT, 'PUT', path, { ...CURRENT_ACCOUNT, lenderLink: 'related', marketRateBp: 520 }, { loanId: loan.id })).status).toBe(200)
+    expect((await view()).loans.find((l) => l.id === loan.id)).toMatchObject({ lenderLink: 'related', marketRateBp: 520, lenderLinkLabel: expect.stringContaining('Entreprise liée') })
+    expect((await view()).lenderLinks.map((l) => l.link)).toEqual(['related', 'associate', 'other'])
+    expect((await call('owner', routes.one.PUT, 'PUT', path, CURRENT_ACCOUNT, { loanId: loan.id })).status).toBe(200)
+    expect((await view()).loans.find((l) => l.id === loan.id)).toMatchObject({ lenderLink: null, marketRateBp: null })
   })
 
   it('exports the PDF worksheet, never for a viewer', async () => {

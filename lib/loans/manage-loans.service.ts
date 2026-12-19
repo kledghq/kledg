@@ -29,6 +29,8 @@ function dataOf(body: LoanBody) {
     repayment: body.repayment,
     firstRepaymentOn: body.firstRepaymentOn ? isoDateToUtc(body.firstRepaymentOn) : null,
     conditions: body.conditions ?? null,
+    lenderLink: body.lenderLink ?? null,
+    marketRateBp: body.marketRateBp ?? null,
     note: body.note ?? null,
   }
 }

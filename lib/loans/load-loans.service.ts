@@ -19,7 +19,7 @@ import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { resultsReturnCovering } from '@/lib/deadlines/results-return'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
-import { BOI_LOANS, CGI_242_TER, CURRENT_ACCOUNT_RULE, LOAN_KIND_LABELS, LOAN_RETURN_FILING, REPAYMENT_LABELS, exemptKind, loanAccounts, loanContractThreshold, loanReturnFields, type LoanKind, type Repayment } from './law-missing'
+import { BOI_LOANS, CGI_242_TER, CURRENT_ACCOUNT_RULE, LENDER_LINK_LABELS, LENDER_LINKS, LOAN_KIND_LABELS, LOAN_RETURN_FILING, REPAYMENT_LABELS, exemptKind, loanAccounts, loanContractThreshold, loanReturnFields, type LenderLink, type LoanKind, type Repayment } from './law-missing'
 import { coveredBy, loanReturnStatus, loanSchedule, type BookLoanMovement, type LoanDeclaration, type LoanReturnStatus, type RegisteredLoan, type ScheduleYear } from './rules'
 
 const day = (value: Date) => calendarDayOf(value) as string
@@ -45,6 +45,11 @@ export interface LoanRow {
   repaymentLabel: string
   firstRepaymentOn: string | null
   conditions: string | null
+  /** CGI art. 212, I: who the lender is to the company; null: not answered. */
+  lenderLink: LenderLink | null
+  lenderLinkLabel: string | null
+  /** Market rate the company justifies, basis points; null: none. */
+  marketRateBp: number | null
   note: string | null
   /** What to do of it on the 2062 of the year; null when concluded another year. */
   declaration: LoanDeclaration | null
@@ -76,6 +81,7 @@ export interface LoansView {
   fields: string[]
   kinds: Array<{ kind: LoanKind; label: string }>
   repayments: Array<{ repayment: Repayment; label: string }>
+  lenderLinks: Array<{ link: LenderLink; label: string }>
   truncated: boolean
   warnings: string[]
   sources: LawSource[]
@@ -98,6 +104,8 @@ export const LOAN_SELECT = {
   repayment: true,
   firstRepaymentOn: true,
   conditions: true,
+  lenderLink: true,
+  marketRateBp: true,
   note: true,
 } satisfies Prisma.LoanSelect
 
@@ -122,6 +130,9 @@ export function loanOf(row: LoanRecord): Omit<LoanRow, 'declaration' | 'exemptRe
     repaymentLabel: REPAYMENT_LABELS[repayment],
     firstRepaymentOn: row.firstRepaymentOn ? day(row.firstRepaymentOn) : null,
     conditions: row.conditions,
+    lenderLink: (row.lenderLink as LenderLink | null) ?? null,
+    lenderLinkLabel: row.lenderLink ? LENDER_LINK_LABELS[row.lenderLink as LenderLink] : null,
+    marketRateBp: row.marketRateBp,
     note: row.note,
   }
 }
@@ -233,6 +244,7 @@ export async function loadLoans(companyId: string, options: { year?: number; now
     fields: loanReturnFields(),
     kinds: Object.entries(LOAN_KIND_LABELS).map(([kind, label]) => ({ kind: kind as LoanKind, label })),
     repayments: Object.entries(REPAYMENT_LABELS).map(([repayment, label]) => ({ repayment: repayment as Repayment, label })),
+    lenderLinks: LENDER_LINKS.map((link) => ({ link, label: LENDER_LINK_LABELS[link] })),
     truncated,
     warnings,
     sources: [CGI_242_TER, ...loanContractThreshold({ concludedOn: `${year}-12-31` }).sources, ...LOAN_RETURN_FILING.sources.slice(1), ...CURRENT_ACCOUNT_RULE.sources, BOI_LOANS('§ 210')],

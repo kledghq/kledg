@@ -505,8 +505,88 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
             {interest.result.capitalAssumedPaidUp ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question ci-dessus.' : ''}
           </p>
         ) : (
-          <p className="text-muted-foreground text-sm">Renseignez les sommes moyennes laissées par les associés pour que Kledg calcule la part à réintégrer. Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I du CGI, que Kledg ne calcule pas.</p>
+          <p className="text-muted-foreground text-sm">Renseignez les sommes moyennes laissées par les associés pour que Kledg calcule la part à réintégrer. Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I du CGI&nbsp;: indiquez le lien du prêteur dans le registre des emprunts.</p>
         )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** CGI art. 212, I: the loans of related and associée enterprises of the register, with the interest the law admits (interestDeductionLimits). */
+function RelatedInterestCard({ companyId, view }: { companyId: string; view: CorporateTaxView }) {
+  const limits = view.partnerInterest?.limits
+  if (!limits || (limits.relatedLoans.length === 0 && limits.unansweredLenders.length === 0)) return null
+  // The line of the add-back, as liasseAdjustmentLine of @kledg/law gives it (the adjustment of the worksheet)
+  const adjustment = view.partnerInterest?.adjustments.find((a) => a.id === 'related-interest')
+  const line = adjustment ? (view.regime === 'simplified' ? `2033-B-SD, ligne ${adjustment.form.simplified}${adjustment.memo?.simplified ? `, dont case ${adjustment.memo.simplified}` : ''}` : `2058-A-SD, ligne ${adjustment.form.normal}`) : null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Intérêts versés aux entreprises liées ou associées</h2>
+        </CardTitle>
+        <CardDescription>
+          Les intérêts des sommes laissées ou prêtées par une entreprise liée, ou associée depuis le 21 février 2026, ne sont déductibles qu’au taux de l’article 39, 1, 3° ou, s’il est plus élevé, au taux du marché que la société justifie (CGI, art.&nbsp;212, I). Les prêts viennent du registre des emprunts.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {limits.relatedLoans.length > 0 ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Prêteur</TableHead>
+                <TableHead numeric>Sommes moyennes</TableHead>
+                <TableHead numeric>Intérêts</TableHead>
+                <TableHead numeric>Taux admis</TableHead>
+                <TableHead numeric>Déductibles</TableHead>
+                <TableHead numeric>Réintégrés</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {limits.relatedLoans.map((l) => (
+                <TableRow key={l.loanId}>
+                  <TableCell>
+                    {l.lenderName}
+                    <span className="text-muted-foreground block text-xs">
+                      {l.lender === 'related' ? 'Entreprise liée' : 'Entreprise associée'}
+                      {l.sumsFrom === 'books' ? ', solde du compte jour par jour' : ', d’après le registre'}
+                      {l.covered ? '' : ', hors article 212, I à cette date'}
+                    </span>
+                  </TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.averageSumsCents)} />
+                  </TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.interestPaidCents)} />
+                  </TableCell>
+                  <TableCell numeric>{l.covered ? `${formatRate(l.appliedRateBp)} %` : '-'}</TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.deductibleCents)} />
+                  </TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.nonDeductibleCents)} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : null}
+        {limits.relatedLoans.length > 0 ? (
+          <p className="text-sm">
+            Part non déductible réintégrée&nbsp;: <Amount value={euros(limits.relatedNonDeductibleCents)} />
+            {line ? ` (${line})` : ''}.
+            {limits.thinlyCapitalised ? ' Les sommes des entreprises liées dépassent une fois et demie les capitaux propres : la société est sous-capitalisée (CGI, art. 212 bis, VII).' : ''}
+          </p>
+        ) : null}
+        {limits.unansweredLenders.length > 0 ? (
+          <p className="text-muted-foreground text-sm">Lien avec la société non renseigné pour {limits.unansweredLenders.map((l) => l.lenderName).join(', ')}&nbsp;: indiquez-le dans le registre des emprunts.</p>
+        ) : null}
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/${companyId}/emprunts`}>
+            Registre des emprunts
+            <ArrowRight aria-hidden />
+          </Link>
+        </Button>
       </CardContent>
     </Card>
   )
@@ -1500,6 +1580,7 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
           <div className="grid gap-4 lg:grid-cols-2">
             <VehiclesCard companyId={companyId} view={view} />
             <PartnerInterestCard key={`${key}:${view.partnerInterest?.averageLoansCents ?? ''}:${view.partnerInterest?.rateBp ?? ''}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+            <RelatedInterestCard companyId={companyId} view={view} />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">

@@ -162,6 +162,20 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
           filing: view.filing,
           vehicles: forAssistant(view.vehicles),
           partnerInterest: view.partnerInterest ? forAssistant({ interestPaidCents: view.partnerInterest.interestPaidCents, averageLoansCents: view.partnerInterest.averageLoansCents, averageFrom: view.partnerInterest.averageFrom, rateBp: view.partnerInterest.rateBp, result: view.partnerInterest.result }) : null,
+          // CGI art. 212, I and 212 bis (interestDeductionLimits): the loans of related or associée enterprises of the register and the part not deductible
+          interestLimits: view.partnerInterest?.limits
+            ? forAssistant({
+                nothingDisallowed: view.partnerInterest.limits.nothingDisallowed,
+                netChargesCents: view.partnerInterest.limits.netChargesCents,
+                capCents: view.partnerInterest.limits.capCents,
+                addBackCents: view.partnerInterest.limits.addBackCents,
+                relatedLoans: view.partnerInterest.limits.relatedLoans.map((l) => ({ lenderName: l.lenderName, lender: l.lender, covered: l.covered, averageSumsCents: l.averageSumsCents, interestPaidCents: l.interestPaidCents, appliedRatePercent: l.appliedRateBp / 100, deductibleCents: l.deductibleCents, nonDeductibleCents: l.nonDeductibleCents })),
+                relatedNonDeductibleCents: view.partnerInterest.limits.relatedNonDeductibleCents,
+                relatedLine: view.partnerInterest.adjustments.find((a) => a.id === 'related-interest')?.form ?? null,
+                thinlyCapitalised: view.partnerInterest.limits.thinlyCapitalised,
+                unansweredLenders: view.partnerInterest.limits.unansweredLenders.map((l) => l.lenderName),
+              })
+            : null,
           article39Waivers: forAssistant(view.article39Waivers),
           sumptuary: euros(view.sumptuaryCents),
           form2069Rci: view.form2069Rci,

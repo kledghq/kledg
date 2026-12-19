@@ -77,6 +77,9 @@ import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks
 import { computeCorporateTax, exceptionalEarlierClosings, type Adjustment, type CorporateTaxComputation, type CorporateTaxRegime, type CreditLine } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
 import { carryBackForm2039, FORM_TITLES, notFromTheBooks, sourcesFor, type CarryBackForm } from './forms'
+import { computeBalanceIndicators } from '@/lib/reports/financial-indicators/balance-indicators'
+import type { LenderLink, LoanKind, Repayment } from '@/lib/loans/law-missing'
+import { registerLoanSums, withinBookedInterest, type RegisterLoan, type RegisterLoanSums } from './related-loans'
 import { averageSumsLeftCents, financialChargeBalances, interestLimitsAdjustment, interestLimitsOf, partnerInterest, type EbitdaInputs, type PartnerInterest } from './partner-interest'
 import { refundClaims, type RefundClaim } from './form-2573'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
@@ -127,6 +130,8 @@ const MAX_CONTRACTS = 500
 const MAX_CURRENT_ACCOUNT_LINES = 5_000
 /** Premises read for the contribution sur les revenus locatifs. */
 const MAX_PREMISES = 200
+/** Loans of the register read for art. 212, I (a small company has a handful). */
+const MAX_LOANS = 500
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
 export const chargeReference = (year: number) => `IS-${year}`
 /** "IS-AC-2027-1": the reference of an acompte payment draft, by the year of the exercice paying it. */
@@ -655,6 +660,58 @@ async function averagePartnerSumsOf(companyId: string, fy: Fy): Promise<number> 
   return averageSumsLeftCents({ startDate: fy.startDate, endDate: fy.endDate, openingCents: 0, movements })
 }
 
+/**
+ * The loans of the register (lib/loans) over the exercice for CGI art. 212,
+ * I and 212 bis, VII (related-loans.ts): a current account of a related or
+ * associée enterprise repayable on demand takes the credit balance of its
+ * account day by day when the register names one.
+ */
+async function registerLoansOf(companyId: string, fy: Fy, duration: FiscalYearDuration): Promise<RegisterLoanSums> {
+  const rows = await prisma.loan.findMany({
+    where: { companyId, concludedOn: { lte: utc(fy.endDate) } },
+    orderBy: { concludedOn: 'asc' },
+    take: MAX_LOANS,
+    select: { id: true, kind: true, lenderName: true, lenderLink: true, marketRateBp: true, accountCode: true, concludedOn: true, principal: true, rateBp: true, durationMonths: true, repayment: true, firstRepaymentOn: true },
+  })
+  const loans: RegisterLoan[] = rows.map((r) => ({
+    id: r.id,
+    kind: r.kind as LoanKind,
+    lenderName: r.lenderName,
+    lenderLink: (r.lenderLink as LenderLink | null) ?? null,
+    marketRateBp: r.marketRateBp,
+    accountCode: r.accountCode,
+    concludedOn: day(r.concludedOn),
+    principalCents: cents(r.principal),
+    rateBp: r.rateBp,
+    durationMonths: r.durationMonths,
+    repayment: r.repayment as Repayment,
+    firstRepaymentOn: r.firstRepaymentOn ? day(r.firstRepaymentOn) : null,
+  }))
+  const booksAverageCents = new Map<string, number>()
+  for (const loan of loans) {
+    const enterprise = loan.lenderLink === 'related' || loan.lenderLink === 'associate'
+    if (!enterprise || !loan.accountCode || (loan.repayment !== 'on-demand' && loan.durationMonths)) continue
+    const from = loan.concludedOn > fy.startDate ? loan.concludedOn : fy.startDate
+    booksAverageCents.set(loan.id, await averageAccountSumsOf(companyId, fy, loan.accountCode, from))
+  }
+  return registerLoanSums({ loans, opening: fy.startDate, closing: fy.endDate, duration, currentAccountRoot: currentAccountAccounts().partners.number, booksAverageCents })
+}
+
+/** The average credit balance of one account (and its subdivisions) from `from` to the closing, day by day. */
+async function averageAccountSumsOf(companyId: string, fy: Fy, accountCode: string, from: string): Promise<number> {
+  const lines = await prisma.entryLine.findMany({
+    where: {
+      account: { companyId, fiscalYearId: fy.id, code: { startsWith: accountCode } },
+      accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', journal: { code: { not: 'CL' } } },
+    },
+    take: MAX_CURRENT_ACCOUNT_LINES,
+    select: { debit: true, credit: true, accountingEntry: { select: { date: true } } },
+  })
+  const all = lines.map((l) => ({ date: day(l.accountingEntry.date), netCreditCents: cents(l.credit) - cents(l.debit) }))
+  const openingCents = all.filter((m) => m.date < from).reduce((s, m) => s + m.netCreditCents, 0)
+  return averageSumsLeftCents({ startDate: from, endDate: fy.endDate, openingCents, movements: all.filter((m) => m.date >= from) })
+}
+
 async function groupDividends(companyId: string, fiscalYearId: string, access: GroupAccess): Promise<{ dividends: SubsidiaryDividend[]; unreachable: number }> {
   const perimeter = await resolveGroup(companyId, access)
   if (perimeter.subsidiaries.length === 0) return { dividends: [], unreachable: perimeter.unreachable.length }
@@ -960,6 +1017,15 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const typedLoans = row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage)
   const booksLoans = typedLoans === null && interestBookedCents > 0 ? await averagePartnerSumsOf(companyId, fy) : null
   const financial = financialChargeBalances(fy.endDate, accounts.map((a) => ({ code: a.code, balanceCents: a.debitCents - a.creditCents })))
+  // Art. 212, I and 212 bis, VII: the loans of related and associée enterprises of the register, and the equity at both ends
+  const registerSums = await registerLoansOf(companyId, fy, duration)
+  const registerLoans = { ...registerSums, related: withinBookedInterest(registerSums.related, interestBookedCents) }
+  const thinCapitalisation = {
+    relatedSumsCents: registerLoans.relatedSumsCents,
+    totalSumsCents: registerLoans.totalSumsCents,
+    openingEquityCents: previousAccounts && previousFy ? computeBalanceIndicators(previousAccounts, previousFy.startDate).capitauxPropresCents : 0,
+    closingEquityCents: computeBalanceIndicators(accounts, fy.startDate).capitauxPropresCents,
+  }
   const firstInterest = partnerInterest({
     opening: fy.startDate,
     closing: fy.endDate,
@@ -974,6 +1040,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     financialIncomeCents: financial?.incomeCents ?? 0,
     ...(financial ? { conditionalFinancial: financial.conditional } : {}),
     legalPersonAssociate: shareholders.some((s) => s.type !== 'PHYSICAL'),
+    relatedLoans: registerLoans.related,
+    thinCapitalisation,
+    unansweredLenders: registerLoans.unanswered,
   })
   // The exercice before, as filed: the profit a deficit can be carried back to, and the reference of the first acompte.
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
@@ -1026,7 +1095,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     ? {
         ...firstInterest,
         limits: interestLimitsOf(
-          { closing: fy.endDate, duration, financialChargesCents: financial?.chargesCents ?? 0, financialIncomeCents: financial?.incomeCents ?? 0, legalPersonAssociate: firstInterest.limits.legalPersonAssociate, conditionalFinancial: firstInterest.limits.conditional },
+          { closing: fy.endDate, duration, financialChargesCents: financial?.chargesCents ?? 0, financialIncomeCents: financial?.incomeCents ?? 0, legalPersonAssociate: firstInterest.limits.legalPersonAssociate, conditionalFinancial: firstInterest.limits.conditional, relatedLoans: registerLoans.related, thinCapitalisation, unansweredLenders: registerLoans.unanswered },
           firstInterest.result?.nonDeductibleCents ?? 0,
           firstInterest.rateBp === null ? null : firstInterest.rateBp / 10_000,
           ebitdaInputs(accounts, firstComputation.resultBeforeDeficitsCents, { depreciation: [...goodwillLines.adjustments, ...vehicleDepreciation.adjustments], provisions: provisionLines }, fy.startDate),
@@ -1228,6 +1297,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     partnerInterestCents: interestBookedCents,
     partnerInterestComputed: interest.result !== null,
     interestLimits: interest.limits,
+    partnerLimitRateKnown: interest.rateBp !== null,
     article39Waivers: manual.article39Waivers,
     acompteCreditsLeftCents: schedule.creditsLeftCents,
     largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
