@@ -23,11 +23,12 @@
  *   TASCOM of retail premises above 400 m² (tascom, loi n° 72-657 art. 3
  *   and 4), the tax on commercial wasteland (commercialWastelandTax, CGI
  *   art. 1530) and the taxe d'aménagement of works under a permit
- *   (developmentTax, CGI art. 1635 quater A to P; the law gives its base,
- *   the archaeology tax and the declaration deadline, not the tax itself).
+ *   (developmentTax, CGI art. 1635 quater A to P: its base, the
+ *   archaeology tax and the declaration deadline; developmentTaxAmount, art.
+ *   1635 quater L to N: each part, the total and the bounds of the rates).
  */
 
-import { commercialWastelandTax, developmentTax, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, tascom, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import { commercialWastelandTax, developmentTax, developmentTaxAmount, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, tascom, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { declaredOccupancy, provisionalRollDate, type Occupancy } from './law-missing'
@@ -215,11 +216,12 @@ export interface WastelandTaxLine {
 }
 
 /**
- * The taxe d'aménagement of works under a permit (@kledg/law
- * `developmentTax`): the parts the law gives (value per m², base, rates
- * within their bounds, taxe d'archéologie préventive, exigibility and the
- * declaration deadline), and the tax of each part, the base by the rate the
- * company typed (developmentTaxParts, the law does not give the product).
+ * The taxe d'aménagement of works under a permit: the parts @kledg/law
+ * `developmentTax` gives (value per m², base, taxe d'archéologie préventive,
+ * exigibility and the declaration deadline), and the tax of each part with
+ * the bounds of the rates (`developmentTaxAmount`, CGI art. 1635 quater L to
+ * N): the base by the rate voted, 1 % for the commune where the tax applies
+ * by right without a deliberation.
  */
 export interface DevelopmentTaxLine {
   premisesId: string
@@ -231,11 +233,20 @@ export interface DevelopmentTaxLine {
   reducedValuePerM2Cents: number
   baseCents: number
   ratesWithinBounds: boolean
-  /** The base by the rate voted of each part (commune or EPCI, department, Île-de-France region), and their sum. */
+  /** The communal rate applied, basis points: the one voted, else 1 % where the tax applies by right (0 otherwise). */
+  communalRateBp: number
+  /** No deliberation fixed the communal rate: the rate of the law applies. */
+  communalRateByDefault: boolean
+  /** The base by the rate of each part (commune or EPCI, department, Île-de-France region), and their sum. */
   communalTaxCents: number
   departmentalTaxCents: number
   regionTaxCents: number
   taxCents: number
+  /** Bounds of the rates, basis points (art. 1635 quater M; up to 20 % for the commune in a raised sector, art. 1635 quater N). */
+  communalMinRateBp: number
+  communalMaxRateBp: number
+  departmentalMaxRateBp: number
+  regionalMaxRateBp: number
   archaeologyTaxCents: number
   exigibleOn: string
   declarationDeadline: string
@@ -243,18 +254,8 @@ export interface DevelopmentTaxLine {
   declaredOn: string | null
 }
 
-/**
- * The taxe d'aménagement of each part: the base by the rate voted (CGI art.
- * 1635 quater H and L to N), rounded to the cent.
- */
-// LAW-MISSING: the amount of the taxe d'aménagement (base × rate of each part), CGI art. 1635 quater H and 1635 quater L to N
-export function developmentTaxParts(baseCents: number, rates: { communalRatePercent: number; departmentalRatePercent: number; regionRatePercent?: number | null }) {
-  const part = (rate: number) => Math.round((baseCents * rate) / 100)
-  const communalTaxCents = part(rates.communalRatePercent)
-  const departmentalTaxCents = part(rates.departmentalRatePercent)
-  const regionTaxCents = part(rates.regionRatePercent ?? 0)
-  return { communalTaxCents, departmentalTaxCents, regionTaxCents, taxCents: communalTaxCents + departmentalTaxCents + regionTaxCents }
-}
+/** A rate typed in percent (4,5) in basis points (450), as developmentTaxAmount takes it. */
+const bp = (percent: number) => Math.round(percent * 100)
 
 export interface RealEstateTax {
   marketValueCents: number
@@ -622,15 +623,24 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
     ;(p.realEstate?.changes ?? []).forEach((change, index) => {
       const permit = change.permit
       if (!permit) return
-      const law = developmentTax({ permitDate: permit.permitDate, completionDate: change.completedOn, ileDeFrance: permit.ileDeFrance, areaM2: permit.areaM2, premises: permit.premises, communalRatePercent: permit.communalRatePercent, departmentalRatePercent: permit.departmentalRatePercent, regionRatePercent: permit.regionRatePercent ?? undefined, affectsSubsoil: permit.affectsSubsoil, instalments: permit.instalments ?? false })
+      const voted = permit.communalRatePercent ?? null
+      const rates = { communalRateBp: voted === null ? null : bp(voted), instituteByRight: permit.instituteByRight ?? true, raisedSector: permit.raisedSector ?? false, departmentalRateBp: bp(permit.departmentalRatePercent), regionalRateBp: bp(permit.ileDeFrance ? (permit.regionRatePercent ?? 0) : 0) }
+      // The communal rate applied (the one voted, else the rate of the law) for the base and the bounds of developmentTax
+      const rateOf = developmentTaxAmount({ permitDate: permit.permitDate, baseCents: 0, ...rates })
+      const law = rateOf.applicable
+        ? developmentTax({ permitDate: permit.permitDate, completionDate: change.completedOn, ileDeFrance: permit.ileDeFrance, areaM2: permit.areaM2, premises: permit.premises, communalRatePercent: rateOf.communalRateBp / 100, departmentalRatePercent: permit.departmentalRatePercent, regionRatePercent: permit.regionRatePercent ?? undefined, affectsSubsoil: permit.affectsSubsoil, instalments: permit.instalments ?? false })
+        : rateOf
       if (!law.applicable) {
         notice(`Taxe d’aménagement de ${change.label} (${p.label}) : Kledg tient les règles du CGI à partir du 1er septembre 2022 ; pour un permis du ${formatIsoDateFr(permit.permitDate)}, rien n’est calculé.`)
         return
       }
       // Shown the year of completion and the year of the declaration deadline only
       if (!change.completedOn.startsWith(`${year}-`) && !law.declarationDeadline.startsWith(`${year}-`)) return
+      const amount = developmentTaxAmount({ permitDate: permit.permitDate, baseCents: law.baseCents, ...rates })
+      if (!amount.applicable) return
       cite(law.sources)
-      const parts = developmentTaxParts(law.baseCents, permit)
+      cite(amount.sources)
+      const parts = { communalTaxCents: amount.communalTaxCents, departmentalTaxCents: amount.departmentalTaxCents, regionTaxCents: amount.regionalTaxCents, taxCents: amount.taxCents }
       out.developmentTax.push({
         premisesId: p.id,
         premisesLabel: p.label,
@@ -640,15 +650,21 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
         valuePerM2Cents: law.valuePerM2Cents,
         reducedValuePerM2Cents: law.reducedValuePerM2Cents,
         baseCents: law.baseCents,
-        ratesWithinBounds: law.ratesWithinBounds,
+        ratesWithinBounds: amount.ratesWithinBounds,
+        communalRateBp: amount.communalRateBp,
+        communalRateByDefault: voted === null,
         ...parts,
+        communalMinRateBp: amount.communalMinRateBp,
+        communalMaxRateBp: amount.communalMaxRateBp,
+        departmentalMaxRateBp: amount.departmentalMaxRateBp,
+        regionalMaxRateBp: amount.regionalMaxRateBp,
         archaeologyTaxCents: law.archaeologyTaxCents,
         exigibleOn: law.exigibleOn,
         declarationDeadline: law.declarationDeadline,
         instalmentDeclarationDeadline: law.instalmentDeclarationDeadline,
         declaredOn: permit.declaredOn ?? null,
       })
-      if (!law.ratesWithinBounds) notice(`Taxe d’aménagement de ${change.label} (${p.label}) : un taux saisi sort des limites de la loi (CGI, art. 1635 quater K à M) ; vérifiez la délibération.`)
+      if (!amount.ratesWithinBounds) notice(`Taxe d’aménagement de ${change.label} (${p.label}) : un taux saisi sort des limites de la loi (CGI, art. 1635 quater M et N) ; vérifiez la délibération.`)
       if (!permit.declaredOn) {
         out.deadlines.push({
           key: `${p.id}-${index}`,

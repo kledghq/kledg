@@ -75,7 +75,7 @@ impôts des locaux à partir des faits saisis avec chaque local (colonne
 | Taxe de 3 % et 2746 (CGI art. 990 D à 990 G) | `realEstateTax3Percent` | exonération, taxe sans 2746, échéance du 15 mai ; actif du dernier bilan clos |
 | TASCOM (loi n° 72-657, art. 3 et 4 ; décret n° 95-85) | `tascom` | commerce de détail (`retail`) : surface de vente, chiffre d'affaires saisi, sinon 707 de l'année précédente si un seul commerce (estimé) ; 3350-SD avant le 15 juin |
 | Taxe sur les friches commerciales (CGI art. 1530) | `commercialWastelandTax` | local détenu sans activité (`wasteland`) depuis deux ans, commune qui l'a instituée ; taux de l'année, montant sur la valeur locative ; payée sur avis (`taxe-friches`) |
-| Taxe d'aménagement (CGI art. 1635 quater A à P, 235 ter ZG) | `developmentTax` | travaux sous permis (`changes[].permit`) : valeur au m², base, taux dans les limites, taxe d'archéologie préventive, déclaration dans les 90 jours de l'achèvement ; la taxe de chaque part (base × taux voté saisi, `developmentTaxParts`, LAW-MISSING : la loi ne donne pas le produit) |
+| Taxe d'aménagement (CGI art. 1635 quater A à P, 235 ter ZG) | `developmentTax` | travaux sous permis (`changes[].permit`) : valeur au m², base, taux dans les limites, taxe d'archéologie préventive, déclaration dans les 90 jours de l'achèvement ; la taxe de chaque part, son total et les limites des taux (`developmentTaxAmount`, CGI art. 1635 quater L à N : 1 % pour la commune où elle est instituée de plein droit sans délibération, jusqu'à 20 % en secteur majoré) |
 
 Les échéances vont au calendrier (catégorie Immobilier), les amendes et
 majorations qui s'appliquent aux contrôles du tableau de bord

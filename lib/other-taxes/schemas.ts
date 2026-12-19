@@ -15,7 +15,8 @@
  *   that it is established abroad;
  * - fleetVehicles: for a passenger car of the vehicle register, the facts
  *   of the fleet tax the register does not hold (a low carbon footprint, a
- *   lease or loan of less than a year, CIBS art. L421-132-5 and L421-132-6);
+ *   lease or loan of less than a year, CIBS art. L421-132-5 and L421-132-6,
+ *   pollutants within the limit of C. env. art. L224-6-2);
  * - fleetVans: the light vehicles of the fleet that are not passenger cars
  *   (vans), which the register does not hold: their days of use, their
  *   qualification and a lease of less than a year.
@@ -62,6 +63,8 @@ export const FleetVehicleFactSchema = z.object({
   lowCarbon: z.boolean(),
   /** Leased or made available for less than a year (CIBS art. L421-132-6, 1°, b). */
   shortLease: z.boolean(),
+  /** Each pollutant at most 80 % of the strictest limit on the certificate of conformity (C. env. art. L224-6-2, 1° and 2°); absent: not said. */
+  pollutantsWithin80Percent: z.boolean().optional(),
 })
 export type FleetVehicleFact = z.infer<typeof FleetVehicleFactSchema>
 

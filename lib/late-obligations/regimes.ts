@@ -149,6 +149,8 @@ const REGIMES: Record<string, RegimeOf> = {
   // Other taxes (page Taxes diverses): C3S surcharges are computed by c3sContribution, the 3916-bis fine by cryptoAssetAccountsFine
   c3s: other('CSS, art. L137-35 et L137-36 (majorations, page Taxes diverses)', NET_ENTREPRISES, 'urssaf'),
   'tsca-2787': other('CGI, art. 1001 et 1727, 1728 (déclaration 2787)'),
+  // The tax on printed advertising is declared and paid with the VAT return that carries it (CIBS art. D454-9): its sanctions are those of that return
+  'imprimes-publicitaires': taxReturn('vat', 'vat'),
   '3916-bis': other('CGI, art. 1649 bis C et 1736, X (amende, page Taxes diverses)'),
   // The IFER is declared on the 1447-M and recovered with the CFE, on the same avis (CGI art. 1635-0 quinquies).
   'ifer-1447m': taxReturn('cfe', 'cfe'),

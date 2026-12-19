@@ -61,9 +61,11 @@ const percent = (message: string) => z.number({ error: message }).min(0, message
 /**
  * The building or development permit of a work (taxe d'aménagement and taxe
  * d'archéologie préventive, CGI art. 1635 quater A to P, 235 ter ZG; @kledg/law
- * `developmentTax`): the day it was granted (its rules apply), the floor
- * area created, the kind of construction, Île-de-France, the rates voted by
- * the commune, the department and the region, works affecting the subsoil,
+ * `developmentTax`, `developmentTaxAmount`): the day it was granted (its
+ * rules apply), the floor area created, the kind of construction,
+ * Île-de-France, the rates voted by the commune (none without a
+ * deliberation; whether the tax applies there by right; a raised sector),
+ * the department and the region, works affecting the subsoil,
  * the instalments, and the day the elements were declared on « Gérer mes
  * biens immobiliers ».
  */
@@ -72,7 +74,12 @@ export const DevelopmentPermitSchema = z.object({
   areaM2: squareMeters,
   premises: z.enum(DEVELOPMENT_TAX_PREMISES, { error: 'Nature de la construction invalide' }),
   ileDeFrance: z.boolean(),
-  communalRatePercent: percent('Taux communal invalide'),
+  /** Rate voted by the commune or the EPCI; null: no deliberation (1 % where the tax applies by right, CGI art. 1635 quater L). */
+  communalRatePercent: percent('Taux communal invalide').nullable(),
+  /** The tax applies by right there (commune with a PLU or a POS, CGI art. 1635 quater A, I, 1°); absent: yes. */
+  instituteByRight: z.boolean().optional(),
+  /** The sector's communal rate was raised by a motivated deliberation (CGI art. 1635 quater N). */
+  raisedSector: z.boolean().optional(),
   departmentalRatePercent: percent('Taux départemental invalide'),
   regionRatePercent: percent('Taux régional invalide').nullable().optional(),
   affectsSubsoil: z.boolean(),

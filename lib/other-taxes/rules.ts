@@ -4,13 +4,15 @@
  * cents. Each tax shows only when its condition is met: then a checklist
  * item with its deadline, its amount and its articles.
  *
- * - C3S (c3sContribution, CSS art. L137-30 to L137-35): 0,16 % of the
- *   turnover of the year before above 19 M€, declared and paid by 15 May;
- *   the turnover is that of the accounts 70 (credit less debit).
+ * - C3S (c3sLiableForm, c3sContribution, CSS art. L137-30 to L137-35): the
+ *   form of the article the legal type falls under, 0,16 % of the turnover
+ *   of the year before above 19 M€, declared and paid by 15 May; the
+ *   turnover is that of the accounts 70 (credit less debit).
  * - Tax on printed advertising (printedAdvertisingTax, CIBS art. L454-36
  *   and L454-37; CGI art. 302 bis MA for expenses up to 2023): 1 % of the
  *   expenses of the year before, the base of line 47 of the annex 3310-A
- *   (annex3310A); the expenses are those of 6236, catalogues et imprimés.
+ *   (annex3310A); the expenses are those of 6236, catalogues et imprimés;
+ *   the return that carries it and its due date (printedAdvertisingReturn).
  * - Insurance premium tax paid by the insured (insurancePremiumTax, CGI
  *   art. 1000, 1001; ann. III art. 390): each premium booked on 616 with a
  *   supplier established abroad, on the 2787 by the 15th of the next month,
@@ -18,7 +20,9 @@
  * - Incentive tax on the acquisition of low-emission vehicles
  *   (fleetIncentiveTaxLiability, fleetIncentiveTax, CIBS art. L421-94, 1°
  *   bis and L421-132-2 to L421-132-6): fleets of 100 vehicles or more, from
- *   the vehicle register, declared with the vehicle taxes in January.
+ *   the vehicle register, declared with the vehicle taxes in January; a car
+ *   of the register is low-emission as lowEmissionVehicle says (CIBS art.
+ *   L421-3-1, C. env. art. L224-6-2).
  * - Crypto-asset accounts held abroad (cryptoAssetAccountsDeclaration,
  *   cryptoAssetAccountsFine, CGI art. 1649 bis C and 1736, X): the 3916-bis
  *   with the return of results of each exercice where the company says it
@@ -28,15 +32,20 @@
 import {
   annex3310A,
   c3sContribution,
+  c3sLiableForm,
   cryptoAssetAccountsDeclaration,
   cryptoAssetAccountsFine,
   fleetIncentiveTax,
   fleetIncentiveTaxLiability,
   insurancePremiumTax,
+  lowEmissionVehicle,
+  printedAdvertisingReturn,
   printedAdvertisingTax,
-  type C3sLegalForm,
+  COMPANY_LEGAL_FORMS,
+  type CompanyLegalForm,
   type InsuranceCategory,
   type LawSource,
+  type PrintedAdvertisingVatRegime,
 } from '@kledg/law'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -67,7 +76,7 @@ export interface OtherTaxItem {
 /** A deadline of the other taxes, in the shape of the deadline calendar (lib/deadlines/engine.ts). */
 export interface OtherTaxDeadline {
   key: string
-  ruleId: 'c3s' | 'tsca-2787' | '3916-bis'
+  ruleId: 'c3s' | 'tsca-2787' | '3916-bis' | 'imprimes-publicitaires'
   legalDate: string
   label: string
   postpone?: boolean
@@ -103,6 +112,10 @@ export interface FleetVehicle {
   usedTo: string | null
   co2Scale: string
   co2GramsPerKm: number | null
+  /** Category of pollutant emissions of the register (CIBS art. L421-134): E is electricity, hydrogen or both only. */
+  pollutantCategory?: string
+  /** Each pollutant at most 80 % of the strictest limit, on the certificate of conformity (C. env. art. L224-6-2, 1° and 2°), as the company said; absent: not said. */
+  pollutantsWithin80Percent?: boolean
   /** The qualification of CIBS art. L421-132-5 given by the company (a van, or a car of low carbon footprint); else Kledg reads it from the register. */
   qualification?: FleetQualification
   /** Leased or made available for less than a year (CIBS art. L421-132-6, 1°, b). */
@@ -125,8 +138,19 @@ export interface OtherTaxesFacts {
   vehicleDeclaration: (year: number) => { month: string | null; label: string }
   /** The exercices, with the day their return of results is due. */
   exercices: Array<{ endDate: string; returnDueDate: string }>
+  /**
+   * The VAT return that declares the tax on printed advertising of an expenses year: the regime then (monthly or
+   * quarterly CA3, CA12), the CA3 filing day (`estimated` when Kledg does not know the company's) or the closing of
+   * the exercice whose CA12 carries it (`printedAdvertisingReturn` asks for the day that exercice holds); null when
+   * the company files no VAT return or its regime is not set.
+   */
+  printedAdvertisingFiling?: (expensesYear: number) => PrintedAdvertisingFiling | null
   crypto: CryptoAccounts[]
 }
+
+export type PrintedAdvertisingFiling =
+  | { vatRegime: Exclude<PrintedAdvertisingVatRegime, 'simplified'>; filingDay: number; estimated: boolean }
+  | { vatRegime: 'simplified'; exerciceEnd: string | null }
 
 export interface OtherTaxesYear {
   year: number
@@ -144,32 +168,10 @@ export interface OtherTaxesYear {
 }
 
 const euros = (cents: number) => formatCentsFr(cents)
+const unique = (list: LawSource[]) => [...new Map(list.map((s) => [s.url + s.label, s])).values()]
 
-/** The legal form of the C3S (CSS art. L137-30): a SASU is a SAS, an EURL a SARL. */
-// LAW-MISSING: the Kledg legal types each form of CSS art. L137-30 covers (c3sContribution takes the form): provisional SAS, SASU, SELAS as SAS; SARL, EURL, SELARL as SARL
-export function c3sLegalFormOf(legalType: string | null): C3sLegalForm {
-  switch (legalType) {
-    case 'SA':
-      return 'SA'
-    case 'SAS':
-    case 'SASU':
-    case 'SELAS':
-    case 'SELASU':
-      return 'SAS'
-    case 'SARL':
-    case 'EURL':
-    case 'SELARL':
-      return 'SARL'
-    case 'SCA':
-      return 'SCA'
-    case 'SNC':
-      return 'SNC'
-    case 'GIE':
-      return 'GIE'
-    default:
-      return 'other'
-  }
-}
+/** A legal type of the company that @kledg/law knows (COMPANY_LEGAL_FORMS); null when not set. */
+const legalFormOf = (legalType: string | null): CompanyLegalForm | null => ((COMPANY_LEGAL_FORMS as readonly string[]).includes(legalType ?? '') ? (legalType as CompanyLegalForm) : null)
 
 /** Days of `year` within [from, to] (both included, to null: still running). */
 function daysIn(year: number, from: string, to: string | null): number {
@@ -179,12 +181,31 @@ function daysIn(year: number, from: string, to: string | null): number {
   return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1
 }
 
-/** A low-emission light vehicle of the fleet tax. */
-// LAW-MISSING: the low-emission vehicle of CIBS art. L421-132-4 (C. env. art. L224-7 and D224-15-12: at most 50 g/km of CO2 under the WLTP scale), not in fleetIncentiveTax: provisional WLTP at most 50 g/km
-const lowEmission = (v: FleetVehicle) => v.co2Scale === 'wltp' && v.co2GramsPerKm !== null && v.co2GramsPerKm <= 50
+/**
+ * A low-emission light vehicle of the fleet tax (lowEmissionVehicle, CIBS art. L421-3-1, C. env. art. L224-6-2): a
+ * passenger car of the register is M1; its energy is electricity or hydrogen only in the pollutant category E; its
+ * pollutants are within 80 % of the strictest limit when the company says so (an electric or hydrogen car emits none).
+ * Null when @kledg/law holds no version that day.
+ */
+function lowEmission(v: FleetVehicle, asOf: string): { lowEmission: boolean; pollutantsUnsaid: boolean; sources: LawSource[] } | null {
+  const electric = v.pollutantCategory === 'E'
+  const wltp = v.co2Scale === 'wltp'
+  // A WLTP car that is not electric needs its CO2 figure; without it, it is not shown low-emission
+  if (wltp && v.co2GramsPerKm === null && !electric) return { lowEmission: false, pollutantsUnsaid: false, sources: [] }
+  const ask = (pollutantsWithin80Percent: boolean) => lowEmissionVehicle({ asOf, category: 'M1', wltp, co2GramsPerKm: wltp ? v.co2GramsPerKm : null, pollutantsWithin80Percent, energy: electric ? 'electricity-hydrogen' : 'other' })
+  const law = ask(v.pollutantsWithin80Percent ?? electric)
+  if (!law.applicable) return null
+  // Not said: would the car be low-emission were its pollutants within the limit (then the company is asked)
+  const unsaid = v.pollutantsWithin80Percent === undefined && !electric && !law.lowEmission ? ask(true) : null
+  return { lowEmission: law.lowEmission, pollutantsUnsaid: unsaid?.applicable === true && unsaid.lowEmission, sources: law.sources }
+}
 
 /** The qualification of a vehicle of the fleet tax: the one the company gave, else low-emission from the register. */
-const qualificationOf = (v: FleetVehicle): FleetQualification => v.qualification ?? (lowEmission(v) ? 'low-emission' : 'other')
+const qualificationOf = (v: FleetVehicle, asOf: string): { qualification: FleetQualification; read: ReturnType<typeof lowEmission> | undefined } => {
+  if (v.qualification) return { qualification: v.qualification, read: undefined }
+  const read = lowEmission(v, asOf)
+  return { qualification: read?.lowEmission ? 'low-emission' : 'other', read }
+}
 
 /**
  * The tax on printed advertising of the expenses of `expensesYear` (printedAdvertisingTax of @kledg/law): the
@@ -210,12 +231,16 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
     if (!out.notices.includes(text)) out.notices.push(text)
   }
 
-  // C3S of the year, on the turnover of the year before
+  // C3S of the year, on the turnover of the year before; the form of CSS art. L137-30 the legal type falls under (c3sLiableForm)
   const previousTurnover = f.salesCentsByYear[year - 1] ?? 0
-  const c3s = c3sContribution({ year, legalForm: c3sLegalFormOf(f.legalType), turnoverCents: previousTurnover })
-  if (!c3s.applicable) notice(`C3S ${year} : @kledg/law ne tient pas de version des articles L137-30 et suivants du code de la sécurité sociale pour cette année.`)
+  const legalForm = legalFormOf(f.legalType)
+  const form = legalForm === null ? null : c3sLiableForm({ year, legalForm })
+  const c3s = c3sContribution({ year, legalForm: form?.applicable ? form.c3sForm : 'other', turnoverCents: previousTurnover })
+  if (!c3s.applicable || (form !== null && !form.applicable)) notice(`C3S ${year} : @kledg/law ne tient pas de version des articles L137-30 et suivants du code de la sécurité sociale pour cette année.`)
+  else if (legalForm === null && previousTurnover > c3s.allowanceCents) notice(`C3S ${year} : la forme juridique de la société n’est pas renseignée ; Kledg ne sait pas si elle doit la contribution sur un chiffre d’affaires ${year - 1} de ${euros(previousTurnover)}. Renseignez-la dans les paramètres de la société.`)
   else if (c3s.liableForm && c3s.declarationRequired) {
-    cite(c3s.sources)
+    const c3sSources = unique([...(form?.applicable ? form.sources : []), ...c3s.sources])
+    cite(c3sSources)
     out.items.push({
       id: `c3s:${year}`,
       kind: 'c3s',
@@ -243,21 +268,54 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
     const line47 = annex.available ? annex.line47 : null
     if (annex.available) cite(annex.sources)
     else notice(`Annexe 3310-A : Kledg ne connaît pas le millésime ${year} du formulaire ; la ligne 47 n’est pas calculée.`)
+    // The return that carries it and its due date (printedAdvertisingReturn), by the VAT regime of the company
+    const filing = f.printedAdvertisingFiling?.(expensesYear) ?? null
+    const ret = filing === null
+      ? printedAdvertisingReturn({ expensesYear, vatRegime: 'monthly' })
+      : filing.vatRegime === 'simplified'
+        ? printedAdvertisingReturn({ expensesYear, vatRegime: 'simplified', ...(filing.exerciceEnd ? { exerciceEnd: filing.exerciceEnd } : {}) })
+        : printedAdvertisingReturn({ expensesYear, vatRegime: filing.vatRegime, filingDay: filing.filingDay })
+    if (!ret.applicable) notice(`Taxe sur les imprimés publicitaires des dépenses ${expensesYear} : @kledg/law ne dit pas sur quelle déclaration la porter.`)
+    else cite(ret.sources)
+    const where = ret.applicable && ret.line !== null ? ` (ligne ${ret.line}, code ${ret.code}, base ${euros(expenses)})` : ` (base ${euros(expenses)})`
+    const estimated = filing !== null && filing.vatRegime !== 'simplified' && filing.estimated
+    const dueDate = ret.applicable && filing !== null ? ret.dueDate : null
+    const carried = 'Kledg la porte sur cette déclaration : ne la saisissez pas dans ses montants hors comptabilité.'
+    let dueLabel: string
+    if (!ret.applicable || filing === null) {
+      dueLabel = `Sur l’annexe 3310-A de la déclaration de TVA de mars ou du 1er trimestre ${year}, déposée en avril${where}, ou sur la CA12 au régime simplifié. ${carried} Le régime de TVA de la société n’est pas renseigné : Kledg ne date pas cette déclaration.`
+    } else if (ret.return === 'CA12') {
+      dueLabel = `Sur la CA12${ret.returnPeriodEnd ? ` de l’exercice clos le ${formatIsoDateFr(ret.returnPeriodEnd)}` : ` de l’exercice qui comprend le ${formatIsoDateFr(ret.exerciceHolding ?? `${expensesYear}-12-31`)}`}${where}${dueDate ? `, au plus tard le ${formatIsoDateFr(dueDate)}` : ''}. ${carried}`
+    } else {
+      dueLabel = `Sur l’annexe ${ret.annex} de la déclaration de TVA ${ret.return === 'CA3-march' ? `de mars ${year}` : `du 1er trimestre ${year}`}${where}${dueDate ? `, au plus tard le ${formatIsoDateFr(dueDate)}` : ''}. ${carried}${estimated ? ' Jour de dépôt de la CA3 indicatif : indiquez le vôtre dans les paramètres des échéances.' : ''}`
+    }
+    const itemSources = unique([...printed.sources, ...(annex.available ? annex.sources : []), ...(ret.applicable ? ret.sources : [])])
+    const title = `Taxe sur les imprimés publicitaires, dépenses ${expensesYear}`
+    const amountCents = line47 !== null ? line47 * 100 : printed.taxCents
     out.items.push({
       id: `printed-advertising:${expensesYear}`,
       kind: 'printed-advertising',
-      title: `Taxe sur les imprimés publicitaires, dépenses ${expensesYear}`,
-      form: '3310-A ligne 47',
-      dueDate: null,
-      dueLabel: printed.marchReturnOf
-        ? `Sur l’annexe 3310-A de la déclaration de TVA de ${new Date(`${printed.marchReturnOf.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })} ou du 1er trimestre, ou sur la CA12 au régime simplifié. Kledg la porte sur cette déclaration.`
-        : `Sur l’annexe 3310-A de la déclaration de TVA de mars ou du 1er trimestre ${year}, déposée en avril (ligne 47, base ${euros(expenses)}), ou sur la CA12 de l’exercice qui comprend le 31 décembre ${expensesYear} au régime simplifié. Kledg la porte sur cette déclaration : ne la saisissez pas dans ses montants hors comptabilité.`,
-      amountCents: line47 !== null ? line47 * 100 : printed.taxCents,
+      title,
+      form: ret.applicable ? `${ret.annex ?? ret.form}${ret.line !== null ? ` ligne ${ret.line}` : ''}` : '3310-A',
+      dueDate,
+      dueLabel,
+      amountCents,
       amountLabel: `1 % des dépenses${line47 !== null ? `, ligne 47 : ${line47.toLocaleString('fr-FR')} €` : ''}`,
       detail: `Dépenses ${expensesYear} de catalogues et imprimés (compte 6236) de ${euros(expenses)} ; chiffre d’affaires au-delà du seuil de l’exonération.`,
       toConfirm: 'Seules les dépenses d’imprimés publicitaires et de journaux gratuits distribués en France entrent dans la base : Kledg lit le compte 6236.',
-      sources: [...printed.sources, ...(annex.available ? annex.sources : [])],
+      sources: itemSources,
     })
+    if (ret.applicable && dueDate !== null) {
+      out.deadlines.push({
+        key: `${expensesYear}`,
+        ruleId: 'imprimes-publicitaires',
+        legalDate: dueDate,
+        postpone: true,
+        estimated: estimated || undefined,
+        label: title,
+        note: `${euros(amountCents)} sur ${ret.annex ? `l’annexe ${ret.annex} de la ${ret.return === 'CA3-march' ? 'CA3 de mars' : 'CA3 du 1er trimestre'}` : 'la CA12'} ${ret.line !== null ? ` (ligne ${ret.line})` : ''}, payée avec la déclaration de TVA.`,
+      })
+    }
   }
 
   // Insurance premium tax paid by the insured: premiums of the year booked with a supplier established abroad
@@ -314,7 +372,11 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   // Incentive tax of the large fleets: the vehicles of the year before, declared in January of the year
   const fleetYear = year - 1
   const used = f.vehicles.filter((v) => v.holding !== 'reimbursed' && daysIn(fleetYear, v.usedFrom, v.usedTo) > 0)
-  const fleet = used.map((v) => ({ v, category: v.category ?? 'tourist', qualification: qualificationOf(v), shortLease: v.shortLease === true }))
+  // A car of the register without a qualification given is classed by lowEmissionVehicle on the last day of the year
+  const classed = used.map((v) => ({ v, ...qualificationOf(v, `${fleetYear}-12-31`) }))
+  const fleet = classed.map(({ v, qualification }) => ({ v, category: v.category ?? 'tourist', qualification, shortLease: v.shortLease === true }))
+  const lowEmissionSources = unique(classed.flatMap((c) => c.read?.sources ?? []))
+  if (classed.some((c) => c.read === null)) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version de l’article L224-6-2 du code de l’environnement à cette date ; les véhicules du registre sont comptés sans faibles émissions.`)
   out.fleet = {
     year: fleetYear,
     vehicles: fleet.map(({ v, category, qualification, shortLease }) => ({ id: v.id, category, registration: v.registration ?? v.id, usedFrom: v.usedFrom, usedTo: v.usedTo, qualification, shortLease, readFromRegister: category === 'tourist' && v.qualification === undefined })),
@@ -347,13 +409,15 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
       })
       if (!law.applicable) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version des articles L421-132-2 et suivants du CIBS pour cette année.`)
       else if (law.liable) {
-        cite([...threshold.sources, ...law.sources])
+        cite([...threshold.sources, ...law.sources, ...lowEmissionSources])
         const declaration = f.vehicleDeclaration(fleetYear)
         const cars = fleet.filter((x) => x.category === 'tourist').length
         const vans = fleet.length - cars
         const low = fleet.filter((x) => x.qualification !== 'other').length
         const lowCarbon = fleet.filter((x) => x.qualification === 'low-carbon').length
         const unreviewed = fleet.filter((x) => x.category === 'tourist' && x.v.qualification === undefined && x.v.shortLease === undefined).length
+        // Cars read low-emission but for the pollutant condition the company has not confirmed
+        const pollutantsUnsaid = classed.filter((c) => c.read?.pollutantsUnsaid).length
         out.items.push({
           id: `fleet:${fleetYear}`,
           kind: 'fleet',
@@ -365,10 +429,17 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
           amountLabel: `tarif de ${euros(law.tariffCents)} × écart de ${law.gap.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} × taux de renouvellement de ${(law.renewalRate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`,
           detail: `${fleet.length} véhicules légers utilisés en ${fleetYear} (seuil de ${threshold.thresholdVehicles}) : ${cars} véhicule${cars > 1 ? 's' : ''} de tourisme du registre et ${vans} camionnette${vans > 1 ? 's' : ''}, dont ${low} à faibles émissions (${lowCarbon} à faible empreinte carbone) ; ${integrated.length} autres entrés dans l’année et ${shortLeaseDays} jours de locations de moins d’un an. Écart sur les ${recent.length} véhicules entrés depuis ${fleetYear - 3}.`,
           toConfirm:
-            unreviewed > 0
-              ? `${unreviewed} véhicule${unreviewed > 1 ? 's' : ''} du registre sans précision : Kledg les compte à faibles émissions s’ils sont WLTP à 50 g/km au plus, sans faible empreinte carbone, loués un an au moins. Précisez-le et ajoutez les camionnettes dans la section Flotte de cette page.`
-              : null,
-          sources: [...threshold.sources, ...law.sources],
+            [
+              unreviewed > 0
+                ? `${unreviewed} véhicule${unreviewed > 1 ? 's' : ''} du registre sans précision : Kledg les classe à faibles émissions ou non selon l’article L224-6-2 du code de l’environnement, sans faible empreinte carbone, loués un an au moins. Précisez-le et ajoutez les camionnettes dans la section Flotte de cette page.`
+                : null,
+              pollutantsUnsaid > 0
+                ? `${pollutantsUnsaid} véhicule${pollutantsUnsaid > 1 ? 's' : ''} du registre, ni électrique${pollutantsUnsaid > 1 ? 's' : ''} ni à hydrogène, dont le CO2 permet les faibles émissions : comptés sans tant que vous n’indiquez pas, dans la section Flotte, que leurs polluants respectent la condition de l’article L224-6-2 (certificat de conformité).`
+                : null,
+            ]
+              .filter((t) => t !== null)
+              .join(' ') || null,
+          sources: unique([...threshold.sources, ...law.sources, ...lowEmissionSources]),
         })
       }
     }

@@ -82,14 +82,24 @@ describe('OtherTaxesPage', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/companies/acme/other-taxes?year=2027')
     expect(screen.getByText(/Faibles émissions \(lu au registre\)/)).toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Faible empreinte carbone'))
+    await userEvent.click(screen.getByLabelText(/Polluants dans la limite de l’article L224-6-2/))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les véhicules' }))
     const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(String(init?.body)))
-    expect(puts()[0]).toEqual({ fleetVehicles: [{ vehicleId: 'v1', lowCarbon: true, shortLease: false }] })
+    expect(puts()[0]).toEqual({ fleetVehicles: [{ vehicleId: 'v1', lowCarbon: true, shortLease: false, pollutantsWithin80Percent: true }] })
     await userEvent.type(screen.getByLabelText('Immatriculation'), 'VU-001-AA')
     await userEvent.type(screen.getByLabelText('Utilisée du'), '2026-02-01')
     await userEvent.click(screen.getByLabelText('Louée moins d’un an'))
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter la camionnette' }))
     expect(puts()[1]).toEqual({ fleetVans: [{ registration: 'VU-001-AA', usedFrom: '2026-02-01', usedTo: null, qualification: 'other', shortLease: true }] })
+  })
+
+  it('shows the tax on printed advertising with the return that carries it and its due date', async () => {
+    const printed = { ...C3S, id: 'printed-advertising:2026', kind: 'printed-advertising', title: 'Taxe sur les imprimés publicitaires, dépenses 2026', form: '3310-A ligne 47', dueDate: '2027-04-19', dueLabel: 'Sur l’annexe 3310-A de la déclaration de TVA de mars 2027 (ligne 47, code 4213, base 40 000 000,00 €), au plus tard le 19/04/2027.', amountCents: 40_000_000, sources: [{ label: 'CIBS, art. D454-9', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049804472' }] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view({ items: [printed] })), { status: 200 })))
+    render(<OtherTaxesPage companyId="acme" />)
+    expect(await screen.findByText(printed.title)).toBeInTheDocument()
+    expect(screen.getByText(/ligne 47, code 4213/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /CIBS, art. D454-9/ })).toBeInTheDocument()
   })
 
   it('says nothing is due when no condition is met', async () => {

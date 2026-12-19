@@ -433,6 +433,12 @@ function FleetCard({ fleet, facts, canWrite, onSaveVehicles, onSaveVans }: { fle
                       </Label>
                     </span>
                     <span className="flex items-center gap-2">
+                      <Checkbox id={`fleet-pollutants-${c.id}`} checked={row.pollutantsWithin80Percent === true} onCheckedChange={(v) => set(c.id, { pollutantsWithin80Percent: v === true })} disabled={!canWrite} />
+                      <Label htmlFor={`fleet-pollutants-${c.id}`} className="text-sm font-normal">
+                        Polluants dans la limite de l’article L224-6-2 du code de l’environnement (certificat de conformité)
+                      </Label>
+                    </span>
+                    <span className="flex items-center gap-2">
                       <Checkbox id={`fleet-short-${c.id}`} checked={row.shortLease} onCheckedChange={(v) => set(c.id, { shortLease: v === true })} disabled={!canWrite} />
                       <Label htmlFor={`fleet-short-${c.id}`} className="text-sm font-normal">
                         Loué moins d’un an
