@@ -4,6 +4,9 @@
  * GET /api/companies/[id]/late-obligations: the company guard with
  * DECLARATIONS_READ (reports:read), then the service. A mise en demeure
  * received is recorded with mark_declaration (formalNoticeReceivedOn).
+ * list_corrective_returns: the filed returns Kledg prepares and the drafts
+ * of their correction (GET /api/companies/[id]/corrective-returns, same
+ * right); prepare_corrective_return (lib/mcp/drafts) drafts one.
  */
 
 import type { McpServer } from '@modelcontextprotocol/server'
@@ -14,6 +17,7 @@ import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { forAssistant } from '@/lib/mcp/euros'
 import { DECLARATIONS_READ } from '@/lib/declarations/permissions'
 import { loadLateObligations } from '@/lib/late-obligations/load-late-obligations.service'
+import { loadCorrectiveReturns } from '@/lib/late-obligations/corrective-returns.service'
 
 export function registerLateObligationTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(
@@ -44,6 +48,29 @@ export function registerLateObligationTools(server: McpServer, guard: CompanyGua
           .filter((item) => !args.openOnly || item.open)
           .map((item) => ({ ...item, letters: args.includeLetters ? item.letters : item.letters.map(({ kind, title, fileName }) => ({ kind, title, fileName })) }))
         return json(forAssistant({ today: view.today, summary: view.summary, items, reviewUrl: kledgPageUrl(args.companyId, 'obligations-en-retard') }))
+      }),
+  )
+  server.registerTool(
+    'list_corrective_returns',
+    {
+      title: 'Déclarations rectificatives',
+      description: describeTool({
+        summary:
+          'Lists the returns Kledg prepares that were filed (CA3, CA12, 2065 with the liasse and the 2572, 1447-C, 1447-M, DAS2, 2777) and the corrections: state draft (prepared by the user or with prepare_corrective_return), proposed (Kledg found entries of the period validated after the filing and the duties it computes now differ from the ones filed, or cannot be computed yet) or dismissed. For each: filed and computed duties, the correction (corrected duties, conduct, first offence, omissions, day the user filed it) and the assessment from @kledg/law: difference and direction (more-duties, less-duties, no-change, no-duties, unknown), lines (duties, late interest with the 50 % reduction of a spontaneous corrective return, CGI 1727 V; inaccuracy surcharge by conduct, CGI 1729; fine of CGI 1729 B for a 1447), audit (the interest with the 30 % of LPF L62 had the error been regularised in an audit), rightToError (CRPA L123-1), correctBy (reassessment limit), claimBy (claim deadline when in the company\'s favour), steps. filed lists the returns without a correction the user can mark wrong. A line with law.available false has no amount: say Kledg does not compute it.',
+        access: 'read',
+        permission: DECLARATIONS_READ,
+        amounts: 'euros',
+        units: 'Dates as yyyy-mm-dd, amounts in euros.',
+        never: 'files a corrective return, pays a tax or contacts the administration.',
+      }),
+      inputSchema: z.object({ companyId: z.string().describe('Company id, from list_companies.') }),
+      annotations: READ_ONLY,
+    },
+    (args) =>
+      run(async () => {
+        await guard.require(args.companyId, DECLARATIONS_READ)
+        const view = await loadCorrectiveReturns(args.companyId)
+        return json(forAssistant({ ...view, reviewUrl: kledgPageUrl(args.companyId, 'obligations-en-retard') }))
       }),
   )
 }

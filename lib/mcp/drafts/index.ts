@@ -30,6 +30,7 @@ import { registerTrainingDraftTools } from './training'
 import { registerAnalyticsDraftTools } from './analytics'
 import { registerPayrollDraftTools } from './payroll'
 import { registerTaxAuditDraftTools } from './tax-audit'
+import { registerCorrectiveReturnDraftTools } from './corrective-returns'
 
 export function registerDraftTools(server: McpServer, access: McpAccess, guard: CompanyGuard): void {
   if (!access.canWrite) return
@@ -55,4 +56,5 @@ export function registerDraftTools(server: McpServer, access: McpAccess, guard: 
   registerAnalyticsDraftTools(register)
   registerPayrollDraftTools(register)
   registerTaxAuditDraftTools(register)
+  registerCorrectiveReturnDraftTools(register)
 }
