@@ -23,13 +23,13 @@ import { supplierCountryOf } from '@/lib/invoices/non-resident-withholding'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
 import { otherTaxesYear, printedAdvertisingOfYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear } from './rules'
-import { otherTaxFactsOf, type CryptoAccounts, type ForeignInsurer, type OtherTaxFactsBody } from './schemas'
+import { otherTaxFactsOf, type OtherTaxFactsBody, type StoredOtherTaxFacts } from './schemas'
 
 export interface OtherTaxesView extends OtherTaxesYear {
   today: string
   years: number[]
   /** The facts stored with the company (companies.otherTaxFacts). */
-  facts: { crypto: CryptoAccounts[]; insurers: ForeignInsurer[] }
+  facts: StoredOtherTaxFacts
 }
 
 const MAX_PREMIUMS = 2_000
@@ -66,7 +66,7 @@ async function loadYearAmounts(companyId: string, from: number, to: number): Pro
 /**
  * The insurance premiums of a calendar year: the debit of 616 of each
  * validated entry that credits the account of a supplier whose country (its
- * address, else its VAT number) is not France.
+ * address, else its VAT number) is not France, or cannot be read.
  */
 // LAW-MISSING: the account of insurance premiums (PCG art. 946-61, 616 primes d'assurances; no posting scheme in @kledg/law): provisional 616
 async function loadForeignInsurancePremiums(companyId: string, year: number): Promise<InsurancePremium[]> {
@@ -88,7 +88,8 @@ async function loadForeignInsurancePremiums(companyId: string, year: number): Pr
   `
   return rows.flatMap((r) => {
     const country = supplierCountryOf({ country: r.country, vatNumber: r.vatNumber })
-    if (country === null || FRANCE.has(country) || Number(r.cents) <= 0) return []
+    // A supplier whose country Kledg cannot read is kept (country null): the company says whether it is established abroad
+    if ((country !== null && FRANCE.has(country)) || Number(r.cents) <= 0) return []
     return [{ entryId: r.entryId, date: day(r.date), account: r.account, cents: Number(r.cents), tiersId: r.tiersId, supplier: r.name, country }]
   })
 }
@@ -103,6 +104,7 @@ async function computeYear(companyId: string, year: number, today: string): Prom
   ])
   if (!company) throw new NotFoundError('Société introuvable')
   const facts = otherTaxFactsOf(company.otherTaxFacts)
+  const fleetFactOf = new Map(facts.fleetVehicles.map((v) => [v.vehicleId, v]))
   const vatRegime = vehicleVatRegime(company.vatRegime, company.isVatExempt)
   const exercices = fiscalYears.flatMap((fy) => {
     try {
@@ -120,7 +122,13 @@ async function computeYear(companyId: string, year: number, today: string): Prom
     printedAdvertisingCentsByYear: amounts.printed,
     insurancePremiums: premiums,
     insurers: facts.insurers,
-    vehicles: vehicles.map((v) => ({ id: v.id, holding: v.holding, usedFrom: v.usedFrom, usedTo: v.usedTo, co2Scale: v.co2Scale, co2GramsPerKm: v.co2GramsPerKm })),
+    vehicles: [
+      ...vehicles.map((v) => {
+        const fact = fleetFactOf.get(v.id)
+        return { id: v.id, category: 'tourist' as const, registration: v.registration, holding: v.holding, usedFrom: v.usedFrom, usedTo: v.usedTo, co2Scale: v.co2Scale, co2GramsPerKm: v.co2GramsPerKm, ...(fact ? { shortLease: fact.shortLease, ...(fact.lowCarbon ? { qualification: 'low-carbon' as const } : {}) } : {}) }
+      }),
+      ...facts.fleetVans.map((van) => ({ id: `van:${van.registration}`, category: 'van' as const, registration: van.registration, holding: 'owned' as const, usedFrom: van.usedFrom, usedTo: van.usedTo, co2Scale: 'wltp', co2GramsPerKm: null, qualification: van.qualification, shortLease: van.shortLease })),
+    ],
     vehicleDeclaration: (y) => vehicleTaxDeclaration(y, vatRegime),
     exercices,
     crypto: facts.crypto,
@@ -173,14 +181,22 @@ export async function saveOtherTaxFacts(companyId: string, body: OtherTaxFactsBo
   const stored = otherTaxFactsOf(company.otherTaxFacts)
   const crypto = body.crypto ?? stored.crypto
   const insurers = body.insurers ?? stored.insurers
+  const fleetVehicles = body.fleetVehicles ?? stored.fleetVehicles
+  const fleetVans = body.fleetVans ?? stored.fleetVans
   if (new Set(crypto.map((c) => c.exerciceEnd)).size !== crypto.length) throw new ValidationError('Un exercice est indiqué deux fois.')
   if (new Set(insurers.map((i) => i.tiersId)).size !== insurers.length) throw new ValidationError('Un assureur est indiqué deux fois.')
+  if (new Set(fleetVehicles.map((v) => v.vehicleId)).size !== fleetVehicles.length) throw new ValidationError('Un véhicule est indiqué deux fois.')
+  if (new Set(fleetVans.map((v) => v.registration.toUpperCase())).size !== fleetVans.length) throw new ValidationError('Une camionnette est indiquée deux fois.')
   if (body.insurers && insurers.length > 0) {
     const own = await prisma.tiers.count({ where: { companyId, id: { in: insurers.map((i) => i.tiersId) } } })
     if (own !== insurers.length) throw new ValidationError('Assureur introuvable dans cette société.')
   }
-  const data = { crypto, insurers } as unknown as Prisma.InputJsonValue
+  if (body.fleetVehicles && fleetVehicles.length > 0) {
+    const own = await prisma.companyVehicle.count({ where: { companyId, id: { in: fleetVehicles.map((v) => v.vehicleId) } } })
+    if (own !== fleetVehicles.length) throw new ValidationError('Véhicule introuvable dans le registre de cette société.')
+  }
+  const data = { crypto, insurers, fleetVehicles, fleetVans } as unknown as Prisma.InputJsonValue
   await prisma.company.update({ where: { id: companyId }, data: { otherTaxFacts: data }, select: { id: true } })
-  await writeAuditLog('info', 'Other tax facts saved', { action: 'SAVE_OTHER_TAX_FACTS', companyId, metadata: { crypto: crypto.length, insurers: insurers.length } })
+  await writeAuditLog('info', 'Other tax facts saved', { action: 'SAVE_OTHER_TAX_FACTS', companyId, metadata: { crypto: crypto.length, insurers: insurers.length, fleetVehicles: fleetVehicles.length, fleetVans: fleetVans.length } })
   return loadOtherTaxes(companyId, { year: options.year, now: options.now })
 }

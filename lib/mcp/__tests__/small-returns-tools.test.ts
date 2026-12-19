@@ -27,7 +27,7 @@ vi.mock('@/lib/loans/load-loans.service', async (importOriginal) => ({ ...(await
 vi.mock('@/lib/loans/manage-loans.service', () => ({ createLoan: vi.fn(async () => ({ id: 'l1' })), updateLoan: vi.fn(async () => ({ id: 'l1' })), deleteLoan: vi.fn() }))
 vi.mock('@/lib/premises/load-premises.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/premises/load-premises.service')>()), loadPremises: vi.fn() }))
 vi.mock('@/lib/premises/manage-premises.service', () => ({ createPremises: vi.fn(async () => ({ id: 'p1' })), updatePremises: vi.fn(), deletePremises: vi.fn() }))
-vi.mock('@/lib/other-taxes/load-other-taxes.service', () => ({ loadOtherTaxes: vi.fn(), saveOtherTaxFacts: vi.fn(async () => ({ facts: { crypto: [{}], insurers: [] }, items: [] })), loadOtherTaxDeadlines: vi.fn(async () => []) }))
+vi.mock('@/lib/other-taxes/load-other-taxes.service', () => ({ loadOtherTaxes: vi.fn(), saveOtherTaxFacts: vi.fn(async () => ({ facts: { crypto: [{}], insurers: [], fleetVehicles: [], fleetVans: [] }, items: [] })), loadOtherTaxDeadlines: vi.fn(async () => []) }))
 vi.mock('@/lib/vigilance/load-vigilance.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/vigilance/load-vigilance.service')>()), loadVigilance: vi.fn() }))
 vi.mock('@/lib/vigilance/manage-vigilance.service', () => ({
   saveSupplierVigilance: vi.fn(async () => ({ tiersId: 't1', notConcerned: true, registrationNotRequired: false, note: null })),

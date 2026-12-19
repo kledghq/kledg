@@ -27,8 +27,19 @@ Colonne `companies.otherTaxFacts` (`OtherTaxFactsSchema`) :
 - `crypto` : par exercice (`exerciceEnd`), nombre de comptes à l'étranger,
   omissions, valeur la plus haute, déclarés ou non ;
 - `insurers` : par fournisseur établi à l'étranger (`tiersId`), nature du
-  contrat (taux de l'article 1001) et qui verse la taxe (assureur ou
-  représentant fiscal, intermédiaire).
+  contrat (taux de l'article 1001), situation du risque (France, étranger,
+  incertaine) et qui verse la taxe (assureur ou représentant fiscal,
+  intermédiaire) ; un fournisseur du compte 616 sans adresse ni numéro de
+  TVA est listé à part et ne compte qu'une fois dit établi hors de France
+  (`establishedAbroad`) ;
+- `fleetVehicles` : par véhicule de tourisme du registre, faible empreinte
+  carbone et location de moins d'un an (CIBS art. L421-132-5 et
+  L421-132-6), que le registre ne tient pas ;
+- `fleetVans` : les camionnettes de la flotte, absentes du registre
+  (immatriculation, jours d'utilisation, qualification, location de moins
+  d'un an). La taxe des flottes compte l'écart sur les véhicules entrés
+  depuis la troisième année précédente (art. L421-132-4) et le taux de
+  renouvellement sur toute la flotte.
 
 Une liste envoyée remplace la liste enregistrée, une liste absente est
 gardée. Un fournisseur doit appartenir à la société. Journal d'audit
@@ -45,9 +56,9 @@ gardée. Un fournisseur doit appartenir à la société. Journal d'audit
   2024 : la déclaration de TVA de mars ou du 1er trimestre, déposée en
   avril, ou la CA12 de l'exercice qui comprend le 31 décembre
   (`printedAdvertisingYearOf`, CIBS art. D. 454-9 et A. 161-28).
-- Véhicule à faibles émissions de la taxe des flottes : WLTP de 50 g/km au
-  plus ; camionnettes, empreinte carbone et locations de moins d'un an
-  non lues.
+- Véhicule de tourisme à faibles émissions de la taxe des flottes, faute
+  de précision : WLTP de 50 g/km au plus ; les véhicules de tourisme à
+  usage spécial ne sont pas distingués.
 
 ## Tests
 

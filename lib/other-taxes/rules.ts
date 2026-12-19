@@ -41,6 +41,7 @@ import {
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
+import type { FleetQualification } from './kinds'
 import type { CryptoAccounts, ForeignInsurer } from './schemas'
 
 export type OtherTaxKind = 'c3s' | 'printed-advertising' | 'insurance-premium' | 'fleet' | 'crypto'
@@ -84,17 +85,28 @@ export interface InsurancePremium {
   cents: number
   tiersId: string
   supplier: string
-  country: string
+  /** ISO country of the supplier (its address, else its VAT number); null when Kledg cannot read it. */
+  country: string | null
 }
 
-/** A vehicle of the register (lib/corporate-tax), as the fleet tax counts it. */
+/**
+ * A light vehicle of the fleet tax: a passenger car of the register (lib/corporate-tax), with the facts the register
+ * does not hold (otherTaxFacts.fleetVehicles), or a van the company recorded for the fleet (otherTaxFacts.fleetVans).
+ */
 export interface FleetVehicle {
   id: string
+  /** tourist: a passenger car of the register (not for special use); van: a light vehicle that is not a passenger car. */
+  category?: 'tourist' | 'van'
+  registration?: string
   holding: 'owned' | 'leased' | 'reimbursed'
   usedFrom: string
   usedTo: string | null
   co2Scale: string
   co2GramsPerKm: number | null
+  /** The qualification of CIBS art. L421-132-5 given by the company (a van, or a car of low carbon footprint); else Kledg reads it from the register. */
+  qualification?: FleetQualification
+  /** Leased or made available for less than a year (CIBS art. L421-132-6, 1°, b). */
+  shortLease?: boolean
 }
 
 export interface OtherTaxesFacts {
@@ -122,8 +134,10 @@ export interface OtherTaxesYear {
   deadlines: OtherTaxDeadline[]
   /** The exercices whose return falls in the year, with what the company said of its crypto-asset accounts abroad (null: not answered yet). */
   cryptoQuestions: Array<{ exerciceEnd: string; returnDueDate: string; answer: CryptoAccounts | null }>
-  /** Suppliers established abroad booked on 616 in the year, with what the company said of them. */
-  foreignInsurers: Array<{ tiersId: string; name: string; country: string; premiumsCents: number; recorded: ForeignInsurer | null }>
+  /** Suppliers established abroad booked on 616 in the year, and those whose country Kledg cannot read (country null), with what the company said of them. */
+  foreignInsurers: Array<{ tiersId: string; name: string; country: string | null; premiumsCents: number; recorded: ForeignInsurer | null }>
+  /** The light vehicles of the fleet tax of the year before (the one declared in the year), with their qualification; empty without any. */
+  fleet: { year: number; vehicles: Array<{ id: string; category: 'tourist' | 'van'; registration: string; usedFrom: string; usedTo: string | null; qualification: FleetQualification; shortLease: boolean; readFromRegister: boolean }> }
   /** What Kledg cannot compute for the year, in French. */
   notices: string[]
   sources: LawSource[]
@@ -169,6 +183,9 @@ function daysIn(year: number, from: string, to: string | null): number {
 // LAW-MISSING: the low-emission vehicle of CIBS art. L421-132-4 (C. env. art. L224-7 and D224-15-12: at most 50 g/km of CO2 under the WLTP scale), not in fleetIncentiveTax: provisional WLTP at most 50 g/km
 const lowEmission = (v: FleetVehicle) => v.co2Scale === 'wltp' && v.co2GramsPerKm !== null && v.co2GramsPerKm <= 50
 
+/** The qualification of a vehicle of the fleet tax: the one the company gave, else low-emission from the register. */
+const qualificationOf = (v: FleetVehicle): FleetQualification => v.qualification ?? (lowEmission(v) ? 'low-emission' : 'other')
+
 /**
  * The tax on printed advertising of the expenses of `expensesYear` (printedAdvertisingTax of @kledg/law): the
  * expenses of 6236 of that year, the turnover of that year (CGI art. 302 bis MA) and of the year before (CIBS art.
@@ -186,7 +203,7 @@ export function printedAdvertisingOfYear(f: { expensesYear: number; salesCentsBy
 
 export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   const { year } = f
-  const out: OtherTaxesYear = { year, items: [], deadlines: [], cryptoQuestions: [], foreignInsurers: [], notices: [], sources: [] }
+  const out: OtherTaxesYear = { year, items: [], deadlines: [], cryptoQuestions: [], foreignInsurers: [], fleet: { year: year - 1, vehicles: [] }, notices: [], sources: [] }
   const sources = new Map<string, LawSource>()
   const cite = (list: LawSource[]) => list.forEach((s) => sources.set(s.url + s.label, s))
   const notice = (text: string) => {
@@ -246,7 +263,7 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   // Insurance premium tax paid by the insured: premiums of the year booked with a supplier established abroad
   const premiums = f.insurancePremiums.filter((p) => p.date.startsWith(`${year}-`))
   const recordedOf = new Map(f.insurers.map((i) => [i.tiersId, i]))
-  const bySupplier = new Map<string, { name: string; country: string; cents: number }>()
+  const bySupplier = new Map<string, { name: string; country: string | null; cents: number }>()
   for (const p of premiums) {
     const s = bySupplier.get(p.tiersId) ?? { name: p.supplier, country: p.country, cents: 0 }
     s.cents += p.cents
@@ -256,8 +273,10 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   const byMonth = new Map<string, { taxCents: number; deadline: string; premiums: Array<InsurancePremium & { ratePercent: number; taxCents: number; recorded: boolean }>; sources: LawSource[] }>()
   for (const p of premiums) {
     const recorded = recordedOf.get(p.tiersId) ?? null
+    // A supplier whose country Kledg cannot read counts once the company says it is established abroad
+    if (p.country === null && !recorded?.establishedAbroad) continue
     const category: InsuranceCategory = recorded?.category ?? 'other'
-    const law = insurancePremiumTax({ premiumDueDate: p.date, category, premiumsCents: p.cents, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: recorded?.insurerPays ?? false, intermediaryPays: recorded?.intermediaryPays ?? false })
+    const law = insurancePremiumTax({ premiumDueDate: p.date, category, premiumsCents: p.cents, riskLocation: recorded?.riskLocation ?? 'france', subscriberEstablishedInFrance: true, insurerPays: recorded?.insurerPays ?? false, intermediaryPays: recorded?.intermediaryPays ?? false })
     if (!law.applicable) {
       notice(`Taxe sur les conventions d’assurances : @kledg/law ne tient pas de version des articles 1000 et 1001 du CGI au ${formatIsoDateFr(p.date)}.`)
       continue
@@ -270,10 +289,11 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
     m.premiums.push({ ...p, ratePercent: law.ratePercent, taxCents: law.taxCents, recorded: recorded !== null })
     byMonth.set(month, m)
   }
+  // A supplier without known country is listed (foreignInsurers, country null) without a notice: most are French insurers whose address Kledg lacks
   for (const [month, m] of [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const unconfirmed = m.premiums.filter((p) => !p.recorded)
     const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-    const lines = m.premiums.map((p) => `${p.supplier} (${p.country}), ${euros(p.cents)} au ${p.account} : ${p.ratePercent} %, ${euros(p.taxCents)}`).join(' ; ')
+    const lines = m.premiums.map((p) => `${p.supplier} (${p.country ?? 'hors de France'}), ${euros(p.cents)} au ${p.account} : ${p.ratePercent} %, ${euros(p.taxCents)}`).join(' ; ')
     const toConfirm = unconfirmed.length > 0 ? `Kledg suppose que ${[...new Set(unconfirmed.map((p) => p.supplier))].join(', ')} n’a pas de représentant fiscal en France et que le contrat relève du taux général : précisez-le sur cette page.` : null
     out.items.push({
       id: `insurance-premium:${month}`,
@@ -294,19 +314,46 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   // Incentive tax of the large fleets: the vehicles of the year before, declared in January of the year
   const fleetYear = year - 1
   const used = f.vehicles.filter((v) => v.holding !== 'reimbursed' && daysIn(fleetYear, v.usedFrom, v.usedTo) > 0)
+  const fleet = used.map((v) => ({ v, category: v.category ?? 'tourist', qualification: qualificationOf(v), shortLease: v.shortLease === true }))
+  out.fleet = {
+    year: fleetYear,
+    vehicles: fleet.map(({ v, category, qualification, shortLease }) => ({ id: v.id, category, registration: v.registration ?? v.id, usedFrom: v.usedFrom, usedTo: v.usedTo, qualification, shortLease, readFromRegister: category === 'tourist' && v.qualification === undefined })),
+  }
   if (used.length > 0) {
     const asOf = `${fleetYear}-12-31`
     const threshold = fleetIncentiveTaxLiability({ asOf, vehicles: used.length })
     if (threshold.applicable && threshold.liable) {
       const daysInYear = daysIn(fleetYear, `${fleetYear}-01-01`, `${fleetYear}-12-31`)
-      const size = (list: FleetVehicle[]) => list.reduce((s, v) => s + daysIn(fleetYear, v.usedFrom, v.usedTo), 0) / daysInYear
-      const low = used.filter(lowEmission)
-      const integrated = used.filter((v) => !lowEmission(v) && v.usedFrom >= `${fleetYear}-01-01` && v.usedFrom <= asOf)
-      const law = fleetIncentiveTax({ year: fleetYear, vehicles: used.length, fleetSize: size(used), touristLowEmission: size(low), touristLowCarbon: 0, otherLowEmission: 0, otherLowCarbon: 0, integratedVehicles: integrated.length, shortLeaseDays: 0 })
+      type Counted = (typeof fleet)[number]
+      const size = (list: Counted[]) => list.reduce((s, x) => s + daysIn(fleetYear, x.v.usedFrom, x.v.usedTo), 0) / daysInYear
+      // L421-132-4: only the vehicles that joined the fleet at the earliest in the third calendar year before count for the gap
+      const recent = fleet.filter((x) => x.v.usedFrom >= `${fleetYear - 3}-01-01`)
+      const of = (category: 'tourist' | 'van', qualification: FleetQualification) => size(recent.filter((x) => x.category === category && x.qualification === qualification))
+      // L421-132-6: the taxable vehicles that are not low-emission, joined in the year and held or leased a year or more; the days of those leased for less
+      const highEmitters = fleet.filter((x) => x.qualification === 'other')
+      const integrated = highEmitters.filter((x) => !x.shortLease && x.v.usedFrom >= `${fleetYear}-01-01` && x.v.usedFrom <= asOf)
+      const shortLeaseDays = highEmitters.filter((x) => x.shortLease).reduce((s, x) => s + daysIn(fleetYear, x.v.usedFrom, x.v.usedTo), 0)
+      const law = fleetIncentiveTax({
+        year: fleetYear,
+        vehicles: used.length,
+        fleetSize: size(recent),
+        touristLowEmission: of('tourist', 'low-emission'),
+        touristLowCarbon: of('tourist', 'low-carbon'),
+        otherLowEmission: of('van', 'low-emission'),
+        otherLowCarbon: of('van', 'low-carbon'),
+        integratedVehicles: integrated.length,
+        shortLeaseDays,
+        renewalFleetSize: size(fleet),
+      })
       if (!law.applicable) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version des articles L421-132-2 et suivants du CIBS pour cette année.`)
       else if (law.liable) {
         cite([...threshold.sources, ...law.sources])
         const declaration = f.vehicleDeclaration(fleetYear)
+        const cars = fleet.filter((x) => x.category === 'tourist').length
+        const vans = fleet.length - cars
+        const low = fleet.filter((x) => x.qualification !== 'other').length
+        const lowCarbon = fleet.filter((x) => x.qualification === 'low-carbon').length
+        const unreviewed = fleet.filter((x) => x.category === 'tourist' && x.v.qualification === undefined && x.v.shortLease === undefined).length
         out.items.push({
           id: `fleet:${fleetYear}`,
           kind: 'fleet',
@@ -316,8 +363,11 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
           dueLabel: `${declaration.label} Avec les taxes sur les véhicules du registre.`,
           amountCents: law.taxCents,
           amountLabel: `tarif de ${euros(law.tariffCents)} × écart de ${law.gap.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} × taux de renouvellement de ${(law.renewalRate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`,
-          detail: `${used.length} véhicules de tourisme du registre utilisés en ${fleetYear} (seuil de ${threshold.thresholdVehicles}), dont ${low.length} à faibles émissions et ${integrated.length} autres entrés dans l’année.`,
-          toConfirm: 'Le registre ne tient que les véhicules de tourisme : ajoutez les camionnettes à la main. Kledg compte comme à faibles émissions les véhicules WLTP de 50 g/km au plus, ignore l’empreinte carbone et suppose les locations d’un an au moins.',
+          detail: `${fleet.length} véhicules légers utilisés en ${fleetYear} (seuil de ${threshold.thresholdVehicles}) : ${cars} véhicule${cars > 1 ? 's' : ''} de tourisme du registre et ${vans} camionnette${vans > 1 ? 's' : ''}, dont ${low} à faibles émissions (${lowCarbon} à faible empreinte carbone) ; ${integrated.length} autres entrés dans l’année et ${shortLeaseDays} jours de locations de moins d’un an. Écart sur les ${recent.length} véhicules entrés depuis ${fleetYear - 3}.`,
+          toConfirm:
+            unreviewed > 0
+              ? `${unreviewed} véhicule${unreviewed > 1 ? 's' : ''} du registre sans précision : Kledg les compte à faibles émissions s’ils sont WLTP à 50 g/km au plus, sans faible empreinte carbone, loués un an au moins. Précisez-le et ajoutez les camionnettes dans la section Flotte de cette page.`
+              : null,
           sources: [...threshold.sources, ...law.sources],
         })
       }

@@ -180,7 +180,7 @@ const otherTaxFactsTool = draftTool({
   name: 'save_other_tax_facts',
   title: 'Préciser les taxes diverses',
   summary:
-    'Records what the books do not hold for the other taxes (get_other_taxes): crypto, one row per exercice (exerciceEnd, the last day of the exercice from cryptoQuestions; foreignAccounts, the number of crypto-asset accounts or wallets opened, held, used or closed with providers established abroad, 0 for none; omissions; highestValue, the highest value reached in the year, in euros; declared, true once the 3916-bis was filed with the return), and insurers, one row per supplier of foreignInsurers (tiersId; category of the contract of CGI art. 1001; insurerPays, the insurer or its tax representative in France pays the tax; intermediaryPays). A list sent replaces the stored one, a list left out is kept: send the stored rows (facts) with the new ones.',
+    'Records what the books do not hold for the other taxes (get_other_taxes): crypto, one row per exercice (exerciceEnd, the last day of the exercice from cryptoQuestions; foreignAccounts, the number of crypto-asset accounts or wallets opened, held, used or closed with providers established abroad, 0 for none; omissions; highestValue, the highest value reached in the year, in euros; declared, true once the 3916-bis was filed with the return), insurers, one row per supplier of foreignInsurers (tiersId; category of the contract of CGI art. 1001, which sets the rate; insurerPays, the insurer or its tax representative in France pays the tax; intermediaryPays; riskLocation france, abroad or uncertain; establishedAbroad, for a supplier listed with country null, true when it is established outside France), fleetVehicles, one row per passenger car of the vehicle register used in fleet.year (vehicleId; lowCarbon, low carbon footprint of CIBS art. L421-132-5; shortLease, leased or made available for less than a year), and fleetVans, the vans of the fleet the register does not hold (registration, usedFrom, usedTo or null, qualification low-emission, low-carbon or other, shortLease). A list sent replaces the stored one, a list left out is kept: send the stored rows (facts) with the new ones.',
   never: 'files a return, pays a tax or changes the books.',
   amounts: 'euros',
   input: { year: z.number().int().min(2000).max(2100).optional().describe('Calendar year of the view returned; the current one by default.'), ...assistantShape(OtherTaxFactsBodySchema) },
@@ -190,7 +190,7 @@ const otherTaxFactsTool = draftTool({
   async execute(args) {
     const { companyId, year, ...body } = args
     const view = await saveOtherTaxFacts(companyId, routeBody(OtherTaxFactsBodySchema, body), { year })
-    return { changes: { crypto: view.facts.crypto.length, insurers: view.facts.insurers.length, items: view.items.length }, reviewUrl: kledgPageUrl(companyId, 'taxes-diverses'), message: 'Taxes diverses enregistrées.' }
+    return { changes: { crypto: view.facts.crypto.length, insurers: view.facts.insurers.length, fleetVehicles: view.facts.fleetVehicles.length, fleetVans: view.facts.fleetVans.length, items: view.items.length }, reviewUrl: kledgPageUrl(companyId, 'taxes-diverses'), message: 'Taxes diverses enregistrées.' }
   },
   audit: (args) => ({ year: args.year ?? null }),
 })

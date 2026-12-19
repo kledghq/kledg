@@ -50,6 +50,7 @@ const NOW = new Date('2026-11-20T09:00:00Z')
 let books: Books
 let other: Books
 let insurerId: string
+let unknownId: string
 
 function call(who: Who, method: 'GET' | 'PUT', query = '', body?: unknown, companyId = books.companyId) {
   state.user = who === 'anonymous' ? null : { ...USERS[who] }
@@ -90,6 +91,9 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     const fy2027 = await prisma.fiscalYear.create({ data: { companyId: books.companyId, year: 2027, startDate: new Date('2027-01-01T00:00:00Z'), endDate: new Date('2027-12-31T00:00:00Z') } })
     const of2027 = async (code: string, label: string) => (await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: fy2027.id, code, label } })).id
     await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2027-09-15', description: 'Prospectus', status: 'validated', lines: [{ accountId: await of2027('623600', 'Catalogues et imprimés'), debit: '34567.89', credit: '0' }, { accountId: await of2027('401000', 'Fournisseurs'), debit: '0', credit: '34567.89', auxiliaryAccountNumber: 'F00001' }] })
+    // A premium of an insurer Kledg knows nothing of (no address, no VAT number), on 2 November 2026
+    unknownId = (await prisma.tiers.create({ data: { companyId: books.companyId, kind: 'SUPPLIER', name: 'Syndicate 2001', auxiliaryAccountNumber: 'F00098' } })).id
+    await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2026-11-02', description: 'Prime pertes d’exploitation', status: 'validated', lines: [{ accountId: premiums, debit: '2000.00', credit: '0' }, { accountId: books.accounts['401000'], debit: '0', credit: '2000.00', auxiliaryAccountNumber: 'F00098' }] })
     // A premium of a French insurer stays out
     await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2026-11-12', description: 'Prime RC', status: 'validated', lines: [{ accountId: premiums, debit: '500.00', credit: '0' }, { accountId: books.accounts['401000'], debit: '0', credit: '500.00', auxiliaryAccountNumber: 'F00001' }] })
   })
@@ -109,7 +113,12 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     const v = await view('?year=2026')
     const law = insurancePremiumTax({ premiumDueDate: '2026-11-10', category: 'other', premiumsCents: 100_000, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false })
     if (!law.applicable) throw new Error('not held')
-    expect(v.foreignInsurers).toEqual([{ tiersId: insurerId, name: 'Assurances du Grand-Duché', country: 'LU', premiumsCents: 100_000, recorded: null }])
+    // The suppliers without address nor VAT number are listed apart (country null), without tax until said abroad
+    expect(v.foreignInsurers.filter((f) => f.country !== null)).toEqual([{ tiersId: insurerId, name: 'Assurances du Grand-Duché', country: 'LU', premiumsCents: 100_000, recorded: null }])
+    expect(v.foreignInsurers.filter((f) => f.country === null).map((f) => [f.name, f.premiumsCents])).toEqual([
+      ['Syndicate 2001', 200_000],
+      ['Papeterie Durand', 50_000],
+    ])
     const item = v.items.find((i) => i.kind === 'insurance-premium')
     expect(item).toMatchObject({ id: 'insurance-premium:2026-11', amountCents: law.taxCents, dueDate: law.paymentDeadline, form: '2787' })
     expect(item?.toConfirm).toMatch(/Assurances du Grand-Duché/)
@@ -157,13 +166,48 @@ describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
     expect(saved.status).toBe(200)
     const v2026 = (await saved.json()) as OtherTaxesView
     expect(v2026.items.some((i) => i.kind === 'insurance-premium')).toBe(false)
-    expect(v2026.foreignInsurers[0].recorded).toEqual({ tiersId: insurerId, category: 'other', insurerPays: true })
+    expect(v2026.foreignInsurers.find((f) => f.tiersId === insurerId)?.recorded).toEqual({ tiersId: insurerId, category: 'other', insurerPays: true })
     // The crypto list is kept when only the insurers are sent, and the other way round
     expect((await call('owner', 'PUT', '', { crypto: [{ exerciceEnd: '2026-12-31', foreignAccounts: 2, declared: false }] })).status).toBe(200)
     const v = await view('?year=2027')
     expect(v.facts.insurers).toHaveLength(1)
     expect(v.cryptoQuestions[0].answer).toMatchObject({ foreignAccounts: 2, declared: false })
     expect(v.items.find((i) => i.kind === 'crypto')).toMatchObject({ form: '3916-bis', dueDate: liasseLegalDate('2026-12-31'), amountCents: null })
+  })
+
+  it('taxes the premiums of an insurer without known country once said abroad, at the rate of its contract', async () => {
+    const stored = (await view('?year=2026')).facts.insurers
+    const saved = await call('owner', 'PUT', '?year=2026', { insurers: [...stored, { tiersId: unknownId, category: 'businessInterruptionIndustrialCommercialCraft', insurerPays: false, riskLocation: 'france', establishedAbroad: true }] })
+    expect(saved.status).toBe(200)
+    const v = (await saved.json()) as OtherTaxesView
+    const law = insurancePremiumTax({ premiumDueDate: '2026-11-02', category: 'businessInterruptionIndustrialCommercialCraft', premiumsCents: 200_000, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false, intermediaryPays: false })
+    if (!law.applicable) throw new Error('not held')
+    expect(v.items.find((i) => i.id === 'insurance-premium:2026-11')).toMatchObject({ amountCents: law.taxCents, toConfirm: null })
+    // Back to the facts of the other tests
+    expect((await call('owner', 'PUT', '', { insurers: stored })).status).toBe(200)
+  })
+
+  it('records the fleet facts: a car of the register (of this company only) and the vans', async () => {
+    const car = await prisma.companyVehicle.create({ data: { companyId: books.companyId, registration: 'EV-001-AA', firstRegistrationDate: new Date('2026-01-10T00:00:00Z'), co2Scale: 'wltp', co2GramsPerKm: 0, pollutantCategory: 'E', usedFrom: new Date('2026-01-10T00:00:00Z'), holding: 'owned' } })
+    const foreign = await prisma.companyVehicle.create({ data: { companyId: other.companyId, registration: 'XX-999-XX', firstRegistrationDate: new Date('2026-01-10T00:00:00Z'), co2Scale: 'wltp', co2GramsPerKm: 0, pollutantCategory: 'E', usedFrom: new Date('2026-01-10T00:00:00Z'), holding: 'owned' } })
+    try {
+      expect((await call('owner', 'PUT', '', { fleetVehicles: [{ vehicleId: foreign.id, lowCarbon: true, shortLease: false }] })).status).toBe(400)
+      expect((await call('owner', 'PUT', '', { fleetVans: [{ registration: 'VU-1', usedFrom: '2026-05-01', usedTo: '2026-04-01', qualification: 'other', shortLease: false }] })).status).toBe(400)
+      const saved = await call('owner', 'PUT', '?year=2027', { fleetVehicles: [{ vehicleId: car.id, lowCarbon: true, shortLease: false }], fleetVans: [{ registration: 'VU-1', usedFrom: '2026-03-01', usedTo: null, qualification: 'low-emission', shortLease: true }] })
+      expect(saved.status).toBe(200)
+      const v = (await saved.json()) as OtherTaxesView
+      expect(v.fleet.year).toBe(2026)
+      expect(v.fleet.vehicles).toEqual([
+        expect.objectContaining({ id: car.id, category: 'tourist', registration: 'EV-001-AA', qualification: 'low-carbon', shortLease: false, readFromRegister: false }),
+        expect.objectContaining({ id: 'van:VU-1', category: 'van', qualification: 'low-emission', shortLease: true }),
+      ])
+      // Two vehicles: far under the threshold of 100, no tax
+      expect(v.items.some((i) => i.kind === 'fleet')).toBe(false)
+      expect(v.facts.crypto).toHaveLength(1)
+    } finally {
+      await prisma.company.update({ where: { id: books.companyId }, data: { otherTaxFacts: { crypto: (await view()).facts.crypto, insurers: (await view()).facts.insurers } } })
+      await prisma.companyVehicle.deleteMany({ where: { id: { in: [car.id, foreign.id] } } })
+    }
   })
 
   it('gives the deadlines of the calendar: C3S, 3916-bis, and the 2787 only while the insured pays it', async () => {

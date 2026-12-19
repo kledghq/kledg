@@ -40,7 +40,8 @@ const view = (over: Record<string, unknown> = {}) => ({
   foreignInsurers: [{ tiersId: 't1', name: 'Assurances du Grand-Duché', country: 'LU', premiumsCents: 100_000, recorded: null }],
   notices: [],
   sources: C3S.sources,
-  facts: { crypto: [], insurers: [] },
+  fleet: { year: 2026, vehicles: [] },
+  facts: { crypto: [], insurers: [], fleetVehicles: [], fleetVans: [] },
   ...over,
 })
 
@@ -59,6 +60,36 @@ describe('OtherTaxesPage', () => {
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(put?.[0]).toBe('/api/companies/acme/other-taxes')
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ crypto: [{ exerciceEnd: '2026-12-31', foreignAccounts: 0, declared: false, highestValueCents: null, omissions: 0 }] })
+  })
+
+  it('records the risk and that an insurer without a known country is established abroad', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(view({ foreignInsurers: [{ tiersId: 't2', name: 'Syndicate 2001', country: null, premiumsCents: 50_000, recorded: null }] })), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<OtherTaxesPage companyId="acme" />)
+    expect(await screen.findByText(/pays inconnu/)).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(/Cet assureur est établi hors de France/))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ insurers: [{ tiersId: 't2', category: 'other', insurerPays: false, intermediaryPays: false, riskLocation: 'france', establishedAbroad: true }] })
+  })
+
+  it('records the fleet facts the register does not hold and adds a van', async () => {
+    const fleet = { year: 2026, vehicles: [{ id: 'v1', category: 'tourist', registration: 'AB-123-CD', usedFrom: '2025-01-01', usedTo: null, qualification: 'low-emission', shortLease: false, readFromRegister: true }] }
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(view({ foreignInsurers: [], fleet })), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<OtherTaxesPage companyId="acme" initialYear={2027} />)
+    expect(await screen.findByText('Flotte de véhicules légers en 2026')).toBeInTheDocument()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/companies/acme/other-taxes?year=2027')
+    expect(screen.getByText(/Faibles émissions \(lu au registre\)/)).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Faible empreinte carbone'))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les véhicules' }))
+    const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(String(init?.body)))
+    expect(puts()[0]).toEqual({ fleetVehicles: [{ vehicleId: 'v1', lowCarbon: true, shortLease: false }] })
+    await userEvent.type(screen.getByLabelText('Immatriculation'), 'VU-001-AA')
+    await userEvent.type(screen.getByLabelText('Utilisée du'), '2026-02-01')
+    await userEvent.click(screen.getByLabelText('Louée moins d’un an'))
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter la camionnette' }))
+    expect(puts()[1]).toEqual({ fleetVans: [{ registration: 'VU-001-AA', usedFrom: '2026-02-01', usedTo: null, qualification: 'other', shortLease: true }] })
   })
 
   it('says nothing is due when no condition is met', async () => {
