@@ -32,14 +32,25 @@
  * overdrafts of 51 (liasseTableLines). The revaluation reserves are not
  * followed: to fill by hand.
  *
- * LAW-MISSING: the accounts of the renvois of the 2053-SD (HO to A11), forms 2053-SD 2025 and 2026, notice 2032-NOT-SD: form2053Result checks them, no function of @kledg/law says which account feeds each, so Kledg does not prepare them
+ * Régime réel normal, 2053-SD (form2053Result, option `renvois`;
+ * form2053RenvoiAccounts): the accounts of each renvoi come from the law.
+ * An unconditional renvoi (HP 6122, HQ 6125, A2 646) takes the balance of
+ * its accounts; a conditional one (only part of the balance goes there, by
+ * a fact the account does not tell: HY, HX, RC, RD, A3, A4, A5, A8 to A11,
+ * HS) is to fill by hand with the balance as a figure to start from, or
+ * zero when its accounts have no balance; a renvoi no account bears (HO,
+ * 1G, 1H, 1J, 1K, 2025 A1) is to fill by hand. Each is checked against the
+ * poste of the 2052-SD or 2053-SD it is part of, when the company's layout
+ * of the income statement holds that poste.
  */
 
-import { currentAccountAccounts, form2033ABalanceSheet, form2033BAccountingResult, form2050Assets, form2051Liabilities, liasseTableLines, type PartsOfBoxes } from '@kledg/law'
+import { currentAccountAccounts, form2033ABalanceSheet, form2033BAccountingResult, form2050Assets, form2051Liabilities, form2053RenvoiAccounts, form2053Result, liasseTableLines, type PartsOfBoxes } from '@kledg/law'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import type { ComputedMaturities } from '@/lib/annexe/maturities'
 import { formatCentsFr } from '@/lib/utils/money'
-import { cell, check, eurosAmount, field, flag, lawForm, manual, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
+import { amount, cell, check, eurosAmount, field, flag, lawForm, liasseDay, manual, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { renvoi2053Label } from './renvois-2053'
 
 export interface RenvoisInput {
   /** The boxes of the bilan of the company's layout, in cents (brut and depreciation columns of the actif, the passif). */
@@ -212,6 +223,63 @@ export function buildRenvois2050(input: RenvoisInput, millesime: number): Liasse
       { id: 'liabilities', title: 'Bilan passif (2051-SD)', columns: null, rows: liabilityCells.map((c, i) => field(`liabilities-${i}`, c)) },
     ],
     checks: [...partChecks('2050', assetLaw.renvois, new Set(Object.keys(assetRenvois))), ...partChecks('2051', liabilityLaw.renvois, new Set(Object.keys(liabilityRenvois)))],
+    warnings: [],
+    required: { value: true, reason: null },
+  }
+}
+
+export interface Renvois2053Input {
+  /** Balances of the accounts of the year. */
+  accounts: readonly AccountYear[]
+  /** The boxes of the income statement of the company's layout (2052-SD and 2053-SD), in cents. */
+  incomeBoxes: Readonly<Record<string, number>>
+  /** What the user typed for the liasse: the part of each account of a conditional renvoi (grid conditional2053). */
+  answers: LiasseAnswers
+}
+
+/** Renvois (1) to (14) of the 2053-SD, régime réel normal: the accounts of each from form2053RenvoiAccounts of @kledg/law. */
+export function buildRenvois2053(input: Renvois2053Input, millesime: number): LiasseForm {
+  const law = lawForm(form2053RenvoiAccounts({ millesime }), '2053-SD')
+  const labelOf = (box: string) => renvoi2053Label(box, millesime)
+  const { answers } = input
+  // A charge (class 6) in debit, an income (class 7) in credit
+  const amountOf = (a: AccountYear) => (a.code.startsWith('7') ? -balanceOf(a) : balanceOf(a))
+  const renvois: Record<string, number> = {}
+  const cells: LiasseCell[] = law.renvois.map((r) => {
+    const label = labelOf(r.box)
+    if (r.accounts.length === 0) return manual(r.box, label, 'Aucun compte du plan comptable ne porte ce renvoi : indiquez le montant.')
+    const read = input.accounts.filter((a) => matches(a.code, r.accounts) && amountOf(a) !== 0)
+    const cents = read.reduce((sum, a) => sum + amountOf(a), 0)
+    const roots = r.accounts.join(', ')
+    if (r.conditional && cents !== 0) {
+      if (answeredGrid(answers, 'conditional2053') && r.accounts.some((a) => answers.conditional2053?.[r.box]?.[a] !== undefined)) {
+        const typed = r.accounts.reduce((sum, a) => sum + centsAt(answers, 'conditional2053', r.box, a), 0)
+        renvois[r.box] = typed
+        return cell(r.box, label, eurosAmount(0), 'answer', { accounts: read.map((a) => a.code), note: `Part saisie dans les saisies de la liasse, sur ${formatCentsFr(cents)} aux comptes ${roots}.` })
+      }
+      return manual(r.box, label, `Seule une partie du solde des comptes ${roots} va dans ce renvoi : indiquez la part dans les saisies de la liasse (2053-SD). Le solde est proposé comme point de départ.`, amount(cents, liasseDay(millesime)))
+    }
+    renvois[r.box] = cents
+    return cell(r.box, label, eurosAmount(cents), 'books', {
+      accounts: read.map((a) => a.code),
+      note: r.conditional ? `Aucun solde aux comptes ${roots}.` : `Solde des comptes ${roots}.`,
+    })
+  })
+  // The postes the renvois are part of, when the layout holds them (a box the table does not take is left out)
+  const partOf = takenBoxes(input.incomeBoxes, (box) => form2053Result({ millesime, boxes: {}, renvois: { [box]: 0 } as Record<string, number> }))
+  for (const box of Object.keys(partOf)) if (box in renvois || law.renvois.some((r) => r.box === box)) delete partOf[box]
+  const result = lawForm(form2053Result({ millesime, boxes: {}, renvois: { ...partOf, ...renvois } }), '2053-SD')
+  const parts = result.renvois?.lines ?? {}
+  const shown = cells.map((c) => (c.box && c.box in renvois ? { ...c, value: eurosAmount(parts[c.box as keyof typeof parts] ?? 0) } : c))
+  // A check only when every poste the renvoi is part of is known: a box of the layout, or a renvoi Kledg computed
+  const known = new Set([...Object.keys(partOf), ...Object.keys(renvois)])
+  const checked = result.renvois ? { ...result.renvois, parts: result.renvois.parts.filter((p) => p.partOf.every((b) => known.has(b.replace(/^-/, '')))) } : undefined
+  return {
+    id: '2053-renvois',
+    number: '2053-SD',
+    title: 'Compte de résultat : renvois',
+    sections: [{ id: 'renvois', title: 'Renvois (1) à (14)', columns: null, rows: shown.map((c, i) => field(`renvoi-${i}`, c)) }],
+    checks: partChecks('2053', checked, new Set(Object.keys(renvois))),
     warnings: [],
     required: { value: true, reason: null },
   }

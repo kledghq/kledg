@@ -22,7 +22,7 @@ import type { LiasseGridId } from '@/lib/liasse/answers'
 import { formHeading } from '@/lib/forms/millesime'
 
 /** The grids typed on this page: the tables of the régime réel normal prepared here from what the user types. */
-const NORMAL_REGIME_GRIDS: readonly LiasseGridId[] = ['revaluation2054bis', 'imputedDeficits2054bis', 'derogatory2055', 'relatedTo2057', 'conditional2058C', 'yearGains2059B', 'earlierGains2059B', 'contributionGains2059B', 'specialReserve2059D', 'priceFluctuation2059D']
+const NORMAL_REGIME_GRIDS: readonly LiasseGridId[] = ['revaluation2054bis', 'imputedDeficits2054bis', 'derogatory2055', 'relatedTo2057', 'conditional2058C', 'conditional2053', 'yearGains2059B', 'earlierGains2059B', 'contributionGains2059B', 'specialReserve2059D', 'priceFluctuation2059D']
 /** The grids of the régime simplifié: the derogatory depreciation by asset (2033-D-SD, cadre I B). */
 const SIMPLIFIED_REGIME_GRIDS: readonly LiasseGridId[] = ['derogatory2033D']
 

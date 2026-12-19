@@ -25,6 +25,7 @@
 import { form2059DReserveRates, liasseTableLines, type LiasseLine } from '@kledg/law'
 import { z } from 'zod'
 import { FORM_2054 } from '@/lib/annexe/fixed-asset-forms'
+import { CONDITIONAL_2053_RENVOIS } from './renvois-2053'
 
 export const LIASSE_GRID_IDS = [
   'origin2054',
@@ -42,6 +43,7 @@ export const LIASSE_GRID_IDS = [
   'derogatory2033D',
   'relatedTo2057',
   'conditional2058C',
+  'conditional2053',
 ] as const
 export type LiasseGridId = (typeof LIASSE_GRID_IDS)[number]
 
@@ -212,6 +214,9 @@ export const RELATED_TO_2057_LINES: readonly LiasseLine[] = heldLines('2057', (l
  */
 export const CONDITIONAL_2058C_LINES: readonly LiasseLine[] = heldLines('2058-C', (l) => l.conditional)
 
+/** The accounts of the conditional renvois of the 2053-SD, each a column. */
+const CONDITIONAL_2053_COLUMNS: readonly GridColumn[] = [...new Set(CONDITIONAL_2053_RENVOIS.flatMap((r) => r.accounts))].map((account) => amount(account, `Part du compte ${account}`))
+
 /** The accounts the lines of a grid share, each a column. */
 const accountColumns = (lines: readonly LiasseLine[], of: (l: LiasseLine) => readonly string[], label: (account: string) => string): GridColumn[] =>
   [...new Set(lines.flatMap(of))].map((account) => amount(account, label(account)))
@@ -365,6 +370,15 @@ export const LIASSE_GRIDS: Record<LiasseGridId, LiasseGridDef> = {
     help: "Le compte peut comprendre d'autres sommes que celles de la ligne (cotisations à d'autres organismes que les organisations syndicales et professionnelles) : indiquez la part de l'exercice qui en relève. Une ligne laissée vide reste à remplir à la main.",
     rows: CONDITIONAL_2058C_LINES.map((l) => row(l.line, `${l.label} (case ${l.boxes[0]})`)),
     columns: accountColumns(CONDITIONAL_2058C_LINES, (l) => l.accounts, (account) => `Part du compte ${account}`),
+  },
+  conditional2053: {
+    id: 'conditional2053',
+    form: '2053-SD',
+    title: 'Compte de résultat : part des comptes qui relève du renvoi',
+    help: "Seule une partie du solde du compte va dans le renvoi (les dons aux organismes d'intérêt général parmi les dons, l'amortissement du fonds de commerce parmi les dotations...) : indiquez la part de l'exercice qui en relève. Une ligne laissée vide reste à remplir à la main.",
+    rows: CONDITIONAL_2053_RENVOIS.map((r) => row(r.box, `${r.label} (case ${r.box})`)),
+    columns: CONDITIONAL_2053_COLUMNS,
+    disabled: Object.fromEntries(CONDITIONAL_2053_RENVOIS.map((r) => [r.box, CONDITIONAL_2053_COLUMNS.map((c) => c.id).filter((id) => !r.accounts.includes(id))])),
   },
 }
 

@@ -79,6 +79,7 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('2050-renvois', '2050-SD et 2051-SD', 'Bilan : renvois', 'here', []),
     t('2052', '2052-SD', 'Compte de résultat de l\'exercice (en liste)', 'page', ['incomeStatement'], '/reports/income-statement', 'Présentation complète.'),
     t('2053', '2053-SD', 'Compte de résultat de l\'exercice (suite)', 'page', ['incomeStatement'], '/reports/income-statement', 'Présentation complète.'),
+    t('2053-renvois', '2053-SD', 'Compte de résultat : renvois', 'here', []),
     t('2054', '2054-SD', 'Immobilisations', 'page', ['fixedAssets'], '/reports/fixed-asset-movements', "La valeur d'origine des immobilisations réévaluées (cadre B, colonne 4) et les composants se saisissent sur la page."),
     t('2054-bis', '2054 bis-SD', 'Tableau des écarts de réévaluation sur immobilisations amortissables', 'here', ['revaluationDifferences']),
     t('2055', '2055-SD', 'Amortissements : cadre A', 'page', ['depreciation'], '/reports/fixed-asset-movements', 'Amortissements techniques.'),
