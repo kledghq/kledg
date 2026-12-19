@@ -33,7 +33,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { addMonthsEom, computeDeadlines, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
+import { addMonthsEom, computeDeadlines, corporateTaxCessation, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
 import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
 import { INCOME_TAX_REGIME } from '@/lib/companies/profit-taxation'
@@ -884,6 +884,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const provisionLines = provisionAdjustments(provisions, fy.endDate)
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
+  // A cessation or a dissolution in the exercice (CGI art. 201 and 221, 2): the last exercice, closed on that day, no carry-back
+  const ceased = corporateTaxCessation(context.company)
+  const cessation = ceased && ceased.ceasedOn >= fy.startDate && ceased.ceasedOn <= fy.endDate ? { ...ceased, closesExercice: ceased.ceasedOn === fy.endDate } : null
   // The rents subject to the contribution sur les revenus locatifs: typed, else those of the premises let (CGI art. 234 nonies)
   const premisesRental = rentalIncomeOfPremises(letPremises, accounts, fy.startDate, fy.endDate)
   const rentalIncome: CorporateTaxView['rentalIncome'] = manual.rentalIncomeCents !== null
@@ -943,6 +946,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
             requestedCents: manual.carryBackRequestedCents,
             distributedCents: manual.carryBackDistributedCents,
             excludedCents: manual.carryBackExcludedCents,
+            optionExcluded: cessation !== null,
             previous:
               previousFy && previousFiling
                 ? {
@@ -1117,7 +1121,6 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     ...schedule.items.map((item) => (item.releve ? millesimeWarning('2571-SD', item.releve) : null)),
     carryBackForm?.millesime ? millesimeWarning('2039-SD', carryBackForm.millesime) : null,
   ].filter((w, i, all): w is string => w !== null && all.indexOf(w) === i)
-  const dissolvedOn = context.company.liquidationStartedOn ?? null
   // Gains of mergers, contributions and splits on depreciable assets typed on the 2059-B-SD (cadre B): the part still deferred
   const answers = parseStoredLiasseAnswers(liasseNote?.liasseAnswers)
   const contributionGains = {
@@ -1169,7 +1172,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       ? { result: computation.exceptionalContribution, schedule: computation.exceptionalContribution.liable ? exceptionalContributionSchedule(fy.endDate, computation.exceptionalContribution.contributionCents) : null }
       : null,
     research: manual.research ? { credit: manual.research, use: computation.research } : null,
-    dissolvedOn: dissolvedOn !== null && dissolvedOn >= fy.startDate && dissolvedOn <= fy.endDate ? dissolvedOn : null,
+    cessation,
     activity: previousFy && previousAccounts && previousSig
       ? (() => {
           const before = headcountOf(previousFy, previousAccounts)

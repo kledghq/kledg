@@ -611,6 +611,22 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(Buffer.from(pdf.content as Uint8Array).subarray(0, 4).toString()).toBe('%PDF')
   })
 
+  it('closes the last exercice on the cessation and dates its return sixty days later (CGI art. 201, 1 and 3)', async () => {
+    const ceasing = await seedBooks(prisma, svc, { siren: '960000109', slug: 'is-ceasing' })
+    await prisma.company.update({ where: { id: ceasing.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z'), vatActivityEndedOn: new Date('2026-06-30T00:00:00Z'), cessationKind: 'closure' } })
+    await addAccounts(ceasing, ceasing.fiscalYearId, IS_ACCOUNTS)
+    await book(ceasing, 'BQ', '2026-03-10', 'Ventes', [['512000', 20_000, 0], ['706000', 0, 20_000]])
+    const { view } = await load.buildCorporateTax(ceasing.companyId, { fiscalYearId: ceasing.fiscalYearId }, { now: NOW })
+    // The exercice still runs to 31 December: blocking, it must close on 30 June
+    expect(view.checks.find((c) => c.id === 'cessation')).toMatchObject({ severity: 'blocking', link: { page: 'fiscal-years' } })
+    expect(view.reliable).toBe(false)
+    await prisma.fiscalYear.update({ where: { id: ceasing.fiscalYearId }, data: { endDate: new Date('2026-06-30T00:00:00Z') } })
+    const { view: short } = await load.buildCorporateTax(ceasing.companyId, { fiscalYearId: ceasing.fiscalYearId }, { now: NOW })
+    expect(short.checks.find((c) => c.id === 'cessation')?.severity).toBe('warning')
+    expect(short.liasse?.legalDate).toBe('2026-08-29')
+    await expect(prisma.company.update({ where: { id: ceasing.companyId }, data: { cessationKind: 'bankruptcy' } })).rejects.toThrow()
+  })
+
   it('deducts the dividends of a subsidiary held at 60 %, read with the user’s own access', async () => {
     const sub = await prisma.company.create({ data: { name: 'Filiale Lumen', slug: 'filiale-lumen', siren: '960000199' } })
     await prisma.shareholder.create({ data: { companyId: sub.id, type: 'LEGAL', companyShareholderId: books.companyId, sharePercentage: 60 } })

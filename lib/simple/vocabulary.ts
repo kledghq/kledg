@@ -212,7 +212,7 @@ const DECLARATION_TITLES: Record<string, string> = {
   "tva-acompte": "Payer un acompte de TVA",
   "is-acompte": "Payer un acompte d'impôt sur les sociétés",
   "is-solde": "Payer le solde de l'impôt sur les sociétés",
-  "is-cessation": "Déclarer le résultat après la dissolution",
+  "is-cessation": "Déclarer le résultat après la cessation",
   liasse: "Déclarer le résultat de l'année aux impôts",
   das2: "Déclarer les honoraires versés",
   cvae: "Déclarer la valeur ajoutée (CVAE)",

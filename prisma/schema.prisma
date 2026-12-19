@@ -169,6 +169,13 @@ model Company {
   /// the activity): the last VAT return is due within thirty days, sixty at
   /// the simplified regime (CGI art. 287, 4; lib/deadlines). Null: none.
   vatActivityEndedOn         DateTime?         @db.Date
+  /// How the activity ended on vatActivityEndedOn (CGI art. 201, 1; lib/deadlines, the return of the profit within sixty
+  /// days): business-sale (sale of the fonds de commerce, from its publication), other-sale (from the taking over) or
+  /// closure (check constraint). Null: closure.
+  cessationKind              String?
+  /// Day the sale of the fonds de commerce was published (journal d'annonces légales, BODACC): starts the sixty days of a
+  /// business-sale. Null: not published yet, vatActivityEndedOn stands for it.
+  cessationPublishedOn       DateTime?         @db.Date
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 

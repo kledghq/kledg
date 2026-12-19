@@ -46,7 +46,9 @@ import {
   accountsFiling,
   cfeDeclarationsDue,
   cfeInstalment,
+  cessationDeadlines,
   cessationTaxation,
+  type CessationEvent,
   corporateTaxBalanceDue,
   corporateTaxInstalmentDates,
   corporateTaxInstalmentRates,
@@ -127,6 +129,10 @@ export interface DeadlineCompany {
   liquidationStartedOn?: string | null
   /** Day the company ceased its taxable activity (sale of the business, cessation: Company.vatActivityEndedOn): the last VAT return of CGI art. 287, 4. Absent or null: the day of the liquidation stands for it. */
   vatActivityEndedOn?: string | null
+  /** How the activity ended on vatActivityEndedOn (Company.cessationKind, CGI art. 201, 1); absent or null: a closure. */
+  cessationKind?: 'business-sale' | 'other-sale' | 'closure' | null
+  /** Day the sale of the fonds de commerce was published (Company.cessationPublishedOn); absent or null: vatActivityEndedOn stands for it. */
+  cessationPublishedOn?: string | null
   /** TaxRegimeHistory rows: they win over the company fields for the periods they cover. */
   regimeHistory: RegimePeriod[]
   /**
@@ -1267,32 +1273,86 @@ export function acompteReferenceNotFollowedNote(asOf: string): string {
   return `Calculé sur l'impôt d'un exercice que Kledg ne suit pas\u00a0: marquez l'acompte non dû si cet impôt ne dépassait pas ${isInstalmentExemptUpTo(asOf)}, ou désactivez les acomptes d'IS dans les réglages des échéances.`
 }
 
+/** The cessation of a company at the IS and its deadlines (CGI art. 201, 1 and 3; 221, 2). */
+export interface CorporateTaxCessation {
+  /** Day the activity ended, or the company was dissolved: the last exercice closes on it. */
+  ceasedOn: string
+  kind: 'dissolution' | 'business-sale' | 'other-sale' | 'closure'
+  /** Day the sixty days start: the publication of a sale of the fonds de commerce, else the day it ended. */
+  startsOn: string
+  /** Return of the profit of the last exercice (2065 and liasse). */
+  returnBy: string
+  /** Notice of the cessation to the administration (forty-five days, art. 201, 1); null after a dissolution (no such rule). */
+  noticeBy: string | null
+  /** The sale is not published yet: the sixty days are counted from the day it ended. */
+  estimated: boolean
+  /** Days from `startsOn` to `returnBy` (sixty, as @kledg/law gives them). */
+  returnDays: number
+}
+
 /**
- * The return of the profit after a dissolution (CGI art. 221, 2 and 201, 3,
- * @kledg/law `cessationTaxation`): the IS is established as on a cessation,
- * the return due within sixty days of the dissolution recorded on the
- * company (Company.liquidationStartedOn), when the company is at the IS on
- * that day.
+ * The cessation of a company that is at the IS that day, from the company
+ * (@kledg/law): the end of its activity (Company.vatActivityEndedOn, with
+ * Company.cessationKind and the publication of a sale of the fonds,
+ * `cessationDeadlines`, CGI art. 201, 1 and 3: notice within forty-five
+ * days, return within sixty), else its dissolution (liquidationStartedOn,
+ * `cessationTaxation`, art. 221, 2: the IS as on a cessation, the return
+ * within sixty days). Null when neither is recorded, the company is not at
+ * the IS that day, or @kledg/law holds no rule for it.
  */
-function cessationDeadline(company: DeadlineCompany): Candidate | null {
+export function corporateTaxCessation(company: DeadlineCompany): CorporateTaxCessation | null {
+  const endedOn = company.vatActivityEndedOn ?? null
+  if (endedOn && corporateTaxRegimeAt(company, endedOn)) {
+    const kind = company.cessationKind ?? 'closure'
+    const publishedOn = company.cessationPublishedOn ?? null
+    const startsOn = kind === 'business-sale' ? publishedOn ?? endedOn : endedOn
+    const event: CessationEvent = kind === 'business-sale' ? { kind, publishedOn: startsOn } : kind === 'other-sale' ? { kind, takenOverOn: startsOn } : { kind: 'closure', closedOn: startsOn }
+    const law = cessationDeadlines({ event })
+    if (law.applicable) return { ceasedOn: endedOn, kind, startsOn: law.startsOn, returnBy: law.returnBy, noticeBy: law.noticeBy, estimated: kind === 'business-sale' && publishedOn === null, returnDays: daysBetween(law.startsOn, law.returnBy) }
+  }
   const dissolvedOn = company.liquidationStartedOn ?? null
   if (!dissolvedOn || !corporateTaxRegimeAt(company, dissolvedOn)) return null
   const taxation = cessationTaxation({ asOf: dissolvedOn, event: 'dissolution' })
   if (!taxation.applicable || !taxation.cessation) return null
+  return { ceasedOn: dissolvedOn, kind: 'dissolution', startsOn: dissolvedOn, returnBy: taxation.returnBy, noticeBy: null, estimated: false, returnDays: daysBetween(dissolvedOn, taxation.returnBy) }
+}
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+
+const CESSATION_WORDS: Record<CorporateTaxCessation['kind'], string> = {
+  dissolution: 'la dissolution',
+  'business-sale': 'la cession du fonds',
+  'other-sale': 'la cession',
+  closure: 'la cessation',
+}
+
+/**
+ * The return of the profit after a cessation or a dissolution (CGI art. 201,
+ * 3 and 221, 2; `corporateTaxCessation`): due within sixty days. When an
+ * exercice of Kledg closes on that day, its own liasse deadline carries the
+ * date (corporateTaxDeadlines); otherwise this one stands, with the
+ * reminder that the last exercice closes on that day.
+ */
+function cessationDeadline(company: DeadlineCompany, cessation: CorporateTaxCessation | null, spans: FiscalYearSpan[]): Candidate | null {
+  if (!cessation || spans.some((fy) => !fy.projected && fy.endDate === cessation.ceasedOn)) return null
+  const notice = cessation.noticeBy ? ` Avis de cessation à l'administration au plus tard le ${formatIsoDateFr(cessation.noticeBy)}.` : ''
   return {
-    key: dissolvedOn,
+    key: cessation.ceasedOn,
     ruleId: 'is-cessation',
-    legalDate: taxation.returnBy,
-    label: `Déclaration de résultat après la dissolution du ${formatIsoDateFr(dissolvedOn)}`,
+    legalDate: cessation.returnBy,
+    label: `Déclaration de résultat après ${CESSATION_WORDS[cessation.kind]} du ${formatIsoDateFr(cessation.ceasedOn)}`,
     form: '2065',
+    note: `Le dernier exercice se clôt le ${formatIsoDateFr(cessation.ceasedOn)} : créez-le ou modifiez la date de fin de l'exercice en cours pour que Kledg en prépare l'impôt et la liasse.${notice}${cessation.estimated ? ' Délai compté depuis la cession, faute de date de publication sur la page Informations.' : ''}`,
+    ...(cessation.estimated ? { estimated: true } : {}),
   }
 }
 
 function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
   const { company, settings } = input
   const out: Candidate[] = []
-  const cessation = cessationDeadline(company)
-  if (cessation) out.push(cessation)
+  const cessation = corporateTaxCessation(company)
+  const cessationCandidate = cessationDeadline(company, cessation, spans)
+  if (cessationCandidate) out.push(cessationCandidate)
   for (const [index, fy] of spans.entries()) {
     const regime = corporateTaxRegimeAt(company, fy.endDate)
     if (!regime) continue
@@ -1340,16 +1400,19 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       })
     }
 
-    const liasseDate = liasseLegalDate(fy.endDate)
+    // The last exercice, closed on the day of a cessation or a dissolution: its return within sixty days (CGI art. 201, 3)
+    const last = cessation && !projected && fy.endDate === cessation.ceasedOn ? cessation : null
+    const liasseDate = last ? last.returnBy : liasseLegalDate(fy.endDate)
     out.push({
       key: fy.endDate,
       ruleId: 'liasse',
       legalDate: liasseDate,
-      bringForward: !december,
+      bringForward: !december && !last,
       label: `Déclaration de résultat et liasse fiscale de ${exerciceLabel(fy)}`,
       form: regime === 'simplified' ? '2065 et 2033' : '2065 et 2050',
-      extendedDate: addIsoDays(liasseDate, 15),
-      note: ONLINE_EXTENSION_NOTE,
+      ...(last
+        ? { note: `Dernier exercice, arrêté à ${CESSATION_WORDS[last.kind]} du ${formatIsoDateFr(last.ceasedOn)} : la déclaration est due dans les ${last.returnDays} jours (CGI, art. 201, 3${last.kind === 'dissolution' ? ' et 221, 2' : ''}).${last.noticeBy ? ` Avis de cessation au plus tard le ${formatIsoDateFr(last.noticeBy)}.` : ''}`, ...(last.estimated ? { estimated: true } : {}) }
+        : { extendedDate: addIsoDays(liasseDate, 15), note: ONLINE_EXTENSION_NOTE }),
       projected,
     })
 

@@ -66,7 +66,7 @@ import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps,
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
 import { longDayFr, type Form2069RciPatronage } from './adjustments'
-import { activityChange, carryBackClaimRefund, cessationDeadlines, cessationTaxation, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
+import { activityChange, carryBackClaimRefund, cessationDeadlines, deferredGainsStatements, missingStatementFine, type ActivityFigures } from '@kledg/law'
 import type { ExceptionalContributionResult, ResearchCreditUse } from './compute'
 import type { ResearchCredit } from './adjustments'
 import type { ExceptionalContributionSchedule } from './acomptes'
@@ -159,8 +159,12 @@ export interface CheckInput {
   exceptional?: { result: ExceptionalContributionResult; schedule: ExceptionalContributionSchedule | null } | null
   /** The research and innovation credit computed from the expenses typed, and its use. */
   research?: { credit: ResearchCredit; use: ResearchCreditUse | null } | null
-  /** Day of the dissolution (decision, or judgment opening a liquidation) when it falls in the exercice. */
-  dissolvedOn?: string | null
+  /**
+   * The cessation or dissolution falling in the exercice (lib/deadlines/engine.ts corporateTaxCessation, from @kledg/law
+   * cessationDeadlines and cessationTaxation): its kind and day, the day the return is due and the notice, and whether the
+   * exercice closes on that day as it must.
+   */
+  cessation?: { ceasedOn: string; kind: 'dissolution' | 'business-sale' | 'other-sale' | 'closure'; returnBy: string; noticeBy: string | null; estimated: boolean; returnDays: number; closesExercice: boolean } | null
   /** Turnover, headcount and gross fixed assets of the exercice and of the one before; `headcountKnown` false: the headcounts are not held (counted as 0). */
   activity?: { before: ActivityFigures; after: ActivityFigures; headcountKnown: boolean } | null
   /** Gains of mergers or contributions typed on the 2059-B-SD (cadre B), deficits transferred on a merger, and the day the return is due (the statement is filed with it). */
@@ -223,19 +227,38 @@ function researchCheck(input: NonNullable<CheckInput['research']>): CorporateTax
   }
 }
 
-/** A dissolution during the exercice: the IS as on a cessation (CGI art. 221, 2) and its deadlines (art. 201). */
-function cessationCheck(dissolvedOn: string): CorporateTaxCheck | null {
-  const taxation = cessationTaxation({ asOf: dissolvedOn, event: 'dissolution' })
-  if (!taxation.applicable || !taxation.cessation) return null
-  const closure = cessationDeadlines({ event: { kind: 'closure', closedOn: dissolvedOn } })
-  const items = [`Déclaration du résultat de l’exercice clos à la dissolution au plus tard le ${formatLawDay(taxation.returnBy)}.`]
-  if (closure.applicable) items.push(`Si l’entreprise cesse son activité à la même date\u00a0: avis de cessation à l’administration au plus tard le ${formatLawDay(closure.noticeBy)}.`)
+const CESSATION_TITLES: Record<NonNullable<CheckInput['cessation']>['kind'], string> = {
+  dissolution: 'Dissolution',
+  'business-sale': 'Cession du fonds',
+  'other-sale': 'Cession de l’entreprise',
+  closure: 'Cessation de l’activité',
+}
+
+/**
+ * A cessation or a dissolution during the exercice: the IS established at
+ * once (CGI art. 201, 1 and 3; 221, 2), the return of the last exercice
+ * within sixty days, the notice within forty-five days (dates from
+ * @kledg/law, lib/deadlines/engine.ts corporateTaxCessation), the
+ * exercice to close on that day, no carry-back (art. 220 quinquies, II).
+ */
+function cessationCheck(cessation: NonNullable<CheckInput['cessation']>): CorporateTaxCheck {
+  const items = [`Déclaration du résultat du dernier exercice au plus tard le ${formatLawDay(cessation.returnBy)}, soit ${cessation.returnDays} jours après ${cessation.kind === 'business-sale' ? 'la publication de la cession' : cessation.kind === 'other-sale' ? 'la prise de possession par l’acquéreur' : cessation.kind === 'closure' ? 'la fermeture définitive' : 'la dissolution'}${cessation.estimated ? ' (compté depuis la cession, faute de date de publication sur la page Informations)' : ''}.`]
+  if (cessation.noticeBy) items.push(`Avis de cessation à l’administration au plus tard le ${formatLawDay(cessation.noticeBy)}.`)
+  else {
+    // A dissolution followed by the closure of the business on the same day: the notice of art. 201, 1
+    const closure = cessationDeadlines({ event: { kind: 'closure', closedOn: cessation.ceasedOn } })
+    if (closure.applicable) items.push(`Si l’entreprise cesse son activité à la même date\u00a0: avis de cessation à l’administration au plus tard le ${formatLawDay(closure.noticeBy)}.`)
+  }
+  if (!cessation.closesExercice) items.push(`L’exercice doit être arrêté au ${formatLawDay(cessation.ceasedOn)}\u00a0: modifiez sa date de fin dans les exercices pour que Kledg calcule l’impôt et la liasse du dernier exercice.`)
   return {
     id: 'cessation',
-    severity: 'warning',
-    title: `Dissolution le ${formatLawDay(dissolvedOn)}\u00a0: imposition immédiate`,
-    detail: 'La dissolution entraîne l’établissement immédiat de l’impôt sur les sociétés, comme en cas de cessation (CGI, art. 221, 2 et 201, 3)\u00a0: le bénéfice de l’exercice arrêté à la date de la dissolution, les bénéfices en sursis d’imposition et les plus-values latentes sont imposés. Créez l’exercice qui se clôt à cette date pour que Kledg en calcule l’impôt. Le report en arrière des déficits est exclu pour cet exercice.',
+    severity: cessation.closesExercice ? 'warning' : 'blocking',
+    title: `${CESSATION_TITLES[cessation.kind]} le ${formatLawDay(cessation.ceasedOn)}\u00a0: imposition immédiate`,
+    detail: cessation.kind === 'dissolution'
+      ? 'La dissolution entraîne l’établissement immédiat de l’impôt sur les sociétés, comme en cas de cessation (CGI, art. 221, 2 et 201, 3)\u00a0: le bénéfice de l’exercice arrêté à la date de la dissolution, les bénéfices en sursis d’imposition et les plus-values latentes sont imposés. Le report en arrière des déficits est exclu pour cet exercice.'
+      : 'La cession ou la cessation entraîne l’établissement immédiat de l’impôt sur le bénéfice du dernier exercice, arrêté à cette date, et sur les bénéfices en sursis d’imposition et les plus-values (CGI, art. 201, 1 et 3). Le report en arrière des déficits est exclu pour cet exercice (art. 220 quinquies, II).',
     items,
+    ...(cessation.closesExercice ? {} : { link: { label: 'Voir les exercices', page: 'fiscal-years' } }),
   }
 }
 
@@ -615,8 +638,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
   const exceptional = input.exceptional ? exceptionalCheck(input.exceptional) : null
   if (exceptional) checks.push(exceptional)
   if (input.research) checks.push(researchCheck(input.research))
-  const cessation = input.dissolvedOn ? cessationCheck(input.dissolvedOn) : null
-  if (cessation) checks.push(cessation)
+  if (input.cessation) checks.push(cessationCheck(input.cessation))
   const activity = input.activity ? activityCheck(input.activity, input.closingDate) : null
   if (activity) checks.push(activity)
   const deferred = input.deferredGains ? deferredGainsCheck(input.deferredGains, input.closingDate) : null

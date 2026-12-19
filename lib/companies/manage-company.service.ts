@@ -59,6 +59,10 @@ export const UpdateCompanySchema = z.object({
   vatActivityStartedOn: optionalCalendarDay('Date de début des opérations imposables invalide.'),
   /** Day the taxable operations ceased (sale of the business, cessation): the last VAT return of CGI art. 287, 4 (lib/deadlines). */
   vatActivityEndedOn: optionalCalendarDay('Date de cessation des opérations imposables invalide.'),
+  /** How the activity ended (CGI art. 201, 1): sale of the fonds de commerce, other sale, closure; null: closure (lib/deadlines). */
+  cessationKind: z.enum(['business-sale', 'other-sale', 'closure'], { error: 'Nature de la cessation invalide.' }).nullable().optional(),
+  /** Day the sale of the fonds de commerce was published: starts the sixty days of the return of the profit (CGI art. 201, 1 and 3). */
+  cessationPublishedOn: optionalCalendarDay('Date de publication de la cession invalide.'),
   /** Day the company entered liquidation; null: not in liquidation (C. com. R123-237, 4°, lib/legal-mentions). */
   liquidationStartedOn: optionalCalendarDay('Date de mise en liquidation invalide.'),
   closingDay: z.number().int().min(1).max(31).nullable().optional(),
@@ -196,6 +200,8 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   if (input.foundationDate !== undefined) data.foundationDate = input.foundationDate ? isoDateToUtc(input.foundationDate) : null
   if (input.vatActivityStartedOn !== undefined) data.vatActivityStartedOn = input.vatActivityStartedOn ? isoDateToUtc(input.vatActivityStartedOn) : null
   if (input.vatActivityEndedOn !== undefined) data.vatActivityEndedOn = input.vatActivityEndedOn ? isoDateToUtc(input.vatActivityEndedOn) : null
+  if (input.cessationKind !== undefined) data.cessationKind = input.cessationKind
+  if (input.cessationPublishedOn !== undefined) data.cessationPublishedOn = input.cessationPublishedOn ? isoDateToUtc(input.cessationPublishedOn) : null
   if (input.liquidationStartedOn !== undefined) data.liquidationStartedOn = input.liquidationStartedOn ? isoDateToUtc(input.liquidationStartedOn) : null
   if (input.closingDay !== undefined) data.closingDay = input.closingDay
   if (input.closingMonth !== undefined) data.closingMonth = input.closingMonth

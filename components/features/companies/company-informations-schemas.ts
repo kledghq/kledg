@@ -65,6 +65,10 @@ export const companySchema = z.object({
   vatActivityStartedOn: z.string().optional(),
   /** Day the taxable operations ceased (CGI art. 287, 4): starts the delay of the last VAT return. */
   vatActivityEndedOn: z.string().optional(),
+  /** How the activity ended (CGI art. 201, 1): business-sale, other-sale, closure; '' when not said. */
+  cessationKind: z.string().optional(),
+  /** Day the sale of the fonds de commerce was published (CGI art. 201, 1). */
+  cessationPublishedOn: z.string().optional(),
   closingDay: z.number().min(1).max(31).optional(),
   closingMonth: z.number().min(1).max(12).optional(),
   vatRegime: z.string().optional(),

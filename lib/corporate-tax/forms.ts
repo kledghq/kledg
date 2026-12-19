@@ -182,6 +182,7 @@ export function carryBackForm2039(
       reduced: { profitCents: previous.reducedProfitCents, distributionsCents: distributed.reduced, otherCreditsCents: credits.reduced },
       deficitCents: carryBack.deficitCents,
       optionCents: carryBack.requestedCents,
+      optionExcluded: carryBack.optionExcluded,
     })
   // The form of the year after the closing, else the nearest one held (said in `millesime`)
   const year = Number(closing.slice(0, 4)) + 1
