@@ -73,7 +73,15 @@ function SmeStatementDialog({ base, statement, onClose }: { base: string; statem
             </p>
           ) : null}
           <p className="text-muted-foreground">
-            Date proposée de remise&nbsp;: avant le <DateDisplay value={statement.deliverBy} />, pour la déclaration de revenus de l’année du versement. Les textes ne fixent pas de date.
+            {statement.deliverByIsLegal ? (
+              <>
+                Date de remise&nbsp;: avant le <DateDisplay value={statement.deliverBy} />.
+              </>
+            ) : (
+              <>
+                Date proposée par Kledg&nbsp;: avant le <DateDisplay value={statement.deliverBy} />, pour la déclaration de revenus de l’année du versement. Ce n’est pas une date légale&nbsp;: les textes ne fixent pas de date de remise.
+              </>
+            )}
           </p>
         </section>
 

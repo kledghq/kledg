@@ -12,23 +12,23 @@
  *   day of the movement.
  * - When the état is due and what it mentions: smeSubscriptionStatement of
  *   @kledg/law, for the shares of an SAS, on no market.
- * - The conditions of the A and C of art. 199 terdecies-0 A are listed by
- *   smeSubscriptionConditions (law-missing.ts); the statement says for each
- *   one whether it is met, so the company answers every one. Kledg
- *   pre-fills what its records tell: capital initial or increase, the
- *   subscriber already associé before an increase (A, 1°, b not met: only a
- *   follow-on investment, A, 1°, c, opens the reduction), an SAS whose
- *   shares are not offered on a market (C, 7°), a company at the impôt sur
- *   les sociétés (C, 8°).
- * - The texts set no day to deliver it (deadlineSetByLaw of
- *   smeSubscriptionStatement); the day proposed is smeStatementProposedDay,
- *   before the subscriber's income tax return.
+ * - The conditions of the A and C of art. 199 terdecies-0 A in force on the
+ *   day of the payment are listed by smeSubscriptionConditions of
+ *   @kledg/law; the statement says for each one whether it is met, so the
+ *   company answers every one. Kledg pre-fills what its records tell, as
+ *   smeSubscriptionEligibility of @kledg/law answers it from those facts:
+ *   capital initial or increase, the subscriber already associé before an
+ *   increase (A, 1°, b not met: only a follow-on investment, A, 1°, c,
+ *   opens the reduction), an SAS whose shares are not offered on a market
+ *   (C, 7°), a company at the impôt sur les sociétés (C, 8°).
+ * - The texts set no day to deliver it (deliveryDaySetByLaw of
+ *   smeSubscriptionConditions): the day shown is Kledg's own proposal,
+ *   smeStatementProposedDay, before the subscriber's income tax return.
  */
 
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { smeSubscriptionStatement } from '@kledg/law'
-import { smeStatementProposedDay, smeSubscriptionConditions } from './law-missing'
+import { smeSubscriptionConditions, smeSubscriptionEligibility, smeSubscriptionStatement } from '@kledg/law'
 
 export interface SmePayment {
   date: string
@@ -87,10 +87,30 @@ export function smeStatementRule(paidOn: string) {
   return law.applicable ? law : null
 }
 
-/** The day to deliver the état: proposed by Kledg when no text sets one (smeStatementProposedDay). */
+/**
+ * The conditions of CGI art. 199 terdecies-0 A, I, A and C in force on the
+ * day of the payment (smeSubscriptionConditions of @kledg/law), the
+ * ceiling of C, 10° and whether a text sets the day to deliver the état.
+ * null when @kledg/law holds no version that day.
+ */
+export function smeConditionsRule(paidOn: string) {
+  const law = smeSubscriptionConditions({ asOf: paidOn })
+  return law.applicable ? law : null
+}
+
+/**
+ * Kledg's own proposal for the day to deliver the état, not a legal date
+ * (smeSubscriptionConditions: deliveryDaySetByLaw false): 15 April of the
+ * year after the payment, before the subscriber's income tax return of the
+ * year of the payment.
+ */
+export function smeStatementProposedDay(paidOn: string): string {
+  return `${Number(paidOn.slice(0, 4)) + 1}-04-15`
+}
+
+/** The day to deliver the état: Kledg's proposal (smeStatementProposedDay), legal only if a text sets one (deliveryDaySetByLaw). */
 export function smeStatementDeliverBy(paidOn: string): { deliverBy: string; deliverByIsLegal: boolean } {
-  const law = smeStatementRule(paidOn)
-  return { deliverBy: smeStatementProposedDay(paidOn), deliverByIsLegal: law ? law.deadlineSetByLaw : false }
+  return { deliverBy: smeStatementProposedDay(paidOn), deliverByIsLegal: smeConditionsRule(paidOn)?.deliveryDaySetByLaw ?? false }
 }
 
 /**
@@ -119,19 +139,57 @@ export function subscriberPayments(input: { amountCents: number | null; date: st
 
 const SAS_FORMS = new Set(['SAS', 'SASU', 'SELAS'])
 
-/** The conditions of smeSubscriptionStatement, pre-filled from what Kledg knows. */
+/**
+ * The conditions of smeSubscriptionConditions in force on the day of the
+ * payment, pre-filled from what Kledg knows: smeSubscriptionEligibility of
+ * @kledg/law answers A, 1°, a and b from the origin and the shares held
+ * before, C, 7° from the shares of an SAS on no market, C, 8° from the
+ * impôt sur les sociétés; Kledg keeps only those answers, the facts of the
+ * other conditions being the company's. The label of C, 10° carries the
+ * ceiling in force. Empty when @kledg/law holds no version that day.
+ */
 export function prefilledConditions(input: { origin: SmeOrigin; sharesHeldBefore: number; legalType: string | null; corporateTax: boolean; paidOn: string }): SmeConditionAnswer[] {
+  const rule = smeConditionsRule(input.paidOn)
+  if (!rule) return []
+  const sas = input.legalType !== null && SAS_FORMS.has(input.legalType)
+  // Facts Kledg does not hold are given as not met: only the answers of KNOWN_FROM_RECORDS are kept
+  const eligibility = smeSubscriptionEligibility({
+    asOf: input.paidOn,
+    origin: input.origin,
+    subscriberAlreadyAssociate: input.sharesHeldBefore > 0,
+    sme: false,
+    notInDifficulty: false,
+    eligibleActivity: false,
+    market: { noMarket: false, lessThanTenOrSevenYears: false, initialInvestmentOverHalfTurnover: false },
+    assetsNotMainlyExcluded: false,
+    seatInEuOrEea: false,
+    sharesNotListed: sas,
+    ordinaryProfitTax: input.corporateTax,
+    employeesAtClosing: 0,
+    craftsChamberRegistered: false,
+    paymentsAndAidReceivedCents: 0,
+  })
+  const metByLaw = new Map(eligibility.applicable ? eligibility.conditions.map((c) => [c.id as string, c.met]) : [])
   const known: Record<string, { met: boolean; reason: string }> = {}
-  if (input.origin === 'incorporation') {
-    known.A1a = { met: true, reason: 'Souscription au capital initial (ouverture du registre à la création).' }
-    known.A1b = { met: false, reason: 'Souscription au capital initial, pas à une augmentation de capital.' }
-  } else {
-    known.A1a = { met: false, reason: 'Souscription à une augmentation de capital.' }
-    known.A1b = input.sharesHeldBefore > 0 ? { met: false, reason: `Le souscripteur détenait déjà ${input.sharesHeldBefore} actions avant la souscription.` } : { met: true, reason: 'Le souscripteur ne détenait aucune action avant la souscription.' }
+  const answer = (id: string, reason: (met: boolean) => string) => {
+    const met = metByLaw.get(id)
+    if (met !== undefined) known[id] = { met, reason: reason(met) }
   }
-  if (input.legalType && SAS_FORMS.has(input.legalType)) known.C7 = { met: true, reason: 'Société par actions simplifiée : ses titres ne sont pas admis aux négociations sur un marché.' }
-  if (input.corporateTax) known.C8 = { met: true, reason: 'Société soumise à l’impôt sur les sociétés.' }
-  return smeSubscriptionConditions().conditions.map((c) => ({ id: c.id, label: c.label, met: known[c.id]?.met ?? null, reason: known[c.id]?.reason ?? null }))
+  if (input.origin === 'incorporation') {
+    answer('A1a', () => 'Souscription au capital initial (ouverture du registre à la création).')
+    answer('A1b', () => 'Souscription au capital initial, pas à une augmentation de capital.')
+  } else {
+    answer('A1a', () => 'Souscription à une augmentation de capital.')
+    answer('A1b', () => (input.sharesHeldBefore > 0 ? `Le souscripteur détenait déjà ${input.sharesHeldBefore} actions avant la souscription.` : 'Le souscripteur ne détenait aucune action avant la souscription.'))
+  }
+  if (sas) answer('C7', () => 'Société par actions simplifiée : ses titres ne sont pas admis aux négociations sur un marché.')
+  if (input.corporateTax) answer('C8', () => 'Société soumise à l’impôt sur les sociétés.')
+  return rule.conditions.map((c) => ({
+    id: c.id,
+    label: c.id === 'C10' ? `${c.label} : ${eur(rule.paymentsCeilingCents)}` : c.label,
+    met: known[c.id]?.met ?? null,
+    reason: known[c.id]?.reason ?? null,
+  }))
 }
 
 /** The warnings of a subscription: an associé who subscribes to an increase only gets the reduction for a follow-on investment. */

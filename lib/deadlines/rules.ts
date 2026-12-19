@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, smeSubscriptionConditions, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -28,7 +28,6 @@ import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_D
 import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
 import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
 import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
-import { smeSubscriptionConditions } from '@/lib/registers/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -96,6 +95,8 @@ const EXCESS_DISTRIBUTION = heldValue(excessDistributionBeneficiaries({ asOf: SU
 const EXCESS_DISTRIBUTION_DAYS = isoDaysBetween(SUMMARY_DAY, EXCESS_DISTRIBUTION.deadline)
 /** The état individuel IR-PME of a subscription today (CGI ann. III art. 46 AI bis). */
 const SME_STATEMENT = heldValue(smeSubscriptionStatement({ asOf: SUMMARY_DAY, listing: 'unlisted', eligibleSubscription: true }), 'CGI ann. III art. 46 AI bis')
+/** The conditions of the IR-PME reduction the état certifies, for a payment today (CGI art. 199 terdecies-0 A, I, A and C). */
+const SME_CONDITIONS = heldValue(smeSubscriptionConditions({ asOf: SUMMARY_DAY }), 'CGI art. 199 terdecies-0 A')
 /** CA3 periodicity: the annual VAT threshold of the 2011-2026 version, the turnover thresholds from 2027 (CGI art. 287, 2). */
 const CA3_VAT_THRESHOLD_CENTS = heldValue(ca3Periodicity({ asOf: '2026-01-01', previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 }), 'CGI art. 287 (2026)').annualVatThresholdCents
 const CA3_TURNOVER_THRESHOLDS = heldValue(ca3Periodicity({ asOf: '2027-01-01', previousYearCents: 0, currentYearCents: 0 }), 'CGI art. 287 (2027)').turnoverThresholds
@@ -717,7 +718,7 @@ export const RULES = {
     category: 'juridique',
     form: 'État individuel IR-PME',
     summary: "La société dont une personne physique souscrit en numéraire au capital (constitution ou augmentation) lui remet un état individuel pour qu'elle puisse demander la réduction d'impôt sur le revenu IR-PME\u00a0: souscription, versements et, pour chaque condition, si elle est remplie. Les textes ne fixent pas de date\u00a0; Kledg propose le 15 avril de l'année qui suit le versement, avant la déclaration de revenus du souscripteur, et prépare l'état depuis le registre des mouvements de titres.",
-    sources: [...SME_STATEMENT.sources, ...smeSubscriptionConditions().sources].map((s) => ({ label: s.label, url: s.url })),
+    sources: [...SME_STATEMENT.sources, ...SME_CONDITIONS.sources].filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i).map((s) => ({ label: s.label, url: s.url })),
   },
   'liberation-capital': {
     id: 'liberation-capital',
