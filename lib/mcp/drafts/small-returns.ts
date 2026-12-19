@@ -71,7 +71,7 @@ const savePremisesTool = draftTool({
   name: 'save_premises',
   title: 'Enregistrer un local',
   summary:
-    'Records a premises the company occupies (the DECLOYER is prepared from it), or replaces one (premisesId from get_premises): name, street, postal code, city, occupancy (lease, sublease, domiciliation, owned, free), lessor, local identifier (10 characters, on the CFE notice), surface in m², entry and exit days, annual rent excluding charges and taxes (null: Kledg proposes the rent booked), rent account. Read the result with get_premises.',
+    'Records a premises the company occupies (the DECLOYER is prepared from it), or replaces one (premisesId from get_premises): name, street, postal code, city, occupancy (lease, sublease, domiciliation, owned, free), lessor, local identifier (10 characters, on the CFE notice), surface in m², entry and exit days, annual rent excluding charges and taxes (null: Kledg proposes the rent booked), rent account, and realEstate: the right on owned premises, market value on 1 January and own business use (taxe de 3 %), dwelling with its last change of occupation and last declaration, vacancy, Île-de-France district and surfaces, avis by roll received (year, tax, amount, date of mise en recouvrement, day paid) and works (completion and filing days). Read the result with get_premises.',
   never: 'books an entry or files the DECLOYER.',
   amounts: 'euros',
   input: { premisesId: id('The premises to replace, from get_premises; omit to add one.').optional(), ...assistantShape(PremisesBodySchema) },

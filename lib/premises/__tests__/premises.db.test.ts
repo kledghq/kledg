@@ -158,6 +158,41 @@ describe.skipIf(!available)('premises and DECLOYER (PostgreSQL)', () => {
     expect(due).toMatchObject({ form: 'DECLOYER', date: liasseLegalDate('2026-12-31'), extendedDate: addIsoDays(liasseLegalDate('2026-12-31'), 15) })
   })
 
+  it('derives the real-estate taxes of owned premises: page, deadlines and the checks shown to the président', async () => {
+    const owned = {
+      ...OFFICE,
+      label: 'Appartement de Lyon',
+      occupancy: 'owned',
+      startOn: '2025-01-01',
+      realEstate: {
+        marketValueCents: 30_000_000,
+        dwelling: true,
+        furnishedNotMainResidence: true,
+        notices: [{ year: 2026, tax: 'propertyTax', amountCents: 3_000_000_000_00, assessedOn: '2026-08-31', paidOn: '2026-11-02' }],
+        changes: [{ label: 'Véranda', completedOn: '2026-12-01' }],
+      },
+    }
+    expect((await call('accountant', routes.list.POST, 'POST', base(), { ...owned, realEstate: { idf: { district: 7 } } })).status).toBe(400)
+    const created = await call('accountant', routes.list.POST, 'POST', base(), owned)
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+    const v = await view('?year=2026')
+    expect(v.realEstate.propertyTax).toEqual([expect.objectContaining({ premisesId: id, chargeAccount: expect.objectContaining({ number: '63512' }), payment: expect.objectContaining({ lastDayWithoutSurcharge: '2026-10-15', surchargeCents: 3_000_000_000_0 }) })])
+    expect(v.realEstate.housingTax).toHaveLength(1)
+    expect(v.realEstate.occupancy).toEqual(expect.objectContaining({ dueDate: '2026-06-30', fineCents: 15_000 }))
+    expect(v.realEstate.changes).toEqual([expect.objectContaining({ dueDate: '2027-03-01', late: false })])
+    const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+    const { computeDeadlines } = await import('@/lib/deadlines/engine')
+    const deadlines = computeDeadlines({ ...(await loadDeadlineContext(books.companyId)), from: '2027-01-01', to: '2027-12-31' })
+    expect(deadlines).toContainEqual(expect.objectContaining({ id: `taxe-fonciere:2027-${id}`, category: 'immobilier', legalDate: '2027-10-15', estimated: true }))
+    expect(deadlines).toContainEqual(expect.objectContaining({ id: `declaration-1406:${id}-0`, legalDate: '2027-03-01' }))
+    expect(deadlines).toContainEqual(expect.objectContaining({ id: 'occupation-logements:2027', legalDate: '2027-06-30' }))
+    const { loadCompanyChecks } = await import('@/lib/company-checks/load-company-checks.service')
+    const checks = (await loadCompanyChecks(books.companyId, { now: NOW })).checks.filter((c) => c.id === 'real-estate-penalty')
+    expect(checks.map((c) => c.title)).toEqual(expect.arrayContaining([expect.stringContaining('Majoration de 10 %'), expect.stringContaining('occupation des logements 2026')]))
+    expect((await call('owner', routes.one.DELETE, 'DELETE', `${base()}/${id}`, undefined, { premisesId: id })).status).toBe(204)
+  })
+
   it('deletes a premises of the company only', async () => {
     const office = await prisma.premises.findFirstOrThrow({ where: { companyId: books.companyId }, select: { id: true } })
     const path = `${base()}/${office.id}`

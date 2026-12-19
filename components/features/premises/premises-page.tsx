@@ -17,6 +17,9 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { DecloyerPremises, PremisesRow, PremisesView } from '@/lib/premises/load-premises.service'
 import type { Occupancy } from '@/lib/premises/law-missing'
+import type { RealEstate } from '@/lib/premises/schemas'
+import { RealEstateFields } from './real-estate-fields'
+import { RealEstateCard } from './real-estate-card'
 import { formatEuros } from '@/lib/utils/law-format'
 
 const LOAD_ERROR = 'Les locaux ne se sont pas chargés. Réessayez dans un instant.'
@@ -37,6 +40,7 @@ interface Draft {
   endOn: string
   annualRentCents: number | null
   rentAccountCode: string
+  realEstate: RealEstate
 }
 
 type AreaKey = 'professional' | 'industrial' | 'commercial' | 'dwelling' | 'shop' | 'warehouse' | 'offices' | 'other'
@@ -74,6 +78,7 @@ const draftOf = (p: PremisesRow | null): Draft => ({
   endOn: p?.endOn ?? '',
   annualRentCents: p?.annualRentCents ?? null,
   rentAccountCode: p?.rentAccountCode ?? '',
+  realEstate: p?.realEstate ?? {},
 })
 
 const bodyOf = (d: Draft) => ({
@@ -90,6 +95,7 @@ const bodyOf = (d: Draft) => ({
   endOn: d.endOn || null,
   annualRentCents: d.annualRentCents,
   rentAccountCode: d.rentAccountCode.trim() || null,
+  realEstate: d.realEstate,
 })
 
 function PremisesForm({ companyId, view, premises, onDone }: { companyId: string; view: PremisesView; premises: PremisesRow | null; onDone: () => void }) {
@@ -173,6 +179,7 @@ function PremisesForm({ companyId, view, premises, onDone }: { companyId: string
       <Field label={`Compte de loyer (${view.booksRent.account} par défaut)`} htmlFor={`premises-account-${id}`}>
         <Input id={`premises-account-${id}`} value={d.rentAccountCode} onChange={(e) => set('rentAccountCode', e.target.value)} maxLength={10} inputMode="numeric" />
       </Field>
+      <RealEstateFields id={id} occupancy={d.occupancy} value={d.realEstate} onChange={(v) => set('realEstate', v)} />
       <div className="sm:col-span-2">
         <Button size="sm" onClick={() => void save()} loading={saving}>
           {premises ? 'Enregistrer' : 'Ajouter le local'}
@@ -272,7 +279,7 @@ export function PremisesPage({ companyId }: { companyId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Locaux (DECLOYER)"
-        description="Les locaux occupés par la société et la déclaration annuelle des loyers des locaux professionnels loués au 1er janvier."
+        description="Les locaux occupés par la société, la déclaration annuelle des loyers des locaux professionnels loués au 1er janvier et les impôts des locaux dont elle est propriétaire."
         actions={
           view && canExport ? (
             <Button variant="outline" asChild>
@@ -379,6 +386,8 @@ export function PremisesPage({ companyId }: { companyId: string }) {
             </CardContent>
           </Card>
 
+          <RealEstateCard view={view.realEstate} />
+
           <Card>
             <CardHeader>
               <CardTitle>
@@ -387,7 +396,7 @@ export function PremisesPage({ companyId }: { companyId: string }) {
             </CardHeader>
             <CardContent>
               <ul className="space-y-1 text-sm">
-                {view.sources.map((s) => (
+                {[...view.sources, ...view.realEstate.sources].filter((s, i, all) => all.findIndex((o) => o.url === s.url && o.label === s.label) === i).map((s) => (
                   <li key={s.url + s.label}>
                     <a href={s.url} target="_blank" rel="noreferrer" className="text-link inline-flex items-center gap-1 underline-offset-4 hover:underline">
                       {s.label}
