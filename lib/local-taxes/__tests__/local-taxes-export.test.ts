@@ -104,7 +104,7 @@ describe('export of the local taxes: rows of the relevés 1329-AC', () => {
     expect(csv).toMatch(/Liquidation 1329-DEF, acomptes versés \(case M\);0,00;Aucun acompte trouvé/)
     expect(csv).toMatch(/Liquidation 1329-DEF, à payer avec la déclaration \(ligne 27\);30584,00/)
     // @kledg/law 0.36.0 holds the 1329-DEF of 2024 and 2025 only: 2026 is composed by Kledg and said so
-    expect(csv).toMatch(/Liquidation 1329-DEF, solde de CVAE \(case I3\);28000,00;Calcul de Kledg/)
+    expect(csv).toMatch(/Liquidation 1329-DEF, solde de CVAE \(case I3\);28000,00;Liquidation de la loi \(cvaeSettlement\)/)
     expect(csv).toMatch(/Déclaration 1329-DEF de 2026;;Kledg ne tient pas encore le formulaire 1329-DEF de 2026/)
   })
 
