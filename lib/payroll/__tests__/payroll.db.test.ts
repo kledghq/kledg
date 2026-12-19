@@ -78,7 +78,7 @@ function call(who: Who, handler: Handler, method: string, path: string, body?: u
 }
 
 const base = (companyId = books.companyId) => `/api/companies/${companyId}/payroll`
-const SETTINGS: { headcount: number; accidentRateBp: number; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: string | null } = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null }
+const SETTINGS: { headcount: number; accidentRateBp: number; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: string | null; paymentMethod: 'transfer' | 'cheque' | 'cash' } = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null, paymentMethod: 'transfer' }
 const compute = (month: string, settings = SETTINGS) => call('accountant', routes.periods.PUT, 'PUT', `${base()}/periods`, { month, settings })
 
 const employee = (firstName: string, lastName: string, contract: Record<string, unknown>, identity: Record<string, unknown> = {}) => ({ firstName, lastName, jobTitle: null, ...identity, contract: { kind: 'permanent', executive: false, startDate: '2025-09-01', ...contract } })

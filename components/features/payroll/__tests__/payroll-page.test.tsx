@@ -22,6 +22,7 @@ import { toast } from 'sonner'
 import { DsnPage, PayrollPage, PayslipPage, parseRateBp } from '../payroll-page'
 import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import { grantedPermissions } from '@/lib/rbac/granted-permissions'
+import { employerHeadcountOf } from '@/lib/payroll/headcount'
 
 const SOURCE = { label: 'CSS, art. D242-3', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036679615' }
 const EMPLOYEES = {
@@ -94,6 +95,8 @@ const PERIOD = {
   dsnDeadline: { deadline: '2026-04-15', postponed: false },
   dsnExportedAt: null as string | null,
   dsnFiledOn: null as string | null,
+  employerHeadcount: employerHeadcountOf(2026, { 2025: { value: 2.5, from: 'payroll' }, 2024: { value: 0, from: 'none' } }),
+  paymentChecks: [] as Array<{ kind: string; message: string }>,
 }
 const MONTHS = {
   current: '2026-03',
@@ -116,7 +119,7 @@ beforeEach(() => {
   nav.search = new URLSearchParams()
   fetchMock = vi.fn(async (url: string) => {
     if (url.includes('/payroll/months')) return respond(200, MONTHS)
-    if (url.includes('/payroll/annual')) return respond(200, { year: 2026, years: [2026], inProgress: true, facts: {}, headcounts: [], obligations: [], deadlines: [], needs: {} })
+    if (url.includes('/payroll/annual')) return respond(200, { year: 2026, years: [2026], inProgress: true, facts: {}, headcounts: [], obligations: [], deadlines: [], needs: {}, employer: PERIOD.employerHeadcount })
     if (url.includes('/payroll/stoppages')) return respond(200, { stoppages: [], contractEnds: [] })
     if (url.includes('/employees')) return respond(200, EMPLOYEES)
     if (url.includes('/payroll/settings')) return respond(200, PAYROLL_SETTINGS)
@@ -167,7 +170,7 @@ describe('Paie du mois', () => {
     await user.clear(accident)
     await user.type(accident, '1,2')
     await user.click(screen.getByRole('button', { name: 'Recalculer les bulletins' }))
-    expect(bodyOf((url, init) => init?.method === 'PUT' && url.endsWith('/payroll/periods'))).toEqual({ month: '2026-03', settings: { ...SETTINGS, accidentRateBp: 120, paymentDate: null } })
+    expect(bodyOf((url, init) => init?.method === 'PUT' && url.endsWith('/payroll/periods'))).toEqual({ month: '2026-03', settings: { ...SETTINGS, accidentRateBp: 120, paymentDate: null, paymentMethod: 'transfer' } })
 
     await user.click(await screen.findByRole('button', { name: 'Préparer l’écriture de paie' }))
     expect(bodyOf((url) => url.endsWith('/payroll/entries'))).toEqual({ month: '2026-03' })

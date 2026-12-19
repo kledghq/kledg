@@ -80,6 +80,7 @@ import {
   managerTreatedAsEmployee,
   minimumWage,
   minimumWageHourlyPay,
+  minimumWageTopUp,
   mobilityPayment,
   mobilityPaymentLiability,
   nonResidentSalaryWithholding,
@@ -195,6 +196,8 @@ export interface PayslipContract {
   withholdingRateBp: number | null
   /** Housing, vehicle and NTIC tools provided, valued each month under the arrêté du 25 février 2025. */
   benefits?: ContractBenefits | null
+  /** IDCC of the collective agreement (S21.G00.40.017); 9999 or null: none. */
+  idcc?: string | null
 }
 
 export interface PayslipEmployer {
@@ -306,6 +309,8 @@ export interface PayslipInput {
   healthCoverWaiver?: HealthCoverWaiverFacts | null
   /** The work stoppages of the contract, the earlier ones included (the days of sick pay already used). */
   stoppages?: StoppageFacts[]
+  /** Day of birth of the employee (yyyy-mm-dd), for the top-up to the SMIC of an employee of 18 or more (C. trav. art. D3231-5); null: not known. */
+  employeeBirthDate?: string | null
 }
 
 /** The tax taken from the pay: the prélèvement à la source (CGI art. 204 A) or the withholding of a non-resident (art. 182 A). */
@@ -338,6 +343,11 @@ export interface Payslip {
   netBeforeTaxCents: number
   /** Montant net social (arrêté du 25 février 2016, art. 1, II), shown on the payslip and declared in DSN block S21.G00.58 type 03. */
   socialNetCents: number
+  /**
+   * Base of the taxe sur les salaires (CGI art. 231, 1: the base of the CSG on activity income, CSS art. L136-1-1,
+   * before the abatement for professional expenses of L136-2): `csgBase` baseCents plus its reductionCents.
+   */
+  payrollTaxBaseCents: number
   benefitsInKindCents: number
   advanceCents: number
   /** Net pay of the overtime exempt of income tax this month (CGI art. 81 quater), declared in the DSN. */
@@ -822,7 +832,12 @@ export function computePayslip(input: PayslipInput): Payslip {
   }
   if (employer.mobilityRateBp > 0) {
     const liability = need(mobilityPaymentLiability({ asOf, headcount: employer.headcount }), 'du versement mobilité (CGCT, art. L2333-64)')
-    if (liability.liable && !liability.exempt) {
+    // The threshold of eleven employees is counted as CSS art. L130-1 says (CGCT art. L2333-64): reached five consecutive
+    // calendar years before it applies (employerThresholds, measure mobility_payment).
+    const mobilityThreshold = thresholds.thresholds.find((t) => t.measure === 'mobility_payment')
+    const thresholdApplies = mobilityThreshold ? mobilityThreshold.applies : liability.liable
+    if (liability.liable && !thresholdApplies) notes.push(`Effectif d’au moins ${mobilityThreshold?.threshold ?? 11} salariés, mais pas depuis cinq années civiles consécutives : pas de versement mobilité (CGCT, art. L2333-64 ; CSS, art. L130-1, II).`)
+    if (liability.liable && thresholdApplies && !liability.exempt) {
       if (employer.mobilityPopulation === null) throw new ValidationError('Indiquez la population de l’autorité organisatrice de la mobilité : elle fixe le taux maximal du versement mobilité.')
       const mobility = need(mobilityPayment({ asOf, baseCents: gross, rateBp: employer.mobilityRateBp, dueShareBp: liability.dueShareBp, population: employer.mobilityPopulation }), 'du versement mobilité (CGCT, art. L2333-67)')
       if (!mobility.rateWithinLimit) notes.push(`Le taux de versement mobilité saisi dépasse le maximum légal (${(mobility.maxRateBp / 100).toLocaleString('fr-FR')} %) : vérifiez-le.`)
@@ -949,7 +964,18 @@ export function computePayslip(input: PayslipInput): Payslip {
   const workedHours = officer ? 0 : Math.max((contractHours * daysEmployed) / daysInMonth - elements.absenceHours, 0)
   if (!officer && workedHours + overtimeHours > 0) {
     const hourly = need(minimumWageHourlyPay({ asOf, payCents: gross - endIndemnityCents, overtimePremiumsCents: overtimePremiumCents, hoursWorked: workedHours + overtimeHours }), 'du salaire horaire comparé au SMIC (C. trav., art. D3231-6)')
-    if (hourly.hourlyCents < smic.hourlyCents) notes.push(`Salaire horaire de ${frNumber(hourly.hourlyCents / 100)} € sous le SMIC de ${frNumber(smic.hourlyCents / 100)} € : un complément est dû (C. trav., art. D3231-5), sauf abattement d’un salarié de moins de 18 ans.`)
+    if (hourly.hourlyCents < smic.hourlyCents) {
+      const age = input.employeeBirthDate && DAY.test(input.employeeBirthDate) ? yearsBetween(input.employeeBirthDate, monthEnd) : null
+      const topUp = age === null ? null : need(minimumWageTopUp({ asOf, age, hourlyPayCents: hourly.hourlyCents, smicHourlyCents: smic.hourlyCents, hoursWorked: workedHours + overtimeHours }), 'du complément au SMIC (C. trav., art. D3231-5)')
+      const below = `Salaire horaire de ${euroFr(hourly.hourlyCents)} sous le SMIC de ${euroFr(smic.hourlyCents)}`
+      notes.push(
+        topUp && topUp.concerned
+          ? `${below}\u00a0: un complément de ${euroFr(topUp.topUpCents)} est dû (${euroFr(topUp.hourlyTopUpCents)} par heure de travail effectif, C. trav., art. D3231-5). Ajoutez-le en prime et recalculez le bulletin.`
+          : `${below}\u00a0: un complément est dû (C. trav., art. D3231-5), sauf abattement d’un salarié de moins de 18 ans${age === null ? ' (date de naissance inconnue)' : ''}.`,
+      )
+    }
+    // LAW-MISSING: minimum wages of the collective agreements (C. trav. art. L2261-2, R2263-3), by IDCC and classification: @kledg/law holds none
+    if (contract.idcc && contract.idcc !== '9999') notes.push(`Convention collective IDCC ${contract.idcc}\u00a0: Kledg compare le salaire au SMIC, pas aux salaires minima de la convention, qu’il ne tient pas. Vérifiez le minimum conventionnel de la classification du salarié (C. trav., art. R2263-3).`)
   }
   if (daysEmployed < daysInMonth) notes.push(`Mois incomplet : salaire de base proratisé sur ${daysEmployed} jours calendaires sur ${daysInMonth} (méthode de Kledg ; votre convention collective peut en prévoir une autre).`)
   if (absenceCents > 0) notes.push('Absence retenue au taux horaire du contrat (salaire mensuel sur l’horaire mensuel ; votre convention collective peut prévoir une autre méthode).')
@@ -975,6 +1001,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     withholdingDueDate,
     netBeforeTaxCents,
     socialNetCents: socialNet.socialNetCents,
+    payrollTaxBaseCents: csgAssiette.baseCents + csgAssiette.reductionCents,
     benefitsInKindCents: benefitsCents,
     advanceCents: elements.advanceCents,
     overtimeExemptCents,

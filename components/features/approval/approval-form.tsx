@@ -1052,7 +1052,15 @@ export function ApprovalForm({
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <Field label="Effectif moyen" htmlFor="approval-employees">
+          <Field
+            label="Effectif moyen"
+            htmlFor="approval-employees"
+            hint={
+              context.companyFacts?.averageHeadcount !== null && context.companyFacts?.averageHeadcount !== undefined
+                ? `Calculé par la paie de Kledg : ${String(context.companyFacts.averageHeadcount).replace('.', ',')} (moyenne des mois de l’exercice, C. com. art. D123-200), retenu pour la catégorie.`
+                : 'Kledg ne le calcule pas sans la paie de l’exercice : saisissez-le.'
+            }
+          >
             <Controller control={control} name="size.employees" render={({ field }) => <NumberInput id="approval-employees" value={field.value ?? null} onChange={field.onChange} />} />
           </Field>
           <Field
