@@ -144,7 +144,7 @@ describe.skipIf(!available)('trade with other member states (PostgreSQL)', () =>
   it('gives the checks of a VAT period their facts', async () => {
     const facts = await eu.loadEuPeriodFacts(books.companyId, '2026-03-01', '2026-03-31')
     expect(facts.notSelfAssessed).toEqual([{ number: 'A-1', supplier: 'Software GmbH', day: '2026-03-10', baseCents: 100_000 }])
-    expect(facts.foreignVat).toEqual([{ number: 'H-1', supplier: 'Hotel Adlon', vatCents: 9_500 }])
+    expect(facts.foreignVat).toEqual([{ number: 'H-1', supplier: 'Hotel Adlon', vatCents: 9_500, country: null }])
     expect(facts.statements.map((s) => s.statement)).toEqual(['goods', 'services'])
     expect(facts.goodsTrade).toBe(true)
   })
@@ -158,5 +158,22 @@ describe.skipIf(!available)('trade with other member states (PostgreSQL)', () =>
     expect(ok.status).toBe(200)
     expect((await ok.json()).statements).toHaveLength(2)
     expect((await call(OUTSIDER)).status).toBe(404)
+  })
+
+  it('lists the refund claim of the purchases flagged with another member state VAT, by state of refund (CGI art. 289 D)', async () => {
+    const refund = await import('@/app/api/companies/[id]/vat-returns/eu-vat-refund/route')
+    const call = async (user: typeof OWNER, query = '?year=2026') => {
+      state.user = { ...user }
+      return refund.GET(new NextRequest(`http://localhost/api/companies/${books.companyId}/vat-returns/eu-vat-refund${query}`), { params: Promise.resolve({ id: books.companyId }) })
+    }
+    // Not flagged yet: no claim to show, the check asks for the state
+    expect((await (await call(OWNER)).json()).hasForeignVat).toBe(false)
+    await prisma.invoice.updateMany({ where: { companyId: books.companyId, number: 'H-1' }, data: { vatCountry: 'DE' } })
+    const view = await (await call(OWNER)).json()
+    expect(view).toMatchObject({ hasForeignVat: true, year: 2026, account: { number: '4671' }, claim: { lastDay: '2027-09-30', vatCents: 9_500, countries: [{ country: 'DE', vatCents: 9_500, minimumReached: true }] } })
+    expect((await eu.loadEuPeriodFacts(books.companyId, '2026-03-01', '2026-03-31')).foreignVat).toEqual([{ number: 'H-1', supplier: 'Hotel Adlon', vatCents: 9_500, country: 'DE' }])
+    expect((await call(OWNER, '?year=abc')).status).toBe(400)
+    expect((await call(OUTSIDER)).status).toBe(404)
+    await prisma.invoice.updateMany({ where: { companyId: books.companyId, number: 'H-1' }, data: { vatCountry: null } })
   })
 })

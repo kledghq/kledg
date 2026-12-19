@@ -124,6 +124,7 @@ export type VatAccountKey =
   | 'selfAssessedDue'
   | 'selfAssessedForeignServices'
   | 'selfAssessedArt2831'
+  | 'foreignRefundable'
 
 export type { ReverseChargeKind }
 
@@ -155,7 +156,12 @@ export interface PlanInput {
   supplierVatOnDebits?: boolean
   /** VAT franchise (CGI art. 293 B): no VAT deducted on purchases. */
   vatExempt: boolean
-  /** Sale taxed in this other EU member state through the one-stop shop (oss.ts): its VAT to 44579. */
+  /**
+   * Sale taxed in this other EU member state through the one-stop shop
+   * (oss.ts): its VAT to 44579. Purchase bearing the VAT of this other
+   * member state (foreign-vat.ts): its VAT, to claim back from that state,
+   * to 4671 instead of 44566.
+   */
   ossCountry?: string | null
   /**
    * Purchases of a partly exempt company: the whole percent of the VAT it
@@ -278,6 +284,7 @@ function vatKeyOf(
   line: Pick<PlanLine, 'nature' | 'fixedAsset'>,
 ): VatAccountKey {
   if (input.direction === 'SALE' && input.ossCountry) return 'collectedOss'
+  if (input.direction === 'PURCHASE' && input.ossCountry) return 'foreignRefundable'
   const pending = vatWaitsForPayment({ ...input, deposit: input.typeCode === DEPOSIT_INVOICE_TYPE }, line.nature)
   if (input.direction === 'PURCHASE') {
     if (line.fixedAsset) return pending ? 'deductibleFixedAssetsPending' : 'deductibleFixedAssets'
@@ -381,6 +388,8 @@ const VAT_KIND: Record<VatAccountKey, VatAccountKind> = {
   selfAssessedForeignServices: 'reverseChargePayable',
   selfAssessedDomestic: 'reverseChargePayable',
   selfAssessedArt2831: 'reverseChargePayable',
+  // Not a VAT account (4671, foreign-vat.ts): it takes the side of the recoverable taxes of a purchase
+  foreignRefundable: 'deductibleGoodsAndServices',
 }
 
 type Side = 'debit' | 'credit'
@@ -414,10 +423,10 @@ export function invoiceSides(direction: 'SALE' | 'PURCHASE', creditNote: boolean
   return { tiers: law.customer, counterpart: law.sales, taxes: law.collectedTaxes ?? reversed('debit') }
 }
 
-const DEDUCTIBLE_KEYS: ReadonlySet<VatAccountKey> = new Set(['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending'])
+const DEDUCTIBLE_KEYS: ReadonlySet<VatAccountKey> = new Set(['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'foreignRefundable'])
 const COLLECTED_KEYS: ReadonlySet<VatAccountKey> = new Set(['collected', 'collectedPending', 'collectedOss'])
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic', 'selfAssessedArt2831']
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic', 'selfAssessedArt2831', 'foreignRefundable']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')
@@ -441,7 +450,8 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     }
     if (!Number.isInteger(input.reverseCharge.rateBp) || input.reverseCharge.rateBp <= 0) throw new ValidationError('Le taux de la TVA à autoliquider est invalide\u00a0: corrigez la facture.')
   }
-  if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.ossCountry) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte taxée dans un autre État membre (guichet unique).')
+  if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.ossCountry) throw new ValidationError(purchase ? 'Kledg ne comptabilise pas une facture d’acompte portant la TVA d’un autre État membre.' : 'Kledg ne comptabilise pas une facture d’acompte taxée dans un autre État membre (guichet unique).')
+  if (purchase && input.ossCountry && input.reverseCharge) throw new ValidationError('Une facture portant la TVA d’un autre État membre n’est pas en autoliquidation : retirez l’une des deux.')
   // Sides of the tiers, the counterparts and the taxes (PCG art. 1214-40, 1214-41: invoiceSides)
   const creditNote = input.typeCode === '381'
   const amountOn = (cents: number, s: Side): Pick<PlannedLine, 'debitCents' | 'creditCents'> => (s === 'debit' ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents })
@@ -491,7 +501,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
       vatLines.push({
         accountId,
         ...vatSide(amounts[k], key),
-        description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'deductibleFixedAssetsPending' ? ' sur immobilisations en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
+        description: `${input.description}, TVA ${key === 'collectedOss' || key === 'foreignRefundable' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'deductibleFixedAssetsPending' ? ' sur immobilisations en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : key === 'foreignRefundable' ? ' à rembourser par cet État' : ''}`,
         vat: key,
       })
     })

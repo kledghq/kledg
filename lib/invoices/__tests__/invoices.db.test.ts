@@ -702,6 +702,49 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(lineOf('20')?.amount).toBe(6_000_000)
     })
 
+    it('books the VAT of another member state on a purchase to 4671, to claim back from that state (CGI art. 289 D), and lists the claim', async () => {
+      const address = { street: '5 Messeplatz', postalCode: '60327', city: 'Frankfurt', country: 'DE' }
+      const fair = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Messe GmbH', address, vatNumber: 'DE987654321' })
+      // A French rate is refused without the state; 19 % of Germany with it
+      await expect(
+        invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: fair.id, number: 'MG-0', issueDate: '2026-05-12', typeCode: '380', lines: [line('Stand', '1', 1_000_000, 1900, { accountCode: '6064' })] }),
+      ).rejects.toThrow(/pas un taux de TVA français/)
+      await expect(
+        invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: fair.id, number: 'MG-0', issueDate: '2026-05-12', typeCode: '380', foreignVatCountry: 'DE', reverseCharge: 'FOREIGN_SERVICES', lines: [line('Stand', '1', 1_000_000, 0, { accountCode: '6064' })] }),
+      ).rejects.toThrow(/autoliquidation/)
+      // A stand of 3 000 000 000,00 € excluding tax at 19 %: past 2^31 cents
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: fair.id,
+        number: 'MG-1',
+        issueDate: '2026-05-12',
+        typeCode: '380',
+        foreignVatCountry: 'DE',
+        lines: [line('Stand au salon', '1', 300_000_000_000, 1900, { accountCode: '6064' })],
+      })
+      expect(invoice.totalInclTaxCents).toBe(357_000_000_000)
+      const shown = await invoices.getInvoice(books.companyId, invoice.id)
+      expect(shown.foreignVat?.country).toBe('DE')
+      expect(shown.foreignVat?.note).toMatch(/au compte 4671/)
+      expect(shown.foreignVat?.note).toMatch(/30\/09\/2027/)
+      expect(shown.foreignVat?.note).toMatch(/Joignez la copie/)
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code === '4671').map((l) => l.debit)).toEqual(['570000000'])
+      expect(lines.some((l) => l.code.startsWith('4456'))).toBe(false)
+      expect(lines.filter((l) => l.code.startsWith('6064')).map((l) => l.debit)).toEqual(['3000000000'])
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['3570000000'])
+
+      // The claim of 2026, by state of refund (euVatRefundClaim), and the deadline's amount
+      const { loadEuVatRefund } = await import('@/lib/vat-returns/eu-vat-refund.service')
+      const view = await loadEuVatRefund(books.companyId, { year: 2026 })
+      expect(view.hasForeignVat).toBe(true)
+      expect(view.claim).toMatchObject({ canClaim: true, lastDay: '2027-09-30', vatCents: 57_000_000_000 })
+      expect(view.claim!.countries).toMatchObject([{ country: 'DE', vatCents: 57_000_000_000, minimumReached: true, invoices: [{ number: 'MG-1', copyRequired: true }] }])
+      const { loadForeignVatByYear } = await import('@/lib/vat-returns/eu-statements.service')
+      expect(await loadForeignVatByYear(books.companyId, '2026-01-01')).toEqual([{ year: 2026, vatCents: 57_000_000_000 }])
+    })
+
     it('warns of the withholding at source on a supplier established abroad, and books it on 4425 when its record says so (CGI art. 182 B, 1671 A)', async () => {
       const address = { street: '1 Main Street', postalCode: '94105', city: 'San Francisco', country: 'US' }
       const foreign = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Licences Inc.', address })
