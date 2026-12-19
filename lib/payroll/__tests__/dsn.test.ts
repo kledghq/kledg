@@ -384,3 +384,49 @@ describe('yearToDateAfterDeclaredMonth', () => {
     expect(ytd.ceilingsCents).toBe(129_194) // 4 005 € x 10 / 31
   })
 })
+
+describe('writeDsn, the codes @kledg/law gives (dsnContributionCodes): forfait social at 20 % and L137-12 contribution', () => {
+  // 300 employees for years: the intéressement and the participation bear the forfait social at 20 % (CSS art. L137-15,
+  // L137-16); a rupture conventionnelle the employer contribution of 40 % on its excluded part (L137-12).
+  const employer = { ...EMPLOYER, headcount: 300, previousHeadcounts: [300, 300, 300, 300, 300] }
+  const contract = { ...CONTRACT, endDate: '2026-03-31' }
+  const payslip = view('2026-03', { employer, contract, elements: { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true, incentiveBonusCents: 100_000, profitSharingCents: 200_000, terminationIndemnityCents: 1_000_000, terminationConventionalCents: 800_000, terminationKind: 'agreed_termination' } })
+  const file = input(payslip)
+  file.payslips[0].contract = { ...file.payslips[0].contract, endDate: '2026-03-31', endReason: '059' }
+  const out = writeDsn(file)
+
+  it('computes the lines on the payslip', () => {
+    expect(payslip.lines.find((l) => l.key === 'forfait-social-interessement')).toMatchObject({ baseCents: 100_000, employerCents: 20_000 })
+    expect(payslip.lines.find((l) => l.key === 'forfait-social-participation')).toMatchObject({ baseCents: 200_000, employerCents: 40_000 })
+    expect(payslip.lines.find((l) => l.key === 'contribution-patronale-rupture')).toMatchObject({ baseCents: 800_000, employerCents: 320_000 })
+  })
+
+  it('declares CTP 012 for the forfait social at 20 % and CTP 719 for the L137-12 contribution, both bases summed', () => {
+    const ctp = valuesOf(out.content, 'S21.G00.23')
+    expect(ctp.find((c) => c['001'] === '012')).toEqual({ '001': '012', '002': '920', '004': '3000.00' })
+    expect(ctp.find((c) => c['001'] === '719')).toEqual({ '001': '719', '002': '920', '004': '8000.00' })
+    // The forfait social at 8 % keeps CTP 479 (none here: no prévoyance).
+    expect(ctp.some((c) => c['001'] === '479')).toBe(false)
+  })
+
+  it('declares base 14 and individual code 071 for each sum, code 093 on the uncapped base', () => {
+    expect(valuesOf(out.content, 'S21.G00.78').find((b) => b['001'] === '14')).toMatchObject({ '004': '3000.00' })
+    const individual = valuesOf(out.content, 'S21.G00.81')
+    expect(individual.filter((c) => c['001'] === '071').map((c) => [c['003'], c['004']])).toEqual([
+      ['1000.00', '200.00'],
+      ['2000.00', '400.00'],
+    ])
+    expect(individual.find((c) => c['001'] === '093')).toMatchObject({ '003': '8000.00', '004': '3200.00', '007': '40.00' })
+  })
+
+  it('reads them back as URSSAF contributions', () => {
+    const read = readDsn(out.content)
+    const codes = read.individuals[0].payments[0].contributions.filter((c) => c.code === '071' || c.code === '093')
+    expect(codes.map((c) => [c.code, c.collector])).toEqual([
+      ['093', 'urssaf'],
+      ['071', 'urssaf'],
+      ['071', 'urssaf'],
+    ])
+    expect(read.warnings.join(' ')).not.toMatch(/093/)
+  })
+})

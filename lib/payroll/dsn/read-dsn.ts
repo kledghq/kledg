@@ -12,7 +12,7 @@
 
 import { ValidationError } from '@/lib/accounting/errors'
 import type { ContractKind } from '../compute-payslip'
-import { BASE, BENEFIT_IN_KIND, BONUS, CONTRACT, NET_ELEMENT, PENSION_CODES, REMUNERATION, URSSAF_CODES, WITHHOLDING_TYPE } from './codes'
+import { BASE, BENEFIT_IN_KIND, BONUS, CONTRACT, NET_ELEMENT, PENSION_CODES, REMUNERATION, URSSAF_CODES, WITHHOLDING_TYPE, lawUrssafIndividualCodes } from './codes'
 import { centsFromDsnAmount, dsnBlocks, isoFromDsnDate, parseDsnRubrics, type DsnBlock } from './format'
 
 export interface ReadEmployee {
@@ -187,6 +187,8 @@ export function readDsn(content: string): ReadDsn {
   if (declaration['001'] && declaration['001'] !== '01') throw new ValidationError('Kledg importe les DSN mensuelles (nature 01) : ce fichier est d’une autre nature.')
   const monthStart = isoFromDsnDate(declaration['005'])
   if (!monthStart) throw new ValidationError('Mois principal déclaré (S20.G00.05.005) absent ou illisible : ce fichier n’est pas une DSN mensuelle.')
+  // The URSSAF individual codes of the table, and those @kledg/law gives for the period (forfait social at 20 %, L137-12).
+  const urssafIndividual = new Set([...URSSAF_INDIVIDUAL, ...lawUrssafIndividualCodes(monthStart.slice(0, 7))])
   if (declaration['002'] && declaration['002'] !== '01') warnings.push('DSN annule et remplace ou de type autre que normal : Kledg la lit comme la déclaration du mois.')
   const siren = text(first('S21.G00.06')['001']) ?? text(first('S10.G00.01')['001'])
   if (!siren) throw new ValidationError('SIREN de l’entreprise (S21.G00.06.001) absent du fichier DSN.')
@@ -270,7 +272,7 @@ export function readDsn(content: string): ReadDsn {
         const code = v['001']
         const cents = amount(v['004'])
         if (REDUCTION_CODES.has(code)) payment.reductionCents += Math.abs(cents)
-        const collector = URSSAF_INDIVIDUAL.has(code) ? 'urssaf' : PENSION_INDIVIDUAL.has(code) ? 'retraite' : 'autre'
+        const collector = urssafIndividual.has(code) ? 'urssaf' : PENSION_INDIVIDUAL.has(code) ? 'retraite' : 'autre'
         if (collector === 'autre') unknownCodes.add(code)
         payment.contributions.push({ code, collector, baseCents: v['003'] === undefined ? null : amount(v['003']), amountCents: REDUCTION_CODES.has(code) ? -Math.abs(cents) : cents, rateBp: rateBp(v['007']) })
         break

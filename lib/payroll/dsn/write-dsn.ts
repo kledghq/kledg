@@ -16,7 +16,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { lastDayOfMonth } from '@/lib/utils/date'
 import type { ContractKind, PayslipLine } from '../compute-payslip'
 import type { PayslipView } from '../pay-period.service'
-import { ACTIVITY, APPRENTICESHIP_BALANCE, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DEATH_COVER, DECLARATION, DECLARATION_TYPE, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
+import { ACTIVITY, APPRENTICESHIP_BALANCE, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DEATH_COVER, DECLARATION, DECLARATION_TYPE, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, lawUrssafCodes, type UrssafCode } from './codes'
 import { dsnAmount, dsnDate, dsnRate, serializeDsn, type DsnRubric } from './format'
 
 export interface DsnAddress {
@@ -143,9 +143,13 @@ const euroRounded = (cents: number) => Math.round(cents / 100) * 100
 /** Number of the contract (S21.G00.40.009, 5 to 20 characters): the one given, else made from its id. */
 export const contractNumberOf = (c: Pick<DsnContract, 'id' | 'contractNumber'>) => (c.contractNumber && c.contractNumber.length >= 5 ? c.contractNumber : `K${c.id.replace(/[^A-Za-z0-9]/g, '').slice(-12).toUpperCase()}`)
 
-/** The URSSAF codes of a payslip line: the FNAL and formation by the case that applied. */
-function urssafCodes(line: PayslipLine): UrssafCode[] | null {
+const CSG_LINES = new Set(['csg-deductible', 'csg-non-deductible', 'crds'])
+
+/** The URSSAF codes of a payslip line in the DSN of `month`: the FNAL and formation by the case that applied, the forfait social at 20 % and the L137-12 contribution from @kledg/law. */
+function urssafCodes(line: PayslipLine, month: string): UrssafCode[] | null {
   if (line.collector !== 'urssaf') return null
+  const law = lawUrssafCodes(line.key, month)
+  if (law !== undefined) return law
   if (line.key === 'fnal') return URSSAF_CODES[line.variant === 'totalite' ? 'fnal-totalite' : 'fnal-plafonne']
   if (line.key === 'formation') return URSSAF_CODES[line.variant === '11' ? 'formation-11' : 'formation-moins-11']
   return URSSAF_CODES[line.key] ?? null
@@ -187,7 +191,7 @@ function checkInput(input: DsnInput) {
   }
   if (missing.length) throw new ValidationError(`La DSN ne peut pas être produite. À renseigner : ${missing.join(' ; ')}.`)
   // A contribution collected by the URSSAF that Kledg has no DSN code for would be left out of the bordereau: refused.
-  const undeclared = [...new Set(lines.filter((l) => l.collector === 'urssaf' && !urssafCodes(l)).map((l) => l.label))]
+  const undeclared = [...new Set(lines.filter((l) => l.collector === 'urssaf' && !urssafCodes(l, input.month)).map((l) => l.label))]
   if (undeclared.length) throw new ValidationError(`La DSN de Kledg ne déclare pas encore\u00a0: ${undeclared.join(', ')}. Déposez la DSN de ce mois avec un autre logiciel ou sur net-entreprises.fr.`)
 }
 
@@ -296,12 +300,14 @@ export function writeDsn(input: DsnInput): DsnOutput {
     aggregate(URSSAF_CODES['vieillesse-deplafonnee'][0], payslip.grossCents, 0)
     const seen = new Set<string>()
     for (const line of payslip.lines) {
-      for (const code of urssafCodes(line) ?? []) {
+      for (const code of urssafCodes(line, input.month) ?? []) {
         if (code.ctp === '100') continue
         const key = `${code.ctp}-${code.qualifier}`
-        // CSG and CRDS share CTP 260 and its base, counted once.
-        const base = seen.has(key) ? 0 : (line.baseCents ?? 0)
-        seen.add(key)
+        // CSG and CRDS share CTP 260 and its base, counted once; the forfait social at 20 % of the intéressement and of
+        // the participation add their bases under CTP 012.
+        const shared = CSG_LINES.has(line.key)
+        const base = shared && seen.has(key) ? 0 : (line.baseCents ?? 0)
+        if (shared) seen.add(key)
         aggregate(code, code.deduction ? 0 : base, line.employeeCents + line.employerCents, line.employerRateBp)
       }
     }
@@ -427,13 +433,20 @@ export function writeDsn(input: DsnInput): DsnOutput {
       [BASE.forfaitSocial, line('forfait-social')?.baseCents ?? null],
       [BASE.mobility, line('versement-mobilite')?.baseCents ?? null],
     ]
+    // The base @kledg/law gives for the forfait social at 20 % (14), the sum of its lines.
+    for (const l of payslip.lines) {
+      const code = lawUrssafCodes(l.key, input.month)?.[0]
+      if (!code || bases.some(([b]) => b === code.base)) continue
+      const sumCents = payslip.lines.filter((o) => lawUrssafCodes(o.key, input.month)?.[0]?.base === code.base).reduce((s, o) => s + (o.baseCents ?? 0), 0)
+      bases.push([code.base, sumCents])
+    }
     for (const [base, amount] of bases) {
       if (amount === null) continue
       put('S21.G00.78', [['001', base], ['002', dsnDate(from)], ['003', dsnDate(to)], ['004', dsnAmount(amount)], ['006', number]])
       for (const l of payslip.lines) {
         const individual = (code: string, organism: string | null, rateBp: number | null, amountCents: number, commune: string | null = null) =>
           put('S21.G00.81', [['001', code], ['002', organism], ['003', l.baseCents === null ? null : dsnAmount(l.baseCents)], ['004', dsnAmount(amountCents)], ['005', commune], ['007', rateBp === null ? null : dsnRate(rateBp)]])
-        const codes = urssafCodes(l)
+        const codes = urssafCodes(l, input.month)
         if (codes && codes[0].base === base) {
           const rate = l.employeeRateBp !== null && l.employerRateBp !== null ? l.employeeRateBp + l.employerRateBp : (l.employerRateBp ?? l.employeeRateBp)
           individual(codes[0].individual, e.urssafId, codes[0].deduction ? null : rate, l.employeeCents + l.employerCents, codes[0].byCommune ? (e.inseeCode ?? null) : null)
