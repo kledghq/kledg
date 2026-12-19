@@ -67,7 +67,7 @@ describe('tgapYear', () => {
     expect(big.totalCents).toBeGreaterThan(2 ** 31)
   })
 
-  it('2026: storage after the end of the waste components has no TGAP rate, the tax on waste applies', () => {
+  it('2026: January storage takes the rate of the arrêté of 13 December 2022, the tax on waste applies after the end of the waste components', () => {
     const facts: TgapYearFacts = {
       year: 2026,
       components: [{ component: 'waste-reception' }],
@@ -75,7 +75,7 @@ describe('tgapYear', () => {
       waste: [{ id: 'w1', kind: 'storage', tonnes: 1_000 }, { id: 'w2', kind: 'storage', tonnes: 10, irregular: true }, { id: 'w3', kind: 'thermal', tonnes: 1_000, performancePercent: 70, on: '2026-06-01' }, { id: 'feb', kind: 'storage', tonnes: 5, on: '2026-02-01' }],
     }
     const v = tgapYear({ year: 2026, facts, vatRegime: 'simplified', returnDue: due })
-    expect(v.lines.find((l) => l.id === 'jan')).toMatchObject({ provided: true, rateGiven: false, rateCents: 6_500, amountFrom: 'missing' })
+    expect(v.lines.find((l) => l.id === 'jan')).toMatchObject({ provided: true, rateGiven: true, rateCents: 6_620, amountFrom: 'law' })
     expect(v.lines.find((l) => l.id === 'dec')).toMatchObject({ provided: false, amountCents: null })
     const storage = wasteTax({ asOf: '2026-12-31', kind: 'storage', operations: [{ tonnes: 1_000 }, { tonnes: 10, irregular: true }] })
     if (!storage.applicable) throw new Error('not held')
