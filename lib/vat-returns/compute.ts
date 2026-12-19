@@ -100,8 +100,8 @@ import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { reconstitutedImportBaseCents } from './imports'
-import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, vatRefundRequestOfReturn, type VatRefundRequest } from '@kledg/law'
-import { addIsoDays } from '@/lib/utils/date'
+import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, vatRefundRequestOfReturn, vatRepaymentDeadline, type VatRefundRequest } from '@kledg/law'
+import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { roundEuros } from './round'
 import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, type Instalment3514Worksheet, type Refund3519Worksheet, type TaxesAssimileesAnnex, type VehicleTaxesOfYear } from './annexes'
 
@@ -386,6 +386,21 @@ export function importsWithoutBaseBuckets(m: Pick<VatMovements, 'importsWithoutB
   return m.importsWithoutBase.map((e) => ({ rateBp: rates.normal, baseCents: reconstitutedImportBaseCents(e.vatCents, rates.normal), vatCents: e.vatCents }))
 }
 
+/**
+ * The explanation of the line of the VAT deducted to pay back (CA3 15, CA12
+ * 18): what Kledg reads, and the VAT of goods other than fixed assets that
+ * disappeared or serve an operation not taxed, paid back by the 24th of the
+ * month after the event (`vatRepaymentDeadline` of @kledg/law, CGI ann. II
+ * art. 207, VI): its day for an event on the last day of the period.
+ */
+function reversalExplanation(periodEnd: string | undefined): string {
+  const read = 'TVA déduite reversée : avoirs de fournisseurs (crédit net des comptes 44562, 44566 et 44563 sur une écriture).'
+  // LAW-MISSING: the amount to pay back on goods other than fixed assets (stocks, services) that disappeared or serve an operation not taxed, CGI ann. II art. 207, IV, 2 and VI; CIBS art. L223-38 for a transfer of goods that are not investment goods from 2027: @kledg/law gives only the deadline
+  const law = periodEnd === undefined ? null : vatRepaymentDeadline({ asOf: periodEnd })
+  if (!law?.applicable) return read
+  return `${read} La TVA déduite sur des biens autres que des immobilisations (stocks, services) qui ont disparu ou servent une opération non taxée se reverse en créditant ces comptes : au plus tard le ${formatIsoDateFr(law.deadline)} pour un événement du ${formatIsoDateFr(periodEnd as string)} (${law.sources.map((s) => s.label).join(', ')}). Kledg ne calcule pas ce montant.`
+}
+
 const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont le taux n’a pas pu être déterminé, à répartir sur les lignes de taux', columns: 'base-tax' }
 
 /**
@@ -494,7 +509,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       return lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Importations au taux de ${rateLabel(rate)} : TVA autoliquidée au sous-compte 44575 (44527 avant).`)
     })
 
-  const l15 = lineOf(L.L15, 'computed', { amountCents: m.deductibleReversalCents }, 'TVA déduite reversée : avoirs de fournisseurs (crédit net des comptes 44562, 44566 et 44563 sur une écriture).')
+  const l15 = lineOf(L.L15, 'computed', { amountCents: m.deductibleReversalCents }, reversalExplanation(input.periodEnd))
   const l5B = manual(L.L5B, 'Insuffisances de déclarations antérieures, acompte congés : à remplir à la main.')
   const grossCents = sum([...rateRows, ...importRows].map((r) => r.amountCents ?? 0)) + m.deductibleReversalCents
   const l17Cents = sum(m.autoliquidationGoods.map((b) => b.vatCents))
@@ -679,7 +694,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       : null
   const special = [ab, ac, l11, l12, l13]
   const taxCents = sum(rateRows.map((r) => r.amountCents ?? 0)) + sum(special.map((l) => l?.amountCents ?? 0))
-  const l18 = lineOf(L.L18, 'computed', { amountCents: m.deductibleReversalCents }, 'TVA déduite reversée : avoirs de fournisseurs (crédit net des comptes 44562, 44566 et 44563 sur une écriture).')
+  const l18 = lineOf(L.L18, 'computed', { amountCents: m.deductibleReversalCents }, reversalExplanation(input.periodEnd))
   const grossCents = taxCents + m.deductibleReversalCents
 
   const l20 = lineOf(L.L20, 'computed', { amountCents: m.deductibleOtherCents }, 'TVA déductible sur autres biens et services : débit net du compte 44566, TVA autoliquidée comprise.')

@@ -1187,3 +1187,16 @@ describe('ca3OperationLines (@kledg/law ca3OperationLine, notice 3310-NOT-CA3-SD
     expect(line('intraEuSupply')).toEqual(['F2', null, null])
   })
 })
+
+// Goods other than fixed assets that disappeared or serve an operation not taxed: the VAT deducted is paid back
+// on line 15 (CA3) or 18 (CA12) by the day of vatRepaymentDeadline (CGI ann. II art. 207, VI)
+describe('VAT deducted to pay back on goods other than fixed assets', () => {
+  it('gives the last day of the repayment for an event at the end of the period', () => {
+    const ca3 = computeVatReturn({ form: 'CA3', rates: RATES, movements: classifyEntries([]), creditCarriedCents: 0, periodEnd: '2026-09-30' })
+    expect(line(ca3, '15').hint).toContain('au plus tard le 24/10/2026 pour un événement du 30/09/2026')
+    expect(line(ca3, '15').hint).toContain('CGI, ann. II, art. 207, VI')
+    const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([]), creditCarriedCents: 0, periodEnd: '2026-12-31' })
+    expect(line(ca12, '18').hint).toContain('24/01/2027')
+    expect(line(computeVatReturn({ form: 'CA3', rates: RATES, movements: classifyEntries([]), creditCarriedCents: 0 }), '15').hint).not.toContain('au plus tard')
+  })
+})
