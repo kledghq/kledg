@@ -17,7 +17,14 @@
  *   the instalments the text dates;
  * - tgapInstalment: from 2020 the single instalment of the year, the amount
  *   of each component of the year before raised by the indexation rate the
- *   user types (décret n° 2020-442, art. 5 to 7), and its day;
+ *   user types (décret n° 2020-442, art. 5 to 7), and its day; the
+ *   reduction of a component the user declares (art. 6, III), checked
+ *   against the amount of the year recorded, with the late interest
+ *   (lateInterest, CGI art. 1727) and the surcharge (latePaymentSurcharge,
+ *   art. 1731) on the gap when it is not admitted; no instalment on a
+ *   cessation before its day (art. 5), the tax of the year then declared
+ *   with the VAT return of the cessation (vatCessation, CGI art. 287, 4) or,
+ *   without VAT, within the days the decree gives;
  * - tgapOperationComponents: which component of the year before each
  *   operation counts in;
  * - wasteTaxCalendar: by when the taxes on waste of each period are declared
@@ -29,9 +36,10 @@
  */
 
 import { z } from 'zod'
-import { tgap, tgapCalendar, tgapInstalment, tgapLiability, tgapOperationComponents, wasteTax, wasteTaxCalendar, type CibsWasteRegime, type LawSource, type TgapComponent, type TgapReturn } from '@kledg/law'
+import { lateInterest, latePaymentSurcharge, tgap, tgapCalendar, tgapInstalment, tgapLiability, tgapOperationComponents, vatCessation, wasteTax, wasteTaxCalendar, type CibsWasteRegime, type LawSource, type TgapComponent, type TgapReturn } from '@kledg/law'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
 import { formatCentsFr } from '@/lib/utils/money'
+import { addIsoDays } from '@/lib/utils/date'
 import { TGAP_COMPONENTS, TGAP_OPERATIONS } from './tgap-kinds'
 
 export { TGAP_COMPONENTS, TGAP_OPERATIONS }
@@ -75,6 +83,12 @@ export const WasteLineSchema = z.object({
   indexedRateCents: indexedRate,
 })
 
+export const TgapReductionSchema = z.object({
+  component: z.enum(TGAP_COMPONENTS, { error: 'Composante invalide' }),
+  /** The value the company reduces the component to, in cents. */
+  reducedToCents: centsField({ min: 0, negative: 'La valeur minorée ne peut pas être négative' }),
+})
+
 export const TgapYearFactsSchema = z.object({
   year: z.number({ error: 'Année invalide' }).int('Année invalide').min(2010, 'Année invalide').max(2100, 'Année invalide'),
   components: z.array(TgapComponentFactSchema).max(TGAP_COMPONENTS.length),
@@ -82,6 +96,10 @@ export const TgapYearFactsSchema = z.object({
   waste: z.array(WasteLineSchema).max(200, '200 lignes au maximum'),
   /** The indexation rate of the instalment, in percent (rate of the 1 bis of C. douanes art. 266 nonies, then CGI art. 299 quater: the inflation, not in the text), as the user read it. */
   instalmentIndexationPercent: z.number({ error: 'Taux d’indexation invalide' }).min(-50, 'Taux d’indexation invalide').max(100, 'Taux d’indexation invalide').nullable().optional(),
+  /** The components whose value in the instalment the company reduces (décret n° 2020-442, art. 6, III), to the amount it expects to owe. */
+  instalmentReductions: z.array(TgapReductionSchema).max(TGAP_COMPONENTS.length).optional(),
+  /** Day the company ceased the activity in the year (décret n° 2020-442, art. 5): before the day of the instalment, none is due and the tax of the year is declared at once. */
+  cessationOn: calendarDay('Date de cessation invalide').nullable().optional(),
 })
 export type TgapYearFacts = z.infer<typeof TgapYearFactsSchema>
 export type TgapLineFact = z.infer<typeof TgapLineSchema>
@@ -178,6 +196,8 @@ export interface TgapYear {
   } | null
   /** The single instalment of the year from 2020 (tgapInstalment); null when the law gives none for the year. */
   instalment: TgapInstalmentView | null
+  /** The cessation of the activity in the year and what it changes (décret n° 2020-442, art. 5); null when none is recorded. */
+  cessation: TgapCessationView | null
   /** By when the taxes on waste of each period are declared and paid (wasteTaxCalendar), by kind and period. */
   wasteCalendar: WasteDeclarationView[]
   notices: string[]
@@ -185,9 +205,16 @@ export interface TgapYear {
 }
 
 export interface TgapInstalmentView {
-  /** The amount of each component of the year before, raised by the indexation rate. */
-  lines: Array<{ component: TgapComponent; previousYearCents: number; valueCents: number; counted: boolean }>
+  /** The amount of each component of the year before, raised by the indexation rate; with a reduction, the value declared and its check. */
+  lines: TgapInstalmentLineView[]
+  /** Number of instalments: 1, or 0 on a cessation before its day. */
+  count: number
+  /** The instalment to pay, reductions applied. */
   amountCents: number
+  /** The instalment without the reductions. */
+  withoutReductionCents: number
+  /** A component is reduced, and what it risks. */
+  reduction: TgapReductionView | null
   /** The user typed the indexation rate; else the amount is the one of the year before, not indexed. */
   indexed: boolean
   /** An amount of the year before is missing (an indexed rate not typed). */
@@ -195,6 +222,51 @@ export interface TgapInstalmentView {
   dueOn: string
   estimated: boolean
   note?: string
+}
+
+export interface TgapInstalmentLineView {
+  component: TgapComponent
+  previousYearCents: number
+  valueCents: number
+  counted: boolean
+  /** The value the company reduced the component to; null without reduction. */
+  reducedToCents: number | null
+  paidCents: number
+  /** The amount of the component in the year as recorded, when every amount of the year is known; null otherwise. */
+  finalCents: number | null
+  /** The reduction is admitted (the final amount not above it by more than the decree allows); null without reduction or before the final amount is known. */
+  reductionAdmitted: boolean | null
+  /** Base of the late interest and the surcharge when the reduction is not admitted. */
+  penaltyBaseCents: number
+}
+
+export interface TgapReductionView {
+  /** The instalment without reduction less the one paid: the base of the penalties if no reduction is admitted. */
+  gapCents: number
+  /** The amounts of the year are known for every reduced component. */
+  finalKnown: boolean
+  /** Every reduction is admitted (null before the amounts of the year are known). */
+  admitted: boolean | null
+  /** The base the penalties apply to: the law's, once known, else the whole gap (the risk). */
+  penaltyBaseCents: number
+  /** The day the balance is paid, the penalties counted to it; null when Kledg cannot date the return. */
+  balanceDueOn: string | null
+  /** Late interest (CGI art. 1727) and surcharge (CGI art. 1731) on that base to that day; null when the law gives none. */
+  interestCents: number | null
+  monthlyInterestRateBp: number | null
+  surchargeCents: number | null
+  surchargeRatePercent: number | null
+}
+
+export interface TgapCessationView {
+  on: string
+  /** The cessation comes before the day of the instalment: no instalment, the tax of the year is established at once. */
+  beforeInstalment: boolean
+  /** How the tax of the year is then declared: with the VAT return of the cessation, or within `days` of it without VAT. */
+  how: 'vat-cessation-return' | 'within-days' | null
+  days: number | null
+  /** The day the tax of the year is declared and paid; null when it is not changed or the law gives none. */
+  dueOn: string | null
 }
 
 export interface WasteDeclarationView {
@@ -230,15 +302,23 @@ export function tgapYear(input: {
 }): TgapYear {
   const { year } = input
   const facts: TgapYearFacts = input.facts ?? { year, components: [], lines: [], waste: [] }
-  const empty: TgapYear = { year, active: false, facts, components: [], lines: [], waste: [], totalCents: 0, complete: true, minimumPerInstallationCents: 0, calendar: null, instalment: null, wasteCalendar: [], notices: [], sources: [] }
+  const empty: TgapYear = { year, active: false, facts, components: [], lines: [], waste: [], totalCents: 0, complete: true, minimumPerInstallationCents: 0, calendar: null, instalment: null, cessation: null, wasteCalendar: [], notices: [], sources: [] }
   if (facts.components.length === 0 && facts.lines.length === 0 && facts.waste.length === 0) {
-    // No activity recorded for the year: the instalment of the year is still due on the amounts of the year before
-    if (!input.previous?.active) return empty
+    // No activity recorded for the year: the instalment of the year is still due on the amounts of the year before, unless the activity ceased that year
+    if (!input.previous?.active || input.previous.facts.cessationOn) return empty
     const cal = tgapCalendar({ asOf: `${year}-12-31`, vatRegime: input.vatRegime, waste: false })
     if (!cal.applicable || !cal.instalmentsByRegulation) return empty
     const sources: LawSource[] = []
-    const instalment = instalmentOf(year, facts, input.vatRegime, input.previous, input.instalmentDue, sources)
-    return instalment && instalment.amountCents > 0 ? { ...empty, instalment, sources, notices: [`Aucune activité enregistrée pour ${year} : l’acompte de ${year} reste dû sur les montants de ${year - 1}.`] } : empty
+    const settled = instalmentOf(year, facts, input.vatRegime, input.previous, null, input.instalmentDue, sources)
+    if (!settled) return empty
+    const { instalment, cessation } = settled
+    if (cessation) {
+      if (instalment.reduction) withPenalties(instalment, cessation.dueOn, sources)
+      return { ...empty, instalment, cessation, sources, notices: cessationNotices(year, cessation) }
+    }
+    if (instalment.amountCents <= 0) return empty
+    if (instalment.reduction) withPenalties(instalment, null, sources)
+    return { ...empty, instalment, sources, notices: [`Aucune activité enregistrée pour ${year}\u00a0: l’acompte de ${year} reste dû sur les montants de ${year - 1}.`] }
   }
   const first = `${year}-01-01`
   const last = `${year}-12-31`
@@ -322,6 +402,7 @@ export function tgapYear(input: {
   const cal = tgapCalendar({ asOf: last, vatRegime: input.vatRegime, waste: hasWaste })
   let calendar: TgapYear['calendar'] = null
   let instalment: TgapInstalmentView | null = null
+  let cessation: TgapCessationView | null = null
   if (!cal.applicable) notices.push(`La loi ne fournit pas le calendrier de déclaration de la TGAP de ${year}.`)
   else {
     addSources(sources, cal.sources)
@@ -337,10 +418,14 @@ export function tgapYear(input: {
       instalmentsByRegulation: cal.instalmentsByRegulation,
     }
     if (cal.instalmentsByRegulation) {
-      instalment = instalmentOf(year, facts, input.vatRegime, input.previous ?? null, input.instalmentDue, sources)
+      const settled = instalmentOf(year, facts, input.vatRegime, input.previous ?? null, { lines, components, complete }, input.instalmentDue, sources)
+      instalment = settled?.instalment ?? null
+      cessation = settled?.cessation ?? null
+      if (cessation) notices.push(...cessationNotices(year, cessation))
+      if (instalment?.reduction) withPenalties(instalment, cessation?.beforeInstalment ? cessation.dueOn : calendar.dueOn, sources)
       if (instalment === null) notices.push(`Acomptes : au plus ${cal.maxInstalments}, dont le nombre, les dates et les montants sont fixés par un texte réglementaire que la loi ne fournit pas pour ${year}. Le solde se régularise avec la déclaration.`)
       else {
-        if (!instalment.indexed) notices.push('Acompte : saisissez le taux d’indexation de l’année (taux du 1 bis de l’article 299 quater du CGI, l’inflation) pour l’augmenter ; sans lui, il reprend les montants de l’année précédente.')
+        if (!instalment.indexed && instalment.count > 0) notices.push('Acompte : saisissez le taux d’indexation de l’année (taux du 1 bis de l’article 299 quater du CGI, l’inflation) pour l’augmenter ; sans lui, il reprend les montants de l’année précédente.')
         if (instalment.partial) notices.push(`Acompte partiel : des taux indexés de ${year - 1} restent à saisir.`)
         if (input.previous === undefined || input.previous === null || !input.previous.active) notices.push(`Aucune activité enregistrée pour ${year - 1} : l’acompte de ${year} se calcule sur les montants de ${year - 1}.`)
       }
@@ -368,7 +453,42 @@ export function tgapYear(input: {
     }
     wasteCalendar.sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || a.kind.localeCompare(b.kind))
   }
-  return { year, active: true, facts, components, lines, waste, totalCents, complete, minimumPerInstallationCents, calendar, instalment, wasteCalendar, notices, sources }
+  if (facts.cessationOn && cal.applicable && !cal.instalmentsByRegulation) notices.push(`Cessation le ${frDay(facts.cessationOn)}\u00a0: la loi ne fournit pas d’acompte unique de la TGAP pour ${year}, la cessation ne change pas le calendrier calculé.`)
+  return { year, active: true, facts, components, lines, waste, totalCents, complete, minimumPerInstallationCents, calendar, instalment, cessation, wasteCalendar, notices, sources }
+}
+
+const frDay = (d: string) => d.split('-').reverse().join('/')
+
+/** What a cessation in the year changes, as notices. */
+function cessationNotices(year: number, c: TgapCessationView): string[] {
+  if (!c.beforeInstalment) return [`Cessation le ${frDay(c.on)}, après la date de l’acompte\u00a0: l’acompte de ${year} reste dû et la déclaration suit le calendrier habituel.`]
+  const how = c.how === 'vat-cessation-return' ? 'avec la déclaration de TVA de la cessation' : c.how === 'within-days' ? `dans les ${c.days} jours de la cessation` : 'selon les modalités de la cessation'
+  return [`Cessation le ${frDay(c.on)}, avant la date de l’acompte\u00a0: pas d’acompte en ${year}. La TGAP de ${year} est établie immédiatement et déclarée ${how}${c.dueOn ? `, au plus tard le ${frDay(c.dueOn)}` : ''} (décret n° 2020-442, art. 5).`]
+}
+
+/**
+ * The late interest (CGI art. 1727, `lateInterest`) and the surcharge (CGI
+ * art. 1731, `latePaymentSurcharge`) on the base of the penalties of a
+ * reduced instalment (décret n° 2020-442, art. 6, III), counted from its day
+ * to the day the balance of the year is paid.
+ */
+function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | null, sources: LawSource[]): void {
+  const r = instalment.reduction
+  if (!r) return
+  r.balanceDueOn = balanceDueOn
+  if (!balanceDueOn || r.penaltyBaseCents <= 0) return
+  const interest = lateInterest({ asOf: balanceDueOn, dueDate: instalment.dueOn, paidOn: balanceDueOn, baseCents: r.penaltyBaseCents, correction: 'none' })
+  if (interest.applicable) {
+    r.interestCents = interest.interestCents
+    r.monthlyInterestRateBp = interest.monthlyRateBp
+    addSources(sources, interest.sources)
+  }
+  const surcharge = latePaymentSurcharge({ asOf: balanceDueOn, tax: 'other', dueDate: instalment.dueOn, paidOn: balanceDueOn, unpaidCents: r.penaltyBaseCents })
+  if (surcharge.applicable) {
+    r.surchargeCents = surcharge.surchargeCents
+    r.surchargeRatePercent = surcharge.ratePercent
+    addSources(sources, surcharge.sources)
+  }
 }
 
 /** The last day of the period of the common return that holds `day`, for the regime of the company. */
@@ -388,7 +508,7 @@ function wastePeriodEnd(day: string, regime: WasteTaxRegime): string {
  * (tgapOperationComponents), the one the company declared when the
  * operation belongs to two (reception or transfer of waste).
  */
-function componentAmounts(previous: TgapYear): { amounts: Map<TgapComponent, number>; partial: boolean } {
+function componentAmounts(previous: Pick<TgapYear, 'lines' | 'components'>): { amounts: Map<TgapComponent, number>; partial: boolean } {
   const amounts = new Map<TgapComponent, number>()
   let partial = false
   const declared = new Set(previous.components.map((c) => c.component))
@@ -406,29 +526,105 @@ function componentAmounts(previous: TgapYear): { amounts: Map<TgapComponent, num
   return { amounts, partial }
 }
 
-/** The single instalment of `year` (décret n° 2020-442, art. 5 to 7, @kledg/law `tgapInstalment`); null when the law gives none. */
-function instalmentOf(year: number, facts: TgapYearFacts, vatRegime: TgapVatRegime, previous: TgapYear | null, instalmentDue: TgapInstalmentDue | undefined, sources: LawSource[]): TgapInstalmentView | null {
+/**
+ * The single instalment of `year` (décret n° 2020-442, art. 5 to 7, @kledg/law
+ * `tgapInstalment`): the components of the year before, the reductions the
+ * company declares checked against the amounts of the year (`current`, when
+ * it records quantities and every amount is known), and a cessation before
+ * its day. Null when the law gives none.
+ */
+function instalmentOf(
+  year: number,
+  facts: TgapYearFacts,
+  vatRegime: TgapVatRegime,
+  previous: TgapYear | null,
+  current: { lines: TgapLineView[]; components: TgapComponentView[]; complete: boolean } | null,
+  instalmentDue: TgapInstalmentDue | undefined,
+  sources: LawSource[],
+): { instalment: TgapInstalmentView; cessation: TgapCessationView | null } | null {
   const { amounts, partial } = previous?.active ? componentAmounts(previous) : { amounts: new Map<TgapComponent, number>(), partial: false }
   const indexation = facts.instalmentIndexationPercent ?? null
-  const law = tgapInstalment({
-    asOf: `${year}-10-01`,
-    year,
-    vatRegime,
-    inflationRate: (indexation ?? 0) / 100,
-    components: [...amounts].map(([component, previousYearCents]) => ({ component, previousYearCents })),
-  })
+  const reduced = new Map((facts.instalmentReductions ?? []).map((r) => [r.component, r.reducedToCents]))
+  const finals = current && current.lines.length > 0 && current.complete ? componentAmounts(current).amounts : null
+  const componentsIn = [...new Set([...amounts.keys(), ...reduced.keys()])].map((component) => ({
+    component,
+    previousYearCents: amounts.get(component) ?? 0,
+    ...(reduced.has(component) ? { reducedToCents: reduced.get(component)! } : {}),
+    ...(finals ? { finalCents: finals.get(component) ?? 0 } : {}),
+  }))
+  const ask = (cessationBeforeInstalment: boolean) =>
+    tgapInstalment({ asOf: `${year}-10-01`, year, vatRegime, inflationRate: (indexation ?? 0) / 100, components: componentsIn, cessationBeforeInstalment })
+  let law = ask(false)
   if (!law.applicable) return null
-  addSources(sources, law.sources)
   // The normal regime pays it with the VAT return filed in October: its day is the company's
   const own = law.dayFixed ? null : (instalmentDue?.(year) ?? null)
+  const dueOn = own?.legalDate ?? law.dueBy
+
+  // A cessation before that day: no instalment, the tax of the year established at once (art. 5)
+  let cessation: TgapCessationView | null = null
+  if (facts.cessationOn) {
+    const beforeInstalment = facts.cessationOn < dueOn
+    cessation = { on: facts.cessationOn, beforeInstalment, how: null, days: null, dueOn: null }
+    if (beforeInstalment) {
+      const ceased = ask(true)
+      if (ceased.applicable && ceased.establishedAtOnce) {
+        law = ceased
+        if (vatRegime === 'none') cessation = { ...cessation, how: 'within-days', days: ceased.fallbackDays, dueOn: addIsoDays(facts.cessationOn, ceased.fallbackDays) }
+        else {
+          const vat = vatCessation({ asOf: facts.cessationOn, simplifiedRegime: vatRegime === 'simplified' })
+          cessation = { ...cessation, how: 'vat-cessation-return', days: vat.applicable ? vat.returnDays : null, dueOn: vat.applicable ? vat.returnDeadline : null }
+          if (vat.applicable) addSources(sources, vat.sources)
+        }
+      }
+    }
+  }
+  addSources(sources, law.sources)
+
+  const lines: TgapInstalmentLineView[] = law.lines.map((l) => {
+    const reducedToCents = reduced.get(l.component) ?? null
+    return {
+      component: l.component,
+      previousYearCents: amounts.get(l.component) ?? 0,
+      valueCents: l.valueCents,
+      counted: l.counted,
+      reducedToCents,
+      paidCents: l.paidCents,
+      finalCents: finals ? (finals.get(l.component) ?? 0) : null,
+      reductionAdmitted: reducedToCents === null || !finals ? null : l.reductionAdmitted,
+      penaltyBaseCents: l.penaltyBaseCents,
+    }
+  })
+  const reducedLines = lines.filter((l) => l.reducedToCents !== null)
+  // The base of the penalties is the instalment without reduction less the one paid (art. 6, III): the whole gap until the amounts of the year say which reduction holds
+  const gapCents = law.withoutReductionCents - law.instalmentCents
+  const reduction: TgapReductionView | null =
+    reducedLines.length === 0 || law.count === 0
+      ? null
+      : {
+          gapCents,
+          finalKnown: finals !== null,
+          admitted: finals ? reducedLines.every((l) => l.reductionAdmitted) : null,
+          penaltyBaseCents: finals ? reducedLines.reduce((s, l) => s + l.penaltyBaseCents, 0) : gapCents,
+          balanceDueOn: null,
+          interestCents: null,
+          monthlyInterestRateBp: null,
+          surchargeCents: null,
+          surchargeRatePercent: null,
+        }
   return {
-    lines: law.lines.map((l) => ({ component: l.component, previousYearCents: amounts.get(l.component) ?? 0, valueCents: l.valueCents, counted: l.counted })),
-    amountCents: law.instalmentCents,
-    indexed: indexation !== null,
-    partial,
-    dueOn: own?.legalDate ?? law.dueBy,
-    estimated: law.dayFixed ? false : (own?.estimated ?? true),
-    note: own?.note ?? (law.dayFixed ? undefined : 'Avec la déclaration de TVA déposée en octobre.'),
+    instalment: {
+      lines,
+      count: law.count,
+      amountCents: law.instalmentCents,
+      withoutReductionCents: law.withoutReductionCents,
+      reduction,
+      indexed: indexation !== null,
+      partial,
+      dueOn,
+      estimated: law.dayFixed ? false : (own?.estimated ?? true),
+      note: own?.note ?? (law.dayFixed ? undefined : 'Avec la déclaration de TVA déposée en octobre.'),
+    },
+    cessation,
   }
 }
 
@@ -447,13 +643,18 @@ export interface TgapDeadline {
 export function tgapDeadlines(view: TgapYear): TgapDeadline[] {
   const out: TgapDeadline[] = []
   const { calendar, year } = view
+  const ceased = view.cessation?.beforeInstalment ? view.cessation : null
   if (!view.active || !calendar) {
     const inst = view.instalment
     if (inst && inst.amountCents > 0) out.push(instalmentDeadline(year, inst))
+    if (ceased?.dueOn) out.push(cessationDeadline(year, ceased, 'Aucune activité enregistrée pour l’année.'))
     return out
   }
-  const amount = view.complete ? `Montant calculé : ${formatCentsFr(view.totalCents)}.` : `Montant partiel : ${formatCentsFr(view.totalCents)}, des taux indexés restent à saisir.`
-  if (calendar.dueOn) {
+  const amount = view.complete ? `Montant calculé\u00a0: ${formatCentsFr(view.totalCents)}.` : `Montant partiel\u00a0: ${formatCentsFr(view.totalCents)}, des taux indexés restent à saisir.`
+  // A cessation before the day of the instalment: the tax of the year is declared at once (décret n° 2020-442, art. 5)
+  if (ceased) {
+    if (ceased.dueOn) out.push(cessationDeadline(year, ceased, amount))
+  } else if (calendar.dueOn) {
     out.push({ key: `tgap-${year}`, ruleId: 'tgap', legalDate: calendar.dueOn, label: `TGAP ${year} : déclaration et solde`, form: 'TGAP', note: [`${calendar.returnLabel}.`, amount, calendar.dueNote].filter(Boolean).join(' '), estimated: calendar.estimated || undefined })
   }
   calendar.instalmentsDueOn.forEach((day, i) => out.push({ key: `tgap-${year}-acompte-${i + 1}`, ruleId: 'tgap-acompte', legalDate: day, label: `TGAP ${year} : acompte ${i + 1}`, form: 'TGAP', note: amount }))
@@ -463,8 +664,14 @@ export function tgapDeadlines(view: TgapYear): TgapDeadline[] {
   return out
 }
 
+function cessationDeadline(year: number, c: TgapCessationView, amount: string): TgapDeadline {
+  const how = c.how === 'vat-cessation-return' ? 'Avec la déclaration de TVA de la cessation' : `Dans les ${c.days ?? ''} jours de la cessation`
+  return { key: `tgap-${year}`, ruleId: 'tgap', legalDate: c.dueOn!, label: `TGAP ${year}\u00a0: déclaration de cessation`, form: 'TGAP', note: `${how} du ${frDay(c.on)}, sans acompte (décret n° 2020-442, art. 5). ${amount}` }
+}
+
 function instalmentDeadline(year: number, inst: TgapInstalmentView): TgapDeadline {
-  const note = [`Acompte\u00a0: ${formatCentsFr(inst.amountCents)}${inst.indexed ? '' : ', avant indexation'}${inst.partial ? ', partiel' : ''}.`, inst.note].filter(Boolean).join(' ')
+  const reducedText = inst.reduction ? `, minoré (${formatCentsFr(inst.withoutReductionCents)} sans minoration)` : ''
+  const note = [`Acompte\u00a0: ${formatCentsFr(inst.amountCents)}${reducedText}${inst.indexed ? '' : ', avant indexation'}${inst.partial ? ', partiel' : ''}.`, inst.note].filter(Boolean).join(' ')
   return { key: `tgap-${year}-acompte`, ruleId: 'tgap-acompte', legalDate: inst.dueOn, label: `TGAP ${year}\u00a0: acompte`, form: 'TGAP', note, estimated: inst.estimated || undefined }
 }
 

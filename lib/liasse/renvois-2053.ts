@@ -8,6 +8,7 @@
 
 import { form2053RenvoiAccounts, type Form2053RenvoiAccounts } from '@kledg/law'
 
+// LAW-MISSING: labels of the renvois of the 2053-SD (formBoxLabels covers the body boxes of the 2050-SD to 2053-SD, not the renvois), liasse 2050 cerfa n° 15949*08
 /** The labels of the renvois of the 2053-SD, millésime 2026 (the form prints them, the law gives the boxes and their accounts). */
 const LABELS: Readonly<Record<string, string>> = {
   HO: 'Dont produits nets partiels sur opérations à long terme',

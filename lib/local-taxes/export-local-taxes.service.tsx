@@ -118,7 +118,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
   // The liquidation through the instalments paid (1329-DEF, boxes I to O, lines 27 and 28)
   if (c && view.cvae.status === 'in-force' && (c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0)) {
     const s = c.settlement
-    const origin = s.fromForm ? '' : 'Calcul de Kledg sur les montants dus et versés'
+    const origin = s.fromForm ? '' : 'Liquidation de la loi (cvaeSettlement) sur les montants dus et versés'
     rows.push(
       ['Liquidation 1329-DEF, acomptes versés (case M)', amount(s.instalmentsPaidCents), cvae.instalmentsPaid ? (cvae.instalmentsPaid.from === 'books' ? 'Paiements trouvés en comptabilité' : 'Montants indiqués dans les échéances') : 'Aucun acompte trouvé'],
       ['Liquidation 1329-DEF, solde de CVAE (case I3)', amount(s.cvae.balanceCents), origin],

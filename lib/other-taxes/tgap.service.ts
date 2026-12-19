@@ -131,16 +131,20 @@ export async function saveTgapFacts(companyId: string, body: TgapBody, options: 
   if (new Set(ids).size !== ids.length) throw new ValidationError('Deux lignes ont le même identifiant.')
   const outside = [...body.lines, ...body.waste].find((l) => l.on !== undefined && !l.on.startsWith(`${body.year}-`))
   if (outside) throw new ValidationError(`La date ${outside.on!.split('-').reverse().join('/')} n’est pas dans l’année ${body.year}.`)
+  if (body.cessationOn && !body.cessationOn.startsWith(`${body.year}-`)) throw new ValidationError(`La date de cessation ${body.cessationOn.split('-').reverse().join('/')} n’est pas dans l’année ${body.year}.`)
+  const reductions = body.instalmentReductions ?? []
+  if (new Set(reductions.map((r) => r.component)).size !== reductions.length) throw new ValidationError('Une composante est minorée deux fois.')
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:tgap-facts:${companyId}`}))`
     const company = await tx.company.findUnique({ where: { id: companyId }, select: { tgapFacts: true } })
     if (!company) throw new NotFoundError('Société introuvable')
     const others = tgapFactsOf(company.tgapFacts).filter((f) => f.year !== body.year)
-    const keep = body.components.length > 0 || body.lines.length > 0 || body.waste.length > 0
+    // A year without activity is kept for what it says of the instalment: its indexation rate, a reduction, a cessation
+    const keep = body.components.length > 0 || body.lines.length > 0 || body.waste.length > 0 || (body.instalmentIndexationPercent ?? null) !== null || reductions.length > 0 || !!body.cessationOn
     const years = [...others, ...(keep ? [body] : [])].sort((a, b) => a.year - b.year)
     await tx.company.update({ where: { id: companyId }, data: { tgapFacts: { years } as unknown as Prisma.InputJsonValue }, select: { id: true } })
   })
-  await writeAuditLog('info', `TGAP facts of ${body.year} saved`, { action: 'SAVE_TGAP_FACTS', companyId, metadata: { year: body.year, components: body.components.length, lines: body.lines.length, waste: body.waste.length } })
+  await writeAuditLog('info', `TGAP facts of ${body.year} saved`, { action: 'SAVE_TGAP_FACTS', companyId, metadata: { year: body.year, components: body.components.length, lines: body.lines.length, waste: body.waste.length, reductions: reductions.length, cessationOn: body.cessationOn ?? null } })
   return loadTgap(companyId, { year: body.year, now: options.now })
 }
 
