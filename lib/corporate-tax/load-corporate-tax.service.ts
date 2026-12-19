@@ -47,7 +47,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
+import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, depreciationAllowanceAccounts, listedAccountFor, reversalAccounts, type ListedAccountRole, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
 import { exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, socialContributionAcompte, type AcomptePaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
 import { averageHeadcount } from '@/lib/annexe/headcount'
 import { CONTRIBUTION_GAIN_ROWS, answered, centsAt, parseStoredLiasseAnswers } from '@/lib/liasse/answers'
@@ -67,10 +67,10 @@ import {
 } from './adjustments'
 import { nonProfessionalAssetsTest } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
-import { computeCorporateTax, exceptionalEarlierClosings, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
+import { computeCorporateTax, exceptionalEarlierClosings, type Adjustment, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
 import { carryBackForm2039, FORM_TITLES, notFromTheBooks, sourcesFor, type CarryBackForm } from './forms'
-import { averageSumsLeftCents, partnerInterest, type PartnerInterest } from './partner-interest'
+import { averageSumsLeftCents, financialChargeBalances, interestLimitsAdjustment, interestLimitsOf, partnerInterest, type EbitdaInputs, type PartnerInterest } from './partner-interest'
 import { refundClaims, type RefundClaim } from './form-2573'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
@@ -350,6 +350,38 @@ function unpaidCapitalInBooks(accounts: readonly AccountTotals[]): { uncalledCen
 
 const sumWhere = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
+
+/**
+ * The inputs of the tax EBITDA of CGI art. 212 bis, II from the books: the
+ * depreciation booked (6811, 6871: depreciationAllowanceAccounts of
+ * @kledg/law) less the depreciation the worksheet adds back (vehicles,
+ * goodwill) plus what it deducts, and its reversals
+ * (7811: reversalAccounts); the impairment allowances booked (6816, 6817,
+ * 6866, 6876: listedAccountFor) less the non-deductible provisions added
+ * back, and their reversals less those already taxed. `firstDay` of the
+ * exercice, for the list of accounts.
+ */
+function ebitdaInputs(accounts: readonly AccountTotals[], taxResultCents: number, adjustments: { depreciation: readonly Adjustment[]; provisions: readonly Adjustment[] }, firstDay: string): EbitdaInputs {
+  const debitOf = (roots: readonly string[]) => Math.max(sumWhere(accounts, (code) => roots.some((r) => code.startsWith(r))), 0)
+  const creditOf = (roots: readonly string[]) => Math.max(-sumWhere(accounts, (code) => roots.some((r) => code.startsWith(r))), 0)
+  const subdivision = (ref: { debitSubdivision: { number: string } | null }) => (ref.debitSubdivision ? [ref.debitSubdivision.number] : [])
+  const depreciation = [...subdivision(depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })), ...subdivision(depreciationAllowanceAccounts({ element: 'depreciation', level: 'exceptional' }))]
+  const reversal = reversalAccounts({ element: 'depreciation', level: 'operating' }).creditSubdivision
+  const listed = (roles: readonly ListedAccountRole[]) => roles.flatMap((role) => {
+    const law = listedAccountFor(role, firstDay)
+    return law.applicable ? [law.account.number] : []
+  })
+  const impairments = listed(['fixedAssetImpairmentAllowances', 'currentAssetImpairmentAllowances', 'financialImpairmentAllowances', 'exceptionalImpairmentAllowances'])
+  const impairmentReversals = listed(['fixedAssetImpairmentReversals', 'currentAssetImpairmentReversals', 'financialImpairmentReversals', 'exceptionalImpairmentReversals'])
+  const total = (list: readonly Adjustment[], kind: Adjustment['kind']) => list.filter((a) => a.kind === kind).reduce((s, a) => s + a.amountCents, 0)
+  return {
+    taxResultCents,
+    depreciationDeductedCents: Math.max(debitOf(depreciation) - total(adjustments.depreciation, 'reintegration') + total(adjustments.depreciation, 'deduction'), 0),
+    depreciationReversalsCents: reversal ? creditOf([reversal.number]) : 0,
+    impairmentProvisionsDeductedCents: Math.max(debitOf(impairments) - total(adjustments.provisions, 'reintegration'), 0),
+    impairmentProvisionReversalsCents: Math.max(creditOf(impairmentReversals) - total(adjustments.provisions, 'deduction'), 0),
+  }
+}
 
 async function draftState(companyId: string, reference: string): Promise<DraftEntryState> {
   const entry = await prisma.accountingEntry.findFirst({ where: { companyId, reference }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } })
@@ -797,7 +829,8 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const interestBookedCents = Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0)
   const typedLoans = row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage)
   const booksLoans = typedLoans === null && interestBookedCents > 0 ? await averagePartnerSumsOf(companyId, fy) : null
-  const interest = partnerInterest({
+  const financial = financialChargeBalances(fy.endDate, accounts.map((a) => ({ code: a.code, balanceCents: a.debitCents - a.creditCents })))
+  const firstInterest = partnerInterest({
     opening: fy.startDate,
     closing: fy.endDate,
     duration,
@@ -806,19 +839,19 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     averageFrom: typedLoans !== null ? 'typed' : 'books',
     rateBp: row?.partnerRateBp ?? null,
     capitalPaidUp,
-    // Art. 212 and 212 bis: interest charges against taxable financial income (dividends 761, exchange gains 766 and gains on securities 767 left out)
-    // LAW-MISSING: the PCG accounts of the financial charges and income of CGI art. 212 bis, III (no account list in @kledg/law): provisional 661 against 762 to 765 and 768
-    financialChargesCents: Math.max(sumWhere(accounts, (code) => code.startsWith('661')), 0),
-    financialIncomeCents: Math.max(-sumWhere(accounts, (code) => ['762', '763', '764', '765', '768'].some((root) => code.startsWith(root))), 0),
+    // Art. 212 and 212 bis: the financial charges and income of art. 212 bis, III (financialChargeAccounts), the conditional accounts apart
+    financialChargesCents: financial?.chargesCents ?? 0,
+    financialIncomeCents: financial?.incomeCents ?? 0,
+    ...(financial ? { conditionalFinancial: financial.conditional } : {}),
     legalPersonAssociate: shareholders.some((s) => s.type !== 'PHYSICAL'),
   })
   // The exercice before, as filed: the profit a deficit can be carried back to, and the reference of the first acompte.
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
   const previousSig = previousAccounts ? computeSig(previousAccounts) : null
-  const adjustments = [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...interest.adjustments, ...parent.adjustments, ...manual.adjustments]
+  const baseAdjustments = [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...firstInterest.adjustments, ...parent.adjustments, ...manual.adjustments]
   // The global amount of the expenses of CGI art. 39, 4 submitted to the associés (art. 223 quater)
-  const sumptuaryCents = adjustments.filter((a) => a.sumptuary).reduce((s, a) => s + a.amountCents, 0)
-  const computation = computeCorporateTax({
+  const sumptuaryCents = baseAdjustments.filter((a) => a.sumptuary).reduce((s, a) => s + a.amountCents, 0)
+  const taxInput = (adjustments: Adjustment[]): Parameters<typeof computeCorporateTax>[0] => ({
     regime,
     closingDate: fy.endDate,
     duration,
@@ -856,6 +889,22 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
                 : null,
           },
   })
+  // Art. 212 bis above 3 M€ of net financial charges: the cap of 30 % of the tax EBITDA, read on the result before the article, and the add-back of the excess
+  const firstComputation = computeCorporateTax(taxInput(baseAdjustments))
+  const interest = firstInterest.limits && !firstInterest.limits.nothingDisallowed
+    ? {
+        ...firstInterest,
+        limits: interestLimitsOf(
+          { closing: fy.endDate, duration, financialChargesCents: financial?.chargesCents ?? 0, financialIncomeCents: financial?.incomeCents ?? 0, legalPersonAssociate: firstInterest.limits.legalPersonAssociate, conditionalFinancial: firstInterest.limits.conditional },
+          firstInterest.result?.nonDeductibleCents ?? 0,
+          firstInterest.rateBp === null ? null : firstInterest.rateBp / 10_000,
+          ebitdaInputs(accounts, firstComputation.resultBeforeDeficitsCents, { depreciation: [...goodwillLines.adjustments, ...vehicleDepreciation.adjustments], provisions: provisionLines }, fy.startDate),
+        ),
+      }
+    : firstInterest
+  const limitsLine = interestLimitsAdjustment(interest.limits, fy.endDate)
+  const adjustments = limitsLine ? [...baseAdjustments, limitsLine] : baseAdjustments
+  const computation = limitsLine ? computeCorporateTax(taxInput(adjustments)) : firstComputation
   const d = computation.deficits
   history.push({
     fiscalYearId: fy.id,
