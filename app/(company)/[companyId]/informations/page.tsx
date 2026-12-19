@@ -183,6 +183,7 @@ export default function CompanyInformationsPage() {
                 : companyData.foundationDate.split('T')[0])
               : '',
             vatActivityStartedOn: typeof companyData.vatActivityStartedOn === 'string' ? companyData.vatActivityStartedOn.slice(0, 10) : '',
+            vatActivityEndedOn: typeof companyData.vatActivityEndedOn === 'string' ? companyData.vatActivityEndedOn.slice(0, 10) : '',
             closingDay,
             closingMonth,
             vatRegime: companyData.vatRegime || '',
@@ -602,6 +603,19 @@ export default function CompanyInformationsPage() {
               />
               <p className="text-xs text-muted-foreground">
                 Jour de la première vente ou prestation soumise à la TVA. La déclaration d&apos;existence est due dans les quinze jours (CGI, art. 286)&nbsp;; elle se fait par la formalité de création au guichet unique, qui donne le numéro de TVA. Sans cette date, Kledg compte à partir de la date de création.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vatActivityEndedOn">Cessation des opérations imposables à la TVA</Label>
+              <DateInput
+                id="vatActivityEndedOn"
+                className="md:w-56"
+                value={watch('vatActivityEndedOn') ?? ''}
+                onValueChange={(iso) => setValue('vatActivityEndedOn', iso, { shouldDirty: true })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Jour de la cession du fonds ou de la cessation de l&apos;activité. La cessation se déclare au service des impôts et la dernière déclaration de TVA se dépose dans un délai court (CGI, art. 287, 4)&nbsp;: Kledg l&apos;affiche dans le calendrier des échéances. Laissez vide tant que l&apos;activité continue.
               </p>
             </div>
 

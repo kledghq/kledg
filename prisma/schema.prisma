@@ -165,6 +165,10 @@ model Company {
   /// d'existence is due within fifteen days of the start of the operations;
   /// lib/deadlines). Null: the creation date (foundationDate) stands for it.
   vatActivityStartedOn       DateTime?         @db.Date
+  /// Day the taxable operations ceased (sale of the business, cessation of
+  /// the activity): the last VAT return is due within thirty days, sixty at
+  /// the simplified regime (CGI art. 287, 4; lib/deadlines). Null: none.
+  vatActivityEndedOn         DateTime?         @db.Date
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 

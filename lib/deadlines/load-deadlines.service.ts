@@ -30,6 +30,8 @@ import { beneficiariesByKey } from '@/lib/dividends/schemas'
 import { loadFeesReturnYears, loadGeneralExpensesStatuses } from '@/lib/general-expenses/deadline-facts.service'
 import { loadLoanReturnYears } from '@/lib/loans/load-loans.service'
 import { loadDecloyerYears, loadRealEstateDeadlines } from '@/lib/premises/load-premises.service'
+import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
+import type { RegistrationDeadline } from '@/lib/registration-duties/rules'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
@@ -110,6 +112,8 @@ export interface CompanyContext {
   decloyerYears: Record<number, 'required' | 'to-check'>
   /** Deadlines of the real-estate taxes (lib/premises/rules.ts realEstateYear). */
   realEstate: RealEstateDeadline[]
+  /** Registrations of the transfers of shares, acts and purchases of a business (lib/registration-duties). */
+  registrations: RegistrationDeadline[]
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
   /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
@@ -313,7 +317,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, liquidationStartedOn: true, vatActivityStartedOn: true, vatNumber: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
+      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, liquidationStartedOn: true, vatActivityStartedOn: true, vatActivityEndedOn: true, vatNumber: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
     }),
     prisma.fiscalYear.findMany({
       where: { companyId },
@@ -366,6 +370,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   ])
   const nonResidentWithholdings = await loadNonResidentWithholdings(companyId)
   const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
+  const registrations = await loadRegistrationDeadlines(companyId)
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -471,6 +476,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       corporateTaxRegime: company.corporateTaxRegime,
       foundationDate: company.foundationDate ? day(company.foundationDate) : null,
       liquidationStartedOn: company.liquidationStartedOn ? day(company.liquidationStartedOn) : null,
+      vatActivityEndedOn: company.vatActivityEndedOn ? day(company.vatActivityEndedOn) : null,
       regimeHistory: history.map((r) => ({
         regimeType: r.regimeType,
         regime: r.regime,
@@ -524,6 +530,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loanReturnYears,
     decloyerYears,
     realEstate,
+    registrations,
     vehicleTaxYears,
     vigilance,
     dsnMonths,
