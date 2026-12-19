@@ -17,12 +17,13 @@ import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { renderDocumentPdf } from '@/lib/approval/documents/render'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
-import { calendarDayOf } from '@/lib/utils/date'
+import { addIsoMonths, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { z } from 'zod'
 import { NOTICE_TYPES } from './dsn/codes'
 import { loadEmployerIdentity, type EmployerIdentity } from './employer-identity'
-import { END_REASON_LABELS } from './end-of-contract'
+import { completeMonthsBetween, DISMISSAL_REASONS, END_REASON_LABELS, OCCUPATIONAL_UNFITNESS_REASON } from './end-of-contract'
+import { agreementNotice, agreementTitle, agreementUrl, classificationLabel, classificationOf, effectiveIdcc, heldAgreement, NO_AGREEMENT, type AgreementNotice } from './collective-agreement'
 import { parseDetail } from './pay-period.service'
 
 export const END_OF_CONTRACT_DOCUMENTS = ['certificate', 'receipt', 'france-travail'] as const
@@ -49,6 +50,10 @@ export interface EndOfContractView {
   lastPayslip: { month: string; items: Array<{ label: string; amountCents: number }>; netPayCents: number } | null
   /** Gross pay of each of the last twelve months, from the payslips (attestation France Travail). */
   months: Array<{ month: string; grossCents: number }>
+  /** The collective agreement of the contract (C. trav. art. L2261-2); null: none. */
+  agreement: { idcc: string; title: string; held: boolean; url: string; classification: string | null } | null
+  /** The notice of the agreement for a dismissal or a resignation (agreementNotice of @kledg/law); null: none to compute. */
+  agreementNotice: AgreementNotice | null
   /** What the documents lack. */
   missing: string[]
 }
@@ -58,14 +63,14 @@ const fr = (day: string) => day.split('-').reverse().join('/')
 export async function loadEndOfContract(companyId: string, contractId: string): Promise<EndOfContractView> {
   const contract = await prisma.employmentContract.findFirst({
     where: { id: contractId, companyId },
-    select: { id: true, kind: true, startDate: true, endDate: true, endReason: true, noticeType: true, employee: { select: { firstName: true, lastName: true, usageName: true, jobTitle: true } } },
+    select: { id: true, kind: true, startDate: true, endDate: true, endReason: true, noticeType: true, noticeStartDate: true, endNotifiedOn: true, idcc: true, agreementCategory: true, agreementCoefficient: true, agreementLevel: true, agreementEchelon: true, agreementWelcomePeriod: true, workingTimeArrangement: true, employee: { select: { firstName: true, lastName: true, usageName: true, jobTitle: true } } },
   })
   if (!contract) throw new NotFoundError('Contrat introuvable')
   const endDate = calendarDayOf(contract.endDate)
   if (!endDate) throw new ConflictError('Ce contrat n’a pas de date de fin : saisissez-la dans la fiche du salarié.')
   const startDate = calendarDayOf(contract.startDate) as string
   const [settings, payslips] = await Promise.all([
-    prisma.payrollSettings.findUnique({ where: { companyId }, select: { healthCoverMonthly: true } }),
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: { healthCoverMonthly: true, idcc: true } }),
     prisma.payslip.findMany({
       where: { companyId, contractId },
       select: { gross: true, netPay: true, detail: true, payrollPeriod: { select: { month: true, source: true } } },
@@ -86,6 +91,24 @@ export async function loadEndOfContract(companyId: string, contractId: string): 
   if (!contract.endReason && contract.kind !== 'fixed_term') missing.push('le motif de fin du contrat (fiche du salarié)')
   if (portabilityLaw && !portabilityLaw.applicable) missing.push(`la règle du maintien des garanties santé et prévoyance au ${endDate}, que Kledg ne connaît pas (CSS, art. L911-8) : ajoutez la mention vous-même`)
   const reason = contract.endReason ?? (contract.kind === 'fixed_term' ? '031' : null)
+  // The agreement of the contract, else the company's, and its notice on the day the end was notified.
+  const idcc = effectiveIdcc(contract.idcc, settings?.idcc)
+  const classification = classificationOf(contract)
+  const notifiedOn = calendarDayOf(contract.endNotifiedOn) ?? calendarDayOf(contract.noticeStartDate) ?? endDate
+  const notice =
+    contract.kind === 'permanent' && reason !== OCCUPATIONAL_UNFITNESS_REASON
+      ? agreementNotice({
+          idcc,
+          classification,
+          endReason: reason,
+          dismissal: DISMISSAL_REASONS.has(reason ?? ''),
+          startDate,
+          notifiedOn,
+          seniorityMonths: completeMonthsBetween(startDate, notifiedOn),
+          noticeStartDate: calendarDayOf(contract.noticeStartDate),
+          addMonths: addIsoMonths,
+        })
+      : null
   return {
     contractId: contract.id,
     employeeName: `${contract.employee.firstName} ${contract.employee.usageName ?? contract.employee.lastName}`,
@@ -104,6 +127,8 @@ export async function loadEndOfContract(companyId: string, contractId: string): 
           }
         : null,
     months: payslips.map((p) => ({ month: monthOf(p.payrollPeriod.month), grossCents: parseCents(p.gross) ?? 0 })).reverse(),
+    agreement: idcc && idcc !== NO_AGREEMENT ? { idcc, title: agreementTitle(idcc), held: heldAgreement(idcc) !== null, url: agreementUrl(idcc), classification: classificationLabel(idcc, classification) } : null,
+    agreementNotice: notice,
     missing,
   }
 }
@@ -194,8 +219,10 @@ export function franceTravailDocument(view: EndOfContractView, employer: Employe
           `Contrat : du ${fr(view.startDate)} au ${fr(view.endDate)}`,
           `Motif de la rupture : ${view.endReasonLabel ?? 'à renseigner dans la fiche du salarié'}${view.endReason ? ` (code DSN ${view.endReason})` : ''}`,
           `Préavis : ${notice ? (NOTICE_TYPES[notice] ?? notice) : 'à renseigner dans la fiche du salarié'}`,
+          ...(view.agreement ? [`Convention collective : ${view.agreement.title}${view.agreement.classification ? `, ${view.agreement.classification}` : ''}`] : []),
         ],
       },
+      ...(view.agreementNotice ? [{ kind: 'note' as const, text: view.agreementNotice.text }] : []),
       ...missingNote(view),
       { kind: 'heading', text: 'Salaires des douze derniers mois' },
       view.months.length > 0

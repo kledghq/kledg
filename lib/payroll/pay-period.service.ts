@@ -33,6 +33,7 @@ import { benefitsOf } from './manage-employees.service'
 import { loadEmployerHeadcount } from './headcount.service'
 import { salaryPaymentChecks, salaryPaymentMethodOf, type SalaryPaymentCheck } from './salary-payment'
 import { previousPayOf } from './end-of-contract'
+import { classificationOf, effectiveIdcc, type PayslipAgreement } from './collective-agreement'
 import type { EmployerHeadcount } from './headcount'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
@@ -67,6 +68,8 @@ export interface PayslipDetail {
   payrollTaxBaseCents?: number | null
   leaveDaysTaken: number
   overtimeExemptCents: number
+  /** The collective agreement the payslip names and its minimum wage checked (C. trav. art. R3243-1, 4°); null: none, or a payslip computed before Kledg kept it. */
+  agreement: PayslipAgreement | null
 }
 
 export interface PayslipView extends PayslipDetail {
@@ -183,6 +186,7 @@ export function parseDetail(json: unknown): PayslipDetail {
     socialNetCents: num(d.socialNetCents),
     leaveDaysTaken: num(d.leaveDaysTaken) ?? 0,
     overtimeExemptCents: num(d.overtimeExemptCents) ?? 0,
+    agreement: d.agreement && typeof d.agreement === 'object' ? d.agreement : null,
   }
 }
 
@@ -208,6 +212,7 @@ export function detailOf(payslip: Payslip): PayslipDetail {
     payrollTaxBaseCents: payslip.payrollTaxBaseCents,
     leaveDaysTaken: payslip.leaveDaysTaken,
     overtimeExemptCents: payslip.overtimeExemptCents,
+    agreement: payslip.agreement,
   }
 }
 
@@ -334,7 +339,7 @@ async function contractsOfMonth(companyId: string, month: string) {
   const { first, last } = monthBounds(month)
   return prisma.employmentContract.findMany({
     where: { companyId, startDate: { lte: isoDateToUtc(last) }, OR: [{ endDate: null }, { endDate: { gte: isoDateToUtc(first) } }] },
-    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, idcc: true, endReason: true, employee: { select: { firstName: true, lastName: true, birthDate: true, taxCountry: true, healthCoverWaiver: true, healthCoverWaiverProof: true, healthCoverWaiverInAct: true, healthCoverWaiverUntil: true } } },
+    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, idcc: true, agreementCategory: true, agreementCoefficient: true, agreementLevel: true, agreementEchelon: true, agreementWelcomePeriod: true, workingTimeArrangement: true, endReason: true, employee: { select: { firstName: true, lastName: true, birthDate: true, taxCountry: true, healthCoverWaiver: true, healthCoverWaiverProof: true, healthCoverWaiverInAct: true, healthCoverWaiverUntil: true } } },
     orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }, { employeeId: 'asc' }, { startDate: 'asc' }],
     take: MAX_CONTRACTS,
   })
@@ -515,7 +520,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   const employeeIds = [...new Set(contracts.map((c) => c.employeeId))]
   const [elements, settingsRow, earlier] = await Promise.all([
     prisma.payElement.findMany({ where: { companyId, month: firstDay, contractId: { in: contractIds } } }),
-    prisma.payrollSettings.findUnique({ where: { companyId }, select: { previousHeadcounts: true, benefitRevaluationRatesBp: true, healthCoverMonthly: true, healthCoverEmployer: true, healthCoverAct: true } }),
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: { previousHeadcounts: true, benefitRevaluationRatesBp: true, healthCoverMonthly: true, healthCoverEmployer: true, healthCoverAct: true, idcc: true } }),
     // Payslips before this month: the year to date of each employee, the gross of each contract.
     prisma.payslip.findMany({
       where: { companyId, OR: [{ employeeId: { in: employeeIds } }, { contractId: { in: contractIds } }], payrollPeriod: { month: { lt: firstDay } } },
@@ -582,7 +587,8 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
         workingTimeShare: Number(c.workingTimeShare),
         withholdingRateBp: c.withholdingRateBp,
         benefits: benefitsOf(c.benefits),
-        idcc: c.idcc,
+        idcc: effectiveIdcc(c.idcc, settingsRow?.idcc),
+        classification: classificationOf(c),
         endReason: c.endReason,
       },
       employer,
