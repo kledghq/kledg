@@ -574,7 +574,13 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       buildSubsidiariesForm({ form: { id: '2033-G', number: '2033-G-SD', title: 'Filiales et participations' }, countBox: '905', identifier: 'siren', company: identity, subsidiaries, unreachable, titresCents, unattributed }, millesime),
     )
   } else {
-    const [previousAllocation, payroll, incomeStatement] = await Promise.all([loadPreviousAllocation(companyId, fy.startDate), loadPayrollGross(companyId, fy.startDate, fy.endDate), generateIncomeStatement(companyId, fy.id, 'complete')])
+    const [previousAllocation, payroll, incomeStatement, partnerLoans] = await Promise.all([
+      loadPreviousAllocation(companyId, fy.startDate),
+      loadPayrollGross(companyId, fy.startDate, fy.endDate),
+      generateIncomeStatement(companyId, fy.id, 'complete'),
+      // The current accounts and loans of the associés of the loan register opened by the closing (2058-C ZK)
+      prisma.loan.findMany({ where: { companyId, kind: { in: ['associate-current-account', 'associate-loan'] }, concludedOn: { lte: fy.endDate } }, select: { rateBp: true }, take: 500 }),
+    ])
     const partners = holders.holders.length > 0 ? { naturalPersons: holders.holders.filter((h) => h.kind === 'PHYSICAL').length, legalPersons: holders.holders.filter((h) => h.kind === 'LEGAL').length } : null
     const debts = findLine(sheet.passif.lines, 'EC')
     const leasing = annexe.commitments?.items.filter((c) => c.kind === 'leasing' && c.amountCents !== null).reduce((sum, c) => sum + (c.amountCents ?? 0), 0) ?? null
@@ -593,7 +599,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         partners,
       }, millesime),
       buildForm2058B({ deficits, deficitsWhy, register, accounts: accountYears }, millesime),
-      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers }, millesime),
+      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers, partnerLoanRatesBp: partnerLoans.length > 0 ? partnerLoans.map((l) => l.rateBp) : null }, millesime),
       buildForm2059B(answers, millesime),
       buildForm2059D(answers, millesime),
       buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees, quarterEnds, millesime }),

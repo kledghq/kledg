@@ -51,7 +51,7 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { form2058CAllocation, form2058CDetail, form2058CMiscellaneous, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
-import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
+import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
 export interface Form2058CInput {
@@ -67,6 +67,13 @@ export interface Form2058CInput {
   payroll?: { grossCents: number; payslips: number } | null
   /** What the user typed for the liasse: the part of 6281 on ES (grid conditional2058C). */
   answers?: LiasseAnswers
+  /**
+   * The current accounts and loans of the associés in the loan register
+   * (lib/loans: kinds associate-current-account and associate-loan) open at
+   * the closing, with their annual rate in hundredths of a percent (null: no
+   * interest); null when the register holds none.
+   */
+  partnerLoanRatesBp?: ReadonlyArray<number | null> | null
 }
 
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
@@ -177,10 +184,25 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     if (salaries === 0) return cell('0B', label, amount(0, liasseDay(millesime)), 'books', { note: 'Aucun bulletin de paie dans Kledg ni salaire dans les écritures (compte 641).' })
     return manual('0B', label, "Kledg ne tient pas les bulletins de paie de l'exercice : reprenez le montant brut des salaires de la DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD).", amount(salaries, liasseDay(millesime)))
   }
-  // ZR, 1 when the company lists subsidiaries and holdings on the 2059-G-SD (form2058CMiscellaneous of @kledg/law). Kledg holds neither the
-  // interest rates of the current account agreements (ZK), nor RG and RH, nor whether the company is in an integrated group (JA to JH):
-  // they stay to fill by hand and are not given to the law.
-  const zr = lawForm(form2058CMiscellaneous({ millesime, subsidiariesAndHoldings: input.subsidiaries.listed > 0 }), '2058-C-SD').ZR
+  // ZR, 1 when the company lists subsidiaries and holdings on the 2059-G-SD, and ZK, the highest rate of the sums the associés put at its
+  // disposal that the loan register holds (form2058CMiscellaneous of @kledg/law, `partnerSums`). Kledg holds neither the indexation rates,
+  // nor RG and RH, nor whether the company is in an integrated group (JA to JH): they stay to fill by hand and are not given to the law.
+  const partnerRates = input.partnerLoanRatesBp && input.partnerLoanRatesBp.length > 0 ? input.partnerLoanRatesBp : null
+  const misc = lawForm(
+    form2058CMiscellaneous({
+      millesime,
+      subsidiariesAndHoldings: input.subsidiaries.listed > 0,
+      ...(partnerRates ? { partnerSums: partnerRates.map((bp) => ({ remunerationRatePercent: (bp ?? 0) / 100 })) } : {}),
+    }),
+    '2058-C-SD',
+  )
+  const zr = misc.ZR
+  const zkLabel = 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société'
+  const zk = partnerRates
+    ? cell('ZK', zkLabel, percent(Math.round(misc.ZK * 100)), 'record', {
+        note: `Taux de rémunération le plus élevé des ${partnerRates.length > 1 ? `${partnerRates.length} comptes courants et prêts d'associés` : "compte courant ou prêt d'associé"} du registre des emprunts. Ajoutez le taux d'indexation s'il y en a un (notice 2032-NOT-SD).`,
+      })
+    : manual('ZK', zkLabel, "Selon les conventions de comptes courants : enregistrez les comptes courants et prêts d'associés et leur taux dans le registre des emprunts.")
   const commitments = (name: string, note: string, hint?: number | null) => {
     const l = line(name)
     return manual(boxOf(l), l.label, note, hint ? amount(hint, liasseDay(millesime)) : undefined)
@@ -202,7 +224,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     }),
     grossWages(),
     manual('0S', "Montant de la plus-value constatée en franchise d'impôt lors de la première option pour le régime simplifié d'imposition", 'Seulement pour les entreprises concernées depuis 1984.'),
-    manual('ZK', 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société', 'Selon les conventions de comptes courants : Kledg ne connaît pas les taux.'),
+    zk,
     input.subsidiaries.unreachable > 0
       ? manual('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', "Une filiale enregistrée dans Kledg ne vous est pas accessible.", count(zr))
       : cell('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', count(zr), 'record'),
