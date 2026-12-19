@@ -155,6 +155,14 @@ const REGIMES: Record<string, RegimeOf> = {
   'enregistrement-fonds': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2672)'),
   dsn: { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
   'dsn-signalement': { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
+  // Yearly payroll obligations (lib/payroll/annual): their sanctions are not computed by @kledg/law yet.
+  'paie-oeth': other('C. trav., art. L5212-9 et L5212-10 (contribution annuelle, DSN)', NET_ENTREPRISES, 'urssaf'),
+  'paie-csa': other('C. trav., art. L6242-1 et L6131-3 (contribution recouvrée par l’URSSAF)', NET_ENTREPRISES, 'urssaf'),
+  'paie-c2p': other('C. trav., art. L4163-16 (contrôle des expositions déclarées)', NET_ENTREPRISES, 'urssaf'),
+  'paie-peec-investissement': other('CCH, art. L313-5 (cotisation de 2 % sur le montant non investi)', { label: 'Action Logement', url: 'https://www.actionlogement.fr' }),
+  'paie-peec-2485': other('CCH, art. L313-4 et CGI, art. 1727 et 1728 (bordereau 2485-SD)'),
+  'paie-taxe-etrangers': other('CESEDA, art. L436-10 et CGI, art. 1727 et 1728 (taxe déclarée avec la TVA)'),
+  'paie-contrat-apprentissage': other('C. trav., art. L6224-1 (refus de dépôt par l’OPCO : pas de prise en charge ni d’aide)', { label: 'Plateforme de l’OPCO', url: 'https://www.francecompetences.fr' }),
 }
 
 /** The regime of a deadline rule, or null when a missed deadline of that rule is not a late obligation. */

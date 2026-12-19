@@ -23,6 +23,7 @@ import { DsnExportCard, DsnImportCard } from './payroll-dsn'
 import { DsnEventsCard } from './payroll-dsn-events'
 import { EmployeesCard } from './payroll-employees'
 import { EquityGainsCard } from './payroll-equity-gains'
+import { AnnualObligationsCard } from './payroll-annual'
 import { LOAD_ERROR, monthLabel, parseRateBp, rateInput } from './payroll-format'
 import { MonthSelect, monthStatus, useMonthParam, usePayMonths } from './payroll-months'
 import { PayrollSettingsCard } from './payroll-settings-card'
@@ -424,6 +425,7 @@ export function PayrollPage({ companyId }: { companyId: string }) {
           <MonthFlow key={month} companyId={companyId} month={month} canWrite={canWrite} version={version} onChange={bump} />
         </>
       )}
+      {canWrite ? <AnnualObligationsCard companyId={companyId} canWrite={canWrite} /> : null}
     </div>
   )
 }

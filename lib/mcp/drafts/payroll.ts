@@ -11,7 +11,8 @@
  * - save_work_stoppage, update_work_stoppage, delete_work_stoppage:
  *   POST, PATCH, DELETE .../payroll/stoppages;
  * - save_equity_gain, update_equity_gain, delete_equity_gain: POST, PATCH,
- *   DELETE .../payroll/equity-gains.
+ *   DELETE .../payroll/equity-gains;
+ * - save_payroll_annual_facts: PUT .../payroll/annual.
  * Closing or reopening a month and importing a DSN are full control tools
  * (lib/mcp/full-control/payroll.ts). None files a DSN or pays.
  */
@@ -25,6 +26,8 @@ import { preparePayrollEntry } from '@/lib/payroll/prepare-payroll-entry.service
 import { PAYROLL_WRITE } from '@/lib/payroll/permissions'
 import { createWorkStoppage, deleteWorkStoppage, updateWorkStoppage } from '@/lib/payroll/dsn/dsn-events.service'
 import { createEquityGain, deleteEquityGain, updateEquityGain } from '@/lib/payroll/equity-gains.service'
+import { saveAnnualFacts } from '@/lib/payroll/annual/annual.service'
+import { SaveAnnualFactsBodySchema } from '@/lib/payroll/annual/facts'
 import { ComputePayPeriodBodySchema, EquityGainBodySchema, EquityGainQuerySchema, UpdateEquityGainBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, WorkStoppageQuerySchema } from '@/lib/payroll/schemas'
 import { draftTool, type RegisterDraftTool } from './define'
 
@@ -274,7 +277,27 @@ const deleteEquityGainTool = draftTool({
   audit: (args) => ({ equityGainId: args.equityGainId }),
 })
 
+const saveAnnualFactsTool = draftTool({
+  name: 'save_payroll_annual_facts',
+  title: 'Saisir les données annuelles des obligations liées à l’effectif',
+  summary:
+    'Replaces the facts of a calendar year that the payroll does not hold, for the yearly and headcount-threshold obligations (read them first with get_payroll section annual): beneficiaries of the employment obligation of disabled workers under 50 and from 50, sheltered-sector contracts net of costs, deductible expenses, jobs requiring particular aptitude, no action for three years (C. trav. D5212-3, D5212-20 to D5212-24); work-study employees of the year and the year before (L6242-1); construction effort invested and surplus carried (CCH L313-1); a value-sharing scheme in place; BTP activity, main activity under another agreement, agreement of D3141-15; exposures to risk factors by employee (nights, hours, peaks, interventions, D4163-2); foreign workers hired (first work day, taxable event, contract months, monthly gross in euros, seasonal, young professional, language assistant, exempt); apprenticeship contracts (name, start). Returns the obligations computed again by @kledg/law.',
+  never: 'files a DSN, a 2485-SD or a VAT annex, pays anything or sends a contract to the OPCO.',
+  amounts: 'euros',
+  input: assistantShape(SaveAnnualFactsBodySchema),
+  permission: PAYROLL_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const view = await saveAnnualFacts(companyId, routeBody(SaveAnnualFactsBodySchema, body))
+    return { changes: forAssistant({ year: view.year, obligations: view.obligations }), reviewUrl: kledgPageUrl(companyId, PAGE), message: `Données ${view.year} enregistrées.` }
+  },
+  audit: (args) => ({ year: (args as { year?: number }).year ?? null }),
+})
+
 export function registerPayrollDraftTools(register: RegisterDraftTool): void {
+  register(saveAnnualFactsTool)
   register(saveEquityGainTool)
   register(updateEquityGainTool)
   register(deleteEquityGainTool)

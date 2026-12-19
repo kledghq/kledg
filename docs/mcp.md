@@ -311,6 +311,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_equity_gain` | Saisir une levée de stock-options ou de BSPCE ou une acquisition définitive d'actions gratuites (état individuel avant le 1er mars, retenue à la source de l'article 182 A ter du CGI d'un bénéficiaire non résident) | `entries:create` | Oui | Non |
 | `update_equity_gain` | Modifier une levée, sa cession et son gain par exemple | `entries:create` | Oui | Oui |
 | `delete_equity_gain` | Supprimer une levée saisie par erreur | `entries:create` | Oui | Non |
+| `save_payroll_annual_facts` | Saisir les données d'une année des obligations liées à l'effectif (bénéficiaires de l'OETH, alternants, PEEC investie, partage de la valeur, activité BTP, expositions du C2P, travailleurs étrangers, contrats d'apprentissage) | `entries:create` | Oui | Oui |
 | `prepare_payroll_entry` | Préparer l'écriture de paie du mois en **brouillon** (référence `PAIE-<mois>`) | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_local_taxes` | Saisir l'avis de CFE (total, acompte, date, note), la cotisation minimum de la commune (plancher du plafonnement), les ajustements de la valeur ajoutée de la CVAE et les cases des formulaires de CVAE (D0, G, H, M0 / J0) d'une année | `entries:create` | Oui | Oui |
 | `prepare_cfe_entry` | Préparer l'écriture de CFE (acompte ou solde, 63511 / 512 ou 63511 / 447) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
@@ -876,6 +877,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/companies/[id]/payroll/equity-gains` | entries:create | `save_equity_gain` (B) |
 | `PATCH /api/companies/[id]/payroll/equity-gains` | entries:create | `update_equity_gain` (B) |
 | `DELETE /api/companies/[id]/payroll/equity-gains` | entries:create | `delete_equity_gain` (B) |
+| `GET /api/companies/[id]/payroll/annual` | entries:create | `get_payroll` (L) |
+| `PUT /api/companies/[id]/payroll/annual` | entries:create | `save_payroll_annual_facts` (B) |
 | `GET /api/companies/[id]/payroll-tax` | reports:read | `get_payroll_tax` (L) |
 | `PUT /api/companies/[id]/payroll-tax` | entries:create | `save_payroll_tax` (B) |
 | `POST /api/companies/[id]/payroll-tax/entries` | entries:create | `prepare_payroll_tax_entry` (B) |

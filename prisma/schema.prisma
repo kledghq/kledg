@@ -266,6 +266,7 @@ model Company {
   eInvoiceStatusEvents       EInvoiceStatusEvent[]
   employees                  Employee[]
   equityGains                EquityGain[]
+  payrollAnnualFacts         PayrollAnnualFacts[]
   employmentContracts        EmploymentContract[]
   workStoppages              WorkStoppage[]
   payrollPeriods             PayrollPeriod[]
@@ -3728,6 +3729,25 @@ model EquityGain {
   @@index([companyId])
   @@index([employeeId])
   @@map("equity_gains")
+}
+
+/// Payroll: what the company tells Kledg of a calendar year for the yearly and headcount-threshold obligations that
+/// the payroll does not hold (lib/payroll/annual): beneficiaries of the employment obligation of disabled workers,
+/// work-study employees, construction effort invested, value-sharing scheme, BTP activity, exposures to risk factors,
+/// foreign workers hired and apprenticeship contracts. Validated by PayrollAnnualFactsSchema (lib/payroll/annual/facts.ts).
+model PayrollAnnualFacts {
+  id        String   @id @default(cuid())
+  companyId String
+  /// The calendar year the facts are about (the pay of that year).
+  year      Int
+  facts     Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, year])
+  @@map("payroll_annual_facts")
 }
 
 /// Payroll: the employment contract a payslip is computed from (kind,

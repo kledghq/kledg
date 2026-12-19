@@ -444,6 +444,9 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('equity_gains'), companyId, beneficiaryName: `Bénéficiaire ${p}`, plan: 'free_shares', acquiredOn: day('2026-03-01') },
       })
       record('equity_gains', p, id('equity_gains'))
+      // Facts of a year for the yearly payroll obligations (migration 20270327090000, lib/payroll/annual)
+      await prisma.payrollAnnualFacts.create({ data: { id: id('payroll_annual_facts'), companyId, year: 2026, facts: { disabledBeneficiaries: 1 } } })
+      record('payroll_annual_facts', p, id('payroll_annual_facts'))
       // Approval of the accounts (lib/approval)
       await prisma.accountsApproval.create({
         data: { id: id('accounts_approvals'), companyId, fiscalYearId: id('fiscal_years'), details: {}, approvedOn: day('2026-06-15') },

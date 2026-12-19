@@ -149,6 +149,7 @@ const DRAFT_TOOLS = [
   'save_equity_gain',
   'update_equity_gain',
   'delete_equity_gain',
+  'save_payroll_annual_facts',
   'create_budget',
   'create_budget_line',
   'create_analytic_axis',
