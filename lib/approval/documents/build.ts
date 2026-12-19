@@ -31,6 +31,7 @@ import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } fr
 import type { ApprovalDetails, ResolutionId } from '../schemas'
 import { majorityRuleText, count } from '../votes'
 import { eur, type Block, type GeneratedDocument } from './model'
+import type { PaymentDelaysTable } from '@/lib/late-payments/payment-delays'
 
 /** "a, b et c". */
 const joinFr = (items: string[]) => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`)
@@ -568,6 +569,28 @@ function attendanceDocument(input: Input): GeneratedDocument {
   }
 }
 
+/** "12,34 %" from basis points; "" when the total of the exercice is 0. */
+const percentBp = (bp: number | null) => (bp === null ? '' : `${(bp / 100).toFixed(2).replace('.', ',')}\u00a0%`)
+
+/**
+ * One table of C. com. D441-6, I in the shape of the model of the arrêté
+ * (A441-2, annexes 4-1 and 4-2): the bands of delay in columns, the number
+ * of invoices, their amount and its share of the purchases or turnover.
+ */
+function paymentDelaysBlock(table: PaymentDelaysTable): Block {
+  const share = table.direction === 'received' ? "Pourcentage du montant total des achats de l'exercice (TTC)" : "Pourcentage du chiffre d'affaires de l'exercice (TTC)"
+  return {
+    kind: 'table',
+    columns: ['', ...table.cells.map((c) => c.label)],
+    rows: [
+      ['Nombre de factures concernées', ...table.cells.map((c) => String(c.count))],
+      ['Montant total des factures concernées (TTC)', ...table.cells.map((c) => eur(c.amountCents))],
+      [share, ...table.cells.map((c) => percentBp(c.shareBp))],
+    ],
+    numeric: table.cells.map((_, i) => i + 1),
+  }
+}
+
 function managementReportDocument(input: Input): GeneratedDocument {
   const { context, details, pack } = input
   const regime = regimeOf(pack)
@@ -616,6 +639,26 @@ function managementReportDocument(input: Input): GeneratedDocument {
       if (mentions.length > 0) blocks.push({ kind: 'paragraph', text: "En application de l'article L. 233-6 du Code de commerce, les prises de participation et de contrôle de l'exercice sont les suivantes\u00a0:" }, { kind: 'list', items: mentions })
       if (text) blocks.push({ kind: 'paragraph', text })
     }
+  }
+  // C. com. L441-14 and D441-6, I: the invoices received and issued unpaid at the closing, from the invoices Kledg holds
+  const delays = pack.managementReport.paymentDelays
+  if (delays) {
+    blocks.push({ kind: 'heading', text: 'Délais de paiement des fournisseurs et des clients' })
+    blocks.push({
+      kind: 'paragraph',
+      text: `En application des articles L. 441-14 et D. 441-6 du Code de commerce, nous vous indiquons ci-après les factures reçues et émises non réglées à la date de clôture de l'exercice dont le terme est échu, ventilées par tranche de retard. Les délais de paiement de référence sont ${delays.delaysReference === 'contractual' ? 'les délais contractuels' : "les délais légaux de l'article L. 441-10 du Code de commerce"}.`,
+    })
+    blocks.push({ kind: 'paragraph', text: "Factures reçues non réglées à la date de clôture de l'exercice dont le terme est échu (tableau prévu au I de l'article D. 441-6)\u00a0:" }, paymentDelaysBlock(delays.received))
+    blocks.push({ kind: 'paragraph', text: "Factures émises non réglées à la date de clôture de l'exercice dont le terme est échu (tableau prévu au I de l'article D. 441-6)\u00a0:" }, paymentDelaysBlock(delays.issued))
+    const excluded = [delays.received, delays.issued].filter((t) => t.excluded.count > 0)
+    blocks.push({
+      kind: 'paragraph',
+      text:
+        excluded.length === 0
+          ? 'Aucune facture n’est exclue des tableaux.'
+          : `Factures exclues des tableaux, dont la date de paiement n'est pas connue\u00a0: ${excluded.map((t) => `${t.direction === 'received' ? 'reçues' : 'émises'}, ${t.excluded.count} pour ${eur(t.excluded.amountCents)}`).join('\u00a0; ')}.`,
+    })
+    if (delays.auditorAttestation) blocks.push({ kind: 'note', text: 'Ces informations font l’objet d’une attestation du commissaire aux comptes (C. com. art. L. 441-14).' })
   }
   blocks.push({ kind: 'heading', text: 'Évolution prévisible et perspectives' }, { kind: 'paragraph', text: report.outlook ?? '' })
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })

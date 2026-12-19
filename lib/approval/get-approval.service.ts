@@ -37,6 +37,7 @@ import { loadEquityRestoration } from './equity-restoration.service'
 import type { EquityRestoration } from './equity'
 import { annexeTitle } from '@/lib/annexe/annexe-document'
 import type { GroupAccess } from '@/lib/management-fees/access'
+import { loadDelayInvoices } from '@/lib/late-payments/load-payment-delays.service'
 
 const day = (value: Date) => calendarDayOf(value) as string
 /** The postes of the chiffre d'affaires net of the income statement (PCG art. 821-2): ventes de marchandises, production vendue. */
@@ -150,7 +151,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
     prisma.accountingEntry.count({ where: { companyId, fiscalYearId: fiscalYear.id, status: 'draft' } }),
     getCapitalComposition(companyId, { fiscalYearId: fiscalYear.id }),
   ])
-  const [current, hints] = await Promise.all([yearFigures(companyId, fiscalYear), reportHints(companyId, fiscalYear)])
+  const [current, hints, delayInvoices] = await Promise.all([yearFigures(companyId, fiscalYear), reportHints(companyId, fiscalYear), loadDelayInvoices(companyId, day(fiscalYear.endDate))])
   const before = previous ? await yearFigures(companyId, previous) : null
   const address = company.headquartersAddress ?? company.address
   return {
@@ -182,6 +183,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
     },
     draftEntries: drafts,
     equityCents: current.equityCents,
+    delayInvoices,
     unallocatedPreviousCents: current.unallocatedPreviousCents,
   }
 }

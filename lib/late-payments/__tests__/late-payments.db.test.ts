@@ -168,6 +168,26 @@ describe.skipIf(!available)('late payments between businesses (PostgreSQL)', () 
     expect(v.maxFineCents).toBe(200_000_000)
   })
 
+  it('reads the invoices unpaid at a closing for the tables of the management report (C. com. D441-6, I)', async () => {
+    const { loadDelayInvoices } = await import('../load-payment-delays.service')
+    const { paymentDelaysTables } = await import('../payment-delays')
+    const { paymentDelaysReport } = await import('@kledg/law')
+    // Closing on 20 June 2026: the purchase paid on 25 June is still unpaid, the one of 1 July not issued yet
+    const read = await loadDelayInvoices(ids.company, '2026-06-20')
+    expect(read.truncated).toBe(false)
+    expect(read.invoices).toHaveLength(4)
+    const law = paymentDelaysReport({ asOf: '2026-06-20', certifiedAccounts: true })
+    if (!law.applicable) throw new Error('no version')
+    const tables = paymentDelaysTables({ startDate: '2026-01-01', closingDate: '2026-06-20', invoices: read.invoices, law })
+    // Issued: 1 200 € and 300 € due 31 May, 20 days late; the 600 € paid on 30 May
+    expect(tables.issued.cells.find((c) => c.band === 'd1')).toMatchObject({ count: 2, amountCents: 150_000 })
+    expect(tables.issued.yearTotalCents).toBe(210_000)
+    expect(tables.received.cells.find((c) => c.band === 'd1')).toMatchObject({ count: 1, amountCents: 48_000, shareBp: 10_000 })
+    // Another company's invoices: none
+    const other = await prisma.company.findFirstOrThrow({ where: { slug: 'autre-lpy' } })
+    expect((await loadDelayInvoices(other.id, '2026-06-20')).invoices).toEqual([])
+  })
+
   it('drafts the reminder of a late invoice, never of another', async () => {
     const path = (id: string, format = 'pdf') => `${base()}/late-payments/${id}/reminder?format=${format}`
     expect((await call('outsider', routes.reminder.GET, 'GET', path(ids.late), undefined, { invoiceId: ids.late })).status).toBe(404)

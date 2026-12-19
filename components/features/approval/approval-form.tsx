@@ -42,6 +42,56 @@ type FormOutput = z.output<typeof ApprovalDetailsSchema>
 
 const euros = (cents: number) => cents / 100
 
+type PaymentDelaysView = NonNullable<ApprovalView['pack']['managementReport']['paymentDelays']>
+
+/** The tables of C. com. D441-6, I that Kledg writes in the management report, from its invoices (lib/late-payments/payment-delays.ts). */
+function PaymentDelaysSummary({ delays }: { delays: PaymentDelaysView }) {
+  const tables = [
+    { title: 'Factures reçues non réglées à la clôture', table: delays.received },
+    { title: 'Factures émises non réglées à la clôture', table: delays.issued },
+  ]
+  return (
+    <section aria-label="Délais de paiement des fournisseurs et des clients" className="space-y-3">
+      <p className="text-sm font-medium">Délais de paiement des fournisseurs et des clients</p>
+      <p className="text-xs text-muted-foreground">
+        Le rapport d&apos;une société dont les comptes sont certifiés donne ces tableaux (C. com. art. L. 441-14 et D. 441-6)&nbsp;: Kledg les calcule à partir des factures comptabilisées, montants TTC, et les écrit dans le rapport.
+      </p>
+      {tables.map(({ title, table }) => (
+        <div key={table.direction} className="overflow-x-auto">
+          <table className="w-full text-sm" aria-label={title}>
+            <caption className="text-left text-xs text-muted-foreground">{title}</caption>
+            <thead>
+              <tr>
+                <th className="text-left font-medium">Retard</th>
+                <th className="text-right font-medium">Factures</th>
+                <th className="text-right font-medium">Montant TTC</th>
+                <th className="text-right font-medium">{table.direction === 'received' ? 'Part des achats' : 'Part du chiffre d’affaires'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {table.cells.map((c) => (
+                <tr key={c.band}>
+                  <td>{c.label}</td>
+                  <td className="text-right tabular-nums">{c.count}</td>
+                  <td className="text-right">
+                    <Amount value={euros(c.amountCents)} />
+                  </td>
+                  <td className="text-right tabular-nums">{c.shareBp === null ? '' : formatPercent(c.shareBp / 100)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {table.excluded.count > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {table.excluded.count} facture{table.excluded.count > 1 ? 's' : ''} lettrée{table.excluded.count > 1 ? 's' : ''} sans paiement enregistré, exclue{table.excluded.count > 1 ? 's' : ''} des tableaux&nbsp;: <Amount value={euros(table.excluded.amountCents)} />.
+            </p>
+          ) : null}
+        </div>
+      ))}
+    </section>
+  )
+}
+
 /**
  * The size rule in words (C. com. L123-16, L123-16-1, D123-200) for a fiscal
  * year opened on `openedOn`, read from companySize: how many of the three
@@ -1193,6 +1243,7 @@ export function ApprovalForm({
                   </fieldset>
                 </>
               ) : null}
+              {pack.managementReport.paymentDelays ? <PaymentDelaysSummary delays={pack.managementReport.paymentDelays} /> : null}
               <Field label="Évolution prévisible et perspectives" htmlFor="report-outlook">
                 <Textarea id="report-outlook" rows={3} {...register('managementReport.outlook')} />
               </Field>
