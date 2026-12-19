@@ -153,6 +153,13 @@ const REGIMES: Record<string, RegimeOf> = {
   'enregistrement-cession-titres': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2759)'),
   'enregistrement-acte': other('CGI, art. 1727 et 1728 (droits d’enregistrement)'),
   'enregistrement-fonds': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2672)'),
+  // Documents de gestion prévisionnelle (lib/approval/provisional-documents.ts): no sanction Kledg computes.
+  'previsionnel-compte-resultat': other('C. com., art. L232-2 et R232-3 (documents de gestion prévisionnelle)', KLEDG),
+  'previsionnel-compte-resultat-revision': other('C. com., art. L232-2 et R232-3 (documents de gestion prévisionnelle)', KLEDG),
+  'previsionnel-plan-financement': other('C. com., art. L232-2 et R232-3 (documents de gestion prévisionnelle)', KLEDG),
+  'previsionnel-situation-s1': other('C. com., art. L232-2 et R232-3 (documents de gestion prévisionnelle)', KLEDG),
+  'previsionnel-situation-s2': other('C. com., art. L232-2 et R232-3 (documents de gestion prévisionnelle)', KLEDG),
+  'previsionnel-tableau-financement': other('C. com., art. L232-2 et R232-3 (documents de gestion prévisionnelle)', KLEDG),
   dsn: { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
   'dsn-signalement': { regime: 'social', counter: NET_ENTREPRISES, addressee: 'urssaf' },
 }

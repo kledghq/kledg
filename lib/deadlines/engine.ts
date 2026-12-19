@@ -101,6 +101,7 @@ import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
 import { vatCessationOf, type RegistrationDeadline } from '@/lib/registration-duties/rules'
 import type { EquityDeadline } from '@/lib/payroll/equity-gains'
 import type { InternationalDeadline } from '@/lib/corporate-tax/international'
+import type { ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
 
 export interface RegimePeriod {
   regimeType: string
@@ -461,7 +462,7 @@ export interface DeadlineInput {
    * Returns dated by @kledg/law outside the calendar's own rules: the individual statements of equity gains and the
    * 2494-BIS-SD (lib/payroll/equity-gains.ts equityDeadlines), the 2257-SD and the 2083-SD (lib/corporate-tax/international.ts).
    */
-  lawDated?: Array<EquityDeadline | InternationalDeadline>
+  lawDated?: Array<EquityDeadline | InternationalDeadline | ProvisionalDocumentDeadline>
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /**
