@@ -35,6 +35,9 @@ export const HEADCOUNT_MEASURE_LABELS: Record<HeadcountMeasure, string> = {
   forfait_social_supplementary_benefits: 'Forfait social sur la prévoyance (CSS, art. L137-15)',
   fnal_full_rate: 'FNAL à 0,50\u00a0% sur la totalité des salaires (CCH, art. L813-5)',
   mobility_payment: 'Versement mobilité (CGCT, art. L2333-64)',
+  disabled_employment: 'Obligation d’emploi des travailleurs handicapés (C. trav., art. L5212-1)',
+  profit_sharing: 'Participation des salariés aux résultats (C. trav., art. L3322-2)',
+  housing_contribution: 'Participation des employeurs à l’effort de construction (CCH, art. L313-1)',
 }
 
 export interface HeadcountThresholdView {
