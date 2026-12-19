@@ -25,6 +25,8 @@ import { BenefitsFields, benefitsBody, benefitsForm } from './payroll-benefits'
 import type { PayrollNotice } from '@/lib/payroll/officer-notices.service'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
+import { AgreementLink, AgreementSelect, ClassificationFields, classificationBody, classificationForm } from './payroll-agreement'
+import { classificationLabel, classificationOf } from '@/lib/payroll/collective-agreement'
 
 const KIND_LABEL: Record<ContractKind, string> = { permanent: 'CDI', fixed_term: 'CDD', corporate_officer: 'Mandat social' }
 
@@ -202,6 +204,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
   const [executive, setExecutive] = React.useState(contract?.executive ?? false)
   const [deathCover, setDeathCover] = React.useState(contract?.officerDeathCover ?? false)
   const [idcc, setIdcc] = React.useState(contract?.idcc ?? '')
+  const [classification, setClassification] = React.useState(classificationForm(contract))
   const [pcsEse, setPcsEse] = React.useState(contract?.pcsEse ?? '')
   const [status, setStatus] = React.useState(contract?.conventionalStatus ?? '')
   const [reason, setReason] = React.useState(contract?.fixedTermReason ?? '')
@@ -222,6 +225,8 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
     if (withholding.trim() !== '' && withholdingRateBp === null) return void toast.error('Le taux de prélèvement à la source est un pourcentage, deux décimales au plus.')
     const sharePercent = Number(share.replace(',', '.'))
     if (!(sharePercent > 0 && sharePercent <= 100)) return void toast.error('Le temps de travail est un pourcentage du temps plein, entre 1 et 100.')
+    const k = classificationBody(idcc, classification)
+    if ([k.agreementCoefficient, k.agreementLevel, k.agreementEchelon].some((n) => Number.isNaN(n))) return void toast.error('Le coefficient, le niveau et l’échelon sont des nombres entiers.')
     setSaving(true)
     try {
       const body = {
@@ -239,6 +244,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               withholdingRateBp,
               withholdingRateId: withholdingRateBp === null ? null : orNull(rateId),
               idcc: orNull(idcc),
+              ...classificationBody(idcc, classification),
               pcsEse: orNull(pcsEse),
               conventionalStatus: orNull(status),
               fixedTermReason: contract.kind === 'fixed_term' ? orNull(reason) : undefined,
@@ -290,9 +296,10 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
                   <Input id="edit-pas-id" inputMode="numeric" value={rateId} onChange={(e) => setRateId(e.target.value)} />
                 </Field>
               )}
-              <Field label="IDCC" htmlFor="edit-idcc" optional hint="9999 sans convention collective.">
-                <Input id="edit-idcc" value={idcc} onChange={(e) => setIdcc(e.target.value)} />
+              <Field label="Convention collective" htmlFor="edit-idcc" optional hint="Celle de l’activité principale de l’employeur (C. trav., art. L2261-2). Kledg vérifie les salaires minima des conventions de la liste.">
+                <AgreementSelect id="edit-idcc" value={idcc} onChange={setIdcc} companyDefault />
               </Field>
+              <ClassificationFields idcc={idcc} form={classification} set={(patch) => setClassification((k) => ({ ...k, ...patch }))} prefix="edit" />
               <Field label="PCS-ESE" htmlFor="edit-pcs" optional hint="Code de la profession, 462b par exemple. Requis pour la DSN.">
                 <Input id="edit-pcs" value={pcsEse} onChange={(e) => setPcsEse(e.target.value)} />
               </Field>
@@ -439,6 +446,7 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
                 <TableHead>Contrat</TableHead>
                 <TableHead>Du</TableHead>
                 <TableHead>Au</TableHead>
+                <TableHead>Convention collective</TableHead>
                 <TableHead className="text-right">Brut mensuel</TableHead>
                 {canWrite ? <TableHead className="sr-only">Actions</TableHead> : null}
               </TableRow>
@@ -460,6 +468,7 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
                     <TableCell>{c ? `${KIND_LABEL[c.kind]}${c.executive && c.kind !== 'corporate_officer' ? ', cadre' : ''}${c.workingTimeShare < 1 ? `, ${Math.round(c.workingTimeShare * 100)} %` : ''}` : 'Aucun'}</TableCell>
                     <TableCell>{c ? <DateDisplay value={c.startDate} /> : null}</TableCell>
                     <TableCell>{c?.endDate ? <DateDisplay value={c.endDate} /> : null}</TableCell>
+                    <TableCell>{c && c.kind !== 'corporate_officer' ? c.idcc ? <AgreementLink idcc={c.idcc} classification={classificationLabel(c.idcc, classificationOf(c))} /> : <span className="text-muted-foreground">Celle de la société</span> : null}</TableCell>
                     <TableCell className="text-right">{c ? <Amount value={euros(c.monthlyGrossCents)} /> : null}</TableCell>
                     {canWrite ? (
                       <TableCell className="text-right">

@@ -143,6 +143,31 @@ la réduction générale sont régularisées sur l'année. Les tests
 bulletins de mars 2026, un mois d'avril avec absence et heures
 supplémentaires, une entrée en cours de mois et la régularisation.
 
+### Convention collective
+
+La convention de l'activité principale (C. trav., art. L2261-2) est
+l'IDCC des réglages (`payroll_settings.idcc`, 9999 sans convention) ; un
+contrat qui n'en nomme pas prend celle-là à sa création, et le calcul du mois
+prend celle de la société quand le contrat n'en a pas. Le contrat porte la
+classification que lit la grille (`agreementCategory` et
+`agreementCoefficient` pour l'IDCC 1486, avec `workingTimeArrangement` :
+standard, missions ou forfait-jours ; `agreementLevel` et `agreementEchelon`
+pour l'IDCC 1979 ; `agreementLevel` et `agreementWelcomePeriod` pour l'IDCC
+2216). `lib/payroll/collective-agreement.ts` appelle `@kledg/law` :
+`collectiveAgreements` (conventions tenues et texte sur KALI),
+`agreementMinimumWage` (le salaire mensuel du contrat ramené au temps plein,
+ou le taux horaire pour l'IDCC 1979, comparé au minimum de la
+classification), `agreementWorkingTimePayFloor` (douze fois ce salaire
+comparé au plancher de la réalisation de missions ou du forfait jours),
+`agreementNoticePeriod` (préavis d'un licenciement ou d'une démission, sur la
+vue de fin de contrat et l'attestation France Travail) et
+`agreementDismissalIndemnity` (indemnité conventionnelle d'un licenciement
+comparée à la légale, la plus élevée portée sur le dernier bulletin). Le
+bulletin garde `agreement` dans son détail (nom, lien KALI, classification,
+minimum et écart) et le PDF nomme la convention (R3243-1, 4°). Une convention
+que `@kledg/law` ne tient pas est nommée, avec une note qui dit que ses
+minima ne sont pas vérifiés.
+
 ## Mandataire social assimilé salarié
 
 Le président d'une SAS, SASU ou SELAS et les dirigeants d'une SA sont

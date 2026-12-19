@@ -92,10 +92,10 @@ describe('read tools', () => {
 
 describe('end of contract', () => {
   it('get_payroll reads the end of a contract in euros, export_payroll_file its draft documents', async () => {
-    vi.mocked(loadEndOfContract).mockResolvedValue({ contractId: 'k1', employeeName: 'Alice Martin', jobTitle: 'Développeuse', startDate: '2025-09-01', endDate: '2026-03-31', endReason: '020', endReasonLabel: 'licenciement pour autre motif', portability: null, lastPayslip: { month: '2026-03', items: [{ label: 'Salaire de base', amountCents: 250_000 }], netPayCents: 196_000 }, months: [], missing: [] } as EndOfContractView)
+    vi.mocked(loadEndOfContract).mockResolvedValue({ contractId: 'k1', employeeName: 'Alice Martin', jobTitle: 'Développeuse', startDate: '2025-09-01', endDate: '2026-03-31', endReason: '020', endReasonLabel: 'licenciement pour autre motif', portability: null, lastPayslip: { month: '2026-03', items: [{ label: 'Salaire de base', amountCents: 250_000 }], netPayCents: 196_000 }, months: [], agreement: { idcc: '1486', title: 'Syntec (IDCC 1486)', held: true, url: 'https://www.legifrance.gouv.fr/conv_coll/id/KALICONT000005635173', classification: 'ETAM, coefficient 240' }, agreementNotice: null, missing: [] } as EndOfContractView)
     const data = parse(await tools('read').get('get_payroll')!({ companyId: 'c1', section: 'end-of-contract', contractId: 'k1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', PAYROLL)
-    expect(data).toMatchObject({ endReason: '020', lastPayslip: { netPay: 1_960 } })
+    expect(data).toMatchObject({ endReason: '020', lastPayslip: { netPay: 1_960 }, agreement: { idcc: '1486', held: true, classification: 'ETAM, coefficient 240' } })
     expect((await tools('read').get('get_payroll')!({ companyId: 'c1', section: 'end-of-contract' })).isError).toBe(true)
     vi.mocked(endOfContract).mockResolvedValue({ content: Buffer.from('%PDF-'), fileName: 'Certificat_de_travail_Alice_Martin.pdf', contentType: 'application/pdf' })
     const result = (await tools('read').get('export_payroll_file')!({ companyId: 'c1', file: 'end_of_contract', id: 'k1', document: 'certificate' })) as unknown as { content: [{ text: string }, { resource: { blob: string; mimeType: string } }] }
@@ -122,6 +122,13 @@ describe('draft tools', () => {
     const data = parse(await tools('write').get('create_employee')!({ companyId: 'c1', firstName: 'Alice', lastName: 'Martin', contract: { startDate: '2026-01-05', monthlyGross: 2_500 } }))
     expect(vi.mocked(createEmployee).mock.calls[0][1]).toMatchObject({ contract: { startDate: '2026-01-05', monthlyGrossCents: 250_000, kind: 'permanent' } })
     expect(data.changes.contracts[0].monthlyGross).toBe(2_500)
+  })
+
+  it('create_employee carries the collective agreement and the classification of the contract', async () => {
+    vi.mocked(createEmployee).mockClear()
+    vi.mocked(createEmployee).mockResolvedValue({ id: 'e2', firstName: 'Bob', lastName: 'Durand', contracts: [{ monthlyGrossCents: 300_000 }], warnings: [] } as unknown as EmployeeView & { warnings: string[] })
+    await tools('write').get('create_employee')!({ companyId: 'c1', firstName: 'Bob', lastName: 'Durand', contract: { startDate: '2026-01-05', monthlyGross: 3_000, idcc: '1486', agreementCategory: 'ic', agreementCoefficient: 130, workingTimeArrangement: 'forfait-jours' } })
+    expect(vi.mocked(createEmployee).mock.calls[0][1]).toMatchObject({ contract: { idcc: '1486', agreementCategory: 'ic', agreementCoefficient: 130, workingTimeArrangement: 'forfait-jours' } })
   })
 })
 
