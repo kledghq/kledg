@@ -166,6 +166,7 @@ export function buildRenvois2033A(input: RenvoisInput, millesime: number): Liass
   }
 }
 
+// LAW-MISSING: labels of the renvois CP, CR (2050-SD) and 1B to EH (2051-SD): formBoxLabels covers the body boxes, not the renvois, liasse 2050 cerfa n° 15949*08
 /** Renvois of the 2050-SD (CP, CR) and the 2051-SD (1B to EH), régime réel normal. */
 export function buildRenvois2050(input: RenvoisInput, millesime: number): LiasseForm {
   const assets = takenBoxes(input.sheetBoxes, (box) => form2050Assets({ millesime, boxes: { [box]: 0 } }))

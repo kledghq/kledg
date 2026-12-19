@@ -12,14 +12,15 @@ import { cn } from '@/lib/utils'
 import { INDICATOR_SECTIONS, type IndicatorRow } from '@/lib/reports/financial-indicators/rows'
 import type { FinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
 import type { GroupIndicatorsReport } from '@/lib/group/get-group-indicators.service'
+import { formBoxWithLabel } from '@/lib/liasse/box-labels'
 import { CompareBars } from './charts'
 import { Cents, CompanyLink, ExportButtons, LoadError, Notice, PerimeterNotes, roleLabel, useGroupReport, useReportUrl, SectionIntro, useGroupSpace } from './space'
 
-/** Chiffre d'affaires is a sum of SIG rows: shown as a row of its own here. */
-// LAW-MISSING: label of box FL of the 2052-SD in the source column: form2052IncomeStatement gives the box amounts and formBoxes (StatementBox) the box, its role and column, neither its label (2052-SD, millésime 2026)
-const CHIFFRE_AFFAIRES: IndicatorRow = { id: 'chiffreAffaires', label: "Chiffre d'affaires", source: 'Comptes 70 (2052 FL)', kind: 'amount', value: (i) => i.sig.chiffreAffairesCents }
-const ALL_ROWS = [CHIFFRE_AFFAIRES, ...INDICATOR_SECTIONS.flatMap((s) => s.rows)]
-const rowById = (id: string) => ALL_ROWS.find((r) => r.id === id) as IndicatorRow
+/** Chiffre d'affaires is a sum of SIG rows: shown as a row of its own here, its source the box FL of the 2052-SD with the label the form prints (formBoxLabels of @kledg/law). */
+const chiffreAffaires = (closingDate?: string): IndicatorRow => ({ id: 'chiffreAffaires', label: "Chiffre d'affaires", source: closingDate ? `Comptes 70 (${formBoxWithLabel('2052', 'FL', closingDate)})` : 'Comptes 70', kind: 'amount', value: (i) => i.sig.chiffreAffairesCents })
+const SECTION_ROWS = INDICATOR_SECTIONS.flatMap((s) => s.rows)
+/** The row `id`; the source of the chiffre d'affaires names the label of the millésime of the exercice closed on `closingDate`. */
+const rowById = (id: string, closingDate?: string) => (id === 'chiffreAffaires' ? chiffreAffaires(closingDate) : (SECTION_ROWS.find((r) => r.id === id) as IndicatorRow))
 
 /** The indicators compared company by company: the main balances, results and structure. */
 const COMPARED = ['chiffreAffaires', 'valeurAjoutee', 'ebe', 'resultatExploitation', 'resultatExercice', 'caf', 'bfr', 'tresorerieNette', 'dettesFinancieres', 'capitauxPropres', 'margeEbe', 'margeNette']
@@ -148,10 +149,13 @@ export function GroupComparisonSection() {
                       <TableSkeleton columns={5} />
                     ) : (
                       COMPARED.map((id) => {
-                        const row = rowById(id)
+                        const row = rowById(id, data.fiscalYear.endDate)
                         return (
                           <TableRow key={id}>
-                            <TableCell className={cn('whitespace-normal', row.kind === 'total' && 'font-medium')}>{row.label}</TableCell>
+                            <TableCell className={cn('whitespace-normal', row.kind === 'total' && 'font-medium')}>
+                              <span className="block">{row.label}</span>
+                              <span className="text-muted-foreground block text-xs font-normal">{row.source}</span>
+                            </TableCell>
                             {[...data.members.map((m) => [m.current, m.previous] as const), [data.combined.current, data.combined.previous] as const].flatMap(([n, n1], i) => [
                               <TableCell key={`${i}-n`} numeric className="border-l">
                                 <IndicatorValue row={row} indicators={n} />
@@ -180,7 +184,7 @@ export function GroupRatiosSection() {
   const report = useIndicators()
   const data = report.data
   const combined = data?.combined.current ?? null
-  const kpis = ['margeEbe', 'margeNette', 'endettement', 'dso'].map(rowById)
+  const kpis = ['margeEbe', 'margeNette', 'endettement', 'dso'].map((id) => rowById(id))
   return (
     <div className="space-y-6">
       <SectionIntro
@@ -226,7 +230,7 @@ export function GroupRatiosSection() {
                       <TableSkeleton columns={4} />
                     ) : (
                       RATIOS.map((id) => {
-                        const row = rowById(id)
+                        const row = rowById(id, data.fiscalYear.endDate)
                         return (
                           <TableRow key={id}>
                             <TableCell className="whitespace-normal">
