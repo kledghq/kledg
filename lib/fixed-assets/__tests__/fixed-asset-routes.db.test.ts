@@ -6,6 +6,7 @@
  * Skipped without the test database server.
  */
 
+import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -205,6 +206,24 @@ describe.skipIf(!available)('fixed asset routes', () => {
     expect((await linearUsed.json()).acquiredUsed).toBe(true)
     expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'declining' }, { id: ids.fixedAsset })).status).toBe(400)
     expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: false }, { id: ids.fixedAsset })).status).toBe(200)
+  })
+
+  it('gives the registration duties of a fonds commercial bought, its deadline and its entry (CGI art. 719, 638; businessPurchaseDuty)', async () => {
+    const goodwill = await prisma.account.create({ data: { companyId: ids.company, fiscalYearId: ids.fy, code: '207000', label: 'Fonds commercial' } })
+    const created = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Fonds de commerce', acquisitionDate: '2025-03-15', acquisitionValue: 150000, depreciationMethod: 'none', assetAccountId: goodwill.id, depreciationAccountId: null, expenseAccountId: null })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as { id: string; pcgWarnings: Array<{ code: string; message: string }> }
+    const duty = body.pcgWarnings.find((w) => w.code === 'RULE-CGI-719')?.message.replace(/[\u00a0\u202f]/g, ' ') ?? ''
+    // 2 % of 84 000 + 0,60 % of 43 000 (1 938 €), 0,60 % then 1,40 % (1 106 €), 0,40 % then 1 % (766 €)
+    expect(duty).toContain('soit 3 810 €')
+    expect(duty).toContain('formulaire 2672 au plus tard le 15/04/2025')
+    expect(duty).toContain('débit 6354')
+    const deadlines = await loadRegistrationDeadlines(ids.company)
+    expect(deadlines.filter((d) => d.ruleId === 'enregistrement-fonds').map((d) => [d.key, d.legalDate])).toEqual([[body.id, '2025-04-15']])
+    // Another asset: no duty
+    const computer = (await (await call(routes.assets.POST, 'POST', '/api/fixed-assets', newAsset())).json()) as { id: string; pcgWarnings: Array<{ code: string }> }
+    expect(computer.pcgWarnings.some((w) => w.code === 'RULE-CGI-719')).toBe(false)
+    await prisma.fixedAsset.deleteMany({ where: { id: { in: [body.id, computer.id] } } })
   })
 
   it('warns on a new declining asset about the listed categories, and refuses a depreciable amount above the gross value (PCG art. 214-4)', async () => {

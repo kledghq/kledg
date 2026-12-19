@@ -264,9 +264,11 @@ export interface DisposalVatRegularisation {
 /**
  * The global regularisation of art. 207, III for an exit on `disposalDate`
  * (until 2026-12-31). Null when the exit is from 2027 (CIBS, not computed),
- * the VAT borne is unknown, or the period is over.
+ * the VAT borne is unknown, or the period is over. `exempted`: a transfer of
+ * a universality of CGI art. 257 bis (vatBusinessTransfer of @kledg/law), for
+ * which art. 207, III, 4 makes no regularisation.
  */
-export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate: string, event: DisposalVatEvent): DisposalVatRegularisation | null {
+export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate: string, event: DisposalVatEvent, exempted = false): DisposalVatRegularisation | null {
   if (asset.initialVatCents <= 0) return null
   const { regime, firstYear, lastYear } = regularisationYears(asset, yearOf(disposalDate))
   if (regime === 'cibs-l223-25') return null
@@ -278,6 +280,7 @@ export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate:
     firstYear,
     event: { kind: event },
     reference: referenceCoefficients(asset),
+    exempted,
   })
   if (!rule.applicable) return null
   return { event, remainingYears: rule.remainingYears, regularisationCents: rule.regularisationCents, certificateVatCents: rule.certificateVatCents, sources: rule.sources }

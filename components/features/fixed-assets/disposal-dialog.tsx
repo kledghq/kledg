@@ -65,6 +65,8 @@ export function DisposalDialog({
   const [priceRecorded, setPriceRecorded] = React.useState(false)
   const [saleVat, setSaleVat] = React.useState<SaleVat>('unknown')
   const [buyerInvestmentGood, setBuyerInvestmentGood] = React.useState(false)
+  // Transfer of a universality (CGI art. 257 bis, CIBS art. L211-107): no VAT supply, the buyer continues the regularisations
+  const [universality, setUniversality] = React.useState(false)
   // Scrap, destruction, theft: the asset leaves the activity (CIBS art. L223-35, 5°), by default for a scrap only
   const [linkBroken, setLinkBroken] = React.useState(true)
   const [preview, setPreview] = React.useState<DisposalPreview | null>(null)
@@ -79,6 +81,7 @@ export function DisposalDialog({
     setPriceRecorded(false)
     setSaleVat('unknown')
     setBuyerInvestmentGood(false)
+    setUniversality(false)
     setLinkBroken(!isKind(asset.disposalKind) || asset.disposalKind === 'scrap' || asset.disposalKind === 'sale')
     setPreview(null)
     setError(null)
@@ -104,6 +107,7 @@ export function DisposalDialog({
         saleExemptWithDeduction: kind === 'sale' && saleVat === 'exempt' ? true : null,
         buyerHoldsAsInvestmentGood: kind === 'sale' && saleVat === 'no' ? buyerInvestmentGood : null,
         vatLinkBroken: kind === 'sale' ? null : linkBroken,
+        universalityTransfer: kind === 'sale' ? universality : null,
         dryRun,
       }),
     })
@@ -232,6 +236,12 @@ export function DisposalDialog({
                   </Label>
                 </div>
               ) : null}
+              <div className="flex items-start gap-2 pt-1">
+                <Checkbox id="disposal-universality" checked={universality} onCheckedChange={(v) => change(setUniversality)(v === true)} />
+                <Label htmlFor="disposal-universality" className="font-normal">
+                  Transmission d&apos;universalité&nbsp;: la cession porte sur le fonds entier ou une branche autonome, que l&apos;acquéreur redevable de la TVA poursuit. Aucune livraison n&apos;a lieu et aucune régularisation de la TVA déduite n&apos;est faite (CGI, art. 257 bis&nbsp;; CIBS, art. L211-107 et L211-108 à compter de 2027).
+                </Label>
+              </div>
             </div>
           ) : (
             <div className="flex items-start gap-2 sm:col-span-2">

@@ -231,6 +231,14 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     const destroyed = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'destruction', dryRun: true })).json()) as DisposalPreview
     expect(destroyed.vatRegularisation).toBeNull()
     expect(destroyed.warnings.some((w) => w.includes('détruit'))).toBe(true)
+    // Transfer of a universality (CGI art. 257 bis, vatBusinessTransfer): no regularisation, the buyer continues (ann. II art. 207, III, 4)
+    const universality = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, universalityTransfer: true, dryRun: true })).json()) as DisposalPreview
+    expect(universality.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_without_vat', remainingYears: 3, regularisationCents: 0, certificateVatCents: 0, residualCents: null, treatment: null })
+    expect(universality.vatLines).toEqual([])
+    expect(universality.warnings.some((w) => w.includes('universalité') && w.includes('art. 257 bis') && w.includes('III, 4'))).toBe(true)
+    // A buyer not liable to VAT before 2027: not a universality of art. 257 bis, the 1 440 € are paid back
+    const notLiable = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, universalityTransfer: true, buyerLiableToVat: false, dryRun: true })).json()) as DisposalPreview
+    expect(notLiable.vatRegularisation?.regularisationCents).toBe(-144_000)
   })
 
   it('prepares the draft of the VAT regularisation with the exit, replaces it, and deletes it with the exit (CGI ann. II art. 207, III)', async () => {

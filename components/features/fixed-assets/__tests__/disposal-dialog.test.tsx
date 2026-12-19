@@ -69,7 +69,7 @@ describe('DisposalDialog', () => {
     expect(norm(document.querySelector('[data-slot="disposal-preview"]')?.textContent)).toContain('Plus-value')
     expect(screen.getByText(/pas encore comptabilisée/)).toBeInTheDocument()
     const sent = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
-    expect(sent).toEqual({ disposalDate: '2026-06-30', kind: 'sale', price: 9000, priceRecorded: false, saleSubjectToVat: null, saleExemptWithDeduction: null, buyerHoldsAsInvestmentGood: null, vatLinkBroken: null, dryRun: true })
+    expect(sent).toEqual({ disposalDate: '2026-06-30', kind: 'sale', price: 9000, priceRecorded: false, saleSubjectToVat: null, saleExemptWithDeduction: null, buyerHoldsAsInvestmentGood: null, vatLinkBroken: null, universalityTransfer: false, dryRun: true })
     expect(screen.queryByRole('table', { name: 'Écriture de régularisation de TVA' })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls[0][0]).toBe('/api/fixed-assets/fa-1/disposal')
 
