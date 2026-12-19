@@ -81,7 +81,7 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
 
   it('gives the unemployment and AGS rates, and the contribution au dialogue social (C. trav. D2135-34)', () => {
     expect(p.lines.find((l) => l.key === 'chomage')).toMatchObject({ employerRateBp: 400, employerCents: 10_000, employeeRateBp: null })
-    expect(p.lines.find((l) => l.key === 'ags')).toMatchObject({ employerRateBp: 20, employerCents: 500 })
+    expect(p.lines.find((l) => l.key === 'ags')).toMatchObject({ employerRateBp: 25, employerCents: 625 }) // 0,25 % since 1 July 2024 (AGS board decision of 18 June 2024)
     expect(p.lines.find((l) => l.key === 'dialogue-social')).toMatchObject({ baseCents: 250_000, employerRateBp: 1.6, employerCents: 40, collector: 'urssaf' })
   })
 
@@ -89,8 +89,8 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
     expect(p.employeeContributionsCents).toBe(52_101)
     expect(p.netBeforeTaxCents).toBe(197_899)
     expect(p.taxableCents).toBe(205_022) // CSG not deductible and CRDS added back
-    expect(p.employerContributionsCents).toBe(60_590) // with the contribution au dialogue social, the taxe d’apprentissage at its part principale
-    expect(p.employerCostCents).toBe(310_590)
+    expect(p.employerContributionsCents).toBe(60_715) // with the contribution au dialogue social, the taxe d’apprentissage at its part principale
+    expect(p.employerCostCents).toBe(310_715)
     expect(p.socialNetCents).toBe(197_899) // gross less the employee contributions (arrêté du 25 février 2016, art. 1, II)
     expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents)
     expect(p.hourlySmicCents).toBe(1_202) // décret 2025-1228, read from @kledg/law

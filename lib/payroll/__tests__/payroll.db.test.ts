@@ -164,7 +164,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     ])
     const alice = view.payslips[1]
     expect(alice.employeeContributionsCents).toBe(52_101)
-    expect(alice.employerCostCents).toBe(310_590) // dialogue social included, taxe d’apprentissage at its part principale
+    expect(alice.employerCostCents).toBe(310_715) // dialogue social included, taxe d’apprentissage at its part principale
     expect(alice.socialNetCents).toBe(197_899)
     expect(alice.paymentDate).toBe('2026-03-31') // no payment date: the last day of the month
     expect(alice.yearToDate.grossCents).toBe(750_000)
