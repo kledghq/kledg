@@ -39,7 +39,7 @@
  * the supplier is paid the net.
  */
 
-import { nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, pcgAccount, type LawSource, type NonResidentFeeKind } from '@kledg/law'
+import { nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, pcgAccount, type Dated, type LawSource, type NonResidentFeeKind, type NonResidentWithholding } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { openedSubdivision } from './law-accounts'
@@ -98,6 +98,8 @@ export interface WithholdingPart {
   withholdingCents: number
   /** At 75 %: final, not refundable. */
   final: boolean
+  /** The result of nonResidentFeeWithholding or nonResidentArtistWithholding, for its line of the 2494-SD (form-2494.ts, form2494LineOf). */
+  law: Dated<NonResidentWithholding>
 }
 
 export type PurchaseWithholding =
@@ -187,7 +189,7 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
       }
     }
     if (!law.inScope) continue
-    parts.push({ kind, grossCents, basisCents: law.basisCents, ratePercent: law.ratePercent, withholdingCents: law.withholdingCents, final: law.final })
+    parts.push({ kind, grossCents, basisCents: law.basisCents, ratePercent: law.ratePercent, withholdingCents: law.withholdingCents, final: law.final, law })
     for (const s of law.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
   }
   if (parts.length === 0) return null

@@ -208,6 +208,7 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_dividends` | Dividendes ([dividendes](dividendes.md)) : distributions votées par associé, paiements avec les prélèvements retenus et leur écriture, délai de paiement de neuf mois (C. com. L232-13), 2777 de chaque mois et IFU de chaque année avec leur échéance et leur statut, associés de la société, taux du jour et conditions de dispense ; droit `reports:read` |
 | `get_general_expenses_statement` | Relevé des frais généraux 2067 ([frais généraux](frais-generaux.md)) d'un exercice et du précédent : relevé dû ou non et pourquoi, cinq catégories de l'article 4 J de l'annexe IV au CGI avec montant, seuil et origine (paie, comptes, saisi), personnes les mieux rémunérées d'après les bulletins, échéance ; droit `entries:create` (noms et rémunérations) |
 | `get_fees_return` | Honoraires versés, DAS2 ([DAS2](das2.md)) d'une année civile : montants payés à chaque fournisseur par catégorie, TTC, identité (fiche tiers, profession saisie), seuil, bénéficiaires déclarés, honoraires payés sans compte fournisseur, échéance et amendes ; droit `reports:read` |
+| `get_form_2494` | Déclaration 2494-SD d’un trimestre (retenues à la source sur les sommes versées à des non-résidents, CGI art. 182 A, 182 A bis et 182 B) : pages 1, 3 et 4 remplies par `form2494` de @kledg/law, bénéficiaire de chaque ligne, date limite, points à vérifier ; droits de la paie (`entries:create`) |
 | `get_loans` | Emprunts et déclaration 2062 ([emprunts](emprunts-2062.md)) d'une année civile : prêts du registre (prêteur, nature, montant, taux, durée, échéancier par année), contrats à déclarer, sous le seuil, dispensés ou déclarés par un intermédiaire, sommes reçues sur les comptes 164, 168 et 455 et prêt qui les couvre, statut, échéance ; droit `reports:read` |
 | `get_premises` | Locaux et déclaration DECLOYER ([locaux](locaux-decloyer.md)) d'une année de dépôt : locaux occupés, locaux loués au 1er janvier et leur loyer (saisi, ou comptabilisé l'année précédente sur 6132), ce qui manque, rien n'a changé, statut, échéance ; droit `reports:read` |
 | `get_other_taxes` | Taxes diverses ([taxes diverses](taxes-diverses.md)) d'une année : C3S, taxe sur les imprimés publicitaires, taxe sur les conventions d'assurances payée par l'assuré, taxe incitative des flottes, 3916-bis des comptes d'actifs numériques à l'étranger, chacune seulement si elle est due, avec échéance, montant et articles ; droit `reports:read` |
@@ -800,6 +801,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/general-expenses/export` | entries:create, reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/fees-return` | reports:read | `get_fees_return` (L) |
 | `GET /api/companies/[id]/fees-return/export` | reports:export | `export_report` (L) |
+| `GET /api/companies/[id]/non-resident-withholding` | entries:create | `get_form_2494` (L) |
+| `GET /api/companies/[id]/non-resident-withholding/export` | entries:create, reports:export | `export_report` (L) |
 | `PUT /api/companies/[id]/fees-return/beneficiaries/[tiersId]` | entries:create | `save_fees_return_beneficiary` (B) |
 | `GET /api/companies/[id]/loans` | reports:read | `get_loans` (L) |
 | `POST /api/companies/[id]/loans` | entries:create | `save_loan` (B) |

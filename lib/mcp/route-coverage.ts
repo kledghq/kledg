@@ -244,6 +244,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/companies/[id]/general-expenses/export': { tools: ['export_report'] },
   'GET /api/companies/[id]/fees-return': { tools: ['get_fees_return'] },
   'GET /api/companies/[id]/fees-return/export': { tools: ['export_report'] },
+  'GET /api/companies/[id]/non-resident-withholding': { tools: ['get_form_2494'] },
+  'GET /api/companies/[id]/non-resident-withholding/export': { tools: ['export_report'] },
   'PUT /api/companies/[id]/fees-return/beneficiaries/[tiersId]': { tools: ['save_fees_return_beneficiary'] },
   'GET /api/companies/[id]/loans': { tools: ['get_loans'] },
   'POST /api/companies/[id]/loans': { tools: ['save_loan'] },
