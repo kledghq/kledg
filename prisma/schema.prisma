@@ -176,6 +176,9 @@ model Company {
   /// Day the sale of the fonds de commerce was published (journal d'annonces légales, BODACC): starts the sixty days of a
   /// business-sale. Null: not published yet, vatActivityEndedOn stands for it.
   cessationPublishedOn       DateTime?         @db.Date
+  /// Facts of the other taxes the books do not hold (lib/other-taxes/schemas.ts OtherTaxFactsSchema): crypto-asset
+  /// accounts held abroad by exercice (3916-bis, CGI art. 1649 bis C), insurers established abroad (CGI art. 1000).
+  otherTaxFacts              Json              @default("{}")
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 

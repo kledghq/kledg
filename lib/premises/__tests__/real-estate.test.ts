@@ -10,6 +10,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { commercialWastelandTax, developmentTax, tascom } from '@kledg/law'
 import { realEstateYear, type RealEstateCompany, type RealEstatePremises } from '../rules'
 import { RealEstateSchema } from '../schemas'
 
@@ -179,4 +180,54 @@ it('says nothing for a company that only rents an office', () => {
   const year = realEstateYear(2026, [office({ occupancy: 'lease' })], company())
   expect([year.propertyTax, year.housingTax, year.vacancyTax, year.changes, year.idfOfficeTax, year.deadlines, year.penalties, year.notices]).toEqual([[], [], [], [], [], [], [], []])
   expect([year.occupancy, year.tax3Percent]).toEqual([null, null])
+})
+
+describe('TASCOM, tax on commercial wastelands and taxe d’aménagement', () => {
+  const shop = (over: Partial<RealEstatePremises> = {}): RealEstatePremises => ({ id: 's', label: 'Magasin', occupancy: 'lease', startOn: '2020-01-01', endOn: null, realEstate: RealEstateSchema.parse({ retail: { salesAreaM2: 1_000, openedFrom1960: true, retailTurnoverCents: 300_000_000 } }), ...over })
+
+  it('TASCOM: a shop of 1 000 m² with 3 M€ of retail sales owes the tax of tascom by 15 June', () => {
+    const law = tascom({ year: 2027, salesAreaM2: 1_000, openedFrom1960: true, turnoverCents: 300_000_000 })
+    if (!law.applicable) throw new Error('not held')
+    const year = realEstateYear(2027, [shop()], company({ today: '2027-02-01' }))
+    expect(year.tascom).toEqual([expect.objectContaining({ premisesId: 's', taxCents: law.taxCents, deadline: law.deadline, turnoverFromBooks: false })])
+    expect(law.taxCents).toBe(574_000)
+    expect(year.deadlines).toContainEqual(expect.objectContaining({ ruleId: 'tascom', key: '2027-s', legalDate: '2027-06-14' }))
+  })
+
+  it('TASCOM: under 400 m² nothing shows; without turnover, the 707 of the year before as an estimate', () => {
+    expect(realEstateYear(2027, [shop({ realEstate: RealEstateSchema.parse({ retail: { salesAreaM2: 300, openedFrom1960: true, retailTurnoverCents: 300_000_000 } }) })], company()).tascom).toEqual([])
+    const fromBooks = realEstateYear(2027, [shop({ realEstate: RealEstateSchema.parse({ retail: { salesAreaM2: 1_000, openedFrom1960: true } }) })], company({ salesOfGoodsPreviousYearCents: 300_000_000 }))
+    expect(fromBooks.tascom[0]).toEqual(expect.objectContaining({ turnoverFromBooks: true, turnoverCents: 300_000_000 }))
+    expect(fromBooks.deadlines.find((d) => d.ruleId === 'tascom')?.estimated).toBe(true)
+    const unknown = realEstateYear(2027, [shop({ realEstate: RealEstateSchema.parse({ retail: { salesAreaM2: 1_000, openedFrom1960: true } }) })], company())
+    expect(unknown.tascom).toEqual([])
+    expect(unknown.notices.some((n) => n.includes('TASCOM 2027'))).toBe(true)
+  })
+
+  it('friches: owned premises without activity for two years in a commune that instituted it, 10 % of the rental value the first year', () => {
+    const law = commercialWastelandTax({ asOf: '2027-01-01', instituted: true, valuedUnder1498: true, yearsWithoutActivity: 2, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 1, baseCents: 1_000_000 })
+    if (!law.applicable) throw new Error('not held')
+    const p = office({ startOn: '2015-01-01', realEstate: RealEstateSchema.parse({ rentalValueCents: 1_000_000, wasteland: { inactiveSince: '2024-06-01', instituted: true } }) })
+    const year = realEstateYear(2027, [p], company({ today: '2027-02-01' }))
+    expect(year.wastelandTax).toEqual([expect.objectContaining({ premisesId: 'o', taxYearRank: 1, ratePercent: law.ratePercent, taxCents: law.taxCents })])
+    expect(law.taxCents).toBe(100_000)
+    expect(year.deadlines.some((d) => d.ruleId === 'taxe-friches')).toBe(true)
+    // Not instituted: nothing
+    const free = office({ startOn: '2015-01-01', realEstate: RealEstateSchema.parse({ rentalValueCents: 1_000_000, wasteland: { inactiveSince: '2024-06-01', instituted: false } }) })
+    expect(realEstateYear(2027, [free], company()).wastelandTax).toEqual([])
+  })
+
+  it('taxe d’aménagement: the base and archaeology tax of developmentTax, declared within ninety days of completion', () => {
+    const law = developmentTax({ permitDate: '2026-03-01', completionDate: '2026-11-15', ileDeFrance: false, areaM2: 200, premises: 'industrialWarehouseOrParking', communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true })
+    if (!law.applicable) throw new Error('not held')
+    const p = office({
+      startOn: '2015-01-01',
+      realEstate: RealEstateSchema.parse({ changes: [{ label: 'Entrepôt', completedOn: '2026-11-15', permit: { permitDate: '2026-03-01', areaM2: 200, premises: 'industrialWarehouseOrParking', ileDeFrance: false, communalRatePercent: 5, departmentalRatePercent: 2.5, affectsSubsoil: true } }] }),
+    })
+    const year = realEstateYear(2026, [p], company())
+    expect(year.developmentTax).toEqual([expect.objectContaining({ baseCents: law.baseCents, archaeologyTaxCents: law.archaeologyTaxCents, declarationDeadline: '2027-02-13', declaredOn: null })])
+    expect(law.baseCents).toBe(9_300_000)
+    expect(year.deadlines).toContainEqual(expect.objectContaining({ ruleId: 'taxe-amenagement', key: 'o-0', legalDate: '2027-02-13' }))
+    expect(realEstateYear(2028, [p], company()).developmentTax).toEqual([])
+  })
 })

@@ -104,6 +104,11 @@ export interface PayPeriodView {
   /** When the DSN of the month was last exported (ISO time), not counting test files; null: not yet, or computed again since. */
   dsnExportedAt: string | null
   /**
+   * Day the filing of the DSN on net-entreprises.fr was recorded in the declarations tracker (deadline dsn:<month>,
+   * lib/declarations), yyyy-mm-dd; null: not recorded. The export is a step, the filing settles the deadline.
+   */
+  dsnFiledOn: string | null
+  /**
    * Last day the DSN of the month can be replaced (annule et remplace intégral, the day before its due date), and so
    * the last day a month closed by its DSN can be reopened; null without a headcount.
    */
@@ -300,7 +305,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
   const { month } = PayPeriodQuerySchema.parse(query)
   const firstDay = isoDateToUtc(monthBounds(month).first)
   const reference = payrollReference(month)
-  const [period, before, contracts, elements, entry, payrollSettings] = await Promise.all([
+  const [period, before, contracts, elements, entry, payrollSettings, filing] = await Promise.all([
     prisma.payrollPeriod.findUnique({
       where: { companyId_month: { companyId, month: firstDay } },
       select: { ...PERIOD_SETTINGS, status: true, source: true, dsnExportedAt: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
@@ -310,6 +315,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     prisma.payElement.findMany({ where: { companyId, month: firstDay }, take: MAX_CONTRACTS }),
     prisma.accountingEntry.findFirst({ where: { companyId, reference }, select: { id: true, status: true, entryNumber: true }, orderBy: { createdAt: 'desc' } }),
     prisma.payrollSettings.findUnique({ where: { companyId }, select: { notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true } }),
+    prisma.declarationStatus.findUnique({ where: { companyId_deadlineId: { companyId, deadlineId: `dsn:${month}` } }, select: { filedOn: true } }),
   ])
   const notifiedFrom = calendarDayOf(payrollSettings?.notifiedAccidentRateFrom ?? null)
   const notifiedAccidentRate =
@@ -332,6 +338,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     replaceableUntil: monthlyReplaceableUntil(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     dsnExportedAt: period?.dsnExportedAt?.toISOString() ?? null,
+    dsnFiledOn: calendarDayOf(filing?.filedOn ?? null),
     notifiedAccidentRate,
   }
 }

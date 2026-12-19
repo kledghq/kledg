@@ -315,7 +315,20 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
               {dsnDone ? (
                 <>
                   {' '}
-                  Exportée le <DateDisplay value={(view.dsnExportedAt as string).slice(0, 10)} />.
+                  Exportée le <DateDisplay value={(view.dsnExportedAt as string).slice(0, 10)} />.{' '}
+                  {view.dsnFiledOn ? (
+                    <>
+                      Déposée le <DateDisplay value={view.dsnFiledOn} />.
+                    </>
+                  ) : (
+                    <>
+                      L’export n’est pas le dépôt : déposez-la sur net-entreprises.fr, puis marquez-la déposée sur la page{' '}
+                      <Link href={`/${companyId}/echeances`} className="text-link underline-offset-4 hover:underline">
+                        Échéances
+                      </Link>
+                      , sans quoi elle y apparaît en retard après son échéance.
+                    </>
+                  )}
                 </>
               ) : null}
             </>

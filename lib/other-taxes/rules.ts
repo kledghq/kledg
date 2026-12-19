@@ -1,0 +1,348 @@
+/**
+ * The other taxes of a company for a calendar year (docs/taxes-diverses.md),
+ * each from its @kledg/law function, on plain values. Pure; amounts in
+ * cents. Each tax shows only when its condition is met: then a checklist
+ * item with its deadline, its amount and its articles.
+ *
+ * - C3S (c3sContribution, CSS art. L137-30 to L137-35): 0,16 % of the
+ *   turnover of the year before above 19 M€, declared and paid by 15 May;
+ *   the turnover is that of the accounts 70 (credit less debit).
+ * - Tax on printed advertising (printedAdvertisingTax, CIBS art. L454-36
+ *   and L454-37; CGI art. 302 bis MA for expenses up to 2023): 1 % of the
+ *   expenses of the year before, the base of line 47 of the annex 3310-A
+ *   (annex3310A); the expenses are those of 6236, catalogues et imprimés.
+ * - Insurance premium tax paid by the insured (insurancePremiumTax, CGI
+ *   art. 1000, 1001; ann. III art. 390): each premium booked on 616 with a
+ *   supplier established abroad, on the 2787 by the 15th of the next month,
+ *   unless the insurer, its representative or an intermediary pays it.
+ * - Incentive tax on the acquisition of low-emission vehicles
+ *   (fleetIncentiveTaxLiability, fleetIncentiveTax, CIBS art. L421-94, 1°
+ *   bis and L421-132-2 to L421-132-6): fleets of 100 vehicles or more, from
+ *   the vehicle register, declared with the vehicle taxes in January.
+ * - Crypto-asset accounts held abroad (cryptoAssetAccountsDeclaration,
+ *   cryptoAssetAccountsFine, CGI art. 1649 bis C and 1736, X): the 3916-bis
+ *   with the return of results of each exercice where the company says it
+ *   held such accounts, and the fine once the return is due without it.
+ */
+
+import {
+  annex3310A,
+  c3sContribution,
+  cryptoAssetAccountsDeclaration,
+  cryptoAssetAccountsFine,
+  fleetIncentiveTax,
+  fleetIncentiveTaxLiability,
+  insurancePremiumTax,
+  printedAdvertisingTax,
+  type C3sLegalForm,
+  type InsuranceCategory,
+  type LawSource,
+} from '@kledg/law'
+import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
+import { formatCentsFr } from '@/lib/utils/money'
+import type { CryptoAccounts, ForeignInsurer } from './schemas'
+
+export type OtherTaxKind = 'c3s' | 'printed-advertising' | 'insurance-premium' | 'fleet' | 'crypto'
+
+/** A checklist item: what to file or pay, by when, how much, under which articles. */
+export interface OtherTaxItem {
+  id: string
+  kind: OtherTaxKind
+  title: string
+  form: string
+  /** The last day (yyyy-mm-dd); null when the day is that of a return Kledg dates elsewhere (dueLabel says which). */
+  dueDate: string | null
+  dueLabel: string
+  /** The amount to pay, or the fine that applies; null when the law gives no amount. */
+  amountCents: number | null
+  amountLabel: string
+  detail: string
+  /** A fact the amount rests on is Kledg's reading, to confirm. */
+  toConfirm: string | null
+  sources: LawSource[]
+}
+
+/** A deadline of the other taxes, in the shape of the deadline calendar (lib/deadlines/engine.ts). */
+export interface OtherTaxDeadline {
+  key: string
+  ruleId: 'c3s' | 'tsca-2787' | '3916-bis'
+  legalDate: string
+  label: string
+  postpone?: boolean
+  estimated?: boolean
+  condition?: string
+  note?: string
+}
+
+export interface InsurancePremium {
+  /** The entry that books it. */
+  entryId: string
+  /** Day of the entry: Kledg's reading of the day the premium falls due. */
+  date: string
+  account: string
+  cents: number
+  tiersId: string
+  supplier: string
+  country: string
+}
+
+/** A vehicle of the register (lib/corporate-tax), as the fleet tax counts it. */
+export interface FleetVehicle {
+  id: string
+  holding: 'owned' | 'leased' | 'reimbursed'
+  usedFrom: string
+  usedTo: string | null
+  co2Scale: string
+  co2GramsPerKm: number | null
+}
+
+export interface OtherTaxesFacts {
+  year: number
+  today: string
+  legalType: string | null
+  /** Turnover of the accounts 70 by calendar year, cents. */
+  salesCentsByYear: Record<number, number>
+  vatRegistered: boolean
+  /** Expenses of 6236 by calendar year, cents. */
+  printedAdvertisingCentsByYear: Record<number, number>
+  insurancePremiums: InsurancePremium[]
+  insurers: ForeignInsurer[]
+  vehicles: FleetVehicle[]
+  /** Where and when the vehicle taxes of a year are declared (lib/corporate-tax/vehicle-taxes.ts, vehicleTaxDeclaration). */
+  vehicleDeclaration: (year: number) => { month: string | null; label: string }
+  /** The exercices, with the day their return of results is due. */
+  exercices: Array<{ endDate: string; returnDueDate: string }>
+  crypto: CryptoAccounts[]
+}
+
+export interface OtherTaxesYear {
+  year: number
+  items: OtherTaxItem[]
+  deadlines: OtherTaxDeadline[]
+  /** The exercices whose return falls in the year, with what the company said of its crypto-asset accounts abroad (null: not answered yet). */
+  cryptoQuestions: Array<{ exerciceEnd: string; returnDueDate: string; answer: CryptoAccounts | null }>
+  /** Suppliers established abroad booked on 616 in the year, with what the company said of them. */
+  foreignInsurers: Array<{ tiersId: string; name: string; country: string; premiumsCents: number; recorded: ForeignInsurer | null }>
+  /** What Kledg cannot compute for the year, in French. */
+  notices: string[]
+  sources: LawSource[]
+}
+
+const euros = (cents: number) => formatCentsFr(cents)
+
+/** The legal form of the C3S (CSS art. L137-30): a SASU is a SAS, an EURL a SARL. */
+// LAW-MISSING: the Kledg legal types each form of CSS art. L137-30 covers (c3sContribution takes the form): provisional SAS, SASU, SELAS as SAS; SARL, EURL, SELARL as SARL
+export function c3sLegalFormOf(legalType: string | null): C3sLegalForm {
+  switch (legalType) {
+    case 'SA':
+      return 'SA'
+    case 'SAS':
+    case 'SASU':
+    case 'SELAS':
+    case 'SELASU':
+      return 'SAS'
+    case 'SARL':
+    case 'EURL':
+    case 'SELARL':
+      return 'SARL'
+    case 'SCA':
+      return 'SCA'
+    case 'SNC':
+      return 'SNC'
+    case 'GIE':
+      return 'GIE'
+    default:
+      return 'other'
+  }
+}
+
+/** Days of `year` within [from, to] (both included, to null: still running). */
+function daysIn(year: number, from: string, to: string | null): number {
+  const start = from > `${year}-01-01` ? from : `${year}-01-01`
+  const end = to === null || to > `${year}-12-31` ? `${year}-12-31` : to
+  if (end < start) return 0
+  return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1
+}
+
+/** A low-emission light vehicle of the fleet tax. */
+// LAW-MISSING: the low-emission vehicle of CIBS art. L421-132-4 (C. env. art. L224-7 and D224-15-12: at most 50 g/km of CO2 under the WLTP scale), not in fleetIncentiveTax: provisional WLTP at most 50 g/km
+const lowEmission = (v: FleetVehicle) => v.co2Scale === 'wltp' && v.co2GramsPerKm !== null && v.co2GramsPerKm <= 50
+
+export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
+  const { year } = f
+  const out: OtherTaxesYear = { year, items: [], deadlines: [], cryptoQuestions: [], foreignInsurers: [], notices: [], sources: [] }
+  const sources = new Map<string, LawSource>()
+  const cite = (list: LawSource[]) => list.forEach((s) => sources.set(s.url + s.label, s))
+  const notice = (text: string) => {
+    if (!out.notices.includes(text)) out.notices.push(text)
+  }
+
+  // C3S of the year, on the turnover of the year before
+  const previousTurnover = f.salesCentsByYear[year - 1] ?? 0
+  const c3s = c3sContribution({ year, legalForm: c3sLegalFormOf(f.legalType), turnoverCents: previousTurnover })
+  if (!c3s.applicable) notice(`C3S ${year} : @kledg/law ne tient pas de version des articles L137-30 et suivants du code de la sécurité sociale pour cette année.`)
+  else if (c3s.liableForm && c3s.declarationRequired) {
+    cite(c3s.sources)
+    out.items.push({
+      id: `c3s:${year}`,
+      kind: 'c3s',
+      title: `Contribution sociale de solidarité des sociétés (C3S) ${year}`,
+      form: 'C3S',
+      dueDate: c3s.deadline,
+      dueLabel: `Déclaration et paiement en ligne (net-entreprises.fr) au plus tard le ${formatIsoDateFr(c3s.deadline)}.`,
+      amountCents: c3s.contributionCents,
+      amountLabel: `${(c3s.rateBp / 100).toLocaleString('fr-FR')} % de ${euros(c3s.baseCents)}`,
+      detail: `Chiffre d’affaires ${year - 1} des comptes 70 de ${euros(previousTurnover)}, au-delà de l’abattement de ${euros(c3s.allowanceCents)}.`,
+      toConfirm: 'Le chiffre d’affaires de la C3S est celui de l’article L137-33 du code de la sécurité sociale : Kledg lit les comptes 70 de l’année civile précédente.',
+      sources: c3s.sources,
+    })
+    out.deadlines.push({ key: `${year}`, ruleId: 'c3s', legalDate: c3s.deadline, postpone: true, label: `Contribution sociale de solidarité des sociétés (C3S) ${year}`, note: `${euros(c3s.contributionCents)} sur un chiffre d’affaires ${year - 1} de ${euros(previousTurnover)}, à déclarer et payer en ligne.` })
+  }
+
+  // Tax on printed advertising: the expenses of the year before, declared in the year
+  const expensesYear = year - 1
+  const expenses = f.printedAdvertisingCentsByYear[expensesYear] ?? 0
+  if (expenses > 0) {
+    const law = printedAdvertisingTax({ expensesYear, expensesCents: expenses, turnoverExpensesYearCents: f.salesCentsByYear[expensesYear] ?? 0, turnoverYearBeforeCents: f.salesCentsByYear[expensesYear - 1] ?? 0, vatRegistered: f.vatRegistered })
+    if (!law.applicable) notice(`Taxe sur les imprimés publicitaires des dépenses ${expensesYear} : @kledg/law ne tient pas de version du texte pour cette année.`)
+    else if (law.liable && law.taxCents > 0) {
+      cite(law.sources)
+      const annex = annex3310A({ millesime: year, printedAdvertisingBaseCents: expenses })
+      const line47 = annex.available ? annex.line47 : null
+      if (annex.available) cite(annex.sources)
+      else notice(`Annexe 3310-A : Kledg ne connaît pas le millésime ${year} du formulaire ; la ligne 47 n’est pas calculée.`)
+      out.items.push({
+        id: `printed-advertising:${expensesYear}`,
+        kind: 'printed-advertising',
+        title: `Taxe sur les imprimés publicitaires, dépenses ${expensesYear}`,
+        form: '3310-A ligne 47',
+        dueDate: null,
+        // LAW-MISSING: the return that carries the tax of CIBS art. L454-36 for expenses from 2024 (printedAdvertisingTax gives marchReturnOf only under CGI art. 302 bis MA): provisional the 3310-A of the return filed in April, or the CA12
+        dueLabel: law.marchReturnOf
+          ? `Sur l’annexe 3310-A de la déclaration de TVA de ${law.marchReturnOf}.`
+          : `Sur l’annexe 3310-A de la déclaration de TVA déposée en avril ${year} (ligne 47, base ${euros(expenses)}), ou sur la CA12 au régime simplifié. Kledg ne la porte pas seul sur la ligne 29 : saisissez-la dans les montants hors comptabilité de cette déclaration.`,
+        amountCents: line47 !== null ? line47 * 100 : law.taxCents,
+        amountLabel: `1 % des dépenses${line47 !== null ? `, ligne 47 : ${line47.toLocaleString('fr-FR')} €` : ''}`,
+        detail: `Dépenses ${expensesYear} de catalogues et imprimés (compte 6236) de ${euros(expenses)} ; chiffre d’affaires au-delà du seuil de l’exonération.`,
+        toConfirm: 'Seules les dépenses d’imprimés publicitaires et de journaux gratuits distribués en France entrent dans la base : Kledg lit le compte 6236.',
+        sources: [...law.sources, ...(annex.available ? annex.sources : [])],
+      })
+    }
+  }
+
+  // Insurance premium tax paid by the insured: premiums of the year booked with a supplier established abroad
+  const premiums = f.insurancePremiums.filter((p) => p.date.startsWith(`${year}-`))
+  const recordedOf = new Map(f.insurers.map((i) => [i.tiersId, i]))
+  const bySupplier = new Map<string, { name: string; country: string; cents: number }>()
+  for (const p of premiums) {
+    const s = bySupplier.get(p.tiersId) ?? { name: p.supplier, country: p.country, cents: 0 }
+    s.cents += p.cents
+    bySupplier.set(p.tiersId, s)
+  }
+  out.foreignInsurers = [...bySupplier.entries()].map(([tiersId, s]) => ({ tiersId, name: s.name, country: s.country, premiumsCents: s.cents, recorded: recordedOf.get(tiersId) ?? null }))
+  const byMonth = new Map<string, { taxCents: number; deadline: string; premiums: Array<InsurancePremium & { ratePercent: number; taxCents: number; recorded: boolean }>; sources: LawSource[] }>()
+  for (const p of premiums) {
+    const recorded = recordedOf.get(p.tiersId) ?? null
+    const category: InsuranceCategory = recorded?.category ?? 'other'
+    const law = insurancePremiumTax({ premiumDueDate: p.date, category, premiumsCents: p.cents, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: recorded?.insurerPays ?? false, intermediaryPays: recorded?.intermediaryPays ?? false })
+    if (!law.applicable) {
+      notice(`Taxe sur les conventions d’assurances : @kledg/law ne tient pas de version des articles 1000 et 1001 du CGI au ${formatIsoDateFr(p.date)}.`)
+      continue
+    }
+    if (law.exempt || !law.paidByInsured || law.taxCents === 0) continue
+    cite(law.sources)
+    const month = p.date.slice(0, 7)
+    const m = byMonth.get(month) ?? { taxCents: 0, deadline: law.paymentDeadline, premiums: [], sources: law.sources }
+    m.taxCents += law.taxCents
+    m.premiums.push({ ...p, ratePercent: law.ratePercent, taxCents: law.taxCents, recorded: recorded !== null })
+    byMonth.set(month, m)
+  }
+  for (const [month, m] of [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const unconfirmed = m.premiums.filter((p) => !p.recorded)
+    const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    const lines = m.premiums.map((p) => `${p.supplier} (${p.country}), ${euros(p.cents)} au ${p.account} : ${p.ratePercent} %, ${euros(p.taxCents)}`).join(' ; ')
+    const toConfirm = unconfirmed.length > 0 ? `Kledg suppose que ${[...new Set(unconfirmed.map((p) => p.supplier))].join(', ')} n’a pas de représentant fiscal en France et que le contrat relève du taux général : précisez-le sur cette page.` : null
+    out.items.push({
+      id: `insurance-premium:${month}`,
+      kind: 'insurance-premium',
+      title: `Taxe sur les conventions d’assurances, primes de ${label}`,
+      form: '2787',
+      dueDate: m.deadline,
+      dueLabel: `Déclaration 2787 et paiement au plus tard le ${formatIsoDateFr(m.deadline)}.`,
+      amountCents: m.taxCents,
+      amountLabel: `${m.premiums.length} prime${m.premiums.length > 1 ? 's' : ''}`,
+      detail: lines,
+      toConfirm,
+      sources: m.sources,
+    })
+    out.deadlines.push({ key: month, ruleId: 'tsca-2787', legalDate: m.deadline, postpone: true, label: `Taxe sur les conventions d’assurances (2787), primes de ${label}`, condition: toConfirm ? 'Sauf si l’assureur étranger a un représentant fiscal en France ou qu’un intermédiaire verse la taxe.' : undefined, note: `${euros(m.taxCents)} : ${lines}.` })
+  }
+
+  // Incentive tax of the large fleets: the vehicles of the year before, declared in January of the year
+  const fleetYear = year - 1
+  const used = f.vehicles.filter((v) => v.holding !== 'reimbursed' && daysIn(fleetYear, v.usedFrom, v.usedTo) > 0)
+  if (used.length > 0) {
+    const asOf = `${fleetYear}-12-31`
+    const threshold = fleetIncentiveTaxLiability({ asOf, vehicles: used.length })
+    if (threshold.applicable && threshold.liable) {
+      const daysInYear = daysIn(fleetYear, `${fleetYear}-01-01`, `${fleetYear}-12-31`)
+      const size = (list: FleetVehicle[]) => list.reduce((s, v) => s + daysIn(fleetYear, v.usedFrom, v.usedTo), 0) / daysInYear
+      const low = used.filter(lowEmission)
+      const integrated = used.filter((v) => !lowEmission(v) && v.usedFrom >= `${fleetYear}-01-01` && v.usedFrom <= asOf)
+      const law = fleetIncentiveTax({ year: fleetYear, vehicles: used.length, fleetSize: size(used), touristLowEmission: size(low), touristLowCarbon: 0, otherLowEmission: 0, otherLowCarbon: 0, integratedVehicles: integrated.length, shortLeaseDays: 0 })
+      if (!law.applicable) notice(`Taxe incitative des flottes ${fleetYear} : @kledg/law ne tient pas de version des articles L421-132-2 et suivants du CIBS pour cette année.`)
+      else if (law.liable) {
+        cite([...threshold.sources, ...law.sources])
+        const declaration = f.vehicleDeclaration(fleetYear)
+        out.items.push({
+          id: `fleet:${fleetYear}`,
+          kind: 'fleet',
+          title: `Taxe incitative à l’acquisition de véhicules à faibles émissions ${fleetYear}`,
+          form: '3310-A',
+          dueDate: null,
+          dueLabel: `${declaration.label} Avec les taxes sur les véhicules du registre.`,
+          amountCents: law.taxCents,
+          amountLabel: `tarif de ${euros(law.tariffCents)} × écart de ${law.gap.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} × taux de renouvellement de ${(law.renewalRate * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`,
+          detail: `${used.length} véhicules de tourisme du registre utilisés en ${fleetYear} (seuil de ${threshold.thresholdVehicles}), dont ${low.length} à faibles émissions et ${integrated.length} autres entrés dans l’année.`,
+          toConfirm: 'Le registre ne tient que les véhicules de tourisme : ajoutez les camionnettes à la main. Kledg compte comme à faibles émissions les véhicules WLTP de 50 g/km au plus, ignore l’empreinte carbone et suppose les locations d’un an au moins.',
+          sources: [...threshold.sources, ...law.sources],
+        })
+      }
+    }
+  }
+
+  // Crypto-asset accounts abroad: the 3916-bis with the return of results due in the year
+  for (const ex of f.exercices.filter((e) => e.returnDueDate.startsWith(`${year}-`))) {
+    const facts = f.crypto.find((c) => c.exerciceEnd === ex.endDate) ?? null
+    out.cryptoQuestions.push({ exerciceEnd: ex.endDate, returnDueDate: ex.returnDueDate, answer: facts })
+    if (!facts || facts.foreignAccounts === 0) continue
+    const law = cryptoAssetAccountsDeclaration({ asOf: ex.returnDueDate, holder: 'commercialCompany', establishedInFrance: true, foreignAccounts: true })
+    if (!law.applicable) {
+      notice(`3916-bis de l’exercice clos le ${formatIsoDateFr(ex.endDate)} : @kledg/law ne tient pas de version de l’article 1649 bis C du CGI à cette date.`)
+      continue
+    }
+    if (!law.required) continue
+    cite(law.sources)
+    const late = !facts.declared && f.today > ex.returnDueDate
+    const fine = late || (facts.omissions ?? 0) > 0 ? cryptoAssetAccountsFine({ asOf: addIsoDays(ex.returnDueDate, 1), undeclared: late ? facts.foreignAccounts : 0, omissions: facts.omissions ?? 0, highestValueCents: facts.highestValueCents ?? 0 }) : null
+    if (fine?.applicable) cite(fine.sources)
+    const fineCents = fine?.applicable ? fine.fineCents : 0
+    out.items.push({
+      id: `crypto:${ex.endDate}`,
+      kind: 'crypto',
+      title: `Comptes d’actifs numériques à l’étranger (3916-bis), exercice clos le ${formatIsoDateFr(ex.endDate)}`,
+      form: '3916-bis',
+      dueDate: ex.returnDueDate,
+      dueLabel: facts.declared ? 'Déclarés avec la déclaration de résultat.' : `Avec la déclaration de résultat, au plus tard le ${formatIsoDateFr(ex.returnDueDate)}.`,
+      amountCents: fineCents > 0 ? fineCents : null,
+      amountLabel: fineCents > 0 ? `amende de ${euros(fineCents)}` : 'aucun montant à payer',
+      detail: `${facts.foreignAccounts} compte${facts.foreignAccounts > 1 ? 's' : ''} ou portefeuille${facts.foreignAccounts > 1 ? 's' : ''} auprès de prestataires établis à l’étranger.${fineCents > 0 ? ` L’amende (CGI, art. 1736, X) est de ${euros(fine?.applicable ? fine.perUndeclaredCents : 0)} par compte non déclaré, dans la limite de ${euros(fine?.applicable ? fine.capCents : 0)}.` : ''}`,
+      toConfirm: facts.highestValueCents === null || facts.highestValueCents === undefined ? 'Indiquez la valeur la plus haute atteinte dans l’année : au-delà de 50 000 €, l’amende double.' : null,
+      sources: [...law.sources, ...(fine?.applicable ? fine.sources : [])],
+    })
+    if (!facts.declared) out.deadlines.push({ key: ex.endDate, ruleId: '3916-bis', legalDate: ex.returnDueDate, label: `Déclaration 3916-bis des comptes d’actifs numériques à l’étranger, exercice clos le ${formatIsoDateFr(ex.endDate)}`, note: `${facts.foreignAccounts} compte${facts.foreignAccounts > 1 ? 's' : ''} à déclarer avec la déclaration de résultat.` })
+  }
+
+  out.sources = [...sources.values()]
+  return out
+}

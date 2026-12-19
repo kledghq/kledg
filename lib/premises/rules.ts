@@ -19,10 +19,15 @@
  *   declaration of works within ninety days (propertyChangeDeclaration and
  *   propertyDeclarationFine, CGI art. 1406 and 1729 C), the tax on offices
  *   in Île-de-France (idfOfficeTax, CGI art. 231 ter) and the taxe de 3 %
- *   with its 2746 (realEstateTax3Percent, CGI art. 990 D to 990 G).
+ *   with its 2746 (realEstateTax3Percent, CGI art. 990 D to 990 G), the
+ *   TASCOM of retail premises above 400 m² (tascom, loi n° 72-657 art. 3
+ *   and 4), the tax on commercial wasteland (commercialWastelandTax, CGI
+ *   art. 1530) and the taxe d'aménagement of works under a permit
+ *   (developmentTax, CGI art. 1635 quater A to P; the law gives its base,
+ *   the archaeology tax and the declaration deadline, not the tax itself).
  */
 
-import { housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import { commercialWastelandTax, developmentTax, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, tascom, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { declaredOccupancy, provisionalRollDate, type Occupancy } from './law-missing'
@@ -106,6 +111,8 @@ export interface RealEstateCompany {
   totalAssetsCents: number | null
   /** Associés holding more than 1 % of the capital (named on the 2746, CGI art. 990 E, 3°). */
   associatesAbove1Percent: number
+  /** Sales of goods (707) booked in the year before, the estimate of the retail turnover of the TASCOM when none is entered; null: not read. */
+  salesOfGoodsPreviousYearCents?: number | null
 }
 
 /** The payment of an avis by roll (CGI art. 1730): the last day without the surcharge, from the avis when entered (else estimated), and the surcharge. */
@@ -180,6 +187,56 @@ export interface IdfOfficeTaxLine {
   returnDueDate: string
 }
 
+/** The TASCOM of retail premises for the year (@kledg/law `tascom`): shown only when due. */
+export interface TascomLine {
+  premisesId: string
+  label: string
+  salesAreaM2: number
+  turnoverCents: number
+  /** The turnover is the sales of goods (707) booked the year before, not one entered: an estimate. */
+  turnoverFromBooks: boolean
+  ratePerM2: number
+  taxCents: number
+  additionalCents: number
+  instalmentCents: number
+  deadline: string
+}
+
+/** The tax on commercial wasteland of owned premises for the year (@kledg/law `commercialWastelandTax`): shown only when due. */
+export interface WastelandTaxLine {
+  premisesId: string
+  label: string
+  yearsWithoutActivity: number
+  taxYearRank: number
+  ratePercent: number
+  /** From the rental value entered; null without it (the avis gives it). */
+  taxCents: number | null
+  payment: RollPayment | null
+}
+
+/**
+ * The taxe d'aménagement of works under a permit (@kledg/law
+ * `developmentTax`): the parts the law gives (value per m², base, rates
+ * within their bounds, taxe d'archéologie préventive, exigibility and the
+ * declaration deadline). The tax itself (base × rates voted) is on the avis.
+ */
+export interface DevelopmentTaxLine {
+  premisesId: string
+  premisesLabel: string
+  index: number
+  label: string
+  areaM2: number
+  valuePerM2Cents: number
+  reducedValuePerM2Cents: number
+  baseCents: number
+  ratesWithinBounds: boolean
+  archaeologyTaxCents: number
+  exigibleOn: string
+  declarationDeadline: string
+  instalmentDeclarationDeadline: string | null
+  declaredOn: string | null
+}
+
 export interface RealEstateTax {
   marketValueCents: number
   /** Market value of the buildings the company does not use for its own business (CGI art. 990 E, 2°). */
@@ -198,7 +255,7 @@ export interface RealEstateTax {
 /** A deadline of the real-estate taxes, in the shape of the deadline calendar (lib/deadlines/engine.ts). */
 export interface RealEstateDeadline {
   key: string
-  ruleId: 'taxe-fonciere' | 'taxe-habitation-rs' | 'taxe-logements-vacants' | 'occupation-logements' | 'declaration-1406' | 'taxe-bureaux-idf' | '2746'
+  ruleId: 'taxe-fonciere' | 'taxe-habitation-rs' | 'taxe-logements-vacants' | 'occupation-logements' | 'declaration-1406' | 'taxe-bureaux-idf' | '2746' | 'tascom' | 'taxe-friches' | 'taxe-amenagement'
   legalDate: string
   label: string
   postpone?: boolean
@@ -224,6 +281,9 @@ export interface RealEstateYear {
   changes: PropertyChangeLine[]
   idfOfficeTax: IdfOfficeTaxLine[]
   tax3Percent: RealEstateTax | null
+  tascom: TascomLine[]
+  wastelandTax: WastelandTaxLine[]
+  developmentTax: DevelopmentTaxLine[]
   deadlines: RealEstateDeadline[]
   penalties: RealEstatePenalty[]
   /** What Kledg cannot compute for the year (no rule of the law, tariffs not set, a fact missing), in French. */
@@ -231,8 +291,16 @@ export interface RealEstateYear {
   sources: LawSource[]
 }
 
-const ROLL: Record<RollNoticeTax, RollTax> = { propertyTax: 'propertyTax', housingTax: 'housingTax', vacancyTax: 'assimilated' }
-const TAX_LABELS: Record<RollNoticeTax, string> = { propertyTax: 'Taxe foncière', housingTax: 'Taxe d’habitation (résidence secondaire)', vacancyTax: 'Taxe sur les logements vacants' }
+const ROLL: Record<RollNoticeTax, RollTax> = { propertyTax: 'propertyTax', housingTax: 'housingTax', vacancyTax: 'assimilated', wastelandTax: 'assimilated' }
+const TAX_LABELS: Record<RollNoticeTax, string> = { propertyTax: 'Taxe foncière', housingTax: 'Taxe d’habitation (résidence secondaire)', vacancyTax: 'Taxe sur les logements vacants', wastelandTax: 'Taxe sur les friches commerciales' }
+const ROLL_RULES: Record<RollNoticeTax, RealEstateDeadline['ruleId']> = { propertyTax: 'taxe-fonciere', housingTax: 'taxe-habitation-rs', vacancyTax: 'taxe-logements-vacants', wastelandTax: 'taxe-friches' }
+
+/** Whole years from `since` to `day` (both yyyy-mm-dd): 2 on 1 January 2027 for an activity stopped on 1 January 2025. */
+function fullYearsBetween(since: string, day: string): number {
+  if (since > day) return 0
+  const years = Number(day.slice(0, 4)) - Number(since.slice(0, 4))
+  return day.slice(5) >= since.slice(5) ? years : years - 1
+}
 const IDF_LABELS: Record<IdfOfficeTaxLine['category'], string> = { offices: 'bureaux', shops: 'locaux commerciaux', storage: 'locaux de stockage', parking: 'surfaces de stationnement' }
 const euros = (cents: number) => formatCentsFr(cents)
 
@@ -249,7 +317,7 @@ const heldUntilOf = (p: RealEstatePremises) => (p.endOn ? addIsoDays(p.endOn, 1)
  */
 export function realEstateYear(year: number, premises: RealEstatePremises[], company: RealEstateCompany): RealEstateYear {
   const jan1 = `${year}-01-01`
-  const out: RealEstateYear = { year, propertyTax: [], housingTax: [], vacancyTax: [], occupancy: null, changes: [], idfOfficeTax: [], tax3Percent: null, deadlines: [], penalties: [], notices: [], sources: [] }
+  const out: RealEstateYear = { year, propertyTax: [], housingTax: [], vacancyTax: [], occupancy: null, changes: [], idfOfficeTax: [], tax3Percent: null, tascom: [], wastelandTax: [], developmentTax: [], deadlines: [], penalties: [], notices: [], sources: [] }
   const sources = new Map<string, LawSource>()
   const cite = (list: LawSource[]) => list.forEach((s) => sources.set(s.url + s.label, s))
   const notice = (text: string) => {
@@ -274,7 +342,7 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
       if (now.applicable) surchargeCents = now.surchargeCents
     }
     const result: RollPayment = { tax, amountCents: avis?.amountCents ?? null, assessedOn, estimated: !avis, lastDayWithoutSurcharge: law.lastDayWithoutSurcharge, paidOn: avis?.paidOn ?? null, ratePercent: law.ratePercent, surchargeCents }
-    const ruleId = tax === 'propertyTax' ? 'taxe-fonciere' : tax === 'housingTax' ? 'taxe-habitation-rs' : 'taxe-logements-vacants'
+    const ruleId = ROLL_RULES[tax]
     out.deadlines.push({
       key: `${year}-${p.id}`,
       ruleId,
@@ -481,6 +549,95 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
         })
       }
     }
+  }
+
+  // TASCOM of retail premises at the company's disposal on 1 January (loi n° 72-657, art. 3 and 4): due above 400 m² (or in a network above 4 000 m²) with 460 000 € of retail turnover
+  const retail = premises.filter((p) => p.realEstate?.retail && occupiedOn(p, jan1))
+  for (const p of retail) {
+    const r = p.realEstate?.retail as NonNullable<RealEstate['retail']>
+    const entered = r.retailTurnoverCents ?? null
+    const fromBooks = entered === null && retail.length === 1 && company.salesOfGoodsPreviousYearCents !== undefined && company.salesOfGoodsPreviousYearCents !== null ? company.salesOfGoodsPreviousYearCents : null
+    const turnoverCents = entered ?? fromBooks
+    if (turnoverCents === null) {
+      notice(`TASCOM ${year} de ${p.label} : saisissez le chiffre d’affaires de vente au détail hors TVA de ${year - 1} sur la page Locaux pour savoir si elle est due.`)
+      continue
+    }
+    const law = tascom({ year, salesAreaM2: r.salesAreaM2, openedFrom1960: r.openedFrom1960, networkOver4000M2: r.networkOver4000M2 ?? false, turnoverCents, carDealer: r.carDealer ?? false, fuelSales: (r.fuelPositions ?? 0) > 0, fuelPositions: r.fuelPositions ?? 0, largeSurfaceTrade: r.largeSurfaceTrade ?? false, priorityDistrict: r.priorityDistrict ?? false, modulationCoefficient: r.modulationCoefficient ?? 1 })
+    if (!law.applicable) {
+      notice(`TASCOM ${year} : @kledg/law ne tient pas de version de la loi n° 72-657 du 13 juillet 1972 pour cette année ; Kledg ne dit pas si ${p.label} la doit.`)
+      continue
+    }
+    if (!law.liable) continue
+    cite(law.sources)
+    out.tascom.push({ premisesId: p.id, label: p.label, salesAreaM2: r.salesAreaM2, turnoverCents, turnoverFromBooks: fromBooks !== null, ratePerM2: law.ratePerM2, taxCents: law.taxCents, additionalCents: law.additionalCents, instalmentCents: law.instalmentCents, deadline: law.deadline })
+    out.deadlines.push({
+      key: `${year}-${p.id}`,
+      ruleId: 'tascom',
+      legalDate: law.deadline,
+      label: `TASCOM ${year} de ${p.label} (déclaration 3350-SD et paiement)`,
+      estimated: fromBooks !== null,
+      note: `${r.salesAreaM2} m² de surface de vente, chiffre d’affaires de ${euros(turnoverCents)}${fromBooks !== null ? ` (ventes de marchandises 707 de ${year - 1}, à confirmer)` : ''} : taxe de ${euros(law.taxCents)}${law.instalmentCents > 0 ? `, plus un acompte de ${euros(law.instalmentCents)} sur la taxe de l’année suivante` : ''}.`,
+    })
+  }
+
+  // Tax on commercial wasteland (CGI art. 1530): owned premises valued under art. 1498 (not a dwelling), without activity for two years on 1 January, in a commune that instituted it
+  for (const p of ownedOnJan1.filter((x) => x.realEstate?.wasteland && !x.realEstate.dwelling)) {
+    const re = p.realEstate as RealEstate
+    const w = re.wasteland as NonNullable<RealEstate['wasteland']>
+    const yearsWithoutActivity = fullYearsBetween(w.inactiveSince, jan1)
+    const rank = w.firstTaxedYear !== null && w.firstTaxedYear !== undefined ? year - w.firstTaxedYear + 1 : yearsWithoutActivity - 1
+    if (rank < 1) continue
+    const law = commercialWastelandTax({ asOf: jan1, instituted: w.instituted, valuedUnder1498: true, yearsWithoutActivity, unoccupied: true, vacancyBeyondControl: w.beyondControl ?? false, taxYearRank: rank, increaseCoefficient: w.increaseCoefficient ?? 1, baseCents: re.rentalValueCents ?? 0 })
+    if (!law.applicable) {
+      notice(`Taxe sur les friches commerciales ${year} : @kledg/law ne tient pas de version de l’article 1530 du CGI à cette date ; Kledg ne dit rien de ${p.label}.`)
+      continue
+    }
+    if (!law.due) continue
+    cite(law.sources)
+    if (re.rentalValueCents === null || re.rentalValueCents === undefined) notice(`${p.label} : saisissez la valeur locative (avis de taxe foncière) pour calculer la taxe sur les friches commerciales ${year}.`)
+    out.wastelandTax.push({ premisesId: p.id, label: p.label, yearsWithoutActivity, taxYearRank: rank, ratePercent: law.ratePercent, taxCents: re.rentalValueCents === null || re.rentalValueCents === undefined ? null : law.taxCents, payment: payment(p, 'wastelandTax') })
+  }
+
+  // Taxe d'aménagement and taxe d'archéologie préventive of the works under a permit (CGI art. 1635 quater A to P, 235 ter ZG): declared within ninety days of completion
+  for (const p of owned) {
+    ;(p.realEstate?.changes ?? []).forEach((change, index) => {
+      const permit = change.permit
+      if (!permit) return
+      const law = developmentTax({ permitDate: permit.permitDate, completionDate: change.completedOn, ileDeFrance: permit.ileDeFrance, areaM2: permit.areaM2, premises: permit.premises, communalRatePercent: permit.communalRatePercent, departmentalRatePercent: permit.departmentalRatePercent, regionRatePercent: permit.regionRatePercent ?? undefined, affectsSubsoil: permit.affectsSubsoil, instalments: permit.instalments ?? false })
+      if (!law.applicable) {
+        notice(`Taxe d’aménagement de ${change.label} (${p.label}) : Kledg tient les règles du CGI à partir du 1er septembre 2022 ; pour un permis du ${formatIsoDateFr(permit.permitDate)}, rien n’est calculé.`)
+        return
+      }
+      // Shown the year of completion and the year of the declaration deadline only
+      if (!change.completedOn.startsWith(`${year}-`) && !law.declarationDeadline.startsWith(`${year}-`)) return
+      cite(law.sources)
+      out.developmentTax.push({
+        premisesId: p.id,
+        premisesLabel: p.label,
+        index,
+        label: change.label,
+        areaM2: permit.areaM2,
+        valuePerM2Cents: law.valuePerM2Cents,
+        reducedValuePerM2Cents: law.reducedValuePerM2Cents,
+        baseCents: law.baseCents,
+        ratesWithinBounds: law.ratesWithinBounds,
+        archaeologyTaxCents: law.archaeologyTaxCents,
+        exigibleOn: law.exigibleOn,
+        declarationDeadline: law.declarationDeadline,
+        instalmentDeclarationDeadline: law.instalmentDeclarationDeadline,
+        declaredOn: permit.declaredOn ?? null,
+      })
+      if (!law.ratesWithinBounds) notice(`Taxe d’aménagement de ${change.label} (${p.label}) : un taux saisi sort des limites de la loi (CGI, art. 1635 quater K à M) ; vérifiez la délibération.`)
+      if (!permit.declaredOn) {
+        out.deadlines.push({
+          key: `${p.id}-${index}`,
+          ruleId: 'taxe-amenagement',
+          legalDate: law.declarationDeadline,
+          label: `Taxe d’aménagement : ${change.label} (${p.label}), achevés le ${formatIsoDateFr(change.completedOn)}`,
+          note: `Déclarez les éléments dans Gérer mes biens immobiliers. Base de ${euros(law.baseCents)} (${permit.areaM2} m² à ${euros(law.reducedValuePerM2Cents)} le m²), à multiplier par les taux votés ; taxe d’archéologie préventive de ${euros(law.archaeologyTaxCents)}. Enregistrez la date de déclaration sur la page Locaux.`,
+        })
+      }
+    })
   }
 
   out.sources = [...sources.values()]

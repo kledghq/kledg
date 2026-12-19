@@ -221,6 +221,27 @@ describe.skipIf(!available)('late obligations (PostgreSQL)', () => {
     expect(await prisma.declarationStatus.count({ where: { companyId: ids.company, deadlineId: 'tva-ca3:2026-07' } })).toBe(0)
   })
 
+  it('an exported DSN is not a filed one: late until its filing is recorded, then filed late', async () => {
+    const august = { companyId: ids.company, month: day('2026-08-01') }
+    await prisma.payrollPeriod.updateMany({ where: august, data: { dsnExportedAt: new Date('2026-09-10T08:00:00Z') } })
+    // Exported on 10 September, before its due day (15 September), but never filed: still late, still open.
+    const exported = (await view()).items.find((i) => i.deadlineId === 'dsn:2026-08')
+    expect(exported).toMatchObject({ states: ['not-filed'], open: true, dueDate: '2026-09-15' })
+    expect(exported?.risk.lines.map((l) => l.kind)).toEqual(['social-surcharge', 'dsn-penalty'])
+
+    // The filing recorded on 18 September (three days late) settles it: filed late, closed.
+    expect((await mark('owner', { deadlineId: 'dsn:2026-08', filedOn: '2026-09-18' })).status).toBe(200)
+    const filed = (await view()).items.find((i) => i.deadlineId === 'dsn:2026-08')
+    expect(filed).toMatchObject({ states: ['filed-late'], open: false, filedOn: '2026-09-18', daysLate: 3 })
+
+    // A filing recorded on time leaves nothing late.
+    expect((await mark('owner', { deadlineId: 'dsn:2026-08', filedOn: '2026-09-14' })).status).toBe(200)
+    expect((await view()).items.find((i) => i.deadlineId === 'dsn:2026-08')).toBeUndefined()
+
+    expect((await mark('owner', { deadlineId: 'dsn:2026-08', filedOn: null })).status).toBe(200)
+    await prisma.payrollPeriod.updateMany({ where: august, data: { dsnExportedAt: null } })
+  })
+
   it('counts the same late deadlines on the Échéances view, and the loader matches the route', async () => {
     const direct = await loader.loadLateObligations(ids.company, NOW)
     const calendar = await deadlinesSvc.loadDeadlinesView(ids.company, { fiscalYearId: ids.fy2026 }, NOW)

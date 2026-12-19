@@ -1,7 +1,9 @@
 /**
- * The months of pay whose DSN mensuelle is still to send, for the deadlines
+ * The months of pay whose DSN mensuelle Kledg tracks, for the deadlines
  * calendar (lib/deadlines/engine.ts, dsnDeadlines): each month computed in
- * Kledg whose DSN is not exported yet, and each month from the last one
+ * Kledg, with the day its DSN was exported (an export is not a filing: the
+ * deadline is settled only once the filing on net-entreprises.fr is
+ * recorded in the declarations tracker, lib/declarations), and each month from the last one
  * computed or imported to `today`'s month during which a contract runs and
  * that is not computed yet. A month imported from a DSN was declared
  * already. The headcount sets the 5th or the 15th (CSS art. R243-6): the one
@@ -9,6 +11,7 @@
  * number of contracts of the month.
  */
 import { prisma } from '@/lib/prisma'
+import { parisDayOf } from '@/lib/accounting/entry-date'
 import { calendarDayOf, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
 import { FIRST_PAYROLL_MONTH } from '../compute-payslip'
 import { listDsnEvents } from './dsn-events.service'
@@ -19,6 +22,8 @@ export interface DsnMonthFact {
   paymentDate: string | null
   /** Computed in Kledg (its DSN is to export); false: not computed yet. */
   computed: boolean
+  /** Day the DSN file was last exported (not a test file), yyyy-mm-dd; null: not exported. Filing it is a separate step. */
+  exportedOn: string | null
 }
 
 const MAX_MONTHS = 36
@@ -40,8 +45,8 @@ export async function loadDsnMonths(companyId: string, today: string): Promise<D
     prisma.employmentContract.findMany({ where: { companyId }, select: { startDate: true, endDate: true }, take: 500 }),
   ])
   const out: DsnMonthFact[] = periods
-    .filter((p) => p.source !== 'dsn' && p.dsnExportedAt === null)
-    .map((p) => ({ month: monthOf(p.month), headcount: p.headcount, paymentDate: calendarDayOf(p.paymentDate), computed: true }))
+    .filter((p) => p.source !== 'dsn')
+    .map((p) => ({ month: monthOf(p.month), headcount: p.headcount, paymentDate: calendarDayOf(p.paymentDate), computed: true, exportedOn: p.dsnExportedAt ? parisDayOf(p.dsnExportedAt) : null }))
   const lastKledg = periods.find((p) => p.source !== 'dsn')
   const todayMonth = today.slice(0, 7)
   let month = periods[0] ? nextMonth(monthOf(periods[0].month)) : FIRST_PAYROLL_MONTH
@@ -52,7 +57,7 @@ export async function loadDsnMonths(companyId: string, today: string): Promise<D
     const last = isoDateToUtc(`${month}-${String(lastDayOfMonth(y, m)).padStart(2, '0')}`)
     const running = contracts.filter((c) => c.startDate <= last && (c.endDate === null || c.endDate >= first)).length
     if (running === 0) continue
-    out.push({ month, headcount: lastKledg?.headcount ?? running, paymentDate: null, computed: false })
+    out.push({ month, headcount: lastKledg?.headcount ?? running, paymentDate: null, computed: false, exportedOn: null })
   }
   return out
 }

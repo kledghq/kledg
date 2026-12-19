@@ -73,12 +73,16 @@ impôts des locaux à partir des faits saisis avec chaque local (colonne
 | Travaux, 90 jours (CGI art. 1406, 1729 C) | `propertyChangeDeclaration`, `propertyDeclarationFine` | échéance, amende, report de l'exonération |
 | Taxe sur les bureaux en Île-de-France (CGI art. 231 ter) | `idfOfficeTax` | à partir de 2025 ; tarifs non fixés à partir de 2027 : pas de montant |
 | Taxe de 3 % et 2746 (CGI art. 990 D à 990 G) | `realEstateTax3Percent` | exonération, taxe sans 2746, échéance du 15 mai ; actif du dernier bilan clos |
+| TASCOM (loi n° 72-657, art. 3 et 4 ; décret n° 95-85) | `tascom` | commerce de détail (`retail`) : surface de vente, chiffre d'affaires saisi, sinon 707 de l'année précédente si un seul commerce (estimé) ; 3350-SD avant le 15 juin |
+| Taxe sur les friches commerciales (CGI art. 1530) | `commercialWastelandTax` | local détenu sans activité (`wasteland`) depuis deux ans, commune qui l'a instituée ; taux de l'année, montant sur la valeur locative ; payée sur avis (`taxe-friches`) |
+| Taxe d'aménagement (CGI art. 1635 quater A à P, 235 ter ZG) | `developmentTax` | travaux sous permis (`changes[].permit`) : valeur au m², base, taux dans les limites, taxe d'archéologie préventive, déclaration dans les 90 jours de l'achèvement ; la taxe elle-même (base × taux votés) est sur l'avis |
 
 Les échéances vont au calendrier (catégorie Immobilier), les amendes et
 majorations qui s'appliquent aux contrôles du tableau de bord
 (`real-estate-penalty`). Hypothèses provisoires (`LAW-MISSING`) : date du
-rôle avant l'avis (`provisionalRollDate`), redevable de la taxe sur les
-bureaux (tout local détenu au 1er janvier).
+rôle avant l'avis (`provisionalRollDate`, friches comprises), redevable de la taxe sur les
+bureaux (tout local détenu au 1er janvier), chiffre d'affaires de la TASCOM
+lu sur 707 faute de saisie.
 
 ## Limites
 

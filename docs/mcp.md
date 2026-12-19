@@ -207,6 +207,7 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_fees_return` | Honoraires versés, DAS2 ([DAS2](das2.md)) d'une année civile : montants payés à chaque fournisseur par catégorie, TTC, identité (fiche tiers, profession saisie), seuil, bénéficiaires déclarés, honoraires payés sans compte fournisseur, échéance et amendes ; droit `reports:read` |
 | `get_loans` | Emprunts et déclaration 2062 ([emprunts](emprunts-2062.md)) d'une année civile : prêts du registre (prêteur, nature, montant, taux, durée, échéancier par année), contrats à déclarer, sous le seuil, dispensés ou déclarés par un intermédiaire, sommes reçues sur les comptes 164, 168 et 455 et prêt qui les couvre, statut, échéance ; droit `reports:read` |
 | `get_premises` | Locaux et déclaration DECLOYER ([locaux](locaux-decloyer.md)) d'une année de dépôt : locaux occupés, locaux loués au 1er janvier et leur loyer (saisi, ou comptabilisé l'année précédente sur 6132), ce qui manque, rien n'a changé, statut, échéance ; droit `reports:read` |
+| `get_other_taxes` | Taxes diverses ([taxes diverses](taxes-diverses.md)) d'une année : C3S, taxe sur les imprimés publicitaires, taxe sur les conventions d'assurances payée par l'assuré, taxe incitative des flottes, 3916-bis des comptes d'actifs numériques à l'étranger, chacune seulement si elle est due, avec échéance, montant et articles ; droit `reports:read` |
 | `get_vigilance` | Vigilance fournisseurs ([vigilance](vigilance.md)) : fournisseurs facturés au moins 5 000 € HT sur douze mois, attestation URSSAF et Kbis de chacun et leur état, prochaine échéance, documents conservés ; droit `reports:read` |
 | `get_registers` | Registres légaux ([registres](registres.md)) : registre des mouvements de titres et compte de chaque titulaire (C. com. R228-8, CMF R211-3), bénéficiaires effectifs déduits du registre et des contrôles indiqués, historique et échéance de chaque déclaration modificative (CMF R561-55), registre des décisions numéroté (C. com. L227-9), approbations et distributions à inscrire, contrôles de cohérence ; ne dépose rien ; droit `reports:read` |
 | `get_accounting_procedures` | Description des procédures comptables (C. com. R123-172) que Kledg établit depuis les réglages et les livres de la société, en Markdown, avec le calendrier de conservation de chaque exercice (livres, C. com. L123-22 ; droit de communication, LPF L102 B) ([conformité](conformite.md#description-des-procédures-comptables)) ; droit `reports:export` |
@@ -319,6 +320,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `delete_loan` | Supprimer un prêt du registre (les écritures ne changent pas) | `entries:create` | Non | Oui |
 | `save_premises` | Enregistrer ou remplacer un local occupé (adresse, occupation, bailleur, identifiant, surface, loyer) pour la DECLOYER | `entries:create` | Non | Oui |
 | `delete_premises` | Supprimer un local | `entries:create` | Non | Oui |
+| `save_other_tax_facts` | Préciser ce que la comptabilité ne dit pas pour les taxes diverses (comptes d'actifs numériques à l'étranger par exercice, assureurs établis à l'étranger) | `entries:create` | Non | Oui |
 | `save_supplier_vigilance` | Dire qu'un fournisseur n'est pas concerné par la vigilance, ou qu'il n'a pas à être immatriculé | `entries:create` | Oui | Oui |
 | `save_vigilance_document` | Joindre l'attestation URSSAF ou le Kbis d'un fournisseur (fichier en base64, conservé comme justificatif) | `entries:create` | Non | Non |
 | `delete_vigilance_document` | Supprimer un document de vigilance et son fichier | `entries:create` | Non | Oui |
@@ -527,6 +529,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, 
 | Honoraires versés ([DAS2](das2.md)) | `get_fees_return`, `export_report` (`fees_return`, PDF, CSV) | `save_fees_return_beneficiary` | | Déposer la DAS2 (sur impots.gouv.fr) |
 | Emprunts ([2062](emprunts-2062.md)) | `get_loans`, `export_report` (`loans_return`, PDF) | `save_loan`, `delete_loan` | | Déposer la 2062 |
 | Locaux ([DECLOYER](locaux-decloyer.md)) | `get_premises`, `export_report` (`decloyer`, PDF) | `save_premises`, `delete_premises` | | Déposer la DECLOYER (en ligne) |
+| [Taxes diverses](taxes-diverses.md) | `get_other_taxes` | `save_other_tax_facts` | | Déclarer et payer la C3S, la 2787, la 3916-bis |
 | Vigilance fournisseurs ([vigilance](vigilance.md)) | `get_vigilance`, `get_file` (`vigilance_document`) | `save_supplier_vigilance`, `save_vigilance_document`, `delete_vigilance_document` | | Demander les attestations, vérifier leur authenticité |
 | Registres légaux ([registres](registres.md)) | `get_registers`, `export_report` (registres, ordre de mouvement, bénéficiaires effectifs en PDF) | `record_share_movement`, `open_share_register`, `record_company_decision`, `save_beneficial_owner_controls`, `record_beneficial_owner_declaration` | `cancel_register_entry` | Signer les décisions et ordres de mouvement, déposer la déclaration des bénéficiaires effectifs (guichet unique) |
 | Mentions légales ([mentions légales](mentions-legales.md)) | `get_legal_mentions` | `update_company_settings` (section `company`, `rcsCity`) | | Reporter les mentions sur le site, les courriers et les réglages de facturation de Qonto |
@@ -793,6 +796,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `PUT /api/companies/[id]/premises/[premisesId]` | entries:create | `save_premises` (B) |
 | `DELETE /api/companies/[id]/premises/[premisesId]` | entries:create | `delete_premises` (B) |
 | `GET /api/companies/[id]/premises/export` | reports:export | `export_report` (L) |
+| `GET /api/companies/[id]/other-taxes` | reports:read | `get_other_taxes` (L) |
+| `PUT /api/companies/[id]/other-taxes` | entries:create | `save_other_tax_facts` (B) |
 | `GET /api/companies/[id]/vigilance` | reports:read | `get_vigilance` (L) |
 | `PUT /api/companies/[id]/vigilance/suppliers/[tiersId]` | entries:create | `save_supplier_vigilance` (B) |
 | `POST /api/companies/[id]/vigilance/documents` | entries:create | `save_vigilance_document` (B) |

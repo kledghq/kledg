@@ -1,0 +1,148 @@
+/**
+ * The other taxes against PostgreSQL (session mocked, roles from member
+ * rows; skipped without the server). A SASU on 20 November 2026 (clock
+ * faked): 25 M€ of sales booked on 706 in 2026, so the C3S of 2027 is due
+ * by 15 May 2027 (CSS art. L137-30); an insurance premium of 1 000 € booked
+ * on 616 with an insurer of Luxembourg on 10 November 2026, so the
+ * insured pays the 2787 by 15 December (CGI art. 1000, 1001); the
+ * crypto-asset accounts abroad of the exercice 2026, asked then dated with
+ * the return (CGI art. 1649 bis C). Routes for every role, the facts saved
+ * and the deadlines of the calendar. Fictitious data.
+ */
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const state = await vi.hoisted(async () => {
+  const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
+  useTestDatabase('other_taxes')
+  return { user: null as null | { id: string; email: string; name: string; role: string | null } }
+})
+
+vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
+
+import { c3sContribution, insurancePremiumTax } from '@kledg/law'
+import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { seedMembership } from '@/lib/__tests__/helpers/membership'
+import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
+import { liasseLegalDate } from '@/lib/deadlines/engine'
+import type { OtherTaxesView } from '../load-other-taxes.service'
+
+const available = await testDatabaseAvailable()
+
+type Handler = (request: Request, context?: { params: Promise<Record<string, string>> }) => Promise<Response>
+type Prisma = typeof import('@/lib/prisma').prisma
+
+let prisma: Prisma
+let svc: typeof import('@/lib/accounting/services/entry-lifecycle.service')
+let service: typeof import('../load-other-taxes.service')
+let route: Record<'GET' | 'PUT', Handler>
+
+const USERS = {
+  owner: { id: 'u-oth-owner', email: 'owner@othtax.test', name: 'Présidente', role: 'user' },
+  viewer: { id: 'u-oth-viewer', email: 'viewer@othtax.test', name: 'Associé', role: 'user' },
+  outsider: { id: 'u-oth-outsider', email: 'other@othtax.test', name: 'Autre', role: 'user' },
+} as const
+type Who = keyof typeof USERS | 'anonymous'
+
+const NOW = new Date('2026-11-20T09:00:00Z')
+let books: Books
+let other: Books
+let insurerId: string
+
+function call(who: Who, method: 'GET' | 'PUT', query = '', body?: unknown, companyId = books.companyId) {
+  state.user = who === 'anonymous' ? null : { ...USERS[who] }
+  return route[method](
+    new NextRequest(`http://localhost/api/companies/${companyId}/other-taxes${query}`, { method, ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) }),
+    { params: Promise.resolve({ id: companyId }) },
+  )
+}
+
+async function view(query = ''): Promise<OtherTaxesView> {
+  const response = await call('viewer', 'GET', query)
+  expect(response.status).toBe(200)
+  return (await response.json()) as OtherTaxesView
+}
+
+describe.skipIf(!available)('other taxes (PostgreSQL)', () => {
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    await prepareTestDatabase('other_taxes')
+    ;({ prisma } = await import('@/lib/prisma'))
+    svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+    service = await import('../load-other-taxes.service')
+    route = (await import('@/app/api/companies/[id]/other-taxes/route')) as unknown as typeof route
+    books = await seedBooks(prisma, svc, { siren: '980000701', slug: 'othtax-a' })
+    other = await seedBooks(prisma, svc, { siren: '980000702', slug: 'othtax-b' })
+    await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'SASU' } })
+    for (const [who, role] of [['owner', 'companyAdmin'], ['viewer', 'viewer']] as const) await seedMembership(prisma, USERS[who].id, books.companyId, role)
+    await seedMembership(prisma, USERS.outsider.id, other.companyId, 'companyAdmin')
+    // 25 M€ of services sold in 2026
+    await svc.createEntry({ companyId: books.companyId, journalId: books.journals.VE, date: '2026-03-31', description: 'Ventes du trimestre', status: 'validated', lines: [{ accountId: books.accounts['411000'], debit: '25000000.00', credit: '0', auxiliaryAccountNumber: 'C00001' }, { accountId: books.accounts['706000'], debit: '0', credit: '25000000.00' }] })
+    // A premium of an insurer of Luxembourg, without tax representative
+    const address = await prisma.address.create({ data: { companyId: books.companyId, street: '1 rue du Fort', postalCode: '1724', city: 'Luxembourg', country: 'LU' } })
+    insurerId = (await prisma.tiers.create({ data: { companyId: books.companyId, kind: 'SUPPLIER', name: 'Assurances du Grand-Duché', auxiliaryAccountNumber: 'F00099', addressId: address.id } })).id
+    const premiums = (await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '616000', label: 'Primes d’assurances' } })).id
+    await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2026-11-10', description: 'Prime multirisque', status: 'validated', lines: [{ accountId: premiums, debit: '1000.00', credit: '0' }, { accountId: books.accounts['401000'], debit: '0', credit: '1000.00', auxiliaryAccountNumber: 'F00099' }] })
+    // A premium of a French insurer stays out
+    await svc.createEntry({ companyId: books.companyId, journalId: books.journals.AC, date: '2026-11-12', description: 'Prime RC', status: 'validated', lines: [{ accountId: premiums, debit: '500.00', credit: '0' }, { accountId: books.accounts['401000'], debit: '0', credit: '500.00', auxiliaryAccountNumber: 'F00001' }] })
+  })
+
+  afterAll(async () => {
+    vi.useRealTimers()
+    await prisma?.$disconnect()
+  })
+
+  it('reads by role only', async () => {
+    expect((await call('anonymous', 'GET')).status).toBe(401)
+    expect((await call('outsider', 'GET')).status).toBe(404)
+    expect((await call('viewer', 'PUT', '', { crypto: [] })).status).toBe(403)
+  })
+
+  it('2026: the 2787 of the premium of the insurer abroad, on the 616 booked, with what to confirm', async () => {
+    const v = await view('?year=2026')
+    const law = insurancePremiumTax({ premiumDueDate: '2026-11-10', category: 'other', premiumsCents: 100_000, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false })
+    if (!law.applicable) throw new Error('not held')
+    expect(v.foreignInsurers).toEqual([{ tiersId: insurerId, name: 'Assurances du Grand-Duché', country: 'LU', premiumsCents: 100_000, recorded: null }])
+    const item = v.items.find((i) => i.kind === 'insurance-premium')
+    expect(item).toMatchObject({ id: 'insurance-premium:2026-11', amountCents: law.taxCents, dueDate: law.paymentDeadline, form: '2787' })
+    expect(item?.toConfirm).toMatch(/Assurances du Grand-Duché/)
+    expect(v.items.some((i) => i.kind === 'c3s')).toBe(false)
+  })
+
+  it('2027: the C3S on the turnover of 2026 by 15 May, and the question of the crypto-asset accounts of 2026', async () => {
+    const v = await view('?year=2027')
+    const law = c3sContribution({ year: 2027, legalForm: 'SAS', turnoverCents: 2_500_000_000 })
+    if (!law.applicable) throw new Error('not held')
+    expect(v.items.find((i) => i.kind === 'c3s')).toMatchObject({ amountCents: law.contributionCents, dueDate: law.deadline })
+    expect(v.cryptoQuestions).toEqual([{ exerciceEnd: '2026-12-31', returnDueDate: liasseLegalDate('2026-12-31'), answer: null }])
+  })
+
+  it('saves the facts: the insurer pays, the crypto-asset accounts are dated with the return; a supplier of another company is refused', async () => {
+    expect((await call('owner', 'PUT', '', { insurers: [{ tiersId: other.supplierId, category: 'other', insurerPays: true }] })).status).toBe(400)
+    expect((await call('owner', 'PUT', '', { crypto: [{ exerciceEnd: '2026-12-31', foreignAccounts: -1, declared: false }] })).status).toBe(400)
+    const saved = await call('owner', 'PUT', '?year=2026', { insurers: [{ tiersId: insurerId, category: 'other', insurerPays: true }] })
+    expect(saved.status).toBe(200)
+    const v2026 = (await saved.json()) as OtherTaxesView
+    expect(v2026.items.some((i) => i.kind === 'insurance-premium')).toBe(false)
+    expect(v2026.foreignInsurers[0].recorded).toEqual({ tiersId: insurerId, category: 'other', insurerPays: true })
+    // The crypto list is kept when only the insurers are sent, and the other way round
+    expect((await call('owner', 'PUT', '', { crypto: [{ exerciceEnd: '2026-12-31', foreignAccounts: 2, declared: false }] })).status).toBe(200)
+    const v = await view('?year=2027')
+    expect(v.facts.insurers).toHaveLength(1)
+    expect(v.cryptoQuestions[0].answer).toMatchObject({ foreignAccounts: 2, declared: false })
+    expect(v.items.find((i) => i.kind === 'crypto')).toMatchObject({ form: '3916-bis', dueDate: liasseLegalDate('2026-12-31'), amountCents: null })
+  })
+
+  it('gives the deadlines of the calendar: C3S, 3916-bis, and the 2787 only while the insured pays it', async () => {
+    const deadlines = await service.loadOtherTaxDeadlines(books.companyId, '2026-11-20')
+    expect(deadlines.map((d) => `${d.ruleId}:${d.key}`).sort()).toEqual(['3916-bis:2026-12-31', 'c3s:2027'])
+    await prisma.company.update({ where: { id: books.companyId }, data: { otherTaxFacts: {} } })
+    const again = await service.loadOtherTaxDeadlines(books.companyId, '2026-11-20')
+    expect(again.find((d) => d.ruleId === 'tsca-2787')).toMatchObject({ key: '2026-11', legalDate: '2026-12-15' })
+    // The other company sees none of them
+    expect(await service.loadOtherTaxDeadlines(other.companyId, '2026-11-20')).toEqual([])
+  })
+})

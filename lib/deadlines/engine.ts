@@ -97,6 +97,7 @@ import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
+import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
 import { vatCessationOf, type RegistrationDeadline } from '@/lib/registration-duties/rules'
 import type { EquityDeadline } from '@/lib/payroll/equity-gains'
 import type { InternationalDeadline } from '@/lib/corporate-tax/international'
@@ -401,11 +402,13 @@ export interface DeadlineInput {
   /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
   vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /**
-   * Months of pay whose DSN is not declared yet (lib/payroll): computed in
-   * Kledg without a real DSN exported, or not computed yet while a contract
-   * runs; with the headcount and the payment date that set the deadline.
+   * Months of pay whose DSN Kledg tracks (lib/payroll): computed in Kledg
+   * (with the day its DSN was exported, if it was), or not computed yet while
+   * a contract runs; with the headcount and the payment date that set the
+   * deadline. An export is not a filing: the deadline is settled by the
+   * filing recorded in the declarations tracker.
    */
-  dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean }>
+  dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean; exportedOn?: string | null }>
   /**
    * Signalements d'évènement of the DSN not exported yet (lib/payroll): a work stoppage, an early return or the end
    * of a contract, with the last day to send it that @kledg/law gives (CSS art. R133-14, II).
@@ -436,9 +439,17 @@ export interface DeadlineInput {
    * taxe d'habitation on a secondary residence and tax on vacant dwellings
    * (CGI art. 1730), occupation of the dwellings (CGI art. 1418), works
    * (CGI art. 1406), tax on offices in Île-de-France (CGI art. 231 ter) and
-   * the 2746 (CGI art. 990 F).
+   * the 2746 (CGI art. 990 F), TASCOM (loi n° 72-657), tax on commercial
+   * wastelands (CGI art. 1530) and development tax (CGI art. 1635 quater P).
    */
   realEstate?: RealEstateDeadline[]
+  /**
+   * The deadlines of the other taxes (lib/other-taxes/rules.ts
+   * otherTaxesYear, each dated by its @kledg/law function): C3S (CSS art.
+   * L137-30), insurance premium tax paid by the insured (CGI art. 1000) and
+   * the 3916-bis (CGI art. 1649 bis C).
+   */
+  otherTaxes?: OtherTaxDeadline[]
   /**
    * Registrations of the events of the company (lib/registration-duties,
    * each dated by @kledg/law): a transfer of shares of the register (CGI
@@ -2030,8 +2041,10 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
  * The DSN mensuelle of each month of pay not declared yet (lib/payroll):
  * dsnDeadline of @kledg/law gives the 5th (50 employees or more, pay made in
  * the month) or the 15th of the next month (CSS art. R133-14, R243-6), moved
- * past weekends and public holidays. A month computed in Kledg leaves the
- * calendar once its DSN is exported.
+ * past weekends and public holidays. A month stays in the calendar once its
+ * DSN is exported: the export is a step, the deadline is settled only when
+ * its filing on net-entreprises.fr is recorded (lib/declarations, status
+ * filed), so a DSN exported but filed late or never filed shows late.
  */
 function dsnDeadlines(input: DeadlineInput): Candidate[] {
   return (input.dsnMonths ?? []).flatMap((m) => {
@@ -2046,8 +2059,10 @@ function dsnDeadlines(input: DeadlineInput): Candidate[] {
         date: law.deadline,
         estimated: !m.computed,
         label: `DSN de ${MONTHS[month - 1]} ${y}`,
-        note: m.computed
-          ? 'Paie calculée : exportez la DSN sur la page DSN, contrôlez-la avec DSN-val et déposez-la sur net-entreprises.fr. Le mois se clôture ensuite.'
+        note: m.exportedOn
+          ? `DSN exportée le ${formatIsoDateFr(m.exportedOn)}. L’export n’est pas le dépôt : contrôlez-la avec DSN-val, déposez-la sur net-entreprises.fr, puis marquez-la déposée avec la date du dépôt.`
+          : m.computed
+          ? 'Paie calculée : exportez la DSN sur la page DSN, contrôlez-la avec DSN-val et déposez-la sur net-entreprises.fr, puis marquez-la déposée. Le mois se clôture une fois exportée.'
           : 'Calculez la paie du mois sur la page Paie du mois, puis exportez sa DSN.',
       },
     ]
@@ -2214,6 +2229,10 @@ function realEstateDeadlines(input: DeadlineInput): Candidate[] {
   return (input.realEstate ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, postpone: d.postpone, estimated: d.estimated, condition: d.condition, note: d.note }))
 }
 
+function otherTaxDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.otherTaxes ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, postpone: d.postpone, estimated: d.estimated, condition: d.condition, note: d.note }))
+}
+
 // ------------------------------------------------------------ registration duties, VAT cessation
 
 /** The registrations of the events of the company, as lib/registration-duties dated them with @kledg/law; kept as written. */
@@ -2346,7 +2365,7 @@ function vatRegularisationDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11, immobilier: 12 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11, immobilier: 12, taxes: 13 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
 /**
@@ -2409,6 +2428,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...distributionInquiryDeadlines(input),
     ...smeStatementDeadlines(input),
     ...realEstateDeadlines(input),
+    ...otherTaxDeadlines(input),
     ...registrationDeadlines(input),
     ...lawDatedDeadlines(input),
     ...vatCessationDeadlines(input),
