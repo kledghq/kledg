@@ -12,6 +12,7 @@
 import { z } from 'zod'
 import { InternationalFactsSchema } from './international'
 import { NonProfessionalAssetsFactsSchema } from './non-professional-assets'
+import { CorporateTaxFactsSchema } from './facts'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -40,6 +41,8 @@ export const CorporateTaxInputsBodySchema = z.object({
   international: InternationalFactsSchema.optional(),
   /** Facts of the taxe sur les actifs non professionnels (CGI art. 235 ter C, lib/corporate-tax/non-professional-assets.ts): replaces those stored. */
   nonProfessionalAssets: NonProfessionalAssetsFactsSchema.optional(),
+  /** What the books cannot tell for the IS rules (lib/corporate-tax/facts.ts): replaces those stored. */
+  facts: CorporateTaxFactsSchema.optional(),
 })
 export type CorporateTaxInputsBody = z.infer<typeof CorporateTaxInputsBodySchema>
 
@@ -86,7 +89,7 @@ export async function saveCorporateTaxInputs(companyId: string, body: CorporateT
       if (a.paidOn > today) throw new ValidationError(`L’acompte ${a.number} ne peut pas être payé dans le futur.`)
     }
   }
-  const data: Pick<Prisma.CorporateTaxReturnUncheckedCreateInput, 'capitalPaidUp' | 'naturalPersons75' | 'deficitsOpening' | 'manualLines' | 'acomptesPaid' | 'partnerLoansAverage' | 'partnerRateBp' | 'international' | 'nonProfessionalAssets'> = {}
+  const data: Pick<Prisma.CorporateTaxReturnUncheckedCreateInput, 'capitalPaidUp' | 'naturalPersons75' | 'deficitsOpening' | 'manualLines' | 'acomptesPaid' | 'partnerLoansAverage' | 'partnerRateBp' | 'international' | 'nonProfessionalAssets' | 'facts'> = {}
   if (body.capitalPaidUp !== undefined) data.capitalPaidUp = body.capitalPaidUp
   if (body.naturalPersons75 !== undefined) data.naturalPersons75 = body.naturalPersons75
   if (body.deficitsOpeningCents !== undefined) data.deficitsOpening = body.deficitsOpeningCents === null ? null : centsToDecimal(body.deficitsOpeningCents)
@@ -96,6 +99,7 @@ export async function saveCorporateTaxInputs(companyId: string, body: CorporateT
   if (body.partnerRateBp !== undefined) data.partnerRateBp = body.partnerRateBp
   if (body.international !== undefined) data.international = body.international
   if (body.nonProfessionalAssets !== undefined) data.nonProfessionalAssets = body.nonProfessionalAssets
+  if (body.facts !== undefined) data.facts = body.facts
   await prisma.corporateTaxReturn.upsert({
     where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } },
     create: { ...data, companyId, fiscalYearId: fy.id, createdById: options.userId ?? null },
