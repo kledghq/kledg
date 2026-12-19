@@ -94,6 +94,8 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   selfAssessedForeignServices: { root: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code, label: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.label },
   // A French operation whose buyer is liable: the VAT return reads it on line A2
   selfAssessedDomestic: { root: SELF_ASSESSED_DUE_ACCOUNTS.domestic.code, label: SELF_ASSESSED_DUE_ACCOUNTS.domestic.label },
+  // Goods located in France bought from a taxable person not established in France (CGI art. 283, 1): CA3 line B4
+  selfAssessedArt2831: { root: SELF_ASSESSED_DUE_ACCOUNTS.art2831.code, label: SELF_ASSESSED_DUE_ACCOUNTS.art2831.label },
 }
 
 /**
@@ -112,7 +114,7 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedForeignServices' | 'selfAssessedDomestic'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedForeignServices' | 'selfAssessedDomestic' | 'selfAssessedArt2831'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
@@ -318,7 +320,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
         // 4452 is in the PCG list, yet a chart imported from elsewhere may lack it: opened like the others
-        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedForeignServices' || key === 'selfAssessedDomestic'
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedForeignServices' || key === 'selfAssessedDomestic' || key === 'selfAssessedArt2831'
           ? await openedVatAccountId(tx, companyId, vatYear, key)
           : (await accountByRoot(tx, companyId, vatYear, root, label)).id
     }

@@ -2080,6 +2080,7 @@ enum InvoiceReverseCharge {
   INTRA_EU_ACQUISITION // Acquisition intracommunautaire de biens (CGI art. 283, 2 bis ; TVA exigible : art. 269, 2, d)
   FOREIGN_SERVICES // Prestation d'un fournisseur non établi en France (CGI art. 283, 2 ; CIBS art. L215-5 à compter de 2027)
   DOMESTIC // Opération interne dont l'acheteur est redevable : sous-traitance du bâtiment, déchets, télécommunications, gaz et électricité, quotas (CGI art. 283, 2 quinquies à 2 decies)
+  NON_ESTABLISHED_SUPPLIER // Bien situé en France (ou service de l'art. 259 A) acheté à un assujetti non établi en France, l'acheteur identifié en France redevable (CGI art. 283, 1, second alinéa ; CIBS art. L215-5 à compter de 2027) : CA3 ligne B4, TVA due au 44576
 }
 
 enum InvoiceLineNature {

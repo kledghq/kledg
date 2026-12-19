@@ -112,7 +112,18 @@ import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } fr
  * service, waiting for its payment: it shares the account of
  * `deductiblePending` (44588) and moves to 44562, not 44566, when paid.
  */
-export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss' | 'selfAssessedDomestic' | 'selfAssessedDue' | 'selfAssessedForeignServices'
+export type VatAccountKey =
+  | 'deductible'
+  | 'deductibleFixedAssets'
+  | 'deductiblePending'
+  | 'deductibleFixedAssetsPending'
+  | 'collected'
+  | 'collectedPending'
+  | 'collectedOss'
+  | 'selfAssessedDomestic'
+  | 'selfAssessedDue'
+  | 'selfAssessedForeignServices'
+  | 'selfAssessedArt2831'
 
 export type { ReverseChargeKind }
 
@@ -326,10 +337,18 @@ function selfAssessedVat(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExem
  * otherwise: 44572 for a service of a supplier established outside the
  * Union, 44573 for a French operation whose buyer is liable (CGI art. 283,
  * 2 quinquies and following), which the VAT return reads on line A2
- * "Autres opérations imposables" and not with the purchases from abroad.
+ * "Autres opérations imposables" and not with the purchases from abroad,
+ * 44576 for goods located in France bought from a taxable person not
+ * established in France (CGI art. 283, 1, second paragraph; CA3 line B4).
  */
 const selfAssessedDueKey = (reverseCharge: PlanInput['reverseCharge']): VatAccountKey =>
-  reverseCharge?.kind === 'DOMESTIC' ? 'selfAssessedDomestic' : reverseCharge?.kind === 'FOREIGN_SERVICES' && reverseCharge.outsideEu ? 'selfAssessedForeignServices' : 'selfAssessedDue'
+  reverseCharge?.kind === 'DOMESTIC'
+    ? 'selfAssessedDomestic'
+    : reverseCharge?.kind === 'NON_ESTABLISHED_SUPPLIER'
+      ? 'selfAssessedArt2831'
+      : reverseCharge?.kind === 'FOREIGN_SERVICES' && reverseCharge.outsideEu
+        ? 'selfAssessedForeignServices'
+        : 'selfAssessedDue'
 
 function selfAssessedAccountsNeeded(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExempt' | 'deductionPercent' | 'reverseCharge'>): VatAccountKey[] {
   const vat = selfAssessedVat(input)
@@ -341,6 +360,7 @@ const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
   INTRA_EU_ACQUISITION: 'acquisition intracommunautaire',
   FOREIGN_SERVICES: 'prestation d’un fournisseur non établi en France',
   DOMESTIC: 'opération dont l’acheteur est redevable',
+  NON_ESTABLISHED_SUPPLIER: 'achat auprès d’un assujetti non établi en France',
 }
 
 /**
@@ -360,6 +380,7 @@ const VAT_KIND: Record<VatAccountKey, VatAccountKind> = {
   selfAssessedDue: 'intraCommunityDue',
   selfAssessedForeignServices: 'reverseChargePayable',
   selfAssessedDomestic: 'reverseChargePayable',
+  selfAssessedArt2831: 'reverseChargePayable',
 }
 
 type Side = 'debit' | 'credit'
@@ -396,7 +417,7 @@ export function invoiceSides(direction: 'SALE' | 'PURCHASE', creditNote: boolean
 const DEDUCTIBLE_KEYS: ReadonlySet<VatAccountKey> = new Set(['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending'])
 const COLLECTED_KEYS: ReadonlySet<VatAccountKey> = new Set(['collected', 'collectedPending', 'collectedOss'])
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic']
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic', 'selfAssessedArt2831']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')

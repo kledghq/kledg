@@ -667,6 +667,41 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['1000'])
     })
 
+    it('books goods located in France bought from a taxable person not established in France on 44576 and declares them on CA3 line B4 (CGI art. 283, 1, second paragraph)', async () => {
+      const address = { street: '1 Hauptstraße', postalCode: '10115', city: 'Berlin', country: 'DE' }
+      const seller = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Lager GmbH', address, vatNumber: 'DE123456789' })
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: seller.id,
+        number: 'LG-1',
+        issueDate: '2026-03-18',
+        typeCode: '380',
+        lines: [line('Marchandises stockées à Lyon', '1', 3_000_000_000, 0, { nature: 'GOODS', accountCode: '6064' })],
+        reverseCharge: 'NON_ESTABLISHED_SUPPLIER',
+      })
+      // vatLiablePerson (goods, supplier not established): the buyer owes it, CGI art. 283, 1
+      expect(invoice.reverseCharge).toMatchObject({ kind: 'NON_ESTABLISHED_SUPPLIER', rateBp: 2000, vatCents: 600_000_000 })
+      expect(invoice.reverseCharge!.note).toContain('CGI art. 283, 1')
+      expect(invoice.reverseCharge!.note).toContain('ligne B4')
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code.startsWith('44576')).map((l) => l.credit)).toEqual(['6000000'])
+      expect(lines.filter((l) => l.code.startsWith('4452')).length).toBe(0)
+      expect(lines.filter((l) => l.code.startsWith('44566')).map((l) => l.debit)).toEqual(['6000000'])
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['30000000'])
+      await svc.validateEntries(books.companyId, [posted.entryId])
+
+      // The CA3 of March: base on B4 (ca3OperationLine), the VAT on line 08 with the sales, deducted on line 20
+      await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'SAS', vatRegime: 'normal', deadlineSettings: { vatFilingDay: 21, vatCa3Frequency: 'monthly' } } })
+      const { buildVatReturn } = await import('@/lib/vat-returns/load-vat-return.service')
+      const { view } = await buildVatReturn(books.companyId, '2026-03', NOW)
+      const lineOf = (code: string) => view.computation?.lines.find((l) => l.code === code)
+      expect(lineOf('B4')).toMatchObject({ base: 30_000_000 })
+      expect(lineOf('17')?.amount ?? 0).toBe(0)
+      expect(lineOf('08')).toMatchObject({ base: 30_000_000, amount: 6_000_000 })
+      expect(lineOf('20')?.amount).toBe(6_000_000)
+    })
+
     it('warns of the withholding at source on a supplier established abroad, and books it on 4425 when its record says so (CGI art. 182 B, 1671 A)', async () => {
       const address = { street: '1 Main Street', postalCode: '94105', city: 'San Francisco', country: 'US' }
       const foreign = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Licences Inc.', address })
