@@ -218,6 +218,13 @@ describe('corporate tax page', () => {
           { id: 'carried-back', label: 'Déficit reporté en arrière', euros: 120_000 },
           { id: 'receivable', label: 'Créance née du report en arrière', euros: 30_000 },
         ],
+        rates: { normalBp: 2_500, reducedBp: 1_500 },
+        columns: [
+          { line: '2', label: 'Bénéfice déclaré de l’exercice N-1 imposé au taux de la colonne', normal: 157_500, reduced: 42_500 },
+          { line: '13', label: 'Fraction du déficit reporté en arrière', normal: 85_000, reduced: 35_000 },
+        ],
+        boxes: [{ line: '19', label: 'Montant de la créance (total des lignes 14)', euros: 30_000 }],
+        split: 'prorata',
         useFrom: '2027-01-01',
         refundAfter: '2031-12-31',
       },
@@ -237,6 +244,10 @@ describe('corporate tax page', () => {
     expect(screen.getByText(/comme si le capital était entièrement libéré/)).toBeInTheDocument()
     expect(screen.getByText('Report en arrière du déficit (formulaire 2039-SD)')).toBeInTheDocument()
     expect(screen.getByText('Déficit reporté en arrière').closest('tr')).toHaveTextContent(/120\s?000/)
+    const boxes = screen.getByRole('table', { name: 'Cases du formulaire 2039-SD' })
+    expect(within(boxes).getByText('Fraction du déficit reporté en arrière').closest('tr')).toHaveTextContent(/13.*85\s?000.*35\s?000/)
+    expect(within(boxes).getByText('Montant de la créance (total des lignes 14)').closest('tr')).toHaveTextContent(/19.*30\s?000/)
+    expect(screen.getByText(/répartis entre les colonnes au prorata/)).toBeInTheDocument()
     expect(screen.getByText(/Imputations \(ligne A17, A10\)/)).toHaveTextContent(/à payer \(ligne A18\)\s?:\s?1\s?000,00/)
     expect(screen.getByText(/Contribution sur les revenus locatifs \(ligne B01\)/)).toHaveTextContent(/un acompte unique/)
   })

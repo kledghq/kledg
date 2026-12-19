@@ -57,6 +57,8 @@ const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   'carry-back': 'Report en arrière du déficit (montant demandé)',
   'carry-back-distributed': 'Report en arrière : part distribuée du bénéfice précédent',
   'carry-back-excluded': 'Report en arrière : bénéfice précédent dont l’impôt a été payé par des crédits d’impôt',
+  'carry-back-distributed-reduced': 'Report en arrière : dont part distribuée du bénéfice imposé au taux réduit (2039-SD ligne 3, colonne 15 %)',
+  'carry-back-excluded-reduced': 'Report en arrière : dont bénéfice imposé au taux réduit payé par des crédits d’impôt (2039-SD ligne 5, colonne 15 %)',
   'participation-gain': 'Plus-value brute sur titres de participation (long terme)',
   'participation-loss': 'Moins-value sur titres de participation (long terme)',
   patronage: 'Dons ouvrant droit à la réduction mécénat',
@@ -584,6 +586,47 @@ function CarryBackCard({ view }: { view: CorporateTaxView }) {
             ))}
           </TableBody>
         </Table>
+        {form.columns.length > 0 && form.rates ? (
+          <details className="text-sm">
+            <summary className="cursor-pointer">Cases du formulaire, colonne par colonne</summary>
+            <Table aria-label="Cases du formulaire 2039-SD">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Ligne</TableHead>
+                  <TableHead>Libellé</TableHead>
+                  <TableHead className="text-right">Taux de {formatBp(form.rates.normalBp)}</TableHead>
+                  <TableHead className="text-right">Taux de {formatBp(form.rates.reducedBp)}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {form.columns.map((line) => (
+                  <TableRow key={line.line}>
+                    <TableCell className="font-mono text-xs">{line.line}</TableCell>
+                    <TableCell>{line.label}</TableCell>
+                    <TableCell numeric>
+                      <Amount value={line.normal} />
+                    </TableCell>
+                    <TableCell numeric>
+                      <Amount value={line.reduced} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {form.boxes.map((box) => (
+                  <TableRow key={box.line}>
+                    <TableCell className="font-mono text-xs">{box.line}</TableCell>
+                    <TableCell colSpan={2}>{box.label}</TableCell>
+                    <TableCell numeric>
+                      <Amount value={box.euros} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {form.split === 'prorata' ? (
+              <p className="text-muted-foreground mt-2 text-xs">La part distribuée et le bénéfice payé par des crédits d’impôt sont répartis entre les colonnes au prorata de leur bénéfice&nbsp;: saisissez la part de la colonne à {formatBp(form.rates.reducedBp)} si elle diffère.</p>
+            ) : null}
+          </details>
+        ) : null}
         <p className="text-muted-foreground text-xs">
           La créance sert à payer l’impôt sur les sociétés des exercices clos du <DateDisplay value={form.useFrom} format="long" /> au <DateDisplay value={form.refundAfter} format="long" />&nbsp;; la part non utilisée est remboursée ensuite. La part distribuée du bénéfice précédent et celle dont l’impôt a été payé par des crédits d’impôt se saisissent dans les lignes ajoutées à la main.
         </p>

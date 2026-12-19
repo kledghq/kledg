@@ -85,6 +85,13 @@ export function sourcesFor(regime: CorporateTaxRegime): CorporateTaxSource[] {
   ]
 }
 
+/** A box of form 2039-SD outside the columns (lines 15 to 20), whole euros. */
+export interface CarryBackFormLine2039 {
+  line: string
+  label: string
+  euros: number
+}
+
 /** A figure of form 2039-SD (report en arrière de déficit), in whole euros. */
 export interface CarryBackFormLine {
   id: 'deficit' | 'previous-profit' | 'distributed' | 'excluded' | 'imputation-base' | 'legal-cap' | 'carried-back' | 'carried-forward' | 'receivable'
@@ -92,8 +99,28 @@ export interface CarryBackFormLine {
   euros: number
 }
 
+/** A line of the 2039-SD with a box in each column (25 % and 15 %, lines 2 to 14), whole euros. */
+export interface CarryBackFormColumnLine {
+  line: string
+  label: string
+  normal: number
+  reduced: number
+}
+
 export interface CarryBackForm {
+  /** The figures the worksheet shows (deficit, imputation base, carried back, claim...). */
   lines: CarryBackFormLine[]
+  /** The rates of the two columns (line 1), in basis points: the rates the profit of the exercice before bore (CGI art. 219, I). */
+  rates: { normalBp: number; reducedBp: number } | null
+  /** Lines 2 to 14 of cadre I and II, box by box in each column. */
+  columns: CarryBackFormColumnLine[]
+  /** Lines 15 to 20 (cadres II to V), one box each. */
+  boxes: CarryBackFormLine2039[]
+  /**
+   * How the distributed part (line 3) and the profit whose tax was paid with credits (line 5) were shared between the
+   * columns: typed for the 15 % column, else in proportion of the profit of each column.
+   */
+  split: 'typed' | 'prorata'
   /** Exercices whose IS the créance may pay: closed from `useFrom` to `refundAfter` (`carryBackClaimUse`, CGI art. 220 quinquies, I, fifth paragraph). */
   useFrom: string
   /** End of the five years after the year of the closing: the créance not used by then is refunded (`carryBackClaimRefund`, same paragraph). */
@@ -110,33 +137,49 @@ export interface CarryBackForm {
  * (the form is filed with the return), the latest one held for a later
  * closing. The profit of the exercice before goes in its two columns as it
  * was taxed (25 % and 15 %, CGI art. 219, I); what the user took off it as
- * distributed (line 3) and as paid with credits (lines 5 and 7, the tax at
- * the rate of the column) is shared between the columns in proportion of
- * their profit, as Kledg does not hold the split by column: the form then
- * carries back what `carryBack` gives the worksheet. Null without the
- * option or when the previous profit is not known.
+ * distributed (line 3) and as paid with credits (line 5, the tax at the
+ * rate of the column) goes in the 15 % column for the part the user typed
+ * for it (manual kinds carry-back-distributed-reduced and
+ * carry-back-excluded-reduced), the rest in the 25 % column; when nothing
+ * is typed for the 15 % column, both are shared in proportion of the
+ * profit of each column (`split` says which). Every box of lines 2 to 20
+ * is given by column (`columns`, lines 2 to 14) and alone (`boxes`, 15 to
+ * 20). Lines 4 (credits on investment income) and 8 (RES credit) are not
+ * held by Kledg: 0. Null without the option or when the previous profit is
+ * not known.
  * Sources: form and notice 2039-SD 2027; CGI art. 220 quinquies, I
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738);
  * BOI-IS-DEF-20-10 § 180.
  */
-export function carryBackForm2039(carryBack: CorporateTaxComputation['carryBack'], closing: string): CarryBackForm | null {
+export function carryBackForm2039(
+  carryBack: CorporateTaxComputation['carryBack'],
+  closing: string,
+  reducedColumn: { distributedCents: number | null; excludedCents: number | null } = { distributedCents: null, excludedCents: null },
+): CarryBackForm | null {
   if (!carryBack || !carryBack.previousKnown || !carryBack.previous) return null
   const previous = carryBack.previous
   const rates = corporateTaxRates(previous.closingDate)
   const total = previous.normalProfitCents + previous.reducedProfitCents
-  // Distributed and credit-paid profit, by column in proportion of its profit (the 15 % column takes the rest)
-  const split = (cents: number) => {
+  // The part of the 15 % column typed (within its profit and the total), the 25 % column the rest; else in proportion of their profit
+  const typed = reducedColumn.distributedCents !== null || reducedColumn.excludedCents !== null
+  const split = (cents: number, reducedTyped: number | null) => {
+    if (typed) {
+      const reduced = Math.min(Math.max(reducedTyped ?? 0, 0), cents, previous.reducedProfitCents)
+      return { normal: Math.min(cents - reduced, previous.normalProfitCents), reduced }
+    }
     const normal = total > 0 ? mulDivRound(Math.min(cents, total), previous.normalProfitCents, total) : 0
     return { normal, reduced: Math.min(cents - normal, previous.reducedProfitCents) }
   }
-  const distributed = split(carryBack.distributedCents)
-  const excluded = split(carryBack.excludedCents)
+  const distributed = split(carryBack.distributedCents, reducedColumn.distributedCents)
+  const excluded = split(carryBack.excludedCents, reducedColumn.excludedCents)
+  // Line 5: the IS paid with credits, the profit of the column at its rate
+  const credits = { normal: roundTaxToEuro(applyRate(excluded.normal, rates.normalBp), previous.closingDate), reduced: roundTaxToEuro(applyRate(excluded.reduced, rates.reducedBp), previous.closingDate) }
   const input = (millesime: number) =>
     form2039({
       millesime,
       closingDate: closing,
-      normal: { profitCents: previous.normalProfitCents, distributionsCents: distributed.normal, otherCreditsCents: roundTaxToEuro(applyRate(excluded.normal, rates.normalBp), previous.closingDate) },
-      reduced: { profitCents: previous.reducedProfitCents, distributionsCents: distributed.reduced, otherCreditsCents: roundTaxToEuro(applyRate(excluded.reduced, rates.reducedBp), previous.closingDate) },
+      normal: { profitCents: previous.normalProfitCents, distributionsCents: distributed.normal, otherCreditsCents: credits.normal },
+      reduced: { profitCents: previous.reducedProfitCents, distributionsCents: distributed.reduced, otherCreditsCents: credits.reduced },
       deficitCents: carryBack.deficitCents,
       optionCents: carryBack.requestedCents,
     })
@@ -146,7 +189,33 @@ export function carryBackForm2039(carryBack: CorporateTaxComputation['carryBack'
   const claim = held(carryBackClaimRefund({ asOf: closing, claimCents: carryBack.receivableCents, usedCents: 0, requestOn: closing }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const use = held(carryBackClaimUse({ asOf: closing, availableCents: carryBack.receivableCents, exerciceClosing: closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const dates = { useFrom: use.firstClosing, refundAfter: claim.term }
-  if (!form) return { lines: [], ...dates, millesime: null, notice: new LawNotHeldError(`le formulaire 2039-SD du millésime ${year}`, closing).message }
+  const splitKind = typed ? ('typed' as const) : ('prorata' as const)
+  if (!form) return { lines: [], rates: null, columns: [], boxes: [], split: splitKind, ...dates, millesime: null, notice: new LawNotHeldError(`le formulaire 2039-SD du millésime ${year}`, closing).message }
+  const euro = (cents: number) => Math.round(cents / 100)
+  const column = (line: string, label: string, normal: number, reduced: number): CarryBackFormColumnLine => ({ line, label, normal, reduced })
+  const columns: CarryBackFormColumnLine[] = [
+    column('2', 'Bénéfice déclaré de l’exercice N-1 imposé au taux de la colonne', euro(previous.normalProfitCents), euro(previous.reducedProfitCents)),
+    column('3', 'Distributions effectuées par prélèvement sur ce bénéfice', euro(distributed.normal), euro(distributed.reduced)),
+    column('4', 'IS acquitté au moyen de crédits d’impôt attachés aux revenus mobiliers', 0, 0),
+    column('5', 'IS acquitté au moyen des autres crédits ou réductions d’impôt', euro(credits.normal), euro(credits.reduced)),
+    column('6', 'Total des lignes 4 et 5 divisé par le taux de la colonne', form.normal.line6, form.reduced.line6),
+    column('7', 'Ligne 6 x [(ligne 2 - ligne 3) : ligne 2]', form.normal.line7, form.reduced.line7),
+    column('8', 'Crédit d’impôt rachat d’une entreprise par ses salariés (articles 220 quater et 220 quater A)', 0, 0),
+    column('9', 'Ligne 8 divisée par le taux de la colonne', form.normal.line9, form.reduced.line9),
+    column('10', 'Ligne 9 x [(ligne 2 - ligne 3 - ligne 7) : ligne 2]', form.normal.line10, form.reduced.line10),
+    column('11', 'Montant du bénéfice exclu (lignes 3, 7 et 10)', form.normal.line11, form.reduced.line11),
+    column('12', 'Bénéfice d’imputation (ligne 2 - ligne 11)', form.normal.line12, form.reduced.line12),
+    column('13', 'Fraction du déficit reporté en arrière', form.normal.line13, form.reduced.line13),
+    column('14', 'Créance (ligne 13 x taux de la colonne)', form.normal.line14, form.reduced.line14),
+  ]
+  const boxes: CarryBackFormLine2039[] = [
+    { line: '15', label: 'Montant du déficit reporté en arrière (total des lignes 13)', euros: form.line15 },
+    { line: '16', label: 'Montant du déficit constaté au titre de l’exercice', euros: form.line16 },
+    { line: '17', label: 'Montant du déficit reporté en arrière (ligne 15)', euros: form.line17 },
+    { line: '18', label: 'Montant du déficit reportable en avant (ligne 16 - ligne 17)', euros: form.line18 },
+    { line: '19', label: 'Montant de la créance (total des lignes 14)', euros: form.line19 },
+    { line: '20', label: 'Crédit d’impôt rachat d’une entreprise par ses salariés obtenu au titre de l’exercice N', euros: form.line20 },
+  ]
   const lines: CarryBackFormLine[] = [
     { id: 'deficit', label: 'Déficit de l’exercice (ligne 16)', euros: form.line16 },
     { id: 'previous-profit', label: 'Bénéfice déclaré de l’exercice précédent (ligne 2)', euros: Math.round(carryBack.previousProfitCents / 100) },
@@ -162,5 +231,5 @@ export function carryBackForm2039(carryBack: CorporateTaxComputation['carryBack'
     { id: 'carried-forward', label: 'Déficit restant reportable en avant (ligne 18)', euros: form.line18 },
     { id: 'receivable', label: 'Créance née du report en arrière (ligne 19)', euros: form.line19 },
   ]
-  return { lines, ...dates, millesime: { millesime: form.millesime, requestedMillesime: form.requestedMillesime }, notice: null }
+  return { lines, rates, columns, boxes, split: splitKind, ...dates, millesime: { millesime: form.millesime, requestedMillesime: form.requestedMillesime }, notice: null }
 }

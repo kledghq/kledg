@@ -420,6 +420,8 @@ export const MANUAL_KINDS = [
   'carry-back',
   'carry-back-distributed',
   'carry-back-excluded',
+  'carry-back-distributed-reduced',
+  'carry-back-excluded-reduced',
   'participation-gain',
   'participation-loss',
   'patronage',
@@ -479,6 +481,12 @@ export interface ManualResult {
   carryBackDistributedCents: number
   /** Part of the previous profit exempt, taxed under art. 219, I, f, or whose tax was paid with credits or reductions. */
   carryBackExcludedCents: number
+  /**
+   * The parts of those two the 15 % column of the 2039-SD takes (lines 3 and 5, the profit taxed at the reduced rate), the
+   * 25 % column taking the rest; null when not typed (Kledg then shares them in proportion of the profit of each column).
+   */
+  carryBackDistributedReducedCents: number | null
+  carryBackExcludedReducedCents: number | null
   /** Rents subject to the contribution sur les revenus locatifs; null when none is typed. */
   rentalIncomeCents: number | null
   /** Contribution sur les revenus locatifs paid for the exercice (2572-SD IV-A03); null when none is typed. */
@@ -730,6 +738,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     article39Waivers,
     carryBackDistributedCents: sumOf(lines, 'carry-back-distributed'),
     carryBackExcludedCents: sumOf(lines, 'carry-back-excluded'),
+    carryBackDistributedReducedCents: has('carry-back-distributed-reduced') ? sumOf(lines, 'carry-back-distributed-reduced') : null,
+    carryBackExcludedReducedCents: has('carry-back-excluded-reduced') ? sumOf(lines, 'carry-back-excluded-reduced') : null,
     rentalIncomeCents: has('rental-income') ? sumOf(lines, 'rental-income') : null,
     rentalContributionPaidCents: has('rental-contribution-paid') ? sumOf(lines, 'rental-contribution-paid') : null,
     socialContributionForeignCreditsCents: sumOf(lines, 'social-contribution-foreign-credit'),

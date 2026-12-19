@@ -73,6 +73,18 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     rows.push([], [formHeading('2572-SD', view.balance.form, 'Lignes du relevé'), 'Libellé', 'Montant (€)'])
     for (const line of view.balance.form.lines) rows.push([line.code, line.label, line.euros])
   }
+  const carryBack = view.carryBackForm
+  if (carryBack) {
+    rows.push([], [carryBack.millesime ? formHeading('2039-SD', carryBack.millesime, 'Report en arrière du déficit') : 'Report en arrière du déficit (2039-SD)'])
+    if (carryBack.notice) rows.push([carryBack.notice])
+    if (carryBack.rates) {
+      rows.push(['Ligne', 'Libellé', `Taux de ${formatBp(carryBack.rates.normalBp)} (€)`, `Taux de ${formatBp(carryBack.rates.reducedBp)} (€)`])
+      for (const line of carryBack.columns) rows.push([line.line, line.label, line.normal, line.reduced])
+      for (const box of carryBack.boxes) rows.push([box.line, box.label, box.euros])
+      if (carryBack.split === 'prorata') rows.push(['', 'Lignes 3 et 5 réparties entre les colonnes au prorata de leur bénéfice'])
+    }
+    rows.push(['Créance imputable sur l’impôt des exercices clos', `du ${carryBack.useFrom} au ${carryBack.refundAfter}`])
+  }
   if (view.acomptes) {
     rows.push([], [`Acomptes de l’exercice ${view.acomptes.exercice.year} (2571-SD)`, 'Échéance', 'Montant', 'Explication'])
     for (const item of view.acomptes.items) {

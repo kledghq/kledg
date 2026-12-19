@@ -588,6 +588,29 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(typed.rentalIncome).toMatchObject({ from: 'typed', cents: k(10_000) })
   })
 
+  it('fills the 2039-SD box by box on the page, the PDF and the CSV of a deficit carried back (CGI art. 220 quinquies)', async () => {
+    const loss = await seedBooks(prisma, svc, { siren: '960000108', slug: 'is-carryback' })
+    await prisma.company.update({ where: { id: loss.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z') } })
+    await addAccounts(loss, loss.fiscalYearId, IS_ACCOUNTS)
+    await book(loss, 'AC', '2026-04-10', 'Achats', [['6064', 30_000, 0], ['512000', 0, 30_000]])
+    // 2025 filed: 40 000 € at 15 %
+    await prisma.corporateTaxReturn.create({ data: { companyId: loss.companyId, fiscalYearId: loss.closedFiscalYearId, deficitsOpening: 0, filedOn: new Date('2026-05-05T00:00:00Z'), resultBeforeDeficits: 40_000, deficitsImputed: 0, corporateTax: 6_000, reducedRate: true } })
+    await record.saveCorporateTaxInputs(loss.companyId, { fiscalYearId: loss.fiscalYearId, manualLines: [{ id: 'cb', kind: 'carry-back', label: 'Report en arrière', amountCents: k(30_000) }] }, { now: NOW })
+    const { view } = await load.buildCorporateTax(loss.companyId, { fiscalYearId: loss.fiscalYearId }, { now: NOW })
+    const form = view.carryBackForm!
+    expect(form.columns.find((l) => l.line === '2')).toMatchObject({ normal: 0, reduced: 40_000 })
+    expect(form.columns.find((l) => l.line === '13')).toMatchObject({ normal: 0, reduced: 30_000 })
+    expect(form.boxes.map((b) => [b.line, b.euros])).toEqual([['15', 30_000], ['16', 30_000], ['17', 30_000], ['18', 0], ['19', 4_500], ['20', 0]])
+    const exporter = await import('../export-corporate-tax.service')
+    const csv = await exporter.exportCorporateTax(loss.companyId, { fiscalYearId: loss.fiscalYearId, format: 'csv' }, { now: NOW })
+    const text = String(csv.content)
+    expect(text).toContain('Taux de 25\u202f% (€)')
+    expect(text).toMatch(/Créance \(ligne 13 x taux de la colonne\);0;4500/)
+    expect(text).toMatch(/19;Montant de la créance \(total des lignes 14\);4500/)
+    const pdf = await exporter.exportCorporateTax(loss.companyId, { fiscalYearId: loss.fiscalYearId, format: 'pdf' }, { now: NOW })
+    expect(Buffer.from(pdf.content as Uint8Array).subarray(0, 4).toString()).toBe('%PDF')
+  })
+
   it('deducts the dividends of a subsidiary held at 60 %, read with the user’s own access', async () => {
     const sub = await prisma.company.create({ data: { name: 'Filiale Lumen', slug: 'filiale-lumen', siren: '960000199' } })
     await prisma.shareholder.create({ data: { companyId: sub.id, type: 'LEGAL', companyShareholderId: books.companyId, sharePercentage: 60 } })

@@ -1108,7 +1108,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   })
 
   // The forms filled on another millésime than their year's (lib/forms/millesime.ts): one check lists them on the page, the PDF, the CSV and the MCP output
-  const carryBackForm = carryBackForm2039(computation.carryBack, fy.endDate)
+  const carryBackForm = carryBackForm2039(computation.carryBack, fy.endDate, { distributedCents: manual.carryBackDistributedReducedCents, excludedCents: manual.carryBackExcludedReducedCents })
   const otherMillesimes = [
     millesimeWarning(regime === 'simplified' ? '2033-B-SD' : '2058-A-SD', computation.tableMillesime),
     millesimeWarning('2572-SD', form2572),

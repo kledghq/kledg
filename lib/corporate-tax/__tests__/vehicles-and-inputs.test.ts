@@ -288,6 +288,26 @@ describe('carry-back: the profit distributed or paid with credits leaves the cei
     const unknown = computeCorporateTax(input({ accountingResultCents: -300_000 * EUR, carryBack: { requestedCents: 300_000 * EUR, previous: null } }))
     expect(carryBackForm2039(unknown.carryBack, CLOSING)).toBeNull()
   })
+
+  it('fills every box of the 2039-SD by column, the 15 % column split typed or in proportion', () => {
+    const c = computeCorporateTax(input({ accountingResultCents: -300_000 * EUR, carryBack: { requestedCents: 300_000 * EUR, distributedCents: 50_000 * EUR, excludedCents: 30_000 * EUR, previous } }))
+    const byLine = (form: ReturnType<typeof carryBackForm2039>) => Object.fromEntries((form?.columns ?? []).map((l) => [l.line, [l.normal, l.reduced]]))
+    const boxes = (form: ReturnType<typeof carryBackForm2039>) => Object.fromEntries((form?.boxes ?? []).map((b) => [b.line, b.euros]))
+    const prorata = carryBackForm2039(c.carryBack, CLOSING)
+    expect(prorata).toMatchObject({ split: 'prorata', rates: { normalBp: 2_500, reducedBp: 1_500 } })
+    // Line 3: 50 000 € in proportion (39 375 € and 10 625 €); line 5: 30 000 € shared alike, at the rate of each column
+    expect(byLine(prorata)).toMatchObject({ '2': [157_500, 42_500], '3': [39_375, 10_625], '4': [0, 0], '5': [5_906, 956], '8': [0, 0] })
+    expect(boxes(prorata)).toMatchObject({ '15': 127_502, '16': 300_000, '17': 127_502, '18': 172_498, '19': 29_166, '20': 0 })
+    const col = byLine(prorata)
+    expect(col['12'][0] + col['12'][1]).toBe(127_502)
+    expect(col['14'][0] + col['14'][1]).toBe(29_166)
+    // All of it typed as taxed at 25 %: nothing taken off the 15 % column
+    const typed = carryBackForm2039(c.carryBack, CLOSING, { distributedCents: 0, excludedCents: 0 })
+    expect(typed?.split).toBe('typed')
+    // Line 6: 7 500 € / 25 % = 30 000 €; line 7: 30 000 x 107 500 / 157 500 = 20 476 €; line 12: 157 500 - 70 476
+    expect(byLine(typed)).toMatchObject({ '3': [50_000, 0], '5': [7_500, 0], '6': [30_000, 0], '7': [20_476, 0], '11': [70_476, 0], '12': [87_024, 42_500], '13': [87_024, 42_500], '14': [21_756, 6_375] })
+    expect(boxes(typed)).toMatchObject({ '15': 129_524, '18': 170_476, '19': 28_131 })
+  })
 })
 
 describe('manual lines that feed the new inputs', () => {
