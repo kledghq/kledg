@@ -99,14 +99,14 @@ describe('assessCorrection', () => {
     expect(a.lines[0]).toMatchObject({ amountCents: null, law: { reason: 'unmapped', text: 'CGI, art. 1736, I' } })
   })
 
-  it('a 2777: interest and surcharge apply; the reassessment limit of the withholding is not held, said as such', () => {
+  it('a 2777: interest and surcharge apply; it can be corrected until the end of the third year (LPF L169 A)', () => {
     const a = assessCorrection({ ...CA3, deadlineId: 'dividendes-2777:2026-05', ruleId: 'dividendes-2777', dueDate: '2026-06-15', filingDueDate: '2026-06-15', filedOn: '2026-06-10', filedCents: 100_000, correctedCents: 150_000, periodEnd: '2026-06-15' }, TODAY)
     expect(amounts(a)).toEqual([
       ['duties', 50_000],
       ['interest', 300],
       ['surcharge', 0],
     ])
-    expect(a.correctBy).toMatchObject({ date: null, law: { available: false, reason: 'no-rule', rule: 'reassessmentLimit' } })
+    expect(a.correctBy).toMatchObject({ date: '2029-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L169 A, LPF, art. L169' } })
   })
 
   it('the corrective return filed by the user: the interest stops at its day', () => {

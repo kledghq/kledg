@@ -139,7 +139,8 @@ describe('the adapter to @kledg/law', () => {
     expect(officialAssessment({ asOf: TODAY, returnKind: 'cvae', dueDate: '2026-05-20' })).toMatchObject({ available: false, reason: 'no-rule', rule: 'officialAssessment' })
     // The count would start before 2018 (the 0,40 % era is not held).
     expect(lateInterest({ asOf: TODAY, dueDate: '2017-11-19', baseCents: 100 })).toMatchObject({ available: false, reason: 'no-rule', text: 'CGI, art. 1727' })
-    expect(reassessmentLimit({ asOf: TODAY, tax: 'payroll-tax', periodEnd: '2026-10-31' })).toMatchObject({ available: false, reason: 'no-rule' })
+    // The taxe sur les salaires: LPF L169 A, end of the third year (@kledg/law 0.43.0).
+    expect(reassessmentLimit({ asOf: TODAY, tax: 'payroll-tax', periodEnd: '2026-10-31' })).toMatchObject({ available: true, value: { lastDay: '2029-12-31', article: 'L169 A' } })
   })
 })
 
@@ -368,11 +369,12 @@ describe('procedure and actions', () => {
     expect(step?.detail).toContain('10\u00a0%')
   })
 
-  it('a 2777 of the withholding: no taxation d’office and no reassessment limit held, said as such', () => {
+  it('a 2777 of the withholding: no taxation d’office; the contradictory procedure within the limit of LPF L169 A', () => {
     const w = deadline({ id: 'dividendes-2777:2026-05', ruleId: 'dividendes-2777', form: '2777-SD', label: '2777 de mai 2026', category: 'dividendes', date: '2026-06-15', legalDate: '2026-06-15' })
     const item = assessLateObligation(lateFactsOf([tracked(w, record({ amountCents: 10_000 }))], TODAY)[0], TODAY, COMPANY)
     const step = item.steps.find((s) => s.code === 'official-assessment')
-    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: null, law: { available: false, reason: 'no-rule', rule: 'officialAssessment' } })
+    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2029-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L169 A, LPF, art. L169' } })
+    expect(step?.detail).toContain('LPF, art. L55')
   })
 
   it('a return filed: correcting it, with the rates of CGI 1729 and the droit à l’erreur', () => {
