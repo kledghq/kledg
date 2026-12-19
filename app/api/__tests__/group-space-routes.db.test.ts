@@ -276,7 +276,9 @@ describe.skipIf(!available)('group space routes (PostgreSQL)', () => {
   })
 
   it('counts what needs attention in each company', async () => {
-    const report = await json<GroupAlerts>('group', 'alerts')
+    // Read on a fixed day: from 15 December the CFE of every company is overdue, and this test is about Nord's own.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') })
+    const report = await json<GroupAlerts>('group', 'alerts').finally(() => vi.useRealTimers())
     expect(report.companies.map((c) => [c.company.name, c.unreconciled, c.drafts])).toEqual([
       ['grp-holding', 1, 0],
       ['grp-nord', 2, 1],
