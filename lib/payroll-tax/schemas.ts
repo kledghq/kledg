@@ -13,9 +13,13 @@ const cents = z.number({ error: 'Montant invalide' }).int('Montant en centimes')
 const groupCents = z.number({ error: 'Montant invalide' }).int('Montant en centimes').min(0, 'Pas de montant négatif').max(100_000_000_000_000, 'Montant trop élevé')
 
 export const PayrollTaxDataSchema = z.object({
-  /** Annual base of each employee: the remunerations retained for the CSG on activity income (art. 231, 1), without the 1,75 % abatement. */
+  /**
+   * Annual base of each employee: the remunerations retained for the CSG on activity income (art. 231, 1), without
+   * the 1,75 % abatement. With `employeeId`, an employee of the payroll of Kledg: `baseCents` is then the pay of the
+   * months outside Kledg, added to the bases of its payslips (lib/payroll-tax/payslip-bases.service.ts).
+   */
   employees: z
-    .array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1, 'Le libellé est requis').max(120), baseCents: cents }))
+    .array(z.object({ id: z.string().min(1).max(40), label: z.string().trim().min(1, 'Le libellé est requis').max(120), baseCents: cents, employeeId: z.string().min(1).max(40).nullable().default(null) }))
     .max(500, '500 salariés au plus')
     .default([]),
   /** Association, foundation, union or mutual entitled to the abattement of art. 1679 A. */

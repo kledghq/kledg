@@ -72,6 +72,8 @@ function eventHint(year: number): string {
 
 type Employee = PayrollTaxView['data']['employees'][number]
 let nextId = 0
+/** Cents as euros with two decimals, for a hint. */
+const eurosText = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0€`
 const newId = () => `s${Date.now().toString(36)}${(nextId++).toString(36)}`
 
 function Line({ label, value, hint, strong }: { label: string; value: React.ReactNode; hint?: string; strong?: boolean }) {
@@ -87,7 +89,9 @@ function Line({ label, value, hint, strong }: { label: string; value: React.Reac
 }
 
 function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: PayrollTaxView; canWrite: boolean; onSaved: () => void }) {
-  const [employees, setEmployees] = React.useState<Employee[]>(view.data.employees)
+  // The employees of the payroll of Kledg come with their payslips; their row holds the months outside Kledg only
+  const [employees, setEmployees] = React.useState<Employee[]>(() => view.employeeBases.map((b) => ({ id: b.id.startsWith('payroll:') ? newId() : b.id, label: b.label, baseCents: b.enteredCents, employeeId: b.employeeId })))
+  const payslipsOf = (employeeId: string | null) => (employeeId ? (view.employeeBases.find((b) => b.employeeId === employeeId)?.payslipsCents ?? 0) : null)
   const [association, setAssociation] = React.useState(view.data.association)
   const [ratio, setRatio] = React.useState(view.data.ratioPercent === null ? '' : String(view.data.ratioPercent).replace('.', ','))
   const [previous, setPrevious] = React.useState<number | null>(view.data.previousYearTaxCents)
@@ -145,16 +149,20 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
           <h2>Rémunérations {view.year}</h2>
         </CardTitle>
         <CardDescription>
-          Les comptes donnent le total des salaires, pas la base de chaque salarié&nbsp;: saisissez la base annuelle de chacun (rémunérations retenues pour la CSG, avantages en nature compris, sans l’abattement {csgReduction === null ? 'de la CSG' : `de ${formatBp(csgReduction)}`}). Les tranches s’appliquent salarié par salarié.
+          Les bulletins calculés par Kledg donnent la base de chaque salarié de la paie (rémunérations retenues pour la CSG, avantages en nature compris, sans l’abattement {csgReduction === null ? 'de la CSG' : `de ${formatBp(csgReduction)}`})&nbsp;: saisissez seulement les mois payés hors de Kledg, et la base annuelle des autres salariés. Les tranches s’appliquent salarié par salarié.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {employees.map((e, i) => (
           <div key={e.id} className="grid gap-2 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
             <Field label="Salarié" htmlFor={`ts-label-${e.id}`}>
-              <Input id={`ts-label-${e.id}`} value={e.label} onChange={(ev) => setEmployees(employees.map((x, j) => (j === i ? { ...x, label: ev.target.value } : x)))} disabled={!canWrite} />
+              <Input id={`ts-label-${e.id}`} value={e.label} onChange={(ev) => setEmployees(employees.map((x, j) => (j === i ? { ...x, label: ev.target.value } : x)))} disabled={!canWrite || e.employeeId !== null} />
             </Field>
-            <Field label="Base annuelle" htmlFor={`ts-base-${e.id}`}>
+            <Field
+              label={e.employeeId ? 'Mois hors de Kledg' : 'Base annuelle'}
+              htmlFor={`ts-base-${e.id}`}
+              hint={e.employeeId ? `Bulletins de Kledg : ${eurosText(payslipsOf(e.employeeId) ?? 0)}, total ${eurosText((payslipsOf(e.employeeId) ?? 0) + e.baseCents)}.` : undefined}
+            >
               <AmountInput id={`ts-base-${e.id}`} value={e.baseCents} onValueChange={(v) => setEmployees(employees.map((x, j) => (j === i ? { ...x, baseCents: v ?? 0 } : x)))} disabled={!canWrite} />
             </Field>
             <Button variant="ghost" size="icon" aria-label={`Retirer ${e.label || 'le salarié'}`} onClick={() => setEmployees(employees.filter((_, j) => j !== i))} disabled={!canWrite}>
@@ -163,7 +171,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
           </div>
         ))}
         {canWrite ? (
-          <Button variant="outline" size="sm" onClick={() => setEmployees([...employees, { id: newId(), label: `Salarié ${employees.length + 1}`, baseCents: 0 }])}>
+          <Button variant="outline" size="sm" onClick={() => setEmployees([...employees, { id: newId(), label: `Salarié ${employees.length + 1}`, baseCents: 0, employeeId: null }])}>
             <Plus aria-hidden />
             Ajouter un salarié
           </Button>
@@ -295,6 +303,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
     }
   }
   const c = view?.computation ?? null
+  const releveOf = (key: string) => view?.releves.find((r) => r.key === key)
   const liabilityShare = liabilityShareBp(view ? `${view.year}-12-31` : lawToday())
   const rates = view ? payrollTaxRates(view.year) : null
   const franchise = view ? franchiseUpToCents(view.year) : null
@@ -422,7 +431,15 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 <ul className="divide-y text-sm">
                   {view.schedule.map((d) => (
                     <li key={d.key} className="flex justify-between gap-4 py-2">
-                      <span>{d.label}</span>
+                      <span>
+                        {d.label}
+                        {releveOf(d.key) ? (
+                          <span className="text-muted-foreground">
+                            {' '}
+                            : <Amount value={euros(releveOf(d.key)!.taxCents)} decimals={0} /> d’après les bulletins de la période
+                          </span>
+                        ) : null}
+                      </span>
                       <span>
                         <DateDisplay value={d.date} />
                         {d.extendedDate ? <span className="text-muted-foreground"> (admis jusqu’au <DateDisplay value={d.extendedDate} />)</span> : null}
@@ -432,6 +449,18 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 </ul>
               </CardContent>
             </Card>
+          ) : null}
+
+          {c ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" asChild>
+                <a href={`/api/companies/${companyId}/payroll-tax/export?year=${view.year}&format=pdf`}>Données de la 2502 (PDF)</a>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <a href={`/api/companies/${companyId}/payroll-tax/export?year=${view.year}&format=csv`}>Données de la 2502 (CSV)</a>
+              </Button>
+              <span className="text-muted-foreground text-xs">À reporter sur impots.gouv.fr&nbsp;: Kledg ne dépose rien.</span>
+            </div>
           ) : null}
 
           {canWrite && c && c.dueCents > 0 ? (

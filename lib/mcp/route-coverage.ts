@@ -341,6 +341,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/companies/[id]/payroll/dsn': { tools: ['import_dsn'] },
   'POST /api/companies/[id]/payroll/entries': { tools: ['prepare_payroll_entry'] },
   'GET /api/companies/[id]/payroll-tax': { tools: ['get_payroll_tax'] },
+  'GET /api/companies/[id]/payroll-tax/export': { tools: ['get_payroll_tax'], note: 'Le fichier PDF ou CSV reprend les bases, les lignes de la 2502 et les relevés 2501 que get_payroll_tax renvoie.' },
   'PUT /api/companies/[id]/payroll-tax': { tools: ['save_payroll_tax'] },
   'POST /api/companies/[id]/payroll-tax/entries': { tools: ['prepare_payroll_tax_entry'] },
   'PATCH /api/companies/[id]/members/[memberId]': { tools: ['manage_members'] },

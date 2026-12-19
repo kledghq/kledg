@@ -209,6 +209,8 @@ export interface PayrollTaxSurplusUse {
   carryForwardCents?: number
 }
 
+// LAW-MISSING: the pay exempt of the taxe sur les salaires (CGI art. 231 bis D to 231 bis U: apprentices' and contrats aidés' pay, the bonus of art. 231 bis N...), taken off the bases by the employer
+// LAW-MISSING: the distinct sectors of activity (CGI ann. III art. 52; BOI-TPS-TS-20-30), each with its own rapport d'assujettissement; Kledg applies one rapport to all the pay
 export function computePayrollTax(input: {
   rules: PayrollTaxYearRules
   employeeBasesCents: readonly number[]
@@ -532,3 +534,56 @@ export function nothingToFile(tax: { year: number; liable: boolean; known: boole
 }
 
 export const payrollTaxReference = (year: number) => `TS-${year}`
+
+/** The months of a relevé period: `2026-03` one month, `2026-T1` the three months of the quarter. */
+export function monthsOfPeriod(period: string): string[] {
+  const quarter = /^(\d{4})-T([1-4])$/.exec(period)
+  if (!quarter) return [period]
+  const first = (Number(quarter[2]) - 1) * 3 + 1
+  return [0, 1, 2].map((i) => `${quarter[1]}-${String(first + i).padStart(2, '0')}`)
+}
+
+export interface ReleveAmount {
+  key: string
+  period: string
+  date: string
+  /** Bases of the period from the payslips of Kledg, all employees. */
+  baseCents: number
+  /** Tax of the period after the rapport, rounded to the euro: what the relevé 2501 pays. */
+  taxCents: number
+}
+
+/**
+ * The tax each relevé 2501 of the year pays, from the bases of the payslips of each employee by month: the tax of
+ * the period is that of the pay of the period with the limits of the brackets divided by twelve (a month) or by
+ * four (a quarter), times the rapport d'assujettissement (CGI ann. II art. 142 and 143, BOI-TPS-TS-30 § 140). @kledg/law
+ * `payrollTaxOnEmployee` computes the annual tax of one employee: Kledg applies it to the pay of the period times
+ * twelve or four and divides the tax back, which divides the limits.
+ */
+// LAW-MISSING: the tax of a monthly or quarterly relevé 2501 (limits brought to a twelfth or a quarter, CGI ann. II art. 142 and 143, BOI-TPS-TS-30 § 140); Kledg annualises payrollTaxOnEmployee
+export function releveAmounts(input: {
+  year: number
+  frequency: PayrollTaxFrequency
+  territory: PayrollTaxTerritory
+  ratioPercent: number
+  /** Base of each employee by month (yyyy-mm), from the payslips. */
+  monthlyBases: ReadonlyArray<Readonly<Record<string, number>>>
+  event?: PayrollTaxEvent | null
+}): ReleveAmount[] {
+  const periods = releveDates(input.year, input.frequency, input.event)
+  const factor = input.frequency === 'monthly' ? 12 : 4
+  return periods.map((p) => {
+    const months = monthsOfPeriod(p.period)
+    let baseCents = 0
+    let taxCents = 0
+    for (const bases of input.monthlyBases) {
+      const pay = months.reduce((s, m) => s + Math.max(bases[m] ?? 0, 0), 0)
+      if (pay === 0) continue
+      const law = payrollTaxOnEmployee({ year: input.year, annualPayCents: pay * factor, territory: input.territory })
+      if (!law.applicable) throw new Error(`No rule of CGI art. 231 held for ${input.year}`)
+      baseCents += pay
+      taxCents += law.taxCents / factor
+    }
+    return { key: p.key, period: p.period, date: p.date, baseCents, taxCents: Math.round((taxCents * input.ratioPercent) / 100 / 100) * 100 }
+  })
+}

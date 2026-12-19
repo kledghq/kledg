@@ -504,6 +504,25 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect((await call('outsider', routes.payslips.GET, 'GET', `${base(other.companyId)}/payslips?payslipId=${payslip.id}`, undefined, other.companyId)).status).toBe(404)
   })
 
+  it('reads the employer headcount and the bases of the taxe sur les salaires from the payroll', async () => {
+    const { loadEmployerHeadcount } = await import('../headcount.service')
+    const { payslipBasesOf } = await import('@/lib/payroll-tax/payslip-bases.service')
+    const { loadPayrollTax } = await import('@/lib/payroll-tax/load-payroll-tax.service')
+    // Alice and Bruno from September 2025: two employees in each month of 2025 with an employee (CSS art. R130-1)
+    const employer = await loadEmployerHeadcount(books.companyId, 2026, { today: '2026-06-30' })
+    expect(employer).toMatchObject({ year: 2026, headcount: 2, from: 'payroll', payslipHeadcount: 2 })
+    expect(employer.thresholds.find((t) => t.measure === 'mobility_payment')).toMatchObject({ threshold: 11, reachedThisYear: false, applies: false })
+    const bases = await payslipBasesOf(books.companyId, 2026)
+    const alice = bases.find((b) => b.label === 'Alice Martin')!
+    // The base kept on each payslip: the CSG base before the abatement (CGI art. 231, 1), at least the gross
+    expect(alice.months['2026-03']).toBeGreaterThanOrEqual(250_000)
+    expect(alice.grossMonths).toEqual([])
+    expect(alice.totalCents).toBe(Object.values(alice.months).reduce((s, v) => s + v, 0))
+    expect(await payslipBasesOf(other.companyId, 2026)).toEqual([])
+    const tax = await loadPayrollTax(books.companyId, { year: 2026 })
+    expect(tax.employeeBases.find((b) => b.employeeId === alice.employeeId)).toMatchObject({ payslipsCents: alice.totalCents, enteredCents: 0 })
+  })
+
   it('warns when an employment contract is made for the président who is the sole associé', async () => {
     const svc = await import('@/lib/accounting/services/entry-lifecycle.service')
     const solo = await seedBooks(prisma, svc, { siren: '980000204', slug: 'paie-d' })

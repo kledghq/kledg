@@ -1,0 +1,74 @@
+/**
+ * The bases of the taxe sur les salaires the payroll of Kledg gives (CGI art. 231, 1: the base of the CSG on
+ * activity income before the abatement for professional expenses, kept on each payslip computed by Kledg as
+ * payrollTaxBaseCents), by employee and month, and the annual base of each employee the 2502 takes: its payslips
+ * plus what the employer entered for the months outside Kledg. Every query is scoped by the company.
+ */
+
+import { prisma } from '@/lib/prisma'
+import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { parseCents } from '@/lib/utils/money'
+import type { PayrollTaxData } from './schemas'
+
+export interface PayslipBases {
+  employeeId: string
+  label: string
+  /** Base of each month (yyyy-mm) of the year. */
+  months: Record<string, number>
+  totalCents: number
+  /** Months whose payslip does not hold the base (imported from a DSN, or computed before Kledg kept it): their gross is taken. */
+  grossMonths: string[]
+}
+
+/** The bases of the payslips of `year`, by employee. */
+export async function payslipBasesOf(companyId: string, year: number): Promise<PayslipBases[]> {
+  const payslips = await prisma.payslip.findMany({
+    where: { companyId, payrollPeriod: { month: { gte: isoDateToUtc(`${year}-01-01`), lte: isoDateToUtc(`${year}-12-01`) } } },
+    select: { employeeId: true, gross: true, detail: true, employee: { select: { firstName: true, lastName: true } }, payrollPeriod: { select: { month: true } } },
+    orderBy: [{ employeeId: 'asc' }],
+    take: 500 * 12,
+  })
+  const byEmployee = new Map<string, PayslipBases>()
+  for (const p of payslips) {
+    const kept = (p.detail as { payrollTaxBaseCents?: unknown } | null)?.payrollTaxBaseCents
+    const base = typeof kept === 'number' && Number.isInteger(kept) && kept >= 0 ? kept : null
+    const entry = byEmployee.get(p.employeeId) ?? { employeeId: p.employeeId, label: `${p.employee.firstName} ${p.employee.lastName}`, months: {}, totalCents: 0, grossMonths: [] }
+    const cents = base ?? parseCents(p.gross) ?? 0
+    const month = (calendarDayOf(p.payrollPeriod.month) as string).slice(0, 7)
+    entry.months[month] = (entry.months[month] ?? 0) + cents
+    entry.totalCents += cents
+    if (base === null && !entry.grossMonths.includes(month)) entry.grossMonths.push(month)
+    byEmployee.set(p.employeeId, entry)
+  }
+  return [...byEmployee.values()]
+}
+
+export interface EmployeeBase {
+  /** The row of the data, or `payroll:<employeeId>` for an employee of the payroll the employer did not enter. */
+  id: string
+  label: string
+  employeeId: string | null
+  payslipsCents: number
+  enteredCents: number
+  totalCents: number
+}
+
+/**
+ * The annual base of each employee: an employee of the payroll takes the bases of its payslips plus the pay entered
+ * on its row (months outside Kledg); a row without an employee of the payroll is taken as entered.
+ */
+export function employeeBasesOf(entered: PayrollTaxData['employees'], payslips: readonly PayslipBases[]): EmployeeBase[] {
+  const rows: EmployeeBase[] = []
+  const linked = new Set<string>()
+  for (const e of entered) {
+    const fromPayroll = e.employeeId ? payslips.find((p) => p.employeeId === e.employeeId) : undefined
+    if (e.employeeId) linked.add(e.employeeId)
+    const payslipsCents = fromPayroll?.totalCents ?? 0
+    rows.push({ id: e.id, label: e.label, employeeId: e.employeeId, payslipsCents, enteredCents: e.baseCents, totalCents: payslipsCents + e.baseCents })
+  }
+  for (const p of payslips) {
+    if (linked.has(p.employeeId)) continue
+    rows.push({ id: `payroll:${p.employeeId}`, label: p.label, employeeId: p.employeeId, payslipsCents: p.totalCents, enteredCents: 0, totalCents: p.totalCents })
+  }
+  return rows
+}

@@ -97,7 +97,7 @@ describe('draft tools', () => {
   it('compute_pay_period sends the AT rate in basis points', async () => {
     vi.mocked(computePayPeriod).mockResolvedValue(PERIOD)
     const data = parse(await tools('write').get('compute_pay_period')!({ companyId: 'c1', month: '2026-03', settings: { headcount: 3, accidentRate: 0.75, mobilityRate: 0, mobilityPopulation: null } }))
-    expect(computePayPeriod).toHaveBeenCalledWith('c1', { month: '2026-03', settings: { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null } })
+    expect(computePayPeriod).toHaveBeenCalledWith('c1', { month: '2026-03', settings: { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null, paymentMethod: 'transfer' } })
     expect(data.changes).toMatchObject({ month: '2026-03', payslips: 1, gross: { total: 2_500 } })
   })
 

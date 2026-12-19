@@ -41,13 +41,16 @@ import {
   receiptsOf,
   franchiseCeilingsForPay,
   withinFranchiseCeilings,
+  releveAmounts,
   releveDates,
   payrollTaxYearRules,
   vatGroupExemption,
   vatGroupMemberRatioPercent,
   type PayrollTaxComputation,
   type PayrollTaxFrequency,
+  type ReleveAmount,
 } from './rules'
+import { employeeBasesOf, payslipBasesOf, type EmployeeBase } from './payslip-bases.service'
 import { payrollTaxSources, type PayrollTaxSource } from './sources'
 
 export const PayrollTaxQuerySchema = z.object({
@@ -90,7 +93,12 @@ export interface PayrollTaxView {
   instalmentsPaid: { paidCents: number; from: 'books' | 'deadlines' | null; carriedCents: number; totalCents: number }
   /** Gross salaries of the year in the books (641 and 644), to check the bases entered. */
   booksSalariesCents: number
+  /** Sum of the annual bases of the employees (payslips and months entered). */
   enteredBasesCents: number
+  /** Annual base of each employee: its payslips in Kledg and the months outside Kledg entered (CGI art. 231, 1). */
+  employeeBases: EmployeeBase[]
+  /** The tax each relevé 2501 pays, from the payslips of its period; empty for the annual payment or without payslips. */
+  releves: ReleveAmount[]
   previous: { taxCents: number | null; source: 'kledg' | 'entered' | 'none' }
   frequency: PayrollTaxFrequency
   schedule: Array<{ key: string; label: string; date: string; extendedDate?: string }>
@@ -180,7 +188,7 @@ interface YearCore {
 const liabilityOf = (liable: boolean | null): Liability => (liable === null ? 'unknown' : liable ? 'liable' : 'not-liable')
 
 /** Liability, rapport and tax of a year from its data and the revenue of the year before. */
-async function coreOf(companyId: string, year: number, data: PayrollTaxData, instalmentsPaidCents = 0): Promise<YearCore> {
+async function coreOf(companyId: string, year: number, data: PayrollTaxData, employeeBasesCents: readonly number[], instalmentsPaidCents = 0): Promise<YearCore> {
   const [{ revenue }, { mode }, booksOfYearBefore] = await Promise.all([
     taxationOf(companyId, `${year - 1}-01-01`, `${year - 1}-12-31`),
     deductionModeOn(companyId, `${year - 1}-12-31`),
@@ -240,7 +248,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, ins
     rules && liability === 'liable'
       ? computePayrollTax({
           rules,
-          employeeBasesCents: data.employees.map((e) => e.baseCents),
+          employeeBasesCents,
           ratioPercent: ratio.appliedPercent,
           association: data.association,
           territory: data.territory,
@@ -281,9 +289,13 @@ export async function buildPayrollTax(
   const paid = await payrollTaxInstalmentsPaidOf(companyId, year)
   const carriedCents = previousData?.surplus?.carryForwardCents ?? 0
   const instalmentsPaid: PayrollTaxView['instalmentsPaid'] = { paidCents: paid?.cents ?? 0, from: paid?.from ?? null, carriedCents, totalCents: (paid?.cents ?? 0) + carriedCents }
+  // Each employee's annual base: its payslips in Kledg plus the months outside Kledg entered (payslip-bases.service.ts)
+  const [payslips, previousPayslips] = await Promise.all([payslipBasesOf(companyId, year), payslipBasesOf(companyId, year - 1)])
+  const employeeBases = employeeBasesOf(data.employees, payslips)
+  const previousBases = employeeBasesOf(previousData?.employees ?? [], previousPayslips)
   const [core, previousCore, booksSalariesCents, entry, fiscalYears] = await Promise.all([
-    coreOf(companyId, year, data, instalmentsPaid.totalCents),
-    previousData && previousData.employees.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData) : Promise.resolve(null),
+    coreOf(companyId, year, data, employeeBases.map((e) => e.totalCents), instalmentsPaid.totalCents),
+    previousBases.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData ?? parsePayrollTaxData(null), previousBases.map((e) => e.totalCents)) : Promise.resolve(null),
     salariesOf(companyId, year),
     prisma.accountingEntry.findFirst({ where: { companyId, reference: payrollTaxReference(year) }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } }),
     prisma.fiscalYear.findMany({ where: { companyId }, select: { startDate: true }, orderBy: { startDate: 'asc' }, take: 1 }),
@@ -343,7 +355,7 @@ export async function buildPayrollTax(
       hints.push('Membre d’un assujetti unique\u00a0: la société serait redevable seule, l’exonération de l’article 231 A du CGI ne s’applique pas.')
     }
   }
-  if (core.liability === 'liable' && data.employees.length === 0) {
+  if (core.liability === 'liable' && employeeBases.length === 0) {
     hints.push('Les comptes donnent le total des salaires, pas la base annuelle de chaque salarié : saisissez-la (rémunérations retenues pour la CSG, sans l’abattement de 1,75 %), les tranches s’appliquent salarié par salarié.')
   }
   if (core.reference.toClassifyCents > 0 && core.ratio.source === 'books') {
@@ -362,8 +374,25 @@ export async function buildPayrollTax(
     hints.push('La taxe calculée est nulle (franchise, décote ou abattement)\u00a0: aucun relevé ni déclaration annuelle à déposer (CGI, annexe III, art. 369, 5).')
   }
   if (core.liability === 'unknown') hints.push(`Aucune recette en ${year - 1} : pour une première année, saisissez le rapport estimé de l’année.`)
-  if (data.employees.length > 0 && booksSalariesCents > 0 && data.employees.reduce((s, e) => s + e.baseCents, 0) < booksSalariesCents) {
+  const basesCents = employeeBases.reduce((s, e) => s + e.totalCents, 0)
+  if (employeeBases.length > 0 && booksSalariesCents > 0 && basesCents < booksSalariesCents) {
     hints.push('Les bases saisies sont inférieures aux salaires bruts des comptes 641 et 644 : vérifiez qu’aucun salarié ne manque (les avantages en nature s’ajoutent à la base).')
+  }
+
+  const grossMonths = payslips.filter((p) => p.grossMonths.length > 0)
+  if (grossMonths.length > 0) {
+    hints.push(`Bulletins sans base de taxe sur les salaires (importés d’une DSN ou calculés avant que Kledg la conserve) : leur salaire brut est retenu, sans les contributions patronales de prévoyance et de retraite supplémentaire (${grossMonths.map((p) => `${p.label}, ${p.grossMonths.map((m) => m.slice(5)).join(', ')}`).join(' ; ')}). Recalculez ces mois ou saisissez la différence.`)
+  }
+  if (payslips.length > 0 && data.employees.some((e) => e.employeeId === null)) {
+    hints.push('Des bases sont saisies sans être liées à un salarié de la paie de Kledg : elles s’ajoutent aux bulletins. Vérifiez que ces salariés ne sont pas aussi payés dans Kledg, sinon liez la ligne au salarié pour n’y saisir que les mois hors de Kledg.')
+  }
+  // The tax of each relevé 2501 from the payslips of its months (CGI ann. II art. 142 and 143); none for the annual payment
+  const releves =
+    liable && core.computation && frequency !== 'annual' && schedule.length > 0 && payslips.length > 0
+      ? releveAmounts({ year, frequency, territory: data.territory, ratioPercent: core.ratio.appliedPercent, monthlyBases: payslips.map((p) => p.months), event })
+      : []
+  if (releves.length > 0 && employeeBases.some((e) => e.enteredCents > 0)) {
+    hints.push('Les relevés 2501 sont calculés sur les bulletins de Kledg du mois ou du trimestre : les bases saisies pour les mois hors de Kledg n’y sont pas réparties, ajoutez leur taxe au relevé de leur période.')
   }
 
   const balance = core.computation?.balance ?? null
@@ -390,7 +419,9 @@ export async function buildPayrollTax(
     computation: core.computation,
     instalmentsPaid,
     booksSalariesCents,
-    enteredBasesCents: data.employees.reduce((s, e) => s + e.baseCents, 0),
+    enteredBasesCents: basesCents,
+    employeeBases,
+    releves,
     previous,
     frequency,
     schedule,

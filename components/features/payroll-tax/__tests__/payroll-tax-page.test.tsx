@@ -32,7 +32,13 @@ const VIEW = {
   liability: 'liable',
   computation: { baseCents: 3_800_000, firstBracketCents: 919_400, secondBracketCents: 1_157_700, taxBaseCents: 161_500, taxFirstCents: 39_100, taxSecondCents: 108_200, grossCents: 308_800, ratioPercent: 50, afterRatioCents: 154_400, franchise: false, decoteCents: 37_200, afterDecoteCents: 117_200, abatementCents: 0, dueCents: 117_200 },
   booksSalariesCents: 3_800_000,
-  enteredBasesCents: 3_000_000,
+  enteredBasesCents: 3_800_000,
+  // Formatrice entered by hand; Alice paid in Kledg (payslips) and two months outside Kledg
+  employeeBases: [
+    { id: 'e1', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, totalCents: 3_000_000 },
+    { id: 'payroll:emp1', label: 'Alice Martin', employeeId: 'emp1', payslipsCents: 600_000, enteredCents: 0, totalCents: 600_000 },
+  ],
+  releves: [] as Array<{ key: string; period: string; date: string; baseCents: number; taxCents: number }>,
   previous: { taxCents: null, source: 'none' },
   frequency: 'annual',
   schedule: [{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2027-01-15', extendedDate: '2027-01-31' }],
@@ -86,7 +92,25 @@ describe('taxe sur les salaires page', () => {
     const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
     const body = JSON.parse(String((put?.[1] as RequestInit).body))
     expect(body.year).toBe(2026)
-    expect(body.data.employees[0]).toEqual({ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 })
-    expect(body.data.employees).toHaveLength(2)
+    expect(body.data.employees[0]).toEqual({ id: 'e1', label: 'Formatrice', baseCents: 3_000_000, employeeId: null })
+    // The employee of the payroll keeps its link, its row holding the months outside Kledg only
+    expect(body.data.employees[1]).toMatchObject({ label: 'Alice Martin', baseCents: 0, employeeId: 'emp1' })
+    expect(body.data.employees).toHaveLength(3)
+  })
+
+  it('shows the bases of the payslips, the tax of each relevé and the export of the 2502', async () => {
+    fetchMock.mockImplementation(async () =>
+      respond(200, {
+        ...VIEW,
+        frequency: 'monthly',
+        schedule: [{ key: '2026-01', label: 'Relevé 2501 de janvier 2026', date: '2026-02-16' }, ...VIEW.schedule],
+        releves: [{ key: '2026-01', period: '2026-01', date: '2026-02-16', baseCents: 300_000, taxCents: 12_700 }],
+      }),
+    )
+    renderAs('accountant')
+    expect(await screen.findByText(/Bulletins de Kledg : 6\s000,00\s€, total 6\s000,00\s€/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Mois hors de Kledg')).toBeInTheDocument()
+    expect(screen.getByText('Relevé 2501 de janvier 2026').closest('li')).toHaveTextContent(/127\s€ d’après les bulletins de la période/)
+    expect(screen.getByRole('link', { name: 'Données de la 2502 (CSV)' })).toHaveAttribute('href', '/api/companies/c1/payroll-tax/export?year=2026&format=csv')
   })
 })
