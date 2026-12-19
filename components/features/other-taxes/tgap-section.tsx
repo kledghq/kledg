@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DateDisplay, Field, StatusBadge } from '@/components/shared'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
-import type { TgapLineFact, TgapYearFacts, WasteLineFact } from '@/lib/other-taxes/tgap'
+import type { TgapInstalmentView, TgapLineFact, TgapYearFacts, WasteLineFact } from '@/lib/other-taxes/tgap'
 import type { TgapView } from '@/lib/other-taxes/tgap.service'
 import { TGAP_COMPONENT_LABELS, TGAP_COMPONENTS, TGAP_OPERATION_LABELS, tgapOperationsOf } from '@/lib/other-taxes/tgap-kinds'
 import { formatEuros } from '@/lib/utils/law-format'
@@ -36,6 +36,10 @@ interface Draft {
   waste: Array<Omit<WasteLineFact, 'tonnes' | 'performancePercent'> & { tonnes: string; performancePercent: string }>
   /** The indexation rate of the instalment, in percent, as typed. */
   indexation: string
+  /** The value each reduced component is brought down to, in cents (décret n° 2020-442, art. 6, III). */
+  reductions: Partial<Record<Component, number | null>>
+  /** The day the activity ceased in the year, '' when none. */
+  cessationOn: string
 }
 
 const draftOf = (facts: TgapYearFacts): Draft => ({
@@ -43,10 +47,15 @@ const draftOf = (facts: TgapYearFacts): Draft => ({
   lines: facts.lines.map((l) => ({ ...l, quantity: String(l.quantity) })),
   waste: facts.waste.map((w) => ({ ...w, tonnes: String(w.tonnes), performancePercent: w.performancePercent === undefined ? '' : String(w.performancePercent) })),
   indexation: facts.instalmentIndexationPercent === null || facts.instalmentIndexationPercent === undefined ? '' : String(facts.instalmentIndexationPercent).replace('.', ','),
+  reductions: Object.fromEntries((facts.instalmentReductions ?? []).map((r) => [r.component, r.reducedToCents])),
+  cessationOn: facts.cessationOn ?? '',
 })
 
 function factsOf(year: number, d: Draft): TgapYearFacts {
+  const reductions = (Object.entries(d.reductions) as Array<[Component, number | null | undefined]>).filter((e): e is [Component, number] => typeof e[1] === 'number').map(([component, reducedToCents]) => ({ component, reducedToCents }))
   return {
+    ...(reductions.length > 0 ? { instalmentReductions: reductions } : {}),
+    ...(d.cessationOn ? { cessationOn: d.cessationOn } : {}),
     year,
     components: d.components,
     lines: d.lines.map((l) => ({ ...l, quantity: num(l.quantity) || 0, on: l.on || undefined })),
@@ -55,7 +64,11 @@ function factsOf(year: number, d: Draft): TgapYearFacts {
   }
 }
 
-function Editor({ year, draft, setDraft, saving, onSave, onCancel }: { year: number; draft: Draft; setDraft: (d: Draft) => void; saving: boolean; onSave: () => void; onCancel: () => void }) {
+// LAW-MISSING: the 20 % the copy names, the margin of the reduction of a component (décret n° 2020-442, art. 6, III): tgapInstalment applies it (reductionAdmitted) and gives no figure
+const REDUCTION_CONDITIONS =
+  'Une composante peut être minorée si sa valeur conduirait à dépasser la taxe finalement due. La minoration est admise si le montant finalement dû pour la composante ne dépasse pas de plus de 20\u00a0% la valeur minorée\u00a0; sinon l’intérêt de retard (CGI, art. 1727) et la majoration (CGI, art. 1731) s’appliquent à l’écart entre l’acompte sans minoration et l’acompte versé (décret n° 2020-442, art. 6, III).'
+
+function Editor({ year, draft, setDraft, saving, onSave, onCancel, instalment }: { year: number; draft: Draft; setDraft: (d: Draft) => void; saving: boolean; onSave: () => void; onCancel: () => void; instalment: TgapInstalmentView | null }) {
   const has = (c: Component) => draft.components.some((o) => o.component === c)
   const toggle = (c: Component, on: boolean) => setDraft({ ...draft, components: on ? [...draft.components, { component: c }] : draft.components.filter((o) => o.component !== c) })
   const flag = (c: Component, patch: Partial<TgapYearFacts['components'][number]>) => setDraft({ ...draft, components: draft.components.map((o) => (o.component === c ? { ...o, ...patch } : o)) })
@@ -201,6 +214,22 @@ function Editor({ year, draft, setDraft, saving, onSave, onCancel }: { year: num
         <Input id="tgap-indexation" value={draft.indexation} onChange={(e) => setDraft({ ...draft, indexation: e.target.value.replace(/[^\d.,-]/g, '') })} inputMode="decimal" className="max-w-32" />
       </Field>
 
+      {instalment && instalment.lines.length > 0 ? (
+        <fieldset className="space-y-2">
+          <legend className="font-medium">Minoration de l’acompte de {year}</legend>
+          <p className="text-muted-foreground">{REDUCTION_CONDITIONS}</p>
+          {instalment.lines.map((l) => (
+            <Field key={l.component} label={`${TGAP_COMPONENT_LABELS[l.component]} (valeur ${formatEuros(l.valueCents)})`} htmlFor={`tgap-reduce-${l.component}`} optional hint="Valeur minorée, vide pour verser la valeur calculée.">
+              <AmountInput id={`tgap-reduce-${l.component}`} value={draft.reductions[l.component] ?? null} onValueChange={(cents) => setDraft({ ...draft, reductions: { ...draft.reductions, [l.component]: cents } })} className="w-40" />
+            </Field>
+          ))}
+        </fieldset>
+      ) : null}
+
+      <Field label={`Date de cessation d’activité en ${year}`} htmlFor="tgap-cessation" optional hint="Avant la date de l’acompte, l’acompte n’est pas dû et la taxe de l’année est déclarée tout de suite (décret n° 2020-442, art. 5).">
+        <DateInput id="tgap-cessation" value={draft.cessationOn} onValueChange={(v) => setDraft({ ...draft, cessationOn: v || '' })} />
+      </Field>
+
       <div className="flex gap-2">
         <Button size="sm" disabled={saving} onClick={onSave}>
           Enregistrer l’activité
@@ -226,6 +255,37 @@ function IndexedRate({ id, value, canWrite, onSave }: { id: string; value: numbe
         Appliquer
       </Button>
     </span>
+  )
+}
+
+/** The reduced components of the instalment, whether each holds against the amounts of the year, and the penalties at stake (tgapInstalment, lateInterest, latePaymentSurcharge). */
+function ReductionDetail({ instalment }: { instalment: TgapInstalmentView }) {
+  const r = instalment.reduction!
+  return (
+    <div className="space-y-1 rounded-md border p-3" data-testid="tgap-reduction">
+      <ul className="space-y-1">
+        {instalment.lines
+          .filter((l) => l.reducedToCents !== null)
+          .map((l) => (
+            <li key={l.component} className="flex flex-wrap items-center gap-2">
+              <span>
+                {TGAP_COMPONENT_LABELS[l.component]}&nbsp;: {formatEuros(l.reducedToCents ?? 0)} au lieu de {formatEuros(l.valueCents)}
+                {l.finalCents !== null ? `, montant de l’année enregistré ${formatEuros(l.finalCents)}` : ''}.
+              </span>
+              {l.reductionAdmitted === null ? <StatusBadge tone="neutral">À vérifier avec le montant de l’année</StatusBadge> : l.reductionAdmitted ? <StatusBadge tone="success">Minoration admise</StatusBadge> : <StatusBadge tone="warning">Minoration non admise</StatusBadge>}
+            </li>
+          ))}
+      </ul>
+      <p className="text-muted-foreground">
+        {r.admitted === true
+          ? 'Les montants de l’année enregistrés restent dans la marge du décret\u00a0: pas d’intérêt de retard ni de majoration.'
+          : `${r.admitted === false ? 'Intérêt de retard et majoration dus' : 'Risque si la minoration n’est pas admise'}\u00a0: ils portent sur ${formatEuros(r.penaltyBaseCents)}${
+              r.balanceDueOn && r.interestCents !== null && r.surchargeCents !== null
+                ? `, soit ${formatEuros(r.interestCents)} d’intérêt de retard (${((r.monthlyInterestRateBp ?? 0) / 100).toLocaleString('fr-FR')}\u00a0% par mois) et ${formatEuros(r.surchargeCents)} de majoration (${r.surchargeRatePercent ?? 0}\u00a0%) si le solde est payé le ${r.balanceDueOn.split('-').reverse().join('/')}`
+                : ''
+            } (CGI, art. 1727 et 1731).`}
+      </p>
+    </div>
   )
 }
 
@@ -263,9 +323,9 @@ export function TgapSection({ companyId, year, canWrite }: { companyId: string; 
     await save({ ...f, year, [kind]: (f[kind] as Array<{ id: string }>).map((l) => (l.id === id ? { ...l, indexedRateCents: cents } : l)) } as TgapYearFacts)
   }
 
-  const editor = draft ? <Editor year={year} draft={draft} setDraft={setDraft} saving={saving} onSave={() => save(factsOf(year, draft))} onCancel={() => setDraft(null)} /> : null
+  const editor = draft ? <Editor year={year} draft={draft} setDraft={setDraft} saving={saving} onSave={() => save(factsOf(year, draft))} onCancel={() => setDraft(null)} instalment={view.instalment} /> : null
 
-  if (!view.active && !draft) {
+  if (!view.active && !view.instalment && !view.cessation && !draft) {
     return (
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm" data-testid="tgap-none">
         <span>Activité soumise à la TGAP ou aux taxes sur les déchets en {year} (déchets, émissions polluantes, lessives, matériaux d’extraction)&nbsp;: aucune.</span>
@@ -364,10 +424,23 @@ export function TgapSection({ companyId, year, canWrite }: { companyId: string; 
                 ))}
               </ul>
             ) : null}
-            <p className="font-medium" data-testid="tgap-total">
-              {view.complete ? `Total ${year}\u00a0: ${formatEuros(view.totalCents)}` : `Total partiel ${year}\u00a0: ${formatEuros(view.totalCents)}, des taux indexés restent à saisir`}
-            </p>
-            {view.calendar ? (
+            {view.active ? (
+              <p className="font-medium" data-testid="tgap-total">
+                {view.complete ? `Total ${year}\u00a0: ${formatEuros(view.totalCents)}` : `Total partiel ${year}\u00a0: ${formatEuros(view.totalCents)}, des taux indexés restent à saisir`}
+              </p>
+            ) : null}
+            {view.cessation?.beforeInstalment ? (
+              <p data-testid="tgap-cessation">
+                Cessation le <DateDisplay value={view.cessation.on} />
+                &nbsp;: TGAP de {year} établie immédiatement, {view.cessation.how === 'vat-cessation-return' ? 'avec la déclaration de TVA de la cessation' : `dans les ${view.cessation.days} jours de la cessation`}
+                {view.cessation.dueOn ? (
+                  <>
+                    , au plus tard le <DateDisplay value={view.cessation.dueOn} />
+                  </>
+                ) : null}
+                , au lieu de la déclaration habituelle.
+              </p>
+            ) : view.calendar ? (
               <p>
                 {view.calendar.returnLabel}
                 {view.calendar.dueOn ? (
@@ -393,13 +466,17 @@ export function TgapSection({ companyId, year, canWrite }: { companyId: string; 
                 {view.calendar.dueNote ? ` ${view.calendar.dueNote}` : ''}
               </p>
             ) : null}
-            {view.instalment ? (
+            {view.instalment && view.instalment.count === 0 ? (
+              <p data-testid="tgap-instalment">Acompte {year}&nbsp;: aucun, l’activité a cessé avant sa date.</p>
+            ) : view.instalment ? (
               <p data-testid="tgap-instalment">
                 Acompte {year}&nbsp;: {formatEuros(view.instalment.amountCents)}
+                {view.instalment.reduction ? ` minoré (${formatEuros(view.instalment.withoutReductionCents)} sans minoration)` : ''}
                 {view.instalment.indexed ? '' : ' (avant indexation)'}, au plus tard le <DateDisplay value={view.instalment.dueOn} />
                 {view.instalment.estimated ? ' (date indicative)' : ''}.{view.instalment.note ? ` ${view.instalment.note}` : ''}
               </p>
             ) : null}
+            {view.instalment?.reduction ? <ReductionDetail instalment={view.instalment} /> : null}
             {view.wasteCalendar.length > 0 ? (
               <ul className="space-y-1" aria-label="Déclarations des taxes sur les déchets">
                 {view.wasteCalendar.map((d) => (

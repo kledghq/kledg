@@ -83,4 +83,46 @@ describe('TgapSection', () => {
     expect(await screen.findByTestId('tgap-instalment')).toHaveTextContent(/Acompte 2026\s:\s65\s975\s€, au plus tard le 21\/10\/2026/)
     expect(screen.getByRole('list', { name: 'Déclarations des taxes sur les déchets' })).toHaveTextContent(/période close le 31\/05\/2026\s: avec la déclaration des taxes sur les biens et services, au plus tard le 21\/06\/2026/)
   })
+
+  describe('reduction and cessation (décret n° 2020-442, art. 5 and 6)', () => {
+    const returnDue = (_ret: unknown, y: number) => ({ legalDate: `${y + 1}-04-21`, estimated: false })
+    const instalmentDue = (y: number) => ({ legalDate: `${y}-10-21`, estimated: false })
+    const previous = tgapYear({ year: 2025, facts: { ...FACTS, lines: [{ id: 'g', operation: 'extraction-materials', quantity: 200_000_000, indexedRateCents: 21 }] }, vatRegime: 'normal', returnDue })
+    const view2026 = (patch: Partial<TgapYearFacts>) => ({
+      ...tgapYear({ year: 2026, facts: { year: 2026, components: [{ component: 'extraction-materials' }], lines: [], waste: [], ...patch }, vatRegime: 'normal', returnDue, previous, instalmentDue }),
+      today: '2026-11-20',
+      recordedYears: [2026, 2025],
+    })
+
+    it('shows the reduced instalment, its conditions and the penalties at stake', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view2026({ instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 3_000_000_000 }] })), { status: 200 })))
+      render(<TgapSection companyId="acme" year={2026} canWrite={false} />)
+      expect(await screen.findByTestId('tgap-instalment')).toHaveTextContent(/Acompte 2026\s:\s30\s000\s000\s€ minoré \(42\s000\s000\s€ sans minoration\)/)
+      const detail = screen.getByTestId('tgap-reduction')
+      expect(detail).toHaveTextContent('À vérifier avec le montant de l’année')
+      expect(detail).toHaveTextContent(/Risque si la minoration n’est pas admise\s: ils portent sur 12\s000\s000\s€, soit 144\s000\s€ d’intérêt de retard \(0,2\s% par mois\) et 600\s000\s€ de majoration \(5\s%\) si le solde est payé le 21\/04\/2027/)
+    })
+
+    it('declares a reduction and a cessation date with PUT', async () => {
+      const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(view2026({})), { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+      render(<TgapSection companyId="acme" year={2026} canWrite />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Modifier l’activité' }))
+      expect(screen.getByText(/ne dépasse pas de plus de 20\s% la valeur minorée/)).toBeInTheDocument()
+      await userEvent.type(screen.getByLabelText(/Matériaux d’extraction \(valeur/), '30000000')
+      await userEvent.type(screen.getByLabelText(/Date de cessation/), '30/06/2026')
+      await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’activité' }))
+      const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      const body = JSON.parse(String(put?.[1]?.body)) as TgapYearFacts
+      expect(body.instalmentReductions).toEqual([{ component: 'extraction-materials', reducedToCents: 3_000_000_000 }])
+      expect(body.cessationOn).toBe('2026-06-30')
+    })
+
+    it('a cessation before the instalment: no instalment, the declaration at once', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view2026({ cessationOn: '2026-06-30' })), { status: 200 })))
+      render(<TgapSection companyId="acme" year={2026} canWrite={false} />)
+      expect(await screen.findByTestId('tgap-instalment')).toHaveTextContent('aucun, l’activité a cessé avant sa date')
+      expect(screen.getByTestId('tgap-cessation')).toHaveTextContent(/Cessation le 30\/06\/2026\s: TGAP de 2026 établie immédiatement, avec la déclaration de TVA de la cessation, au plus tard le 30\/07\/2026/)
+    })
+  })
 })

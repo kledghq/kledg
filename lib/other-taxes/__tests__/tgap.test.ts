@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { tgap, tgapCalendar, tgapInstalment, wasteTax, wasteTaxCalendar } from '@kledg/law'
+import { lateInterest, latePaymentSurcharge, tgap, tgapCalendar, tgapInstalment, vatCessation, wasteTax, wasteTaxCalendar } from '@kledg/law'
 import { tgapOperationsOf } from '../tgap-kinds'
 import { TgapBodySchema, tgapDeadlines, tgapFactsOf, tgapYear, type TgapReturnDue, type TgapYearFacts } from '../tgap'
 
@@ -149,6 +149,82 @@ describe('tgapYear', () => {
   })
 })
 
+describe('tgapYear: reduction of the instalment and cessation (décret n° 2020-442, art. 5 and 6)', () => {
+  const instalmentDue = (year: number) => ({ legalDate: `${year}-10-21`, estimated: false })
+  // 4 200 000 000 cents of extraction materials in 2025, beyond 2^31
+  const big = tgapYear({ year: 2025, facts: { ...facts2025, components: [{ component: 'extraction-materials' }], lines: [{ id: 'g', operation: 'extraction-materials', quantity: 200_000_000, indexedRateCents: 21 }] }, vatRegime: 'normal', returnDue: due })
+  const year2026 = (patch: Partial<TgapYearFacts>, vatRegime: 'normal' | 'simplified' | 'none' = 'normal') =>
+    tgapYear({ year: 2026, facts: { year: 2026, components: [{ component: 'extraction-materials' }], lines: [], waste: [], ...patch }, vatRegime, returnDue: due, previous: big, instalmentDue })
+
+  it('a reduction before the amount of the year is known: paid at the reduced value, the whole gap at risk to the day of the balance', () => {
+    const v = year2026({ instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 3_000_000_000 }] })
+    expect(v.instalment).toMatchObject({ count: 1, amountCents: 3_000_000_000, withoutReductionCents: 4_200_000_000 })
+    expect(v.instalment?.lines[0]).toMatchObject({ component: 'extraction-materials', valueCents: 4_200_000_000, reducedToCents: 3_000_000_000, paidCents: 3_000_000_000, finalCents: null, reductionAdmitted: null })
+    const balanceDueOn = v.calendar?.dueOn
+    expect(balanceDueOn).toBe('2027-04-21')
+    const interest = lateInterest({ asOf: '2027-04-21', dueDate: '2026-10-21', paidOn: '2027-04-21', baseCents: 1_200_000_000, correction: 'none' })
+    const surcharge = latePaymentSurcharge({ asOf: '2027-04-21', tax: 'other', dueDate: '2026-10-21', paidOn: '2027-04-21', unpaidCents: 1_200_000_000 })
+    if (!interest.applicable || !surcharge.applicable) throw new Error('not held')
+    expect(v.instalment?.reduction).toEqual({
+      gapCents: 1_200_000_000,
+      finalKnown: false,
+      admitted: null,
+      penaltyBaseCents: 1_200_000_000,
+      balanceDueOn: '2027-04-21',
+      interestCents: interest.interestCents,
+      monthlyInterestRateBp: interest.monthlyRateBp,
+      surchargeCents: surcharge.surchargeCents,
+      surchargeRatePercent: surcharge.ratePercent,
+    })
+    // 6 months at 0,20 %, and the 5 % of CGI art. 1731
+    expect(v.instalment?.reduction?.interestCents).toBe(14_400_000)
+    expect(v.instalment?.reduction?.surchargeCents).toBe(60_000_000)
+    expect(tgapDeadlines(v).find((d) => d.key === 'tgap-2026-acompte')?.note).toMatch(/minoré/)
+  })
+
+  it('the amount of the year recorded: a reduction within the margin is admitted, one below it bears the penalties on the law’s base', () => {
+    // 2026: 200 000 000 t at the rate the arrêté of 13 December 2022 states for 2026, 4 600 000 000 cents
+    const lines = [{ id: 'g', operation: 'extraction-materials' as const, quantity: 200_000_000 }]
+    const admitted = year2026({ lines, instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 4_000_000_000 }] })
+    expect(admitted.instalment?.lines[0]).toMatchObject({ finalCents: 4_600_000_000, reductionAdmitted: true, penaltyBaseCents: 0 })
+    expect(admitted.instalment?.reduction).toMatchObject({ finalKnown: true, admitted: true, penaltyBaseCents: 0, interestCents: null, surchargeCents: null })
+    const refused = year2026({ lines, instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 3_000_000_000 }] })
+    const law = tgapInstalment({ asOf: '2026-10-01', year: 2026, vatRegime: 'normal', inflationRate: 0, components: [{ component: 'extraction-materials', previousYearCents: 4_200_000_000, reducedToCents: 3_000_000_000, finalCents: 4_600_000_000 }] })
+    if (!law.applicable) throw new Error('not held')
+    expect(refused.instalment?.lines[0]).toMatchObject({ reductionAdmitted: false, penaltyBaseCents: law.lines[0].penaltyBaseCents })
+    expect(refused.instalment?.reduction).toMatchObject({ finalKnown: true, admitted: false, penaltyBaseCents: 1_200_000_000 })
+  })
+
+  it('a cessation before the day of the instalment: none is due, the tax of the year goes with the VAT return of the cessation', () => {
+    const v = year2026({ cessationOn: '2026-06-30', instalmentReductions: [{ component: 'extraction-materials', reducedToCents: 1 }] })
+    const vat = vatCessation({ asOf: '2026-06-30', simplifiedRegime: false })
+    if (!vat.applicable) throw new Error('not held')
+    expect(v.instalment).toMatchObject({ count: 0, amountCents: 0, reduction: null })
+    expect(v.cessation).toEqual({ on: '2026-06-30', beforeInstalment: true, how: 'vat-cessation-return', days: vat.returnDays, dueOn: vat.returnDeadline })
+    expect(v.notices.some((n) => n.startsWith('Cessation le 30/06/2026, avant la date de l’acompte'))).toBe(true)
+    const deadlines = tgapDeadlines(v)
+    expect(deadlines.map((d) => [d.key, d.legalDate])).toEqual([['tgap-2026', vat.returnDeadline]])
+    expect(deadlines[0].label).toMatch(/déclaration de cessation/)
+    // Simplified regime: sixty days (CGI art. 287, 4); without VAT, the sixty days of the decree
+    expect(year2026({ cessationOn: '2026-06-30' }, 'simplified').cessation).toMatchObject({ how: 'vat-cessation-return', days: 60, dueOn: '2026-08-29' })
+    expect(year2026({ cessationOn: '2026-06-30' }, 'none').cessation).toEqual({ on: '2026-06-30', beforeInstalment: true, how: 'within-days', days: 60, dueOn: '2026-08-29' })
+  })
+
+  it('a cessation after the day of the instalment changes nothing, and no instalment the year after a cessation', () => {
+    const late = year2026({ cessationOn: '2026-11-15' })
+    expect(late.instalment).toMatchObject({ count: 1, amountCents: 4_200_000_000 })
+    expect(late.cessation).toMatchObject({ beforeInstalment: false, dueOn: null })
+    expect(tgapDeadlines(late).map((d) => d.key)).toEqual(['tgap-2026', 'tgap-2026-acompte'])
+    // A year with no activity but a cessation: no instalment, the declaration at once
+    const ceased = tgapYear({ year: 2026, facts: { year: 2026, components: [], lines: [], waste: [], cessationOn: '2026-03-31' }, vatRegime: 'none', returnDue: due, previous: big, instalmentDue })
+    expect(ceased).toMatchObject({ active: false, instalment: { count: 0, amountCents: 0 }, cessation: { dueOn: '2026-05-30' } })
+    expect(tgapDeadlines(ceased).map((d) => [d.key, d.legalDate])).toEqual([['tgap-2026', '2026-05-30']])
+    const after = tgapYear({ year: 2027, facts: null, vatRegime: 'normal', returnDue: due, previous: { ...big, year: 2026, facts: { ...big.facts, year: 2026, cessationOn: '2026-06-30' } }, instalmentDue })
+    expect(after.instalment).toBeNull()
+    expect(tgapDeadlines(after)).toEqual([])
+  })
+})
+
 describe('schemas', () => {
   it('reads the stored years, drops an invalid document', () => {
     expect(tgapFactsOf({ years: [facts2025] })).toHaveLength(1)
@@ -159,6 +235,12 @@ describe('schemas', () => {
   it('refuses a negative quantity and an unknown operation', () => {
     expect(TgapBodySchema.safeParse({ ...facts2025, lines: [{ id: 'x', operation: 'storage-other', quantity: -1 }] }).success).toBe(false)
     expect(TgapBodySchema.safeParse({ ...facts2025, lines: [{ id: 'x', operation: 'noise', quantity: 1 }] }).success).toBe(false)
+  })
+
+  it('takes a reduction and a cessation day, refuses a negative reduced value', () => {
+    expect(TgapBodySchema.parse({ ...facts2025, instalmentReductions: [{ component: 'emissions', reducedToCents: 0 }], cessationOn: '2025-06-30' })).toMatchObject({ cessationOn: '2025-06-30', instalmentReductions: [{ component: 'emissions', reducedToCents: 0 }] })
+    expect(TgapBodySchema.safeParse({ ...facts2025, instalmentReductions: [{ component: 'emissions', reducedToCents: -1 }] }).success).toBe(false)
+    expect(TgapBodySchema.safeParse({ ...facts2025, cessationOn: 'hier' }).success).toBe(false)
   })
 })
 
