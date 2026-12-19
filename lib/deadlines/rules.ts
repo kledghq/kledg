@@ -29,6 +29,7 @@ import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
 import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
 import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
 import type { DeadlineRule, DeadlineSource } from './types'
+import { ANNUAL_PAYROLL_RULES } from '@/lib/payroll/annual/rules'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
 import { isoDaysBetween, toIsoDateUtc, todayUtc } from '@/lib/utils/date'
@@ -890,6 +891,8 @@ export const RULES = {
       "L'employeur déclare chaque mois les rémunérations et les cotisations de ses salariés, y compris le président assimilé salarié, par la déclaration sociale nominative, au plus tard le 5 du mois suivant s'il emploie au moins cinquante salariés et paie dans le mois, le 15 sinon, l'échéance tombant un samedi, un dimanche ou un jour férié étant reportée au jour ouvré suivant. Kledg affiche chaque mois de paie dont la DSN n'est pas encore exportée ; il ne la dépose pas.",
     sources: dsnSources(),
   },
+  // The yearly and headcount-threshold payroll obligations (lib/payroll/annual): OETH, PEEC, CSA, foreign workers, C2P, apprenticeship contracts.
+  ...ANNUAL_PAYROLL_RULES,
   'dsn-signalement': {
     id: 'dsn-signalement',
     category: 'paie',
