@@ -128,6 +128,17 @@ describe('CVAE: years held and thresholds', () => {
     expect(cvae(2023, 400_000, 300_000)).toMatchObject({ taxable: false, cvaeCents: 0, minimumApplied: false })
     // A value added wholly exempt (box G covering box F) owes no minimum (notice of the 1329-DEF 2025, box I1)
     expect(computeCvae({ year: 2021, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000), exemptionsCents: e(75_000) })).toMatchObject({ cvaeCents: 0, minimumApplied: false })
+    // cvaeSettlement with wholeValueAddedExempt: the instalments paid come back as an excess (line 28), rounded to the euro as the form
+    expect(computeCvae({ year: 2021, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000), exemptionsCents: e(75_000), instalmentsPaid: { cvaeCents: e(100.5), additionalTaxCents: 0, complementaryCents: 0 } }).settlement).toMatchObject({
+      cvae: { dueCents: 0, paidCents: e(101), balanceCents: 0, excessCents: e(101) },
+      toPayCents: 0,
+      refundCents: e(101),
+      fromForm: false,
+    })
+    // 2018: the law gives no rate of the taxe additionnelle, the CVAE alone (I1 to I4), above 2^31 cents
+    const y2018 = computeCvae({ year: 2018, turnoverCents: e(300_000_000), turnoverAnnualCents: e(300_000_000), valueAddedCents: e(100_000_000), instalmentsPaid: { cvaeCents: e(400_000), additionalTaxCents: 0, complementaryCents: 0 } })
+    expect(y2018).toMatchObject({ cvaeCents: e(1_500_000), additionalTaxCents: null })
+    expect(y2018.settlement).toMatchObject({ cvae: { dueCents: e(1_500_000), paidCents: e(400_000), balanceCents: e(1_100_000), excessCents: 0 }, additionalTax: null, toPayCents: e(1_100_000), refundCents: 0 })
     // A partial exemption leaving less than the minimum: raised to it
     expect(computeCvae({ year: 2021, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000), exemptionsCents: e(74_950) })).toMatchObject({ cvaeCents: e(125), minimumApplied: true })
     // Above the minimum: untouched
