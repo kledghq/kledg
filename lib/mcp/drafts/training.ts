@@ -98,7 +98,7 @@ const saveTrainingReportTool = draftTool({
   name: 'save_training_report',
   title: 'Saisir le bilan pédagogique et financier',
   summary:
-    'Records the frames of the bilan pédagogique et financier of a fiscal year the books cannot give (cerfa 10443*17): distanceLearning (frame B), charges overrides in euros (frame D; null keeps the books), trainers internal and external (frame E, count and hours), trainees by type (F-1), subcontracted (F-2), objectives (F-3), up to five specialities with their three digit NSF code and otherSpecialities (F-4), entrusted (G), note. The data replaces the stored frames as a whole: read them first with get_training_report.',
+    'Records the frames of the bilan pédagogique et financier of a fiscal year the books cannot give (cerfa 10443*17): distanceLearning (frame B), charges overrides in euros (frame D; null keeps the books), trainers internal and external (frame E, count and hours), trainees by type (F-1), subcontracted (F-2), objectives (F-3), specialities, one row per three digit NSF code (F-4: the form keeps the five main ones and adds up the rest; otherSpecialities only holds a total saved without codes, leave it at zero), entrusted (G), note. The data replaces the stored frames as a whole: read them first with get_training_report.',
   never: 'files the BPF on Mon Activité Formation or changes the books.',
   amounts: 'euros',
   input: assistantShape(SaveTrainingReportBodySchema),
