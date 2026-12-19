@@ -44,13 +44,14 @@ import {
   releveAmounts,
   releveDates,
   payrollTaxYearRules,
+  sectorRatios,
   vatGroupExemption,
   vatGroupMemberRatioPercent,
   type PayrollTaxComputation,
   type PayrollTaxFrequency,
   type ReleveAmount,
 } from './rules'
-import { employeeBasesOf, payslipBasesOf, type EmployeeBase } from './payslip-bases.service'
+import { employeeBasesOf, payslipBasesOf, releveBasesOf, undatedExemptions, type EmployeeBase } from './payslip-bases.service'
 import { payrollTaxSources, type PayrollTaxSource } from './sources'
 
 export const PayrollTaxQuerySchema = z.object({
@@ -87,6 +88,12 @@ export interface PayrollTaxView {
   vatGroup: { deductibleSharePercent: number | null; applies: boolean; exempt: boolean } | null
   computation: PayrollTaxComputation | null
   /**
+   * Distinct sectors (BOI-TPS-TS-20-30 § 190, @kledg/law payrollTaxSectorBase): the rapport of each sector from its
+   * receipts (exact and truncated), the pay of its staff and its base; `applied` false when the doctrine is not held
+   * for the year (the general rapport then applies to all the pay). Null: one sector.
+   */
+  sectors: PayrollTaxSectorsView | null
+  /**
    * Line 18 of the 2502: the relevés 2501 of the year paid (`paidCents`, from the books or the deadlines; `from` null
    * when none is found) and the surplus the 2502 of the year before carried forward (its line 23, `carriedCents`).
    */
@@ -105,6 +112,12 @@ export interface PayrollTaxView {
   draft: { reference: string; status: 'none' | 'draft' | 'validated'; entryId: string | null; entryNumber: string | null }
   hints: string[]
   sources: PayrollTaxSource[]
+}
+
+export interface PayrollTaxSectorsView {
+  applied: boolean
+  rows: Array<{ id: string; label: string; payCents: number; exactRatioPercent: number | null; ratioPercent: number | null; baseCents: number | null }>
+  commonPayCents: number
 }
 
 const day = (value: Date) => calendarDayOf(value) as string
@@ -183,12 +196,14 @@ interface YearCore {
   /** Member of a VAT group, not liable on its own, outside art. 231 A: liable on its own rapport, without the table of 10 % to 20 % (vatGroupMemberRatioPercent). */
   memberOwnRatio: boolean
   computation: PayrollTaxComputation | null
+  sectors: PayrollTaxSectorsView | null
 }
 
 const liabilityOf = (liable: boolean | null): Liability => (liable === null ? 'unknown' : liable ? 'liable' : 'not-liable')
 
 /** Liability, rapport and tax of a year from its data and the revenue of the year before. */
-async function coreOf(companyId: string, year: number, data: PayrollTaxData, employeeBasesCents: readonly number[], instalmentsPaidCents = 0): Promise<YearCore> {
+async function coreOf(companyId: string, year: number, data: PayrollTaxData, employees: ReadonlyArray<Pick<EmployeeBase, 'totalCents' | 'sectorId'>>, instalmentsPaidCents = 0): Promise<YearCore> {
+  const employeeBasesCents = employees.map((e) => e.totalCents)
   const [{ revenue }, { mode }, booksOfYearBefore] = await Promise.all([
     taxationOf(companyId, `${year - 1}-01-01`, `${year - 1}-12-31`),
     deductionModeOn(companyId, `${year - 1}-12-31`),
@@ -244,6 +259,36 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
     }
   }
   const rules = payrollTaxYearRules(year)
+  // Distinct sectors (BOI-TPS-TS-20-30 § 190): the pay of the staff of each sector at its own rapport, the common staff
+  // at the general one (the one applied above), each a column of the 2502.
+  let sectors: PayrollTaxSectorsView | null = null
+  let columns: Parameters<typeof computePayrollTax>[0]['sectors'] = null
+  if (data.sectors.length > 0) {
+    const known = new Set(data.sectors.map((x) => x.id))
+    const sectorOf = (e: Pick<EmployeeBase, 'sectorId'>) => (e.sectorId && known.has(e.sectorId) ? e.sectorId : null)
+    const payOf = (id: string | null) => employees.filter((e) => sectorOf(e) === id).reduce((sum, e) => sum + Math.max(e.totalCents, 0), 0)
+    const sectorTotal = data.sectors.reduce((sum, x) => sum + x.totalReceiptsCents, 0)
+    const sectorNonDeductible = data.sectors.reduce((sum, x) => sum + x.nonDeductibleReceiptsCents, 0)
+    const law = sectorRatios({
+      year,
+      sectors: data.sectors.map((x) => ({ payCents: payOf(x.id), totalReceiptsCents: x.totalReceiptsCents, nonDeductibleReceiptsCents: x.nonDeductibleReceiptsCents })),
+      commonPayCents: payOf(null),
+      // The general rapport's receipts: those of the books, else the sum of the sectors entered
+      totalReceiptsCents: total > 0 ? total : sectorTotal,
+      nonDeductibleReceiptsCents: total > 0 ? nonDeductible : sectorNonDeductible,
+    })
+    sectors = {
+      applied: law !== null,
+      rows: data.sectors.map((x, i) => ({ id: x.id, label: x.label, payCents: payOf(x.id), exactRatioPercent: law?.sectors[i].exactRatioPercent ?? null, ratioPercent: law?.sectors[i].ratioPercent ?? null, baseCents: law?.sectors[i].baseCents ?? null })),
+      commonPayCents: payOf(null),
+    }
+    if (law) {
+      columns = [
+        ...data.sectors.map((x, i) => ({ sectorId: x.id, label: x.label, ratioPercent: law.sectors[i].ratioPercent, employeeBasesCents: employees.filter((e) => sectorOf(e) === x.id).map((e) => e.totalCents) })),
+        { sectorId: null, label: 'Personnel commun', ratioPercent: ratio.appliedPercent, employeeBasesCents: employees.filter((e) => sectorOf(e) === null).map((e) => e.totalCents) },
+      ]
+    }
+  }
   const computation =
     rules && liability === 'liable'
       ? computePayrollTax({
@@ -254,9 +299,10 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
           territory: data.territory,
           instalmentsPaidCents,
           surplus: data.surplus,
+          sectors: columns,
         })
       : null
-  return { liability, ratio, reference, vatGroup, memberOwnRatio, computation }
+  return { liability, ratio, reference, vatGroup, memberOwnRatio, computation, sectors }
 }
 
 /** What the deadline calendar reads, written with the year's data (schemas.ts). */
@@ -294,8 +340,8 @@ export async function buildPayrollTax(
   const employeeBases = employeeBasesOf(year, data.employees, payslips)
   const previousBases = employeeBasesOf(year - 1, previousData?.employees ?? [], previousPayslips)
   const [core, previousCore, booksSalariesCents, entry, fiscalYears] = await Promise.all([
-    coreOf(companyId, year, data, employeeBases.map((e) => e.totalCents), instalmentsPaid.totalCents),
-    previousBases.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData ?? parsePayrollTaxData(null), previousBases.map((e) => e.totalCents)) : Promise.resolve(null),
+    coreOf(companyId, year, data, employeeBases, instalmentsPaid.totalCents),
+    previousBases.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData ?? parsePayrollTaxData(null), previousBases) : Promise.resolve(null),
     salariesOf(companyId, year),
     prisma.accountingEntry.findFirst({ where: { companyId, reference: payrollTaxReference(year) }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } }),
     prisma.fiscalYear.findMany({ where: { companyId }, select: { startDate: true }, orderBy: { startDate: 'asc' }, take: 1 }),
@@ -374,6 +420,9 @@ export async function buildPayrollTax(
     hints.push('La taxe calculée est nulle (franchise, décote ou abattement)\u00a0: aucun relevé ni déclaration annuelle à déposer (CGI, annexe III, art. 369, 5).')
   }
   if (core.liability === 'unknown') hints.push(`Aucune recette en ${year - 1} : pour une première année, saisissez le rapport estimé de l’année.`)
+  if (core.sectors && !core.sectors.applied) {
+    hints.push(`Secteurs distincts saisis\u00a0: Kledg ne tient pas la règle de la doctrine (BOI-TPS-TS-20-30, § 190) pour les rémunérations ${year}. Le rapport général s’applique à toutes les rémunérations.`)
+  }
   const basesCents = employeeBases.reduce((s, e) => s + e.totalCents, 0)
   if (employeeBases.length > 0 && booksSalariesCents > 0 && basesCents < booksSalariesCents) {
     hints.push('Les bases saisies sont inférieures aux salaires bruts des comptes 641 et 644 : vérifiez qu’aucun salarié ne manque (les avantages en nature s’ajoutent à la base).')
@@ -389,8 +438,14 @@ export async function buildPayrollTax(
   // The tax of each relevé 2501 from the payslips of its months (CGI ann. II art. 142 and 143); none for the annual payment
   const releves =
     liable && core.computation && frequency !== 'annual' && schedule.length > 0 && payslips.length > 0
-      ? releveAmounts({ year, frequency, territory: data.territory, ratioPercent: core.ratio.appliedPercent, monthlyBases: payslips.map((p) => p.months), event })
+      ? releveAmounts({ year, frequency, territory: data.territory, ratioPercent: core.ratio.appliedPercent, monthlyBases: releveBasesOf(year, data.employees, payslips), event })
       : []
+  if (releves.length > 0 && undatedExemptions(data.employees)) {
+    hints.push('Des sommes exonérées sont saisies sans mois de versement\u00a0: elles sont retirées de la déclaration 2502, pas des relevés 2501. Indiquez leur mois pour les retirer du relevé de leur période.')
+  }
+  if (releves.length > 0 && core.computation?.columns) {
+    hints.push('Les relevés 2501 sont calculés au rapport général\u00a0: Kledg ne les répartit pas par secteur, la déclaration 2502 applique le rapport de chaque secteur.')
+  }
   if (releves.length > 0 && employeeBases.some((e) => e.enteredCents > 0)) {
     hints.push('Les relevés 2501 sont calculés sur les bulletins de Kledg du mois ou du trimestre : les bases saisies pour les mois hors de Kledg n’y sont pas réparties, ajoutez leur taxe au relevé de leur période.')
   }
@@ -417,6 +472,7 @@ export async function buildPayrollTax(
     liability: core.liability,
     vatGroup: core.vatGroup,
     computation: core.computation,
+    sectors: core.sectors,
     instalmentsPaid,
     booksSalariesCents,
     enteredBasesCents: basesCents,

@@ -21,7 +21,7 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollTaxView } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { PayrollTaxEntryResult } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
-import { PAYROLL_TAX_EXEMPT_LABELS } from '@/lib/payroll-tax/schemas'
+import { PAYROLL_TAX_EXEMPT_KINDS, PAYROLL_TAX_EXEMPT_LABELS, type PayrollTaxExemptKind } from '@/lib/payroll-tax/schemas'
 import { formatBp, formatEuros, formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
 import { annualReturnFigures, csgReductionBp, franchiseUpToCents, liabilityShareBp, payAccounts, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
 
@@ -72,6 +72,11 @@ function eventHint(year: number): string {
 }
 
 type Employee = PayrollTaxView['data']['employees'][number]
+type Exemption = Employee['exemptions'][number]
+type Sector = PayrollTaxView['data']['sectors'][number]
+const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+const WHOLE_YEAR = 'year'
+const COMMON = 'common'
 let nextId = 0
 /** Cents as euros with two decimals, for a hint. */
 const eurosText = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0€`
@@ -89,9 +94,64 @@ function Line({ label, value, hint, strong }: { label: string; value: React.Reac
   )
 }
 
+/** The exempt sums of an employee (CGI art. 231 bis), by kind, with the month they were paid in when the relevés 2501 must leave them out. */
+function ExemptionsEditor({ prefix, year, exemptions, onChange, canWrite }: { prefix: string; year: number; exemptions: Exemption[]; onChange: (next: Exemption[]) => void; canWrite: boolean }) {
+  const set = (i: number, patch: Partial<Exemption>) => onChange(exemptions.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+  return (
+    <div className="space-y-2 border-l pl-3">
+      {exemptions.map((x, i) => (
+        <div key={i} className="grid gap-2 sm:grid-cols-[1fr_10rem_10rem_auto] sm:items-end">
+          <Field label="Exonération" htmlFor={`${prefix}-kind-${i}`}>
+            <Select value={x.kind} onValueChange={(v) => set(i, { kind: v as PayrollTaxExemptKind })} disabled={!canWrite}>
+              <SelectTrigger id={`${prefix}-kind-${i}`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PAYROLL_TAX_EXEMPT_KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {PAYROLL_TAX_EXEMPT_LABELS[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Somme exonérée" htmlFor={`${prefix}-pay-${i}`}>
+            <AmountInput id={`${prefix}-pay-${i}`} value={x.payCents} onValueChange={(v) => set(i, { payCents: v ?? 0 })} disabled={!canWrite} />
+          </Field>
+          <Field label="Mois de versement" htmlFor={`${prefix}-month-${i}`}>
+            <Select value={x.month ?? WHOLE_YEAR} onValueChange={(v) => set(i, { month: v === WHOLE_YEAR ? null : v })} disabled={!canWrite}>
+              <SelectTrigger id={`${prefix}-month-${i}`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={WHOLE_YEAR}>Non précisé (2502 seulement)</SelectItem>
+                {MONTH_NAMES.map((m, k) => (
+                  <SelectItem key={m} value={`${year}-${String(k + 1).padStart(2, '0')}`}>
+                    {m} {year}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Button variant="ghost" size="icon" aria-label="Retirer l’exonération" onClick={() => onChange(exemptions.filter((_, j) => j !== i))} disabled={!canWrite}>
+            <Trash2 aria-hidden />
+          </Button>
+        </div>
+      ))}
+      {canWrite && exemptions.length < 10 ? (
+        <Button variant="ghost" size="sm" onClick={() => onChange([...exemptions, { kind: PAYROLL_TAX_EXEMPT_KINDS[0], payCents: 0, month: null }])}>
+          <Plus aria-hidden />
+          Ajouter une exonération
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: PayrollTaxView; canWrite: boolean; onSaved: () => void }) {
   // The employees of the payroll of Kledg come with their payslips; their row holds the months outside Kledg only
-  const [employees, setEmployees] = React.useState<Employee[]>(() => view.employeeBases.map((b) => ({ id: b.id.startsWith('payroll:') ? newId() : b.id, label: b.label, baseCents: b.enteredCents, employeeId: b.employeeId, exemptions: view.data.employees.find((d) => d.id === b.id)?.exemptions ?? [] })))
+  const [employees, setEmployees] = React.useState<Employee[]>(() => view.employeeBases.map((b) => ({ id: b.id.startsWith('payroll:') ? newId() : b.id, label: b.label, baseCents: b.enteredCents, employeeId: b.employeeId, exemptions: view.data.employees.find((d) => d.id === b.id)?.exemptions ?? [], sectorId: b.sectorId })))
+  const [sectors, setSectors] = React.useState<Sector[]>(view.data.sectors)
   const exemptOf = (id: string) => view.employeeBases.find((b) => b.id === id)?.exemptCents ?? 0
   const payslipsOf = (employeeId: string | null) => (employeeId ? (view.employeeBases.find((b) => b.employeeId === employeeId)?.payslipsCents ?? 0) : null)
   const [association, setAssociation] = React.useState(view.data.association)
@@ -132,7 +192,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
       await sendJson(
         `/api/companies/${encodeURIComponent(companyId)}/payroll-tax`,
         'PUT',
-        { year: view.year, data: { employees, association, ratioPercent, previousYearTaxCents: previous, territory, vatGroup, event, surplus, note: view.data.note } },
+        { year: view.year, data: { employees: employees.map((e) => ({ ...e, sectorId: e.sectorId && sectors.some((x) => x.id === e.sectorId) ? e.sectorId : null, exemptions: e.exemptions.filter((x) => x.payCents > 0) })), sectors, association, ratioPercent, previousYearTaxCents: previous, territory, vatGroup, event, surplus, note: view.data.note } },
         SAVE_ERROR,
       )
       toast.success(`Taxe sur les salaires ${view.year} enregistrée`)
@@ -156,7 +216,8 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
       </CardHeader>
       <CardContent className="space-y-4">
         {employees.map((e, i) => (
-          <div key={e.id} className="grid gap-2 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
+          <div key={e.id} className="space-y-2">
+          <div className={sectors.length > 0 ? 'grid gap-2 sm:grid-cols-[1fr_12rem_12rem_auto] sm:items-end' : 'grid gap-2 sm:grid-cols-[1fr_12rem_auto] sm:items-end'}>
             <Field label="Salarié" htmlFor={`ts-label-${e.id}`}>
               <Input id={`ts-label-${e.id}`} value={e.label} onChange={(ev) => setEmployees(employees.map((x, j) => (j === i ? { ...x, label: ev.target.value } : x)))} disabled={!canWrite || e.employeeId !== null} />
             </Field>
@@ -174,17 +235,64 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             >
               <AmountInput id={`ts-base-${e.id}`} value={e.baseCents} onValueChange={(v) => setEmployees(employees.map((x, j) => (j === i ? { ...x, baseCents: v ?? 0 } : x)))} disabled={!canWrite} />
             </Field>
+            {sectors.length > 0 ? (
+              <Field label="Secteur" htmlFor={`ts-sector-${e.id}`}>
+                <Select value={e.sectorId && sectors.some((x) => x.id === e.sectorId) ? e.sectorId : COMMON} onValueChange={(v) => setEmployees(employees.map((x, j) => (j === i ? { ...x, sectorId: v === COMMON ? null : v } : x)))} disabled={!canWrite}>
+                  <SelectTrigger id={`ts-sector-${e.id}`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={COMMON}>Personnel commun</SelectItem>
+                    {sectors.map((x) => (
+                      <SelectItem key={x.id} value={x.id}>
+                        {x.label || 'Secteur sans nom'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
             <Button variant="ghost" size="icon" aria-label={`Retirer ${e.label || 'le salarié'}`} onClick={() => setEmployees(employees.filter((_, j) => j !== i))} disabled={!canWrite}>
               <Trash2 aria-hidden />
             </Button>
           </div>
+          <ExemptionsEditor prefix={`ts-exempt-${e.id}`} year={view.year} exemptions={e.exemptions} onChange={(next) => setEmployees(employees.map((x, j) => (j === i ? { ...x, exemptions: next } : x)))} canWrite={canWrite} />
+          </div>
         ))}
         {canWrite ? (
-          <Button variant="outline" size="sm" onClick={() => setEmployees([...employees, { id: newId(), label: `Salarié ${employees.length + 1}`, baseCents: 0, employeeId: null, exemptions: [] }])}>
+          <Button variant="outline" size="sm" onClick={() => setEmployees([...employees, { id: newId(), label: `Salarié ${employees.length + 1}`, baseCents: 0, employeeId: null, exemptions: [], sectorId: null }])}>
             <Plus aria-hidden />
             Ajouter un salarié
           </Button>
         ) : null}
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Secteurs distincts au regard de la TVA</p>
+          <p className="text-muted-foreground text-xs">
+            Si la société a des secteurs distincts pour ses droits à déduction de TVA (ou une activité hors du champ de la TVA), chaque secteur a son propre rapport, calculé sur ses recettes {view.year - 1}, appliqué aux salariés qui lui sont affectés de manière permanente et exclusive. Le personnel commun garde le rapport général (BOI-TPS-TS-20-30, § 190 et § 200). Trois secteurs au plus, comme les colonnes de la 2502.
+          </p>
+          {sectors.map((x, i) => (
+            <div key={x.id} className="grid gap-2 sm:grid-cols-[1fr_12rem_12rem_auto] sm:items-end">
+              <Field label="Secteur" htmlFor={`ts-sector-label-${x.id}`}>
+                <Input id={`ts-sector-label-${x.id}`} value={x.label} onChange={(ev) => setSectors(sectors.map((y, j) => (j === i ? { ...y, label: ev.target.value } : y)))} disabled={!canWrite} />
+              </Field>
+              <Field label={`Recettes ${view.year - 1}`} htmlFor={`ts-sector-total-${x.id}`}>
+                <AmountInput id={`ts-sector-total-${x.id}`} value={x.totalReceiptsCents} onValueChange={(v) => setSectors(sectors.map((y, j) => (j === i ? { ...y, totalReceiptsCents: v ?? 0 } : y)))} disabled={!canWrite} />
+              </Field>
+              <Field label="Dont sans droit à déduction" htmlFor={`ts-sector-nd-${x.id}`}>
+                <AmountInput id={`ts-sector-nd-${x.id}`} value={x.nonDeductibleReceiptsCents} onValueChange={(v) => setSectors(sectors.map((y, j) => (j === i ? { ...y, nonDeductibleReceiptsCents: v ?? 0 } : y)))} disabled={!canWrite} />
+              </Field>
+              <Button variant="ghost" size="icon" aria-label={`Retirer ${x.label || 'le secteur'}`} onClick={() => setSectors(sectors.filter((_, j) => j !== i))} disabled={!canWrite}>
+                <Trash2 aria-hidden />
+              </Button>
+            </div>
+          ))}
+          {canWrite && sectors.length < 3 ? (
+            <Button variant="outline" size="sm" onClick={() => setSectors([...sectors, { id: newId(), label: `Secteur ${sectors.length + 1}`, totalReceiptsCents: 0, nonDeductibleReceiptsCents: 0 }])}>
+              <Plus aria-hidden />
+              Ajouter un secteur
+            </Button>
+          ) : null}
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Rapport d’assujettissement saisi" htmlFor="ts-ratio" optional hint="Part des recettes sans droit à déduction, en pourcentage (10,4 par exemple), pour une première année ou des recettes hors du champ de la TVA. Vide : d’après les comptes de l’année précédente.">
             <Input id="ts-ratio" inputMode="decimal" value={ratio} onChange={(e) => setRatio(e.target.value)} disabled={!canWrite} />
@@ -404,7 +512,28 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                   />
                 )}
                 <Line label="Total" value={<Amount value={euros(c.grossCents)} decimals={0} />} />
-                <Line label={`Après le rapport de ${c.ratioPercent} %`} value={<Amount value={euros(c.afterRatioCents)} decimals={0} />} />
+                {c.regularisation ? (
+                  <Line
+                    label="Majoration de l’année (régularisation annuelle)"
+                    value={<Amount value={euros(c.regularisation.increaseCents)} />}
+                    hint={`Taux majorés sur la rémunération de l’année de chaque salarié, sur ${c.regularisation.months} mois d’application (CGI, annexe II, art. 143), avant le rapport. Les lignes A1 et A2 la donnent à l’euro près.`}
+                  />
+                ) : null}
+                {c.columns ? (
+                  <>
+                    {c.columns.map((col) => (
+                      <Line
+                        key={col.sectorId ?? COMMON}
+                        label={`${col.label}\u00a0: taxe de ${eurosText(col.grossCents)} au rapport de ${col.ratioPercent}\u00a0%`}
+                        value={<Amount value={euros(col.afterRatioCents)} decimals={0} />}
+                        hint={`Rémunérations ${eurosText(col.baseCents)}${col.sectorId ? `, rapport propre du secteur${view.sectors?.rows.find((r) => r.id === col.sectorId)?.exactRatioPercent != null ? ` (${formatPercent(view.sectors!.rows.find((r) => r.id === col.sectorId)!.exactRatioPercent!)} exact, arrondi à l’unité inférieure)` : ''}` : ', rapport général'}`}
+                      />
+                    ))}
+                    <Line label="Total des colonnes après le rapport (ligne 13)" value={<Amount value={euros(c.afterRatioCents)} decimals={0} />} />
+                  </>
+                ) : (
+                  <Line label={`Après le rapport de ${c.ratioPercent} %`} value={<Amount value={euros(c.afterRatioCents)} decimals={0} />} />
+                )}
                 <Line label={c.franchise ? (franchise === null ? 'Franchise' : `Franchise (${formatEuros(franchise)} ou moins)`) : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />
                 {view.data.association ? <Line label="Abattement des associations" value={<Amount value={euros(c.abatementCents)} decimals={0} />} hint="CGI, art. 1679 A, après franchise et décote" /> : null}
                 <Line label="Taxe due" value={<Amount value={euros(c.dueCents)} decimals={0} />} strong />
@@ -510,7 +639,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 ))}
               </ul>
               <p className="text-muted-foreground mt-3 text-xs">
-                Non couverts&nbsp;: les taux des DOM, les exonérations particulières (CGI, art. 231 bis), les secteurs distincts, le calcul mois par mois des relevés (seuils au douzième ou au quart) et la régularisation de fin d’année.
+                Non couverts&nbsp;: les exonérations des apprentis, des salariés recrutés pour une manifestation de bienfaisance, des employés de maison et des impatriés (CGI, art. 231 bis I, L, P et Q), la répartition des relevés 2501 par secteur, et une période des taux majorés plus courte que l’année.
               </p>
             </CardContent>
           </Card>

@@ -96,7 +96,7 @@ const PERIOD = {
   dsnExportedAt: null as string | null,
   dsnFiledOn: null as string | null,
   employerHeadcount: employerHeadcountOf(2026, { 2025: { value: 2.5, from: 'payroll' }, 2024: { value: 0, from: 'none' } }),
-  paymentChecks: [] as Array<{ kind: string; message: string }>,
+  paymentChecks: [] as Array<{ kind: string; message: string; level?: 'info' }>,
 }
 const MONTHS = {
   current: '2026-03',
@@ -153,6 +153,20 @@ describe('Paie du mois', () => {
     expect(screen.getByRole('link', { name: 'Alice Martin' })).toHaveAttribute('href', '/c1/paie/bulletins/p1')
     expect(screen.getByRole('link', { name: 'Bulletin PDF de Alice Martin' })).toHaveAttribute('href', '/api/companies/c1/payroll/payslips?payslipId=p1')
     expect(screen.getByRole('link', { name: 'Exporter la DSN' })).toHaveAttribute('href', '/c1/paie/dsn?mois=2026-03')
+  })
+
+  it('shows the payment faults as warnings and the advance of the fortnight asked for apart', async () => {
+    period = {
+      ...PERIOD,
+      paymentChecks: [
+        { kind: 'cash_request_refused', message: 'Bob Durand : le salarié a demandé à être payé en espèces.' },
+        { kind: 'fortnight_advance', level: 'info', message: 'Alice Martin : acompte de quinzaine demandé, 750 €.' },
+      ],
+    }
+    renderAs('accountant')
+    const faults = await screen.findByRole('list', { name: 'Paiement des salaires' })
+    expect(within(faults).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Bob Durand : le salarié a demandé à être payé en espèces.'])
+    expect(within(screen.getByRole('list', { name: 'Acomptes demandés' })).getByText('Alice Martin : acompte de quinzaine demandé, 750 €.')).toBeInTheDocument()
   })
 
   it('takes the month from the address', async () => {

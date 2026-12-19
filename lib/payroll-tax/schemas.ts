@@ -44,12 +44,44 @@ export const PayrollTaxDataSchema = z.object({
          * by kind; @kledg/law payrollTaxExemption takes the exempt part off the base of the 2502.
          */
         exemptions: z
-          .array(z.object({ kind: z.enum(PAYROLL_TAX_EXEMPT_KINDS, { error: 'Exonération inconnue' }), payCents: cents }))
+          .array(
+            z.object({
+              kind: z.enum(PAYROLL_TAX_EXEMPT_KINDS, { error: 'Exonération inconnue' }),
+              payCents: cents,
+              /**
+               * Month the exempt sum was paid (yyyy-mm, in the year): taken off the base of the relevé 2501 of its
+               * period too (CGI ann. II art. 142). Null: off the 2502 only.
+               */
+              month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide (AAAA-MM)').nullable().default(null),
+            }),
+          )
           .max(10, '10 exonérations au plus par salarié')
           .default([]),
+        /** Distinct sector the employee is permanently and exclusively assigned to (`sectors[].id`); null: common staff, or a single sector. */
+        sectorId: z.string().min(1).max(40).nullable().default(null),
       }),
     )
     .max(500, '500 salariés au plus')
+    .default([]),
+  /**
+   * Distinct sectors of activity for VAT (BOI-TPS-TS-20-30 § 180 to § 200: a sector with its own deduction
+   * coefficient, an activity outside the scope of VAT, the financial sector of § 210): the receipts of the year
+   * before of each sector, all and without a right to deduct, give its own rapport, applied to the pay of the staff
+   * assigned to it (employees[].sectorId); the common staff takes the general rapport. Three at most, the columns of
+   * the 2502. Empty: one sector.
+   */
+  sectors: z
+    .array(
+      z
+        .object({
+          id: z.string().min(1).max(40),
+          label: z.string().trim().min(1, 'Le nom du secteur est requis').max(80),
+          totalReceiptsCents: groupCents.refine((v) => v > 0, 'Indiquez les recettes du secteur'),
+          nonDeductibleReceiptsCents: groupCents,
+        })
+        .refine((v) => v.nonDeductibleReceiptsCents <= v.totalReceiptsCents, 'Les recettes sans droit à déduction ne dépassent pas les recettes du secteur'),
+    )
+    .max(3, 'La déclaration 2502 compte trois secteurs au plus')
     .default([]),
   /** Association, foundation, union or mutual entitled to the abattement of art. 1679 A. */
   association: z.boolean().default(false),

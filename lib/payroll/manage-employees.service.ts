@@ -73,6 +73,9 @@ export interface EmployeeView {
   /** Waiver of the collective health cover, and whether it holds today against the company's cover (null: no cover recorded or no rule). */
   healthCoverWaiver: HealthCoverWaiverFacts | null
   healthCoverWaiverCheck: HealthCoverWaiverCheck | null
+  /** Asked to be paid in cash (C. trav. art. L3241-1, alinéa 3) and for the advance of the fortnight (L3242-1, alinéa 3). */
+  cashPaymentRequested: boolean
+  fortnightAdvanceRequested: boolean
   contracts: EmployeeContractView[]
 }
 
@@ -96,6 +99,8 @@ export const EMPLOYEE_SELECT = {
   healthCoverWaiverProof: true,
   healthCoverWaiverInAct: true,
   healthCoverWaiverUntil: true,
+  cashPaymentRequested: true,
+  fortnightAdvanceRequested: true,
   contracts: {
     select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true, benefits: true },
     orderBy: { startDate: 'desc' as const },
@@ -133,6 +138,8 @@ export function toEmployeeView(row: Row, cover: CoverContext = null): EmployeeVi
     taxCountry: taxDomicileAbroad(row.taxCountry) ? row.taxCountry : null,
     healthCoverWaiver: waiver,
     healthCoverWaiverCheck,
+    cashPaymentRequested: row.cashPaymentRequested,
+    fortnightAdvanceRequested: row.fortnightAdvanceRequested,
     contracts: row.contracts.map((c) => ({
       id: c.id,
       kind: contractKindOf(c.kind),

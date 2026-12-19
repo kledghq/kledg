@@ -54,6 +54,8 @@ export interface EmployeeBase {
   /** Part of the pay exempt (CGI art. 231 bis), taken off the total. */
   exemptCents: number
   totalCents: number
+  /** Distinct sector the employee is assigned to; null: the common staff, or a single sector. */
+  sectorId: string | null
 }
 
 /**
@@ -69,11 +71,31 @@ export function employeeBasesOf(year: number, entered: PayrollTaxData['employees
     if (e.employeeId) linked.add(e.employeeId)
     const payslipsCents = fromPayroll?.totalCents ?? 0
     const exemptCents = exemptPayOf(year, payslipsCents + e.baseCents, e.exemptions ?? [])
-    rows.push({ id: e.id, label: e.label, employeeId: e.employeeId, payslipsCents, enteredCents: e.baseCents, exemptCents, totalCents: payslipsCents + e.baseCents - exemptCents })
+    rows.push({ id: e.id, label: e.label, employeeId: e.employeeId, payslipsCents, enteredCents: e.baseCents, exemptCents, totalCents: payslipsCents + e.baseCents - exemptCents, sectorId: e.sectorId ?? null })
   }
   for (const p of payslips) {
     if (linked.has(p.employeeId)) continue
-    rows.push({ id: `payroll:${p.employeeId}`, label: p.label, employeeId: p.employeeId, payslipsCents: p.totalCents, enteredCents: 0, exemptCents: 0, totalCents: p.totalCents })
+    rows.push({ id: `payroll:${p.employeeId}`, label: p.label, employeeId: p.employeeId, payslipsCents: p.totalCents, enteredCents: 0, exemptCents: 0, totalCents: p.totalCents, sectorId: null })
   }
   return rows
 }
+
+/**
+ * The bases of the payslips by employee and month the relevés 2501 take (CGI ann. II art. 142): the exempt sums the
+ * employer dated (`month`) taken off the month they were paid in, by @kledg/law payrollTaxExemption (exemptPayOf, never
+ * more than the base of the month). Undated exemptions are taken off the 2502 only.
+ */
+export function releveBasesOf(year: number, entered: PayrollTaxData['employees'], payslips: readonly PayslipBases[]): Array<Record<string, number>> {
+  return payslips.map((p) => {
+    const row = entered.find((e) => e.employeeId === p.employeeId)
+    const months = { ...p.months }
+    for (const [month, base] of Object.entries(months)) {
+      const dated = (row?.exemptions ?? []).filter((x) => x.month === month)
+      if (dated.length > 0) months[month] = base - exemptPayOf(year, base, dated)
+    }
+    return months
+  })
+}
+
+/** Exempt sums of the year not dated to a month: the relevés 2501 do not take them off. */
+export const undatedExemptions = (entered: PayrollTaxData['employees']) => entered.some((e) => (e.exemptions ?? []).some((x) => x.payCents > 0 && !x.month))

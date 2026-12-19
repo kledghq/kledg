@@ -36,8 +36,15 @@ export function payrollTaxLines(view: PayrollTaxView): Array<[string, string, nu
           ['D2', 'Taxe au second taux majoré', c.taxSecondCents],
         ] as Array<[string, string, number]>)),
     ['', 'Taxe brute', c.grossCents],
-    ['12', 'Rapport d’assujettissement (%)', String(c.ratioPercent).replace('.', ',')],
-    ['13', 'Taxe après le rapport', c.afterRatioCents],
+    // Several sectors: one column each and one for the common staff, each with its rapport (line 12) and its tax (line 13)
+    ...(c.columns
+      ? c.columns.flatMap((col): Array<[string, string, number | string]> => [
+          ['11', `${col.label} : taxe brute`, col.grossCents],
+          ['12', `${col.label} : rapport d’assujettissement (%)`, String(col.ratioPercent).replace('.', ',')],
+          ['13', `${col.label} : taxe après le rapport`, col.afterRatioCents],
+        ])
+      : ([['12', 'Rapport d’assujettissement (%)', String(c.ratioPercent).replace('.', ',')]] as Array<[string, string, string]>)),
+    ['13', c.columns ? 'Taxe après le rapport, total des colonnes' : 'Taxe après le rapport', c.afterRatioCents],
     ['14', 'Franchise', c.franchise ? 'oui' : 'non'],
     ['15', 'Décote', c.decoteCents],
     ['16', 'Abattement des associations (CGI, art. 1679 A)', c.abatementCents],

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { payrollTaxOnEmployee } from '@kledg/law'
 import { monthsOfPeriod, releveAmounts } from '../rules'
-import { employeeBasesOf, type PayslipBases } from '../payslip-bases.service'
+import { employeeBasesOf, releveBasesOf, undatedExemptions, type PayslipBases } from '../payslip-bases.service'
 
 const annualTax = (cents: number) => {
   const r = payrollTaxOnEmployee({ year: 2026, annualPayCents: cents })
@@ -57,15 +57,15 @@ describe('employeeBasesOf', () => {
     const bases = employeeBasesOf(
       2026,
       [
-        { id: 'r1', label: 'Alice Martin', baseCents: 500_000, employeeId: 'emp1', exemptions: [] },
-        { id: 'r2', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [] },
+        { id: 'r1', label: 'Alice Martin', baseCents: 500_000, employeeId: 'emp1', exemptions: [], sectorId: null },
+        { id: 'r2', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [], sectorId: null },
       ],
       payslips,
     )
     expect(bases).toEqual([
-      { id: 'r1', label: 'Alice Martin', employeeId: 'emp1', payslipsCents: 250_000, enteredCents: 500_000, exemptCents: 0, totalCents: 750_000 },
-      { id: 'r2', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, exemptCents: 0, totalCents: 3_000_000 },
-      { id: 'payroll:emp2', label: 'Bob Durand', employeeId: 'emp2', payslipsCents: 180_000, enteredCents: 0, exemptCents: 0, totalCents: 180_000 },
+      { id: 'r1', label: 'Alice Martin', employeeId: 'emp1', payslipsCents: 250_000, enteredCents: 500_000, exemptCents: 0, totalCents: 750_000, sectorId: null },
+      { id: 'r2', label: 'Formatrice', employeeId: null, payslipsCents: 0, enteredCents: 3_000_000, exemptCents: 0, totalCents: 3_000_000, sectorId: null },
+      { id: 'payroll:emp2', label: 'Bob Durand', employeeId: 'emp2', payslipsCents: 180_000, enteredCents: 0, exemptCents: 0, totalCents: 180_000, sectorId: null },
     ])
   })
 
@@ -73,12 +73,38 @@ describe('employeeBasesOf', () => {
     const [alice, cfa] = employeeBasesOf(
       2026,
       [
-        { id: 'r1', label: 'Alice Martin', baseCents: 0, employeeId: 'emp1', exemptions: [{ kind: 'partial_activity_or_unemployment', payCents: 40_000 }] },
-        { id: 'r2', label: 'Enseignant CFA', baseCents: 3_000_000_000, employeeId: null, exemptions: [{ kind: 'cfa_teacher', payCents: 3_000_000_000 }, { kind: 'reserved_capital_increase', payCents: 10_000 }] },
+        { id: 'r1', label: 'Alice Martin', baseCents: 0, employeeId: 'emp1', exemptions: [{ kind: 'partial_activity_or_unemployment', payCents: 40_000, month: null }], sectorId: null },
+        { id: 'r2', label: 'Enseignant CFA', baseCents: 3_000_000_000, employeeId: null, exemptions: [{ kind: 'cfa_teacher', payCents: 3_000_000_000, month: null }, { kind: 'reserved_capital_increase', payCents: 10_000, month: null }], sectorId: null },
       ],
       payslips,
     )
     expect(alice).toMatchObject({ payslipsCents: 250_000, exemptCents: 40_000, totalCents: 210_000 })
     expect(cfa).toMatchObject({ enteredCents: 3_000_000_000, exemptCents: 3_000_000_000, totalCents: 0 })
+  })
+})
+
+describe('releveBasesOf', () => {
+  it('takes a dated exempt sum off the base of its month for the relevé, an undated one off the 2502 only (CGI ann. II art. 142, art. 231 bis D)', () => {
+    const payslips: PayslipBases[] = [{ employeeId: 'emp1', label: 'Alice Martin', months: { '2026-03': 250_000, '2026-04': 3_000_000_000 }, totalCents: 3_000_250_000, grossMonths: [] }]
+    const entered = [
+      {
+        id: 'r1',
+        label: 'Alice Martin',
+        baseCents: 0,
+        employeeId: 'emp1',
+        sectorId: null,
+        exemptions: [
+          { kind: 'partial_activity_or_unemployment' as const, payCents: 40_000, month: '2026-03' },
+          { kind: 'cfa_teacher' as const, payCents: 2_999_000_000, month: '2026-04' },
+          { kind: 'reserved_capital_increase' as const, payCents: 10_000, month: null },
+        ],
+      },
+    ]
+    expect(releveBasesOf(2026, entered, payslips)).toEqual([{ '2026-03': 210_000, '2026-04': 1_000_000 }])
+    expect(undatedExemptions(entered)).toBe(true)
+    const [march] = releveAmounts({ year: 2026, frequency: 'monthly', territory: 'mainland', ratioPercent: 100, monthlyBases: releveBasesOf(2026, entered, payslips) }).slice(2, 3)
+    expect(march).toMatchObject({ period: '2026-03', baseCents: 210_000 })
+    // The 2502 takes all the exempt sums off, dated or not
+    expect(employeeBasesOf(2026, entered, payslips)[0]).toMatchObject({ exemptCents: 2_999_050_000, totalCents: 1_200_000 })
   })
 })

@@ -52,11 +52,14 @@ interface IdentityForm {
   waiverProof: boolean
   waiverInAct: boolean
   waiverUntil: string
+  /** Requests of the employee on the payment of its salary (C. trav. art. L3241-1 and L3242-1). */
+  cashRequested: boolean
+  advanceRequested: boolean
 }
 
-type TextKey = Exclude<keyof IdentityForm, 'waiverProof' | 'waiverInAct'>
+type TextKey = Exclude<keyof IdentityForm, 'waiverProof' | 'waiverInAct' | 'cashRequested' | 'advanceRequested'>
 
-const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '', taxCountry: '', waiver: '', waiverProof: false, waiverInAct: false, waiverUntil: '' }
+const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '', taxCountry: '', waiver: '', waiverProof: false, waiverInAct: false, waiverUntil: '', cashRequested: false, advanceRequested: false }
 
 const identityOf = (e: EmployeeView): IdentityForm => ({
   firstName: e.firstName,
@@ -77,6 +80,8 @@ const identityOf = (e: EmployeeView): IdentityForm => ({
   waiverProof: e.healthCoverWaiver?.proofGiven ?? false,
   waiverInAct: e.healthCoverWaiver?.providedByAct ?? false,
   waiverUntil: e.healthCoverWaiver?.until ?? '',
+  cashRequested: e.cashPaymentRequested,
+  advanceRequested: e.fortnightAdvanceRequested,
 })
 
 const identityBody = (f: IdentityForm) => ({
@@ -98,6 +103,8 @@ const identityBody = (f: IdentityForm) => ({
   healthCoverWaiverProof: f.waiver ? f.waiverProof : false,
   healthCoverWaiverInAct: f.waiver ? f.waiverInAct : false,
   healthCoverWaiverUntil: f.waiver ? orNull(f.waiverUntil) : null,
+  cashPaymentRequested: f.cashRequested,
+  fortnightAdvanceRequested: f.advanceRequested,
 })
 
 function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch: Partial<IdentityForm>) => void; prefix: string }) {
@@ -125,6 +132,18 @@ function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch
       {text('city', 'Commune', { optional: true })}
       {text('taxCountry', 'Domicile fiscal hors de France', { optional: true, hint: 'Code ISO du pays, BE par exemple, si le salarié n’est pas domicilié fiscalement en France : sa paie supporte alors la retenue à la source de l’article 182 A du CGI au lieu du prélèvement à la source. Vide s’il est domicilié en France.' })}
       <HealthCoverWaiverFields form={form} set={set} prefix={prefix} />
+      <div className="flex items-center gap-2">
+        <Checkbox id={`${prefix}-cashRequested`} checked={form.cashRequested} onCheckedChange={(c) => set({ cashRequested: c === true })} />
+        <Label htmlFor={`${prefix}-cashRequested`} className="font-normal">
+          Demande de paiement en espèces (C. trav., art. L3241-1)
+        </Label>
+      </div>
+      <div className="flex items-center gap-2">
+        <Checkbox id={`${prefix}-advanceRequested`} checked={form.advanceRequested} onCheckedChange={(c) => set({ advanceRequested: c === true })} />
+        <Label htmlFor={`${prefix}-advanceRequested`} className="font-normal">
+          Demande d’acompte de quinzaine (C. trav., art. L3242-1)
+        </Label>
+      </div>
     </>
   )
 }
