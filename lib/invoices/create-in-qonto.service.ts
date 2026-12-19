@@ -37,6 +37,7 @@ import { franchiseConsequences, franchiseOperationExemption, invoiceVatTotals, l
 import { Prisma, type Tiers } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { zeroRatedMention, zeroRatedOperationsOf, type ZeroRatedOperation } from './zero-rated'
 import { writeAuditLog } from '@/lib/audit'
 import { limitBankCalls } from '@/lib/banking/guard'
 import { getQontoCredentials, QONTO_NOT_CONNECTED_MESSAGE } from '@/lib/integrations/providers/qonto/get-credentials'
@@ -238,7 +239,7 @@ async function loadForQonto(companyId: string, invoiceId: string) {
       dueDate: true,
       deliveryDate: true,
       totalInclTax: true,
-      tiers: { select: { name: true, siren: true, vatNumber: true } },
+      tiers: { select: { name: true, siren: true, vatNumber: true, address: { select: { country: true } } } },
       company: { select: { vatExemptionMention: true } },
       lines: { orderBy: { position: 'asc' }, select: { position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, vatExemption: true, nature: true } },
     },
@@ -311,12 +312,14 @@ export function customerSelfAssesses(invoice: { lines: ReadonlyArray<{ vatRateBp
   return owes
 }
 
-/** Facts of the invoice date the payload depends on: the franchise en base of the company, whether the customer is a professional (it has a SIREN or a VAT number) and whether it self-assesses the VAT (customerSelfAssesses). */
+/** Facts of the invoice date the payload depends on: the franchise en base of the company, whether the customer is a professional (it has a SIREN or a VAT number), whether it self-assesses the VAT (customerSelfAssesses) and the zero-rated operations of its lines (zeroRatedOperationsOf). */
 export interface QontoPayloadFacts {
   franchise: boolean
   professionalCustomer: boolean
   customerSelfAssesses?: boolean
+  zeroRated?: ZeroRatedOperation[]
 }
+
 
 /**
  * What Kledg sends to Qonto (GAPS 148, 166): with the lines, the legal basis
@@ -324,8 +327,10 @@ export interface QontoPayloadFacts {
  * nonies A, I, 12°) in the notes, the mention of the franchise en base, the
  * fixed recovery indemnity for a professional customer, and the date of the
  * delivery or of the end of the service when it differs from the invoice
- * date (same article, 10°), and "Autoliquidation" when the customer owes
- * the VAT (13°, customerSelfAssesses).
+ * date (same article, 10°), "Autoliquidation" when the customer owes
+ * the VAT (13°, customerSelfAssesses), and the reference of the exemption of
+ * an intra-Community supply or an export (12°, exemptionReference of
+ * @kledg/law through zeroRatedMention).
  */
 export function payloadOf(
   invoice: Pick<LoadedInvoice, 'issueDate' | 'dueDate' | 'deliveryDate' | 'qontoDraft' | 'lines' | 'company'>,
@@ -341,6 +346,7 @@ export function payloadOf(
   const mentions = [
     ...invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention, issueDay).map((m) => m.text),
     ...(facts.franchise ? [franchiseMention(issueDay)] : []),
+    ...(facts.zeroRated ?? []).flatMap((operation) => zeroRatedMention(operation, issueDay) ?? []),
     ...(facts.customerSelfAssesses ? [selfAssessmentMention(issueDay)] : []),
     ...(facts.professionalCustomer ? [recoveryIndemnityMention(issueDay)].filter((m): m is string => m !== null) : []),
   ].join('\n')
@@ -475,7 +481,7 @@ async function send(companyId: string, invoiceId: string, qonto: QontoInvoicing,
   // Under the franchise unless a ceiling was exceeded on or before the issue day (franchiseEndedOn): no franchise mention then
   const franchise = (await vatRegimeOn(companyId, issueDay)).franchise && (await franchiseEndedOn(companyId, issueDay)) === null
   const professionalCustomer = Boolean(invoice.tiers?.siren || invoice.tiers?.vatNumber)
-  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay) }))
+  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay), zeroRated: franchise ? [] : zeroRatedOperationsOf(invoice) }))
   if (outcome.kind === 'created') {
     await adopt(companyId, invoiceId, outcome.value)
     return getInvoice(companyId, invoiceId)
