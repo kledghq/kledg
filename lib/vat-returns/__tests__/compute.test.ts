@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { classifyEntries as classifyWith, declaredRates, inferableRates, inferRate as inferRateIn, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
+import { classifyEntries as classifyWith, declaredRates, importInferableRates, inferableRates, inferRate as inferRateIn, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
 import { pressVatRate, vatCreditRefundMinimum, vatRefund3519 } from '@kledg/law'
 import { EMPTY_VAT_ADJUSTMENTS, isEmptyAdjustments, parseBaseLines, toComputeAdjustments, typedBaseLineCodes } from '../adjustments'
 import { computeVatReturn, refundMinimumEuros, roundEuros, type VatReturnAdjustments, type VatReturnComputation } from '../compute'
@@ -17,7 +17,7 @@ import { planSettlement, resolveRootCode, sameLines, settlementReference } from 
 /** The rates of the lines in 2026, from @kledg/law. */
 const RATES = declaredRates('2026-09-30')
 const MAINLAND = inferableRates('mainland', RATES)
-const classifyEntries = (entries: VatEntry[], options: { rates: readonly number[] } = { rates: MAINLAND }) => classifyWith(entries, options)
+const classifyEntries = (entries: VatEntry[], options: { rates: readonly number[]; importRates?: readonly number[] } = { rates: MAINLAND }) => classifyWith(entries, options)
 const inferRate = (vatCents: number, baseCents: number, tolerance = 1, rates: readonly number[] = MAINLAND) => inferRateIn(vatCents, baseCents, rates, tolerance)
 
 let counter = 0
@@ -694,16 +694,47 @@ describe('imports (CA3 A4, I1 to I6, 24)', () => {
     expect(ca3.result).toMatchObject({ kind: 'due', dueEuros: 4_000 })
   })
 
-  it('leaves an import without a base in the entry unidentified, and every import on a CA12', () => {
-    const alone = entry([['445660', 200_000, 0], ['445270', 0, 200_000]])
+  it('declares an import without a base in the entry at the normal rate, on a base reconstituted from its VAT', () => {
+    // The VAT of a customs declaration booked alone: 600 000 000,00 € of VAT, more than 2^31 cents
+    const alone = entry([['445660', 60_000_000_000, 0], ['445750', 0, 60_000_000_000]])
     const m = classifyEntries([alone])
     expect(m.autoliquidationImports).toEqual([])
-    expect(m.unidentified).toMatchObject([{ vatCents: 200_000, kind: 'autoliquidation' }])
-    expect(line(computeVatReturn({ form: 'CA3', rates: RATES, movements: m, creditCarriedCents: 0 }), '24').amount).toBe(2_000)
+    expect(m.unidentified).toEqual([])
+    expect(m.importsWithoutBase).toMatchObject([{ vatCents: 60_000_000_000, kind: 'autoliquidation' }])
+    const ca3 = computeVatReturn({ form: 'CA3', rates: RATES, movements: m, creditCarriedCents: 0 })
+    expect(line(ca3, 'A4').base).toBe(3_000_000_000)
+    expect(line(ca3, 'I1')).toMatchObject({ base: 3_000_000_000, amount: 600_000_000 })
+    expect(line(ca3, '24').amount).toBe(600_000_000)
+    expect(ca3.lines.some((l) => l.code === '?')).toBe(false)
+  })
 
+  it('puts the imports of a CA12 on its rate lines (notice 3517-S, lines 5A to 13)', () => {
     const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([imported]), creditCarriedCents: 0 })
-    expect(line(ca12, '?')).toMatchObject({ base: 10_000, amount: 2_000 })
+    expect(line(ca12, '5A')).toMatchObject({ base: 10_000, amount: 2_000 })
+    expect(ca12.lines.some((l) => l.code === '?')).toBe(false)
     expect(line(ca12, '16').amount).toBe(2_000)
+    expect(line(ca12, '20').amount).toBe(2_000)
+  })
+
+  it('reads the imports of a company seated overseas at 8,5 % and 1,05 % on lines I3 and I6 (ca3RateLine, place import)', () => {
+    const importRates = importInferableRates('overseas', RATES, '2026-09-30')
+    expect(importRates).toEqual(expect.arrayContaining([850, 210, 105]))
+    const at850 = entry([['607000', 4_000_000_000, 0], ['445660', 340_000_000, 0], ['445750', 0, 340_000_000], ['401000', 0, 4_000_000_000]])
+    const at105 = entry([['607000', 100_000, 0], ['445660', 1_050, 0], ['445750', 0, 1_050], ['401000', 0, 100_000]])
+    const m = classifyEntries([at850, at105, imported], { rates: inferableRates('overseas', RATES), importRates })
+    expect(m.unidentified).toEqual([])
+    const ca3 = computeVatReturn({ form: 'CA3', rates: RATES, movements: m, creditCarriedCents: 0 })
+    expect(line(ca3, 'I3')).toMatchObject({ base: 40_000_000, amount: 3_400_000 })
+    expect(line(ca3, 'I6')).toMatchObject({ base: 1_000, amount: 11 })
+    expect(line(ca3, 'I1')).toMatchObject({ base: 10_000, amount: 2_000 })
+    expect(line(ca3, 'A4').base).toBe(40_011_000)
+    // In the order of the form
+    const codes = ca3.lines.map((l) => l.code).filter((c) => c.startsWith('I'))
+    expect(codes).toEqual(['I1', 'I2', 'I3', 'I4', 'I5', 'I6'])
+    // A mainland company: no 8,5 % line, an import at that rate stays to split by hand
+    const mainland = classifyEntries([at850])
+    expect(mainland.unidentified).toHaveLength(1)
+    expect(computeVatReturn({ form: 'CA3', rates: RATES, movements: classifyEntries([imported]), creditCarriedCents: 0 }).lines.some((l) => l.code === 'I3')).toBe(false)
   })
 })
 

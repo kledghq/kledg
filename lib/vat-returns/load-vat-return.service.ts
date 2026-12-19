@@ -37,6 +37,7 @@ import { parseBaseLines, toComputeAdjustments, type StoredVatAdjustments } from 
 import {
   classifyEntries,
   declaredRates,
+  importInferableRates,
   inferableRates,
   isAcompteCode,
   isAutoliquidationCode,
@@ -52,11 +53,11 @@ import {
   type VatInvoiceSource,
   type VatMovements,
 } from './classify'
-import { computeVatReturn, type VatReturnComputation } from './compute'
+import { computeVatReturn, importsWithoutBaseBuckets, type VatReturnComputation } from './compute'
 import { vehicleTaxYearOf } from './annexes'
 import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
-import { importVatCheck } from './imports'
+import { importsWithoutBaseCheck, importVatCheck } from './imports'
 import { loadEuPeriodFacts } from './eu-statements.service'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
 import { isRangePeriodKey } from './period-keys'
@@ -486,7 +487,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   // A company seated in Guadeloupe, Martinique or La Réunion also sells and buys press at 1,05 % (classify.ts)
   // The rates in force at the end of the period (@kledg/law)
   const rates = declaredRates(period.end)
-  const movements = classifyEntries(entries, { rates: inferableRates(vatTerritoryOf(context.company.postalCode, undefined, period.end), rates) })
+  const territory = vatTerritoryOf(context.company.postalCode, undefined, period.end)
+  const movements = classifyEntries(entries, { rates: inferableRates(territory, rates), importRates: importInferableRates(territory, rates, period.end) })
   const { opening, movedSettlements } = openingBalances
   // The credit of the previous return, with its settlement moved into this period (#122)
   const carriedCode = mainCode(opening, isCreditCarriedCode, '44567')
@@ -557,8 +559,21 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   })
 
   // Import VAT self-assessed in a period the law has it paid at customs (CGI art. 1695: before 2022 without option or authorisation)
-  const importCheck = importVatCheck({ start: period.start, end: period.end, authorisationOn: context.settings.importVatAuthorisationOn, importVatCents: movements.autoliquidationImports.reduce((t, b) => t + b.vatCents, 0) })
+  const importCheck = importVatCheck({
+    start: period.start,
+    end: period.end,
+    authorisationOn: context.settings.importVatAuthorisationOn,
+    conditions: context.settings.importVatAuthorisationConditions,
+    importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0),
+  })
   if (importCheck) checks.push(importCheck)
+  // Import VAT booked without its base (the customs declaration alone): declared at the normal rate on a base reconstituted
+  const withoutBase = importsWithoutBaseBuckets(movements, rates)
+  const baseCheck = importsWithoutBaseCheck(
+    movements.importsWithoutBase.map((e, i) => ({ number: e.number, date: e.date, vatCents: e.vatCents, baseCents: withoutBase[i].baseCents })),
+    `${String(rates.normal / 100).replace('.', ',')}\u00a0%`,
+  )
+  if (baseCheck) checks.push(baseCheck)
 
   if (vehicleTaxes && vehicleYear !== null && 'shifted' in vehicleYear) {
     checks.push({

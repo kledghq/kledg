@@ -27,6 +27,7 @@ import {
 import { accountsFiling, ca3Periodicity, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold, franchiseEligibility, periodClosingDeadline, simplifiedRegimeInstalments, vatFilingDay, type Ca3Periodicity, type FranchiseActivity } from '@kledg/law'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
+import { ImportVatConditionsFields } from './import-vat-conditions'
 
 type BooleanSetting = 'vatSimplifiedAcomptes' | 'isAcomptes' | 'cfe' | 'cfeAcompte' | 'cfeChanges' | 'das2' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes' | 'accountsFiledOnline' | 'partnersAllLimitedCompanies'
 
@@ -209,7 +210,7 @@ const AUTO_LOCK_MODES: Array<{ value: PeriodAutoLockMode; label: string }> = [
   { value: 'monthly', label: 'Chaque mois, après un délai' },
 ]
 
-const same = (a: DeadlineSettings, b: DeadlineSettings) => (Object.keys(a) as Array<keyof DeadlineSettings>).every((k) => a[k] === b[k])
+const same = (a: DeadlineSettings, b: DeadlineSettings) => (Object.keys(a) as Array<keyof DeadlineSettings>).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]))
 
 /**
  * "Échéances" card of the Informations page: what the deadline calendar
@@ -392,6 +393,14 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
                   disabled={!canEdit}
                 />
               </Field>
+              {draft.importVatAuthorisationOn && draft.importVatAuthorisationOn < '2022-01-01' ? (
+                <ImportVatConditionsFields
+                  authorisationOn={draft.importVatAuthorisationOn}
+                  value={draft.importVatAuthorisationConditions}
+                  onChange={(value) => update('importVatAuthorisationConditions', value)}
+                  disabled={!canEdit}
+                />
+              ) : null}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field

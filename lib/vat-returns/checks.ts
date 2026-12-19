@@ -77,6 +77,7 @@ export interface VatCheck {
     | 'eu-statements'
     | 'eu-registers'
     | 'import-vat'
+    | 'import-vat-base'
   severity: CheckSeverity
   title: string
   detail: string

@@ -99,6 +99,7 @@ import { mainlandRates, type DeclaredRates } from './classify'
 import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
+import { reconstitutedImportBaseCents } from './imports'
 import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, vatRefundRequestOfReturn, type VatRefundRequest } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 import { roundEuros } from './round'
@@ -375,6 +376,16 @@ function otherRates(rates: Map<number, { baseCents: number; vatCents: number }>,
   return { baseCents: sum(others.map(([, v]) => v.baseCents)), vatCents: sum(others.map(([, v]) => v.vatCents)) }
 }
 
+/**
+ * The import entries without a base (classify.ts importsWithoutBase) as
+ * buckets of the normal rate, the base reconstituted from the VAT
+ * (imports.ts reconstitutedImportBaseCents): Kledg's reading, shown with
+ * the check importsWithoutBaseCheck.
+ */
+export function importsWithoutBaseBuckets(m: Pick<VatMovements, 'importsWithoutBase'>, rates: DeclaredRates): RateBucket[] {
+  return m.importsWithoutBase.map((e) => ({ rateBp: rates.normal, baseCents: reconstitutedImportBaseCents(e.vatCents, rates.normal), vatCents: e.vatCents }))
+}
+
 const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont le taux n’a pas pu être déterminé, à répartir sur les lignes de taux', columns: 'base-tax' }
 
 /**
@@ -458,18 +469,30 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const intraEuSupplies = ca3OperationLines('intraEuSupply')
   // Disposals and self-supplies of fixed assets: base on line A2, tax on the rate lines with the sales
   const rates = byRate([m.collected, m.assetDisposals, m.selfSupplies, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
+  // Imports (44575, 44527 before, #143): their own rate lines I1 to I6 (ca3RateLine, place import), 8,5 % and 1,05 % (I3, I6)
+  // of a company seated overseas included; an import entry without a base at the normal rate on a base reconstituted
+  const importBuckets = [...m.autoliquidationImports, ...importsWithoutBaseBuckets(m, input.rates)]
+  const imports = byRate([importBuckets])
+  const importRates = [...new Set([input.rates.normal, input.rates.intermediate, input.rates.reduced, input.rates.superReduced, ...imports.keys()])]
+  const importLines = importRates.map((rate) => ({ rate, def: rateLineOf('CA3', rate, 'import') }))
+  // A rate no import line names: to split by hand with the unidentified VAT
+  const unplacedImports = importLines.filter((l) => l.def === null).map((l) => imports.get(l.rate) ?? { baseCents: 0, vatCents: 0 })
   const other = otherRates(rates, input.rates)
-  const unidentified = { baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents, vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents }
+  const unidentified = {
+    baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents + sum(unplacedImports.map((v) => v.baseCents)),
+    vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents + sum(unplacedImports.map((v) => v.vatCents)),
+  }
   const rateRows = rateLines('CA3', rates, input.rates, unidentified)
-  // Imports (44527, #143): their own rate lines I1 to I6; 8,5 % and 1,05 % (I3, I6) are not read
-  const imports = byRate([m.autoliquidationImports])
-  // In the order of the form: I1 (normal), I2 (intermediate), I4 (reduced), I5 (2,1 %)
-  const importRows = (['normal', 'intermediate', 'reduced', 'superReduced'] as const).map((kind) => {
-    const rate = input.rates[kind]
-    const def = declaredLine('CA3', rate, 'import')
-    const values = imports.get(rate) ?? { baseCents: 0, vatCents: 0 }
-    return lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Importations au taux de ${rateLabel(rate)} : TVA autoliquidée au sous-compte 44575 (44527 avant).`)
-  })
+  // In the order of the form: I1 to I6; a rate other than the four of mainland France (I3, I6) only when the books hold it
+  const formOrder = Object.values(L).map((l) => l.code)
+  const mainlandImportRates = new Set([input.rates.normal, input.rates.intermediate, input.rates.reduced, input.rates.superReduced])
+  const importRows = importLines
+    .filter((l): l is { rate: number; def: FormLineDef } => l.def !== null && (mainlandImportRates.has(l.rate) || (imports.get(l.rate)?.vatCents ?? 0) !== 0))
+    .sort((a, b) => formOrder.indexOf(a.def.code) - formOrder.indexOf(b.def.code))
+    .map(({ rate, def }) => {
+      const values = imports.get(rate) ?? { baseCents: 0, vatCents: 0 }
+      return lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Importations au taux de ${rateLabel(rate)} : TVA autoliquidée au sous-compte 44575 (44527 avant).`)
+    })
 
   const l15 = lineOf(L.L15, 'computed', { amountCents: m.deductibleReversalCents }, 'TVA déduite reversée : avoirs de fournisseurs (crédit net des comptes 44562, 44566 et 44563 sur une écriture).')
   const l5B = manual(L.L5B, 'Insuffisances de déclarations antérieures, acompte congés : à remplir à la main.')
@@ -527,7 +550,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       ? lineOf(disposal.base, 'computed', { baseCents: sum([...m.assetDisposals, ...m.selfSupplies, ...m.autoliquidationDomestic].map((b) => b.baseCents)) }, 'Cessions d’immobilisations taxées (comptes 757 ou 775 seuls dans leur écriture), livraisons à soi-même d’immobilisations (compte 72 seul dans son écriture) et achats en France dont la société est redevable (TVA autoliquidée au sous-compte 44573 (44526 avant)) ; leur TVA est sur les lignes de taux. Ajoutez les autres livraisons à soi-même, que Kledg compte en A1.')
       : manual(disposal.base, 'Cessions d’immobilisations, livraisons à soi-même : Kledg les compte en A1, déplacez-les ici, sauf celles comptabilisées seules dans leur écriture (comptes 757, 775 ou 72). Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44573 (44526 avant).'),
     lineOf(foreignServices.base, 'computed', { baseCents: sum(m.autoliquidationServices.map((b) => b.baseCents)) }, 'Services achetés à un prestataire non établi en France (TVA autoliquidée au compte 4452, contrepartie hors comptes 60 et 2, ou au sous-compte 44572, prestataire établi hors de l’Union).'),
-    lineOf(imported.base, 'computed', { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)) }, 'Importations : TVA autoliquidée au sous-compte 44575 (44527 avant) (CGI, art. 1695), base en charges ou immobilisations de la même écriture.'),
+    lineOf(imported.base, 'computed', { baseCents: sum(importBuckets.map((b) => b.baseCents)) }, 'Importations : TVA autoliquidée au sous-compte 44575 (44527 avant) (CGI, art. 1695), base en charges ou immobilisations de la même écriture.'),
     base(L.A5, 'Sorties de régime fiscal suspensif taxées (CGI, art. 277 A) : à remplir à la main.'),
     base(L.B1, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
     lineOf(acquisitions.base, 'computed', { baseCents: sum(m.autoliquidationGoods.map((b) => b.baseCents)) }, 'Acquisitions intracommunautaires de biens (TVA autoliquidée au compte 4452, contrepartie en achats 60 ou immobilisations 2).'),
@@ -619,13 +642,12 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const L = CA12_LINES
   const overseasRate = (kind: 'normalBp' | 'reducedBp') => overseasRateLabel(input.periodEnd, kind)
   // No line of intra-Community acquisitions on the CA12: they are taxed on the rate lines (notice 3517-S-SD 2026, lines 5A to 13)
-  const rates = byRate([m.collected, m.autoliquidationGoods])
-  // No import line on the CA12 (a company that imports files under the réel normal): to split by hand
+  // LAW-MISSING: the line of the CA12 for the VAT of an import (ca12RateLine has no place import), notice 3517-S-NOT-SD 2026, lines 5A to 13: "Ventilez, par taux, les opérations imposables"; Kledg puts the self-assessed imports (CGI art. 1695, declared on the return of art. 287) on the rate lines
+  const rates = byRate([m.collected, m.autoliquidationGoods, m.autoliquidationImports, importsWithoutBaseBuckets(m, input.rates)])
   const other = otherRates(rates, input.rates)
-  const imported = { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)), vatCents: sum(m.autoliquidationImports.map((b) => b.vatCents)) }
   const unidentified = {
-    baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents + imported.baseCents,
-    vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents + imported.vatCents,
+    baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents,
+    vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents,
   }
   const rateRows = rateLines('CA12', rates, input.rates, unidentified)
   const ac = lineOf(
