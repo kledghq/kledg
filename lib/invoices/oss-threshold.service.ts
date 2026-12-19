@@ -91,7 +91,7 @@ export function judgeOssThreshold(input: { asOf: string; previousYearCents: numb
   const exceeded = !places.some((inFrance) => inFrance)
   const warning = exceeded
     ? null
-    : `D’après les ventes taxées dans un autre État membre enregistrées dans Kledg (${formatCentsFr(previousYearCents)} hors taxe l’année précédente, ${formatCentsFr(currentYearCents)} cette année), le seuil de ${formatCentsFr(rule.thresholdCents)} des ventes à des particuliers d’autres États de l’Union n’est pas dépassé : ces ventes restent taxées en France, sauf si la société a opté pour la taxation dans l’État du client, ou si d’autres ventes à des particuliers d’autres États membres, taxées en France, portent le total au-delà du seuil (${ossThresholdSource(input.asOf)}).`
+    : `D’après les ventes taxées dans un autre État membre enregistrées dans Kledg (${formatCentsFr(previousYearCents)} hors taxe l’année précédente, ${formatCentsFr(currentYearCents)} cette année), le seuil de ${formatCentsFr(rule.thresholdCents)} des ventes à des particuliers d’autres États de l’Union n’est pas dépassé : ces ventes restent taxées en France, sauf si la société a opté pour la taxation dans l’État du client, ou si d’autres ventes à des particuliers d’autres États membres, taxées en France, portent le total au-delà du seuil (${ossThresholdSource(input.asOf)}).`
   return { previousYearCents, currentYearCents, thresholdCents: rule.thresholdCents, exceeded, warning }
 }
 
