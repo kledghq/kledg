@@ -253,6 +253,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'PUT /api/companies/[id]/premises/[premisesId]': { tools: ['save_premises'] },
   'DELETE /api/companies/[id]/premises/[premisesId]': { tools: ['delete_premises'] },
   'GET /api/companies/[id]/premises/export': { tools: ['export_report'] },
+  'GET /api/companies/[id]/other-taxes': { tools: ['get_other_taxes'] },
+  'PUT /api/companies/[id]/other-taxes': { tools: ['save_other_tax_facts'] },
   'GET /api/companies/[id]/vigilance': { tools: ['get_vigilance'] },
   'PUT /api/companies/[id]/vigilance/suppliers/[tiersId]': { tools: ['save_supplier_vigilance'] },
   'POST /api/companies/[id]/vigilance/documents': { tools: ['save_vigilance_document'] },

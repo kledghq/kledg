@@ -27,6 +27,7 @@ vi.mock('@/lib/loans/load-loans.service', async (importOriginal) => ({ ...(await
 vi.mock('@/lib/loans/manage-loans.service', () => ({ createLoan: vi.fn(async () => ({ id: 'l1' })), updateLoan: vi.fn(async () => ({ id: 'l1' })), deleteLoan: vi.fn() }))
 vi.mock('@/lib/premises/load-premises.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/premises/load-premises.service')>()), loadPremises: vi.fn() }))
 vi.mock('@/lib/premises/manage-premises.service', () => ({ createPremises: vi.fn(async () => ({ id: 'p1' })), updatePremises: vi.fn(), deletePremises: vi.fn() }))
+vi.mock('@/lib/other-taxes/load-other-taxes.service', () => ({ loadOtherTaxes: vi.fn(), saveOtherTaxFacts: vi.fn(async () => ({ facts: { crypto: [{}], insurers: [] }, items: [] })), loadOtherTaxDeadlines: vi.fn(async () => []) }))
 vi.mock('@/lib/vigilance/load-vigilance.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/vigilance/load-vigilance.service')>()), loadVigilance: vi.fn() }))
 vi.mock('@/lib/vigilance/manage-vigilance.service', () => ({
   saveSupplierVigilance: vi.fn(async () => ({ tiersId: 't1', notConcerned: true, registrationNotRequired: false, note: null })),
@@ -40,6 +41,7 @@ import { loadLoans, type LoansView } from '@/lib/loans/load-loans.service'
 import { createLoan, deleteLoan } from '@/lib/loans/manage-loans.service'
 import { loadPremises, type PremisesView } from '@/lib/premises/load-premises.service'
 import { createPremises } from '@/lib/premises/manage-premises.service'
+import { loadOtherTaxes, saveOtherTaxFacts, type OtherTaxesView } from '@/lib/other-taxes/load-other-taxes.service'
 import { loadVigilance, type VigilanceView } from '@/lib/vigilance/load-vigilance.service'
 import { addVigilanceDocument, saveSupplierVigilance } from '@/lib/vigilance/manage-vigilance.service'
 import type { ToolResult } from '@/lib/mcp/tool-result'
@@ -80,6 +82,15 @@ describe('read tools', () => {
     expect(data.reviewUrl).toMatch(/locaux$/)
   })
 
+  it('get_other_taxes reads the other taxes in euros', async () => {
+    vi.mocked(loadOtherTaxes).mockResolvedValue({ year: 2027, items: [{ id: 'c3s:2027', kind: 'c3s', amountCents: 960_000 }], deadlines: [], cryptoQuestions: [], foreignInsurers: [], notices: [], sources: [], facts: { crypto: [], insurers: [] } } as unknown as OtherTaxesView)
+    const data = parse(await tools(false).get('get_other_taxes')!({ companyId: 'c1', year: 2027 }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(loadOtherTaxes).toHaveBeenCalledWith('c1', { year: 2027 })
+    expect(data.items[0]).toMatchObject({ id: 'c3s:2027', amount: 9600 })
+    expect(data.reviewUrl).toMatch(/taxes-diverses$/)
+  })
+
   it('get_vigilance reads the suppliers in euros', async () => {
     vi.mocked(loadVigilance).mockResolvedValue({ thresholdCents: 500_000, suppliers: [{ name: 'Durand', billedCents: 700_000 }], warnings: [], sources: [] } as unknown as VigilanceView)
     const data = parse(await tools(false).get('get_vigilance')!({ companyId: 'c1' }))
@@ -91,7 +102,7 @@ describe('read tools', () => {
 describe('draft tools', () => {
   it('exist only with kledg:write', () => {
     const readOnly = tools(false)
-    for (const name of ['save_loan', 'delete_loan', 'save_premises', 'delete_premises', 'save_supplier_vigilance', 'save_vigilance_document', 'delete_vigilance_document']) {
+    for (const name of ['save_loan', 'delete_loan', 'save_premises', 'delete_premises', 'save_supplier_vigilance', 'save_vigilance_document', 'delete_vigilance_document', 'save_other_tax_facts']) {
       expect(readOnly.has(name), name).toBe(false)
       expect(tools(true).has(name), name).toBe(true)
     }
@@ -108,6 +119,12 @@ describe('draft tools', () => {
   it('save_premises sends the rent in cents', async () => {
     parse(await tools(true).get('save_premises')!({ companyId: 'c1', label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: '2025-01-01', annualRent: 9000 }))
     expect(createPremises).toHaveBeenCalledWith('c1', expect.objectContaining({ annualRentCents: 900_000 }))
+  })
+
+  it('save_other_tax_facts sends the highest value of the crypto-asset accounts in cents', async () => {
+    parse(await tools(true).get('save_other_tax_facts')!({ companyId: 'c1', year: 2027, crypto: [{ exerciceEnd: '2026-12-31', foreignAccounts: 2, declared: false, highestValue: 60000 }] }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
+    expect(saveOtherTaxFacts).toHaveBeenCalledWith('c1', { crypto: [expect.objectContaining({ exerciceEnd: '2026-12-31', foreignAccounts: 2, highestValueCents: 6_000_000 })] }, { year: 2027 })
   })
 
   it('saves a supplier and a document sent in base64', async () => {

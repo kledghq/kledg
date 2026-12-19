@@ -5,7 +5,9 @@
  * - get_premises as GET /api/companies/[id]/premises: the premises and the
  *   declaration of rents DECLOYER of a year of filing (docs/locaux-decloyer.md);
  * - get_vigilance as GET /api/companies/[id]/vigilance: the suppliers of the
- *   obligation of vigilance and their documents (docs/vigilance.md).
+ *   obligation of vigilance and their documents (docs/vigilance.md);
+ * - get_other_taxes as GET /api/companies/[id]/other-taxes: the other taxes
+ *   of a calendar year (docs/taxes-diverses.md).
  * The company guard first; Kledg never files any of them.
  */
 
@@ -22,6 +24,9 @@ import { LoansQuerySchema } from '@/lib/loans/schemas'
 import { loadPremises } from '@/lib/premises/load-premises.service'
 import { PREMISES_READ } from '@/lib/premises/permissions'
 import { PremisesQuerySchema } from '@/lib/premises/schemas'
+import { loadOtherTaxes } from '@/lib/other-taxes/load-other-taxes.service'
+import { OTHER_TAXES_READ } from '@/lib/other-taxes/permissions'
+import { OtherTaxesQuerySchema } from '@/lib/other-taxes/schemas'
 import { loadVigilance } from '@/lib/vigilance/load-vigilance.service'
 import { VIGILANCE_READ } from '@/lib/vigilance/permissions'
 
@@ -29,6 +34,7 @@ const companyId = z.string().min(1).max(64).describe('Company id, from list_comp
 const LoansInput = z.object({ companyId, year: z.number().int().min(2000).max(2100).optional().describe('Calendar year the contracts were concluded; the previous year by default.') })
 const PremisesInput = z.object({ companyId, year: z.number().int().min(2000).max(2100).optional().describe('Year of filing (premises rented on 1 January of it); the year of the next return of results by default.') })
 const VigilanceInput = z.object({ companyId })
+const OtherTaxesInput = z.object({ companyId, year: z.number().int().min(2000).max(2100).optional().describe('Calendar year; the current one by default.') })
 
 export function registerSmallReturnsReadTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(
@@ -63,7 +69,7 @@ export function registerSmallReturnsReadTools(server: McpServer, guard: CompanyG
       title: 'Locaux et déclaration DECLOYER',
       description: describeTool({
         summary:
-          'The premises the company occupies (address, surface, occupancy: lease, sublease, domiciliation, owned, free; lessor, local identifier, dates, annual rent) and the declaration of rents of professional premises (DECLOYER, CGI art. 1498 bis) of a year of filing: the premises rented on 1 January with the rent to declare (entered, or the rent booked the year before on 6132, to confirm), what is missing, whether nothing changed since last year (it is still filed every year), the status, the due day (with the first return of results of the year, 15 days more online) and warnings; and realEstate, the real-estate taxes of the year from @kledg/law: taxe foncière of owned premises with its accounts and the last day to pay the avis (10 % surcharge, CGI art. 1730), taxe d’habitation of a furnished dwelling nobody has as main residence, tax on vacant dwellings (2023 to 2026), declaration of the occupation of dwellings by 30 June, works declared within ninety days, tax on offices in Île-de-France (6705-B), taxe de 3 % and its 2746, the fines that apply (penalties) and what is not computed for the year (notices). Record a premises with save_premises; export the PDF worksheet with export_report (report decloyer).',
+          'The premises the company occupies (address, surface, occupancy: lease, sublease, domiciliation, owned, free; lessor, local identifier, dates, annual rent) and the declaration of rents of professional premises (DECLOYER, CGI art. 1498 bis) of a year of filing: the premises rented on 1 January with the rent to declare (entered, or the rent booked the year before on 6132, to confirm), what is missing, whether nothing changed since last year (it is still filed every year), the status, the due day (with the first return of results of the year, 15 days more online) and warnings; and realEstate, the real-estate taxes of the year from @kledg/law: taxe foncière of owned premises with its accounts and the last day to pay the avis (10 % surcharge, CGI art. 1730), TASCOM of retail premises (3350-SD before 15 June, loi n° 72-657; turnover entered or the 707 of the year before), tax on commercial wastelands of owned premises without activity (CGI art. 1530), taxe d’aménagement of works under permit (base, value per m², archaeology tax, declaration deadline; CGI art. 1635 quater A to P), taxe d’habitation of a furnished dwelling nobody has as main residence, tax on vacant dwellings (2023 to 2026), declaration of the occupation of dwellings by 30 June, works declared within ninety days, tax on offices in Île-de-France (6705-B), taxe de 3 % and its 2746, the fines that apply (penalties) and what is not computed for the year (notices). Record a premises with save_premises; export the PDF worksheet with export_report (report decloyer).',
         access: 'read',
         permission: PREMISES_READ,
         amounts: 'euros',
@@ -80,6 +86,32 @@ export function registerSmallReturnsReadTools(server: McpServer, guard: CompanyG
         const query = PremisesQuerySchema.parse({ year: args.year })
         const view = await loadPremises(args.companyId, { year: query.year })
         return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'locaux') })
+      }),
+  )
+
+  server.registerTool(
+    'get_other_taxes',
+    {
+      title: 'Taxes diverses',
+      description: describeTool({
+        summary:
+          'The other taxes of a calendar year, each from its @kledg/law function and shown only when its condition is met (items: title, form, dueDate, dueLabel, amount, detail, toConfirm, sources): C3S (CSS art. L137-30, turnover of the accounts 70 of the year before above the allowance, 15 May), tax on printed advertising (CIBS art. L454-36, expenses of 6236 of the year before, with line 47 of the annex 3310-A), insurance premium tax paid by the insured (CGI art. 1000, 1001, premiums of 616 with a supplier established abroad, 2787 by the 15th of the next month), incentive tax of fleets of 100 vehicles or more (CIBS art. L421-132-2, from the vehicle register), and the 3916-bis of crypto-asset accounts abroad with the return of results (CGI art. 1649 bis C, fine of art. 1736, X when late). Also cryptoQuestions (the exercices whose return falls in the year, with the answer recorded or null), foreignInsurers (suppliers established abroad booked on 616, with what was recorded), facts (stored answers), notices (what is not computed) and sources. Record the answers with save_other_tax_facts. TASCOM, tax on commercial wastelands and taxe d’aménagement are in get_premises (realEstate).',
+        access: 'read',
+        permission: OTHER_TAXES_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'files a return, pays a tax, posts an entry or changes the books.',
+      }),
+      inputSchema: OtherTaxesInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(OtherTaxesInput, raw)
+        await guard.require(args.companyId, OTHER_TAXES_READ)
+        const query = OtherTaxesQuerySchema.parse({ year: args.year })
+        const view = await loadOtherTaxes(args.companyId, { year: query.year })
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'taxes-diverses') })
       }),
   )
 

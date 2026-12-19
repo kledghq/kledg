@@ -194,6 +194,7 @@ const DRAFT_TOOLS = [
   'delete_loan',
   'save_premises',
   'delete_premises',
+  'save_other_tax_facts',
   'save_supplier_vigilance',
   'save_vigilance_document',
   'delete_vigilance_document',

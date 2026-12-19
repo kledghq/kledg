@@ -7,7 +7,9 @@
  * - save_supplier_vigilance: PUT .../vigilance/suppliers/[tiersId];
  *   save_vigilance_document: POST .../vigilance/documents (the file in
  *   base64); delete_vigilance_document: DELETE .../vigilance/documents/[id]
- *   (docs/vigilance.md).
+ *   (docs/vigilance.md);
+ * - save_other_tax_facts: PUT .../other-taxes (the facts the books do not
+ *   hold for the other taxes, docs/taxes-diverses.md).
  * None books, files or sends anything.
  */
 
@@ -23,6 +25,9 @@ import { LoanBodySchema } from '@/lib/loans/schemas'
 import { createPremises, deletePremises, updatePremises } from '@/lib/premises/manage-premises.service'
 import { PREMISES_WRITE } from '@/lib/premises/permissions'
 import { PremisesBodySchema } from '@/lib/premises/schemas'
+import { saveOtherTaxFacts } from '@/lib/other-taxes/load-other-taxes.service'
+import { OTHER_TAXES_WRITE } from '@/lib/other-taxes/permissions'
+import { OtherTaxFactsBodySchema } from '@/lib/other-taxes/schemas'
 import { addVigilanceDocument, deleteVigilanceDocument, saveSupplierVigilance } from '@/lib/vigilance/manage-vigilance.service'
 import { VIGILANCE_WRITE } from '@/lib/vigilance/permissions'
 import { SupplierVigilanceBodySchema, VigilanceDocumentFieldsSchema } from '@/lib/vigilance/schemas'
@@ -71,7 +76,7 @@ const savePremisesTool = draftTool({
   name: 'save_premises',
   title: 'Enregistrer un local',
   summary:
-    'Records a premises the company occupies (the DECLOYER is prepared from it), or replaces one (premisesId from get_premises): name, street, postal code, city, occupancy (lease, sublease, domiciliation, owned, free), lessor, local identifier (10 characters, on the CFE notice), surface in m², entry and exit days, annual rent excluding charges and taxes (null: Kledg proposes the rent booked), rent account, and realEstate: the right on owned premises, market value on 1 January and own business use (taxe de 3 %), dwelling with its last change of occupation and last declaration, vacancy, Île-de-France district and surfaces, avis by roll received (year, tax, amount, date of mise en recouvrement, day paid) and works (completion and filing days). Read the result with get_premises.',
+    'Records a premises the company occupies (the DECLOYER is prepared from it), or replaces one (premisesId from get_premises): name, street, postal code, city, occupancy (lease, sublease, domiciliation, owned, free), lessor, local identifier (10 characters, on the CFE notice), surface in m², entry and exit days, annual rent excluding charges and taxes (null: Kledg proposes the rent booked), rent account, and realEstate: the right on owned premises, market value on 1 January and own business use (taxe de 3 %), dwelling with its last change of occupation and last declaration, vacancy, Île-de-France district and surfaces, avis by roll received (year, tax, amount, date of mise en recouvrement, day paid) works (completion and filing days, and permit for the taxe d’aménagement: permit date, area, kind, rates voted, Île-de-France, subsoil, day declared), retail (TASCOM: sales area on 31 December, opened from 1960, network over 4 000 m², retail turnover of the year before, null for the 707 booked, car dealer, fuel positions, large-surface trade, priority district, commune coefficient) and wasteland (owned commercial premises without activity: since when, tax instituted by the commune, vacancy beyond control, first taxed year, coefficient). Read the result with get_premises.',
   never: 'books an entry or files the DECLOYER.',
   amounts: 'euros',
   input: { premisesId: id('The premises to replace, from get_premises; omit to add one.').optional(), ...assistantShape(PremisesBodySchema) },
@@ -171,7 +176,27 @@ const deleteDocumentTool = draftTool({
   audit: (args) => ({ documentId: args.documentId }),
 })
 
+const otherTaxFactsTool = draftTool({
+  name: 'save_other_tax_facts',
+  title: 'Préciser les taxes diverses',
+  summary:
+    'Records what the books do not hold for the other taxes (get_other_taxes): crypto, one row per exercice (exerciceEnd, the last day of the exercice from cryptoQuestions; foreignAccounts, the number of crypto-asset accounts or wallets opened, held, used or closed with providers established abroad, 0 for none; omissions; highestValue, the highest value reached in the year, in euros; declared, true once the 3916-bis was filed with the return), and insurers, one row per supplier of foreignInsurers (tiersId; category of the contract of CGI art. 1001; insurerPays, the insurer or its tax representative in France pays the tax; intermediaryPays). A list sent replaces the stored one, a list left out is kept: send the stored rows (facts) with the new ones.',
+  never: 'files a return, pays a tax or changes the books.',
+  amounts: 'euros',
+  input: { year: z.number().int().min(2000).max(2100).optional().describe('Calendar year of the view returned; the current one by default.'), ...assistantShape(OtherTaxFactsBodySchema) },
+  permission: OTHER_TAXES_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, year, ...body } = args
+    const view = await saveOtherTaxFacts(companyId, routeBody(OtherTaxFactsBodySchema, body), { year })
+    return { changes: { crypto: view.facts.crypto.length, insurers: view.facts.insurers.length, items: view.items.length }, reviewUrl: kledgPageUrl(companyId, 'taxes-diverses'), message: 'Taxes diverses enregistrées.' }
+  },
+  audit: (args) => ({ year: args.year ?? null }),
+})
+
 export function registerSmallReturnsDraftTools(register: RegisterDraftTool) {
+  register(otherTaxFactsTool)
   register(saveLoanTool)
   register(deleteLoanTool)
   register(savePremisesTool)
