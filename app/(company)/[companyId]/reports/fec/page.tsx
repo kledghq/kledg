@@ -14,6 +14,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { PageHeader } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
+import type { FecNumbering } from '@/lib/fec/validator'
 
 interface FecIssue {
   line: number | null
@@ -27,6 +28,15 @@ interface FecReport {
   valid: boolean
   errors: FecIssue[]
   warnings: FecIssue[]
+  stats?: { numbering: FecNumbering }
+}
+
+/** How the entry numbers of the file read (lib/fec/validator.ts). */
+const NUMBERING_LABELS: Record<FecNumbering, string> = {
+  global: 'numérotation unique pour tous les journaux',
+  journal: 'numérotation propre à chaque journal',
+  ambiguous: 'numérotation ambiguë (unique ou par journal, le fichier ne permet pas de trancher)',
+  unchecked: 'numérotation non vérifiable',
 }
 
 /** File name sent by the server (SirenFECAAAAMMJJ.txt). */
@@ -127,7 +137,8 @@ export default function FECExportPage() {
               </AlertTitle>
               <AlertDescription>
                 <p>
-                  {report.fileName} : {plural(report.entries, 'écriture')}, {plural(report.lines, 'ligne')}.
+                  {report.fileName} : {plural(report.entries, 'écriture')}, {plural(report.lines, 'ligne')}
+                  {report.stats ? `, ${NUMBERING_LABELS[report.stats.numbering]}` : ''}.
                 </p>
                 {[...report.errors, ...report.warnings].length > 0 && (
                   <ul className="mt-2 list-disc pl-5 space-y-1">

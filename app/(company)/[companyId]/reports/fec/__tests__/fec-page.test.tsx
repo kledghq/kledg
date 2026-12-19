@@ -72,6 +72,7 @@ describe('FEC export page', () => {
       valid: false,
       errors: [{ line: 3, message: 'EcritureDate manquante' }],
       warnings: [{ line: null, message: 'Aucune écriture à-nouveaux en tête de fichier' }],
+      stats: { numbering: 'ambiguous' },
     })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const user = userEvent.setup()
@@ -81,6 +82,8 @@ describe('FEC export page', () => {
     expect(await screen.findByText('1 anomalie dans le fichier')).toBeInTheDocument()
     const items = screen.getAllByRole('listitem').map((item) => item.textContent)
     expect(items).toEqual(['Ligne 3\u00a0: EcritureDate manquante', 'Aucune écriture à-nouveaux en tête de fichier'])
+    // How the entry numbers read (#270)
+    expect(screen.getByText(/2 écritures, 4 lignes, numérotation ambiguë \(unique ou par journal/)).toBeInTheDocument()
   })
 
   it('shows the refusal of the server and downloads nothing', async () => {
