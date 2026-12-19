@@ -301,6 +301,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/companies/[id]/capital-payup/calls/[callId]': { tools: ['cancel_company_change'] },
   'POST /api/companies/[id]/capital-payup/entries': { tools: ['prepare_capital_entry'] },
   'POST /api/companies/[id]/local-taxes/entries': { tools: ['prepare_cfe_entry'] },
+  'POST /api/companies/[id]/local-taxes/cvae-entries': { tools: ['prepare_cvae_entry'] },
   'GET /api/companies/[id]/local-taxes/export': { tools: ['export_report'] },
   'GET /api/companies/[id]/local-taxes/cfe-declaration': { tools: ['export_report'] },
   'GET /api/companies/[id]/local-taxes': { tools: ['get_local_taxes'] },

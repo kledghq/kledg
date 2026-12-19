@@ -269,8 +269,8 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
     expect(of2025.form1329Ac).toMatchObject({ millesime: 2025, lines: { '01': 60_000_000, '05': 55_000_000, '14': 48_450, '15': 6_705, '17': 0, '18': 55_155 }, boxN0: false })
     // 0,28 % of 51 000 000 € = 142 800 € / 2 = 71 400 € in 2026, 9,23 %: 6 590 €; the same in 2027 from the articles
     const each = { due: true, eachCents: e(71_400), additionalTaxCents: e(6_590), totalCents: e(77_990), dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null }
-    expect(cvaeAcomptes(2026, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ ...each, form1329Ac: { millesime: 2026, lines: expect.objectContaining({ '14': 71_400, '15': 6_590, '18': 77_990 }), boxN0: false } })
-    expect(cvaeAcomptes(2027, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ ...each, form1329Ac: null })
+    expect(cvaeAcomptes(2026, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ ...each, form1329Ac: { millesime: 2026, lines: expect.objectContaining({ '14': 71_400, '15': 6_590, '18': 77_990 }), boxN0: false }, second: expect.objectContaining({ adjusted: false, eachCents: e(71_400), form1329Ac: expect.objectContaining({ millesime: 2026 }) }) })
+    expect(cvaeAcomptes(2027, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ ...each, form1329Ac: null, second: expect.objectContaining({ adjusted: false, eachCents: e(71_400), form1329Ac: null }) })
     // Box G 520 € on each relevé, above 2^31 cents: (760 000 / 2) - 520 = 379 480 € in 2025
     expect(cvaeAcomptes(2025, e(1_500.01), reference(858_993_459.2, 400_000_000), { exemptionsCents: e(520) })).toMatchObject({ eachCents: e(379_480), additionalTaxCents: e(52_520), totalCents: e(432_000), complementaryCents: e(359_747) })
     expect(cvaeAcomptes(2026, e(1_500.01), reference(858_993_459.2, 400_000_000), { exemptionsCents: e(520) })).toMatchObject({ eachCents: e(559_480), additionalTaxCents: e(51_640), totalCents: e(611_120) })
@@ -300,12 +300,14 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
 
 describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
   const reference = (turnover: number, valueAdded: number) => ({ turnoverCents: e(turnover), turnoverAnnualCents: e(turnover), valueAddedCents: e(valueAdded) })
-  const NONE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null }
+  const NONE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null, second: null }
+  // Without a newer declaration between the two instalments, September repeats June (no box J nor K)
+  const same = (each: number) => expect.objectContaining({ adjusted: false, increaseCents: 0, decreaseCents: 0, dueCents: e(each), eachCents: e(each) })
 
   it('asks two acomptes when last year’s CVAE exceeded 1 500 €, each with its taxe additionnelle', () => {
     expect(cvaeAcomptes(2026, e(1_500), reference(60_000_000, 10_000_000))).toEqual({ due: false, ...NONE })
     // 28 000 € of CVAE: 14 000 € each, plus 9,23 % = 1 292,20 €, 1 292 €
-    expect(cvaeAcomptes(2026, e(1_500.01), reference(60_000_000, 10_000_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(14_000), additionalTaxCents: e(1_292), totalCents: e(15_292) })
+    expect(cvaeAcomptes(2026, e(1_500.01), reference(60_000_000, 10_000_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(14_000), additionalTaxCents: e(1_292), totalCents: e(15_292), second: same(14_000) })
     // 2028: 19 000 €, 9 500 € each, plus 13,84 % = 1 314,80 €, 1 315 €
     expect(cvaeAcomptes(2028, e(20_000), reference(60_000_000, 10_000_000))).toMatchObject({ eachCents: e(9_500), additionalTaxCents: e(1_315), totalCents: e(10_815) })
     expect(cvaeAcomptes(2026, null, null)).toEqual({ due: null, ...NONE })
@@ -317,11 +319,11 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
 
   it('takes the dégrèvement before halving, and dispenses from paying 750 € or less', () => {
     // 1 800 000 € and 1 440 000 € kept at 0,05 %: 720 €, minus 188 € = 532 €, 266 € each; plus 24,55 €, 25 €: 291 €
-    expect(cvaeAcomptes(2026, e(1_600), reference(1_800_000, 1_500_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(266), additionalTaxCents: e(25), totalCents: e(291), dispensed: true })
+    expect(cvaeAcomptes(2026, e(1_600), reference(1_800_000, 1_500_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(266), additionalTaxCents: e(25), totalCents: e(291), dispensed: true, second: same(266) })
     // 2 700 000 € and 1 717 000 € at 0,08 %: 1 373,60 €, 1 374 €; 687 € each, plus 63,41 €, 63 €: exactly 750 €
-    expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_717_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(687), additionalTaxCents: e(63), totalCents: e(750), dispensed: true })
+    expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_717_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(687), additionalTaxCents: e(63), totalCents: e(750), dispensed: true, second: same(687) })
     // 1 720 000 €: 1 376 €, 688 € each, plus 63,50 €, 64 €: 752 €, to pay
-    expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_720_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(688), additionalTaxCents: e(64), totalCents: e(752), dispensed: false })
+    expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_720_000))).toEqual({ due: true, ...NONE, form1329Ac: expect.objectContaining({ millesime: 2026, boxN0: false }), eachCents: e(688), additionalTaxCents: e(64), totalCents: e(752), dispensed: false, second: same(688) })
   })
 
   it('applies the dispense of 750 € to 2025 and 2026, the years whose relevé says it, and flags the other years', () => {

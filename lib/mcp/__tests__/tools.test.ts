@@ -190,6 +190,7 @@ const DRAFT_TOOLS = [
   'reclassify_doubtful_receivable',
   'save_local_taxes',
   'prepare_cfe_entry',
+  'prepare_cvae_entry',
   'record_dividend_distribution',
   'record_dividend_payment',
   'prepare_2777_entry',

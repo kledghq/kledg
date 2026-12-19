@@ -93,13 +93,28 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
                 <Row label="Total avec la taxe additionnelle" value={money(c.totalWithAdditionalTaxCents)} />
               </>
             ) : null}
+            {c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0 ? (
+              <>
+                <Row label="Acomptes versés (1329-DEF, case M)" value={money(c.settlement.instalmentsPaidCents)} />
+                <Row label="À payer avec la 1329-DEF (ligne 27)" value={money(c.settlement.toPayCents)} />
+                {c.settlement.refundCents > 0 ? <Row label="Excédent restitué (1329-DEF, ligne 28)" value={money(c.settlement.refundCents)} /> : null}
+              </>
+            ) : null}
           </>
         ) : null}
         {cvae.acomptes.due && cvae.acomptes.eachCents !== null ? (
           <>
-            <Row label="Acompte 1329-AC, chacun" value={money(cvae.acomptes.eachCents)} />
-            {cvae.acomptes.additionalTaxCents !== null ? <Row label="Taxe additionnelle sur chaque acompte" value={money(cvae.acomptes.additionalTaxCents)} /> : null}
-            <Row label={`Total de chaque relevé 1329-AC${cvae.acomptes.dispensed ? ' (dispense de paiement : 750 € ou moins)' : cvae.acomptes.dispenseNotChecked ? ' (dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année)' : ''}`} value={money(cvae.acomptes.totalCents)} />
+            <Row label="Premier acompte 1329-AC (case L)" value={money(cvae.acomptes.eachCents)} />
+            {cvae.acomptes.additionalTaxCents !== null ? <Row label="Taxe additionnelle du premier acompte (case M)" value={money(cvae.acomptes.additionalTaxCents)} /> : null}
+            <Row label={`Total du relevé de juin (case P)${cvae.acomptes.dispensed ? ' (dispense de paiement : 750 € ou moins)' : cvae.acomptes.dispenseNotChecked ? ' (dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année)' : ''}`} value={money(cvae.acomptes.totalCents)} />
+            {cvae.acomptes.second?.adjusted ? (
+              <>
+                <Row label="Second acompte dû sur la dernière valeur ajoutée déclarée (case I)" value={money(cvae.acomptes.second.dueCents)} />
+                {cvae.acomptes.second.increaseCents > 0 ? <Row label="Ajustement du premier acompte, augmentation (case J)" value={money(cvae.acomptes.second.increaseCents)} /> : null}
+                {cvae.acomptes.second.decreaseCents > 0 ? <Row label="Ajustement du premier acompte, diminution (case K)" value={money(cvae.acomptes.second.decreaseCents)} /> : null}
+              </>
+            ) : null}
+            {cvae.acomptes.second ? <Row label={`Total du relevé de septembre (case P)${cvae.acomptes.second.dispensed ? ' (dispense de paiement : 750 € ou moins)' : ''}`} value={money(cvae.acomptes.second.totalCents)} /> : null}
             {cvae.acomptes.complementaryCents !== null ? <Row label="Acompte unique de contribution complémentaire, 15 septembre 2025" value={money(cvae.acomptes.complementaryCents)} /> : null}
           </>
         ) : null}

@@ -32,6 +32,7 @@ import { OCCUPANCY_LABELS, type Occupancy } from '@/lib/premises/law-missing'
 import {
   computeCvae,
   cvaeAcomptes,
+  cvaeInstalmentReferences,
   splitCvaeInstalmentsPaid,
   cvaeAbolishedFrom,
   cvaeDeclaration1330,
@@ -153,6 +154,11 @@ export interface LocalTaxesView {
   cvae: CvaeYearView & {
     previous: { year: number; cvaeCents: number | null } | null
     acomptes: CvaeAcomptes
+    /**
+     * The CVAE year whose figures (fiscal years closed that year) each relevé takes: the last declaration of results
+     * required on the day of the instalment (CGI art. 1679 septies, `cvaeInstalmentReferences`); null without figures.
+     */
+    instalmentReferences: { june: number | null; september: number | null; currentDeclarationDueOn: string | null }
     /** Settings of the calendar that do not match the turnover: what to switch on or off. */
     hints: string[]
     /** The 1330-CVAE-SD of the year (`cvaeDeclaration1330`); null without a closed period or outside the years in force. */
@@ -211,13 +217,16 @@ async function draftState(companyId: string, reference: string): Promise<DraftSt
 
 // PCG art. 1214-44 and the list of accounts: the CET (CFE and CVAE) is charged to 63511, credited to 447.
 const CET_ACCOUNTS = otherTaxAccounts('cet')
+// The taxe additionnelle à la CVAE, which prepare-cvae-entry.service.ts books on 63513 (otherTaxAccounts('otherLocalTax'))
+const LOCAL_TAX_CHARGE = otherTaxAccounts('otherLocalTax').charge
 /** A line that names the CVAE or its relevé, and not the liquidation of the year before (1329-DEF). */
 const NAMES_CVAE = /cvae|1329-?ac|valeur ajout/i
 const NAMES_LIQUIDATION = /1329-?def|liquidation|solde/i
 
 /**
  * The instalments of CVAE of `year` paid (art. 1679 septies: 15 June and 15
- * September). From the books: the debits of 63511 (CET) or 447 of the
+ * September). From the books: the debits of 63511 (CET), 63513 (the taxe
+ * additionnelle as Kledg books it) or 447 of the
  * validated entries dated from 1 June of the year to 31 January after,
  * paid through a financial account (a credit on class 5), whose entry or
  * line names the CVAE or the relevé 1329-AC and not the liquidation; the
@@ -229,7 +238,7 @@ export async function cvaeInstalmentsPaidOf(companyId: string, year: number): Pr
   const lines = await prisma.entryLine.findMany({
     where: {
       debit: { gt: 0 },
-      account: { companyId, OR: [{ code: { startsWith: CET_ACCOUNTS.charge.number } }, { code: { startsWith: CET_ACCOUNTS.credit.number } }] },
+      account: { companyId, OR: [{ code: { startsWith: CET_ACCOUNTS.charge.number } }, { code: { startsWith: CET_ACCOUNTS.credit.number } }, { code: { startsWith: LOCAL_TAX_CHARGE.number } }] },
       accountingEntry: {
         companyId,
         status: 'validated',
@@ -353,18 +362,28 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     cvaeYearStatus(year) === 'in-force' ? cvaeInstalmentsPaidOf(companyId, year) : Promise.resolve(null),
   ])
   const previousCvae = previous?.computation && previous.period && !previous.period.estimate ? previous.computation.cvaeCents : null
-  // The last value added declared: the figures of the year before, to which the 1329-AC applies the scale of this year.
-  const lastDeclared =
-    previous?.books && previous.turnoverAnnualCents !== null
-      ? { turnoverCents: previous.books.turnoverCents, turnoverAnnualCents: previous.turnoverAnnualCents, valueAddedCents: previous.books.valueAddedCents + previous.adjustmentsCents }
-      : null
-  // The relevés of this year carry the boxes of this year (D0, G, H, M0), on the figures of the year before.
-  const acomptes = cvaeAcomptes(year, previousCvae, lastDeclared, {
+  // The value added of the last declaration of results required on the day of each instalment (CGI art. 1679 septies):
+  // the figures of the year before, or of the fiscal years closed this year once their declaration is due
+  // (`cvaeInstalmentReferences`); the 1329-AC applies the scale of this year to them.
+  const figuresOf = (v: CvaeYearView | null) => (v?.books && v.turnoverAnnualCents !== null ? { turnoverCents: v.books.turnoverCents, turnoverAnnualCents: v.turnoverAnnualCents, valueAddedCents: v.books.valueAddedCents + v.adjustmentsCents } : null)
+  const references = cvaeInstalmentReferences(year, currentBefore.period)
+  const currentFigures = figuresOf(currentBefore)
+  const juneFigures = references.june === 'current' && currentFigures ? currentFigures : figuresOf(previous)
+  const septemberFigures = references.september === 'current' && currentFigures ? currentFigures : juneFigures
+  // The relevés of this year carry the boxes of this year (D0, G, H, M0); September adjusts the first instalment (J, K)
+  // when the declaration required on 15 September is a newer one.
+  const acomptes = cvaeAcomptes(year, previousCvae, juneFigures, {
     noValueAddedCap: currentBefore.boxes.noValueAddedCap,
     exemptionsCents: currentBefore.boxes.acompteExemptionsCents ?? 0,
     reductionCents: currentBefore.boxes.acompteReductionCents ?? 0,
     additionalTaxExempt: currentBefore.boxes.additionalTaxExempt,
+    secondReference: septemberFigures !== juneFigures ? septemberFigures : null,
   })
+  const instalmentReferences = {
+    june: juneFigures ? (juneFigures === currentFigures ? year : year - 1) : null,
+    september: septemberFigures ? (septemberFigures === currentFigures ? year : year - 1) : null,
+    currentDeclarationDueOn: references.currentDeclarationDueOn,
+  }
   // Boxes I2, J2 and L2 of the 1329-DEF: the instalments paid, split as the relevés of the year ask
   const instalmentsPaid = paidInstalments ? { ...paidInstalments, ...splitCvaeInstalmentsPaid(paidInstalments.totalCents, acomptes) } : null
   const current: CvaeYearView =
@@ -430,7 +449,8 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     } else if (computation.declarationRequired && !context.settings.cvae) {
       hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)} : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.`)
     }
-    if (computation.taxable && !context.settings.cvaeDue) {
+    // The calendar shows the 1329-DEF on its own once the books settle it (cvae-deadline-facts.service.ts)
+    if (computation.taxable && !context.settings.cvaeDue && (context.cvaeFacts[year]?.liquidation ?? null) === null) {
       hints.push('Votre chiffre d’affaires rend la CVAE due : elle se liquide avec la 1329-DEF. Activez-la dans les paramètres des échéances.')
     }
   }
@@ -500,6 +520,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
       ...current,
       previous: previous ? { year: year - 1, cvaeCents: previousCvae } : null,
       acomptes,
+      instalmentReferences,
       instalmentsPaid,
       hints,
       declaration1330,

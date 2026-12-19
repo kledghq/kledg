@@ -252,8 +252,26 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   précédente dépasse 1 500 € : chacun 50 % de la CVAE calculée aux taux de
   l'année sur la dernière valeur ajoutée déclarée, après le dégrèvement
   (CGI, art. 1679 septies), moins les cases G et H du relevé, plus la taxe
-  additionnelle. Les lignes J et K (ajustement du premier acompte) ne sont
-  pas calculées.
+  additionnelle. La « dernière déclaration de résultat » est celle exigée le
+  jour du paiement (CGI, art. 1679 septies, 1er alinéa) : Kledg compare la
+  date limite de la déclaration des exercices clos dans l'année
+  (`corporateTaxReturnDue`) aux dates des relevés (`cvaeInstalmentRules`),
+  sinon il prend les exercices clos l'année précédente
+  (`cvaeInstalmentReferences`). Un exercice clos le 31 janvier, déclaré au
+  plus tard le 30 avril, sert donc dès le relevé de juin ; un exercice clos
+  le 31 mars, déclaré au plus tard le 30 juin, sert au relevé de septembre.
+- **Ajustement du premier acompte** (cases I, J, K et L du relevé de
+  septembre, `cvaeInstalment1329Ac`) : quand une déclaration plus récente
+  est exigée entre les deux relevés, le second acompte est calculé sur elle
+  (case I) et régularise le premier : case J, complément quand I dépasse le
+  premier acompte versé ; case K, excédent dans le cas inverse ; L = I + J -
+  K, jamais négatif (notice du 1329-AC-SD). Sans déclaration nouvelle, le
+  relevé de septembre reprend celui de juin. Pour une année dont
+  `@kledg/law` ne tient pas le relevé, Kledg compose le même calcul
+  (`firstInstalmentAdjustment`, LAW-MISSING). Exemple (tests) : 2026,
+  premier acompte de 14 000 € sur 10 millions de valeur ajoutée, déclaration
+  de 20 millions exigée avant septembre : I = 28 000 €, J = 14 000 €, L =
+  42 000 €, plus 3 877 € de taxe additionnelle.
 - **Dispense de 750 €** : « Vous êtes dispensé du paiement de l'acompte si
   celui-ci est inférieur ou égal à 750 € » est écrit sur les relevés
   1329-AC-SD 2025 et 2026 (ligne 19), dans aucun article (l'article 1679
@@ -280,6 +298,26 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   (`splitCvaeInstalmentsPaid`), tout sur la CVAE sans relevé calculé.
   Solde avec la **1329-DEF**, et déclaration **1330-CVAE**, le deuxième jour
   ouvré qui suit le 1er mai de l'année suivante.
+- **Liquidation** (cases I3, J3, L3, I4, J4, L4, M, N, O, lignes 27 et 28 de
+  la 1329-DEF) : chaque impôt dû moins ses acomptes versés ; le solde se
+  paie avec la déclaration (ligne 27), l'excédent est restitué dans les
+  soixante jours, déduction faite des autres impôts directs dus (ligne 28 ;
+  CGI, art. 1679 septies). `cvaeLiquidation1329Def` les donne pour 2024 et
+  2025 ; pour les autres années Kledg les compose de la même façon
+  (`composeCvaeSettlement`, LAW-MISSING) et l'indique. Page, exports (lignes
+  avec leur lettre de case) et `get_local_taxes` (`settlement`) les
+  montrent.
+- **Écritures** (`prepare-cvae-entry.service.ts`, bouton de la page et outil
+  MCP `prepare_cvae_entry`, droit `entries:create`) : en brouillon, jamais
+  validées. Chaque relevé : 63511 (CVAE, et en 2025 la case O de septembre)
+  et 63513 (taxe additionnelle, LAW-MISSING : le plan de comptes ne lui
+  donne pas de compte) au débit, 512 au crédit, journal BQ, à la date de
+  paiement notée sur l'échéance, sinon à la date limite ; rien pour un
+  relevé dispensé. Liquidation : le solde par la banque, ou l'excédent à
+  restituer en 447 au débit contre 63511 et 63513 (journal OD). Références
+  `CVAE-2026-AC1`, `CVAE-2026-AC2`, `CVAE-2026-DEF` ; un brouillon identique
+  est gardé, un brouillon périmé remplacé, une écriture validée jamais
+  touchée. Les paiements passés en 63513 comptent dans les acomptes versés.
 
 Exemples chiffrés (tests) : 2026, chiffre d'affaires 2 700 000 €, valeur
 ajoutée 1 000 000 € : 800 € ; 1 800 000 € et 1 500 000 € : valeur ajoutée
@@ -292,12 +330,23 @@ en 2030 ; taxe additionnelle sur ces montants : 2 630 € en 2025 (total de la
 28 000 € : 14 000 € plus 1 292 € chacun ; acompte de 687 € plus 63 € :
 750 €, dispensé de paiement.
 
-La page signale quand le chiffre d'affaires appelle une déclaration que le
-calendrier ne montre pas encore (paramètres « Déclaration de valeur ajoutée
-(1330-CVAE) », « Liquidation de la CVAE (1329-DEF) », « Acomptes de CVAE »).
+Le calendrier déduit les échéances de la comptabilité quand elle les tranche
+(`cvae-deadline-facts.service.ts`, `CompanyContext.cvaeFacts`) : chiffre
+d'affaires des exercices clos dans l'année au-dessus du seuil de la 1330
+(`cvaeLiability`), CVAE due après le taux nul (`cvaeRate`, `computeCvae`)
+pour la 1329-DEF, CVAE de l'année précédente au-dessus du seuil des acomptes
+(`cvaeInstalments`). Une année en cours tranche un « oui » (seuil déjà
+dépassé), jamais un « non ». Ce que la comptabilité ne tranche pas suit les
+paramètres « Déclaration de valeur ajoutée (1330-CVAE) », « Liquidation de
+la CVAE (1329-DEF) », « Acomptes de CVAE ». La 1330 reste au paramètre
+au-dessus du seuil : un établissement unique sans salarié hors de
+l'entreprise remplit le cadre CVAE de la liasse à la place (BOI-CVAE-DECLA-10,
+§ 20) ; elle disparaît sous le seuil. La page signale encore une
+déclaration que le calendrier ne montre pas.
 
-Non couverts : le calcul des montants des cases G et H (saisis), l'ajustement
-du premier acompte (cases J et K de la 1329-AC), l'échéance du 15 septembre
+Non couverts : le calcul des montants des cases G et H (saisis : aucune
+fonction de `@kledg/law` 0.36.0 ne donne les exonérations de l'article 1586
+nonies ni la proportion des exonérations de CFE des acomptes), l'échéance du 15 septembre
 2025 de l'acompte de contribution complémentaire dans le calendrier, le taux
 de la taxe additionnelle de 2015 à 2019, les frais de gestion, les régimes
 particuliers de valeur ajoutée (établissements de crédit, holdings,

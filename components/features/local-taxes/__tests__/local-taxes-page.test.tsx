@@ -82,9 +82,22 @@ const VIEW = {
       additionalTaxExempt: false,
       additionalTaxRateLabel: '9,23 %',
       totalWithAdditionalTaxCents: 104_900,
+      settlement: {
+        cvae: { dueCents: 96_000, paidCents: 0, balanceCents: 96_000, excessCents: 0 },
+        additionalTax: { dueCents: 8_900, paidCents: 0, balanceCents: 8_900, excessCents: 0 },
+        complementary: { dueCents: 0, paidCents: 0, balanceCents: 0, excessCents: 0 },
+        instalmentsPaidCents: 0,
+        totalBalanceCents: 104_900,
+        totalExcessCents: 0,
+        toPayCents: 104_900,
+        refundCents: 0,
+        fromForm: false,
+      },
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null, second: null },
+    instalmentReferences: { june: 2025, september: 2025, currentDeclarationDueOn: null },
+    instalmentsPaid: null,
     hints: ['Votre chiffre d’affaires dépasse 152 500 € : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.'],
     obligation: { declaration: 'required', cvaeDue: true, text: 'Chiffre d’affaires de 2 700 000 € : déclaration 1330-CVAE due.' },
   },
@@ -144,8 +157,52 @@ describe('local taxes page', () => {
     // The estimate of the plafonnement says its floor is missing
     expect(screen.getByText(/saisissez-la dans la carte de la CFE, l’estimation l’ignore tant qu’elle manque/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Préparer le solde/ })).not.toBeInTheDocument()
+    // The liquidation of the CVAE: nothing paid, the whole of it with the 1329-DEF (line 27)
+    expect(screen.getByText('Solde à payer avec la 1329-DEF (ligne 27)').closest('div')?.parentElement).toHaveTextContent(/1\s049,00\s€/)
     expect(within(deadlines).queryByRole('button', { name: /Enregistrer/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'PDF' })).not.toBeInTheDocument()
+  })
+
+  it('shows the September relevé adjusting the first instalment, the liquidation, and prepares the CVAE entries', async () => {
+    const base = VIEW as unknown as { cvae: { computation: Record<string, unknown> } & Record<string, unknown> }
+    view = {
+      ...VIEW,
+      cvae: {
+        ...base.cvae,
+        previous: { year: 2025, cvaeCents: 2_000_000 },
+        acomptes: {
+          due: true, eachCents: 1_400_000, additionalTaxCents: 129_200, totalCents: 1_529_200, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null,
+          second: { adjusted: true, dueCents: 2_800_000, increaseCents: 1_400_000, decreaseCents: 0, eachCents: 4_200_000, additionalTaxCents: 387_700, totalCents: 4_587_700, dispensed: false, dispenseNotChecked: false, form1329Ac: null },
+        },
+        instalmentReferences: { june: 2025, september: 2026, currentDeclarationDueOn: '2026-06-30' },
+        instalmentsPaid: { totalCents: 6_116_900, from: 'books', cvaeCents: 5_600_000, additionalTaxCents: 516_900, complementaryCents: 0 },
+        computation: {
+          ...base.cvae.computation,
+          settlement: {
+            cvae: { dueCents: 96_000, paidCents: 5_600_000, balanceCents: 0, excessCents: 5_504_000 },
+            additionalTax: { dueCents: 8_900, paidCents: 516_900, balanceCents: 0, excessCents: 508_000 },
+            complementary: { dueCents: 0, paidCents: 0, balanceCents: 0, excessCents: 0 },
+            instalmentsPaidCents: 6_116_900, totalBalanceCents: 0, totalExcessCents: 6_012_000, toPayCents: 0, refundCents: 6_012_000, fromForm: false,
+          },
+        },
+      },
+    }
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? respond(201, { status: 'created', reference: 'CVAE-2026-AC2', entryId: 'e1', entryNumber: 'BQ-12', lines: [], message: 'Écriture préparée en brouillon (BQ-12, 45 877,00 €).' }) : respond(200, view),
+    )
+    const user = userEvent.setup()
+    renderAs('accountant')
+    expect(await screen.findByText(/le second acompte est calculé sur sa valeur ajoutée/)).toHaveTextContent(/case J, augmentation de 14\s000,00\s€/)
+    expect(screen.getByText(/le second acompte est calculé sur sa valeur ajoutée/)).toHaveTextContent(/Relevé de septembre\s: 45\s877,00\s€/)
+    expect(screen.getByText('Acomptes versés (1329-DEF, case M)').closest('div')?.parentElement).toHaveTextContent(/61\s169,00\s€/)
+    expect(screen.getByText('Excédent de versement (1329-DEF, ligne 28)').closest('div')?.parentElement).toHaveTextContent(/60\s120,00\s€/)
+    expect(screen.queryByText(/Solde à payer avec la 1329-DEF/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Préparer le second acompte' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Écriture préparée en brouillon (BQ-12, 45 877,00 €).'))
+    const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    expect(String(post?.[0])).toBe('/api/companies/c1/local-taxes/cvae-entries')
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ year: 2026, kind: 'acompte-2' })
+    expect(screen.getByRole('button', { name: 'Préparer l’excédent à restituer' })).toBeInTheDocument()
   })
 
   it('saves the avis for an accountant and reloads', async () => {
@@ -275,7 +332,7 @@ describe('local taxes page', () => {
         year: 2025,
         computation: { ...VIEW.cvae.computation, year: 2025, additionalTaxRateLabel: '13,84 %' },
         previous: { year: 2024, cvaeCents: 160_000 },
-        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: true, dispenseNotChecked: false, complementaryCents: 25_200, complementaryDueOn: '2025-09-15' },
+        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: true, dispenseNotChecked: false, complementaryCents: 25_200, complementaryDueOn: '2025-09-15', form1329Ac: null, second: null },
       },
     }
     const first = renderAs('viewer')
