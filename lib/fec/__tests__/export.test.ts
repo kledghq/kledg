@@ -63,6 +63,40 @@ describe('FEC export', () => {
     expect(isOpeningJournal('VE')).toBe(false)
   })
 
+  it('lists TEST-T2 where it was validated, not next to entry 2 (#270)', () => {
+    // Validated in this order, on distinct days: AN 1, BQ 2, VE 3, BQ 4, OD TEST-T2
+    const [template] = GOLDEN_LEDGER.filter((e) => e.journalCode === 'BQ')
+    const validated = (journalCode: string, entryNumber: string, day: string) => ({
+      ...template,
+      journalCode,
+      journalLabel: journalCode,
+      entryNumber,
+      date: new Date(`2025-01-${day}T00:00:00.000Z`),
+      validatedAt: new Date(`2025-01-${day}T10:00:00.000Z`),
+    })
+    const ledger = [
+      validated('OD', 'TEST-T2', '05'),
+      validated('BQ', '4', '04'),
+      validated('VE', '3', '03'),
+      validated('BQ', '2', '02'),
+      validated('AN', '1', '01'),
+    ]
+    expect(sortFecEntries(ledger).map((e) => `${e.journalCode} ${e.entryNumber}`)).toEqual(['AN 1', 'BQ 2', 'VE 3', 'BQ 4', 'OD TEST-T2'])
+    const report = validateFec(buildFec(ledger))
+    expect(report.errors).toEqual([])
+    expect(report.stats).toMatchObject({ numbering: 'global', references: 1 })
+    expect(report.warnings.map((w) => w.message)).toEqual([
+      "Numéro d'écriture OD n° TEST-T2 hors séquence\u00a0: il ne suit aucun compteur du fichier, sa continuité n'a pas pu être vérifiée",
+    ])
+  })
+
+  it('breaks ties of the validation instant with the entry number', () => {
+    const [template] = GOLDEN_LEDGER.filter((e) => e.journalCode === 'BQ')
+    const at = new Date('2025-01-02T12:00:00.000Z')
+    const ledger = ['10', '9', '11'].map((entryNumber) => ({ ...template, entryNumber, validatedAt: at }))
+    expect(sortFecEntries(ledger).map((e) => e.entryNumber)).toEqual(['9', '10', '11'])
+  })
+
   it('formats dates AAAAMMJJ, amounts with a decimal comma and no thousands separator', () => {
     const records = fecRecords(GOLDEN_LEDGER)
     const opening = records[0]

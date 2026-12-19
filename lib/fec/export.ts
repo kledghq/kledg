@@ -5,9 +5,12 @@
  *   ("l'ensemble des écritures comptables passées au titre de l'exercice",
  *   BOFiP § 20), drafts excluded (they are not entries yet).
  * - Opening entries (à-nouveaux, journals AN/RAN/OU) come first (BOFiP § 50
- *   and § 100), then the entries in validation order. Kledg assigns numbers at
- *   validation, so validation order is number order (BOFiP § 40: "numérotées
- *   chronologiquement de manière croissante, sans rupture ni inversion").
+ *   and § 100), then the entries in validation order (validation day, then
+ *   instant). Kledg assigns numbers at validation, so validation order is
+ *   number order for its own numbers (BOFiP § 40: "numérotées
+ *   chronologiquement de manière croissante, sans rupture ni inversion");
+ *   the number only breaks ties, so an imported reference that is not a
+ *   counter keeps its place in time (#270).
  * - The file holds the entries "après opérations d'inventaire, hors
  *   écritures de centralisation et hors écritures de solde des comptes de
  *   charges et de produits" (LPF art. A47 A-1, VII, 1°): the closing entry
@@ -77,26 +80,38 @@ function cents(value: Amount): number {
 }
 
 /** FEC ValidDate: the day (in France) the entry was validated. */
-function validDateOf(entry: FecLedgerEntry): string {
+function validDateOf(entry: Pick<FecLedgerEntry, 'validatedAt' | 'date'>): string {
   return entry.validatedAt ? parisDayOf(entry.validatedAt).replace(/-/g, '') : fecDateOf(entry.date)
 }
 
 /**
- * Order of the file: opening entries first, then validation order (sequence
- * number; journal and raw number break ties for imported per-journal
- * numbering).
+ * Order of the file: opening entries first, then validation order: the
+ * validation day (ValidDate), then the validation instant. The entry number
+ * only breaks ties (entries validated together, imported entries that carry
+ * a validation day only), and journal and raw number after it for imported
+ * per-journal numbering. Never the last digits of the number alone: a
+ * reference such as "TEST-T2" validated last would land next to entry 2
+ * (#270).
  */
-export function sortFecEntries<T extends Pick<FecLedgerEntry, 'journalCode' | 'entryNumber'>>(entries: T[]): T[] {
+export function sortFecEntries<T extends Pick<FecLedgerEntry, 'journalCode' | 'entryNumber' | 'validatedAt' | 'date'>>(entries: T[]): T[] {
   const seq = (n: string) => sequentialPartOf(n) ?? Number.MAX_SAFE_INTEGER
-  return [...entries].sort((a, b) => {
-    const opening = Number(isOpeningJournal(b.journalCode)) - Number(isOpeningJournal(a.journalCode))
-    if (opening !== 0) return opening
-    return (
-      seq(a.entryNumber) - seq(b.entryNumber) ||
-      a.journalCode.localeCompare(b.journalCode) ||
-      a.entryNumber.localeCompare(b.entryNumber)
-    )
-  })
+  const keyed = entries.map((entry) => ({
+    entry,
+    opening: isOpeningJournal(entry.journalCode),
+    day: validDateOf(entry),
+    instant: entry.validatedAt?.getTime() ?? Number.MAX_SAFE_INTEGER,
+    seq: seq(entry.entryNumber),
+  }))
+  keyed.sort(
+    (a, b) =>
+      Number(b.opening) - Number(a.opening) ||
+      a.day.localeCompare(b.day) ||
+      a.instant - b.instant ||
+      a.seq - b.seq ||
+      a.entry.journalCode.localeCompare(b.entry.journalCode) ||
+      a.entry.entryNumber.localeCompare(b.entry.entryNumber),
+  )
+  return keyed.map((k) => k.entry)
 }
 
 /**
