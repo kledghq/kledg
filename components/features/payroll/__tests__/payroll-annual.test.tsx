@@ -12,6 +12,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 
 import { AnnualObligationsCard } from '../payroll-annual'
 import { EMPTY_ANNUAL_FACTS } from '@/lib/payroll/annual/facts'
+import { employerHeadcountOf } from '@/lib/payroll/headcount'
 
 const VIEW = {
   year: 2026,
@@ -24,6 +25,8 @@ const VIEW = {
     { year: 2025, value: 24, from: 'settings' },
   ],
   deadlines: [],
+  // Real results of headcountThresholds and employerThresholds: 24 in 2025 and 12 the five years before.
+  employer: employerHeadcountOf(2026, { 2025: { value: 24, from: 'payroll' }, 2024: { value: 12, from: 'settings' }, 2023: { value: 12, from: 'settings' }, 2022: { value: 12, from: 'settings' }, 2021: { value: 12, from: 'settings' }, 2020: { value: 12, from: 'settings' } }),
   obligations: [
     {
       id: 'oeth',
@@ -62,6 +65,16 @@ describe('AnnualObligationsCard', () => {
     expect(screen.getByText(/30 000 000/)).toBeInTheDocument()
     expect(screen.getByText(/sous le seuil de 250/)).toBeInTheDocument()
     expect(screen.getByText(/25,5 \(paie\)/)).toBeInTheDocument()
+  })
+
+  it('shows the headcount of the year under L130-1 and the thresholds it crosses with the five-year rule', async () => {
+    render(<AnnualObligationsCard companyId="c1" canWrite />)
+    expect(await screen.findByText(/Effectif 2026 : 24, moyenne des mois de 2025 \(contrats de la paie\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Cinq années précédentes : 12 ; 12 ; 12 ; 12 ; 12/)).toBeInTheDocument()
+    const mobility = screen.getByText(/Versement mobilité \(CGCT, art. L2333-64\), seuil de 11/).closest('li') as HTMLElement
+    expect(mobility).toHaveTextContent('Seuil franchi, s’applique')
+    const fnal = screen.getByText(/FNAL à 0,50/).closest('li') as HTMLElement
+    expect(fnal).toHaveTextContent('Sous le seuil')
   })
 
   it('sends the facts of the year with PUT', async () => {

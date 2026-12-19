@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { toast } from 'sonner'
-import { FileDown, Pencil, Plus, Trash2, Undo2 } from 'lucide-react'
+import { FileDown, FileText, Pencil, Plus, Trash2, Undo2 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,13 @@ import type { EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { LOAD_ERROR } from './payroll-format'
 
 const api = (companyId: string) => `/api/companies/${encodeURIComponent(companyId)}/payroll`
+
+/** Drafts of the documents handed over at the end of a contract (lib/payroll/end-of-contract-documents.service.ts), never sent. */
+const END_DOCUMENTS = [
+  { kind: 'certificate', label: 'Certificat de travail', title: 'Projet de certificat de travail, avec le maintien des garanties santé et prévoyance (PDF)' },
+  { kind: 'receipt', label: 'Solde de tout compte', title: 'Projet de reçu pour solde de tout compte, d’après le dernier bulletin (PDF)' },
+  { kind: 'france-travail', label: 'Attestation France Travail', title: 'Données de l’attestation employeur, transmise par le signalement de fin de contrat (PDF)' },
+] as const
 const SAVE_ERROR = 'L’arrêt n’a pas été enregistré. Réessayez dans un instant.'
 
 const SIGNAL_TYPES: Record<SignalSent['type'], string> = { normal: 'Signalé', replace: 'Remplacé', cancel: 'Annulé' }
@@ -414,6 +421,14 @@ export function DsnEventsCard({ companyId }: { companyId: string }) {
                           )}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-wrap justify-end gap-1">
+                            {END_DOCUMENTS.map((d) => (
+                              <Button key={d.kind} variant="ghost" size="sm" asChild>
+                                <a href={`${api(companyId)}/end-of-contract?contractId=${encodeURIComponent(c.contractId)}&document=${d.kind}&format=pdf`} title={d.title}>
+                                  <FileText aria-hidden />
+                                  {d.label}
+                                </a>
+                              </Button>
+                            ))}
                             {c.payComputed ? (
                               <Button variant="outline" size="sm" onClick={() => void exportSignal('end_of_contract', c.contractId)} loading={busy}>
                                 <FileDown aria-hidden />
@@ -433,7 +448,7 @@ export function DsnEventsCard({ companyId }: { companyId: string }) {
                   </TableBody>
                 </Table>
               ) : (
-                <EmptyState title="Aucune fin de contrat" description="Une date de fin saisie dans la fiche d’un salarié fait apparaître son contrat ici." />
+                <EmptyState title="Aucune fin de contrat" description="Une date de fin saisie dans la fiche d’un salarié fait apparaître son contrat ici, avec les projets de certificat de travail, de reçu pour solde de tout compte et d’attestation France Travail." />
               )}
             </section>
             <p className="text-muted-foreground text-xs">Contrôlez chaque fichier avec DSN-val avant de le déposer sur net-entreprises.fr&nbsp;: Kledg ne le dépose pas.</p>

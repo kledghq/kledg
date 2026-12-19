@@ -13,7 +13,8 @@ import { writeAuditLog } from '@/lib/audit'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { averageHeadcount, type ContractSpan } from '@/lib/annexe/headcount'
+import { employerHeadcountFrom, loadCompanyPayrollData, yearHeadcounts, type CompanyPayrollData } from '../headcount.service'
+import type { EmployerHeadcount } from '../headcount'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
@@ -21,7 +22,7 @@ import { estimateCorporateTax, taxResultOf } from '@/lib/corporate-tax/load-corp
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { AnnualPayrollQuerySchema, parseAnnualFacts, SaveAnnualFactsBodySchema, type AnnualPayrollQuery, type PayrollAnnualFacts, type SaveAnnualFactsBody } from './facts'
-import { annualPayrollObligations, type AnnualPayrollDeadline, type AnnualPayrollInput, type AnnualPayrollResult, type ExerciseFacts, type YearHeadcount } from './obligations'
+import { annualPayrollObligations, type AnnualPayrollDeadline, type AnnualPayrollInput, type AnnualPayrollResult, type ExerciseFacts } from './obligations'
 
 /** Contracts and payslips read at most (a small company holds a few dozen). */
 const MAX_CONTRACTS = 5_000
@@ -36,64 +37,11 @@ export interface AnnualPayrollView extends AnnualPayrollResult {
   years: number[]
   /** The year is not over: headcounts and pay count the contracts as they stand. */
   inProgress: boolean
+  /** The headcount of the pay of the year under CSS art. L130-1 (average of the year before) and the thresholds it crosses. */
+  employer: EmployerHeadcount
 }
 
 const day = (d: Date) => calendarDayOf(d) as string
-
-interface CompanyPayrollData {
-  contracts: ContractSpan[]
-  previousHeadcounts: number[]
-  foundedYear: number | null
-  /** Calendar years with a salary (641) booked. */
-  salariesByYear: Map<number, number>
-  /** Calendar years the fiscal years of Kledg cover. */
-  bookYears: Set<number>
-}
-
-async function loadCompanyPayrollData(companyId: string): Promise<CompanyPayrollData> {
-  const [company, contracts, settings, fiscalYears, salaries] = await Promise.all([
-    prisma.company.findUnique({ where: { id: companyId }, select: { foundationDate: true } }),
-    prisma.employmentContract.findMany({ where: { companyId }, select: { kind: true, startDate: true, endDate: true, workingTimeShare: true }, take: MAX_CONTRACTS }),
-    prisma.payrollSettings.findUnique({ where: { companyId }, select: { previousHeadcounts: true } }),
-    prisma.fiscalYear.findMany({ where: { companyId }, select: { startDate: true, endDate: true } }),
-    prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
-      SELECT extract(year FROM e."date")::int AS year, round(sum(l."debit" - l."credit") * 100)::bigint AS cents
-      FROM "entry_lines" l
-      JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
-      JOIN "accounts" a ON a."id" = l."accountId"
-      WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND a."code" LIKE '641%'
-      GROUP BY 1
-    `,
-  ])
-  const bookYears = new Set<number>()
-  for (const fy of fiscalYears) for (let y = fy.startDate.getUTCFullYear(); y <= fy.endDate.getUTCFullYear(); y++) bookYears.add(y)
-  return {
-    contracts: contracts.map((c) => ({ kind: c.kind, startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null, workingTimeShare: Number(c.workingTimeShare.toString()) })),
-    previousHeadcounts: settings?.previousHeadcounts ?? [],
-    foundedYear: company?.foundationDate ? company.foundationDate.getUTCFullYear() : null,
-    salariesByYear: new Map(salaries.map((r) => [r.year, Number(r.cents)])),
-    bookYears,
-  }
-}
-
-/**
- * The average headcount of a calendar year: computed from the contracts when the payroll of Kledg holds one in the
- * year (or the books cover the year with no salary), else the headcount entered in the payroll settings (the five
- * calendar years before the current one, most recent first), else 0 before the company existed, else unknown.
- */
-export function yearHeadcount(data: CompanyPayrollData, year: number, currentYear: number): YearHeadcount | null {
-  const span = { startDate: `${year}-01-01`, endDate: `${year}-12-31` }
-  const inYear = data.contracts.some((c) => c.startDate <= span.endDate && (c.endDate === null || c.endDate >= span.startDate))
-  if (data.foundedYear !== null && year < data.foundedYear) return { value: 0, from: 'none' }
-  if (inYear) {
-    const value = averageHeadcount(span, data.contracts, (data.salariesByYear.get(year) ?? 0) !== 0)
-    return value === null ? null : { value, from: 'payroll' }
-  }
-  const entered = data.previousHeadcounts[currentYear - 1 - year]
-  if (entered !== undefined) return { value: entered, from: 'settings' }
-  if (data.bookYears.has(year) && (data.salariesByYear.get(year) ?? 0) === 0) return { value: 0, from: 'payroll' }
-  return null
-}
 
 const KLEDG_VAT: Record<string, AnnualPayrollInput['vatRegime']> = { normal: 'normal', real: 'normal', mini_real: 'normal', simplified: 'simplified' }
 
@@ -138,8 +86,7 @@ async function lastThreeExercises(companyId: string, fy: Fy): Promise<ExerciseFa
 /** The obligations of a year from the data of the company; `data` read once for several years. */
 async function computeYear(companyId: string, year: number, today: string, data: CompanyPayrollData): Promise<{ result: AnnualPayrollResult; facts: PayrollAnnualFacts }> {
   const currentYear = Number(today.slice(0, 4))
-  const headcounts: Record<number, YearHeadcount | null> = {}
-  for (let y = year; y >= year - HISTORY - 1; y--) headcounts[y] = yearHeadcount(data, y, currentYear)
+  const headcounts = yearHeadcounts(data, year, year - HISTORY - 1, currentYear)
   const [row, periods, vat, fy] = await Promise.all([
     prisma.payrollAnnualFacts.findUnique({ where: { companyId_year: { companyId, year } }, select: { facts: true } }),
     prisma.payrollPeriod.findMany({ where: { companyId, month: { gte: new Date(`${year}-01-01T00:00:00Z`), lte: new Date(`${year}-12-01T00:00:00Z`) } }, select: { month: true, paymentDate: true } }),
@@ -182,7 +129,7 @@ export async function loadAnnualPayroll(companyId: string, query: AnnualPayrollQ
   const years: number[] = []
   for (let y = currentYear; y >= first; y--) years.push(y)
   if (!years.includes(year)) years.push(year)
-  return { ...result, facts, years: years.sort((a, b) => b - a), inProgress: year >= currentYear }
+  return { ...result, facts, years: years.sort((a, b) => b - a), inProgress: year >= currentYear, employer: employerHeadcountFrom(data, year, currentYear) }
 }
 
 /** The deadlines of the obligations of the current year and the two before, for the calendar (DeadlineInput.lawDated). */

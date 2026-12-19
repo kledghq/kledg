@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { DateInput } from '@/components/ui/date-input'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, ConfirmDialog, DateDisplay, EmptyState, Field, PageHeader } from '@/components/shared'
@@ -18,6 +19,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { parisIsoDay } from '@/lib/utils/date'
 import type { PayMonthView, PayPeriodView, PayslipView } from '@/lib/payroll/pay-period.service'
 import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.service'
+import { SALARY_PAYMENT_LABELS, SALARY_PAYMENT_METHODS, type SalaryPaymentMethod } from '@/lib/payroll/salary-payment'
 import { ElementsTable } from './payroll-elements'
 import { DsnExportCard, DsnImportCard } from './payroll-dsn'
 import { DsnEventsCard } from './payroll-dsn-events'
@@ -153,7 +155,7 @@ function Step({ n, title, state, description, children }: { n: number; title: st
 function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyId: string; month: string; canWrite: boolean; version: number; onChange: () => void }) {
   const base = apiBase(companyId)
   const { data: view, error, reload } = useJson<PayPeriodView>(`${base}/periods?month=${month}&v=${version}`, LOAD_ERROR)
-  const [settings, setSettings] = React.useState<{ headcount: string; accident: string; mobility: string; population: string; paymentDate: string } | null>(null)
+  const [settings, setSettings] = React.useState<{ headcount: string; accident: string; mobility: string; population: string; paymentDate: string; paymentMethod: SalaryPaymentMethod } | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [confirmClose, setConfirmClose] = React.useState(false)
   const [confirmReopen, setConfirmReopen] = React.useState(false)
@@ -188,11 +190,12 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
 
   const stored = view.settings ?? view.defaults
   const form = settings ?? {
-    headcount: String(stored?.headcount ?? (view.contracts.length || 1)),
+    headcount: String(stored?.headcount ?? view.employerHeadcount.payslipHeadcount ?? (view.contracts.length || 1)),
     accident: stored ? rateInput(stored.accidentRateBp) : '',
     mobility: stored ? rateInput(stored.mobilityRateBp) : '0',
     population: stored?.mobilityPopulation === null || stored?.mobilityPopulation === undefined ? '' : String(stored.mobilityPopulation),
     paymentDate: view.settings?.paymentDate ?? '',
+    paymentMethod: stored?.paymentMethod ?? 'transfer',
   }
   const set = (patch: Partial<typeof form>) => setSettings({ ...form, ...patch })
   const closed = view.status === 'closed'
@@ -206,7 +209,7 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
     const mobilityRateBp = parseRateBp(form.mobility || '0')
     if (accidentRateBp === null) return void toast.error('Indiquez le taux AT/MP notifié, en pourcentage.')
     if (mobilityRateBp === null) return void toast.error('Le taux de versement mobilité est un pourcentage.')
-    const body = { month, settings: { headcount: Number(form.headcount) || 0, accidentRateBp, mobilityRateBp, mobilityPopulation: form.population.trim() ? Number(form.population) : null, paymentDate: form.paymentDate || null } }
+    const body = { month, settings: { headcount: Number(form.headcount) || 0, accidentRateBp, mobilityRateBp, mobilityPopulation: form.population.trim() ? Number(form.population) : null, paymentDate: form.paymentDate || null, paymentMethod: form.paymentMethod } }
     void run(() => sendJson(`${base}/periods`, 'PUT', body, 'La paie n’a pas été calculée. Réessayez dans un instant.'), () => `Paie de ${label} calculée`)
   }
   const close = async () => {
@@ -229,7 +232,15 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
         description="Les valeurs que la loi laisse à l’employeur ; le SMIC, les plafonds et les taux viennent de @kledg/law. Les paramètres reprennent ceux du mois précédent."
       >
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Effectif du mois" htmlFor="pay-headcount" hint="Effectif moyen de l’entreprise (CSS, art. L130-1).">
+          <Field
+            label="Effectif du mois"
+            htmlFor="pay-headcount"
+            hint={
+              view.employerHeadcount.headcount === null
+                ? 'Effectif salarié annuel de l’entreprise (CSS, art. L130-1) : Kledg ne peut pas le calculer, saisissez-le.'
+                : `Calculé par Kledg : ${String(view.employerHeadcount.headcount).replace('.', ',')}, moyenne des mois de ${Number(month.slice(0, 4)) - 1} (CSS, art. L130-1 et R130-1)${view.employerHeadcount.headcount !== view.employerHeadcount.payslipHeadcount ? `, soit ${view.employerHeadcount.payslipHeadcount} pour les seuils` : ''}.`
+            }
+          >
             <Input id="pay-headcount" inputMode="numeric" value={form.headcount} onChange={(e) => set({ headcount: e.target.value })} disabled={!editable} />
           </Field>
           <Field label="Taux AT/MP notifié" htmlFor="pay-accident" hint={
@@ -245,6 +256,20 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
           </Field>
           <Field label="Date de paiement des salaires" htmlFor="pay-date" optional hint="Imprimée sur les bulletins. Vide : le dernier jour du mois.">
             <DateInput id="pay-date" value={form.paymentDate} onValueChange={(v) => set({ paymentDate: v })} disabled={!editable} />
+          </Field>
+          <Field label="Mode de paiement des salaires" htmlFor="pay-method" hint="Au-delà de 1 500 € par mois, par chèque barré ou virement (C. trav., art. L3241-1).">
+            <Select value={form.paymentMethod} onValueChange={(v) => set({ paymentMethod: v as SalaryPaymentMethod })} disabled={!editable}>
+              <SelectTrigger id="pay-method">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SALARY_PAYMENT_METHODS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {SALARY_PAYMENT_LABELS[m]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <Field label="Taux de versement mobilité" htmlFor="pay-mobility" hint="0 hors périmètre d’une autorité de la mobilité.">
             <Input id="pay-mobility" inputMode="decimal" value={form.mobility} onChange={(e) => set({ mobility: e.target.value })} disabled={!editable} />
@@ -284,6 +309,13 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
 
       <Step n={3} title="Vérifier les bulletins" state={state(computed && entryDone, computed)} description={computed ? 'Ouvrez chaque bulletin pour son détail et ses sources, et téléchargez-le.' : undefined}>
         {view.payslips.length ? <PayslipsTable companyId={companyId} payslips={view.payslips} /> : null}
+        {view.paymentChecks.length ? (
+          <ul className="text-warning list-disc space-y-1 pl-5 text-sm" aria-label="Paiement des salaires">
+            {view.paymentChecks.map((c) => (
+              <li key={c.message}>{c.message}</li>
+            ))}
+          </ul>
+        ) : null}
       </Step>
 
       <Step n={4} title="Écriture de paie" state={state(entryDone, computed)} description={computed ? 'Une écriture en brouillon dans le journal des opérations diverses, au dernier jour du mois.' : undefined}>

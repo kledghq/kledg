@@ -200,9 +200,31 @@ describe('computePayslip, other cases', () => {
   })
 
   it('asks for the population of the mobility authority when a versement mobilité is due', () => {
-    expect(() => computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, headcount: 12, mobilityRateBp: 295 } })).toThrow(/population/)
-    const p = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, headcount: 12, mobilityRateBp: 295, mobilityPopulation: 2_000_000 } })
+    const eleven = { ...EMPLOYER, headcount: 12, previousHeadcounts: [12, 12, 12, 12, 12], mobilityRateBp: 295 }
+    expect(() => computePayslip({ month: '2026-03', contract: NON_CADRE, employer: eleven })).toThrow(/population/)
+    const p = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...eleven, mobilityPopulation: 2_000_000 } })
     expect(line(p, 'versement-mobilite').employer).toBe(7_375)
+  })
+
+  it('owes no versement mobilité before eleven employees for five consecutive years (CGCT art. L2333-64, CSS art. L130-1, II)', () => {
+    const p = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, headcount: 12, previousHeadcounts: [12, 12, 12, 5, 4], mobilityRateBp: 295, mobilityPopulation: 2_000_000 } })
+    expect(p.lines.find((l) => l.key === 'versement-mobilite')).toBeUndefined()
+    expect(p.notes.join(' ')).toMatch(/pas depuis cinq années civiles consécutives\u00a0: pas de versement mobilité/)
+  })
+
+  it('computes the top-up to the SMIC of an employee of 18 or more (C. trav. art. D3231-5, minimumWageTopUp)', () => {
+    const low = { ...NON_CADRE, monthlyGrossCents: 170_000 }
+    const p = computePayslip({ month: '2026-03', contract: low, employer: EMPLOYER, employeeBirthDate: '1990-05-04' })
+    const note = p.notes.find((n) => n.includes('sous le SMIC'))
+    expect(note).toMatch(/^Salaire horaire de 11,21\u00a0€ sous le SMIC de 12,02\u00a0€\u00a0: un complément de 122,85\u00a0€ est dû \(0,81\u00a0€ par heure/)
+    const unknownAge = computePayslip({ month: '2026-03', contract: low, employer: EMPLOYER })
+    expect(unknownAge.notes.find((n) => n.includes('sous le SMIC'))).toMatch(/date de naissance inconnue/)
+  })
+
+  it('says the minimum wages of the collective agreement are not held (LAW-MISSING)', () => {
+    const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, idcc: '1486' }, employer: EMPLOYER })
+    expect(p.notes.join(' ')).toMatch(/IDCC 1486\u00a0: Kledg compare le salaire au SMIC, pas aux salaires minima de la convention/)
+    expect(computePayslip({ month: '2026-03', contract: { ...NON_CADRE, idcc: '9999' }, employer: EMPLOYER }).notes.join(' ')).not.toMatch(/IDCC/)
   })
 
   it('refuses months before 2026 and invalid inputs', () => {

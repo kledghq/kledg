@@ -83,6 +83,36 @@ describe('indemnity of rupture', () => {
     expect(() => computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 100_000, terminationKind: 'dismissal' } })).toThrow(/mois où le contrat prend fin/)
   })
 
+  it('puts the legal dismissal indemnity on the last payslip from the reason of the end and the previous payslips', () => {
+    // CADRE: from 15 January 2024 to 31 March 2026, 26 complete months; 6 000 € a month: a quarter of a month a year.
+    const previousPay = { last12MonthsCents: 12 * 600_000, months: 12, last3MonthsCents: 3 * 600_000, leavePeriodCents: 9 * 600_000 }
+    const p = computePayslip({ month: '2026-03', contract: { ...ending, endReason: '020' }, employer: EMPLOYER, previousPay })
+    const legal = Math.round((600_000 * 26) / 12 / 4)
+    expect(p.exemptItems).toEqual([expect.objectContaining({ key: 'indemnite-rupture-exoneree', amountCents: legal })])
+    expect(p.notes.some((n) => n.includes('Indemnité légale de licenciement') && n.includes('Kledg la porte sur le bulletin'))).toBe(true)
+    expect(p.lines.some((l) => l.key === 'contribution-patronale-rupture')).toBe(false)
+    expect(balanced(p)).toBe(0)
+    // A faute grave gives none.
+    const grave = computePayslip({ month: '2026-03', contract: { ...ending, endReason: '087' }, employer: EMPLOYER, previousPay })
+    expect(grave.exemptItems).toEqual([])
+    expect(grave.notes.some((n) => n.includes('pas d’indemnité légale de licenciement'))).toBe(true)
+  })
+
+  it('tells the shortfall of an agreed indemnity under the legal floor (L1237-13)', () => {
+    const previousPay = { last12MonthsCents: 12 * 600_000, months: 12, last3MonthsCents: 3 * 600_000, leavePeriodCents: 0 }
+    const p = computePayslip({ month: '2026-03', contract: { ...ending, endReason: '043' }, employer: EMPLOYER, previousPay, elements: { ...NO_ELEMENTS, terminationIndemnityCents: 100_000, terminationNonTaxableCents: 100_000, terminationKind: 'agreed_termination' } })
+    expect(p.notes.some((n) => /il manque 2\s250\s€/.test(n))).toBe(true)
+  })
+
+  it('pays the indemnité compensatrice of the leave not taken in the last month', () => {
+    const previousPay = { last12MonthsCents: 0, months: 0, last3MonthsCents: 0, leavePeriodCents: 9 * 600_000 }
+    const p = computePayslip({ month: '2026-03', contract: ending, employer: EMPLOYER, previousPay, elements: { ...NO_ELEMENTS, leaveDaysOwed: 5 } })
+    const item = p.items.find((i) => i.key === 'indemnite-conges-payes')
+    // June 2025 to March 2026: 10 months, 25 days; a tenth of 60 000 € for 5 days of 25 (1 200 €) against 6 000 × 5 / 26.
+    expect(item?.amountCents).toBe(120_000)
+    expect(() => computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER, elements: { ...NO_ELEMENTS, leaveDaysOwed: 5 } })).toThrow(/mois où le contrat prend fin/)
+  })
+
   it('tells the portabilité of the health cover in the last month', () => {
     const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, endDate: '2026-03-31' }, employer: { ...EMPLOYER, healthCover: HEALTH } })
     // Contract from 1 September 2025 to 31 March 2026: seven months (CSS art. L911-8).

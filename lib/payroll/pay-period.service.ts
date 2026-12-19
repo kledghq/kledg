@@ -30,6 +30,10 @@ import { dsnDeadlineOf, monthlyReplaceableUntil, type DsnDeadlineView } from './
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import type { MealFacts } from './benefits-in-kind'
 import { benefitsOf } from './manage-employees.service'
+import { loadEmployerHeadcount } from './headcount.service'
+import { salaryPaymentChecks, salaryPaymentMethodOf, type SalaryPaymentCheck } from './salary-payment'
+import { previousPayOf } from './end-of-contract'
+import type { EmployerHeadcount } from './headcount'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
 /** Contracts of one month at most (no batching yet). */
@@ -59,6 +63,8 @@ export interface PayslipDetail {
   netBeforeTaxCents: number
   /** Montant net social; null for a month imported from a DSN that did not declare it. */
   socialNetCents: number | null
+  /** Base of the taxe sur les salaires (CGI art. 231, 1); absent on a payslip computed before Kledg kept it, or imported from a DSN. */
+  payrollTaxBaseCents?: number | null
   leaveDaysTaken: number
   overtimeExemptCents: number
 }
@@ -118,6 +124,13 @@ export interface PayPeriodView {
   replaceableUntil: string | null
   /** The work-accident rate notified through the compte AT/MP that applies to the month (settings), the default of its rate. */
   notifiedAccidentRate: { rateBp: number; from: string } | null
+  /**
+   * The headcount of the year of the month under CSS art. L130-1 computed by Kledg (average of the months of the year
+   * before, from the contracts, else the settings) and the thresholds it crosses: the default of the month's headcount.
+   */
+  employerHeadcount: EmployerHeadcount
+  /** What the payment of the month breaks (cash above the limit, a month without pay), C. trav. art. L3241-1, L3242-1. */
+  paymentChecks: SalaryPaymentCheck[]
 }
 
 /** A month of the payroll as the month pickers list it. */
@@ -192,6 +205,7 @@ export function detailOf(payslip: Payslip): PayslipDetail {
     withholdingKind: payslip.withholdingKind,
     netBeforeTaxCents: payslip.netBeforeTaxCents,
     socialNetCents: payslip.socialNetCents,
+    payrollTaxBaseCents: payslip.payrollTaxBaseCents,
     leaveDaysTaken: payslip.leaveDaysTaken,
     overtimeExemptCents: payslip.overtimeExemptCents,
   }
@@ -272,6 +286,7 @@ type ElementsRow = {
   incentiveBonus?: Amount
   profitSharing?: Amount
   sickAllowances?: Amount
+  leaveDaysOwed?: Amount | null
 }
 
 const TERMINATION_ENDS: readonly TerminationEnd[] = ['agreed_termination', 'forced_retirement', 'dismissal']
@@ -301,13 +316,14 @@ function elementsOf(row: ElementsRow | undefined): PayElements {
     incentiveBonusCents: row.incentiveBonus ? cents(row.incentiveBonus) : 0,
     profitSharingCents: row.profitSharing ? cents(row.profitSharing) : 0,
     sickAllowancesCents: row.sickAllowances ? cents(row.sickAllowances) : 0,
+    leaveDaysOwed: row.leaveDaysOwed ? Number(row.leaveDaysOwed) : 0,
   }
 }
 
-const PERIOD_SETTINGS = { headcount: true, accidentRateBp: true, mobilityRateBp: true, mobilityPopulation: true, paymentDate: true } as const
-function settingsOf(p: { headcount: number; accidentRateBp: number | null; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: Date | null } | null): PayPeriodSettings | null {
+const PERIOD_SETTINGS = { headcount: true, accidentRateBp: true, mobilityRateBp: true, mobilityPopulation: true, paymentDate: true, paymentMethod: true } as const
+function settingsOf(p: { headcount: number; accidentRateBp: number | null; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: Date | null; paymentMethod: string } | null): PayPeriodSettings | null {
   if (!p || p.accidentRateBp === null) return null
-  return { headcount: p.headcount, accidentRateBp: p.accidentRateBp, mobilityRateBp: p.mobilityRateBp, mobilityPopulation: p.mobilityPopulation, paymentDate: calendarDayOf(p.paymentDate) }
+  return { headcount: p.headcount, accidentRateBp: p.accidentRateBp, mobilityRateBp: p.mobilityRateBp, mobilityPopulation: p.mobilityPopulation, paymentDate: calendarDayOf(p.paymentDate), paymentMethod: salaryPaymentMethodOf(p.paymentMethod) }
 }
 
 /** Contracts that cover a day of the month, oldest first within an employee. */
@@ -315,7 +331,7 @@ async function contractsOfMonth(companyId: string, month: string) {
   const { first, last } = monthBounds(month)
   return prisma.employmentContract.findMany({
     where: { companyId, startDate: { lte: isoDateToUtc(last) }, OR: [{ endDate: null }, { endDate: { gte: isoDateToUtc(first) } }] },
-    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, employee: { select: { firstName: true, lastName: true, taxCountry: true, healthCoverWaiver: true, healthCoverWaiverProof: true, healthCoverWaiverInAct: true, healthCoverWaiverUntil: true } } },
+    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, idcc: true, endReason: true, employee: { select: { firstName: true, lastName: true, birthDate: true, taxCountry: true, healthCoverWaiver: true, healthCoverWaiverProof: true, healthCoverWaiverInAct: true, healthCoverWaiverUntil: true } } },
     orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }, { employeeId: 'asc' }, { startDate: 'asc' }],
     take: MAX_CONTRACTS,
   })
@@ -336,7 +352,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
   const { month } = PayPeriodQuerySchema.parse(query)
   const firstDay = isoDateToUtc(monthBounds(month).first)
   const reference = payrollReference(month)
-  const [period, before, contracts, elements, entry, payrollSettings, filing] = await Promise.all([
+  const [period, before, contracts, elements, entry, payrollSettings, filing, employerHeadcount] = await Promise.all([
     prisma.payrollPeriod.findUnique({
       where: { companyId_month: { companyId, month: firstDay } },
       select: { ...PERIOD_SETTINGS, status: true, source: true, dsnExportedAt: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
@@ -347,13 +363,16 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     prisma.accountingEntry.findFirst({ where: { companyId, reference }, select: { id: true, status: true, entryNumber: true }, orderBy: { createdAt: 'desc' } }),
     prisma.payrollSettings.findUnique({ where: { companyId }, select: { notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true } }),
     prisma.declarationStatus.findUnique({ where: { companyId_deadlineId: { companyId, deadlineId: `dsn:${month}` } }, select: { filedOn: true } }),
+    loadEmployerHeadcount(companyId, Number(month.slice(0, 4))),
   ])
   const notifiedFrom = calendarDayOf(payrollSettings?.notifiedAccidentRateFrom ?? null)
   const notifiedAccidentRate =
     payrollSettings?.notifiedAccidentRateBp !== null && payrollSettings?.notifiedAccidentRateBp !== undefined && notifiedFrom && notifiedFrom <= monthBounds(month).last ? { rateBp: payrollSettings.notifiedAccidentRateBp, from: notifiedFrom } : null
-  const previous = before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null } : null
+  // The headcount computed for the year (CSS art. L130-1) wins over the one of the month before, which may be of another year.
+  const computedHeadcount = employerHeadcount.payslipHeadcount
+  const previous = before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null, ...(computedHeadcount !== null ? { headcount: computedHeadcount } : {}) } : null
   const defaults: PayPeriodSettings | null = notifiedAccidentRate
-    ? { ...(previous ?? { headcount: contracts.length, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null }), accidentRateBp: notifiedAccidentRate.rateBp }
+    ? { ...(previous ?? { headcount: computedHeadcount ?? contracts.length, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null, paymentMethod: 'transfer' as const }), accidentRateBp: notifiedAccidentRate.rateBp }
     : previous
   const byContract = new Map(elements.map((e) => [e.contractId, e]))
   return {
@@ -371,6 +390,15 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     dsnExportedAt: period?.dsnExportedAt?.toISOString() ?? null,
     dsnFiledOn: calendarDayOf(filing?.filedOn ?? null),
     notifiedAccidentRate,
+    employerHeadcount,
+    paymentChecks: period
+      ? salaryPaymentChecks({
+          month,
+          paymentDate: calendarDayOf(period.paymentDate),
+          method: salaryPaymentMethodOf(period.paymentMethod),
+          payslips: period.payslips.map((p) => ({ employeeName: `${p.employee.firstName} ${p.employee.lastName}`, netPayCents: cents(p.netPay) })),
+        })
+      : [],
   }
 }
 
@@ -448,6 +476,7 @@ export async function savePayElements(companyId: string, input: SavePayElementsB
     incentiveBonus: centsToDecimal(elements.incentiveBonusCents),
     profitSharing: centsToDecimal(elements.profitSharingCents),
     sickAllowances: centsToDecimal(elements.sickAllowancesCents),
+    leaveDaysOwed: elements.leaveDaysOwed > 0 ? elements.leaveDaysOwed : null,
   }
   await prisma.payElement.upsert({ where: { contractId_month: { contractId, month: firstDay } }, create: { companyId, contractId, month: firstDay, ...data }, update: data, select: { id: true } })
   await writeAuditLog('info', `Pay elements of ${month} saved`, { action: 'SAVE_PAY_ELEMENTS', companyId, metadata: { month, contractId } })
@@ -507,8 +536,10 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   const elementsByContract = new Map(elements.map((e) => [e.contractId, e]))
   const yearToDate = new Map<string, YearToDate>()
   const contractGross = new Map<string, number>()
+  const contractMonths = new Map<string, Array<{ month: string; cents: number }>>()
   for (const p of earlier) {
     contractGross.set(p.contractId, (contractGross.get(p.contractId) ?? 0) + cents(p.gross))
+    contractMonths.set(p.contractId, [...(contractMonths.get(p.contractId) ?? []), { month: monthOf(p.payrollPeriod.month), cents: cents(p.gross) }])
     if (p.payrollPeriod.month >= yearStart) yearToDate.set(p.employeeId, parseDetail(p.detail).yearToDate)
   }
 
@@ -517,7 +548,10 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
     settingsRow?.healthCoverMonthly && cents(settingsRow.healthCoverMonthly) > 0
       ? { monthlyCents: cents(settingsRow.healthCoverMonthly), employerCents: settingsRow.healthCoverEmployer ? cents(settingsRow.healthCoverEmployer) : 0, act: healthCoverActOf(settingsRow.healthCoverAct) }
       : null
-  const employer = { ...settings, previousHeadcounts: settingsRow?.previousHeadcounts ?? [], benefitRevaluationRatesBp: settingsRow?.benefitRevaluationRatesBp ?? [], healthCover }
+  // The headcounts of the five years before (CSS art. L130-1, II) computed from the contracts and the settings; the
+  // list entered in the settings when one of these years is unknown.
+  const computedHeadcount = await loadEmployerHeadcount(companyId, Number(year))
+  const employer = { ...settings, previousHeadcounts: computedHeadcount.previousFiveYears ?? settingsRow?.previousHeadcounts ?? [], benefitRevaluationRatesBp: settingsRow?.benefitRevaluationRatesBp ?? [], healthCover }
   const office = contracts.some((c) => c.kind === 'corporate_officer') ? officerOffice((await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } }))?.legalType) : null
   if (contracts.some((c) => c.kind === 'corporate_officer') && !office) throw new ValidationError(OFFICER_FORMS)
   const computed: Array<{ contract: ContractRow; payslip: Payslip }> = []
@@ -535,6 +569,8 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
         workingTimeShare: Number(c.workingTimeShare),
         withholdingRateBp: c.withholdingRateBp,
         benefits: benefitsOf(c.benefits),
+        idcc: c.idcc,
+        endReason: c.endReason,
       },
       employer,
       elements: elementsOf(elementsByContract.get(c.id)),
@@ -543,6 +579,8 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
       taxDomicileAbroad: taxDomicileAbroad(c.employee.taxCountry),
       healthCoverWaiver: healthCoverWaiverOf({ ...c.employee, healthCoverWaiverUntil: calendarDayOf(c.employee.healthCoverWaiverUntil) }),
       stoppages: stoppagesByContract.get(c.id) ?? [],
+      employeeBirthDate: calendarDayOf(c.employee.birthDate),
+      previousPay: previousPayOf(contractMonths.get(c.id) ?? [], month, calendarDayOf(c.endDate)),
     })
     // Two contracts of the same employee in the month: the second continues the year of the first.
     yearToDate.set(c.employeeId, payslip.yearToDate)
@@ -554,7 +592,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
     const current = await tx.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: firstDay } }, select: { status: true } })
     if (current?.status === 'closed') throw new ConflictError(CLOSED(month))
     // Computed again, the month needs a new DSN before it closes.
-    const data = { headcount: settings.headcount, accidentRateBp: settings.accidentRateBp, mobilityRateBp: settings.mobilityRateBp, mobilityPopulation: settings.mobilityPopulation, paymentDate: settings.paymentDate ? isoDateToUtc(settings.paymentDate) : null, dsnExportedAt: null }
+    const data = { headcount: settings.headcount, accidentRateBp: settings.accidentRateBp, mobilityRateBp: settings.mobilityRateBp, mobilityPopulation: settings.mobilityPopulation, paymentDate: settings.paymentDate ? isoDateToUtc(settings.paymentDate) : null, paymentMethod: settings.paymentMethod, dsnExportedAt: null }
     const period = await tx.payrollPeriod.upsert({ where: { companyId_month: { companyId, month: firstDay } }, create: { companyId, month: firstDay, source: 'kledg', ...data }, update: data, select: { id: true } })
     await tx.payslip.deleteMany({ where: { companyId, payrollPeriodId: period.id } })
     if (computed.length) {

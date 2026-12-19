@@ -19,6 +19,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { AnnualPayrollView } from '@/lib/payroll/annual/annual.service'
 import type { PayrollAnnualFacts } from '@/lib/payroll/annual/facts'
 import type { AnnualObligation } from '@/lib/payroll/annual/obligations'
+import type { EmployerHeadcount } from '@/lib/payroll/headcount'
 import { LOAD_ERROR } from './payroll-format'
 
 const api = (companyId: string) => `/api/companies/${encodeURIComponent(companyId)}/payroll/annual`
@@ -195,6 +196,44 @@ function FactsForm({ initial, saving, onSave, onCancel }: { initial: PayrollAnnu
   )
 }
 
+const crossing = (t: EmployerHeadcount['thresholds'][number]) =>
+  t.applies === true ? 'Seuil franchi, s’applique' : t.reachedThisYear === false ? 'Sous le seuil' : t.reachedThisYear === null ? 'Effectif inconnu' : t.applies === null ? 'Atteint, années précédentes inconnues' : 'Atteint, pas depuis cinq ans'
+
+/**
+ * The headcount of the pay of the year under CSS art. L130-1 (the average of the months of the year before, R130-1,
+ * computed from the contracts) and each threshold of @kledg/law (headcountThresholds, employerThresholds) in force,
+ * with the five consecutive years of L130-1, II.
+ */
+export function HeadcountThresholds({ employer }: { employer: EmployerHeadcount }) {
+  const from = employer.from === 'settings' ? ' (réglages de la paie)' : employer.from === 'payroll' ? ' (contrats de la paie)' : ''
+  return (
+    <div className="space-y-2 text-sm">
+      <h3 className="font-medium">Effectif salarié annuel {employer.year} et seuils</h3>
+      <p>
+        {employer.headcount === null
+          ? `Effectif ${employer.year} inconnu : des salaires ${employer.year - 1} sont comptabilisés sans contrat dans la paie de Kledg, ou l’année n’est pas saisie dans les réglages.`
+          : `Effectif ${employer.year} : ${headcountText(employer.headcount)}, moyenne des mois de ${employer.year - 1}${from} (CSS, art. L130-1, I et R130-1).`}{' '}
+        {employer.previousFiveYears === null
+          ? 'Les effectifs des cinq années précédentes ne sont pas tous connus : un seuil atteint ne compte qu’après cinq années civiles consécutives (CSS, art. L130-1, II).'
+          : employer.previousFiveYears.length
+            ? `Cinq années précédentes : ${employer.previousFiveYears.map(headcountText).join(' ; ')}.`
+            : 'Aucune année précédente : l’employeur n’existait pas.'}
+      </p>
+      {employer.covered ? (
+        <ul className="list-disc space-y-1 pl-5">
+          {employer.thresholds.map((t) => (
+            <li key={t.measure}>
+              {t.label}, seuil de {t.threshold}&nbsp;salariés{t.fiveYearRule ? ' (règle des cinq ans)' : ''}&nbsp;: <Badge variant={t.applies ? 'info' : 'muted'}>{crossing(t)}</Badge>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted-foreground">Kledg ne connaît pas les seuils d’effectif en vigueur fin {employer.year}.</p>
+      )}
+    </div>
+  )
+}
+
 /**
  * Obligations liées à l'effectif (lib/payroll/annual, from @kledg/law): for the year chosen, the average headcounts,
  * each yearly or headcount-threshold obligation that applies with why, its amount and its deadlines, those Kledg
@@ -263,6 +302,7 @@ export function AnnualObligationsCard({ companyId, canWrite }: { companyId: stri
                 {data.inProgress ? ', année en cours d’après les contrats' : ''}.
               </p>
             </div>
+            <HeadcountThresholds employer={data.employer} />
             {due.length ? due.map((o) => <ObligationBlock key={o.id} o={o} />) : <p className="text-sm">Aucune de ces obligations ne s’applique en {data.year}.</p>}
             {notDue.length ? (
               <div className="text-sm">

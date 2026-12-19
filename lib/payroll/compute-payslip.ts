@@ -48,6 +48,7 @@
 
 import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
 import { checkHealthCoverWaiver, type HealthCoverAct, type HealthCoverWaiverFacts } from './health-cover'
+import { agreedTerminationShortfall, compensatoryLeave, dismissalNote, leaveReferenceStart, legalDismissalIndemnity } from './end-of-contract'
 import {
   apprenticeshipTax,
   cappedBase,
@@ -80,6 +81,7 @@ import {
   managerTreatedAsEmployee,
   minimumWage,
   minimumWageHourlyPay,
+  minimumWageTopUp,
   mobilityPayment,
   mobilityPaymentLiability,
   nonResidentSalaryWithholding,
@@ -127,6 +129,7 @@ export interface PayItem {
     | 'indemnite-fin-cdd'
     | 'maintien-salaire'
     | 'indemnite-rupture'
+    | 'indemnite-conges-payes'
     | 'avantage-nature'
     | BenefitKey
     | 'autres-elements'
@@ -195,6 +198,10 @@ export interface PayslipContract {
   withholdingRateBp: number | null
   /** Housing, vehicle and NTIC tools provided, valued each month under the arrêté du 25 février 2025. */
   benefits?: ContractBenefits | null
+  /** IDCC of the collective agreement (S21.G00.40.017); 9999 or null: none. */
+  idcc?: string | null
+  /** Reason of the end of the contract, DSN code S21.G00.62.002 (licenciement, rupture conventionnelle...); null: not given. */
+  endReason?: string | null
 }
 
 export interface PayslipEmployer {
@@ -251,6 +258,8 @@ export interface PayElements {
   profitSharingCents?: number
   /** Daily allowances and employer-funded prévoyance for the days of a work stoppage in the month (C. trav. art. D1226-5). */
   sickAllowancesCents?: number
+  /** Days of paid leave earned and not taken, paid at the end of the contract (C. trav. art. L3141-28). */
+  leaveDaysOwed?: number
 }
 
 export const NO_ELEMENTS: PayElements = {
@@ -298,6 +307,12 @@ export interface PayslipInput {
   /** Gross pay of this contract before this month (end-of-contract indemnity). */
   contractGrossToDateCents?: number
   /**
+   * Gross pay of this contract in the months before this one, as the payslips of Kledg hold it: the last twelve (and
+   * how many there are) and the last three, for the legal dismissal indemnity (C. trav. art. R1234-4), and since the
+   * start of the reference period of paid leave (1 June, R3141-4), for the indemnité compensatrice (L3141-24).
+   */
+  previousPay?: { last12MonthsCents: number; months: number; last3MonthsCents: number; leavePeriodCents: number }
+  /**
    * The employee is not domiciled in France for tax purposes (CGI art. 4 B, Employee.taxCountry): the pay bears the
    * withholding of CGI art. 182 A, not the prélèvement à la source (CGI art. 204 A, II, 1°). Default false.
    */
@@ -306,6 +321,8 @@ export interface PayslipInput {
   healthCoverWaiver?: HealthCoverWaiverFacts | null
   /** The work stoppages of the contract, the earlier ones included (the days of sick pay already used). */
   stoppages?: StoppageFacts[]
+  /** Day of birth of the employee (yyyy-mm-dd), for the top-up to the SMIC of an employee of 18 or more (C. trav. art. D3231-5); null: not known. */
+  employeeBirthDate?: string | null
 }
 
 /** The tax taken from the pay: the prélèvement à la source (CGI art. 204 A) or the withholding of a non-resident (art. 182 A). */
@@ -338,6 +355,11 @@ export interface Payslip {
   netBeforeTaxCents: number
   /** Montant net social (arrêté du 25 février 2016, art. 1, II), shown on the payslip and declared in DSN block S21.G00.58 type 03. */
   socialNetCents: number
+  /**
+   * Base of the taxe sur les salaires (CGI art. 231, 1: the base of the CSG on activity income, CSS art. L136-1-1,
+   * before the abatement for professional expenses of L136-2): `csgBase` baseCents plus its reductionCents.
+   */
+  payrollTaxBaseCents: number
   benefitsInKindCents: number
   advanceCents: number
   /** Net pay of the overtime exempt of income tax this month (CGI art. 81 quater), declared in the DSN. */
@@ -633,23 +655,61 @@ export function computePayslip(input: PayslipInput): Payslip {
     items.push({ key: 'indemnite-fin-cdd', label: 'Indemnité de fin de contrat', quantity: null, unit: null, rateCents: null, amountCents: endIndemnityCents, version: indemnity.version, sources: indemnity.sources })
     notes.push('Indemnité de fin de CDD calculée sur le brut versé depuis le début du contrat dans Kledg : vérifiez qu’aucun cas de l’article L1243-10 du code du travail ne l’écarte.')
   }
+  // Indemnité compensatrice of the paid leave earned and not taken (C. trav. art. L3141-28), on the pay of the
+  // reference period, the end-of-contract indemnity of a CDD included (L3141-24, I).
+  const leaveDaysOwed = elements.leaveDaysOwed ?? 0
+  if (leaveDaysOwed > 0 && (!endsThisMonth || contract.endDate === null)) throw new ValidationError('L’indemnité compensatrice de congés payés se verse avec la paie du mois où le contrat prend fin\u00a0: indiquez d’abord la date de fin du contrat.')
+  if (leaveDaysOwed > 0 && contract.endDate !== null) {
+    const monthPay = payDueCents + overtimePayCents + elements.bonusCents + benefitsCents + sick.topUpCents + endIndemnityCents
+    const leave = compensatoryLeave({ startDate: contract.startDate, endDate: contract.endDate, daysPaid: leaveDaysOwed, referencePayCents: (input.previousPay?.leavePeriodCents ?? 0) + monthPay, monthlyPayCents: contract.monthlyGrossCents })
+    items.push({ key: 'indemnite-conges-payes', label: 'Indemnité compensatrice de congés payés', quantity: leaveDaysOwed, unit: 'jours', rateCents: null, amountCents: leave.indemnityCents, version: leave.version, sources: leave.sources })
+    notes.push(
+      `Indemnité compensatrice de ${frNumber(leaveDaysOwed)} jours de congés payés non pris\u00a0: ${leave.maintainedPayApplies ? `maintien de salaire de ${formatEuros(leave.maintainedPayCents)} (salaire mensuel sur 26 jours ouvrables, méthode de Kledg)` : `dixième de ${formatEuros(leave.referencePayCents)} payés depuis le ${formatLawDay(leaveReferenceStart(contract.endDate))} dans Kledg, au prorata de ${leave.daysEarned} jours acquis`}, la plus favorable (C. trav., art. L3141-24 et L3141-28). Les jours d’une période antérieure se comptent sur la paie de cette période\u00a0: vérifiez-les.`,
+    )
+  }
   // Indemnity of a rupture paid with the last pay: the part excluded from contributions (CSS art. L242-1, II, 7°) is
   // paid outside the gross, the rest is in it; the employer contribution of CSS art. L137-12 on the excluded part of a
   // rupture conventionnelle or a mise à la retraite comes with the other employer lines.
   // LAW-MISSING: CSG and CRDS on the indemnities of rupture beyond the legal or conventional indemnity, CSS art. L136-1-1, III, 5°.
   const exemptItems: ExemptItem[] = []
-  const terminationCents = elements.terminationIndemnityCents ?? 0
+  // The legal dismissal indemnity of a dismissal or the floor of a rupture conventionnelle (C. trav. art. L1234-9,
+  // R1234-1 to R1234-4, L1237-13), from the reason of the end and the pay of the payslips of Kledg; put on the
+  // payslip, not taxable (CGI art. 80 duodecies, 1, 1° and 6°), when no indemnity is entered.
+  const legal =
+    endsThisMonth && contract.endDate !== null && !officer
+      ? legalDismissalIndemnity({
+          endReason: contract.endReason,
+          permanentContract: contract.kind === 'permanent',
+          startDate: contract.startDate,
+          endDate: contract.endDate,
+          last12MonthsCents: input.previousPay?.last12MonthsCents ?? 0,
+          months: input.previousPay?.months ?? 0,
+          last3MonthsCents: input.previousPay?.last3MonthsCents ?? 0,
+        })
+      : null
+  const typedTerminationCents = elements.terminationIndemnityCents ?? 0
+  if (legal) {
+    notes.push(dismissalNote(legal, typedTerminationCents))
+    if (legal.kind === 'agreed_termination' && typedTerminationCents > 0 && legal.entitled) {
+      const floor = agreedTerminationShortfall(contract.endDate as string, typedTerminationCents, legal.indemnityCents)
+      if (!floor.compliant) notes.push(`La convention de rupture doit prévoir au moins l’indemnité légale de licenciement\u00a0: il manque ${formatEuros(floor.shortfallCents)} (C. trav., art. L1237-13).`)
+    }
+  }
+  const autoTermination = legal !== null && legal.entitled && legal.indemnityCents > 0 && typedTerminationCents === 0
+  const terminationCents = autoTermination && legal ? legal.indemnityCents : typedTerminationCents
+  const terminationNonTaxable = autoTermination && legal ? legal.indemnityCents : (elements.terminationNonTaxableCents ?? 0)
+  const terminationKindOf: TerminationEnd | null = autoTermination && legal ? legal.kind : (elements.terminationKind ?? null)
   let termination: { excludedCents: number; nonTaxableCents: number; kind: TerminationEnd; endDate: string } | null = null
   if (terminationCents > 0) {
     if (!endsThisMonth || contract.endDate === null) throw new ValidationError('L’indemnité de rupture se verse avec la paie du mois où le contrat prend fin : indiquez d’abord la date de fin du contrat.')
     const yearly = need(socialSecurityCeiling({ asOf: contract.endDate }), 'du plafond annuel de la sécurité sociale')
-    const nonTaxableCents = elements.terminationNonTaxableCents ?? 0
+    const nonTaxableCents = terminationNonTaxable
     const base = need(severancePayBase({ asOf: contract.endDate, severanceCents: terminationCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }), 'de l’exclusion d’assiette des indemnités de rupture (CSS, art. L242-1, II, 7°)')
-    termination = { excludedCents: base.excludedCents, nonTaxableCents, kind: elements.terminationKind as TerminationEnd, endDate: contract.endDate }
+    termination = { excludedCents: base.excludedCents, nonTaxableCents, kind: terminationKindOf as TerminationEnd, endDate: contract.endDate }
     if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? 'Indemnité de rupture, part soumise à cotisations' : 'Indemnité de rupture', quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
     if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: 'Indemnité de rupture, part exclue de l’assiette des cotisations', quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
     notes.push(
-      `Indemnité de rupture de ${formatEuros(terminationCents)}, dont ${formatEuros(nonTaxableCents)} non imposables selon la part que vous avez indiquée (CGI, art. 80 duodecies, que Kledg ne calcule pas) : ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°). La CSG et la CRDS sur la part qui dépasse l’indemnité légale ou conventionnelle (CSS, art. L136-1-1, III, 5°) ne sont pas calculées par Kledg : vérifiez-les.`,
+      `Indemnité de rupture de ${formatEuros(terminationCents)}, dont ${formatEuros(nonTaxableCents)} non imposables ${autoTermination ? '(indemnité légale, CGI, art. 80 duodecies, 1, 1° et 6°)' : 'selon la part que vous avez indiquée (CGI, art. 80 duodecies, que Kledg ne calcule pas)'} : ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°). La CSG et la CRDS sur la part qui dépasse l’indemnité légale ou conventionnelle (CSS, art. L136-1-1, III, 5°) ne sont pas calculées par Kledg : vérifiez-les.`,
     )
   }
 
@@ -822,7 +882,12 @@ export function computePayslip(input: PayslipInput): Payslip {
   }
   if (employer.mobilityRateBp > 0) {
     const liability = need(mobilityPaymentLiability({ asOf, headcount: employer.headcount }), 'du versement mobilité (CGCT, art. L2333-64)')
-    if (liability.liable && !liability.exempt) {
+    // The threshold of eleven employees is counted as CSS art. L130-1 says (CGCT art. L2333-64): reached five consecutive
+    // calendar years before it applies (employerThresholds, measure mobility_payment).
+    const mobilityThreshold = thresholds.thresholds.find((t) => t.measure === 'mobility_payment')
+    const thresholdApplies = mobilityThreshold ? mobilityThreshold.applies : liability.liable
+    if (liability.liable && !thresholdApplies) notes.push(`Effectif d’au moins ${mobilityThreshold?.threshold ?? 11} salariés, mais pas depuis cinq années civiles consécutives : pas de versement mobilité (CGCT, art. L2333-64 ; CSS, art. L130-1, II).`)
+    if (liability.liable && thresholdApplies && !liability.exempt) {
       if (employer.mobilityPopulation === null) throw new ValidationError('Indiquez la population de l’autorité organisatrice de la mobilité : elle fixe le taux maximal du versement mobilité.')
       const mobility = need(mobilityPayment({ asOf, baseCents: gross, rateBp: employer.mobilityRateBp, dueShareBp: liability.dueShareBp, population: employer.mobilityPopulation }), 'du versement mobilité (CGCT, art. L2333-67)')
       if (!mobility.rateWithinLimit) notes.push(`Le taux de versement mobilité saisi dépasse le maximum légal (${(mobility.maxRateBp / 100).toLocaleString('fr-FR')} %) : vérifiez-le.`)
@@ -949,7 +1014,18 @@ export function computePayslip(input: PayslipInput): Payslip {
   const workedHours = officer ? 0 : Math.max((contractHours * daysEmployed) / daysInMonth - elements.absenceHours, 0)
   if (!officer && workedHours + overtimeHours > 0) {
     const hourly = need(minimumWageHourlyPay({ asOf, payCents: gross - endIndemnityCents, overtimePremiumsCents: overtimePremiumCents, hoursWorked: workedHours + overtimeHours }), 'du salaire horaire comparé au SMIC (C. trav., art. D3231-6)')
-    if (hourly.hourlyCents < smic.hourlyCents) notes.push(`Salaire horaire de ${frNumber(hourly.hourlyCents / 100)} € sous le SMIC de ${frNumber(smic.hourlyCents / 100)} € : un complément est dû (C. trav., art. D3231-5), sauf abattement d’un salarié de moins de 18 ans.`)
+    if (hourly.hourlyCents < smic.hourlyCents) {
+      const age = input.employeeBirthDate && DAY.test(input.employeeBirthDate) ? yearsBetween(input.employeeBirthDate, monthEnd) : null
+      const topUp = age === null ? null : need(minimumWageTopUp({ asOf, age, hourlyPayCents: hourly.hourlyCents, smicHourlyCents: smic.hourlyCents, hoursWorked: workedHours + overtimeHours }), 'du complément au SMIC (C. trav., art. D3231-5)')
+      const below = `Salaire horaire de ${euroFr(hourly.hourlyCents)} sous le SMIC de ${euroFr(smic.hourlyCents)}`
+      notes.push(
+        topUp && topUp.concerned
+          ? `${below}\u00a0: un complément de ${euroFr(topUp.topUpCents)} est dû (${euroFr(topUp.hourlyTopUpCents)} par heure de travail effectif, C. trav., art. D3231-5). Ajoutez-le en prime et recalculez le bulletin.`
+          : `${below}\u00a0: un complément est dû (C. trav., art. D3231-5), sauf abattement d’un salarié de moins de 18 ans${age === null ? ' (date de naissance inconnue)' : ''}.`,
+      )
+    }
+    // LAW-MISSING: minimum wages of the collective agreements (C. trav. art. L2261-2, R2263-3), by IDCC and classification: @kledg/law holds none
+    if (contract.idcc && contract.idcc !== '9999') notes.push(`Convention collective IDCC ${contract.idcc}\u00a0: Kledg compare le salaire au SMIC, pas aux salaires minima de la convention, qu’il ne tient pas. Vérifiez le minimum conventionnel de la classification du salarié (C. trav., art. R2263-3).`)
   }
   if (daysEmployed < daysInMonth) notes.push(`Mois incomplet : salaire de base proratisé sur ${daysEmployed} jours calendaires sur ${daysInMonth} (méthode de Kledg ; votre convention collective peut en prévoir une autre).`)
   if (absenceCents > 0) notes.push('Absence retenue au taux horaire du contrat (salaire mensuel sur l’horaire mensuel ; votre convention collective peut prévoir une autre méthode).')
@@ -975,6 +1051,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     withholdingDueDate,
     netBeforeTaxCents,
     socialNetCents: socialNet.socialNetCents,
+    payrollTaxBaseCents: csgAssiette.baseCents + csgAssiette.reductionCents,
     benefitsInKindCents: benefitsCents,
     advanceCents: elements.advanceCents,
     overtimeExemptCents,

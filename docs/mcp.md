@@ -867,6 +867,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/companies/[id]/payroll/periods` | entries:create | `delete_pay_period` (B) |
 | `GET /api/companies/[id]/payroll/dsn` | entries:create | `export_payroll_file` (L) |
 | `GET /api/companies/[id]/payroll/dsn/signals` | entries:create | `export_payroll_file` (L) |
+| `GET /api/companies/[id]/payroll/end-of-contract` | entries:create | `get_payroll`, `export_payroll_file` (L) |
 | `POST /api/companies/[id]/payroll/dsn` | entries:create | `import_dsn` (CT) |
 | `PUT /api/companies/[id]/payroll/elements` | entries:create | `save_pay_elements` (B) |
 | `GET /api/companies/[id]/payroll/employees` | entries:create | `get_payroll` (L) |
@@ -892,6 +893,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/payroll/annual` | entries:create | `get_payroll` (L) |
 | `PUT /api/companies/[id]/payroll/annual` | entries:create | `save_payroll_annual_facts` (B) |
 | `GET /api/companies/[id]/payroll-tax` | reports:read | `get_payroll_tax` (L) |
+| `GET /api/companies/[id]/payroll-tax/export` | reports:export | `get_payroll_tax` (L) |
 | `PUT /api/companies/[id]/payroll-tax` | entries:create | `save_payroll_tax` (B) |
 | `POST /api/companies/[id]/payroll-tax/entries` | entries:create | `prepare_payroll_tax_entry` (B) |
 | `PATCH /api/companies/[id]/members/[memberId]` | administrateur de l’instance | `manage_members` (CT) |

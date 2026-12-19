@@ -485,8 +485,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   })
   const resultCents = context.balances.resultCents
 
-  // Size category (L123-16, L230-1, D123-200).
-  const employees = details.size.employees
+  // Size category (L123-16, L230-1, D123-200): the average headcount of the exercice computed from the contracts of the
+  // payroll (lib/annexe/headcount.ts, annualHeadcount and monthlyHeadcountShare of @kledg/law), else the one entered.
+  const employees = context.companyFacts?.averageHeadcount ?? details.size.employees
+  const previousEmployees = context.companyFacts?.previousAverageHeadcount ?? employees
   // Thresholds of the opening day of the year, revenue brought to twelve months (L123-16 "sur une base annuelle")
   const proposal = proposeCategory(
     {
@@ -495,7 +497,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       employees,
       months: fiscalYearMonths(context.fiscalYear.startDate, context.fiscalYear.endDate),
     },
-    context.figures.previous ? { ...context.figures.previous, employees } : null,
+    context.figures.previous ? { ...context.figures.previous, employees: previousEmployees } : null,
     context.fiscalYear.startDate,
   )
   const category = details.size.category

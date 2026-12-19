@@ -52,6 +52,7 @@ import {
 } from '@kledg/law'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import type { PayrollAnnualFacts } from './facts'
+import type { YearHeadcount } from '../headcount'
 
 // LAW-MISSING: headcount thresholds of the employment obligation of disabled workers (20, C. trav. art. L5212-1), of participation (50, L3322-2) and of the construction effort (50, CCH art. L313-1), as headcountThreshold takes them for the five-year rule of CSS L130-1, II; @kledg/law 0.36.0 headcountThresholds lists none of these measures.
 const OETH_THRESHOLD = 20
@@ -92,11 +93,7 @@ export interface AnnualPayrollDeadline {
   note: string
 }
 
-/** The average headcount of a calendar year and where Kledg read it. */
-export interface YearHeadcount {
-  value: number
-  from: 'payroll' | 'settings' | 'none'
-}
+export type { YearHeadcount } from '../headcount'
 
 /** The exercise opened in the year, with what the books give for participation and value sharing (loaded only when needed). */
 export interface ExerciseFacts {

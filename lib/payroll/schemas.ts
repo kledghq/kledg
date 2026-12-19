@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import { SALARY_PAYMENT_METHODS } from './salary-payment'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { HEALTH_COVER_ACTS, HEALTH_COVER_WAIVERS } from './health-cover'
 
@@ -193,6 +194,8 @@ export const PayPeriodSettingsSchema = z.object({
   mobilityPopulation: z.number({ error: 'Population invalide' }).int('Population invalide').min(0, 'Population invalide').max(100_000_000, 'Population invalide').nullable().default(null),
   /** Date the pay is paid (C. trav. art. R3243-1, 9°); null: the last day of the month. */
   paymentDate: calendarDay('Date de paiement invalide').nullable().default(null),
+  /** How the net pay is paid (C. trav. art. L3241-1). */
+  paymentMethod: z.enum(SALARY_PAYMENT_METHODS, { error: 'Mode de paiement inconnu : virement, chèque barré ou espèces' }).default('transfer'),
 })
 export type PayPeriodSettings = z.infer<typeof PayPeriodSettingsSchema>
 
@@ -225,6 +228,8 @@ export const PayElementsSchema = z.object({
   profitSharingCents: centsField({ min: 0 }).default(0),
   /** Daily allowances of the sécurité sociale and employer-funded prévoyance for the days of a work stoppage in the month. */
   sickAllowancesCents: centsField({ min: 0 }).default(0),
+  /** Days of paid leave earned and not taken, paid at the end of the contract (C. trav. art. L3141-28). */
+  leaveDaysOwed: z.number({ error: 'Jours de congés dus invalides' }).min(0, 'Jours de congés dus invalides').max(60, 'Jours de congés dus invalides').default(0),
 })
 export type PayElementsInput = z.infer<typeof PayElementsSchema>
 

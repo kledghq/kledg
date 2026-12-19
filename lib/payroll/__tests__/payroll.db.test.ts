@@ -45,6 +45,7 @@ type Prisma = typeof import('@/lib/prisma').prisma
 
 let prisma: Prisma
 let routes: {
+  endOfContract: Record<'GET', Handler>
   employees: Record<'GET' | 'POST' | 'PATCH', Handler>
   periods: Record<'GET' | 'PUT' | 'DELETE', Handler>
   close: Record<'POST', Handler>
@@ -78,7 +79,7 @@ function call(who: Who, handler: Handler, method: string, path: string, body?: u
 }
 
 const base = (companyId = books.companyId) => `/api/companies/${companyId}/payroll`
-const SETTINGS: { headcount: number; accidentRateBp: number; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: string | null } = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null }
+const SETTINGS: { headcount: number; accidentRateBp: number; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: string | null; paymentMethod: 'transfer' | 'cheque' | 'cash' } = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null, paymentMethod: 'transfer' }
 const compute = (month: string, settings = SETTINGS) => call('accountant', routes.periods.PUT, 'PUT', `${base()}/periods`, { month, settings })
 
 const employee = (firstName: string, lastName: string, contract: Record<string, unknown>, identity: Record<string, unknown> = {}) => ({ firstName, lastName, jobTitle: null, ...identity, contract: { kind: 'permanent', executive: false, startDate: '2025-09-01', ...contract } })
@@ -101,6 +102,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       reopen: (await import('@/app/api/companies/[id]/payroll/periods/reopen/route')) as unknown as typeof routes.reopen,
       stoppages: (await import('@/app/api/companies/[id]/payroll/stoppages/route')) as unknown as typeof routes.stoppages,
       signals: (await import('@/app/api/companies/[id]/payroll/dsn/signals/route')) as unknown as typeof routes.signals,
+      endOfContract: (await import('@/app/api/companies/[id]/payroll/end-of-contract/route')) as unknown as typeof routes.endOfContract,
     }
     books = await seedBooks(prisma, svc, { siren: '980000201', slug: 'paie-a' })
     other = await seedBooks(prisma, svc, { siren: '980000202', slug: 'paie-b' })
@@ -502,6 +504,54 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(json.lines.length).toBeGreaterThan(0)
     expect((await call('viewer', routes.payslips.GET, 'GET', `${base()}/payslips?payslipId=${payslip.id}`)).status).toBe(403)
     expect((await call('outsider', routes.payslips.GET, 'GET', `${base(other.companyId)}/payslips?payslipId=${payslip.id}`, undefined, other.companyId)).status).toBe(404)
+  })
+
+  it('drafts the documents of the end of a contract from its last payslip, in the company only', async () => {
+    const petit = await prisma.employee.findFirstOrThrow({ where: { companyId: books.companyId, lastName: 'Petit' }, select: { contracts: { select: { id: true } } } })
+    const contractId = petit.contracts[0].id
+    const url = (query: string, companyId = books.companyId) => `${base(companyId)}/end-of-contract?contractId=${contractId}${query}`
+    const view = (await (await call('accountant', routes.endOfContract.GET, 'GET', url(''))).json()) as { endDate: string; endReason: string; endReasonLabel: string; jobTitle: string; lastPayslip: { month: string; netPayCents: number; items: unknown[] } | null; months: unknown[]; missing: string[] }
+    expect(view).toMatchObject({ endDate: '2026-04-30', endReason: '031', endReasonLabel: 'fin de contrat à durée déterminée', jobTitle: 'Employé', missing: [] })
+    expect(view.lastPayslip?.month).toBe('2026-04')
+    expect(view.lastPayslip?.items.length).toBeGreaterThan(0)
+    expect(view.months.length).toBeGreaterThan(0)
+    for (const document of ['certificate', 'receipt', 'france-travail']) {
+      const response = await call('accountant', routes.endOfContract.GET, 'GET', url(`&document=${document}&format=pdf`))
+      expect(response.status, document).toBe(200)
+      expect(response.headers.get('content-type')).toBe('application/pdf')
+      expect(new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5))).toBe('%PDF-')
+    }
+    expect((await call('viewer', routes.endOfContract.GET, 'GET', url(''))).status).toBe(403)
+    expect((await call('outsider', routes.endOfContract.GET, 'GET', url('', other.companyId), undefined, other.companyId)).status).toBe(404)
+  })
+
+  it('reads the employer headcount and the bases of the taxe sur les salaires from the payroll', async () => {
+    const { loadEmployerHeadcount } = await import('../headcount.service')
+    const { payslipBasesOf } = await import('@/lib/payroll-tax/payslip-bases.service')
+    const { loadPayrollTax } = await import('@/lib/payroll-tax/load-payroll-tax.service')
+    // Alice and Bruno from September 2025: two employees in each month of 2025 with an employee (CSS art. R130-1)
+    const employer = await loadEmployerHeadcount(books.companyId, 2026, { today: '2026-06-30' })
+    expect(employer).toMatchObject({ year: 2026, headcount: 2, from: 'payroll', payslipHeadcount: 2 })
+    expect(employer.thresholds.find((t) => t.measure === 'mobility_payment')).toMatchObject({ threshold: 11, reachedThisYear: false, applies: false })
+    const bases = await payslipBasesOf(books.companyId, 2026)
+    const alice = bases.find((b) => b.label === 'Alice Martin')!
+    // The base kept on each payslip: the CSG base before the abatement (CGI art. 231, 1), at least the gross
+    expect(alice.months['2026-03']).toBeGreaterThanOrEqual(250_000)
+    expect(alice.grossMonths).toEqual([])
+    expect(alice.totalCents).toBe(Object.values(alice.months).reduce((s, v) => s + v, 0))
+    expect(await payslipBasesOf(other.companyId, 2026)).toEqual([])
+    const tax = await loadPayrollTax(books.companyId, { year: 2026 })
+    expect(tax.employeeBases.find((b) => b.employeeId === alice.employeeId)).toMatchObject({ payslipsCents: alice.totalCents, enteredCents: 0 })
+    // The data of the 2502 and of the relevés, as a CSV and a PDF, in the company only.
+    const exportRoute = (await import('@/app/api/companies/[id]/payroll-tax/export/route')) as unknown as Record<'GET', Handler>
+    const csv = await call('accountant', exportRoute.GET, 'GET', `/api/companies/${books.companyId}/payroll-tax/export?year=2026&format=csv`)
+    expect(csv.status).toBe(200)
+    const text = await csv.text()
+    expect(text).toContain('Alice Martin')
+    expect(text).toContain(String(Math.round(alice.totalCents / 100)))
+    const pdf = await call('accountant', exportRoute.GET, 'GET', `/api/companies/${books.companyId}/payroll-tax/export?year=2026&format=pdf`)
+    expect(pdf.headers.get('content-type')).toBe('application/pdf')
+    expect((await call('outsider', exportRoute.GET, 'GET', `/api/companies/${books.companyId}/payroll-tax/export?year=2026&format=csv`, undefined, books.companyId)).status).toBe(404)
   })
 
   it('warns when an employment contract is made for the président who is the sole associé', async () => {

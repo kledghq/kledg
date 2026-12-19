@@ -3920,6 +3920,8 @@ model PayrollPeriod {
   mobilityPopulation Int?
   /// Date the pay of the month is paid (C. trav. art. R3243-1, 9°; DSN S21.G00.50.001); null: the last day of the month.
   paymentDate        DateTime? @db.Date
+  /// How the net pay of the month is paid (C. trav. art. L3241-1): transfer (virement), cheque (chèque barré) or cash (espèces, not above the monthly amount of D3241-1).
+  paymentMethod      String    @default("transfer")
   /// Last export of the month's DSN (not a test file); cleared when the month is computed again. A month closes only once set.
   dsnExportedAt      DateTime?
   createdAt          DateTime  @default(now())
@@ -3971,6 +3973,8 @@ model PayElement {
   /// Daily allowances of the sécurité sociale and employer-funded prévoyance benefits for the days of a work stoppage
   /// in the month, deducted from the sick pay the employer guarantees (C. trav. art. D1226-5).
   sickAllowances        Decimal  @default(0) @db.Decimal(15, 2)
+  /// Days of paid leave earned and not taken at the end of the contract, paid as the indemnité compensatrice (C. trav. art. L3141-28); null: none.
+  leaveDaysOwed         Decimal? @db.Decimal(5, 2)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
