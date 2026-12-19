@@ -28,7 +28,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { toast } from 'sonner'
 import { Plus, Trash2 } from 'lucide-react'
 import { Amount, Field, PageHeader, formatAmount } from '@/components/shared'
-import { AccountCombobox } from '@/components/features/accounting/account-combobox'
+import { AccountCombobox, type AccountTiersOption } from '@/components/features/accounting/account-combobox'
+import { EntryLineTiers, type EntryTiersOption } from '@/components/features/accounting/entry-line-tiers'
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
@@ -39,6 +40,8 @@ import { offeredAxes, useAnalyticAxes } from '@/components/features/analytics/an
 import { EntryLineAnalytics } from '@/components/features/analytics/entry-line-analytics'
 import { isAnalyticAccount, lineAmountCents, shareToPercent } from '@/lib/analytics/allocations'
 import type { EntryAnalytics, EntryAnalyticsLine } from '@/lib/analytics/set-entry-analytics.service'
+import { collectiveAccountOfTiers, tiersKindOfAccount } from '@/lib/tiers/entry-line-tiers'
+import { TIERS_KIND_LABELS } from '@/lib/tiers/rules'
 
 /** Exact total of a side in cents (no floating point drift). */
 function totalCents(lines: Array<{ debit: number; credit: number }>, side: 'debit' | 'credit'): bigint {
@@ -51,6 +54,9 @@ const entryLineSchema = z.object({
   debit: z.number(),
   credit: z.number(),
   description: z.string().optional(),
+  /** Customer (41 account) or supplier (40 account) of the line: its auxiliary account (#268). */
+  auxiliaryAccountNumber: z.string().optional(),
+  auxiliaryAccountLabel: z.string().optional(),
   /** The saved line this one comes from (edit of a draft): its analytic tags are shown. */
   lineId: z.string().optional(),
   /** Class 6 and 7 lines: per axis, a tag or an allocation key (#197). */
@@ -132,7 +138,22 @@ interface EntryFormProps {
       debit: number
       credit: number
       description?: string | null
+      auxiliaryAccountNumber?: string | null
+      auxiliaryAccountLabel?: string | null
     }>
+  }
+}
+
+/** A line of initialData in the shape of the form (absent texts are undefined). */
+function formLine(line: NonNullable<EntryFormProps['initialData']>['lines'][number]) {
+  return {
+    accountId: line.accountId || '',
+    debit: line.debit || 0,
+    credit: line.credit || 0,
+    description: line.description ?? undefined,
+    auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? undefined,
+    auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? undefined,
+    lineId: line.id,
   }
 }
 
@@ -167,11 +188,7 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
       ...initialData,
       description: initialData.description ?? undefined,
       reference: initialData.reference ?? undefined,
-      lines: initialData.lines.map(({ id, ...line }) => ({
-        ...line,
-        description: line.description ?? undefined,
-        lineId: id,
-      })),
+      lines: initialData.lines.map(formLine),
     } : {
       // Today as the user sees it (a UTC day would be yesterday in the evening west of Greenwich)
       date: localDateToIso(new Date()),
@@ -241,13 +258,7 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
   useEffect(() => {
     if (!initialData) return
 
-    const formattedLines = initialData.lines.map((line) => ({
-      accountId: line.accountId || '',
-      debit: line.debit || 0,
-      credit: line.credit || 0,
-      description: line.description ?? undefined,
-      lineId: line.id,
-    }))
+    const formattedLines = initialData.lines.map(formLine)
 
     const formattedData = {
       ...initialData,
@@ -274,6 +285,34 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
         logger.error('Error fetching next entry number:', err)
       })
   }, [companyId])
+
+  // Customers and suppliers, for the 41 and 40 lines (#268)
+  const [tiers, setTiers] = useState<EntryTiersOption[] | null>(null)
+  useEffect(() => {
+    if (!companyId) return
+    let cancelled = false
+    fetch(`/api/tiers?${new URLSearchParams({ companyId, limit: '500' })}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: { tiers: EntryTiersOption[] }) => {
+        if (!cancelled) setTiers(data.tiers ?? [])
+      })
+      .catch((err) => {
+        logger.warn('Tiers of the company not loaded', { error: err })
+        if (!cancelled) setTiers([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId])
+  /** The tiers offered in the account field, each with the account of the chart it posts to. */
+  const tiersInAccountField = useMemo<AccountTiersOption[]>(
+    () =>
+      (tiers ?? []).flatMap((t) => {
+        const account = collectiveAccountOfTiers(t, accounts)
+        return account ? [{ auxiliaryAccountNumber: t.auxiliaryAccountNumber, name: t.name, kindLabel: TIERS_KIND_LABELS[t.kind], account }] : []
+      }),
+    [tiers, accounts],
+  )
 
   // The tags of the edited draft: single tags fill the pickers, splits show read-only
   const loadSavedTags = canTag && activeAxes.length > 0 && !!entryId
@@ -341,6 +380,12 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
       .filter((a) => entryId || 'tagId' in a || 'keyId' in a)
     return sent.length > 0 ? sent : undefined
   }
+  /** Customer or supplier of a 41 or 40 line, null for another account. */
+  const lineTiersKind = (index: number) => (watchedLines[index] ? tiersKindOfAccount(codeOf(watchedLines[index].accountId)) : null)
+  const setLineTiers = (index: number, value: { auxiliaryAccountNumber?: string; auxiliaryAccountLabel?: string }) => {
+    setValue(`lines.${index}.auxiliaryAccountNumber`, value.auxiliaryAccountNumber, { shouldDirty: true })
+    setValue(`lines.${index}.auxiliaryAccountLabel`, value.auxiliaryAccountLabel, { shouldDirty: true })
+  }
   const debitCents = totalCents(watchedLines, 'debit')
   const creditCents = totalCents(watchedLines, 'credit')
   const totalDebit = Number(debitCents) / 100
@@ -375,7 +420,18 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
           // The form's own fields (lineId, the picked labels) stay in the form
           lines: data.lines.map((line) => {
             const analytics = analyticsOf(line)
-            return { accountId: line.accountId, debit: line.debit, credit: line.credit, description: line.description, ...(analytics && { analytics }) }
+            return {
+              accountId: line.accountId,
+              debit: line.debit,
+              credit: line.credit,
+              description: line.description,
+              // The lines are replaced on save: a line without tiers sends none
+              ...(line.auxiliaryAccountNumber && {
+                auxiliaryAccountNumber: line.auxiliaryAccountNumber,
+                auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
+              }),
+              ...(analytics && { analytics }),
+            }
           }),
         }),
       })
@@ -550,8 +606,18 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
                               label={`Compte, ligne ${n}`}
                               accounts={accounts}
                               value={fieldController.value || 'none'}
-                              onValueChange={(value) => fieldController.onChange(value === 'none' ? '' : value)}
+                              onValueChange={(value) => {
+                                const next = value === 'none' ? '' : value
+                                // Another kind of account (customer, supplier, other): the tiers no longer fits
+                                if (tiersKindOfAccount(codeOf(next)) !== tiersKindOfAccount(codeOf(fieldController.value))) setLineTiers(index, {})
+                                fieldController.onChange(next)
+                              }}
                               placeholder="Choisir un compte"
+                              tiers={tiersInAccountField}
+                              onTiersSelect={(t) => {
+                                fieldController.onChange(t.account.id)
+                                setLineTiers(index, { auxiliaryAccountNumber: t.auxiliaryAccountNumber, auxiliaryAccountLabel: t.name })
+                              }}
                             />
                           )}
                         />
@@ -602,6 +668,21 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
                           </Button>
                         )}
                       </div>
+                      {lineTiersKind(index) ? (
+                        <div className="col-span-2 min-w-0 @min-[44rem]/lines:col-span-5">
+                          <EntryLineTiers
+                            companyId={companyId}
+                            index={index}
+                            kind={lineTiersKind(index)!}
+                            tiers={tiers}
+                            value={{
+                              auxiliaryAccountNumber: watchedLines[index].auxiliaryAccountNumber,
+                              auxiliaryAccountLabel: watchedLines[index].auxiliaryAccountLabel,
+                            }}
+                            onChange={(value) => setLineTiers(index, value)}
+                          />
+                        </div>
+                      ) : null}
                       {tagging && watchedLines[index] && taggable(watchedLines[index]) ? (
                         <div className="col-span-2 min-w-0 @min-[44rem]/lines:col-span-5">
                           <EntryLineAnalytics

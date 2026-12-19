@@ -215,6 +215,22 @@ async function guardFiscalYear(
   assertEntryWritableInFiscalYear(fiscalYear, date, action)
 }
 
+/**
+ * Names the tiers of the lines that carry the auxiliary account of a
+ * customer or supplier of the company without a label (#268): the label
+ * becomes the tiers name, as on the lines of its invoices. A label given
+ * is kept; a number that is no tiers (a FEC import) stays as sent.
+ */
+async function nameTiersOfLines(db: Db, companyId: string, lines: NormalizedLine[]): Promise<void> {
+  const numbers = [...new Set(lines.filter((l) => l.auxiliaryAccountNumber && !l.auxiliaryAccountLabel).map((l) => l.auxiliaryAccountNumber!))]
+  if (numbers.length === 0) return
+  const tiers = await db.tiers.findMany({ where: { companyId, auxiliaryAccountNumber: { in: numbers } }, select: { auxiliaryAccountNumber: true, name: true } })
+  const names = new Map(tiers.map((t) => [t.auxiliaryAccountNumber, t.name]))
+  for (const line of lines) {
+    if (line.auxiliaryAccountNumber && !line.auxiliaryAccountLabel) line.auxiliaryAccountLabel = names.get(line.auxiliaryAccountNumber) ?? null
+  }
+}
+
 function lineRows(entryId: string, entryNumber: string, fiscalYearId: string, lines: NormalizedLine[]) {
   return lines.map((line) => ({
     accountingEntryId: entryId,
@@ -304,6 +320,7 @@ export async function createEntryInTx(db: Db, input: CreateEntryInput): Promise<
   const lines = normalizeLines(input.lines ?? [])
   assertValidEntry(date, input.description, lines)
   await assertJournal(db, input.journalId, input.companyId, { closingEntry: input.closingEntry })
+  await nameTiersOfLines(db, input.companyId, lines)
   if (input.fiscalYearId) {
     const own = await db.fiscalYear.findFirst({ where: { id: input.fiscalYearId, companyId: input.companyId }, select: { id: true } })
     if (!own) throw new ValidationError('Exercice introuvable pour cette société')
@@ -527,6 +544,7 @@ export async function updateDraftEntry(
       if (data.lines !== undefined) {
         lines = normalizeLines(data.lines)
         assertValidEntry(date, description, lines)
+        await nameTiersOfLines(db, existing.companyId, lines)
         fiscalYearId = await fiscalYearOfAccounts(db, existing.companyId, lines)
       } else if (data.date !== undefined) {
         const current = normalizeLines(existing.lines.map((l) => ({ ...l, debit: l.debit.toString(), credit: l.credit.toString() })))

@@ -236,4 +236,30 @@ describe('AccountCombobox', () => {
       expect(onValueChange).toHaveBeenCalledWith('')
     })
   })
+
+  describe('tiers (#268)', () => {
+    const TIERS = [
+      { auxiliaryAccountNumber: 'C00012', name: 'Dupont SARL', kindLabel: 'Client', account: { id: '1', code: '411000', label: 'Clients' } },
+    ]
+
+    it('lists no tiers before something is typed', async () => {
+      const user = userEvent.setup()
+      render(<AccountCombobox accounts={ACCOUNTS} tiers={TIERS} onTiersSelect={vi.fn()} />)
+      await openPopover(user)
+      expect(screen.queryByText('Dupont SARL')).not.toBeInTheDocument()
+    })
+
+    it('finds a tiers by its auxiliary code and answers it with its collective account', async () => {
+      const onValueChange = vi.fn()
+      const onTiersSelect = vi.fn()
+      const user = userEvent.setup()
+      render(<AccountCombobox accounts={ACCOUNTS} tiers={TIERS} onValueChange={onValueChange} onTiersSelect={onTiersSelect} />)
+      await openPopover(user)
+      await user.keyboard('c00012')
+      expect(screen.queryByText('Aucun compte trouvé.')).not.toBeInTheDocument()
+      await user.click(await screen.findByRole('option', { name: /C00012.*Dupont SARL.*Client, 411000 Clients/ }))
+      expect(onTiersSelect).toHaveBeenCalledWith(TIERS[0])
+      expect(onValueChange).not.toHaveBeenCalled()
+    })
+  })
 })

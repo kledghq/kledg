@@ -11,6 +11,8 @@ import { journalByCode } from '@/lib/accounting/journal-by-code'
 import { ValidationError } from '@/lib/accounting/errors'
 import { getFiscalYearForDate } from '@/lib/accounting/fiscal-year-utils'
 import { isoDateToUtc } from '@/lib/utils/date'
+import { tiersKindOfAccount } from '@/lib/tiers/entry-line-tiers'
+import { normalizeAuxiliaryNumber, TIERS_KIND_LABELS } from '@/lib/tiers/rules'
 
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu : AAAA-MM-JJ')
 
@@ -31,6 +33,45 @@ export const entryLineAnalytics = z
   .describe(
     'Class 6 and 7 lines only: per axis, a tag or an allocation key (needs entries:update). An axis without tagId nor keyId removes the line\'s tags on it. To split a line between several tags by hand, use set_entry_analytics after.',
   )
+
+/** The customer or supplier of an entry line, by its auxiliary account number (#268). */
+export const entryLineTiers = z
+  .string()
+  .min(1)
+  .max(17)
+  .optional()
+  .describe(
+    'Customer or supplier of the line, by its auxiliary account number (auxiliaryAccountNumber from list_tiers): a customer on a 41 account (411), a supplier on a 40 account (401). The line then counts for that tiers in the auxiliary and aged balances. Omit for a line without tiers.',
+  )
+
+/**
+ * The auxiliary account of the lines that name a tiers: the tiers must be a
+ * customer or supplier of the company of the kind of the line's account.
+ */
+export async function auxiliaryOfLines<L extends { accountCode: string; tiers?: string }>(
+  companyId: string,
+  lines: L[],
+): Promise<Array<{ auxiliaryAccountNumber: string; auxiliaryAccountLabel: string } | null>> {
+  const numbers = [...new Set(lines.flatMap((l) => (l.tiers ? [normalizeAuxiliaryNumber(l.tiers)] : [])))]
+  if (numbers.length === 0) return lines.map(() => null)
+  const rows = await prisma.tiers.findMany({
+    where: { companyId, auxiliaryAccountNumber: { in: numbers } },
+    select: { auxiliaryAccountNumber: true, name: true, kind: true },
+  })
+  const byNumber = new Map(rows.map((t) => [t.auxiliaryAccountNumber, t]))
+  return lines.map((line, index) => {
+    if (!line.tiers) return null
+    const number = normalizeAuxiliaryNumber(line.tiers)
+    const tiers = byNumber.get(number)
+    if (!tiers) throw new ValidationError(`Ligne ${index + 1} : aucun tiers n'a le compte auxiliaire ${number}. Utilisez list_tiers.`)
+    const kind = tiersKindOfAccount(line.accountCode)
+    if (kind !== tiers.kind) {
+      const expected = tiers.kind === 'CUSTOMER' ? 'de clients (41, ex. 411)' : 'de fournisseurs (40, ex. 401)'
+      throw new ValidationError(`Ligne ${index + 1} : ${tiers.name} est un ${TIERS_KIND_LABELS[tiers.kind].toLowerCase()}, il se rattache à un compte ${expected}, pas au compte ${line.accountCode}.`)
+    }
+    return { auxiliaryAccountNumber: tiers.auxiliaryAccountNumber, auxiliaryAccountLabel: tiers.name }
+  })
+}
 
 /** A fiscal year of the company (404 for an id of another company), shared with the API routes. */
 export { FISCAL_YEAR_NOT_FOUND, ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
