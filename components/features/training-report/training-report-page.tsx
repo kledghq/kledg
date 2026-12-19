@@ -108,6 +108,11 @@ function FrameTable({ title, description, children }: { title: string; descripti
 
 const add = (...pairs: CountHours[]) => pairs.reduce((s, p) => ({ count: s.count + p.count, hours: s.hours + p.hours }), { count: 0, hours: 0 })
 
+/** A count the books suggest for a frame entered by hand (load-training-report.service.ts, proposals): never saved on its own. */
+function proposalText(text: string | null): string | undefined {
+  return text ? `Proposé d’après les comptes : ${text}. Les heures restent à saisir.` : undefined
+}
+
 function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string; view: TrainingReportView; canWrite: boolean; onSaved: () => void }) {
   const [data, setData] = React.useState<TrainingReportData>(view.data)
   const [saving, setSaving] = React.useState(false)
@@ -173,12 +178,15 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
         </CardContent>
       </Card>
 
-      <FrameTable title="E. Personnes dispensant des heures de formation">
+      <FrameTable title="E. Personnes dispensant des heures de formation" description={proposalText(view.proposals?.externalTrainers.count ? `${view.proposals.externalTrainers.count} fournisseur${view.proposals.externalTrainers.count > 1 ? 's' : ''} facturant des prestations ou des honoraires de formation dans l’exercice (${view.proposals.externalTrainers.suppliers.slice(0, 5).join(', ')}${view.proposals.externalTrainers.suppliers.length > 5 ? '...' : ''}) : autant de personnes extérieures au plus, à vérifier` : null)}>
         <PairRow label="Personnes de votre organisme" value={data.trainers.internal} onChange={(v) => set('trainers', { ...data.trainers, internal: v })} disabled={disabled} />
         <PairRow label="Personnes extérieures (sous-traitance)" value={data.trainers.external} onChange={(v) => set('trainers', { ...data.trainers, external: v })} disabled={disabled} />
       </FrameTable>
 
-      <FrameTable title="F-1. Type de stagiaires" description="Heures suivies par les stagiaires : 12 stagiaires de 6 heures font 72 heures.">
+      <FrameTable
+        title="F-1. Type de stagiaires"
+        description={`Heures suivies par les stagiaires : 12 stagiaires de 6 heures font 72 heures.${view.proposals?.individualTrainees.count ? ` ${proposalText(`${view.proposals.individualTrainees.count} client${view.proposals.individualTrainees.count > 1 ? 's' : ''} de la ligne 9 du cadre C (particuliers à leurs frais), un stagiaire chacun en ligne d`)}` : ''}`}
+      >
         <PairRow code="a" label="Salariés d’employeurs privés hors apprentis" value={t.employees} onChange={trainee('employees')} disabled={disabled} />
         <PairRow code="b" label="Apprentis" value={t.apprentices} onChange={trainee('apprentices')} disabled={disabled} />
         <PairRow code="c" label="Personnes en recherche d’emploi" value={t.jobSeekers} onChange={trainee('jobSeekers')} disabled={disabled} />
@@ -238,7 +246,10 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
         </CardContent>
       </Card>
 
-      <FrameTable title="G. Stagiaires confiés par un autre organisme de formation" description={`Correspond aux produits de la ligne ${C_LINE_10.line} du cadre C, ${C_LINE_10.label}.`}>
+      <FrameTable
+        title="G. Stagiaires confiés par un autre organisme de formation"
+        description={`Correspond aux produits de la ligne ${C_LINE_10.line} du cadre C, ${C_LINE_10.label}${view.proposals?.entrustedProductsEuros ? ` : ${view.proposals.entrustedProductsEuros.toLocaleString('fr-FR')} € cet exercice ; la comptabilité ne tient ni les stagiaires ni les heures` : ''}.`}
+      >
         <PairRow code="5" label="Formations confiées à votre organisme par un autre organisme" value={data.entrusted} onChange={(v) => set('entrusted', v)} disabled={disabled} />
       </FrameTable>
 

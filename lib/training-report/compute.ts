@@ -25,6 +25,7 @@
  */
 
 import { trainingReportFrameC, trainingReportFrameD, trainingReportFrameDAccounts, type TrainingReportCLine } from '@kledg/law'
+import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { settingFor } from '@/lib/vat-deduction/revenue'
 import { TRAINING_ORIGINS, type TrainingOrigin } from './origins'
 import type { CountHours, TrainingReportData } from './schemas'
@@ -75,11 +76,26 @@ export interface FrameC {
 }
 
 /**
- * The form of the bilan pédagogique et financier Kledg prepares: cerfa
- * 10443*17, millésime 2026 of @kledg/law (`trainingReportFrameC`,
- * `trainingReportFrameD`).
+ * The millésime of the bilan pédagogique et financier filed in `filingYear`
+ * (the year after the closing of the fiscal year, Code du travail R6352-23):
+ * the form of that year when @kledg/law holds frames C and D for it
+ * (`trainingReportFrameC`, `trainingReportFrameD`), else the nearest one it
+ * holds, with the millésime asked for, so the page says which form it
+ * filled. @kledg/law always holds one, so none is a bug.
  */
-export const BPF_MILLESIME = 2026
+export function bpfMillesime(filingYear: number): MillesimeChoice {
+  const choice = nearestHeldMillesime(
+    filingYear,
+    (millesime) =>
+      trainingReportFrameC({ millesime, linesCents: {}, turnoverCents: 0 }).available &&
+      trainingReportFrameD({ millesime, trainingChargesCents: 0, trainerSalaries6411Cents: 0, trainingPurchases604Cents: 0, trainingFees6226Cents: 0 }).available,
+  )
+  if (!choice) throw new Error('Kledg ne connaît aucun formulaire du bilan pédagogique et financier.')
+  return choice
+}
+
+/** The year the bilan of a fiscal year closed on `endDate` is filed: the year after (R6352-23). */
+export const bpfFilingYear = (endDate: string) => Number(endDate.slice(0, 4)) + 1
 
 /** The rules of a frame of the millésime; the form is held by @kledg/law, so a missing one is a bug. */
 function heldFrame<T extends { available: boolean; millesime: number }>(law: T, frame: string): Extract<T, { available: true }> {
@@ -94,8 +110,8 @@ function heldFrame<T extends { available: boolean; millesime: number }>(law: T, 
  * the plan comptable général, never the accounts of a body governed by
  * public law, so the accounts are matched by number, not by label.
  */
-export function frameDAccounts(): { trainerSalaries: string[]; trainingPurchases: string[]; trainingFees: string[] } {
-  const law = heldFrame(trainingReportFrameDAccounts({ millesime: BPF_MILLESIME }), 'D')
+export function frameDAccounts(millesime: number): { trainerSalaries: string[]; trainingPurchases: string[]; trainingFees: string[] } {
+  const law = heldFrame(trainingReportFrameDAccounts({ millesime }), 'D')
   return { trainerSalaries: law.trainerSalaries, trainingPurchases: law.trainingPurchases, trainingFees: law.trainingFees }
 }
 
@@ -115,7 +131,7 @@ export function assignRevenue(rows: readonly RevenueByTiersRow[], inputs: Origin
   })
 }
 
-export function frameC(assigned: readonly AssignedRevenue[], turnoverCents: number): FrameC {
+export function frameC(assigned: readonly AssignedRevenue[], turnoverCents: number, millesime: number): FrameC {
   const cents = new Map<TrainingOrigin, number>()
   let unassignedCents = 0
   for (const a of assigned) {
@@ -125,7 +141,7 @@ export function frameC(assigned: readonly AssignedRevenue[], turnoverCents: numb
   const formLines = TRAINING_ORIGINS.flatMap((o) => (o.line === '' ? [] : [{ ...o, line: o.line }]))
   const linesCents: Partial<Record<TrainingReportCLine, number>> = {}
   for (const o of formLines) linesCents[o.line] = cents.get(o.code) ?? 0
-  const law = heldFrame(trainingReportFrameC({ millesime: BPF_MILLESIME, linesCents, turnoverCents }), 'C')
+  const law = heldFrame(trainingReportFrameC({ millesime, linesCents, turnoverCents }), 'C')
   const lines = formLines.map((o) => ({ code: o.code, line: o.line, label: o.label, cents: cents.get(o.code) ?? 0, euros: law.lines[o.line] }))
   return {
     lines,
@@ -153,12 +169,12 @@ export interface FrameD {
   trainingPurchases: { euros: number; source: 'books' | 'entered' }
 }
 
-export function frameD(books: ChargesFromBooks, entered: TrainingReportData['charges']): FrameD {
+export function frameD(books: ChargesFromBooks, entered: TrainingReportData['charges'], millesime: number): FrameD {
   const source = (value: number | null) => (value === null ? ('books' as const) : ('entered' as const))
   // A figure entered for purchases and fees is the whole line: it stands for 604 and 6226 together
   const law = heldFrame(
     trainingReportFrameD({
-      millesime: BPF_MILLESIME,
+      millesime,
       trainingChargesCents: entered.totalCents ?? books.totalCents,
       trainerSalaries6411Cents: entered.trainerSalariesCents ?? books.trainerSalariesCents,
       trainingPurchases604Cents: entered.trainingPurchasesCents ?? books.trainingPurchasesCents,

@@ -383,16 +383,43 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       await json(await call('accountant', routes.bpf.PUT, 'PUT', '/x', { fiscalYearId, data }))
       const view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', `/x?fiscalYearId=${fiscalYearId}`))
       expect(view.totals.trainees).toEqual({ count: 12, hours: 84 })
-      // Filed in 2027: prepared on the form Kledg holds (cerfa 10443*17, millésime 2026), with a notice
-      expect(view.checks).toEqual(['Le bilan de cet exercice se dépose en 2027\u00a0: Kledg le prépare sur le formulaire de 2026 (cerfa 10443*17), à vérifier sur celui de l’année.'])
+      // Filed in 2027: prepared on the nearest form @kledg/law holds (millésime 2026, bpfMillesime), with a notice
+      expect(view.form).toEqual({ millesime: 2026, requestedMillesime: 2027 })
+      expect(view.checks).toEqual(['Le bilan de cet exercice se dépose en 2027. Formulaire du bilan pédagogique et financier (cerfa 10443) du millésime 2026, celui de 2027 n’est pas encore publié\u00a0: vérifiez les cases sur le formulaire de l’année.'])
 
       const file = await call('accountant', routes.bpfExport.GET, 'GET', `/x?fiscalYearId=${fiscalYearId}&format=csv`)
       expect(file.status).toBe(200)
       const csv = await file.text()
+      expect(csv).toContain('Bilan pédagogique et financier, cerfa 10443 (millésime 2026, celui de 2027 n’est pas encore publié)')
       expect(csv).toContain('C. Bilan financier hors taxes')
       expect(csv).toContain('60000')
       expect(file.headers.get('content-disposition')).toContain('BPF_2026')
       expect((await call('outsider', routes.bpf.GET, 'GET', '/x')).status).toBe(404)
+    })
+
+    it('proposes counts for frames E, F-1 and G from the books, never hours', async () => {
+      const acc = a.accounts[2026]
+      // A trainer billing as a supplier on 6226, through 401
+      await svc.createEntry({
+        companyId: a.companyId,
+        journalId: a.journals.AC,
+        date: '2026-07-31',
+        description: 'Facture formateur',
+        status: 'validated',
+        lines: [
+          { accountId: acc['622600'], debit: '800', credit: '0' },
+          { accountId: acc['401000'], debit: '0', credit: '800', auxiliaryAccountNumber: 'F00001' },
+        ],
+      })
+      await json(await call('accountant', routes.origins.PUT, 'PUT', '/x', { customers: [{ tiersId: a.customers.C00001, trainingOrigin: 'c9' }] }))
+      const view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', '/x'))
+      expect(view.proposals).toEqual({ externalTrainers: { count: 1, suppliers: ['Papeterie'] }, individualTrainees: { count: 1 }, entrustedProductsEuros: 0 })
+      // Proposed only: the frames entered stay as they were
+      expect(view.data.trainers.external).toEqual({ count: 0, hours: 0 })
+      const csv = await (await call('accountant', routes.bpfExport.GET, 'GET', `/x?fiscalYearId=${view.fiscalYear?.id}&format=csv`)).text()
+      expect(csv).toMatch(/Proposé d’après les comptes\s: 1 fournisseur\(s\) de prestations ou d’honoraires de formation;1;Heures non tenues/)
+      expect(csv).toMatch(/Proposé d’après les comptes\s: clients de la ligne 9 du cadre C;1;Heures non tenues/)
+      await json(await call('accountant', routes.origins.PUT, 'PUT', '/x', { customers: [{ tiersId: a.customers.C00001, trainingOrigin: null }] }))
     })
 
     it('lists the BPF in the deadline calendar of a training organisation', async () => {
