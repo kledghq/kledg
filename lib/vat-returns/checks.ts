@@ -145,6 +145,8 @@ export interface EuTradeFacts {
   statements: EuMonthStatement[]
   /** Goods bought from or sold to another member state in the period. */
   goodsTrade: boolean
+  /** Movements of the register recorded in the period (eu-goods-register.service.ts); absent: not read. */
+  registerMovements?: number
 }
 
 /**
@@ -239,7 +241,7 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
     })
   }
 
-  if (facts.goodsTrade) {
+  if (facts.goodsTrade || (facts.registerMovements ?? 0) > 0) {
     const situations = (Object.keys(REGISTER_LABELS) as EuRegisterSituation[]).filter((situation) => {
       const law = euGoodsRegister({ asOf: end, situation })
       return law.applicable && law.required
@@ -254,7 +256,7 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
         id: 'eu-registers',
         severity: 'info',
         title: 'Registres des biens déplacés entre États membres',
-        detail: `La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre${sources.applicable ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Kledg ne connaît pas ces mouvements, qui ne passent pas par une facture : tenez ce registre à part.${fineText}`,
+        detail: `${(facts.registerMovements ?? 0) > 0 ? `Le registre des biens déplacés entre États membres compte ${plural(facts.registerMovements ?? 0, 'mouvement', 'mouvements')} sur la période (carte du registre ci-dessous).` : 'La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre'}${sources.applicable ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Ces mouvements ne passent pas par une facture : enregistrez chacun dans la carte du registre ci-dessous, Kledg le tient avec vous.${fineText}`,
         items: situations.map((situation) => REGISTER_LABELS[situation]),
       })
     }

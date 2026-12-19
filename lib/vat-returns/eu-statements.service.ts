@@ -16,6 +16,7 @@ import { supplierInOtherMemberState } from '@/lib/invoices/self-assessed-account
 import { addIsoDays, calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import type { EuTradeFacts } from './checks'
+import { countEuGoodsMovements } from './eu-goods-register.service'
 import { euStatementDeadlineFacts, euStatementFines, euStatementsOf, type EuMonthStatement, type EuStatementCompany, type EuStatementFines, type EuStatementInvoice, type EuStatementIssue, type EuStatementKind } from './eu-statements'
 
 export const EuStatementsQuerySchema = z.object({
@@ -211,5 +212,5 @@ export async function loadEuPeriodFacts(companyId: string, start: string, end: s
     .filter((p) => p.reverseCharge === null && cents(p.totalVat) > 0)
     .map((p) => ({ number: p.number ?? 'sans numéro', supplier: p.tiers.name, vatCents: (p.typeCode === '381' ? -1 : 1) * cents(p.totalVat), country: p.vatCountry }))
   const goodsTrade = statements.some((s) => s.statement === 'goods') || euPurchases.some((p) => p.reverseCharge === 'INTRA_EU_ACQUISITION')
-  return { notSelfAssessed, foreignVat, statements, goodsTrade }
+  return { notSelfAssessed, foreignVat, statements, goodsTrade, registerMovements: await countEuGoodsMovements(companyId, start, end) }
 }

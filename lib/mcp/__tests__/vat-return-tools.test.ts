@@ -35,6 +35,16 @@ vi.mock('@/lib/vat-returns/eu-statements.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/eu-statements.service')>()),
   loadEuStatements: vi.fn(),
 }))
+vi.mock('@/lib/vat-returns/eu-goods-register.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/vat-returns/eu-goods-register.service')>()),
+  loadEuGoodsRegister: vi.fn(),
+  addEuGoodsMovement: vi.fn(),
+  deleteEuGoodsMovement: vi.fn(),
+}))
+vi.mock('@/lib/vat-returns/eu-vat-refund.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/vat-returns/eu-vat-refund.service')>()),
+  loadEuVatRefund: vi.fn(),
+}))
 vi.mock('@/lib/vat-returns/instalments.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/instalments.service')>()),
   loadVatInstalments: vi.fn(),
@@ -54,6 +64,10 @@ import { loadEuStatements, type EuStatementsView } from '@/lib/vat-returns/eu-st
 import { loadVatInstalments, saveVatInstalments, type VatInstalmentsView } from '@/lib/vat-returns/instalments.service'
 import { vatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { ToolResult } from '@/lib/mcp/tool-result'
+import { addEuGoodsMovement, deleteEuGoodsMovement, loadEuGoodsRegister } from '@/lib/vat-returns/eu-goods-register.service'
+import { euGoodsRegisterEntries, euGoodsRegisterFines } from '@/lib/vat-returns/eu-goods-register'
+import { loadEuVatRefund } from '@/lib/vat-returns/eu-vat-refund.service'
+import { euVatRefundYear } from '@/lib/invoices/foreign-vat'
 
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>
 
@@ -233,5 +247,45 @@ describe('get_vat_instalments and set_vat_instalments', () => {
     expect(saveVatInstalments).toHaveBeenCalledWith('c1', { year: 2026, previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000, estimatedYearVatCents: 350_000 }, { userId: 'u1', source: 'mcp' })
     expect(data).toMatchObject({ year: 2026, previousVat: 5_000, exempt: false })
     expect(data.reviewUrl).toMatch(/\/c1\/declarations-tva\?periode=2025$/)
+  })
+})
+
+describe('get_eu_vat_refund', () => {
+  it('checks reports:read and answers the claim of each state in euros (euVatRefundClaim)', async () => {
+    const claim = euVatRefundYear(2026, [{ id: 'a', number: 'H-1', supplier: 'Hotel Adlon', day: '2026-03-12', country: 'DE', baseCents: 50_000, vatCents: 9_500, creditNote: false }])
+    vi.mocked(loadEuVatRefund).mockResolvedValue({ hasForeignVat: true, year: 2026, claim, account: { number: '4671', label: 'TVA payée dans un autre État membre à rembourser' } })
+    const data = parse(await tools(false).get('get_eu_vat_refund')!({ companyId: 'c1', year: 2026 }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(loadEuVatRefund).toHaveBeenCalledWith('c1', { year: 2026 })
+    expect(data).toMatchObject({ year: 2026, account: { number: '4671' }, claim: { lastDay: '2027-09-30', vat: 95, countries: [{ country: 'DE', vat: 95, minimumReached: true, invoices: [{ number: 'H-1', vat: 95 }] }] } })
+  })
+})
+
+describe('get_eu_goods_register and manage_eu_goods_register', () => {
+  const VIEW_REGISTER = {
+    entries: euGoodsRegisterEntries([{ id: 'm1', situation: 'callOffStockSent', memberState: 'DE', movedOn: '2027-02-01', description: 'Pièces', quantity: null, valueCents: 1_250_000, counterparty: null, closedOn: null }]),
+    fines: euGoodsRegisterFines('2027-02-01'),
+  }
+
+  it('checks reports:read and answers each movement with whether its register is due (euGoodsRegister)', async () => {
+    vi.mocked(loadEuGoodsRegister).mockResolvedValue(VIEW_REGISTER)
+    const data = parse(await tools(false).get('get_eu_goods_register')!({ companyId: 'c1' }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(data.movements).toEqual([expect.objectContaining({ id: 'm1', value: 12_500, registerRequired: true, sources: ['CIBS, art. L216-42'] })])
+    expect(data.fines).toEqual({ registerNotKept: 750, perOmission: 15, sources: ['CGI, art. 1788 A'] })
+  })
+
+  it('records and deletes with entries:create on a write connection, the value sent in euros', async () => {
+    expect(tools(false).has('manage_eu_goods_register')).toBe(false)
+    vi.mocked(addEuGoodsMovement).mockResolvedValue(VIEW_REGISTER)
+    const data = parse(await tools(true).get('manage_eu_goods_register')!({ companyId: 'c1', action: 'add', situation: 'callOffStockSent', memberState: 'DE', movedOn: '2027-02-01', description: 'Pièces', value: 12_500 }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
+    expect(addEuGoodsMovement).toHaveBeenCalledWith('c1', expect.objectContaining({ situation: 'callOffStockSent', memberState: 'DE', movedOn: '2027-02-01', valueCents: 1_250_000 }), { userId: 'u1' })
+    expect(data.changes.added).toMatchObject({ id: 'm1', registerRequired: true })
+    vi.mocked(deleteEuGoodsMovement).mockResolvedValue({ entries: [], fines: null })
+    parse(await tools(true).get('manage_eu_goods_register')!({ companyId: 'c1', action: 'delete', movementId: 'm1' }))
+    expect(deleteEuGoodsMovement).toHaveBeenCalledWith('c1', 'm1')
+    const refused = await tools(true).get('manage_eu_goods_register')!({ companyId: 'c1', action: 'add', situation: 'callOffStockSent', memberState: 'FR', movedOn: '2027-02-01', description: 'Pièces' })
+    expect(refused.isError).toBe(true)
   })
 })

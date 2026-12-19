@@ -621,11 +621,17 @@ ligne 52, ou l'acompte réduit saisi.
 | `DELETE /api/companies/[id]/vat-returns/filing?period=` | `entries:create` | Retire l'enregistrement |
 | `GET /api/companies/[id]/vat-returns/instalments?year=` | `reports:read` | Les acomptes du régime simplifié d'une année et leurs avis 3514 |
 | `PUT /api/companies/[id]/vat-returns/instalments { year, previousVatCents?, creditCents?, julyCents?, decemberCents? }` | `entries:create` | Ce que les acomptes demandent hors comptabilité ; remplace l'année, rien de saisi la retire |
+| `GET /api/companies/[id]/vat-returns/eu-vat-refund?year=` | `reports:read` | La demande de remboursement de la TVA payée dans un autre État membre (`euVatRefundClaim`) : achats marqués avec la TVA de cet État, au compte 4671, par État avec le minimum, dernier jour le 30 septembre de l'année suivante |
+| `GET /api/companies/[id]/vat-returns/eu-goods-register` | `reports:read` | Le registre des biens déplacés entre États membres sans vente (CGI art. 286 quater, CIBS art. L216-42 et L216-43) : mouvements saisis, registre dû ou non à leur date (`euGoodsRegister`), amendes (`vatFormalityFine`, CGI art. 1788 A) |
+| `POST /api/companies/[id]/vat-returns/eu-goods-register { situation, memberState, movedOn, description, quantity?, valueCents?, counterparty?, closedOn? }` | `entries:create` | Enregistre un mouvement du registre |
+| `DELETE /api/companies/[id]/vat-returns/eu-goods-register/[movementId]` | `entries:create` | Supprime un mouvement du registre |
 
-Outils MCP ([mcp.md](mcp.md)) : `get_vat_return`, `get_oss_return` et
+Outils MCP ([mcp.md](mcp.md)) : `get_vat_return`, `get_oss_return`,
+`get_eu_statements`, `get_eu_vat_refund`, `get_eu_goods_register` et
 `get_vat_instalments` (lecture), `prepare_vat_settlement`,
-`set_vat_return_adjustments` et `set_vat_instalments` (brouillons). Aucun
-ne dépose ni ne paie.
+`set_vat_return_adjustments`, `set_vat_instalments` et
+`manage_eu_goods_register` (brouillons et saisies). Aucun ne dépose ni ne
+paie.
 
 ## Tests
 

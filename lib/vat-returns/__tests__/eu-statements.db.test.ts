@@ -176,4 +176,47 @@ describe.skipIf(!available)('trade with other member states (PostgreSQL)', () =>
     expect((await call(OUTSIDER)).status).toBe(404)
     await prisma.invoice.updateMany({ where: { companyId: books.companyId, number: 'H-1' }, data: { vatCountry: null } })
   })
+
+  it('keeps the register of goods moved with another member state without a sale (CGI art. 286 quater; CIBS art. L216-42)', async () => {
+    const register = await import('@/app/api/companies/[id]/vat-returns/eu-goods-register/route')
+    const one = await import('@/app/api/companies/[id]/vat-returns/eu-goods-register/[movementId]/route')
+    const VIEWER = { id: 'u-eu-viewer', email: 'viewer@eu.test', name: 'Lecteur', role: 'user' }
+    await seedMembership(prisma, VIEWER.id, books.companyId, 'viewer')
+    const url = `http://localhost/api/companies/${books.companyId}/vat-returns/eu-goods-register`
+    const params = (extra: Record<string, string> = {}) => ({ params: Promise.resolve({ id: books.companyId, ...extra }) })
+    const post = async (user: typeof OWNER, body: unknown) => {
+      state.user = { ...user }
+      return register.POST(new NextRequest(url, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), params())
+    }
+    const movement = { situation: 'callOffStockSent', memberState: 'DE', movedOn: '2026-03-15', description: 'Pièces détachées', quantity: '3 palettes', valueCents: BIG, counterparty: 'Müller GmbH, DE123456789' }
+
+    const created = await post(OWNER, movement)
+    expect(created.status).toBe(201)
+    const view = await created.json()
+    expect(view.entries).toEqual([expect.objectContaining({ situation: 'callOffStockSent', memberState: 'DE', movedOn: '2026-03-15', valueCents: BIG, closedOn: null, required: true })])
+    expect(view.entries[0].sources.map((s: { label: string }) => s.label).join(' ')).toMatch(/286 quater/)
+    expect(view.fines).toMatchObject({ notKeptCents: 75_000, perOmissionCents: 1_500 })
+    // From 2027 the CIBS holds the rule (art. L216-42)
+    const later = await (await post(OWNER, { ...movement, movedOn: '2027-02-01', valueCents: null })).json()
+    expect(later.entries[0].sources.map((s: { label: string }) => s.label).join(' ')).toMatch(/L216-42/)
+
+    expect((await post(OWNER, { ...movement, memberState: 'FR' })).status).toBe(400)
+    expect((await post(OWNER, { ...movement, closedOn: '2026-03-01' })).status).toBe(400)
+    expect((await post(VIEWER, movement)).status).toBe(403)
+    expect((await post(OUTSIDER, movement)).status).toBe(404)
+
+    // The check of the period counts the movements
+    expect((await eu.loadEuPeriodFacts(books.companyId, '2026-03-01', '2026-03-31')).registerMovements).toBe(1)
+
+    state.user = { ...VIEWER }
+    const read = await register.GET(new NextRequest(url), params())
+    expect((await read.json()).entries).toHaveLength(2)
+    state.user = { ...OWNER }
+    for (const entry of later.entries) {
+      const removed = await one.DELETE(new NextRequest(`${url}/${entry.id}`, { method: 'DELETE' }), params({ movementId: entry.id }))
+      expect(removed.status).toBe(200)
+    }
+    expect((await one.DELETE(new NextRequest(`${url}/missing`, { method: 'DELETE' }), params({ movementId: 'missing' }))).status).toBe(404)
+    expect(await prisma.euGoodsMovement.count({ where: { companyId: books.companyId } })).toBe(0)
+  })
 })
