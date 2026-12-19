@@ -235,9 +235,10 @@ describe('computePayslip, other cases', () => {
     expect(unknownAge.notes.find((n) => n.includes('sous le SMIC'))).toMatch(/date de naissance inconnue/)
   })
 
-  it('says the minimum wages of the collective agreement are not held (LAW-MISSING)', () => {
-    const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, idcc: '1486' }, employer: EMPLOYER })
-    expect(p.notes.join(' ')).toMatch(/IDCC 1486\u00a0: Kledg compare le salaire au SMIC, pas aux salaires minima de la convention/)
+  it('checks the minimum wage of a collective agreement held and names one not held (collective-agreement.test.ts)', () => {
+    const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, idcc: '1486', classification: { category: 'etam', coefficient: 240, level: null, echelon: null, welcomePeriod: false, arrangement: null } }, employer: EMPLOYER })
+    expect(p.agreement?.minimum).toMatchObject({ minimumCents: 181_500, shortfallCents: 0 })
+    expect(computePayslip({ month: '2026-03', contract: { ...NON_CADRE, idcc: '1517' }, employer: EMPLOYER }).notes.join(' ')).toMatch(/IDCC 1517\u00a0: Kledg ne tient pas ses salaires minima/)
     expect(computePayslip({ month: '2026-03', contract: { ...NON_CADRE, idcc: '9999' }, employer: EMPLOYER }).notes.join(' ')).not.toMatch(/IDCC/)
   })
 

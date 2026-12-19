@@ -326,6 +326,7 @@ function declaredPayslip(payment: ReadPayment, contract: ReadContract, month: st
     socialNetCents: payment.socialNetCents,
     leaveDaysTaken: 0,
     overtimeExemptCents: payment.overtimeExemptCents,
+    agreement: null,
   }
   return {
     gross: payment.grossCents,

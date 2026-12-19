@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { SALARY_PAYMENT_METHODS } from './salary-payment'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { HEALTH_COVER_ACTS, HEALTH_COVER_WAIVERS } from './health-cover'
+import { AGREEMENT_CATEGORIES, WORKING_TIME_ARRANGEMENTS } from './collective-agreement'
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 export const monthField = z.string({ error: 'Le mois est requis' }).regex(MONTH, 'Mois invalide (AAAA-MM)')
@@ -103,6 +104,14 @@ const contractFields = {
     .optional(),
   fixedTermReason: pattern(/^[0-9]{2}$/, 'Motif de recours invalide (code à deux chiffres de la norme DSN, 02 pour un accroissement d’activité)'),
   idcc: pattern(/^[0-9A-Z]{4}$/, 'IDCC invalide : quatre caractères, 9999 sans convention collective.'),
+  /** Classification in the agreement's grid (lib/payroll/collective-agreement.ts): IDCC 1486 category and coefficient, IDCC 1979 level and échelon, IDCC 2216 level and période d'accueil. */
+  agreementCategory: z.enum(AGREEMENT_CATEGORIES, { error: 'Catégorie inconnue : etam (ETAM) ou ic (ingénieurs et cadres)' }).nullable().optional(),
+  agreementCoefficient: z.number({ error: 'Coefficient invalide' }).int('Coefficient invalide').min(1, 'Coefficient invalide').max(9_999, 'Coefficient invalide').nullable().optional(),
+  agreementLevel: z.number({ error: 'Niveau invalide' }).int('Niveau invalide').min(1, 'Niveau invalide').max(99, 'Niveau invalide').nullable().optional(),
+  agreementEchelon: z.number({ error: 'Échelon invalide' }).int('Échelon invalide').min(1, 'Échelon invalide').max(99, 'Échelon invalide').nullable().optional(),
+  agreementWelcomePeriod: z.boolean({ error: 'Période d’accueil invalide' }).optional(),
+  /** IDCC 1486 working-time arrangement (accord du 22 juin 1999, chap. II): standard, missions or forfait-jours. */
+  workingTimeArrangement: z.enum(WORKING_TIME_ARRANGEMENTS, { error: 'Modalité de temps de travail inconnue : standard, missions ou forfait-jours' }).nullable().optional(),
   benefits: ContractBenefitsSchema.nullable().optional(),
 }
 
@@ -154,6 +163,12 @@ export const UpdateEmployeeBodySchema = z.object({
       conventionalStatus: contractFields.conventionalStatus,
       pcsEse: contractFields.pcsEse,
       idcc: contractFields.idcc,
+      agreementCategory: contractFields.agreementCategory,
+      agreementCoefficient: contractFields.agreementCoefficient,
+      agreementLevel: contractFields.agreementLevel,
+      agreementEchelon: contractFields.agreementEchelon,
+      agreementWelcomePeriod: contractFields.agreementWelcomePeriod,
+      workingTimeArrangement: contractFields.workingTimeArrangement,
       fixedTermReason: contractFields.fixedTermReason,
       benefits: contractFields.benefits,
     })
@@ -187,6 +202,8 @@ export const PayrollSettingsBodySchema = z.object({
   healthCoverMonthlyCents: centsField({ min: 0, negative: 'La cotisation de complémentaire santé ne peut pas être négative' }).nullable().optional(),
   healthCoverEmployerCents: centsField({ min: 0, negative: 'La part patronale ne peut pas être négative' }).nullable().optional(),
   healthCoverAct: z.enum(HEALTH_COVER_ACTS, { error: 'Acte de mise en place inconnu : unilateral, agreement ou referendum' }).nullable().optional(),
+  /** IDCC of the collective agreement of the main activity (C. trav. art. L2261-2), 9999 without one: the default of the contracts. */
+  idcc: pattern(/^[0-9A-Z]{4}$/, 'IDCC invalide : quatre caractères, 9999 sans convention collective.'),
 })
 export type PayrollSettingsBody = z.input<typeof PayrollSettingsBodySchema>
 

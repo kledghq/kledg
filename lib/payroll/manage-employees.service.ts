@@ -19,6 +19,7 @@ import { contractWarnings, payrollNotices, type PayrollNotice } from './officer-
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { taxDomicileAbroad } from './tax-domicile'
 import { checkHealthCoverWaiver, healthCoverActOf, healthCoverWaiverOf, type HealthCoverAct, type HealthCoverWaiverCheck, type HealthCoverWaiverFacts } from './health-cover'
+import { classificationOf, type AgreementCategory, type WorkingTimeArrangement } from './collective-agreement'
 import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type ContractBenefitsInput, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
 
 /** Employees listed at most (no paging yet). */
@@ -41,6 +42,13 @@ export interface EmployeeContractView {
   conventionalStatus: string | null
   pcsEse: string | null
   idcc: string | null
+  /** Classification in the agreement's grid and working-time arrangement (lib/payroll/collective-agreement.ts). */
+  agreementCategory: AgreementCategory | null
+  agreementCoefficient: number | null
+  agreementLevel: number | null
+  agreementEchelon: number | null
+  agreementWelcomePeriod: boolean
+  workingTimeArrangement: WorkingTimeArrangement | null
   fixedTermReason: string | null
   endReason: string | null
   /** The end of the contract as its signalement declares it (S21.G00.62 and 63). */
@@ -102,7 +110,7 @@ export const EMPLOYEE_SELECT = {
   cashPaymentRequested: true,
   fortnightAdvanceRequested: true,
   contracts: {
-    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true, benefits: true },
+    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, agreementCategory: true, agreementCoefficient: true, agreementLevel: true, agreementEchelon: true, agreementWelcomePeriod: true, workingTimeArrangement: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true, benefits: true },
     orderBy: { startDate: 'desc' as const },
     take: 20,
   },
@@ -155,6 +163,7 @@ export function toEmployeeView(row: Row, cover: CoverContext = null): EmployeeVi
       conventionalStatus: c.conventionalStatus,
       pcsEse: c.pcsEse,
       idcc: c.idcc,
+      ...classificationView(c),
       endReason: c.endReason,
       fixedTermReason: c.fixedTermReason,
       noticeType: c.noticeType,
@@ -165,6 +174,12 @@ export function toEmployeeView(row: Row, cover: CoverContext = null): EmployeeVi
       benefits: benefitsOf(c.benefits),
     })),
   }
+}
+
+/** The classification of a contract as the view carries it. */
+function classificationView(c: Parameters<typeof classificationOf>[0]) {
+  const k = classificationOf(c)
+  return { agreementCategory: k.category, agreementCoefficient: k.coefficient, agreementLevel: k.level, agreementEchelon: k.echelon, agreementWelcomePeriod: k.welcomePeriod, workingTimeArrangement: k.arrangement }
 }
 
 /** The benefits stored on a contract, null when it gives none. */
@@ -213,6 +228,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
     if (!officerOffice(company?.legalType)) throw new ValidationError(OFFICER_FORMS)
   }
+  const companyIdcc = c.idcc ? null : ((await prisma.payrollSettings.findUnique({ where: { companyId }, select: { idcc: true } }))?.idcc ?? null)
   const row = await prisma.employee
     .create({
       data: {
@@ -236,7 +252,14 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
             contractNumber: c.contractNumber,
             conventionalStatus: c.conventionalStatus,
             pcsEse: c.pcsEse,
-            idcc: c.idcc,
+            // The agreement of the company's main activity when the contract names none (C. trav. art. L2261-2).
+            idcc: c.idcc ?? companyIdcc,
+            agreementCategory: c.agreementCategory ?? null,
+            agreementCoefficient: c.agreementCoefficient ?? null,
+            agreementLevel: c.agreementLevel ?? null,
+            agreementEchelon: c.agreementEchelon ?? null,
+            agreementWelcomePeriod: c.agreementWelcomePeriod ?? false,
+            workingTimeArrangement: c.workingTimeArrangement ?? null,
             fixedTermReason: c.kind === 'fixed_term' ? c.fixedTermReason : null,
             benefits: benefitsData(c.benefits ?? null),
           },

@@ -48,7 +48,8 @@
 
 import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
 import { checkHealthCoverWaiver, type HealthCoverAct, type HealthCoverWaiverFacts } from './health-cover'
-import { compensatoryLeave, dismissalNote, leaveReferenceStart, legalDismissalIndemnity } from './end-of-contract'
+import { compensatoryLeave, completeMonthsBetween, dismissalNote, leaveReferenceStart, legalDismissalIndemnity, SERIOUS_MISCONDUCT_REASONS } from './end-of-contract'
+import { checkAgreementPay, conventionalDismissalIndemnity, NO_CLASSIFICATION, type ContractClassification, type PayslipAgreement } from './collective-agreement'
 import {
   apprenticeshipTax,
   cappedBase,
@@ -201,8 +202,10 @@ export interface PayslipContract {
   withholdingRateBp: number | null
   /** Housing, vehicle and NTIC tools provided, valued each month under the arrêté du 25 février 2025. */
   benefits?: ContractBenefits | null
-  /** IDCC of the collective agreement (S21.G00.40.017); 9999 or null: none. */
+  /** IDCC of the collective agreement (S21.G00.40.017), the company's when the contract names none; 9999 or null: none. */
   idcc?: string | null
+  /** Classification of the employee in the agreement's grid, and the working-time arrangement (IDCC 1486). */
+  classification?: ContractClassification | null
   /** Reason of the end of the contract, DSN code S21.G00.62.002 (licenciement, rupture conventionnelle...); null: not given. */
   endReason?: string | null
 }
@@ -388,6 +391,8 @@ export interface Payslip {
   yearToDate: YearToDate
   /** What the employer should check on this payslip, in French. */
   notes: string[]
+  /** The collective agreement named on the payslip (C. trav. art. R3243-1, 4°) and its minimum wage checked; null: none. */
+  agreement: PayslipAgreement | null
 }
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
@@ -705,13 +710,32 @@ export function computePayslip(input: PayslipInput): Payslip {
         })
       : null
   const typedTerminationCents = elements.terminationIndemnityCents ?? 0
+  // The dismissal indemnity of the collective agreement, compared with the legal one: the higher applies
+  // (agreementDismissalIndemnity, IDCC 1486).
+  const conventional =
+    legal && legal.kind === 'dismissal' && legal.entitled && contract.endDate !== null
+      ? conventionalDismissalIndemnity({
+          idcc: contract.idcc,
+          classification: contract.classification ?? NO_CLASSIFICATION,
+          endDate: contract.endDate,
+          seniorityMonths: completeMonthsBetween(contract.startDate, contract.endDate),
+          last12MonthsCents: input.previousPay?.last12MonthsCents ?? 0,
+          months: input.previousPay?.months ?? 0,
+          last3MonthsCents: input.previousPay?.last3MonthsCents ?? 0,
+          seriousMisconduct: SERIOUS_MISCONDUCT_REASONS.has(contract.endReason ?? ''),
+        })
+      : null
+  const conventionalCents = conventional && conventional.computed && conventional.due ? conventional.conventionalCents : 0
   if (legal) {
     notes.push(dismissalNote(legal, typedTerminationCents))
+    if (conventional) notes.push(conventional.note)
+    if (conventionalCents > legal.indemnityCents && typedTerminationCents > 0 && typedTerminationCents < conventionalCents)
+      notes.push(`L’indemnité saisie de ${formatEuros(typedTerminationCents)} est inférieure de ${formatEuros(conventionalCents - typedTerminationCents)} à l’indemnité conventionnelle de licenciement.`)
     if (legal.kind === 'agreed_termination' && legal.entitled && legal.agreedShortfallCents !== null && legal.agreedShortfallCents > 0)
       notes.push(`La convention de rupture doit prévoir au moins l’indemnité légale de licenciement\u00a0: il manque ${formatEuros(legal.agreedShortfallCents)} (C. trav., art. L1237-13).`)
   }
   const autoTermination = legal !== null && legal.entitled && legal.indemnityCents > 0 && typedTerminationCents === 0
-  const terminationCents = autoTermination && legal ? legal.indemnityCents : typedTerminationCents
+  const terminationCents = autoTermination && legal ? Math.max(legal.indemnityCents, conventionalCents) : typedTerminationCents
   const terminationKindOf: TerminationEnd | null = autoTermination && legal ? (legal.kind === 'unfitness' ? 'dismissal' : legal.kind) : (elements.terminationKind ?? null)
   let termination: { excludedCents: number; nonTaxableCents: number; taxableCents: number; csgSubjectCents: number; inGrossCents: number; kind: TerminationEnd; endDate: string } | null = null
   if (terminationCents > 0) {
@@ -720,7 +744,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     const yearly = need(socialSecurityCeiling({ asOf: contract.endDate }), 'du plafond annuel de la sécurité sociale')
     // The legal or conventional indemnity: the legal one Kledg computes, or the conventional one entered when higher.
     const legalCents = legal && legal.entitled ? legal.indemnityCents : 0
-    const legalOrConventionalCents = Math.min(Math.max(legalCents, elements.terminationConventionalCents ?? 0), terminationCents)
+    const legalOrConventionalCents = Math.min(Math.max(legalCents, conventionalCents, elements.terminationConventionalCents ?? 0), terminationCents)
     const previousYearCents = input.previousPay?.previousYearCents ?? 0
     const pensionEntitlement = kind === 'agreed_termination' && elements.terminationPensionEntitled === true
     const tax = need(
@@ -736,7 +760,12 @@ export function computePayslip(input: PayslipInput): Payslip {
     termination = { excludedCents: base.excludedCents, nonTaxableCents, taxableCents: tax.taxableCents, csgSubjectCents: csgPart.subjectCents, inGrossCents: base.subjectCents, kind, endDate: contract.endDate }
     if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? 'Indemnité de rupture, part soumise à cotisations' : 'Indemnité de rupture', quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
     if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: 'Indemnité de rupture, part exclue de l’assiette des cotisations', quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
-    const legalWording = elements.terminationConventionalCents && elements.terminationConventionalCents > legalCents ? 'indemnité conventionnelle saisie' : 'indemnité légale calculée par Kledg'
+    const legalWording =
+      elements.terminationConventionalCents && elements.terminationConventionalCents > Math.max(legalCents, conventionalCents)
+        ? 'indemnité conventionnelle saisie'
+        : conventionalCents > legalCents
+          ? 'indemnité conventionnelle calculée par Kledg'
+          : 'indemnité légale calculée par Kledg'
     notes.push(
       `Indemnité de rupture de ${formatEuros(terminationCents)}\u00a0: ${formatEuros(nonTaxableCents)} non imposables et ${formatEuros(tax.taxableCents)} imposables (CGI, art. 80 duodecies${pensionEntitlement ? ', salarié en droit de bénéficier d’une pension de retraite' : ''}), sur ${formatEuros(legalOrConventionalCents)} d’${legalWording} et ${formatEuros(previousYearCents)} de rémunération brute de ${Number(contract.endDate.slice(0, 4)) - 1} payée dans Kledg\u00a0; ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°)\u00a0; ${formatEuros(csgPart.subjectCents)} soumis à la CSG et à la CRDS, sans abattement pour frais professionnels (CSS, art. L136-1-1, III, 5°, et L136-2, I).`,
     )
@@ -1076,9 +1105,22 @@ export function computePayslip(input: PayslipInput): Payslip {
           : `${below}\u00a0: un complément est dû (C. trav., art. D3231-5), sauf abattement d’un salarié de moins de 18 ans${age === null ? ' (date de naissance inconnue)' : ''}.`,
       )
     }
-    // LAW-MISSING: minimum wages of the collective agreements (C. trav. art. L2261-2, R2263-3), by IDCC and classification: @kledg/law holds none
-    if (contract.idcc && contract.idcc !== '9999') notes.push(`Convention collective IDCC ${contract.idcc}\u00a0: Kledg compare le salaire au SMIC, pas aux salaires minima de la convention, qu’il ne tient pas. Vérifiez le minimum conventionnel de la classification du salarié (C. trav., art. R2263-3).`)
   }
+  // The collective agreement of the contract (C. trav. art. L2261-2, R3243-1, 4°): its minimum wage for the
+  // classification against the base pay of the contract for full time, or its hourly rate (IDCC 1979), and for IDCC 1486
+  // the pay floor of the working-time arrangement (agreementMinimumWage, agreementWorkingTimePayFloor). An agreement
+  // @kledg/law does not hold is named with a notice. Not for a corporate officer, outside the agreement.
+  const agreement = officer
+    ? null
+    : checkAgreementPay({
+        idcc: contract.idcc,
+        asOf,
+        classification: contract.classification ?? NO_CLASSIFICATION,
+        monthlyFullTimeCents: Math.round(contract.monthlyGrossCents / contract.workingTimeShare),
+        hourlyCents: hourlyRateCents,
+        partTime: contract.workingTimeShare < 1,
+      })
+  if (agreement) notes.push(...agreement.notes)
   if (daysEmployed < daysInMonth) notes.push(`Mois incomplet : salaire de base proratisé sur ${daysEmployed} jours calendaires sur ${daysInMonth} (méthode de Kledg ; votre convention collective peut en prévoir une autre).`)
   if (absenceCents > 0) notes.push('Absence retenue au taux horaire du contrat (salaire mensuel sur l’horaire mensuel ; votre convention collective peut prévoir une autre méthode).')
   if (elements.leaveDaysTaken > 0) notes.push(`${frNumber(elements.leaveDaysTaken)} jours de congés payés pris, salaire maintenu ; la comparaison avec la règle du dixième (C. trav., art. L3141-24) se fait sur la période de référence.`)
@@ -1125,6 +1167,7 @@ export function computePayslip(input: PayslipInput): Payslip {
       netPayCents: ytd.netPayCents + netPayCents,
     },
     notes,
+    agreement,
   }
 }
 

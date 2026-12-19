@@ -11,6 +11,7 @@ import { euros } from '@/components/features/year-end/shared'
 import type { PayslipView } from '@/lib/payroll/pay-period.service'
 import { payslipLayout } from '@/lib/payroll/payslip-layout'
 import { formatRate, hours } from './payroll-format'
+import { AgreementLink } from './payroll-agreement'
 
 /**
  * A payslip as its page shows it: the elements of the gross pay, the contributions grouped as the model of the payslip
@@ -47,6 +48,35 @@ export function PayslipDetail({ base, payslip }: { base: string; payslip: Paysli
               Bulletin PDF
             </a>
           </Button>
+        ) : null}
+        {payslip.agreement ? (
+          <div className="space-y-1 text-sm">
+            <p>
+              Convention collective&nbsp;: <AgreementLink idcc={payslip.agreement.idcc} classification={payslip.agreement.classification} />
+            </p>
+            {payslip.agreement.minimum ? (
+              <p className={payslip.agreement.minimum.shortfallCents > 0 ? 'text-warning' : 'text-muted-foreground'}>
+                Salaire minimum conventionnel&nbsp;: <Amount value={euros(payslip.agreement.minimum.minimumCents)} /> {payslip.agreement.minimum.period === 'hour' ? 'par heure' : 'par mois'}, comparé à <Amount value={euros(payslip.agreement.minimum.payCents)} />
+                {payslip.agreement.minimum.shortfallCents > 0 ? (
+                  <>
+                    &nbsp;: il manque <Amount value={euros(payslip.agreement.minimum.shortfallCents)} />
+                  </>
+                ) : ' : atteint'}
+                .
+              </p>
+            ) : null}
+            {payslip.agreement.workingTimeFloor ? (
+              <p className={payslip.agreement.workingTimeFloor.shortfallCents > 0 ? 'text-warning' : 'text-muted-foreground'}>
+                Plancher annuel du {payslip.agreement.workingTimeFloor.arrangement === 'missions' ? 'forfait en réalisation de missions' : 'forfait annuel en jours'}&nbsp;: <Amount value={euros(payslip.agreement.workingTimeFloor.floorCents)} />, comparé à <Amount value={euros(payslip.agreement.workingTimeFloor.annualPayCents)} />
+                {payslip.agreement.workingTimeFloor.shortfallCents > 0 ? (
+                  <>
+                    &nbsp;: il manque <Amount value={euros(payslip.agreement.workingTimeFloor.shortfallCents)} />
+                  </>
+                ) : ' : atteint'}
+                .
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {payslip.items.length ? (
           <Table>

@@ -39,10 +39,12 @@ export interface PayrollSettingsView {
   healthCoverMonthlyCents: number | null
   healthCoverEmployerCents: number | null
   healthCoverAct: HealthCoverAct | null
+  /** IDCC of the collective agreement of the main activity (C. trav. art. L2261-2), 9999 without one; null: not given. */
+  idcc: string | null
   establishments: Array<{ id: string; siret: string; name: string | null; isMain: boolean }>
 }
 
-const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true, previousHeadcounts: true, accidentAccountOpenedOn: true, notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true, benefitRevaluationRatesBp: true, healthCoverMonthly: true, healthCoverEmployer: true, healthCoverAct: true } as const
+const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true, previousHeadcounts: true, accidentAccountOpenedOn: true, notifiedAccidentRateBp: true, notifiedAccidentRateFrom: true, benefitRevaluationRatesBp: true, healthCoverMonthly: true, healthCoverEmployer: true, healthCoverAct: true, idcc: true } as const
 
 export async function loadPayrollSettings(companyId: string): Promise<PayrollSettingsView> {
   const [row, establishments] = await Promise.all([
@@ -70,6 +72,7 @@ export async function loadPayrollSettings(companyId: string): Promise<PayrollSet
     healthCoverMonthlyCents: row?.healthCoverMonthly ? (parseCents(row.healthCoverMonthly) ?? null) : null,
     healthCoverEmployerCents: row?.healthCoverEmployer ? (parseCents(row.healthCoverEmployer) ?? null) : null,
     healthCoverAct: healthCoverActOf(row?.healthCoverAct),
+    idcc: row?.idcc ?? null,
     establishments,
   }
 }
@@ -102,6 +105,7 @@ export async function savePayrollSettings(companyId: string, input: PayrollSetti
     ...(body.healthCoverMonthlyCents !== undefined && { healthCoverMonthly: body.healthCoverMonthlyCents === null ? null : centsToDecimal(body.healthCoverMonthlyCents) }),
     ...(body.healthCoverEmployerCents !== undefined && { healthCoverEmployer: body.healthCoverEmployerCents === null ? null : centsToDecimal(body.healthCoverEmployerCents) }),
     ...(body.healthCoverAct !== undefined && { healthCoverAct: body.healthCoverAct }),
+    ...(body.idcc !== undefined && { idcc: body.idcc }),
   }
   if (body.healthCoverMonthlyCents && (body.healthCoverEmployerCents ?? 0) > body.healthCoverMonthlyCents) throw new ValidationError('La part patronale de la complémentaire santé dépasse la cotisation.')
   if ((data.notifiedAccidentRateBp === null) !== (data.notifiedAccidentRateFrom === null)) throw new ValidationError('Indiquez le taux AT/MP notifié avec la date à laquelle il s’applique.')

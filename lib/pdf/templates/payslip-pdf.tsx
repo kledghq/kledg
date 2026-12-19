@@ -30,6 +30,10 @@ export interface PayslipEmployee {
   executive: boolean
   startDate: string
   idcc: string | null
+  /** The agreement named (C. trav. art. R3243-1, 4°): its name and IDCC; null: none. */
+  agreement?: string | null
+  /** The employee's classification in the agreement's grid. */
+  classification?: string | null
 }
 
 const styles = StyleSheet.create({
@@ -69,7 +73,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
             {address ? <Text>{`${address.postalCode} ${address.city}`}</Text> : null}
             <Text>SIRET {employer.establishment?.siret ?? employer.siren}</Text>
             <Text>Code APE {employer.establishment?.activityCode ?? employer.activityCode ?? 'non renseigné'}</Text>
-            <Text>Convention collective&nbsp;: {employee.idcc && employee.idcc !== '9999' ? `IDCC ${employee.idcc}` : 'aucune'}</Text>
+            <Text>Convention collective&nbsp;: {employee.agreement ?? (employee.idcc && employee.idcc !== '9999' ? `IDCC ${employee.idcc}` : 'aucune')}</Text>
             <Text>Cotisations versées à l’URSSAF{employer.urssafId ? ` (SIRET ${employer.urssafId})` : ''}</Text>
           </View>
           <View style={styles.box}>
@@ -77,6 +81,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
             {employee.addressLine ? <Text>{employee.addressLine}</Text> : null}
             {employee.postalCode || employee.city ? <Text>{[employee.postalCode, employee.city].filter(Boolean).join(' ')}</Text> : null}
             <Text>Emploi&nbsp;: {employee.jobTitle ?? 'non renseigné'}{employee.executive ? ', cadre' : ''}</Text>
+            {employee.classification ? <Text>Classification&nbsp;: {employee.classification}</Text> : null}
             <Text>{employee.contractKind === 'corporate_officer' ? 'Mandat social' : employee.contractKind === 'fixed_term' ? 'CDD' : 'CDI'} depuis le {frDay(employee.startDate)}</Text>
             {employee.employeeNumber ? <Text>Matricule {employee.employeeNumber}</Text> : null}
             {employee.nir ? <Text>N° de sécurité sociale {employee.nir}</Text> : null}

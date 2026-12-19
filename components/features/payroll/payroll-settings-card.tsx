@@ -14,6 +14,7 @@ import { EmptyState, Field } from '@/components/shared'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollSettingsView } from '@/lib/payroll/payroll-settings.service'
 import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
+import { AgreementLink, AgreementSelect } from './payroll-agreement'
 
 const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 
@@ -21,7 +22,7 @@ const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 export function PayrollSettingsCard({ companyId }: { companyId: string }) {
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/settings`
   const { data, error, loading, reload } = useJson<PayrollSettingsView>(url, LOAD_ERROR)
-  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts' | 'accidentAccountOpenedOn' | 'notifiedAccidentRate' | 'notifiedAccidentRateFrom' | 'benefitRates', string> | null>(null)
+  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts' | 'accidentAccountOpenedOn' | 'notifiedAccidentRate' | 'notifiedAccidentRateFrom' | 'benefitRates' | 'idcc', string> | null>(null)
   const [cover, setCover] = React.useState<{ monthly: number | null; employer: number | null; act: string } | null>(null)
   const [saving, setSaving] = React.useState(false)
 
@@ -45,6 +46,7 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
     notifiedAccidentRate: data.notifiedAccidentRateBp === null ? '' : rateInput(data.notifiedAccidentRateBp),
     notifiedAccidentRateFrom: data.notifiedAccidentRateFrom ?? '',
     benefitRates: data.benefitRevaluationRatesBp.map(rateInput).join(' ; '),
+    idcc: data.idcc ?? '',
   }
   const set = (patch: Partial<typeof shown>) => setForm({ ...shown, ...patch })
   const shownCover = cover ?? { monthly: data.healthCoverMonthlyCents, employer: data.healthCoverEmployerCents, act: data.healthCoverAct ?? '' }
@@ -89,6 +91,7 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
           healthCoverMonthlyCents: shownCover.monthly || null,
           healthCoverEmployerCents: shownCover.monthly ? (shownCover.employer ?? 0) : null,
           healthCoverAct: shownCover.monthly && shownCover.act ? shownCover.act : null,
+          idcc: orNull(shown.idcc),
         },
         'Les réglages de la paie n’ont pas été enregistrés. Réessayez dans un instant.',
       )
@@ -112,6 +115,10 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
         <CardDescription>L’établissement employeur, le contact de la DSN et les organismes destinataires.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-3">
+        <Field label="Convention collective de l’activité principale" htmlFor="pay-idcc" className="sm:col-span-2" hint="Elle s’applique aux contrats qui n’en nomment pas d’autre (C. trav., art. L2261-2). Kledg vérifie les salaires minima des conventions de la liste ; tenez-en un exemplaire à jour à la disposition du personnel (R2262-1).">
+          <AgreementSelect id="pay-idcc" value={shown.idcc} onChange={(idcc) => set({ idcc })} />
+        </Field>
+        <div className="self-end pb-2 text-sm">{data.idcc ? <AgreementLink idcc={data.idcc} /> : <span className="text-muted-foreground">Non renseignée</span>}</div>
         <Field label="Établissement employeur" htmlFor="pay-establishment" hint="Par défaut, l’établissement principal.">
           <Select value={shown.establishmentId || 'main'} onValueChange={(v) => set({ establishmentId: v === 'main' ? '' : v })}>
             <SelectTrigger id="pay-establishment" className="w-full">
