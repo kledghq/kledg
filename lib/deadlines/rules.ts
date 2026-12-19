@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, provisionalDocuments, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, provisionalDocuments, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -456,6 +456,19 @@ const DEVELOPMENT = heldValue(developmentTax({ permitDate: SUMMARY_DAY, completi
 const INSURANCE = heldValue(insurancePremiumTax({ premiumDueDate: SUMMARY_DAY, category: 'other', premiumsCents: 0, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false }), 'CGI art. 1000')
 const CRYPTO = heldValue(cryptoAssetAccountsDeclaration({ asOf: SUMMARY_DAY, holder: 'commercialCompany', establishedInFrance: true, foreignAccounts: true }), 'CGI art. 1649 bis C')
 const CRYPTO_FINE = heldValue(cryptoAssetAccountsFine({ asOf: SUMMARY_DAY, undeclared: 1, omissions: 0, highestValueCents: 0 }), 'CGI art. 1736, X')
+/**
+ * The IFER and the TGAP the summaries quote, from @kledg/law (CGI art. 1519 D
+ * to 1519 H, 1635-0 quinquies; CGI art. 299 septies): the 1447-M day and the
+ * tariff of a wind turbine of the year, the number of instalments of the
+ * TGAP on the day of the summaries.
+ */
+const IFER_SUMMARY = heldValue(ifer({ year: SUMMARY_YEAR, installations: [{ kind: 'wind', powerKw: 1 }] }), 'CGI art. 1519 D')
+const TGAP_CALENDAR = heldValue(tgapCalendar({ asOf: SUMMARY_DAY, vatRegime: 'normal' }), 'CGI art. 299 septies')
+const TGAP_COLLECTION = heldValue(tgapCalendar({ asOf: SUMMARY_DAY, vatRegime: 'none' }), 'CGI art. 299 septies')
+const TGAP_COLLECTION_DAY = TGAP_COLLECTION.dueOn ?? (() => { throw new Error('No day of the TGAP return to the collection office held by @kledg/law') })()
+/** The instalments of the annual return of the TGAP, as the version of 2017 dates them (C. douanes art. 266 undecies). */
+const TGAP_2018 = heldValue(tgapCalendar({ asOf: '2018-06-01', vatRegime: 'normal' }), 'C. douanes art. 266 undecies (2018)')
+const dayMonthOf = (iso: string) => formatLawDay(iso).replace(/\s\d{4}$/, '')
 const m2 = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0m²`
 const plain = (list: LawSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
 
@@ -1044,6 +1057,27 @@ export const RULES = {
     form: '3916-bis',
     summary: `Toute personne morale établie en France déclare avec sa déclaration de résultat les comptes d'actifs numériques ouverts, détenus, utilisés ou clos auprès de prestataires établis à l'étranger (formulaire 3916-bis, CGI art. 1649 bis C). À défaut, une amende de ${euros(CRYPTO_FINE.perUndeclaredCents)} par compte non déclaré ou de ${euros(CRYPTO_FINE.perOmissionCents)} par omission s'applique, doublée au-delà de 50 000 € de valeur, dans la limite de ${euros(CRYPTO_FINE.capCents)} par déclaration (CGI art. 1736, X). Kledg l'affiche pour chaque exercice où la page Taxes diverses indique des comptes à l'étranger.`,
     sources: plain([...CRYPTO.sources, ...CRYPTO_FINE.sources]),
+  },
+  'ifer-1447m': {
+    id: 'ifer-1447m',
+    category: 'cfe',
+    form: '1447-M-SD',
+    summary: `L'entreprise qui exploite au 1er janvier une installation soumise à l'imposition forfaitaire sur les entreprises de réseaux (éoliennes, centrales thermiques, photovoltaïques ou hydrauliques, transformateurs électriques, stations radioélectriques) la déclare sur la 1447-M-SD au plus tard le ${formatLawDay(IFER_SUMMARY.declarationDueOn)} en ${SUMMARY_YEAR}. L'IFER est payée avec la CFE, sur le même avis. Tarifs revalorisés chaque année (${euros(IFER_SUMMARY.lines[0].tariffCents)} par kW d'éolienne en ${IFER_SUMMARY.lines[0].tariffYear}). Kledg l'affiche pour les installations saisies sur la page Impôts locaux.`,
+    sources: plain(IFER_SUMMARY.sources),
+  },
+  tgap: {
+    id: 'tgap',
+    category: 'taxes',
+    form: 'TGAP',
+    summary: `La taxe générale sur les activités polluantes d'une année (réception de déchets, puis taxes sur les déchets du CIBS, émissions polluantes, lessives, matériaux d'extraction) est déclarée l'année suivante avec la déclaration de TVA du premier trimestre ou du mois d'avril au régime réel normal, avec la déclaration annuelle de TVA au régime simplifié, sinon au service de recouvrement au plus tard le ${dayMonthOf(TGAP_COLLECTION_DAY)}, et payée par au plus ${TGAP_CALENDAR.maxInstalments} acomptes avec une régularisation à la déclaration (C. douanes, art. 266 undecies ; CGI, art. 299 septies). Kledg l'affiche quand une activité est saisie sur la page Taxes diverses.`,
+    sources: plain(TGAP_CALENDAR.sources),
+  },
+  'tgap-acompte': {
+    id: 'tgap-acompte',
+    category: 'taxes',
+    form: 'TGAP',
+    summary: `Jusqu'en 2019 (2020 pour les déchets), la TGAP de l'année était payée par ${TGAP_2018.instalmentsDueOn.length} acomptes, les ${TGAP_2018.instalmentsDueOn.map(dayMonthOf).join(', ')}, avant la déclaration annuelle (C. douanes, art. 266 undecies). Ensuite, le nombre et les dates des acomptes sont fixés par un texte réglementaire que Kledg ne détient pas.`,
+    sources: plain(TGAP_2018.sources),
   },
 } as const satisfies Record<string, DeadlineRule>
 

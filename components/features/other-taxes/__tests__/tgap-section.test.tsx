@@ -1,0 +1,74 @@
+/**
+ * The TGAP section of the other taxes page (lib/other-taxes/tgap.ts): a
+ * single line without activity, the activity declared with PUT, « taux
+ * indexé non fourni par la loi » on a line whose rate the text does not
+ * give and the indexed rate typed by the user, the return and its day.
+ * API mocked with views the law computed, fictitious data.
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+import { tgapYear, type TgapYearFacts } from '@/lib/other-taxes/tgap'
+import { TgapSection } from '../tgap-section'
+
+const FACTS: TgapYearFacts = {
+  year: 2025,
+  components: [{ component: 'waste-reception' }, { component: 'extraction-materials' }],
+  lines: [
+    { id: 'storage', operation: 'storage-other', quantity: 1_000, on: '2025-06-30' },
+    { id: 'gravel', operation: 'extraction-materials', quantity: 200_000_000 },
+  ],
+  waste: [],
+}
+const view = (facts: TgapYearFacts | null) => ({
+  ...tgapYear({ year: 2025, facts, vatRegime: 'normal', returnDue: (_ret, y) => ({ legalDate: `${y + 1}-04-21`, estimated: false }) }),
+  today: '2026-11-20',
+  recordedYears: facts ? [2025] : [],
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('TgapSection', () => {
+  it('a single line without activity, and the activity declared with PUT', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(view(null)), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<TgapSection companyId="acme" year={2025} canWrite />)
+    expect(await screen.findByTestId('tgap-none')).toHaveTextContent('aucune')
+    await userEvent.click(screen.getByRole('button', { name: 'Déclarer une activité' }))
+    await userEvent.click(screen.getByLabelText('Matériaux d’extraction'))
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter une quantité' }))
+    await userEvent.type(screen.getByLabelText(/Quantité/), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’activité' }))
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(put?.[0]).toBe('/api/companies/acme/other-taxes/tgap')
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ year: 2025, components: [{ component: 'extraction-materials' }], lines: [{ id: expect.any(String), operation: 'extraction-materials', quantity: 5000 }], waste: [] })
+  })
+
+  it('says the indexed rate is not given by the law and saves the rate typed', async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify(view(FACTS)), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<TgapSection companyId="acme" year={2025} canWrite />)
+    expect(await screen.findByRole('heading', { name: 'TGAP et taxes sur les déchets 2025' })).toBeInTheDocument()
+    expect(screen.getByText('Taux indexé non fourni par la loi')).toBeInTheDocument()
+    expect(screen.getByTestId('tgap-total')).toHaveTextContent(/Total partiel 2025\s:\s65\s000\s€/)
+    expect(screen.getByText(/premier trimestre 2026/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/Taux indexé de l’année/), '0,21')
+    await userEvent.click(screen.getByRole('button', { name: 'Appliquer' }))
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    const body = JSON.parse(String(put?.[1]?.body)) as TgapYearFacts
+    expect(body.lines.find((l) => l.id === 'gravel')?.indexedRateCents).toBe(21)
+  })
+
+  it('the amount of the indexed rate, and no form for a viewer', async () => {
+    const typed = { ...FACTS, lines: FACTS.lines.map((l) => (l.id === 'gravel' ? { ...l, indexedRateCents: 21 } : l)) }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view(typed)), { status: 200 })))
+    render(<TgapSection companyId="acme" year={2025} canWrite={false} />)
+    expect(await screen.findByTestId('tgap-total')).toHaveTextContent(/Total 2025\s:\s42\s065\s000\s€/)
+    expect(screen.queryByRole('button', { name: 'Appliquer' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Modifier l’activité' })).not.toBeInTheDocument()
+  })
+})

@@ -784,6 +784,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/local-taxes/cfe-declaration` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/local-taxes/export` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/local-taxes` | reports:read | `get_local_taxes` (L) |
+| `GET /api/companies/[id]/local-taxes/ifer` | reports:read | `get_ifer` (L) |
 | `GET /api/companies/[id]/dividends` | reports:read | `get_dividends` (L) |
 | `POST /api/companies/[id]/dividends` | entries:create | `record_dividend_distribution` (B) |
 | `PUT /api/companies/[id]/dividends/[distributionId]` | entries:create | `record_dividend_distribution` (B) |
@@ -810,6 +811,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/premises/export` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/other-taxes` | reports:read | `get_other_taxes` (L) |
 | `PUT /api/companies/[id]/other-taxes` | entries:create | `save_other_tax_facts` (B) |
+| `GET /api/companies/[id]/other-taxes/tgap` | reports:read | `get_tgap` (L) |
+| `PUT /api/companies/[id]/other-taxes/tgap` | entries:create | `save_tgap_facts` (B) |
 | `GET /api/companies/[id]/vigilance` | reports:read | `get_vigilance` (L) |
 | `PUT /api/companies/[id]/vigilance/suppliers/[tiersId]` | entries:create | `save_supplier_vigilance` (B) |
 | `POST /api/companies/[id]/vigilance/documents` | entries:create | `save_vigilance_document` (B) |
@@ -852,6 +855,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/companies/[id]/capital-payup/calls/[callId]` | settings:update | `cancel_company_change` (CT) |
 | `POST /api/companies/[id]/capital-payup/entries` | settings:update | `prepare_capital_entry` (B) |
 | `PUT /api/companies/[id]/local-taxes` | entries:create | `save_local_taxes` (B) |
+| `PUT /api/companies/[id]/local-taxes/ifer` | entries:create | `save_ifer_installations` (B) |
 | `GET /api/companies/[id]/vat-deduction` | reports:read | `get_vat_deduction_coefficient` (L) |
 | `PUT /api/companies/[id]/vat-deduction` | entries:create | `save_vat_deduction_settings` (B) |
 | `POST /api/companies/[id]/vat-deduction/regularisation` | entries:create | `prepare_vat_coefficient_regularisation` (B) |

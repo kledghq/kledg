@@ -119,6 +119,7 @@ export async function saveLocalTaxes(companyId: string, body: SaveLocalTaxesBody
         cvaeReduction: true,
         cvaeAcompteExemptions: true,
         cvaeAcompteReduction: true,
+        iferInstallations: true,
       },
     })
     const adjustments = Array.isArray(saved.cvaeAdjustments) ? saved.cvaeAdjustments : []
@@ -131,7 +132,9 @@ export async function saveLocalTaxes(companyId: string, body: SaveLocalTaxesBody
       saved.cvaeExemptions === null &&
       saved.cvaeReduction === null &&
       saved.cvaeAcompteExemptions === null &&
-      saved.cvaeAcompteReduction === null
+      saved.cvaeAcompteReduction === null &&
+      // The installations of the IFER (ifer.service.ts) live on the same row
+      (!Array.isArray(saved.iferInstallations) || saved.iferInstallations.length === 0)
     if (empty) await tx.localTaxYear.delete({ where: { id: saved.id } })
   })
   await writeAuditLog('info', `Local taxes of ${body.year} saved`, {

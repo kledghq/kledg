@@ -9,14 +9,16 @@
  *   base64); delete_vigilance_document: DELETE .../vigilance/documents/[id]
  *   (docs/vigilance.md);
  * - save_other_tax_facts: PUT .../other-taxes (the facts the books do not
- *   hold for the other taxes, docs/taxes-diverses.md).
+ *   hold for the other taxes, docs/taxes-diverses.md);
+ * - save_tgap_facts: PUT .../other-taxes/tgap (the activity, quantities and
+ *   indexed rates of the TGAP and the taxes on waste of a year).
  * None books, files or sends anything.
  */
 
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
 import { assertFileSize } from '@/lib/api/files'
-import { assistantShape, routeBody } from '@/lib/mcp/euros'
+import { assistantShape, forAssistant, routeBody } from '@/lib/mcp/euros'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { RECEIPT_MAX_BYTES } from '@/lib/receipts/file-type'
 import { createLoan, deleteLoan, updateLoan } from '@/lib/loans/manage-loans.service'
@@ -28,6 +30,8 @@ import { PremisesBodySchema } from '@/lib/premises/schemas'
 import { saveOtherTaxFacts } from '@/lib/other-taxes/load-other-taxes.service'
 import { OTHER_TAXES_WRITE } from '@/lib/other-taxes/permissions'
 import { OtherTaxFactsBodySchema } from '@/lib/other-taxes/schemas'
+import { TgapBodySchema } from '@/lib/other-taxes/tgap'
+import { saveTgapFacts } from '@/lib/other-taxes/tgap.service'
 import { addVigilanceDocument, deleteVigilanceDocument, saveSupplierVigilance } from '@/lib/vigilance/manage-vigilance.service'
 import { VIGILANCE_WRITE } from '@/lib/vigilance/permissions'
 import { SupplierVigilanceBodySchema, VigilanceDocumentFieldsSchema } from '@/lib/vigilance/schemas'
@@ -195,8 +199,28 @@ const otherTaxFactsTool = draftTool({
   audit: (args) => ({ year: args.year ?? null }),
 })
 
+const tgapFactsTool = draftTool({
+  name: 'save_tgap_facts',
+  title: 'Saisir l’activité soumise à la TGAP',
+  summary:
+    'Records for a calendar year the activity of the company subject to the TGAP or to the taxes on waste (get_tgap): components, the components carried on (component; aboveThresholds for emissions above the thresholds of the decree; ownWasteOnly for a waste installation used only for its own waste); lines, the quantities of the TGAP by operation (id, operation of tgap, quantity in tonnes or kilograms, on: the day of the taxable event in the year, the last day of the year when left out; indexedRate: the indexed rate per unit read in the publication of the year, in euros, when get_tgap says rateGiven false); waste, the operations of the taxes on waste from 1 March 2026 (id, kind storage or thermal, tonnes, on, transfer, hazardous, irregular, exempt, performancePercent, sortingResidue, indexedRate). The facts sent replace those of the year; empty lists remove the year.',
+  never: 'files a return, pays a tax or changes the books.',
+  amounts: 'euros',
+  input: assistantShape(TgapBodySchema),
+  permission: OTHER_TAXES_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const view = await saveTgapFacts(companyId, routeBody(TgapBodySchema, body))
+    return { changes: forAssistant({ year: view.year, active: view.active, totalCents: view.totalCents, complete: view.complete }), reviewUrl: kledgPageUrl(companyId, 'taxes-diverses'), message: 'Activité soumise à la TGAP enregistrée.' }
+  },
+  audit: (args) => ({ year: args.year }),
+})
+
 export function registerSmallReturnsDraftTools(register: RegisterDraftTool) {
   register(otherTaxFactsTool)
+  register(tgapFactsTool)
   register(saveLoanTool)
   register(deleteLoanTool)
   register(savePremisesTool)

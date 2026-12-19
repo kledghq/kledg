@@ -148,6 +148,11 @@ const REGIMES: Record<string, RegimeOf> = {
   c3s: other('CSS, art. L137-35 et L137-36 (majorations, page Taxes diverses)', NET_ENTREPRISES, 'urssaf'),
   'tsca-2787': other('CGI, art. 1001 et 1727, 1728 (déclaration 2787)'),
   '3916-bis': other('CGI, art. 1649 bis C et 1736, X (amende, page Taxes diverses)'),
+  // The IFER is declared on the 1447-M and recovered with the CFE, on the same avis (CGI art. 1635-0 quinquies).
+  'ifer-1447m': taxReturn('cfe', 'cfe'),
+  // The TGAP is recovered under the procedures and sanctions of the taxes on turnover (CGI art. 299 septies, II).
+  tgap: taxReturn('vat', 'vat'),
+  'tgap-acompte': taxPayment('vat'),
   // The last VAT return after a cessation is a VAT return (CGI 287); registration declarations bear the interest and surcharges of CGI 1727 and 1728 on the duty, not computed here yet.
   'tva-cessation': taxReturn('vat', 'vat'),
   'enregistrement-cession-titres': other('CGI, art. 1727 et 1728 (droits d’enregistrement, formulaire 2759)'),

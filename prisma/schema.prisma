@@ -179,6 +179,9 @@ model Company {
   /// Facts of the other taxes the books do not hold (lib/other-taxes/schemas.ts OtherTaxFactsSchema): crypto-asset
   /// accounts held abroad by exercice (3916-bis, CGI art. 1649 bis C), insurers established abroad (CGI art. 1000).
   otherTaxFacts              Json              @default("{}")
+  /// TGAP and taxes on waste (lib/other-taxes/tgap-schemas.ts TgapFactsSchema): by calendar year, the components the company
+  /// carries on, the quantities by operation and the indexed rates it read (C. douanes art. 266 sexies, CGI art. 299, CIBS L433-1).
+  tgapFacts                  Json              @default("{}")
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 
@@ -3405,6 +3408,8 @@ model LocalTaxYear {
   cvaeAcompteExemptions   Decimal?  @db.Decimal(15, 2)
   /// Box H of each relevé 1329-AC of the year; null: none.
   cvaeAcompteReduction    Decimal?  @db.Decimal(15, 2)
+  /// Installations subject to the IFER held on 1 January (lib/local-taxes/ifer.ts IferInstallationSchema), JSON array.
+  iferInstallations       Json      @default("[]")
   createdById             String?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt

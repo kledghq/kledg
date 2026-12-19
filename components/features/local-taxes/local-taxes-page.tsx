@@ -21,6 +21,7 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { DeadlineStatusBadge } from '@/components/features/deadlines/deadline-status-badge'
 import { MarkDeclarationDialog } from '@/components/features/deadlines/mark-declaration-dialog'
+import { IferCard } from './ifer-card'
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-local-taxes.service'
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
@@ -911,6 +912,7 @@ export function LocalTaxesPage({ companyId }: { companyId: string }) {
           </section>
 
           <CfeCard key={`cfe-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+          <IferCard key={`ifer-${key}`} companyId={companyId} year={view.year} canWrite={canWrite} />
           <CvaeCard key={`cvae-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           <DeadlinesCard key={`deadlines-${key}`} companyId={companyId} view={view} canWrite={canWrite} canListReceipts={canListReceipts} />
 

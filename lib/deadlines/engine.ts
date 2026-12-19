@@ -98,6 +98,8 @@ import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
 import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
+import type { TgapDeadline } from '@/lib/other-taxes/tgap'
+import type { IferDeadline } from '@/lib/local-taxes/ifer'
 import { vatCessationOf, type RegistrationDeadline } from '@/lib/registration-duties/rules'
 import type { EquityDeadline } from '@/lib/payroll/equity-gains'
 import type { InternationalDeadline } from '@/lib/corporate-tax/international'
@@ -473,7 +475,7 @@ export interface DeadlineInput {
    * 2494-BIS-SD (lib/payroll/equity-gains.ts equityDeadlines), the 2257-SD and the 2083-SD (lib/corporate-tax/international.ts),
    * the yearly payroll obligations (lib/payroll/annual/obligations.ts).
    */
-  lawDated?: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline>
+  lawDated?: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline | IferDeadline | TgapDeadline>
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /**
@@ -2270,7 +2272,7 @@ function registrationDeadlines(input: DeadlineInput): Candidate[] {
 
 /** The returns of equity gains and of the international obligations, as their modules dated them with @kledg/law; kept as written. */
 function lawDatedDeadlines(input: DeadlineInput): Candidate[] {
-  return (input.lawDated ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, form: d.form, note: d.note }))
+  return (input.lawDated ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, form: d.form, note: d.note, estimated: 'estimated' in d ? d.estimated : undefined }))
 }
 
 /** The VAT regime is unknown: the earliest day (réel normal) is shown, with the delay of the simplified regime. */
