@@ -333,6 +333,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/companies/[id]/payroll/equity-gains': { tools: ['save_equity_gain'] },
   'PATCH /api/companies/[id]/payroll/equity-gains': { tools: ['update_equity_gain'] },
   'DELETE /api/companies/[id]/payroll/equity-gains': { tools: ['delete_equity_gain'] },
+  'GET /api/companies/[id]/payroll/annual': { tools: ['get_payroll'] },
+  'PUT /api/companies/[id]/payroll/annual': { tools: ['save_payroll_annual_facts'] },
   'GET /api/companies/[id]/payroll/dsn/signals': { tools: ['export_payroll_file'] },
   'GET /api/companies/[id]/payroll/payslips': { tools: ['export_payroll_file'] },
   'GET /api/companies/[id]/payroll/dsn': { tools: ['export_payroll_file'] },
