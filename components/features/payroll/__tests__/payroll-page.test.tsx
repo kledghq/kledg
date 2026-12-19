@@ -192,8 +192,25 @@ describe('Paie du mois', () => {
     expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({
       month: '2026-03',
       contractId: 'k1',
-      elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000, transportPassCostCents: 8_640, incentiveBonusCents: 100_000, profitSharingCents: 0, sickAllowancesCents: 15_000, terminationIndemnityCents: 0, terminationNonTaxableCents: 0, terminationKind: null },
+      elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000, transportPassCostCents: 8_640, incentiveBonusCents: 100_000, profitSharingCents: 0, sickAllowancesCents: 15_000, terminationIndemnityCents: 0, terminationNonTaxableCents: 0, terminationKind: null, leaveDaysOwed: 0 },
     })
+  })
+
+  it('asks the days of leave owed and the legal indemnity in the month a contract ends', async () => {
+    const user = userEvent.setup()
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const response = await base(url, init)
+      if (!url.includes('/payroll/periods') || init?.method) return response
+      const view = await response.json()
+      return respond(200, { ...view, contracts: view.contracts.map((c: { endDate: string | null }) => ({ ...c, endDate: '2026-03-31' })) })
+    })
+    renderAs('accountant')
+    await user.click(await screen.findByRole('button', { name: 'Éléments de Alice Martin' }))
+    expect(screen.getByText(/Kledg porte l’indemnité légale d’après le motif de fin du contrat/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Jours de congés payés dus'), '12,5')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toMatchObject({ contractId: 'k1', elements: { leaveDaysOwed: 12.5 } })
   })
 
   it('closes the month only once its DSN is exported, after a confirmation', async () => {
@@ -276,6 +293,10 @@ describe('DSN', () => {
     expect(screen.getByRole('button', { name: 'Signaler la reprise' })).toBeInTheDocument()
     expect(screen.getByText('À renseigner dans la fiche du salarié')).toBeInTheDocument()
     expect(screen.getByText('Calculez la paie du mois de la fin')).toBeInTheDocument()
+    // The drafts of the documents of the end, never sent.
+    expect(screen.getByRole('link', { name: 'Certificat de travail' })).toHaveAttribute('href', '/api/companies/c1/payroll/end-of-contract?contractId=k2&document=certificate&format=pdf')
+    expect(screen.getByRole('link', { name: 'Solde de tout compte' })).toHaveAttribute('href', expect.stringContaining('document=receipt'))
+    expect(screen.getByRole('link', { name: 'Attestation France Travail' })).toHaveAttribute('href', expect.stringContaining('document=france-travail'))
     // A stoppage already signalled is replaced, never deleted.
     expect(screen.queryByRole('button', { name: 'Supprimer l’arrêt de Élodie Martin' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Modifier l’arrêt de Élodie Martin' }))

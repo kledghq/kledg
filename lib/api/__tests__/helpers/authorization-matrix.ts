@@ -378,6 +378,7 @@ export async function seed() {
   // An employee with a contract and a payslip imported from a DSN, so the payroll writes are allowed by role (not a 404)
   await prisma.employee.create({ data: { id: 'employee-a', companyId: ids.aCompany, firstName: 'Alice', lastName: 'Martin' } })
   await prisma.employmentContract.create({ data: { id: 'contract-a', companyId: ids.aCompany, employeeId: 'employee-a', startDate: new Date('2026-01-01T00:00:00Z'), monthlyGross: 2_500 } })
+  await prisma.employmentContract.create({ data: { id: 'contract-a-ended', companyId: ids.aCompany, employeeId: 'employee-a', startDate: new Date('2025-01-01T00:00:00Z'), endDate: new Date('2025-12-31T00:00:00Z'), endReason: '059', monthlyGross: 2_500 } })
   await prisma.payrollPeriod.create({ data: { id: 'pay-period-a', companyId: ids.aCompany, month: new Date('2026-01-01T00:00:00Z'), source: 'dsn', status: 'closed', closedAt: new Date('2026-02-05T00:00:00Z') } })
   await prisma.payslip.create({
     data: { id: 'payslip-a', companyId: ids.aCompany, payrollPeriodId: 'pay-period-a', employeeId: 'employee-a', contractId: 'contract-a', gross: 2_500, employeeContributions: 500, employerContributions: 600, taxable: 2_050, withholding: 0, netPay: 2_000, employerCost: 3_100, detail: { source: 'dsn' } },
@@ -625,6 +626,7 @@ export const ROUTE_MODULES = {
   payrollDsnSignals: () => import('@/app/api/companies/[id]/payroll/dsn/signals/route'),
   payrollPeriodReopen: () => import('@/app/api/companies/[id]/payroll/periods/reopen/route'),
   payrollStoppages: () => import('@/app/api/companies/[id]/payroll/stoppages/route'),
+  payrollEndOfContract: () => import('@/app/api/companies/[id]/payroll/end-of-contract/route'),
   payrollEquityGains: () => import('@/app/api/companies/[id]/payroll/equity-gains/route'),
   payrollAnnual: () => import('@/app/api/companies/[id]/payroll/annual/route'),
   declarationStatus: () => import('@/app/api/companies/[id]/declarations/status/route'),
@@ -1064,6 +1066,7 @@ export const WRITES: Call[] = [
   { label: 'export DSN', route: 'payrollDsn', method: 'GET', path: () => `/api/companies/${A()}/payroll/dsn?month=2026-03`, params: p({ id: A }) },
   { label: 'import DSN', route: 'payrollDsn', method: 'POST', path: () => `/api/companies/${A()}/payroll/dsn`, params: p({ id: A }), body: () => ({ fileName: 'mars.dsn', content: "S10.G00.00.001,'Kledg'" }) },
   { label: 'reopen pay period', route: 'payrollPeriodReopen', method: 'POST', path: () => `/api/companies/${A()}/payroll/periods/reopen`, params: p({ id: A }), body: () => ({ month: '2026-01' }) },
+  { label: 'end of contract', route: 'payrollEndOfContract', method: 'GET', path: () => `/api/companies/${A()}/payroll/end-of-contract?contractId=contract-a-ended&document=certificate&format=pdf`, params: p({ id: A }) },
   { label: 'work stoppages', route: 'payrollStoppages', method: 'GET', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }) },
   { label: 'record work stoppage', route: 'payrollStoppages', method: 'POST', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }), body: () => ({ contractId: 'contract-a', reason: '01', lastWorkedDay: '2026-02-02', expectedEndDate: '2026-02-10', knownOn: '2026-02-03' }) },
   { label: 'update work stoppage', route: 'payrollStoppages', method: 'PATCH', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }), body: () => ({ stoppageId: 'stoppage-a', returnDate: '2026-01-15', returnReason: '01' }) },

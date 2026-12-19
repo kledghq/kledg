@@ -228,6 +228,8 @@ export const PayElementsSchema = z.object({
   profitSharingCents: centsField({ min: 0 }).default(0),
   /** Daily allowances of the sécurité sociale and employer-funded prévoyance for the days of a work stoppage in the month. */
   sickAllowancesCents: centsField({ min: 0 }).default(0),
+  /** Days of paid leave earned and not taken, paid at the end of the contract (C. trav. art. L3141-28). */
+  leaveDaysOwed: z.number({ error: 'Jours de congés dus invalides' }).min(0, 'Jours de congés dus invalides').max(60, 'Jours de congés dus invalides').default(0),
 })
 export type PayElementsInput = z.infer<typeof PayElementsSchema>
 

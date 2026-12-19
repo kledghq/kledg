@@ -48,6 +48,7 @@
 
 import { valueBenefits, type BenefitKey, type ContractBenefits, type MealFacts } from './benefits-in-kind'
 import { checkHealthCoverWaiver, type HealthCoverAct, type HealthCoverWaiverFacts } from './health-cover'
+import { agreedTerminationShortfall, compensatoryLeave, dismissalNote, leaveReferenceStart, legalDismissalIndemnity } from './end-of-contract'
 import {
   apprenticeshipTax,
   cappedBase,
@@ -128,6 +129,7 @@ export interface PayItem {
     | 'indemnite-fin-cdd'
     | 'maintien-salaire'
     | 'indemnite-rupture'
+    | 'indemnite-conges-payes'
     | 'avantage-nature'
     | BenefitKey
     | 'autres-elements'
@@ -198,6 +200,8 @@ export interface PayslipContract {
   benefits?: ContractBenefits | null
   /** IDCC of the collective agreement (S21.G00.40.017); 9999 or null: none. */
   idcc?: string | null
+  /** Reason of the end of the contract, DSN code S21.G00.62.002 (licenciement, rupture conventionnelle...); null: not given. */
+  endReason?: string | null
 }
 
 export interface PayslipEmployer {
@@ -254,6 +258,8 @@ export interface PayElements {
   profitSharingCents?: number
   /** Daily allowances and employer-funded prévoyance for the days of a work stoppage in the month (C. trav. art. D1226-5). */
   sickAllowancesCents?: number
+  /** Days of paid leave earned and not taken, paid at the end of the contract (C. trav. art. L3141-28). */
+  leaveDaysOwed?: number
 }
 
 export const NO_ELEMENTS: PayElements = {
@@ -300,6 +306,12 @@ export interface PayslipInput {
   yearToDate?: YearToDate
   /** Gross pay of this contract before this month (end-of-contract indemnity). */
   contractGrossToDateCents?: number
+  /**
+   * Gross pay of this contract in the months before this one, as the payslips of Kledg hold it: the last twelve (and
+   * how many there are) and the last three, for the legal dismissal indemnity (C. trav. art. R1234-4), and since the
+   * start of the reference period of paid leave (1 June, R3141-4), for the indemnité compensatrice (L3141-24).
+   */
+  previousPay?: { last12MonthsCents: number; months: number; last3MonthsCents: number; leavePeriodCents: number }
   /**
    * The employee is not domiciled in France for tax purposes (CGI art. 4 B, Employee.taxCountry): the pay bears the
    * withholding of CGI art. 182 A, not the prélèvement à la source (CGI art. 204 A, II, 1°). Default false.
@@ -643,23 +655,61 @@ export function computePayslip(input: PayslipInput): Payslip {
     items.push({ key: 'indemnite-fin-cdd', label: 'Indemnité de fin de contrat', quantity: null, unit: null, rateCents: null, amountCents: endIndemnityCents, version: indemnity.version, sources: indemnity.sources })
     notes.push('Indemnité de fin de CDD calculée sur le brut versé depuis le début du contrat dans Kledg : vérifiez qu’aucun cas de l’article L1243-10 du code du travail ne l’écarte.')
   }
+  // Indemnité compensatrice of the paid leave earned and not taken (C. trav. art. L3141-28), on the pay of the
+  // reference period, the end-of-contract indemnity of a CDD included (L3141-24, I).
+  const leaveDaysOwed = elements.leaveDaysOwed ?? 0
+  if (leaveDaysOwed > 0 && (!endsThisMonth || contract.endDate === null)) throw new ValidationError('L’indemnité compensatrice de congés payés se verse avec la paie du mois où le contrat prend fin\u00a0: indiquez d’abord la date de fin du contrat.')
+  if (leaveDaysOwed > 0 && contract.endDate !== null) {
+    const monthPay = payDueCents + overtimePayCents + elements.bonusCents + benefitsCents + sick.topUpCents + endIndemnityCents
+    const leave = compensatoryLeave({ startDate: contract.startDate, endDate: contract.endDate, daysPaid: leaveDaysOwed, referencePayCents: (input.previousPay?.leavePeriodCents ?? 0) + monthPay, monthlyPayCents: contract.monthlyGrossCents })
+    items.push({ key: 'indemnite-conges-payes', label: 'Indemnité compensatrice de congés payés', quantity: leaveDaysOwed, unit: 'jours', rateCents: null, amountCents: leave.indemnityCents, version: leave.version, sources: leave.sources })
+    notes.push(
+      `Indemnité compensatrice de ${frNumber(leaveDaysOwed)} jours de congés payés non pris\u00a0: ${leave.maintainedPayApplies ? `maintien de salaire de ${formatEuros(leave.maintainedPayCents)} (salaire mensuel sur 26 jours ouvrables, méthode de Kledg)` : `dixième de ${formatEuros(leave.referencePayCents)} payés depuis le ${formatLawDay(leaveReferenceStart(contract.endDate))} dans Kledg, au prorata de ${leave.daysEarned} jours acquis`}, la plus favorable (C. trav., art. L3141-24 et L3141-28). Les jours d’une période antérieure se comptent sur la paie de cette période\u00a0: vérifiez-les.`,
+    )
+  }
   // Indemnity of a rupture paid with the last pay: the part excluded from contributions (CSS art. L242-1, II, 7°) is
   // paid outside the gross, the rest is in it; the employer contribution of CSS art. L137-12 on the excluded part of a
   // rupture conventionnelle or a mise à la retraite comes with the other employer lines.
   // LAW-MISSING: CSG and CRDS on the indemnities of rupture beyond the legal or conventional indemnity, CSS art. L136-1-1, III, 5°.
   const exemptItems: ExemptItem[] = []
-  const terminationCents = elements.terminationIndemnityCents ?? 0
+  // The legal dismissal indemnity of a dismissal or the floor of a rupture conventionnelle (C. trav. art. L1234-9,
+  // R1234-1 to R1234-4, L1237-13), from the reason of the end and the pay of the payslips of Kledg; put on the
+  // payslip, not taxable (CGI art. 80 duodecies, 1, 1° and 6°), when no indemnity is entered.
+  const legal =
+    endsThisMonth && contract.endDate !== null && !officer
+      ? legalDismissalIndemnity({
+          endReason: contract.endReason,
+          permanentContract: contract.kind === 'permanent',
+          startDate: contract.startDate,
+          endDate: contract.endDate,
+          last12MonthsCents: input.previousPay?.last12MonthsCents ?? 0,
+          months: input.previousPay?.months ?? 0,
+          last3MonthsCents: input.previousPay?.last3MonthsCents ?? 0,
+        })
+      : null
+  const typedTerminationCents = elements.terminationIndemnityCents ?? 0
+  if (legal) {
+    notes.push(dismissalNote(legal, typedTerminationCents))
+    if (legal.kind === 'agreed_termination' && typedTerminationCents > 0 && legal.entitled) {
+      const floor = agreedTerminationShortfall(contract.endDate as string, typedTerminationCents, legal.indemnityCents)
+      if (!floor.compliant) notes.push(`La convention de rupture doit prévoir au moins l’indemnité légale de licenciement\u00a0: il manque ${formatEuros(floor.shortfallCents)} (C. trav., art. L1237-13).`)
+    }
+  }
+  const autoTermination = legal !== null && legal.entitled && legal.indemnityCents > 0 && typedTerminationCents === 0
+  const terminationCents = autoTermination && legal ? legal.indemnityCents : typedTerminationCents
+  const terminationNonTaxable = autoTermination && legal ? legal.indemnityCents : (elements.terminationNonTaxableCents ?? 0)
+  const terminationKindOf: TerminationEnd | null = autoTermination && legal ? legal.kind : (elements.terminationKind ?? null)
   let termination: { excludedCents: number; nonTaxableCents: number; kind: TerminationEnd; endDate: string } | null = null
   if (terminationCents > 0) {
     if (!endsThisMonth || contract.endDate === null) throw new ValidationError('L’indemnité de rupture se verse avec la paie du mois où le contrat prend fin : indiquez d’abord la date de fin du contrat.')
     const yearly = need(socialSecurityCeiling({ asOf: contract.endDate }), 'du plafond annuel de la sécurité sociale')
-    const nonTaxableCents = elements.terminationNonTaxableCents ?? 0
+    const nonTaxableCents = terminationNonTaxable
     const base = need(severancePayBase({ asOf: contract.endDate, severanceCents: terminationCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }), 'de l’exclusion d’assiette des indemnités de rupture (CSS, art. L242-1, II, 7°)')
-    termination = { excludedCents: base.excludedCents, nonTaxableCents, kind: elements.terminationKind as TerminationEnd, endDate: contract.endDate }
+    termination = { excludedCents: base.excludedCents, nonTaxableCents, kind: terminationKindOf as TerminationEnd, endDate: contract.endDate }
     if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? 'Indemnité de rupture, part soumise à cotisations' : 'Indemnité de rupture', quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
     if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: 'Indemnité de rupture, part exclue de l’assiette des cotisations', quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
     notes.push(
-      `Indemnité de rupture de ${formatEuros(terminationCents)}, dont ${formatEuros(nonTaxableCents)} non imposables selon la part que vous avez indiquée (CGI, art. 80 duodecies, que Kledg ne calcule pas) : ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°). La CSG et la CRDS sur la part qui dépasse l’indemnité légale ou conventionnelle (CSS, art. L136-1-1, III, 5°) ne sont pas calculées par Kledg : vérifiez-les.`,
+      `Indemnité de rupture de ${formatEuros(terminationCents)}, dont ${formatEuros(nonTaxableCents)} non imposables ${autoTermination ? '(indemnité légale, CGI, art. 80 duodecies, 1, 1° et 6°)' : 'selon la part que vous avez indiquée (CGI, art. 80 duodecies, que Kledg ne calcule pas)'} : ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°). La CSG et la CRDS sur la part qui dépasse l’indemnité légale ou conventionnelle (CSS, art. L136-1-1, III, 5°) ne sont pas calculées par Kledg : vérifiez-les.`,
     )
   }
 

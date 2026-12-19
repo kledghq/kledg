@@ -336,6 +336,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/companies/[id]/payroll/annual': { tools: ['get_payroll'] },
   'PUT /api/companies/[id]/payroll/annual': { tools: ['save_payroll_annual_facts'] },
   'GET /api/companies/[id]/payroll/dsn/signals': { tools: ['export_payroll_file'] },
+  'GET /api/companies/[id]/payroll/end-of-contract': { tools: ['get_payroll', 'export_payroll_file'] },
   'GET /api/companies/[id]/payroll/payslips': { tools: ['export_payroll_file'] },
   'GET /api/companies/[id]/payroll/dsn': { tools: ['export_payroll_file'] },
   'POST /api/companies/[id]/payroll/dsn': { tools: ['import_dsn'] },

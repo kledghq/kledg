@@ -9,13 +9,13 @@
 -- pay_elements."leaveDaysOwed": days of paid leave earned and not taken at
 -- the end of the contract, paid as the indemnité compensatrice (C. trav. art.
 -- L3141-28, paidLeaveIndemnity of @kledg/law); null: none.
--- pay_elements."seriousMisconduct": a dismissal for faute grave, without the
--- legal dismissal indemnity (L1234-9, dismissalIndemnityEntitlement).
+-- The reason of the end (licenciement, faute grave, rupture conventionnelle)
+-- is the DSN code already held on the contract (employment_contracts.
+-- "endReason", S21.G00.62.002): it decides the legal dismissal indemnity.
 --
 -- Additive, with defaults that keep the behaviour of every row (paid by
--- transfer, no leave owed, no faute grave). Both tables already have row
+-- transfer, no leave owed). Both tables already have row
 -- level security.
 
 ALTER TABLE "payroll_periods" ADD COLUMN "paymentMethod" TEXT NOT NULL DEFAULT 'transfer';
 ALTER TABLE "pay_elements" ADD COLUMN "leaveDaysOwed" DECIMAL(5,2);
-ALTER TABLE "pay_elements" ADD COLUMN "seriousMisconduct" BOOLEAN NOT NULL DEFAULT false;

@@ -3968,8 +3968,6 @@ model PayElement {
   sickAllowances        Decimal  @default(0) @db.Decimal(15, 2)
   /// Days of paid leave earned and not taken at the end of the contract, paid as the indemnité compensatrice (C. trav. art. L3141-28); null: none.
   leaveDaysOwed         Decimal? @db.Decimal(5, 2)
-  /// The dismissal is for faute grave: no legal dismissal indemnity (C. trav. art. L1234-9).
-  seriousMisconduct     Boolean  @default(false)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

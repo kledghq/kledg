@@ -33,11 +33,13 @@ vi.mock('@/lib/payroll/pay-period.service', async (importOriginal) => ({
 }))
 vi.mock('@/lib/payroll/manage-employees.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/payroll/manage-employees.service')>()), createEmployee: vi.fn() }))
 vi.mock('@/lib/payroll/dsn/dsn.service', () => ({ exportDsn: vi.fn(), importDsn: vi.fn() }))
+vi.mock('@/lib/payroll/end-of-contract-documents.service', () => ({ loadEndOfContract: vi.fn(), endOfContract: vi.fn() }))
 
 import { registerKledgTools } from '@/lib/mcp/tools'
 import { closePayPeriod, computePayPeriod, loadPayPeriod, reopenPayPeriod, type PayPeriodView } from '@/lib/payroll/pay-period.service'
 import { createEmployee, type EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { exportDsn } from '@/lib/payroll/dsn/dsn.service'
+import { endOfContract, loadEndOfContract, type EndOfContractView } from '@/lib/payroll/end-of-contract-documents.service'
 import { computePayslip } from '@/lib/payroll/compute-payslip'
 import { writeDsn } from '@/lib/payroll/dsn/write-dsn'
 import type { ToolResult } from '@/lib/mcp/tool-result'
@@ -85,6 +87,20 @@ describe('read tools', () => {
     expect(exportDsn).toHaveBeenCalledWith('c1', { month: '2026-03', test: true })
     expect(JSON.parse(result.content[0].text)).toMatchObject({ month: '2026-03', warnings: ['Montant net social non déclaré.'] })
     expect(Buffer.from(result.content[1].resource.blob, 'base64').toString()).toBe('S10')
+  })
+})
+
+describe('end of contract', () => {
+  it('get_payroll reads the end of a contract in euros, export_payroll_file its draft documents', async () => {
+    vi.mocked(loadEndOfContract).mockResolvedValue({ contractId: 'k1', employeeName: 'Alice Martin', jobTitle: 'Développeuse', startDate: '2025-09-01', endDate: '2026-03-31', endReason: '020', endReasonLabel: 'licenciement pour autre motif', portability: null, lastPayslip: { month: '2026-03', items: [{ label: 'Salaire de base', amountCents: 250_000 }], netPayCents: 196_000 }, months: [], missing: [] } as EndOfContractView)
+    const data = parse(await tools('read').get('get_payroll')!({ companyId: 'c1', section: 'end-of-contract', contractId: 'k1' }))
+    expect(guard.require).toHaveBeenCalledWith('c1', PAYROLL)
+    expect(data).toMatchObject({ endReason: '020', lastPayslip: { netPay: 1_960 } })
+    expect((await tools('read').get('get_payroll')!({ companyId: 'c1', section: 'end-of-contract' })).isError).toBe(true)
+    vi.mocked(endOfContract).mockResolvedValue({ content: Buffer.from('%PDF-'), fileName: 'Certificat_de_travail_Alice_Martin.pdf', contentType: 'application/pdf' })
+    const result = (await tools('read').get('export_payroll_file')!({ companyId: 'c1', file: 'end_of_contract', id: 'k1', document: 'certificate' })) as unknown as { content: [{ text: string }, { resource: { blob: string; mimeType: string } }] }
+    expect(endOfContract).toHaveBeenCalledWith('c1', { contractId: 'k1', document: 'certificate', format: 'pdf' })
+    expect(result.content[1].resource.mimeType).toBe('application/pdf')
   })
 })
 

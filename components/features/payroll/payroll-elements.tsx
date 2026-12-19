@@ -37,6 +37,7 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
   const [termination, setTermination] = React.useState<number | null>(e.terminationIndemnityCents || null)
   const [nonTaxable, setNonTaxable] = React.useState<number | null>(e.terminationNonTaxableCents || null)
   const [terminationKind, setTerminationKind] = React.useState<string>(e.terminationKind ?? '')
+  const [leaveOwed, setLeaveOwed] = React.useState(e.leaveDaysOwed ? hours(e.leaveDaysOwed) : '')
   const [saving, setSaving] = React.useState(false)
   const endsInMonth = contract.kind === 'fixed_term' && contract.endDate?.startsWith(month)
   const contractEndsInMonth = contract.kind !== 'corporate_officer' && contract.endDate?.startsWith(month)
@@ -45,7 +46,7 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
 
   const save = async () => {
     const weeks = overtime.split(/[;\s]+/).filter(Boolean).map(parseDecimal)
-    const numbers = { absenceHours: parseDecimal(absenceHours), absenceDays: parseDecimal(absenceDays), leaveDaysTaken: parseDecimal(leave) }
+    const numbers = { absenceHours: parseDecimal(absenceHours), absenceDays: parseDecimal(absenceDays), leaveDaysTaken: parseDecimal(leave), leaveDaysOwed: contractEndsInMonth ? parseDecimal(leaveOwed) : 0 }
     if (Object.values(numbers).some((n) => n === null) || weeks.some((n) => n === null)) return void toast.error('Les heures et les jours sont des nombres, 7,5 par exemple.')
     const mealCount = meals.trim() ? Number(meals) : 0
     if (!Number.isInteger(mealCount) || mealCount < 0) return void toast.error('Le nombre de repas est un nombre entier.')
@@ -132,7 +133,10 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
           )}
           {contractEndsInMonth ? (
             <>
-              <Field label="Indemnité de rupture" htmlFor="el-termination" hint="Licenciement, rupture conventionnelle ou mise à la retraite, versée avec la dernière paie.">
+              <Field label="Jours de congés payés dus" htmlFor="el-leave-owed" hint="Acquis et non pris à la fin du contrat : Kledg calcule l’indemnité compensatrice (C. trav., art. L3141-28).">
+                <Input id="el-leave-owed" inputMode="decimal" value={leaveOwed} onChange={(ev) => setLeaveOwed(ev.target.value)} />
+              </Field>
+              <Field label="Indemnité de rupture" htmlFor="el-termination" hint="Vide pour un licenciement ou une rupture conventionnelle : Kledg porte l’indemnité légale d’après le motif de fin du contrat. Saisissez l’indemnité conventionnelle ou convenue si elle est plus élevée.">
                 <AmountInput id="el-termination" value={termination} onValueChange={setTermination} />
               </Field>
               <Field label="Fin du contrat" htmlFor="el-termination-kind">

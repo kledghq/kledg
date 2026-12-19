@@ -32,6 +32,7 @@ import type { MealFacts } from './benefits-in-kind'
 import { benefitsOf } from './manage-employees.service'
 import { loadEmployerHeadcount } from './headcount.service'
 import { salaryPaymentChecks, salaryPaymentMethodOf, type SalaryPaymentCheck } from './salary-payment'
+import { previousPayOf } from './end-of-contract'
 import type { EmployerHeadcount } from './headcount'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
@@ -285,6 +286,7 @@ type ElementsRow = {
   incentiveBonus?: Amount
   profitSharing?: Amount
   sickAllowances?: Amount
+  leaveDaysOwed?: Amount | null
 }
 
 const TERMINATION_ENDS: readonly TerminationEnd[] = ['agreed_termination', 'forced_retirement', 'dismissal']
@@ -314,6 +316,7 @@ function elementsOf(row: ElementsRow | undefined): PayElements {
     incentiveBonusCents: row.incentiveBonus ? cents(row.incentiveBonus) : 0,
     profitSharingCents: row.profitSharing ? cents(row.profitSharing) : 0,
     sickAllowancesCents: row.sickAllowances ? cents(row.sickAllowances) : 0,
+    leaveDaysOwed: row.leaveDaysOwed ? Number(row.leaveDaysOwed) : 0,
   }
 }
 
@@ -328,7 +331,7 @@ async function contractsOfMonth(companyId: string, month: string) {
   const { first, last } = monthBounds(month)
   return prisma.employmentContract.findMany({
     where: { companyId, startDate: { lte: isoDateToUtc(last) }, OR: [{ endDate: null }, { endDate: { gte: isoDateToUtc(first) } }] },
-    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, idcc: true, employee: { select: { firstName: true, lastName: true, birthDate: true, taxCountry: true, healthCoverWaiver: true, healthCoverWaiverProof: true, healthCoverWaiverInAct: true, healthCoverWaiverUntil: true } } },
+    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, benefits: true, idcc: true, endReason: true, employee: { select: { firstName: true, lastName: true, birthDate: true, taxCountry: true, healthCoverWaiver: true, healthCoverWaiverProof: true, healthCoverWaiverInAct: true, healthCoverWaiverUntil: true } } },
     orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }, { employeeId: 'asc' }, { startDate: 'asc' }],
     take: MAX_CONTRACTS,
   })
@@ -473,6 +476,7 @@ export async function savePayElements(companyId: string, input: SavePayElementsB
     incentiveBonus: centsToDecimal(elements.incentiveBonusCents),
     profitSharing: centsToDecimal(elements.profitSharingCents),
     sickAllowances: centsToDecimal(elements.sickAllowancesCents),
+    leaveDaysOwed: elements.leaveDaysOwed > 0 ? elements.leaveDaysOwed : null,
   }
   await prisma.payElement.upsert({ where: { contractId_month: { contractId, month: firstDay } }, create: { companyId, contractId, month: firstDay, ...data }, update: data, select: { id: true } })
   await writeAuditLog('info', `Pay elements of ${month} saved`, { action: 'SAVE_PAY_ELEMENTS', companyId, metadata: { month, contractId } })
@@ -532,8 +536,10 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   const elementsByContract = new Map(elements.map((e) => [e.contractId, e]))
   const yearToDate = new Map<string, YearToDate>()
   const contractGross = new Map<string, number>()
+  const contractMonths = new Map<string, Array<{ month: string; cents: number }>>()
   for (const p of earlier) {
     contractGross.set(p.contractId, (contractGross.get(p.contractId) ?? 0) + cents(p.gross))
+    contractMonths.set(p.contractId, [...(contractMonths.get(p.contractId) ?? []), { month: monthOf(p.payrollPeriod.month), cents: cents(p.gross) }])
     if (p.payrollPeriod.month >= yearStart) yearToDate.set(p.employeeId, parseDetail(p.detail).yearToDate)
   }
 
@@ -564,6 +570,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
         withholdingRateBp: c.withholdingRateBp,
         benefits: benefitsOf(c.benefits),
         idcc: c.idcc,
+        endReason: c.endReason,
       },
       employer,
       elements: elementsOf(elementsByContract.get(c.id)),
@@ -573,6 +580,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
       healthCoverWaiver: healthCoverWaiverOf({ ...c.employee, healthCoverWaiverUntil: calendarDayOf(c.employee.healthCoverWaiverUntil) }),
       stoppages: stoppagesByContract.get(c.id) ?? [],
       employeeBirthDate: calendarDayOf(c.employee.birthDate),
+      previousPay: previousPayOf(contractMonths.get(c.id) ?? [], month, calendarDayOf(c.endDate)),
     })
     // Two contracts of the same employee in the month: the second continues the year of the first.
     yearToDate.set(c.employeeId, payslip.yearToDate)

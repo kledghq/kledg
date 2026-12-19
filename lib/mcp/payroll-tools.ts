@@ -7,10 +7,12 @@
  *   GET .../payroll/periods (a month with its payslips) and
  *   GET .../payroll/stoppages (work stoppages and ends of contract) and
  *   GET .../payroll/equity-gains (stock options, free shares and BSPCE) and
- *   GET .../payroll/annual (yearly and headcount-threshold obligations);
+ *   GET .../payroll/annual (yearly and headcount-threshold obligations) and
+ *   GET .../payroll/end-of-contract (format json: the end of a contract);
  * - export_payroll_file: GET .../payroll/payslips (payslip PDF) and
  *   GET .../payroll/dsn (DSN mensuelle of a month) and
- *   GET .../payroll/dsn/signals (signalement d'évènement), returned as an embedded
+ *   GET .../payroll/dsn/signals (signalement d'évènement) and
+ *   GET .../payroll/end-of-contract (format pdf: its draft documents), returned as an embedded
  *   resource (lib/mcp/file-result.ts), with the export rate limit.
  */
 
@@ -34,6 +36,8 @@ import { exportPayslip } from '@/lib/payroll/export-payslip.service'
 import { exportDsn } from '@/lib/payroll/dsn/dsn.service'
 import { exportSignal, listDsnEvents } from '@/lib/payroll/dsn/dsn-events.service'
 import { PAYROLL_READ, PAYROLL_WRITE } from '@/lib/payroll/permissions'
+import { endOfContract, loadEndOfContract } from '@/lib/payroll/end-of-contract-documents.service'
+import type { GeneratedFile } from '@/lib/api/download'
 
 const companyId = z.string().min(1, 'La société est requise').describe('Company id, from list_companies.')
 const month = z
@@ -44,15 +48,17 @@ const month = z
 const GetPayrollInput = z.strictObject({
   companyId,
   section: z
-    .enum(['employees', 'settings', 'months', 'period', 'events', 'equity-gains', 'annual'], { error: 'Section inconnue : employees, settings, months, period, events, equity-gains ou annual' })
-    .describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements; equity-gains: stock options, free shares and BSPCE with their statement and withholding; annual: the yearly and headcount-threshold obligations of a calendar year.'),
+    .enum(['employees', 'settings', 'months', 'period', 'events', 'equity-gains', 'annual', 'end-of-contract'], { error: 'Section inconnue : employees, settings, months, period, events, equity-gains, annual ou end-of-contract' })
+    .describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements; equity-gains: stock options, free shares and BSPCE with their statement and withholding; annual: the yearly and headcount-threshold obligations of a calendar year; end-of-contract: the end of one contract (contractId) with what its documents say.'),
   month: month.optional().describe('period: the month, yyyy-mm (required).'),
   year: z.number().int().min(2020).max(2100).optional().describe('annual: the calendar year (default: the current one).'),
+  contractId: z.string().min(1).max(64).optional().describe('end-of-contract: the contract id, from get_payroll section events (required).'),
 })
 
 const ExportPayrollInput = z.strictObject({
   companyId,
-  file: z.enum(['payslip', 'dsn', 'signal'], { error: 'Fichier inconnu : payslip, dsn ou signal' }).describe('payslip: the PDF of one payslip; dsn: the DSN mensuelle of a month computed in Kledg; signal: a signalement d’évènement.'),
+  file: z.enum(['payslip', 'dsn', 'signal', 'end_of_contract'], { error: 'Fichier inconnu : payslip, dsn, signal ou end_of_contract' }).describe('payslip: the PDF of one payslip; dsn: the DSN mensuelle of a month computed in Kledg; signal: a signalement d’évènement; end_of_contract: a draft document of the end of a contract (PDF).'),
+  document: z.enum(['certificate', 'receipt', 'france-travail']).optional().describe('end_of_contract: certificate (certificat de travail, C. trav. D1234-6, with the portabilité of CSS L911-8), receipt (reçu pour solde de tout compte, L1234-20, from the last payslip) or france-travail (the data of the attestation employeur, R1234-9) (required, with id the contract id).'),
   kind: z.enum(['work_stoppage', 'work_return', 'end_of_contract']).optional().describe('signal: work_stoppage (nature 04) or work_return (05, an early return) with the stoppage id, end_of_contract (07) with the contract id (required).'),
   id: z.string().min(1).max(100).optional().describe('signal: the stoppage id or, for end_of_contract, the contract id, from get_payroll section events (required).'),
   cancel: z.boolean().optional().describe('signal end_of_contract: cancels the signalement sent (type 04).'),
@@ -88,6 +94,10 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         if (args.section === 'annual') return json({ ...(forAssistant(await loadAnnualPayroll(args.companyId, args.year === undefined ? {} : { year: args.year })) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (args.section === 'events') return json({ ...(forAssistant(await listDsnEvents(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/dsn') })
         if (args.section === 'months') return json({ ...(forAssistant(await listPayMonths(args.companyId, parisIsoDay(new Date()))) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
+        if (args.section === 'end-of-contract') {
+          if (!args.contractId) throw new ValidationError('Contrat requis (contractId) pour la section end-of-contract.')
+          return json({ ...(forAssistant(await loadEndOfContract(args.companyId, args.contractId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/dsn') })
+        }
         if (!args.month) throw new ValidationError('Mois requis (AAAA-MM) pour la section period.')
         return json({ ...(forAssistant(await loadPayPeriod(args.companyId, { month: args.month })) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
       }),
@@ -117,6 +127,10 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         if (args.file === 'payslip') {
           if (!args.payslipId) throw new ValidationError('Bulletin requis (payslipId).')
           return fileResult(await exportPayslip(args.companyId, args.payslipId), `companies/${args.companyId}/payroll/payslips/${args.payslipId}`)
+        }
+        if (args.file === 'end_of_contract') {
+          if (!args.id || !args.document) throw new ValidationError('Document de fin de contrat requis : id (le contrat) et document.')
+          return fileResult((await endOfContract(args.companyId, { contractId: args.id, document: args.document, format: 'pdf' })) as GeneratedFile, `companies/${args.companyId}/payroll/end-of-contract/${args.id}/${args.document}`)
         }
         if (args.file === 'signal') {
           if (!args.kind || !args.id) throw new ValidationError('Signalement requis : kind et id.')

@@ -855,6 +855,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/companies/[id]/payroll/periods` | entries:create | `delete_pay_period` (B) |
 | `GET /api/companies/[id]/payroll/dsn` | entries:create | `export_payroll_file` (L) |
 | `GET /api/companies/[id]/payroll/dsn/signals` | entries:create | `export_payroll_file` (L) |
+| `GET /api/companies/[id]/payroll/end-of-contract` | entries:create | `get_payroll`, `export_payroll_file` (L) |
 | `POST /api/companies/[id]/payroll/dsn` | entries:create | `import_dsn` (CT) |
 | `PUT /api/companies/[id]/payroll/elements` | entries:create | `save_pay_elements` (B) |
 | `GET /api/companies/[id]/payroll/employees` | entries:create | `get_payroll` (L) |

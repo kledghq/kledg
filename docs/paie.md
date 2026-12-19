@@ -81,6 +81,9 @@ montants en centimes.
 | Salaire de base proratisé (jours calendaires), absence au taux horaire | | Méthode de Kledg, signalée en note |
 | Heures supplémentaires, complémentaires | `overtimePremium`, `complementaryHoursPremium` | C. trav., art. L3121-36, L3123-29 |
 | Indemnité de fin de CDD | `fixedTermEndIndemnity` | C. trav., art. L1243-8 |
+| Indemnité légale de licenciement, plancher de la rupture conventionnelle, d'après le motif de fin (S21.G00.62.002) et les bulletins précédents | `dismissalIndemnityEntitlement`, `dismissalReferenceSalary`, `dismissalIndemnity`, `conventionalTerminationFloor` | C. trav., art. L1234-9, R1234-1 à R1234-4, L1237-13 |
+| Indemnité compensatrice de congés payés (jours dus saisis à la fin du contrat) | `paidLeaveAccrual`, `paidLeaveIndemnity` ; maintien de salaire sur 26 jours ouvrables, méthode de Kledg | C. trav., art. L3141-24, L3141-28 |
+| Complément au SMIC selon l'âge | `minimumWageTopUp` | C. trav., art. D3231-3, D3231-5 |
 | Plafond de la période, base plafonnée régularisée | `socialSecurityCeiling`, `periodCeiling`, `cappedBase` | CSS, art. R242-2 |
 | Maladie, vieillesse, allocations familiales, CSA, FNAL, AT/MP | `healthContribution`, `oldAgeContributions`, `familyContribution`, `solidarityAutonomyContribution`, `fnalContribution`, `workAccidentPricingMode` | CSS, art. D242-3, D242-4, D241-3-1, L137-40 ; CCH, art. L813-5 ; CSS, art. D242-6-2 |
 | Chômage et AGS, montants et taux | `unemploymentInsurance` | C. trav., art. L5422-9, L3253-18 |
@@ -462,9 +465,9 @@ et le mois de la DSN de l'OETH, de la CSA et du C2P.
 
 ## Limites
 
-- Congés payés : jours pris notés, ni acquisition ni comparaison avec la
-  règle du dixième (`paidLeaveAccrual` et `paidLeaveIndemnity` existent
-  dans `@kledg/law`, à brancher) ;
+- Congés payés : jours pris notés, sans acquisition ni règle du dixième en
+  cours de contrat (seule l'indemnité compensatrice de fin de contrat les
+  applique) ;
 - maladie et indemnités journalières, subrogation, maintien de salaire ;
 - mutuelle obligatoire, prévoyance conventionnelle, frais professionnels,
   titres-restaurant ;
@@ -473,7 +476,14 @@ et le mois de la DSN de l'OETH, de la CSA et du C2P.
 - mandataire social : cumul avec un contrat de travail, fin de mandat
   (aucun motif de fin propre au mandat relevé dans le cahier technique) ;
 - minima et méthodes des conventions collectives ;
-- sorties : solde de tout compte ; signalement de fin de contrat d'un
+- sorties : les projets de certificat de travail (C. trav., art. D1234-6,
+  avec la portabilité de CSS, art. L911-8), de reçu pour solde de tout
+  compte (L1234-20, d'après le dernier bulletin) et les données de
+  l'attestation France Travail (R1234-9) sont produits en PDF
+  (`lib/payroll/end-of-contract-documents.service.ts`), jamais envoyés ;
+  indemnité doublée de l'inaptitude professionnelle (L1226-14), indemnité
+  de rupture conventionnelle sous huit mois d'ancienneté, signalement de
+  fin de contrat d'un
   intérimaire, d'un salarié pris en charge par l'AGS, ou d'un contrat qui
   finit après d'autres contrats du même mois ;
 - délais des signalements d'événement : en attente de `@kledg/law`
