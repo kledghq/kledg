@@ -35,6 +35,7 @@ import { assertAllOwned } from '@/lib/api/resources'
 import { validateFixedAssetBeforeCreation, type PCGWarning } from '@/lib/pcg/services/fixed-assets'
 import type { ExchangeFactsInput } from '@/lib/pcg/assets/initial-valuation'
 import { businessPurchaseOf, isBusinessAccount } from '@/lib/registration-duties/rules'
+import type { BusinessRegistrationFacts } from '@/lib/registration-duties/schemas'
 
 export interface CreateFixedAssetInput {
   label?: string | null
@@ -58,6 +59,8 @@ export interface CreateFixedAssetInput {
   openingDepreciationDate?: string | Date | null
   /** Already used when the company acquired it: no declining depreciation (CGI ann. II art. 22). */
   acquiredUsed?: boolean | null
+  /** A fonds commercial or a droit au bail bought: the commune and the zone of CGI art. 722 bis (businessPurchaseDuty). */
+  registrationFacts?: BusinessRegistrationFacts | null
   /** VAT borne on the acquisition and the reference coefficients of its deduction, whole percents (CGI ann. II art. 207, V). */
   initialVat?: AmountInput
   vatLiabilityPercent?: number | string | null
@@ -229,8 +232,10 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   if (category) warnings = [...warnings, ruleWarning('CGI-ann-II-22', category)]
   warnings = [...warnings, ...usefulLifeWarnings({ assetAccountCode, method, durationYears: planYears }).map((message) => ruleWarning('214-3', message))]
   // A fonds commercial or a droit au bail bought: its registration duties, deadline and entry (businessPurchaseDuty of @kledg/law, CGI art. 719, 635, 638)
-  if (acquisitionType === 'purchase' && isBusinessAccount(assetAccountCode)) {
-    const registration = businessPurchaseOf({ date: calendarDayOf(acquisitionDate) as string, valueCents: acquisitionCents, assetAccountCode })
+  const businessPurchase = acquisitionType === 'purchase' && isBusinessAccount(assetAccountCode)
+  const registrationFacts = businessPurchase ? (input.registrationFacts ?? null) : null
+  if (businessPurchase) {
+    const registration = businessPurchaseOf({ date: calendarDayOf(acquisitionDate) as string, valueCents: acquisitionCents, assetAccountCode, registration: registrationFacts })
     warnings = [...warnings, ruleWarning('CGI-719', registration.message)]
   }
 
@@ -258,6 +263,7 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
       initialVat: initialVatCents === null ? null : centsToDecimal(initialVatCents),
       ...vatPercents,
       acquisitionType,
+      ...(registrationFacts ? { registrationFacts } : {}),
       acquisitionEntryId: options.acquisitionEntryId ?? null,
     },
     include: { assetAccount: true, depreciationAccount: true, expenseAccount: true },

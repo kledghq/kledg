@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useCallback } from 'react'
+import type { BusinessRegistrationFacts } from '@/lib/registration-duties/schemas'
 import { useParams } from 'next/navigation'
 import { toast } from 'sonner'
 import { logger } from '@/lib/logger'
@@ -64,6 +65,7 @@ interface FixedAsset {
   vatLiabilityPercent?: number | null
   vatAdmissionPercent?: number | null
   acquisitionType?: string | null
+  registrationFacts?: BusinessRegistrationFacts | null
   assetAccount?: { code: string; label: string }
   depreciationAccount?: { code: string; label: string }
   expenseAccount?: { code: string; label: string }
@@ -648,6 +650,7 @@ export default function FixedAssetsPage() {
           vatLiabilityPercent: editingAsset.vatLiabilityPercent ?? null,
           vatAdmissionPercent: editingAsset.vatAdmissionPercent ?? null,
           acquisitionType: editingAsset.acquisitionType ?? null,
+          registrationFacts: editingAsset.registrationFacts ?? null,
         } : null}
         accounts={accounts}
         submitting={submitting}

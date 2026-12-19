@@ -7,6 +7,8 @@
 'use client'
 
 import React, { useEffect } from 'react'
+import { isBusinessAccount } from '@/lib/registration-duties/rules'
+import { BUSINESS_ZONES, BUSINESS_ZONE_LABELS, type BusinessRegistrationFacts } from '@/lib/registration-duties/schemas'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -117,6 +119,8 @@ const fixedAssetSchema = z.object({
   vatAdmissionPercent: z.number().int('Pourcentage entier').min(0, 'De 0 à 100').max(100, 'De 0 à 100').optional().nullable(),
   // Mode d'entrée dans le patrimoine (PCG, art. 213-1 à 213-3)
   acquisitionType: z.enum(['purchase', 'production', 'contribution', 'exchange', 'gift']).optional(),
+  // Commune et zone d'un fonds commercial ou d'un droit au bail acheté (droits d'enregistrement, CGI, art. 719, 722 bis, 1584, 1595 bis)
+  registrationFacts: z.object({ communeOver5000: z.boolean(), zone: z.enum(BUSINESS_ZONES).nullable(), fiveYearUndertaking: z.boolean(), deMinimisRespected: z.boolean() }).nullable().optional(),
   // Coûts d'emprunt (Art. 213-9)
   borrowingCostsMethod: z.enum(['capitalize', 'expense']).optional(),
   borrowingCostsDirectlyAttributable: z.number().min(0).optional(),
@@ -206,6 +210,7 @@ interface FixedAssetFormDialogProps {
     vatLiabilityPercent?: number | null
     vatAdmissionPercent?: number | null
     acquisitionType?: string | null
+    registrationFacts?: BusinessRegistrationFacts | null
   } | null
   accounts: Account[]
   submitting: boolean
@@ -401,6 +406,7 @@ export function FixedAssetFormDialog({
       vatLiabilityPercent: null,
       vatAdmissionPercent: null,
       acquisitionType: 'purchase',
+      registrationFacts: null,
       borrowingCostsMethod: 'expense',
       borrowingCostsDirectlyAttributable: 0,
       borrowingCostsGeneral: 0,
@@ -440,6 +446,7 @@ export function FixedAssetFormDialog({
         vatLiabilityPercent: editingAsset.vatLiabilityPercent ?? null,
         vatAdmissionPercent: editingAsset.vatAdmissionPercent ?? null,
         acquisitionType: acquisitionTypeValue(editingAsset.acquisitionType),
+        registrationFacts: editingAsset.registrationFacts ?? null,
       })
     } else if (open && !editingAsset) {
       reset({
@@ -466,6 +473,7 @@ export function FixedAssetFormDialog({
         vatLiabilityPercent: null,
         vatAdmissionPercent: null,
         acquisitionType: 'purchase',
+        registrationFacts: null,
       })
     }
   }, [open, editingAsset, reset])
@@ -710,6 +718,9 @@ export function FixedAssetFormDialog({
                 {ACQUISITION_TYPE_OPTIONS.find((option) => option.value === (watch('acquisitionType') ?? 'purchase'))?.hint}
               </p>
             </div>
+            {(watch('acquisitionType') ?? 'purchase') === 'purchase' && isBusinessAccount(accounts.find((a) => a.id === watch('assetAccountId'))?.code ?? '') ? (
+              <BusinessRegistrationFields value={watch('registrationFacts') ?? null} onChange={(v) => setValue('registrationFacts', v, { shouldDirty: true })} />
+            ) : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="initialVat">TVA supportée à l&apos;acquisition</Label>
@@ -1407,5 +1418,60 @@ export function FixedAssetFormDialog({
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const DEFAULT_BUSINESS_FACTS: BusinessRegistrationFacts = { communeOver5000: true, zone: null, fiveYearUndertaking: false, deMinimisRespected: false }
+
+/**
+ * The facts of the registration duties of a fonds commercial or a droit au
+ * bail bought (businessPurchaseDuty of @kledg/law): the commune (CGI art.
+ * 1584, else 1595 bis) and the zone of art. 722 bis with its conditions.
+ */
+function BusinessRegistrationFields({ value, onChange }: { value: BusinessRegistrationFacts | null; onChange: (v: BusinessRegistrationFacts) => void }) {
+  const facts = value ?? DEFAULT_BUSINESS_FACTS
+  const set = (patch: Partial<BusinessRegistrationFacts>) => onChange({ ...facts, ...patch })
+  return (
+    <fieldset className="space-y-3 rounded-md border p-3">
+      <legend className="px-1 text-sm font-medium">Droits d&apos;enregistrement de l&apos;acquisition</legend>
+      <div className="flex items-center gap-2">
+        <Switch id="reg-commune" checked={facts.communeOver5000} onCheckedChange={(c) => set({ communeOver5000: c === true })} />
+        <Label htmlFor="reg-commune" className="cursor-pointer font-normal">
+          Fonds situé dans une commune de plus de 5 000 habitants ou une station classée
+        </Label>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="reg-zone">Zone du fonds (taux réduit, CGI, art. 722 bis)</Label>
+        <Select value={facts.zone ?? 'none'} onValueChange={(v) => set({ zone: v === 'none' ? null : (v as BusinessRegistrationFacts['zone']) })}>
+          <SelectTrigger id="reg-zone">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Aucune</SelectItem>
+            {BUSINESS_ZONES.map((z) => (
+              <SelectItem key={z} value={z}>
+                {BUSINESS_ZONE_LABELS[z]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {facts.zone ? (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <Switch id="reg-undertaking" checked={facts.fiveYearUndertaking} onCheckedChange={(c) => set({ fiveYearUndertaking: c === true })} />
+            <Label htmlFor="reg-undertaking" className="cursor-pointer font-normal">
+              L&apos;acquéreur s&apos;engage à maintenir l&apos;exploitation cinq ans
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch id="reg-de-minimis" checked={facts.deMinimisRespected} onCheckedChange={(c) => set({ deMinimisRespected: c === true })} />
+            <Label htmlFor="reg-de-minimis" className="cursor-pointer font-normal">
+              Le plafond des aides de minimis est respecté
+            </Label>
+          </div>
+        </div>
+      ) : null}
+    </fieldset>
   )
 }

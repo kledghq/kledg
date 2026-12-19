@@ -6,6 +6,7 @@
  * Skipped without the test database server.
  */
 
+import { businessPurchaseDuty } from '@kledg/law'
 import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
@@ -220,6 +221,18 @@ describe.skipIf(!available)('fixed asset routes', () => {
     expect(duty).toContain('débit 6354')
     const deadlines = await loadRegistrationDeadlines(ids.company)
     expect(deadlines.filter((d) => d.ruleId === 'enregistrement-fonds').map((d) => [d.key, d.legalDate])).toEqual([[body.id, '2025-04-15']])
+    // The commune recorded on the asset: 1595 bis instead of 1584 (businessPurchaseDuty with communeOver5000 false)
+    const small = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: { communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false } }, { id: body.id })
+    expect(small.status).toBe(200)
+    expect((await small.json()).registrationFacts).toEqual({ communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false })
+    const law = businessPurchaseDuty({ asOf: '2025-03-15', taxableValueCents: 15_000_000, communeOver5000: false, byAct: false })
+    if (!law.applicable) throw new Error('not held')
+    const note = (await loadRegistrationDeadlines(ids.company)).find((d) => d.key === body.id)?.note.replace(/[\u00a0\u202f]/g, ' ') ?? ''
+    expect(note).toContain(`soit ${(law.amountDueCents / 100).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')} €`)
+    expect(note).toContain('Commune de 5 000 habitants au plus')
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: { zone: 'nowhere' } }, { id: body.id })).status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: null }, { id: body.id })).status).toBe(200)
+    expect((await prisma.fixedAsset.findUniqueOrThrow({ where: { id: body.id }, select: { registrationFacts: true } })).registrationFacts).toBeNull()
     // Another asset: no duty
     const computer = (await (await call(routes.assets.POST, 'POST', '/api/fixed-assets', newAsset())).json()) as { id: string; pcgWarnings: Array<{ code: string }> }
     expect(computer.pcgWarnings.some((w) => w.code === 'RULE-CGI-719')).toBe(false)

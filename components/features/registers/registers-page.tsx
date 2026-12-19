@@ -27,6 +27,7 @@ import type { DeclarationState, RegistersView } from '@/lib/registers/load-regis
 import { MOVEMENT_KINDS, MOVEMENT_LABELS, ORDER_KINDS, accountsOf, type MovementKind } from '@/lib/registers/share-ledger'
 import { CHANGE_FLOW_KINDS, DECISION_KINDS, DECISION_LABELS, type DecisionKind } from '@/lib/registers/decision-kinds'
 import { formatBp } from '@/lib/utils/law-format'
+import { SHARE_TRANSFER_CASES, SHARE_TRANSFER_CASE_LABELS, type ShareTransferCaseFact } from '@/lib/registration-duties/schemas'
 
 const LOAD_ERROR = 'Les registres ne se sont pas chargés. Réessayez dans un instant.'
 const SAVE_ERROR = 'L’inscription a échoué. Réessayez dans un instant.'
@@ -119,6 +120,8 @@ function MovementForm({ companyId, view, onDone }: { companyId: string; view: Re
   const [releasesId, setReleasesId] = React.useState('')
   const [decisionId, setDecisionId] = React.useState('')
   const [note, setNote] = React.useState('')
+  const [transferCase, setTransferCase] = React.useState<ShareTransferCaseFact>('taxable')
+  const [realEstateCompany, setRealEstateCompany] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const accounts = accountsOf(kind)
   const capitalDecisions = view.decisions.filter((d) => d.kind === 'capital-increase' || d.kind === 'capital-reduction')
@@ -141,6 +144,8 @@ function MovementForm({ companyId, view, onDone }: { companyId: string; view: Re
         pledgee: kind === 'pledge' ? pledgee : null,
         releasesId: kind === 'pledge-release' ? releasesId || null : null,
         decisionId: decisionId || null,
+        // The case of CGI art. 726, II and a real-estate company (shareTransferDuty): sent only when said
+        registration: kind === 'transfer' && (transferCase !== 'taxable' || realEstateCompany) ? { case: transferCase, realEstateCompany } : null,
         note: note.trim() || null,
       }
       const result = await sendJson<{ number: number; warnings: string[] }>(`/api/companies/${encodeURIComponent(companyId)}/registers/movements`, 'POST', body, SAVE_ERROR)
@@ -217,6 +222,30 @@ function MovementForm({ companyId, view, onDone }: { companyId: string; view: Re
           </Field>
         ) : null}
       </div>
+      {kind === 'transfer' ? (
+        <div className="grid items-end gap-3 sm:grid-cols-2">
+          <Field label="Droit d’enregistrement" htmlFor="mv-case" hint="Les cas où le droit de l’article 726 du CGI n’est pas perçu (art. 726, II).">
+            <Select value={transferCase} onValueChange={(v) => setTransferCase(v as ShareTransferCaseFact)}>
+              <SelectTrigger id="mv-case" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SHARE_TRANSFER_CASES.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {SHARE_TRANSFER_CASE_LABELS[c]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <div className="flex items-center gap-2 pb-2">
+            <Checkbox id="mv-real-estate" checked={realEstateCompany} onCheckedChange={(c) => setRealEstateCompany(c === true)} />
+            <Label htmlFor="mv-real-estate" className="text-sm font-normal">
+              Société à prépondérance immobilière (droit de 5 %, CGI, art. 726, I, 2°)
+            </Label>
+          </div>
+        </div>
+      ) : null}
       {capitalDecisions.length > 0 && (kind === 'subscription' || kind === 'cancellation') ? (
         <Field label="Décision de modification du capital" htmlFor="mv-decision">
           <Select value={decisionId || NONE} onValueChange={(v) => setDecisionId(v === NONE ? '' : v)}>

@@ -56,6 +56,7 @@ const accounts = [
   { id: 'acc-2183', code: '218300', label: 'Matériel de bureau et informatique' },
   { id: 'acc-28183', code: '281830', label: 'Amortissements du matériel informatique' },
   { id: 'acc-6811', code: '681120', label: 'Dotations aux amortissements des immobilisations corporelles' },
+  { id: 'acc-207', code: '207000', label: 'Fonds commercial' },
 ]
 
 /** Intl fr-FR puts narrow no-break spaces in amounts: compare on plain spaces. */
@@ -263,6 +264,23 @@ describe('FixedAssetFormDialog', () => {
       depreciationAccountId: '',
       expenseAccountId: '',
     })
+  })
+
+  it('asks the commune and the zone of a fonds commercial bought, and submits them with the asset (CGI art. 722 bis, 1584)', async () => {
+    const { onSubmit, user } = renderForm()
+    await chooseMethod(user, 'Non amortissable')
+    await user.type(screen.getByLabelText('Nom de cette immobilisation *'), 'Fonds de commerce')
+    setDate('acquisitionDate', '2026-03-15')
+    await user.type(screen.getByLabelText("Montant d'achat (Hors Taxes) *"), '150000')
+    expect(screen.queryByText('Droits d\'enregistrement de l\'acquisition')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-207')
+    expect(screen.getByText('Droits d\'enregistrement de l\'acquisition')).toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: /commune de plus de 5 000 habitants/ }))
+    await user.click(screen.getByRole('combobox', { name: /Zone du fonds/ }))
+    await user.click(await screen.findByRole('option', { name: /France ruralités revitalisation/ }))
+    await user.click(screen.getByRole('switch', { name: /maintenir l'exploitation cinq ans/ }))
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ assetAccountId: 'acc-207', registrationFacts: { communeOver5000: false, zone: 'frr', fiveYearUndertaking: true, deMinimisRespected: false } })
   })
 
   it('clears the disposal date with its button', async () => {

@@ -10,6 +10,7 @@
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { businessRegistrationFactsOf, shareRegistrationFactsOf } from './schemas'
 import { businessPurchaseOf, corporateActOf, isBusinessAccount, shareTransferRegistration, type RegistrationDeadline } from './rules'
 
 /** Events read at most of each kind (a company has a handful in a lifetime). */
@@ -27,21 +28,21 @@ export async function loadRegistrationDeadlines(companyId: string): Promise<Regi
       where: { companyId, kind: 'transfer' },
       orderBy: { number: 'asc' },
       take: MAX_EVENTS,
-      select: { id: true, number: true, date: true, orderDate: true, shares: true, amount: true, from: holder, to: holder },
+      select: { id: true, number: true, date: true, orderDate: true, shares: true, amount: true, registrationFacts: true, from: holder, to: holder },
     }),
-    prisma.companyChange.findMany({ where: { companyId, kind: { in: ['capital-increase', 'capital-reduction'] } }, orderBy: { decidedOn: 'asc' }, take: MAX_EVENTS, select: { id: true, kind: true, decidedOn: true } }),
+    prisma.companyChange.findMany({ where: { companyId, kind: { in: ['capital-increase', 'capital-reduction', 'statutes'] } }, orderBy: { decidedOn: 'asc' }, take: MAX_EVENTS, select: { id: true, kind: true, decidedOn: true, details: true } }),
     prisma.fixedAsset.findMany({
       where: { companyId, acquisitionType: 'purchase', OR: [{ assetAccount: { code: { startsWith: '206' } } }, { assetAccount: { code: { startsWith: '207' } } }] },
       orderBy: { acquisitionDate: 'asc' },
       take: MAX_EVENTS,
-      select: { id: true, label: true, acquisitionDate: true, acquisitionValue: true, assetAccount: { select: { code: true } } },
+      select: { id: true, label: true, acquisitionDate: true, acquisitionValue: true, registrationFacts: true, assetAccount: { select: { code: true } } },
     }),
   ])
   if (!company) return []
   const out: RegistrationDeadline[] = []
   for (const t of transfers) {
     const date = day(t.orderDate ?? t.date)
-    const r = shareTransferRegistration({ date, priceCents: cents(t.amount), legalType: company.legalType, shares: t.shares, totalShares: company.totalShares ?? t.shares })
+    const r = shareTransferRegistration({ date, priceCents: cents(t.amount), legalType: company.legalType, shares: t.shares, totalShares: company.totalShares ?? t.shares, registration: shareRegistrationFactsOf(t.registrationFacts) })
     if (r.status === 'no-rule') continue
     out.push({
       key: t.id,
@@ -53,14 +54,14 @@ export async function loadRegistrationDeadlines(companyId: string): Promise<Regi
     })
   }
   for (const c of changes) {
-    const view = corporateActOf({ kind: c.kind, decidedOn: day(c.decidedOn) })
+    const view = corporateActOf({ kind: c.kind, decidedOn: day(c.decidedOn), details: c.details })
     if (!view?.required || !view.deadline) continue
     out.push({ key: c.id, ruleId: 'enregistrement-acte', legalDate: view.deadline, label: `Enregistrement de la décision du ${formatIsoDateFr(day(c.decidedOn))}`, note: `${view.message} Page Modifications de la société.` })
   }
   for (const a of assets) {
     if (!isBusinessAccount(a.assetAccount.code)) continue
     const date = day(a.acquisitionDate)
-    const view = businessPurchaseOf({ date, valueCents: cents(a.acquisitionValue) ?? 0, assetAccountCode: a.assetAccount.code })
+    const view = businessPurchaseOf({ date, valueCents: cents(a.acquisitionValue) ?? 0, assetAccountCode: a.assetAccount.code, registration: businessRegistrationFactsOf(a.registrationFacts) })
     if (view.status !== 'computed') continue
     out.push({
       key: a.id,

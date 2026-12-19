@@ -225,14 +225,18 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
 
   it('inscribes a transfer and a pledge, and the capital table follows the register', async () => {
     expect((await move({ kind: 'transfer', date: '2026-04-10', fromShareholderId: ids.claire, toShareholderId: ids.bob, shares: 300 }, 'accountant')).status).toBe(403)
-    const sold = await move({ kind: 'transfer', date: '2026-04-10', orderDate: '2026-04-08', fromShareholderId: ids.claire, toShareholderId: ids.bob, shares: 300, firstShareNumber: 701, lastShareNumber: 1000, amountCents: 900_000 })
+    // The case of CGI art. 726, II belongs to a transfer only
+    expect((await move({ kind: 'pledge', date: '2026-04-10', fromShareholderId: ids.claire, shares: 1, pledgee: 'Banque', registration: { case: 'taxable', realEstateCompany: true } })).status).toBe(400)
+    const sold = await move({ kind: 'transfer', date: '2026-04-10', orderDate: '2026-04-08', fromShareholderId: ids.claire, toShareholderId: ids.bob, shares: 300, firstShareNumber: 701, lastShareNumber: 1000, amountCents: 900_000, registration: { case: 'taxable', realEstateCompany: true } })
     expect(sold.status).toBe(201)
     expect(sold.body.number).toBe(2)
     ids.transfer = sold.body.id
-    // The registration duty of the transfer (shareTransferDuty: 0,1 % of 9 000 €, the 25 € minimum, the 2759 a month after the order)
-    expect(sold.body.warnings.some((w: string) => /0,1\s% de 9\s000\s€, soit 9\s€, porté au minimum de perception de 25\s€/.test(w) && w.includes('2759 au plus tard le 08/05/2026'))).toBe(true)
+    // The registration duty of the transfer (shareTransferDuty of a real-estate company: 5 % of 9 000 €, the 2759 a month after the order)
+    expect(sold.body.warnings.some((w: string) => /5\s% de 9\s000\s€, soit 450\s€/.test(w) && w.includes('2759 au plus tard le 08/05/2026') && w.includes('prépondérance immobilière'))).toBe(true)
+    expect((await prisma.shareMovement.findUniqueOrThrow({ where: { id: ids.transfer }, select: { registrationFacts: true } })).registrationFacts).toEqual({ case: 'taxable', realEstateCompany: true })
     const registrations = await loadRegistrationDeadlines(ids.company)
     expect(registrations.filter((d) => d.ruleId === 'enregistrement-cession-titres').map((d) => [d.key, d.legalDate, d.form])).toEqual([[ids.transfer, '2026-05-08', '2759']])
+    expect(registrations.find((d) => d.key === ids.transfer)?.note).toMatch(/5\s% de 9\s000\s€/)
     expect(await capitalTable()).toEqual({
       rows: [
         [ids.claire, 700, 70, 700],

@@ -8,6 +8,7 @@
 
 import { z } from 'zod'
 import { CreateAddressSchema } from '@/lib/addresses/manage-addresses.service'
+import { Article809Schema, REGISTRABLE_ACTS } from '@/lib/registration-duties/schemas'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 
 const id = (message: string) => z.string({ error: message }).trim().min(1, message).max(64, message)
@@ -81,6 +82,10 @@ export const ChangeBodySchema = z.discriminatedUnion(
       ...common,
       articles: z.string({ error: 'Indiquez les articles modifiés' }).trim().min(1, 'Indiquez les articles modifiés').max(200),
       description: longText('Décrivez la modification'),
+      /** The act of corporateActRegistration the modification is (transformation, increase in kind or by reserves); null: none to register. */
+      registrableAct: z.enum(REGISTRABLE_ACTS, { error: 'Acte inconnu' }).nullable().default(null),
+      /** For an increase in kind: a contribution of CGI art. 809 among the contributions; null: none. */
+      article809: Article809Schema.nullable().default(null),
     }),
   ],
   { error: 'Nature de modification inconnue' },

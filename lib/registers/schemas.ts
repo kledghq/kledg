@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import { ShareRegistrationFactsSchema } from '@/lib/registration-duties/schemas'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { CONTROL_CRITERIA } from './beneficial-owners'
 import { MOVEMENT_KINDS } from './share-ledger'
@@ -32,12 +33,15 @@ export const MovementBodySchema = z
     pledgee: optionalText(200).transform((v) => v ?? null),
     releasesId: optionalId,
     decisionId: optionalId,
+    /** For a transfer: the case of CGI art. 726, II and a real-estate company (shareTransferDuty); null: a taxable transfer. */
+    registration: ShareRegistrationFactsSchema.nullable().default(null),
     note: optionalText(2_000).transform((v) => v ?? null),
   })
   .refine((b) => (b.firstShareNumber === null) === (b.lastShareNumber === null), { message: 'Indiquez le premier et le dernier numéro des actions, ou aucun', path: ['lastShareNumber'] })
   .refine((b) => b.firstShareNumber === null || (b.lastShareNumber as number) - b.firstShareNumber + 1 === b.shares, { message: 'Les numéros des actions ne correspondent pas au nombre d’actions', path: ['lastShareNumber'] })
   .refine((b) => b.kind !== 'pledge' || b.pledgee !== null, { message: 'Indiquez le créancier nanti', path: ['pledgee'] })
   .refine((b) => b.orderDate === null || b.orderDate <= b.date, { message: 'L’ordre de mouvement précède son inscription au registre', path: ['orderDate'] })
+  .refine((b) => b.kind === 'transfer' || b.registration === null, { message: 'Le cas d’enregistrement ne concerne qu’une cession', path: ['registration'] })
 export type MovementBody = z.infer<typeof MovementBodySchema>
 
 export const OpenRegisterBodySchema = z.object({

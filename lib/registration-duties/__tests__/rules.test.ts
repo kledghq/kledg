@@ -16,6 +16,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { businessPurchaseDuty, corporateActRegistration, shareTransferDuty } from '@kledg/law'
 import { computeDeadlines, type DeadlineCompany } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
 import { businessPurchaseOf, corporateActOf, isBusinessAccount, shareTransferRegistration, vatCessationOf } from '../rules'
@@ -49,6 +50,30 @@ describe('transfer of shares (CGI art. 726, 639)', () => {
     expect(r.status === 'computed' && r.deadline).toBe('2026-02-28')
   })
 
+  it('a case of art. 726, II recorded: the duty of shareTransferDuty for that case, and the case named', () => {
+    const r = shareTransferRegistration({ date: '2026-03-15', priceCents: 3_000_000_000, legalType: 'SAS', shares: 10, totalShares: 100, registration: { case: 'same-group', realEstateCompany: false } })
+    const law = shareTransferDuty({ asOf: '2026-03-15', shares: { kind: 'shares' }, case: 'same-group', priceCents: 3_000_000_000, byAct: false })
+    if (!law.applicable || r.status !== 'computed') throw new Error('not held')
+    expect(law.levied).toBe(false)
+    expect(r.duty.levied).toBe(false)
+    expect(r.duty.amountDueCents).toBe(law.amountDueCents)
+    expect(r.message).toContain('aucun droit n’est perçu')
+    expect(r.message).toMatch(/Cas retenu.*cession entre sociétés d’un même groupe/)
+  })
+
+  it('a real-estate company: 5 % of shareTransferDuty, beyond 2^31 cents', () => {
+    const r = shareTransferRegistration({ date: '2026-03-15', priceCents: 4_000_000_000, legalType: 'SAS', shares: 10, totalShares: 100, registration: { case: 'taxable', realEstateCompany: true } })
+    const law = shareTransferDuty({ asOf: '2026-03-15', shares: { kind: 'real-estate-company' }, case: 'taxable', priceCents: 4_000_000_000, byAct: false })
+    if (!law.applicable || r.status !== 'computed') throw new Error('not held')
+    expect(law.ratePercent).toBe(5)
+    expect(r.duty.amountDueCents).toBe(law.amountDueCents)
+    expect(r.duty.amountDueCents).toBe(200_000_000)
+    expect(r.message).toContain('prépondérance immobilière')
+    // Not recorded: the prompt to say the case
+    const plain = shareTransferRegistration({ date: '2026-03-15', priceCents: 4_000_000_000, legalType: 'SAS', shares: 10, totalShares: 100 })
+    expect(plain.message).toContain('indiquez-le avec la cession au registre')
+  })
+
   it('no price: the deadline without an amount; before 2024: no rule', () => {
     const r = shareTransferRegistration({ date: '2026-03-15', priceCents: null, legalType: 'SAS', shares: 1, totalShares: 1 })
     expect(r.status).toBe('no-price')
@@ -70,6 +95,28 @@ describe('acts of the company (CGI art. 635, 810, 814 C)', () => {
 
   it('a change that is not an act of those articles: nothing', () => {
     expect(corporateActOf({ kind: 'president', decidedOn: '2026-03-15' })).toBeNull()
+    expect(corporateActOf({ kind: 'statutes', decidedOn: '2026-03-15', details: { kind: 'statutes', registrableAct: null } })).toBeNull()
+  })
+
+  it('a transformation and an increase in kind recorded with « Autre modification des statuts »: corporateActRegistration', () => {
+    const transformation = corporateActOf({ kind: 'statutes', decidedOn: '2026-03-15', details: { kind: 'statutes', registrableAct: 'transformation', article809: null } })
+    const law = corporateActRegistration({ asOf: '2026-03-15', act: 'transformation', byAct: true })
+    if (!law.applicable) throw new Error('not held')
+    expect(transformation?.required).toBe(law.filing.required)
+    expect(transformation?.deadline).toBe(law.filing.required ? law.filing.deadline : null)
+    const article809 = { object: 'building' as const, threeYearHolding: false, vatBuilding: false }
+    const inKind = corporateActOf({ kind: 'statutes', decidedOn: '2026-03-15', details: { kind: 'statutes', registrableAct: 'capital-increase-in-kind', article809 } })
+    const inKindLaw = corporateActRegistration({ asOf: '2026-03-15', act: 'capital-increase-in-kind', byAct: true, article809 })
+    if (!inKindLaw.applicable) throw new Error('not held')
+    expect(inKind?.required).toBe(inKindLaw.filing.required)
+    expect(inKind?.deadline).toBe(inKindLaw.filing.deadline)
+    expect(inKind?.sources).toEqual(inKindLaw.sources)
+    if (inKindLaw.duty.kind === 'rate') expect(inKind?.message).toContain('au droit de')
+    // The article 809 facts are ignored for another act
+    const reserves = corporateActOf({ kind: 'statutes', decidedOn: '2026-03-15', details: { kind: 'statutes', registrableAct: 'capital-increase-reserves', article809 } })
+    const reservesLaw = corporateActRegistration({ asOf: '2026-03-15', act: 'capital-increase-reserves', byAct: true })
+    if (!reservesLaw.applicable) throw new Error('not held')
+    expect(reserves?.sources).toEqual(reservesLaw.sources)
   })
 })
 
@@ -97,6 +144,29 @@ describe('purchase of a fonds de commerce (CGI art. 719, 1595, 1584, 638)', () =
     const v = businessPurchaseOf({ date: '2026-03-15', valueCents: 300_000_000, assetAccountCode: '207' })
     // 3 % of 177 000 between 23 000 and 200 000 (5 310 €), 5 % of 2 800 000 above (140 000 €)
     expect(v.status === 'computed' && v.duty.amountDueCents).toBe(14_531_000)
+  })
+
+  it('the commune and the zone recorded: businessPurchaseDuty with them, beyond 2^31 cents', () => {
+    const small = businessPurchaseOf({ date: '2026-03-15', valueCents: 300_000_000, assetAccountCode: '207', registration: { communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false } })
+    const smallLaw = businessPurchaseDuty({ asOf: '2026-03-15', taxableValueCents: 300_000_000, communeOver5000: false, byAct: false })
+    if (!smallLaw.applicable || small.status !== 'computed') throw new Error('not held')
+    expect(small.duty.amountDueCents).toBe(smallLaw.amountDueCents)
+    expect(nb(small.message)).toContain('Commune de 5 000 habitants au plus')
+    const zone = { communeOver5000: true, zone: 'frr' as const, fiveYearUndertaking: true, deMinimisRespected: true }
+    const reduced = businessPurchaseOf({ date: '2026-03-15', valueCents: 15_000_000, assetAccountCode: '207', registration: zone })
+    const reducedLaw = businessPurchaseDuty({ asOf: '2026-03-15', taxableValueCents: 15_000_000, communeOver5000: true, byAct: false, zone: 'frr', fiveYearUndertaking: true, deMinimisRespected: true })
+    if (!reducedLaw.applicable || reduced.status !== 'computed') throw new Error('not held')
+    expect(reducedLaw.reducedRate).toBe(true)
+    expect(reduced.duty.amountDueCents).toBe(reducedLaw.amountDueCents)
+    expect(reduced.duty.stateDutyCents).toBeLessThan(193_800)
+    expect(reduced.message).toContain('taux réduit de la zone appliqué')
+    // Without the undertaking: no reduced rate
+    const full = businessPurchaseOf({ date: '2026-03-15', valueCents: 15_000_000, assetAccountCode: '207', registration: { ...zone, fiveYearUndertaking: false } })
+    expect(full.status === 'computed' && full.duty.amountDueCents).toBe(381_000)
+    expect(full.status === 'computed' && full.message).toContain('non appliqué')
+    // A ZRR in 2026: art. 722 bis now names the FRR only
+    const zrr = businessPurchaseOf({ date: '2026-03-15', valueCents: 15_000_000, assetAccountCode: '207', registration: { ...zone, zone: 'zrr' } })
+    expect(zrr.status === 'computed' && zrr.duty.reducedRate).toBe(false)
   })
 
   it('the accounts of a business', () => {
