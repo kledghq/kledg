@@ -26,7 +26,6 @@ import { forAssistant } from '@/lib/mcp/euros'
 import { loadDistributionInquiries } from '@/lib/tax-audit/manage-distribution-inquiries.service'
 import { listLedgerArchives, verifyLedgerArchive } from '@/lib/accounting/integrity/ledger-archive.service'
 import { LEDGER_ARCHIVE_READ } from '@/lib/accounting/integrity/archive-permissions'
-import { PUBLISHER_TODO } from '@/lib/accounting/integrity/cash-register'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
 
@@ -117,12 +116,12 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
       title: 'Archives du grand livre',
       description: describeTool({
         summary:
-          'The archives of the ledger by closed period (CGI art. 286, I, 3° bis; CIBS L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): for each archive the fiscal year, the period (first and last day), what closed it (period_lock or closing), the validated entries it holds, the file name, its SHA-256 and size, the day it is kept until (the later of C. com. L123-22 and LPF L102 B, from @kledg/law) and when it was made; archivable lists the closed periods not archived yet. With verifyArchiveId, verification says whether the ZIP still has its SHA-256, the entries of the period still match and the ledger of the year has no problem. cashRegister gives the obligation today from cashRegisterSoftware, cashRegisterSoftwareFine of @kledg/law (applicable false when no rule is held that day): exempt (franchise en base, CGI 286, II, 2), the proof accepted (certificate, publisher attestation: not from 2027), the fine per software (fine.perSoftware in euros, complyWithinDays), upcoming the rule of the next 1 January when the proof or the exemption changes; conditions gives the four conditions and what Kledg does for each; publisherTodo what stays for the publisher before any attestation. Archiving a period, downloading the ZIP and the draft attestation of the publisher stay in Kledg (Contrôle fiscal page).',
+          'The archives of the ledger by closed period (CGI art. 286, I, 3° bis; CIBS L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): for each archive the fiscal year, the period (first and last day), what closed it (period_lock or closing), the validated entries it holds, the file name, its SHA-256 and size, the day it is kept until (the later of C. com. L123-22 and LPF L102 B, from @kledg/law) and when it was made; archivable lists the closed periods not archived yet. With verifyArchiveId, verification says whether the ZIP still has its SHA-256, the entries of the period still match and the ledger of the year has no problem. cashRegister is about the company\'s own cash system (the till or software where it records sales to customers without an invoice), not Kledg: Kledg is accounting software, not a cash system, and gives no attestation nor certificate. Kledg does not know whether the company makes such sales, so the obligation applies only if it does. From cashRegisterSoftware, cashRegisterSoftwareFine and CASH_REGISTER_ATTESTATION_MODEL of @kledg/law (applicable false when no rule is held that day): exempt (franchise en base, CGI 286, II, 2), conditions (the four conditions the cash system must meet), the proof accepted (attestation of the cash-system publisher until 2026-12-31, certificate of an accredited body; from 2027-01-01 the certificate only, CIBS L216-40), attestationCheck (what part 1 signed by the publisher and part 2 signed by the company must hold, while the attestation is accepted), the fine per cash system (fine.perSoftware in euros, complyWithinDays), upcoming the rule of the next 1 January when the proof or the exemption changes. Archiving a period and downloading the ZIP stay in Kledg (Contrôle fiscal page).',
         access: 'read',
         permission: LEDGER_ARCHIVE_READ,
         amounts: 'euros',
         units: 'Dates as yyyy-mm-dd; sizes in bytes.',
-        never: 'archives a period, signs or sends an attestation.',
+        never: 'archives a period; gives, signs or sends any attestation or certificate for a cash system.',
       }),
       inputSchema: ArchivesInput,
       annotations: READ_ONLY,
@@ -133,7 +132,7 @@ export function registerTaxAuditTools(server: McpServer, guard: CompanyGuard) {
         await guard.require(args.companyId, LEDGER_ARCHIVE_READ)
         const view = await listLedgerArchives(args.companyId)
         const verification = args.verifyArchiveId ? await verifyLedgerArchive(args.companyId, args.verifyArchiveId) : undefined
-        return json({ ...view, cashRegister: forAssistant(view.cashRegister), verification, conditions: view.cashRegister.applicable ? view.cashRegister.conditions : [], publisherTodo: PUBLISHER_TODO, reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
+        return json({ ...view, cashRegister: forAssistant(view.cashRegister), verification, reviewUrl: kledgPageUrl(args.companyId, 'controle-fiscal') })
       }),
   )
 }

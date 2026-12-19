@@ -13,9 +13,8 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ArchivablePeriod, LedgerArchivesView, LedgerArchiveVerification } from '@/lib/accounting/integrity/ledger-archive.service'
-import { PUBLISHER_TODO, type CashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
+import type { CashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
-import { DRAFT_BANNER } from '@/lib/accounting/integrity/attestation-draft'
 
 const LOAD_ERROR = 'Les archives ne se sont pas chargées. Réessayez dans un instant.'
 const ARCHIVE_ERROR = 'L’archivage a échoué. Réessayez dans un instant.'
@@ -27,84 +26,76 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString('fr
 const cite = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(' ; ')
 
 /**
- * The obligation of CGI art. 286, I, 3° bis for the company today, from
- * @kledg/law (cash-register.ts): exempt or not, the four conditions with
- * what Kledg does, the proof accepted and how it changes on 1 January, the
- * fine of CGI art. 1770 duodecies, the draft attestation and what stays for
- * the publisher.
+ * The obligation of the company's own cash system (CGI art. 286, I, 3° bis;
+ * CIBS art. L216-40 from 2027), from @kledg/law (cash-register.ts): stated
+ * as conditional, since Kledg does not know whether the company records
+ * sales to customers without an invoice. Exempt or not, the proof accepted
+ * and how it changes on 1 January, what the attestation of its cash-system
+ * publisher must hold, the fine of CGI art. 1770 duodecies. Kledg is not a
+ * cash system and gives no attestation nor certificate.
  */
-function CashRegisterObligation({ status, base }: { status: CashRegisterStatus; base: string }) {
+function CashRegisterObligation({ status }: { status: CashRegisterStatus }) {
+  const notCashSystem = (
+    <p data-testid="not-a-cash-system">
+      Kledg est un logiciel de comptabilité, pas un système de caisse&nbsp;: il ne délivre ni attestation ni certificat pour votre caisse. Demandez-les à l’éditeur de votre logiciel ou système de caisse.
+    </p>
+  )
   if (!status.applicable) {
     return (
       <Alert data-testid="cash-register-obligation">
         <FileText aria-hidden />
-        <AlertDescription>
-          <p>Kledg ne connaît pas la règle des logiciels d’encaissement en vigueur au {formatLawDay(status.asOf)}&nbsp;: vérifiez l’obligation avec votre conseil.</p>
+        <AlertTitle>Votre système de caisse</AlertTitle>
+        <AlertDescription className="space-y-2">
+          <p>Kledg ne connaît pas la règle des systèmes de caisse en vigueur au {formatLawDay(status.asOf)}&nbsp;: vérifiez l’obligation avec votre conseil.</p>
+          {notCashSystem}
         </AlertDescription>
       </Alert>
     )
   }
   const attestation = status.proof.publisherAttestationAccepted
+  const check = status.attestationCheck
   return (
-    <>
-      <p data-testid="cash-register-obligation">
-        {status.exempt
-          ? `Au ${formatLawDay(status.asOf)}, la société relève de la franchise en base : elle est dispensée de cette obligation (${cite(status.sources)}).`
-          : `Au ${formatLawDay(status.asOf)}, une société qui enregistre dans Kledg des ventes à des particuliers sans facture doit utiliser un logiciel qui remplit les quatre conditions et le prouver par ${attestation ? 'un certificat d’un organisme accrédité ou une attestation de l’éditeur' : 'un certificat d’un organisme accrédité'} (${cite(status.sources)}).`}
-        {status.upcoming
-          ? ` À partir du ${formatLawDay(status.upcoming.asOf)}, ${status.upcoming.exempt ? 'la société en sera dispensée' : status.exempt ? 'la dispense ne vaudra plus' : 'la règle change'}${status.upcoming.publisherAttestationAccepted ? '' : ' et seul le certificat d’un organisme accrédité prouvera la conformité, l’attestation de l’éditeur ne suffisant plus'} (${cite(status.upcoming.sources)}).`
-          : null}
-      </p>
-      <div className="space-y-1">
-        <p className="font-medium">Les quatre conditions et ce que fait Kledg</p>
-        <ul className="list-disc space-y-1 pl-5">
-          {status.conditions.map((c) => (
-            <li key={c.id}>
-              <span className="font-medium">{c.label}</span>&nbsp;: {c.kledg}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <Alert>
-        <FileText aria-hidden />
-        <AlertTitle>Attestation de l’éditeur&nbsp;: projet seulement</AlertTitle>
-        <AlertDescription className="space-y-2">
-          <p>
-            {attestation
-              ? 'La conformité se prouve par un certificat d’un organisme accrédité ou par une attestation individuelle de l’éditeur, signée par son représentant légal (volet 1) puis par la société (volet 2). Kledg n’en a pas encore : le projet ci-dessous est à compléter.'
-              : 'La conformité se prouve par un certificat d’un organisme accrédité : l’attestation de l’éditeur n’est plus acceptée. Kledg n’a pas de certificat ; le projet ci-dessous ne vaut pas preuve.'}{' '}
-            {DRAFT_BANNER}
+    <Alert>
+      <FileText aria-hidden />
+      <AlertTitle>Votre système de caisse</AlertTitle>
+      <AlertDescription className="space-y-2">
+        <p data-testid="cash-register-obligation">
+          {status.exempt
+            ? `Au ${formatLawDay(status.asOf)}, la société relève de la franchise en base : elle est dispensée de l’obligation des systèmes de caisse (${cite(status.sources)}).`
+            : `Si la société enregistre des ventes à des clients particuliers sans facture dans une caisse ou un logiciel d’encaissement, ce système doit remplir les conditions d’${status.conditions.map((c) => c.label.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' et $1')} des données. Au ${formatLawDay(status.asOf)}, elle le prouve par ${attestation ? 'l’attestation individuelle de l’éditeur de son système de caisse ou le certificat d’un organisme accrédité' : 'le certificat d’un organisme accrédité'} (${cite(status.sources)}).`}
+          {status.upcoming
+            ? ` À partir du ${formatLawDay(status.upcoming.asOf)}, ${status.upcoming.exempt ? 'la société en sera dispensée' : status.exempt ? 'la dispense ne vaudra plus' : 'la règle change'}${status.upcoming.publisherAttestationAccepted ? '' : ' et seul le certificat d’un organisme accrédité prouvera la conformité, l’attestation de l’éditeur ne suffisant plus'} (${cite(status.upcoming.sources)}).`
+            : null}
+        </p>
+        {status.fine ? (
+          <p data-testid="cash-register-fine">
+            Sans {attestation ? 'attestation ni certificat' : 'certificat'}, l’amende est de {formatEuros(status.fine.perSoftwareCents)} par logiciel ou système de caisse, avec {status.fine.complyWithinDays} jours pour se mettre en conformité{status.fine.newFineIfNotComplied ? ', puis une nouvelle amende' : ''} ({cite(status.fine.sources)}).
           </p>
-          {status.fine ? (
-            <p data-testid="attestation-fine">
-              Sans {attestation ? 'certificat ni attestation' : 'certificat'}, l’amende est de {formatEuros(status.fine.perSoftwareCents)} par logiciel, avec {status.fine.complyWithinDays} jours pour se mettre en conformité{status.fine.newFineIfNotComplied ? ', puis une nouvelle amende' : ''} ({cite(status.fine.sources)}).
+        ) : null}
+        {check && !status.exempt ? (
+          <div className="space-y-1" data-testid="attestation-check">
+            <p className="font-medium">Vérifier l’attestation de votre éditeur de caisse ({check.source.label})</p>
+            <p>Volet 1, rempli et signé par l’éditeur ({check.publisherSignedBy.toLowerCase()})&nbsp;: {check.publisherFields.map((f) => (f.optional ? `${f.label} (facultatif)` : f.label)).join(' ; ')}.</p>
+            <p>
+              Volet 2, à remplir et signer par la société ({check.companySignedBy.toLowerCase()})&nbsp;: {check.companyFields.map((f) => f.label).join(' ; ')}.
+              {check.validOnlyWithPart2 ? ' L’attestation ne vaut qu’avec le volet 2 rempli et signé.' : ''}
             </p>
-          ) : null}
-          <p className="font-medium">Ce qui reste à l’éditeur</p>
-          <ul className="list-disc space-y-1 pl-5">
-            {PUBLISHER_TODO.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-          <Button size="sm" variant="outline" asChild>
-            <a href={`${base}/attestation`} download>
-              <Download aria-hidden />
-              Télécharger le projet d’attestation
-            </a>
-          </Button>
-        </AlertDescription>
-      </Alert>
-    </>
+            <p>
+              Une fausse attestation, ou son usage, est punie de {check.falseAttestationPenalty.prisonYears} ans d’emprisonnement et de {formatEuros(check.falseAttestationPenalty.fineCents)} d’amende ({check.falseAttestationPenalty.source.label}).
+            </p>
+          </div>
+        ) : null}
+        {notCashSystem}
+      </AlertDescription>
+    </Alert>
   )
 }
 
 /**
  * Archives of the ledger by closed period (CGI art. 286, I, 3° bis,
  * docs/conformite.md): the archives made, the closed periods left to
- * archive, the check of an archive, the four conditions with what Kledg
- * does, and the draft of the publisher's attestation with what stays for
- * the publisher. Kledg never signs nor sends the attestation.
+ * archive, the check of an archive; then, apart, the obligation of the
+ * company's own cash system, for which Kledg gives no attestation.
  */
 export function LedgerArchivesCard({ companyId }: { companyId: string }) {
   const { can } = useCompanyAccess()
@@ -158,7 +149,7 @@ export function LedgerArchivesCard({ companyId }: { companyId: string }) {
           Archives du grand livre
         </CardTitle>
         <CardDescription>
-          Chaque période close s’archive une fois&nbsp;: FEC de la période, notice en français et manifeste, avec leur empreinte (CGI, art. 286, I, 3° bis&nbsp;; BOI-TVA-DECLA-30-10-30, § 220 à 260). L’obligation vise la société qui enregistre dans Kledg des ventes à des particuliers sans facture.
+          Chaque période close s’archive une fois&nbsp;: FEC de la période, notice en français et manifeste, avec leur empreinte (CGI, art. 286, I, 3° bis&nbsp;; BOI-TVA-DECLA-30-10-30, § 220 à 260).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
@@ -236,7 +227,7 @@ export function LedgerArchivesCard({ companyId }: { companyId: string }) {
           </>
         )}
 
-        {data ? <CashRegisterObligation status={data.cashRegister} base={base} /> : null}
+        {data ? <CashRegisterObligation status={data.cashRegister} /> : null}
       </CardContent>
     </Card>
   )

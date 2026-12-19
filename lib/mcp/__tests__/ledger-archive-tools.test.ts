@@ -1,8 +1,7 @@
 /**
  * get_ledger_archives (lib/mcp/tax-audit-tools.ts): checks reports:read,
- * returns the archives, the closed periods left to archive, the four
- * conditions of CGI art. 286, I, 3° bis and what stays for the publisher,
- * and verifies an archive on request. The service is mocked (the
+ * returns the archives, the closed periods left to archive, the obligation
+ * of the company's own cash system (CGI art. 286, I, 3° bis), and verifies an archive on request. The service is mocked (the
  * PostgreSQL test lib/accounting/integrity/__tests__/ledger-archive.db.test.ts
  * runs it).
  */
@@ -68,13 +67,15 @@ beforeEach(() => {
 })
 
 describe('get_ledger_archives', () => {
-  it('lists the archives with the conditions and the publisher steps, under reports:read', async () => {
+  it('lists the archives and the obligation of the cash system of the company, under reports:read', async () => {
     const body = parse(await tools().get('get_ledger_archives')!({ companyId: 'c1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(body.archives).toEqual([ARCHIVE])
     expect(body.archivable[0].periodStart).toBe('2026-02-01')
-    expect(body.conditions.map((c: { id: string }) => c.id)).toEqual(['inalterability', 'security', 'conservation', 'archiving'])
-    expect(body.publisherTodo.length).toBeGreaterThan(0)
+    expect(body.cashRegister.conditions.map((c: { id: string }) => c.id)).toEqual(['inalterability', 'security', 'conservation', 'archiving'])
+    expect(body.cashRegister.attestationCheck).toMatchObject({ validOnlyWithPart2: true, falseAttestationPenalty: { prisonYears: 3, fine: 45000 } })
+    expect(body.publisherTodo).toBeUndefined()
+    expect(body.conditions).toBeUndefined()
     expect(body.cashRegister).toMatchObject({ applicable: true, exempt: false, fine: { perSoftware: 7500, complyWithinDays: 60 }, upcoming: { asOf: '2027-01-01', publisherAttestationAccepted: false } })
     expect(body.verification).toBeUndefined()
     expect(verifyLedgerArchive).not.toHaveBeenCalled()

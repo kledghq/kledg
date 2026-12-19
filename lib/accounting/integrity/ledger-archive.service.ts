@@ -20,8 +20,9 @@
  * SHA-256 of the ZIP, the hash of the entries of the period from the books
  * and checks the seals of the year (verifyLedger).
  *
- * The obligation itself, its proof, the fine and the attestation model come
- * from @kledg/law through cash-register.ts. Retention comes from @kledg/law
+ * The view also carries the obligation of the company's own cash system
+ * (cash-register.ts, from @kledg/law): Kledg is not a cash system and gives
+ * no attestation for it. Retention comes from @kledg/law
  * (accountingRecordsRetention from the closing day of the year,
  * taxRecordsRetention from the last day of the period; the later of the two).
  */
@@ -39,10 +40,8 @@ import { fecFileName, normalizeSiren } from '@/lib/fec/format'
 import { zipStore } from '@/lib/tax-audit/zip'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { lawToday } from '@/lib/utils/law-format'
-import { getDeployedVersion } from '@/lib/updates/version'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { archiveLegalBasis, cashRegisterStatus, type CashRegisterStatus } from './cash-register'
-import { attestationDraft } from './attestation-draft'
 
 export const ARCHIVE_NOTICE_NAME = 'LISEZMOI.txt'
 export const ARCHIVE_MANIFEST_NAME = 'manifeste.json'
@@ -75,7 +74,7 @@ export interface LedgerArchivesView {
   archives: LedgerArchiveSummary[]
   /** Closed periods not archived yet, oldest first. */
   archivable: ArchivablePeriod[]
-  /** The obligation of CGI art. 286, I, 3° bis today for the company (cash-register.ts, from @kledg/law). */
+  /** The obligation of the company's own cash system today (CGI art. 286, I, 3° bis; cash-register.ts, from @kledg/law). */
   cashRegister: CashRegisterStatus
 }
 
@@ -384,15 +383,4 @@ export async function verifyLedgerArchive(companyId: string, archiveId: string):
   const entriesMatch = now.count === row.entryCount && now.hash === row.entriesHash
   const ledgerProblems = verificationProblems(await verifyLedger(companyId, row.fiscalYearId))
   return { archiveId: row.id, fileIntact, entriesMatch, ledgerProblems, ok: fileIntact && entriesMatch && ledgerProblems.length === 0 }
-}
-
-/** The draft attestation for the company, with the version of the running instance (attestation-draft.ts). */
-export async function attestationDraftOf(companyId: string, now: Date = new Date()): Promise<{ fileName: string; content: string }> {
-  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true } })
-  if (!company) throw new NotFoundError('Société introuvable')
-  const today = lawToday(now)
-  return {
-    fileName: `projet-attestation-editeur-kledg-${today}.txt`,
-    content: attestationDraft({ version: getDeployedVersion().version, companyName: company.name, today }),
-  }
 }

@@ -1,19 +1,25 @@
 /**
- * The obligation of the software that records sales to customers without
- * an invoice (CGI art. 286, I, 3° bis and II, 2; CIBS art. L216-40 from
- * 2027-01-01), as @kledg/law answers it: whether the company must use a
- * software meeting the four conditions (`cashRegisterSoftware`), how this
- * is proved (certificate, publisher's attestation), the fine for not
- * proving it (`cashRegisterSoftwareFine`, CGI art. 1770 duodecies) and the
- * model of the publisher's attestation (`CASH_REGISTER_ATTESTATION_MODEL`,
- * BOI-LETTRE-000242). What Kledg does for each condition and what stays
- * for its publisher are Kledg's own statements, not law. Pure and
- * client-safe.
+ * The obligation of the company's own cash system (the till or the software
+ * where it records sales to customers without an invoice): CGI art. 286, I,
+ * 3° bis and II, 2, CIBS art. L216-40 from 2027-01-01, as @kledg/law answers
+ * it. Whether that system must meet the four conditions
+ * (`cashRegisterSoftware`), how the company proves it (the attestation of
+ * its cash-system publisher, the certificate of an accredited body), the
+ * fine for not proving it (`cashRegisterSoftwareFine`, CGI art. 1770
+ * duodecies) and what the publisher's attestation must hold, for the
+ * company to check the one it is given (`CASH_REGISTER_ATTESTATION_MODEL`,
+ * BOI-LETTRE-000242).
+ *
+ * Kledg is accounting software, not a cash system: it gives no attestation
+ * nor certificate. Kledg does not know whether the company makes such
+ * sales, so the obligation is stated as conditional. The inalterability of
+ * Kledg's own books (validation, FEC, ledger archives) is another duty,
+ * handled in ledger-archive.service.ts. Pure and client-safe.
  */
 
 import { CASH_REGISTER_ATTESTATION_MODEL, cashRegisterSoftware, cashRegisterSoftwareFine, type CashRegisterCondition, type LawSource } from '@kledg/law'
 
-/** The doctrine on the four conditions (citation; @kledg/law cites the code articles). */
+/** The doctrine on cash systems (citation; @kledg/law cites the code articles). */
 export const BOI_ANTI_FRAUD: LawSource = {
   label: 'BOI-TVA-DECLA-30-10-30, § 220 à 260',
   url: 'https://bofip.impots.gouv.fr/bofip/10691-PGP.html/identifiant=BOI-TVA-DECLA-30-10-30-20260325',
@@ -22,48 +28,38 @@ export const BOI_ANTI_FRAUD: LawSource = {
 /** The article named when @kledg/law holds no version on a day (citation only, never a rule). */
 const CGI_286_I_3_BIS: LawSource = { label: 'CGI, art. 286, I, 3° bis', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054337091' }
 
-/** The model of the publisher's attestation Kledg's draft follows (@kledg/law). */
-export const ATTESTATION_MODEL = CASH_REGISTER_ATTESTATION_MODEL
-
-/** What Kledg does for each condition the law names. */
-const KLEDG_MEASURES: Record<CashRegisterCondition, { label: string; kledg: string }> = {
-  inalterability: {
-    label: 'Inaltérabilité',
-    kledg: 'Une écriture validée ne se modifie ni ne se supprime (déclencheurs de la base) ; elle se corrige par une contre-passation, qui garde la trace de l’opération initiale.',
-  },
-  security: {
-    label: 'Sécurisation',
-    kledg: 'Chaque écriture validée porte l’empreinte SHA-256 de son contenu ; chaque clôture de période et d’exercice scelle les écritures (empreinte chaînée, en ajout seul) ; la vérification recalcule les deux.',
-  },
-  conservation: {
-    label: 'Conservation',
-    kledg: 'Les écritures de chaque période close restent dans la base, consultables et exportables (FEC), pendant toute la durée de conservation ; une société qui tient des livres ne se supprime pas.',
-  },
-  archiving: {
-    label: 'Archivage',
-    kledg: 'Chaque période close s’archive une fois : FEC de la période, notice et manifeste dans un ZIP dont l’empreinte est gardée, en ajout seul ; l’archive se vérifie contre les écritures et le scellement.',
-  },
+/** Names of the four conditions the law lists (labels only). */
+const CONDITION_LABELS: Record<CashRegisterCondition, string> = {
+  inalterability: 'Inaltérabilité',
+  security: 'Sécurisation',
+  conservation: 'Conservation',
+  archiving: 'Archivage',
 }
-
-/** What stays for the publisher of Kledg before an attestation can be given: never done by Kledg itself. */
-export const PUBLISHER_TODO: readonly string[] = [
-  'Désigner l’éditeur responsable (personne morale ou physique) et son représentant légal, seul habilité à signer le volet 1 de l’attestation.',
-  'Vérifier, version par version, que les conditions d’inaltérabilité, de sécurisation, de conservation et d’archivage sont remplies par la version livrée (code source public, tests des déclencheurs, des empreintes et des archives).',
-  'Fixer la racine de la version majeure couverte par l’attestation et le périmètre des fonctions qui enregistrent les encaissements.',
-  'Décider si Kledg demande une certification (NF525 ou équivalent) par un organisme accrédité (C. consom., art. L433-4), qui remplace l’attestation.',
-  'Signer, dater et remettre l’attestation à chaque utilisateur qui la demande ; Kledg n’envoie ni ne signe aucune attestation.',
-]
 
 export interface CashRegisterConditionView {
   id: CashRegisterCondition
   label: string
-  kledg: string
 }
 
 export interface CashRegisterProof {
   certificateAccepted: boolean
   publisherAttestationAccepted: boolean
   sources: LawSource[]
+}
+
+/** What the attestation of the company's cash-system publisher must hold (BOI-LETTRE-000242, @kledg/law), for the company to check it. */
+export interface PublisherAttestationCheck {
+  /** Part 1, filled and signed by the publisher of the cash system: the fields to find in it. */
+  publisherFields: { label: string; optional: boolean }[]
+  publisherSignedBy: string
+  /** Part 2, filled and signed by the company: the fields it completes. */
+  companyFields: { label: string; optional: boolean }[]
+  companySignedBy: string
+  /** The attestation is valid only with part 2 completed and signed. */
+  validOnlyWithPart2: boolean
+  /** The penalty of a false attestation or of its use. */
+  falseAttestationPenalty: { prisonYears: number; fineCents: number; source: LawSource }
+  source: LawSource
 }
 
 export type CashRegisterStatus =
@@ -75,13 +71,15 @@ export type CashRegisterStatus =
       franchise: boolean
       /** Exempted by CGI art. 286, II, 2 (franchise): nothing to prove. */
       exempt: boolean
-      /** The four conditions a software recording sales without an invoice must meet, with what Kledg does. */
+      /** The four conditions the company's cash system must meet. */
       conditions: CashRegisterConditionView[]
-      /** How a company that records such sales proves it, on `asOf`. */
+      /** How the company proves that its cash system meets them, on `asOf`. */
       proof: CashRegisterProof
+      /** What the publisher's attestation must hold, while it is accepted on `asOf`; null when only the certificate proves it. */
+      attestationCheck: PublisherAttestationCheck | null
       /** From 27 June 2026, archived data are given back in the format of the administration. */
       archivedDataInAdministrationFormat: boolean
-      /** The fine per software or system without the proof, the days to comply; null when @kledg/law holds none. */
+      /** The fine per cash system without the proof, the days to comply; null when @kledg/law holds none. */
       fine: { perSoftwareCents: number; complyWithinDays: number; newFineIfNotComplied: boolean; sources: LawSource[] } | null
       /** The rule of 1 January next year when the proof or the exemption changes then. */
       upcoming: (CashRegisterProof & { asOf: string; exempt: boolean }) | null
@@ -90,11 +88,30 @@ export type CashRegisterStatus =
 
 const recorded = (asOf: string, franchise: boolean) => cashRegisterSoftware({ asOf, salesWithoutInvoice: true, recordedBySoftware: true, franchise293B: franchise })
 
+const fieldsOf = (part: 1 | 2) => {
+  const found = CASH_REGISTER_ATTESTATION_MODEL.parts.find((p) => p.part === part)
+  return { fields: (found?.fields ?? []).map((f) => ({ label: f.label, optional: f.optional === true })), signedBy: found?.signedBy ?? '' }
+}
+
+function attestationCheck(): PublisherAttestationCheck {
+  const publisher = fieldsOf(1)
+  const company = fieldsOf(2)
+  return {
+    publisherFields: publisher.fields,
+    publisherSignedBy: publisher.signedBy,
+    companyFields: company.fields,
+    companySignedBy: company.signedBy,
+    validOnlyWithPart2: CASH_REGISTER_ATTESTATION_MODEL.validOnlyWithPart2,
+    falseAttestationPenalty: CASH_REGISTER_ATTESTATION_MODEL.falseAttestationPenalty,
+    source: CASH_REGISTER_ATTESTATION_MODEL.source,
+  }
+}
+
 /**
- * The obligation on `asOf` for a company that records in Kledg sales to
- * customers without an invoice, with its franchise en base on that day.
- * Not applicable when @kledg/law holds no version on `asOf`: the page says
- * so, nothing is assumed.
+ * The obligation on `asOf` of the cash system of a company that records
+ * sales to customers without an invoice, with its franchise en base on that
+ * day. Not applicable when @kledg/law holds no version on `asOf`: the page
+ * says so, nothing is assumed.
  */
 export function cashRegisterStatus(input: { asOf: string; franchise: boolean }): CashRegisterStatus {
   const { asOf, franchise } = input
@@ -113,8 +130,9 @@ export function cashRegisterStatus(input: { asOf: string; franchise: boolean }):
     applicable: true,
     franchise,
     exempt: own.exempt,
-    conditions: liable.conditions.map((id) => ({ id, ...KLEDG_MEASURES[id] })),
+    conditions: liable.conditions.map((id) => ({ id, label: CONDITION_LABELS[id] })),
     proof: { certificateAccepted: liable.certificateAccepted, publisherAttestationAccepted: liable.publisherAttestationAccepted, sources: liable.sources },
+    attestationCheck: liable.publisherAttestationAccepted ? attestationCheck() : null,
     archivedDataInAdministrationFormat: liable.archivedDataInAdministrationFormat,
     fine: fineLaw.applicable ? { perSoftwareCents: fineLaw.finePerSoftwareCents, complyWithinDays: fineLaw.complyWithinDays, newFineIfNotComplied: fineLaw.newFineIfNotComplied, sources: fineLaw.sources } : null,
     upcoming,

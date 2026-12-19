@@ -2,14 +2,13 @@
  * Pure parts of the archives of the ledger (CGI art. 286, I, 3° bis;
  * BOI-TVA-DECLA-30-10-30 § 220 to 260): the next closed period to archive,
  * the retention from @kledg/law (accountingRecordsRetention and
- * taxRecordsRetention, the later), the notice and the draft attestation of
- * the publisher (BOI-LETTRE-000242), never signed.
+ * taxRecordsRetention, the later), the notice, and the obligation of the
+ * company's own cash system (cash-register.ts).
  */
 
 import { describe, expect, it } from 'vitest'
 import { accountingRecordsRetention, taxRecordsRetention } from '@kledg/law'
 import { archiveKeepUntil, archiveNotice, nextArchivablePeriod } from '../ledger-archive.service'
-import { attestationDraft, DRAFT_BANNER, majorRoot } from '../attestation-draft'
 import { archiveLegalBasis, cashRegisterStatus } from '../cash-register'
 
 const year = { startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false, periodLockedThrough: null as string | null }
@@ -49,34 +48,6 @@ describe('archiveNotice', () => {
   })
 })
 
-describe('attestationDraft', () => {
-  const draft = attestationDraft({ version: '0.12.3', companyName: 'Boulangerie', today: '2026-12-19' })
-  it('is marked unsigned and leaves the signatures blank', () => {
-    expect(draft.startsWith(DRAFT_BANNER)).toBe(true)
-    expect(draft).toContain('Volet 1')
-    expect(draft).toContain('Volet 2')
-    expect(draft.match(/Signature[^\r\n]*\[à compléter\]/g)).toHaveLength(2)
-    expect(draft).toContain('C. pén., art. 441-1')
-  })
-  it('fills in what the software knows', () => {
-    expect(draft).toContain('version n° 0.12.3')
-    expect(draft).toContain('racine suivante\u00a0: 0')
-    expect(draft).toContain('société Boulangerie')
-    expect(draft).toContain('n’est pas un système de caisse')
-  })
-  it('takes the model and the penalty of a false attestation from @kledg/law, and says the attestation stops being accepted in 2027', () => {
-    expect(draft).toContain('BOI-LETTRE-000242')
-    expect(draft).toMatch(/puni de 3 ans d’emprisonnement et de 45\s000\s€ d’amende \(C\. pén\., art\. 441-1\)/)
-    expect(draft).toContain('À partir du 1er janvier 2027, l’attestation de l’éditeur ne sera plus acceptée')
-    const later = attestationDraft({ version: '0.12.3', companyName: 'Boulangerie', today: '2027-02-01' })
-    expect(later).toContain('l’attestation de l’éditeur n’est plus acceptée')
-  })
-  it('takes the root of the major version', () => {
-    expect(majorRoot('1.4.0')).toBe('1')
-    expect(majorRoot('0.12.0-rc.1')).toBe('0')
-  })
-})
-
 describe('cash register software (CGI art. 286, I, 3° bis; CGI art. 1770 duodecies; CIBS art. L216-40)', () => {
   it('requires the four conditions, accepts the attestation in 2026 and fines 7 500 € per software with sixty days to comply', () => {
     const status = cashRegisterStatus({ asOf: '2026-12-19', franchise: false })
@@ -86,6 +57,17 @@ describe('cash register software (CGI art. 286, I, 3° bis; CGI art. 1770 duodec
     expect(status.proof).toMatchObject({ certificateAccepted: true, publisherAttestationAccepted: true })
     expect(status.fine).toMatchObject({ perSoftwareCents: 750_000, complyWithinDays: 60, newFineIfNotComplied: true })
     expect(status.fine?.sources[0].label).toMatch(/^CGI, art\. 1770 duodecies/)
+  })
+  it('lists what the attestation of the company\'s cash-system publisher must hold, while it is accepted (BOI-LETTRE-000242)', () => {
+    const status = cashRegisterStatus({ asOf: '2026-12-19', franchise: false })
+    if (!status.applicable || !status.attestationCheck) throw new Error('attestation not accepted')
+    expect(status.attestationCheck.source.label).toMatch(/^BOI-LETTRE-000242/)
+    expect(status.attestationCheck.publisherFields.map((f) => f.label)).toContain('Nom et références du logiciel ou système de caisse')
+    expect(status.attestationCheck.companyFields.map((f) => f.label)).toContain('Raison sociale de l’entreprise utilisatrice')
+    expect(status.attestationCheck).toMatchObject({ validOnlyWithPart2: true, falseAttestationPenalty: { prisonYears: 3, fineCents: 4_500_000 } })
+    const next = cashRegisterStatus({ asOf: '2027-03-01', franchise: false })
+    if (!next.applicable) throw new Error('rule not held')
+    expect(next.attestationCheck).toBeNull()
   })
   it('announces that from 1 January 2027 only the certificate proves it', () => {
     const status = cashRegisterStatus({ asOf: '2026-12-19', franchise: false })

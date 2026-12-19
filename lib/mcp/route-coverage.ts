@@ -43,7 +43,6 @@ export const EXCLUSIONS = {
   receiptInbox: 'Adresse e-mail des justificatifs de la société\u00a0: qui la connaît peut envoyer des justificatifs, elle reste dans l\'interface.',
   auditPack: 'Dossier ZIP des documents d\'un exercice pour l\'administration fiscale, téléchargé et remis par l\'utilisateur ; ses pièces se lisent par export_fec, export_report et get_invoice.',
   ledgerArchive: 'Archive d\'une période close du grand livre (CGI art. 286, I, 3° bis), figée une fois et téléchargée dans Kledg depuis la page Contrôle fiscal ; un assistant la lit et la vérifie par get_ledger_archives.',
-  attestationDraft: 'Projet d\'attestation individuelle de l\'éditeur (BOI-LETTRE-000242), non signé, téléchargé dans Kledg ; ni Kledg ni un assistant ne la signe ni ne l\'envoie.',
   invoiceSeal: 'Scellement, une fois, des factures comptabilisées avant que Kledg ne calcule leur empreinte ; il se lance depuis la page Contrôle fiscal, après la vérification.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
@@ -312,7 +311,6 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/companies/[id]/ledger-archives': { excluded: 'ledgerArchive' },
   'GET /api/companies/[id]/ledger-archives/[archiveId]': { excluded: 'ledgerArchive' },
   'GET /api/companies/[id]/ledger-archives/[archiveId]/verify': { tools: ['get_ledger_archives'] },
-  'GET /api/companies/[id]/ledger-archives/attestation': { excluded: 'attestationDraft' },
   'GET /api/companies/[id]/local-taxes/export': { tools: ['export_report'] },
   'GET /api/companies/[id]/local-taxes/cfe-declaration': { tools: ['export_report'] },
   'GET /api/companies/[id]/local-taxes': { tools: ['get_local_taxes'] },

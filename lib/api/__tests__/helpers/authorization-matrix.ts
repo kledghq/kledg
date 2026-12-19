@@ -584,7 +584,6 @@ export const ROUTE_MODULES = {
   ledgerArchives: () => import('@/app/api/companies/[id]/ledger-archives/route'),
   ledgerArchive: () => import('@/app/api/companies/[id]/ledger-archives/[archiveId]/route'),
   ledgerArchiveVerify: () => import('@/app/api/companies/[id]/ledger-archives/[archiveId]/verify/route'),
-  ledgerArchiveAttestation: () => import('@/app/api/companies/[id]/ledger-archives/attestation/route'),
   vatDeduction: () => import('@/app/api/companies/[id]/vat-deduction/route'),
   vatRegularisation: () => import('@/app/api/companies/[id]/vat-deduction/regularisation/route'),
   vatFixedAssetRegularisation: () => import('@/app/api/companies/[id]/vat-deduction/fixed-assets/route'),
@@ -1542,7 +1541,6 @@ export const READS: Call[] = [
  * KLEDG-R3-AUTHZ-06.
  */
 export const READS_LET_THROUGH: Call[] = [
-  { label: 'draft publisher attestation', route: 'ledgerArchiveAttestation', method: 'GET', path: () => `/api/companies/${A()}/ledger-archives/attestation`, params: p({ id: A }) },
   { label: 'preview management fees', route: 'feePreview', method: 'GET', path: () => `/api/management-fees/conventions/${ids.aFeeConvention}/preview?periodStart=2026-01-01&periodEnd=2026-03-31`, params: p({ id: () => ids.aFeeConvention }) },
   { label: 'read vigilance document file', route: 'vigilanceDocumentFile', method: 'GET', path: () => `/api/companies/${A()}/vigilance/documents/vigdoc-a/file`, params: p({ id: A, documentId: () => 'vigdoc-a' }) },
   { label: 'read Qonto receipt', route: 'qontoReceiptProxy', method: 'GET', path: () => `/api/banking/attachments/unknown-receipt/proxy?companyId=${A()}`, params: () => ({ attachmentId: 'unknown-receipt' }) },

@@ -1,9 +1,10 @@
 /**
  * Archives of the ledger (LedgerArchivesCard, CGI art. 286, I, 3° bis): the
  * closed period left to archive with its button for closing:execute, the
- * archives with their download and check, the four conditions, the fine of
- * CGI art. 1770 duodecies and the draft attestation, marked unsigned, with
- * what stays for the publisher. fetch is mocked.
+ * archives with their download and check; then the obligation of the
+ * company's own cash system, conditional (the proof, what the publisher's
+ * attestation must hold, the fine of CGI art. 1770 duodecies), with Kledg
+ * saying it is not a cash system and gives no attestation. fetch is mocked.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -66,12 +67,17 @@ describe('LedgerArchivesCard', () => {
     expect(await screen.findByText(/période close du 01\/02\/2026 au 28\/02\/2026/)).toBeInTheDocument()
     expect(screen.getByText(/Exercice 2026, du 01\/01\/2026 au 31\/01\/2026/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^Télécharger$/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/arc-1')
-    expect(screen.getByText(/Inaltérabilité/)).toBeInTheDocument()
-    expect(screen.getByTestId('attestation-fine')).toHaveTextContent(/7\s500\s€ par logiciel, avec 60 jours/)
-    expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/certificat d’un organisme accrédité ou une attestation de l’éditeur/)
-    expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/À partir du 1er janvier 2027, la règle change et seul le certificat/)
-    expect(screen.getByText(/PROJET NON SIGNÉ/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Télécharger le projet d’attestation/ })).toHaveAttribute('href', '/api/companies/c1/ledger-archives/attestation')
+    const obligation = screen.getByTestId('cash-register-obligation')
+    expect(obligation).toHaveTextContent(/^Si la société enregistre des ventes à des clients particuliers sans facture dans une caisse/)
+    expect(obligation).toHaveTextContent(/conditions d’inaltérabilité, sécurisation, conservation et archivage des données/)
+    expect(obligation).toHaveTextContent(/l’attestation individuelle de l’éditeur de son système de caisse ou le certificat d’un organisme accrédité/)
+    expect(obligation).toHaveTextContent(/À partir du 1er janvier 2027, la règle change et seul le certificat/)
+    expect(screen.getByTestId('cash-register-fine')).toHaveTextContent(/7\s500\s€ par logiciel ou système de caisse, avec 60 jours/)
+    expect(screen.getByTestId('attestation-check')).toHaveTextContent(/Volet 1, rempli et signé par l’éditeur/)
+    expect(screen.getByTestId('attestation-check')).toHaveTextContent(/ne vaut qu’avec le volet 2 rempli et signé/)
+    expect(screen.getByTestId('not-a-cash-system')).toHaveTextContent(/Kledg est un logiciel de comptabilité, pas un système de caisse/)
+    expect(screen.queryByText(/PROJET NON SIGNÉ|ce que fait Kledg|reste à l’éditeur/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /attestation/i })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Vérifier' }))
     expect(await screen.findByTestId('archive-check-arc-1')).toHaveTextContent('Les écritures de la période ne correspondent plus à l’archive.')
@@ -94,12 +100,14 @@ describe('LedgerArchivesCard', () => {
     renderAs('viewer')
     expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/franchise en base\s: elle est dispensée/)
     expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/À partir du 1er janvier 2027, la dispense ne vaudra plus et seul le certificat/)
+    expect(screen.queryByTestId('attestation-check')).not.toBeInTheDocument()
   })
 
   it('says when Kledg holds no rule for the day', async () => {
     fetchMock.mockImplementation(async () => Response.json({ ...VIEW, cashRegister: { asOf: '2021-06-30', applicable: false } }))
     renderAs('viewer')
-    expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/ne connaît pas la règle des logiciels d’encaissement en vigueur au 30 juin 2021/)
-    expect(screen.queryByTestId('attestation-fine')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/ne connaît pas la règle des systèmes de caisse en vigueur au 30 juin 2021/)
+    expect(screen.queryByTestId('cash-register-fine')).not.toBeInTheDocument()
+    expect(screen.getByTestId('not-a-cash-system')).toBeInTheDocument()
   })
 })
