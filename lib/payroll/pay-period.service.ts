@@ -398,7 +398,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
           month,
           paymentDate: calendarDayOf(period.paymentDate),
           method: salaryPaymentMethodOf(period.paymentMethod),
-          payslips: period.payslips.map((p) => ({ employeeName: `${p.employee.firstName} ${p.employee.lastName}`, netPayCents: cents(p.netPay) })),
+          payslips: period.payslips.map((p) => ({ employeeName: `${p.employee.firstName} ${p.employee.lastName}`, netPayCents: cents(p.netPay), advanceCents: cents(p.advance) })),
         })
       : [],
   }
