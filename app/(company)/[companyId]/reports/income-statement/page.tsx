@@ -28,6 +28,7 @@ import { HideZeroLinesToggle } from '@/components/features/reports/hide-zero-lin
 import { StatementTable, formatStatementAmount, type StatementColumn } from '@/components/features/reports/statement-table'
 import { flattenStatementLines, isZeroAmount } from '@/components/features/reports/statement-rows'
 import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
+import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 
 const AMOUNT_COLUMNS: StatementColumn[] = [{ key: 'montant', label: 'Montant' }]
 
@@ -48,6 +49,7 @@ export default function IncomeStatementPage() {
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [variant, setVariant] = useState<'complete' | 'simplified'>('complete')
   const [hideZeroLines, setHideZeroLines] = useHideZeroLines()
+  const [includeDrafts, setIncludeDrafts] = useIncludeDrafts()
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -82,6 +84,7 @@ export default function IncomeStatementPage() {
         const params = new URLSearchParams({
           fiscalYearId: selectedFiscalYearId,
           variant,
+          ...includeDraftsParams(includeDrafts),
         })
         const response = await fetch(`/api/companies/${companyId}/income-statement?${params}`)
         
@@ -97,7 +100,7 @@ export default function IncomeStatementPage() {
     }
 
     loadIncomeStatement()
-  }, [companyId, selectedFiscalYearId, variant, reloadKey])
+  }, [companyId, selectedFiscalYearId, variant, reloadKey, includeDrafts])
 
   const handleExport = async (format: 'pdf' | 'excel') => {
     if (!companyId || !selectedFiscalYearId) return
@@ -106,6 +109,7 @@ export default function IncomeStatementPage() {
       const qs = new URLSearchParams({
         fiscalYearId: selectedFiscalYearId,
         variant,
+        ...includeDraftsParams(includeDrafts),
       })
 
       const endpoint =
@@ -125,7 +129,7 @@ export default function IncomeStatementPage() {
       const a = document.createElement('a')
       a.href = url
       const ext = format === 'pdf' ? 'pdf' : 'xlsx'
-      a.download = `Compte_de_resultat_${selectedFiscalYearId}.${ext}`
+      a.download = `Compte_de_resultat_${selectedFiscalYearId}${includeDrafts ? '_provisoire' : ''}.${ext}`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
@@ -153,6 +157,7 @@ export default function IncomeStatementPage() {
               ? 'section'
               : 'line',
         values: { montant: line.value },
+        ...(line.hasDrafts && { draft: true }),
       }),
     })
   const produits = incomeStatement ? flatten(incomeStatement.produits.lines) : null
@@ -243,6 +248,9 @@ export default function IncomeStatementPage() {
               hiddenCount={hiddenCount}
             />
           </div>
+          <div className="mt-4">
+            <IncludeDraftsToggle id="is-include-drafts" checked={includeDrafts} onCheckedChange={setIncludeDrafts} />
+          </div>
           <Separator className="my-4" />
           <p className="text-xs text-muted-foreground">
             Le compte de résultat est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé
@@ -250,6 +258,8 @@ export default function IncomeStatementPage() {
           </p>
         </CardContent>
       </Card>
+
+      {incomeStatement?.provisional && <ProvisionalBanner />}
 
       <LayoutNotice
         companyId={companyId}

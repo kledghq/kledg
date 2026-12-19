@@ -27,6 +27,7 @@ import { HideZeroLinesToggle } from '@/components/features/reports/hide-zero-lin
 import { StatementTable, formatStatementAmount, type StatementColumn } from '@/components/features/reports/statement-table'
 import { flattenStatementLines, isZeroAmount, type StatementValue } from '@/components/features/reports/statement-rows'
 import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
+import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
 
@@ -57,6 +58,7 @@ export default function BalanceSheetPage() {
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [variant, setVariant] = useState<'complete' | 'simplified'>('complete')
   const [hideZeroLines, setHideZeroLines] = useHideZeroLines()
+  const [includeDrafts, setIncludeDrafts] = useIncludeDrafts()
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -92,6 +94,7 @@ export default function BalanceSheetPage() {
         const params = new URLSearchParams({
           fiscalYearId: selectedFiscalYearId,
           variant,
+          ...includeDraftsParams(includeDrafts),
           // Add cache-busting timestamp to prevent browser cache
           _t: Date.now().toString(),
         })
@@ -117,7 +120,7 @@ export default function BalanceSheetPage() {
     }
 
     loadBalanceSheet()
-  }, [companyId, selectedFiscalYearId, variant, reloadKey])
+  }, [companyId, selectedFiscalYearId, variant, reloadKey, includeDrafts])
 
   const handleExportPDF = async () => {
     if (!companyId || !selectedFiscalYearId) return
@@ -126,6 +129,7 @@ export default function BalanceSheetPage() {
       const params = new URLSearchParams({
         fiscalYearId: selectedFiscalYearId,
         variant,
+        ...includeDraftsParams(includeDrafts),
       })
       const response = await fetch(`/api/companies/${companyId}/balance-sheet/export-pdf?${params}`)
       
@@ -134,7 +138,7 @@ export default function BalanceSheetPage() {
         const url = window.URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `Bilan_${balanceSheet?.fiscalYearId || 'export'}.pdf`
+        a.download = `Bilan_${balanceSheet?.fiscalYearId || 'export'}${includeDrafts ? '_provisoire' : ''}.pdf`
         document.body.appendChild(a)
         a.click()
         window.URL.revokeObjectURL(url)
@@ -160,6 +164,7 @@ export default function BalanceSheetPage() {
       const params = new URLSearchParams({
         fiscalYearId: selectedFiscalYearId,
         variant,
+        ...includeDraftsParams(includeDrafts),
       })
       
       if (previousFiscalYearId) {
@@ -173,7 +178,7 @@ export default function BalanceSheetPage() {
         const url = window.URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `Bilan_${balanceSheet?.fiscalYearId || 'export'}.xlsx`
+        a.download = `Bilan_${balanceSheet?.fiscalYearId || 'export'}${includeDrafts ? '_provisoire' : ''}.xlsx`
         document.body.appendChild(a)
         a.click()
         window.URL.revokeObjectURL(url)
@@ -261,6 +266,7 @@ export default function BalanceSheetPage() {
           kind: isTotal ? 'total' : isSection ? 'section' : 'line',
           note: accountCount > 0 && !isTotal ? plural(accountCount, 'compte') : undefined,
           values,
+          ...(line.hasDrafts && { draft: true }),
         }
       },
     })
@@ -356,12 +362,17 @@ export default function BalanceSheetPage() {
               hiddenCount={hiddenCount}
             />
           </div>
+          <div className="mt-4">
+            <IncludeDraftsToggle id="bs-include-drafts" checked={includeDrafts} onCheckedChange={setIncludeDrafts} />
+          </div>
           <p className="mt-4 pt-4 border-t text-xs text-muted-foreground">
             Le bilan est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé présente son
             résultat réel sur la ligne « Résultat de l&apos;exercice ».
           </p>
         </CardContent>
       </Card>
+
+      {balanceSheet?.provisional && <ProvisionalBanner />}
 
       <LayoutNotice
         companyId={companyId}

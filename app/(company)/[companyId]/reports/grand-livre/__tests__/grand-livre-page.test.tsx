@@ -45,6 +45,7 @@ beforeEach(() => {
         fiscalYear: { id: 'fy-2026', year: 2026 },
         period: { startDate: url.searchParams.get('startDate') ?? '2026-01-01', endDate: url.searchParams.get('endDate') ?? '2026-12-31' },
         accounts: [{ code: '512000' }, { code: '706000' }],
+        ...(url.searchParams.get('includeDrafts') === '1' && { provisional: true }),
       })
     }
     return new Response('{}', { status: 404 })
@@ -100,5 +101,14 @@ describe('grand livre page', () => {
     render(<GrandLivrePage />)
     await screen.findByText('2 comptes')
     expect(queries()).toContainEqual({ companyId: 'c1', fiscalYearId: 'fy-2026', axisId: 'ax1', tagId: 't1' })
+  })
+
+  it('opens with the draft entries when the link asks for them (#269), and shows « État provisoire »', async () => {
+    search.params = new URLSearchParams('fiscalYearId=fy-2026&includeDrafts=1')
+    render(<GrandLivrePage />)
+    expect(await screen.findByText('État provisoire')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Inclure les écritures en brouillon' })).toBeChecked()
+    const asked = fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost')).filter((u) => u.pathname === '/api/reports/grand-livre')
+    expect(asked.at(-1)?.searchParams.get('includeDrafts')).toBe('1')
   })
 })

@@ -9,6 +9,8 @@ export interface AccountBalance {
   debit: number
   credit: number
   balance: number
+  /** Only in a provisional report (lib/reports/draft-preview.ts): a draft entry has a line on the account. */
+  hasDrafts?: true
 }
 
 export interface ReportPeriod {

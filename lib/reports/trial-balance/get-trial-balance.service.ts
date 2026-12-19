@@ -16,6 +16,8 @@ export interface TrialBalanceRow extends AccountBalance {
   movementCredit: number
   closingDebit: number
   closingCredit: number
+  /** Only in a provisional balance: a draft entry has a line on the account. */
+  hasDrafts?: true
 }
 
 export interface TrialBalanceData {
@@ -33,6 +35,8 @@ export interface TrialBalanceData {
   }
   /** The analytic tag the balance is filtered on (#197): only its share of the lines. */
   analyticTag?: LedgerReport['analyticTag']
+  /** Only when the drafts are included (lib/reports/draft-preview.ts): « État provisoire ». */
+  provisional?: true
 }
 
 export async function getTrialBalanceFor(query: LedgerQuery): Promise<TrialBalanceData> {
@@ -50,6 +54,7 @@ export async function getTrialBalanceFor(query: LedgerQuery): Promise<TrialBalan
     debit: addEuros(a.opening.debit, a.movements.debit),
     credit: addEuros(a.opening.credit, a.movements.credit),
     balance: a.closing.balance,
+    ...(a.hasDrafts && { hasDrafts: a.hasDrafts }),
   }))
   const t = ledger.totals
   return {
@@ -63,10 +68,17 @@ export async function getTrialBalanceFor(query: LedgerQuery): Promise<TrialBalan
     },
     period: ledger.period,
     ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }),
+    ...(ledger.provisional && { provisional: ledger.provisional }),
   }
 }
 
 /** Trial balance of the fiscal year containing `startDate`, from `startDate` to `endDate`. */
-export async function getTrialBalance(companyId: string, startDate: Date, endDate: Date, analyticTag?: LedgerQuery['analyticTag']): Promise<TrialBalanceData> {
-  return getTrialBalanceFor({ companyId, startDate, endDate, ...(analyticTag && { analyticTag }) })
+export async function getTrialBalance(
+  companyId: string,
+  startDate: Date,
+  endDate: Date,
+  analyticTag?: LedgerQuery['analyticTag'],
+  includeDrafts = false,
+): Promise<TrialBalanceData> {
+  return getTrialBalanceFor({ companyId, startDate, endDate, ...(analyticTag && { analyticTag }), ...(includeDrafts && { includeDrafts }) })
 }

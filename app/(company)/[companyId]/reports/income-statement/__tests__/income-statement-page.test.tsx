@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ companyId: 'c1' }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/c1/reports/income-statement',
 }))
@@ -44,7 +45,17 @@ beforeEach(() => {
         { id: 'fy-2026', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' },
       ])
     }
-    if (url.pathname === '/api/companies/c1/income-statement') return respond(200, STATEMENT)
+    if (url.pathname === '/api/companies/c1/income-statement') {
+      if (url.searchParams.get('includeDrafts') !== '1') return respond(200, STATEMENT)
+      // With the drafts: provisional, the charges line touched by a draft
+      return respond(200, {
+        ...STATEMENT,
+        provisional: true,
+        charges: { lines: [{ ...STATEMENT.charges.lines[0], value: 4100.25, hasDrafts: true }] },
+        totalCharges: 4100.25,
+        netResult: 7900.25,
+      })
+    }
     if (url.pathname.startsWith('/api/companies/c1/income-statement/export-')) return new Response(new Blob(['file']), { status: 200 })
     return respond(404, { error: 'unexpected' })
   })
@@ -55,6 +66,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -91,5 +103,21 @@ describe('income statement page', () => {
     await waitFor(() => expect(requested('/api/companies/c1/income-statement/export-pdf')).toHaveLength(1))
     expect(requested('/api/companies/c1/income-statement/export-excel')).toEqual([{ fiscalYearId: 'fy-2026', variant: 'simplified' }])
     expect(requested('/api/companies/c1/income-statement/export-pdf')).toEqual([{ fiscalYearId: 'fy-2026', variant: 'simplified' }])
+  })
+
+  it('previews the statement with the draft entries on request (#269) and exports it provisional', async () => {
+    const user = userEvent.setup()
+    render(<IncomeStatementPage />)
+    await screen.findByText('Total produits')
+    await user.click(screen.getByRole('checkbox', { name: 'Inclure les écritures en brouillon' }))
+    expect(await screen.findByText('État provisoire')).toBeInTheDocument()
+    const charges = screen.getByText('Autres achats et charges externes').closest('tr') as HTMLElement
+    expect(charges.textContent).toContain('Brouillon')
+    const result = screen.getByText('Résultat net').closest('[data-slot="card"]') as HTMLElement
+    expect(result.textContent?.replace(/\s/g, ' ')).toContain('7 900,25')
+
+    await user.click(screen.getByRole('button', { name: /Exporter PDF/ }))
+    await waitFor(() => expect(requested('/api/companies/c1/income-statement/export-pdf')).toHaveLength(1))
+    expect(requested('/api/companies/c1/income-statement/export-pdf')).toEqual([{ fiscalYearId: 'fy-2026', variant: 'complete', includeDrafts: '1' }])
   })
 })

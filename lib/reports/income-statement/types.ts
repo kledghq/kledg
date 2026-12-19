@@ -55,6 +55,8 @@ export interface IncomeStatementLine {
   hideLabel?: boolean // Hide the label for this line (useful for groups)
   order: number
   notes?: string | null
+  /** Only in a provisional income statement: an account of the line (or of a child) has draft lines. */
+  hasDrafts?: true
 }
 
 /**
@@ -100,6 +102,8 @@ export interface IncomeStatementData {
   layoutStatus?: 'default' | 'upgraded' | 'customized'
   /** Class 6 and 7 accounts with a balance that no line takes */
   unmappedAccounts?: AccountBalance[]
+  /** Only when the drafts are included (lib/reports/draft-preview.ts): « État provisoire ». */
+  provisional?: true
   generatedAt: Date
 }
 

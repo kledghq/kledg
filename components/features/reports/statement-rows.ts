@@ -26,6 +26,8 @@ export interface StatementRow {
   note?: string
   /** Amounts by column key. */
   values: Record<string, StatementValue>
+  /** Provisional statement only: draft entries touch the line (marked « Brouillon »). */
+  draft?: boolean
 }
 
 interface TreeLine<T> {

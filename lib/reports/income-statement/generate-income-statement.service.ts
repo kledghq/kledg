@@ -5,7 +5,8 @@
 
 import { getIncomeStatementConfig } from './config/get-income-statement-config.service'
 import { buildIncomeStatement, type IncomeStatementRule } from '../statements/income-statement'
-import { loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
+import { draftAccountIdsOf, loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
+import { markDraftLines, type DraftPreviewOption } from '../draft-preview'
 import type { IncomeStatementData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
 import { parseStatementRules } from '../config/shared/config-schema'
@@ -15,16 +16,20 @@ import { parseStatementRules } from '../config/shared/config-schema'
  *
  * The closing entries of the year (journal CL) are always excluded: the
  * income statement of a closed year shows its real result.
+ *
+ * With includeDrafts: a provisional income statement with the draft entries,
+ * the lines they touch flagged (lib/reports/draft-preview.ts).
  */
 export async function generateIncomeStatement(
   companyId: string,
   fiscalYearId: string,
-  reportVariant: 'complete' | 'simplified' = 'complete'
+  reportVariant: 'complete' | 'simplified' = 'complete',
+  options: DraftPreviewOption = {}
 ): Promise<IncomeStatementData> {
   const fiscalYear = await loadFiscalYearOf(companyId, fiscalYearId)
   const layoutStatus = await upgradeLayoutIfUntouched(companyId, 'income-statement', reportVariant)
   const config = await getIncomeStatementConfig(companyId, reportVariant)
-  const accounts = await loadStatementAccounts(companyId, fiscalYear)
+  const accounts = await loadStatementAccounts(companyId, fiscalYear, options)
   const statement = buildIncomeStatement({
     companyId,
     fiscalYearId,
@@ -32,5 +37,9 @@ export async function generateIncomeStatement(
     rules: parseStatementRules<IncomeStatementRule>(config.lines, 'du compte de résultat', { companyId, reportVariant }),
     accounts,
   })
-  return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
+  if (!options.includeDrafts) return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
+  const draftAccountIds = draftAccountIdsOf(accounts)
+  markDraftLines(statement.produits.lines, draftAccountIds)
+  markDraftLines(statement.charges.lines, draftAccountIds)
+  return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus, provisional: true }
 }
