@@ -16,7 +16,7 @@ import { isTrainingOrganisation } from '@/lib/companies/nav-features'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { loadAccountSettings } from '@/lib/vat-deduction/coefficient'
 import { millesimeWarning, type MillesimeChoice } from '@/lib/forms/millesime'
-import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccounts, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
+import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccounts, pedagogicalFrames, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalFrames, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
 import { isTrainingOrigin, type TrainingOrigin } from './origins'
 import { parseTrainingReportData, type TrainingReportData } from './schemas'
 import { TRAINING_REPORT_SOURCES, type TrainingReportSource } from './sources'
@@ -42,15 +42,16 @@ export interface TrainingReportView {
   frameC: FrameC | null
   frameD: FrameD | null
   data: TrainingReportData
+  /** Frames E, F and G as @kledg/law fills them from `data` (`pedagogicalFrames`); null without a fiscal year. */
+  frames: PedagogicalFrames | null
   totals: PedagogicalTotals
   checks: string[]
   /** The form filled: the millésime of the filing year, else the nearest @kledg/law holds (`bpfMillesime`). */
   form: MillesimeChoice | null
   /**
    * What the books suggest for the frames entered by hand, never saved on
-   * their own. LAW-MISSING: @kledg/law 0.36.0 holds no rule of frames E, F
-   * and G of the BPF (notice 50199#17); Kledg proposes counts only from the
-   * data it holds, never hours.
+   * their own: counts only from the data Kledg holds, never hours (who
+   * trained whom is not in the books).
    */
   proposals: TrainingReportProposals | null
   /** Customers with revenue in the year and their origin, for the assignment. */
@@ -171,7 +172,8 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
   }
   if (!fiscalYear) {
     const data = parseTrainingReportData({})
-    return { ...base, deadline: null, revenue: [], turnoverCents: 0, frameC: null, frameD: null, data, totals: pedagogicalTotals(data), checks: [], form: null, proposals: null, customers: [], accountOrigins: [] }
+    const totals = { trainees: { count: 0, hours: 0 }, objectives: { count: 0, hours: 0 }, specialities: { count: 0, hours: 0 } }
+    return { ...base, deadline: null, revenue: [], turnoverCents: 0, frameC: null, frameD: null, data, frames: null, totals, checks: [], form: null, proposals: null, customers: [], accountOrigins: [] }
   }
 
   const form = bpfMillesime(bpfFilingYear(fiscalYear.endDate))
@@ -201,7 +203,8 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
     .map((t) => ({ ...t, cents: rows.filter((r) => r.auxiliary === t.auxiliaryAccountNumber).reduce((s, r) => s + r.cents, 0) }))
     .sort((a, b) => b.cents - a.cents)
   const unassignedTiers = new Set(revenue.filter((r) => r.source === 'unassigned' && r.tiers).map((r) => r.tiers!.id)).size
-  // LAW-MISSING: frames E, F-1 and G of the BPF (notice 50199#17), counts proposed from the books only
+  const frames = pedagogicalFrames(data, form.millesime)
+  // Counts proposed from the books for the frames E, F-1 and G entered by hand
   const individuals = new Set(revenue.filter((r) => r.origin === 'c9' && r.tiers && r.cents > 0).map((r) => r.tiers!.id))
   const proposals: TrainingReportProposals = {
     externalTrainers: { count: suppliers.length, suppliers },
@@ -217,8 +220,9 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
     frameC: c,
     frameD: frameD(charges, data.charges, form.millesime),
     data,
-    totals: pedagogicalTotals(data),
-    checks: [...formNotice(form), ...trainingReportChecks(data, c, unassignedTiers)],
+    frames,
+    totals: pedagogicalTotals(frames),
+    checks: [...formNotice(form), ...trainingReportChecks(frames, c, unassignedTiers)],
     form,
     proposals,
     customers,

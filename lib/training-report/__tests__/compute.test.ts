@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccounts, pedagogicalTotals, toEuros, trainingReportChecks } from '../compute'
+import { assignRevenue, bpfFilingYear, bpfMillesime, frameC, frameD, frameDAccounts, pedagogicalFrames, pedagogicalTotals, toEuros, trainingReportChecks } from '../compute'
 
 const M = 2026
 import { bpfDeadlineOf } from '../deadline'
@@ -104,18 +104,64 @@ describe('pedagogical frames and checks of the notice', () => {
       objectives: { rncp: { count: 2, hours: 14 }, rncpLevel5: { count: 3, hours: 14 }, other: { count: 10, hours: 70 } },
       specialities: [{ code: '314', label: 'Comptabilité, gestion', count: 12, hours: 80 }],
     })
-    expect(pedagogicalTotals(data)).toEqual({ trainees: { count: 12, hours: 84 }, objectives: { count: 12, hours: 84 }, specialities: { count: 12, hours: 80 } })
+    const frames = pedagogicalFrames(data, M)
+    expect(pedagogicalTotals(frames)).toEqual({ trainees: { count: 12, hours: 84 }, objectives: { count: 12, hours: 84 }, specialities: { count: 12, hours: 80 } })
+    expect(frames.totalsEqual).toBe(false)
+    expect(frames.levelsWithinRncp).toBe(false)
     const c = frameC([], 0, M)
-    const checks = trainingReportChecks(data, c, 0)
+    const checks = trainingReportChecks(frames, c, 0)
     expect(checks).toHaveLength(3)
     expect(checks[0]).toMatch(/F-4/)
     expect(checks[1]).toMatch(/RNCP par niveau/)
     expect(checks[2]).toMatch(/F-2/)
   })
 
+  it('keeps the five main specialities by hours, then trainees, then code, and adds up the rest (trainingReportFrameF)', () => {
+    const s = (code: string, count: number, hours: number) => ({ code, label: `Spécialité ${code}`, count, hours })
+    const data = parseTrainingReportData({
+      trainees: { employees: { count: 21, hours: 9_000_100 } },
+      objectives: { other: { count: 21, hours: 9_000_100 } },
+      specialities: [s('314', 1, 9_000_000), s('315', 2, 20), s('100', 3, 20), s('200', 3, 20), s('300', 4, 10), s('320', 4, 10), s('330', 2, 10), s('314', 2, 10)],
+    })
+    const frames = pedagogicalFrames(data, M)
+    // the two rows of code 314 are one speciality of the form
+    expect(frames.mainSpecialities.map((m) => [m.code, m.count, m.hours])).toEqual([
+      ['314', 3, 9_000_010],
+      ['100', 3, 20],
+      ['200', 3, 20],
+      ['315', 2, 20],
+      ['300', 4, 10],
+    ])
+    expect(frames.otherSpecialities).toEqual({ count: 6, hours: 20 })
+    expect(frames.specialitiesTotal).toEqual({ count: 21, hours: 9_000_100 })
+    expect(frames.totalsEqual).toBe(true)
+    expect(trainingReportChecks(frames, frameC([], 0, M), 0)).toEqual([])
+  })
+
+  it('keeps a total of specialities saved without codes in « Autres spécialités » and asks to detail it', () => {
+    const data = parseTrainingReportData({
+      trainees: { employees: { count: 3, hours: 30 } },
+      objectives: { other: { count: 3, hours: 30 } },
+      specialities: [{ code: '314', label: 'Comptabilité', count: 2, hours: 20 }],
+      otherSpecialities: { count: 1, hours: 10 },
+    })
+    const frames = pedagogicalFrames(data, M)
+    expect(frames.otherSpecialities).toEqual({ count: 1, hours: 10 })
+    expect(frames.specialitiesTotal).toEqual({ count: 3, hours: 30 })
+    expect(frames.totalsEqual).toBe(true)
+    expect(frames.undetailedSpecialities).toBe(true)
+    expect(trainingReportChecks(frames, frameC([], 0, M), 0)).toEqual([expect.stringMatching(/détaillez-les une par code NSF/)])
+  })
+
+  it('fills frames E and G from what was entered (trainingReportFrameE, trainingReportFrameG)', () => {
+    const frames = pedagogicalFrames(parseTrainingReportData({ trainers: { internal: { count: 2, hours: 300 }, external: { count: 1, hours: 40 } }, entrusted: { count: 5, hours: 35 } }), M)
+    expect(frames.trainers).toEqual({ internal: { count: 2, hours: 300 }, external: { count: 1, hours: 40 } })
+    expect(frames.entrusted).toEqual({ count: 5, hours: 35 })
+  })
+
   it('asks for frame G when line 10 has products, and for origins left to assign', () => {
     const c = frameC([{ code: '706', label: '', tiers: null, cents: 10_000, origin: 'c10', source: 'account' }, { code: '707', label: '', tiers: { id: 't', name: 'X' }, cents: 5, origin: null, source: 'unassigned' }], 10_005, M)
-    const checks = trainingReportChecks(EMPTY_TRAINING_REPORT, c, 1)
+    const checks = trainingReportChecks(pedagogicalFrames(EMPTY_TRAINING_REPORT, M), c, 1)
     expect(checks.some((m) => m.includes('cadre G'))).toBe(true)
     expect(checks.some((m) => m.startsWith('1 client(s)'))).toBe(true)
   })

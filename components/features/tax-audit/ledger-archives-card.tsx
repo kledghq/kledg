@@ -13,8 +13,8 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ArchivablePeriod, LedgerArchivesView, LedgerArchiveVerification } from '@/lib/accounting/integrity/ledger-archive.service'
-import { ANTI_FRAUD_CONDITIONS, CGI_1770_DUODECIES, COMPLY_WITHIN_DAYS, MISSING_ATTESTATION_FINE_CENTS, PUBLISHER_TODO } from '@/lib/accounting/integrity/anti-fraud-law-missing'
-import { formatEuros } from '@/lib/utils/law-format'
+import { PUBLISHER_TODO, type CashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
+import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { DRAFT_BANNER } from '@/lib/accounting/integrity/attestation-draft'
 
 const LOAD_ERROR = 'Les archives ne se sont pas chargées. Réessayez dans un instant.'
@@ -23,6 +23,81 @@ const VERIFY_ERROR = 'La vérification a échoué. Réessayez dans un instant.'
 
 const day = (iso: string) => iso.split('-').reverse().join('/')
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`
+
+const cite = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(' ; ')
+
+/**
+ * The obligation of CGI art. 286, I, 3° bis for the company today, from
+ * @kledg/law (cash-register.ts): exempt or not, the four conditions with
+ * what Kledg does, the proof accepted and how it changes on 1 January, the
+ * fine of CGI art. 1770 duodecies, the draft attestation and what stays for
+ * the publisher.
+ */
+function CashRegisterObligation({ status, base }: { status: CashRegisterStatus; base: string }) {
+  if (!status.applicable) {
+    return (
+      <Alert data-testid="cash-register-obligation">
+        <FileText aria-hidden />
+        <AlertDescription>
+          <p>Kledg ne connaît pas la règle des logiciels d’encaissement en vigueur au {formatLawDay(status.asOf)}&nbsp;: vérifiez l’obligation avec votre conseil.</p>
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  const attestation = status.proof.publisherAttestationAccepted
+  return (
+    <>
+      <p data-testid="cash-register-obligation">
+        {status.exempt
+          ? `Au ${formatLawDay(status.asOf)}, la société relève de la franchise en base : elle est dispensée de cette obligation (${cite(status.sources)}).`
+          : `Au ${formatLawDay(status.asOf)}, une société qui enregistre dans Kledg des ventes à des particuliers sans facture doit utiliser un logiciel qui remplit les quatre conditions et le prouver par ${attestation ? 'un certificat d’un organisme accrédité ou une attestation de l’éditeur' : 'un certificat d’un organisme accrédité'} (${cite(status.sources)}).`}
+        {status.upcoming
+          ? ` À partir du ${formatLawDay(status.upcoming.asOf)}, ${status.upcoming.exempt ? 'la société en sera dispensée' : status.exempt ? 'la dispense ne vaudra plus' : 'la règle change'}${status.upcoming.publisherAttestationAccepted ? '' : ' et seul le certificat d’un organisme accrédité prouvera la conformité, l’attestation de l’éditeur ne suffisant plus'} (${cite(status.upcoming.sources)}).`
+          : null}
+      </p>
+      <div className="space-y-1">
+        <p className="font-medium">Les quatre conditions et ce que fait Kledg</p>
+        <ul className="list-disc space-y-1 pl-5">
+          {status.conditions.map((c) => (
+            <li key={c.id}>
+              <span className="font-medium">{c.label}</span>&nbsp;: {c.kledg}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <Alert>
+        <FileText aria-hidden />
+        <AlertTitle>Attestation de l’éditeur&nbsp;: projet seulement</AlertTitle>
+        <AlertDescription className="space-y-2">
+          <p>
+            {attestation
+              ? 'La conformité se prouve par un certificat d’un organisme accrédité ou par une attestation individuelle de l’éditeur, signée par son représentant légal (volet 1) puis par la société (volet 2). Kledg n’en a pas encore : le projet ci-dessous est à compléter.'
+              : 'La conformité se prouve par un certificat d’un organisme accrédité : l’attestation de l’éditeur n’est plus acceptée. Kledg n’a pas de certificat ; le projet ci-dessous ne vaut pas preuve.'}{' '}
+            {DRAFT_BANNER}
+          </p>
+          {status.fine ? (
+            <p data-testid="attestation-fine">
+              Sans {attestation ? 'certificat ni attestation' : 'certificat'}, l’amende est de {formatEuros(status.fine.perSoftwareCents)} par logiciel, avec {status.fine.complyWithinDays} jours pour se mettre en conformité{status.fine.newFineIfNotComplied ? ', puis une nouvelle amende' : ''} ({cite(status.fine.sources)}).
+            </p>
+          ) : null}
+          <p className="font-medium">Ce qui reste à l’éditeur</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {PUBLISHER_TODO.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <Button size="sm" variant="outline" asChild>
+            <a href={`${base}/attestation`} download>
+              <Download aria-hidden />
+              Télécharger le projet d’attestation
+            </a>
+          </Button>
+        </AlertDescription>
+      </Alert>
+    </>
+  )
+}
 
 /**
  * Archives of the ledger by closed period (CGI art. 286, I, 3° bis,
@@ -161,41 +236,7 @@ export function LedgerArchivesCard({ companyId }: { companyId: string }) {
           </>
         )}
 
-        <div className="space-y-1">
-          <p className="font-medium">Les quatre conditions et ce que fait Kledg</p>
-          <ul className="list-disc space-y-1 pl-5">
-            {ANTI_FRAUD_CONDITIONS.map((c) => (
-              <li key={c.id}>
-                <span className="font-medium">{c.label}</span>&nbsp;: {c.kledg}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <Alert>
-          <FileText aria-hidden />
-          <AlertTitle>Attestation de l’éditeur&nbsp;: projet seulement</AlertTitle>
-          <AlertDescription className="space-y-2">
-            <p>
-              La conformité se prouve par un certificat d’un organisme accrédité ou par une attestation individuelle de l’éditeur, signée par son représentant légal (volet 1) puis par la société (volet 2). Kledg n’en a pas encore&nbsp;: le projet ci-dessous est à compléter. {DRAFT_BANNER}
-            </p>
-            <p data-testid="attestation-fine">
-              Sans certificat ni attestation, l’amende est de {formatEuros(MISSING_ATTESTATION_FINE_CENTS)} par logiciel, avec {COMPLY_WITHIN_DAYS} jours pour se mettre en conformité ({CGI_1770_DUODECIES.label}).
-            </p>
-            <p className="font-medium">Ce qui reste à l’éditeur</p>
-            <ul className="list-disc space-y-1 pl-5">
-              {PUBLISHER_TODO.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-            <Button size="sm" variant="outline" asChild>
-              <a href={`${base}/attestation`} download>
-                <Download aria-hidden />
-                Télécharger le projet d’attestation
-              </a>
-            </Button>
-          </AlertDescription>
-        </Alert>
+        {data ? <CashRegisterObligation status={data.cashRegister} base={base} /> : null}
       </CardContent>
     </Card>
   )

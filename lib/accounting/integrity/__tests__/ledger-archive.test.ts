@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { accountingRecordsRetention, taxRecordsRetention } from '@kledg/law'
 import { archiveKeepUntil, archiveNotice, nextArchivablePeriod } from '../ledger-archive.service'
 import { attestationDraft, DRAFT_BANNER, majorRoot } from '../attestation-draft'
-import { CGI_1770_DUODECIES, COMPLY_WITHIN_DAYS, MISSING_ATTESTATION_FINE_CENTS } from '../anti-fraud-law-missing'
+import { archiveLegalBasis, cashRegisterStatus } from '../cash-register'
 
 const year = { startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false, periodLockedThrough: null as string | null }
 
@@ -64,16 +64,46 @@ describe('attestationDraft', () => {
     expect(draft).toContain('société Boulangerie')
     expect(draft).toContain('n’est pas un système de caisse')
   })
+  it('takes the model and the penalty of a false attestation from @kledg/law, and says the attestation stops being accepted in 2027', () => {
+    expect(draft).toContain('BOI-LETTRE-000242')
+    expect(draft).toMatch(/puni de 3 ans d’emprisonnement et de 45\s000\s€ d’amende \(C\. pén\., art\. 441-1\)/)
+    expect(draft).toContain('À partir du 1er janvier 2027, l’attestation de l’éditeur ne sera plus acceptée')
+    const later = attestationDraft({ version: '0.12.3', companyName: 'Boulangerie', today: '2027-02-01' })
+    expect(later).toContain('l’attestation de l’éditeur n’est plus acceptée')
+  })
   it('takes the root of the major version', () => {
     expect(majorRoot('1.4.0')).toBe('1')
     expect(majorRoot('0.12.0-rc.1')).toBe('0')
   })
 })
 
-describe('fine without a certificate or an attestation', () => {
-  it('is 7 500 € per software, with sixty days to comply (CGI art. 1770 duodecies)', () => {
-    expect(MISSING_ATTESTATION_FINE_CENTS).toBe(750_000)
-    expect(COMPLY_WITHIN_DAYS).toBe(60)
-    expect(CGI_1770_DUODECIES.label).toBe('CGI, art. 1770 duodecies')
+describe('cash register software (CGI art. 286, I, 3° bis; CGI art. 1770 duodecies; CIBS art. L216-40)', () => {
+  it('requires the four conditions, accepts the attestation in 2026 and fines 7 500 € per software with sixty days to comply', () => {
+    const status = cashRegisterStatus({ asOf: '2026-12-19', franchise: false })
+    if (!status.applicable) throw new Error('rule not held')
+    expect(status.exempt).toBe(false)
+    expect(status.conditions.map((c) => c.id)).toEqual(['inalterability', 'security', 'conservation', 'archiving'])
+    expect(status.proof).toMatchObject({ certificateAccepted: true, publisherAttestationAccepted: true })
+    expect(status.fine).toMatchObject({ perSoftwareCents: 750_000, complyWithinDays: 60, newFineIfNotComplied: true })
+    expect(status.fine?.sources[0].label).toMatch(/^CGI, art\. 1770 duodecies/)
+  })
+  it('announces that from 1 January 2027 only the certificate proves it', () => {
+    const status = cashRegisterStatus({ asOf: '2026-12-19', franchise: false })
+    if (!status.applicable) throw new Error('rule not held')
+    expect(status.upcoming).toMatchObject({ asOf: '2027-01-01', certificateAccepted: true, publisherAttestationAccepted: false })
+    const next = cashRegisterStatus({ asOf: '2027-03-01', franchise: false })
+    if (!next.applicable) throw new Error('rule not held')
+    expect(next.proof.publisherAttestationAccepted).toBe(false)
+    expect(next.sources.map((s) => s.label)).toContain('CIBS, art. L216-40')
+  })
+  it('exempts the franchise en base until 2026, not from 2027 (exemptions left to the decree)', () => {
+    const status = cashRegisterStatus({ asOf: '2026-06-30', franchise: true })
+    if (!status.applicable) throw new Error('rule not held')
+    expect(status.exempt).toBe(true)
+    expect(status.upcoming).toMatchObject({ exempt: false })
+  })
+  it('holds no rule before 2022: nothing is assumed', () => {
+    expect(cashRegisterStatus({ asOf: '2021-06-30', franchise: false })).toEqual({ asOf: '2021-06-30', applicable: false })
+    expect(archiveLegalBasis('2021-06-30').map((s) => s.label)).toEqual(['CGI, art. 286, I, 3° bis', 'BOI-TVA-DECLA-30-10-30, § 220 à 260'])
   })
 })

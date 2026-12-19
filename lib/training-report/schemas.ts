@@ -61,11 +61,12 @@ export const TrainingReportDataSchema = z.object({
       skillsAssessment: { count: 0, hours: 0 },
       vae: { count: 0, hours: 0 },
     }),
-  /** Frame F-4: the five main specialities (NSF code, three digits) and the others. */
+  /** Frame F-4: one row per speciality (NSF code, three digits); the law keeps the five main ones and adds up the rest (compute.ts, pedagogicalFrames). */
   specialities: z
     .array(z.object({ code: z.string().trim().regex(/^\d{3}$/, 'Le code de spécialité NSF a trois chiffres'), label: z.string().trim().min(1, 'Le libellé est requis').max(200), count, hours: count }))
-    .max(5, 'Cinq spécialités au plus : les autres vont dans « Autres spécialités »')
+    .max(200, 'Deux cents spécialités au plus')
     .default([]),
+  /** F-4 « Autres spécialités » entered as one total without codes, saved before one row per code: kept, the page asks to detail it. */
   otherSpecialities: pair,
   /** Frame G: training entrusted to the organisation by another training organisation. */
   entrusted: pair,

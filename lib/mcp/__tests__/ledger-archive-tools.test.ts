@@ -28,6 +28,7 @@ vi.mock('@/lib/accounting/integrity/ledger-archive.service', () => ({ listLedger
 import { registerKledgTools } from '@/lib/mcp/tools'
 import { listLedgerArchives, verifyLedgerArchive } from '@/lib/accounting/integrity/ledger-archive.service'
 import type { ToolResult } from '@/lib/mcp/tool-result'
+import { cashRegisterStatus } from '@/lib/accounting/integrity/cash-register'
 
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>
 
@@ -62,7 +63,7 @@ const ARCHIVE = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(listLedgerArchives).mockResolvedValue({ archives: [ARCHIVE], archivable: [{ fiscalYearId: 'fy-1', fiscalYear: 2026, reason: 'period_lock', periodStart: '2026-02-01', periodEnd: '2026-02-28' }] })
+  vi.mocked(listLedgerArchives).mockResolvedValue({ archives: [ARCHIVE], archivable: [{ fiscalYearId: 'fy-1', fiscalYear: 2026, reason: 'period_lock', periodStart: '2026-02-01', periodEnd: '2026-02-28' }], cashRegister: cashRegisterStatus({ asOf: '2026-12-19', franchise: false }) })
   vi.mocked(verifyLedgerArchive).mockResolvedValue({ archiveId: 'arc-1', fileIntact: true, entriesMatch: true, ledgerProblems: [], ok: true })
 })
 
@@ -74,6 +75,7 @@ describe('get_ledger_archives', () => {
     expect(body.archivable[0].periodStart).toBe('2026-02-01')
     expect(body.conditions.map((c: { id: string }) => c.id)).toEqual(['inalterability', 'security', 'conservation', 'archiving'])
     expect(body.publisherTodo.length).toBeGreaterThan(0)
+    expect(body.cashRegister).toMatchObject({ applicable: true, exempt: false, fine: { perSoftware: 7500, complyWithinDays: 60 }, upcoming: { asOf: '2027-01-01', publisherAttestationAccepted: false } })
     expect(body.verification).toBeUndefined()
     expect(verifyLedgerArchive).not.toHaveBeenCalled()
   })
