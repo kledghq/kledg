@@ -42,6 +42,10 @@ import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
 import { loadProvisionalDocumentDeadlines, type ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { loadOtherTaxDeadlines } from '@/lib/other-taxes/load-other-taxes.service'
+import { loadTgapDeadlines } from '@/lib/other-taxes/tgap.service'
+import type { TgapDeadline } from '@/lib/other-taxes/tgap'
+import { loadIferDeadlines } from '@/lib/local-taxes/ifer.service'
+import type { IferDeadline } from '@/lib/local-taxes/ifer'
 import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
 import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
 import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
@@ -128,7 +132,7 @@ export interface CompanyContext {
   /** Registrations of the transfers of shares, acts and purchases of a business (lib/registration-duties). */
   registrations: RegistrationDeadline[]
   /** Statements and withholdings of equity gains (lib/payroll/equity-gains.ts), 2257-SD and 2083-SD (lib/corporate-tax/international.ts). */
-  lawDated: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline>
+  lawDated: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline | IferDeadline | TgapDeadline>
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
   /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
@@ -414,6 +418,8 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     ...(await loadInternationalDeadlines(companyId)),
     ...(await loadAnnualPayrollDeadlines(companyId)),
     ...(await loadProvisionalDocumentDeadlines(companyId, todayParis())),
+    ...(await loadIferDeadlines(companyId)),
+    ...(await loadTgapDeadlines(companyId)),
   ]
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
