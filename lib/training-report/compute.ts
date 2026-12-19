@@ -227,6 +227,8 @@ export interface PedagogicalFrames {
   totalsEqual: boolean
   /** The « dont » lines by level do not exceed line a of F-3. */
   levelsWithinRncp: boolean
+  /** F-2 is a « dont » of F-1: line (2) does not exceed total (1), trainees and hours (`subcontractedWithinTotal1`). */
+  subcontractedWithinTotal1: boolean
   /** G, line (5). */
   entrusted: CountHours
   /** Some specialities were entered as one total without codes (saved before one row per code). */
@@ -305,6 +307,7 @@ export function pedagogicalFrames(data: TrainingReportData, millesime: number): 
     specialitiesTotal,
     totalsEqual: undetailed.count === 0 && undetailed.hours === 0 ? f.totalsEqual : same(traineesTotal, objectivesTotal) && same(traineesTotal, specialitiesTotal),
     levelsWithinRncp: f.levelsWithinRncp,
+    subcontractedWithinTotal1: f.subcontractedWithinTotal1,
     entrusted: pairOf(g.line5),
     undetailedSpecialities: undetailed.count > 0 || undetailed.hours > 0,
   }
@@ -329,17 +332,19 @@ export function trainingReportChecks(frames: PedagogicalFrames, c: FrameC, unass
   if (!frames.levelsWithinRncp) {
     checks.push('Les formations RNCP par niveau (« dont ») ne peuvent pas dépasser la ligne a du cadre F-3.')
   }
-  // LAW-MISSING: line (2) of F-2 is part of total (1) of F-1 (notice 50199#17, cadre F-2), trainingReportFrameF of @kledg/law 0.42.0 does not compare them
-  if (frames.subcontracted.count > frames.traineesTotal.count) checks.push('Les stagiaires confiés à un autre organisme (F-2) font partie du total F-1 : ils ne peuvent pas le dépasser.')
+  if (!frames.subcontractedWithinTotal1) checks.push('Les stagiaires confiés à un autre organisme (F-2) font partie du total F-1 : ils ne peuvent pas le dépasser, en nombre et en heures.')
   if (c.unassignedCents !== 0) {
     checks.push(`${unassignedTiers > 0 ? `${unassignedTiers} client(s) et des comptes` : 'Des recettes'} n’ont pas d’origine : affectez chaque compte de produits ou chaque client à une ligne du cadre C.`)
   }
   if (frames.undetailedSpecialities) {
     checks.push('Des spécialités sont saisies sans code (« Autres spécialités ») : détaillez-les une par code NSF, Kledg retient les cinq principales et regroupe les autres.')
   }
-  // LAW-MISSING: cadre G matches the products of line 10 of cadre C (notice 50199#17), @kledg/law 0.42.0 gives no check between them
-  if (c.lines.find((l) => l.code === 'c10')!.cents > 0 && frames.entrusted.count === 0) {
+  // Cadre G and line 10 of cadre C go together (notice 50199#17, cadre G; `trainingReportFrameG`)
+  const g = heldFrame(trainingReportFrameG({ millesime: frames.millesime, entrusted: lawLine(frames.entrusted), line10Cents: c.lines.find((l) => l.code === 'c10')!.cents }), 'G')
+  if (g.traineesRequired && g.matchesLine10 === false) {
     checks.push('Des produits viennent d’autres organismes de formation (ligne 10) : indiquez les stagiaires correspondants au cadre G.')
+  } else if (g.matchesLine10 === false) {
+    checks.push('Des stagiaires sont indiqués au cadre G sans produits à la ligne 10 du cadre C : la formation confiée par un autre organisme de formation se déclare aux deux.')
   }
   return checks
 }
