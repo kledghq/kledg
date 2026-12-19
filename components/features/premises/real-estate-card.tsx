@@ -43,12 +43,13 @@ function Payment({ payment }: { payment: RollPayment | null }) {
  * The real-estate taxes of the year (lib/premises/rules.ts realEstateYear):
  * taxe foncière, taxe d'habitation of a secondary residence, tax on vacant
  * dwellings, occupation of the dwellings, works, tax on offices in
- * Île-de-France, taxe de 3 %; the fines that apply and what Kledg cannot
+ * Île-de-France, taxe de 3 %, TASCOM, tax on commercial wastelands,
+ * taxe d'aménagement; the fines that apply and what Kledg cannot
  * compute for the year. Nothing shows when the company owns nothing and
  * has no furnished dwelling.
  */
 export function RealEstateCard({ view }: { view: RealEstateYear }) {
-  const empty = view.propertyTax.length + view.housingTax.length + view.vacancyTax.length + view.changes.length + view.idfOfficeTax.length === 0 && !view.occupancy && !view.tax3Percent && view.notices.length === 0
+  const empty = view.propertyTax.length + view.housingTax.length + view.vacancyTax.length + view.changes.length + view.idfOfficeTax.length + view.tascom.length + view.wastelandTax.length + view.developmentTax.length === 0 && !view.occupancy && !view.tax3Percent && view.notices.length === 0
   if (empty) return null
   const t3 = view.tax3Percent
   return (
@@ -137,6 +138,36 @@ export function RealEstateCard({ view }: { view: RealEstateYear }) {
                   ? `${formatEuros(l.rateCents)} par m² (circonscription ${l.tariffDistrict}), soit ${formatEuros(l.taxCents)}, non déductible ; déclaration 6705-B et paiement au plus tard le `
                   : 'imposables, tarifs de l’année non fixés par le texte ; déclaration 6705-B et paiement au plus tard le '}
               {l.exempt ? null : <DateDisplay value={l.returnDueDate} />}
+            </li>
+          ))}
+          {view.tascom.map((l) => (
+            <li key={`tascom-${l.premisesId}`}>
+              <span className="font-medium">Taxe sur les surfaces commerciales (TASCOM), {l.label}</span>&nbsp;: {l.salesAreaM2} m² de surface de vente, chiffre d’affaires de {formatEuros(l.turnoverCents)}
+              {l.turnoverFromBooks ? ' (ventes de marchandises comptabilisées l’année précédente, à confirmer)' : ''}, {l.ratePerM2.toLocaleString('fr-FR')}&nbsp;€ par m², soit {formatEuros(l.taxCents)}
+              {l.additionalCents > 0 ? ` dont ${formatEuros(l.additionalCents)} de majoration` : ''}
+              {l.instalmentCents > 0 ? ` et un acompte de ${formatEuros(l.instalmentCents)} sur l’année suivante` : ''} ; déclaration 3350-SD et paiement au plus tard le <DateDisplay value={l.deadline} />.
+            </li>
+          ))}
+          {view.wastelandTax.map((l) => (
+            <li key={`friches-${l.premisesId}`}>
+              <span className="font-medium">Taxe sur les friches commerciales, {l.label}</span>&nbsp;: sans activité depuis {l.yearsWithoutActivity} ans, {l.taxYearRank}
+              {l.taxYearRank === 1 ? 're' : 'e'} année d’imposition, {l.ratePercent} % de la valeur locative{l.taxCents !== null ? `, soit ${formatEuros(l.taxCents)}` : ''}.
+              <Payment payment={l.payment} />
+            </li>
+          ))}
+          {view.developmentTax.map((l) => (
+            <li key={`ta-${l.premisesId}-${l.index}`}>
+              <span className="font-medium">
+                Taxe d’aménagement, {l.label} ({l.premisesLabel})
+              </span>
+              &nbsp;: {l.areaM2} m² à {formatEuros(l.valuePerM2Cents)} par m²{l.reducedValuePerM2Cents !== l.valuePerM2Cents ? ` (${formatEuros(l.reducedValuePerM2Cents)} pour les surfaces à valeur réduite)` : ''}, base de {formatEuros(l.baseCents)} à multiplier par les taux votés
+              {l.archaeologyTaxCents > 0 ? ` ; taxe d’archéologie préventive ${formatEuros(l.archaeologyTaxCents)}` : ''}. Exigible le <DateDisplay value={l.exigibleOn} />, éléments à déclarer au plus tard le <DateDisplay value={l.declarationDeadline} />
+              {l.declaredOn ? (
+                <>
+                  , déclarés le <DateDisplay value={l.declaredOn} />
+                </>
+              ) : null}
+              .{l.ratesWithinBounds ? '' : <StatusBadge tone="warning">Taux hors des limites légales</StatusBadge>}
             </li>
           ))}
           {t3 ? (
