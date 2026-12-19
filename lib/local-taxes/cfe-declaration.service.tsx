@@ -15,9 +15,14 @@
  * establishments (C: occupation, start and end, total area, its split by
  * use as recorded on the premises), and with a single establishment part
  * B2 (the principal establishment, with the employees of the company); the
- * law checks them. Apprentices, disabled and craft employees, B2 with
- * several establishments, the area at home (A2), bare rental receipts and
- * the exemptions of part D stay to the company: Kledg does not hold them. A
+ * law checks them. The motifs of a 1447-M Kledg can tell are ticked: area
+ * increased or decreased (premises taken or left), headcount changed (31
+ * December of the year against the year before), cessation (every premises
+ * given up during the year, on the last day). Apprentices, disabled and craft employees, B2 with
+ * several establishments, the area at home (A2), parking and SCM areas,
+ * furnished letting, the reduction of CGI 1518 A bis, the motifs "élément
+ * d'imposition" and "autre", bare rental receipts and the exemptions of
+ * part D stay to the company: Kledg does not hold them. A
  * worksheet, never the official form: the company files it with its
  * service des impôts des entreprises; Kledg never files.
  */
@@ -32,7 +37,7 @@ import { CfeDeclarationPDF } from '@/lib/pdf/templates/cfe-declaration-pdf'
 import { OCCUPANCY_LABELS } from '@/lib/premises/law-missing'
 import type { AreaByUse } from '@/lib/premises/schemas'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
-import { calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { calendarDayOf, formatIsoDateFr, todayUtc } from '@/lib/utils/date'
 import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent, type CfePremises } from './establishments'
 import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
@@ -84,6 +89,8 @@ export interface CfeDeclarationWorksheet {
     created: boolean | null
     creationDate: string | null
     employees: number
+    /** 1447-M: the motifs of the filing Kledg can tell from its data (premises, payroll); the others stay to tick. */
+    reasons: Array<{ kind: string; label: string }>
     /** B2: the establishment is the principal one, with the employees of the company; null with several establishments (Kledg cannot tell). */
     b2: { principal: boolean; employees: number | null } | null
     properties: Array<{ label: string; occupation: string; occupiedFrom: string; occupiedUntil: string | null; totalArea: number; areaByUseGiven: boolean }>
@@ -92,6 +99,16 @@ export interface CfeDeclarationWorksheet {
   fields: string[]
   missing: string[]
   sources: LawSource[]
+}
+
+const REASON_LABELS: Record<NonNullable<Cfe1447MCadresInput['reasons']>[number]['kind'], string> = {
+  areaIncrease: 'Augmentation de surface',
+  areaDecrease: 'Diminution de surface',
+  employeesChange: 'Variation des effectifs',
+  taxElementChange: 'Modification d’un élément d’imposition',
+  bareRentalThreshold: 'Location nue au seuil de recettes',
+  cessation: 'Cessation d’activité',
+  other: 'Autre motif',
 }
 
 const day = (value: Date) => calendarDayOf(value) as string
@@ -164,6 +181,16 @@ function originOf(events: CfeDeclarationEvent[]): Cfe1447CCadresInput['origin'] 
   return events.some((e) => e.kind === 'company-creation') ? 'creation' : 'start'
 }
 
+/**
+ * B1: the employees under contract on a day (payroll), the mandat social of the président is not one.
+ * LAW-MISSING: the count of the employees of B1 and B2 (renvois 2 and 6 of the 1447-C-SD: employed during the calendar year,
+ * part-time and arrivals or departures in proportion of their working time); cfeDeclaration1447 takes the number, it does not count it.
+ */
+function headcountOn(companyId: string, iso: string): Promise<number> {
+  const on = new Date(`${iso}T00:00:00Z`)
+  return prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: on }, OR: [{ endDate: null }, { endDate: { gte: on } }] } })
+}
+
 export async function loadCfeDeclaration(companyId: string, query: CfeDeclarationQuery, options: { now?: Date } = {}): Promise<CfeDeclarationWorksheet> {
   const [company, premises] = await Promise.all([
     prisma.company.findUnique({
@@ -180,10 +207,11 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
   const taxYear = year + 1
   const [view, employees] = await Promise.all([
     loadLocalTaxes(companyId, { year: taxYear }, options),
-    // B1: the employees under contract on 31 December of the year (payroll), the mandat social of the président is not one
-    // LAW-MISSING: the count of the employees of B1 and B2 (renvois 2 and 6 of the 1447-C-SD: employed during the calendar year, part-time and arrivals or departures in proportion of their working time); cfeDeclaration1447 takes the number, it does not count it
-    prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: new Date(`${year}-12-31T00:00:00Z`) }, OR: [{ endDate: null }, { endDate: { gte: new Date(`${year}-12-31T00:00:00Z`) } }] } }),
+    // B1: the employees under contract on 31 December of the year
+    headcountOn(companyId, `${year}-12-31`),
   ])
+  // 1447-M, motif "variation des effectifs": the headcount at the end of the year against the end of the year before
+  const employeesBefore = form === 'M' ? await headcountOn(companyId, `${year - 1}-12-31`) : employees
   const minimum = view.cfe.minimum
   const due = form === 'C' ? cfeDeclarationsDue({ year }) : cfeDeclarationsDue({ year: year + 1 })
   const dueOn = events[0]?.dueOn ?? (due.applicable ? (form === 'C' ? due.creationDueOn : due.changesDueOn) : null)
@@ -210,9 +238,13 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
     form === 'C' && b1 && created !== null
       ? { origin: originOf(events), b1: { ...b1, created }, ...(single ? { b2: { principal: true, employees } } : {}), properties: described.map((p) => ({ ...propertyOf(p), occupation: OCCUPATION_1447C[p.occupancy] })) }
       : undefined
+  const endedIn = premises.filter((p) => p.endOn !== null && p.endOn >= `${year}-01-01` && p.endOn <= `${year}-12-31`)
   const reasons: Cfe1447MCadresInput['reasons'] = [
     ...(events.some((e) => e.kind === 'premises-taken') ? [{ kind: 'areaIncrease' as const }] : []),
-    ...(events.some((e) => e.kind === 'premises-left') ? [{ kind: 'areaDecrease' as const }] : []),
+    ...(events.some((e) => e.kind === 'premises-left') && atEnd.length > 0 ? [{ kind: 'areaDecrease' as const }] : []),
+    ...(employees !== employeesBefore ? [{ kind: 'employeesChange' as const }] : []),
+    // Every premises given up during the year: the activity stops (motif "cessation", on the last day of occupation)
+    ...(atEnd.length === 0 && endedIn.length > 0 ? [{ kind: 'cessation' as const, date: endedIn.map((p) => p.endOn as string).sort().at(-1) as string }] : []),
   ]
   const cadresM: Cfe1447MCadresInput | undefined =
     form === 'M' && b1
@@ -282,6 +314,7 @@ export async function loadCfeDeclaration(companyId: string, query: CfeDeclaratio
           created,
           creationDate,
           employees,
+          reasons: (cadresM?.reasons ?? []).map((r) => ({ kind: r.kind, label: r.kind === 'cessation' ? `${REASON_LABELS.cessation} le ${formatIsoDateFr(r.date)}` : REASON_LABELS[r.kind] })),
           b2: single ? { principal: true, employees: form === 'C' ? employees : null } : null,
           properties: described.map((p) => ({
             label: p.label,

@@ -251,6 +251,7 @@ model Company {
   remunerationScenarios      RemunerationScenario[]
   localTaxYears              LocalTaxYear[]
   declarationStatuses        DeclarationStatus[]
+  correctiveReturns          CorrectiveReturn[]
   accountingMethods          AccountingMethod[]
   accountingChanges          AccountingChange[]
   annexeNotes                AnnexeNote[]
@@ -3466,6 +3467,44 @@ model DeclarationStatus {
   @@index([companyId])
   @@index([attachmentId])
   @@map("declaration_statuses")
+}
+
+/// A corrective return (déclaration rectificative) Kledg drafts for a return
+/// already filed and found wrong (lib/late-obligations/corrective-returns.service.ts):
+/// the user marks it, or Kledg proposes it when entries of the period were
+/// validated after the filing and the amount it computes differs. A draft:
+/// Kledg never files it; the user may record the day they filed it.
+model CorrectiveReturn {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// The deadline id of the return corrected ("tva-ca3:2026-09", "liasse:2025-12-31", "cfe-1447c:2026", "das2:2025", "dividendes-2777:2026-05").
+  deadlineId        String
+  /// user: marked by the user; books: proposed by Kledg after a change of the books.
+  origin            String    @default("user")
+  /// draft or dismissed (a proposal the user set aside; proposed again if the books change the amount).
+  status            String    @default("draft")
+  /// Duties of the return as filed, euros; null for a return without duties (1447, DAS2) or when not known.
+  filedAmount       Decimal?  @db.Decimal(15, 2)
+  /// Duties after the correction, euros (negative for a VAT credit).
+  correctedAmount   Decimal?  @db.Decimal(15, 2)
+  /// good-faith, deliberate, abuse-of-law or fraud (CGI art. 1729): stated by the user, never guessed.
+  conduct           String    @default("good-faith")
+  /// First failure to apply this rule (CRPA art. L123-1, droit à l'erreur).
+  firstOffence      Boolean   @default(true)
+  /// Omissions or errors corrected on a return without duties (CGI art. 1729 B, 2).
+  omissions         Int       @default(0)
+  reason            String?
+  /// Day the user filed the corrective return themselves; null while it is a draft.
+  correctionFiledOn DateTime? @db.Date
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, deadlineId])
+  @@index([companyId])
+  @@map("corrective_returns")
 }
 
 enum AccountingChangeKind {

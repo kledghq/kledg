@@ -15,6 +15,7 @@ import { DateDisplay, EmptyState, Field, PageHeader, StatusBadge, formatAmount, 
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { sendJson } from '@/components/features/year-end/shared'
 import { docsUrl } from '@/lib/docs-links'
+import { CorrectiveReturnsSection } from './corrective-returns-section'
 import type { LateAction, LateObligation, LawStatus, RiskAt, RiskLine } from '@/lib/late-obligations/assess'
 import type { Letter } from '@/lib/late-obligations/letters'
 import type { LateObligationsView } from '@/lib/late-obligations/load-late-obligations.service'
@@ -401,6 +402,8 @@ export function LateObligationsPage({ companyId }: { companyId: string }) {
           </div>
         )}
       </div>
+
+      <CorrectiveReturnsSection companyId={companyId} canWrite={canMark} />
 
       {noticeFor ? <FormalNoticeDialog companyId={companyId} item={noticeFor} onClose={() => setNoticeFor(null)} onSaved={() => setAttempt((n) => n + 1)} /> : null}
     </div>

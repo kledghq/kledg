@@ -58,6 +58,15 @@ véhicules (LPF L66), le délai de reprise de la taxe sur les salaires, des taxe
 véhicules et de la retenue à la source, l'intérêt de retard dont le décompte commence avant
 2018, le délai de réclamation des impôts directs locaux (LPF R*196-2).
 
+Taxation d'office absente : pour la CVAE, la CFE, la retenue à la source (2777, 2494) et les
+taxes sur les véhicules, l'étape « Pas de taxation d'office » dit pourquoi : LPF L66 ne vise
+pas ces déclarations, l'évaluation d'office de L73 ne vise que les bénéfices et celle de L74
+l'opposition à un contrôle. L'administration rectifie alors par la procédure contradictoire
+(LPF L55) jusqu'à la fin de son délai de reprise (`reassessmentLimit`, LPF L174 pour la CFE
+et la CVAE ; sans règle pour la retenue et les taxes sur les véhicules, dit comme tel), et
+la majoration de dépôt tardif de CGI 1728 s'applique. La bibliothèque n'a pas de règle pour
+L73 ni L55 : le texte est cité sans calcul.
+
 La date suivante où un montant augmente (« passe à ... le ... ») est lue dans la loi : le
 premier jour où le même calcul, fait plus tard, donne davantage. Le dernier jour pour payer
 les cotisations et obtenir aussi la remise de la majoration complémentaire est lu de la même
@@ -90,3 +99,29 @@ l'étape de la majoration. Les courriers (délai de paiement, remise gracieuse) 
 brouillons en texte que l'utilisateur complète et envoie : Kledg n'envoie rien, ne dépose
 rien et ne paie rien. La page Échéances signale les obligations en retard de tous les
 exercices.
+
+## Déclarations rectificatives
+
+Section de la même page (`lib/late-obligations/corrective-return.ts`, service
+`corrective-returns.service.ts`, table `corrective_returns`, route
+`/api/companies/[id]/corrective-returns`, outils MCP `list_corrective_returns` et
+`prepare_corrective_return`). Pour les déclarations que Kledg prépare et que le suivi dit
+déposées (CA3, CA12, liasse avec la 2065 et la 2572, 1447-C et M, DAS2, 2777) :
+
+- l'utilisateur signale une erreur, ou Kledg propose une rectificative quand des écritures
+  de la période ont été validées après le jour du dépôt et que les droits recalculés
+  (`vatReturnForDeadline`, `buildCorporateTax`) diffèrent de ceux déposés, ou ne se
+  recalculent pas encore ;
+- le coût de rectifier aujourd'hui vient de @kledg/law : la différence de droits,
+  `lateInterest` (réduit de 50 % par la rectificative spontanée, CGI 1727 V ; aucun intérêt
+  pour l'IS dans la limite du vingtième de la base, CGI 1727 II 4), et pour comparaison le
+  même intérêt réduit de 30 % en cas de régularisation pendant un contrôle (LPF L62),
+  `inaccuracySurcharge` selon le comportement indiqué par l'utilisateur (CGI 1729),
+  `rightToError` (CRPA L123-1), `lateDocumentFine` pour une 1447 (CGI 1729 B),
+  `reassessmentLimit` pour la date limite, `claimDeadline` quand la correction est en
+  faveur de la société. L'amende de la DAS2 (CGI 1736, I) n'est pas dans la bibliothèque :
+  la ligne est sans montant.
+
+Kledg prépare un brouillon ; il ne dépose jamais la rectificative. Les pages TVA, IS, CFE,
+DAS2 et dividendes renvoient à cette section quand une rectificative est proposée ou en
+brouillon.

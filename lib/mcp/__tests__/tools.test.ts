@@ -190,6 +190,7 @@ const DRAFT_TOOLS = [
   'reclassify_doubtful_receivable',
   'save_local_taxes',
   'save_ifer_installations',
+  'prepare_corrective_return',
   'prepare_cfe_entry',
   'prepare_cvae_entry',
   'record_dividend_distribution',
@@ -450,7 +451,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts', 'payroll.ts', 'registers.ts', 'company-changes.ts', 'e-invoicing.ts', 'general-expenses.ts', 'small-returns.ts', 'tax-audit.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts', 'payroll.ts', 'registers.ts', 'company-changes.ts', 'e-invoicing.ts', 'general-expenses.ts', 'small-returns.ts', 'tax-audit.ts', 'corrective-returns.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

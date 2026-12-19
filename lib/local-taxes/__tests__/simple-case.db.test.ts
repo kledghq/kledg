@@ -220,4 +220,17 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     expect(v.cvae.obligation.text).toMatch(/60\s000/)
     expect(v.cvae.hints).toEqual([])
   })
+
+  it('ticks the motifs of a 1447-M Kledg can tell: the headcount changed, then every premises given up (cessation)', async () => {
+    // A first employee hired on 1 October 2026: 0 at the end of 2025, 1 at the end of 2026
+    const employee = await prisma.employee.create({ data: { companyId: books.companyId, firstName: 'Lou', lastName: 'Martin' } })
+    await prisma.employmentContract.create({ data: { companyId: books.companyId, employeeId: employee.id, startDate: new Date('2026-10-01T00:00:00Z'), monthlyGross: 3_000 } })
+    const sheet = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
+    expect(sheet.cadres).toMatchObject({ employees: 1, reasons: [{ kind: 'employeesChange', label: 'Variation des effectifs' }] })
+    // The office of Lyon given up on 30 November 2026: no premises at the end of the year
+    await prisma.premises.updateMany({ where: { companyId: books.companyId, label: 'Bureau de Lyon' }, data: { endOn: new Date('2026-11-30T00:00:00Z') } })
+    const closed = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
+    expect(closed.cadres?.reasons.map((r) => r.label)).toEqual(['Variation des effectifs', 'Cessation d’activité le 30/11/2026'])
+    expect(closed.cadres?.checks).not.toBeNull()
+  })
 })

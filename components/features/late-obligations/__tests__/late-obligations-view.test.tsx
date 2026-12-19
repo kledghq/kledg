@@ -20,6 +20,8 @@ vi.mock('next/navigation', () => ({
 
 const access = vi.hoisted(() => ({ canWrite: true }))
 vi.mock('@/components/features/companies/company-access', () => ({ useCompanyAccess: () => ({ can: () => access.canWrite, roleLabel: 'Administrateur' }) }))
+// The corrective returns load on their own (corrective-returns-section.test.tsx)
+vi.mock('../corrective-returns-section', () => ({ CorrectiveReturnsSection: () => null }))
 
 import { LateObligationsPage } from '../late-obligations-view'
 import { deriveStatus, type TrackerRecord } from '@/lib/declarations/status'
@@ -133,9 +135,11 @@ describe('late obligations page', () => {
   })
 
   it('says Kledg does not compute a case the law holds no rule for, with the article, and shows no figure', async () => {
-    view = viewOf([[deadline({ id: 'cvae-solde:2025', ruleId: 'cvae-solde', form: '1329-DEF', label: 'CVAE 2025', category: 'cvae', date: '2026-05-05', legalDate: '2026-05-05' }), record({ amountCents: 50_000 })]])
+    // The 2777 of the withholding: LPF L66 does not name it and its reassessment limit is not held
+    view = viewOf([[deadline({ id: 'dividendes-2777:2026-05', ruleId: 'dividendes-2777', form: '2777-SD', label: '2777 de mai 2026', category: 'dividendes', date: '2026-06-15', legalDate: '2026-06-15' }), record({ amountCents: 50_000 })]])
     render(<LateObligationsPage companyId="c1" />)
-    await card('CVAE 2025')
+    const w = await card('2777 de mai 2026')
+    expect(within(w).getByText('Pas de taxation d’office')).toBeInTheDocument()
     const notice = screen.getByText('Cas que Kledg ne calcule pas').closest('[data-slot="alert"]') as HTMLElement
     expect(within(notice).getByText('LPF, art. L66, L67 et L68')).toBeInTheDocument()
   })
