@@ -234,20 +234,20 @@ const daysBetween = (from: string, to: string) => Math.round((isoDateToUtc(to).g
 const percent = (n: number) => `${String(n).replace('.', ',')}\u00a0%`
 const bpPercent = (bp: number) => percent(Math.round(bp) / 100)
 
-function statusOf(result: LawResult<unknown>): LawStatus {
+export function statusOf(result: LawResult<unknown>): LawStatus {
   if (result.available) return { available: true, rule: result.rule, text: result.sources.map((s) => s.label).join(', '), sources: result.sources, reason: null }
   return { available: false, rule: result.rule, text: result.text, sources: [], reason: result.reason }
 }
 
 /** The statuses of several results as one: available when all are, the sources of all. */
-function statusOfAll(results: ReadonlyArray<LawResult<unknown>>): LawStatus {
+export function statusOfAll(results: ReadonlyArray<LawResult<unknown>>): LawStatus {
   const missing = results.find((r) => !r.available)
   if (missing) return statusOf(missing)
   const sources = results.flatMap((r) => (r.available ? r.sources : [])).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
   return { available: true, rule: [...new Set(results.map((r) => r.rule))].join(', '), text: sources.map((s) => s.label).join(', '), sources, reason: null }
 }
 
-const unmapped = (text: string): LawStatus => ({ available: false, rule: null, text, sources: [], reason: 'unmapped' })
+export const unmapped = (text: string): LawStatus => ({ available: false, rule: null, text, sources: [], reason: 'unmapped' })
 
 /**
  * The first day after `from` the amount `at` gives grows, and the amount
@@ -640,6 +640,24 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
       done: f.formalNoticeReceivedOn !== null,
       law: statusOf(filing),
     })
+    if (!assessment.available) {
+      // LPF L66 does not name this return (CVAE, CFE, withholding, vehicle taxes as @kledg/law reads it): no taxation d'office.
+      // The administration reassesses by the procédure de rectification contradictoire (LPF L55) within its reassessment limit.
+      const limit = regime.tax ? reassessmentLimit({ asOf: today, tax: regime.tax, periodEnd: periodEndOf(f), ...(f.fiscalYearEnd ? { fiscalYearEnd: f.fiscalYearEnd } : {}) }) : null
+      steps.push({
+        code: 'official-assessment',
+        title: 'Pas de taxation d’office',
+        detail: [
+          'La taxation d’office (LPF, art. L66) ne vise pas cette déclaration\u00a0: sans elle, l’administration ne peut pas fixer l’impôt d’office.',
+          `Elle le rectifie par la procédure de rectification contradictoire (LPF, art. L55), où la société peut répondre avant toute imposition${limit?.available ? `, jusqu’à la fin de son délai de reprise le ${formatIsoDateFr(limit.value.lastDay)}` : ''}.`,
+          'L’évaluation d’office (LPF, art. L73) ne vise que les bénéfices déclarés à l’impôt sur le revenu, et celle de l’art. L74 l’opposition à un contrôle\u00a0: aucune ne s’applique à ce retard.',
+          filing.available ? `Seule la majoration pour dépôt tardif s’applique (${percent(filing.value.ratePercent)} aujourd’hui), avec l’intérêt de retard.` : 'La majoration pour dépôt tardif et l’intérêt de retard s’appliquent.',
+        ].join(' '),
+        date: limit?.available ? limit.value.lastDay : null,
+        done: false,
+        law: limit?.available ? statusOf(limit) : statusOf(assessment),
+      })
+    }
     let detail = 'Sans déclaration, l’administration peut fixer elle-même l’impôt dû, d’après ce qu’elle sait, et la société doit prouver que ce montant est exagéré.'
     if (assessment.available) {
       const a = assessment.value
@@ -648,11 +666,11 @@ export function procedureOf(f: LateFacts, regime: RegimeOf, today: string): Proc
       else if (a.regularisationDeadline) detail += ` Elle n’est possible qu’après une mise en demeure restée sans réponse\u00a0: déposez au plus tard le ${formatIsoDateFr(a.regularisationDeadline)} pour l’éviter.`
       else detail += ' Elle n’est possible qu’après une mise en demeure restée sans réponse.'
     }
-    steps.push({
+    if (assessment.available) steps.push({
       code: 'official-assessment',
-      title: assessment.available && assessment.value.taxationOfficeOpen ? 'Taxation d’office possible' : 'Taxation d’office',
+      title: assessment.value.taxationOfficeOpen ? 'Taxation d’office possible' : 'Taxation d’office',
       detail,
-      date: assessment.available ? assessment.value.regularisationDeadline : null,
+      date: assessment.value.regularisationDeadline,
       done: false,
       law: statusOf(assessment),
     })

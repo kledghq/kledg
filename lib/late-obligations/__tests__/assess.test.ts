@@ -358,10 +358,21 @@ describe('procedure and actions', () => {
     expect(item.steps.find((s) => s.code === 'reassessment')).toMatchObject({ date: '2028-12-31', law: { text: 'LPF, art. L169' } })
   })
 
-  it('a CVAE return: no rule of LPF L66, said as such', () => {
+  it('a CVAE return: LPF L66 does not name it, so no taxation d’office; the contradictory procedure within the limit of LPF L174', () => {
     const cvae = deadline({ id: 'cvae-solde:2025', ruleId: 'cvae-solde', form: '1329-DEF', label: 'CVAE 2025', category: 'cvae', date: '2026-05-20', legalDate: '2026-05-20' })
     const item = assessLateObligation(lateFactsOf([tracked(cvae, record({ amountCents: 10_000 }))], TODAY)[0], TODAY, COMPANY)
-    expect(item.steps.find((s) => s.code === 'official-assessment')).toMatchObject({ date: null, law: { available: false, reason: 'no-rule', rule: 'officialAssessment' } })
+    const step = item.steps.find((s) => s.code === 'official-assessment')
+    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2028-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L174' } })
+    expect(step?.detail).toContain('LPF, art. L55')
+    expect(step?.detail).toContain('LPF, art. L73')
+    expect(step?.detail).toContain('10\u00a0%')
+  })
+
+  it('a 2777 of the withholding: no taxation d’office and no reassessment limit held, said as such', () => {
+    const w = deadline({ id: 'dividendes-2777:2026-05', ruleId: 'dividendes-2777', form: '2777-SD', label: '2777 de mai 2026', category: 'dividendes', date: '2026-06-15', legalDate: '2026-06-15' })
+    const item = assessLateObligation(lateFactsOf([tracked(w, record({ amountCents: 10_000 }))], TODAY)[0], TODAY, COMPANY)
+    const step = item.steps.find((s) => s.code === 'official-assessment')
+    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: null, law: { available: false, reason: 'no-rule', rule: 'officialAssessment' } })
   })
 
   it('a return filed: correcting it, with the rates of CGI 1729 and the droit à l’erreur', () => {
