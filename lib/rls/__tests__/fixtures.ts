@@ -444,6 +444,9 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('equity_gains'), companyId, beneficiaryName: `Bénéficiaire ${p}`, plan: 'free_shares', acquiredOn: day('2026-03-01') },
       })
       record('equity_gains', p, id('equity_gains'))
+      // A corrective return drafted for a filed return (migration 20270402090000, lib/late-obligations/corrective-returns.service.ts)
+      await prisma.correctiveReturn.create({ data: { id: id('corrective_returns'), companyId, deadlineId: 'tva-ca3:2026-09', filedAmount: 120, correctedAmount: 150 } })
+      record('corrective_returns', p, id('corrective_returns'))
       // Facts of a year for the yearly payroll obligations (migration 20270327090000, lib/payroll/annual)
       await prisma.payrollAnnualFacts.create({ data: { id: id('payroll_annual_facts'), companyId, year: 2026, facts: { disabledBeneficiaries: 1 } } })
       record('payroll_annual_facts', p, id('payroll_annual_facts'))
