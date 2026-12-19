@@ -20,6 +20,7 @@
 import type { LawSource } from '@kledg/law'
 import type { DeclarationKind, TrackedDeadline } from '@/lib/declarations/status'
 import { electronicMeansOf } from '@/lib/declarations/electronic-means'
+import { existenceStartOf } from '@/lib/deadlines/engine'
 import { addIsoDays, isoDateToUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import {
@@ -181,11 +182,13 @@ export interface LateFacts {
 
 /**
  * The first day a late obligation is looked for: the first fiscal year in
- * Kledg, or the foundation of the company when later. Deadlines before it
- * are of periods Kledg does not hold (or before the company existed).
+ * Kledg (deadlines before it are of periods Kledg does not hold), or the
+ * day the company started to exist when later, by the rule of the deadline
+ * calendar (existenceStartOf, lib/deadlines/engine.ts), which also drops
+ * the periods ended before that day.
  */
 export function lateObligationsFrom(context: { company: { foundationDate?: string | null }; fiscalYears: ReadonlyArray<{ startDate: string }> }, today: string): string {
-  const days = [context.fiscalYears[0]?.startDate ?? today, context.company.foundationDate ?? ''].filter(Boolean).sort()
+  const days = [context.fiscalYears[0]?.startDate ?? today, existenceStartOf(context) ?? ''].filter(Boolean).sort()
   return days[days.length - 1]
 }
 

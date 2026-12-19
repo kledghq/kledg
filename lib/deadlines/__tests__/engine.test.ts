@@ -37,6 +37,7 @@ import {
   filingDeadlineOf,
   addMonthsEom,
   computeDeadlines,
+  existenceStartOf,
   exerciceEndOf,
   isAcompteDates,
   simplifiedThresholdWarnings,
@@ -548,20 +549,21 @@ describe('TVA, réel simplifié in 2026: the monthly CA3 cases of CGI art. 287, 
   })
 
   it('reads the versions of 287, 3 bis and 3 ter: no monthly CA3 before 2015, nor for acquisitions before 2022', () => {
-    const in2014 = byId(run({ company: { ...simplified, vatDueCentsByYear: { 2013: 2_000_000 } }, fiscalYears: [], from: '2014-01-01', to: '2015-06-30' }), 'tva-ca12:2014')
+    const in2014 = byId(run({ company: { ...simplified, foundationDate: '2010-01-04', vatDueCentsByYear: { 2013: 2_000_000 } }, fiscalYears: [], from: '2014-01-01', to: '2015-06-30' }), 'tva-ca12:2014')
     expect(in2014?.note ?? '').not.toMatch(/3 bis/)
-    const in2015 = byId(run({ company: { ...simplified, vatDueCentsByYear: { 2014: 2_000_000 } }, fiscalYears: [], from: '2015-01-01', to: '2016-06-30' }), 'tva-ca12:2015')
+    const in2015 = byId(run({ company: { ...simplified, foundationDate: '2010-01-04', vatDueCentsByYear: { 2014: 2_000_000 } }, fiscalYears: [], from: '2015-01-01', to: '2016-06-30' }), 'tva-ca12:2015')
     expect(in2015?.note).toMatch(/TVA due en 2014 dépasse 15.000.€/)
-    const goods2021 = byId(run({ company: { ...simplified, goodsAcquisitionFirstDayByYear: { 2021: '2021-03-12' } }, fiscalYears: [], from: '2021-01-01', to: '2022-06-30' }), 'tva-ca12:2021')
+    const goods2021 = byId(run({ company: { ...simplified, foundationDate: '2010-01-04', goodsAcquisitionFirstDayByYear: { 2021: '2021-03-12' } }, fiscalYears: [], from: '2021-01-01', to: '2022-06-30' }), 'tva-ca12:2021')
     expect(goods2021?.note ?? '').not.toMatch(/3 ter/)
-    const goods2022 = byId(run({ company: { ...simplified, goodsAcquisitionFirstDayByYear: { 2022: '2022-03-12' } }, fiscalYears: [], from: '2022-01-01', to: '2023-06-30' }), 'tva-ca12:2022')
+    const goods2022 = byId(run({ company: { ...simplified, foundationDate: '2010-01-04', goodsAcquisitionFirstDayByYear: { 2022: '2022-03-12' } }, fiscalYears: [], from: '2022-01-01', to: '2023-06-30' }), 'tva-ca12:2022')
     expect(goods2022?.note).toMatch(/trimestrielle si la TVA annuelle est inférieure à 4.000.€ \(CGI, art\. 287, 3 ter\)/)
   })
 })
 
 describe('TVA, acomptes of the réel simplifié of a calendar exercice (CGI art. 287, 3; @kledg/law simplifiedRegimeInstalments)', () => {
   it('pays a quarter in April, July and October and a fifth in December before 2015, 55 % and 40 % from 2015', () => {
-    const simplified = { ...SAS, vatRegime: 'simplified' }
+    // Founded before the years read: no deadline is due before the company existed (existenceStartOf)
+    const simplified = { ...SAS, vatRegime: 'simplified', foundationDate: '2010-01-04' }
     const in2014 = ofRule(run({ company: simplified, fiscalYears: [], from: '2014-01-01', to: '2014-12-31' }), 'tva-acompte')
     expect(in2014.map((d) => [d.id, d.label.replace(/\u00a0/g, ' ')])).toEqual([
       ['tva-acompte:2014-04', "Acompte de TVA d'avril 2014 (25 % de la TVA de 2013)"],
@@ -1286,5 +1288,52 @@ describe('yearly regularisation of the deduction coefficient (CGI ann. II art. 2
     expect(RULES['tva-coefficient'].summary).toContain('au plus tard le 24 avril')
     expect(RULES['tva-coefficient'].sources.map((s) => s.label)).toEqual(['CGI, ann. II, art. 206'])
     expect(ofRule(run({ from: '2026-01-01', to: '2027-12-31' }), 'tva-coefficient')).toHaveLength(0)
+  })
+})
+
+describe('No deadline before the company existed (gap 207, existenceStartOf)', () => {
+  const everything = { das2: true, cvae: true, cvaeAcomptes: true, cvaeDue: true, cfeChanges: true }
+  const periodEndOf = (d: Deadline): string | null => {
+    const month = /^tva-ca3:(\d{4})-(\d{2})$/.exec(d.id)
+    if (month) return new Date(Date.UTC(Number(month[1]), Number(month[2]), 0)).toISOString().slice(0, 10)
+    const year = /^(das2|cvae|cvae-solde|cfe|cfe-acompte|tva-ca12):(\d{4})$/.exec(d.id)
+    return year ? `${year[2]}-12-31` : null
+  }
+
+  it('starts on the creation day, else on the first fiscal year in Kledg', () => {
+    expect(existenceStartOf({ company: { foundationDate: '2026-07-01' }, fiscalYears: [{ startDate: '2026-07-01' }] })).toBe('2026-07-01')
+    expect(existenceStartOf({ company: { foundationDate: '2020-01-06' }, fiscalYears: [{ startDate: '2026-01-01' }] })).toBe('2020-01-06')
+    expect(existenceStartOf({ company: { foundationDate: null }, fiscalYears: [{ startDate: '2027-01-01' }, { startDate: '2026-07-01' }] })).toBe('2026-07-01')
+    expect(existenceStartOf({ company: { foundationDate: null }, fiscalYears: [] })).toBeNull()
+  })
+
+  it.each([
+    ['founded on 1 July 2026', '2026-07-01'],
+    ['with no creation day and a first fiscal year from 1 July 2026', null],
+  ])('gives a company %s no deadline for a period before, whatever range is asked', (_, foundationDate) => {
+    const company: DeadlineCompany = { ...SAS, foundationDate }
+    const out = run({ company, fiscalYears: [fy('2026-07-01', '2027-06-30')], from: '2024-01-01', to: '2027-12-31', settings: everything })
+    expect(out.length).toBeGreaterThan(0)
+    expect(out.filter((d) => d.date < '2026-07-01')).toEqual([])
+    expect(out.filter((d) => (periodEndOf(d) ?? '9999') < '2026-07-01').map((d) => d.id)).toEqual([])
+    // The CA3 of June 2026, due in July, is of a month before the company: the first one is July's
+    expect(byId(out, 'tva-ca3:2026-06')).toBeUndefined()
+    expect(ofRule(out, 'tva-ca3')[0]?.id).toBe('tva-ca3:2026-07')
+    expect(byId(out, 'das2:2025')).toBeUndefined()
+    expect(byId(out, 'cfe:2025')).toBeUndefined()
+  })
+
+  it('keeps the CA3 of the month the company was founded in', () => {
+    const out = run({ company: { ...SAS, foundationDate: '2026-07-15' }, fiscalYears: [fy('2026-07-15', '2027-06-30')], from: '2026-01-01', to: '2026-12-31' })
+    expect(ofRule(out, 'tva-ca3').map((d) => d.id)).toEqual(['tva-ca3:2026-07', 'tva-ca3:2026-08', 'tva-ca3:2026-09', 'tva-ca3:2026-10', 'tva-ca3:2026-11'])
+  })
+
+  it("still gives an older company the previous year's returns when its first fiscal year in Kledg is this one", () => {
+    const normal = run({ company: SAS, fiscalYears: [fy('2026-01-01', '2026-12-31')], from: '2026-01-01', to: '2026-12-31', settings: everything })
+    expect(byId(normal, 'tva-ca3:2025-12')?.date).toBe('2026-01-19')
+    expect(byId(normal, 'cvae:2025')).toBeDefined()
+    expect(byId(normal, 'cfe-1447m:2026')).toBeDefined()
+    const simplified = run({ company: { ...SAS, vatRegime: 'simplified' }, fiscalYears: [fy('2026-01-01', '2026-12-31')], from: '2026-01-01', to: '2026-12-31' })
+    expect(byId(simplified, 'tva-ca12:2025')).toBeDefined()
   })
 })
