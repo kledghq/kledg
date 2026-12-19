@@ -29,6 +29,7 @@
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { annexRequirements, balanceSheetPlacement, liasseLinesOfAccount, liasseTableLines, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement, type LiasseLine } from '@kledg/law'
+import { participationsDisclosureOf } from '@/lib/approval/participations-disclosure'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
@@ -588,8 +589,19 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
     })
   }
 
-  // 6. Subsidiaries and participations (PCG art. 832-5, C. com. L233-15)
-  if (applies(annex, '832-5')) {
+  // 6. Subsidiaries and participations (PCG art. 832-5, C. com. L233-15): the table is required when a holding exceeds the
+  // fraction of L233-15 at the closing (participationsDisclosure of @kledg/law, the holdings of the group and the ones entered)
+  const heldAtClosing = [...(data.participations?.rows ?? []), ...(details.externalParticipations ?? []).map((e) => ({ name: e.name, ownershipBp: Math.round(e.sharePercent * 100) }))]
+  const disclosure = participationsDisclosureOf({
+    asOf: fy.endDate.slice(0, 10),
+    stakes: heldAtClosing.map((r) => ({ name: r.name, openingBasisPoints: r.ownershipBp, closingBasisPoints: r.ownershipBp, seatInFrance: true })),
+    holders: [],
+  })
+  const tableRequired = disclosure?.annexTableRequired === true
+  if (tableRequired && !applies(annex, '832-5')) {
+    warnings.push("La société détient une participation au-delà de la fraction de l'article L233-15 du Code de commerce\u00a0: l'annexe comprend le tableau des filiales et participations.")
+  }
+  if (applies(annex, '832-5') || tableRequired) {
     const held = data.participations
     const titres = balances(accounts, ['261', '266'], 'debit')
     const rows: ParticipationLine[] = [...(held?.rows ?? [])]
@@ -636,6 +648,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
             ]),
           ),
           p('Qualification à la clôture selon la part du capital détenue : filiale (C. com. art. L233-1) ou participation (art. L233-2).'),
+          ...(tableRequired ? [p("Tableau établi en application de l'article L233-15 du Code de commerce\u00a0: la société détient une participation au-delà de la fraction que fixe cet article.")] : []),
         ],
       })
     }

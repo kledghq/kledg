@@ -639,6 +639,15 @@ function managementReportDocument(input: Input): GeneratedDocument {
       if (mentions.length > 0) blocks.push({ kind: 'paragraph', text: "En application de l'article L. 233-6 du Code de commerce, les prises de participation et de contrôle de l'exercice sont les suivantes\u00a0:" }, { kind: 'list', items: mentions })
       if (text) blocks.push({ kind: 'paragraph', text })
     }
+    // C. com. L233-13: the holders of the capital or of the voting rights above its fractions (participationsDisclosure of @kledg/law)
+    const holders = pack.managementReport.disclosure?.holdersToMention ?? []
+    if (holders.length > 0) {
+      blocks.push(
+        { kind: 'heading', text: 'Répartition du capital' },
+        { kind: 'paragraph', text: "En application de l'article L. 233-13 du Code de commerce, nous vous indiquons l'identité des personnes détenant plus des fractions du capital social ou des droits de vote que fixe cet article :" },
+        { kind: 'list', items: holders.map((h) => h.mention) },
+      )
+    }
   }
   // C. com. L441-14 and D441-6, I: the invoices received and issued unpaid at the closing, from the invoices Kledg holds
   const delays = pack.managementReport.paymentDelays

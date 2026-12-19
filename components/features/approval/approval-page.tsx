@@ -116,6 +116,8 @@ export function ApprovalPage({ companyId }: { companyId: string }) {
             </Alert>
           ) : null}
 
+          {pack.auditor || pack.provisionalDocuments ? <ObligationsCard pack={pack} /> : null}
+
           <Card>
             <CardHeader>
               <CardTitle>Documents</CardTitle>
@@ -224,5 +226,61 @@ export function ApprovalPage({ companyId }: { companyId: string }) {
         </>
       )}
     </div>
+  )
+}
+
+const fr = (iso: string) => iso.split('-').reverse().join('/')
+
+/**
+ * The commissaire aux comptes (lib/approval/auditor.ts, auditorRequired of
+ * @kledg/law) and the documents de gestion prévisionnelle
+ * (provisional-documents.ts, provisionalDocuments): what the closing figures
+ * say, with the sources.
+ */
+function ObligationsCard({ pack }: { pack: ApprovalView['pack'] }) {
+  const auditor = pack.auditor
+  const docs = pack.provisionalDocuments
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Commissaire aux comptes et documents prévisionnels</CardTitle>
+        <CardDescription>D&apos;après les chiffres de la clôture, la paie et les liens de contrôle connus de Kledg.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        {auditor ? (
+          <section aria-label="Commissaire aux comptes" className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Commissaire aux comptes</span>
+              <StatusBadge tone={auditor.required === true ? (auditor.warning ? 'danger' : 'success') : auditor.required === false ? 'neutral' : 'warning'}>
+                {auditor.required === true ? 'Obligatoire' : auditor.required === false ? 'Non obligatoire' : 'À vérifier'}
+              </StatusBadge>
+            </div>
+            <p>{auditor.summary}</p>
+            {auditor.sources.length > 0 ? <p className="text-muted-foreground text-xs">{auditor.sources.map((s) => s.label).join(', ')}</p> : null}
+          </section>
+        ) : null}
+        {docs ? (
+          <section aria-label="Documents de gestion prévisionnelle" className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Documents de gestion prévisionnelle</span>
+              <StatusBadge tone={docs.required === true ? 'warning' : docs.required === false ? 'neutral' : 'warning'}>
+                {docs.required === true ? 'À établir' : docs.required === false ? 'Non dus' : 'À vérifier'}
+              </StatusBadge>
+            </div>
+            <p>{docs.summary}</p>
+            {docs.documents.length > 0 ? (
+              <ul className="list-disc space-y-1 pl-5">
+                {docs.documents.map((d) => (
+                  <li key={d.kind}>
+                    {d.label} : établi au plus tard le {fr(d.dueBy)}, adressé au plus tard le {fr(d.communicateBy)}, observations du commissaire aux comptes au plus tard le {fr(d.auditorObservationsBy)}.
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {docs.sources.length > 0 ? <p className="text-muted-foreground text-xs">{docs.sources.map((s) => s.label).join(', ')}</p> : null}
+          </section>
+        ) : null}
+      </CardContent>
+    </Card>
   )
 }

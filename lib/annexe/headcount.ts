@@ -60,3 +60,24 @@ export function averageHeadcount(fiscalYear: { startDate: string; endDate: strin
   const result = annualHeadcount({ asOf: fiscalYear.endDate, monthlyHeadcounts: monthly })
   return result.applicable ? result.headcount : null
 }
+
+/**
+ * Salaries are booked in the year (a debit balance on the gross salaries,
+ * 641): with no contract in Kledg, a payroll run elsewhere, and the
+ * headcount is not known.
+ */
+// LAW-MISSING: account of the gross salaries (641, PCG art. 932-1) read to tell a payroll run outside Kledg, PCG account list
+export function salariesBookedIn(accounts: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): boolean {
+  return accounts.some((a) => a.code.startsWith('641') && a.debitCents - a.creditCents !== 0)
+}
+
+/**
+ * Employees on `day` (the closing, C. com. R232-2): the employment
+ * contracts running that day, the officers left out; null when Kledg cannot
+ * tell (salaries in the books, no contract in the payroll).
+ */
+export function employeesOn(day: string, fiscalYear: { startDate: string; endDate: string }, contracts: readonly ContractSpan[], salariesBooked: boolean): number | null {
+  const inYear = contracts.filter((c) => c.startDate <= fiscalYear.endDate && (c.endDate === null || c.endDate >= fiscalYear.startDate))
+  if (inYear.length === 0 && salariesBooked) return null
+  return inYear.filter((c) => c.kind !== 'corporate_officer' && c.startDate <= day && (c.endDate === null || c.endDate >= day)).length
+}

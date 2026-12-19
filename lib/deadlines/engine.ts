@@ -102,6 +102,7 @@ import { vatCessationOf, type RegistrationDeadline } from '@/lib/registration-du
 import type { EquityDeadline } from '@/lib/payroll/equity-gains'
 import type { InternationalDeadline } from '@/lib/corporate-tax/international'
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
+import type { ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
 
 export interface RegimePeriod {
   regimeType: string
@@ -463,7 +464,7 @@ export interface DeadlineInput {
    * 2494-BIS-SD (lib/payroll/equity-gains.ts equityDeadlines), the 2257-SD and the 2083-SD (lib/corporate-tax/international.ts),
    * the yearly payroll obligations (lib/payroll/annual/obligations.ts).
    */
-  lawDated?: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline>
+  lawDated?: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline>
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /**

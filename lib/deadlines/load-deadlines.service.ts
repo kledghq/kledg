@@ -39,6 +39,7 @@ import { loadInternationalDeadlines } from '@/lib/corporate-tax/international-de
 import type { InternationalDeadline } from '@/lib/corporate-tax/international'
 import { loadAnnualPayrollDeadlines } from '@/lib/payroll/annual/annual.service'
 import type { AnnualPayrollDeadline } from '@/lib/payroll/annual/obligations'
+import { loadProvisionalDocumentDeadlines, type ProvisionalDocumentDeadline } from '@/lib/approval/provisional-documents.service'
 import type { RealEstateDeadline } from '@/lib/premises/rules'
 import { loadOtherTaxDeadlines } from '@/lib/other-taxes/load-other-taxes.service'
 import type { OtherTaxDeadline } from '@/lib/other-taxes/rules'
@@ -127,7 +128,7 @@ export interface CompanyContext {
   /** Registrations of the transfers of shares, acts and purchases of a business (lib/registration-duties). */
   registrations: RegistrationDeadline[]
   /** Statements and withholdings of equity gains (lib/payroll/equity-gains.ts), 2257-SD and 2083-SD (lib/corporate-tax/international.ts). */
-  lawDated: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline>
+  lawDated: Array<EquityDeadline | InternationalDeadline | AnnualPayrollDeadline | ProvisionalDocumentDeadline>
   /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
   vehicleTaxYears: number[]
   /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
@@ -408,7 +409,12 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
   const otherTaxes = await loadOtherTaxDeadlines(companyId, todayParis())
   const registrations = await loadRegistrationDeadlines(companyId)
-  const lawDated = [...equityDeadlines(await loadEquityGainFacts(companyId)), ...(await loadInternationalDeadlines(companyId)), ...(await loadAnnualPayrollDeadlines(companyId))]
+  const lawDated = [
+    ...equityDeadlines(await loadEquityGainFacts(companyId)),
+    ...(await loadInternationalDeadlines(companyId)),
+    ...(await loadAnnualPayrollDeadlines(companyId)),
+    ...(await loadProvisionalDocumentDeadlines(companyId, todayParis())),
+  ]
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`

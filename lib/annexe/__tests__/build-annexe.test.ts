@@ -285,6 +285,21 @@ describe('medium company (all articles)', () => {
   })
 })
 
+describe('table of subsidiaries and participations (C. com. L233-15, participationsDisclosure of @kledg/law)', () => {
+  const row = (ownershipBp: number) => ({ name: 'Filiale', siren: '444444444', ownershipBp, capitalCents: 500_000, equityCents: 900_000, bookValueGrossCents: 400_000, bookValueNetCents: 400_000, loansCents: 0, revenueCents: 2_000_000, resultCents: 100_000, dividendsCents: 0 })
+
+  it('says the table is required by L233-15 when a holding exceeds its fraction', () => {
+    const annexe = buildAnnexe(data('medium', { participations: { rows: [row(8_000)], unattributedCents: 0 } }), answered())
+    expect(JSON.stringify(annexe.notes.find((n) => n.id === 'participations'))).toContain("Tableau établi en application de l'article L233-15 du Code de commerce")
+  })
+
+  it('does not say so for a holding of 5 %', () => {
+    const annexe = buildAnnexe(data('medium', { participations: { rows: [row(500)], unattributedCents: 0 } }), answered())
+    expect(JSON.stringify(annexe.notes.find((n) => n.id === 'participations') ?? null)).not.toContain('Tableau établi en application')
+    expect(annexe.warnings.join(' ')).not.toContain("fraction de l'article L233-15")
+  })
+})
+
 describe('notes from the books and the records of Kledg, not typed (simple SASU)', () => {
   // The bank loan of 12 000 € (164000, balance 9 000 €): 3 000 € due after one year, nothing after five, by the register schedule
   const records = {

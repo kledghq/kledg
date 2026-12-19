@@ -29,6 +29,8 @@ import { electronicMeansOf } from '@/lib/declarations/electronic-means'
 import { existenceStartOf } from '@/lib/deadlines/engine'
 import { addIsoDays, formatIsoDateFr, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
+import { cfeAcompteDueSince } from '@/lib/local-taxes/cfe'
+import { provisionalCfeRollDate } from '@/lib/local-taxes/law-missing'
 import {
   accountsApprovalDeadline,
   accountsFilingSanction,
@@ -167,7 +169,16 @@ export interface LateContext {
   fiscalYears?: ReadonlyArray<{ startDate: string; endDate: string }>
   /** By deadline id of a DSN ("dsn:2026-11"). */
   social?: Readonly<Record<string, SocialFacts>>
+  /**
+   * The CFE avis entered on the Impôts locaux page, by year: the day its roll
+   * was put into collection, and the balance and acompte it asks (lib/local-taxes
+   * cfeSchedule), the amounts due when the tracker holds none; null: not known.
+   */
+  cfe?: Readonly<Record<number, { rollCollectionDate: string | null; balanceCents?: number | null; acompteCents?: number | null }>>
 }
+
+/** What CGI 1731 B counts the late payment of a CFE from: the roll of the balance, or the instalment of June. */
+export type CfePaymentFacts = { rollCollectionDate: string; estimated: boolean } | { instalmentDueSince: string }
 
 export interface LateObligation {
   deadlineId: string
@@ -277,6 +288,8 @@ export interface LateFacts {
   approvalForm?: ApprovalDeadlineForm | null
   /** The closing of the fiscal year the period falls in, when it is not 31 December (VAT reassessment, LPF L176). */
   fiscalYearEnd?: string | null
+  /** A payment of CFE (rules cfe and cfe-acompte): the roll or the instalment of CGI 1731 B; null when the year gives none. */
+  cfe?: CfePaymentFacts | null
 }
 
 /**
@@ -342,6 +355,12 @@ export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string, 
       facts.social = { employees: payroll?.employees ?? null, contributionsCents: s.amountCents ?? payroll?.contributionsCents ?? null, contributionsFrom }
     }
     if (regime.regime === 'accounts-approval') facts.approvalForm = context.approvalForm ?? null
+    if (regime.regime === 'tax-payment' && regime.tax === 'cfe') {
+      const year = Number(periodEndOf(facts).slice(0, 4))
+      facts.cfe = cfePaymentFactsOf(d.ruleId, year, context)
+      const avis = context.cfe?.[year]
+      if (facts.amountCents === null && avis) facts.amountCents = (d.ruleId === 'cfe-acompte' ? avis.acompteCents : avis.balanceCents) ?? null
+    }
     if (regime.tax === 'vat' && context.fiscalYears) {
       const end = periodEndOf(facts)
       const fy = context.fiscalYears.find((y) => y.startDate <= end && end <= y.endDate)
@@ -350,6 +369,21 @@ export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string, 
     out.push(facts)
   }
   return out
+}
+
+/**
+ * The facts of CGI 1731 B for a CFE payment of `year`: the acompte of June
+ * from the day it became due (cfeAcompteDueSince); the balance from the day
+ * its roll was put into collection, read on the avis entered, else the
+ * usual roll of 31 October, said to be an estimate.
+ */
+export function cfePaymentFactsOf(ruleId: string, year: number, context: LateContext): CfePaymentFacts | null {
+  if (ruleId === 'cfe-acompte') {
+    const dueSince = cfeAcompteDueSince(year)
+    return dueSince ? { instalmentDueSince: dueSince } : null
+  }
+  const entered = context.cfe?.[year]?.rollCollectionDate ?? null
+  return { rollCollectionDate: entered ?? provisionalCfeRollDate(year), estimated: entered === null }
 }
 
 const isOpen = (f: LateFacts) => f.states.includes('not-filed') || f.states.includes('not-paid')
@@ -400,8 +434,18 @@ export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string, option
   }
 
   const paymentSurcharge = () => {
-    const law = latePaymentSurcharge({ asOf, tax: regime.tax ?? 'is', dueDate: f.dueDate, paidOn, unpaidCents: base ?? 0 })
-    lines.push({ kind: 'payment-surcharge', label: 'Majoration pour paiement tardif', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, stage: law.available ? percent(law.value.ratePercent) : undefined, law: statusOf(law) })
+    const cfe = f.cfe ?? null
+    const cfeInput = cfe === null ? {} : 'instalmentDueSince' in cfe ? { instalment: { dueSince: cfe.instalmentDueSince } } : { rollCollectionDate: cfe.rollCollectionDate, currentYearTax: true }
+    const law = latePaymentSurcharge({ asOf, tax: regime.tax ?? 'is', dueDate: f.dueDate, paidOn, unpaidCents: base ?? 0, ...cfeInput })
+    let detail: string | undefined
+    const lastDay = law.available ? law.value.lastDayWithoutSurcharge : null
+    if (lastDay && cfe) {
+      detail =
+        'instalmentDueSince' in cfe
+          ? `Sans majoration jusqu’au ${formatIsoDateFr(lastDay)}, le 15 du mois qui suit celui où l’acompte est devenu exigible (${formatIsoDateFr(cfe.instalmentDueSince)}).`
+          : `Sans majoration jusqu’au ${formatIsoDateFr(lastDay)}, d’après la mise en recouvrement du rôle le ${formatIsoDateFr(cfe.rollCollectionDate)}${cfe.estimated ? '\u00a0: date estimée, saisissez la date de l’avis sur la page Impôts locaux' : ''}.`
+    }
+    lines.push({ kind: 'payment-surcharge', label: 'Majoration pour paiement tardif', amountCents: amountOr(law, (v) => v.surchargeCents), needsAmount, stage: law.available ? percent(law.value.ratePercent) : undefined, detail, law: statusOf(law) })
   }
 
   switch (regime.regime) {
@@ -860,10 +904,7 @@ export function actionsOf(f: LateFacts, regime: RegimeOf, today: string, remissi
     const parts = ['Si une pénalité vous paraît injustifiée, adressez une réclamation au service des impôts.']
     if (notice.available && notice.value.lastDay) parts.push(`Pour une pénalité mise en recouvrement par un avis reçu aujourd’hui, le délai court jusqu’au ${formatIsoDateFr(notice.value.lastDay)}.`)
     if (paid?.available && paid.value.lastDay) parts.push(`Pour contester l’impôt payé le ${formatIsoDateFr(f.paidOn as string)}, jusqu’au ${formatIsoDateFr(paid.value.lastDay)}.`)
-    const law: LawStatus =
-      notice.available && notice.value.lastDay === null
-        ? { available: false, rule: 'claimDeadline', text: 'LPF, art. R*196-2 (impôts directs locaux)', sources: [], reason: 'no-rule' }
-        : statusOfAll(paid ? [notice, paid] : [notice])
+    const law = statusOfAll(paid ? [notice, paid] : [notice])
     actions.push({
       code: 'contest',
       title: 'Contester une pénalité',

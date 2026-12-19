@@ -50,4 +50,11 @@ describe('companyChecks', () => {
     expect(check.sources.map((s) => s.label)).toEqual(['CGI, art. 111', 'CGI, art. 117', 'CGI, art. 1759'])
     expect(companyChecks(facts({ currentAccounts: [{ code: '451000', label: 'Groupe', debitBalanceCents: 10_000 }] }))).toEqual([])
   })
+  it('asks a SAS to appoint the commissaire aux comptes its last closing requires, and says nothing once one is recorded', () => {
+    const sources = [{ label: 'C. com., art. L227-9-1', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038589895' }]
+    const [check] = companyChecks(facts({ auditor: { fiscalYearId: 'fy25', summary: 'La société doit désigner un commissaire aux comptes.', warning: 'Aucun n’est enregistré.', sources } }))
+    expect(check).toMatchObject({ id: 'auditor-required', severity: 'danger', action: { path: 'approval' }, sources })
+    expect(check.message).toBe('Aucun n’est enregistré. La société doit désigner un commissaire aux comptes.')
+    expect(companyChecks(facts({ auditor: { fiscalYearId: 'fy25', summary: 'Désigné.', warning: null, sources } }))).toEqual([])
+  })
 })

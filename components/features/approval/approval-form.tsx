@@ -159,7 +159,7 @@ function Choice({
 }
 
 /** A boolean asked as Oui / Non, null until answered. */
-function YesNo({ control, name, id }: { control: Control<FormInput>; name: 'hasAuditor' | 'groupMember' | 'filedOnline'; id: string }) {
+function YesNo({ control, name, id }: { control: Control<FormInput>; name: 'hasAuditor' | 'groupMember' | 'filedOnline' | 'auditorFacts.groupHeadRequired'; id: string }) {
   return (
     <Controller
       control={control}
@@ -276,6 +276,11 @@ function formDefaults(view: ApprovalView): FormInput {
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
     regulatedAgreements: d.regulatedAgreements ?? null,
     hasAuditor: d.hasAuditor ?? null,
+    auditorFacts: {
+      groupFigures: d.auditorFacts?.groupFigures ?? null,
+      groupHeadRequired: d.auditorFacts?.groupHeadRequired ?? null,
+      associatesRequest: d.auditorFacts?.associatesRequest ?? false,
+    },
     groupMember: d.groupMember ?? null,
     filedOnline: d.filedOnline ?? null,
     approvedOn: d.approvedOn ?? null,
@@ -987,6 +992,53 @@ export function ApprovalForm({
           <Field label="Commissaire aux comptes" htmlFor="approval-auditor">
             <YesNo control={control} name="hasAuditor" id="approval-auditor" />
           </Field>
+          {pack.auditor ? (
+            <>
+              <div className="flex items-center gap-2 sm:col-span-2">
+                <Controller
+                  control={control}
+                  name="auditorFacts.associatesRequest"
+                  render={({ field }) => <Checkbox id="approval-auditor-request" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-auditor-request">Des associés détenant au moins le tiers du capital ont demandé la désignation d’un commissaire aux comptes</Label>
+              </div>
+              {pack.auditor.controlledBy.length > 0 ? (
+                <Field
+                  label={`${pack.auditor.controlledBy.map((c) => c.name).join(', ')} doit désigner un commissaire aux comptes comme tête de groupe`}
+                  htmlFor="approval-auditor-head"
+                  hint="La société qui contrôle la société dépasse, avec les sociétés qu’elle contrôle, deux des trois seuils des petits groupes."
+                >
+                  <YesNo control={control} name="auditorFacts.groupHeadRequired" id="approval-auditor-head" />
+                </Field>
+              ) : null}
+              {pack.auditor.controls.length > 0 ? (
+                <Controller
+                  control={control}
+                  name="auditorFacts.groupFigures"
+                  render={({ field }) => {
+                    const value = field.value ?? null
+                    const set = (patch: Partial<NonNullable<typeof value>>) => {
+                      const next = { balanceSheetTotalCents: value?.balanceSheetTotalCents ?? 0, turnoverCents: value?.turnoverCents ?? 0, averageHeadcount: value?.averageHeadcount ?? 0, ...patch }
+                      field.onChange(next.balanceSheetTotalCents === 0 && next.turnoverCents === 0 && next.averageHeadcount === 0 ? null : next)
+                    }
+                    return (
+                      <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+                        <Field label="Total du bilan cumulé du groupe" htmlFor="approval-group-assets" optional hint={`Avec ${pack.auditor?.controls.map((c) => c.name).join(', ')}.`}>
+                          <AmountInput id="approval-group-assets" value={value?.balanceSheetTotalCents ?? null} onValueChange={(c) => set({ balanceSheetTotalCents: c ?? 0 })} />
+                        </Field>
+                        <Field label="Chiffre d’affaires cumulé du groupe" htmlFor="approval-group-turnover" optional>
+                          <AmountInput id="approval-group-turnover" value={value?.turnoverCents ?? null} onValueChange={(c) => set({ turnoverCents: c ?? 0 })} />
+                        </Field>
+                        <Field label="Effectif moyen cumulé du groupe" htmlFor="approval-group-headcount" optional>
+                          <NumberInput id="approval-group-headcount" value={value?.averageHeadcount ?? null} onChange={(n) => set({ averageHeadcount: n ?? 0 })} />
+                        </Field>
+                      </div>
+                    )
+                  }}
+                />
+              ) : null}
+            </>
+          ) : null}
         </CardContent>
       </Card>
 

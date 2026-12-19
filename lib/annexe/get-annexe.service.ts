@@ -26,7 +26,7 @@ import { lineOf, FORM_2054, type Rubrique } from './fixed-asset-forms'
 import { getFixedAssetMovements } from './get-fixed-asset-movements.service'
 import { listAccountingChanges, listAccountingMethods } from './methods/manage-accounting-methods.service'
 import { AnnexeDetailsSchema, emptyAnnexeDetails, type AnnexeDetails } from './schemas'
-import { averageHeadcount } from './headcount'
+import { averageHeadcount, salariesBookedIn } from './headcount'
 import type { AnnexeRecords } from './build-annexe'
 import { loanMaturities } from '@/lib/loans/rules'
 import { LOAN_KINDS, REPAYMENTS, type LoanKind, type Repayment } from '@/lib/loans/law-missing'
@@ -120,7 +120,7 @@ export async function loadAnnexeRecords(companyId: string, fiscalYear: { id: str
     const parsed = ManualLineSchema.safeParse(l)
     return parsed.success ? [parsed.data] : []
   }) : []
-  const salariesBooked = accounts.some((a) => a.code.startsWith('641') && a.debitCents - a.creditCents !== 0)
+  const salariesBooked = salariesBookedIn(accounts)
   return {
     loans: loans.map((l) => {
       const kind: LoanKind = (LOAN_KINDS as readonly string[]).includes(l.kind) ? (l.kind as LoanKind) : 'other-loan'

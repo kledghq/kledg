@@ -119,6 +119,17 @@ export function cfeAcompteDueOn(year: number, previousTotalCents: number): strin
   return law.applicable ? law.dueOn : null
 }
 
+/**
+ * The day the acompte of the CFE of `year` becomes due (CGI art. 1679
+ * quinquies, @kledg/law `cfeInstalment`, payableFrom): CGI art. 1731 B, 2°
+ * counts its last day without surcharge from it. Null when the article gives
+ * no version for the year.
+ */
+export function cfeAcompteDueSince(year: number): string | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: 0 })
+  return law.applicable ? law.payableFrom : null
+}
+
 /** "15 juin" from 2026-06-15. */
 const dayMonth = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 

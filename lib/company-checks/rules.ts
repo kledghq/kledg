@@ -18,6 +18,10 @@
  *   roll paid late (CGI art. 1730), the occupation of dwellings not
  *   declared (CGI art. 1770 terdecies), works declared late (CGI art.
  *   1729 C). The président answers for them.
+ * - A SAS or SASU that must appoint a commissaire aux comptes at the
+ *   closing of its last exercice ended (lib/approval/auditor.ts,
+ *   auditorRequired of @kledg/law: thresholds, group, request of a third
+ *   of the capital) and records none on its approval.
  *
  * The rules are read on `asOf`, the day of the check. Pure: facts in,
  * checks out.
@@ -50,9 +54,11 @@ export interface CompanyCheckFacts {
   fiscalYear: { year: number } | null
   /** Fines and surcharges of the real-estate taxes that apply (lib/premises). */
   realEstatePenalties?: Array<{ title: string; message: string; sources: LawSource[] }>
+  /** The commissaire aux comptes of the last exercice ended (lib/approval/auditor.ts), when the form has the rule. */
+  auditor?: { fiscalYearId: string; summary: string; warning: string | null; sources: LawSource[] } | null
 }
 
-export type CompanyCheckId = 'bank-account' | 'partner-current-account-debit' | 'real-estate-penalty'
+export type CompanyCheckId = 'bank-account' | 'partner-current-account-debit' | 'real-estate-penalty' | 'auditor-required'
 
 export interface CompanyCheck {
   id: CompanyCheckId
@@ -115,6 +121,16 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
       message: `${penalty.message}${facts.president ? ` Le président (${facts.president.name}) en répond.` : ''}`,
       action: { label: 'Voir les locaux', path: 'locaux' },
       sources: penalty.sources,
+    })
+  }
+  if (facts.auditor?.warning) {
+    checks.push({
+      id: 'auditor-required',
+      severity: 'danger',
+      title: 'Commissaire aux comptes à désigner',
+      message: `${facts.auditor.warning} ${facts.auditor.summary}`,
+      action: { label: 'Voir l’approbation des comptes', path: 'approval' },
+      sources: facts.auditor.sources,
     })
   }
   return checks

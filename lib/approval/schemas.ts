@@ -228,6 +228,25 @@ export const ApprovalDetailsSchema = z.object({
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional(),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
+  /**
+   * What only the user knows for the commissaire aux comptes (auditor.ts, C. com. L227-9-1, L821-43): the cumulated
+   * figures of the company and the companies it controls, whether the company that controls it must itself appoint
+   * one as head of a small group, and the request of associés holding a third of the capital.
+   */
+  auditorFacts: z
+    .object({
+      groupFigures: z
+        .object({
+          balanceSheetTotalCents: cents,
+          turnoverCents: cents,
+          averageHeadcount: z.number().min(0).max(10_000_000),
+        })
+        .nullable()
+        .default(null),
+      groupHeadRequired: z.boolean().nullable().default(null),
+      associatesRequest: z.boolean().default(false),
+    })
+    .prefault({}),
   size: z
     .object({
       category: z.enum(['micro', 'small', 'medium', 'large']).nullable().default(null),

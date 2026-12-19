@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, provisionalDocuments, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -356,6 +356,8 @@ const CAPITAL_PAYUP_SOURCES = (['incorporation', 'increase'] as const)
   .flatMap((origin) => lawSources(cashSharesPayUp({ origin, form: 'SAS', subscribedOn: '2026-01-01', startsOn: '2026-01-01', nominalCents: 100 })))
   .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
 const uniqueSources = (list: DeadlineSource[]) => list.filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+/** The articles of the documents de gestion prévisionnelle (C. com. L232-2, R232-2, R232-3, R232-6, R232-7), as provisionalDocuments gives them for a company subject. */
+const PROVISIONAL_SOURCES = lawSources(provisionalDocuments({ asOf: '2025-12-31', employees: 1e6, turnoverCents: 0 }))
 /** The registration rules the summaries quote, on the day of the summaries (CGI art. 726, 635, 639, 674, 719, 1595, 1584, 638, 1705, 1712; 286, 287, 4): a rule without a version that day throws. */
 const SHARE_TRANSFER = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726')
 const SHARE_TRANSFER_PARTS = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726')
@@ -774,6 +776,48 @@ export const RULES = {
       return `Pour tout contrat de travaux ou de services d'au moins ${euros(law.thresholdCents)} hors taxes, la société se fait remettre par son sous-traitant ou son fournisseur, à la signature puis tous les ${law.renewalMonths} mois jusqu'à la fin du contrat, l'attestation de vigilance de l'URSSAF (de moins de ${law.certificateMaxAgeMonths} mois, dont elle vérifie l'authenticité) et, s'il doit être immatriculé, un extrait Kbis ou une preuve d'immatriculation. À défaut, elle est solidairement tenue des impôts et cotisations de celui qui travaille dissimulé. Kledg repère les fournisseurs qui atteignent le seuil sur douze mois dans les écritures et rappelle chaque renouvellement.`
     })(),
     sources: [...vigilanceSummaryFigures(toIsoDateUtc(todayUtc())).sources, CSS_L243_15],
+  },
+  'previsionnel-compte-resultat': {
+    id: 'previsionnel-compte-resultat',
+    category: 'juridique',
+    form: 'Compte de résultat prévisionnel',
+    summary: "Les sociétés commerciales qui atteignent, à la clôture, le seuil de salariés ou de chiffre d'affaires de l'article R232-2 du Code de commerce établissent un compte de résultat prévisionnel de l'exercice suivant dans le délai de l'article R232-3, et l'adressent avec un rapport au commissaire aux comptes et au comité social et économique dans le délai de l'article R232-6. Kledg le date d'après le chiffre d'affaires des écritures et l'effectif de la paie, et ne l'établit pas.",
+    sources: PROVISIONAL_SOURCES,
+  },
+  'previsionnel-compte-resultat-revision': {
+    id: 'previsionnel-compte-resultat-revision',
+    category: 'juridique',
+    form: 'Révision du compte de résultat prévisionnel',
+    summary: "La société tenue aux documents de gestion prévisionnelle révise son compte de résultat prévisionnel dans le délai que l'article R232-3 compte de l'ouverture du second semestre, et l'adresse avec un rapport au commissaire aux comptes et au comité social et économique dans le délai de l'article R232-6. Kledg ne l'établit pas.",
+    sources: PROVISIONAL_SOURCES,
+  },
+  'previsionnel-plan-financement': {
+    id: 'previsionnel-plan-financement',
+    category: 'juridique',
+    form: 'Plan de financement prévisionnel',
+    summary: "La société tenue aux documents de gestion prévisionnelle établit un plan de financement prévisionnel de l'exercice suivant dans le délai de l'article R232-3, adressé avec un rapport au commissaire aux comptes et au comité social et économique dans le délai de l'article R232-6. Kledg ne l'établit pas.",
+    sources: PROVISIONAL_SOURCES,
+  },
+  'previsionnel-situation-s1': {
+    id: 'previsionnel-situation-s1',
+    category: 'juridique',
+    form: 'Situation de l’actif réalisable et disponible et du passif exigible',
+    summary: "La société tenue aux documents de gestion prévisionnelle établit la situation de l'actif réalisable et disponible, valeurs d'exploitation exclues, et du passif exigible du premier semestre dans le délai que l'article R232-3 compte de sa fin, adressée avec un rapport au commissaire aux comptes et au comité social et économique dans le délai de l'article R232-6. Kledg ne l'établit pas.",
+    sources: PROVISIONAL_SOURCES,
+  },
+  'previsionnel-situation-s2': {
+    id: 'previsionnel-situation-s2',
+    category: 'juridique',
+    form: 'Situation de l’actif réalisable et disponible et du passif exigible',
+    summary: "La société tenue aux documents de gestion prévisionnelle établit la même situation pour le second semestre dans le délai que l'article R232-3 compte de la clôture, adressée avec un rapport au commissaire aux comptes et au comité social et économique dans le délai de l'article R232-6. Kledg ne l'établit pas.",
+    sources: PROVISIONAL_SOURCES,
+  },
+  'previsionnel-tableau-financement': {
+    id: 'previsionnel-tableau-financement',
+    category: 'juridique',
+    form: 'Tableau de financement',
+    summary: "La société tenue aux documents de gestion prévisionnelle établit un tableau de financement en même temps que les comptes annuels, dans le délai de l'article R232-3, adressé avec un rapport au commissaire aux comptes et au comité social et économique dans le délai de l'article R232-6. Kledg ne l'établit pas.",
+    sources: PROVISIONAL_SOURCES,
   },
   'beneficiaires-effectifs': {
     id: 'beneficiaires-effectifs',

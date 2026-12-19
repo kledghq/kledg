@@ -46,10 +46,9 @@ export interface CfePaymentDeadlines {
  * 199-0, @kledg/law `paymentDeadline`). Null before the first version of
  * the articles held.
  */
-// LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; cfeRollPaymentDeadline takes the date of the roll, which Kledg does not know before the avis): provisional 31 October
 export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadlines | null {
   const law = cfeInstalmentRules({ year: input.year })
-  const roll = cfeRollPaymentDeadline({ rollCollectionDate: `${input.year}-10-31`, currentYearTax: true })
+  const roll = cfeRollPaymentDeadline({ rollCollectionDate: provisionalCfeRollDate(input.year), currentYearTax: true })
   if (!law.applicable || !roll.applicable) return null
   const moved = paymentDeadline({ dueOn: roll.lastDayWithoutSurcharge })
   const day = (legalDate: string): CfePaymentDay => ({ legalDate, dueOn: paymentDeadline({ dueOn: legalDate }).dueOn })
@@ -58,6 +57,19 @@ export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadline
     balance: { ...day(roll.lastDayWithoutSurcharge), payableFrom: law.balancePayableFrom },
     sources: [...law.sources, ...roll.sources, BOI_CFE_PAYMENT, ...moved.sources, BOI_REC_POSTPONEMENT],
   }
+}
+
+/**
+ * The day the roll of the CFE of `year` is put into collection, before its
+ * avis is entered: CGI art. 1731 B, 1° counts the last day to pay from the
+ * date of mise en recouvrement the avis prints, which Kledg does not know
+ * before it. The DGFiP puts the CFE of the year on the roll of 31 October,
+ * which gives the 15 December of the doctrine. Shown as an estimate until
+ * the avis is entered on the Impôts locaux page.
+ */
+// LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; cfeRollPaymentDeadline and latePaymentSurcharge take the date of the roll, which Kledg does not know before the avis): provisional 31 October
+export function provisionalCfeRollDate(year: number): string {
+  return `${year}-10-31`
 }
 
 /**
