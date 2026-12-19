@@ -92,6 +92,7 @@ import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYea
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
 import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
+import type { RealEstateDeadline } from '@/lib/premises/rules'
 
 export interface RegimePeriod {
   regimeType: string
@@ -416,6 +417,15 @@ export interface DeadlineInput {
   vatExistence?: { startedOn: string; vatNumberRecorded: boolean } | null
   /** Requests to name the beneficiaries of an excess of distribution not answered yet (lib/tax-audit, CGI art. 117). */
   distributionInquiries?: Array<{ id: string; receivedOn: string; reference: string | null }>
+  /**
+   * The deadlines of the real-estate taxes (lib/premises/rules.ts
+   * realEstateYear, each dated by its @kledg/law function): taxe foncière,
+   * taxe d'habitation on a secondary residence and tax on vacant dwellings
+   * (CGI art. 1730), occupation of the dwellings (CGI art. 1418), works
+   * (CGI art. 1406), tax on offices in Île-de-France (CGI art. 231 ter) and
+   * the 2746 (CGI art. 990 F).
+   */
+  realEstate?: RealEstateDeadline[]
   /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
   smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /**
@@ -2082,6 +2092,13 @@ function smeStatementDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ real-estate taxes
+
+/** The deadlines of the real-estate taxes, as lib/premises dated them with @kledg/law. */
+function realEstateDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.realEstate ?? []).map((d) => ({ key: d.key, ruleId: d.ruleId, legalDate: d.legalDate, label: d.label, postpone: d.postpone, estimated: d.estimated, condition: d.condition, note: d.note }))
+}
+
 // ------------------------------------------------------------ trade with other member states
 
 /** One deadline per kind and month of état récapitulatif (CGI art. 289 B), on the day @kledg/law gives (already a working day). */
@@ -2115,7 +2132,7 @@ function euVatRefundDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11, immobilier: 12 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
 /**
@@ -2177,6 +2194,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...vatExistenceDeadlines(input),
     ...distributionInquiryDeadlines(input),
     ...smeStatementDeadlines(input),
+    ...realEstateDeadlines(input),
     ...euStatementDeadlines(input),
     ...euVatRefundDeadlines(input),
     ...vigilanceDeadlines(input),
