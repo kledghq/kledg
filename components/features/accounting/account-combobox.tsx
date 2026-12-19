@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CommandEmpty, CommandGroup } from '@/components/ui/command'
@@ -31,6 +32,22 @@ interface AccountComboboxProps {
   isPCG?: boolean // Filtre par compte PCG (true) ou non-PCG (false)
   excludeAccountIds?: string[] // Liste d'IDs de comptes à exclure
   includeAccountIds?: string[] // Liste d'IDs de comptes à inclure uniquement (prioritaire sur les autres filtres)
+  /**
+   * Customers and suppliers offered when the search matches their name or
+   * auxiliary account number (#268), each with the collective account it
+   * posts to: picking one calls onTiersSelect instead of onValueChange.
+   */
+  tiers?: AccountTiersOption[]
+  onTiersSelect?: (tiers: AccountTiersOption) => void
+}
+
+/** A tiers offered in the account field, with its collective account. */
+export interface AccountTiersOption {
+  auxiliaryAccountNumber: string
+  name: string
+  /** "Client" or "Fournisseur". */
+  kindLabel: string
+  account: { id: string; code: string; label: string }
 }
 
 /**
@@ -120,7 +137,11 @@ export function AccountCombobox({
   isPCG,
   excludeAccountIds,
   includeAccountIds,
+  tiers,
+  onTiersSelect,
 }: AccountComboboxProps) {
+  // The search, so tiers are only listed once something is typed (not under the whole chart)
+  const [query, setQuery] = useState('')
   const selectedAccount = value && value !== 'none'
     ? accounts.find(acc => acc.id === value)
     : null
@@ -189,6 +210,8 @@ export function AccountCombobox({
       className={className}
       selectedLabel={selectedLabel}
       placeholder={placeholder}
+      query={query}
+      onQueryChange={setQuery}
     >
       <CommandEmpty>Aucun compte trouvé.</CommandEmpty>
       <CommandGroup className="pt-1">
@@ -223,6 +246,26 @@ export function AccountCombobox({
           )
         })}
       </CommandGroup>
+      {tiers && tiers.length > 0 && query.trim() ? (
+        <CommandGroup heading="Tiers">
+          {tiers.map((t) => (
+            <AutocompleteItem
+              key={t.auxiliaryAccountNumber}
+              // Number (unique in the company) and name, so typing either one matches
+              value={`${t.auxiliaryAccountNumber} ${t.name}`}
+              onSelect={() => onTiersSelect?.(t)}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2 pl-6">
+                <span className="font-mono text-sm font-medium">{t.auxiliaryAccountNumber}</span>
+                <span className="truncate">{t.name}</span>
+                <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                  {t.kindLabel}, <span className="font-mono">{t.account.code}</span> {t.account.label}
+                </span>
+              </div>
+            </AutocompleteItem>
+          ))}
+        </CommandGroup>
+      ) : null}
     </Autocomplete>
   )
 }

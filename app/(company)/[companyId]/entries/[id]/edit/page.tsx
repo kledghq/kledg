@@ -31,6 +31,8 @@ interface EntryLine {
   debit: number
   credit: number
   description?: string | null
+  auxiliaryAccountNumber?: string | null
+  auxiliaryAccountLabel?: string | null
   account: {
     id: string
     code: string
@@ -121,6 +123,9 @@ export default function EditEntryPage() {
         debit: (parseCents(String(line.debit)) ?? 0) / 100,
         credit: (parseCents(String(line.credit)) ?? 0) / 100,
         description: line.description || '',
+        // Its customer or supplier (#268), kept when the draft is saved again
+        auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? null,
+        auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
       })),
     }
   }, [entry])
