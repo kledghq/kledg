@@ -14,6 +14,7 @@ import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { employeesOn, salariesBookedIn } from '@/lib/annexe/headcount'
 import { calendarDayOf } from '@/lib/utils/date'
+import { ValidationError } from '@/lib/accounting/errors'
 import { isTurnoverAccount } from './get-approval.service'
 import { provisionalDocumentsOf, type ProvisionalDocumentRuleId } from './provisional-documents'
 
@@ -39,13 +40,21 @@ export async function loadProvisionalDocumentDeadlines(companyId: string, today:
   const figuresOf = async (fy: (typeof years)[number]) => {
     const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
     const end = day(fy.endDate)
-    const turnoverCents = rows.filter((r) => isTurnoverAccount(r.code, end)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
+    // A closing before the income statement model the law package holds (PCG art. 821-2): no turnover, so no deadline from it
+    let turnoverCents: number
+    try {
+      turnoverCents = rows.filter((r) => isTurnoverAccount(r.code, end)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
+    } catch (error) {
+      if (error instanceof ValidationError) return null
+      throw error
+    }
     return { turnoverCents, employees: employeesOn(end, { startDate: day(fy.startDate), endDate: end }, spans, salariesBookedIn(rows)) }
   }
   const out: ProvisionalDocumentDeadline[] = []
   for (const [i, fy] of ended.slice(0, 2).entries()) {
     const before = ended[i + 1]
     const [current, previous] = await Promise.all([figuresOf(fy), before ? figuresOf(before) : Promise.resolve(null)])
+    if (!current) continue
     const next = years.find((y) => y.startDate > fy.endDate && y.endDate > fy.endDate && years.every((o) => !(o.startDate > fy.endDate && o.endDate < y.endDate)))
     const view = provisionalDocumentsOf({ closing: day(fy.endDate), nextFiscalYearEnd: next ? day(next.endDate) : null, employees: current.employees, turnoverCents: current.turnoverCents, previous, today })
     if (view?.required !== true) continue
