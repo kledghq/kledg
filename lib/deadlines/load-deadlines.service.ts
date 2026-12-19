@@ -12,6 +12,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { addIsoDays, calendarDayOf, lastDayOfMonth } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
+import { loadBusinessTransfers } from '@/lib/fixed-assets/business-transfers.service'
 import { parseCents } from '@/lib/utils/money'
 import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
 import { loadRegisterData, ownerPeriods } from '@/lib/registers/register-data'
@@ -152,6 +153,8 @@ export interface CompanyContext {
   foreignVatByYear: Array<{ year: number; vatCents: number }>
   /** Quarters of the one-stop shop returns, from the first sale booked with another member state's VAT (lib/vat-returns/oss-return.service.ts). */
   ossQuarters: Array<{ quarter: string; vatCents: number }>
+  /** Transfers of a universality recorded with a sale of fixed asset, the last first (lib/fixed-assets/business-transfers.service.ts). */
+  businessTransfers: Array<{ day: string; beneficiaryContinues: boolean }>
 }
 
 /**
@@ -398,6 +401,8 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     loadOssDeadlineQuarters(companyId, addIsoDays(todayParis(), -460), todayParis()),
   ])
   const nonResidentWithholdings = await loadNonResidentWithholdings(companyId)
+  // Transfers of a universality recorded with a sale of fixed asset: the cessation when none is recorded (CGI art. 257 bis, 287, 4)
+  const businessTransfers = await loadBusinessTransfers(companyId)
   const realEstate = await loadRealEstateDeadlines(companyId, todayParis())
   const otherTaxes = await loadOtherTaxDeadlines(companyId, todayParis())
   const registrations = await loadRegistrationDeadlines(companyId)
@@ -580,6 +585,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     euStatements,
     foreignVatByYear,
     ossQuarters,
+    businessTransfers,
   }
 }
 

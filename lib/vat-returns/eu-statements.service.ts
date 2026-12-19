@@ -16,6 +16,7 @@ import { supplierInOtherMemberState } from '@/lib/invoices/self-assessed-account
 import { addIsoDays, calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import type { EuTradeFacts } from './checks'
+import { countEuGoodsMovements } from './eu-goods-register.service'
 import { euStatementDeadlineFacts, euStatementFines, euStatementsOf, type EuMonthStatement, type EuStatementCompany, type EuStatementFines, type EuStatementInvoice, type EuStatementIssue, type EuStatementKind } from './eu-statements'
 
 export const EuStatementsQuerySchema = z.object({
@@ -162,14 +163,15 @@ export async function loadEuStatementMonths(companyId: string, from: string, to:
  * 289 D), by year, from `from`.
  */
 export async function loadForeignVatByYear(companyId: string, from: string): Promise<Array<{ year: number; vatCents: number }>> {
+  // The purchases flagged with the member state of their VAT (foreign-vat.ts), and those of a supplier of another member state bearing VAT
   const purchases = await prisma.invoice.findMany({
-    where: { companyId, direction: 'PURCHASE', reverseCharge: null, totalVat: { gt: 0 }, issueDate: { gte: isoDateToUtc(from) }, tiers: MAYBE_OTHER_MEMBER_STATE },
-    select: { issueDate: true, totalVat: true, typeCode: true, tiers: { select: { vatNumber: true, address: { select: { country: true } } } } },
+    where: { companyId, direction: 'PURCHASE', reverseCharge: null, totalVat: { gt: 0 }, issueDate: { gte: isoDateToUtc(from) }, OR: [{ vatCountry: { not: null } }, { tiers: MAYBE_OTHER_MEMBER_STATE }] },
+    select: { issueDate: true, totalVat: true, typeCode: true, vatCountry: true, tiers: { select: { vatNumber: true, address: { select: { country: true } } } } },
     take: MAX_INVOICES,
   })
   const byYear = new Map<number, number>()
   for (const p of purchases) {
-    if (!supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })) continue
+    if (p.vatCountry === null && !supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })) continue
     const year = p.issueDate.getUTCFullYear()
     byYear.set(year, (byYear.get(year) ?? 0) + (p.typeCode === '381' ? -1 : 1) * cents(p.totalVat))
   }
@@ -183,7 +185,7 @@ export async function loadEuPeriodFacts(companyId: string, start: string, end: s
     companyFacts(companyId),
     euSales(companyId, start, end),
     prisma.invoice.findMany({
-      where: { companyId, direction: 'PURCHASE', issueDate: range, tiers: MAYBE_OTHER_MEMBER_STATE },
+      where: { companyId, direction: 'PURCHASE', issueDate: range, OR: [{ vatCountry: { not: null } }, { tiers: MAYBE_OTHER_MEMBER_STATE }] },
       select: {
         number: true,
         issueDate: true,
@@ -202,11 +204,13 @@ export async function loadEuPeriodFacts(companyId: string, start: string, end: s
   ])
   const invoices = sales.filter((s) => s.entry?.status === 'validated').map(toStatementInvoice).filter(isEuSale)
   const statements = euStatementsOf(invoices, company).statements.filter((s) => s.month >= start.slice(0, 7) && s.month <= end.slice(0, 7))
-  const euPurchases = purchases.filter((p) => p.entryId !== null && supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country }))
+  const euPurchases = purchases.filter((p) => p.entryId !== null && (p.vatCountry !== null || supplierInOtherMemberState({ vatNumber: p.tiers.vatNumber, country: p.tiers.address?.country })))
   const notSelfAssessed = euPurchases
     .filter((p) => p.reverseCharge === null && cents(p.totalVat) === 0 && p.typeCode !== '381' && cents(p.totalExclTax) > 0 && p.lines.every((l) => l.vatExemption === null))
     .map((p) => ({ number: p.number ?? 'sans numéro', supplier: p.tiers.name, day: day(p.issueDate), baseCents: cents(p.totalExclTax) }))
-  const foreignVat = euPurchases.filter((p) => p.reverseCharge === null && cents(p.totalVat) > 0).map((p) => ({ number: p.number ?? 'sans numéro', supplier: p.tiers.name, vatCents: (p.typeCode === '381' ? -1 : 1) * cents(p.totalVat) }))
+  const foreignVat = euPurchases
+    .filter((p) => p.reverseCharge === null && cents(p.totalVat) > 0)
+    .map((p) => ({ number: p.number ?? 'sans numéro', supplier: p.tiers.name, vatCents: (p.typeCode === '381' ? -1 : 1) * cents(p.totalVat), country: p.vatCountry }))
   const goodsTrade = statements.some((s) => s.statement === 'goods') || euPurchases.some((p) => p.reverseCharge === 'INTRA_EU_ACQUISITION')
-  return { notSelfAssessed, foreignVat, statements, goodsTrade }
+  return { notSelfAssessed, foreignVat, statements, goodsTrade, registerMovements: await countEuGoodsMovements(companyId, start, end) }
 }

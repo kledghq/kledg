@@ -277,6 +277,27 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: null } })
   })
 
+  it('keeps the transfer of a universality on the asset for the cessation deadline (vatBusinessTransfer), and clears it with the exit', async () => {
+    await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: 2_400 } })
+    const { loadBusinessTransfers } = await import('../business-transfers.service')
+    expect(await loadBusinessTransfers(ids.company)).toEqual([])
+    await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, universalityTransfer: true })
+    expect(await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.van }, select: { disposalUniversalityTransfer: true, disposalBuyerLiableToVat: true } })).toEqual({ disposalUniversalityTransfer: true, disposalBuyerLiableToVat: true })
+    expect(await loadBusinessTransfers(ids.company)).toEqual([{ day: '2026-06-30', beneficiaryContinues: true }])
+    // The deadline calendar: the last return within the days of CGI art. 287, 4, on a condition
+    const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+    const input = await loadDeadlineContext(ids.company)
+    expect(input.businessTransfers).toEqual([{ day: '2026-06-30', beneficiaryContinues: true }])
+    // A buyer not liable to VAT before 2027: not a universality of 257 bis
+    await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, universalityTransfer: true, buyerLiableToVat: false })
+    expect(await loadBusinessTransfers(ids.company)).toEqual([{ day: '2026-06-30', beneficiaryContinues: false }])
+    // Cancelled: nothing left
+    await call(disposalRoute.DELETE, 'DELETE', `/api/fixed-assets/${ids.van}/disposal`, undefined, { id: ids.van })
+    expect(await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.van }, select: { disposalUniversalityTransfer: true, disposalBuyerLiableToVat: true } })).toEqual({ disposalUniversalityTransfer: null, disposalBuyerLiableToVat: null })
+    expect(await loadBusinessTransfers(ids.company)).toEqual([])
+    await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: null } })
+  })
+
   it('refuses a day outside the fiscal years and a date before the acquisition', async () => {
     expect((await post(ids.van, { disposalDate: '2027-06-30', kind: 'sale' })).status).toBe(400)
     expect((await post(ids.van, { disposalDate: '2024-06-30', kind: 'sale' })).status).toBe(400)

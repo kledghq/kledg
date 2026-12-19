@@ -62,6 +62,7 @@ export default function EditInvoicePage() {
             creditedInvoiceId: invoice.creditedInvoice?.id ?? '',
             label: invoice.label ?? '',
             ...(invoice.reverseCharge ? { reverseCharge: invoice.reverseCharge.kind, reverseChargeRateBp: String(invoice.reverseCharge.rateBp) } : {}),
+            ...(invoice.foreignVat ? { foreignVatCountry: invoice.foreignVat.country } : {}),
             lines: (invoice.lines as LoadedLine[]).map((line) => ({
               label: line.label,
               quantity: quantityToString(parseQuantity(line.quantity) ?? 0).replace('.', ','),

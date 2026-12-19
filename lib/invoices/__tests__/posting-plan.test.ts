@@ -407,6 +407,30 @@ describe('sale taxed in another member state (one-stop shop, #190)', () => {
   })
 })
 
+describe('purchase bearing the VAT of another member state (foreign-vat.ts, CGI art. 289 D)', () => {
+  const lines = [{ label: 'Hôtel à Berlin', quantity: 1, unitPriceCents: 20000, vatRateBp: 700, accountId: 'acc-6256', nature: 'SERVICES' as const, fixedAsset: false }]
+  const vatAccounts = { ...VAT, foreignRefundable: 'acc-4671' }
+
+  it('debits its VAT to the receivable 4671, never 44566 nor the cost', () => {
+    const purchase = input('PURCHASE', lines, { ossCountry: 'DE', vatAccounts })
+    expect(vatAccountsNeeded(purchase)).toEqual(['foreignRefundable'])
+    const plan = planInvoiceEntry(purchase)
+    const accounts = byAccount(plan.lines)
+    expect(accounts['acc-4671']).toEqual({ debit: 1400, credit: 0 })
+    expect(accounts['acc-44566']).toBeUndefined()
+    expect(accounts['acc-6256']).toEqual({ debit: 20000, credit: 0 })
+    expect(accounts['acc-401']).toEqual({ debit: 0, credit: 21400 })
+    expect(plan.lines.find((l) => l.accountId === 'acc-4671')!.description).toBe(`Facture F1 Martin, TVA DE ${formatVatRate(700)} à rembourser par cet État`)
+  })
+
+  it('keeps it a cost under the franchise, credits 4671 on a credit note, and refuses it with a reverse charge', () => {
+    expect(byAccount(planInvoiceEntry(input('PURCHASE', lines, { ossCountry: 'DE', vatAccounts, vatExempt: true })).lines)['acc-6256']).toEqual({ debit: 21400, credit: 0 })
+    expect(byAccount(planInvoiceEntry(input('PURCHASE', lines, { ossCountry: 'DE', vatAccounts, typeCode: '381' })).lines)['acc-4671']).toEqual({ debit: 0, credit: 1400 })
+    const zero = [{ ...lines[0], vatRateBp: 0 }]
+    expect(() => planInvoiceEntry(input('PURCHASE', zero, { ossCountry: 'DE', vatAccounts, reverseCharge: { kind: 'FOREIGN_SERVICES', rateBp: 2000, outsideEu: false } }))).toThrow(/autoliquidation/)
+  })
+})
+
 describe('sides of the lines (PCG art. 1214-40, 1214-41: purchaseInvoiceSides, salesInvoiceSides)', () => {
   it('reads the sides of an invoice and of a credit note from @kledg/law', () => {
     expect(invoiceSides('PURCHASE', false, false)).toEqual({ tiers: 'credit', counterpart: 'debit', taxes: 'debit' })

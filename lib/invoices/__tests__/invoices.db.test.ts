@@ -667,6 +667,84 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['1000'])
     })
 
+    it('books goods located in France bought from a taxable person not established in France on 44576 and declares them on CA3 line B4 (CGI art. 283, 1, second paragraph)', async () => {
+      const address = { street: '1 Hauptstraße', postalCode: '10115', city: 'Berlin', country: 'DE' }
+      const seller = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Lager GmbH', address, vatNumber: 'DE123456789' })
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: seller.id,
+        number: 'LG-1',
+        issueDate: '2026-03-18',
+        typeCode: '380',
+        lines: [line('Marchandises stockées à Lyon', '1', 3_000_000_000, 0, { nature: 'GOODS', accountCode: '6064' })],
+        reverseCharge: 'NON_ESTABLISHED_SUPPLIER',
+      })
+      // vatLiablePerson (goods, supplier not established): the buyer owes it, CGI art. 283, 1
+      expect(invoice.reverseCharge).toMatchObject({ kind: 'NON_ESTABLISHED_SUPPLIER', rateBp: 2000, vatCents: 600_000_000 })
+      expect(invoice.reverseCharge!.note).toContain('CGI art. 283, 1')
+      expect(invoice.reverseCharge!.note).toContain('ligne B4')
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code.startsWith('44576')).map((l) => l.credit)).toEqual(['6000000'])
+      expect(lines.filter((l) => l.code.startsWith('4452')).length).toBe(0)
+      expect(lines.filter((l) => l.code.startsWith('44566')).map((l) => l.debit)).toEqual(['6000000'])
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['30000000'])
+      await svc.validateEntries(books.companyId, [posted.entryId])
+
+      // The CA3 of March: base on B4 (ca3OperationLine), the VAT on line 08 with the sales, deducted on line 20
+      await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'SAS', vatRegime: 'normal', deadlineSettings: { vatFilingDay: 21, vatCa3Frequency: 'monthly' } } })
+      const { buildVatReturn } = await import('@/lib/vat-returns/load-vat-return.service')
+      const { view } = await buildVatReturn(books.companyId, '2026-03', NOW)
+      const lineOf = (code: string) => view.computation?.lines.find((l) => l.code === code)
+      expect(lineOf('B4')).toMatchObject({ base: 30_000_000 })
+      expect(lineOf('17')?.amount ?? 0).toBe(0)
+      expect(lineOf('08')).toMatchObject({ base: 30_000_000, amount: 6_000_000 })
+      expect(lineOf('20')?.amount).toBe(6_000_000)
+    })
+
+    it('books the VAT of another member state on a purchase to 4671, to claim back from that state (CGI art. 289 D), and lists the claim', async () => {
+      const address = { street: '5 Messeplatz', postalCode: '60327', city: 'Frankfurt', country: 'DE' }
+      const fair = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Messe GmbH', address, vatNumber: 'DE987654321' })
+      // A French rate is refused without the state; 19 % of Germany with it
+      await expect(
+        invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: fair.id, number: 'MG-0', issueDate: '2026-05-12', typeCode: '380', lines: [line('Stand', '1', 1_000_000, 1900, { accountCode: '6064' })] }),
+      ).rejects.toThrow(/pas un taux de TVA français/)
+      await expect(
+        invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: fair.id, number: 'MG-0', issueDate: '2026-05-12', typeCode: '380', foreignVatCountry: 'DE', reverseCharge: 'FOREIGN_SERVICES', lines: [line('Stand', '1', 1_000_000, 0, { accountCode: '6064' })] }),
+      ).rejects.toThrow(/autoliquidation/)
+      // A stand of 3 000 000 000,00 € excluding tax at 19 %: past 2^31 cents
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: fair.id,
+        number: 'MG-1',
+        issueDate: '2026-05-12',
+        typeCode: '380',
+        foreignVatCountry: 'DE',
+        lines: [line('Stand au salon', '1', 300_000_000_000, 1900, { accountCode: '6064' })],
+      })
+      expect(invoice.totalInclTaxCents).toBe(357_000_000_000)
+      const shown = await invoices.getInvoice(books.companyId, invoice.id)
+      expect(shown.foreignVat?.country).toBe('DE')
+      expect(shown.foreignVat?.note).toMatch(/au compte 4671/)
+      expect(shown.foreignVat?.note).toMatch(/30\/09\/2027/)
+      expect(shown.foreignVat?.note).toMatch(/Joignez la copie/)
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code === '4671').map((l) => l.debit)).toEqual(['570000000'])
+      expect(lines.some((l) => l.code.startsWith('4456'))).toBe(false)
+      expect(lines.filter((l) => l.code.startsWith('6064')).map((l) => l.debit)).toEqual(['3000000000'])
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['3570000000'])
+
+      // The claim of 2026, by state of refund (euVatRefundClaim), and the deadline's amount
+      const { loadEuVatRefund } = await import('@/lib/vat-returns/eu-vat-refund.service')
+      const view = await loadEuVatRefund(books.companyId, { year: 2026 })
+      expect(view.hasForeignVat).toBe(true)
+      expect(view.claim).toMatchObject({ canClaim: true, lastDay: '2027-09-30', vatCents: 57_000_000_000 })
+      expect(view.claim!.countries).toMatchObject([{ country: 'DE', vatCents: 57_000_000_000, minimumReached: true, invoices: [{ number: 'MG-1', copyRequired: true }] }])
+      const { loadForeignVatByYear } = await import('@/lib/vat-returns/eu-statements.service')
+      expect(await loadForeignVatByYear(books.companyId, '2026-01-01')).toEqual([{ year: 2026, vatCents: 57_000_000_000 }])
+    })
+
     it('warns of the withholding at source on a supplier established abroad, and books it on 4425 when its record says so (CGI art. 182 B, 1671 A)', async () => {
       const address = { street: '1 Main Street', postalCode: '94105', city: 'San Francisco', country: 'US' }
       const foreign = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Licences Inc.', address })

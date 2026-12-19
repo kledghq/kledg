@@ -29,6 +29,7 @@ describe('deadline settings', () => {
       periodAutoLockDelayDays: 20,
       vatFranchiseActivity: 'general',
       importVatAuthorisationOn: null,
+      importVatAuthorisationConditions: null,
     })
   })
 

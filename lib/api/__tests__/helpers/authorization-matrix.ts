@@ -259,6 +259,9 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
   ids[`${prefix}Method`] = method.id
   ids[`${prefix}Change`] = change.id
   ids[`${prefix}Grant`] = grant.id
+  // A movement of the register of goods moved with another member state (lib/vat-returns/eu-goods-register.service.ts)
+  const euMovement = await prisma.euGoodsMovement.create({ data: { companyId: company.id, situation: 'callOffStockSent', memberState: 'DE', movedOn: new Date('2026-03-15T00:00:00Z'), description: 'Pièces détachées' } })
+  ids[`${prefix}EuMovement`] = euMovement.id
   const fixedAsset = await prisma.fixedAsset.create({
     data: {
       companyId: company.id,
@@ -519,6 +522,9 @@ export const ROUTE_MODULES = {
   vatReturns: () => import('@/app/api/companies/[id]/vat-returns/route'),
   vatOssReturn: () => import('@/app/api/companies/[id]/vat-returns/oss/route'),
   vatEuStatements: () => import('@/app/api/companies/[id]/vat-returns/eu-statements/route'),
+  vatEuVatRefund: () => import('@/app/api/companies/[id]/vat-returns/eu-vat-refund/route'),
+  vatEuGoodsRegister: () => import('@/app/api/companies/[id]/vat-returns/eu-goods-register/route'),
+  vatEuGoodsMovement: () => import('@/app/api/companies/[id]/vat-returns/eu-goods-register/[movementId]/route'),
   vatReturnExport: () => import('@/app/api/companies/[id]/vat-returns/export/route'),
   vatOssReturnExport: () => import('@/app/api/companies/[id]/vat-returns/oss/export/route'),
   vatSettlement: () => import('@/app/api/companies/[id]/vat-returns/settlement/route'),
@@ -958,6 +964,8 @@ export const WRITES: Call[] = [
   { label: 'export OSS return', route: 'vatOssReturnExport', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/oss/export?quarter=2026-T1`, params: p({ id: A }) },
   { label: 'prepare VAT settlement', route: 'vatSettlement', method: 'POST', path: () => `/api/companies/${A()}/vat-returns/settlement`, params: p({ id: A }), body: () => ({ period: '2026-03' }) },
   { label: 'record VAT filing', route: 'vatFiling', method: 'PUT', path: () => `/api/companies/${A()}/vat-returns/filing`, params: p({ id: A }), body: () => ({ period: '2026-03', filedOn: '2026-04-20', amountDueCents: 100, creditCents: 0 }) },
+  { label: 'record a movement of the EU goods register', route: 'vatEuGoodsRegister', method: 'POST', path: () => `/api/companies/${A()}/vat-returns/eu-goods-register`, params: p({ id: A }), body: () => ({ situation: 'processing', memberState: 'IT', movedOn: '2026-04-01', description: 'Tissus' }) },
+  { label: 'delete a movement of the EU goods register', route: 'vatEuGoodsMovement', method: 'DELETE', path: () => `/api/companies/${A()}/vat-returns/eu-goods-register/${ids.aEuMovement}`, params: p({ id: A, movementId: () => ids.aEuMovement }) },
   { label: 'save VAT return adjustments', route: 'vatAdjustments', method: 'PUT', path: () => `/api/companies/${A()}/vat-returns/adjustments`, params: p({ id: A }), body: () => ({ period: '2026-03', assimilatedTaxesCents: 100 }) },
   { label: 'save VAT instalments', route: 'vatInstalments', method: 'PUT', path: () => `/api/companies/${A()}/vat-returns/instalments`, params: p({ id: A }), body: () => ({ year: 2026, previousVatCents: 400_000 }) },
   { label: 'delete VAT filing', route: 'vatFiling', method: 'DELETE', path: () => `/api/companies/${A()}/vat-returns/filing?period=2026-03`, params: p({ id: A }) },
@@ -1367,6 +1375,8 @@ export const READS: Call[] = [
   { label: 'VAT instalments of a year', route: 'vatInstalments', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/instalments?year=2026`, params: p({ id: A }) },
   { label: 'OSS return', route: 'vatOssReturn', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/oss?quarter=2026-T1`, params: p({ id: A }) },
   { label: 'EU recapitulative statements', route: 'vatEuStatements', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/eu-statements?month=2026-03`, params: p({ id: A }) },
+  { label: 'register of goods moved with other member states', route: 'vatEuGoodsRegister', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/eu-goods-register`, params: p({ id: A }) },
+  { label: 'refund claim of the VAT of other member states', route: 'vatEuVatRefund', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/eu-vat-refund?year=2026`, params: p({ id: A }) },
   { label: 'vehicle allocation statement', route: 'corporateTaxVehicleAllocation', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles/allocation-statement?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'company vehicles register', route: 'corporateTaxVehicles', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles`, params: p({ id: A }) },
   { label: 'corporate tax worksheet', route: 'corporateTax', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },

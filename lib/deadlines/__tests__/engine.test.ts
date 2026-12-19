@@ -94,6 +94,7 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     nonResidentWithholdings: overrides.nonResidentWithholdings,
     ossQuarters: overrides.ossQuarters,
     otherTaxes: overrides.otherTaxes,
+    businessTransfers: overrides.businessTransfers,
   })
 }
 
@@ -1250,6 +1251,22 @@ describe('trade with other member states', () => {
     expect(RULES['tva-etat-biens'].sources.map((s) => s.label)).toEqual(['CGI, art. 289 B', 'CGI, annexe III, art. 96 K'])
     expect(RULES['tva-des'].sources.map((s) => s.label)).toEqual(['CGI, art. 289 B', 'CGI, annexe III, art. 96 N'])
     expect(ofRule(run(), 'tva-etat-biens')).toHaveLength(0)
+  })
+
+  it('reads the cessation from a transfer of a universality when none is recorded, on a condition (CGI art. 257 bis, 287, 4)', () => {
+    const transferred = run({ businessTransfers: [{ day: '2026-06-30', beneficiaryContinues: true }] })
+    const deadline = byId(transferred, 'tva-cessation:2026-06-30')
+    // vatCessation: 30 days at the réel normal
+    expect(deadline).toMatchObject({ legalDate: '2026-07-30', estimated: true })
+    expect(deadline?.condition).toContain('porte sur toute l’activité')
+    expect(deadline?.note).toContain('acquéreur continue la société')
+    const notContinued = byId(run({ businessTransfers: [{ day: '2026-06-30', beneficiaryContinues: false }] }), 'tva-cessation:2026-06-30')
+    expect(notContinued?.note).toContain('ne calcule pas celle des stocks')
+    // A cessation recorded wins over the transfer
+    const recorded = run({ company: { ...SAS, vatActivityEndedOn: '2026-09-15' }, businessTransfers: [{ day: '2026-06-30', beneficiaryContinues: true }] })
+    expect(byId(recorded, 'tva-cessation:2026-06-30')).toBeUndefined()
+    expect(byId(recorded, 'tva-cessation:2026-09-15')?.condition).toBeUndefined()
+    expect(ofRule(run(), 'tva-cessation')).toHaveLength(0)
   })
 
   it('claims the VAT paid in other member states by 30 September of the next year (CGI art. 289 D), with the minimum of a yearly claim', () => {

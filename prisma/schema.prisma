@@ -241,6 +241,7 @@ model Company {
   simpleModeEntries          SimpleModeEntry[]
   vatReturnFilings           VatReturnFiling[]
   vatReturnAdjustments       VatReturnAdjustment[]
+  euGoodsMovements           EuGoodsMovement[]
   vatInstalmentBases         VatInstalmentBasis[]
   corporateTaxReturns        CorporateTaxReturn[]
   companyVehicles            CompanyVehicle[]
@@ -1058,6 +1059,14 @@ model FixedAsset {
   disposalPrice           Decimal?  @db.Decimal(15, 2)
   /// Exit entry Kledg prepared as a draft (record-disposal.service.ts).
   disposalEntryId         String?
+  /// A sale that is part of the transfer of a universality of goods (CGI
+  /// art. 257 bis; CIBS art. L211-107 and L211-108 from 2027), as the user
+  /// recorded it with the exit; null: not a sale, or not said. Read by
+  /// vatBusinessTransfer for the cessation deadline (lib/deadlines).
+  disposalUniversalityTransfer Boolean?
+  /// Until 2026, for that transfer: the buyer is liable to VAT (CGI art.
+  /// 257 bis, "entre redevables"); null outside a transfer.
+  disposalBuyerLiableToVat Boolean?
   depreciationRate        Decimal?  @db.Decimal(5, 2) // Taux d'amortissement annuel (%)
   depreciationDuration    Int? // Durée d'amortissement en années
   depreciationMethod      String    @default("linear") // linear, declining
@@ -2084,6 +2093,7 @@ enum InvoiceReverseCharge {
   INTRA_EU_ACQUISITION // Acquisition intracommunautaire de biens (CGI art. 283, 2 bis ; TVA exigible : art. 269, 2, d)
   FOREIGN_SERVICES // Prestation d'un fournisseur non établi en France (CGI art. 283, 2 ; CIBS art. L215-5 à compter de 2027)
   DOMESTIC // Opération interne dont l'acheteur est redevable : sous-traitance du bâtiment, déchets, télécommunications, gaz et électricité, quotas (CGI art. 283, 2 quinquies à 2 decies)
+  NON_ESTABLISHED_SUPPLIER // Bien situé en France (ou service de l'art. 259 A) acheté à un assujetti non établi en France, l'acheteur identifié en France redevable (CGI art. 283, 1, second alinéa ; CIBS art. L215-5 à compter de 2027) : CA3 ligne B4, TVA due au 44576
 }
 
 enum InvoiceLineNature {
@@ -3116,6 +3126,41 @@ model VatReturnAdjustment {
   @@unique([companyId, periodKey])
   @@index([companyId])
   @@map("vat_return_adjustments")
+}
+
+/// A movement of the company's own goods with another member state that is
+/// not a sale (lib/vat-returns/eu-goods-register.service.ts): goods sent
+/// for a temporary use or works, call-off stock sent or received, goods
+/// received for processing or works. The register of CGI art. 286 quater
+/// (CIBS art. L216-42 and L216-43 from 2027), which no invoice shows: the
+/// user records each movement, @kledg/law euGoodsRegister says whether the
+/// register is due.
+model EuGoodsMovement {
+  id           String    @id @default(cuid())
+  companyId    String
+  /// EuRegisterSituation of @kledg/law: sentForTemporaryUseOrWorks, callOffStockSent, callOffStockReceived, processing, worksOnGoodsReceived.
+  situation    String
+  /// The other member state (ISO 3166-1 alpha-2).
+  memberState  String    @db.VarChar(2)
+  /// Day the goods are sent or received.
+  movedOn      DateTime  @db.Date
+  description  String
+  /// Quantity as on the documents (free text: "3 palettes", "12 unités").
+  quantity     String?
+  /// Value excluding VAT, in euros; null: not known.
+  value        Decimal?  @db.Decimal(15, 2)
+  /// The customer of the call-off stock, the worker, or the owner of goods received: name and VAT number.
+  counterparty String?
+  /// Day the goods come back, are sold from the stock, or leave after the works; null while not.
+  closedOn     DateTime? @db.Date
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, movedOn])
+  @@map("eu_goods_movements")
 }
 
 /// The VAT instalments of the régime simplifié of one calendar year

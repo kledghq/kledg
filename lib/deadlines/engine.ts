@@ -474,6 +474,14 @@ export interface DeadlineInput {
   /** VAT of another member state on the purchase invoices, by calendar year (lib/vat-returns/eu-statements.service.ts): claimed back through the French portal (CGI art. 289 D). */
   foreignVatByYear?: Array<{ year: number; vatCents: number }>
   /**
+   * Sales of fixed assets recorded as part of the transfer of a universality
+   * (FixedAsset.disposalUniversalityTransfer), the last day first: whether
+   * the buyer continues the company (`vatBusinessTransfer` of @kledg/law,
+   * read by the loader). Without a cessation date, the last one gives the
+   * cessation deadline on the condition that it covers the whole activity.
+   */
+  businessTransfers?: Array<{ day: string; beneficiaryContinues: boolean }>
+  /**
    * Quarters of the one-stop shop returns (lib/vat-returns/oss-return.service.ts,
    * loadOssDeadlineQuarters): from the first sale booked with another member
    * state's VAT, each quarter, with the VAT of the quarter on 44579 (0: a nil
@@ -2258,7 +2266,10 @@ function unknownRegimeCondition(ceasedOn: string): string | undefined {
  * none for a company that files no VAT return that day. Kept as written.
  */
 function vatCessationDeadlines(input: DeadlineInput): Candidate[] {
-  const ceasedOn = input.company.vatActivityEndedOn ?? input.company.liquidationStartedOn ?? null
+  const recorded = input.company.vatActivityEndedOn ?? input.company.liquidationStartedOn ?? null
+  // No cessation recorded: the last transfer of a universality, if it covers the whole activity (CGI art. 257 bis and 287, 4)
+  const transfer = recorded ? null : (input.businessTransfers?.[0] ?? null)
+  const ceasedOn = recorded ?? transfer?.day ?? null
   if (!ceasedOn) return []
   const regime = vatRegimeAt(input.company, ceasedOn)
   if (regime === 'none') return []
@@ -2270,10 +2281,21 @@ function vatCessationDeadlines(input: DeadlineInput): Candidate[] {
       ruleId: 'tva-cessation' as const,
       legalDate: view.returnDeadline,
       label: `Dernière déclaration de TVA après la cessation du ${formatIsoDateFr(ceasedOn)}`,
-      note: `${view.message}${input.company.vatActivityEndedOn ? '' : ' Date de l’entrée en liquidation, à défaut de date de cessation de l’activité sur la page Informations.'} Kledg ne dépose rien.`,
+      note: `${view.message}${transfer ? ` ${transferNote(transfer)}` : input.company.vatActivityEndedOn ? '' : ' Date de l’entrée en liquidation, à défaut de date de cessation de l’activité sur la page Informations.'} Kledg ne dépose rien.`,
       ...(regime === null ? { estimated: true, condition: unknownRegimeCondition(ceasedOn) } : {}),
+      ...(transfer
+        ? { estimated: true, condition: `Si la transmission d’universalité enregistrée avec une cession d’immobilisation le ${formatIsoDateFr(ceasedOn)} porte sur toute l’activité de la société ; renseignez sinon la date de cessation sur la page Informations.` }
+        : {}),
     },
   ]
+}
+
+/** What a transfer of a universality dispenses at the cessation (CGI ann. II art. 207, III, 4), from vatBusinessTransfer as the loader read it. */
+function transferNote(transfer: { beneficiaryContinues: boolean }): string {
+  // LAW-MISSING: the regularisation of the VAT deducted on the stocks and other goods than fixed assets held at the cessation (CGI ann. II art. 207, IV, 2; BOI-TVA-DED-60-30): @kledg/law computes none
+  return transfer.beneficiaryContinues
+    ? 'Date de la transmission d’universalité, à défaut de date de cessation sur la page Informations : l’acquéreur continue la société, ni la TVA déduite sur les immobilisations ni celle des stocks transmis ne se régularisent (CGI, annexe II, art. 207, III, 4).'
+    : 'Date de la transmission d’universalité, à défaut de date de cessation sur la page Informations : elle n’est pas dispensée de TVA, régularisez la TVA déduite sur les immobilisations et reversez celle des stocks non vendus avec TVA (CGI, annexe II, art. 207, IV) ; Kledg ne calcule pas celle des stocks.'
 }
 
 // ------------------------------------------------------------ trade with other member states

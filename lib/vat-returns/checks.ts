@@ -36,6 +36,7 @@
  *   quater; CIBS art. L216-42 and L216-43).
  */
 
+import { FOREIGN_VAT_ACCOUNT } from '@/lib/invoices/foreign-vat'
 import { ca12BoxCodes, ca3BoxCodes, euGoodsRegister, euVatRefundClaim, vatFormalityFine, type EuRegisterSituation, type VatReturnLines } from '@kledg/law'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
 import { reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
@@ -77,6 +78,7 @@ export interface VatCheck {
     | 'eu-statements'
     | 'eu-registers'
     | 'import-vat'
+    | 'import-vat-base'
   severity: CheckSeverity
   title: string
   detail: string
@@ -137,11 +139,14 @@ export interface EuTradeFacts {
   /** Purchases from a supplier of another member state, without VAT and not reverse charged. */
   notSelfAssessed: Array<{ number: string; supplier: string; day: string; baseCents: number }>
   /** Purchases bearing another member state's VAT (not reverse charged). */
-  foreignVat: Array<{ number: string; supplier: string; vatCents: number }>
+  /** country: the member state flagged on the invoice (foreign-vat.ts), its VAT booked to 4671; null: not flagged, its VAT booked at a French rate. */
+  foreignVat: Array<{ number: string; supplier: string; vatCents: number; country?: string | null }>
   /** États récapitulatifs of the months of the period. */
   statements: EuMonthStatement[]
   /** Goods bought from or sold to another member state in the period. */
   goodsTrade: boolean
+  /** Movements of the register recorded in the period (eu-goods-register.service.ts); absent: not read. */
+  registerMovements?: number
 }
 
 /**
@@ -210,8 +215,12 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
       id: 'eu-vat-refund',
       severity: 'warning',
       title: 'TVA payée dans un autre État membre',
-      detail: `${plural(facts.foreignVat.length, 'facture', 'factures')} d’un fournisseur établi dans un autre État membre ${facts.foreignVat.length > 1 ? 'portent' : 'porte'} sa TVA (${euros(vatCents)}). Elle ne se déduit pas sur la déclaration française : si elle est comptabilisée en TVA déductible, retirez-la.${claimText}`,
-      items: facts.foreignVat.map((p) => `${p.number} (${p.supplier}) : TVA ${euros(p.vatCents)}`),
+      detail: `${plural(facts.foreignVat.length, 'facture', 'factures')} d’un fournisseur établi dans un autre État membre ${facts.foreignVat.length > 1 ? 'portent' : 'porte'} sa TVA (${euros(vatCents)}). Elle ne se déduit pas sur la déclaration française : ${
+        facts.foreignVat.every((p) => p.country)
+          ? `Kledg la comptabilise au compte ${FOREIGN_VAT_ACCOUNT.root}, à demander à l’État qui l’a perçue (page Déclarations de TVA, remboursement de TVA étrangère).`
+          : `indiquez sur la facture l’État membre de sa TVA, Kledg la comptabilise alors au compte ${FOREIGN_VAT_ACCOUNT.root} à se faire rembourser, et non en TVA déductible.`
+      }${claimText}`,
+      items: facts.foreignVat.map((p) => `${p.number} (${p.supplier}) : TVA ${p.country ? `de ${p.country} ` : ''}${euros(p.vatCents)}${p.country ? '' : ', État membre à indiquer'}`),
     })
   }
 
@@ -232,7 +241,7 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
     })
   }
 
-  if (facts.goodsTrade) {
+  if (facts.goodsTrade || (facts.registerMovements ?? 0) > 0) {
     const situations = (Object.keys(REGISTER_LABELS) as EuRegisterSituation[]).filter((situation) => {
       const law = euGoodsRegister({ asOf: end, situation })
       return law.applicable && law.required
@@ -247,7 +256,7 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
         id: 'eu-registers',
         severity: 'info',
         title: 'Registres des biens déplacés entre États membres',
-        detail: `La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre${sources.applicable ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Kledg ne connaît pas ces mouvements, qui ne passent pas par une facture : tenez ce registre à part.${fineText}`,
+        detail: `${(facts.registerMovements ?? 0) > 0 ? `Le registre des biens déplacés entre États membres compte ${plural(facts.registerMovements ?? 0, 'mouvement', 'mouvements')} sur la période (carte du registre ci-dessous).` : 'La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre'}${sources.applicable ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Ces mouvements ne passent pas par une facture : enregistrez chacun dans la carte du registre ci-dessous, Kledg le tient avec vous.${fineText}`,
         items: situations.map((situation) => REGISTER_LABELS[situation]),
       })
     }

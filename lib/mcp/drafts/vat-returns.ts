@@ -13,6 +13,10 @@
  * typed lines), through the service of
  * PUT /api/companies/[id]/vat-returns/adjustments, with the same right.
  *
+ * manage_eu_goods_register records or deletes a movement of the register
+ * of goods moved with another member state without a sale, through the
+ * service of POST and DELETE .../vat-returns/eu-goods-register, same right.
+ *
  * set_vat_instalments saves what the instalments of a year need and the
  * books do not hold (line 57 of the previous CA12, credit of line 52, a
  * reduced instalment), through the service of
@@ -28,6 +32,9 @@ import { saveVatInstalments, VatInstalmentsBodySchema } from '@/lib/vat-returns/
 import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
+import { ValidationError } from '@/lib/accounting/errors'
+import { EU_REGISTER_SITUATIONS } from '@/lib/vat-returns/eu-goods-register'
+import { addEuGoodsMovement, deleteEuGoodsMovement, EuGoodsMovementBodySchema } from '@/lib/vat-returns/eu-goods-register.service'
 import { draftTool, type RegisterDraftTool } from './define'
 import { simplifiedRegimeInstalments, vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
 import { lineOf } from '@/lib/mcp/law-copy'
@@ -183,8 +190,62 @@ const setVatInstalmentsTool = draftTool({
   audit: (args) => ({ year: args.year }),
 })
 
+const registerDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
+
+const manageEuGoodsRegisterTool = draftTool({
+  name: 'manage_eu_goods_register',
+  title: 'Registre des biens déplacés entre États membres',
+  summary:
+    'Records or deletes a movement of the register of the company\'s own goods moved with another member state without a sale (CGI art. 286 quater until 2026; CIBS art. L216-42 for goods sent and L216-43 for goods received from 2027), which no invoice shows. action add: situation (sentForTemporaryUseOrWorks: goods sent for a temporary use or for works; callOffStockSent / callOffStockReceived: call-off stock; processing: goods received for processing; worksOnGoodsReceived: goods received for works or an expertise), memberState (ISO code of the other member state), movedOn, description of the goods, and optionally quantity, value excluding VAT, counterparty (name and VAT number) and closedOn (the goods come back, are sold from the stock or leave after the works). action delete: movementId from get_eu_goods_register. Returns the register with, for each movement, whether the register is due on its day (euGoodsRegister of @kledg/law). Ask the user for the facts: never guess them.',
+  never: 'files or submits a return or a statement, posts an entry or changes the books.',
+  amounts: 'euros',
+  units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+  input: {
+    action: z.enum(['add', 'delete']),
+    movementId: z.string().max(64).optional().describe('delete: the movement, from get_eu_goods_register.'),
+    situation: z.enum(EU_REGISTER_SITUATIONS).optional(),
+    memberState: z.string().max(2).optional().describe('ISO 3166-1 alpha-2 code of the other member state (DE, IT...).'),
+    movedOn: registerDay.optional().describe('Day the goods are sent or received.'),
+    description: z.string().max(500).optional().describe('The goods.'),
+    quantity: z.string().max(100).nullable().optional(),
+    value: eurosInput.nullable().optional().describe('Value excluding VAT, in euros; null: not known.'),
+    counterparty: z.string().max(200).nullable().optional().describe('Customer of the call-off stock, worker or owner of the goods: name and VAT number.'),
+    closedOn: registerDay.nullable().optional(),
+  },
+  permission: VAT_RETURN_WRITE,
+  destructive: true,
+  idempotent: false,
+  async execute(args, ctx) {
+    const reviewUrl = kledgPageUrl(args.companyId, 'declarations-tva')
+    if (args.action === 'delete') {
+      if (!args.movementId) throw new ValidationError('movementId est requis pour supprimer un mouvement.')
+      await deleteEuGoodsMovement(args.companyId, args.movementId)
+      return { changes: { deleted: args.movementId }, reviewUrl, message: 'Mouvement supprimé du registre.' }
+    }
+    const body = parseInput(EuGoodsMovementBodySchema, {
+      situation: args.situation,
+      memberState: args.memberState,
+      movedOn: args.movedOn,
+      description: args.description,
+      quantity: args.quantity,
+      valueCents: args.value === null || args.value === undefined ? args.value : centsFromEuros(args.value, 'value'),
+      counterparty: args.counterparty,
+      closedOn: args.closedOn,
+    })
+    const view = await addEuGoodsMovement(args.companyId, body, { userId: ctx.access.user.id })
+    const created = view.entries.find((e) => e.movedOn === body.movedOn && e.description === body.description) ?? null
+    return {
+      changes: { added: created ? { id: created.id, situation: created.situation, memberState: created.memberState, movedOn: created.movedOn, registerRequired: created.required } : null },
+      reviewUrl,
+      message: 'Mouvement enregistré dans le registre des biens déplacés entre États membres.',
+    }
+  },
+  audit: (args) => ({ action: args.action, movementId: args.movementId ?? null }),
+})
+
 export function registerVatReturnDraftTools(register: RegisterDraftTool): void {
   register(prepareVatSettlementTool)
   register(setVatReturnAdjustmentsTool)
   register(setVatInstalmentsTool)
+  register(manageEuGoodsRegisterTool)
 }

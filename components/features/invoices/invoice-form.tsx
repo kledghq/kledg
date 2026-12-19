@@ -20,6 +20,8 @@ import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
 import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
+import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
+import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
@@ -47,6 +49,18 @@ const lineSchema = z.object({
 
 /** Select value of a purchase without reverse charge. */
 const NO_REVERSE_CHARGE = 'NONE'
+
+/** Select value of a purchase at French VAT (or none). */
+const NO_FOREIGN_VAT = 'NONE'
+/** The member states whose VAT a purchase may bear: all of the Union but France (lib/invoices/foreign-vat.ts). */
+const FOREIGN_VAT_COUNTRIES = [...EU_MEMBER_STATES].filter(isForeignVatCountry).sort()
+/** "1900" shown as "19", "550" as "5,5". */
+const bpToPercentText = (bp: string) => (bp === '' || Number.isNaN(Number(bp)) ? '' : String(Number(bp) / 100).replace('.', ','))
+/** "19" or "5,5" in basis points ("1900", "550"); empty or not a number: "". */
+const percentTextToBp = (text: string) => {
+  const value = Number(text.trim().replace(',', '.'))
+  return text.trim() === '' || Number.isNaN(value) ? '' : String(Math.round(value * 100))
+}
 
 const formSchema = z.object({
   tiersId: z.string().min(1, 'Choisissez le tiers'),
@@ -78,6 +92,8 @@ const formSchema = z.object({
   reverseCharge: z.enum([NO_REVERSE_CHARGE, ...REVERSE_CHARGE_KINDS]).optional(),
   /** Rate self-assessed, in basis points as a string. */
   reverseChargeRateBp: z.string().optional(),
+  /** A purchase bearing the VAT of another member state (lib/invoices/foreign-vat.ts): its ISO code; absent or NONE: French VAT. */
+  foreignVatCountry: z.string().optional(),
 })
 
 /** The same schema when the number is typed: required. */
@@ -211,6 +227,8 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const choice = useWatch({ control, name: 'numbering' })
   const typeCode = useWatch({ control, name: 'typeCode' })
   const reverseChargeChoice = useWatch({ control, name: 'reverseCharge' })
+  const foreignCountryChoice = useWatch({ control, name: 'foreignVatCountry' })
+  const foreign = !sale && !!foreignCountryChoice && foreignCountryChoice !== NO_FOREIGN_VAT
   const issueDateChoice = useWatch({ control, name: 'issueDate' })
   const qontoStatus = useWatch({ control, name: 'qontoStatus' })
   const tiersChoice = useWatch({ control, name: 'tiersId' })
@@ -294,12 +312,13 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
     quantityThousandths: parseQuantity(line.quantity) ?? 0,
     unitPriceCents: line.unitPriceCents ?? 0,
     // A reverse charged purchase bears no VAT: its total is the amount excluding tax
-    vatRateBp: !sale && reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? 0 : rateOf(line.vatRateBp),
+    vatRateBp: !sale && !foreign && reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? 0 : rateOf(line.vatRateBp),
   }))
 
   const onSubmit = async (values: InvoiceFormValues) => {
     setSubmitting(true)
-    const reverseCharge = !sale && values.reverseCharge && values.reverseCharge !== NO_REVERSE_CHARGE ? values.reverseCharge : null
+    const foreignVatCountry = !sale && values.foreignVatCountry && values.foreignVatCountry !== NO_FOREIGN_VAT ? values.foreignVatCountry : null
+    const reverseCharge = !sale && !foreignVatCountry && values.reverseCharge && values.reverseCharge !== NO_REVERSE_CHARGE ? values.reverseCharge : null
     setFormError(null)
     try {
       const body = {
@@ -323,8 +342,8 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         ...(sale
           ? {}
           : reverseCharge
-            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? reverseChargeDefaultRateBp(values.issueDate)) }
-            : { reverseCharge: null }),
+            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? reverseChargeDefaultRateBp(values.issueDate)), foreignVatCountry: null }
+            : { reverseCharge: null, foreignVatCountry }),
         lines: values.lines.map((line) => ({
           label: line.label,
           quantity: line.quantity.replace(',', '.'),
@@ -600,6 +619,28 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
           ) : null}
           {sale ? null : (
             <>
+              <Field label="TVA d’un autre État membre" htmlFor="invoice-foreign-vat" className="sm:col-span-2" hint="Une facture d’un hôtel, d’un salon ou de carburant à l’étranger porte la TVA de cet État : elle ne se déduit pas en France, elle se demande à cet État (CGI, art. 289 D). Les lignes sont alors aux taux de cet État.">
+                <Controller
+                  control={control}
+                  name="foreignVatCountry"
+                  render={({ field }) => (
+                    <Select value={field.value ?? NO_FOREIGN_VAT} onValueChange={field.onChange}>
+                      <SelectTrigger id="invoice-foreign-vat" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_FOREIGN_VAT}>Non, TVA française ou sans TVA</SelectItem>
+                        {FOREIGN_VAT_COUNTRIES.map((country) => (
+                          <SelectItem key={country} value={country}>
+                            {country}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+              {foreign ? null : (
               <Field label="TVA due par la société (autoliquidation)" htmlFor="invoice-reverse-charge" className="sm:col-span-2">
                 <Controller
                   control={control}
@@ -621,7 +662,8 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                   )}
                 />
               </Field>
-              {reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? (
+              )}
+              {!foreign && reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? (
                 <Field label="Taux à autoliquider" htmlFor="invoice-reverse-charge-rate">
                   <Controller
                     control={control}
@@ -641,7 +683,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                       </Select>
                     )}
                   />
-                  <p className="text-muted-foreground mt-1 text-sm">La facture est sans TVA : Kledg calcule la TVA due par la société sur le total hors taxe et la déduit dans la même écriture.</p>
+                  <p className="text-muted-foreground mt-1 text-sm">La facture est sans TVA&nbsp;: Kledg calcule la TVA due par la société sur le total hors taxe et la déduit dans la même écriture.</p>
                 </Field>
               ) : null}
             </>
@@ -681,7 +723,17 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                   <Controller
                     control={control}
                     name={`lines.${index}.vatRateBp`}
-                    render={({ field }) => (
+                    render={({ field }) =>
+                      foreign ? (
+                        // Another member state's rate, typed in percent (19, 5,5)
+                        <Input
+                          id={`line-${index}-rate`}
+                          inputMode="decimal"
+                          aria-describedby={`line-${index}-rate-unit`}
+                          defaultValue={bpToPercentText(field.value)}
+                          onChange={(event) => field.onChange(percentTextToBp(event.target.value))}
+                        />
+                      ) : (
                       <Select value={field.value} onValueChange={field.onChange}>
                         <SelectTrigger id={`line-${index}-rate`} className="w-full">
                           <SelectValue />
@@ -695,8 +747,14 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                           {sale ? <SelectItem value={EXEMPT_TRAINING}>Exonérée, formation (art. 261, 4, 4° a)</SelectItem> : null}
                         </SelectContent>
                       </Select>
-                    )}
+                      )
+                    }
                   />
+                  {foreign ? (
+                    <span id={`line-${index}-rate-unit`} className="text-muted-foreground text-xs">
+                      en %, taux de {foreignCountryChoice}
+                    </span>
+                  ) : null}
                 </Field>
                 <Field label="Compte" optional className="lg:col-span-2" hint={sale ? 'Vide\u00a0: 706 ou 707' : undefined}>
                   <Input {...register(`lines.${index}.accountCode`)} placeholder={sale ? 'ex. 706' : 'ex. 6064'} className="font-mono" autoComplete="off" />

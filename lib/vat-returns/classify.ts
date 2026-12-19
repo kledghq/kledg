@@ -36,9 +36,11 @@
  *   self-assesses (CGI art. 1695, whose former II was repealed on
  *   2022-01-01; CA3 line A4 for the base, I1 to I6 for the tax by rate, and
  *   line 24 for the VAT deducted in the same entry, notice 3310-CA3-SD
- *   2026, #143; a company that imports files under the réel normal, notice
- *   3517-S-SD: CA12 has no import line, so on a CA12 they stay
- *   unidentified); 44573 French operations whose buyer is liable (CA3
+ *   2026, #143; the CA12 has no import line, its imports go on its rate
+ *   lines with the other taxable operations); an import entry without a
+ *   base in classes 6 or 2 (the VAT of a customs declaration booked
+ *   alone) is listed apart (importsWithoutBase), its base typed by the
+ *   user; 44573 French operations whose buyer is liable (CA3
  *   line A2 and line 13). Entries booked before these sub-accounts kept the
  *   VAT on 4452 and its sub-accounts 44528, 44527 and 44526: read the same
  *   way, so the returns of earlier periods do not change. The deductible
@@ -165,6 +167,21 @@ export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | 
   return territory === 'overseas' ? [...mainlandRates(rates), rates.overseasPress] : mainlandRates(rates)
 }
 
+/**
+ * The rates an import of a company seated overseas may bear on top of
+ * those of mainland France: the rates of Guadeloupe, Martinique and La
+ * Réunion (`vatRates` of @kledg/law, territory overseas: CGI art. 296 and
+ * 296 bis), 8,5 % and 1,05 % among them, declared on CA3 lines I3 and I6
+ * (ca3RateLine, place import). Imports elsewhere bear the mainland rates.
+ */
+export function importInferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined, rates: DeclaredRates, asOf: string): readonly number[] {
+  const mainland = inferableRates(territory, rates)
+  if (territory !== 'overseas') return mainland
+  const overseas = vatRates({ asOf, territory: 'overseas' })
+  if (!overseas.applicable) return mainland
+  return [...new Set([...mainland, overseas.normalBp, overseas.intermediateBp, overseas.reducedBp, ...(overseas.particularBp ?? [])])]
+}
+
 interface VatEntryLine {
   code: string
   debitCents: number
@@ -243,8 +260,10 @@ export interface VatMovements {
   autoliquidationArt2831: RateBucket[]
   /** French operations whose buyer is liable (CGI art. 283, 2 sexies and following), on 44526: CA3 line A2, rate lines of the CA12. */
   autoliquidationDomestic: RateBucket[]
-  /** Self-assessed imports on 44527 (CA3 A4 and I1 to I6; not on the CA12). */
+  /** Self-assessed imports on 44575 (44527 before): CA3 A4 and I1 to I6, CA12 rate lines. */
   autoliquidationImports: RateBucket[]
+  /** Import entries whose VAT (44575) has no base in classes 6 or 2 (the customs declaration booked apart): their base is the customs value, which the books do not hold. */
+  importsWithoutBase: UnidentifiedEntry[]
   /** VAT deducted in the import entries (44562, 44566), at most their VAT: CA3 line 24, part of lines 19 and 20. */
   deductibleImportsCents: number
   /** Collected or self-assessed VAT whose rate could not be read. */
@@ -503,6 +522,7 @@ function emptyMovements(): VatMovements {
     autoliquidationArt2831: [],
     autoliquidationDomestic: [],
     autoliquidationImports: [],
+    importsWithoutBase: [],
     deductibleImportsCents: 0,
     unidentified: [],
     salesCreditNotes: { baseCents: 0, vatCents: 0 },
@@ -550,8 +570,9 @@ function ossSalesSplit(entry: VatEntry): { goods: number; services: number } {
   return { goods, services: sales - goods }
 }
 
-export function classifyEntries(entries: VatEntry[], options: { rates: readonly number[] }): VatMovements {
+export function classifyEntries(entries: VatEntry[], options: { rates: readonly number[]; importRates?: readonly number[] }): VatMovements {
   const rates = options.rates
+  const importRates = options.importRates ?? rates
   const m = emptyMovements()
   const unhandled = new Map<string, UnhandledAccount>()
   for (const entry of entries) {
@@ -601,8 +622,10 @@ export function classifyEntries(entries: VatEntry[], options: { rates: readonly 
       // An import (44527): base on A4, tax on the import rate lines, deducted VAT of the entry on line 24
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
       const base = baseLines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
-      const rate = inferRate(autoliquidated, base, rates, Math.max(1, baseLines.length))
+      const rate = inferRate(autoliquidated, base, importRates, Math.max(1, baseLines.length))
       if (rate && base > 0) addTo(m.autoliquidationImports, [{ rateBp: rate, baseCents: base, vatCents: autoliquidated }])
+      // No base in the entry: the VAT of the customs declaration booked on its own (its base, the customs value, is not in the books)
+      else if (baseLines.length === 0) m.importsWithoutBase.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: 0, kind: 'autoliquidation' })
       else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: Math.max(base, 0), kind: 'autoliquidation' })
       const deducted = net(lines, isDeductibleFixedAssetsCode) + net(lines, isDeductibleOtherCode)
       m.deductibleImportsCents += Math.min(Math.max(deducted, 0), autoliquidated)

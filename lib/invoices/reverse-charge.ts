@@ -25,6 +25,12 @@
  *   named by an order against fraud (2 decies), all of CGI art. 283. From
  *   2027-01-01 construction subcontracting is CIBS art. L231-38; the note
  *   cites the articles vatLiablePerson of @kledg/law holds on the day.
+ * - NON_ESTABLISHED_SUPPLIER: goods located in France (or a service of CGI
+ *   art. 259 A) bought from a taxable person not established in France: the
+ *   buyer identified in France owes the VAT (CGI art. 283, 1, second
+ *   paragraph; CIBS art. L215-5 from 2027-01-01), due on the delivery
+ *   (vatDueRule, goods). Booked due on 44576 and declared on CA3 line B4
+ *   (ca3OperationLine 'purchaseFromNonEstablished283_1'), CA12 line AB.
  *
  * Kledg books the VAT when the invoice is posted (posting-plan.ts): due on
  * 4452 for an intra-Community operation, on a sub-account of 4457 otherwise
@@ -55,16 +61,18 @@ export function selfAssessedDueAccountText(kind: ReverseChargeKind): string {
   const accounts = SELF_ASSESSED_DUE_ACCOUNTS
   if (kind === 'INTRA_EU_ACQUISITION') return `au compte ${accounts.intraCommunity.code}`
   if (kind === 'DOMESTIC') return `au compte ${accounts.domestic.code}`
+  if (kind === 'NON_ESTABLISHED_SUPPLIER') return `au compte ${accounts.art2831.code}`
   return `au compte ${accounts.intraCommunity.code} (fournisseur établi dans un autre État de l’Union) ou ${accounts.foreignServices.code} (hors de l’Union)`
 }
 
-export const REVERSE_CHARGE_KINDS = ['INTRA_EU_ACQUISITION', 'FOREIGN_SERVICES', 'DOMESTIC'] as const
+export const REVERSE_CHARGE_KINDS = ['INTRA_EU_ACQUISITION', 'FOREIGN_SERVICES', 'DOMESTIC', 'NON_ESTABLISHED_SUPPLIER'] as const
 export type ReverseChargeKind = (typeof REVERSE_CHARGE_KINDS)[number]
 
 export const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
   INTRA_EU_ACQUISITION: 'Acquisition intracommunautaire de biens',
   FOREIGN_SERVICES: 'Prestation d’un fournisseur non établi en France',
   DOMESTIC: 'Opération en France dont l’acheteur est redevable (sous-traitance du bâtiment, déchets, télécommunications, énergie)',
+  NON_ESTABLISHED_SUPPLIER: 'Bien situé en France vendu par un assujetti non établi en France',
 }
 
 /** Rate self-assessed when none is given: the normal rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151), from `vatRates` of @kledg/law; null on a day it holds no rate for. */
@@ -109,9 +117,26 @@ function domesticReverseChargeCitation(day: string): string | null {
   return [...byArticle.entries()].map(([article, details]) => [article, ...details].join(', ')).join('\u00a0; ')
 }
 
+/**
+ * Whether the buyer owes the VAT of goods located in France bought from a
+ * taxable person not established in France (`vatLiablePerson` of
+ * @kledg/law, operation `goods`: CGI art. 283, 1, second paragraph; CIBS
+ * art. L215-5 from 2027), for a buyer taxable and identified in France, and
+ * the article. Null on a day the law holds no rule for.
+ */
+export function nonEstablishedSupplierRule(day: string): { buyerLiable: boolean; citation: string | null } | null {
+  const rule = vatLiablePerson({ asOf: day, operation: 'goods', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })
+  if (!rule.applicable) return null
+  return { buyerLiable: rule.liable === 'customer' && rule.reverseCharge, citation: rule.sources.length > 0 ? rule.sources.map((s) => s.label.replace(', art.', ' art.')).join(' et ') : null }
+}
+
 /** The article that makes the buyer liable, in force on a day; null when Kledg holds none for that day. */
 export function reverseChargeCitation(kind: ReverseChargeKind, day: string): string | null {
   if (kind === 'FOREIGN_SERVICES') return vatCitation('customerLiable', day)
+  if (kind === 'NON_ESTABLISHED_SUPPLIER') {
+    const rule = nonEstablishedSupplierRule(day)
+    return rule?.buyerLiable ? rule.citation : null
+  }
   if (kind === 'INTRA_EU_ACQUISITION') {
     // The article of `vatLiablePerson` (@kledg/law); none on a day it holds no rule for
     const rule = vatLiablePerson({ asOf: day, operation: 'intra_eu_acquisition', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true, customerEstablishedInFrance: true })
@@ -151,8 +176,9 @@ export function reverseChargeVatCents(totalExclTaxCents: number, rateBp: number)
 /**
  * Day the VAT of a reverse charged purchase is due, when the day of the
  * delivery or of the service is known (Invoice.deliveryDate): an
- * intra-Community acquisition on intraEuAcquisitionVatDueDay, a service of
- * a supplier not established in France on the day it is performed (CGI
+ * intra-Community acquisition on intraEuAcquisitionVatDueDay, goods bought
+ * from a taxable person not established in France on their delivery, a
+ * service of a supplier not established in France on the day it is performed (CGI
  * art. 269, 2, b bis: "lors du fait générateur, ou lors de l'encaissement
  * des acomptes"; CIBS art. L214-7 from 2027-01-01). Null: the day is not
  * known, or the purchase is a French reverse charge (its VAT follows the
@@ -165,6 +191,11 @@ export function selfAssessedVatDueDay(input: { kind: ReverseChargeKind; invoiceD
   if (input.kind === 'FOREIGN_SERVICES') {
     // Due when the service is performed (CGI art. 269, 2, b bis; CIBS art. L214-7): vatDueRule of @kledg/law
     const rule = vatDueRule({ asOf: input.supplyDay, operation: 'reverse_charged_services' })
+    return rule.applicable && rule.dueOn === 'supply' ? input.supplyDay : null
+  }
+  if (input.kind === 'NON_ESTABLISHED_SUPPLIER') {
+    // Goods: due on the delivery (CGI art. 269, 2, a; CIBS art. L214-1): vatDueRule of @kledg/law
+    const rule = vatDueRule({ asOf: input.supplyDay, operation: 'goods' })
     return rule.applicable && rule.dueOn === 'supply' ? input.supplyDay : null
   }
   return null
@@ -211,6 +242,11 @@ export function reverseChargeNote(input: { kind: ReverseChargeKind; rateBp: numb
     const dayOfMonth = intraEuDueDayOfMonth(day)
     if (dayOfMonth === null) return `${head} Kledg ne connaît pas la règle d’exigibilité de cette TVA à cette date\u00a0: vérifiez sa période de déclaration.`
     return `${head} Cette TVA est exigible le ${dayOfMonth} du mois qui suit la livraison, ou à la date de la facture si elle est antérieure (${vatCitation('intraEuAcquisitionDue', day)}) : la date de la facture tombe dans le bon mois pour une livraison faite depuis le début du mois précédent. Pour une livraison plus ancienne, indiquez la date de livraison sur la facture : Kledg comptabilise alors la TVA à la date où elle était exigible.`
+  }
+  if (kind === 'NON_ESTABLISHED_SUPPLIER') {
+    const rule = nonEstablishedSupplierRule(day)
+    const liable = rule === null ? ' Kledg ne connaît pas la règle du redevable à cette date\u00a0: vérifiez-la.' : rule.buyerLiable ? '' : ' Selon la règle en vigueur à cette date, l’acheteur n’est pas redevable de cette TVA\u00a0: vérifiez l’autoliquidation.'
+    return `${head} Cette TVA est exigible à la livraison du bien\u00a0: si elle a eu lieu sur une période antérieure, indiquez sa date sur la facture, Kledg comptabilise alors la TVA à cette date. Sur la déclaration de TVA, la base de cet achat est en ligne B4 de la CA3 (ligne AB de la CA12).${liable}`
   }
   if (kind === 'FOREIGN_SERVICES') {
     return `${head} Cette TVA est exigible à la réalisation de la prestation, ou au versement d’un acompte (${vatCitation('reverseChargedServiceDue', day)}) : si la prestation a été réalisée sur une période antérieure, indiquez sa date de réalisation sur la facture, Kledg comptabilise alors la TVA à cette date.`

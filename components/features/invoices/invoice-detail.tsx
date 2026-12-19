@@ -62,6 +62,8 @@ interface Detail {
   nonResidentWithholding?: { note: string; booked: boolean; dueCents: number; dueDate: string | null } | null
   /** A purchase whose VAT the company owes: what Kledg books and what to check. */
   reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
+  /** A purchase bearing the VAT of another member state: where Kledg books it and how it is claimed back (lib/invoices/foreign-vat.ts). */
+  foreignVat?: { country: string; note: string } | null
   /** A credit note: the invoice it corrects (CGI art. 289, I, 5). */
   creditedInvoice?: { id: string; number: string | null; issueDate: string } | null
   label: string | null
@@ -601,6 +603,11 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             {invoice.reverseCharge ? (
               <p className="text-muted-foreground text-sm" data-testid="reverse-charge-note">
                 {invoice.reverseCharge.note}
+              </p>
+            ) : null}
+            {invoice.foreignVat ? (
+              <p className="text-muted-foreground text-sm" data-testid="foreign-vat-note">
+                {invoice.foreignVat.note}
               </p>
             ) : null}
             {invoice.ossThresholdWarning ? (

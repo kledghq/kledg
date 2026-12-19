@@ -14,7 +14,10 @@ import {
   reverseChargeNote,
   reverseChargeOfCategories,
   reverseChargeVatCents,
+  nonEstablishedSupplierRule,
+  selfAssessedVatDueDay,
 } from '../reverse-charge'
+import { selfAssessedKindOf } from '../self-assessed-accounts'
 
 describe('due day of the VAT of an intra-Community acquisition (GAPS 36)', () => {
   it.each([
@@ -108,5 +111,23 @@ describe('customer of another member state owing the VAT of a service (CGI art. 
     expect(euCustomerOwesServiceVat({ vatNumber: 'FR40303265045' }, '2026-03-10')).toBe(false)
     expect(euCustomerOwesServiceVat({ vatNumber: 'CHE123456789' }, '2026-03-10')).toBe(false)
     expect(euCustomerOwesServiceVat({ vatNumber: null, country: 'DE' }, '2026-03-10')).toBe(false)
+  })
+})
+
+describe('goods located in France bought from a taxable person not established in France (CGI art. 283, 1, second paragraph)', () => {
+  it('makes the buyer liable, by CGI art. 283, 1 until 2026 and CIBS art. L215-5 from 2027 (vatLiablePerson)', () => {
+    expect(nonEstablishedSupplierRule('2026-06-30')).toEqual({ buyerLiable: true, citation: 'CGI art. 283, 1' })
+    expect(nonEstablishedSupplierRule('2027-06-30')).toEqual({ buyerLiable: true, citation: 'CIBS art. L215-5 et CIBS art. L215-4' })
+    expect(reverseChargeCitation('NON_ESTABLISHED_SUPPLIER', '2026-06-30')).toBe('CGI art. 283, 1')
+  })
+
+  it('is due on the delivery (vatDueRule, goods), booked on 44576 and declared on line B4', () => {
+    expect(selfAssessedVatDueDay({ kind: 'NON_ESTABLISHED_SUPPLIER', invoiceDay: '2026-04-05', supplyDay: '2026-03-20' })).toBe('2026-03-20')
+    expect(selfAssessedVatDueDay({ kind: 'NON_ESTABLISHED_SUPPLIER', invoiceDay: '2026-04-05', supplyDay: null })).toBeNull()
+    expect(selfAssessedKindOf('NON_ESTABLISHED_SUPPLIER', { vatNumber: 'DE123456789' })).toBe('art2831')
+    const note = reverseChargeNote({ kind: 'NON_ESTABLISHED_SUPPLIER', rateBp: 2000, totalExclTaxCents: 3_000_000_000, day: '2026-04-05' })
+    expect(note).toMatch(/6.000.000,00.€ à 20.%/)
+    expect(note).toContain('au compte 44576')
+    expect(note).toContain('ligne B4')
   })
 })

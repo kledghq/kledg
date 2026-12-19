@@ -60,6 +60,7 @@ import { chartAccount } from '@/lib/accounting/pcg-labels'
 import { earlierVatDueDay, selfAssessedVatDueDay } from './reverse-charge'
 import { SELF_ASSESSED_DUE_ACCOUNTS, selfAssessedKindOf } from './self-assessed-accounts'
 import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
+import { FOREIGN_VAT_ACCOUNT, isForeignVatCountry } from './foreign-vat'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from './law-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
@@ -94,6 +95,10 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   selfAssessedForeignServices: { root: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code, label: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.label },
   // A French operation whose buyer is liable: the VAT return reads it on line A2
   selfAssessedDomestic: { root: SELF_ASSESSED_DUE_ACCOUNTS.domestic.code, label: SELF_ASSESSED_DUE_ACCOUNTS.domestic.label },
+  // Goods located in France bought from a taxable person not established in France (CGI art. 283, 1): CA3 line B4
+  selfAssessedArt2831: { root: SELF_ASSESSED_DUE_ACCOUNTS.art2831.code, label: SELF_ASSESSED_DUE_ACCOUNTS.art2831.label },
+  // VAT of another member state on a purchase, to claim back from that state (foreign-vat.ts): not a 445 account
+  foreignRefundable: FOREIGN_VAT_ACCOUNT,
 }
 
 /**
@@ -112,7 +117,7 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedForeignServices' | 'selfAssessedDomestic'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedForeignServices' | 'selfAssessedDomestic' | 'selfAssessedArt2831' | 'foreignRefundable'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
@@ -216,10 +221,14 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     }
     assertEntryWritableInFiscalYear(fiscalYear, day, 'create')
 
-    // Another member state's VAT (one-stop shop): a sale, at that state's rates, posted to 44579
+    // Another member state's VAT: a sale through the one-stop shop, posted to 44579; a purchase whose VAT is
+    // claimed back from that state (foreign-vat.ts), posted to 4671; at that state's rates
     const ossCountry = invoice.vatCountry
     if (ossCountry) {
-      if (invoice.direction !== 'SALE' || !isOssCountry(ossCountry)) {
+      if (invoice.direction === 'PURCHASE' && !isForeignVatCountry(ossCountry)) {
+        throw new ValidationError(`${ossCountry} n’est pas un autre État de l’Union : Kledg ne comptabilise pas cette facture avec sa TVA.`)
+      }
+      if (invoice.direction === 'SALE' && !isOssCountry(ossCountry)) {
         throw new ValidationError(`La TVA de ${ossCountry} ne se déclare au guichet unique que sur une vente à un particulier d’un autre État de l’Union : Kledg ne comptabilise pas cette facture.`)
       }
       const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)
@@ -318,7 +327,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
         // 4452 is in the PCG list, yet a chart imported from elsewhere may lack it: opened like the others
-        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedForeignServices' || key === 'selfAssessedDomestic'
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedForeignServices' || key === 'selfAssessedDomestic' || key === 'selfAssessedArt2831' || key === 'foreignRefundable'
           ? await openedVatAccountId(tx, companyId, vatYear, key)
           : (await accountByRoot(tx, companyId, vatYear, root, label)).id
     }

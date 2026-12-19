@@ -136,6 +136,27 @@ const DeadlineSettingsSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Date invalide' })
     .nullable()
     .default(null),
+  /**
+   * The conditions of that option or authorisation as the company met them
+   * on that day (CGI art. 1695, II: established in the Union, clearance
+   * approval with single domiciliation in 2015 and 2016, imports of the last
+   * twelve months, a records system, no serious infringement, solvency,
+   * authorised economic operator from 2017), read by
+   * `importVatOptionEligibility` (lib/vat-returns/imports.ts); null: not
+   * recorded. Optional in the body.
+   */
+  importVatAuthorisationConditions: z
+    .object({
+      establishedInEu: z.boolean({ error: 'Indicateur invalide' }),
+      singleDomiciliationApproval: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      importsLastTwelveMonths: z.number({ error: 'Nombre d’importations invalide' }).int().min(0).max(1_000_000).optional(),
+      recordsSystem: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      noSeriousInfringement: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      solvent: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      authorisedEconomicOperator: z.boolean({ error: 'Indicateur invalide' }).optional(),
+    })
+    .nullable()
+    .default(null),
   /** Automatic period closing (PCG art. 1031-4); optional in the body, off by default. */
   periodAutoLock: z.enum(PERIOD_AUTO_LOCK_MODES, { error: 'Mode de clôture automatique des périodes inconnu' }).default('off'),
   /** Monthly mode: days after the end of a month before it is closed. */
@@ -165,6 +186,7 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   partnersAllLimitedCompanies: false,
   vatFranchiseActivity: 'general',
   importVatAuthorisationOn: null,
+  importVatAuthorisationConditions: null,
   periodAutoLock: 'off',
   periodAutoLockDelayDays: 20,
 }

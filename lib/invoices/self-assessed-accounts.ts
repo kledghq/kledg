@@ -90,11 +90,14 @@ export function supplierInOtherMemberState(input: { vatNumber?: string | null; c
  * Kind of self-assessment of a reverse charged purchase (Invoice.reverseCharge):
  * an intra-Community acquisition of goods and a service of a supplier of
  * another member state go to 4452; a service of a supplier established
- * outside the Union (or whose member state is not known) and a French
- * reverse charge go to their sub-account of 4457.
+ * outside the Union (or whose member state is not known), a French
+ * reverse charge and goods located in France bought from a taxable person
+ * not established in France go to their sub-account of 4457.
  */
-export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FOREIGN_SERVICES' | 'DOMESTIC', supplier: { vatNumber?: string | null; country?: string | null }): SelfAssessedKind {
+export function selfAssessedKindOf(reverseCharge: 'INTRA_EU_ACQUISITION' | 'FOREIGN_SERVICES' | 'DOMESTIC' | 'NON_ESTABLISHED_SUPPLIER', supplier: { vatNumber?: string | null; country?: string | null }): SelfAssessedKind {
   if (reverseCharge === 'INTRA_EU_ACQUISITION') return 'intraCommunity'
   if (reverseCharge === 'DOMESTIC') return 'domestic'
+  // Goods located in France bought from a taxable person not established in France (CGI art. 283, 1, second paragraph): 44576, CA3 line B4
+  if (reverseCharge === 'NON_ESTABLISHED_SUPPLIER') return 'art2831'
   return supplierInOtherMemberState(supplier) ? 'intraCommunity' : 'foreignServices'
 }

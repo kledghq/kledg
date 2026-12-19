@@ -13,6 +13,14 @@
  * get_eu_statements: the états récapitulatifs of a month (GET
  * .../vat-returns/eu-statements, eu-statements.service.ts), same right.
  *
+ * get_eu_vat_refund: the refund claim of the VAT paid in another member
+ * state for a year (GET .../vat-returns/eu-vat-refund,
+ * eu-vat-refund.service.ts), same right.
+ *
+ * get_eu_goods_register: the register of goods moved with another member
+ * state without a sale (GET .../vat-returns/eu-goods-register,
+ * eu-goods-register.service.ts), same right.
+ *
  * get_vat_instalments: the July and December instalments of the réel
  * simplifié of a year (GET .../vat-returns/instalments,
  * instalments.service.ts), same right.
@@ -27,6 +35,8 @@ import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { loadVatReturn } from '@/lib/vat-returns/load-vat-return.service'
 import { loadOssReturn } from '@/lib/vat-returns/oss-return.service'
 import { loadEuStatements } from '@/lib/vat-returns/eu-statements.service'
+import { loadEuGoodsRegister } from '@/lib/vat-returns/eu-goods-register.service'
+import { loadEuVatRefund } from '@/lib/vat-returns/eu-vat-refund.service'
 import { loadVatInstalments } from '@/lib/vat-returns/instalments.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
@@ -66,6 +76,96 @@ const EuStatementsInputSchema = z.object({
 })
 
 export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuard) {
+  const EuVatRefundInputSchema = z.object({
+    companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
+    year: z.number().int().min(2018).max(2100).optional().describe('Calendar year of the purchases; the previous year by default (its claim is due by 30 September).'),
+  })
+  server.registerTool(
+    'get_eu_vat_refund',
+    {
+      title: 'Remboursement de la TVA payée dans un autre État membre',
+      description: describeTool({
+        summary:
+          'Prepares the refund claim of the VAT paid in another member state (directive 2008/9/CE, CGI art. 242-0 M to 242-0 R of annexe II, euVatRefundClaim of @kledg/law) for a calendar year: the validated purchase invoices flagged with that state\'s VAT (booked to the receivable account returned, not deducted in France), per member state with the VAT, the minimum of the claim, whether it is reached and, per invoice, whether its copy goes with the claim; the last day to claim (30 September of the next year) and whether the company claims through the French portal. Kledg never files: the user files on impots.gouv.fr.',
+        access: 'read',
+        permission: VAT_RETURN_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'files or submits a claim, posts an entry or changes the books.',
+      }),
+      inputSchema: EuVatRefundInputSchema,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(EuVatRefundInputSchema, raw)
+        await guard.require(args.companyId, VAT_RETURN_READ)
+        const view = await loadEuVatRefund(args.companyId, { year: args.year })
+        return json({
+          year: view.year,
+          hasForeignVat: view.hasForeignVat,
+          account: view.account,
+          claim: view.claim
+            ? {
+                canClaim: view.claim.canClaim,
+                lastDay: view.claim.lastDay,
+                vat: fromCents(view.claim.vatCents),
+                countries: view.claim.countries.map((c) => ({
+                  country: c.country,
+                  vat: fromCents(c.vatCents),
+                  minimum: fromCents(c.minimumCents),
+                  minimumReached: c.minimumReached,
+                  invoices: c.invoices.map((i) => ({ number: i.number, supplier: i.supplier, day: i.day, base: fromCents(i.baseCents), vat: fromCents(i.vatCents), creditNote: i.creditNote, copyRequired: i.copyRequired })),
+                })),
+                sources: view.claim.sources.map((s) => s.label),
+              }
+            : null,
+          reviewUrl: kledgPageUrl(args.companyId, 'declarations-tva'),
+        })
+      }),
+  )
+
+  server.registerTool(
+    'get_eu_goods_register',
+    {
+      title: 'Registre des biens déplacés entre États membres',
+      description: describeTool({
+        summary:
+          'Lists the register of the company\'s own goods moved with another member state without a sale (CGI art. 286 quater until 2026; CIBS art. L216-42 and L216-43 from 2027): each movement the user recorded (situation, member state, day, goods, quantity, value, counterparty, day it ends) with whether the register is due on its day (euGoodsRegister of @kledg/law, null on a day the law holds no rule for), and the fines of a register not kept and of each omission (CGI art. 1788 A, vatFormalityFine). Record movements with manage_eu_goods_register.',
+        access: 'read',
+        permission: VAT_RETURN_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'files or submits a return or a statement, posts an entry or changes the books.',
+      }),
+      inputSchema: z.object({ companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.') }),
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(z.object({ companyId: z.string().min(1, 'La société est requise') }), raw)
+        await guard.require(args.companyId, VAT_RETURN_READ)
+        const view = await loadEuGoodsRegister(args.companyId)
+        return json({
+          movements: view.entries.map((e) => ({
+            id: e.id,
+            situation: e.situation,
+            memberState: e.memberState,
+            movedOn: e.movedOn,
+            description: e.description,
+            quantity: e.quantity,
+            value: euros(e.valueCents),
+            counterparty: e.counterparty,
+            closedOn: e.closedOn,
+            registerRequired: e.required,
+            sources: e.sources.map((s) => s.label),
+          })),
+          fines: view.fines ? { registerNotKept: fromCents(view.fines.notKeptCents), perOmission: fromCents(view.fines.perOmissionCents), sources: view.fines.sources.map((s) => s.label) } : null,
+          reviewUrl: kledgPageUrl(args.companyId, 'declarations-tva'),
+        })
+      }),
+  )
+
   server.registerTool(
     'get_eu_statements',
     {

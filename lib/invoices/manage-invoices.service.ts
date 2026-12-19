@@ -65,6 +65,7 @@ import { assertInvoiceAmountsFit, assertLineTotalsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
+import { foreignVatNote, isEuVatRate, isForeignVatCountry } from './foreign-vat'
 import { intraEuDueDayOfMonth, REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
@@ -160,6 +161,16 @@ const invoiceFields = {
   reverseCharge: z.enum(REVERSE_CHARGE_KINDS, { error: 'Autoliquidation inconnue' }).nullish(),
   /** Rate self-assessed, in basis points; absent: the standard rate. */
   reverseChargeRateBp: z.number({ error: 'Taux de TVA invalide' }).int().min(1).max(10000).nullish(),
+  /**
+   * A purchase bearing the VAT of another member state (foreign-vat.ts), its
+   * ISO code: its lines are at that state's rates, its VAT is claimed back
+   * from it (CGI art. 289 D); null: none; absent: unchanged.
+   */
+  foreignVatCountry: z
+    .string({ error: 'État membre invalide' })
+    .regex(/^[A-Z]{2}$/, { error: 'État membre invalide' })
+    .refine(isForeignVatCountry, { error: 'Choisissez un autre État de l’Union européenne que la France.' })
+    .nullish(),
 }
 
 /**
@@ -206,6 +217,20 @@ function reverseChargeData(
   if (rateBp === null) throw new ValidationError(`Kledg ne connaît pas le taux normal de TVA en vigueur le ${input.issueDate}\u00a0: indiquez le taux à autoliquider.`)
   if (!isFrenchVatRateOn(rateBp, input.issueDate)) throw new ValidationError(`Le taux de ${formatVatRate(rateBp)} à autoliquider n’est pas un taux de TVA français.`)
   return { reverseCharge: input.reverseCharge, reverseChargeRateBp: rateBp }
+}
+
+/**
+ * The member state whose VAT a purchase bears (foreign-vat.ts), stored in
+ * Invoice.vatCountry: a purchase only, not reverse charged, not a deposit
+ * invoice. A sale keeps the column the one-stop shop import sets.
+ */
+function foreignVatData(direction: InvoiceDirection, input: { reverseCharge?: string | null; typeCode?: string }, country: string | null): { vatCountry: string | null } {
+  if (!country) return { vatCountry: null }
+  if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte la TVA d’un autre État membre à se faire rembourser.')
+  if (!isForeignVatCountry(country)) throw new ValidationError('Choisissez un autre État de l’Union européenne que la France.')
+  if (input.reverseCharge) throw new ValidationError('Une facture portant la TVA d’un autre État membre n’est pas en autoliquidation : retirez l’une des deux.')
+  if (input.typeCode === DEPOSIT_INVOICE_TYPE) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte portant la TVA d’un autre État membre.')
+  return { vatCountry: country }
 }
 
 /** CGI art. 269, 2, d, second paragraph: a deposit invoice does not make the VAT of an intra-Community acquisition due (day of the month from intraEuVatDueDate, read on the invoice day). */
@@ -599,6 +624,14 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
             }),
           }
         : null,
+    /** A purchase bearing the VAT of another member state: its state, and where Kledg books it and how it is claimed back (foreign-vat.ts). */
+    foreignVat:
+      row.direction === 'PURCHASE' && row.vatCountry
+        ? {
+            country: row.vatCountry,
+            note: foreignVatNote({ country: row.vatCountry, day, baseCents: parseCents(row.totalExclTax) ?? 0, vatCents: parseCents(row.totalVat) ?? 0 }),
+          }
+        : null,
     /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
     vatRateWarning:
       sale && !row.vatCountry
@@ -681,7 +714,7 @@ function prepareLines(
   direction: InvoiceDirection,
   lines: CreateInvoiceInput['lines'],
   /** The company is under the franchise en base on the invoice date (lib/companies/vat-regime-on.ts). */
-  vat: { franchise: boolean; issueDate: string },
+  vat: { franchise: boolean; issueDate: string; foreignVatCountry?: string | null },
 ): { prepared: PreparedLine[]; totals: InvoiceTotals } {
   const errors: string[] = []
   const kind = direction === 'SALE' ? 'CUSTOMER' : 'SUPPLIER'
@@ -689,7 +722,9 @@ function prepareLines(
     const n = index + 1
     const quantity = parseQuantity(line.quantity)
     if (quantity === null || quantity <= 0) errors.push(`Ligne ${n} : la quantité est un nombre positif, trois décimales au plus.`)
-    if (!isFrenchVatRateOn(line.vatRateBp, vat.issueDate)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
+    if (vat.foreignVatCountry) {
+      if (!isEuVatRate(line.vatRateBp)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA de l’Union.`)
+    } else if (!isFrenchVatRateOn(line.vatRateBp, vat.issueDate)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
     // The regime of the invoice date decides (CGI art. 293 B, II; CIBS art. L233-3 from 2027: the franchise ends on the
     // day a ceiling is exceeded). An exempt company (isVatExempt) is not refused: its exemptions are per operation (CGI
     // art. 261; CIBS art. L213-78 and following from 1 January 2027), a taxable sale carries VAT.
@@ -873,7 +908,8 @@ export async function createInvoice(
     const company = await loadCompany(tx, companyId)
     const tiers = await loadTiersForInvoice(tx, companyId, input.tiersId, input.direction)
     const franchise = await saleUnderFranchise(tx, companyId, input.direction, input.issueDate, company.vatRegime)
-    const { prepared, totals } = prepareLines(input.direction, input.lines, { franchise, issueDate: input.issueDate })
+    const foreign = foreignVatData(input.direction, input, input.foreignVatCountry ?? null)
+    const { prepared, totals } = prepareLines(input.direction, input.lines, { franchise, issueDate: input.issueDate, foreignVatCountry: foreign.vatCountry })
     const origin = options.origin ?? (await originOfNewInvoice(tx, companyId, input.direction, input.numbering))
     const number = numberForOrigin(origin, input.number)
     await lockInvoiceNumbers(tx, companyId)
@@ -899,6 +935,7 @@ export async function createInvoice(
         label: input.label ?? null,
         ...(await creditedInvoiceData(tx, companyId, { direction: input.direction, typeCode: input.typeCode }, input.creditedInvoiceId)),
         ...reverseChargeData(input.direction, input),
+        ...foreign,
         ...deliveryAddressData(input.direction, input.deliveryAddress),
         ...billingAddressData(input.direction, input.billingAddress),
         ...referencesData(input),
@@ -990,7 +1027,10 @@ export async function updateInvoice(companyId: string, id: string, input: Update
     const company = await loadCompany(tx, companyId)
     const tiers = await loadTiersForInvoice(tx, companyId, input.tiersId, current.direction)
     const franchise = await saleUnderFranchise(tx, companyId, current.direction, input.issueDate, company.vatRegime)
-    const { prepared, totals } = prepareLines(current.direction, input.lines, { franchise, issueDate: input.issueDate })
+    // Absent from the body: the purchase keeps the member state of its VAT
+    const keptCountry = current.direction === 'PURCHASE' ? (await tx.invoice.findUniqueOrThrow({ where: { id }, select: { vatCountry: true } })).vatCountry : null
+    const foreign = foreignVatData(current.direction, { ...input, reverseCharge: input.reverseCharge === undefined ? null : input.reverseCharge }, input.foreignVatCountry === undefined ? keptCountry : input.foreignVatCountry)
+    const { prepared, totals } = prepareLines(current.direction, input.lines, { franchise, issueDate: input.issueDate, foreignVatCountry: foreign.vatCountry })
     await lockInvoiceNumbers(tx, companyId)
     if (number) {
       await assertNumberFree(tx, companyId, current.direction, tiers.id, number, id)
@@ -1014,6 +1054,7 @@ export async function updateInvoice(companyId: string, id: string, input: Update
         // Absent from the body: the invoice keeps its delivery date and its reverse charge (a caller that does not know the fields)
         ...(input.deliveryDate === undefined ? {} : { deliveryDate: input.deliveryDate ? dayToDate(deliveryDay(input.issueDate, input.deliveryDate) as string) : null }),
         ...(input.reverseCharge === undefined ? await keptReverseCharge(tx, id, input.typeCode) : reverseChargeData(current.direction, input)),
+        ...(current.direction === 'PURCHASE' ? foreign : {}),
         ...deliveryAddressData(current.direction, input.deliveryAddress),
         ...billingAddressData(current.direction, input.billingAddress),
         ...referencesData(input),
