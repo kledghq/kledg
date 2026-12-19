@@ -1141,6 +1141,13 @@ describe('signalements d’évènement of the DSN (CSS art. R133-14, II)', () =>
     expect(events[1].note).toMatch(/DSN mensuelle/)
     expect(ofRule(run(), 'dsn-signalement')).toEqual([])
   })
+
+  it('an exported signalement stays in the calendar: the export is a step, the filing recorded settles it (GAPS 218)', () => {
+    const [event] = ofRule(run({ dsnEvents: [{ key: 'stoppage:s2', label: 'Signalement de l’arrêt de Alice Martin', deadline: '2026-03-09', shortDeadline: true, exportedOn: '2026-03-05' }] }), 'dsn-signalement')
+    expect(event).toMatchObject({ id: 'dsn-signalement:stoppage:s2', date: '2026-03-09' })
+    expect(event.note).toMatch(/exporté le 05\/03\/2026\. L’export n’est pas le dépôt/)
+    expect(event.note).toMatch(/marquez-le déposé/)
+  })
 })
 
 describe('closing of the periods (PCG art. 1031-4, periodClosingDeadline)', () => {

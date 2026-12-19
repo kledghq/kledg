@@ -412,10 +412,11 @@ export interface DeadlineInput {
    */
   dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean; exportedOn?: string | null }>
   /**
-   * Signalements d'évènement of the DSN not exported yet (lib/payroll): a work stoppage, an early return or the end
-   * of a contract, with the last day to send it that @kledg/law gives (CSS art. R133-14, II).
+   * Signalements d'évènement of the DSN (lib/payroll): a work stoppage, an early return or the end of a contract,
+   * with the last day to send it that @kledg/law gives (CSS art. R133-14, II) and the day it was exported, if it
+   * was. An export is not a filing: the deadline is settled by the filing recorded in the declarations tracker.
    */
-  dsnEvents?: Array<{ key: string; label: string; deadline: string; shortDeadline: boolean }>
+  dsnEvents?: Array<{ key: string; label: string; deadline: string; shortDeadline: boolean; exportedOn?: string | null }>
   /**
    * The e-invoicing reform (lib/e-invoicing): the days reception and
    * issuance become mandatory, and the e-reporting periods once in force.
