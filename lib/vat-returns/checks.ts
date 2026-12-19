@@ -79,6 +79,8 @@ export interface VatCheck {
     | 'eu-registers'
     | 'import-vat'
     | 'import-vat-base'
+    | 'import-ca12'
+    | 'stock-regularisation'
   severity: CheckSeverity
   title: string
   detail: string

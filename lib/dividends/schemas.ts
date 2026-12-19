@@ -26,6 +26,8 @@ export const BeneficiarySchema = z.object({
   exemptionRequestedOn: calendarDay('Date de la demande de dispense invalide : utilisez le format AAAA-MM-JJ').nullable().default(null),
   nonCooperativeState: z.boolean().default(false),
   rateOverrideBp: z.number().int('Taux en points de base entiers').min(0, 'Taux invalide').max(10_000, 'Taux invalide').nullable().default(null),
+  /** Non-resident with a treaty rate: the company holds the forms 5000 and 5001 (lib/dividends/law-missing.ts, TREATY_FORMS). */
+  treatyFormsHeld: z.boolean().default(false),
   grossCents: centsField({ min: 1, negative: 'Le dividende brut doit être positif' }),
 })
 

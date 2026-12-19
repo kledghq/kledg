@@ -80,6 +80,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'vat_return_filings',
   'vat_return_adjustments',
   'eu_goods_movements',
+  'vat_stock_regularisations',
   'vat_instalment_bases',
   'corporate_tax_returns',
   'company_vehicles',

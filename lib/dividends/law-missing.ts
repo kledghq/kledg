@@ -41,15 +41,15 @@ export function form2777LineLabels(): Record<Form2777LineCode, string> {
 }
 
 /** A zone of the IFU (2561) @kledg/law computes (ifuBoxes). */
-export type IfuZone = 'AY' | 'AZ' | 'AR' | 'AD' | 'DQ' | 'BX'
+export type IfuZone = 'AY' | 'AZ' | 'AR' | 'AD' | 'DQ' | 'BX' | 'BN' | 'BP'
 
 /**
  * The wording of the zones of the IFU (2561) and the boxes of the 2042
  * they prefill: ifuBoxes of @kledg/law gives the amount of each zone, the
  * boxes only in its documentation.
  */
-// LAW-MISSING: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG
-export function ifuZoneLabels(): Record<IfuZone, { box: string; label: string }> {
+// LAW-MISSING: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG; BN and BP (non-residents) feed no box of the 2042
+export function ifuZoneLabels(): Record<IfuZone, { box: string | null; label: string }> {
   return {
     AY: { box: '2DC', label: 'Revenus distribués éligibles à l’abattement de 40 %' },
     AZ: { box: '2TS', label: 'Revenus distribués non éligibles à l’abattement de 40 %' },
@@ -57,8 +57,35 @@ export function ifuZoneLabels(): Record<IfuZone, { box: string; label: string }>
     AD: { box: '2CK', label: 'Prélèvement forfaitaire non libératoire retenu (crédit d’impôt)' },
     DQ: { box: '2BH', label: 'Revenus ayant supporté les prélèvements sociaux avec CSG déductible' },
     BX: { box: '2DG', label: 'Revenus ayant supporté le seul prélèvement de solidarité' },
+    BN: { box: null, label: 'Revenus distribués à un bénéficiaire non résident (base de la retenue à la source)' },
+    BP: { box: null, label: 'Retenue à la source opérée sur ces revenus' },
   }
 }
+
+/**
+ * Where the payments to a beneficiary not domiciled in France go on the
+ * IFU: the notice of the 2561 puts the income in zone BN and the retenue à
+ * la source in zone BP (an income exempt under a treaty or CGI art. 119
+ * ter in BN, BP at 0). ifuBoxes of @kledg/law adds amounts zone by zone
+ * but sorts no non-resident payment into its zones.
+ */
+// LAW-MISSING: the zones of the IFU 2561 of a payment to a non-resident (ifuBoxes takes amounts by zone, no rule sorts them): provisional, the gross in BN and the retenue in BP, after the notice of the 2561
+export function nonResidentIfuAmounts(grossCents: number, withholdingCents: number): Array<{ zone: 'BN' | 'BP'; cents: number }> {
+  return [
+    { zone: 'BN', cents: grossCents },
+    { zone: 'BP', cents: withholdingCents },
+  ]
+}
+
+/**
+ * The forms of a treaty rate on dividends paid to a non-resident: the
+ * beneficiary fills the 5000 (attestation of residence, certified by its
+ * tax office) and the 5001 (dividends), the company keeps them before it
+ * applies the reduced rate or the exemption of the treaty (BOI-INT-DG-20-20-20-20). Kledg cannot fill the beneficiary's part: it
+ * tracks that the company holds them (treatyFormsHeld).
+ */
+// LAW-MISSING: the forms 5000 and 5001 a treaty rate on dividends requires (BOFiP BOI-INT-DG-20-20-20-20, no rule in @kledg/law): provisional, the reduced rate only once the company says it holds them
+export const TREATY_FORMS = { forms: '5000 et 5001', source: 'BOI-INT-DG-20-20-20-20' } as const
 
 /**
  * The accounts the withholding on a dividend is credited to until the 2777

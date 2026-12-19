@@ -57,6 +57,7 @@ import { registerRemunerationReadTools } from '@/lib/mcp/remuneration-tools'
 import { registerLocalTaxReadTools } from '@/lib/mcp/local-tax-tools'
 import { registerDividendReadTools } from '@/lib/mcp/dividend-tools'
 import { registerGeneralExpensesReadTools } from '@/lib/mcp/general-expenses-tools'
+import { registerForm2494ReadTools } from '@/lib/mcp/form-2494-tools'
 import { registerSmallReturnsReadTools } from '@/lib/mcp/small-returns-tools'
 import { registerEInvoicingReadTools } from '@/lib/mcp/e-invoicing-tools'
 import { registerRegisterReadTools } from '@/lib/mcp/register-tools'
@@ -904,6 +905,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerLocalTaxReadTools(server, guard)
   registerDividendReadTools(server, guard)
   registerGeneralExpensesReadTools(server, guard)
+  registerForm2494ReadTools(server, guard)
   registerSmallReturnsReadTools(server, guard)
   registerEInvoicingReadTools(server, guard)
   registerRegisterReadTools(server, guard)

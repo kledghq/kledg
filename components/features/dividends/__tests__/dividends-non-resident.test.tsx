@@ -51,4 +51,22 @@ describe('DividendsPage, a non-resident associé', () => {
     await user.click(screen.getByRole('checkbox', { name: /État ou territoire non coopératif/ }))
     expect(screen.getByText(/\(75 % au 15 juin 2026\)/)).toBeInTheDocument()
   })
+
+  it('asks for the forms 5000 and 5001 once a treaty rate is typed', async () => {
+    const user = userEvent.setup()
+    render(<DividendsPage companyId="c1" />)
+    await user.click(await screen.findByRole('button', { name: /Nouvelle distribution/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Domicilié en France/ }))
+    await user.type(screen.getByLabelText(/Taux de la convention fiscale/), '15')
+    expect(screen.getByText(/Sans ces formulaires, Kledg applique le taux de l’article 187/)).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: /formulaires 5000 et 5001/ }))
+    expect(screen.queryByText(/Sans ces formulaires/)).not.toBeInTheDocument()
+  })
+
+  it('offers the retenue of a resident paid in a non-cooperative State', async () => {
+    const user = userEvent.setup()
+    render(<DividendsPage companyId="c1" />)
+    await user.click(await screen.findByRole('button', { name: /Nouvelle distribution/ }))
+    expect(screen.getByRole('checkbox', { name: /Payé hors de France dans un État ou territoire non coopératif/ })).toBeInTheDocument()
+  })
 })

@@ -245,6 +245,7 @@ model Company {
   vatReturnFilings           VatReturnFiling[]
   vatReturnAdjustments       VatReturnAdjustment[]
   euGoodsMovements           EuGoodsMovement[]
+  vatStockRegularisations    VatStockRegularisation[]
   vatInstalmentBases         VatInstalmentBasis[]
   corporateTaxReturns        CorporateTaxReturn[]
   companyVehicles            CompanyVehicle[]
@@ -3188,6 +3189,46 @@ model EuGoodsMovement {
 
   @@index([companyId, movedOn])
   @@map("eu_goods_movements")
+}
+
+/// An event on goods other than fixed assets (stock, overheads) or on
+/// services whose VAT was deducted, recorded by the user: they disappeared,
+/// came to serve an operation not taxed, goods in stock came to serve taxed
+/// operations, or goods remain when the activity stops. @kledg/law
+/// (vatRegularisationNonFixedAssets) gives the VAT to pay back or to deduct,
+/// its deadline and its line (CGI ann. II art. 207, IV, 2 and VI; CIBS art.
+/// L221-17, L224-8 and L211-45 from 2027); the VAT return lists the events
+/// of its period (lib/vat-returns/stock-regularisations.ts).
+model VatStockRegularisation {
+  id                String   @id @default(cuid())
+  companyId         String
+  /// Day of the event.
+  eventOn           DateTime @db.Date
+  /// NonFixedAssetEvent of @kledg/law: disappearance, untaxedUse, taxableUse, cessation.
+  kind              String
+  /// DisappearanceCause of @kledg/law (disappearance only): destruction, breakage, theft, loss, unknown.
+  cause             String?
+  /// The destruction or the theft is proven (CGI ann. II 207, VI; CIBS L221-17).
+  proven            Boolean  @default(false)
+  /// The proof kept (procès-verbal, dépôt de plainte, constat d'huissier), free text.
+  proof             String?
+  /// Until 2026: the goods were used or sold before their destruction.
+  usedOrSoldBefore  Boolean  @default(false)
+  /// From 2027: the destruction or loss is tied to the economic activities.
+  lossInTheBusiness Boolean  @default(true)
+  /// taxableUse: deduction coefficient of the change; untaxedUse from 2027: share still deductible; whole percent.
+  deductiblePercent Int?
+  /// VAT deducted on the goods or services (taxableUse: the VAT borne and not deducted), euros.
+  vat               Decimal  @db.Decimal(15, 2)
+  description       String
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, eventOn])
+  @@map("vat_stock_regularisations")
 }
 
 /// The VAT instalments of the régime simplifié of one calendar year

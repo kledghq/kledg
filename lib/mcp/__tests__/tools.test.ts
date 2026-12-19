@@ -179,6 +179,7 @@ const DRAFT_TOOLS = [
   'set_vat_return_adjustments',
   'set_vat_instalments',
   'manage_eu_goods_register',
+  'manage_vat_stock_regularisations',
   'prepare_corporate_tax_entry',
   'accept_all_expense_suggestions',
   'manage_tiers',

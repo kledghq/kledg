@@ -24,6 +24,7 @@ import type { DistributionView, DividendsView } from '@/lib/dividends/load-divid
 import type { Form2777EntryResult } from '@/lib/dividends/prepare-2777-entry.service'
 import type { RecordedPaymentResult } from '@/lib/dividends/record-dividend-payment.service'
 import type { DividendBeneficiary } from '@/lib/dividends/rules'
+import { TREATY_FORMS } from '@/lib/dividends/law-missing'
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { formatBp, formatEuros, formatLawDay } from '@/lib/utils/law-format'
 
@@ -63,6 +64,7 @@ const blankRow = (over: Partial<Draft> = {}): Draft => ({
   exemptionRequestedOn: null,
   nonCooperativeState: false,
   rateOverrideBp: null,
+  treatyFormsHeld: false,
   grossCents: null,
   ...over,
 })
@@ -171,7 +173,7 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id={`div-resident-${r.id}`} checked={r.resident} onCheckedChange={(c) => update(i, { resident: c === true, withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false, rateOverrideBp: null })} />
+              <Checkbox id={`div-resident-${r.id}`} checked={r.resident} onCheckedChange={(c) => update(i, { resident: c === true, withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false, rateOverrideBp: null, treatyFormsHeld: false })} />
               <Label htmlFor={`div-resident-${r.id}`} className="font-normal">
                 Domicilié en France
               </Label>
@@ -186,6 +188,14 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
             ) : null}
           </div>
           {r.kind === 'natural' && r.resident && r.withholdingExempt ? <ExemptionFields row={r} paidOn={decidedOn || view.today} update={(patch) => update(i, patch)} /> : null}
+          {r.resident ? (
+            <div className="flex items-center gap-2">
+              <Checkbox id={`div-etnc-res-${r.id}`} checked={r.nonCooperativeState ?? false} onCheckedChange={(c) => update(i, { nonCooperativeState: c === true })} />
+              <Label htmlFor={`div-etnc-res-${r.id}`} className="font-normal">
+                Payé hors de France dans un État ou territoire non coopératif (CGI, art. 238-0 A)&nbsp;: retenue à la source de l’article 119 bis, 2
+              </Label>
+            </div>
+          ) : null}
           {!r.resident && !r.withholdingExempt ? (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
@@ -212,6 +222,17 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
                   }}
                 />
               </Field>
+              {r.rateOverrideBp !== null ? (
+                <div className="flex items-center gap-2">
+                  <Checkbox id={`div-forms-${r.id}`} checked={r.treatyFormsHeld ?? false} onCheckedChange={(c) => update(i, { treatyFormsHeld: c === true })} />
+                  <Label htmlFor={`div-forms-${r.id}`} className="font-normal">
+                    La société détient les formulaires {TREATY_FORMS.forms} remplis par le bénéficiaire et visés par l’administration de son pays
+                  </Label>
+                </div>
+              ) : null}
+              {r.rateOverrideBp !== null && !r.treatyFormsHeld ? (
+                <p className="text-muted-foreground text-sm">Sans ces formulaires, Kledg applique le taux de l’article 187 du CGI. Kledg ne remplit pas la partie du bénéficiaire.</p>
+              ) : null}
             </div>
           ) : null}
         </fieldset>
@@ -633,7 +654,7 @@ export function DividendsPage({ companyId }: { companyId: string }) {
                         <li key={b.beneficiaryId + b.name} className="flex flex-wrap justify-between gap-2 py-1">
                           <span>
                             {b.name}
-                            {b.boxes.length > 0 ? <span className="text-muted-foreground"> · {b.boxes.map((box) => `${box.zone} (case ${box.box}) ${formatEuros(box.amountCents)}`).join(', ')}</span> : null}
+                            {b.boxes.length > 0 ? <span className="text-muted-foreground"> · {b.boxes.map((box) => `${box.zone}${box.box ? ` (case ${box.box})` : ''} ${formatEuros(box.amountCents)}`).join(', ')}</span> : null}
                           </span>
                           {canExport ? (
                             <a href={`${base}/export?document=ifu&year=${ifu.year}&beneficiaryId=${encodeURIComponent(b.shareholderId ?? b.beneficiaryId)}`} className="text-link text-sm underline-offset-4 hover:underline">

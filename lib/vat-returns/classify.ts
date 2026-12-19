@@ -101,6 +101,7 @@
 // LAW-MISSING: the mapping of operation kinds (accounts and counterparts) to the lines of the CA3 and CA12, notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026; PCG art. 1214-44
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
+import { STOCK_REGULARISATION_REFERENCE_PREFIX } from './stock-regularisations'
 import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
@@ -675,7 +676,8 @@ export function classifyEntries(entries: VatEntry[], options: { rates: readonly 
       m.autoliquidationReversalCents += -autoliquidated
     }
 
-    const coefficientRegularisation = entry.reference?.startsWith(REGULARISATION_REFERENCE_PREFIX) ?? false
+    // A regularisation of the coefficient (COEF-TVA-) or of stock (REGUL-STOCK-, stock-regularisations.ts): its deduction goes on CA3 line 21 (CA12 25)
+    const coefficientRegularisation = (entry.reference?.startsWith(REGULARISATION_REFERENCE_PREFIX) || entry.reference?.startsWith(STOCK_REGULARISATION_REFERENCE_PREFIX)) ?? false
     for (const [test, key] of [
       [isDeductibleFixedAssetsCode, 'deductibleFixedAssetsCents'],
       [isDeductibleOtherCode, 'deductibleOtherCents'],

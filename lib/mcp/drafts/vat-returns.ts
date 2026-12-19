@@ -17,6 +17,12 @@
  * of goods moved with another member state without a sale, through the
  * service of POST and DELETE .../vat-returns/eu-goods-register, same right.
  *
+ * manage_vat_stock_regularisations records or deletes an event on stock or
+ * services whose VAT was deducted, or prepares the draft entry of its
+ * regularisation, through the services of POST and DELETE
+ * .../vat-returns/stock-regularisations and POST .../[eventId]/entry, same
+ * right.
+ *
  * set_vat_instalments saves what the instalments of a year need and the
  * books do not hold (line 57 of the previous CA12, credit of line 52, a
  * reduced instalment), through the service of
@@ -35,6 +41,8 @@ import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
 import { ValidationError } from '@/lib/accounting/errors'
 import { EU_REGISTER_SITUATIONS } from '@/lib/vat-returns/eu-goods-register'
 import { addEuGoodsMovement, deleteEuGoodsMovement, EuGoodsMovementBodySchema } from '@/lib/vat-returns/eu-goods-register.service'
+import { addStockRegularisation, deleteStockRegularisation, prepareStockRegularisationEntry, StockRegularisationBodySchema } from '@/lib/vat-returns/stock-regularisations.service'
+import { DISAPPEARANCE_CAUSES, STOCK_REGULARISATION_KINDS } from '@/lib/vat-returns/stock-regularisations'
 import { draftTool, type RegisterDraftTool } from './define'
 import { simplifiedRegimeInstalments, vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
 import { lineOf } from '@/lib/mcp/law-copy'
@@ -243,9 +251,76 @@ const manageEuGoodsRegisterTool = draftTool({
   audit: (args) => ({ action: args.action, movementId: args.movementId ?? null }),
 })
 
+const manageVatStockRegularisationsTool = draftTool({
+  name: 'manage_vat_stock_regularisations',
+  title: 'Régularisations de TVA sur stocks et services',
+  summary:
+    'Records or deletes an event on goods other than fixed assets (stock, overheads) or on services whose VAT was deducted, or prepares the DRAFT entry that books its regularisation; @kledg/law (vatRegularisationNonFixedAssets: CGI ann. II art. 207, IV, 2 and VI until 2026; CIBS art. L221-17, L224-8, L211-45 from 2027) computes the VAT to pay back or to deduct. action add: eventOn, kind (disappearance: the goods disappeared, give cause destruction, breakage, theft, loss or unknown, proven and the proof kept; untaxedUse: they serve an operation not taxed or without a right to deduct; taxableUse: goods in stock not deducted come to serve taxed operations, deductiblePercent the coefficient of the change; cessation: goods held when the activity stops, from 2027 a deemed supply), deductedVat (the VAT deducted on them; taxableUse: the VAT borne), description, and optionally usedOrSoldBefore (until 2026, goods used or sold before their destruction) and lossInTheBusiness (from 2027). action delete: eventId from get_vat_stock_regularisations (refused once its entry is validated). action prepare_entry: eventId; the draft, journal OD, dated the day of the event, reference REGUL-STOCK-<id>: VAT to pay back debit 658 credit 44566 (CA3 line 15, CA12 line 18), VAT to deduct debit 44566 credit 758 (CA3 line 21, CA12 line 25); nothing for an exempt event or a deemed supply. Ask the user for the facts: never guess them.',
+  never: 'validates or posts an entry, files or submits a return, or changes a validated entry.',
+  amounts: 'euros',
+  units: 'Amounts in euros with cents. Dates as yyyy-mm-dd. deductiblePercent in whole percent.',
+  input: {
+    action: z.enum(['add', 'delete', 'prepare_entry']),
+    eventId: z.string().max(64).optional().describe('delete and prepare_entry: the event, from get_vat_stock_regularisations.'),
+    eventOn: registerDay.optional().describe('Day of the event.'),
+    kind: z.enum(STOCK_REGULARISATION_KINDS).optional(),
+    cause: z.enum(DISAPPEARANCE_CAUSES).nullable().optional().describe('disappearance: its cause.'),
+    proven: z.boolean().optional().describe('The destruction or the theft is proven.'),
+    proof: z.string().max(500).nullable().optional().describe('The proof kept: procès-verbal de destruction, dépôt de plainte, constat.'),
+    usedOrSoldBefore: z.boolean().optional(),
+    lossInTheBusiness: z.boolean().optional(),
+    deductiblePercent: z.number().int().min(0).max(100).nullable().optional(),
+    deductedVat: eurosInput.optional().describe('VAT deducted on the goods or services, in euros.'),
+    description: z.string().max(500).optional().describe('The goods or services.'),
+  },
+  permission: VAT_RETURN_WRITE,
+  destructive: true,
+  idempotent: false,
+  async execute(args, ctx) {
+    const reviewUrl = kledgPageUrl(args.companyId, 'declarations-tva')
+    if (args.action === 'delete' || args.action === 'prepare_entry') {
+      if (!args.eventId) throw new ValidationError('eventId est requis.')
+      if (args.action === 'delete') {
+        await deleteStockRegularisation(args.companyId, args.eventId)
+        return { changes: { deleted: args.eventId }, reviewUrl, message: 'Régularisation supprimée.' }
+      }
+      const result = await prepareStockRegularisationEntry(args.companyId, args.eventId, { source: 'mcp' })
+      return {
+        status: result.status,
+        entryId: result.entryId,
+        lines: result.lines.map((l) => ({ account: l.code, label: l.label, debit: fromCents(l.debitCents), credit: fromCents(l.creditCents) })),
+        changes: { status: result.status, entryId: result.entryId, entryNumber: result.entryNumber, reference: result.reference },
+        reviewUrl: result.entryId ? kledgPageUrl(args.companyId, `entries/${result.entryId}`) : reviewUrl,
+        message: result.message,
+      }
+    }
+    const body = parseInput(StockRegularisationBodySchema, {
+      eventOn: args.eventOn,
+      kind: args.kind,
+      cause: args.cause,
+      proven: args.proven,
+      proof: args.proof,
+      usedOrSoldBefore: args.usedOrSoldBefore,
+      lossInTheBusiness: args.lossInTheBusiness,
+      deductiblePercent: args.deductiblePercent,
+      vatCents: args.deductedVat === undefined ? undefined : centsFromEuros(args.deductedVat, 'deductedVat'),
+      description: args.description,
+    })
+    const view = await addStockRegularisation(args.companyId, body, { userId: ctx.access.user.id })
+    const created = view.events.find((e) => e.eventOn === body.eventOn && e.description === body.description) ?? null
+    return {
+      changes: created ? { added: { id: created.id, repayment: fromCents(created.repaymentCents), additionalDeduction: fromCents(created.additionalDeductionCents), exempt: created.exempt, deemedSupply: created.deemedSupply, deadline: created.deadline, ca3Line: created.ca3Line, ca12Line: created.ca12Line } } : { added: null },
+      reviewUrl,
+      message: created?.explanation ?? 'Régularisation enregistrée.',
+    }
+  },
+  audit: (args) => ({ action: args.action, eventId: args.eventId ?? null }),
+})
+
 export function registerVatReturnDraftTools(register: RegisterDraftTool): void {
   register(prepareVatSettlementTool)
   register(setVatReturnAdjustmentsTool)
   register(setVatInstalmentsTool)
   register(manageEuGoodsRegisterTool)
+  register(manageVatStockRegularisationsTool)
 }
