@@ -41,6 +41,7 @@ import {
   type TrialBalanceColumnPair,
 } from '@/components/features/reports/trial-balance-columns'
 import type { TrialBalanceData } from '@/lib/reports/trial-balance/get-trial-balance.service'
+import { DraftMark, IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 import { formatTransactionDate } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 
@@ -62,6 +63,7 @@ export default function TrialBalancePage() {
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [analyticTag, setAnalyticTag] = useState<AnalyticTagFilterValue>('')
+  const [includeDrafts, setIncludeDrafts] = useIncludeDrafts()
   const [showZeroBalances, setShowZeroBalances] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   // Below 1024px: one pair of amounts per account, the balances first.
@@ -102,7 +104,7 @@ export default function TrialBalancePage() {
       loadTrialBalance()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, analyticTag])
+  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, analyticTag, includeDrafts])
 
   const loadTrialBalance = async () => {
     if (!companyId) return
@@ -120,6 +122,7 @@ export default function TrialBalancePage() {
         if (endDate) params.append('endDate', endDate)
       }
       for (const [name, value] of Object.entries(analyticTagParams(analyticTag))) params.append(name, value)
+      for (const [name, value] of Object.entries(includeDraftsParams(includeDrafts))) params.append(name, value)
 
       const response = await fetch(`/api/reports/trial-balance?${params.toString()}`)
       if (response.ok) {
@@ -269,6 +272,7 @@ export default function TrialBalancePage() {
             </div>
           )}
           <AnalyticTagFilter companyId={companyId} value={analyticTag} onChange={setAnalyticTag} />
+          <IncludeDraftsToggle id="includeDrafts" checked={includeDrafts} onCheckedChange={setIncludeDrafts} />
         </CardContent>
       </Card>
 
@@ -331,6 +335,7 @@ export default function TrialBalancePage() {
       ) : (
         <Card>
           <CardHeader>
+            {trialBalance.provisional && <ProvisionalBanner />}
             <CardTitle>Balance</CardTitle>
             <CardDescription>
               Exercice {trialBalance.fiscalYear.year}, période du {formatTransactionDate(trialBalance.period.startDate)} au{' '}
@@ -375,6 +380,7 @@ export default function TrialBalancePage() {
                         <div className="min-w-0">
                           <div className="font-mono text-sm">{balance.code}</div>
                           <div className="text-muted-foreground text-xs break-words">{balance.label}</div>
+                          {balance.hasDrafts && <DraftMark />}
                         </div>
                         <dl className="num shrink-0 text-right text-sm">
                           <div className="flex items-baseline justify-end gap-2">
@@ -437,7 +443,15 @@ export default function TrialBalancePage() {
                       {filteredBalances.map((balance) => (
                         <TableRow key={balance.accountId}>
                           <TableCell className="font-mono text-sm">{balance.code}</TableCell>
-                          <TableCell>{balance.label}</TableCell>
+                          <TableCell>
+                            {balance.label}
+                            {balance.hasDrafts && (
+                              <>
+                                {' '}
+                                <DraftMark />
+                              </>
+                            )}
+                          </TableCell>
                           <TableCell numeric>
                             {balance.openingDebit > 0 ? formatCurrency(balance.openingDebit) : '-'}
                           </TableCell>

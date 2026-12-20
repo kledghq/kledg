@@ -52,6 +52,8 @@ export interface AccountTotals {
   label?: string
   debitCents: number
   creditCents: number
+  /** Only in a provisional statement: a draft entry has a line on the account. */
+  hasDrafts?: true
 }
 
 export interface Allocation {

@@ -6,6 +6,7 @@ import { generateBalanceSheet } from './generate-balance-sheet.service'
 import type { BalanceSheetComparison, BalanceSheetData, BalanceSheetLine } from './types'
 import { subtractEuros } from '../amounts'
 import { loadFiscalYearOf } from '../statements/load'
+import type { DraftPreviewOption } from '../draft-preview'
 
 /** Net amount of every line of the tree, by line id. */
 function netByLine(lines: BalanceSheetLine[], into = new Map<string, number>()): Map<string, number> {
@@ -23,13 +24,15 @@ function netByLine(lines: BalanceSheetLine[], into = new Map<string, number>()):
  * @param currentFiscalYearId - Current fiscal year ID
  * @param previousFiscalYearId - Previous fiscal year ID
  * @param reportVariant - 'complete' | 'simplified'
+ * @param options - includeDrafts: both years with their draft entries (provisional)
  * @returns Comparison data with variations
  */
 export async function generateBalanceSheetComparison(
   companyId: string,
   currentFiscalYearId: string,
   previousFiscalYearId: string,
-  reportVariant: 'complete' | 'simplified' = 'complete'
+  reportVariant: 'complete' | 'simplified' = 'complete',
+  options: DraftPreviewOption = {}
 ): Promise<BalanceSheetComparison> {
   // Both years first: a 404 on one of them must not leave the other balance
   // sheet running (and creating the default layout) after this call failed.
@@ -38,8 +41,8 @@ export async function generateBalanceSheetComparison(
 
   // Generate both balance sheets
   const [current, previous] = await Promise.all([
-    generateBalanceSheet(companyId, currentFiscalYearId, reportVariant),
-    generateBalanceSheet(companyId, previousFiscalYearId, reportVariant),
+    generateBalanceSheet(companyId, currentFiscalYearId, reportVariant, options),
+    generateBalanceSheet(companyId, previousFiscalYearId, reportVariant, options),
   ])
 
   // Calculate variations

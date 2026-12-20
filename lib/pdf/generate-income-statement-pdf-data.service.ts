@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { generateIncomeStatement } from '@/lib/reports/income-statement/generate-income-statement.service'
 import { formatAddress } from '@/lib/utils/address'
+import type { DraftPreviewOption } from '@/lib/reports/draft-preview'
 import type { IncomeStatementData } from '@/lib/reports/income-statement/types'
 
 export interface IncomeStatementPDFData {
@@ -29,7 +30,8 @@ export interface IncomeStatementPDFData {
 export async function generateIncomeStatementPDFData(
   companyId: string,
   fiscalYearId: string,
-  reportVariant: 'complete' | 'simplified' = 'complete'
+  reportVariant: 'complete' | 'simplified' = 'complete',
+  options: DraftPreviewOption = {}
 ): Promise<IncomeStatementPDFData> {
   const company = await prisma.company.findUnique({
     where: { id: companyId },
@@ -53,7 +55,8 @@ export async function generateIncomeStatementPDFData(
   const incomeStatement = await generateIncomeStatement(
     companyId,
     fiscalYearId,
-    reportVariant
+    reportVariant,
+    options
   )
 
   const address = company.headquartersAddress

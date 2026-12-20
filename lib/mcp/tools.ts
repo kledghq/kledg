@@ -311,15 +311,16 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
         endDate: isoDate,
         axisId: z.string().min(1).max(64).optional().describe('With tagId: an analytic axis, from list_analytic_axes.'),
         tagId: z.string().min(1).max(64).optional().describe('With axisId: only the share of the lines this tag received; none for the lines no tag of the axis received.'),
+        includeDrafts: z.boolean().optional().describe('Preview: include the draft entries of the fiscal year (provisional figures, never the FEC); validated entries only by default.'),
       }),
       annotations: readOnly,
       _meta: viewMeta('statement'),
     },
-    ({ companyId, startDate, endDate, axisId, tagId }) =>
+    ({ companyId, startDate, endDate, axisId, tagId, includeDrafts }) =>
       run(async () => {
         await guard.require(companyId, { reports: ['read'] })
         if (!axisId !== !tagId) throw new ValidationError("Pour filtrer par étiquette analytique, donnez l'axe et l'étiquette.")
-        const data = await getTrialBalance(companyId, new Date(startDate), new Date(endDate), axisId && tagId ? { axisId, tagId } : undefined)
+        const data = await getTrialBalance(companyId, new Date(startDate), new Date(endDate), axisId && tagId ? { axisId, tagId } : undefined, includeDrafts === true)
         return withView(json(data), () => trialBalanceView(companyId, data))
       }),
   )
@@ -340,15 +341,16 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
         companyId,
         fiscalYearId,
         variant: z.enum(['complete', 'simplified']).default('simplified'),
+        includeDrafts: z.boolean().optional().describe('Preview: include the draft entries of the fiscal year (provisional figures, never the FEC); validated entries only by default.'),
       }),
       annotations: readOnly,
       _meta: viewMeta('statement'),
     },
-    ({ companyId, fiscalYearId, variant }) =>
+    ({ companyId, fiscalYearId, variant, includeDrafts }) =>
       run(async () => {
         await guard.require(companyId, { reports: ['read'] })
         const fiscalYear = await resolveFiscalYear(companyId, fiscalYearId)
-        const data = await generateBalanceSheet(companyId, fiscalYear.id, variant)
+        const data = await generateBalanceSheet(companyId, fiscalYear.id, variant, { includeDrafts: includeDrafts === true })
         return withView(json(data), () => balanceSheetView(companyId, fiscalYear, variant, data))
       }),
   )
@@ -369,15 +371,16 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
         companyId,
         fiscalYearId,
         variant: z.enum(['complete', 'simplified']).default('simplified'),
+        includeDrafts: z.boolean().optional().describe('Preview: include the draft entries of the fiscal year (provisional figures, never the FEC); validated entries only by default.'),
       }),
       annotations: readOnly,
       _meta: viewMeta('statement'),
     },
-    ({ companyId, fiscalYearId, variant }) =>
+    ({ companyId, fiscalYearId, variant, includeDrafts }) =>
       run(async () => {
         await guard.require(companyId, { reports: ['read'] })
         const fiscalYear = await resolveFiscalYear(companyId, fiscalYearId)
-        const data = await generateIncomeStatement(companyId, fiscalYear.id, variant)
+        const data = await generateIncomeStatement(companyId, fiscalYear.id, variant, { includeDrafts: includeDrafts === true })
         return withView(json(data), () => incomeStatementView(companyId, fiscalYear, variant, data))
       }),
   )

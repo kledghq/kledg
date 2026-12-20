@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs'
 import { roundEuros, subtractEuros } from '../amounts'
 import type { BalanceSheetData, BalanceSheetLine } from './types'
 import { generateBalanceSheetComparison } from './generate-comparison.service'
+import { PROVISIONAL_BANNER, withDraftMark } from '../draft-preview'
 
 /**
  * Renders balance sheet lines to Excel rows
@@ -19,7 +20,7 @@ function renderLinesToRows(
 
   for (const line of lines) {
     const indent = '  '.repeat(level)
-    const label = `${indent}${line.formCode ? `[${line.formCode}] ` : ''}${line.lineLabel}`
+    const label = withDraftMark(`${indent}${line.formCode ? `[${line.formCode}] ` : ''}${line.lineLabel}`, line)
 
     if (showBrutAmort && line.brut === undefined && line.amortissements === undefined) {
       // A net-only line (Disponibilités, charges constatées d'avance): Brut and
@@ -49,7 +50,9 @@ function renderLinesToRows(
  *
  * @param balanceSheet - Balance sheet data
  * @param comparison - Optional comparison data (N vs N-1)
- * @returns Excel buffer
+ * @returns Excel buffer; a provisional balance sheet (draft entries included)
+ *   opens every sheet with the « État provisoire » banner and marks the lines
+ *   the drafts touch
  */
 export async function generateBalanceSheetExcel(
   balanceSheet: BalanceSheetData,
@@ -60,8 +63,14 @@ export async function generateBalanceSheetExcel(
     (line) => line.brut !== undefined || line.amortissements !== undefined
   )
 
+  const addSheet = (name: string) => {
+    const sheet = workbook.addWorksheet(name)
+    if (balanceSheet.provisional) sheet.addRow([PROVISIONAL_BANNER])
+    return sheet
+  }
+
   // ACTIF sheet
-  const actifSheet = workbook.addWorksheet('ACTIF')
+  const actifSheet = addSheet('ACTIF')
   const actifHeaders = showBrutAmort
     ? ['Libellé', 'Brut', 'Amortissements', 'Net']
     : ['Libellé', 'Net']
@@ -84,7 +93,7 @@ export async function generateBalanceSheetExcel(
     : [{ width: 50 }, { width: 15 }]
 
   // PASSIF sheet
-  const passifSheet = workbook.addWorksheet('PASSIF')
+  const passifSheet = addSheet('PASSIF')
   passifSheet.addRow(['Libellé', 'Net'])
   for (const row of renderLinesToRows(balanceSheet.passif.lines, 0, false)) {
     passifSheet.addRow(row)
@@ -94,7 +103,7 @@ export async function generateBalanceSheetExcel(
 
   // Comparison sheet
   if (comparison) {
-    const comparisonSheet = workbook.addWorksheet('Comparaison')
+    const comparisonSheet = addSheet('Comparaison')
     comparisonSheet.addRow(['Libellé', 'N', 'N-1', 'Variation', 'Variation %'])
 
     const addComparisonRows = (
@@ -113,7 +122,7 @@ export async function generateBalanceSheetExcel(
 
       for (const line of currentLines) {
         const indent = '  '.repeat(level)
-        const label = `${indent}${line.formCode ? `[${line.formCode}] ` : ''}${line.lineLabel}`
+        const label = withDraftMark(`${indent}${line.formCode ? `[${line.formCode}] ` : ''}${line.lineLabel}`, line)
         const currentValue = line.net
         const previousValue = previousMap.get(line.id) || 0
         const variation = subtractEuros(currentValue, previousValue)

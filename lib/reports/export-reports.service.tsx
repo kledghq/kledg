@@ -4,6 +4,10 @@
  * as PDF. Each export checks that the fiscal years belong to the company
  * (404 otherwise), builds the same report as the screen and names the file
  * after the company and the day of the export (UTC calendar day).
+ *
+ * With includeDrafts, the statements are provisional (draft entries
+ * included, lib/reports/draft-preview.ts): the files say « État provisoire »
+ * and their name ends with _provisoire.
  */
 
 import { renderToStream } from '@react-pdf/renderer'
@@ -47,31 +51,35 @@ export async function exportJournalExcel(
   return xlsx(buffer, `Journal_${await companyNamePart(companyId)}_${toIsoDateUtc(now)}.xlsx`)
 }
 
+/** The suffix of the file name of a provisional statement. */
+const provisionalPart = (includeDrafts?: boolean) => (includeDrafts ? '_provisoire' : '')
+
 /** The balance sheet as an Excel workbook, with the N-1 comparison when a previous fiscal year is given. */
 export async function exportBalanceSheetExcel(
   companyId: string,
-  query: { fiscalYearId: string; previousFiscalYearId?: string; variant: ReportVariant },
+  query: { fiscalYearId: string; previousFiscalYearId?: string; variant: ReportVariant; includeDrafts?: boolean },
   now = new Date(),
 ): Promise<GeneratedFile> {
   await assertFiscalYearsOwned(companyId, query.fiscalYearId, query.previousFiscalYearId)
-  const balanceSheet = await generateBalanceSheet(companyId, query.fiscalYearId, query.variant)
+  const options = { includeDrafts: query.includeDrafts === true }
+  const balanceSheet = await generateBalanceSheet(companyId, query.fiscalYearId, query.variant, options)
   const comparison = query.previousFiscalYearId
-    ? await generateBalanceSheetComparison(companyId, query.fiscalYearId, query.previousFiscalYearId, query.variant)
+    ? await generateBalanceSheetComparison(companyId, query.fiscalYearId, query.previousFiscalYearId, query.variant, options)
     : undefined
   const buffer = await generateBalanceSheetExcel(balanceSheet, comparison)
-  return xlsx(buffer, `Bilan_${await companyNamePart(companyId)}_${toIsoDateUtc(now)}.xlsx`)
+  return xlsx(buffer, `Bilan_${await companyNamePart(companyId)}_${toIsoDateUtc(now)}${provisionalPart(query.includeDrafts)}.xlsx`)
 }
 
 /** The income statement as an Excel workbook. */
 export async function exportIncomeStatementExcel(
   companyId: string,
-  query: { fiscalYearId: string; variant: ReportVariant },
+  query: { fiscalYearId: string; variant: ReportVariant; includeDrafts?: boolean },
   now = new Date(),
 ): Promise<GeneratedFile> {
   await assertFiscalYearsOwned(companyId, query.fiscalYearId)
-  const incomeStatement = await generateIncomeStatement(companyId, query.fiscalYearId, query.variant)
+  const incomeStatement = await generateIncomeStatement(companyId, query.fiscalYearId, query.variant, { includeDrafts: query.includeDrafts === true })
   const buffer = await generateIncomeStatementExcel(incomeStatement)
-  return xlsx(buffer, `Compte_de_resultat_${await companyNamePart(companyId)}_${toIsoDateUtc(now)}.xlsx`)
+  return xlsx(buffer, `Compte_de_resultat_${await companyNamePart(companyId)}_${toIsoDateUtc(now)}${provisionalPart(query.includeDrafts)}.xlsx`)
 }
 
 /** Renders a react-pdf document to a buffer. */
@@ -86,14 +94,14 @@ async function renderPdf(document: Parameters<typeof renderToStream>[0]): Promis
 /** The balance sheet as a PDF. */
 export async function exportBalanceSheetPdf(
   companyId: string,
-  query: { fiscalYearId: string; variant: ReportVariant },
+  query: { fiscalYearId: string; variant: ReportVariant; includeDrafts?: boolean },
   now = new Date(),
 ): Promise<GeneratedFile> {
   await assertFiscalYearsOwned(companyId, query.fiscalYearId)
-  const data = await generateBalanceSheetPDFData(companyId, query.fiscalYearId, query.variant)
+  const data = await generateBalanceSheetPDFData(companyId, query.fiscalYearId, query.variant, { includeDrafts: query.includeDrafts === true })
   return {
     content: await renderPdf(<BalanceSheetPDF {...data} />),
-    fileName: `Bilan_${fileNamePart(data.company.name)}_${data.fiscalYear.year}_${toIsoDateUtc(now)}.pdf`,
+    fileName: `Bilan_${fileNamePart(data.company.name)}_${data.fiscalYear.year}_${toIsoDateUtc(now)}${provisionalPart(query.includeDrafts)}.pdf`,
     contentType: PDF_CONTENT_TYPE,
   }
 }
@@ -101,14 +109,14 @@ export async function exportBalanceSheetPdf(
 /** The income statement as a PDF. */
 export async function exportIncomeStatementPdf(
   companyId: string,
-  query: { fiscalYearId: string; variant: ReportVariant },
+  query: { fiscalYearId: string; variant: ReportVariant; includeDrafts?: boolean },
   now = new Date(),
 ): Promise<GeneratedFile> {
   await assertFiscalYearsOwned(companyId, query.fiscalYearId)
-  const data = await generateIncomeStatementPDFData(companyId, query.fiscalYearId, query.variant)
+  const data = await generateIncomeStatementPDFData(companyId, query.fiscalYearId, query.variant, { includeDrafts: query.includeDrafts === true })
   return {
     content: await renderPdf(<IncomeStatementPDF {...data} />),
-    fileName: `Compte_de_resultat_${fileNamePart(data.company.name)}_${data.fiscalYear.year}_${toIsoDateUtc(now)}.pdf`,
+    fileName: `Compte_de_resultat_${fileNamePart(data.company.name)}_${data.fiscalYear.year}_${toIsoDateUtc(now)}${provisionalPart(query.includeDrafts)}.pdf`,
     contentType: PDF_CONTENT_TYPE,
   }
 }
