@@ -58,7 +58,7 @@ export async function generateBalanceSheet(
   if (!options.includeDrafts) return { ...balanceSheet, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
   const draftAccountIds = draftAccountIdsOf(accounts)
   // Drafts on classes 6 and 7 change the result shown on the balance sheet
-  const resultLineId = resultLineIdOf(rules)
+  const resultLineId = resultLineIdOf(rules, toIsoDateUtc(fiscalYear.startDate))
   const draftOnResult = accounts.some((a) => a.hasDrafts && (a.code.startsWith('6') || a.code.startsWith('7')))
   const lineIds = new Set(draftOnResult && resultLineId ? [resultLineId] : [])
   markDraftLines(balanceSheet.actif.lines, draftAccountIds, lineIds)
