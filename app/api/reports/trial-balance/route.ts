@@ -5,7 +5,7 @@ import { getTrialBalanceFor } from '@/lib/reports/trial-balance/get-trial-balanc
 import { LedgerReportQuerySchema } from '@/lib/reports/report-query'
 
 /**
- * GET /api/reports/trial-balance?companyId=&fiscalYearId= | &startDate=&endDate= [&axisId=&tagId=]
+ * GET /api/reports/trial-balance?companyId=&fiscalYearId= | &startDate=&endDate= [&axisId=&tagId=] [&includeDrafts=1]
  * Balance of a period within one fiscal year: opening balance (à-nouveaux
  * and entries before the period), movements, closing balance per account.
  */

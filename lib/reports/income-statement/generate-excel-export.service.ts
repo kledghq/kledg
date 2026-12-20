@@ -5,6 +5,7 @@
 import ExcelJS from 'exceljs'
 import { roundEuros } from '../amounts'
 import type { IncomeStatementData, IncomeStatementLine } from './types'
+import { PROVISIONAL_BANNER, withDraftMark } from '../draft-preview'
 
 function renderLinesToRows(
   lines: IncomeStatementLine[],
@@ -16,7 +17,7 @@ function renderLinesToRows(
     const indent = '  '.repeat(level)
     const label = line.hideLabel
       ? ''
-      : `${indent}${line.formCode ? `[${line.formCode}] ` : ''}${line.lineLabel}`
+      : withDraftMark(`${indent}${line.formCode ? `[${line.formCode}] ` : ''}${line.lineLabel}`, line)
     rows.push([label, roundEuros(line.value)])
 
     if (line.children && line.children.length > 0) {
@@ -28,15 +29,22 @@ function renderLinesToRows(
 }
 
 /**
- * Generates Excel file for income statement
+ * Generates Excel file for income statement. A provisional statement (draft
+ * entries included) opens every sheet with the « État provisoire » banner
+ * and marks the lines the drafts touch.
  */
 export async function generateIncomeStatementExcel(
   incomeStatement: IncomeStatementData
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
+  const addSheet = (name: string) => {
+    const sheet = workbook.addWorksheet(name)
+    if (incomeStatement.provisional) sheet.addRow([PROVISIONAL_BANNER])
+    return sheet
+  }
 
   // PRODUITS
-  const produitsSheet = workbook.addWorksheet('PRODUITS')
+  const produitsSheet = addSheet('PRODUITS')
   produitsSheet.addRow(['Libellé', 'Montant'])
   for (const row of renderLinesToRows(incomeStatement.produits.lines)) {
     produitsSheet.addRow(row)
@@ -45,7 +53,7 @@ export async function generateIncomeStatementExcel(
   produitsSheet.columns = [{ width: 60 }, { width: 18 }]
 
   // CHARGES
-  const chargesSheet = workbook.addWorksheet('CHARGES')
+  const chargesSheet = addSheet('CHARGES')
   chargesSheet.addRow(['Libellé', 'Montant'])
   for (const row of renderLinesToRows(incomeStatement.charges.lines)) {
     chargesSheet.addRow(row)
@@ -54,7 +62,7 @@ export async function generateIncomeStatementExcel(
   chargesSheet.columns = [{ width: 60 }, { width: 18 }]
 
   // RESULTAT
-  const resultSheet = workbook.addWorksheet('Résultat')
+  const resultSheet = addSheet('Résultat')
   resultSheet.addRow(['Libellé', 'Montant'])
   resultSheet.addRow(['Total produits', roundEuros(incomeStatement.totalProduits)])
   resultSheet.addRow(['Total charges', roundEuros(incomeStatement.totalCharges)])

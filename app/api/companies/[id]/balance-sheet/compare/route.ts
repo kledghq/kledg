@@ -12,7 +12,9 @@ export const GET = companyRoute(
   async ({ companyId, query }) => {
     await assertFiscalYearsOwned(companyId, query.currentFiscalYearId, query.previousFiscalYearId)
     return NextResponse.json(
-      await generateBalanceSheetComparison(companyId, query.currentFiscalYearId, query.previousFiscalYearId, query.variant),
+      await generateBalanceSheetComparison(companyId, query.currentFiscalYearId, query.previousFiscalYearId, query.variant, {
+        includeDrafts: query.includeDrafts,
+      }),
     )
   },
 )

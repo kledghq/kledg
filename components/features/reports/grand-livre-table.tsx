@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { DraftMark } from './draft-preview'
 
 export interface GrandLivreLine {
   id: string
@@ -22,6 +23,8 @@ export interface GrandLivreLine {
   debit: number
   credit: number
   runningBalance: number
+  /** Provisional report only: the line belongs to a draft entry. */
+  draft?: true
 }
 
 interface Side {
@@ -36,6 +39,8 @@ export interface GrandLivreAccount {
   closing: Side
   entryLines: GrandLivreLine[]
   totals: { debit: number; credit: number; balance: number }
+  /** Provisional report only: a draft entry has a line on the account. */
+  hasDrafts?: true
 }
 
 export interface GrandLivreData {
@@ -48,6 +53,8 @@ export interface GrandLivreData {
     movements: { debit: number; credit: number }
     closing: { debit: number; credit: number }
   }
+  /** Computed with the draft entries (« État provisoire »). */
+  provisional?: true
 }
 
 /**
@@ -91,6 +98,12 @@ export function GrandLivreTable({ data }: { data: GrandLivreData }) {
                   <TableRow className={cn('bg-muted/50', LEDGER.row)}>
                     <TableCell colSpan={7} className={cn('font-bold py-3', LEDGER.title)}>
                       Compte {accountData.account.code} - {accountData.account.label}
+                      {accountData.hasDrafts && (
+                        <>
+                          {' '}
+                          <DraftMark />
+                        </>
+                      )}
                     </TableCell>
                   </TableRow>
                   {/* Report à nouveau */}
@@ -125,11 +138,19 @@ export function GrandLivreTable({ data }: { data: GrandLivreData }) {
                   )}
                   {/* Écritures du compte */}
                   {accountData.entryLines.map((line) => (
-                    <TableRow key={line.id} className={LEDGER.row}>
+                    <TableRow key={line.id} className={cn(LEDGER.row, line.draft && 'bg-warning/5')} data-draft={line.draft ? '' : undefined}>
                       <TableCell className={cn('font-mono text-sm', LEDGER.date)}>{formatDate(line.date)}</TableCell>
                       <TableCell className={cn('font-mono text-sm', LEDGER.journal)}>{line.journal.code}</TableCell>
                       <TableCell className={cn('font-mono text-sm', LEDGER.piece)}>{line.reference || '-'}</TableCell>
-                      <TableCell className={cn(LEDGER.label, LEDGER.wrap)}>{line.description}</TableCell>
+                      <TableCell className={cn(LEDGER.label, LEDGER.wrap)}>
+                        {line.description}
+                        {line.draft && (
+                          <>
+                            {' '}
+                            <DraftMark />
+                          </>
+                        )}
+                      </TableCell>
                       <TableCell
                         numeric
                         data-label="Débit"

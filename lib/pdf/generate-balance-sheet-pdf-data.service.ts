@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import { formatAddress } from '@/lib/utils/address'
+import type { DraftPreviewOption } from '@/lib/reports/draft-preview'
 import type { BalanceSheetData } from '@/lib/reports/balance-sheet/types'
 
 export interface BalanceSheetPDFData {
@@ -40,7 +41,8 @@ export interface BalanceSheetPDFData {
 export async function generateBalanceSheetPDFData(
   companyId: string,
   fiscalYearId: string,
-  reportVariant: 'complete' | 'simplified' = 'complete'
+  reportVariant: 'complete' | 'simplified' = 'complete',
+  options: DraftPreviewOption = {}
 ): Promise<BalanceSheetPDFData> {
   // Get company
   const company = await prisma.company.findUnique({
@@ -67,7 +69,8 @@ export async function generateBalanceSheetPDFData(
   const balanceSheet = await generateBalanceSheet(
     companyId,
     fiscalYearId,
-    reportVariant
+    reportVariant,
+    options
   )
 
   // Format company address

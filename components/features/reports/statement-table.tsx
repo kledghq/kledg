@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { formatAmount } from '@/components/shared'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { StatementRow, StatementValue } from './statement-rows'
+import { DraftMark } from './draft-preview'
 
 export interface StatementColumn {
   key: string
@@ -136,6 +137,12 @@ export function StatementTable({ columns, rows, footer, emptyMessage, label }: P
                     <>
                       {row.label}
                       {row.note && <span className="ml-2 text-xs font-normal text-muted-foreground">({row.note})</span>}
+                      {row.draft && (
+                        <>
+                          {' '}
+                          <DraftMark />
+                        </>
+                      )}
                     </>
                   )}
                   <SecondaryValues columns={secondary} values={row.values} />

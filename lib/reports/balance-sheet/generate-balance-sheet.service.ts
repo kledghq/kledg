@@ -5,8 +5,9 @@
 
 import { getBalanceSheetConfig } from './config/get-balance-sheet-config.service'
 import { getOrCreateDefaultBalanceSheetConfig } from './config/create-default-pcg-config.service'
-import { buildBalanceSheet, type BalanceSheetRule } from '../statements/balance-sheet'
-import { findUnbalancedEntries, loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
+import { buildBalanceSheet, resultLineIdOf, type BalanceSheetRule } from '../statements/balance-sheet'
+import { draftAccountIdsOf, findUnbalancedEntries, loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
+import { markDraftLines, type DraftPreviewOption } from '../draft-preview'
 import type { BalanceSheetData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
 import { parseStatementRules } from '../config/shared/config-schema'
@@ -22,11 +23,14 @@ import { toIsoDateUtc } from '@/lib/utils/date'
  * @param companyId - Company ID
  * @param fiscalYearId - Fiscal year ID
  * @param reportVariant - 'complete' | 'simplified'
+ * @param options - includeDrafts: a provisional balance sheet with the draft
+ *   entries, the lines they touch flagged (lib/reports/draft-preview.ts)
  */
 export async function generateBalanceSheet(
   companyId: string,
   fiscalYearId: string,
-  reportVariant: 'complete' | 'simplified' = 'complete'
+  reportVariant: 'complete' | 'simplified' = 'complete',
+  options: DraftPreviewOption = {}
 ): Promise<BalanceSheetData> {
   const fiscalYear = await loadFiscalYearOf(companyId, fiscalYearId)
 
@@ -37,18 +41,27 @@ export async function generateBalanceSheet(
     config = await getBalanceSheetConfig(companyId, reportVariant)
   }
 
-  const accounts = await loadStatementAccounts(companyId, fiscalYear)
+  const accounts = await loadStatementAccounts(companyId, fiscalYear, options)
+  const rules = parseStatementRules<BalanceSheetRule>(config.lines, 'du bilan', { companyId, reportVariant })
   const balanceSheet = buildBalanceSheet({
     companyId,
     fiscalYearId,
     reportVariant,
-    rules: parseStatementRules<BalanceSheetRule>(config.lines, 'du bilan', { companyId, reportVariant }),
+    rules,
     accounts,
     fiscalYearStart: toIsoDateUtc(fiscalYear.startDate),
   })
 
   if (balanceSheet.diagnostic && balanceSheet.imbalance !== undefined) {
-    balanceSheet.diagnostic.causes.unbalancedEntries = await findUnbalancedEntries(companyId, fiscalYearId)
+    balanceSheet.diagnostic.causes.unbalancedEntries = await findUnbalancedEntries(companyId, fiscalYearId, options)
   }
-  return { ...balanceSheet, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
+  if (!options.includeDrafts) return { ...balanceSheet, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
+  const draftAccountIds = draftAccountIdsOf(accounts)
+  // Drafts on classes 6 and 7 change the result shown on the balance sheet
+  const resultLineId = resultLineIdOf(rules)
+  const draftOnResult = accounts.some((a) => a.hasDrafts && (a.code.startsWith('6') || a.code.startsWith('7')))
+  const lineIds = new Set(draftOnResult && resultLineId ? [resultLineId] : [])
+  markDraftLines(balanceSheet.actif.lines, draftAccountIds, lineIds)
+  markDraftLines(balanceSheet.passif.lines, draftAccountIds, lineIds)
+  return { ...balanceSheet, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus, provisional: true }
 }

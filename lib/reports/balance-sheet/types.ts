@@ -77,6 +77,8 @@ export interface BalanceSheetLine {
   hideLabel?: boolean // Hide the label for this line (useful for groups)
   order: number
   notes?: string | null
+  /** Only in a provisional balance sheet: an account of the line (or of a child) has draft lines. */
+  hasDrafts?: true
 }
 
 /**
@@ -112,6 +114,8 @@ export interface BalanceSheetData {
   notices?: string[]
   /** Stored layout: current default, just upgraded from a previous default, or customized (see lib/reports/statements/layout-upgrade.ts) */
   layoutStatus?: 'default' | 'upgraded' | 'customized'
+  /** Only when the drafts are included (lib/reports/draft-preview.ts): « État provisoire ». */
+  provisional?: true
   generatedAt: Date
 }
 

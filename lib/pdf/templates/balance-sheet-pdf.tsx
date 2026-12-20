@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Image,
 } from '@react-pdf/renderer'
+import { DRAFT_MARK_LEGEND, PROVISIONAL_LABEL, PROVISIONAL_NOTICE, withDraftMark } from '@/lib/reports/draft-preview'
 import type { BalanceSheetPDFData } from '../generate-balance-sheet-pdf-data.service'
 import type { BalanceSheetLine } from '@/lib/reports/balance-sheet/types'
 
@@ -47,6 +48,20 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
+  },
+  provisional: {
+    fontSize: 9,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    color: '#b45309',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  provisionalNotice: {
+    fontSize: 7.5,
+    textAlign: 'center',
+    color: '#b45309',
+    marginBottom: 4,
   },
   subtitle: {
     fontSize: 9,
@@ -185,7 +200,7 @@ function renderBalanceSheetLine(
         <View style={[styles.tableCellLabel, { paddingLeft: indent + 5 }]}>
           {!line.hideLabel && (
             <Text style={isTotal ? { fontWeight: 'bold' } : {}}>
-              {line.lineLabel}
+              {withDraftMark(line.lineLabel, line)}
             </Text>
           )}
         </View>
@@ -261,6 +276,14 @@ export function BalanceSheetPDF({
         <Text style={styles.title}>
           {isSimplified ? 'BILAN SIMPLIFIÉ' : 'BILAN'}
         </Text>
+        {balanceSheet.provisional && (
+          <>
+            <Text style={styles.provisional}>{PROVISIONAL_LABEL}</Text>
+            <Text style={styles.provisionalNotice}>
+              {PROVISIONAL_NOTICE} {DRAFT_MARK_LEGEND}.
+            </Text>
+          </>
+        )}
 
         {/* Two columns layout */}
         <View style={styles.twoColumns}>

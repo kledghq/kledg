@@ -12,7 +12,7 @@ export const GET = companyRoute(
   { company: fromParam('id'), permission: { reports: ['read'] }, query: StatementQuerySchema },
   async ({ companyId, query }) => {
     await assertFiscalYearsOwned(companyId, query.fiscalYearId)
-    const balanceSheet = await generateBalanceSheet(companyId, query.fiscalYearId, query.variant)
+    const balanceSheet = await generateBalanceSheet(companyId, query.fiscalYearId, query.variant, { includeDrafts: query.includeDrafts })
     return NextResponse.json(balanceSheet, { headers: NO_CACHE_HEADERS })
   },
 )

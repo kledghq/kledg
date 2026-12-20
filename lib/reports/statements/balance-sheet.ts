@@ -106,6 +106,11 @@ function findResultRule<T extends StatementLineRule>(leaves: T[], fiscalYearStar
   )
 }
 
+/** Id of the line that receives the year's result (what the classes 6 and 7 feed), if the layout has one. */
+export function resultLineIdOf(rules: BalanceSheetRule[]): string | undefined {
+  return findResultRule(leafRules(flattenRules(rules)))?.id
+}
+
 interface LineCents {
   main: number
   amort: number

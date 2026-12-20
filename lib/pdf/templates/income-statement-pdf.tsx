@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Image,
 } from '@react-pdf/renderer'
+import { DRAFT_MARK_LEGEND, PROVISIONAL_LABEL, PROVISIONAL_NOTICE, withDraftMark } from '@/lib/reports/draft-preview'
 import type { IncomeStatementPDFData } from '../generate-income-statement-pdf-data.service'
 import type { IncomeStatementLine } from '@/lib/reports/income-statement/types'
 import { formatAmount as formatAmountUtil } from '../utils'
@@ -47,6 +48,20 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
+  },
+  provisional: {
+    fontSize: 9,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    color: '#b45309',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  provisionalNotice: {
+    fontSize: 7.5,
+    textAlign: 'center',
+    color: '#b45309',
+    marginBottom: 4,
   },
   subtitle: {
     fontSize: 9,
@@ -160,7 +175,7 @@ function renderLine(
           {!line.hideLabel && (
             <Text style={isTotal ? { fontWeight: 'bold' } : {}}>
               {line.formCode ? `[${line.formCode}] ` : ''}
-              {line.lineLabel}
+              {withDraftMark(line.lineLabel, line)}
             </Text>
           )}
         </View>
@@ -212,6 +227,14 @@ export function IncomeStatementPDF({
         <Text style={styles.title}>
           {isSimplified ? 'COMPTE DE RÉSULTAT SIMPLIFIÉ' : 'COMPTE DE RÉSULTAT'}
         </Text>
+        {incomeStatement.provisional && (
+          <>
+            <Text style={styles.provisional}>{PROVISIONAL_LABEL}</Text>
+            <Text style={styles.provisionalNotice}>
+              {PROVISIONAL_NOTICE} {DRAFT_MARK_LEGEND}.
+            </Text>
+          </>
+        )}
 
         <View style={styles.twoColumns}>
           {/* PRODUITS */}

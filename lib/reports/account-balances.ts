@@ -48,12 +48,15 @@ export async function getAccountBalance(
  * Calculates balances for all accounts for a given period
  * @param excludeClosingEntries - If true, excludes the closing entries (journal CL or a CL- reference):
  *   the annual statements of a year are drawn up before its closing entry
+ * @param includeDrafts - If true, the draft entries count too and the accounts they touch are flagged
+ *   (`hasDrafts`): the provisional statements of lib/reports/draft-preview.ts
  */
 export async function getAllAccountBalances(
   companyId: string,
   period?: ReportPeriod,
   fiscalYearId?: string,
-  excludeClosingEntries: boolean = false
+  excludeClosingEntries: boolean = false,
+  includeDrafts: boolean = false
 ): Promise<AccountBalance[]> {
   // Step 1: Determine the fiscal year
   let targetFiscalYearId: string | undefined = fiscalYearId
@@ -113,6 +116,7 @@ export async function getAllAccountBalances(
     fiscalYearId: targetFiscalYearId,
     ...(period && { from: startOfDay(period.startDate), to: endOfDay(period.endDate) }),
     excludeClosingEntries,
+    ...(includeDrafts && { includeDrafts }),
   })
   for (const row of totals) {
     const balance = balancesMap.get(row.accountId)
@@ -120,6 +124,7 @@ export async function getAllAccountBalances(
     balance.debit = fromCents(row.debitCents)
     balance.credit = fromCents(row.creditCents)
     balance.balance = fromCents(row.debitCents - row.creditCents)
+    if (row.hasDrafts) balance.hasDrafts = true
   }
 
   return Array.from(balancesMap.values())
