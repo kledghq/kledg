@@ -23,7 +23,7 @@ export const PROVISIONAL_NOTICE = 'Inclut les écritures en brouillon, non valid
 
 /** The mark of a line the drafts touch, in the exports, with its legend. */
 export const DRAFT_MARK = '*'
-export const DRAFT_MARK_LEGEND = `${DRAFT_MARK} : ligne concernée par des écritures en brouillon`
+export const DRAFT_MARK_LEGEND = `${DRAFT_MARK} : ligne concernée par des écritures en brouillon`
 
 /** Option of the report services: false (validated entries only) by default. */
 export interface DraftPreviewOption {
