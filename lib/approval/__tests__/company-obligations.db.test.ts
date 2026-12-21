@@ -94,6 +94,17 @@ describe.skipIf(!available)('commissaire aux comptes and documents de gestion pr
     expect((await loadCompanyChecks(ids.small, { now: NOW })).checks.map((c) => c.id)).not.toContain('auditor-required')
   })
 
+  it('reads the auditor of the company checks without the approval pack, with the same answer (GAPS 231)', async () => {
+    const approval = await import('../get-approval.service')
+    for (const [companyId, fiscalYearId] of [[ids.big, ids.bigFy], [ids.small, ids.smallFy]]) {
+      expect(await approval.loadAuditorObligation(companyId, fiscalYearId)).toEqual((await approval.loadApprovalPack(companyId, fiscalYearId, NOW)).auditor)
+    }
+    // A form whose rule Kledg does not hold reads no figure: no auditor view
+    const sarl = await prisma.company.create({ data: { name: 'Gamma SARL', slug: 'gamma-sarl', siren: '970000304', legalType: 'SARL' } })
+    const fy = await prisma.fiscalYear.create({ data: { companyId: sarl.id, year: 2025, startDate: new Date('2025-01-01T00:00:00Z'), endDate: new Date('2025-12-31T00:00:00Z') } })
+    expect(await approval.loadAuditorObligation(sarl.id, fy.id)).toBeNull()
+  })
+
   it('lists the documents de gestion prévisionnelle in the calendar only when due', async () => {
     const { loadProvisionalDocumentDeadlines } = await import('../provisional-documents.service')
     const deadlines = await loadProvisionalDocumentDeadlines(ids.big, '2026-03-02')

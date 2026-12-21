@@ -26,7 +26,8 @@ import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { formatAddress } from '@/lib/utils/address'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
-import { buildApprovalPack, type ApprovalContext, type ApprovalPack } from './pack'
+import { auditorOf, buildApprovalPack, type ApprovalContext, type ApprovalPack } from './pack'
+import { auditorRuleHeldFor, type AuditorView } from './auditor'
 import { ApprovalDetailsSchema, emptyDetails, type ApprovalDetails } from './schemas'
 import { fiscalYearMonths } from './size'
 import { averageHeadcount, employeesOn, salariesBookedIn } from '@/lib/annexe/headcount'
@@ -345,6 +346,45 @@ async function prefillFromBooks(companyId: string, context: ApprovalContext, det
  * what the company checks read of the commissaire aux comptes and the
  * documents de gestion prévisionnelle.
  */
+/**
+ * The commissaire aux comptes of `fiscalYearId` alone (pack.ts auditorOf),
+ * for the company checks of the dashboard: the figures, the payroll and the
+ * registers it is read on, without the rest of the approval pack (documents,
+ * report hints, payment delays). Same answer as `loadApprovalPack(...).auditor`
+ * (GAPS 231). Null for a form whose rule Kledg does not hold, before any
+ * figure is read.
+ */
+export async function loadAuditorObligation(companyId: string, fiscalYearId: string): Promise<AuditorView | null> {
+  const fiscalYear = await ownedFiscalYear(companyId, fiscalYearId)
+  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true, totalShares: true } })
+  if (!auditorRuleHeldFor(company.legalType)) return null
+  const [previous, following, capital, row] = await Promise.all([
+    prisma.fiscalYear.findFirst({ where: { companyId, endDate: { lt: fiscalYear.startDate } }, orderBy: { endDate: 'desc' }, select: { id: true, year: true, startDate: true, endDate: true, isClosed: true } }),
+    prisma.fiscalYear.findFirst({ where: { companyId, endDate: { gt: fiscalYear.endDate } }, orderBy: { endDate: 'asc' }, select: { endDate: true } }),
+    getCapitalComposition(companyId, { fiscalYearId: fiscalYear.id }),
+    prisma.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fiscalYear.id, companyId } }, select: { details: true } }),
+  ])
+  const [current, before] = await Promise.all([yearFigures(companyId, fiscalYear), previous ? yearFigures(companyId, previous) : null])
+  const holders = capital.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, shares: r.shares }))
+  const companyFacts = await companyFactsOf(
+    companyId,
+    { startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate), salariesBooked: current.salariesBooked },
+    previous && before ? { startDate: day(previous.startDate), endDate: day(previous.endDate), salariesBooked: before.salariesBooked } : null,
+    holders,
+    company.totalShares,
+    following ? day(following.endDate) : null,
+  )
+  return auditorOf(
+    {
+      company: { legalType: company.legalType },
+      fiscalYear: { startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate) },
+      figures: { revenueCents: current.revenueCents, totalAssetsCents: current.totalAssetsCents, previous: before ? { revenueCents: before.revenueCents, totalAssetsCents: before.totalAssetsCents } : null },
+      companyFacts,
+    },
+    parseStoredDetails(row?.details),
+  )
+}
+
 export async function loadApprovalPack(companyId: string, fiscalYearId: string, now?: Date): Promise<ApprovalPack> {
   const context = await loadApprovalContext(companyId, fiscalYearId, now)
   const row = await prisma.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: context.fiscalYear.id, companyId } }, select: { details: true } })

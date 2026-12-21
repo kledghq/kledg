@@ -78,6 +78,9 @@ const HIGH: AuditorFigures = { balanceSheetTotalCents: 1e14, turnoverCents: 1e14
 
 const SAS_FORMS = new Set<string>(['SAS', 'SASU', 'SELAS'])
 
+/** Kledg holds the rule of the commissaire aux comptes for this form (SAS, SASU, SELAS: L227-9-1). */
+export const auditorRuleHeldFor = (legalType: string | null): boolean => legalType !== null && SAS_FORMS.has(legalType)
+
 const euros = (cents: number) => formatCentsFr(cents)
 const headcount = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
 const join = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`)
@@ -111,7 +114,7 @@ function groundLabel(ground: AuditorGround, r: AuditorRequired, facts: AuditorFa
  * library holds no version of gets `required` null with a notice.
  */
 export function auditorObligation(facts: AuditorFacts): AuditorView | null {
-  if (!facts.legalType || !SAS_FORMS.has(facts.legalType)) return null
+  if (!auditorRuleHeldFor(facts.legalType)) return null
   const form = (facts.legalType === 'SELAS' ? 'SELAS' : facts.legalType) as CompanyLegalForm
   const asOf = facts.fiscalYear.endDate
   const controls = controlledLinks(facts.holdings, asOf)

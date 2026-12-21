@@ -127,6 +127,31 @@ export interface ApprovalContext {
   }
 }
 
+/** What the commissaire aux comptes of the exercice is read on: the figures of the books, the payroll, the registers (ApprovalContext). */
+export type AuditorContext = Pick<ApprovalContext, 'figures' | 'companyFacts'> & { company: Pick<ApprovalContext['company'], 'legalType'>; fiscalYear: Pick<ApprovalContext['fiscalYear'], 'startDate' | 'endDate'> }
+
+/**
+ * The commissaire aux comptes of the exercice (C. com. L227-9-1, L821-43, L821-44, auditor.ts): figures of the books,
+ * headcount of the payroll (else the one entered), the stakes entered and the answers of the approval form. Shared by
+ * the pack and the company checks of the dashboard, which compute only this (get-approval.service.ts loadAuditorObligation).
+ */
+export function auditorOf(context: AuditorContext, details: Pick<ApprovalDetails, 'size' | 'stakesTaken' | 'auditorFacts' | 'hasAuditor' | 'auditorName'>): AuditorView | null {
+  const facts = context.companyFacts
+  return auditorObligation({
+    legalType: context.company.legalType,
+    fiscalYear: context.fiscalYear,
+    figures: { balanceSheetTotalCents: context.figures.totalAssetsCents, turnoverCents: context.figures.revenueCents, averageHeadcount: facts?.averageHeadcount ?? details.size.employees },
+    previous: context.figures.previous ? { balanceSheetTotalCents: context.figures.previous.totalAssetsCents, turnoverCents: context.figures.previous.revenueCents, averageHeadcount: facts?.previousAverageHeadcount ?? null } : null,
+    holdings: [...(facts?.holdings ?? []), ...details.stakesTaken.filter((s) => s.company).map((s) => ({ name: s.company as string, ownershipBp: Math.round(s.closingPercent * 100) }))],
+    corporateHolders: facts?.corporateHolders ?? [],
+    groupFigures: details.auditorFacts.groupFigures,
+    groupHeadRequired: details.auditorFacts.groupHeadRequired,
+    associatesRequest: details.auditorFacts.associatesRequest,
+    hasAuditor: details.hasAuditor ?? null,
+    auditorName: details.auditorName ?? null,
+  })
+}
+
 /** 'annexe' is added by get-approval.service.ts from lib/annexe (it reads the books, the pack is pure). */
 export const DOCUMENT_IDS = ['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'annexe', 'equity-notice', 'filing-pack', 'filing-checklist'] as const
 export type DocumentId = (typeof DOCUMENT_IDS)[number]
@@ -1079,22 +1104,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     warnings.push(`Les chiffres de Kledg suggèrent la catégorie ${SIZE_LABELS[proposal.category].toLowerCase()} : vérifiez la catégorie retenue (deux exercices consécutifs).`)
   }
 
-  // Commissaire aux comptes (C. com. L227-9-1, L821-43, L821-44): figures of the books, headcount of the payroll (else the one entered)
+  // Commissaire aux comptes (C. com. L227-9-1, L821-43, L821-44)
   const facts = context.companyFacts
-  const formHeadcount = details.size.employees
-  const auditor = auditorObligation({
-    legalType: context.company.legalType,
-    fiscalYear: context.fiscalYear,
-    figures: { balanceSheetTotalCents: context.figures.totalAssetsCents, turnoverCents: context.figures.revenueCents, averageHeadcount: facts?.averageHeadcount ?? formHeadcount },
-    previous: context.figures.previous ? { balanceSheetTotalCents: context.figures.previous.totalAssetsCents, turnoverCents: context.figures.previous.revenueCents, averageHeadcount: facts?.previousAverageHeadcount ?? null } : null,
-    holdings: [...(facts?.holdings ?? []), ...details.stakesTaken.filter((s) => s.company).map((s) => ({ name: s.company as string, ownershipBp: Math.round(s.closingPercent * 100) }))],
-    corporateHolders: facts?.corporateHolders ?? [],
-    groupFigures: details.auditorFacts.groupFigures,
-    groupHeadRequired: details.auditorFacts.groupHeadRequired,
-    associatesRequest: details.auditorFacts.associatesRequest,
-    hasAuditor: details.hasAuditor ?? null,
-    auditorName: details.auditorName ?? null,
-  })
+  const auditor = auditorOf(context, details)
   if (auditor?.warning) warnings.push(auditor.warning)
 
   // Documents de gestion prévisionnelle of the next exercice (C. com. L232-2, R232-2, R232-3)
