@@ -1601,6 +1601,7 @@ export const ACCOUNTANT_FORBIDDEN = new Set([
   'delete shareholder',
   'record share movement',
   'cancel last share movement',
+  'correct the registration facts of a share transfer',
   'open share register',
   'record company decision',
   'cancel last company decision',
