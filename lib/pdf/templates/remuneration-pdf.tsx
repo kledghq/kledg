@@ -9,7 +9,7 @@ import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { RemunerationView } from '@/lib/remuneration/load-remuneration.service'
 import { corporateTaxRates } from '@/lib/corporate-tax/rules'
-import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER, STATUS_LABELS, taxationLabels } from '@/lib/remuneration/breakdown'
+import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER, simulatedDividendsCents, STATUS_LABELS, taxationLabels } from '@/lib/remuneration/breakdown'
 import { RULES_YEAR } from '@/lib/remuneration/rules'
 import { formatAmount } from '../utils'
 
@@ -42,7 +42,8 @@ export function RemunerationPDF({ view, companyName, generatedOn }: { view: Remu
   // The year of the rules the simulation applied: the IS of its last day (CGI art. 219, I), the dividends received that year.
   const year = inputs.ceilingYear ?? RULES_YEAR
   const reducedBp = corporateTaxRates(`${year}-12-31`).reducedBp
-  const taxation = taxationLabels(year)
+  // The rates on the dividends simulated, as on the page (prélèvement de solidarité of CGI art. 235 ter included)
+  const taxation = taxationLabels(year, simulatedDividendsCents(sim))
   return (
     <Document title={`Rémunération et dividendes ${fy?.year ?? ''} ${companyName}`}>
       <Page size="A4" style={styles.page} wrap>
