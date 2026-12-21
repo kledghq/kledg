@@ -209,6 +209,14 @@ describe('risk', () => {
     expect(riskLinesAt(facts, regimeOf('cfe')!, '2027-01-05')[0].amountCents).toBe(2_500)
   })
 
+  it('a late CFE carries the surcharge of CGI 1731 B alone, without the intérêt de retard of CGI 1727 (GAPS 229)', () => {
+    for (const ruleId of ['cfe', 'cfe-acompte']) {
+      const d = ruleId === 'cfe' ? cfeDeadline(2026) : deadline({ id: 'cfe-acompte:2026', ruleId, form: 'CFE', label: 'Acompte de CFE 2026', category: 'cfe', date: '2026-06-15', legalDate: '2026-06-15' })
+      const [facts] = lateFactsOf([tracked(d, record({ amountCents: 400_000 }))], TODAY)
+      expect(riskLinesAt(facts, regimeOf(ruleId)!, '2027-06-30').map((l) => l.kind)).toEqual(['payment-surcharge'])
+    }
+  })
+
   it('a CFE acompte unpaid carries the 5 % from the 15th of the month after it became due', () => {
     const acompte = deadline({ id: 'cfe-acompte:2026', ruleId: 'cfe-acompte', form: 'CFE', label: 'Acompte de CFE 2026', category: 'cfe', date: '2026-06-15', legalDate: '2026-06-15' })
     const [facts] = lateFactsOf([tracked(acompte, record({ amountCents: 400_000 }))], TODAY)

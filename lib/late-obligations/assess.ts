@@ -488,7 +488,9 @@ export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string, option
     }
     case 'tax-payment': {
       paymentSurcharge()
-      interest()
+      // A CFE is a tax of a roll: its late payment carries the surcharge of CGI 1731 B, which the article sets for the
+      // sums of the roll; the intérêt de retard of CGI 1727 (sums the company declares and pays itself) is not added (GAPS 229).
+      if (regime.tax !== 'cfe') interest()
       break
     }
     case 'tax-document': {

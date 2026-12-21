@@ -35,6 +35,8 @@ Une déclaration déposée à temps et payée en retard porte la majoration de p
 (CGI 1731) ; déposée en retard, la majoration de dépôt (CGI 1728, 1731, 2). Une
 déclaration due en ligne déposée autrement, ou un impôt payé autrement que par
 télérèglement, ajoute la majoration de CGI 1738 (`electronicFilingSurcharge`).
+La CFE, impôt établi par voie de rôle, porte en cas de paiement tardif la majoration de
+CGI 1731 B seule : l'intérêt de retard de CGI 1727 n'y est pas ajouté.
 
 ## Règles de @kledg/law
 
