@@ -23,7 +23,7 @@ import type { Deadline } from '@/lib/deadlines/types'
 import { RULE_LIST } from '@/lib/deadlines/rules'
 import { deriveStatus, type TrackedDeadline, type TrackerRecord } from '@/lib/declarations/status'
 import { assessLateObligation, assessLateObligations, lateFactsOf, lateObligationsFrom, PROJECTION_DAYS, riskLinesAt } from '../assess'
-import { claimDeadline, dsnLatePenalty, lateInterest, latePaymentSurcharge, officialAssessment, reassessmentLimit, socialLateSurcharge } from '../law'
+import { claimDeadline, dsnLatePenalty, lateInterest, latePaymentSurcharge, officialAssessment, reassessmentLimit, socialLateSurcharge, undeclaredSumsFine } from '../law'
 import { LATE_OBLIGATION_RULES, regimeOf } from '../regimes'
 import { lettersFor } from '../letters'
 
@@ -207,6 +207,23 @@ describe('risk', () => {
     const [line] = riskLinesAt(facts, regimeOf('cfe')!, TODAY)
     expect(line).toMatchObject({ kind: 'payment-surcharge', amountCents: 0, detail: 'Sans majoration jusqu’au 04/01/2027, d’après la mise en recouvrement du rôle le 20/11/2026.' })
     expect(riskLinesAt(facts, regimeOf('cfe')!, '2027-01-05')[0].amountCents).toBe(2_500)
+  })
+
+  it('reckons the fine of a late DAS2 or IFU on the sums read in Kledg when the tracker holds none (CGI 1736, I; GAPS 264)', () => {
+    const das2 = deadline({ id: 'das2:2025', ruleId: 'das2', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025', category: 'liasse', date: '2026-05-19', legalDate: '2026-05-19' })
+    const ifu = deadline({ id: 'dividendes-ifu:2025', ruleId: 'dividendes-ifu', form: 'IFU (2561)', label: 'IFU (2561) des dividendes payés en 2025', category: 'dividendes', date: '2026-02-15', legalDate: '2026-02-15' })
+    const thirdParty = { 'das2:2025': { declaredCents: 300_000, from: 'fees' as const }, 'dividendes-ifu:2025': { declaredCents: 1_000_000, from: 'dividends' as const } }
+    const [fees, dividends] = lateFactsOf([tracked(das2, record({})), tracked(ifu, record({}))], TODAY, { thirdParty })
+    expect([fees.amountCents, fees.amountFrom, dividends.amountCents, dividends.amountFrom]).toEqual([300_000, 'fees', 1_000_000, 'dividends'])
+    const rate = undeclaredSumsFine({ asOf: '2026-05-19', undeclaredCents: 300_000, firstBreach: false, madeGoodWithinYear: false })
+    const [feesFine] = riskLinesAt(fees, regimeOf('das2')!, TODAY)
+    expect(feesFine).toMatchObject({ kind: 'fine', needsAmount: false, amountCents: rate.available ? rate.value.fineCents : null })
+    expect(feesFine.amountCents).toBeGreaterThan(0)
+    expect(feesFine.detail).toContain('Sommes lues dans Kledg\u00a0: honoraires à déclarer, page Honoraires versés (DAS2).')
+    expect(riskLinesAt(dividends, regimeOf('dividendes-ifu')!, TODAY)[0].detail).toContain('dividendes versés dans l’année')
+    // An amount entered in the tracker wins over the sums read.
+    const [entered] = lateFactsOf([tracked(das2, record({ amountCents: 50_000 }))], TODAY, { thirdParty })
+    expect([entered.amountCents, entered.amountFrom]).toEqual([50_000, undefined])
   })
 
   it('a late CFE carries the surcharge of CGI 1731 B alone, without the intérêt de retard of CGI 1727 (GAPS 229)', () => {

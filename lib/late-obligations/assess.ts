@@ -176,7 +176,17 @@ export interface LateContext {
    * cfeSchedule), the amounts due when the tracker holds none; null: not known.
    */
   cfe?: Readonly<Record<number, { rollCollectionDate: string | null; balanceCents?: number | null; acompteCents?: number | null }>>
+  /**
+   * The sums a DAS2 or an IFU declares, read in Kledg, by deadline id
+   * ("das2:2026", "dividendes-ifu:2026"): the fees of the beneficiaries to
+   * declare (lib/fees-return), the dividends paid in the year (lib/dividends).
+   * The amount the fine of CGI 1736, I is reckoned on when the tracker holds none.
+   */
+  thirdParty?: Readonly<Record<string, { declaredCents: number; from: ThirdPartySums }>>
 }
+
+/** Where the sums of a DAS2 or an IFU come from: the fees paid, the dividends paid. */
+export type ThirdPartySums = 'fees' | 'dividends'
 
 /** What CGI 1731 B counts the late payment of a CFE from: the roll of the balance, or the instalment of June. */
 export type CfePaymentFacts = { rollCollectionDate: string; estimated: boolean } | { instalmentDueSince: string }
@@ -291,6 +301,8 @@ export interface LateFacts {
   fiscalYearEnd?: string | null
   /** A payment of CFE (rules cfe and cfe-acompte): the roll or the instalment of CGI 1731 B; null when the year gives none. */
   cfe?: CfePaymentFacts | null
+  /** A DAS2 or an IFU whose sums were read in Kledg, not entered in the tracker. */
+  amountFrom?: ThirdPartySums
 }
 
 /**
@@ -366,6 +378,13 @@ export function lateFactsOf(tracked: readonly TrackedDeadline[], today: string, 
       facts.cfe = cfePaymentFactsOf(d.ruleId, year, context)
       const avis = context.cfe?.[year]
       if (facts.amountCents === null && avis) facts.amountCents = (d.ruleId === 'cfe-acompte' ? avis.acompteCents : avis.balanceCents) ?? null
+    }
+    if (regime.regime === 'third-party-return' && facts.amountCents === null) {
+      const read = context.thirdParty?.[d.id]
+      if (read) {
+        facts.amountCents = read.declaredCents
+        facts.amountFrom = read.from
+      }
     }
     if (regime.tax === 'vat' && context.fiscalYears) {
       const end = periodEndOf(facts)
@@ -605,6 +624,7 @@ export function riskLinesAt(f: LateFacts, regime: RegimeOf, asOf: string, option
       const waiver = fine(true, { madeGoodWithinYear: true })
       const parts: string[] = []
       if (needsAmount) parts.push('Indiquez dans le suivi des échéances le total des sommes à déclarer pour chiffrer l’amende.')
+      else if (f.amountFrom) parts.push(f.amountFrom === 'fees' ? 'Sommes lues dans Kledg\u00a0: honoraires à déclarer, page Honoraires versés (DAS2).' : 'Sommes lues dans Kledg\u00a0: dividendes versés dans l’année, page Dividendes versés.')
       if (stillPossible && waiver.available && waiver.value.waived) {
         parts.push(
           madeGood

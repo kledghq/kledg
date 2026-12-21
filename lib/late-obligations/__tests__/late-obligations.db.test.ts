@@ -260,6 +260,26 @@ describe.skipIf(!available)('late obligations (PostgreSQL)', () => {
     expect(view.summary.notComputed.some((n) => n.rule === 'latePaymentSurcharge' || n.rule === 'claimDeadline')).toBe(false)
   })
 
+  it('reckons the fine of a late IFU on the dividends paid in the year, read in Kledg (CGI 1736, I; GAPS 264)', async () => {
+    const payer = await prisma.company.create({ data: { name: 'Studio Dividende', slug: 'studio-dividende', siren: '970000204', legalType: 'SASU', corporateTaxRegime: 'simplified', foundationDate: day('2024-01-01') } })
+    const fy2024 = await prisma.fiscalYear.create({ data: { companyId: payer.id, year: 2024, startDate: day('2024-01-01'), endDate: day('2024-12-31'), isClosed: true } })
+    await prisma.fiscalYear.create({ data: { companyId: payer.id, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
+    const beneficiary = { id: 'claire', shareholderId: null, name: 'Claire Durand', kind: 'natural', resident: true, withholdingExempt: false, referenceIncomeCents: null, jointTaxation: false, exemptionRequestedOn: null, nonCooperativeState: false, rateOverrideBp: null, treatyFormsHeld: false, grossCents: 1_000_000 }
+    const distribution = await prisma.dividendDistribution.create({ data: { companyId: payer.id, fiscalYearId: fy2024.id, decidedOn: day('2025-05-20'), beneficiaries: [beneficiary], totalAmount: 10_000 } })
+    // 10 000 € paid on 15 June 2025, PFU withheld: the IFU of 2025 was due on 15 February 2026 and is not filed.
+    await prisma.dividendPayment.create({
+      data: { companyId: payer.id, distributionId: distribution.id, beneficiaryId: 'claire', paidOn: day('2025-06-15'), regime: 'pfnl', incomeTaxRateBp: 1_280, gross: 10_000, incomeTax: 1_280, csg: 920, crds: 50, solidarity: 0, net: 7_750, reference: 'DIV-2025-1' },
+    })
+    const view = await loader.loadLateObligations(payer.id, NOW)
+    const ifu = view.items.find((i) => i.deadlineId === 'dividendes-ifu:2025')
+    expect(ifu?.states).toEqual(['not-filed'])
+    expect(ifu?.amountCents).toBe(1_000_000)
+    const fine = ifu?.risk.lines.find((l) => l.kind === 'fine')
+    expect(fine?.needsAmount).toBe(false)
+    expect(fine?.amountCents).toBeGreaterThan(0)
+    expect(fine?.detail).toContain('Sommes lues dans Kledg\u00a0: dividendes versés dans l’année, page Dividendes versés.')
+  })
+
   it('counts the same late deadlines on the Échéances view, and the loader matches the route', async () => {
     const direct = await loader.loadLateObligations(ids.company, NOW)
     const calendar = await deadlinesSvc.loadDeadlinesView(ids.company, { fiscalYearId: ids.fy2026 }, NOW)

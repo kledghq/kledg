@@ -246,3 +246,29 @@ export function beneficiariesOf(view: DividendsView): Map<string, DividendBenefi
   for (const d of view.distributions) for (const b of d.beneficiaries) map.set(`${d.id}:${b.id}`, b)
   return map
 }
+
+/**
+ * The IFU of the dividends paid in `year` alone (ifuOf), for the late
+ * obligations: the sums it declares are the base of the fine of CGI 1736, I.
+ * Null when nothing was paid in the year or the law holds no IFU for it.
+ */
+export async function loadIfuOfYear(companyId: string, year: number): Promise<Ifu | null> {
+  const from = new Date(`${year}-01-01T00:00:00.000Z`)
+  const to = new Date(`${year + 1}-01-01T00:00:00.000Z`)
+  const [company, shareholders, paymentRows] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, corporateTaxRegime: true } }),
+    prisma.shareholder.findMany({ where: { companyId }, take: MAX_SHAREHOLDERS, select: { type: true } }),
+    prisma.dividendPayment.findMany({ where: { companyId, paidOn: { gte: from, lt: to } }, orderBy: { paidOn: 'asc' }, take: MAX_PAYMENTS, select: PAYMENT_SELECT }),
+  ])
+  if (!company || paymentRows.length === 0) return null
+  const payments = paymentRows.map(paymentOf)
+  const distributions = await prisma.dividendDistribution.findMany({
+    where: { companyId, id: { in: [...new Set(payments.map((p) => p.distributionId))] } },
+    take: MAX_DISTRIBUTIONS,
+    select: { id: true, beneficiaries: true },
+  })
+  const beneficiaryMap = new Map<string, DividendBeneficiary>()
+  for (const d of distributions) for (const b of parseBeneficiaries(d.beneficiaries)) beneficiaryMap.set(`${d.id}:${b.id}`, b)
+  const corporateTax = profitTaxationOf({ asOf: `${year}-12-31`, legalType: company.legalType, regime: company.corporateTaxRegime, shareholders }).taxation === 'IS'
+  return ifuOf(year, payments, beneficiaryMap, corporateTax)
+}

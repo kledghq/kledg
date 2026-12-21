@@ -9,7 +9,8 @@
  * contributions and the employees of the payslips computed in Kledg (none
  * when the month is not computed: the page says what is not known) and, for
  * each CFE, the day its roll was put into collection and the sums of the
- * avis entered on the Impôts locaux page. Used by
+ * avis entered on the Impôts locaux page; for each DAS2 and IFU, the fees
+ * and dividends of the year read in Kledg. Used by
  * GET /api/companies/[id]/late-obligations, the MCP tool
  * list_late_obligations; the warning of the Échéances page counts the
  * same late deadlines (lib/deadlines/load-deadlines.service.ts).
@@ -28,7 +29,9 @@ import { PAYSLIP_SELECT, toPayslipView } from '@/lib/payroll/pay-period.service'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 import { cfeSchedule, cfeYearSituation, type CfeAvis } from '@/lib/local-taxes/cfe'
-import { assessLateObligations, lateObligationsFrom, type LateContext, type LateObligation, type LateObligationsSummary, type SocialFacts } from './assess'
+import { loadIfuOfYear } from '@/lib/dividends/load-dividends.service'
+import { loadFeesReturn } from '@/lib/fees-return/load-fees-return.service'
+import { assessLateObligations, lateObligationsFrom, type LateContext, type LateObligation, type LateObligationsSummary, type SocialFacts, type ThirdPartySums } from './assess'
 import type { CompanyLetterhead } from './letters'
 
 export interface LateObligationsView {
@@ -102,6 +105,31 @@ async function cfeFactsOf(companyId: string, tracked: readonly TrackedDeadline[]
   )
 }
 
+/**
+ * The sums of each DAS2 and IFU late or filed late, read in Kledg (GAPS 264):
+ * the fees of the beneficiaries to declare (loadFeesReturn: above the
+ * threshold, not left out) and the dividends paid in the year (loadIfuOfYear).
+ * Only for the deadlines whose tracker holds no amount; a year with nothing
+ * read gives no entry, so the page still asks for the sums.
+ */
+async function thirdPartyFactsOf(companyId: string, tracked: readonly TrackedDeadline[], today: string, now?: Date): Promise<NonNullable<LateContext['thirdParty']>> {
+  const late = tracked.filter((d) => (d.ruleId === 'das2' || d.ruleId === 'dividendes-ifu') && d.status.amountCents === null && !d.status.notDue && d.status.lateAfter < today)
+  const read = await Promise.all(
+    late.map(async (d): Promise<[string, { declaredCents: number; from: ThirdPartySums }] | null> => {
+      const year = Number(d.id.slice(d.id.indexOf(':') + 1))
+      if (!Number.isInteger(year)) return null
+      if (d.ruleId === 'das2') {
+        const fees = await loadFeesReturn(companyId, { year, now })
+        return fees.declaredCount > 0 ? [d.id, { declaredCents: fees.totals.all, from: 'fees' }] : null
+      }
+      const ifu = await loadIfuOfYear(companyId, year)
+      const gross = ifu ? ifu.beneficiaries.reduce((sum, b) => sum + b.grossCents, 0) : 0
+      return gross > 0 ? [d.id, { declaredCents: gross, from: 'dividends' }] : null
+    }),
+  )
+  return Object.fromEntries(read.filter((r) => r !== null))
+}
+
 export async function loadLateObligations(companyId: string, now?: Date): Promise<LateObligationsView> {
   const today = todayParis(now)
   const [context, company] = await Promise.all([
@@ -115,12 +143,17 @@ export async function loadLateObligations(companyId: string, now?: Date): Promis
     address: company.address ? [company.address.street, company.address.street2, `${company.address.postalCode} ${company.address.city}`].filter(Boolean).join(', ') : null,
   }
   const tracked = await trackedUntil(companyId, context, today)
-  const [social, cfe] = await Promise.all([socialFactsOf(companyId, tracked, today), cfeFactsOf(companyId, tracked, context.company.foundationDate ? Number(context.company.foundationDate.slice(0, 4)) : null)])
+  const [social, cfe, thirdParty] = await Promise.all([
+    socialFactsOf(companyId, tracked, today),
+    cfeFactsOf(companyId, tracked, context.company.foundationDate ? Number(context.company.foundationDate.slice(0, 4)) : null),
+    thirdPartyFactsOf(companyId, tracked, today, now),
+  ])
   const { items, summary } = assessLateObligations(tracked, today, letterhead, {
     approvalForm: approvalDeadlineFormOf(context.company.legalType ?? null),
     fiscalYears: context.fiscalYears,
     social,
     cfe,
+    thirdParty,
   })
   return { today, company: letterhead, items, summary }
 }

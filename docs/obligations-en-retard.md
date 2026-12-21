@@ -26,7 +26,7 @@ obligations.
 | `tax-document` | DECLOYER, 2062 | CGI 1729 B |
 | `statement-1763` | 2067 | CGI 1763 |
 | `vat-statement` | état récapitulatif des biens, DES | CGI 1788 A |
-| `third-party-return` | DAS2, IFU | CGI 1736, I, 1 et 2 (`undeclaredSumsFine` sur le montant indiqué dans le suivi des échéances) |
+| `third-party-return` | DAS2, IFU | CGI 1736, I, 1 et 2 (`undeclaredSumsFine` sur le montant indiqué dans le suivi des échéances, à défaut sur les sommes lues dans Kledg : honoraires des bénéficiaires à déclarer de la page Honoraires versés, dividendes versés dans l'année de la page Dividendes versés) |
 | `accounts-approval`, `accounts-filing` | approbation et dépôt des comptes | C. com. L227-9, L225-100 écarté par L227-1, R247-3, L123-5-1 |
 | `social` | DSN, signalements | CSS R243-12, R243-16, R243-20 |
 | `other` | le reste (facturation électronique, bénéficiaires effectifs, capitaux propres...) | non chiffré, texte affiché |
