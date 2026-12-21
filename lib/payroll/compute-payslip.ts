@@ -230,7 +230,15 @@ export interface PayslipEmployer {
 }
 
 /** How a contract ended, for the indemnity paid with the last pay (CSS art. L137-12, L242-1, II, 7°). */
-export type TerminationEnd = 'agreed_termination' | 'forced_retirement' | 'dismissal'
+/**
+ * How the contract or the office ended: for an employee, a rupture conventionnelle, a mise à la retraite or a
+ * dismissal; for a corporate officer, a forced departure (CGI art. 80 duodecies, 2: révocation, non-renouvellement
+ * imposed) or another departure (resignation, end of term sought), whose indemnity is wholly taxable.
+ */
+export type TerminationEnd = 'agreed_termination' | 'forced_retirement' | 'dismissal' | 'officer_forced_departure' | 'officer_departure'
+export const EMPLOYEE_TERMINATION_ENDS = ['agreed_termination', 'forced_retirement', 'dismissal'] as const satisfies readonly TerminationEnd[]
+export const OFFICER_TERMINATION_ENDS = ['officer_forced_departure', 'officer_departure'] as const satisfies readonly TerminationEnd[]
+const isOfficerEnd = (kind: TerminationEnd | null | undefined): boolean => kind === 'officer_forced_departure' || kind === 'officer_departure'
 
 /** A work stoppage of the contract (WorkStoppage), with what the sick pay needs. */
 export interface StoppageFacts {
@@ -568,10 +576,17 @@ function validate(input: PayslipInput, elements: PayElements) {
   if (elements.weeklyOvertimeHours.length > 6 || elements.weeklyOvertimeHours.some((h) => !(h >= 0 && h <= 48))) throw new ValidationError('Heures supplémentaires invalides : au plus six semaines, de 0 à 48 heures chacune.')
   const extra = [elements.transportPassCostCents, elements.terminationIndemnityCents, elements.terminationConventionalCents, elements.incentiveBonusCents, elements.profitSharingCents, elements.sickAllowancesCents].map((v) => v ?? 0)
   if (![elements.bonusCents, elements.benefitInKindCents, elements.advanceCents, ...extra].every(isCents)) throw new ValidationError('Montant invalide dans les éléments du mois')
-  if ((elements.terminationIndemnityCents ?? 0) > 0 && !elements.terminationKind) throw new ValidationError('Indiquez comment le contrat a pris fin\u00a0: rupture conventionnelle, mise à la retraite ou licenciement.')
-  if (contract.kind === 'corporate_officer') {
+  const officerContract = contract.kind === 'corporate_officer'
+  if ((elements.terminationIndemnityCents ?? 0) > 0 && (!elements.terminationKind || isOfficerEnd(elements.terminationKind) !== officerContract)) {
+    throw new ValidationError(
+      officerContract
+        ? 'Indiquez comment le mandat a pris fin\u00a0: départ contraint (révocation, non-renouvellement imposé) ou autre départ.'
+        : 'Indiquez comment le contrat a pris fin\u00a0: rupture conventionnelle, mise à la retraite ou licenciement.',
+    )
+  }
+  if (officerContract) {
     if ((elements.transportPassCostCents ?? 0) > 0) throw new ValidationError('La prise en charge des titres de transport (C. trav., art. L3261-2) concerne les salariés\u00a0: un mandataire social sans contrat de travail n’y a pas droit.')
-    if ((elements.terminationIndemnityCents ?? 0) > 0) throw new ValidationError('Kledg ne calcule pas encore l’indemnité de cessation des fonctions d’un mandataire social.')
+    if ((elements.terminationConventionalCents ?? 0) > 0) throw new ValidationError('Un mandataire social sans contrat de travail n’a pas d’indemnité légale ou conventionnelle de licenciement\u00a0: saisissez seulement l’indemnité de cessation des fonctions.')
     if (elements.absenceHours > 0 || elements.absenceDays > 0 || elements.weeklyOvertimeHours.some((h) => h > 0) || elements.leaveDaysTaken > 0) {
       throw new ValidationError('Un mandataire social sans contrat de travail n’a ni absence retenue, ni heures supplémentaires, ni congés payés : saisissez seulement sa rémunération, une prime, un avantage en nature ou un acompte.')
     }
@@ -747,29 +762,43 @@ export function computePayslip(input: PayslipInput): Payslip {
     const legalOrConventionalCents = Math.min(Math.max(legalCents, conventionalCents, elements.terminationConventionalCents ?? 0), terminationCents)
     const previousYearCents = input.previousPay?.previousYearCents ?? 0
     const pensionEntitlement = kind === 'agreed_termination' && elements.terminationPensionEntitled === true
+    // A corporate officer's indemnity of cessation of office: forced departure (CGI art. 80 duodecies, 2) or wholly
+    // taxable; the officer fields of severancePayBase and severanceCsgBase (CSS art. L242-1, II, 7°, and L136-1-1, III, 5°).
+    const lawKind = kind === 'officer_forced_departure' ? 'forced_officer_departure' : kind === 'officer_departure' ? 'other' : kind
     const tax = need(
-      severanceIncomeTaxExemption({ asOf: contract.endDate, kind, indemnityCents: terminationCents, annualGrossPayCents: previousYearCents, legalOrConventionalCents, yearlyCeilingCents: yearly.yearlyCents, pensionEntitlement }),
+      severanceIncomeTaxExemption({ asOf: contract.endDate, kind: lawKind, indemnityCents: terminationCents, annualGrossPayCents: previousYearCents, legalOrConventionalCents, yearlyCeilingCents: yearly.yearlyCents, pensionEntitlement }),
       'de la part non imposable des indemnités de rupture (CGI, art. 80 duodecies)',
     )
     const nonTaxableCents = tax.nonTaxableCents
-    const base = need(severancePayBase({ asOf: contract.endDate, severanceCents: terminationCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }), 'de l’exclusion d’assiette des indemnités de rupture (CSS, art. L242-1, II, 7°)')
+    const amounts = officer
+      ? { severanceCents: 0, officerTerminationCents: terminationCents, nonTaxableCents: 0, officerNonTaxableCents: nonTaxableCents }
+      : { severanceCents: terminationCents, officerTerminationCents: 0, nonTaxableCents, officerNonTaxableCents: 0 }
+    const base = need(
+      severancePayBase({ asOf: contract.endDate, severanceCents: amounts.severanceCents, officerTerminationCents: amounts.officerTerminationCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }),
+      'de l’exclusion d’assiette des indemnités de rupture (CSS, art. L242-1, II, 7°)',
+    )
     const csgPart = need(
-      severanceCsgBase({ asOf: contract.endDate, severanceCents: terminationCents, legalOrConventionalCents, nonTaxableCents, yearlyCeilingCents: yearly.yearlyCents }),
+      severanceCsgBase({ asOf: contract.endDate, ...amounts, legalOrConventionalCents, yearlyCeilingCents: yearly.yearlyCents }),
       'de l’assiette de la CSG sur les indemnités de rupture (CSS, art. L136-1-1, III, 5°)',
     )
     termination = { excludedCents: base.excludedCents, nonTaxableCents, taxableCents: tax.taxableCents, csgSubjectCents: csgPart.subjectCents, inGrossCents: base.subjectCents, kind, endDate: contract.endDate }
-    if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? 'Indemnité de rupture, part soumise à cotisations' : 'Indemnité de rupture', quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
-    if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: 'Indemnité de rupture, part exclue de l’assiette des cotisations', quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
+    const indemnityLabel = officer ? 'Indemnité de cessation des fonctions' : 'Indemnité de rupture'
+    if (base.subjectCents > 0) items.push({ key: 'indemnite-rupture', label: base.excludedCents > 0 ? `${indemnityLabel}, part soumise à cotisations` : indemnityLabel, quantity: null, unit: null, rateCents: null, amountCents: base.subjectCents, version: base.version, sources: base.sources })
+    if (base.excludedCents > 0) exemptItems.push({ key: 'indemnite-rupture-exoneree', label: `${indemnityLabel}, part exclue de l’assiette des cotisations`, quantity: null, unit: null, rateCents: null, amountCents: base.excludedCents, account: '6414', version: base.version, sources: base.sources })
     const legalWording =
       elements.terminationConventionalCents && elements.terminationConventionalCents > Math.max(legalCents, conventionalCents)
         ? 'indemnité conventionnelle saisie'
         : conventionalCents > legalCents
           ? 'indemnité conventionnelle calculée par Kledg'
           : 'indemnité légale calculée par Kledg'
-    notes.push(
+    if (officer) {
+      notes.push(
+        `Indemnité de cessation des fonctions de ${formatEuros(terminationCents)}\u00a0: ${formatEuros(nonTaxableCents)} non imposables et ${formatEuros(tax.taxableCents)} imposables (CGI, art. 80 duodecies, 2${kind === 'officer_forced_departure' ? ', départ contraint' : '\u00a0: seul un départ contraint ouvre une part non imposable'})\u00a0; ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°)\u00a0; ${formatEuros(csgPart.subjectCents)} soumis à la CSG et à la CRDS, sans abattement pour frais professionnels (CSS, art. L136-1-1, III, 5°, et L136-2, I).`,
+      )
+    } else notes.push(
       `Indemnité de rupture de ${formatEuros(terminationCents)}\u00a0: ${formatEuros(nonTaxableCents)} non imposables et ${formatEuros(tax.taxableCents)} imposables (CGI, art. 80 duodecies${pensionEntitlement ? ', salarié en droit de bénéficier d’une pension de retraite' : ''}), sur ${formatEuros(legalOrConventionalCents)} d’${legalWording} et ${formatEuros(previousYearCents)} de rémunération brute de ${Number(contract.endDate.slice(0, 4)) - 1} payée dans Kledg\u00a0; ${formatEuros(base.excludedCents)} exclus de l’assiette des cotisations (CSS, art. L242-1, II, 7°)\u00a0; ${formatEuros(csgPart.subjectCents)} soumis à la CSG et à la CRDS, sans abattement pour frais professionnels (CSS, art. L136-1-1, III, 5°, et L136-2, I).`,
     )
-    if (previousYearCents === 0 && tax.nonTaxableCents < terminationCents) notes.push(`Aucune paie de ${Number(contract.endDate.slice(0, 4)) - 1} dans Kledg\u00a0: la part non imposable ne tient pas compte du double de la rémunération de l’année précédente (CGI, art. 80 duodecies, 1). Si le salarié était payé ailleurs, vérifiez-la.`)
+    if (previousYearCents === 0 && tax.nonTaxableCents < terminationCents && !officer) notes.push(`Aucune paie de ${Number(contract.endDate.slice(0, 4)) - 1} dans Kledg\u00a0: la part non imposable ne tient pas compte du double de la rémunération de l’année précédente (CGI, art. 80 duodecies, 1). Si le salarié était payé ailleurs, vérifiez-la.`)
     if (kind === 'dismissal') notes.push('Licenciement\u00a0: Kledg applique le régime du 3° de l’article 80 duodecies du CGI. Une indemnité fixée par le juge ou versée dans le cadre d’un plan de sauvegarde de l’emploi est entièrement non imposable (1° et 2°)\u00a0: Kledg ne la distingue pas.')
   }
 
@@ -910,7 +939,7 @@ export function computePayslip(input: PayslipInput): Payslip {
 
   // Employer contribution on the excluded part of the indemnity of a rupture conventionnelle or a mise à la retraite
   // (CSS art. L137-12).
-  if (termination && termination.kind !== 'dismissal') {
+  if (termination && (termination.kind === 'agreed_termination' || termination.kind === 'forced_retirement')) {
     const c = need(terminationContribution({ asOf: termination.endDate, kind: termination.kind, indemnityCents: terminationCents, exemptCents: termination.excludedCents }), 'de la contribution patronale sur les indemnités de rupture (CSS, art. L137-12)')
     if (c.concerned && c.contributionCents > 0) add({ key: 'contribution-patronale-rupture', label: termination.kind === 'agreed_termination' ? 'Contribution patronale sur l’indemnité de rupture conventionnelle' : 'Contribution patronale sur l’indemnité de mise à la retraite', baseCents: c.baseCents, employeeRateBp: null, employerRateBp: c.rateBp, employeeCents: 0, employerCents: c.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: c.version, sources: c.sources })
   }

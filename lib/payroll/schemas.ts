@@ -247,7 +247,11 @@ export const PayElementsSchema = z.object({
   terminationIndemnityCents: centsField({ min: 0 }).default(0),
   terminationConventionalCents: centsField({ min: 0 }).default(0),
   terminationPensionEntitled: z.boolean().default(false),
-  terminationKind: z.enum(['agreed_termination', 'forced_retirement', 'dismissal'], { error: 'Fin du contrat inconnue : agreed_termination, forced_retirement ou dismissal' }).nullable().default(null),
+  /** For a corporate officer: officer_forced_departure (CGI art. 80 duodecies, 2) or officer_departure. */
+  terminationKind: z
+    .enum(['agreed_termination', 'forced_retirement', 'dismissal', 'officer_forced_departure', 'officer_departure'], { error: 'Fin du contrat inconnue : agreed_termination, forced_retirement, dismissal, officer_forced_departure ou officer_departure' })
+    .nullable()
+    .default(null),
   /** Intéressement and participation paid in the month. */
   incentiveBonusCents: centsField({ min: 0 }).default(0),
   profitSharingCents: centsField({ min: 0 }).default(0),

@@ -202,6 +202,15 @@ du dirigeant :
   comparaison au SMIC : les éléments d'absence, d'heures et de congés sont
   refusés ;
 - prélèvement à la source comme pour un salarié : la rémunération est imposée en traitements et salaires (CGI, art. 80 ter, b et 204 A).
+- indemnité de cessation des fonctions à la fin du mandat (date de fin du
+  mandat dans le mois, élément « Indemnité de cessation des fonctions » et
+  fin du mandat : départ contraint ou autre départ) : part non imposable de
+  `severanceIncomeTaxExemption` (CGI, art. 80 duodecies, 2 ; seul un départ
+  contraint en ouvre une), part exclue des cotisations de `severancePayBase`
+  et assiette de la CSG de `severanceCsgBase` par leurs champs propres au
+  mandataire (CSS, art. L242-1, II, 7°, et L136-1-1, III, 5° : rien n'est
+  exclu au-delà de cinq plafonds annuels) ; pas de contribution patronale de
+  l'article L137-12.
 
 En DSN (cahier technique 2026.1.2) : nature de contrat `80` (mandat
 social), statut catégoriel `01` et conventionnel `03` (contrôle CCH-11 de
@@ -498,8 +507,8 @@ et le mois de la DSN de l'OETH, de la CSA et du C2P.
   titres-restaurant ;
 - apprentis, contrats aidés, stagiaires, gérant de SARL minoritaire,
   multi-employeurs ;
-- mandataire social : cumul avec un contrat de travail, fin de mandat
-  (aucun motif de fin propre au mandat relevé dans le cahier technique) ;
+- mandataire social : cumul avec un contrat de travail, fin de mandat en
+  DSN (aucun motif de fin propre au mandat relevé dans le cahier technique) ;
 - minima et méthodes des conventions collectives ;
 - sorties : les projets de certificat de travail (C. trav., art. D1234-6,
   avec la portabilité de CSS, art. L911-8), de reçu pour solde de tout

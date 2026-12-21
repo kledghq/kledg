@@ -16,6 +16,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { severanceCsgBase, severanceIncomeTaxExemption, severancePayBase, socialSecurityCeiling } from '@kledg/law'
 import { computePayslip, EMPTY_YEAR_TO_DATE, NO_ELEMENTS, type PayslipInput, type YearToDate } from '../compute-payslip'
 import { payrollEntryLines } from '../payroll-entry'
 
@@ -192,6 +193,39 @@ describe('computePayslip, président of a SASU (mandat social, CSS art. L311-3, 
     expect(() => computePayslip({ month: '2026-03', contract: OFFICER, employer: SOLO, elements: { ...NO_ELEMENTS, weeklyOvertimeHours: [4] } })).toThrow(/mandataire social/)
     expect(() => computePayslip({ month: '2026-03', contract: { ...OFFICER, office: undefined }, employer: SOLO })).toThrow(/fonction du mandataire/)
     expect(() => computePayslip({ month: '2026-03', contract: { ...OFFICER, office: 'sarl_manager' }, employer: SOLO })).toThrow(/SARL/)
+  })
+
+  it('computes the indemnity of cessation of office of a forced departure with the officer fields of the law (CGI 80 duodecies, 2; CSS L242-1, II, 7°)', () => {
+    const ending = { ...OFFICER, endDate: '2026-03-31' }
+    const elements = { ...NO_ELEMENTS, terminationIndemnityCents: 10_000_000, terminationKind: 'officer_forced_departure' as const }
+    const previousPay = { last12MonthsCents: 0, months: 0, last3MonthsCents: 0, leavePeriodCents: 0, previousYearCents: 3_000_000 }
+    const forced = computePayslip({ month: '2026-03', contract: ending, employer: SOLO, elements, previousPay })
+    const pass = socialSecurityCeiling({ asOf: '2026-03-31' }).yearlyCents
+    const tax = severanceIncomeTaxExemption({ asOf: '2026-03-31', kind: 'forced_officer_departure', indemnityCents: 10_000_000, annualGrossPayCents: 3_000_000, legalOrConventionalCents: 0, yearlyCeilingCents: pass })
+    const base = severancePayBase({ asOf: '2026-03-31', severanceCents: 0, officerTerminationCents: 10_000_000, nonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass })
+    const csg = severanceCsgBase({ asOf: '2026-03-31', severanceCents: 0, legalOrConventionalCents: 0, nonTaxableCents: 0, officerTerminationCents: 10_000_000, officerNonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass })
+    // Forced departure: not taxable within 3 PASS; excluded from contributions within 2 PASS
+    expect(tax.nonTaxableCents).toBe(10_000_000)
+    expect(base.excludedCents).toBe(2 * pass)
+    expect(forced.items.find((i) => i.key === 'indemnite-rupture')).toMatchObject({ label: 'Indemnité de cessation des fonctions, part soumise à cotisations', amountCents: base.subjectCents })
+    expect(forced.exemptItems.find((i) => i.key === 'indemnite-rupture-exoneree')).toMatchObject({ label: 'Indemnité de cessation des fonctions, part exclue de l’assiette des cotisations', amountCents: base.excludedCents })
+    expect(forced.grossCents).toBe(250_000 + base.subjectCents)
+    expect(forced.lines.some((l) => l.key === 'contribution-patronale-rupture')).toBe(false)
+    expect(forced.notes.join(' ')).toMatch(/Indemnité de cessation des fonctions de 100.000.€.: 100.000.€ non imposables et 0.€ imposables \(CGI, art\. 80 duodecies, 2, départ contraint\)/)
+    expect(csg.subjectCents).toBe(10_000_000 - csg.excludedCents)
+
+    // Another departure (resignation): wholly taxable, nothing excluded from contributions
+    const resigned = computePayslip({ month: '2026-03', contract: ending, employer: SOLO, elements: { ...elements, terminationKind: 'officer_departure' }, previousPay })
+    expect(resigned.items.find((i) => i.key === 'indemnite-rupture')).toMatchObject({ label: 'Indemnité de cessation des fonctions', amountCents: 10_000_000 })
+    expect(resigned.exemptItems.some((i) => i.key === 'indemnite-rupture-exoneree')).toBe(false)
+
+    // Above 5 PASS, the whole indemnity is subject (CSS L242-1, II, 7°)
+    const large = computePayslip({ month: '2026-03', contract: ending, employer: SOLO, elements: { ...elements, terminationIndemnityCents: 5 * pass + 100 }, previousPay })
+    expect(large.exemptItems.some((i) => i.key === 'indemnite-rupture-exoneree')).toBe(false)
+
+    // The end of an employee's contract is refused for an officer, and the reverse
+    expect(() => computePayslip({ month: '2026-03', contract: ending, employer: SOLO, elements: { ...elements, terminationKind: 'dismissal' }, previousPay })).toThrow(/comment le mandat a pris fin/)
+    expect(() => computePayslip({ month: '2026-03', contract: { ...NON_CADRE, endDate: '2026-03-31' }, employer: SOLO, elements, previousPay })).toThrow(/comment le contrat a pris fin/)
   })
 
   it('prorates a mandate that starts within the month on calendar days', () => {

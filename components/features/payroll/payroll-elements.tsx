@@ -44,6 +44,8 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
   const contractEndsInMonth = contract.kind !== 'corporate_officer' && contract.endDate?.startsWith(month)
   // A corporate officer has no working time: no absence, overtime nor paid leave (docs/paie.md).
   const officer = contract.kind === 'corporate_officer'
+  // The office ends this month: the indemnity of cessation of office (CGI art. 80 duodecies, 2).
+  const officeEndsInMonth = officer && contract.endDate?.startsWith(month)
 
   const save = async () => {
     const weeks = overtime.split(/[;\s]+/).filter(Boolean).map(parseDecimal)
@@ -51,7 +53,7 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
     if (Object.values(numbers).some((n) => n === null) || weeks.some((n) => n === null)) return void toast.error('Les heures et les jours sont des nombres, 7,5 par exemple.')
     const mealCount = meals.trim() ? Number(meals) : 0
     if (!Number.isInteger(mealCount) || mealCount < 0) return void toast.error('Le nombre de repas est un nombre entier.')
-    if (termination && !terminationKind) return void toast.error('Indiquez comment le contrat a pris fin.')
+    if (termination && !terminationKind) return void toast.error(officer ? 'Indiquez comment le mandat a pris fin.' : 'Indiquez comment le contrat a pris fin.')
     setSaving(true)
     try {
       const elements = { ...numbers, absenceDays: Math.round(numbers.absenceDays ?? 0), weeklyOvertimeHours: weeks, bonusCents: bonus ?? 0, benefitInKindCents: benefit ?? 0, meals: mealCount ? { count: mealCount, contributionPerMealCents: mealContribution ?? 0, canteen } : null, advanceCents: advance ?? 0, endIndemnityOwed: indemnity, transportPassCostCents: transport ?? 0, sickAllowancesCents: allowances ?? 0, incentiveBonusCents: incentive ?? 0, profitSharingCents: profitSharing ?? 0, terminationIndemnityCents: termination ?? 0, terminationConventionalCents: termination ? (conventional ?? 0) : 0, terminationPensionEntitled: termination !== null && terminationKind === 'agreed_termination' && pensionEntitled, terminationKind: termination ? terminationKind : null }
@@ -166,6 +168,25 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
                   </Label>
                 </div>
               ) : null}
+            </>
+          ) : null}
+          {officeEndsInMonth ? (
+            <>
+              <Field label="Indemnité de cessation des fonctions" htmlFor="el-termination" hint="Versée à la fin du mandat. Kledg en déduit la part non imposable (CGI, art. 80 duodecies, 2), la part exclue des cotisations et l’assiette de la CSG.">
+                <AmountInput id="el-termination" value={termination} onValueChange={setTermination} />
+              </Field>
+              <Field label="Fin du mandat" htmlFor="el-termination-kind">
+                <Select value={terminationKind || 'none'} onValueChange={(v) => setTerminationKind(v === 'none' ? '' : v)}>
+                  <SelectTrigger id="el-termination-kind" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Non indiquée</SelectItem>
+                    <SelectItem value="officer_forced_departure">Départ contraint (révocation, non-renouvellement imposé)</SelectItem>
+                    <SelectItem value="officer_departure">Autre départ (démission, fin de mandat voulue)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
             </>
           ) : null}
           {endsInMonth ? (

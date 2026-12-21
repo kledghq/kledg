@@ -23,7 +23,7 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { writeAuditLog } from '@/lib/audit'
 import { addIsoDays, calendarDayOf, formatIsoDateFr, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, type ExemptItem, type StoppageFacts, type TerminationEnd, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type WithholdingKind, type YearToDate } from './compute-payslip'
+import { computePayslip, EMPLOYEE_TERMINATION_ENDS, EMPTY_YEAR_TO_DATE, OFFICER_TERMINATION_ENDS, type ContractKind, type ExemptItem, type StoppageFacts, type TerminationEnd, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type WithholdingKind, type YearToDate } from './compute-payslip'
 import { taxDomicileAbroad } from './tax-domicile'
 import { healthCoverActOf, healthCoverWaiverOf } from './health-cover'
 import { dsnDeadlineOf, monthlyReplaceableUntil, type DsnDeadlineView } from './dsn/deadline'
@@ -296,7 +296,7 @@ type ElementsRow = {
   leaveDaysOwed?: Amount | null
 }
 
-const TERMINATION_ENDS: readonly TerminationEnd[] = ['agreed_termination', 'forced_retirement', 'dismissal']
+const TERMINATION_ENDS: readonly TerminationEnd[] = [...EMPLOYEE_TERMINATION_ENDS, ...OFFICER_TERMINATION_ENDS]
 
 /** The meals of the month stored on the pay elements, null when none. */
 function mealsOf(value: unknown): MealFacts | null {
@@ -473,7 +473,13 @@ export async function savePayElements(companyId: string, input: SavePayElementsB
   if (period?.status === 'closed') throw new ConflictError(`La paie de ${month} est clôturée : ses éléments ne changent plus.`)
   const contract = (await contractsOfMonth(companyId, month)).find((c) => c.id === contractId)
   if (!contract) throw new NotFoundError(`Aucun contrat de ce salarié ne couvre ${month}.`)
-  if (elements.terminationIndemnityCents > 0 && !elements.terminationKind) throw new ValidationError('Indiquez comment le contrat a pris fin : rupture conventionnelle, mise à la retraite ou licenciement.')
+  if (elements.terminationIndemnityCents > 0 && !elements.terminationKind) {
+    throw new ValidationError(
+      contract.kind === 'corporate_officer'
+        ? 'Indiquez comment le mandat a pris fin : départ contraint (révocation, non-renouvellement imposé) ou autre départ.'
+        : 'Indiquez comment le contrat a pris fin : rupture conventionnelle, mise à la retraite ou licenciement.',
+    )
+  }
   const firstDay = isoDateToUtc(`${month}-01`)
   const data = {
     absenceHours: elements.absenceHours,
