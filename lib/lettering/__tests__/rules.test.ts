@@ -1,9 +1,11 @@
 /**
  * Lettering rules (lib/lettering/rules.ts): which accounts are lettered
- * (PCG art. 1214-40 and 1214-46, comptes de tiers), the code sequence written
+ * (Kledg's choice, no text sets it), the code sequence written
  * to FEC EcritureLet (LPF art. A47 A-1) and the balanced-only selection.
  */
 
+import { readFileSync } from 'fs'
+import path from 'path'
 import { describe, expect, it } from 'vitest'
 import { checkSelection, compareCodes, formatEuros, isLetterableAccount, isSequenceCode, nextLetteringCode, successorCode } from '../rules'
 
@@ -14,6 +16,12 @@ describe('letterable accounts', () => {
 
   it.each(['512000', '445660', '44571', '431', '606100', '706000', '101300', '42', '486'])('%s cannot', (code) => {
     expect(isLetterableAccount(code)).toBe(false)
+  })
+
+  // GAPS 139: no PCG article says which accounts are lettered, so none is cited for the list.
+  it('cites no PCG article for the list of letterable accounts', () => {
+    const source = readFileSync(path.join(__dirname, '..', 'rules.ts'), 'utf8')
+    expect(source).not.toMatch(/1214-4[06]/)
   })
 })
 
