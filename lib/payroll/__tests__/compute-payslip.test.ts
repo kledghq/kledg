@@ -200,10 +200,14 @@ describe('computePayslip, président of a SASU (mandat social, CSS art. L311-3, 
     const elements = { ...NO_ELEMENTS, terminationIndemnityCents: 10_000_000, terminationKind: 'officer_forced_departure' as const }
     const previousPay = { last12MonthsCents: 0, months: 0, last3MonthsCents: 0, leavePeriodCents: 0, previousYearCents: 3_000_000 }
     const forced = computePayslip({ month: '2026-03', contract: ending, employer: SOLO, elements, previousPay })
-    const pass = socialSecurityCeiling({ asOf: '2026-03-31' }).yearlyCents
-    const tax = severanceIncomeTaxExemption({ asOf: '2026-03-31', kind: 'forced_officer_departure', indemnityCents: 10_000_000, annualGrossPayCents: 3_000_000, legalOrConventionalCents: 0, yearlyCeilingCents: pass })
-    const base = severancePayBase({ asOf: '2026-03-31', severanceCents: 0, officerTerminationCents: 10_000_000, nonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass })
-    const csg = severanceCsgBase({ asOf: '2026-03-31', severanceCents: 0, legalOrConventionalCents: 0, nonTaxableCents: 0, officerTerminationCents: 10_000_000, officerNonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass })
+    const held = <T extends { applicable: boolean }>(rule: T): Extract<T, { applicable: true }> => {
+      if (!rule.applicable) throw new Error('rule not held')
+      return rule as Extract<T, { applicable: true }>
+    }
+    const pass = held(socialSecurityCeiling({ asOf: '2026-03-31' })).yearlyCents
+    const tax = held(severanceIncomeTaxExemption({ asOf: '2026-03-31', kind: 'forced_officer_departure', indemnityCents: 10_000_000, annualGrossPayCents: 3_000_000, legalOrConventionalCents: 0, yearlyCeilingCents: pass }))
+    const base = held(severancePayBase({ asOf: '2026-03-31', severanceCents: 0, officerTerminationCents: 10_000_000, nonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass }))
+    const csg = held(severanceCsgBase({ asOf: '2026-03-31', severanceCents: 0, legalOrConventionalCents: 0, nonTaxableCents: 0, officerTerminationCents: 10_000_000, officerNonTaxableCents: tax.nonTaxableCents, yearlyCeilingCents: pass }))
     // Forced departure: not taxable within 3 PASS; excluded from contributions within 2 PASS
     expect(tax.nonTaxableCents).toBe(10_000_000)
     expect(base.excludedCents).toBe(2 * pass)
