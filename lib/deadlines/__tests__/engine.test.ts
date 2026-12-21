@@ -29,6 +29,8 @@ import { delayExpiry } from '@kledg/law'
  *   when filed online).
  */
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { cfeDeclarationsDue, cvaeDeclarationDue, cvaeInstalments, simplifiedReturnMayWorkingDayRank, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
 import {
@@ -933,6 +935,12 @@ describe('comptes annuels (Code de commerce)', () => {
     expect(approvalDeadlineOf('2026-02-28', 'EURL')).toEqual({ deadline: '2026-08-31', extendableByCourt: false })
     expect(approvalDeadlineOf('2026-02-28', 'SAS')).toEqual({ deadline: null, extendableByCourt: false })
     expect(approvalDeadlineOf('1990-12-31', 'SARL')).toBeNull()
+    // GAPS 165: the dated examples of docs/approbation-des-comptes.md are the law's dates.
+    expect(approvalDeadlineOf('2026-12-31', 'SASU')?.deadline).toBe('2027-06-30')
+    expect(approvalDeadlineOf('2026-02-28', 'SASU')?.deadline).toBe('2026-08-31')
+    const doc = readFileSync(join(__dirname, '..', '..', '..', 'docs', 'approbation-des-comptes.md'), 'utf8')
+    expect(doc).toContain('exercice clos le 31 décembre 2026, approbation au plus tard le 30 juin 2027')
+    expect(doc).toContain('clos le 28 février 2026, au plus tard le 31 août 2026')
     expect(filingDeadlineOf('2026-06-15', 'SARL', true)).toMatchObject({ required: true, deadline: '2026-08-15' })
   })
 
