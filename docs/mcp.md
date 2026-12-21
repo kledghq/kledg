@@ -338,6 +338,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_e_invoicing_settings` | Saisir l'effectif, la catégorie choisie, l'appartenance à un assujetti unique et la plateforme agréée choisie | `settings:update` | Non | Oui |
 | `record_e_invoice_status` | Enregistrer un statut de facture électronique lu sur la plateforme agréée (`record`), ou supprimer un statut saisi (`delete`) ; ne transmet rien | `entries:update` | Oui (`delete`) | Non |
 | `record_share_movement` | Inscrire un mouvement au registre des mouvements de titres au numéro suivant (souscription, cession, donation, succession, nantissement, mainlevée, annulation) ; le tableau du capital et le capital social suivent le registre | `settings:update` | Non | Non |
+| `update_share_transfer_registration` | Corriger le cas d'enregistrement d'une cession déjà inscrite (CGI, art. 726, II, société à prépondérance immobilière) ; le droit et l'échéance du 2759 suivent | `settings:update` | Non | Oui |
 | `open_share_register` | Ouvrir le registre à partir du tableau du capital (un mouvement d'ouverture par associé) | `settings:update` | Non | Non |
 | `record_company_decision` | Inscrire une décision au registre des décisions, texte figé : approbation des comptes (depuis la page Approbation), distribution, capital, président, convention, siège, agrément, autre | `settings:update` | Non | Non |
 | `save_beneficial_owner_controls` | Remplacer les contrôles datés des bénéficiaires effectifs que le registre ne dit pas (droits de vote, détention indirecte, contrôle par d'autres moyens, représentant légal, nationalité) | `settings:update` | Oui | Oui |
@@ -542,7 +543,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, 
 | Locaux ([DECLOYER](locaux-decloyer.md)) | `get_premises`, `export_report` (`decloyer`, PDF) | `save_premises`, `delete_premises` | | Déposer la DECLOYER (en ligne) |
 | [Taxes diverses](taxes-diverses.md) | `get_other_taxes` | `save_other_tax_facts` | | Déclarer et payer la C3S, la 2787, la 3916-bis |
 | Vigilance fournisseurs ([vigilance](vigilance.md)) | `get_vigilance`, `get_file` (`vigilance_document`) | `save_supplier_vigilance`, `save_vigilance_document`, `delete_vigilance_document` | | Demander les attestations, vérifier leur authenticité |
-| Registres légaux ([registres](registres.md)) | `get_registers`, `export_report` (registres, ordre de mouvement, bénéficiaires effectifs en PDF) | `record_share_movement`, `open_share_register`, `record_company_decision`, `save_beneficial_owner_controls`, `record_beneficial_owner_declaration` | `cancel_register_entry` | Signer les décisions et ordres de mouvement, déposer la déclaration des bénéficiaires effectifs (guichet unique) |
+| Registres légaux ([registres](registres.md)) | `get_registers`, `export_report` (registres, ordre de mouvement, bénéficiaires effectifs en PDF) | `record_share_movement`, `update_share_transfer_registration`, `open_share_register`, `record_company_decision`, `save_beneficial_owner_controls`, `record_beneficial_owner_declaration` | `cancel_register_entry` | Signer les décisions et ordres de mouvement, déposer la déclaration des bénéficiaires effectifs (guichet unique) |
 | Mentions légales ([mentions légales](mentions-legales.md)) | `get_legal_mentions` | `update_company_settings` (section `company`, `rcsCity`) | | Reporter les mentions sur le site, les courriers et les réglages de facturation de Qonto |
 | Modifications de la société ([modifications](modifications-societe.md)) | `get_company_changes`, `get_statutes`, `export_report` (dossier d'une modification, statuts mis à jour) | `record_company_change`, `apply_company_change`, `record_company_change_formalities`, `record_unpaid_capital`, `record_capital_call`, `record_capital_call_payment`, `prepare_capital_entry`, `save_statutes` | `cancel_company_change` | Publier l'annonce légale, déposer le dossier sur le guichet unique, signer les décisions, encaisser les fonds |
 | Suivi des déclarations ([échéances](echeances.md)) | `list_declarations_status` | `mark_declaration` | | Joindre une pièce Qonto |
@@ -832,6 +833,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/legal-mentions` | settings:read | `get_legal_mentions` (L) |
 | `POST /api/companies/[id]/registers/movements` | settings:update | `record_share_movement` (B) |
 | `DELETE /api/companies/[id]/registers/movements/[movementId]` | settings:update | `cancel_register_entry` (CT) |
+| `PATCH /api/companies/[id]/registers/movements/[movementId]` | settings:update | `update_share_transfer_registration` (B) |
 | `POST /api/companies/[id]/registers/open` | settings:update | `open_share_register` (B) |
 | `POST /api/companies/[id]/registers/decisions` | settings:update | `record_company_decision` (B) |
 | `DELETE /api/companies/[id]/registers/decisions/[decisionId]` | settings:update | `cancel_register_entry` (CT) |

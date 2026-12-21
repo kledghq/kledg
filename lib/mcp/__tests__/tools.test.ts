@@ -211,6 +211,7 @@ const DRAFT_TOOLS = [
   'save_e_invoicing_settings',
   'record_e_invoice_status',
   'record_share_movement',
+  'update_share_transfer_registration',
   'open_share_register',
   'record_company_decision',
   'save_beneficial_owner_controls',

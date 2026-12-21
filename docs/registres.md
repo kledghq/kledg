@@ -114,6 +114,7 @@ tenue (2023) n'a pas de date limite.
 | `POST /api/companies/[id]/registers/open` | `settings:update` | Ouvre le registre depuis la fiche société (201 ; 409 s'il est ouvert) |
 | `POST /api/companies/[id]/registers/movements` | `settings:update` | Inscrit un mouvement (201) et met à jour le tableau des associés |
 | `DELETE /api/companies/[id]/registers/movements/[movementId]` | `settings:update` | Annule le dernier mouvement (409 sinon) |
+| `PATCH /api/companies/[id]/registers/movements/[movementId]` | `settings:update` | Corrige le cas d'enregistrement d'une cession inscrite (`registration`, CGI, art. 726) ; renvoie le droit dû dans `warnings` |
 | `POST /api/companies/[id]/registers/decisions` | `settings:update` | Inscrit une décision (201) |
 | `DELETE /api/companies/[id]/registers/decisions/[decisionId]` | `settings:update` | Annule la dernière décision si aucun mouvement ne la cite (409 sinon) |
 | `PUT /api/companies/[id]/registers/beneficial-owners/controls` | `settings:update` | Remplace les détentions indirectes et contrôles saisis |

@@ -30,6 +30,7 @@ vi.mock('@/lib/registers/record-share-movement.service', async (importOriginal) 
   recordShareMovement: vi.fn(),
   openShareRegister: vi.fn(),
 }))
+vi.mock('@/lib/registers/update-transfer-registration.service', () => ({ updateTransferRegistration: vi.fn() }))
 vi.mock('@/lib/registers/record-decision.service', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/registers/record-decision.service')>()), recordDecision: vi.fn() }))
 vi.mock('@/lib/registers/save-beneficial-owners.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/registers/save-beneficial-owners.service')>()),
@@ -41,6 +42,7 @@ import { registerKledgTools } from '@/lib/mcp/tools'
 import { loadRegisters, type RegistersView } from '@/lib/registers/load-registers.service'
 import { openShareRegister, recordShareMovement } from '@/lib/registers/record-share-movement.service'
 import { recordDecision } from '@/lib/registers/record-decision.service'
+import { updateTransferRegistration } from '@/lib/registers/update-transfer-registration.service'
 import { recordBeneficialOwnerDeclaration, saveBeneficialOwnerControls } from '@/lib/registers/save-beneficial-owners.service'
 import type { ToolResult } from '@/lib/mcp/tool-result'
 
@@ -86,7 +88,7 @@ describe('cancel_register_entry', () => {
 })
 
 describe('draft tools', () => {
-  const NAMES = ['record_share_movement', 'open_share_register', 'record_company_decision', 'save_beneficial_owner_controls', 'record_beneficial_owner_declaration']
+  const NAMES = ['record_share_movement', 'update_share_transfer_registration', 'open_share_register', 'record_company_decision', 'save_beneficial_owner_controls', 'record_beneficial_owner_declaration']
 
   it('exist only with kledg:write', () => {
     for (const name of NAMES) {
@@ -106,6 +108,16 @@ describe('draft tools', () => {
     expect(recordShareMovement).toHaveBeenLastCalledWith('c1', expect.objectContaining({ kind: 'pledge', amountCents: null }), { userId: 'u1' })
     parse(await tools(true).get('open_share_register')!({ companyId: 'c1', date: '2024-03-01' }))
     expect(openShareRegister).toHaveBeenCalledWith('c1', expect.objectContaining({ date: '2024-03-01' }), { userId: 'u1' })
+  })
+
+  it('update_share_transfer_registration sends the facts of the transfer under settings:update (GAPS 234)', async () => {
+    vi.mocked(updateTransferRegistration).mockResolvedValue({ id: 'm2', number: 2, warnings: ['Droit'] })
+    const data = parse(await tools(true).get('update_share_transfer_registration')!({ companyId: 'c1', movementId: 'm2', registration: { case: 'same-group' } }))
+    expect(guard.require).toHaveBeenCalledWith('c1', WRITE)
+    expect(updateTransferRegistration).toHaveBeenCalledWith('c1', 'm2', { registration: { case: 'same-group', realEstateCompany: false } })
+    expect(data.message).toMatch(/mouvement n° 2/)
+    parse(await tools(true).get('update_share_transfer_registration')!({ companyId: 'c1', movementId: 'm2', registration: null }))
+    expect(updateTransferRegistration).toHaveBeenLastCalledWith('c1', 'm2', { registration: null })
   })
 
   it('record_company_decision sends the nominal value in cents', async () => {

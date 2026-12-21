@@ -44,6 +44,12 @@ export const MovementBodySchema = z
   .refine((b) => b.kind === 'transfer' || b.registration === null, { message: 'Le cas d’enregistrement ne concerne qu’une cession', path: ['registration'] })
 export type MovementBody = z.infer<typeof MovementBodySchema>
 
+/** The registration facts of an inscribed transfer (CGI art. 726, II case, real-estate company of art. 726, I, 2°); null: a taxable transfer. */
+export const TransferRegistrationBodySchema = z.object({
+  registration: ShareRegistrationFactsSchema.nullable(),
+})
+export type TransferRegistrationBody = z.infer<typeof TransferRegistrationBodySchema>
+
 export const OpenRegisterBodySchema = z.object({
   date: calendarDay('Date d’ouverture invalide : utilisez le format AAAA-MM-JJ'),
   note: optionalText(2_000).transform((v) => v ?? null),

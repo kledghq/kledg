@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { toast } from 'sonner'
-import { ArrowUpRight, Download, Info, Plus, Trash2, Undo2 } from 'lucide-react'
+import { ArrowUpRight, Download, Info, Pencil, Plus, Trash2, Undo2 } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -23,7 +23,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { useSmeStatements } from '@/components/features/registers/sme-statement-dialog'
 import type { Block } from '@/lib/approval/documents/model'
 import { CONTROL_CRITERIA, CONTROL_LABELS, type ControlCriterion } from '@/lib/registers/beneficial-owners'
-import type { DeclarationState, RegistersView } from '@/lib/registers/load-registers.service'
+import type { DeclarationState, MovementView, RegistersView } from '@/lib/registers/load-registers.service'
 import { MOVEMENT_KINDS, MOVEMENT_LABELS, ORDER_KINDS, accountsOf, type MovementKind } from '@/lib/registers/share-ledger'
 import { CHANGE_FLOW_KINDS, DECISION_KINDS, DECISION_LABELS, type DecisionKind } from '@/lib/registers/decision-kinds'
 import { formatBp } from '@/lib/utils/law-format'
@@ -536,6 +536,62 @@ function ControlsEditor({ companyId, view, onDone }: { companyId: string; view: 
   )
 }
 
+/** Corrects the registration facts of an inscribed transfer (CGI art. 726): the inscription itself stays. */
+function TransferRegistrationForm({ companyId, movement, onDone, onCancel }: { companyId: string; movement: MovementView; onDone: () => void; onCancel: () => void }) {
+  const [transferCase, setTransferCase] = React.useState<ShareTransferCaseFact>(movement.registration?.case ?? 'taxable')
+  const [realEstateCompany, setRealEstateCompany] = React.useState(movement.registration?.realEstateCompany ?? false)
+  const [saving, setSaving] = React.useState(false)
+  const save = async () => {
+    setSaving(true)
+    try {
+      const registration = transferCase !== 'taxable' || realEstateCompany ? { case: transferCase, realEstateCompany } : null
+      const result = await sendJson<{ warnings: string[] }>(`/api/companies/${encodeURIComponent(companyId)}/registers/movements/${encodeURIComponent(movement.id)}`, 'PATCH', { registration }, SAVE_ERROR)
+      toast.success(`Droit d’enregistrement du mouvement n° ${movement.number} corrigé`)
+      for (const w of result?.warnings ?? []) toast.warning(w)
+      onDone()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="space-y-3 rounded-md border p-4">
+      <p className="text-sm font-medium">Droit d’enregistrement de la cession n° {movement.number}</p>
+      <div className="grid items-end gap-3 sm:grid-cols-2">
+        <Field label="Cas de la cession" htmlFor="tr-case" hint="Les cas où le droit de l’article 726 du CGI n’est pas perçu (art. 726, II). L’inscription au registre ne change pas.">
+          <Select value={transferCase} onValueChange={(v) => setTransferCase(v as ShareTransferCaseFact)}>
+            <SelectTrigger id="tr-case" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SHARE_TRANSFER_CASES.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {SHARE_TRANSFER_CASE_LABELS[c]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <div className="flex items-center gap-2 pb-2">
+          <Checkbox id="tr-real-estate" checked={realEstateCompany} onCheckedChange={(c) => setRealEstateCompany(c === true)} />
+          <Label htmlFor="tr-real-estate" className="text-sm font-normal">
+            Société à prépondérance immobilière (droit de 5 %, CGI, art. 726, I, 2°)
+          </Label>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={onCancel}>
+          Annuler
+        </Button>
+        <Button onClick={() => void save()} loading={saving}>
+          Enregistrer
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function DeclarationRow({ companyId, effectiveOn, declaredOn, canWrite, onDone }: { companyId: string; effectiveOn: string; declaredOn: string | null; canWrite: boolean; onDone: () => void }) {
   const [value, setValue] = React.useState(declaredOn ?? '')
   const [saving, setSaving] = React.useState(false)
@@ -600,6 +656,7 @@ export function RegistersPage({ companyId }: { companyId: string }) {
   const [adding, setAdding] = React.useState<'movement' | 'decision' | 'controls' | null>(null)
   const [openDate, setOpenDate] = React.useState('')
   const [busy, setBusy] = React.useState<string | null>(null)
+  const [editingTransfer, setEditingTransfer] = React.useState<string | null>(null)
   const { confirm, dialog } = useConfirm()
   const sme = useSmeStatements(base, canExport, view ? view.movements.map((m) => m.id).join(',') : '')
 
@@ -755,6 +812,11 @@ export function RegistersPage({ companyId }: { companyId: string }) {
                                 Ordre de mouvement
                               </a>
                             ) : null}
+                            {canWrite && m.kind === 'transfer' ? (
+                              <Button variant="ghost" size="icon" aria-label={`Corriger le droit d’enregistrement du mouvement n° ${m.number}`} onClick={() => setEditingTransfer(m.id)}>
+                                <Pencil aria-hidden />
+                              </Button>
+                            ) : null}
                             {canWrite && m.last ? (
                               <Button variant="ghost" size="icon" aria-label={`Annuler le mouvement n° ${m.number}`} onClick={() => void cancelLast(`${base}/movements/${encodeURIComponent(m.id)}`, `Annuler le mouvement n° ${m.number} ?`)}>
                                 <Undo2 aria-hidden />
@@ -767,6 +829,21 @@ export function RegistersPage({ companyId }: { companyId: string }) {
                   </TableBody>
                 </Table>
               )}
+              {(() => {
+                const transfer = editingTransfer ? view.movements.find((m) => m.id === editingTransfer) : undefined
+                return transfer ? (
+                  <TransferRegistrationForm
+                    key={transfer.id}
+                    companyId={companyId}
+                    movement={transfer}
+                    onCancel={() => setEditingTransfer(null)}
+                    onDone={() => {
+                      setEditingTransfer(null)
+                      reload()
+                    }}
+                  />
+                ) : null
+              })()}
           </section>
 
           <section id="comptes" aria-labelledby="comptes-title" className="scroll-mt-20 space-y-4">

@@ -1,6 +1,7 @@
 /**
  * Draft-level tools (kledg:write) of the registers page (docs/registres.md):
  * - record_share_movement: POST /api/companies/[id]/registers/movements;
+ * - update_share_transfer_registration: PATCH .../registers/movements/[movementId];
  * - open_share_register: POST .../registers/open;
  * - record_company_decision: POST .../registers/decisions;
  * - save_beneficial_owner_controls: PUT .../beneficial-owners/controls;
@@ -14,8 +15,10 @@ import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { REGISTERS_WRITE } from '@/lib/registers/permissions'
 import { recordDecision } from '@/lib/registers/record-decision.service'
 import { openShareRegister, recordShareMovement } from '@/lib/registers/record-share-movement.service'
+import { updateTransferRegistration } from '@/lib/registers/update-transfer-registration.service'
 import { recordBeneficialOwnerDeclaration, saveBeneficialOwnerControls } from '@/lib/registers/save-beneficial-owners.service'
-import { ControlsBodySchema, DecisionBodySchema, DeclarationBodySchema, MovementBodySchema, OpenRegisterBodySchema } from '@/lib/registers/schemas'
+import { ControlsBodySchema, DecisionBodySchema, DeclarationBodySchema, MovementBodySchema, OpenRegisterBodySchema, TransferRegistrationBodySchema } from '@/lib/registers/schemas'
+import { z } from 'zod'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const movementTool = draftTool({
@@ -36,6 +39,25 @@ const movementTool = draftTool({
     return { changes: result, reviewUrl: kledgPageUrl(companyId, 'registres'), message: `Mouvement n° ${result.number} inscrit.` }
   },
   audit: (args, result) => ({ kind: args.kind, movementId: (result.changes as { id: string }).id }),
+})
+
+const transferRegistrationTool = draftTool({
+  name: 'update_share_transfer_registration',
+  title: 'Corriger le cas d’enregistrement d’une cession',
+  summary:
+    'Corrects the registration facts of a transfer already inscribed in the register (movementId from get_registers): registration {case taxable, repo, buyback-for-savings-plan-or-increase, safeguard-or-receivership, same-group or financial-transactions-tax of CGI art. 726, II, realEstateCompany for 5 %}, or null for a taxable transfer. The duty and the 2759 deadline follow (shareTransferDuty), returned in warnings. The other fields of the movement stay as inscribed.',
+  never: 'changes the inscription of the register, files the registration of the transfer or deletes anything.',
+  amounts: 'none',
+  input: { movementId: z.string().min(1).describe('The transfer, from get_registers.'), ...TransferRegistrationBodySchema.shape },
+  permission: REGISTERS_WRITE,
+  destructive: false,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, movementId, ...body } = args
+    const result = await updateTransferRegistration(companyId, movementId, routeBody(TransferRegistrationBodySchema, body))
+    return { changes: result, reviewUrl: kledgPageUrl(companyId, 'registres'), message: `Cas d’enregistrement du mouvement n° ${result.number} corrigé.` }
+  },
+  audit: (args) => ({ movementId: args.movementId }),
 })
 
 const openTool = draftTool({
@@ -119,6 +141,7 @@ const declarationTool = draftTool({
 
 export function registerRegisterDraftTools(register: RegisterDraftTool) {
   register(movementTool)
+  register(transferRegistrationTool)
   register(openTool)
   register(decisionTool)
   register(controlsTool)

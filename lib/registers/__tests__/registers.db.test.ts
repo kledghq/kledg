@@ -48,7 +48,7 @@ let prisma: Prisma
 let routes: {
   view: Record<'GET', Handler>
   movements: Record<'POST', Handler>
-  movement: Record<'DELETE', Handler>
+  movement: Record<'DELETE' | 'PATCH', Handler>
   open: Record<'POST', Handler>
   decisions: Record<'POST', Handler>
   decision: Record<'DELETE', Handler>
@@ -237,6 +237,18 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     const registrations = await loadRegistrationDeadlines(ids.company)
     expect(registrations.filter((d) => d.ruleId === 'enregistrement-cession-titres').map((d) => [d.key, d.legalDate, d.form])).toEqual([[ids.transfer, '2026-05-08', '2759']])
     expect(registrations.find((d) => d.key === ids.transfer)?.note).toMatch(/5\s% de 9\s000\s€/)
+    // The facts of the transfer are corrected without a new inscription (GAPS 234), then set back
+    const facts = (registration: unknown, who: Who = 'owner', movementId = ids.transfer) => call(who, routes.movement.PATCH, 'PATCH', `${base()}/movements/${movementId}`, { registration }, { movementId })
+    expect((await facts({ case: 'same-group' }, 'accountant')).status).toBe(403)
+    expect((await facts({ case: 'unknown' })).status).toBe(400)
+    expect((await facts({ case: 'same-group' }, 'owner', 'mv-unknown')).status).toBe(404)
+    const corrected = await facts({ case: 'same-group', realEstateCompany: false })
+    expect(corrected.status).toBe(200)
+    expect(((await corrected.json()) as { number: number; warnings: string[] }).number).toBe(2)
+    expect((await prisma.shareMovement.findUniqueOrThrow({ where: { id: ids.transfer }, select: { registrationFacts: true } })).registrationFacts).toEqual({ case: 'same-group', realEstateCompany: false })
+    expect((await loadRegistrationDeadlines(ids.company)).find((d) => d.key === ids.transfer)?.note ?? '').not.toMatch(/5\s% de 9\s000\s€/)
+    expect((await facts({ case: 'taxable', realEstateCompany: true })).status).toBe(200)
+    expect((await loadRegistrationDeadlines(ids.company)).find((d) => d.key === ids.transfer)?.note).toMatch(/5\s% de 9\s000\s€/)
     expect(await capitalTable()).toEqual({
       rows: [
         [ids.claire, 700, 70, 700],
@@ -251,6 +263,7 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     expect(early.body.error).toMatch(/chronologique/)
     const pledge = await move({ kind: 'pledge', date: '2026-05-02', fromShareholderId: ids.claire, shares: 200, pledgee: 'Banque Exemple' })
     expect(pledge.status).toBe(201)
+    expect((await call('owner', routes.movement.PATCH, 'PATCH', `${base()}/movements/${pledge.body.id}`, { registration: null }, { movementId: pledge.body.id })).status).toBe(400)
     const tooMany = await move({ kind: 'transfer', date: '2026-06-01', fromShareholderId: ids.claire, toShareholderId: ids.bob, shares: 600 })
     expect(tooMany.status).toBe(400)
     expect(tooMany.body.error).toMatch(/500 action\(s\) libre\(s\)/)

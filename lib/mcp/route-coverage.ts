@@ -277,6 +277,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/companies/[id]/legal-mentions': { tools: ['get_legal_mentions'] },
   'POST /api/companies/[id]/registers/movements': { tools: ['record_share_movement'] },
   'DELETE /api/companies/[id]/registers/movements/[movementId]': { tools: ['cancel_register_entry'] },
+  'PATCH /api/companies/[id]/registers/movements/[movementId]': { tools: ['update_share_transfer_registration'] },
   'POST /api/companies/[id]/registers/open': { tools: ['open_share_register'] },
   'POST /api/companies/[id]/registers/decisions': { tools: ['record_company_decision'] },
   'DELETE /api/companies/[id]/registers/decisions/[decisionId]': { tools: ['cancel_register_entry'] },
