@@ -9,9 +9,11 @@
  * An archive covers the validated entries dated in a closed period: from
  * the day after the previous archive of the year (or the first day of the
  * year) to the last closed day (period closing, PCG art. 1031-4) or the
- * last day of a closed year. It rests on the seal of that closing
- * (ledger_seals), made at the period closing or the year closing, or made
- * here when the closing predates the seals. The ZIP holds the FEC of the
+ * last day of a closed year. It rests on a seal of the period alone
+ * (ledger_seals with periodStart and periodEnd), made here: the chained
+ * hash of the validated entries dated in the period, which the period
+ * closing or the year closing froze (GAPS 238; the seals of the closings
+ * still cover the whole year). The ZIP holds the FEC of the
  * period (LPF art. A47 A-1 layout), a notice in French and a manifest (JSON)
  * with the SHA-256 of each file, the hash of the entries of the period and
  * the seal; the row keeps the ZIP, its SHA-256 and the date of the database
@@ -142,7 +144,7 @@ export function archiveNotice(input: {
     'Contrôle',
     "- L'empreinte SHA-256 de l'archive entière est conservée par Kledg avec l'archive ; une archive ne s'y modifie ni ne s'y supprime.",
     "- L'empreinte des écritures est le SHA-256 des lignes « identifiant:empreinte de l'écriture » des écritures validées de la période, dans l'ordre de leur numéro ; chaque écriture validée porte dans Kledg l'empreinte SHA-256 de son contenu.",
-    "- Le scellement est l'empreinte chaînée de toutes les écritures validées de l'exercice au moment de la clôture de la période ou de l'exercice.",
+    "- Le scellement est l'empreinte chaînée des écritures validées datées dans la période, faite à la production de l'archive, la période étant close.",
     "- Kledg vérifie à la demande l'empreinte de l'archive, celle des écritures de la période et les scellements de l'exercice.",
     '',
     `Conservation : jusqu'au ${formatIsoDateFr(input.keepUntil)} au moins (LPF, art. L102 B ; Code de commerce, art. L123-22).`,
@@ -228,8 +230,8 @@ export async function listLedgerArchives(companyId: string, now: Date = new Date
 
 /**
  * Archives the next closed period of a fiscal year (see the header). Refused
- * when nothing closed is left to archive. One transaction: the seal (when
- * made here), the archive and its audit row commit together.
+ * when nothing closed is left to archive. One transaction: the seal of the
+ * period, the archive and its audit row commit together.
  */
 export async function archiveLedgerPeriod(companyId: string, fiscalYearId: string, userId: string | null): Promise<LedgerArchiveSummary> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { name: true, siren: true } })
@@ -261,21 +263,15 @@ export async function archiveLedgerPeriod(companyId: string, fiscalYearId: strin
       const closingDay = calendarDayOf(fy.endDate)!
       const keepUntil = archiveKeepUntil(closingDay, period.periodEnd)
 
-      // The seal of the closing the archive rests on: made by the period closing or the year closing, or here.
-      const existing = await tx.ledgerSeal.findFirst({
-        where: period.reason === 'closing' ? { fiscalYearId: fy.id, reason: 'closing' } : { fiscalYearId: fy.id, reason: 'period_lock', throughDay: dayToDate(period.periodEnd) },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, sealHash: true },
+      // The seal the archive rests on: the validated entries dated in the period, closed and so frozen, sealed here.
+      const seal = await sealFiscalYearInTx(tx, {
+        companyId,
+        fiscalYearId: fy.id,
+        reason: period.reason,
+        throughDay: period.reason === 'period_lock' ? dayToDate(period.periodEnd) : null,
+        period: { start: period.periodStart, end: period.periodEnd },
+        userId,
       })
-      const seal =
-        existing ??
-        (await sealFiscalYearInTx(tx, {
-          companyId,
-          fiscalYearId: fy.id,
-          reason: period.reason,
-          throughDay: period.reason === 'period_lock' ? dayToDate(period.periodEnd) : null,
-          userId,
-        }))
 
       const { entries } = await loadFecLedger(companyId, fy.id)
       const inPeriod = fecEntriesOfYear(entries, closingDay).filter((e) => {

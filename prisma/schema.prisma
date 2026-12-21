@@ -4338,6 +4338,9 @@ model LedgerSeal {
   reason       String
   /// Last day of the closed period (period_lock).
   throughDay   DateTime?
+  /// First and last day of the period an archive's seal covers (the entries dated in it); null: the whole fiscal year.
+  periodStart  DateTime? @db.Date
+  periodEnd    DateTime? @db.Date
   entryCount   Int
   lastHashedAt DateTime?
   sealHash     String

@@ -109,8 +109,14 @@ describe.skipIf(!available)('ledger archives (PostgreSQL)', () => {
     expect(first).toMatchObject({ periodStart: '2026-01-01', periodEnd: '2026-01-31', entryCount: 2, reason: 'period_lock', fileName: '123456789_archive_20260101_20260131.zip' })
     // The later of C. com. L123-22 (10 years from the closing) and LPF L102 B (6 years from the period), from @kledg/law
     expect(first.keepUntil).toBe('2036-12-31')
-    // It rests on the seal of the period closing, not a new one
-    expect(await prisma.ledgerSeal.count({ where: { fiscalYearId: ids.fy } })).toBe(1)
+    // It rests on a seal of its period alone (GAPS 238): the two entries of January, while the seal of the period lock covers the year (three)
+    const seals = await prisma.ledgerSeal.findMany({ where: { fiscalYearId: ids.fy }, orderBy: { createdAt: 'asc' }, select: { id: true, entryCount: true, periodStart: true, periodEnd: true, sealHash: true } })
+    expect(seals.map((seal) => [seal.entryCount, seal.periodStart?.toISOString().slice(0, 10) ?? null, seal.periodEnd?.toISOString().slice(0, 10) ?? null])).toEqual([
+      [3, null, null],
+      [2, '2026-01-01', '2026-01-31'],
+    ])
+    const archived = await prisma.ledgerArchive.findUniqueOrThrow({ where: { id: first.id }, select: { sealId: true, sealHash: true } })
+    expect(archived).toEqual({ sealId: seals[1].id, sealHash: seals[1].sealHash })
     await expect(archives.archiveLedgerPeriod(ids.company, ids.fy, null)).rejects.toThrow(/archivé jusqu'au 31\/01\/2026/)
 
     const zip = await archives.readLedgerArchive(ids.company, first.id)
@@ -122,7 +128,8 @@ describe.skipIf(!available)('ledger archives (PostgreSQL)', () => {
     expect(fec).not.toContain('Z-2026-02-05')
     expect(text(files.get('LISEZMOI.txt'))).toContain('période du 01/01/2026 au 31/01/2026')
     const manifest = JSON.parse(text(files.get('manifeste.json')))
-    expect(manifest).toMatchObject({ entries: { count: 2 }, period: { start: '2026-01-01', end: '2026-01-31', closedBy: 'period_lock' }, keepUntil: '2036-12-31' })
+    expect(manifest).toMatchObject({ entries: { count: 2 }, period: { start: '2026-01-01', end: '2026-01-31', closedBy: 'period_lock' }, seal: { id: seals[1].id, sha256: seals[1].sealHash }, keepUntil: '2036-12-31' })
+    expect(text(files.get('LISEZMOI.txt'))).toContain('Le scellement est l’empreinte chaînée des écritures validées datées dans la période'.replace('’', "'"))
 
     // Append only
     await expect(prisma.ledgerArchive.delete({ where: { id: first.id } })).rejects.toThrow(/KLEDG_IMMUTABLE_ARCHIVE/)

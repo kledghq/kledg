@@ -10,7 +10,11 @@
  *   the hash of the content hashes of its validated entries, in validation
  *   order (ledger_seals, append only); the order and the cut are the
  *   database's own clock at hashing (hashedAt), not validatedAt, which an
- *   imported FEC takes from the file.
+ *   imported FEC takes from the file;
+ * - each archive rests on a seal of its period alone: the same hash over
+ *   the validated entries dated in the period (periodStart, periodEnd;
+ *   SQL function kledg_ledger_period_seal), so the seal and the archive
+ *   cover the same entries (GAPS 238).
  *
  * verifyLedger recomputes both. An entry whose content no longer matches
  * its hash, or a seal that no longer matches the entries it covered, was
@@ -20,22 +24,40 @@
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { dayToDate } from '@/lib/accounting/entry-date'
+import { calendarDayOf } from '@/lib/utils/date'
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'ledgerSeal'>
 
-/** Seals the validated entries of a fiscal year as they stand in the transaction. */
+type SealRow = { entry_count: number; last_hashed_at: Date | null; seal_hash: string }
+
+/** The seal of the validated entries of a fiscal year hashed up to `through` (all when null), of those dated in `period` when given. */
+async function sealOf(db: Pick<Prisma.TransactionClient, '$queryRaw'>, fiscalYearId: string, through: Date | null, period?: { start: string; end: string } | null): Promise<SealRow> {
+  const [row] = period
+    ? await db.$queryRaw<SealRow[]>`
+        SELECT entry_count, last_hashed_at, seal_hash FROM kledg_ledger_period_seal(${fiscalYearId}, ${dayToDate(period.start)}::timestamp, ${dayToDate(period.end)}::timestamp, ${through}::timestamp)`
+    : await db.$queryRaw<SealRow[]>`
+        SELECT entry_count, last_hashed_at, seal_hash FROM kledg_ledger_seal(${fiscalYearId}, ${through}::timestamp)`
+  return row
+}
+
+/**
+ * Seals the validated entries of a fiscal year as they stand in the
+ * transaction; with `period`, only those dated in it (the seal of an archive).
+ */
 export async function sealFiscalYearInTx(
   tx: Db,
-  input: { companyId: string; fiscalYearId: string; reason: 'period_lock' | 'closing'; throughDay?: Date | null; userId?: string | null },
+  input: { companyId: string; fiscalYearId: string; reason: 'period_lock' | 'closing'; throughDay?: Date | null; period?: { start: string; end: string } | null; userId?: string | null },
 ): Promise<{ id: string; entryCount: number; sealHash: string }> {
-  const [seal] = await tx.$queryRaw<Array<{ entry_count: number; last_hashed_at: Date | null; seal_hash: string }>>`
-    SELECT entry_count, last_hashed_at, seal_hash FROM kledg_ledger_seal(${input.fiscalYearId}, NULL)`
+  const seal = await sealOf(tx, input.fiscalYearId, null, input.period)
   return tx.ledgerSeal.create({
     data: {
       companyId: input.companyId,
       fiscalYearId: input.fiscalYearId,
       reason: input.reason,
       throughDay: input.throughDay ?? null,
+      periodStart: input.period ? dayToDate(input.period.start) : null,
+      periodEnd: input.period ? dayToDate(input.period.end) : null,
       entryCount: seal.entry_count,
       lastHashedAt: seal.last_hashed_at,
       sealHash: seal.seal_hash,
@@ -68,12 +90,12 @@ export async function verifyLedger(companyId: string, fiscalYearId: string, db: 
   const seals = await db.ledgerSeal.findMany({
     where: { companyId, fiscalYearId },
     orderBy: { createdAt: 'asc' },
-    select: { createdAt: true, reason: true, entryCount: true, lastHashedAt: true, sealHash: true },
+    select: { createdAt: true, reason: true, entryCount: true, lastHashedAt: true, sealHash: true, periodStart: true, periodEnd: true },
   })
   const brokenSeals: LedgerVerification['brokenSeals'] = []
   for (const seal of seals) {
-    const [now] = await db.$queryRaw<Array<{ entry_count: number; seal_hash: string }>>`
-      SELECT entry_count, seal_hash FROM kledg_ledger_seal(${fiscalYearId}, ${seal.lastHashedAt ?? new Date(0)}::timestamp)`
+    const period = seal.periodStart && seal.periodEnd ? { start: calendarDayOf(seal.periodStart) as string, end: calendarDayOf(seal.periodEnd) as string } : null
+    const now = await sealOf(db, fiscalYearId, seal.lastHashedAt ?? new Date(0), period)
     const empty = seal.entryCount === 0 && now.entry_count === 0
     if (!empty && (now.entry_count !== seal.entryCount || now.seal_hash !== seal.sealHash)) {
       brokenSeals.push({ createdAt: seal.createdAt.toISOString(), reason: seal.reason, entryCount: seal.entryCount })
