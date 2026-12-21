@@ -94,6 +94,9 @@ describe('SIG page', () => {
     const endettement = screen.getByText("Ratio d'endettement").closest('tr') as HTMLElement
     expect(text(endettement)).toContain('26,3 %')
     expect(screen.getByText(/sur 365 jours/)).toBeInTheDocument()
+    // GAPS 268: the boxes of the forms come with the label of the millésime of the year (2052-SD of 2026: FZ « Cotisations sociales »)
+    const personnel = screen.getByText('Charges de personnel').closest('tr') as HTMLElement
+    expect(personnel.textContent).toContain('64 (2052 FY «\u00a0Salaires et traitements\u00a0» + FZ «\u00a0Cotisations sociales\u00a0»\u00a0; 2033-B 250 + 252)')
   })
 
   it('exports the year shown as CSV or Excel, and hides the exports from a role that may not export', async () => {

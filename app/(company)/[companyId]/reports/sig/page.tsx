@@ -18,6 +18,7 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { docsUrl } from '@/lib/docs-links'
 import { cn } from '@/lib/utils'
 import { INDICATOR_SECTIONS, type IndicatorRow } from '@/lib/reports/financial-indicators/rows'
+import { withFormBoxLabels } from '@/lib/liasse/box-labels'
 import type { FinancialIndicatorsReport } from '@/lib/reports/financial-indicators/get-financial-indicators.service'
 
 /** A ratio as "25,3 %", a variation of ratios in points. */
@@ -218,7 +219,7 @@ export default function SigPage() {
                                   )}
                                   <span>
                                     <span className="block">{row.label}</span>
-                                    <span className="text-muted-foreground block text-xs font-normal">{row.source}</span>
+                                    <span className="text-muted-foreground block text-xs font-normal">{report ? withFormBoxLabels(row.source, report.fiscalYear.endDate) : row.source}</span>
                                   </span>
                                 </span>
                               </TableCell>

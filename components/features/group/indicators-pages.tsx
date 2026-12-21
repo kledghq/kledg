@@ -12,15 +12,19 @@ import { cn } from '@/lib/utils'
 import { INDICATOR_SECTIONS, type IndicatorRow } from '@/lib/reports/financial-indicators/rows'
 import type { FinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
 import type { GroupIndicatorsReport } from '@/lib/group/get-group-indicators.service'
-import { formBoxWithLabel } from '@/lib/liasse/box-labels'
+import { formBoxWithLabel, withFormBoxLabels } from '@/lib/liasse/box-labels'
 import { CompareBars } from './charts'
 import { Cents, CompanyLink, ExportButtons, LoadError, Notice, PerimeterNotes, roleLabel, useGroupReport, useReportUrl, SectionIntro, useGroupSpace } from './space'
 
 /** Chiffre d'affaires is a sum of SIG rows: shown as a row of its own here, its source the box FL of the 2052-SD with the label the form prints (formBoxLabels of @kledg/law). */
 const chiffreAffaires = (closingDate?: string): IndicatorRow => ({ id: 'chiffreAffaires', label: "Chiffre d'affaires", source: closingDate ? `Comptes 70 (${formBoxWithLabel('2052', 'FL', closingDate)})` : 'Comptes 70', kind: 'amount', value: (i) => i.sig.chiffreAffairesCents })
 const SECTION_ROWS = INDICATOR_SECTIONS.flatMap((s) => s.rows)
-/** The row `id`; the source of the chiffre d'affaires names the label of the millésime of the exercice closed on `closingDate`. */
-const rowById = (id: string, closingDate?: string) => (id === 'chiffreAffaires' ? chiffreAffaires(closingDate) : (SECTION_ROWS.find((r) => r.id === id) as IndicatorRow))
+/** The row `id`; its source names the boxes with the labels of the millésime of the exercice closed on `closingDate`. */
+const rowById = (id: string, closingDate?: string): IndicatorRow => {
+  if (id === 'chiffreAffaires') return chiffreAffaires(closingDate)
+  const row = SECTION_ROWS.find((r) => r.id === id) as IndicatorRow
+  return closingDate ? { ...row, source: withFormBoxLabels(row.source, closingDate) } : row
+}
 
 /** The indicators compared company by company: the main balances, results and structure. */
 const COMPARED = ['chiffreAffaires', 'valeurAjoutee', 'ebe', 'resultatExploitation', 'resultatExercice', 'caf', 'bfr', 'tresorerieNette', 'dettesFinancieres', 'capitauxPropres', 'margeEbe', 'margeNette']

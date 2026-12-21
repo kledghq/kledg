@@ -7,6 +7,7 @@
 import { parentSubsidiaryThresholds } from '@kledg/law'
 import { DEADLINE_CATEGORY_LABELS } from '@/lib/deadlines/types'
 import { INDICATOR_SECTIONS } from '@/lib/reports/financial-indicators/rows'
+import { withFormBoxLabels } from '@/lib/liasse/box-labels'
 import type { FinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatPercent } from '@/lib/utils/law-format'
@@ -69,7 +70,7 @@ export function indicatorsDoc(report: GroupIndicatorsReport): ExportDoc {
   const sections: Section[] = INDICATOR_SECTIONS.map((section) => ({
     name: section.title,
     header: ['Indicateur', 'Comptes et lignes', ...columns.map((c) => c.label)],
-    rows: section.rows.map((row) => [row.label, row.source, ...columns.map((c) => (c.value ? indicatorCell(row.kind, row.value(c.value)) : null))]),
+    rows: section.rows.map((row) => [row.label, withFormBoxLabels(row.source, report.fiscalYear.endDate), ...columns.map((c) => (c.value ? indicatorCell(row.kind, row.value(c.value)) : null))]),
     amountColumns: [],
   }))
   return {
