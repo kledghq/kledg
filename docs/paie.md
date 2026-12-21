@@ -528,8 +528,10 @@ Relevées avec `@kledg/law` 0.15.0 :
   partir de 2026 : `healthContributionSplit` et `familyContributionSplit`
   s'arrêtent en 2025, les articles L241-2-1 et L241-6-1 étant abrogés,
   alors que la DSN de 2026 garde cette répartition comme codification ;
-  chaque salarié porte la cotisation entière sous les codes 075 et 074,
-  avec un avertissement ;
+  chaque salarié porte la cotisation entière sous les codes 075 et 074.
+  Sans effet sur les bulletins de Kledg, qui commencent en janvier 2026,
+  après l'abrogation des deux taux réduits : la DSN ne porte plus
+  d'avertissement à ce sujet ;
 - **Exclusion d'assiette de la mutuelle obligatoire** (CSS, art. L242-1,
   II, 4° ; D242-1) : `healthCoverEmployerShare` dit la part minimale de
   l'employeur (L911-7), mais Kledg ne tient pas encore de mutuelle, donc ni

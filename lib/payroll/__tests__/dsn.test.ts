@@ -123,6 +123,11 @@ describe('writeDsn, March 2026', () => {
     expect(out.warnings.some((w) => w.includes('montant net social'))).toBe(false)
   })
 
+  it('gives no warning on the split of maladie and allocations familiales: Kledg pays from 2026, after the reduced rates are repealed (GAPS 191)', () => {
+    expect(payslip.lines.some((l) => l.key === 'maladie')).toBe(true)
+    expect(out.warnings.join(' ')).not.toMatch(/907 et 102|codes 075 et 074/)
+  })
+
   it('dates the payment on the last day of the month, or on the payment date of the month (S21.G00.50.001)', () => {
     expect(valuesOf(out.content, 'S21.G00.50')[0]['001']).toBe('31032026')
     const paid = writeDsn({ ...input(payslip), paymentDate: '2026-04-02' })

@@ -257,7 +257,6 @@ export function writeDsn(input: DsnInput): DsnOutput {
   if (abroad.length) warnings.push(`Retenue à la source des salariés domiciliés hors de France (CGI, art. 182 A)\u00a0: ${abroad.map((p) => `${p.employee.firstName} ${p.employee.lastName}, ${dsnAmount(p.payslip.withholdingCents).replace('.', ',')}\u00a0€`).join('\u00a0; ')}. Elle ne se déclare pas comme prélèvement à la source dans la DSN mais sur la 2494-SD du trimestre (page Échéances).`)
   if (input.month.endsWith('-04') && !balance && allLines.some((l) => l.key === 'taxe-apprentissage')) warnings.push(`Taxe d’apprentissage : aucun bulletin de ${Number(input.month.slice(0, 4)) - 1} dans Kledg, le solde de cette année-là (0,09 % de la masse salariale) n’est pas déclaré ; importez ses DSN ou déclarez-le vous-même.`)
   if (balance) warnings.push(`Taxe d’apprentissage : le solde de ${balance.year} (${dsnAmount(balance.amountCents).replace('.', ',')} €) est déclaré dans cette DSN ; il n’est pas dans l’écriture de paie du mois, comptabilisez-le (6333 et 431).`)
-  if (allLines.some((l) => l.key === 'maladie' || l.key === 'allocations-familiales')) warnings.push('Maladie et allocations familiales : le bordereau déclare les assiettes des CTP 635 et 430, mais chaque salarié porte la cotisation entière sous les codes 075 et 074 ; vérifiez avec DSN-val la répartition avec les codes 907 et 102.')
 
   // Adhésion to the death-cover contract (S21.G00.15), when a payslip of the month carries it.
   const deathCover = allLines.some((l) => l.collector === 'prevoyance') ? (e.deathCover ?? null) : null
