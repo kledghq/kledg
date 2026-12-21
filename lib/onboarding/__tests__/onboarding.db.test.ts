@@ -129,10 +129,10 @@ describe.skipIf(!available)('onboarding', () => {
 
     it('refuses an invalid wizard with the French reasons', async () => {
       const response = await call('admin', 'companies', 'POST', '/api/companies', {
-        body: { ...existingCompany, firstFiscalYear: { startDate: '2026-01-01', endDate: '2028-06-30', isFirst: true } },
+        body: { ...existingCompany, firstFiscalYear: { startDate: '2026-01-01', endDate: '2025-06-30', isFirst: true } },
       })
       expect(response.status).toBe(400)
-      expect(((await response.json()) as { error: string }).error).toMatch(/24 mois/)
+      expect(((await response.json()) as { error: string }).error).toMatch(/après sa date de début/)
     })
 
     it('creates the company with its first fiscal year, chart of accounts, journals, head office and shareholders', async () => {
@@ -225,7 +225,7 @@ describe.skipIf(!available)('onboarding', () => {
       expect(response.status).toBe(200)
       const view = (await response.json()) as View
       expect(view).toMatchObject({ enabled: true, dismissed: false, canManage: false })
-      expect(view.steps.map((s) => s.id)).toEqual(['chart', 'bank', 'history', 'rule', 'accountant', 'assistant'])
+      expect(view.steps.map((s) => s.id)).toEqual(['chart', 'vat-existence', 'bank', 'history', 'rule', 'accountant', 'assistant'])
       expect(stepOf(view, 'chart')?.done).toBe(true)
       expect(stepOf(view, 'bank')?.done).toBe(false)
       expect(stepOf(view, 'history')?.done).toBe(false)
@@ -234,7 +234,19 @@ describe.skipIf(!available)('onboarding', () => {
       // The viewer, a second member, is not counted as an accountant
       expect(stepOf(view, 'accountant')?.detail).not.toMatch(/2 membres/)
       expect(stepOf(view, 'assistant')?.done).toBe(false)
-      expect(view.done).toBe(2)
+      expect(view.done).toBe(2 + (stepOf(view, 'vat-existence')?.done ? 1 : 0))
+    })
+
+    it("follows the déclaration d'existence: due fifteen days after the first taxable operation, done once the VAT number is recorded", async () => {
+      await prisma.company.update({ where: { id: ids.n }, data: { vatActivityStartedOn: new Date('2026-03-06T00:00:00Z'), vatNumber: null, isVatExempt: false } })
+      const pending = stepOf((await (await get('admin', ids.n)).json()) as View, 'vat-existence')
+      expect(pending).toMatchObject({ done: false, detail: 'À faire au plus tard le 21/03/2026 (opérations commencées le 06/03/2026)', action: { href: `/${ids.nSlug}/informations` } })
+      await prisma.company.update({ where: { id: ids.n }, data: { vatNumber: 'FR00123456789' } })
+      expect(stepOf((await (await get('admin', ids.n)).json()) as View, 'vat-existence')).toMatchObject({ done: true, detail: 'Numéro de TVA enregistré' })
+      // A company outside the VAT has no such step
+      await prisma.company.update({ where: { id: ids.n }, data: { isVatExempt: true } })
+      expect(stepOf((await (await get('admin', ids.n)).json()) as View, 'vat-existence')).toBeUndefined()
+      await prisma.company.update({ where: { id: ids.n }, data: { vatActivityStartedOn: null, vatNumber: null, isVatExempt: false } })
     })
 
     it('has no history step for a company created with its first exercice', async () => {

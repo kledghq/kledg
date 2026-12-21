@@ -1,7 +1,7 @@
 /**
  * PCG compliance tooling used by scripts/check-pcg-*.ts: the chart of
  * accounts check (minimal accounts of every class, hierarchy and code format;
- * structure of the chart, PCG art. 932-1), the extraction of articles and
+ * structure of the chart, PCG art. 1121-1), the extraction of articles and
  * infra-regulatory comments from the PCG text, and the gap analysis report.
  */
 
@@ -20,17 +20,13 @@ describe('chart of accounts compliance', () => {
     const result = checkPCGAccountStructureCompliance()
     expect(Object.keys(result.stats.classes).sort()).toEqual(['1', '2', '3', '4', '5', '6', '7'])
     expect(result.stats.totalAccounts).toBeGreaterThan(500)
-    expect(result.errors.filter((e) => !e.startsWith('Compte minimal obligatoire'))).toEqual([])
+    expect(result.errors).toEqual([])
     // Class codes ("1" to "8") are one digit long: reported as unusual lengths, not errors
     expect(result.warnings.length).toBeGreaterThan(0)
     expect(result.warnings.every((w) => w.includes('longueur inhabituelle (1 caractères)'))).toBe(true)
   })
 
-  // Discrepancy, not fixed here: the checker's minimal list requires 30, 54 and 73,
-  // which lib/accounting/pcg-data.ts (Plan de comptes 2026) does not hold (30 is
-  // not a PCG account). Either the list or the chart data must change; to settle
-  // against the official 2026 chart.
-  it.skip('finds every minimal account of the checker in the chart', () => {
+  it('finds every two-digit account of the list of @kledg/law in the chart', () => {
     expect(checkPCGAccountStructureCompliance().stats.missingRequiredAccounts).toEqual([])
   })
 

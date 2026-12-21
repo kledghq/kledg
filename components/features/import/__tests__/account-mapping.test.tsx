@@ -146,7 +146,7 @@ describe('AccountMappingComponent', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/accounts?companyId=co-1&fiscalYearId=fy-26')
     expect(fetchMock).toHaveBeenCalledWith('/api/journals?companyId=co-1')
 
-    // 41100000 and 411 are the same account once the trailing zeros are dropped (PCG art. 932-1 numbering)
+    // 41100000 and 411 are the same account once the trailing zeros are dropped (PCG art. 1121-1 numbering)
     expect(within(accountRow('41100000')).getByText('Existant')).toBeInTheDocument()
     expect(within(accountRow('41100000')).getByText('Clients', { selector: '.ml-1' })).toBeInTheDocument()
     expect(within(accountRow('70600000')).getByText('Existant')).toBeInTheDocument()
@@ -327,7 +327,7 @@ describe('AccountMappingComponent', () => {
     await user.type(code, '51200000')
     await user.click(within(dialog).getByRole('button', { name: 'Créer le compte' }))
 
-    // A sub-account extends the number of its parent (PCG art. 932-1 numbering)
+    // A sub-account extends the number of its parent (PCG art. 1121-1 numbering)
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Le code du compte enfant doit commencer par le code du parent (411)'),
     )

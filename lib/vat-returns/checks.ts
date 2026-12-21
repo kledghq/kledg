@@ -17,16 +17,70 @@
  *   return, or 4455 is not cleared once its deadline passed;
  * - the credit carried forward (44567) differs from the credit recorded on
  *   the previous return (CA3 line 22 must repeat line 27 of the previous
- *   return, CA12 line 24 line 51 of the previous CA12).
+ *   return, CA12 line 24 line 51 of the previous CA12);
+ * - the refund recorded with the filing is under the minimum of a request
+ *   (CGI ann. II art. 242-0 C, LEGIARTI000030066036: 760 € on a monthly or
+ *   quarterly return, 150 € for December, the fourth quarter and the
+ *   annual return). Kledg keeps the amount the user declared: the
+ *   administration rules on the request;
+ * - the turnover passes a threshold of the régime simplifié (CIBS art.
+ *   L162-4 and L162-5, lib/deadlines/engine.ts): the regime is the
+ *   company's, Kledg never changes it;
+ * - trade with other member states (euTradeChecks): purchases of a supplier
+ *   of another member state received without VAT and not self-assessed (the
+ *   fine of CGI art. 1788 A, 4 on the VAT left off), purchases bearing
+ *   another member state's VAT (claimed back through the French portal,
+ *   CGI art. 289 D, never deducted on the return), the états récapitulatifs
+ *   of the months of the period with the fines of art. 1788 A, 1 and 2, and
+ *   the registers of goods moved between member states (CGI art. 286
+ *   quater; CIBS art. L216-42 and L216-43).
  */
 
+import { FOREIGN_VAT_ACCOUNT } from '@/lib/invoices/foreign-vat'
+import { ca12BoxCodes, ca3BoxCodes, euGoodsRegister, euVatRefundClaim, vatFormalityFine, type EuRegisterSituation, type VatReturnLines } from '@kledg/law'
+import { vatOnBaseCents } from '@/lib/invoices/amounts'
+import { reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
+import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { UnhandledAccount, UnidentifiedEntry } from './classify'
+import { euStatementFines, type EuMonthStatement } from './eu-statements'
+import { VAT_FORMS_MILLESIME } from './forms'
+
+/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request and the credit carried (ca3BoxCodes, ca12BoxCodes of @kledg/law). */
+function refundLinesOf(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines['refund'] {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
+  return law.refund
+}
+const CA3_REFUND = refundLinesOf(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
+const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
 
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface VatCheck {
-  id: 'drafts' | 'bank' | 'rates' | 'accounts' | 'balances' | 'to-pay' | 'credit' | 'pending' | 'rejected' | 'paid-pending' | 'pending-deductible'
+  id:
+    | 'drafts'
+    | 'bank'
+    | 'rates'
+    | 'accounts'
+    | 'balances'
+    | 'to-pay'
+    | 'credit'
+    | 'pending'
+    | 'rejected'
+    | 'paid-pending'
+    | 'pending-deductible'
+    | 'refund-minimum'
+    | 'regime'
+    | 'vehicle-taxes'
+    | 'form-millesime'
+    | 'reverse-charge-missing'
+    | 'eu-vat-refund'
+    | 'eu-statements'
+    | 'eu-registers'
+    | 'import-vat'
+    | 'import-vat-base'
+    | 'import-ca12'
+    | 'stock-regularisation'
   severity: CheckSeverity
   title: string
   detail: string
@@ -35,6 +89,10 @@ export interface VatCheck {
   /** Details: entries, accounts, balances. */
   items?: string[]
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
+/** "1 790,00 €": formatCentsFr already ends with the euro sign. */
+const euros = (cents: number) => formatCentsFr(cents)
 
 export interface BalanceRow {
   /** collected, autoliquidation, deductibleFixedAssets, deductibleOther. */
@@ -70,11 +128,143 @@ export interface CheckInput {
   pendingDeductibleCents?: number
   /** Numbers of sales paid (lettered) whose VAT due on receipt still waits in 44574 (#121). */
   paidPendingInvoices?: string[]
+  /** The refund recorded with the filing (CA3 line 26, CA12 line 50) and the minimum of a request, whole euros (compute.ts). */
+  refund?: { form: 'CA3' | 'CA12'; refundEuros: number; minimumEuros: number | null; underMinimum: boolean }
+  /** Warnings on the regime of the period (thresholds of the régime simplifié), as the deadline engine words them. */
+  regimeWarnings?: string[]
+  /** Trade with other member states in the period (eu-statements.service.ts, loadEuPeriodFacts). */
+  euTrade?: EuTradeFacts & { periodEnd: string }
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
-/** "1 790,00 €": formatCentsFr already ends with the euro sign. */
-const euros = (cents: number) => formatCentsFr(cents)
+/** What the invoices of a period say of the trade with other member states. */
+export interface EuTradeFacts {
+  /** Purchases from a supplier of another member state, without VAT and not reverse charged. */
+  notSelfAssessed: Array<{ number: string; supplier: string; day: string; baseCents: number }>
+  /** Purchases bearing another member state's VAT (not reverse charged). */
+  /** country: the member state flagged on the invoice (foreign-vat.ts), its VAT booked to 4671; null: not flagged, its VAT booked at a French rate. */
+  foreignVat: Array<{ number: string; supplier: string; vatCents: number; country?: string | null }>
+  /** États récapitulatifs of the months of the period. */
+  statements: EuMonthStatement[]
+  /** Goods bought from or sold to another member state in the period. */
+  goodsTrade: boolean
+  /** Movements of the register recorded in the period (eu-goods-register.service.ts); absent: not read. */
+  registerMovements?: number
+}
+
+/**
+ * The warning of a refund request under the minimum of CGI ann. II art.
+ * 242-0 C, null when the request reaches it: shared by the worksheet and
+ * the record of the filing (record-vat-filing.service.ts).
+ */
+export function refundMinimumWarning(refund: NonNullable<CheckInput['refund']>): string | null {
+  if (!refund.underMinimum || refund.minimumEuros === null) return null
+  const minimum = `${refund.minimumEuros}\u00a0€`
+  return refund.form === 'CA3'
+    ? `Le remboursement demandé (${euros(refund.refundEuros * 100)}) est inférieur au minimum de ${minimum} d’une demande sur cette déclaration (CGI, annexe II, art. 242-0 C). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+    : `Le remboursement demandé (${euros(refund.refundEuros * 100)}) repose sur un crédit ou une demande inférieurs à ${minimum} : sur la déclaration annuelle, le crédit de la ligne 29 ne se rembourse qu’à partir de ${minimum}, sauf cession, décès ou entrée dans un groupe TVA (CGI, annexe II, art. 242-0 C ; cadre ${CA12_REFUND.cadre} de la CA12). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+}
+
+
+const REGISTER_LABELS: Record<EuRegisterSituation, string> = {
+  sentForTemporaryUseOrWorks: 'biens expédiés dans un autre État membre pour une utilisation temporaire ou des travaux',
+  callOffStockSent: 'biens expédiés sous contrat d’appel de stocks',
+  callOffStockReceived: 'biens reçus sous contrat d’appel de stocks',
+  processing: 'biens reçus pour un travail à façon',
+  worksOnGoodsReceived: 'biens reçus d’un autre État membre pour des travaux ou une expertise',
+}
+
+const STATEMENT_LABELS = { goods: 'État récapitulatif des livraisons intracommunautaires de biens', services: 'Déclaration européenne de services' } as const
+
+const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/**
+ * The checks of the trade with other member states (see the header), from
+ * @kledg/law: `vatFormalityFine` (CGI art. 1788 A), `euVatRefundClaim`
+ * (CGI art. 289 D; CGI ann. II art. 242-0 R to U), `euGoodsRegister` (CGI
+ * art. 286 quater; CIBS art. L216-42 and L216-43).
+ */
+export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatCheck[] {
+  const checks: VatCheck[] = []
+  const end = facts.periodEnd
+
+  if (facts.notSelfAssessed.length > 0) {
+    // The VAT left off, at the normal rate of the day of each purchase: what the fine of 1788 A, 4 is computed on
+    const deductibleCents = facts.notSelfAssessed.reduce((t, p) => t + vatOnBaseCents(p.baseCents, reverseChargeDefaultRateBp(p.day) ?? 0), 0)
+    const fine = vatFormalityFine({ asOf: end, breach: 'undeclaredVat', deductibleCents })
+    const fineText =
+      fine.applicable && fine.provided
+        ? ` Si la société en est redevable et ne la déclare pas, la TVA déductible omise est sanctionnée d’une amende de 5 % (${fine.sources.map((s) => s.label).join(', ')}) : ${euros(fine.fineCents)} ici pour ${euros(deductibleCents)} de TVA au taux normal.`
+        : ''
+    checks.push({
+      id: 'reverse-charge-missing',
+      severity: 'warning',
+      title: `${plural(facts.notSelfAssessed.length, 'achat', 'achats')} à un fournisseur d’un autre État membre sans TVA ni autoliquidation`,
+      detail: `Un achat de biens (acquisition intracommunautaire) ou de services taxable en France auprès d’un fournisseur établi dans un autre État membre se déclare en autoliquidation : la société déclare la TVA et la déduit sur la même déclaration. Indiquez l’autoliquidation sur ${facts.notSelfAssessed.length > 1 ? 'ces factures' : 'cette facture'}, Kledg comptabilise alors la TVA.${fineText}`,
+      link: { label: 'Voir les factures', page: 'invoices' },
+      items: facts.notSelfAssessed.map((p) => `${p.number} (${p.supplier}) du ${formatIsoDateFr(p.day)} : ${euros(p.baseCents)} hors taxe`),
+    })
+  }
+
+  if (facts.foreignVat.length > 0) {
+    const vatCents = facts.foreignVat.reduce((t, p) => t + p.vatCents, 0)
+    const year = end.slice(0, 4)
+    const claim = euVatRefundClaim({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents: Math.max(vatCents, 0) })
+    const claimText =
+      claim.applicable && claim.canClaim
+        ? ` Demandez son remboursement à l’État où elle a été payée, sur le portail de l’espace professionnel d’impots.gouv.fr, au plus tard le ${formatIsoDateFr(claim.lastDay)} pour l’année ${year} ; une demande annuelle porte sur au moins ${euros(claim.minimumCents)} de TVA (${claim.sources.map((s) => s.label).join(', ')}).`
+        : ''
+    checks.push({
+      id: 'eu-vat-refund',
+      severity: 'warning',
+      title: 'TVA payée dans un autre État membre',
+      detail: `${plural(facts.foreignVat.length, 'facture', 'factures')} d’un fournisseur établi dans un autre État membre ${facts.foreignVat.length > 1 ? 'portent' : 'porte'} sa TVA (${euros(vatCents)}). Elle ne se déduit pas sur la déclaration française : ${
+        facts.foreignVat.every((p) => p.country)
+          ? `Kledg la comptabilise au compte ${FOREIGN_VAT_ACCOUNT.root}, à demander à l’État qui l’a perçue (page Déclarations de TVA, remboursement de TVA étrangère).`
+          : `indiquez sur la facture l’État membre de sa TVA, Kledg la comptabilise alors au compte ${FOREIGN_VAT_ACCOUNT.root} à se faire rembourser, et non en TVA déductible.`
+      }${claimText}`,
+      items: facts.foreignVat.map((p) => `${p.number} (${p.supplier}) : TVA ${p.country ? `de ${p.country} ` : ''}${euros(p.vatCents)}${p.country ? '' : ', État membre à indiquer'}`),
+    })
+  }
+
+  if (facts.statements.length > 0) {
+    const fines = euStatementFines(end)
+    const fineText = fines
+      ? ` Un état déposé en retard coûte ${euros(fines.lateCents)} (${euros(fines.lateAfterNoticeCents)} après une mise en demeure restée sans effet), chaque omission ou inexactitude ${euros(fines.perOmissionCents)}, au plus ${euros(fines.omissionsCapCents)} (${fines.sources.map((s) => s.label).join(', ')}).`
+      : ''
+    checks.push({
+      id: 'eu-statements',
+      severity: 'info',
+      title: 'États récapitulatifs des opérations avec d’autres États membres',
+      detail: `Les livraisons intracommunautaires de biens et les services dont le client acquitte la TVA dans un autre État membre se déclarent chaque mois, client par client avec son numéro de TVA, sur le service en ligne de la douane. Kledg les liste dans la carte des états récapitulatifs ci-dessous ; le dépôt vous revient.${fineText}`,
+      items: facts.statements.map(
+        (s) =>
+          `${STATEMENT_LABELS[s.statement]}, ${monthLabel(s.month)} : ${plural(s.customers.length, 'client', 'clients')}, ${euros(s.totalCents)}${s.dueDate ? `, à déposer au plus tard le ${formatIsoDateFr(s.dueDate)}` : ''}`,
+      ),
+    })
+  }
+
+  if (facts.goodsTrade || (facts.registerMovements ?? 0) > 0) {
+    const situations = (Object.keys(REGISTER_LABELS) as EuRegisterSituation[]).filter((situation) => {
+      const law = euGoodsRegister({ asOf: end, situation })
+      return law.applicable && law.required
+    })
+    if (situations.length > 0) {
+      const fine = vatFormalityFine({ asOf: end, breach: 'registersNotKept' })
+      const omission = vatFormalityFine({ asOf: end, breach: 'registerErrors', count: 1 })
+      const fineText =
+        fine.applicable && fine.provided ? ` Des registres non tenus ou non présentés coûtent ${euros(fine.fineCents)}${omission.applicable && omission.provided ? `, chaque omission ${euros(omission.fineCents)}` : ''} (${fine.sources.map((s) => s.label).join(', ')}).` : ''
+      const sources = euGoodsRegister({ asOf: end, situation: situations[0] })
+      checks.push({
+        id: 'eu-registers',
+        severity: 'info',
+        title: 'Registres des biens déplacés entre États membres',
+        detail: `${(facts.registerMovements ?? 0) > 0 ? `Le registre des biens déplacés entre États membres compte ${plural(facts.registerMovements ?? 0, 'mouvement', 'mouvements')} sur la période (carte du registre ci-dessous).` : 'La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre'}${sources.applicable ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Ces mouvements ne passent pas par une facture : enregistrez chacun dans la carte du registre ci-dessous, Kledg le tient avec vous.${fineText}`,
+        items: situations.map((situation) => REGISTER_LABELS[situation]),
+      })
+    }
+  }
+  return checks
+}
 
 export function vatChecks(input: CheckInput): VatCheck[] {
   const checks: VatCheck[] = []
@@ -161,9 +351,23 @@ export function vatChecks(input: CheckInput): VatCheck[] {
       id: 'credit',
       severity: 'warning',
       title: 'Le crédit reporté diffère de la déclaration précédente',
-      detail: 'Le crédit à reporter doit reprendre celui de la déclaration précédente (ligne 27 de la CA3, ligne 51 de la CA12). Kledg lit le solde du compte 44567 au début de la période.',
+      detail: `Le crédit à reporter doit reprendre celui de la déclaration précédente (ligne ${CA3_REFUND.carriedLine} de la CA3, ligne ${CA12_REFUND.carriedLine} de la CA12). Kledg lit le solde du compte 44567 au début de la période.`,
       items: [`Solde du compte 44567 : ${euros(input.credit.carriedCents)}`, `Crédit de la déclaration précédente : ${euros(input.credit.previousCreditCents)}`],
     })
+  }
+
+  const refundWarning = input.refund ? refundMinimumWarning(input.refund) : null
+  if (refundWarning) {
+    checks.push({
+      id: 'refund-minimum',
+      severity: 'warning',
+      title: 'Remboursement demandé inférieur au minimum d’une demande',
+      detail: `${refundWarning} Kledg garde le montant que vous avez déclaré.`,
+    })
+  }
+
+  if (input.regimeWarnings && input.regimeWarnings.length > 0) {
+    checks.push({ id: 'regime', severity: 'warning', title: 'Seuil du régime simplifié de TVA dépassé d’après les comptes', detail: input.regimeWarnings.join(' ') })
   }
 
   if (input.rejectedPosted && input.rejectedPosted.count > 0) {
@@ -206,6 +410,7 @@ export function vatChecks(input: CheckInput): VatCheck[] {
       detail: `${euros(input.pendingCollectedCents)} de TVA sur des prestations de services attendent leur paiement (compte 44574) : elle sera déclarée sur la période où les clients paieront (CGI art. 269, 2, c).`,
     })
   }
+  if (input.euTrade) checks.push(...euTradeChecks(input.euTrade))
   return checks
 }
 

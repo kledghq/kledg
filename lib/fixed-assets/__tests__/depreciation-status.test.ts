@@ -1,7 +1,7 @@
 /**
  * Depreciation status of a fixed asset (lib/fixed-assets/get-depreciation-status.service.ts)
  * and the period of a depreciation record. Plan: linear, prorata temporis in
- * days from the in-service date (PCG art. 214-13, BOFiP
+ * days from the in-service date (PCG art. 214-12, BOFiP
  * BOI-BIC-AMT-20-20-20-10).
  */
 
@@ -24,6 +24,9 @@ const asset = {
   disposalKind: null,
   disposalPrice: null,
   disposalEntryId: null,
+  disposalUniversalityTransfer: null,
+  disposalBuyerLiableToVat: null,
+  registrationFacts: null,
   depreciationRate: null,
   depreciationDuration: 3,
   depreciationMethod: 'linear',
@@ -37,6 +40,13 @@ const asset = {
   acquisitionEntryId: null,
   openingDepreciation: null,
   openingDepreciationDate: null,
+  acquiredUsed: false,
+  initialVat: null,
+  vatLiabilityPercent: null,
+  vatTaxationPercent: null,
+  vatAdmissionPercent: null,
+  vatChangeOfUseDate: null,
+  acquisitionType: 'purchase',
   createdAt: day('2025-03-15'),
   updatedAt: day('2025-03-15'),
 } satisfies DepreciationStatusInput['fixedAsset']

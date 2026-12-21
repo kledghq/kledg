@@ -1,14 +1,20 @@
 /**
  * Year-end inventory of a fiscal year (inventaire de clôture): every
  * provision, impairment and investment grant of the company with what it
- * needs at this closing (lib/year-end/inventory.ts for the rules). Read
- * only; the entries are prepared by prepare-year-end-entries.service.ts.
+ * needs at this closing (lib/year-end/inventory.ts for the rules), the
+ * goodwill whose yearly impairment test is due (lib/year-end/goodwill.ts)
+ * and the positions in foreign currencies to convert
+ * (lib/year-end/foreign-currency.ts), and the charges à payer and produits
+ * à recevoir of the invoices issued after the closing for deliveries made
+ * before it (lib/year-end/accruals.ts). Read only; the entries are prepared
+ * by prepare-year-end-entries.service.ts.
  *
  * Every query is scoped by company; the fiscal year of another company is
  * a 404. Takes a client so the closing checks and the preparation read it
  * inside their transaction.
  */
 
+import type { ProvisionTaxNature } from '@/lib/provisions/tax'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
@@ -19,6 +25,12 @@ import { cumulativeDepreciationCents, type CumulativeDepreciationInput } from '@
 import { allowanceAccountLabel, type ProvisionCategory, type ProvisionNature } from '@/lib/provisions/rules'
 import type { FinancedAsset, GrantSpreading } from '@/lib/investment-grants/schedule'
 import { grantYear, provisionYear, type GrantYear, type LinkedEntry, type ProvisionYear, type YearRef } from './inventory'
+import { goodwillAccount, goodwillTests, type GoodwillTest } from './goodwill'
+import { loadForeignCurrencyClosing, type ConversionReversalDue, type CurrencyClosingView } from './load-foreign-currency.service'
+import { linesSignature, type ClosingLine } from './foreign-currency'
+import { accrualReference, accrualSideOf, planAccruals, type AccrualItem, type AccrualSide, type AccrualSkip } from './accruals'
+import { todayParis } from '@/lib/accounting/entry-date'
+import { closingInventory, type LawSource } from '@kledg/law'
 
 type Client = Prisma.TransactionClient | typeof prisma
 
@@ -66,6 +78,8 @@ export interface ProvisionView extends ProvisionYear {
   accountLabel: string
   nature: ProvisionNature
   taxDeductible: boolean
+  /** What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2, lib/provisions/tax.ts). */
+  taxNature: ProvisionTaxNature
   reversible: boolean
   fixedAsset: AssetRef | null
   tiersCode: string | null
@@ -90,10 +104,51 @@ export interface GrantView extends GrantYear {
   notes: string | null
 }
 
+export interface AccrualEntryRef {
+  id: string
+  entryNumber: string
+  status: 'draft' | 'validated'
+}
+
+export interface AccrualSideView {
+  side: AccrualSide
+  reference: string
+  /** Lines of the entry to book (empty: nothing to accrue). */
+  lines: ClosingLine[]
+  /** Amount of the accrual account (4081 or 4181) less credit notes (4098 or 4198), in cents. */
+  totalCents: number
+  entry: AccrualEntryRef | null
+  status: 'up_to_date' | 'to_post' | 'draft' | 'validated' | 'to_correct'
+}
+
+export interface AccrualsView {
+  items: AccrualItem[]
+  skipped: AccrualSkip[]
+  sides: AccrualSideView[]
+  /** Accrual entries of earlier closings, validated and not yet reversed on the first day of this year. */
+  reversalsDue: Array<AccrualEntryRef & { side: AccrualSide; year: number }>
+  sources: LawSource[]
+}
+
 export interface YearEndInventory {
   fiscalYear: YearRef
+  /** Every fiscal year of the company, oldest first. */
+  years: YearRef[]
   provisions: ProvisionView[]
   grants: GrantView[]
+  /** Goodwill with an unlimited useful life held at the closing: its impairment test is due every year (PCG art. 214-15, al. 2). */
+  goodwillTests: GoodwillTest[]
+  /** Receivables, debts and cash in a foreign currency to convert at the closing rate (PCG art. 420-5, 420-7). */
+  currencies: CurrencyClosingView[]
+  /** Conversion differences of earlier closings to reverse at the opening of this year. */
+  conversionReversals: ConversionReversalDue[]
+  /** Charges à payer and produits à recevoir from the invoices issued after the closing (C. com. L123-20, al. 3, L123-21). */
+  accruals: AccrualsView
+  /**
+   * The inventory of this page is taken at the closing date and its data are kept until `keepUntil`
+   * (closingInventory of @kledg/law, C. com. R123-177, L123-22); null when the law holds no rule for that day.
+   */
+  record: { atClosingDate: boolean; keepUntil: string; sources: LawSource[] } | null
   totals: {
     /** Dotations still to book (cents). */
     dotationsCents: number
@@ -105,7 +160,105 @@ export interface YearEndInventory {
     toAssess: number
     /** Items whose linked entry no longer matches. */
     toCorrect: number
+    /** Goodwill whose yearly impairment test is not recorded for this closing. */
+    goodwillToTest: number
+    /** Foreign currencies whose closing rate is expected, whose entries are to prepare or to correct, or whose earlier provision is to reverse. */
+    currenciesToConvert: number
+    /** Accrual entries to prepare or to correct (one per side). */
+    accrualsToPost: number
   }
+}
+
+const MAX_ACCRUAL_INVOICES = 500
+
+/** Every amount of the page is read at the last day of the year: the inventory is taken at the closing date. */
+function inventoryRecord(closingDate: string): YearEndInventory['record'] {
+  const rule = closingInventory({ closingDate, inventoryDate: closingDate })
+  return rule.applicable ? { atClosingDate: rule.atClosingDate, keepUntil: rule.keepUntil, sources: rule.sources } : null
+}
+
+/** The accruals of the closing of `year`, with the entries already prepared and those of earlier closings to reverse. */
+async function loadAccruals(companyId: string, year: YearRef, years: YearRef[], client: Client): Promise<AccrualsView> {
+  const end = new Date(`${year.endDate}T00:00:00Z`)
+  const invoices = await client.invoice.findMany({
+    where: { companyId, issueDate: { gt: end }, OR: [{ deliveryDate: { lte: end } }, { deliveryDate: null }] },
+    select: {
+      id: true,
+      direction: true,
+      number: true,
+      typeCode: true,
+      issueDate: true,
+      deliveryDate: true,
+      createdAt: true,
+      currency: true,
+      reverseCharge: true,
+      totalVat: true,
+      tiers: { select: { name: true } },
+      lines: { select: { accountCode: true, totalExclTax: true, fixedAsset: true }, orderBy: { position: 'asc' } },
+    },
+    orderBy: [{ issueDate: 'asc' }, { createdAt: 'asc' }],
+    take: MAX_ACCRUAL_INVOICES,
+  })
+  const codes = [...new Set(invoices.flatMap((i) => i.lines.flatMap((l) => (l.accountCode ? [l.accountCode] : []))))]
+  const accounts = codes.length > 0 ? await client.account.findMany({ where: { companyId, code: { in: codes } }, select: { code: true, label: true, fiscalYearId: true } }) : []
+  // The label of the closed year when it holds the account, else the one of the invoice's year
+  const labels = new Map<string, string>()
+  for (const a of accounts) if (!labels.has(a.code) || a.fiscalYearId === year.id) labels.set(a.code, a.label)
+  const plan = planAccruals(
+    invoices.map((i) => ({
+      id: i.id,
+      direction: i.direction,
+      number: i.number,
+      tiersName: i.tiers.name,
+      typeCode: i.typeCode,
+      issueDate: day(i.issueDate),
+      deliveryDate: i.deliveryDate ? day(i.deliveryDate) : null,
+      knownOn: todayParis(i.createdAt),
+      currency: i.currency,
+      reverseCharge: i.reverseCharge !== null,
+      totalVatCents: cents(i.totalVat),
+      lines: i.lines.map((l) => ({ accountCode: l.accountCode, accountLabel: l.accountCode ? (labels.get(l.accountCode) ?? null) : null, exclTaxCents: cents(l.totalExclTax), fixedAsset: l.fixedAsset })),
+    })),
+    year,
+    todayParis(),
+  )
+
+  const entries = await client.accountingEntry.findMany({
+    where: { companyId, reversalOfId: null, OR: [{ reference: { startsWith: 'FNP-' } }, { reference: { startsWith: 'FAE-' } }] },
+    select: { ...ENTRY_SELECT, reference: true, reversedBy: { select: { id: true, fiscalYearId: true } } },
+    orderBy: { createdAt: 'asc' },
+  })
+  const startOf = new Map(years.map((y) => [y.id, y]))
+  const own = new Map<AccrualSide, (typeof entries)[number]>()
+  const reversalsDue: AccrualsView['reversalsDue'] = []
+  for (const e of entries) {
+    const side = accrualSideOf(e.reference)
+    const of = startOf.get(e.fiscalYearId)
+    if (!side || !of) continue
+    if (e.fiscalYearId === year.id) {
+      // Reversed within the year: cancelled; the reversal of a later year is the one the rule expects
+      if (e.reference !== accrualReference(year.year, side) || (e.reversedBy && e.reversedBy.fiscalYearId === year.id)) continue
+      if (!own.has(side)) own.set(side, e)
+    } else if (of.startDate < year.startDate && e.status === 'validated' && e.reversedBy === null) {
+      reversalsDue.push({ id: e.id, entryNumber: e.entryNumber, status: 'validated', side, year: of.year })
+    }
+  }
+  const sides: AccrualSideView[] = (['purchase', 'sale'] as const).map((side) => {
+    const lines = plan.lines[side]
+    const row = own.get(side) ?? null
+    const entry = row ? { id: row.id, entryNumber: row.entryNumber, status: (row.status === 'validated' ? 'validated' : 'draft') as 'draft' | 'validated' } : null
+    const booked = row ? row.lines.map((l) => ({ code: l.account.code, debitCents: cents(l.debit), creditCents: cents(l.credit) })) : []
+    const status: AccrualSideView['status'] = row
+      ? linesSignature(booked) === linesSignature(lines)
+        ? entry!.status
+        : 'to_correct'
+      : lines.length > 0
+        ? 'to_post'
+        : 'up_to_date'
+    const totalCents = lines.filter((l) => /^(4081|4181|4098|4198)/.test(l.code)).reduce((s, l) => s + Math.abs(l.debitCents - l.creditCents) * (/^(4081|4181)/.test(l.code) ? 1 : -1), 0)
+    return { side, reference: accrualReference(year.year, side), lines, totalCents, entry, status }
+  })
+  return { items: plan.items, skipped: plan.skipped, sides, reversalsDue, sources: plan.sources }
 }
 
 /** The financed or impaired asset at the end of the year: depreciation, net book value, disposal. */
@@ -140,6 +293,7 @@ function assetAtYearEnd(
       baseCents: toCents(plan.baseAmount) ?? 0,
       depreciatedCents,
       disposed: disposalDay !== null && disposalDay <= year.endDate,
+      disposedOn: disposalDay,
     },
     ref: { id: asset.id, label: asset.label, netBookValueCents: Math.max(0, grossCents - depreciatedCents) },
   }
@@ -168,13 +322,32 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
     orderBy: [{ grantedOn: 'asc' }, { createdAt: 'asc' }],
   })
   const assetIds = [...new Set([...provisions, ...grants].flatMap((p) => (p.fixedAssetId ? [p.fixedAssetId] : [])))]
-  const assets = assetIds.length
-    ? await client.fixedAsset.findMany({
-        where: { companyId, id: { in: assetIds } },
-        include: { depreciations: { select: { fiscalYearId: true, amount: true } } },
-      })
-    : []
+  // The assets followed by a provision or a grant, and every goodwill (its yearly test, PCG art. 214-15)
+  const assets = await client.fixedAsset.findMany({
+    where: { companyId, OR: [{ id: { in: assetIds } }, { assetAccount: { code: { startsWith: goodwillAccount(year.endDate) } } }] },
+    include: { depreciations: { select: { fiscalYearId: true, amount: true } }, assetAccount: { select: { code: true } } },
+  })
   const assetsAtEnd = new Map(assets.map((a) => [a.id, assetAtYearEnd(a, yearRows, year, row.endDate)]))
+  const goodwill = goodwillTests(
+    assets.map((a) => {
+      const atEnd = assetsAtEnd.get(a.id)!
+      return {
+        id: a.id,
+        label: a.label,
+        accountCode: a.assetAccount.code,
+        acquiredOn: day(a.acquisitionDate),
+        disposedOn: a.disposalDate ? day(a.disposalDate) : null,
+        depreciated: atEnd.financed.depreciable,
+        netBookValueCents: atEnd.ref.netBookValueCents,
+        assessedFiscalYearIds: provisions.filter((p) => p.category === 'FIXED_ASSET' && p.fixedAssetId === a.id).flatMap((p) => p.assessments.map((s) => s.fiscalYearId)),
+      }
+    }),
+    year,
+  )
+  const foreign = await loadForeignCurrencyClosing(companyId, year, years, client)
+  const accruals = await loadAccruals(companyId, year, years, client)
+  // A currency converted without any difference stays listed with its rate: it reads as evaluated
+  const currencies = foreign.currencies.filter((c) => c.status !== 'up_to_date' || c.warnings.length > 0 || c.positions.length > 0)
 
   const provisionViews: ProvisionView[] = provisions.map((p) => {
     const computed = provisionYear(
@@ -209,6 +382,7 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
       accountLabel: allowanceAccountLabel(p.category, p.accountCode),
       nature: p.nature,
       taxDeductible: p.taxDeductible,
+      taxNature: p.taxNature,
       reversible: p.reversible,
       fixedAsset: p.fixedAssetId ? (assetsAtEnd.get(p.fixedAssetId)?.ref ?? null) : null,
       tiersCode: p.tiersCode,
@@ -257,14 +431,23 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
   const live = provisionViews.filter((p) => p.status !== 'not_in_year')
   return {
     fiscalYear: year,
+    years,
     provisions: provisionViews,
     grants: grantViews,
+    goodwillTests: goodwill,
+    currencies,
+    conversionReversals: foreign.reversalsDue,
+    accruals,
+    record: inventoryRecord(year.endDate),
     totals: {
       dotationsCents: live.filter((p) => p.status === 'to_post' && p.proposedCents > 0).reduce((s, p) => s + p.proposedCents, 0),
       reprisesCents: live.filter((p) => p.status === 'to_post' && p.proposedCents < 0).reduce((s, p) => s - p.proposedCents, 0),
       transfersCents: grantViews.filter((g) => g.status === 'to_post').reduce((s, g) => s + g.proposedCents, 0),
       toAssess: live.filter((p) => p.status === 'to_assess').length,
       toCorrect: live.filter((p) => p.status === 'to_correct').length + grantViews.filter((g) => g.status === 'to_correct').length,
+      goodwillToTest: goodwill.filter((g) => !g.tested).length,
+      currenciesToConvert: currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post' || c.status === 'to_correct').length,
+      accrualsToPost: accruals.sides.filter((a) => a.status === 'to_post' || a.status === 'to_correct').length,
     },
   }
 }

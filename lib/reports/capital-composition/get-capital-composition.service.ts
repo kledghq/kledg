@@ -12,7 +12,8 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
-import { calendarDayOf } from '@/lib/utils/date'
+import { addMonthsEom } from '@/lib/deadlines/engine'
+import { calendarDayOf, todayUtc, toIsoDateUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
 import { buildCapitalComposition, type CapitalComposition } from './compute'
 
@@ -83,6 +84,10 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
         capitalCents: s.capitalAmount === null ? null : toCents(s.capitalAmount),
       }
     }),
+    // The liasse of a fiscal year is filed within three months of its end (in May for a closing on 31 December):
+    // the forms of that year; the current year without a fiscal year.
+    Number((fiscalYear ? addMonthsEom(calendarDayOf(fiscalYear.endDate) as string, 3) : toIsoDateUtc(todayUtc())).slice(0, 4)),
+    fiscalYear ? (calendarDayOf(fiscalYear.endDate) as string) : toIsoDateUtc(todayUtc()),
   )
   const capital = composition.capital.shareCapitalCents
   if (fiscalYear && bookedCapitalCents !== null && capital !== null && bookedCapitalCents !== capital) {

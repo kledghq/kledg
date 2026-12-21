@@ -12,11 +12,22 @@ import { getActiveFiscalYear } from '@/lib/accounting/fiscal-year-utils'
 import { createAccount } from '@/lib/accounting/create-account.service'
 import { createJournal } from '@/lib/accounting/create-journal.service'
 import { createFixedAsset } from '@/lib/fixed-assets/create-fixed-asset.service'
+import { ACQUISITION_TYPES } from '@/lib/fixed-assets/inputs'
 import { day } from '@/lib/mcp/tool-result'
 import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER } from './descriptions'
 import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, ownedFiscalYear } from './resolve'
 import { accountCode } from '@/lib/api/zod-fields'
+import { assetEntryValue, decliningDepreciationAllowed, depreciationAllowanceAccounts, type AssetEntryValue } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Depreciation accounts (PCG art. 1221-68, 1212-28) and the article on used assets (CGI ann. II art. 22), from @kledg/law. */
+const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
+const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
+const USED_ASSET_RULE = inForce(decliningDepreciationAllowed({ asOf: lawToday(), listedCategory: true, usedWhenAcquired: true, normalDurationYears: 5 }), 'CGI ann. II art. 22')
+  .sources.map((source) => source.label)
+  .join(', ')
 
 async function targetFiscalYear(companyId: string, fiscalYearId?: string) {
   if (fiscalYearId) return ownedFiscalYear(companyId, fiscalYearId)
@@ -82,10 +93,28 @@ const createJournalTool = fullControlTool({
   audit: (_args, journal) => ({ journalId: journal.id, code: journal.code }),
 })
 
+/** The entry value of each acquisitionType, from assetEntryValue of @kledg/law (PCG art. 213-1 to 213-3): its basis and the article. */
+const ENTRY_BASIS: Record<AssetEntryValue['basis'], string> = {
+  acquisitionCost: 'acquisition cost',
+  productionCost: 'production cost',
+  marketValue: 'market value',
+  contributionTreatyValues: 'values of the traité d’apport',
+  carryingAmountOfAssetGiven: 'carrying amount of the asset given',
+}
+const entryValueOf = (rule: AssetEntryValue) => `${ENTRY_BASIS[rule.basis]}, ${rule.sources.map((s) => s.label).join(', ')}`
+// An exchange: the basis with and without commercial substance (the facts only choose the basis here, no amount is read)
+const GENERAL_EXCHANGE = { commercialSubstance: true, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 }
+const exchangeWith = (commercialSubstance: boolean) => assetEntryValue({ mode: 'exchange', exchange: { ...GENERAL_EXCHANGE, commercialSubstance } })
+const ACQUISITION_TYPES_TEXT = ACQUISITION_TYPES.map((mode) =>
+  mode === 'exchange'
+    ? `exchange (${entryValueOf(exchangeWith(true))}; without commercial substance or a reliable market value: ${entryValueOf(exchangeWith(false))})`
+    : `${mode} (${entryValueOf(assetEntryValue({ mode }))})`,
+).join(', ')
+
 const createFixedAssetTool = fullControlTool({
   name: 'create_fixed_asset',
   title: 'Créer une immobilisation',
-  description: `Creates a fixed asset (immobilisation) with its depreciation plan, checked against the PCG rules (art. 213-1, 214-1 to 214-19). Accounts are given by number (asset 2x, depreciation 28x, expense 6811x). Depreciation entries are then booked per fiscal year by generate_depreciation. For an asset acquired before the first fiscal year in Kledg, give the depreciation already booked (openingDepreciation, as of openingDepreciationDate, usually the first day of that fiscal year): the remaining amount is spread over the remaining life. ${ACTS_AS_USER}`,
+  description: `Creates a fixed asset (immobilisation) with its depreciation plan, checked against the PCG rules (the entry value by acquisitionType; art. 214-1 to 214-19). Accounts are given by number (asset 2x, depreciation ${DEPRECIATION_CREDIT}x, expense ${DEPRECIATION_CHARGE}x). Depreciation entries are then booked per fiscal year by generate_depreciation. For an asset acquired before the first fiscal year in Kledg, give the depreciation already booked (openingDepreciation, as of openingDepreciationDate, usually the first day of that fiscal year): the remaining amount is spread over the remaining life. ${ACTS_AS_USER}`,
   input: {
     label: z.string().min(1).max(200),
     comment: z.string().max(1000).optional(),
@@ -99,10 +128,21 @@ const createFixedAssetTool = fullControlTool({
     depreciationStartDate: isoDate.optional().describe('In-service date (mise en service). Defaults to the acquisition date.'),
     assetAccountCode: z.string().min(1).describe('Asset account, e.g. 2183.'),
     depreciationAccountCode: z.string().optional().describe('Depreciation account, e.g. 28183 (required unless method none).'),
-    expenseAccountCode: z.string().optional().describe('Expense account, e.g. 6811 (required unless method none).'),
+    expenseAccountCode: z.string().optional().describe(`Expense account, e.g. ${DEPRECIATION_CHARGE} (required unless method none).`),
     isFullyPaid: z.boolean().optional(),
     openingDepreciation: euros.optional().describe('Accumulated depreciation booked before openingDepreciationDate, outside Kledg, in euros (both or neither).'),
     openingDepreciationDate: isoDate.optional().describe('Day the opening depreciation is counted at, usually the first day of the first fiscal year in Kledg.'),
+    acquisitionType: z.enum(ACQUISITION_TYPES).optional().describe(`How the asset entered the books (purchase by default), and the value it enters at: ${ACQUISITION_TYPES_TEXT}.`),
+    isolatedAssets: z.boolean().optional().describe(`contribution only: isolated assets of the contribution treaty, valued as an exchange (${assetEntryValue({ mode: 'contribution', isolatedAssets: true, exchange: GENERAL_EXCHANGE }).sources.map((s) => s.label).join(', ')}): give the four exchange facts.`),
+    exchangeCommercialSubstance: z.boolean().optional().describe('Exchange (or isolated assets contributed): the exchange changes the future cash flows, or its analysis confirms its commercial substance. With the three other exchange facts, Kledg checks acquisitionValue against the entry value they give.'),
+    exchangeMarketValueReliable: z.boolean().optional().describe('Exchange: the market value of the asset received or given can be measured reliably.'),
+    exchangeMarketValue: euros.optional().describe('Exchange: market value of the asset received, in euros.'),
+    exchangeCarryingAmountGiven: euros.optional().describe('Exchange: carrying amount of the asset given, in euros.'),
+    acquiredUsed: z.boolean().optional().describe(`The asset had already been used when the company acquired it: the declining method is refused (${USED_ASSET_RULE}).`),
+    initialVat: euros.optional().describe('VAT borne on the acquisition, in euros: with it Kledg computes the yearly regularisations of the deducted VAT and the one on exit (CGI ann. II art. 207; CIBS art. L223-25 from 2027).'),
+    vatLiabilityPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient d’assujettissement, whole percent (CGI ann. II art. 206, II); 100 when omitted.'),
+    vatTaxationPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient de taxation, whole percent (art. 206, III): the definitive one of the year of acquisition; 100 when omitted.'),
+    vatAdmissionPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient d’admission, whole percent (art. 206, IV); 100 when omitted.'),
   },
   permission: { ledger: ['manage'] },
   amounts: 'euros',
@@ -133,6 +173,12 @@ const createFixedAssetTool = fullControlTool({
       depreciationStartDate: day(fixedAsset.depreciationStartDate),
       openingDepreciation: fixedAsset.openingDepreciation,
       openingDepreciationDate: fixedAsset.openingDepreciationDate ? day(fixedAsset.openingDepreciationDate) : null,
+      acquisitionType: fixedAsset.acquisitionType,
+      acquiredUsed: fixedAsset.acquiredUsed,
+      initialVat: fixedAsset.initialVat,
+      vatLiabilityPercent: fixedAsset.vatLiabilityPercent,
+      vatTaxationPercent: fixedAsset.vatTaxationPercent,
+      vatAdmissionPercent: fixedAsset.vatAdmissionPercent,
       accounts: {
         asset: fixedAsset.assetAccount.code,
         depreciation: fixedAsset.depreciationAccount.code,

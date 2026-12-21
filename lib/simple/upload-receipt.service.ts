@@ -9,8 +9,10 @@
  * lib/integrations/providers/qonto/sync-attachments.ts for one transaction).
  * Other banks have no such API: this button answers so, and a photo or PDF
  * dropped on the Justificatifs page (or sent by an assistant) is kept by
- * Kledg instead (lib/receipts, docs/justificatifs-photo.md; Code de
- * commerce art. L123-22: supporting documents are kept ten years).
+ * Kledg instead (lib/receipts, docs/justificatifs-photo.md; how long the
+ * supporting documents are kept is accountingRecordsRetention of @kledg/law,
+ * Code de commerce art. L123-22, read where Kledg refuses a deletion,
+ * lib/accounting/errors.ts).
  *
  * The call reaches the bank: it counts in the company's bank API limit
  * (limitBankCalls, lib/rate-limit.ts).

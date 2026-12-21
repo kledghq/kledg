@@ -46,7 +46,7 @@ import { findCategory, refundOf, SUPPLIER_VAT, type Question, type SimpleCategor
 import { supplierVatAnswerOf } from './foreign-suppliers'
 import { matchInvoice, significantWords, type OpenInvoice } from './match-invoice'
 import { announcesRefund, bankText, KEYWORDS, matchDictionary, PAYEES } from './payees'
-import { questionApplies, type Answers, type Side } from './posting'
+import { defaultAnswerOf, type Answers, type Side } from './posting'
 
 type Confidence = 'high' | 'medium' | 'low'
 type SuggestionSource = 'invoice' | 'rule' | 'history' | 'payee' | 'keyword' | 'owner' | 'customer' | 'bank' | 'none'
@@ -61,6 +61,8 @@ export interface EngineTransaction {
   bankCategory: string | null
   /** VAT read by the bank on the receipt, in cents. */
   bankVatCents?: number | null
+  /** Day of the transaction, yyyy-mm-dd (the low-value threshold of the durable equipment question is read on it); today when not given. */
+  date?: string
 }
 
 /** The best transaction rule matching the transaction. */
@@ -374,12 +376,13 @@ function finish(candidate: Candidate | null, tx: EngineTransaction, askMealGuest
   const answers: Answers = {}
   let pendingQuestion: Question | null = null
   const question = category.question
-  if (question && questionApplies(category, tx.amountCents, tx.bankVatCents)) {
+  if (question) {
+    const defaultAnswer = defaultAnswerOf(category, tx.amountCents, tx.bankVatCents, tx.date)
     // An earlier answer for the counterparty, else what the rules library knows of a foreign supplier
     const known =
       (question.reusable ? candidate.answers?.[question.id] : undefined) ?? (question.id === SUPPLIER_VAT.id ? supplierVatAnswerOf(tx) : undefined)
     if (known && question.answers.some((a) => a.id === known)) answers[question.id] = known
-    else if (question.defaultAnswerId && !(askMealGuests && question.id === 'meal-guests')) answers[question.id] = question.defaultAnswerId
+    else if (defaultAnswer && !(askMealGuests && question.id === 'meal-guests')) answers[question.id] = defaultAnswer
     else pendingQuestion = question
   }
   const confidence = confidenceOf(candidate.score)

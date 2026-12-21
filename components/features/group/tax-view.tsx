@@ -4,15 +4,28 @@ import * as React from 'react'
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react'
 
 import { AmountInput } from '@/components/ui/amount-input'
+import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow, TableSkeleton } from '@/components/ui/table'
 import { DateDisplay, Field, StatCard, StatusBadge, Amount } from '@/components/shared'
 import { cn } from '@/lib/utils'
 import type { GroupTaxReport } from '@/lib/group/get-group-tax.service'
 import { MANUAL_NEUTRALISATIONS, simulateTaxIntegration, type CheckStatus, type IntegrationCheck, type IntegrationSimulation, type ManualNeutralisationId } from '@/lib/group/tax-integration'
+import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
+import { corporateTaxRates } from '@/components/features/corporate-tax/is-law-figures'
 import { GroupDeadlinesSection } from './deadlines-page'
+import { groupExerciceConditions, parentSubsidiaryFigures, taxGroupFigures } from './group-law-figures'
 import { Cents, CompanyLink, ExportButtons, LoadError, Notice, PerimeterNotes, SectionIntro, ownership, roleLabel, useGroupReport, useReportUrl } from './space'
 import { GroupViewFrame } from './view-frame'
+
+/** The exercice conditions of CGI art. 223 A in words, from groupExerciceConditions. */
+function exerciceText(c: ReturnType<typeof groupExerciceConditions>): string {
+  if (!c) return 'conditions d’exercice (CGI, art. 223 A) non disponibles dans @kledg/law à cette date'
+  const months = c.months === 12 ? 'douze' : String(c.months)
+  const other = c.otherLengthPerOption === 1 ? 'une fois' : `${c.otherLengthPerOption} fois`
+  const parts = [c.sameDates ? 'aux mêmes dates que la holding' : null, `de ${months} mois${c.otherLengthPerOption > 0 ? ` (une autre durée ${other} par période d’option)` : ''}`].filter(Boolean)
+  return parts.length > 0 ? `exercices ${parts.join(', ')}` : 'exercices sans condition de dates ni de durée'
+}
 
 /**
  * Fiscalité (/<holding>/group/tax): what does the group owe in corporate
@@ -37,6 +50,7 @@ function GroupCorporateTaxSection() {
   const report = useTax()
   const data = report.data
   if (report.error) return <LoadError message={report.error} onRetry={report.retry} />
+  const regime = parentSubsidiaryFigures(data?.fiscalYear.endDate ?? lawToday())
   const totals = (data?.companies ?? []).reduce((s, c) => ({ tax: s.tax + (c.totalCents ?? 0), balance: s.balance + (c.balanceCents ?? 0) }), { tax: 0, balance: 0 })
   return (
     <>
@@ -111,7 +125,9 @@ function GroupCorporateTaxSection() {
             <h2>Régime mère-fille</h2>
           </CardTitle>
           <CardDescription>
-            Une société qui détient 5&nbsp;% au moins du capital d&apos;une autre déduit les dividendes qu&apos;elle en reçoit, sauf une quote-part de frais et charges de 5&nbsp;% (CGI, art. 145 et 216). Kledg ne voit pas la forme nominative des titres ni leur durée de détention (deux ans)&nbsp;: à vérifier.
+            {regime
+              ? `Une société qui détient ${formatBp(regime.thresholdBp)} au moins du capital d'une autre déduit les dividendes qu'elle en reçoit, sauf une quote-part de frais et charges de ${formatBp(regime.costShareBp)} (CGI, art. 145 et 216). Kledg ne voit pas la forme nominative des titres ni leur durée de détention (${regime.holdingYears} ans) : à vérifier.`
+              : 'Régime mère-fille (CGI, art. 145 et 216) : règle non disponible pour cette date dans @kledg/law.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -122,7 +138,7 @@ function GroupCorporateTaxSection() {
                   <TableHead>Société mère</TableHead>
                   <TableHead>Filiale</TableHead>
                   <TableHead numeric>Détention</TableHead>
-                  <TableHead>Seuil de 5&nbsp;%</TableHead>
+                  <TableHead>{regime ? `Seuil de ${formatBp(regime.thresholdBp)}` : 'Seuil'}</TableHead>
                   <TableHead numeric>Dividendes reçus</TableHead>
                 </TableRow>
               </TableHeader>
@@ -192,10 +208,19 @@ function CheckLine({ check, sources }: { check: IntegrationCheck; sources: Integ
 function GroupTaxIntegrationSection() {
   const report = useTax()
   const data = report.data
+  const asOf = data?.fiscalYear.endDate ?? lawToday()
+  const group = taxGroupFigures(asOf)
+  const exercices = groupExerciceConditions(asOf)
+  const rates = corporateTaxRates(asOf)
   const [manual, setManual] = React.useState<Partial<Record<ManualNeutralisationId, number>>>({})
-  const sim = React.useMemo(() => (data ? (Object.keys(manual).length > 0 ? simulateTaxIntegration({ ...data.integrationInput, manual }) : data.integration) : null), [data, manual])
+  // The reduced quote-part and deduction on dividends between members only hold for members of more than one exercice (CGI art. 216, I, 1°; art. 223 B).
+  const [established, setEstablished] = React.useState(false)
+  const sim = React.useMemo(
+    () => (data ? (Object.keys(manual).length > 0 || established ? simulateTaxIntegration({ ...data.integrationInput, manual, membersForMoreThanOneExercice: established }) : data.integration) : null),
+    [data, manual, established],
+  )
   if (report.error) return <LoadError message={report.error} onRetry={report.retry} />
-  const exportExtra = Object.fromEntries(Object.entries(manual).map(([k, v]) => [k, v === undefined ? undefined : String(v)]))
+  const exportExtra = { ...Object.fromEntries(Object.entries(manual).map(([k, v]) => [k, v === undefined ? undefined : String(v)])), established: established ? '1' : undefined }
   return (
     <>
       <SectionIntro
@@ -221,7 +246,9 @@ function GroupTaxIntegrationSection() {
           <CardTitle>
             <h2>Conditions</h2>
           </CardTitle>
-          <CardDescription>La holding, puis chaque société&nbsp;: détention de 95&nbsp;% au moins, directement ou par des sociétés du groupe, impôt sur les sociétés, exercices de douze mois aux mêmes dates.</CardDescription>
+          <CardDescription>
+            {`La holding, puis chaque société : détention de ${group ? formatBp(group.holdingThresholdBp) : 'la part légale'} au moins, directement ou par des sociétés du groupe, impôt sur les sociétés, ${exerciceText(exercices)}.`}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           {!sim ? (
@@ -310,7 +337,11 @@ function GroupTaxIntegrationSection() {
                     <TableCell className="whitespace-normal">
                       Impôt sur les sociétés du groupe{' '}
                       <span className="text-muted-foreground text-xs">
-                        {sim.group.reducedRate.applied ? '(15 % sur 42 500 € une fois, 25 % au-delà)' : sim.group.reducedRate.eligible === null ? '(taux normal\u00a0: conditions de capital à renseigner)' : '(taux normal)'}
+                        {sim.group.reducedRate.applied
+                          ? rates
+                            ? `(${formatBp(rates.reducedBp)} sur ${formatEuros(rates.reducedCeilingCents)} une fois, ${formatBp(rates.normalBp)} au-delà)`
+                            : '(taux réduit une fois)'
+                          : sim.group.reducedRate.eligible === null ? '(taux normal\u00a0: conditions de capital à renseigner)' : '(taux normal)'}
                       </span>
                     </TableCell>
                     <TableCell numeric>
@@ -350,6 +381,19 @@ function GroupTaxIntegrationSection() {
           <CardDescription>Ce que les livres ne montrent pas. Saisissez le montant que votre expert-comptable retient&nbsp;: la simulation se met à jour. Positif, il s&apos;ajoute au résultat d&apos;ensemble&nbsp;; négatif, il s&apos;en déduit.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="flex items-start gap-3 sm:col-span-2">
+            <Switch id="group-established" checked={established} onCheckedChange={setEstablished} aria-describedby="group-established-hint" />
+            <div className="space-y-1">
+              <label htmlFor="group-established" className="text-sm font-medium">
+                Les sociétés sont membres du groupe depuis plus d&apos;un exercice
+              </label>
+              <p id="group-established-hint" className="text-sm text-muted-foreground">
+                {group
+                  ? `La quote-part de ${formatBp(group.costShareBp)} et la déduction de ${formatBp(group.deductedBp)} sur les dividendes entre sociétés du groupe ne s'appliquent qu'à cette condition (CGI, art. 216, I, 1° et 223 B). Sans elle, la simulation est celle du premier exercice du groupe.`
+                  : 'La quote-part réduite sur les dividendes entre sociétés du groupe ne s’applique qu’à cette condition (CGI, art. 216, I, 1° et 223 B) ; son taux n’est pas disponible pour cette date dans @kledg/law.'}
+              </p>
+            </div>
+          </div>
           {MANUAL_NEUTRALISATIONS.map((m) => (
             <Field key={m.id} label={m.label} hint={m.hint} optional>
               <AmountInput

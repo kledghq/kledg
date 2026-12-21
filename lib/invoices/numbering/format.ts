@@ -82,10 +82,10 @@ export function seriesOf(settings: Pick<InvoiceNumberingSettings, 'creditNotes'>
   return typeCode === '381' && settings.creditNotes === 'OWN_SERIES' ? 'CREDIT_NOTE' : 'INVOICE'
 }
 
-/** Types of invoice that share a series. */
+/** Types of invoice that share a series: a deposit invoice (386) is numbered with the invoices. */
 export function typeCodesOf(settings: Pick<InvoiceNumberingSettings, 'creditNotes'>, series: Series): string[] {
-  if (settings.creditNotes === 'SAME_SERIES') return ['380', '381']
-  return series === 'CREDIT_NOTE' ? ['381'] : ['380']
+  if (settings.creditNotes === 'SAME_SERIES') return ['380', '386', '381']
+  return series === 'CREDIT_NOTE' ? ['381'] : ['380', '386']
 }
 
 /** The format as a template, F{YYYY}-{SEQ:4}. */

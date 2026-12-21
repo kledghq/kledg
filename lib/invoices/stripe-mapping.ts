@@ -28,7 +28,8 @@
  *   customer, not collecting) is a line at 0 %, whatever its country.
  * - VAT of another EU member state (an EU distance sale or B2C service
  *   taxable there, declared through the one-stop shop, CGI art. 258 A,
- *   259 D and 298 sexdecies G, #190): the invoice takes that member state
+ *   259 D (CIBS art. L232-16 and L232-18 from 2027-01-01) and 298
+ *   sexdecies G, #190): the invoice takes that member state
  *   (vatCountry) and its rates as Stripe Tax applied them, the tax on the
  *   base within one cent, up to the highest rate of the Union (oss.ts). Its
  *   VAT posts to 44579, outside the CA3. One member state per invoice: an
@@ -44,7 +45,7 @@
  *   the customer of the credited invoice.
  */
 
-import { FRENCH_VAT_RATES_BP, parseQuantity, totalsOfBreakdown, vatOnBaseCents, withinCents, type VatBreakdownRow } from './amounts'
+import { isFrenchVatRate, parseQuantity, totalsOfBreakdown, vatOnBaseCents, withinCents, type VatBreakdownRow } from './amounts'
 import type { MappedInvoice, MappedLine, MapResult } from './qonto-mapping'
 import type { StripeCreditNote, StripeCreditNoteLine, StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 import { stripeIdOf } from '@/lib/banking/providers/stripe/client'
@@ -100,7 +101,7 @@ export function vatRateOf(
   if (!country && customerCountry && !FRENCH_VAT_COUNTRIES.has(customerCountry)) {
     return { refused: `taux Stripe sans pays pour un client situé en ${customerCountry}\u00a0: TVA française ou étrangère, à vérifier` }
   }
-  if (!(FRENCH_VAT_RATES_BP as readonly number[]).includes(rateBp) || rateBp === 0) return { refused: `taux de TVA de ${percent(rateBp)} inconnu en France` }
+  if (!isFrenchVatRate(rateBp) || rateBp === 0) return { refused: `taux de TVA de ${percent(rateBp)} inconnu en France` }
   if (!matches) return { refused: mismatch }
   return { rateBp, country: null }
 }

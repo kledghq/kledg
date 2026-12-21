@@ -2,13 +2,14 @@ import { z } from 'zod'
 import { companyRoute, fromBody, NextResponse } from '@/lib/api/route'
 import { writeAuditLog } from '@/lib/audit'
 import { createManualAccount } from '@/lib/banking/connections.service'
+import { bankBalances } from '@kledg/law'
 
 const manualAccountSchema = z.object({
   companyId: z.string().min(1),
   name: z.string().trim().min(1, 'Donnez un nom au compte (ex. Compte courant BoursoBank).').max(100),
   iban: z.string().trim().max(42).optional().nullable(),
   currency: z.literal('EUR').default('EUR'),
-  ledgerAccountCode: z.string().trim().min(3, 'Choisissez le compte comptable 512 de ce compte bancaire.').max(8),
+  ledgerAccountCode: z.string().trim().min(3, `Choisissez le compte comptable ${bankBalances([]).account.number} de ce compte bancaire.`).max(8),
 })
 
 /**

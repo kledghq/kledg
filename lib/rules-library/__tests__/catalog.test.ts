@@ -12,6 +12,7 @@
  *   2 for self-assessed services).
  */
 
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/prisma', async () => (await import('@/lib/__tests__/helpers/prisma-mock')).prismaModuleMock())
@@ -74,7 +75,8 @@ describe('rules library catalog', () => {
       for (const line of template.lines) {
         expect(PCG_CODES.has(line.accountCode), line.accountCode).toBe(true)
         if (line.vatAccountCode) expect(PCG_CODES.has(line.vatAccountCode), line.vatAccountCode).toBe(true)
-        if (line.vatAccount2Code) expect(PCG_CODES.has(line.vatAccount2Code), line.vatAccount2Code).toBe(true)
+        // 44572: the sub-account of 4457 PCG art. 1214-44 asks for without numbering it (lib/invoices/self-assessed-accounts.ts)
+        if (line.vatAccount2Code) expect(PCG_CODES.has(line.vatAccount2Code) || line.vatAccount2Code === SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code, line.vatAccount2Code).toBe(true)
         expect(line.accountCode.startsWith('51'), 'the engine books the bank line itself').toBe(false)
       }
     })
@@ -105,7 +107,8 @@ describe('rules library catalog', () => {
           expect(vatLines).toHaveLength(template.lines.length)
           for (const line of vatLines) {
             expect(['intracom', 'import']).toContain(line.vatType)
-            expect(line).toMatchObject({ vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '44566', vatAccount2Code: '4452' })
+            // VAT due on 4452 for a supplier of another member state, on 44572 outside the Union (PCG art. 1214-44, GAPS 164)
+            expect(line).toMatchObject({ vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '44566', vatAccount2Code: line.vatType === 'intracom' ? '4452' : '44572' })
           }
           break
         case 'partial':
@@ -173,13 +176,46 @@ describe('rules library catalog', () => {
 
   it('self-assesses 20 % on a service of a supplier established outside France (CGI art. 283, 2)', async () => {
     const template = ruleTemplateById('github')!
+    // The BOFiP source names the text in force on each side of 2027 (GAPS 38)
+    expect(template.sources.map((s) => s.label)).toContain('BOI-TVA-DECLA-10-10-20 (autoliquidation, CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite)')
     const result = await simulateRuleFromData({ entryLines: template.lines.map((line, order) => ({ ...line, order })) }, { amount: 120, side: 'debit' })
     const rows = result.entryLines.map((l) => [l.account.code, Math.round(l.debit * 100), Math.round(l.credit * 100)])
     expect(rows).toEqual([
       ['6511', 12000, 0],
       ['44566', 2400, 0],
-      ['4452', 0, 2400],
+      ['44572', 0, 2400],
     ])
+  })
+
+  it('books press at 2,1 %, and at 1,05 % for a company of Guadeloupe, Martinique or La Réunion, as the law (CGI art. 298 septies; CIBS art. L213-212 from 2027; GAPS 54)', async () => {
+    const { pressRates } = await import('../catalog/services')
+    const { vatRateOfLine, templateVatRates } = await import('../template')
+    for (const asOf of ['2022-01-01', '2026-12-31', '2027-01-01']) expect(pressRates(asOf)).toEqual({ mainland: 2.1, overseas: 1.05 })
+    expect(templateVatRates('2026-06-30')).toEqual({ normal: 20, intermediate: 10 })
+    const template = ruleTemplateById('presse')!
+    const line = template.lines[0]
+    expect(vatRateOfLine(line, 'mainland')).toBe(2.1)
+    expect(vatRateOfLine(line, 'corsica')).toBe(2.1)
+    expect(vatRateOfLine(line, null)).toBe(2.1)
+    expect(vatRateOfLine(line, 'overseas')).toBe(1.05)
+    // A line without a rate of its own overseas keeps its rate
+    expect(vatRateOfLine(ruleTemplateById('github')!.lines[0], 'overseas')).toBe(20)
+    expect(template.vat.why).toContain('CGI art. 298 septies jusqu’au 31 décembre 2026, CIBS art. L213-212 ensuite')
+    expect(template.vat.why).toContain('1,05 %')
+    // The entry at the overseas rate: 101,05 TTC holds 1,05 of VAT
+    const overseas = await simulateRuleFromData({ entryLines: template.lines.map((l, order) => ({ ...l, vatRate: vatRateOfLine(l, 'overseas'), order })) }, { amount: 101.05, side: 'debit' })
+    const byAccount = (code: string) => overseas.entryLines.filter((l) => l.account.code === code).reduce((sum, l) => sum + Math.round(l.debit * 100), 0)
+    expect(byAccount('44566')).toBe(105)
+    expect(byAccount('6181')).toBe(10000)
+  })
+
+  it('cites the article in force for self-assessed services on both sides of 2027 (GAPS 38)', () => {
+    for (const id of ['github', 'notion', 'stripe-frais']) {
+      const template = ruleTemplateById(id)
+      if (!template) continue
+      expect(template.vat.why).toContain('CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite')
+    }
+    expect(ruleTemplateById('github')!.vat.why).toContain('CIBS art. L215-5')
   })
 
   it('keeps non-deductible VAT of passenger transport in the cost (CGI ann. II art. 206, IV, 2°, 5°)', async () => {

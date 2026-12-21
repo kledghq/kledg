@@ -1,6 +1,7 @@
 /**
  * Settings of the deadline calendar: what a deadline depends on and Kledg
- * does not hold (Company.deadlineSettings, JSON). Pure (zod only): the API,
+ * does not hold (Company.deadlineSettings, JSON). Pure (zod and the VAT
+ * filing grid of @kledg/law, named imports): the API,
  * the settings card and the engine read the same schema.
  *
  * Invariant: a stored value that cannot be read (an older or newer shape, a
@@ -10,34 +11,37 @@
  */
 
 import { z } from 'zod'
+import { earliestVatFilingDay, vatFilingDayRange } from './vat-filing-day'
 
 /**
- * Days of the month the administration assigns for the CA3 and the CA12
- * acomptes of a company: from the 15th to the 24th of the following month,
- * by legal form, location (Paris and Ile-de-France or not) and SIREN (CGI,
- * annexe IV, art. 39; BOI-TVA-DECLA-20-20-10-10 §200). The impots.gouv.fr
- * professional space shows the company's own day.
+ * Days of the month the CA3 and the CA12 acomptes of a company are due:
+ * from the 15th to the 24th of the following month, by legal form, place
+ * of filing and SIREN (CIBS art. A161-29 since 2025-01-01; CGI, annexe IV,
+ * art. 39 before), the grid of @kledg/law (`vatFilingDay`) read in
+ * vat-filing-day.ts. The first column of the grid covers Paris,
+ * Hauts-de-Seine, Seine-Saint-Denis and Val-de-Marne only, not the whole
+ * of Ile-de-France.
  *
  * Sources:
- * - https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030190488
+ * - https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051359495
  * - https://bofip.impots.gouv.fr/bofip/1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118
  */
-export const VAT_FILING_DAY_MIN = 15
-export const VAT_FILING_DAY_MAX = 24
+const today = () => new Date().toISOString().slice(0, 10)
+const range = vatFilingDayRange(today())
+if (range === null) throw new Error('No version of CIBS art. A161-29 held by @kledg/law today')
+export const VAT_FILING_DAY_MIN = range.min
+export const VAT_FILING_DAY_MAX = range.max
 
 /**
- * The earliest day the grid of art. 39 gives a company of this legal form,
- * so the default is never later than the company's real day:
- * - sole traders (EI): the 15th (Paris and Ile-de-France, names A to H);
- * - SA: the 23rd (Paris and Ile-de-France, SIREN 00 to 74);
- * - other companies: the 19th (Paris and Ile-de-France, SIREN 00 to 68);
- * - legal form unknown: the 15th, the earliest day of the grid.
+ * The earliest day the grid gives a company of this legal form on `asOf`
+ * (default today), used when the grid cannot be read for the company
+ * (vat-filing-day.ts), so the default is never later than the company's
+ * real day: sole traders (EI) 15, SA 23, other companies 19; legal form
+ * unknown: 15. Before the first version @kledg/law holds, the earliest day
+ * of the grid in force today.
  */
-export function defaultVatFilingDay(legalType: string | null | undefined): number {
-  if (!legalType) return VAT_FILING_DAY_MIN
-  if (legalType === 'EI') return 15
-  if (legalType === 'SA') return 23
-  return 19
+export function defaultVatFilingDay(legalType: string | null | undefined, asOf: string = today()): number {
+  return earliestVatFilingDay(legalType, asOf) ?? earliestVatFilingDay(legalType, today()) ?? VAT_FILING_DAY_MIN
 }
 
 /**
@@ -73,12 +77,12 @@ export type PeriodAutoLockMode = (typeof PERIOD_AUTO_LOCK_MODES)[number]
 export const PERIOD_AUTO_LOCK_MAX_DELAY = 27
 
 const DeadlineSettingsSchema = z.object({
-  /** Day of the month of the CA3 and of the CA12 acomptes; null: not known, the earliest day of the legal form is shown. */
+  /** Day of the month of the CA3 and of the CA12 acomptes; null: not set, the grid day of CIBS art. A161-29 is computed, else the earliest day of the legal form is shown. */
   vatFilingDay: z
-    .number({ error: 'Le jour de déclaration est un nombre entre 15 et 24' })
+    .number({ error: `Le jour de déclaration est un nombre entre ${VAT_FILING_DAY_MIN} et ${VAT_FILING_DAY_MAX}` })
     .int()
-    .min(VAT_FILING_DAY_MIN, { error: 'Le jour de déclaration de TVA est compris entre le 15 et le 24' })
-    .max(VAT_FILING_DAY_MAX, { error: 'Le jour de déclaration de TVA est compris entre le 15 et le 24' })
+    .min(VAT_FILING_DAY_MIN, { error: `Le jour de déclaration de TVA est compris entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX}` })
+    .max(VAT_FILING_DAY_MAX, { error: `Le jour de déclaration de TVA est compris entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX}` })
     .nullable(),
   /** CA3 frequency (VAT_CA3_FREQUENCIES above): until 2026 the quarterly admission under 4 000 €, from 2027 the monthly option. */
   vatCa3Frequency: z.enum(VAT_CA3_FREQUENCIES, { error: 'Fréquence de déclaration de TVA inconnue' }),
@@ -121,6 +125,38 @@ const DeadlineSettingsSchema = z.object({
   partnersAllLimitedCompanies: z.boolean().default(false),
   /** Ceilings of the franchise en base: general, or avocat, auteur, artiste-interprète; optional in the body. */
   vatFranchiseActivity: z.enum(VAT_FRANCHISE_ACTIVITIES, { error: 'Activité inconnue pour les plafonds de la franchise' }).default('general'),
+  /**
+   * Day of the request of the option (2015, 2016) or of the decision of
+   * authorisation (2017 to 2021) to self-assess import VAT on the return
+   * (CGI art. 1695, II, lib/vat-returns/imports.ts); null: none. Since 2022
+   * no option is needed. Optional in the body.
+   */
+  importVatAuthorisationOn: z
+    .string({ error: 'Date invalide' })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Date invalide' })
+    .nullable()
+    .default(null),
+  /**
+   * The conditions of that option or authorisation as the company met them
+   * on that day (CGI art. 1695, II: established in the Union, clearance
+   * approval with single domiciliation in 2015 and 2016, imports of the last
+   * twelve months, a records system, no serious infringement, solvency,
+   * authorised economic operator from 2017), read by
+   * `importVatOptionEligibility` (lib/vat-returns/imports.ts); null: not
+   * recorded. Optional in the body.
+   */
+  importVatAuthorisationConditions: z
+    .object({
+      establishedInEu: z.boolean({ error: 'Indicateur invalide' }),
+      singleDomiciliationApproval: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      importsLastTwelveMonths: z.number({ error: 'Nombre d’importations invalide' }).int().min(0).max(1_000_000).optional(),
+      recordsSystem: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      noSeriousInfringement: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      solvent: z.boolean({ error: 'Indicateur invalide' }).optional(),
+      authorisedEconomicOperator: z.boolean({ error: 'Indicateur invalide' }).optional(),
+    })
+    .nullable()
+    .default(null),
   /** Automatic period closing (PCG art. 1031-4); optional in the body, off by default. */
   periodAutoLock: z.enum(PERIOD_AUTO_LOCK_MODES, { error: 'Mode de clôture automatique des périodes inconnu' }).default('off'),
   /** Monthly mode: days after the end of a month before it is closed. */
@@ -149,6 +185,8 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   accountsFiledOnline: false,
   partnersAllLimitedCompanies: false,
   vatFranchiseActivity: 'general',
+  importVatAuthorisationOn: null,
+  importVatAuthorisationConditions: null,
   periodAutoLock: 'off',
   periodAutoLockDelayDays: 20,
 }

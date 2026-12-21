@@ -34,7 +34,7 @@ describe('useLedgerBankAccounts', () => {
     expect(result.current).toEqual({ accounts: [], stripeAccounts: [], loading: true })
 
     await waitFor(() => expect(result.current.loading).toBe(false))
-    // PCG art. 932-1 (chart of accounts): 512 "Banques"; 514 (Chèques postaux) and 4512 are other accounts
+    // PCG art. 1121-1 (chart of accounts): 512 "Banques"; 514 (Chèques postaux) and 4512 are other accounts
     expect(result.current.accounts).toEqual([
       { id: 'a2', code: '512100', label: 'Banque BNP' },
       { id: 'a3', code: '5121', label: 'Banque Qonto' },

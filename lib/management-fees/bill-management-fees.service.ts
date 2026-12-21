@@ -33,6 +33,7 @@
  *   (inCompany): the holding's context never writes there.
  */
 
+import { invoiceNumbering } from '@kledg/law'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -102,27 +103,38 @@ async function ensureTiers(
 
 /**
  * Next number of the series <prefix>-<year>- among the company's sales
- * invoices. The series is chronological (CGI ann. II art. 242 nonies A,
- * BOI-TVA-DECLA-30-20-20-10 § 90): an issue date before the latest invoice
- * of the series is refused (409) instead of taking the next number (#145).
+ * invoices: the number after the highest one. invoiceNumbering of
+ * @kledg/law (CGI ann. II art. 242 nonies A, I, 7°; BOI-TVA-DECLA-30-20-20-10
+ * § 90) checks the series in issue order, each invoice against the one
+ * before it: it receives the invoice of the highest number and the new one,
+ * so an issue date before that invoice is refused (409) instead of taking
+ * the next number (#145), and so is a number that would not follow it.
  */
 async function nextInvoiceNumber(db: Db, companyId: string, prefix: string, issueDate: string): Promise<string> {
   const stem = `${prefix}-${issueDate.slice(0, 4)}-`
   const rows = await db.invoice.findMany({ where: { companyId, direction: 'SALE', number: { startsWith: stem } }, select: { number: true, issueDate: true }, take: 10_000 })
-  let last = 0
-  let latest: { number: string; day: string } | null = null
+  let previous: { number: string; day: string; sequence: number } | null = null
   for (const r of rows) {
     const rest = (r.number ?? '').slice(stem.length)
-    if (/^\d+$/.test(rest)) last = Math.max(last, Number(rest))
     const day = calendarDayOf(r.issueDate)
-    if (day && (!latest || day > latest.day)) latest = { number: r.number ?? '', day }
+    if (!/^\d+$/.test(rest) || !day) continue
+    const sequence = Number(rest)
+    if (!previous || sequence > previous.sequence) previous = { number: r.number ?? '', day, sequence }
   }
-  if (latest && latest.day > issueDate) {
+  const sequence = (previous?.sequence ?? 0) + 1
+  const number = `${stem}${String(sequence).padStart(3, '0')}`
+  if (!previous) return number
+  const law = invoiceNumbering({ asOf: issueDate, numbers: [previous.sequence, sequence], issueDates: [previous.day, issueDate] })
+  if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(issueDate)}.`)
+  if (!law.chronological) {
     throw new ConflictError(
-      `La facture n° ${latest.number} du ${formatIsoDateFr(latest.day)} est déjà émise : une facture datée du ${formatIsoDateFr(issueDate)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A). Datez-la du ${formatIsoDateFr(latest.day)} au plus tôt.`,
+      `La facture n° ${previous.number} du ${formatIsoDateFr(previous.day)} est déjà émise : une facture datée du ${formatIsoDateFr(issueDate)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A, I, 7°). Datez-la du ${formatIsoDateFr(previous.day)} au plus tôt.`,
     )
   }
-  return `${stem}${String(last + 1).padStart(3, '0')}`
+  if (!law.continuous) {
+    throw new ConflictError(`La facture n° ${previous.number} est la dernière de la série : le numéro ${number} laisserait un trou dans la numérotation continue (CGI ann. II art. 242 nonies A, I, 7°).`)
+  }
+  return number
 }
 
 function lineLabel(convention: Convention, start: string, end: string): string {

@@ -16,23 +16,36 @@
  *    lib/accounting/result-allocation/compute.ts), the distributable profit
  *    of the year (L232-11, here without the report à nouveau of earlier
  *    years) and the share distributed;
- * 4. the director's dividends (his share of the capital), their
- *    prélèvements sociaux of 18,6 %, or, for a TNS, the social contributions
- *    on the part above 10 % of capital, premiums and current account (CSS
- *    art. L131-6);
+ * 4. the director's dividends (his share of the capital) and, for a TNS,
+ *    those of the spouse or PACS partner and the minor children (their
+ *    share, familyShareBp), their prélèvements sociaux (CSG, CRDS and
+ *    prélèvement de solidarité of the year), or the
+ *    social contributions on the part of these dividends above 10 % of the
+ *    capital and premiums they hold and of their current accounts, owed by
+ *    the director (CSS art. L136-3, II, 2°);
  * 5. the household's income tax with and without this pay and these
- *    dividends (income-tax.ts): the difference is the director's; dividends
- *    at the PFU of 12,8 % or at the scale after the 40 % abatement (CGI art.
+ *    dividends (the director's and the family's, taxed in the same
+ *    household; income-tax.ts): the difference is due to them; dividends at
+ *    the PFU of 12,8 % or at the scale after the 40 % abatement (CGI art.
  *    158, 3, 2°) with the 6,8 % CSG deductible, the better of the two when
- *    asked.
- * The optimiser searches the part C that gives the director the highest
+ *    asked; the contribution exceptionnelle sur les hauts revenus (CGI art.
+ *    223 sexies) on the revenu fiscal de référence, with the smoothing of II
+ *    when the two previous years are given; and the contribution
+ *    différentielle sur les hauts revenus (CGI art. 224) from the incomes of
+ *    2025. The revenu fiscal de référence is that of CGI art. 1417, IV, 1°,
+ *    for the parts the simulator holds: the net taxable income (the scale),
+ *    plus the dividends at the PFU, plus the 40 % abatement (a bis), plus the
+ *    other amounts of a to e entered as one figure.
+ * The optimiser searches the part C that gives the household the highest
  * net income, from 0 to R, on a grid refined around the best point.
  */
 
-import { taxAtRates } from '@/lib/corporate-tax/rules'
+import { deductibleCsg, distributableProfit, dividendAbatement, dividendAbatementRate, dividendFlatTax, highIncomeContributionScale, highIncomeDifferentialRules, selfEmployedDividendShare, selfEmployedDividendThreshold } from '@kledg/law'
+import { formatEuros, formatPercent } from '@/lib/utils/law-format'
+import { held, taxAtRates } from '@/lib/corporate-tax/rules'
 import { legalReserveFor } from '@/lib/accounting/result-allocation/compute'
-import { incomeTax, mulDiv, rate, salaryAfterDeduction } from './income-tax'
-import { RULES } from './rules'
+import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, nonResidentIncomeTax, nonResidentPayWithholding, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult, type NonResidentTaxResult } from './income-tax'
+import { contributionContext, dividendSocialLeviesOn, RULES_YEAR, type ContributionContext } from './rules'
 import { employeePayForCost, tnsContributions, tnsPayForCost, type ContributionLine } from './social-contributions'
 import type { DividendTaxation, RemunerationInputs } from './schemas'
 
@@ -74,11 +87,17 @@ export interface ScenarioResult {
   }
   dividends: {
     receivedCents: number
-    /** TNS: 10 % of capital held, premiums and current account (CSS art. L131-6); null for an assimilé salarié. */
+    /** TNS: 10 % of the capital and premiums held by the director, the spouse or PACS partner and the minor children and of their current accounts (CSS art. L136-3, II, 2°); null for an assimilé salarié. */
     thresholdCents: number | null
-    /** TNS: part above the threshold, subject to the TNS contributions instead of the prélèvements sociaux. */
+    /** TNS: part of the director's own dividends above the threshold, subject to the TNS contributions instead of the prélèvements sociaux. */
     activityPartCents: number
+    /** TNS: part of the dividends of the director, the spouse or PACS partner and the minor children above the threshold: the base of the contributions on dividends, owed by the director. */
+    householdActivityPartCents: number
     socialLeviesCents: number
+    /** TNS: dividends of the spouse or PACS partner and the minor children (their share of the capital), in the household's income. */
+    familyReceivedCents: number
+    /** Prélèvements sociaux on the family's dividends under the threshold. */
+    familySocialLeviesCents: number
     tnsContributionsCents: number
     taxation: 'pfu' | 'bareme'
     /** IR part of the PFU (12,8 %); 0 with the scale (the dividends are in the scale). */
@@ -87,11 +106,21 @@ export interface ScenarioResult {
   incomeTax: {
     householdWithoutCents: number
     householdWithCents: number
-    /** Income tax due to this pay and these dividends (scale difference plus PFU). */
+    /** Income tax due to this pay and these dividends (scale difference plus PFU plus the contribution on high incomes). */
     directorCents: number
+    /** Part of it that is the contribution exceptionnelle sur les hauts revenus due to these incomes (CGI art. 223 sexies). */
+    highIncomeContributionCents: number
+    /** The smoothing of an exceptional income (CGI art. 223 sexies, II, 1) applies with these incomes. */
+    highIncomeSmoothed: boolean
+    /** Part of it that is the contribution différentielle sur les hauts revenus due to these incomes (CGI art. 224). */
+    differentialContributionCents: number
+    /** Revenu fiscal de référence of the household with these incomes (CGI art. 1417, IV, 1°, for the parts held). */
+    referenceIncomeCents: number
     marginalRateBp: number
     /** The other way to tax the dividends, for comparison. */
     other: { taxation: 'pfu' | 'bareme'; directorCents: number } | null
+    /** A director domiciled abroad (inputs.nonResident): the withholding of CGI art. 182 A on the pay and the minimum tax of art. 197 A of the household's income with these incomes; null otherwise. */
+    nonResident: NonResidentTaxResult | null
   }
   person: {
     netIncomeCents: number
@@ -115,28 +144,110 @@ export interface Simulation {
   notes: string[]
 }
 
-/** Income tax of the household for a given remuneration and dividends, the dividends at the PFU or at the scale. */
-function householdTax(inputs: RemunerationInputs, payTaxableCents: number, dividendCents: number, leviedCents: number, taxation: 'pfu' | 'bareme') {
-  const pay = salaryAfterDeduction(payTaxableCents)
+interface HighIncomeLevies {
+  referenceIncomeCents: number
+  highIncomeCents: number
+  smoothed: boolean
+  differentialCents: number
+}
+
+/**
+ * The contributions on high incomes of a household from its income tax by the scale, its dividends at the
+ * PFU (and the PFU on them) and the 40 % abatement of its dividends at the scale.
+ * - Revenu fiscal de référence (CGI art. 1417, IV, 1°): the net taxable income (rounded to the euro as the
+ *   scale is applied), plus the dividends at the PFU, plus the abatement (a bis), plus the other amounts entered.
+ * - CGI art. 223 sexies on it, smoothed (II, 1) when the two previous years are given.
+ * - CGI art. 224 from the incomes of 2025 (the year of the ceiling, the year the fiscal year ends): its
+ *   revenu de référence is the revenu fiscal de référence less the abatement (II, 1°); @kledg/law takes the
+ *   contribution of 223 sexies without the smoothing and, as the version of the year says, less its part of
+ *   the abatement.
+ */
+function highIncomeLevies(inputs: RemunerationInputs, tax: TaxSetting, scale: IncomeTaxResult, flatDividendsCents: number, flatTaxCents: number, abatementCents: number): HighIncomeLevies {
+  const joint = tax.household.joint
+  const reference = scale.taxableIncomeCents + flatDividendsCents + abatementCents + (inputs.otherReferenceIncomeCents ?? 0)
+  const high = highIncomeContribution(reference, joint, tax.asOf, inputs.highIncomeSmoothing)
+  const differentialCents = differentialContribution({
+    incomeYear: tax.incomeYear,
+    referenceIncomeCents: reference,
+    excludedCents: abatementCents,
+    joint,
+    incomeTaxCents: scale.taxCents + flatTaxCents,
+    dependents: tax.household.dependents,
+  })
+  return { referenceIncomeCents: reference, highIncomeCents: high.contributionCents, smoothed: high.smoothed, differentialCents }
+}
+
+/** The year of the incomes, the day their tax is computed (taxDay) and the household, for the income tax of a simulation. */
+interface TaxSetting {
+  incomeYear: number
+  asOf: string
+  /** The last day of the year of the incomes: the dividends are read as received that year (CGI art. 158 and 200 A, 154 quinquies). */
+  incomeAsOf: string
+  household: Household
+}
+
+const taxSettings = new WeakMap<RemunerationInputs, TaxSetting>()
+
+function taxSetting(inputs: RemunerationInputs): TaxSetting {
+  const known = taxSettings.get(inputs)
+  if (known) return known
+  const incomeYear = inputs.ceilingYear ?? RULES_YEAR
+  const asOf = taxDay(incomeYear)
+  const setting = { incomeYear, asOf, incomeAsOf: `${incomeYear}-12-31`, household: householdOf(inputs, asOf) }
+  taxSettings.set(inputs, setting)
+  return setting
+}
+
+/**
+ * Income tax of the household for a given remuneration and dividends, the
+ * dividends at the PFU or at the scale, and its contributions on high
+ * incomes.
+ */
+function householdTax(inputs: RemunerationInputs, tax: TaxSetting, payTaxableCents: number, dividendCents: number, leviedCents: number, taxation: 'pfu' | 'bareme') {
+  const pay = salaryAfterDeduction(payTaxableCents, tax.asOf)
   if (taxation === 'pfu') {
-    const scale = incomeTax(inputs.otherIncomeCents + pay, inputs.householdParts)
-    return { scaleCents: scale.taxCents, pfuCents: rate(dividendCents, RULES.dividends.pfuIncomeTaxBp), marginalRateBp: scale.marginalRateBp }
+    const scale = scaleTaxOf(inputs, tax, inputs.otherIncomeCents + pay, pay)
+    const pfuCents = held(dividendFlatTax({ asOf: tax.incomeAsOf, grossCents: dividendCents }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', tax.incomeAsOf).taxCents
+    return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, nonResident: scale.nonResident, ...highIncomeLevies(inputs, tax, scale, dividendCents, pfuCents, 0) }
   }
-  const dividends = dividendCents - rate(dividendCents, RULES.dividends.abatementBp)
-  const deductibleCsg = rate(leviedCents, RULES.dividends.deductibleCsgBp)
-  const scale = incomeTax(Math.max(inputs.otherIncomeCents + pay + dividends - deductibleCsg, 0), inputs.householdParts)
-  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp }
+  const abatement = held(dividendAbatement({ asOf: tax.incomeAsOf, dividendsCents: dividendCents }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf).abatementCents
+  const dividends = dividendCents - abatement
+  const csgDeductible = held(deductibleCsg({ asOf: tax.incomeAsOf, income: 'capital_on_scale', baseCents: leviedCents }), 'la CSG déductible (CGI, art. 154 quinquies, II)', tax.incomeAsOf).deductibleCents
+  const scale = scaleTaxOf(inputs, tax, Math.max(inputs.otherIncomeCents + pay + dividends - csgDeductible, 0), pay)
+  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp, nonResident: scale.nonResident, ...highIncomeLevies(inputs, tax, scale, 0, 0, abatement) }
+}
+
+/**
+ * The household's tax by the scale on `incomeCents`; for a director not domiciled in France (inputs.nonResident) the
+ * higher of it and the minimum tax of CGI art. 197 A, with the withholding of art. 182 A on the pay after deduction
+ * `payCents` set off (nonResidentIncomeTax, nonResidentPayWithholding of income-tax.ts).
+ */
+function scaleTaxOf(inputs: RemunerationInputs, tax: TaxSetting, incomeCents: number, payCents: number): IncomeTaxResult & { nonResident: NonResidentTaxResult | null } {
+  const scale = incomeTax(incomeCents, tax.household, tax.asOf)
+  if (!inputs.nonResident) return { ...scale, nonResident: null }
+  const nonResident = nonResidentIncomeTax(scale, nonResidentPayWithholding(payCents, tax.incomeYear), tax.asOf)
+  return { ...scale, taxCents: nonResident.taxCents, nonResident }
 }
 
 /** One scenario: `costCents` of the budget spent on the remuneration. */
+/**
+ * Prélèvements sociaux on `baseCents` of dividends received in the year of `context` (CSS art. L136-7): CSG and
+ * CRDS at the rates of the year, and the prélèvement de solidarité of @kledg/law on this base (CGI art. 235 ter).
+ */
+function dividendSocialLevies(baseCents: number, context: ContributionContext): number {
+  if (baseCents <= 0) return 0
+  return dividendSocialLeviesOn(context.asOf, baseCents).totalCents
+}
+
 export function simulateScenario(inputs: RemunerationInputs, costCents: number, id: ScenarioId = 'mix'): ScenarioResult {
   const budget = inputs.resultBeforePayCents
   const cost = Math.min(Math.max(costCents, 0), Math.max(budget, 0))
 
   // 1. Pay
   const tns = inputs.status === 'tns'
-  const employee = tns ? null : employeePayForCost(cost)
-  const tnsPay = tns ? tnsPayForCost(cost) : null
+  const context = contributionContext(inputs)
+  const employee = tns ? null : employeePayForCost(cost, context)
+  const tnsPay = tns ? tnsPayForCost(cost, context) : null
   const pay: ScenarioResult['pay'] = employee
     ? {
         grossCents: employee.grossCents,
@@ -159,45 +270,78 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
 
   // 2. Company and IS
   const profitBeforeTax = budget - remunerationCost
-  const corporateTax = taxAtRates(profitBeforeTax, inputs.reducedRate, inputs.reducedRateCeilingCents).taxCents
+  // The rates of art. 219, I of the year the fiscal year ends (@kledg/law)
+  const corporateTax = taxAtRates(`${context.year}-12-31`, profitBeforeTax, inputs.reducedRate, inputs.reducedRateCeilingCents).taxCents
   const profitAfterTax = profitBeforeTax - corporateTax
 
   // 3. Legal reserve and dividends
   const legalReserve =
     inputs.legalReserveRequired && profitAfterTax > 0
-      ? legalReserveFor({ resultCents: profitAfterTax, legalReserveCents: inputs.legalReserveCents, capitalCents: inputs.capitalCents, retainedEarningsCents: 0, priorLossesCents: inputs.priorLossesCents })
+      ? legalReserveFor(
+          { resultCents: profitAfterTax, legalReserveCents: inputs.legalReserveCents, capitalCents: inputs.capitalCents, retainedEarningsCents: 0, priorLossesCents: inputs.priorLossesCents },
+          // Decided at the latest six months after the closing of the year simulated (calendar year assumed)
+          `${context.year + 1}-06-30`,
+        )
       : 0
-  const distributable = Math.max(profitAfterTax - inputs.priorLossesCents - legalReserve, 0)
+  // Bénéfice distribuable of the year (C. com. art. L232-11), without the report à nouveau of earlier years.
+  const decisionDay = `${context.year + 1}-06-30`
+  const distributable = Math.max(
+    held(distributableProfit({ asOf: decisionDay, profitCents: profitAfterTax, priorLossesCents: inputs.priorLossesCents, reserveAllocationsCents: legalReserve, retainedEarningsCents: 0 }), 'le bénéfice distribuable (C. com., art. L232-11)', decisionDay).distributableCents,
+    0,
+  )
   const dividends = Math.floor((distributable * inputs.distributionBp) / 10_000)
   const received = Math.floor((dividends * inputs.shareBp) / 10_000)
 
   // 4. Social levies on the dividends
   let threshold: number | null = null
   let activityPart = 0
+  let householdActivityPart = 0
+  let familyReceived = 0
   let tnsOnDividends = 0
   if (tns) {
-    const capitalHeld = mulDiv(inputs.capitalCents, inputs.shareBp, 10_000)
-    threshold = rate(capitalHeld + inputs.premiumsCents + inputs.currentAccountCents, RULES.dividends.tnsThresholdBp)
-    activityPart = Math.max(received - threshold, 0)
-    if (activityPart > 0) tnsOnDividends = tnsContributions(cost + activityPart).totalCents - tnsContributions(cost).totalCents
+    // CSS art. L136-3, II, 2°: the dividends "perçus par les travailleurs indépendants, leurs conjoints ou les
+    // partenaires auxquels ils sont liés par un pacte civil de solidarité ou leurs enfants mineurs non émancipés",
+    // above 10 % of the capital, premiums included, "détenu [...] par ces mêmes personnes" and of the sums on
+    // their current accounts. The director owes the contributions on the whole part above the threshold; his own
+    // dividends bear the prélèvements sociaux for their share of the part under it.
+    const householdShareBp = Math.min(inputs.shareBp + (inputs.familyShareBp ?? 0), 10_000)
+    const householdReceived = Math.max(Math.floor((dividends * householdShareBp) / 10_000), received)
+    const capitalHeld = mulDiv(inputs.capitalCents, householdShareBp, 10_000)
+    const share = held(
+      selfEmployedDividendShare({ asOf: context.asOf, dividendsCents: householdReceived, capitalAndPremiumsCents: capitalHeld + inputs.premiumsCents, currentAccountsCents: inputs.currentAccountCents }),
+      'la part des dividendes d’un non salarié soumise à cotisations (CSS, art. L136-3, II, 2°)',
+      context.asOf,
+    )
+    threshold = share.thresholdCents
+    // The family's dividends: their share of the distribution, in the household's income (CGI art. 6, 1 and 3).
+    familyReceived = householdReceived - received
+    householdActivityPart = share.subjectCents
+    activityPart = householdReceived > 0 ? mulDiv(householdActivityPart, received, householdReceived) : 0
+    if (householdActivityPart > 0) tnsOnDividends = tnsContributions(cost + householdActivityPart, context).totalCents - tnsContributions(cost, context).totalCents
   }
   const levied = received - activityPart
-  const socialLevies = rate(levied, RULES.dividends.socialLeviesBp)
+  // CSG, CRDS and prélèvement de solidarité of the year, on these dividends.
+  const socialLevies = dividendSocialLevies(levied, context)
+  const familyLevied = familyReceived - (householdActivityPart - activityPart)
+  const familySocialLevies = dividendSocialLevies(familyLevied, context)
 
   // 5. Income tax
-  const without = incomeTax(inputs.otherIncomeCents, inputs.householdParts).taxCents
+  const tax = taxSetting(inputs)
+  const before = scaleTaxOf(inputs, tax, inputs.otherIncomeCents, 0)
+  const leviesBefore = highIncomeLevies(inputs, tax, before, 0, 0, 0)
+  const without = before.taxCents + leviesBefore.highIncomeCents + leviesBefore.differentialCents
   const options = (['pfu', 'bareme'] as const).map((taxation) => {
-    const t = householdTax(inputs, pay.taxableCents, received, levied, taxation)
-    return { taxation, withCents: t.scaleCents + t.pfuCents, scaleCents: t.scaleCents, pfuCents: t.pfuCents, marginalRateBp: t.marginalRateBp }
+    const t = householdTax(inputs, tax, pay.taxableCents, received + familyReceived, levied + familyLevied, taxation)
+    return { taxation, withCents: t.scaleCents + t.pfuCents + t.highIncomeCents + t.differentialCents, ...t }
   })
   const choice: DividendTaxation = inputs.dividendTaxation
   const chosen =
     choice === 'best' ? (options[1].withCents < options[0].withCents ? options[1] : options[0]) : options.find((o) => o.taxation === choice) ?? options[0]
-  const other = received > 0 ? options.find((o) => o.taxation !== chosen.taxation) ?? null : null
+  const other = received + familyReceived > 0 ? options.find((o) => o.taxation !== chosen.taxation) ?? null : null
   const directorTax = chosen.withCents - without
 
-  const social = pay.employerContributionsCents + pay.employeeContributionsCents + socialLevies + tnsOnDividends
-  const net = pay.netCents + received - socialLevies - tnsOnDividends - directorTax
+  const social = pay.employerContributionsCents + pay.employeeContributionsCents + socialLevies + familySocialLevies + tnsOnDividends
+  const net = pay.netCents + received + familyReceived - socialLevies - familySocialLevies - tnsOnDividends - directorTax
   return {
     id,
     label: SCENARIO_LABELS[id],
@@ -218,7 +362,10 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
       receivedCents: received,
       thresholdCents: threshold,
       activityPartCents: activityPart,
+      householdActivityPartCents: householdActivityPart,
       socialLeviesCents: socialLevies,
+      familyReceivedCents: familyReceived,
+      familySocialLeviesCents: familySocialLevies,
       tnsContributionsCents: tnsOnDividends,
       taxation: chosen.taxation,
       pfuCents: chosen.pfuCents,
@@ -227,8 +374,13 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
       householdWithoutCents: without,
       householdWithCents: chosen.withCents,
       directorCents: directorTax,
+      highIncomeContributionCents: chosen.highIncomeCents - leviesBefore.highIncomeCents,
+      highIncomeSmoothed: chosen.smoothed,
+      differentialContributionCents: chosen.differentialCents - leviesBefore.differentialCents,
+      referenceIncomeCents: chosen.referenceIncomeCents,
       marginalRateBp: chosen.marginalRateBp,
       other: other ? { taxation: other.taxation, directorCents: other.withCents - without } : null,
+      nonResident: chosen.nonResident,
     },
     person: { netIncomeCents: net, socialCents: social, incomeTaxCents: directorTax },
     leviesCents: corporateTax + social + directorTax,
@@ -276,6 +428,9 @@ export function optimalCost(inputs: RemunerationInputs): number {
 
 const CURVE_POINTS = 20
 
+/** A rate in basis points, in French: 0,75 %. */
+const percentFr = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0%`
+
 export function simulate(inputs: RemunerationInputs): Simulation {
   const budget = Math.max(inputs.resultBeforePayCents, 0)
   const scenarios: Record<ScenarioId, ScenarioResult> = {
@@ -299,13 +454,58 @@ function simulationNotes(inputs: RemunerationInputs, scenarios: Record<ScenarioI
   if (inputs.status === 'assimile' && scenarios.optimum.pay.grossCents !== null && scenarios.optimum.pay.grossCents === 0) {
     notes.push('Sans rémunération, un assimilé salarié ne valide pas de trimestres de retraite et n’a pas d’indemnités journalières : les dividendes ne donnent aucun droit social.')
   }
+  const context = contributionContext(inputs)
+  const tax = taxSetting(inputs)
   if (inputs.status === 'tns') {
-    notes.push('Gérant non salarié : les cotisations minimales restent dues même sans rémunération, et la part des dividendes au-delà de 10 % du capital, des primes et du compte courant supporte les cotisations sociales (CSS, art. L131-6).')
+    const threshold = held(selfEmployedDividendThreshold({ asOf: context.asOf }), 'le seuil des dividendes d’un non salarié (CSS, art. L136-3, II, 2°)', context.asOf)
+    notes.push(`Gérant non salarié\u00a0: les cotisations minimales restent dues même sans rémunération, et la part des dividendes au-delà de ${formatPercent(threshold.thresholdPercent)} du capital, des primes et du compte courant supporte les cotisations sociales (CSS, art. L136-3, II, 2°). Le capital, les primes, les comptes courants et les dividendes du conjoint, du partenaire de PACS et des enfants mineurs comptent avec ceux du gérant.`)
   }
   if (inputs.shareBp < 10_000) notes.push('Les dividendes versés aux autres associés sortent aussi de la société : l’optimum ne regarde que votre revenu.')
-  const highest = Math.max(...Object.values(scenarios).map((s) => s.incomeTax.householdWithCents))
-  if (highest > 0 && inputs.otherIncomeCents + Math.max(...Object.values(scenarios).map((s) => s.pay.taxableCents + s.dividends.receivedCents)) > 25_000_000) {
-    notes.push('Au-delà de 250 000 € de revenu fiscal de référence (500 000 € pour un couple), la contribution exceptionnelle sur les hauts revenus s’ajoute : elle n’est pas simulée.')
+  if (Object.values(scenarios).some((s) => s.incomeTax.highIncomeContributionCents > 0)) {
+    const scale = held(highIncomeContributionScale({ asOf: tax.asOf }), 'le barème de la contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies)', tax.asOf)
+    const above = `Au-delà de ${formatEuros(scale.single.firstCents)} de revenu fiscal de référence (${formatEuros(scale.joint.firstCents)} pour un couple), la contribution exceptionnelle sur les hauts revenus de ${formatPercent(scale.firstRatePercent)} puis ${formatPercent(scale.secondRatePercent)} est ajoutée à l’impôt (CGI, art. 223 sexies)`
+    notes.push(
+      inputs.highIncomeSmoothing
+        ? `${above}, avec le lissage d’un revenu exceptionnel quand ses conditions sont remplies (II, 1) d’après les revenus fiscaux de référence des deux années précédentes saisis.`
+        : `${above}. Saisissez les revenus fiscaux de référence des deux années précédentes pour appliquer le lissage d’un revenu exceptionnel (II, 1).`,
+    )
+  }
+  if (Object.values(scenarios).some((s) => s.incomeTax.differentialContributionCents !== 0)) {
+    const rules = held(highIncomeDifferentialRules({ incomeYear: tax.incomeYear }), 'la contribution différentielle sur les hauts revenus (CGI, art. 224)', tax.asOf)
+    const abatement = held(dividendAbatementRate({ asOf: tax.incomeAsOf }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf)
+    notes.push(
+      `La contribution différentielle sur les hauts revenus (CGI, art. 224) porte l’imposition du foyer à ${formatPercent(rules.ratePercent)} de son revenu de référence (revenu fiscal de référence sans l’abattement de ${formatPercent(abatement.ratePercent)}), après ${formatEuros(rules.perDependantCents)} par personne à charge${inputs.dependents === undefined ? ' (les enfants à charge, sauf nombre saisi)' : ''} et ${formatEuros(rules.jointTaxationCents)} pour un couple. Les revenus exceptionnels retenus pour le quart, les réductions et crédits d’impôt et l’acompte de décembre ne sont pas simulés.`,
+    )
+  }
+  if (context.ceilingProvisional) notes.push(`Le plafond de la sécurité sociale de ${context.year} n’est pas encore publié\u00a0: le dernier connu est reporté.`)
+  const scaleYear = scaleIncomeYear(tax.asOf)
+  if (scaleYear !== null && scaleYear < tax.incomeYear) notes.push(`Le barème de l’impôt sur les revenus de ${tax.incomeYear} n’est pas encore publié\u00a0: celui des revenus de ${scaleYear} est appliqué.`)
+  if (context.year !== RULES_YEAR) {
+    notes.push(`Plafond de la sécurité sociale, SMIC, seuils d’effectif, taux des cotisations, prélèvements sur les dividendes et impôt sur le revenu de ${context.year}, l’année de l’exercice.`)
+  }
+  if (inputs.status === 'tns' && context.tnsRulesSubstituted) {
+    notes.push(`Le simulateur ne calcule les cotisations d’un non salarié que selon l’assiette unique (périodes à partir du 1er\u00a0janvier 2025, CSS, art. L131-6 et L136-3)\u00a0: les règles de 2025 sont appliquées à ${context.year}, sur le plafond de ${context.year}.`)
+  }
+  if (inputs.nonResident) {
+    const withheld = scenarios.mix.incomeTax.nonResident
+    notes.push(
+      `Dirigeant domicilié fiscalement hors de France : l’impôt sur le revenu de source française est au moins égal à l’impôt minimum de l’article 197 A du CGI (taux minimum sur le revenu net imposable, sauf taux moyen plus faible justifié sur le revenu mondial), et la rémunération supporte la retenue à la source de l’article 182 A, imputée sur cet impôt${withheld && withheld.withholdingCents > 0 ? ` (${formatEuros(withheld.withholdingCents)} sur la rémunération du scénario mixte)` : ''}. Une convention fiscale peut changer ces règles, et les dividendes sont comptés comme pour un résident (retenue de l’article 119 bis et prélèvements sociaux non simulés) : vérifiez-les avec un conseil.`,
+    )
+  }
+  if (tax.household.fromSavedParts) {
+    notes.push(`Scénario enregistré avec des parts seulement\u00a0: la situation du foyer en est déduite (${tax.household.joint ? 'couple marié ou pacsé' : 'personne seule'}, ${tax.household.mainChildren}\u00a0enfant${tax.household.mainChildren > 1 ? 's' : ''} à charge). Vérifiez-la.`)
+  }
+  if (inputs.status === 'assimile' && context.accidentRateDefault) {
+    notes.push(`Aucun texte ne fixe le taux d’accidents du travail d’un employeur\u00a0: la CARSAT notifie un taux à chaque établissement. Kledg retient ${percentFr(context.accidentRateBp)} tant que le taux notifié n’est pas saisi, un choix de Kledg et non une valeur légale.`)
+  }
+  if (inputs.status === 'assimile' && context.headcount > 0 && context.previousHeadcountsAssumed) {
+    notes.push('Un seuil d’effectif ne s’applique qu’atteint cinq années civiles consécutives (CSS, art. L130-1, II)\u00a0: sans les effectifs des années précédentes, la simulation suppose le même effectif ces cinq années.')
+  }
+  if (inputs.status === 'tns' && (inputs.familyShareBp ?? 0) > 0) {
+    notes.push('Les dividendes de votre conjoint, de votre partenaire de PACS et de vos enfants mineurs (leur part du capital) sont ajoutés aux revenus du foyer et au net\u00a0: ne les saisissez pas aussi dans les autres revenus. Un conjoint imposé à part (déclaration séparée) n’est pas simulé.')
+  }
+  if (inputs.status === 'assimile' && context.payMonths !== 12) {
+    notes.push(`Rémunération sur ${context.payMonths}\u00a0mois\u00a0: le plafond de la sécurité sociale est celui de ces mois (CSS, art. R242-2), soit ${(context.periodCeilingCents / 100).toLocaleString('fr-FR')}\u00a0€, la rémunération étant supposée répartie sur ces mois. Pour un exercice sur deux années civiles, chaque année est régularisée à part avec son propre plafond\u00a0: la simulation applique celui de ${context.year} à tous les mois.`)
   }
   if (inputs.dividendTaxation !== 'pfu') notes.push('L’option pour le barème est globale : elle vaut pour tous les revenus de capitaux mobiliers et plus-values du foyer de l’année (CGI, art. 200 A, 2).')
   return notes

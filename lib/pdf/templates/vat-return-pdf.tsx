@@ -7,8 +7,18 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { ca12BoxCodes } from '@kledg/law'
 import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
+import { VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 import { formatAmount } from '../utils'
+
+/** The line of the 3517-S-SD of the millésime Kledg prepares that the acomptes of the next year are computed on (ca12BoxCodes of @kledg/law, instalmentBaseLine: 57). */
+function nextBaseLine(): string {
+  const law = ca12BoxCodes(VAT_FORMS_MILLESIME)
+  if (!law.available || law.instalmentBaseLine === null) throw new Error(`Kledg ne connaît pas la ligne de la base des acomptes du formulaire 3517-S-SD (millésime ${law.millesime}).`)
+  return law.instalmentBaseLine
+}
+const NEXT_BASE_LINE = nextBaseLine()
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -30,7 +40,7 @@ const styles = StyleSheet.create({
 
 const euros = (value: number | null) => (value === null ? '' : String(value))
 const books = (cents: number | null) => (cents === null ? '' : formatAmount(cents / 100))
-const STATUS = { computed: 'Calculé', manual: 'À remplir', total: 'Total' } as const
+const STATUS = { computed: 'Calculé', entered: 'Saisi', manual: 'À remplir', total: 'Total' } as const
 
 export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatReturnView; companyName: string; generatedOn: string }) {
   const period = view.period
@@ -78,9 +88,54 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
             <Text style={styles.section}>Acomptes de l’année suivante</Text>
             <Text style={styles.item}>
               {computation.acomptes.nextDue
-                ? `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €. Acompte de juillet (55 %) : ${computation.acomptes.nextJulyEuros} €, acompte de décembre (40 %) : ${computation.acomptes.nextDecemberEuros} €.`
-                : `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €, sous 1 000 € : pas d’acompte l’année suivante.`}
+                ? `Base (ligne ${NEXT_BASE_LINE}) : ${computation.acomptes.nextBaseEuros} €. ${computation.acomptes.nextInstalments.map((i) => `Acompte de ${i.monthName} (${i.percent}\u00a0%)\u00a0: ${i.euros} €`).join(', ')}.`
+                : computation.acomptes.exemptionThresholdEuros !== null
+                  ? `Base (ligne ${NEXT_BASE_LINE})\u00a0: ${computation.acomptes.nextBaseEuros} €, sous ${computation.acomptes.exemptionThresholdEuros.toLocaleString('fr-FR')}\u00a0€\u00a0: pas d’acompte l’année suivante.`
+                  : computation.acomptes.ruleUnknown
+                    ? `Base (ligne ${NEXT_BASE_LINE})\u00a0: ${computation.acomptes.nextBaseEuros} €, acomptes de l’année suivante à calculer\u00a0: Kledg ne connaît pas la règle de cette année.`
+                    : `Base (ligne ${NEXT_BASE_LINE})\u00a0: ${computation.acomptes.nextBaseEuros} €, pas d’acompte l’année suivante.`}
             </Text>
+          </View>
+        ) : null}
+
+        {computation?.acomptes && computation.acomptes.notices3514.length > 0 ? (
+          <View wrap={false}>
+            <Text style={styles.section}>Avis d’acompte 3514</Text>
+            {computation.acomptes.notices3514.map((notice) => (
+              <Text key={notice.month} style={styles.item}>
+                Acompte de {notice.monthName} ({notice.percent}&nbsp;% de {notice.previousYearVatEuros}&nbsp;€)&nbsp;: ligne 01 {notice.line01}&nbsp;€, ligne 02 {notice.line02}&nbsp;€, ligne 03 à payer {notice.line03}&nbsp;€ (majoration de 5&nbsp;% en cas de retard&nbsp;: {notice.latePenalty}&nbsp;€).
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {computation?.annex ? (
+          <View wrap={false}>
+            <Text style={styles.section}>
+              {computation.annex.form === '3310-A' ? 'Annexe 3310-A' : 'Taxes assimilées de la CA12'}&nbsp;: {computation.annex.subject}
+            </Text>
+            {computation.annex.lines.map((line) => (
+              <View key={line.line} style={styles.row}>
+                <Text style={styles.code}>{line.line}</Text>
+                <Text style={styles.box}>{line.box ?? ''}</Text>
+                <Text style={styles.label}>{line.label}</Text>
+                <Text style={styles.amount}>{books(line.amountCents)}</Text>
+                <Text style={styles.amount}>{line.amount}</Text>
+              </View>
+            ))}
+            {computation.annex.notComputed.length > 0 ? <Text style={styles.item}>Véhicules sans tarif connu, non comptés&nbsp;: {computation.annex.notComputed.join(', ')}.</Text> : null}
+          </View>
+        ) : null}
+
+        {computation?.refund3519 ? (
+          <View wrap={false}>
+            <Text style={styles.section}>Demande de remboursement de crédit de TVA (3519){computation.refund3519.simulated ? ', simulation sur tout le crédit' : ''}</Text>
+            <Text style={styles.item}>
+              Crédit (ligne {computation.refund3519.lines.credit})&nbsp;: {computation.refund3519.creditEuros}&nbsp;€. Case R, à reporter ligne {computation.refund3519.lines.request}&nbsp;: {computation.refund3519.boxR}&nbsp;€. Minimum&nbsp;: {computation.refund3519.thresholdEuros}&nbsp;€, demande{' '}
+              {computation.refund3519.admissible ? 'recevable' : 'sous le minimum'}. Crédit reporté ligne {computation.refund3519.lines.carried}&nbsp;: {computation.refund3519.carriedForwardEuros}&nbsp;€.
+              {computation.refund3519.notarisedMandateRequired ? ' Au-delà de 5 300 €, le mandat d’un représentant doit être un acte authentique.' : ''}
+            </Text>
+            <Text style={styles.item}>{computation.refund3519.timing}</Text>
           </View>
         ) : null}
 

@@ -11,6 +11,7 @@ import { markDraftLines, type DraftPreviewOption } from '../draft-preview'
 import type { BalanceSheetData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
 import { parseStatementRules } from '../config/shared/config-schema'
+import { toIsoDateUtc } from '@/lib/utils/date'
 
 /**
  * Generates the balance sheet of a fiscal year.
@@ -42,7 +43,14 @@ export async function generateBalanceSheet(
 
   const accounts = await loadStatementAccounts(companyId, fiscalYear, options)
   const rules = parseStatementRules<BalanceSheetRule>(config.lines, 'du bilan', { companyId, reportVariant })
-  const balanceSheet = buildBalanceSheet({ companyId, fiscalYearId, reportVariant, rules, accounts })
+  const balanceSheet = buildBalanceSheet({
+    companyId,
+    fiscalYearId,
+    reportVariant,
+    rules,
+    accounts,
+    fiscalYearStart: toIsoDateUtc(fiscalYear.startDate),
+  })
 
   if (balanceSheet.diagnostic && balanceSheet.imbalance !== undefined) {
     balanceSheet.diagnostic.causes.unbalancedEntries = await findUnbalancedEntries(companyId, fiscalYearId, options)
@@ -50,7 +58,7 @@ export async function generateBalanceSheet(
   if (!options.includeDrafts) return { ...balanceSheet, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
   const draftAccountIds = draftAccountIdsOf(accounts)
   // Drafts on classes 6 and 7 change the result shown on the balance sheet
-  const resultLineId = resultLineIdOf(rules)
+  const resultLineId = resultLineIdOf(rules, toIsoDateUtc(fiscalYear.startDate))
   const draftOnResult = accounts.some((a) => a.hasDrafts && (a.code.startsWith('6') || a.code.startsWith('7')))
   const lineIds = new Set(draftOnResult && resultLineId ? [resultLineId] : [])
   markDraftLines(balanceSheet.actif.lines, draftAccountIds, lineIds)

@@ -20,6 +20,7 @@ import { formatIsoDateFr } from '@/lib/utils/date'
 import { centsToFecAmount, fromCents } from '@/lib/utils/money'
 import { FinancialIndicatorsQuerySchema, getFinancialIndicators, type FinancialIndicatorsReport } from './get-financial-indicators.service'
 import { INDICATOR_SECTIONS, type IndicatorRow } from './rows'
+import { withFormBoxLabels } from '@/lib/liasse/box-labels'
 
 export const FinancialIndicatorsExportQuerySchema = FinancialIndicatorsQuerySchema.extend({
   format: z.enum(['csv', 'xlsx'], { error: "Format d'export inconnu : csv ou xlsx" }).default('xlsx'),
@@ -90,7 +91,7 @@ function financialIndicatorsCsv(report: FinancialIndicatorsReport, company: stri
         csvValue(row.kind, cell.current),
         csvValue(row.kind, cell.previous),
         csvValue(row.kind, cell.variation),
-        row.source,
+        withFormBoxLabels(row.source, report.fiscalYear.endDate),
       ])
     }
   }
@@ -114,7 +115,7 @@ async function financialIndicatorsWorkbook(report: FinancialIndicatorsReport, co
         xlsxValue(row.kind, cell.current),
         xlsxValue(row.kind, cell.previous),
         xlsxValue(row.kind, cell.variation),
-        row.source,
+        withFormBoxLabels(row.source, report.fiscalYear.endDate),
       ])
       const format = row.kind === 'percent' ? '0.00 %' : row.kind === 'days' ? '0' : AMOUNT_FORMAT
       for (const column of [5, 6, 7]) added.getCell(column).numFmt = format

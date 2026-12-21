@@ -27,6 +27,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { invoiceNumbering } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate } from '@/lib/accounting/entry-date'
@@ -131,9 +132,33 @@ async function lockedCounter(tx: Prisma.TransactionClient, companyId: string, se
   return rows[0]
 }
 
+/** The invoice of the series and period numbered right before `sequence` (highest sequence below it), or null. */
+async function previousInSeries(db: Db, companyId: string, format: NumberFormat, year: number | null, sequence: number, excludeId: string) {
+  const pattern = sequencePattern(format, year)
+  const rows = await db.$queryRaw<Array<{ number: string; issueDate: Date; sequence: bigint }>>`
+    SELECT "number", "issueDate", (substring("number" from ${pattern}))::bigint AS "sequence"
+    FROM "invoices"
+    WHERE "companyId" = ${companyId} AND "direction" = 'SALE' AND "number" ~ ${pattern} AND "id" <> ${excludeId}
+      AND (substring("number" from ${pattern}))::bigint < ${sequence}
+    ORDER BY "sequence" DESC
+    LIMIT 1`
+  const row = rows[0]
+  return row ? { number: row.number, day: calendarDayOf(row.issueDate) as string, sequence: Number(row.sequence) } : null
+}
+
 /**
  * Gives the next number of the series to a sales invoice being posted, in
- * the posting transaction `tx` (see the module header).
+ * the posting transaction `tx` (see the module header). invoiceNumbering of
+ * @kledg/law (CGI ann. II art. 242 nonies A, I, 7°) checks the series in
+ * issue order, each invoice against the one before it: it receives the
+ * invoice numbered right before this one in the series and period (the
+ * highest number below it, typed, imported or given by Kledg) and this one.
+ * A date before that invoice is refused (chronological sequence), and so is
+ * a gap once Kledg has numbered an invoice of the series in the period
+ * (continuous sequence). Before Kledg's first number of the period a gap is
+ * accepted: the next number may have been raised to continue the sequence
+ * of another tool (raiseNextNumbers), whose numbers in between Kledg does
+ * not hold.
  */
 export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId: string, invoice: { id: string; typeCode: string; issueDay: string }): Promise<string> {
   await lockInvoiceNumbers(tx, companyId)
@@ -141,37 +166,49 @@ export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId
   const series = seriesOf(settings, invoice.typeCode)
   const format = formatOf(settings, series)
   const period = await periodFor(tx, companyId, settings, invoice.issueDay)
-
-  // Chronological within the period: never a number after an invoice dated later.
-  const later = await tx.invoice.findFirst({
-    where: {
-      companyId,
-      direction: 'SALE',
-      origin: 'AUTO',
-      numberAssignedAt: { not: null },
-      id: { not: invoice.id },
-      typeCode: { in: typeCodesOf(settings, series) },
-      issueDate: { gt: dayToDate(invoice.issueDay), ...(period.bounds ? { lte: dayToDate(period.bounds.end) } : {}) },
-    },
-    orderBy: { issueDate: 'desc' },
-    select: { number: true, issueDate: true },
-  })
-  if (later) {
-    throw new ConflictError(
-      `La facture n° ${later.number} du ${formatIsoDateFr(calendarDayOf(later.issueDate) as string)} est déjà numérotée : une facture datée du ${formatIsoDateFr(invoice.issueDay)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A). Datez-la du ${formatIsoDateFr(calendarDayOf(later.issueDate) as string)} au plus tôt.`,
-    )
-  }
+  const year = yearOfPeriod(settings, period)
 
   const counter = await lockedCounter(tx, companyId, settings, series, period)
   let sequence = counter.lastValue + 1
   let number = renderNumber(format, { year: period.year, month: period.month, sequence })
   if (await numberTaken(tx, companyId, number)) {
     // A number of the same format was typed or imported meanwhile: continue after the highest one.
-    sequence = Math.max(sequence, (await highestRecorded(tx, companyId, format, yearOfPeriod(settings, period))) + 1)
+    sequence = Math.max(sequence, (await highestRecorded(tx, companyId, format, year)) + 1)
     number = renderNumber(format, { year: period.year, month: period.month, sequence })
     if (await numberTaken(tx, companyId, number)) throw new ConflictError(`Le numéro ${number} est déjà pris : vérifiez le format de la numérotation dans Informations.`)
   }
   if (sequence > MAX_SEQUENCE) throw new ConflictError('La série de numérotation est épuisée : changez le préfixe dans Informations.')
+
+  const previous = await previousInSeries(tx, companyId, format, year, sequence, invoice.id)
+  if (previous) {
+    const law = invoiceNumbering({ asOf: invoice.issueDay, numbers: [previous.sequence, sequence], issueDates: [previous.day, invoice.issueDay] })
+    if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(invoice.issueDay)}.`)
+    if (!law.chronological) {
+      throw new ConflictError(
+        `La facture n° ${previous.number} du ${formatIsoDateFr(previous.day)} est déjà numérotée : une facture datée du ${formatIsoDateFr(invoice.issueDay)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A, I, 7°). Datez-la du ${formatIsoDateFr(previous.day)} au plus tôt.`,
+      )
+    }
+    if (!law.continuous) {
+      const kledgStarted = await tx.invoice.findFirst({
+        where: {
+          companyId,
+          direction: 'SALE',
+          origin: 'AUTO',
+          numberAssignedAt: { not: null },
+          id: { not: invoice.id },
+          typeCode: { in: typeCodesOf(settings, series) },
+          ...(period.bounds ? { issueDate: { gte: dayToDate(period.bounds.start), lte: dayToDate(period.bounds.end) } } : {}),
+        },
+        select: { id: true },
+      })
+      if (kledgStarted) {
+        throw new ConflictError(
+          `La facture n° ${previous.number} est la dernière de la série : le numéro ${number} laisserait un trou dans la numérotation continue (CGI ann. II art. 242 nonies A, I, 7°). Vérifiez les factures de la série avant d’en numéroter une nouvelle.`,
+        )
+      }
+    }
+  }
+
   await tx.invoiceNumberCounter.update({ where: { id: counter.id }, data: { lastValue: sequence } })
   return number
 }

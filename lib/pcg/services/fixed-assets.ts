@@ -4,12 +4,15 @@
  * Implémente les règles PCG 2026 Art. 211-6, 213-1 à 213-9, 214-1 à 214-19
  */
 
+import { depreciableAmount, depreciationAllowanceAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
+import { toCents } from '@/lib/utils/money'
 import { logger } from '@/lib/logger'
-import { validateAcquisitionCost } from '../assets/initial-valuation'
-import { validateDepreciationPlan, calculateLinearDepreciation } from '../assets/depreciation'
+import { acquisitionArticle, validateAcquisitionCost, type AcquisitionType, type ExchangeFactsInput } from '../assets/initial-valuation'
+import { validateDepreciationPlan } from '../assets/depreciation'
 import { ValidationError } from '@/lib/accounting/errors'
 import { decliningCoefficientWarning, planDurationYears } from '@/lib/fixed-assets/depreciation-plan'
+import { calendarDayOf, toIsoDateUtc } from '@/lib/utils/date'
 
 export interface PCGWarning {
   code: string
@@ -40,6 +43,31 @@ export interface CreateFixedAssetData {
   depreciationAccountId: string
   expenseAccountId: string
   isFullyPaid?: boolean
+  /**
+   * How the asset entered the books, which decides the article its entry
+   * value is checked under:
+   * - `purchase`: acquired for a price, acquisition cost (PCG art. 213-1);
+   * - `production`: produced by the entity, production cost (art. 213-1);
+   * - `gift`: received free of charge, market value (art. 213-1);
+   * - `exchange`: market value, unless the exchange has no commercial
+   *   substance (art. 213-3);
+   * - `contribution`: contribution in kind, value of the traité d'apport
+   *   (art. 213-2).
+   * Optional: the asset register (model FixedAsset) holds no entry mode, so
+   * a caller that does not know it leaves the argument out and the asset is
+   * checked as a `purchase`. A caller that knows it passes it, and the
+   * warnings then cite the article of that mode.
+   */
+  acquisitionType?: AcquisitionType
+  /**
+   * The facts PCG art. 213-3 values an exchange by (commercial substance,
+   * reliable market value, market value received, carrying amount given),
+   * for an `exchange` and for isolated assets contributed
+   * (`isolatedAssets`, art. 213-2). Absent: the value entered is checked
+   * as positive only, with a reminder of art. 213-3.
+   */
+  isolatedAssets?: boolean
+  exchange?: ExchangeFactsInput
 }
 
 /**
@@ -51,14 +79,18 @@ export async function createFixedAssetWithPCGValidation(
 ): Promise<ServiceResult<{ id: string; warnings: PCGWarning[] }>> {
   const warnings: PCGWarning[] = []
 
-  // Valider le coût d'acquisition selon Art. 213-1
+  // Valider la valeur d'entrée selon le mode d'entrée (Art. 213-1 à 213-3)
+  const acquisitionType: AcquisitionType = data.acquisitionType ?? 'purchase'
+  const entryArticle = acquisitionArticle(acquisitionType, { isolatedAssets: data.isolatedAssets })
   const costValidation = validateAcquisitionCost({
     id: 'temp',
     assetId: 'temp',
-    acquisitionType: 'purchase', // Par défaut, à améliorer si on a le type
+    acquisitionType,
     purchasePrice: data.acquisitionValue,
     additionalCosts: 0, // À améliorer si on a les coûts additionnels
     totalCost: data.acquisitionValue,
+    isolatedAssets: data.isolatedAssets,
+    exchange: data.exchange,
   })
 
   if (!costValidation.valid) {
@@ -67,21 +99,24 @@ export async function createFixedAssetWithPCGValidation(
 
   costValidation.warnings.forEach(w => {
     warnings.push({
-      code: 'PCG-213-1',
+      code: `PCG-${entryArticle}`,
       message: w,
       severity: 'warning',
-      article: '213-1',
+      article: entryArticle,
     })
   })
 
   // Vérifier la cohérence entre montant amortissable et valeur d'acquisition
   const amortizableAmount = data.amortizableAmount || data.acquisitionValue
-  if (amortizableAmount > data.acquisitionValue) {
+  // At most the gross value: depreciableAmount of @kledg/law with no residual value (PCG art. 214-4)
+  const grossCents = toCents(data.acquisitionValue) ?? 0
+  const ceiling = depreciableAmount({ grossCents, residualCents: 0, residualSignificantAndMeasurable: false }).amountCents
+  if ((toCents(amortizableAmount) ?? 0) > ceiling) {
     warnings.push({
-      code: 'PCG-213-1',
-      message: `Le montant amortissable (${amortizableAmount}) est supérieur à la valeur d'acquisition (${data.acquisitionValue}). Vérifier la cohérence (Art. 213-1).`,
+      code: 'PCG-214-4',
+      message: `Le montant amortissable (${amortizableAmount}) est supérieur à la valeur d'acquisition (${data.acquisitionValue}). Vérifier la cohérence (Art. 214-4).`,
       severity: 'warning',
-      article: '213-1',
+      article: '214-4',
     })
   }
 
@@ -117,7 +152,7 @@ export async function createFixedAssetWithPCGValidation(
 
   // Declining method: without a coefficient the plan applies the legal one of the duration; another one is flagged (CGI art. 39 A, 1)
   if (data.depreciationMethod === 'declining') {
-    const message = decliningCoefficientWarning(planDurationYears(data.depreciationDuration, data.depreciationRate), data.decliningCoefficient)
+    const message = decliningCoefficientWarning(planDurationYears(data.depreciationDuration, data.depreciationRate), data.decliningCoefficient, calendarDayOf(data.acquisitionDate) ?? toIsoDateUtc(data.acquisitionDate))
     if (message) warnings.push({ code: 'CGI-39-A', message, severity: 'warning', article: 'CGI 39 A' })
   }
 
@@ -151,10 +186,14 @@ export async function createFixedAssetWithPCGValidation(
     select: { code: true, label: true },
   })
 
-  if (depreciationAccount && !depreciationAccount.code.startsWith('28')) {
+  // Depreciation of a fixed asset: credit 28, debit 681 (depreciationAllowanceAccounts of @kledg/law, PCG art. 1212-28, 1221-68)
+  const allowance = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+  if (!allowance.credit) throw new Error('@kledg/law gives no depreciation account')
+  const depreciationRoot = allowance.credit.number
+  if (depreciationAccount && !depreciationAccount.code.startsWith(depreciationRoot)) {
     warnings.push({
       code: 'PCG-214-1',
-      message: `Le compte d'amortissement sélectionné (${depreciationAccount.code}) ne commence pas par 28. Vérifier qu'il s'agit bien d'un compte d'amortissement (Art. 214-1).`,
+      message: `Le compte d'amortissement sélectionné (${depreciationAccount.code}) ne commence pas par ${depreciationRoot}. Vérifier qu'il s'agit bien d'un compte d'amortissement (Art. 214-1).`,
       severity: 'warning',
       article: '214-1',
     })
@@ -165,10 +204,10 @@ export async function createFixedAssetWithPCGValidation(
     select: { code: true, label: true },
   })
 
-  if (expenseAccount && !expenseAccount.code.startsWith('681')) {
+  if (expenseAccount && !expenseAccount.code.startsWith(allowance.debit.number)) {
     warnings.push({
       code: 'PCG-214-1',
-      message: `Le compte de charge d'amortissement sélectionné (${expenseAccount.code}) ne commence pas par 681. Vérifier qu'il s'agit bien d'un compte de dotation aux amortissements (Art. 214-1).`,
+      message: `Le compte de charge d'amortissement sélectionné (${expenseAccount.code}) ne commence pas par ${allowance.debit.number}. Vérifier qu'il s'agit bien d'un compte de dotation aux amortissements (Art. 214-1).`,
       severity: 'warning',
       article: '214-1',
     })

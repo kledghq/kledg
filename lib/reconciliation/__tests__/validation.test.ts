@@ -178,6 +178,14 @@ describe('validateReconciliation', () => {
       ])
     })
 
+    it('reads the highest rate of the day of the entry, above 2^31 cents too', () => {
+      const big = [line('606100', 10_000_000_000), line('445660', 2_000_000_000)]
+      expect(checkVat(big, '2026-06-30').errors).toEqual([])
+      expect(checkVat([line('606100', 10_000_000_000), line('445660', 2_000_000_200)], '2026-06-30').errors).toHaveLength(1)
+      // No rates held by the law: the VAT is not checked, and the page says so
+      expect(checkVat([line('606100', 9000), line('445660', 3000)], '2010-06-30')).toMatchObject({ errors: [], unchecked: true })
+    })
+
     it('allows one cent of rounding per VAT line', () => {
       // 100,04 HT at 20 % = 20,008: 20,01 is a correct rounding
       const draft = purchase([line('606100', 10004), line('445660', 2001)], { transaction: { amountCents: 12005, side: 'debit' } })
@@ -215,7 +223,7 @@ describe('validateReconciliation', () => {
     it('does not treat VAT settlements as taxed operations', () => {
       const payment = purchase([line('445510', 12000)])
       expect(validate(payment).valid).toBe(true)
-      expect(checkVat([line('445670', null, 500)]).errors).toEqual([])
+      expect(checkVat([line('445670', null, 500)], '2026-06-30').errors).toEqual([])
     })
 
     it('warns, without blocking, when the VAT differs from the VAT detected by the bank', () => {

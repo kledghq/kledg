@@ -7,7 +7,7 @@
  */
 
 import type { EntryLine } from '@/lib/accounting/types'
-import { isAccountCode } from '@/lib/accounting/account-code'
+import { isAccountReference } from '@/lib/accounting/account-code'
 
 export interface PrudenceValidationResult {
   valid: boolean
@@ -132,7 +132,7 @@ export function recommendProvisions(entry: {
  */
 function extractAccountCode(accountId: string): string | null {
   // Si accountId est déjà un code (format numérique)
-  if (isAccountCode(accountId)) {
+  if (isAccountReference(accountId)) {
     return accountId
   }
   

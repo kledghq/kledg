@@ -5,7 +5,6 @@ import {
   validateAccountCode,
   validateDate,
   validateDateRange,
-  getAccountNature,
   validateAccountingEntry,
 } from '../accounting/validator'
 import type { EntryLine } from '../accounting/types'
@@ -120,7 +119,7 @@ describe('Service de Validation Comptable', () => {
       expect(result.balance).toBe(0)
     })
 
-    it('reste exact sur de très grands montants (Decimal(15, 2))', () => {
+    it('refuse une écriture trop grande pour en vérifier l’équilibre (Decimal(15, 2))', () => {
       const max = '9999999999999.99'
       const debits = Array.from({ length: 100 }, (_, i) => ({ accountId: `d${i}`, debit: max, credit: 0 }))
       const credits = Array.from({ length: 100 }, (_, i) => ({
@@ -134,10 +133,14 @@ describe('Service de Validation Comptable', () => {
 
       const result = validateEntryBalance([...debits, ...credits])
       expect(result.valid).toBe(false)
-      expect(result.errors.join()).toContain('écart 0,01 €')
+      // Past 2^53 cents a side is refused as too large to check (entryIsBalanced of @kledg/law works on safe integers)
+      expect(result.errors.join()).toMatch(/ne peut pas en vérifier l.équilibre, scindez-la/)
 
-      const balanced = validateEntryBalance([...debits, ...credits.map((l) => ({ ...l, credit: max }))])
-      expect(balanced.valid).toBe(true)
+      // Balanced but too large: refused all the same
+      expect(validateEntryBalance([...debits, ...credits.map((l) => ({ ...l, credit: max }))]).valid).toBe(false)
+      // Above 2^31 cents and within 2^53: checked to the cent
+      const big = validateEntryBalance([{ accountId: 'd', debit: '30000000.00', credit: 0 }, { accountId: 'c', debit: 0, credit: '29999999.99' }])
+      expect(big.errors.join()).toMatch(/0,01/)
     })
 
     it('devrait rejeter une écriture vide', () => {
@@ -225,23 +228,6 @@ describe('Service de Validation Comptable', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 100) // Plus de 30 jours
       expect(validateDateRange(futureDate, 30)).toBe(false)
-    })
-  })
-
-  describe('getAccountNature', () => {
-    it('devrait identifier correctement la nature des comptes', () => {
-      expect(getAccountNature('101')).toBe('passif') // Capitaux propres
-      expect(getAccountNature('211')).toBe('actif') // Immobilisations
-      expect(getAccountNature('31')).toBe('actif') // Stocks
-      expect(getAccountNature('411')).toBe('actif') // Clients
-      expect(getAccountNature('512')).toBe('actif') // Banque
-      expect(getAccountNature('601')).toBe('charge') // Charges
-      expect(getAccountNature('701')).toBe('produit') // Produits
-    })
-
-    it('devrait retourner null pour un code invalide', () => {
-      expect(getAccountNature('')).toBe(null)
-      expect(getAccountNature('9')).toBe(null) // Classe inexistante
     })
   })
 

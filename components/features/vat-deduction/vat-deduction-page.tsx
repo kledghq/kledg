@@ -21,7 +21,72 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { VatDeductionView } from '@/lib/vat-deduction/load-vat-deduction.service'
 import type { VatRegularisationResult } from '@/lib/vat-deduction/prepare-regularisation.service'
+import type { FixedAssetVatRegularisationResult } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import type { VatTreatment } from '@/lib/vat-deduction/revenue'
+import { annualVatRegularisation, deductionCoefficient, investmentGoodYearlyDeduction, regularisationPeriod, vatAccountsFor, type VatAccountKind } from '@kledg/law'
+import { formatPercent } from '@/lib/utils/law-format'
+
+/** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
+const vatAccount = (kind: VatAccountKind) => {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
+const FIXED_ASSET_VAT = vatAccount('deductibleFixedAssets')
+const OTHER_VAT = vatAccount('deductibleGoodsAndServices')
+// LAW-MISSING: accounts of the VAT regularisation postings (758 produits divers de gestion courante, 6352 taxes sur le
+// chiffre d'affaires non récupérables, 658 charges diverses de gestion courante), PCG list art. 1121-1: @kledg/law gives
+// no posting scheme for a deduction regularisation.
+const EXTRA_DEDUCTION_INCOME = '758'
+const FIXED_ASSET_REPAYMENT = '6352'
+const YEARLY_REPAYMENT = '658'
+
+/** The largest whole gap in points (0 to 50) for which `holds` is true, or null when none: probes a rule of @kledg/law. */
+function largestGap(holds: (gap: number) => boolean): number | null {
+  let found: number | null = null
+  for (let gap = 0; gap <= 50 && holds(gap); gap++) found = gap
+  return found
+}
+
+/** The taxation coefficient of 2 / 3 as @kledg/law rounds it (CGI ann. II art. 206, V, 2), for the explanation. */
+function taxationExample(year: number): string | null {
+  const example = deductionCoefficient({ asOf: `${year}-12-31`, use: 'mixed', deductibleTurnoverCents: 200, taxableTurnoverCents: 300 })
+  return example.applicable ? `${example.taxationPercent}\u00a0%` : null
+}
+
+/**
+ * The regularisation rule of the fixed assets of `year`, from @kledg/law:
+ * the CIBS regime (investmentGoodYearlyDeduction, from 2027) when it
+ * applies, else the fifths and twentieths of CGI ann. II art. 207, II
+ * (regularisationPeriod).
+ */
+function fixedAssetRule(year: number): { text: string } {
+  const asOf = `${year}-12-31`
+  const share = (immovable: boolean) => investmentGoodYearlyDeduction({ asOf, vatCents: 10_000, immovable, firstYear: year, deductiblePercent: 100 })
+  const movable = share(false)
+  const building = share(true)
+  if (movable.applicable && building.applicable) {
+    // The gap under which the share of the first year is kept (CIBS art. L223-26): the largest that keeps it
+    const kept = largestGap((gap) => {
+      const r = investmentGoodYearlyDeduction({ asOf, vatCents: 10_000, immovable: false, firstYear: year - 1, deductiblePercent: 50 + gap, firstYearDeductiblePercent: 50 })
+      return r.applicable && r.deemedIdentical
+    })
+    return {
+      text: `Chaque année de la période de déduction (${movable.lastYear - year + 1}\u00a0ans, ${building.lastYear - year + 1} pour un immeuble) reçoit ${formatPercent(movable.allocatedCents / 100)} de la TVA du bien (${formatPercent(building.allocatedCents / 100)} pour un immeuble), déductible selon le coefficient de l’année\u00a0; l’écart avec la première année ne compte qu’au-delà de ${kept === null ? 'l’écart fixé par la loi' : `${kept}\u00a0points`} (CIBS, art. L223-24 à L223-26 et L231-31).`,
+    }
+  }
+  const movableYears = regularisationPeriod({ asOf, asset: 'movable' })
+  const buildingYears = regularisationPeriod({ asOf, asset: 'immovable' })
+  if (!movableYears.applicable || !buildingYears.applicable) return { text: `Kledg ne connaît pas la règle de régularisation de ${year}\u00a0: vérifiez les montants à la main.` }
+  // The gap that triggers the yearly regularisation (CGI ann. II art. 207, II, 2): the largest that does not
+  const tolerated = largestGap((gap) => {
+    const coefficients = (taxationPercent: number) => ({ liabilityPercent: 100, taxationPercent, admissionPercent: 100 })
+    const r = annualVatRegularisation({ asOf, asset: 'movable', initialVatCents: 10_000, year: coefficients(50 + gap), reference: coefficients(50) })
+    return r.applicable && !r.due
+  })
+  return {
+    text: `La TVA déduite sur une immobilisation se régularise chaque année par 1/${movableYears.years} (1/${buildingYears.years} pour un immeuble) quand le coefficient de l’année s’écarte de plus de ${tolerated === null ? 'l’écart fixé par la loi' : `${tolerated}\u00a0points`} du coefficient de référence (CGI, ann. II, art. 207, II).`,
+  }
+}
 
 const LOAD_ERROR = 'Le coefficient de déduction ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Les réglages n’ont pas été enregistrés. Réessayez dans un instant.'
@@ -126,7 +191,7 @@ function SettingsCard({ companyId, view, canWrite, onSaved }: { companyId: strin
             <Field label="Coefficient d’assujettissement" htmlFor="vat-assujettissement" hint="Part d’utilisation pour des opérations dans le champ de la TVA.">
               <Input id="vat-assujettissement" inputMode="numeric" value={assujettissement} onChange={(e) => setAssujettissement(e.target.value)} />
             </Field>
-            <Field label={`TVA supportée en ${view.year}`} htmlFor="vat-incurred" optional hint="Sinon retrouvée depuis la TVA déduite (44562 et 44566).">
+            <Field label={`TVA supportée en ${view.year}`} htmlFor="vat-incurred" optional hint={`Sinon retrouvée depuis la TVA déduite (${FIXED_ASSET_VAT} et ${OTHER_VAT}).`}>
               <AmountInput id="vat-incurred" value={incurred} onValueChange={setIncurred} />
             </Field>
             <Button type="submit" variant="outline" loading={saving}>
@@ -229,8 +294,104 @@ function RevenueCard({ companyId, view, canWrite, onSaved }: { companyId: string
           </div>
         )}
         <p className="text-muted-foreground mt-3 text-xs">
-          Coefficient de taxation = recettes qui ouvrent droit à déduction / (recettes qui ouvrent droit + exonérées + à classer), arrondi par excès au pourcentage entier (CGI, ann. II, art. 206, III et V).
+          Coefficient de taxation = recettes qui ouvrent droit à déduction / (recettes qui ouvrent droit + exonérées + à classer), arrondi par excès au pourcentage entier{taxationExample(view.year) ? ` (2 / 3 donne ${taxationExample(view.year)})` : ''} (CGI, ann. II, art. 206, III et V).
         </p>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II; CIBS art. L223-25 from 2027). */
+function FixedAssetsCard({ companyId, view, canWrite, onDone }: { companyId: string; view: VatDeductionView; canWrite: boolean; onDone: () => void }) {
+  const { rows, totalCents, drafts } = view.fixedAssets
+  const [busy, setBusy] = React.useState(false)
+  const prepare = async () => {
+    setBusy(true)
+    try {
+      const result = await sendJson<FixedAssetVatRegularisationResult>(`/api/companies/${encodeURIComponent(companyId)}/vat-deduction/fixed-assets`, 'POST', { year: view.year }, 'Les écritures n’ont pas été préparées. Réessayez dans un instant.')
+      if (result) toast.success(result.message)
+      onDone()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const prepared = [drafts.complement, drafts.reversal].filter((d) => d.entryId)
+  const nothingDue = rows.every((r) => !r.due)
+  const rule = fixedAssetRule(view.year)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Immobilisations {view.year}</h2>
+        </CardTitle>
+        <CardDescription>
+          {rule.text}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Immobilisation</TableHead>
+                <TableHead>Période</TableHead>
+                <TableHead className="text-right">TVA initiale</TableHead>
+                <TableHead className="text-right">Référence</TableHead>
+                <TableHead className="text-right">{view.year}</TableHead>
+                <TableHead className="text-right">Régularisation</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.fixedAssetId}>
+                  <TableCell>
+                    {row.label} <span className="text-muted-foreground text-xs">({row.assetAccountCode})</span>
+                  </TableCell>
+                  <TableCell>
+                    {row.firstYear} à {row.lastYear}
+                  </TableCell>
+                  <TableCell className="text-right"><Amount value={euros(row.initialVatCents)} /></TableCell>
+                  <TableCell className="text-right">{row.referenceDeductionPercent}&nbsp;%</TableCell>
+                  <TableCell className="text-right">{row.yearDeductionPercent}&nbsp;%</TableCell>
+                  <TableCell className="text-right">
+                    {row.due ? <Amount value={euros(row.regularisationCents)} /> : <span className="text-muted-foreground text-xs">Aucune (écart dans la tolérance)</span>}
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow>
+                <TableCell className="font-medium" colSpan={5}>
+                  Total ({totalCents < 0 ? 'TVA à reverser' : 'complément de déduction'})
+                </TableCell>
+                <TableCell className="text-right font-medium"><Amount value={euros(totalCents)} /></TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Calculé pour les immobilisations dont la TVA supportée est renseignée sur leur fiche, hors année d’acquisition. Ces montants ne sont pas dans le brouillon de régularisation du coefficient&nbsp;: ils ont leurs propres brouillons.
+          {!view.yearClosed ? ` L’année ${view.year} n’est pas terminée : les montants sont une estimation.` : ''}
+        </p>
+        {canWrite && view.mode === 'coefficient' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => void prepare()} loading={busy} disabled={!view.yearClosed || (nothingDue && prepared.length === 0)}>
+              <FilePlus2 aria-hidden />
+              Préparer les écritures des immobilisations
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              Brouillons au <DateDisplay value={view.regularisation.entryDate} />, journal OD&nbsp;: complément de déduction ({FIXED_ASSET_VAT} et {EXTRA_DEDUCTION_INCOME}), TVA à reverser ({FIXED_ASSET_REPAYMENT} et {FIXED_ASSET_VAT}), jamais validés par Kledg.
+              {prepared.map((draft) => (
+                <React.Fragment key={draft.reference}>
+                  {' '}
+                  <Link href={`/${companyId}/entries/${draft.entryId}`} className="text-link underline-offset-4 hover:underline">
+                    {draft.reference} ({draft.status === 'validated' ? 'validée' : 'brouillon'} {draft.entryNumber})
+                  </Link>
+                </React.Fragment>
+              ))}
+            </span>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )
@@ -258,12 +419,12 @@ function RegularisationCard({ companyId, view, canWrite, onDone }: { companyId: 
           <h2>Régularisation {view.year}</h2>
         </CardTitle>
         <CardDescription>
-          Le coefficient définitif est arrêté avant le <DateDisplay value={`${r.deadline.slice(0, 4)}-04-25`} />&nbsp;: la différence avec le coefficient provisoire se régularise quelle que soit son importance, sur la déclaration déposée en avril.
+          Le coefficient définitif est arrêté au plus tard le <DateDisplay value={r.deadline} />&nbsp;: la différence avec le coefficient provisoire se régularise quelle que soit son importance, sur la déclaration déposée en avril.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          <StatCard label="TVA déduite dans l’année" value={<Amount value={euros(r.deductedCents)} />} hint="Comptes 44562 et 44566" />
+          <StatCard label="TVA déduite dans l’année" value={<Amount value={euros(r.deductedCents)} />} hint={`Comptes ${FIXED_ASSET_VAT} et ${OTHER_VAT}`} />
           <StatCard
             label="TVA supportée"
             value={r.incurredCents === null ? 'À saisir' : <Amount value={euros(r.incurredCents)} />}
@@ -283,7 +444,7 @@ function RegularisationCard({ companyId, view, canWrite, onDone }: { companyId: 
               Préparer l’écriture
             </Button>
             <span className="text-muted-foreground text-xs">
-              Brouillon au <DateDisplay value={r.entryDate} />, journal OD (44566 et 758, ou 658 et 44566), jamais validé par Kledg.
+              Brouillon au <DateDisplay value={r.entryDate} />, journal OD ({OTHER_VAT} et {EXTRA_DEDUCTION_INCOME}, ou {YEARLY_REPAYMENT} et {OTHER_VAT}), jamais validé par Kledg.
               {r.draft.entryId ? (
                 <>
                   {' '}
@@ -329,7 +490,7 @@ export function VatDeductionPage({ companyId }: { companyId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Coefficient de déduction de TVA"
-        description="Pour une société qui réalise des opérations taxées et des opérations exonérées, comme un organisme de formation : la part de TVA déductible, provisoire pendant l’année, définitive avant le 25 avril suivant."
+        description="Pour une société qui réalise des opérations taxées et des opérations exonérées, comme un organisme de formation : la part de TVA déductible, provisoire pendant l’année, arrêtée définitivement au début de l’année suivante (CGI, annexe II, art. 206, V)."
       />
 
       {error ? (
@@ -395,6 +556,7 @@ export function VatDeductionPage({ companyId }: { companyId: string }) {
           <SettingsCard key={`settings-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           <RevenueCard key={`revenue-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           {view.mode === 'coefficient' ? <RegularisationCard key={`regul-${key}`} companyId={companyId} view={view} canWrite={canWrite} onDone={reload} /> : null}
+          {view.fixedAssets.rows.length > 0 ? <FixedAssetsCard key={`assets-${key}`} companyId={companyId} view={view} canWrite={canWrite} onDone={reload} /> : null}
 
           <Card>
             <CardHeader>

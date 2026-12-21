@@ -1,6 +1,6 @@
 /**
  * Checks that the balance sheet carries the result of the income statement
- * (PCG art. 821-1 and 821-3): the result included in the "Résultat de
+ * (PCG art. 821-1 and 821-2): the result included in the "Résultat de
  * l'exercice" line is the net result of the income statement. Both are
  * computed without the year's closing entries.
  */

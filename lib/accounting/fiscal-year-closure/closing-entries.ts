@@ -5,7 +5,7 @@
  * 1. Closing entry (journal CL, last day of the year): every class 6 and 7
  *    account is brought to zero and the difference, the result of the year,
  *    is booked in 120 "Résultat de l'exercice - bénéfice" (credit) or 129
- *    "Résultat de l'exercice - perte" (debit) (PCG art. 941-12, compte 12).
+ *    "Résultat de l'exercice - perte" (debit) (PCG art. 1211-12, compte 12).
  *    The result stays there until the shareholders decide its allocation
  *    (affectation to accounts 106, 11 or 457).
  * 2. Opening entry (journal AN, first day of the next year): the balance of
@@ -15,6 +15,8 @@
  *    "le bilan d'ouverture d'un exercice doit correspondre au bilan de
  *    clôture de l'exercice précédent").
  */
+
+import { accountNumber, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
 
 export interface ClosingAccountBalance {
   code: string
@@ -30,6 +32,14 @@ export interface ClosingLine {
   /** Tiers of an opening line on a customer or supplier account (FEC CompAuxNum and CompAuxLib). */
   auxiliaryAccountNumber?: string
   auxiliaryAccountLabel?: string | null
+  /**
+   * Opening line of a receivable or debt in a foreign currency still open at
+   * the closing: its foreign amount (positive, hundredths) and ISO code (FEC
+   * Montantdevise and Idevise), so the next closing converts it too
+   * (PCG art. 420-5, openingCurrencyLines of lib/year-end/foreign-currency.ts).
+   */
+  currencyAmountCents?: number
+  currencyCode?: string
 }
 
 /** Balance of one tiers on one account (cents, debit positive). */
@@ -79,11 +89,17 @@ export function splitOpeningByTiers(opening: ClosingLine[], auxiliary: Auxiliary
   return out
 }
 
-export const PROFIT_ACCOUNT = { code: '120', label: "Résultat de l'exercice - bénéfice" } as const
-export const LOSS_ACCOUNT = { code: '129', label: "Résultat de l'exercice - perte" } as const
+/** Result accounts of a company, number and label of the list (resultAllocationAccounts of @kledg/law, PCG art. 1211-12 and 1121-1). */
+const resultAccount = (profit: boolean) => {
+  const { number, label } = resultAllocationAccounts({ form: 'company', profit }).result
+  return { code: number, label }
+}
+export const PROFIT_ACCOUNT = resultAccount(true)
+export const LOSS_ACCOUNT = resultAccount(false)
 
-const isIncomeStatementAccount = (code: string) => code.startsWith('6') || code.startsWith('7')
-const isBalanceSheetAccount = (code: string) => /^[1-5]/.test(code)
+// Income statement accounts (classes 6 and 7) and balance sheet accounts (classes 1 to 5): accountNumber of @kledg/law (PCG art. 1111-1)
+const isIncomeStatementAccount = (code: string) => code.length > 0 && accountNumber(code).kind === 'incomeStatement'
+const isBalanceSheetAccount = (code: string) => code.length > 0 && accountNumber(code).kind === 'balanceSheet'
 
 /**
  * Lines of the closing entry: each class 6 and 7 balance reversed, and the
@@ -95,12 +111,14 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
   resultCents: number
 } {
   const lines: ClosingLine[] = []
-  let resultCents = 0
+  let incomeCents = 0
+  let expensesCents = 0
   for (const b of [...balances].sort((x, y) => x.code.localeCompare(y.code))) {
     if (!isIncomeStatementAccount(b.code)) continue
     const balance = b.debitCents - b.creditCents
     if (balance === 0) continue
-    resultCents -= balance
+    if (accountNumber(b.code).accountClass === 7) incomeCents -= balance
+    else expensesCents += balance
     lines.push(
       balance > 0
         ? { code: b.code, debitCents: 0, creditCents: balance }
@@ -108,12 +126,14 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
     )
   }
   if (lines.length === 0) return { lines, resultCents: 0 }
-  if (resultCents > 0) {
-    lines.push({ code: PROFIT_ACCOUNT.code, debitCents: 0, creditCents: resultCents })
-  } else if (resultCents < 0) {
-    lines.push({ code: LOSS_ACCOUNT.code, debitCents: -resultCents, creditCents: 0 })
+  // Income minus expenses, to 120 (profit) or 129 (loss) (resultOfTheYear of @kledg/law, PCG art. 1211-12)
+  const result = resultOfTheYear({ incomeCents, expensesCents })
+  if (result.account === PROFIT_ACCOUNT.code) {
+    lines.push({ code: PROFIT_ACCOUNT.code, debitCents: 0, creditCents: result.resultCents })
+  } else if (result.account === LOSS_ACCOUNT.code) {
+    lines.push({ code: LOSS_ACCOUNT.code, debitCents: -result.resultCents, creditCents: 0 })
   }
-  return { lines, resultCents }
+  return { lines, resultCents: result.resultCents }
 }
 
 /** Balances after applying entry lines (by account code). */

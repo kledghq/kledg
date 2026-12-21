@@ -16,10 +16,12 @@ import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { assertCompanyCreationAllowed } from '@/lib/instance'
 import { lookupSiren } from '@/lib/companies/lookup-siren.service'
 import { normalizeSiren } from '@/lib/companies/siren-lookup'
+import { sireneFormMessages } from '@/lib/tiers/identifiers'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { ValidationError } from '@/lib/accounting/errors'
 
-const SIREN_MESSAGE = 'Le SIREN compte exactement 9 chiffres.'
+/** C. com. R123-221: the digits of a SIREN (sireneNumberLengths of @kledg/law). */
+const SIREN_MESSAGE = sireneFormMessages().siren
 
 export function registerCompanyLookupTools(server: McpServer, access: McpAccess) {
   server.registerTool(

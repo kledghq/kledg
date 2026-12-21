@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { vatDueRule } from '@kledg/law'
 import { bankText, matchDictionary, PAYEES } from '../payees'
 import { findCategory, SUPPLIER_VAT } from '../categories'
 import { foreignSupplierOf, supplierVatAnswerOf } from '../foreign-suppliers'
@@ -41,12 +42,24 @@ describe('foreign SaaS and ads: self-assessed, as the rules library books them (
       ['4452', 0, 200],
     ])
     expect(plan.vatNote).toMatch(/autoliquidée/)
+    // Dated on the payment: the note says when this VAT was due, with the text in force that day (GAPS 35, 38)
+    const category = findCategory('logiciels')!
+    const resolution = resolvePosting(category, { [SUPPLIER_VAT.id]: 'foreign' }, 1000, null)
+    if (resolution.status !== 'ready') throw new Error(resolution.status)
+    const noted = (day: string) => buildPostingLines({ category, posting: resolution.posting, side: 'debit', amountCents: 1000, recoveryRatio: null, day }).vatNote
+    expect(noted('2026-12-31')).toContain('CGI art. 259, 1° et 283, 2')
+    expect(noted('2026-12-31')).toContain('sa TVA était exigible à cette date (CGI art. 269, 2, b bis)')
+    expect(noted('2027-01-01')).toContain('CIBS art. L211-92 et L215-5')
+    expect(noted('2027-01-01')).toContain('CIBS art. L214-7')
+    expect(vatDueRule({ asOf: '2026-12-31', operation: 'reverse_charged_services' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+    expect(vatDueRule({ asOf: '2027-01-01', operation: 'reverse_charged_services' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
     // The template of the rules library: the whole 10,00 on 6511, 20 % self-assessed
     const line = ruleTemplateById('notion')!.lines[0]
     expect(line.vatType).toBe('import')
     expect(line.vatAccountCode).toBe('44566')
-    expect(line.vatAccount2Code).toBe('4452')
-    const amounts = calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 10, null)
+    // The template knows Notion is established outside the Union: 44572 (GAPS 164); simple mode, without the supplier's country, books 4452
+    expect(line.vatAccount2Code).toBe('44572')
+    const amounts = calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 10, null, '2026-06-30')
     expect(amounts.amountHT).toBe(10)
     expect(amounts.vatAmount).toBeCloseTo(2, 10)
   })
@@ -89,7 +102,7 @@ describe('bank fees: the VAT the bank read is deducted, as the template qonto-fr
       ['44566', 200, 0],
     ])
     const line = ruleTemplateById('qonto-frais')!.lines[0]
-    expect(calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 12, { vatRate: 20, vatAmount: 2 })).toEqual({ amountHT: 10, amountTTC: 12, vatAmount: 2 })
+    expect(calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 12, { vatRate: 20, vatAmount: 2 }, '2026-06-30')).toEqual({ amountHT: 10, amountTTC: 12, vatAmount: 2 })
   })
 
   it('no VAT read: the whole amount on 627 (exempt banking service, CGI art. 261 C, 1°)', () => {

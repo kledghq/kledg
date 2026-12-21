@@ -233,6 +233,25 @@ describe.skipIf(!available)('declarations tracker (PostgreSQL)', () => {
     expect(await prisma.declarationStatus.count({ where: { companyId: ids.company, deadlineId: 'cvae:2025' } })).toBe(0)
   })
 
+  it('records how a return was filed and a tax paid, warns of the surcharge of CGI 1738 and refuses a method the deadline does not ask', async () => {
+    // CFE paid by cheque: a tax due by télérèglement (CGI 1681 septies), surcharge of 0,2 %, 60 € at least
+    let tracked = (await (await mark('owner', { deadlineId: 'cfe:2026', paymentMethod: 'other' })).json()) as TrackedDeadline
+    expect(tracked.status.record).toMatchObject({ paymentMethod: 'other', filingMethod: null })
+    const { electronicMeansOf } = await import('../electronic-means')
+    expect(electronicMeansOf(tracked, tracked.status.record)).toMatchObject({ onlinePayment: true, surcharge: { surchargeCents: 6_000, reason: 'payment' } })
+    tracked = (await (await mark('owner', { deadlineId: 'cfe:2026', paymentMethod: 'online' })).json()) as TrackedDeadline
+    expect(electronicMeansOf(tracked, tracked.status.record).surcharge).toBeNull()
+    const refused = await mark('owner', { deadlineId: 'cfe:2026', filingMethod: 'online' })
+    expect(refused.status).toBe(400)
+    expect(((await refused.json()) as { error: string }).error).toMatch(/mode de paiement/)
+    expect((await mark('owner', { deadlineId: 'cfe:2026', paymentMethod: 'pigeon' })).status).toBe(400)
+    // Clearing the only field deletes the row
+    await mark('owner', { deadlineId: 'cfe:2026', paymentMethod: null })
+    expect(await prisma.declarationStatus.count({ where: { companyId: ids.company, deadlineId: 'cfe:2026' } })).toBe(0)
+    // The database refuses an unknown method
+    await expect(prisma.declarationStatus.create({ data: { companyId: ids.company, deadlineId: 'cfe:2026', paymentMethod: 'cash' } })).rejects.toThrow()
+  })
+
   it('reads the facts and the tracker of one company only, in the order of the deadlines', async () => {
     const context = await deadlinesSvc.loadDeadlineContext(ids.company)
     const { computeDeadlines } = await import('@/lib/deadlines/engine')

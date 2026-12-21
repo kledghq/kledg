@@ -1,17 +1,27 @@
 /**
  * The lines of the two VAT return forms Kledg prepares, with the box codes
  * printed next to them (the codes the online form and the EDI file use).
- * Pure data, checked against the 2026 forms and their notices:
+ * The box codes come from @kledg/law (ca3BoxCodes, ca12BoxCodes) for the
+ * millésime below; the lines and labels follow the forms and their notices:
  * - 3310-CA3-SD, cerfa n° 10963*31, notice 3310-NOT-CA3-SD n° 50449#29
  *   (réel normal and mini réel);
  * - 3517-S-SD CA12, cerfa n° 11417*27, notice 3517-S-NOT-SD n° 51306#18
  *   (réel simplifié).
+ * Every line of cadre A of the CA3 and of cadres I, II, III, VI and VII of
+ * the CA12 is listed, with the code printed on the form; the lines of the
+ * taxes assimilées (annex 3310 A, CA12 lines 36 to 94) and of the energy
+ * excise by product (X1 to ZB) are totals to carry (CA3 29, X5, Z5; CA12
+ * 55, X5, Z5).
  * Rules of liquidation: BOI-TVA-DECLA-20-20 (declaration and payment),
  * BOI-TVA-DECLA-20-20-20-10 (content of the returns), BOI-TVA-DECLA-20-20-30-10
  * (régime simplifié).
  */
 
+import { ca12BoxCodes, ca12DisposalLine, ca12InstalmentsDeducted, ca12RateLine, ca3BoxCodes, ca3OperationLine, ca3RateLine, type VatReturnOperation } from '@kledg/law'
 import type { VatForm } from './periods'
+
+/** The millésime of the forms these lines and box codes are read from: the totals are computed by `ca3Totals` and `ca12Totals` of @kledg/law for it. */
+export const VAT_FORMS_MILLESIME = 2026
 
 export interface VatSource {
   label: string
@@ -47,13 +57,17 @@ export const VAT_SOURCES = {
     label: 'BOI-TVA-DECLA-20-20-30-10 (régime simplifié)',
     url: 'https://bofip.impots.gouv.fr/bofip/2418-PGP.html/identifiant=BOI-TVA-DECLA-20-20-30-10-20230118',
   },
+  cgiAnn2Art2420C: {
+    label: 'CGI, annexe II, art. 242-0 C (montant minimal d’une demande de remboursement de crédit de TVA)',
+    url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030066036',
+  },
   cgi287: { label: 'CGI, art. 287', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826856' },
-  cgi293B: { label: 'CGI, art. 293 B (franchise en base)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045035275' },
+  cgi293B: { label: 'CGI, art. 293 B (franchise en base)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000052488142' },
   bofipFranchise: {
     label: 'BOI-TVA-DECLA-40 (franchise en base)',
     url: 'https://bofip.impots.gouv.fr/bofip/218-PGP.html/identifiant=BOI-TVA-DECLA-40-20170705',
   },
-  pcg944: { label: 'PCG, art. 944-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
+  pcg944: { label: 'PCG, art. 1214-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
 } as const satisfies Record<string, VatSource>
 
 export interface FormLineDef {
@@ -65,91 +79,263 @@ export interface FormLineDef {
   columns: 'base-tax' | 'base' | 'amount'
 }
 
-const line = (code: string, box: string | null, label: string, columns: FormLineDef['columns']): FormLineDef => ({ code, box, label, columns })
+/** The box codes of a form of the millésime, from @kledg/law; the forms are held by it, so a missing one is a bug. */
+function boxCodes(law: ReturnType<typeof ca3BoxCodes>, form: string): Record<string, number> {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les cases du formulaire ${form} (millésime ${law.millesime}).`)
+  return law.codes
+}
+const CA3_BOX_CODES = boxCodes(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
+const CA12_BOX_CODES = boxCodes(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
+
+/** A line with the box code the form prints next to it (four digits, 0207), null for a total the form computes and numbers with no code. */
+const lineOf = (codes: Record<string, number>) => (code: string, label: string, columns: FormLineDef['columns']): FormLineDef => ({
+  code,
+  box: codes[code] === undefined ? null : String(codes[code]).padStart(4, '0'),
+  label,
+  columns,
+})
+const ca3Line = lineOf(CA3_BOX_CODES)
+const ca12Line = lineOf(CA12_BOX_CODES)
 
 /** CA3 lines Kledg fills or lists, in the order of the form. */
 export const CA3_LINES = {
-  A1: line('A1', '0979', 'Ventes, prestations de services', 'base'),
-  A2: line('A2', '0981', 'Autres opérations imposables', 'base'),
-  A3: line('A3', '0044', 'Achats de prestations de services réalisés auprès d’un assujetti non établi en France (article 283-2 du CGI)', 'base'),
-  A4: line('A4', '0056', 'Importations (autres que les produits pétroliers)', 'base'),
-  B2: line('B2', '0031', 'Acquisitions intracommunautaires', 'base'),
-  B4: line('B4', '0040', 'Achats de biens ou de prestations de services réalisés auprès d’un assujetti non établi en France (article 283-1 du CGI)', 'base'),
-  B5: line('B5', '0036', 'Régularisations', 'base'),
-  E1: line('E1', '0032', 'Exportations hors UE', 'base'),
-  E2: line('E2', '0033', 'Autres opérations non imposables', 'base'),
-  E3: line('E3', '0047', 'Ventes à distance taxables dans un autre État membre au profit des personnes non assujetties, ventes B to C', 'base'),
-  F2: line('F2', '0034', 'Livraisons intracommunautaires à destination d’une personne assujettie, ventes B to B', 'base'),
-  L08: line('08', '0207', 'Taux normal 20 %', 'base-tax'),
-  L09: line('09', '0105', 'Taux réduit 5,5 %', 'base-tax'),
-  L9B: line('9B', '0151', 'Taux réduit 10 %', 'base-tax'),
-  T6: line('T6', '1010', 'Opérations réalisées en France continentale au taux de 2,1 %', 'base-tax'),
-  I1: line('I1', '0210', 'Importations, taux normal 20 %', 'base-tax'),
-  I2: line('I2', '0211', 'Importations, taux réduit 10 %', 'base-tax'),
-  I4: line('I4', '0213', 'Importations, taux réduit 5,5 %', 'base-tax'),
-  I5: line('I5', '0214', 'Importations, taux réduit 2,1 %', 'base-tax'),
-  L15: line('15', '0600', 'TVA antérieurement déduite à reverser', 'amount'),
-  L5B: line('5B', '0602', 'Sommes à ajouter, y compris acompte congés', 'amount'),
-  L16: line('16', null, 'Total de la TVA brute due (lignes 08 à 5B)', 'amount'),
-  L17: line('17', '0035', 'Dont TVA sur acquisitions intracommunautaires', 'amount'),
-  L19: line('19', '0703', 'Biens constituant des immobilisations', 'amount'),
-  L20: line('20', '0702', 'Autres biens et services', 'amount'),
-  L21: line('21', '0059', 'Autre TVA à déduire', 'amount'),
-  L22: line('22', '8001', 'Report du crédit apparaissant ligne 27 de la précédente déclaration', 'amount'),
-  L2C: line('2C', '0603', 'Sommes à imputer, y compris acompte congés', 'amount'),
-  L23: line('23', null, 'Total TVA déductible (lignes 19 à 2C)', 'amount'),
-  L24: line('24', '0710', 'Dont TVA déductible sur importations hors produits pétroliers', 'amount'),
-  L25: line('25', '0705', 'Crédit de TVA (ligne 23 - ligne 16)', 'amount'),
-  TD: line('TD', '8900', 'TVA due (ligne 16 - ligne 23)', 'amount'),
-  L26: line('26', '8002', 'Remboursement de crédit de TVA demandé sur formulaire n° 3519', 'amount'),
-  L27: line('27', '8003', 'Crédit de TVA à reporter (ligne 25 - ligne 26)', 'amount'),
-  L28: line('28', '8901', 'TVA nette due (ligne TD - ligne X5)', 'amount'),
-  L29: line('29', '9979', 'Taxes assimilées calculées sur l’annexe n° 3310 A', 'amount'),
-  L32: line('32', '9992', 'Total à payer (lignes 28 + 29 + Z5 - AB)', 'amount'),
+  A1: ca3Line('A1', 'Ventes, prestations de services', 'base'),
+  A2: ca3Line('A2', 'Autres opérations imposables', 'base'),
+  A3: ca3Line('A3', 'Achats de prestations de services réalisés auprès d’un assujetti non établi en France (article 283-2 du CGI)', 'base'),
+  A4: ca3Line('A4', 'Importations (autres que les produits pétroliers)', 'base'),
+  A5: ca3Line('A5', 'Sorties de régime fiscal suspensif (autres que les produits pétroliers) et sorties de régime particulier douanier uniquement lorsque des livraisons ont eu lieu en cours de régime', 'base'),
+  B1: ca3Line('B1', 'Mises à la consommation de produits pétroliers', 'base'),
+  B2: ca3Line('B2', 'Acquisitions intracommunautaires', 'base'),
+  B3: ca3Line('B3', 'Achats d’électricité, de gaz naturel, de chaleur ou de froid imposables en France', 'base'),
+  B4: ca3Line('B4', 'Achats de biens ou de prestations de services réalisés auprès d’un assujetti non établi en France (article 283-1 du CGI)', 'base'),
+  B5: ca3Line('B5', 'Régularisations', 'base'),
+  E1: ca3Line('E1', 'Exportations hors UE', 'base'),
+  E2: ca3Line('E2', 'Autres opérations non imposables', 'base'),
+  E3: ca3Line('E3', 'Ventes à distance taxables dans un autre État membre au profit des personnes non assujetties, ventes B to C', 'base'),
+  E4: ca3Line('E4', 'Importations (autres que les produits pétroliers) non taxées', 'base'),
+  E5: ca3Line('E5', 'Sorties de régime fiscal suspensif (autres que les produits pétroliers) non taxées', 'base'),
+  E6: ca3Line('E6', 'Importations placées sous régime fiscal suspensif (autres que les produits pétroliers)', 'base'),
+  F1: ca3Line('F1', 'Acquisitions intracommunautaires non taxées', 'base'),
+  F2: ca3Line('F2', 'Livraisons intracommunautaires à destination d’une personne assujettie, ventes B to B', 'base'),
+  F3: ca3Line('F3', 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid non imposables en France', 'base'),
+  F4: ca3Line('F4', 'Mises à la consommation de produits pétroliers non taxées', 'base'),
+  F5: ca3Line('F5', 'Importations de produits pétroliers placées sous régime fiscal suspensif', 'base'),
+  F6: ca3Line('F6', 'Achats en franchise', 'base'),
+  F7: ca3Line('F7', 'Ventes de biens ou prestations de services réalisées par un assujetti non établi en France (article 283-1 du CGI)', 'base'),
+  F8: ca3Line('F8', 'Régularisations des opérations non taxées', 'base'),
+  F9: ca3Line('F9', 'Opérations internes réalisées entre membres d’un assujetti unique', 'base'),
+  L08: ca3Line('08', 'Taux normal 20 %', 'base-tax'),
+  L09: ca3Line('09', 'Taux réduit 5,5 %', 'base-tax'),
+  L9B: ca3Line('9B', 'Taux réduit 10 %', 'base-tax'),
+  T2: ca3Line('T2', 'Opérations réalisées dans les DOM et imposables au taux de 1,05 %', 'base-tax'),
+  T6: ca3Line('T6', 'Opérations réalisées en France continentale au taux de 2,1 %', 'base-tax'),
+  I1: ca3Line('I1', 'Importations, taux normal 20 %', 'base-tax'),
+  I2: ca3Line('I2', 'Importations, taux réduit 10 %', 'base-tax'),
+  I3: ca3Line('I3', 'Importations, taux de 8,5 %', 'base-tax'),
+  I4: ca3Line('I4', 'Importations, taux réduit 5,5 %', 'base-tax'),
+  I5: ca3Line('I5', 'Importations, taux réduit 2,1 %', 'base-tax'),
+  I6: ca3Line('I6', 'Importations, taux de 1,05 %', 'base-tax'),
+  L15: ca3Line('15', 'TVA antérieurement déduite à reverser', 'amount'),
+  L5B: ca3Line('5B', 'Sommes à ajouter, y compris acompte congés', 'amount'),
+  L16: ca3Line('16', 'Total de la TVA brute due (lignes 08 à 5B)', 'amount'),
+  L17: ca3Line('17', 'Dont TVA sur acquisitions intracommunautaires', 'amount'),
+  L19: ca3Line('19', 'Biens constituant des immobilisations', 'amount'),
+  L20: ca3Line('20', 'Autres biens et services', 'amount'),
+  L21: ca3Line('21', 'Autre TVA à déduire', 'amount'),
+  L22: ca3Line('22', 'Report du crédit apparaissant ligne 27 de la précédente déclaration', 'amount'),
+  L2C: ca3Line('2C', 'Sommes à imputer, y compris acompte congés', 'amount'),
+  L23: ca3Line('23', 'Total TVA déductible (lignes 19 à 2C)', 'amount'),
+  L24: ca3Line('24', 'Dont TVA déductible sur importations hors produits pétroliers', 'amount'),
+  L25: ca3Line('25', 'Crédit de TVA (ligne 23 - ligne 16)', 'amount'),
+  TD: ca3Line('TD', 'TVA due (ligne 16 - ligne 23)', 'amount'),
+  L26: ca3Line('26', 'Remboursement de crédit de TVA demandé sur formulaire n° 3519', 'amount'),
+  AA: ca3Line('AA', 'Crédit de TVA transféré à la société tête de groupe sur la déclaration récapitulative 3310-CA3G', 'amount'),
+  L27: ca3Line('27', 'Crédit de TVA à reporter (ligne 25 - ligne 26)', 'amount'),
+  X4: ca3Line('X4', 'Total des crédits d’accise sur les énergies constatés par les consommateurs (lignes X1 à XA et M1 à M3, colonne a)', 'amount'),
+  X5: ca3Line('X5', 'Crédit d’accise sur les énergies des consommateurs imputé sur la TVA (report de la ligne X4)', 'amount'),
+  L28: ca3Line('28', 'TVA nette due (ligne TD - ligne X5)', 'amount'),
+  L29: ca3Line('29', 'Taxes assimilées calculées sur l’annexe n° 3310 A', 'amount'),
+  Z4: ca3Line('Z4', 'Total de l’accise sur les énergies due par les consommateurs (lignes Z1 à ZB)', 'amount'),
+  Z5: ca3Line('Z5', 'Total de l’accise sur les énergies dû par les consommateurs (report de la ligne Z4)', 'amount'),
+  AB: ca3Line('AB', 'Total à payer acquitté par la société tête de groupe sur la déclaration récapitulative 3310-CA3G (lignes 28 + 29 + Z5)', 'amount'),
+  L32: ca3Line('32', 'Total à payer (lignes 28 + 29 + Z5 - AB)', 'amount'),
 } as const
 
 /** CA12 lines Kledg fills or lists, in the order of the form. */
 export const CA12_LINES = {
-  L02: line('02', '0032', 'Exportations hors UE', 'base'),
-  L03: line('03', '0033', 'Autres opérations non imposables', 'base'),
-  L3A: line('3A', '0047', 'Ventes à distance taxables dans un autre État membre au profit de personnes non assujetties', 'base'),
-  L04: line('04', '0034', 'Livraisons intracommunautaires à destination d’une personne assujettie', 'base'),
-  L5A: line('5A', '0207', 'Taux normal 20 %', 'base-tax'),
-  L06: line('06', '0105', 'Taux réduit 5,5 %', 'base-tax'),
-  L6C: line('6C', '0151', 'Taux réduit 10 %', 'base-tax'),
-  L09: line('09', '0950', 'Opérations imposables à un taux particulier', 'base-tax'),
-  AB: line('AB', '0040', 'Achats de biens ou de prestations de services réalisés auprès d’un assujetti non établi en France (article 283-1 du CGI)', 'base-tax'),
-  AC: line('AC', '0044', 'Achats de prestations de services auprès d’un assujetti non établi en France (article 283-2 du CGI)', 'base-tax'),
-  L11: line('11', '0970', 'Cessions d’immobilisations', 'base-tax'),
-  L12: line('12', '0980', 'Livraisons à soi-même', 'base-tax'),
-  L16: line('16', null, 'Total de la taxe due (lignes 5A à 13)', 'amount'),
-  L17: line('17', '0983', 'Remboursements provisionnels obtenus en cours d’année ou d’exercice', 'amount'),
-  L18: line('18', '0600', 'TVA antérieurement déduite à reverser', 'amount'),
-  AD: line('AD', '0602', 'Sommes à ajouter', 'amount'),
-  L19: line('19', null, 'Total de la TVA brute due (lignes 16 + 17 + 18 + AD)', 'amount'),
-  L20: line('20', '0702', 'Déductions sur factures', 'amount'),
-  L21: line('21', '0704', 'Déductions forfaitaires', 'amount'),
-  L22: line('22', null, 'Total (lignes 20 + 21)', 'amount'),
-  L23: line('23', '0703', 'TVA déductible sur immobilisations', 'amount'),
-  L24: line('24', '0058', 'Crédit antérieur non imputé et non remboursé', 'amount'),
-  L25: line('25', '0059', 'Omissions ou compléments de déductions', 'amount'),
-  AE: line('AE', '0603', 'Sommes à imputer', 'amount'),
-  L26: line('26', null, 'Total de la TVA déductible (lignes 22 + 23 + 24 + 25 + AE)', 'amount'),
-  L28: line('28', '8900', 'TVA due (ligne 19 - ligne 26)', 'amount'),
-  L29: line('29', '0705', 'Crédit (ligne 26 - ligne 19)', 'amount'),
-  L30: line('30', '0018', 'Acomptes payés et / ou restant dus', 'amount'),
-  L33: line('33', null, 'Solde dû (ligne 28 - lignes 29 et 30)', 'amount'),
-  L34: line('34', null, 'Excédent de versement (ligne 30 - ligne 28)', 'amount'),
-  L35: line('35', '0020', 'Solde excédentaire (lignes 29 + 34)', 'amount'),
-  L55: line('55', null, 'Taxes assimilées (total lignes 36 à 94)', 'amount'),
-  L56: line('56', '9992', 'Total à payer (lignes 54 + 55 + Z5)', 'amount'),
-  L57: line('57', null, 'Base de calcul des acomptes dus au titre de l’exercice suivant : TVA [ligne 16 - (lignes 11 + 12 + 22)]', 'amount'),
+  L01: ca12Line('01', 'Achats en franchise', 'base'),
+  L02: ca12Line('02', 'Exportations hors UE', 'base'),
+  L03: ca12Line('03', 'Autres opérations non imposables', 'base'),
+  L3A: ca12Line('3A', 'Ventes à distance taxables dans un autre État membre au profit de personnes non assujetties', 'base'),
+  L3B: ca12Line('3B', 'Mises à la consommation de produits pétroliers', 'base'),
+  L04: ca12Line('04', 'Livraisons intracommunautaires à destination d’une personne assujettie', 'base'),
+  L4B: ca12Line('4B', 'Ventes de biens ou prestations de services réalisées par un assujetti non établi en France (article 283-1 du CGI)', 'base'),
+  L4D: ca12Line('4D', 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid non imposables en France', 'base'),
+  L5A: ca12Line('5A', 'Taux normal 20 %', 'base-tax'),
+  L5B: ca12Line('5B', 'Taux normal 20 % sur les produits pétroliers', 'base-tax'),
+  L06: ca12Line('06', 'Taux réduit 5,5 %', 'base-tax'),
+  L6C: ca12Line('6C', 'Taux réduit 10 %', 'base-tax'),
+  L07: ca12Line('07', 'DOM, taux normal 8,5 %', 'base-tax'),
+  L08: ca12Line('08', 'DOM, taux réduit 2,1 %', 'base-tax'),
+  L09: ca12Line('09', 'Opérations imposables à un taux particulier', 'base-tax'),
+  L9A: ca12Line('9A', 'Taux réduit 13 % sur les produits pétroliers', 'base-tax'),
+  L10: ca12Line('10', 'Anciens taux', 'base-tax'),
+  AA: ca12Line('AA', 'Achats d’électricité, de gaz naturel, de chaleur ou de froid imposables en France', 'base-tax'),
+  AB: ca12Line('AB', 'Achats de biens ou de prestations de services réalisés auprès d’un assujetti non établi en France (article 283-1 du CGI)', 'base-tax'),
+  AC: ca12Line('AC', 'Achats de prestations de services auprès d’un assujetti non établi en France (article 283-2 du CGI)', 'base-tax'),
+  L11: ca12Line('11', 'Cessions d’immobilisations', 'base-tax'),
+  L12: ca12Line('12', 'Livraisons à soi-même', 'base-tax'),
+  L13: ca12Line('13', 'Autres opérations imposables', 'base-tax'),
+  L16: ca12Line('16', 'Total de la taxe due (lignes 5A à 13)', 'amount'),
+  L17: ca12Line('17', 'Remboursements provisionnels obtenus en cours d’année ou d’exercice', 'amount'),
+  L18: ca12Line('18', 'TVA antérieurement déduite à reverser', 'amount'),
+  AD: ca12Line('AD', 'Sommes à ajouter', 'amount'),
+  L19: ca12Line('19', 'Total de la TVA brute due (lignes 16 + 17 + 18 + AD)', 'amount'),
+  L20: ca12Line('20', 'Déductions sur factures', 'amount'),
+  L21: ca12Line('21', 'Déductions forfaitaires', 'amount'),
+  L22: ca12Line('22', 'Total (lignes 20 + 21)', 'amount'),
+  L23: ca12Line('23', 'TVA déductible sur immobilisations', 'amount'),
+  L24: ca12Line('24', 'Crédit antérieur non imputé et non remboursé', 'amount'),
+  L25: ca12Line('25', 'Omissions ou compléments de déductions', 'amount'),
+  AE: ca12Line('AE', 'Sommes à imputer', 'amount'),
+  L26: ca12Line('26', 'Total de la TVA déductible (lignes 22 + 23 + 24 + 25 + AE)', 'amount'),
+  L2E: ca12Line('2E', 'Dont TVA déductible sur les produits pétroliers', 'amount'),
+  L28: ca12Line('28', 'TVA due (ligne 19 - ligne 26)', 'amount'),
+  L29: ca12Line('29', 'Crédit (ligne 26 - ligne 19)', 'amount'),
+  L30: ca12Line('30', 'Acomptes payés et / ou restant dus', 'amount'),
+  L33: ca12Line('33', 'Solde dû (ligne 28 - lignes 29 et 30)', 'amount'),
+  L34: ca12Line('34', 'Excédent de versement (ligne 30 - ligne 28)', 'amount'),
+  L35: ca12Line('35', 'Solde excédentaire (lignes 29 + 34)', 'amount'),
+  L49: ca12Line('49', 'Solde excédentaire (report de la ligne 35)', 'amount'),
+  L50: ca12Line('50', 'Remboursement de crédit de TVA demandé au cadre VII', 'amount'),
+  L51: ca12Line('51', 'Crédit à reporter ligne 24 de la prochaine déclaration CA12', 'amount'),
+  L52: ca12Line('52', 'Crédit imputé sur les prochains acomptes', 'amount'),
+  X4: ca12Line('X4', 'Total des crédits d’accise sur les énergies constatés par les consommateurs (colonne a)', 'amount'),
+  X5: ca12Line('X5', 'Crédit d’accise sur les énergies des consommateurs imputé sur la TVA (report de la ligne X4)', 'amount'),
+  Y5: ca12Line('Y5', 'Remboursement de reliquat d’accise sur les énergies demandé par les consommateurs (report de la ligne Y4)', 'amount'),
+  L54: ca12Line('54', 'TVA nette due (ligne 33 - ligne X5)', 'amount'),
+  L55: ca12Line('55', 'Taxes assimilées (total lignes 36 à 94)', 'amount'),
+  Z4: ca12Line('Z4', 'Total de l’accise sur les énergies due par les consommateurs', 'amount'),
+  Z5: ca12Line('Z5', 'Total de l’accise sur les énergies dû par les consommateurs (report de la ligne Z4)', 'amount'),
+  L56: ca12Line('56', 'Total à payer (lignes 54 + 55 + Z5)', 'amount'),
+  L57: ca12Line('57', 'Base de calcul des acomptes dus au titre de l’exercice suivant : TVA [ligne 16 - (lignes 11 + 12 + 22)]', 'amount'),
+  VIIa: ca12Line('VII a', 'Demande de remboursement : crédit remboursable dégagé à la clôture (ligne 29)', 'amount'),
+  VIIb: ca12Line('VII b', 'Demande de remboursement : excédent de versement dégagé (ligne 34)', 'amount'),
+  VIIc: ca12Line('VII c', 'Demande de remboursement : maximum remboursable (a + b)', 'amount'),
+  VIId: ca12Line('VII d', 'Demande de remboursement : remboursement demandé', 'amount'),
+  VIIe: ca12Line('VII e', 'Demande de remboursement : crédit reportable (c - d)', 'amount'),
 } as const
 
-/** The rate lines of each form, by rate in basis points. */
-export const RATE_LINES: Record<VatForm, Record<number, FormLineDef>> = {
-  CA3: { 2000: CA3_LINES.L08, 1000: CA3_LINES.L9B, 550: CA3_LINES.L09, 210: CA3_LINES.T6 },
-  CA12: { 2000: CA12_LINES.L5A, 1000: CA12_LINES.L6C, 550: CA12_LINES.L06, 210: CA12_LINES.L09 },
+/** The line of a form with that code: the law names a line Kledg does not list is a bug. */
+function lineByCode(lines: Record<string, FormLineDef>, code: string, form: string): FormLineDef {
+  const def = Object.values(lines).find((l) => l.code === code)
+  if (!def) throw new Error(`Aucune ligne ${code} du formulaire ${form} dans Kledg.`)
+  return def
+}
+
+/**
+ * Where the CA3 of the millésime places an operation (@kledg/law
+ * `ca3OperationLine`, notice 3310-NOT-CA3-SD): the line of its base (A2 for
+ * a disposal of a fixed asset, A3 for services bought from a supplier not
+ * established in France, A4 for an import, B2 for an intra-EU acquisition,
+ * B4 for a purchase of CGI 283, 1, E2 for services to a customer established
+ * abroad, E3 for distance sales taxable in another member state, F2 for
+ * intra-EU supplies), the line of the VAT deducted on an import (24) and the
+ * line of the VAT due on intra-EU acquisitions (17).
+ */
+export function ca3OperationLines(operation: VatReturnOperation): { base: FormLineDef; deductibleVat: FormLineDef | null; dueVat: FormLineDef | null } {
+  const law = ca3OperationLine({ millesime: VAT_FORMS_MILLESIME, operation })
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3310-CA3-SD (millésime ${law.millesime}).`)
+  const line = (code: string | null) => (code === null ? null : lineByCode(CA3_LINES, code, '3310-CA3-SD'))
+  return { base: lineByCode(CA3_LINES, law.baseLine, '3310-CA3-SD'), deductibleVat: line(law.deductibleVatLine), dueVat: line(law.dueVatLine) }
+}
+
+/** The line of the CA12 of the millésime for the disposals of fixed assets, left out of the base of the acomptes (@kledg/law `ca12DisposalLine`, notice 3517-S-NOT-SD: 11). */
+export function ca12DisposalLineDef(): FormLineDef {
+  const law = ca12DisposalLine(VAT_FORMS_MILLESIME)
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3517-S-SD (millésime ${law.millesime}).`)
+  return lineByCode(CA12_LINES, law.line, '3517-S-SD')
+}
+
+/** Line 58 of the CA12: the July and December acomptes line 30 deducts, with their year, ticked as the form asks. */
+export interface Ca12Line58 {
+  /** The year of the July acompte deducted, null when its box stays blank. */
+  julyYear: number | null
+  decemberYear: number | null
+  /** A box is ticked exactly when line 30 carries an amount (@kledg/law `ca12InstalmentsDeducted`). */
+  consistent: boolean
+}
+
+/**
+ * Line 58 of the CA12 of the millésime (@kledg/law `ca12InstalmentsDeducted`,
+ * form 3517-S-SD: « cochez les cases correspondant aux acomptes déduits
+ * l. 30. Précisez l'année »), from the acomptes paid of line 30 (44581 net
+ * debits) and their days. Which acompte a payment settles is Kledg's reading
+ * of its day: December pays the acompte of December, July to November the
+ * acompte of July of the same year, January to June the acompte of December
+ * of the year before (paid late).
+ */
+export function ca12Line58(payments: ReadonlyArray<{ date: string; cents: number }>, line30Cents: number): Ca12Line58 {
+  let julyYear: number | null = null
+  let decemberYear: number | null = null
+  for (const payment of payments) {
+    if (payment.cents <= 0) continue
+    const year = Number(payment.date.slice(0, 4))
+    const month = Number(payment.date.slice(5, 7))
+    if (month === 12) decemberYear = Math.max(decemberYear ?? year, year)
+    else if (month >= 7) julyYear = Math.max(julyYear ?? year, year)
+    else decemberYear = Math.max(decemberYear ?? year - 1, year - 1)
+  }
+  const law = ca12InstalmentsDeducted({ millesime: VAT_FORMS_MILLESIME, julyYear: julyYear ?? undefined, decemberYear: decemberYear ?? undefined, line30Cents: Math.max(line30Cents, 0) })
+  if (!law.available) throw new Error(`Kledg ne connaît pas la ligne 58 du formulaire 3517-S-SD (millésime ${law.millesime}).`)
+  return { julyYear: law.line58July ? julyYear : null, decemberYear: law.line58December ? decemberYear : null, consistent: law.consistent }
+}
+
+/** A rate line of the forms: which of the rates in force (classify.ts, declaredRates) it declares. */
+export type RateLineKind = 'normal' | 'reduced' | 'intermediate' | 'superReduced'
+
+/** The kinds of rate lines, in the order of the form (CA3 08, 09, 9B, T6; CA12 5A, 06, 6C, 09). */
+export const RATE_LINE_KINDS: ReadonlyArray<RateLineKind> = ['normal', 'reduced', 'intermediate', 'superReduced']
+
+/**
+ * The gross VAT line of a rate on the form (@kledg/law ca3RateLine,
+ * ca12RateLine): CA3 08, 09, 9B, T6 in mainland France, I1 to I6 for
+ * imports, T2 for 1,05 % overseas; CA12 5A, 06, 6C, 09. `rateBp` in basis
+ * points. null when no line of the form names the rate (line 13 « Anciens
+ * taux », left to the declarant) or the line is not one Kledg lists.
+ */
+export function rateLineOf(form: VatForm, rateBp: number, place: 'mainland' | 'overseas' | 'import' = 'mainland'): FormLineDef | null {
+  const ratePercent = rateBp / 100
+  const law =
+    form === 'CA3'
+      ? ca3RateLine({ millesime: VAT_FORMS_MILLESIME, place, ratePercent })
+      : place === 'import'
+        ? null
+        : ca12RateLine({ millesime: VAT_FORMS_MILLESIME, place: place === 'mainland' ? 'metropolitan' : 'overseas', ratePercent })
+  if (law === null) return null
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de taux du formulaire ${form} (millésime ${law.millesime}).`)
+  if (law.line === null) return null
+  const lines: Record<string, FormLineDef> = form === 'CA3' ? CA3_LINES : CA12_LINES
+  return Object.values(lines).find((l) => l.code === law.line) ?? null
+}
+
+/**
+ * Lines of operations neither the books nor the invoices tell apart: the
+ * user types their base for the period (adjustments.service.ts), in the
+ * order of the form. CA3 cadre A (notice 3310-NOT-CA3-SD): A5, E5 and E6
+ * customs and tax warehouse regimes (CGI art. 277 A), B1, F4 and F5
+ * petroleum products (payers of the excise only), B3 and F3 electricity,
+ * gas, heat or cold bought from or sold to a business not established in
+ * France, E4 imports whose VAT is nil, F1 intra-Community acquisitions not
+ * taxed, F6 purchases without VAT under CGI art. 275, F7 sales of a
+ * business not established in France, F9 operations inside an assujetti
+ * unique (CGI art. 256 C). CA12: the same operations on lines 01, 3B, 4B
+ * and 4D. Bases only: the form adds nothing there, their tax, when there
+ * is one, is on the rate lines from the books.
+ */
+export const TYPED_BASE_LINES: Record<VatForm, readonly FormLineDef[]> = {
+  CA3: [CA3_LINES.A5, CA3_LINES.B1, CA3_LINES.B3, CA3_LINES.E4, CA3_LINES.E5, CA3_LINES.E6, CA3_LINES.F1, CA3_LINES.F3, CA3_LINES.F4, CA3_LINES.F5, CA3_LINES.F6, CA3_LINES.F7, CA3_LINES.F9],
+  CA12: [CA12_LINES.L01, CA12_LINES.L3B, CA12_LINES.L4B, CA12_LINES.L4D],
 }
 
 export const FORM_TITLES: Record<VatForm, string> = {
@@ -165,21 +351,23 @@ export const NOT_FROM_THE_BOOKS: Record<VatForm, string[]> = {
   CA3: [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, ou comptabilisées après la préparation.',
     'La ventilation des ventes sans TVA entre exportations (E1), livraisons intracommunautaires (F2) et autres opérations non imposables (E2) : Kledg les place en E2.',
-    'Les autres opérations imposables de la ligne A2 (cessions d’immobilisations, livraisons à soi-même, sous-traitance du BTP en autoliquidation) : Kledg les compte en A1.',
-    'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne B4) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (B2) ou des services (A3). Les importations (A4, I1 à I6) : Kledg les lit sur le sous-compte 44527, avec une base en charges (6) ou immobilisations (2) dans la même écriture ; les taux de 8,5 % et 1,05 % (I3, I6) se remplissent à la main.',
+    'Les autres opérations imposables de la ligne A2 (cessions d’immobilisations, livraisons à soi-même, sous-traitance du BTP en autoliquidation) : Kledg les compte en A1, sauf une cession d’immobilisation comptabilisée seule dans son écriture au compte 757 ou 775, une livraison à soi-même d’immobilisation comptabilisée seule dans son écriture au compte 72, et un achat en France dont la société est redevable, autoliquidé au sous-compte 44573 (44526 avant), portés en A2.',
+    'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne B4) : Kledg les lit sur le sous-compte 44576 (44528 avant), où les comptabilise une facture d’achat en autoliquidation « Bien situé en France vendu par un assujetti non établi en France » ; comptabilisés au 4452 sans sous-compte, ils comptent comme des acquisitions intracommunautaires (B2) ou des services (A3). Les importations (A4, I1 à I6) : Kledg les lit sur le sous-compte 44575 (44527 avant), avec une base en charges (6) ou immobilisations (2) dans la même écriture, taux de 8,5 % et 1,05 % (I3, I6) compris pour une société des DOM ; sans base dans l’écriture (TVA de la déclaration en douane comptabilisée seule), Kledg la déclare au taux normal sur une base reconstituée, à comparer avec la déclaration en douane.',
+    'Les régularisations des lignes 5B et 2C et la demande de remboursement (ligne 26, à indiquer avec le dépôt).',
     'Les régimes particuliers : TVA sur la marge (biens d’occasion, agences de voyage, terrains à bâtir), opérations dans les DOM ou en Corse, produits pétroliers, droits d’auteur, anciens taux.',
     'Les déductions limitées (véhicules de tourisme, logement) : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 22A) est celui de la page Coefficient de déduction de TVA.',
-    'Les taxes assimilées de l’annexe 3310 A (ligne 29), l’accise sur les énergies (lignes X à Z), les régularisations des lignes 5B et 2C, la demande de remboursement (ligne 26).',
+    'Les taxes assimilées de l’annexe 3310 A (ligne 29) autres que les taxes sur les véhicules de tourisme, que Kledg calcule depuis le registre des véhicules sur la déclaration de décembre ou du 4e trimestre, l’accise sur les énergies (lignes X à Z), l’option pour le paiement consolidé d’un groupe (lignes AA et AB) et les opérations des lignes A5, B1, B3, E4 à E6, F1, F3 à F7 et F9 (régimes suspensifs, produits pétroliers, énergie achetée ou vendue hors de France, achats en franchise, assujetti unique) : ni les comptes ni les factures ne les distinguent. Saisissez-les dans « Montants hors comptabilité » : les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 32), le crédit d’accise imputé diminue la ligne 28. Sans saisie, Kledg calcule ces deux lignes sans eux.',
   ],
   CA12: [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, ou comptabilisées après la préparation.',
     'La ventilation des ventes sans TVA entre exportations (02), livraisons intracommunautaires (04) et autres opérations non imposables (03) : Kledg les place en 03.',
-    'Les cessions d’immobilisations (ligne 11) et les livraisons à soi-même (ligne 12) : Kledg les compte avec les ventes au taux correspondant.',
-    'Les importations : la CA12 n’a pas de ligne d’importation, une société qui importe déclare au réel normal (CGI, art. 287). La TVA du sous-compte 44527 reste à répartir.',
-    'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne AB) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (lignes de taux) ou des services (AC).',
+    'Les cessions d’immobilisations (ligne 11) et les livraisons à soi-même (ligne 12) : Kledg les compte avec les ventes au taux correspondant. Seules une cession comptabilisée seule dans son écriture au compte 757 ou 775 (ligne 11) et une livraison à soi-même d’immobilisation comptabilisée seule dans son écriture au compte 72 (ligne 12) y sont portées et retirées de la base des acomptes (ligne 57).',
+    'Les importations : la CA12 n’a pas de ligne d’importation. Kledg porte la TVA à l’importation autoliquidée (sous-compte 44575, 44527 avant) sur les lignes de taux avec les autres opérations imposables, et sa déduction en ligne 20 ; sans base dans l’écriture, au taux normal sur une base reconstituée, à comparer avec la déclaration en douane.',
+    'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne AB) : Kledg les lit sur le sous-compte 44576 (44528 avant), où les comptabilise une facture d’achat en autoliquidation « Bien situé en France vendu par un assujetti non établi en France » ; comptabilisés au 4452 sans sous-compte, ils comptent comme des acquisitions intracommunautaires (lignes de taux) ou des services (AC).',
     'Les régimes particuliers : TVA sur la marge, opérations dans les DOM ou en Corse, produits pétroliers, anciens taux.',
     'La déduction forfaitaire (ligne 21) et les déductions limitées : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 25A) est celui de la page Coefficient de déduction de TVA.',
-    'Les remboursements provisionnels (ligne 17), les sommes des lignes AD et AE, les taxes assimilées (lignes 36 à 94), l’accise sur les énergies, la demande de remboursement (cadre VII).',
+    'Les taxes assimilées (lignes 36 à 94) autres que les taxes sur les véhicules de tourisme (lignes 70B et 70C, que Kledg calcule depuis le registre des véhicules), l’accise sur les énergies et les opérations des lignes 01, 3B, 4B et 4D (achats en franchise, produits pétroliers, ventes d’un assujetti non établi en France, énergie vendue hors de France) : ni les comptes ni les factures ne les distinguent. Saisissez-les dans « Montants hors comptabilité » : les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 56), le crédit d’accise imputé diminue la ligne 54. Sans saisie, Kledg calcule ces deux lignes sans eux.',
+    'Les remboursements provisionnels (ligne 17), les sommes des lignes AD et AE, le crédit imputé sur les prochains acomptes (ligne 52, imprimé n° 3516), la demande de remboursement (cadre VII, à indiquer avec le dépôt).',
     'Les acomptes restant dus (colonne 2 de la ligne 30) : Kledg reprend les acomptes payés, comptabilisés au compte 44581.',
   ],
 }

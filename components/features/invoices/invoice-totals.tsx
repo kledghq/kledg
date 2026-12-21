@@ -1,7 +1,8 @@
 'use client'
 
 import { Amount } from '@/components/shared'
-import { computeInvoiceTotals, formatVatRate, type AmountLine } from '@/lib/invoices/amounts'
+import { computeInvoiceTotals, formatVatRate, lineTotalCents, type AmountLine } from '@/lib/invoices/amounts'
+import { amountTooLargeMessage, fitsAmountColumn } from '@/lib/utils/money'
 
 interface InvoiceTotalsProps {
   /** Lines as typed (invalid ones count as 0); computed with the server's rounding rule. */
@@ -12,8 +13,22 @@ interface InvoiceTotalsProps {
  * Totals of an invoice form: the VAT breakdown per rate and the totals
  * excluding tax, VAT and including tax, computed by lib/invoices/amounts.ts,
  * the module the server uses, so the totals shown are the ones recorded.
+ * A line beyond its amount column is checked first, as the server does
+ * (assertLineTotalsFit): the totals are then shown as unavailable with the
+ * line named, instead of the law call throwing while rendering.
  */
 export function InvoiceTotals({ lines }: InvoiceTotalsProps) {
+  const tooLarge = lines.findIndex((line) => !fitsAmountColumn(lineTotalCents(line.quantityThousandths, line.unitPriceCents)))
+  if (tooLarge >= 0) {
+    return (
+      <div className="space-y-1" data-testid="invoice-totals">
+        <p className="text-muted-foreground text-sm">Totaux indisponibles.</p>
+        <p role="alert" className="text-destructive text-xs" data-testid="totals-error">
+          {`Ligne ${tooLarge + 1}\u00a0: ${amountTooLargeMessage()}.`}
+        </p>
+      </div>
+    )
+  }
   const totals = computeInvoiceTotals(lines)
   return (
     <div className="space-y-3" data-testid="invoice-totals">

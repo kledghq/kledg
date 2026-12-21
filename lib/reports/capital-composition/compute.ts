@@ -21,10 +21,28 @@
  *   record).
  */
 
+import { readNearestMillesime } from '@/lib/forms/millesime'
+import { form2059FCapital, isSubsidiary } from '@kledg/law'
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 
-/** Share threshold of forms 2033-F and 2059-F, in hundredths of a percent. */
-const DECLARATION_THRESHOLD = 1_000
+/**
+ * Who forms 2033-F and 2059-F list (10 % of the capital at least, held
+ * directly) and their totals of associates and shares, as @kledg/law reads
+ * the form of `millesime` (`form2059FCapital`; the 2033-F has the same
+ * rule). When that millésime is not held, the nearest one held is read and
+ * returned, so the page can say so; null when none is.
+ */
+function capitalForm(millesime: number, holdings: { kind: 'PHYSICAL' | 'LEGAL'; shares: number; hundredths: number }[]) {
+  const input = (m: number) => ({
+    millesime: m,
+    legalHolders: holdings.filter((h) => h.kind === 'LEGAL').length,
+    legalShares: holdings.filter((h) => h.kind === 'LEGAL').reduce((t, h) => t + h.shares, 0),
+    naturalHolders: holdings.filter((h) => h.kind === 'PHYSICAL').length,
+    naturalShares: holdings.filter((h) => h.kind === 'PHYSICAL').reduce((t, h) => t + h.shares, 0),
+    holdingsHundredths: holdings.map((h) => h.hundredths),
+  })
+  return readNearestMillesime(millesime, (m) => form2059FCapital(input(m)))
+}
 
 const SHARE_WORDS: Record<string, { singular: string; plural: string }> = {
   parts: { singular: 'part sociale', plural: 'parts sociales' },
@@ -68,8 +86,8 @@ export interface CapitalRow extends ShareholderInput {
   sharesPercentHundredths: number | null
   /** Shares x nominal value, when both are known. */
   nominalAmountCents: number | null
-  /** At least 10 % of the capital: listed on forms 2033-F and 2059-F. */
-  declared: boolean
+  /** At least 10 % of the capital: listed on forms 2033-F and 2059-F; null when Kledg holds no millésime of the forms. */
+  declared: boolean | null
   /** More than half of the capital. */
   majority: boolean
 }
@@ -86,6 +104,8 @@ export interface CapitalComposition {
     nominalAmountCents: number | null
   }
   capital: CapitalCompanyInput & { sharesTimesNominalCents: number | null }
+  /** Millésime of the forms 2033-F and 2059-F read for the 10 % rule, null when none is held. */
+  formMillesime: number | null
   /** Inconsistencies to fix, in French. */
   checks: string[]
 }
@@ -101,19 +121,36 @@ export function sharePercentHundredths(shares: number, total: number): number {
   return total > 0 ? Math.round((shares * 10_000) / total) : 0
 }
 
-export function buildCapitalComposition(company: CapitalCompanyInput, holders: ShareholderInput[]): CapitalComposition {
+/**
+ * `millesime`: the year of the forms 2033-F and 2059-F the composition is
+ * filed with (the year the liasse of the fiscal year is filed). `asOf`: the
+ * day the composition is read on (the closing of the fiscal year), for the
+ * holder of more than half of the capital (C. com. L233-1, @kledg/law
+ * `isSubsidiary`); the last day of the year before the millésime when left out.
+ */
+export function buildCapitalComposition(company: CapitalCompanyInput, holders: ShareholderInput[], millesime: number, asOf: string = `${millesime - 1}-12-31`): CapitalComposition {
+  const moreThanHalf = (hundredths: number) => {
+    const law = isSubsidiary({ asOf, capitalBasisPoints: hundredths })
+    if (!law.applicable) throw new Error(`No version of C. com. art. L233-1 held on ${asOf}`)
+    return law.subsidiary
+  }
   const total = company.totalShares && company.totalShares > 0 ? company.totalShares : null
   const nominal = company.nominalCents && company.nominalCents > 0 ? company.nominalCents : null
+  const references = holders.map((h) => (total !== null && h.shares !== null ? sharePercentHundredths(h.shares, total) : null) ?? h.percentHundredths)
+  const form = capitalForm(
+    millesime,
+    holders.map((h, i) => ({ kind: h.kind, shares: h.shares ?? 0, hundredths: references[i] })),
+  )
   const rows: CapitalRow[] = holders
-    .map((h) => {
+    .map((h, i) => {
       const sharesPercentHundredths = total !== null && h.shares !== null ? sharePercentHundredths(h.shares, total) : null
-      const reference = sharesPercentHundredths ?? h.percentHundredths
+      const reference = references[i]
       return {
         ...h,
         sharesPercentHundredths,
         nominalAmountCents: nominal !== null && h.shares !== null ? h.shares * nominal : null,
-        declared: reference >= DECLARATION_THRESHOLD,
-        majority: reference > 5_000,
+        declared: form ? form.listed[i] : null,
+        majority: moreThanHalf(reference),
       }
     })
     .sort((a, b) => (b.sharesPercentHundredths ?? b.percentHundredths) - (a.sharesPercentHundredths ?? a.percentHundredths) || a.name.localeCompare(b.name, 'fr'))
@@ -129,6 +166,8 @@ export function buildCapitalComposition(company: CapitalCompanyInput, holders: S
   const numberOf = shareKind(company.legalType) === 'actions' ? "nombre d'actions" : 'nombre de parts sociales'
 
   const checks: string[] = []
+  if (!form) checks.push('Kledg ne connaît pas les formulaires 2033-F et 2059-F\u00a0: les associés à déclarer (10\u00a0% du capital au moins) ne sont pas signalés.')
+  else if (form.millesime !== millesime) checks.push(`Les formulaires 2033-F et 2059-F de ${millesime} ne sont pas encore dans Kledg\u00a0: les associés à déclarer sont signalés selon ceux de ${form.millesime}.`)
   if (rows.length === 0) checks.push("Aucun actionnaire n'est enregistré\u00a0: ajoutez-les dans Société, Informations.")
   if (company.shareCapitalCents === null) checks.push('Le capital social n\'est pas renseigné dans les informations de la société.')
   if (sharesTimesNominalCents !== null && company.shareCapitalCents !== null && sharesTimesNominalCents !== company.shareCapitalCents) {
@@ -158,6 +197,7 @@ export function buildCapitalComposition(company: CapitalCompanyInput, holders: S
       nominalAmountCents,
     },
     capital: { ...company, sharesTimesNominalCents },
+    formMillesime: form?.millesime ?? null,
     checks,
   }
 }

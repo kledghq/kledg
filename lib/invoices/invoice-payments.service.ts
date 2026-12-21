@@ -25,10 +25,23 @@
  *   payment's fiscal year: pending VAT x payment / total, the payment that
  *   completes the invoice taking the rest, so the moves sum to the pending VAT
  *   (vat-transfer.ts, which also moves it for an invoice lettered in Lettrage);
+ * - a payment received before the day of an invoice of goods is an advance
+ *   payment: since 1 January 2023 it makes the VAT of the goods due when it
+ *   is received, for its share of the price, while the invoice's entry books
+ *   that VAT on the invoice day. Kledg has no deposit invoice (UNTDID 386):
+ *   the payment is recorded as any other and the result carries a warning
+ *   with the VAT due and its day when the two days are in different months
+ *   (advancePaymentVat). Until 2026-12-31: CGI art. 269, 2, a
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827);
+ *   from 2027-01-01: CIBS art. L214-2, 1°
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525657).
+ *   A purchase is not warned: its VAT, deductible from the same day, is
+ *   deducted later, on the invoice, which the buyer must hold anyway;
  * - recording and removing run under a lock per invoice.
  */
 
 import { Prisma } from '@prisma/client'
+import { vatDueOnPayment, vatDueRule } from '@kledg/law'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -37,13 +50,14 @@ import { assertEntryWritableInFiscalYear, GUARDED_FISCAL_YEAR_SELECT } from '@/l
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
 import { writeAuditLog } from '@/lib/audit'
 import { letterLines } from '@/lib/lettering/lettering.service'
-import { calendarDayOf } from '@/lib/utils/date'
-import { centsToDecimal, parseCents } from '@/lib/utils/money'
+import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
+import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { accountByRoot } from './ledger-accounts'
 import { INVOICE_NOT_FOUND, lockInvoice } from './manage-invoices.service'
 import { VAT_ACCOUNT_ROOTS } from './post-invoice.service'
 import { checkApprovedState } from '@/lib/approved-state/guard'
-import { createVatTransfer, movedVatCents, pendingVatOf, pendingVatRoot } from './vat-transfer'
+import { createVatTransfer, fixedAssetsPartInTx, movedVatCents, pendingVatOf, pendingVatRoot } from './vat-transfer'
+import { NON_RESIDENT_WITHHOLDING_ACCOUNT } from './non-resident-withholding'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -56,9 +70,14 @@ const cents = (value: { toString(): string }) => parseCents(value) ?? 0
 
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 
-async function lockPayments(tx: Prisma.TransactionClient, invoiceId: string) {
+/** Serializes the payments and the write-off of an invoice. */
+export async function lockPayments(tx: Prisma.TransactionClient, invoiceId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:invoice-payments:${invoiceId}`}))`
 }
+
+/** A written-off invoice takes no payment, and keeps those it had: the write-off booked what they left (write-off-invoice.service.ts). */
+const WRITTEN_OFF = (number: string | null) =>
+  `La facture n° ${number} est passée en perte : annulez d’abord le passage en perte (ou contre-passez son écriture) pour modifier ses règlements.`
 
 /** The invoice with its entry's tiers line, as the payment rules need it. */
 async function loadSettlement(db: Db, companyId: string, invoiceId: string) {
@@ -70,11 +89,14 @@ async function loadSettlement(db: Db, companyId: string, invoiceId: string) {
       direction: true,
       typeCode: true,
       totalInclTax: true,
+      writeOffEntryId: true,
       tiers: { select: { auxiliaryAccountNumber: true } },
       entry: {
         select: {
           id: true,
           status: true,
+          date: true,
+          fiscalYearId: true,
           lines: {
             select: {
               id: true,
@@ -100,7 +122,12 @@ async function loadSettlement(db: Db, companyId: string, invoiceId: string) {
   // VAT waiting for the payment: 44574 on a sale, 44588 on a purchase of services (vat-transfer.ts)
   const pendingRoot = pendingVatRoot(invoice.direction)
   const pendingVatCents = pendingVatOf(invoice.direction, invoice.entry.lines.filter((l) => l.account.code.startsWith(pendingRoot)))
-  const totalCents = cents(invoice.totalInclTax)
+  // The withholding at source booked on a purchase (4425, non-resident-withholding.ts): the supplier is owed the net
+  const withheldCents =
+    invoice.direction === 'PURCHASE'
+      ? invoice.entry.lines.filter((l) => l.account.code.startsWith(NON_RESIDENT_WITHHOLDING_ACCOUNT.root)).reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0)
+      : 0
+  const totalCents = cents(invoice.totalInclTax) - withheldCents
   const paidCents = invoice.payments.reduce((sum, p) => sum + cents(p.amount), 0)
   // The invoice line is a debit (sale, purchase credit note) or a credit; a payment sits on the other side.
   const invoiceOnDebit = cents(tiersLine.debit) > 0
@@ -132,7 +159,8 @@ export interface PaymentCandidate {
 /** Bank payments that may settle the invoice, exact amounts first, then by date. */
 export async function listPaymentCandidates(companyId: string, invoiceId: string): Promise<{ remainingCents: number; candidates: PaymentCandidate[] }> {
   const { invoice, tiersLine, totalCents, paidCents, invoiceOnDebit } = await loadSettlement(prisma, companyId, invoiceId)
-  const remaining = tiersLine.letteringCode ? 0 : totalCents - paidCents
+  // Written off: nothing is left to collect (write-off-invoice.service.ts)
+  const remaining = tiersLine.letteringCode || invoice.writeOffEntryId ? 0 : totalCents - paidCents
   if (remaining <= 0) return { remainingCents: 0, candidates: [] }
   const rows = await prisma.entryLine.findMany({
     where: {
@@ -174,6 +202,51 @@ export async function listPaymentCandidates(companyId: string, invoiceId: string
     .sort((a, b) => Number(b.exact) - Number(a.exact) || a.date.localeCompare(b.date))
     .slice(0, 50)
   return { remainingCents: remaining, candidates }
+}
+
+/**
+ * VAT of goods made due by a payment received before the invoice (an
+ * advance payment): the VAT the invoice's entry books at once (44571), in
+ * proportion of the payment in the price including tax (vatDueOnPayment of
+ * @kledg/law, "à concurrence du montant encaissé"). Null when the payment
+ * is not before the invoice, when the law of the payment day does not make
+ * advance payments on goods due (before 2023-01-01), or without such VAT.
+ */
+export function advancePaymentVat(input: {
+  paymentDay: string
+  invoiceDay: string
+  /** VAT of the invoice due on delivery (not waiting for the payment), cents. */
+  vatOnDeliveryCents: number
+  totalInclTaxCents: number
+  paymentCents: number
+}): { dueCents: number; source: string } | null {
+  if (input.paymentDay >= input.invoiceDay || input.vatOnDeliveryCents <= 0 || input.totalInclTaxCents <= 0) return null
+  const rule = vatDueRule({ asOf: input.paymentDay, operation: 'goods' })
+  if (!rule.applicable || !rule.advancePaymentsDue) return null
+  const due = vatDueOnPayment({ asOf: input.paymentDay, vatCents: input.vatOnDeliveryCents, totalInclTaxCents: input.totalInclTaxCents, paymentCents: input.paymentCents })
+  if (!due.applicable || due.dueCents <= 0) return null
+  return { dueCents: due.dueCents, source: input.paymentDay >= '2027-01-01' ? 'CIBS art. L214-2, 1°' : 'CGI art. 269, 2, a' }
+}
+
+/** The warning of advancePaymentVat for a sale, when the payment and the invoice are in different months (French); null otherwise. */
+export function advancePaymentWarning(input: Parameters<typeof advancePaymentVat>[0]): string | null {
+  if (input.paymentDay.slice(0, 7) === input.invoiceDay.slice(0, 7)) return null
+  const vat = advancePaymentVat(input)
+  if (!vat) return null
+  return `Ce règlement du ${formatIsoDateFr(input.paymentDay)} précède la facture du ${formatIsoDateFr(input.invoiceDay)} : c’est un acompte sur une livraison de biens, dont la TVA est exigible dès son encaissement, à concurrence du montant encaissé (${vat.source}). ${formatCentsFr(vat.dueCents)} de TVA sont à déclarer sur la période du ${formatIsoDateFr(input.paymentDay)}, alors que l’écriture de la facture les porte à sa date : corrigez la déclaration de cette période ou passez l’écriture de TVA à la date de l’acompte.`
+}
+
+/**
+ * The share of the VAT waiting for the payment that a part payment makes
+ * due (or deductible): the VAT in proportion of the payment in the price
+ * including tax, rounded to the nearest cent (vatDueOnPayment of
+ * @kledg/law, CGI art. 269, 2, c; CIBS art. L216-7). The last payment takes
+ * what is left, so the parts sum to the VAT.
+ */
+export function pendingVatShare(paymentDay: string, pendingVatCents: number, totalInclTaxCents: number, paymentCents: number): number {
+  const due = vatDueOnPayment({ asOf: paymentDay, vatCents: pendingVatCents, totalInclTaxCents, paymentCents })
+  if (!due.applicable) throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA au ${formatIsoDateFr(paymentDay)}.`)
+  return due.dueCents
 }
 
 export interface SettlementResult {
@@ -226,12 +299,13 @@ export async function recordInvoicePayment(
   invoiceId: string,
   entryLineId: string,
   options: { now?: Date; source?: string } = {},
-): Promise<SettlementResult & { paymentId: string; vatTransferEntryId: string | null }> {
+): Promise<SettlementResult & { paymentId: string; vatTransferEntryId: string | null; advancePaymentWarning: string | null }> {
   const recorded = await prisma.$transaction(async (tx) => {
     await lockInvoice(tx, companyId, invoiceId)
     await lockPayments(tx, invoiceId)
     const { invoice, tiersLine, pendingVatCents, totalCents, paidCents, invoiceOnDebit } = await loadSettlement(tx, companyId, invoiceId)
     if (tiersLine.letteringCode) throw new ConflictError(`La facture n° ${invoice.number} est déjà lettrée (${tiersLine.letteringCode}) : elle est payée.`)
+    if (invoice.writeOffEntryId) throw new ConflictError(WRITTEN_OFF(invoice.number))
 
     const line = await tx.entryLine.findFirst({
       where: { id: entryLineId, accountingEntry: { companyId } },
@@ -272,23 +346,41 @@ export async function recordInvoicePayment(
     // VAT due or deductible on payment: move the VAT of this payment (44574 to 44571, or 44588 to 44566), in the payment's fiscal year.
     let vatTransferEntryId: string | null = null
     if (pendingVatCents !== 0) {
-      const movedCents = await movedVatCents(
-        tx,
-        invoice.direction,
-        invoice.payments.map((p) => p.vatTransferEntryId).filter((id): id is string => !!id),
-      )
-      const share =
-        amountCents === remaining
-          ? pendingVatCents - movedCents
-          : Number((BigInt(pendingVatCents) * BigInt(2 * amountCents) + BigInt(totalCents)) / BigInt(2 * totalCents))
-      if (share !== 0) vatTransferEntryId = await createVatTransfer(tx, companyId, line.accountingEntry, { number: invoice.number ?? '', direction: invoice.direction }, share)
+      const transferEntryIds = invoice.payments.map((p) => p.vatTransferEntryId).filter((id): id is string => !!id)
+      const movedCents = await movedVatCents(tx, invoice.direction, transferEntryIds)
+      const last = amountCents === remaining
+      const share = last ? pendingVatCents - movedCents : pendingVatShare(calendarDayOf(line.accountingEntry.date) as string, pendingVatCents, totalCents, amountCents)
+      if (share !== 0) {
+        // The part of fixed assets that are services goes to 44562 (posting-plan.ts)
+        const fixedAssetsCents = await fixedAssetsPartInTx(tx, invoice, { pendingCents: pendingVatCents, shareCents: share, transferEntryIds, last })
+        vatTransferEntryId = await createVatTransfer(
+          tx,
+          companyId,
+          line.accountingEntry,
+          { number: invoice.number ?? '', direction: invoice.direction, entry: invoice.entry, fixedAssetsCents },
+          share,
+        )
+      }
     }
+
+    // A sale of goods paid before its invoice: the VAT of the advance payment was due on the payment day
+    const collectedRoot = VAT_ACCOUNT_ROOTS.collected.root
+    const warning =
+      invoice.direction === 'SALE' && invoice.typeCode !== '381'
+        ? advancePaymentWarning({
+            paymentDay: calendarDayOf(line.accountingEntry.date) as string,
+            invoiceDay: calendarDayOf(invoice.entry!.date) as string,
+            vatOnDeliveryCents: invoice.entry!.lines.filter((l) => l.account.code.startsWith(collectedRoot)).reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0),
+            totalInclTaxCents: totalCents,
+            paymentCents: amountCents,
+          })
+        : null
 
     const payment = await tx.invoicePayment.create({
       data: { invoiceId, entryLineId: line.id, amount: centsToDecimal(amountCents), vatTransferEntryId },
       select: { id: true },
     })
-    return { paymentId: payment.id, vatTransferEntryId, number: invoice.number, amountCents }
+    return { paymentId: payment.id, vatTransferEntryId, number: invoice.number, amountCents, advancePaymentWarning: warning }
   }, TX_OPTIONS)
 
   await writeAuditLog('info', `Payment recorded on invoice ${recorded.number}`, {
@@ -297,7 +389,7 @@ export async function recordInvoicePayment(
     metadata: { invoiceId, entryLineId, paymentId: recorded.paymentId, vatTransferEntryId: recorded.vatTransferEntryId, source: options.source ?? 'web' },
   })
   const settlement = await letterIfCovered(companyId, invoiceId, options.now)
-  return { ...settlement, paymentId: recorded.paymentId, vatTransferEntryId: recorded.vatTransferEntryId }
+  return { ...settlement, paymentId: recorded.paymentId, vatTransferEntryId: recorded.vatTransferEntryId, advancePaymentWarning: recorded.advancePaymentWarning }
 }
 
 /** Removes a payment recorded on an invoice (and its draft VAT move); refused once the invoice is lettered. */
@@ -309,6 +401,8 @@ export async function removeInvoicePayment(companyId: string, invoiceId: string,
     if (tiersLine.letteringCode) {
       throw new ConflictError(`La facture est lettrée (${tiersLine.letteringCode}) : délettrez-la dans Lettrage avant de retirer un règlement.`)
     }
+    // The amount written off was what the payments left: it would no longer match
+    if (invoice.writeOffEntryId) throw new ConflictError(WRITTEN_OFF(invoice.number))
     const payment = invoice.payments.find((p) => p.id === paymentId)
     if (!payment) throw new NotFoundError('Règlement introuvable sur cette facture')
     if (payment.vatTransferEntryId) {

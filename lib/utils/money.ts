@@ -120,7 +120,7 @@ export function centsToDecimal(cents: number | bigint): string {
   return `${negative ? '-' : ''}${abs / hundred}.${String(abs % hundred).padStart(2, '0')}`
 }
 
-/** Cents in FEC notation (LPF art. A47 A-1): decimal comma, no thousands separator: "1234,56". */
+/** Cents in FEC notation for messages: decimal comma, no thousands separator: "1234,56". The FEC itself writes its amounts with the separator of fecFieldSpec (lib/fec/export.ts). */
 export function centsToFecAmount(cents: number | bigint): string {
   return centsToDecimal(cents).replace('.', ',')
 }

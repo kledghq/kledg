@@ -8,9 +8,11 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { assertActionAllowed, isActionAllowed, type InstanceActor } from '@/lib/instance'
 import { isGlobalAdmin } from '@/lib/rbac/authorize'
-import { calendarDayOf } from '@/lib/utils/date'
+import { calendarDayOf, isoDaysBetween } from '@/lib/utils/date'
+import { todayParis } from '@/lib/accounting/entry-date'
 import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { memberRoles } from '@/lib/account/deletion-guards'
+import { vatExistenceDeadline } from '@kledg/law'
 import { BANK_PROVIDER_NAMES } from './provider-names'
 import { buildChecklist, suggestRules, type OnboardingChecklist, type OnboardingFacts } from './checklist'
 
@@ -83,7 +85,7 @@ async function countAiConnections(companyId: string, userIds: string[], now: Dat
 }
 
 async function loadOnboardingFacts(companyId: string, now: Date = new Date()): Promise<OnboardingFacts & { entries: number }> {
-  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { foundationDate: true } })
+  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { foundationDate: true, vatActivityStartedOn: true, vatNumber: true, isVatExempt: true } })
   const fiscalYears = await prisma.fiscalYear.findMany({
     where: { companyId },
     select: { id: true, startDate: true },
@@ -130,8 +132,19 @@ async function loadOnboardingFacts(companyId: string, now: Date = new Date()): P
     ruleSuggestions: rules === 0 ? suggestRules(recent) : [],
     accountants,
     aiConnections,
+    vatExistence: company.isVatExempt ? undefined : vatExistenceFacts(company, todayParis(now)),
     entries,
   }
+}
+
+/** The déclaration d'existence (CGI art. 286, I, 1°): due by the day vatExistenceDeadline gives from the first taxable operation, else from the creation date. */
+function vatExistenceFacts(company: { foundationDate: Date | null; vatActivityStartedOn: Date | null; vatNumber: string | null }, today: string): NonNullable<OnboardingFacts['vatExistence']> {
+  const startedOn = calendarDayOf(company.vatActivityStartedOn ?? company.foundationDate)
+  // The days the step quotes: the rule in force today
+  const current = vatExistenceDeadline({ asOf: today, startOfOperations: today })
+  if (!current.applicable) throw new Error(`Kledg ne connaît pas l’article 286 du CGI en vigueur le ${today} : @kledg/law n’en tient pas de version à cette date.`)
+  const law = startedOn ? vatExistenceDeadline({ asOf: startedOn, startOfOperations: startedOn }) : null
+  return { startedOn, dueOn: law?.applicable ? law.deadline : null, days: isoDaysBetween(today, current.deadline), vatNumberRecorded: Boolean(company.vatNumber?.trim()) }
 }
 
 /**

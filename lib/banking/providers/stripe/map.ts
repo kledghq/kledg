@@ -23,6 +23,7 @@
  * itself for zero-decimal ones (JPY), thousandths for three-decimal ones.
  */
 
+import { monthlySummaryEntry } from '@kledg/law'
 import { lastDayOfMonth, parisDateOnly, parisIsoDay, utcDate } from '@/lib/utils/date'
 import type { ProviderTransaction } from '../types'
 import type { StripeBalanceTransaction } from './client'
@@ -197,7 +198,12 @@ export function mapStripePayout(
     }
   }
 
-  const summaries = [...groups.values()].map(({ month, kind, label, line, minor, items }): ProviderTransaction => {
+  const summaries = [...groups.values()].map(({ kind, label, line, minor, items }): ProviderTransaction => {
+    // The summary of one calendar month, the detail kept (@kledg/law monthlySummaryEntry, PCG art. 1031-2); grouping by kind
+    // and the date of the summary are Kledg's choice.
+    const recap = monthlySummaryEntry({ operationDates: items.map((item) => String(item.day)), documentsKept: true })
+    if (!recap.allowed || recap.month === null) throw new Error(`Stripe payout ${payout.id}: a summary line spans more than one month`)
+    const month = recap.month.slice(0, 7)
     const [year, monthNumber] = month.split('-').map(Number)
     // A month before the payout's: its last day; the payout's month: the payout's day
     const date = month < payoutMonth ? utcDate(year, monthNumber, lastDayOfMonth(year, monthNumber)) : parisDateOnly(new Date(payout.created * 1000))

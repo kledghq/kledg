@@ -276,15 +276,18 @@ describe.skipIf(!available)('group space routes (PostgreSQL)', () => {
   })
 
   it('counts what needs attention in each company', async () => {
-    const report = await json<GroupAlerts>('group', 'alerts')
+    // Read on a fixed day: from 15 December the CFE of every company is overdue, and this test is about Nord's own.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') })
+    const report = await json<GroupAlerts>('group', 'alerts').finally(() => vi.useRealTimers())
     expect(report.companies.map((c) => [c.company.name, c.unreconciled, c.drafts])).toEqual([
       ['grp-holding', 1, 0],
       ['grp-nord', 2, 1],
       ['grp-sud', 1, 0],
     ])
     expect(report.totals).toMatchObject({ unreconciled: 4, drafts: 1 })
-    // Only Nord has tax regimes. The CFE is due by every company whatever its regimes, so after 15 December it is overdue in each one.
-    expect(report.overdue.filter((d) => d.category !== 'cfe').every((d) => d.companyId === nord.companyId)).toBe(true)
+    // Every company has months left to close (PCG art. 1031-4) and the CFE is due by every company whatever its regimes
+    // (overdue in each one after 15 December); the other overdue deadlines are Nord's, the one company with tax regimes.
+    expect(report.overdue.filter((d) => !d.deadlineId.startsWith('cloture-periode') && d.category !== 'cfe').every((d) => d.companyId === nord.companyId)).toBe(true)
   })
 
   it('merges the transactions of the companies newest first, page by page', async () => {

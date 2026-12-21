@@ -3,7 +3,7 @@
  * engine, the API, the dashboard widget and the Échéances page. Types only.
  */
 
-export const DEADLINE_CATEGORIES = ['tva', 'is', 'liasse', 'cfe', 'cvae', 'salaires', 'formation', 'juridique'] as const
+export const DEADLINE_CATEGORIES = ['tva', 'is', 'liasse', 'cfe', 'cvae', 'paie', 'salaires', 'formation', 'juridique', 'dividendes', 'facturation', 'comptabilite', 'immobilier', 'taxes'] as const
 export type DeadlineCategory = (typeof DEADLINE_CATEGORIES)[number]
 
 export const DEADLINE_CATEGORY_LABELS: Record<DeadlineCategory, string> = {
@@ -12,9 +12,15 @@ export const DEADLINE_CATEGORY_LABELS: Record<DeadlineCategory, string> = {
   liasse: 'Liasse',
   cfe: 'CFE',
   cvae: 'CVAE',
+  paie: 'Paie',
   salaires: 'Taxe sur les salaires',
   formation: 'Formation',
   juridique: 'Juridique',
+  dividendes: 'Dividendes',
+  facturation: 'Facturation électronique',
+  comptabilite: 'Comptabilité',
+  immobilier: 'Immobilier',
+  taxes: 'Taxes diverses',
 }
 
 /** An official text a rule comes from. */
@@ -60,4 +66,6 @@ export interface Deadline {
   extendedDate?: string
   /** Derived from a fiscal year Kledg extrapolated (the next one is not created yet). */
   projected: boolean
+  /** A CA12 that is not the one of a calendar year (shifted exercice, CIBS art. D162-2): the first and last day it covers. */
+  period?: { start: string; end: string }
 }

@@ -7,6 +7,7 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { cfePaymentLabels } from '@/lib/local-taxes/cfe'
 import type { LocalTaxesView } from '@/lib/local-taxes/load-local-taxes.service'
 import { formatAmount } from '../utils'
 
@@ -39,6 +40,7 @@ function Row({ label, value }: { label: string; value: string }) {
 export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { view: LocalTaxesView; companyName: string; generatedOn: string; statusText: string }) {
   const { cfe, cvae } = view
   const c = cvae.computation
+  const payments = cfePaymentLabels(view.year, view.deadlines)
   return (
     <Document title={`Impôts locaux ${view.year} ${companyName}`}>
       <Page size="A4" style={styles.page} wrap>
@@ -50,12 +52,26 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
 
         <Text style={styles.section}>Cotisation foncière des entreprises</Text>
         <Row label="Avis d’imposition" value={money(cfe.avis?.totalCents)} />
-        <Row label="Acompte du 15 juin" value={money(cfe.schedule.acompteCents)} />
-        <Row label="Solde du 15 décembre" value={money(cfe.schedule.balanceCents)} />
+        <Row label={payments.acompte} value={money(cfe.schedule.acompteCents)} />
+        <Row label={payments.balance} value={money(cfe.schedule.balanceCents)} />
         <Row label={`Charge prévue au compte ${cfe.expected.account.code}`} value={money(cfe.expected.cents)} />
+        {cfe.minimum.cotisationCents !== null ? <Row label="Cotisation minimum de la commune" value={money(cfe.minimum.cotisationCents)} /> : null}
+        {cfe.avis?.baseCents ? <Row label="Base de l’avis" value={money(cfe.avis.baseCents)} /> : null}
+        {cfe.check.baseRange ? <Row label={`Base minimum de la tranche ${cfe.minimum.band ?? ''}, fourchette de la commune`.trim()} value={`${money(cfe.check.baseRange.floorCents)} à ${money(cfe.check.baseRange.ceilingCents)}`} /> : null}
+        {cfe.check.checks.map((check) => (
+          <Text key={check.message} style={styles.item}>
+            {check.message}
+          </Text>
+        ))}
+        {cfe.declarations.map((d) => (
+          <Text key={`${d.form}:${d.key}:${d.premisesId ?? ''}`} style={styles.item}>
+            {d.form === 'C' ? '1447-C-SD' : '1447-M-SD'} au plus tard le {frDay(d.dueOn)}&nbsp;: {d.reason}
+          </Text>
+        ))}
 
         <Text style={styles.section}>Cotisation sur la valeur ajoutée des entreprises</Text>
         <Text style={styles.item}>{statusText}</Text>
+        <Text style={styles.item}>{cvae.obligation.text}</Text>
         {c && cvae.books ? (
           <>
             <Row label="Chiffre d’affaires" value={money(cvae.books.turnoverCents)} />
@@ -66,12 +82,48 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
             <Row label="Taux effectif" value={c.rateLabel} />
             <Row label="CVAE brute" value={money(c.grossCents)} />
             <Row label="Dégrèvement" value={money(c.degrevementCents)} />
-            <Row label="CVAE" value={money(c.cvaeCents)} />
+            {c.exemptionsCents > 0 ? <Row label="Exonérations (case G)" value={money(c.exemptionsCents)} /> : null}
+            {c.reductionCents > 0 ? <Row label="Réduction supplémentaire (case H)" value={money(c.reductionCents)} /> : null}
+            <Row label={c.minimumApplied ? 'CVAE, portée à la cotisation minimum (CGI, art. 1586 septies)' : 'CVAE'} value={money(c.cvaeCents)} />
             {c.complementaryCents > 0 ? <Row label="Contribution complémentaire (2025)" value={money(c.complementaryCents)} /> : null}
             <Row label="Total" value={money(c.totalCents)} />
+            {c.additionalTaxCents !== null && c.taxable ? (
+              <>
+                <Row label={`Taxe additionnelle, ${c.additionalTaxRateLabel} de la CVAE (CGI, art. 1600, III), ${c.additionalTaxExempt ? 'exonérée (case J0)' : 'sauf exonération'}`} value={money(c.additionalTaxCents)} />
+                <Row label="Total avec la taxe additionnelle" value={money(c.totalWithAdditionalTaxCents)} />
+              </>
+            ) : null}
+            {c.cvaeCents > 0 || c.settlement.instalmentsPaidCents > 0 ? (
+              <>
+                <Row label="Acomptes versés (1329-DEF, case M)" value={money(c.settlement.instalmentsPaidCents)} />
+                <Row label="À payer avec la 1329-DEF (ligne 27)" value={money(c.settlement.toPayCents)} />
+                {c.settlement.refundCents > 0 ? <Row label="Excédent restitué (1329-DEF, ligne 28)" value={money(c.settlement.refundCents)} /> : null}
+              </>
+            ) : null}
           </>
         ) : null}
-        {view.plafonnement ? <Row label="Plafonnement en fonction de la valeur ajoutée (estimation)" value={money(view.plafonnement.excessCents)} /> : null}
+        {cvae.acomptes.due && cvae.acomptes.eachCents !== null ? (
+          <>
+            <Row label="Premier acompte 1329-AC (case L)" value={money(cvae.acomptes.eachCents)} />
+            {cvae.acomptes.additionalTaxCents !== null ? <Row label="Taxe additionnelle du premier acompte (case M)" value={money(cvae.acomptes.additionalTaxCents)} /> : null}
+            <Row label={`Total du relevé de juin (case P)${cvae.acomptes.dispensed ? ' (dispense de paiement : 750 € ou moins)' : cvae.acomptes.dispenseNotChecked ? ' (dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année)' : ''}`} value={money(cvae.acomptes.totalCents)} />
+            {cvae.acomptes.second?.adjusted ? (
+              <>
+                <Row label="Second acompte dû sur la dernière valeur ajoutée déclarée (case I)" value={money(cvae.acomptes.second.dueCents)} />
+                {cvae.acomptes.second.increaseCents > 0 ? <Row label="Ajustement du premier acompte, augmentation (case J)" value={money(cvae.acomptes.second.increaseCents)} /> : null}
+                {cvae.acomptes.second.decreaseCents > 0 ? <Row label="Ajustement du premier acompte, diminution (case K)" value={money(cvae.acomptes.second.decreaseCents)} /> : null}
+              </>
+            ) : null}
+            {cvae.acomptes.second ? <Row label={`Total du relevé de septembre (case P)${cvae.acomptes.second.dispensed ? ' (dispense de paiement : 750 € ou moins)' : ''}`} value={money(cvae.acomptes.second.totalCents)} /> : null}
+            {cvae.acomptes.complementaryCents !== null ? <Row label="Acompte unique de contribution complémentaire, 15 septembre 2025" value={money(cvae.acomptes.complementaryCents)} /> : null}
+          </>
+        ) : null}
+        {view.plafonnement ? (
+          <Row
+            label={`Plafonnement en fonction de la valeur ajoutée (estimation${view.plafonnement.minimumCfeCents === null ? ', sans le plancher de la cotisation minimum' : ''})`}
+            value={money(view.plafonnement.excessCents)}
+          />
+        ) : null}
 
         <Text style={styles.section}>Échéances</Text>
         {view.deadlines.map((d) => (

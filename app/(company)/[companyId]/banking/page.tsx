@@ -37,6 +37,9 @@ import { bankAccountName, bankAccountSubtitle, isTechnicalName, plural } from '@
 import { consentStatus } from '@/lib/banking/consent'
 import { ConnectBankButton } from '@/components/features/banking/connect-bank-button'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
+import { bankBalances } from '@kledg/law'
+/** The bank account of the PCG (art. 1215-51), through @kledg/law. */
+const BANK_ACCOUNT = bankBalances([]).account.number
 
 function syncStatus(account: BankAccountRow): { tone: 'success' | 'neutral' | 'warning' | 'danger'; label: string; title?: string } {
   if (account.bankConnection.provider === 'MANUAL') return { tone: 'neutral', label: 'Import de relevés' }
@@ -224,7 +227,7 @@ export default function BankingPage() {
     <div className="space-y-6">
       <PageHeader
         title="Comptes bancaires"
-        description="Vos comptes bancaires, leur connexion à la banque et le compte comptable 512 de chacun."
+        description={`Vos comptes bancaires, leur connexion à la banque et le compte comptable ${BANK_ACCOUNT} de chacun.`}
         actions={
           <>
             {hasApiConnection ? (
@@ -259,7 +262,7 @@ export default function BankingPage() {
         <AccessNotice>
           Votre rôle{roleLabel ? ` (${roleLabel})` : ''} permet de consulter les comptes
           {canReconcile ? ", d'importer des relevés et de synchroniser les banques connectées" : ''}. Connecter une banque,
-          ajouter un compte ou modifier un compte (nom, compte 512, synchronisation, clé d&apos;accès) est réservé aux
+          ajouter un compte ou modifier un compte (nom, compte {BANK_ACCOUNT}, synchronisation, clé d&apos;accès) est réservé aux
           administrateurs de la société.
         </AccessNotice>
       ) : null}
@@ -309,7 +312,7 @@ export default function BankingPage() {
           <CardHeader>
             <CardTitle>Comptes</CardTitle>
             <CardDescription>
-              Associez chaque compte à son compte comptable de banque (512)&nbsp;: ses opérations y seront enregistrées.
+              Associez chaque compte à son compte comptable de banque ({BANK_ACCOUNT})&nbsp;: ses opérations y seront enregistrées.
               Suspendez la synchronisation d&apos;un compte dont vous ne voulez pas recevoir les opérations.
             </CardDescription>
           </CardHeader>

@@ -180,7 +180,7 @@ async function loadOpenItems(companyId: string, fy: FiscalYear | null, today: st
 
 // ------------------------------------------------------------------ taxes
 
-const isPayment = (d: TrackedDeadline) => declarationKindOf(d.ruleId) !== 'file'
+const isPayment = (d: TrackedDeadline) => declarationKindOf(d) !== 'file'
 const isVat = (ruleId: string) => ruleId === 'tva-ca3' || ruleId === 'tva-ca12' || ruleId === 'tva-acompte'
 const isCorporateTax = (ruleId: string) => ruleId === 'is-acompte' || ruleId === 'is-solde'
 const isCfe = (ruleId: string) => ruleId === 'cfe' || ruleId === 'cfe-acompte'
@@ -211,7 +211,7 @@ function cfeAmount(context: CompanyContext, deadline: TrackedDeadline): number |
     const row = context.localTaxes.find((a) => a.year === y && a.cfeTotalCents !== null)
     return row ? { totalCents: row.cfeTotalCents as number, acompteCents: row.cfeAcompteCents } : null
   }
-  const schedule = cfeSchedule(avisOf(year), avisOf(year - 1), 'normal')
+  const schedule = cfeSchedule(year, avisOf(year), avisOf(year - 1), 'normal')
   return deadline.ruleId === 'cfe' ? schedule.balanceCents : schedule.acompteCents || null
 }
 

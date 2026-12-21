@@ -8,9 +8,11 @@
  *
  * Sources: Code de commerce art. L123-20 and PCG art. 214-15 et seq. (an
  * asset whose value falls is written down at the closing); chart of
- * accounts 416 and 491; CGI art. 272, 1 (the VAT of a lost receivable is
- * recovered, so the impairment is computed on the amount excluding tax,
- * lib/provisions/rules.ts receivableBaseExclTaxCents); CGI art. 39, 1-5°
+ * accounts 416 and 491; CGI art. 272, 1 until 2026-12-31, CIBS art. L214-14
+ * from 2027-01-01 (the VAT of a lost receivable is recovered, so the
+ * impairment is computed on the amount excluding tax,
+ * lib/provisions/rules.ts receivableBaseExclTaxCents; the conditions to take
+ * the VAT back are lostReceivableVat, same file); CGI art. 39, 1-5°
  * (deductible when the loss is probable and individually assessed, not a
  * flat rate on all receivables).
  */

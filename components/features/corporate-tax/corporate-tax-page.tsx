@@ -25,7 +25,16 @@ import type { WorksheetLine } from '@/lib/corporate-tax/compute'
 import type { CheckSeverity } from '@/lib/corporate-tax/checks'
 import type { ManualLine, ManualKind } from '@/lib/corporate-tax/adjustments'
 import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
+import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
+import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
+import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
+import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
+import { formHeading } from '@/lib/forms/millesime'
+import { InternationalCard } from './international-card'
+import { CreditsCard, ResearchFormCard } from './credits-card'
+import { FactsCard } from './facts-card'
+import { NonProfessionalAssetsCard } from './non-professional-assets-card'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -41,10 +50,63 @@ const ORIGIN: Record<WorksheetLine['origin'], { tone: StatusTone; label: string 
   total: { tone: 'neutral', label: 'Total' },
 }
 
-const KIND_LABELS: Record<ManualKind, string> = {
+const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   reintegration: 'Réintégration',
   deduction: 'Déduction',
+  sumptuary: 'Dépense somptuaire ou charge de l’article 39, 4 (chasse, pêche, yacht, résidence de plaisance)',
   credit: 'Crédit d’impôt',
+  'debt-waiver': 'Abandon de créance reçu en conciliation ou procédure collective (relève le plafond des déficits)',
+  'debt-waiver-39-1-9': 'Abandon de créance de l’article 39, 1, 9°',
+  'transferred-deficits': 'Déficits transférés (fusion, 2058-B K4 bis)',
+  'carry-back': 'Report en arrière du déficit (montant demandé)',
+  'carry-back-distributed': 'Report en arrière : part distribuée du bénéfice précédent',
+  'carry-back-excluded': 'Report en arrière : bénéfice précédent dont l’impôt a été payé par des crédits d’impôt',
+  'carry-back-distributed-reduced': 'Report en arrière : dont part distribuée du bénéfice imposé au taux réduit (2039-SD ligne 3, colonne 15 %)',
+  'carry-back-excluded-reduced': 'Report en arrière : dont bénéfice imposé au taux réduit payé par des crédits d’impôt (2039-SD ligne 5, colonne 15 %)',
+  'participation-gain': 'Plus-value brute sur titres de participation (long terme)',
+  'participation-loss': 'Moins-value sur titres de participation (long terme)',
+  patronage: 'Dons ouvrant droit à la réduction mécénat',
+  'rental-income': 'Loyers soumis à la contribution sur les revenus locatifs',
+  'rental-contribution-paid': 'Contribution sur les revenus locatifs déjà versée pour l’exercice (acompte, relevé de solde ligne IV-A03)',
+  'social-contribution-foreign-credit': 'Crédits d’impôt étrangers imputés sur la contribution sociale (relevé de solde ligne III-A02)',
+  'research-depreciation': 'Crédit d’impôt recherche : dotations aux amortissements des biens affectés à la recherche',
+  'research-staff': 'Crédit d’impôt recherche : dépenses de personnel des chercheurs et techniciens',
+  'research-entrusted': 'Crédit d’impôt recherche : opérations confiées à des organismes agréés non liés',
+  'research-grants': 'Crédit d’impôt recherche : subventions publiques reçues pour la recherche',
+  innovation: 'Crédit d’impôt innovation : dépenses d’innovation (petites et moyennes entreprises)',
+  'family-childcare': 'Crédit d’impôt famille : dépenses de crèche ou de garde des enfants de moins de trois ans des salariés',
+  'family-personal-services': 'Crédit d’impôt famille : aides versées aux salariés pour des services à la personne',
+  'family-training-leave': 'Crédit d’impôt famille : formation des salariés en congé parental, rémunération des congés familiaux, frais exceptionnels de garde',
+  'family-childcare-grants': 'Crédit d’impôt famille : subventions publiques reçues pour la garde des enfants',
+  'family-personal-services-grants': 'Crédit d’impôt famille : subventions publiques reçues pour les services à la personne',
+  'family-training-leave-grants': 'Crédit d’impôt famille : subventions publiques reçues pour la formation et les congés',
+  'family-credit': 'Crédit d’impôt famille saisi en montant (ancienne saisie, non compté)',
+  'exceptional-advance-paid': 'Versement anticipé de la contribution exceptionnelle des grandes entreprises (relevé de solde ligne V-A07)',
+}
+
+/** The label of a manual line kind: an instalment credit names its line of the relevé 2571-SD of `millesime`. */
+function kindLabel(kind: ManualKind, millesime: number): string {
+  if (isInstalmentCreditKind(kind)) return instalmentCreditLabel(kind, millesime)
+  if (kind === 'debt-waiver-39-1-9') return `${KIND_LABELS[kind]} (${article39WaiverText()})`
+  return KIND_LABELS[kind]
+}
+
+/** The closing days on which the waivers of art. 39, 1, 9° raise the deficit cap, from deficitCarryForward (CGI art. 209, I, al. 3). */
+function article39WaiverText(): string {
+  const window = article39WaiverWindow()
+  if (!window) return `relève du plafond des déficits (CGI, art. 209, I) : ${LAW_NOT_HELD}`
+  return `exercices clos du ${formatLawDay(window.firstClosing)} au ${formatLawDay(window.lastClosing)}, relève le plafond des déficits`
+}
+
+/** The IS charge and the State account it is credited to (PCG art. 1214-44), through @kledg/law. */
+const IS_ACCOUNTS = corporateTaxAccounts()
+
+const LAW_NOT_HELD = 'règle non disponible pour cette date dans @kledg/law'
+
+/** Figures of CGI art. 219, I for an exercice closed on `asOf`, written for copy, or null. */
+function rateLabels(asOf: string) {
+  const rates = corporateTaxRates(asOf)
+  return rates ? { reduced: formatBp(rates.reducedBp), normal: formatBp(rates.normalBp), ceiling: formatLawEuros(rates.reducedCeilingCents), turnoverMax: rates.reducedTurnoverMaxCents === null ? null : formatLawEuros(rates.reducedTurnoverMaxCents) } : null
 }
 
 const LOAD_ERROR = 'L’impôt sur les sociétés ne s’est pas chargé. Réessayez dans un instant.'
@@ -96,6 +158,11 @@ function WorksheetTable({ lines }: { lines: WorksheetLine[] }) {
                     {line.label}
                   </span>
                   <span className="text-muted-foreground block text-xs">{line.hint}</span>
+                  {line.memo ? (
+                    <span className="text-muted-foreground block text-xs">
+                      Case <span className="font-mono">{line.memo.formLine}</span> ({line.memo.label})&nbsp;: <Amount value={line.memo.euros} />
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell>
                   <StatusBadge tone={ORIGIN[line.origin].tone}>{ORIGIN[line.origin].label}</StatusBadge>
@@ -121,6 +188,11 @@ function WorksheetTable({ lines }: { lines: WorksheetLine[] }) {
               </span>
             </div>
             <p className="text-muted-foreground text-xs">{line.hint}</p>
+            {line.memo ? (
+              <p className="text-muted-foreground text-xs">
+                Case <span className="font-mono">{line.memo.formLine}</span> ({line.memo.label})&nbsp;: <Amount value={line.memo.euros} />
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -171,6 +243,11 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
   if (!fy || !c) return null
   const turnoverOk = c.eligibility.turnoverOk
+  const rates = rateLabels(fy.endDate)
+  const personsBp = naturalPersonsShareBp(fy.endDate)
+  const personsShare = personsBp === null ? null : formatBp(personsBp)
+  // The total box of the deficits table of the previous return (@kledg/law deficitTableBoxes)
+  const previousBox = view.regime ? previousDeficitsBox(view.regime, fy.startDate) : null
   const sources = {
     capital: view.answers.capitalPaidUp.from === 'books' ? 'Déduit des comptes : capital souscrit non appelé ou appelé non versé.' : null,
     persons:
@@ -193,7 +270,9 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
           <h2>Taux réduit et déficits</h2>
         </CardTitle>
         <CardDescription>
-          Le taux de 15&nbsp;% s’applique jusqu’à 42&nbsp;500&nbsp;€ de bénéfice par période de douze mois si le chiffre d’affaires ne dépasse pas 10&nbsp;M€, le capital est entièrement libéré et détenu à 75&nbsp;% au moins par des personnes physiques (CGI, art.&nbsp;219,&nbsp;I,&nbsp;b).
+          {rates
+            ? `Le taux de ${rates.reduced} s’applique jusqu’à ${rates.ceiling} de bénéfice par période de douze mois si le chiffre d’affaires ne dépasse pas ${rates.turnoverMax ?? 'le seuil légal'}, le capital est entièrement libéré et détenu ${personsShare ? `à ${personsShare} au moins` : 'pour la part légale'} par des personnes physiques (CGI, art. 219, I, b).`
+            : `Taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b) : ${LAW_NOT_HELD}.`}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -214,7 +293,7 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Capital détenu à 75 % par des personnes physiques" htmlFor="is-persons" hint={sources.persons ?? 'Directement, ou par des sociétés qui remplissent elles-mêmes ces conditions.'}>
+          <Field label={personsShare ? `Capital détenu à ${personsShare} par des personnes physiques` : 'Capital détenu par des personnes physiques (part légale non disponible dans @kledg/law)'} htmlFor="is-persons" hint={sources.persons ?? 'Directement, ou par des sociétés qui remplissent elles-mêmes ces conditions.'}>
             <Select value={persons} onValueChange={(v) => setPersons(v as Answer)} disabled={!canWrite}>
               <SelectTrigger id="is-persons" className="w-full">
                 <SelectValue />
@@ -232,7 +311,9 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
             hint={
               view.deficits.openingTypedCents === null && c.deficits.known
                 ? `Repris des exercices précédents : ${formatEuros(c.deficits.openingCents)}. Laissez vide pour garder ce report.`
-                : 'D’après la dernière déclaration (2033-B ligne 370, tableau 2058-B). 0 s’il n’y en a pas.'
+                : previousBox
+                  ? `D’après la dernière déclaration (tableau ${previousBox.form}, case ${previousBox.box}). 0 s’il n’y en a pas.`
+                  : 'D’après la dernière déclaration (tableau de suivi des déficits). 0 s’il n’y en a pas.'
             }
           >
             <AmountInput id="is-deficits" value={deficits} onValueChange={setDeficits} disabled={!canWrite} />
@@ -260,6 +341,8 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
   if (!fy) return null
   const lines = view.manualLines
+  // The relevé 2571-SD of the instalments paid in the exercice: its closing year
+  const millesime = Number(fy.endDate.slice(0, 4))
 
   const add = (event: React.FormEvent) => {
     event.preventDefault()
@@ -292,7 +375,7 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
               <li key={line.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
                   <p className="text-sm">{line.label}</p>
-                  <p className="text-muted-foreground text-xs">{KIND_LABELS[line.kind]}</p>
+                  <p className="text-muted-foreground text-xs">{kindLabel(line.kind, millesime)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="num text-sm">
@@ -309,16 +392,16 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
           </ul>
         )}
         {canWrite ? (
-          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[10rem_1fr_10rem_auto] sm:items-end">
+          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[14rem_1fr_10rem_auto] sm:items-end">
             <Field label="Nature" htmlFor="is-line-kind">
               <Select value={kind} onValueChange={(v) => setKind(v as ManualKind)}>
                 <SelectTrigger id="is-line-kind" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {(Object.keys(KIND_LABELS) as ManualKind[]).map((k) => (
+                  {[...(Object.keys(KIND_LABELS) as ManualKind[]).filter((k) => k !== 'family-credit'), ...INSTALMENT_CREDIT_KINDS].map((k) => (
                     <SelectItem key={k} value={k}>
-                      {KIND_LABELS[k]}
+                      {kindLabel(k, millesime)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -341,15 +424,338 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
   )
 }
 
+const formatRate = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** "4,77" as 477 hundredths of a percent; null when empty, NaN when not a rate. */
+function parseRate(text: string): number | null {
+  const trimmed = text.trim().replace('%', '').trim()
+  if (!trimmed) return null
+  if (!/^\d{1,3}([.,]\d{1,2})?$/.test(trimmed)) return Number.NaN
+  return Math.round(Number(trimmed.replace(',', '.')) * 100)
+}
+
+function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
+  const fy = view.fiscalYear
+  const interest = view.partnerInterest
+  // Only a typed average is an input: the one read from the 455 balances is shown, never saved as typed
+  const [loans, setLoans] = React.useState<number | null>(interest?.averageFrom === 'typed' ? interest.averageLoansCents : null)
+  const [rate, setRate] = React.useState(interest?.rateBp == null ? '' : formatRate(interest.rateBp))
+  const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
+  if (!fy || !interest || (interest.interestPaidCents <= 0 && interest.averageLoansCents === null && interest.rateFrom !== 'typed')) return null
+  // The limit rate of the exercice from @kledg/law; the user types one only when the law covers none of it
+  const lawRate = partnerLimitRateFigures(`${fy.startDate}|${fy.endDate}`)
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const rateBp = lawRate ? (interest.rateFrom === 'typed' ? interest.rateBp : null) : parseRate(rate)
+    if (rateBp !== null && (Number.isNaN(rateBp) || rateBp > 10_000)) {
+      toast.error('Indiquez le taux limite en pourcentage, par exemple 4,77.')
+      return
+    }
+    void save({ partnerLoansAverageCents: loans, partnerRateBp: rateBp }, 'Informations enregistrées')
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Intérêts des comptes courants d’associés</h2>
+        </CardTitle>
+        <CardDescription>
+          Les intérêts versés aux associés ne sont déductibles que dans la limite du taux moyen des prêts à taux variable aux entreprises de plus de deux ans, publié chaque trimestre au Journal officiel, et si le capital est entièrement libéré (CGI, art.&nbsp;39,&nbsp;1,&nbsp;3°).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {/* LAW-MISSING: the account of the interest on current accounts (6615), PCG list art. 1121-1: no article assigns it */}
+        <p className="text-sm">
+          Intérêts comptabilisés au compte 6615&nbsp;: <Amount value={euros(interest.interestPaidCents)} />
+        </p>
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <Field
+            label="Sommes moyennes laissées par les associés"
+            htmlFor="is-partner-loans"
+            hint={
+              interest.averageFrom === 'books' && interest.averageLoansCents !== null
+                ? `D’après les comptes courants (455), jour par jour : ${formatLawEuros(interest.averageLoansCents)}. Laissez vide pour retenir ce montant.`
+                : 'Moyenne des comptes courants sur l’exercice, hors capital. Vide : Kledg la calcule d’après les comptes 455.'
+            }
+          >
+            <AmountInput id="is-partner-loans" value={loans} onValueChange={setLoans} disabled={!canWrite} />
+          </Field>
+          {lawRate ? (
+            <div className="space-y-1 text-sm">
+              <p className="font-medium">Taux limite de l’exercice&nbsp;: {formatRate(lawRate.rateBp)}&nbsp;%</p>
+              <p className="text-muted-foreground text-xs">
+                Moyenne des taux effectifs moyens publiés au Journal officiel, pondérée par les mois de l’exercice&nbsp;:{' '}
+                {lawRate.quarters.map((q) => `${q.quarter.replace('-Q', ', T')} ${formatRate(q.rateBp)} % (${q.months} mois)`).join(' ; ')}.
+              </p>
+            </div>
+          ) : (
+            <Field label="Taux limite de l’exercice (%)" htmlFor="is-partner-rate" hint="Kledg ne connaît pas les taux publiés pour cet exercice : indiquez le taux de la date de clôture, par exemple 4,77.">
+              <Input id="is-partner-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} disabled={!canWrite} placeholder="4,77" />
+            </Field>
+          )}
+          {canWrite ? (
+            <Button type="submit" loading={saving}>
+              Enregistrer
+            </Button>
+          ) : null}
+        </form>
+        {interest.result ? (
+          <p className="text-sm">
+            Intérêts au taux limite&nbsp;: <Amount value={euros(interest.result.interestAtLimitRateCents)} />&nbsp;; déductibles&nbsp;: <Amount value={euros(interest.result.deductibleCents)} />&nbsp;; réintégrés&nbsp;: <Amount value={euros(interest.result.nonDeductibleCents)} />.
+            {interest.result.capitalAssumedPaidUp ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question ci-dessus.' : ''}
+          </p>
+        ) : (
+          <p className="text-muted-foreground text-sm">Renseignez les sommes moyennes laissées par les associés pour que Kledg calcule la part à réintégrer. Les intérêts versés à une entreprise liée ou associée suivent en plus l’article 212, I du CGI&nbsp;: indiquez le lien du prêteur dans le registre des emprunts.</p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** CGI art. 212, I: the loans of related and associée enterprises of the register, with the interest the law admits (interestDeductionLimits). */
+function RelatedInterestCard({ companyId, view }: { companyId: string; view: CorporateTaxView }) {
+  const limits = view.partnerInterest?.limits
+  if (!limits || (limits.relatedLoans.length === 0 && limits.unansweredLenders.length === 0)) return null
+  // The line of the add-back, as liasseAdjustmentLine of @kledg/law gives it (the adjustment of the worksheet)
+  const adjustment = view.partnerInterest?.adjustments.find((a) => a.id === 'related-interest')
+  const line = adjustment ? (view.regime === 'simplified' ? `2033-B-SD, ligne ${adjustment.form.simplified}${adjustment.memo?.simplified ? `, dont case ${adjustment.memo.simplified}` : ''}` : `2058-A-SD, ligne ${adjustment.form.normal}`) : null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Intérêts versés aux entreprises liées ou associées</h2>
+        </CardTitle>
+        <CardDescription>
+          Les intérêts des sommes laissées ou prêtées par une entreprise liée, ou associée depuis le 21 février 2026, ne sont déductibles qu’au taux de l’article 39, 1, 3° ou, s’il est plus élevé, au taux du marché que la société justifie (CGI, art.&nbsp;212, I). Les prêts viennent du registre des emprunts.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {limits.relatedLoans.length > 0 ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Prêteur</TableHead>
+                <TableHead numeric>Sommes moyennes</TableHead>
+                <TableHead numeric>Intérêts</TableHead>
+                <TableHead numeric>Taux admis</TableHead>
+                <TableHead numeric>Déductibles</TableHead>
+                <TableHead numeric>Réintégrés</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {limits.relatedLoans.map((l) => (
+                <TableRow key={l.loanId}>
+                  <TableCell>
+                    {l.lenderName}
+                    <span className="text-muted-foreground block text-xs">
+                      {l.lender === 'related' ? 'Entreprise liée' : 'Entreprise associée'}
+                      {l.sumsFrom === 'books' ? ', solde du compte jour par jour' : ', d’après le registre'}
+                      {l.covered ? '' : ', hors article 212, I à cette date'}
+                    </span>
+                  </TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.averageSumsCents)} />
+                  </TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.interestPaidCents)} />
+                  </TableCell>
+                  <TableCell numeric>{l.covered ? `${formatRate(l.appliedRateBp)} %` : '-'}</TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.deductibleCents)} />
+                  </TableCell>
+                  <TableCell numeric>
+                    <Amount value={euros(l.nonDeductibleCents)} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : null}
+        {limits.relatedLoans.length > 0 ? (
+          <p className="text-sm">
+            Part non déductible réintégrée&nbsp;: <Amount value={euros(limits.relatedNonDeductibleCents)} />
+            {line ? ` (${line})` : ''}.
+            {limits.thinlyCapitalised ? ' Les sommes des entreprises liées dépassent une fois et demie les capitaux propres : la société est sous-capitalisée (CGI, art. 212 bis, VII).' : ''}
+          </p>
+        ) : null}
+        {limits.unansweredLenders.length > 0 ? (
+          <p className="text-muted-foreground text-sm">Lien avec la société non renseigné pour {limits.unansweredLenders.map((l) => l.lenderName).join(', ')}&nbsp;: indiquez-le dans le registre des emprunts.</p>
+        ) : null}
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/${companyId}/emprunts`}>
+            Registre des emprunts
+            <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
+
+function VehiclesCard({ companyId, view }: { companyId: string; view: CorporateTaxView }) {
+  const vehicles = view.vehicles
+  if (!vehicles) return null
+  const rows = vehicles.depreciation.rows
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Véhicules de tourisme</h2>
+        </CardTitle>
+        <CardDescription>
+          L’amortissement d’un véhicule de tourisme n’est pas déductible pour la part de son prix qui dépasse un plafond fixé selon ses émissions de CO2 (CGI, art.&nbsp;39,&nbsp;4). Les taxes annuelles sur les émissions de CO2 et de polluants se calculent dans le registre.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            {vehicles.count === 0 ? 'Aucun véhicule au registre.' : 'Aucun amortissement de véhicule à plafonner sur cet exercice.'}
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Véhicule</TableHead>
+                <TableHead numeric>Prix</TableHead>
+                <TableHead numeric>Plafond</TableHead>
+                <TableHead numeric>Amortissement</TableHead>
+                <TableHead numeric>Réintégré</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.registration}>
+                  <TableCell>{row.label ? `${row.label} (${row.registration})` : row.registration}</TableCell>
+                  {[row.priceCents, row.capCents, row.depreciationCents, row.nonDeductibleCents].map((v, i) => (
+                    <TableCell key={i} numeric>
+                      <Amount value={euros(v)} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/${companyId}/impot-societes/vehicules`}>
+            Registre des véhicules
+            <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
+
+function CarryBackCard({ view }: { view: CorporateTaxView }) {
+  const form = view.carryBackForm
+  if (!form) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Report en arrière du déficit ({form.millesime ? formHeading('2039-SD', form.millesime, 'formulaire') : 'formulaire 2039-SD'})</h2>
+        </CardTitle>
+        <CardDescription>
+          Montants à reporter sur le formulaire 2039-SD, à joindre à la déclaration de résultat (CGI, art.&nbsp;220&nbsp;quinquies). Les numéros de ligne sont ceux du formulaire.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {form.notice && (
+          <Alert variant="destructive">
+            <AlertDescription>{form.notice}</AlertDescription>
+          </Alert>
+        )}
+        <Table>
+          <TableBody>
+            {form.lines.map((line) => (
+              <TableRow key={line.id}>
+                <TableCell>{line.label}</TableCell>
+                <TableCell numeric>
+                  <Amount value={line.euros} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {form.columns.length > 0 && form.rates ? (
+          <details className="text-sm">
+            <summary className="cursor-pointer">Cases du formulaire, colonne par colonne</summary>
+            <Table aria-label="Cases du formulaire 2039-SD">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Ligne</TableHead>
+                  <TableHead>Libellé</TableHead>
+                  <TableHead className="text-right">Taux de {formatBp(form.rates.normalBp)}</TableHead>
+                  <TableHead className="text-right">Taux de {formatBp(form.rates.reducedBp)}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {form.columns.map((line) => (
+                  <TableRow key={line.line}>
+                    <TableCell className="font-mono text-xs">{line.line}</TableCell>
+                    <TableCell>{line.label}</TableCell>
+                    <TableCell numeric>
+                      <Amount value={line.normal} />
+                    </TableCell>
+                    <TableCell numeric>
+                      <Amount value={line.reduced} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {form.boxes.map((box) => (
+                  <TableRow key={box.line}>
+                    <TableCell className="font-mono text-xs">{box.line}</TableCell>
+                    <TableCell colSpan={2}>{box.label}</TableCell>
+                    <TableCell numeric>
+                      <Amount value={box.euros} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {form.split === 'prorata' ? (
+              <p className="text-muted-foreground mt-2 text-xs">La part distribuée et le bénéfice payé par des crédits d’impôt sont répartis entre les colonnes au prorata de leur bénéfice&nbsp;: saisissez la part de la colonne à {formatBp(form.rates.reducedBp)} si elle diffère.</p>
+            ) : null}
+          </details>
+        ) : null}
+        <p className="text-muted-foreground text-xs">
+          La créance sert à payer l’impôt sur les sociétés des exercices clos du <DateDisplay value={form.useFrom} format="long" /> au <DateDisplay value={form.refundAfter} format="long" />&nbsp;; la part non utilisée est remboursée ensuite. La part distribuée du bénéfice précédent et celle dont l’impôt a été payé par des crédits d’impôt se saisissent dans les lignes ajoutées à la main.
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Why a rent let is outside the contribution sur les revenus locatifs (CGI art. 234 nonies, II; `rentalIncomeScope`). */
+const RENTAL_EXEMPTION_LABELS: Record<string, string> = {
+  'rent-at-most-threshold': 'loyer annuel de 1\u00a0830\u00a0€ au plus',
+  'subject-to-vat': 'location soumise à la TVA',
+  'lease-to-state': 'location à l’État ou à une collectivité',
+  'social-aid': 'location à un organisme d’aide sociale',
+  'life-or-unlimited-lease': 'bail à vie ou à durée illimitée',
+  'public-or-hlm-building': 'immeuble public ou HLM',
+  'agricultural-or-buyback': 'bail rural ou location-accession',
+  'mixed-economy-or-mines': 'société d’économie mixte ou mines',
+  'holiday-village': 'village de vacances',
+  'non-profit': 'organisme sans but lucratif',
+  'anah-rehabilitation': 'réhabilitation ANAH',
+  'vacancy-and-agreement': 'logement vacant remis en location sous convention',
+}
+
 function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
   const fy = view.fiscalYear
   const balance = view.balance
   const [number, setNumber] = React.useState('1')
   const [paidOn, setPaidOn] = React.useState(view.today)
   const [amount, setAmount] = React.useState<number | null>(null)
+  const [socialPart, setSocialPart] = React.useState<number | null>(null)
+  const [rentalPart, setRentalPart] = React.useState<number | null>(null)
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
   if (!fy || !balance) return null
   const paid = balance.acomptesPaid
+  const contributions = balance.contributionsPaid
+  const rentalIncome = view.rentalIncome
 
   const add = (event: React.FormEvent) => {
     event.preventDefault()
@@ -357,8 +763,22 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
       toast.error('Indiquez le montant versé.')
       return
     }
-    const entry: AcomptePaid = { number: Number(number), paidOn, amountCents: amount }
-    void save({ acomptesPaid: [...paid.filter((p) => p.number !== entry.number), entry] }, 'Acompte enregistré').then(() => setAmount(null))
+    if ((socialPart ?? 0) + (rentalPart ?? 0) > amount) {
+      toast.error('Les contributions dépassent le montant versé.')
+      return
+    }
+    const entry: AcomptePaid = {
+      number: Number(number),
+      paidOn,
+      amountCents: amount,
+      ...(socialPart !== null ? { socialContributionCents: socialPart } : {}),
+      ...(rentalPart !== null ? { rentalContributionCents: rentalPart } : {}),
+    }
+    void save({ acomptesPaid: [...paid.filter((p) => p.number !== entry.number), entry] }, 'Acompte enregistré').then(() => {
+      setAmount(null)
+      setSocialPart(null)
+      setRentalPart(null)
+    })
   }
   const remove = (n: number) => void save({ acomptesPaid: paid.filter((p) => p.number !== n) }, 'Acompte retiré')
 
@@ -375,19 +795,19 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
               {' '}au plus tard le <DateDisplay value={balance.deadline.date} format="long" />
             </>
           ) : null}
-          .
+          .{balance.paidOnline ? ' Le paiement se fait par télérèglement, depuis l’espace professionnel (CGI, art.\u00a01681\u00a0septies, 4).' : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <dl className="grid gap-2 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-muted-foreground text-xs">Acomptes versés</dt>
+            <dt className="text-muted-foreground text-xs">{balance.paidFrom === 'books' ? `Acomptes versés, d’après le compte ${IS_ACCOUNTS.state.number}` : 'Acomptes versés'}</dt>
             <dd className="num">
               <Amount value={euros(balance.paidCents)} />
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground text-xs">Débits du compte 444</dt>
+            <dt className="text-muted-foreground text-xs">Acomptes d’après le compte {IS_ACCOUNTS.state.number}</dt>
             <dd className="num">
               <Amount value={euros(balance.acomptesBookedCents)} />
             </dd>
@@ -399,6 +819,82 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             </dd>
           </div>
         </dl>
+        {contributions.socialCents > 0 || contributions.rentalCents > 0 ? (
+          <p className="text-muted-foreground text-xs">
+            Dont {contributions.socialCents > 0 ? <>versements de contribution sociale <Amount value={euros(contributions.socialCents)} /> (ligne III-A04)</> : null}
+            {contributions.socialCents > 0 && contributions.rentalCents > 0 ? ' et ' : null}
+            {contributions.rentalCents > 0 ? <>contribution sur les revenus locatifs <Amount value={euros(contributions.rentalCents)} /> (ligne IV-A03)</> : null}
+            {contributions.from === 'recorded' ? ', comme indiqué avec chaque acompte.' : ', d’après les relevés 2571-SD dus pour l’exercice (lignes B05 et B01)\u00a0; indiquez-les avec chaque acompte s’ils diffèrent.'}
+          </p>
+        ) : null}
+        {rentalIncome?.premises ? (
+          <div className="space-y-1 rounded-md border p-3 text-sm" aria-label="Locaux donnés en location">
+            <p className="font-medium">Contribution sur les revenus locatifs (CGI, art.&nbsp;234&nbsp;nonies)</p>
+            <ul className="divide-y">
+              {rentalIncome.premises.lines.map((line) => (
+                <li key={line.premisesId} className="flex items-center justify-between gap-3 py-1">
+                  <span>
+                    {line.label}
+                    <span className="text-muted-foreground text-xs">
+                      {' '}
+                      {line.scope === null
+                        ? '(loyer inconnu\u00a0: indiquez le loyer annuel du local, son compte de produits est partagé ou absent)'
+                        : line.scope.liable
+                          ? '(soumis)'
+                          : `(non soumis\u00a0: ${RENTAL_EXEMPTION_LABELS[line.scope.exemption ?? ''] ?? (line.scope.buildingOfFifteenYears ? 'exonéré' : 'immeuble achevé depuis moins de quinze ans')})`}
+                    </span>
+                  </span>
+                  {line.rentCents !== null ? <Amount value={euros(line.rentCents)} /> : null}
+                </li>
+              ))}
+            </ul>
+            <p className="text-muted-foreground text-xs">
+              {rentalIncome.from === 'typed'
+                ? 'Les loyers saisis sur cette page remplacent ceux des locaux.'
+                : 'Loyers soumis, reportés au cadre E de la 2065-SD, à la ligne IV-A01 du relevé de solde et à l’acompte B01 de l’exercice suivant.'}
+            </p>
+          </div>
+        ) : null}
+        {balance.form ? (
+          <details className="text-sm">
+            <summary className="cursor-pointer">Lignes du {formHeading('2572-SD', balance.form, 'relevé')}</summary>
+            <ul className="mt-2 divide-y" aria-label="Lignes du relevé de solde">
+              {balance.form.lines
+                .filter((line) => line.euros !== 0 || line.code === '11')
+                .map((line) => (
+                  <li key={line.code} className="flex items-center justify-between gap-3 py-1.5">
+                    <span>
+                      <span className="font-mono text-xs">{line.code}</span> {line.label}
+                    </span>
+                    <span className="num">
+                      <Amount value={line.euros} />
+                    </span>
+                  </li>
+                ))}
+            </ul>
+            <p className="text-muted-foreground mt-2 text-xs">Chaque ligne est arrondie à l’euro&nbsp;; les créances s’imputent dans l’ordre du formulaire, dans la limite de l’impôt dû. Les crédits d’impôt saisis sont pris comme restituables&nbsp;; la part qui dépasse l’impôt se demande sur le formulaire 2573-SD.</p>
+          </details>
+        ) : null}
+        {view.refundClaims.length > 0 ? (
+          <div className="space-y-2 rounded-md border p-3 text-sm" aria-label="Créances à demander en remboursement">
+            <p className="font-medium">Créances à demander en remboursement (2572-SD, case 14, et 2573-SD)</p>
+            {view.refundClaims.map((claim) => (
+              <div key={claim.id} className="space-y-0.5">
+                <p className="flex items-center justify-between gap-3">
+                  <span>{claim.label}</span>
+                  <Amount value={euros(claim.claimCents)} />
+                </p>
+                <p className="text-muted-foreground text-xs">{claim.note}</p>
+                {claim.form ? (
+                  <p className="text-muted-foreground text-xs">
+                    {formHeading('2573-SD', claim.form)}&nbsp;: {CLAIM_CASE[claim.form.case]}, remboursement demandé {formatLawEuros(claim.form.refund * 100)}
+                    {claim.form.legalInterest > 0 ? `, intérêt légal ${formatLawEuros(claim.form.legalInterest * 100)}` : ''}.
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {paid.length > 0 ? (
           <ul className="divide-y">
             {paid.map((p) => (
@@ -419,7 +915,7 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
           </ul>
         ) : null}
         {canWrite ? (
-          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr_auto] sm:items-end">
+          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr_1fr_1fr_auto] sm:items-end">
             <Field label="Acompte" htmlFor="is-paid-number">
               <Select value={number} onValueChange={setNumber}>
                 <SelectTrigger id="is-paid-number" className="w-full">
@@ -440,6 +936,12 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             <Field label="Montant versé" htmlFor="is-paid-amount">
               <AmountInput id="is-paid-amount" value={amount} onValueChange={setAmount} />
             </Field>
+            <Field label="Dont contribution sociale (B05)" htmlFor="is-paid-social" optional>
+              <AmountInput id="is-paid-social" value={socialPart} onValueChange={setSocialPart} />
+            </Field>
+            <Field label="Dont revenus locatifs (B01)" htmlFor="is-paid-rental" optional>
+              <AmountInput id="is-paid-rental" value={rentalPart} onValueChange={setRentalPart} />
+            </Field>
             <Button type="submit" variant="outline" loading={saving}>
               Enregistrer l’acompte
             </Button>
@@ -455,6 +957,11 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
   const schedule = view.acomptes
   const fy = view.fiscalYear
   if (!schedule || !fy) return null
+  const dueOn = schedule.items[0]?.date ?? fy.endDate
+  const instalments = instalmentFigures(dueOn)
+  const form = instalmentFormFigures(dueOn.slice(0, 4))
+  const contribution = socialContributionInstalmentFigures(dueOn)
+  const rental = schedule.rentalContribution ? rentalIncomeContribution({ asOf: dueOn, baseCents: schedule.rentalContribution.rentsCents }) : null
   return (
     <Card>
       <CardHeader>
@@ -462,7 +969,11 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
           <h2>Acomptes de l’exercice {schedule.exercice.year} (2571-SD)</h2>
         </CardTitle>
         <CardDescription>
-          Calculés sur l’impôt de cet exercice ramené à douze mois (<Amount value={euros(schedule.referenceTaxCents)} />)&nbsp;: un quart à chaque échéance, aucun acompte si cet impôt ne dépasse pas 3&nbsp;000&nbsp;€ (CGI, art.&nbsp;1668).
+          Calculés sur l’impôt de cet exercice ramené à douze mois (<Amount value={euros(schedule.referenceTaxCents)} />)&nbsp;:{' '}
+          {instalments
+            ? `${formatBp(instalments.shareBp)} à chaque échéance, aucun acompte si cet impôt ne dépasse pas ${instalments.exemptUpToCents === null ? 'le seuil légal' : formatLawEuros(instalments.exemptUpToCents)} (CGI, art. 1668).`
+            : `${LAW_NOT_HELD} (CGI, art. 1668).`}
+          {schedule.paidOnline ? ' Chaque acompte se paie par télérèglement, depuis l’espace professionnel (CGI, art.\u00a01681\u00a0septies, 4).' : null}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -477,6 +988,28 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
                     Acompte n°&nbsp;{item.number}, le <DateDisplay value={item.date} format="long" />
                   </p>
                   <p className="text-muted-foreground text-xs">{item.note}</p>
+                  {item.creditsCents > 0 && item.payableCents !== null ? (
+                    <p className="text-xs">
+                      Imputations (ligne A17, {item.credits.map((credit) => credit.line).join(', ')})&nbsp;: <Amount value={euros(item.creditsCents)} />&nbsp;; à payer (ligne A18)&nbsp;: <Amount value={euros(item.payableCents)} />
+                    </p>
+                  ) : null}
+                  {item.releve ? (
+                    <details className="text-xs">
+                      <summary className="cursor-pointer">Relevé 2571-SD de cet acompte</summary>
+                      <ul className="mt-1 divide-y" aria-label={`Lignes du relevé de l’acompte n° ${item.number}`}>
+                        {releveRows(item.releve).map((line) => (
+                          <li key={line.code} className="flex items-center justify-between gap-3 py-1">
+                            <span>
+                              <span className="font-mono">{line.code}</span> {line.label}
+                            </span>
+                            <span className="num">
+                              <Amount value={euros(line.cents)} />
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                   <p className="text-xs">
                     Écriture de paiement&nbsp;: <DraftLink companyId={companyId} state={schedule.drafts[index]} />
                   </p>
@@ -494,6 +1027,25 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
             ))}
           </ul>
         )}
+        {!schedule.exempt ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            Relevé 2571, aide au calcul&nbsp;: ligne A01, <Amount value={euros(schedule.form.normalBaseCents)} /> à {form ? formatBp(form.a01Bp) : 'taux non disponible'} = <Amount value={euros(schedule.form.a01Cents)} />&nbsp;; ligne A02, <Amount value={euros(schedule.form.reducedBaseCents)} /> à {form ? formatBp(form.a02Bp) : 'taux non disponible'} = <Amount value={euros(schedule.form.a02Cents)} />&nbsp;; ligne A04, <Amount value={euros(schedule.form.a04Cents)} />. Chaque ligne est arrondie à l’euro.
+            {form ? null : ` Taux du relevé ${dueOn.slice(0, 4)} : ${LAW_NOT_HELD}.`}
+          </p>
+        ) : null}
+        {!schedule.socialContribution.exempt ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            Contribution sociale (ligne B03)&nbsp;: à chaque échéance,{' '}
+            {contribution ? `${formatPrecisePercent(contribution.instalmentPercent)} de l’impôt de référence au-delà de ${formatLawEuros(contribution.allowanceCents)}` : `l’impôt de référence au-delà de l’abattement (${LAW_NOT_HELD})`} (<Amount value={euros(schedule.socialContribution.baseCents)} />), soit <Amount value={euros(schedule.socialContribution.instalmentCents)} /> (CGI, art.&nbsp;1668&nbsp;D).
+          </p>
+        ) : null}
+        {schedule.rentalContribution ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            {/* The rate from rentalIncomeContribution (CGI art. 234 quindecies) on the rents; the 100 € threshold from the 2571-SD notice (isInstalment2571Rates: CGI art. 1681 quater A is not in @kledg/law) */}
+            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {rental?.applicable ? formatPercent(rental.ratePercent) : form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
+            {schedule.rentalContribution.payableCents > 0 ? <>, un acompte unique à verser avec le dernier acompte.</> : <>&nbsp;: pas d’acompte, le montant ne dépasse pas {form?.b01FreeUpToCents != null ? formatLawEuros(form.b01FreeUpToCents) : 'le seuil du relevé'}.</>}
+          </p>
+        ) : null}
         {!schedule.exercice.exists ? <p className="text-muted-foreground mt-2 text-xs">Créez l’exercice {schedule.exercice.year} pour préparer les écritures de paiement.</p> : null}
       </CardContent>
     </Card>
@@ -512,7 +1064,7 @@ function ChargeCard({ companyId, view, canWrite, onDone }: { companyId: string; 
           <h2>Charge d’impôt de l’exercice</h2>
         </CardTitle>
         <CardDescription>
-          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du 695 et au crédit du 444. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
+          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du {IS_ACCOUNTS.charge.number} et au crédit du {IS_ACCOUNTS.state.number}. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">
@@ -531,6 +1083,7 @@ function ChargeCard({ companyId, view, canWrite, onDone }: { companyId: string; 
 function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
   const c = view.computation
   const fy = view.fiscalYear
+  const filedRates = fy ? rateLabels(fy.endDate) : null
   const [filedOn, setFiledOn] = React.useState(view.today)
   const [result, setResult] = React.useState<number | null>(c?.resultBeforeDeficitsCents ?? 0)
   const [imputed, setImputed] = React.useState<number | null>(c?.deficits.imputedCents ?? 0)
@@ -608,7 +1161,7 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             <Field label="Déficits imputés" htmlFor="is-filed-imputed" hint="2033-B 360, 2058-A XL">
               <AmountInput id="is-filed-imputed" value={imputed} onValueChange={setImputed} />
             </Field>
-            <Field label="Impôt sur les sociétés" htmlFor="is-filed-tax" hint="Aux taux de 15 % et 25 %, avant crédits d’impôt">
+            <Field label="Impôt sur les sociétés" htmlFor="is-filed-tax" hint={filedRates ? `Aux taux de ${filedRates.reduced} et ${filedRates.normal}, avant crédits d’impôt` : 'Avant crédits d’impôt'}>
               <AmountInput id="is-filed-tax" value={tax} onValueChange={setTax} />
             </Field>
             <Field label="Taux réduit appliqué" htmlFor="is-filed-reduced">
@@ -667,6 +1220,15 @@ function PageSkeleton() {
  * entries and the record of the filing. Kledg prepares; the user files on
  * impots.gouv.fr.
  */
+
+/** The case of a claim on the 2573-SD (@kledg/law form2573Lines), in French. */
+const CLAIM_CASE: Record<NonNullable<CorporateTaxView['refundClaims'][number]['form']>['case'], string> = {
+  notRefundable: 'non remboursable à ce jour',
+  nonReportableRefundable: 'créance non reportable, remboursable',
+  periodExpired: 'période d’imputation échue, remboursable',
+  immediateRefund: 'remboursement immédiat',
+  immediateRefundInDifficulty: 'remboursement immédiat, entreprise en difficulté',
+}
 export function CorporateTaxPage({ companyId }: { companyId: string }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -690,6 +1252,9 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
   const view = data && (!fiscalYearId || data.fiscalYear?.id === fiscalYearId) ? data : null
   const c = view?.computation
   const fy = view?.fiscalYear
+  const rates = fy ? rateLabels(fy.endDate) : null
+  const social = fy ? socialContributionFigures(fy.endDate) : null
+  const deficitLimits = fy ? deficitFigures(fy.endDate) : null
   const exportUrl = (format: 'pdf' | 'csv') => `${base}/export?${new URLSearchParams({ ...(fy ? { fiscalYearId: fy.id } : {}), format })}`
   const key = `${fy?.id ?? ''}:${data ? JSON.stringify([data.answers, data.deficits.openingTypedCents, data.filing]) : ''}`
 
@@ -787,7 +1352,15 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
             <StatCard
               label={view.reliable && fy.endDate < view.today ? 'Impôt de l’exercice' : 'Impôt de l’exercice estimé'}
               value={<Amount value={euros(c.totalCents)} />}
-              hint={c.reducedRate.applied ? 'Taux réduit de 15 % puis 25 %' : c.ifEligibleCents !== null ? `${formatEuros(c.ifEligibleCents)} avec le taux réduit, si ses conditions sont remplies` : 'Taux normal de 25 %'}
+              hint={
+                !rates
+                  ? LAW_NOT_HELD
+                  : c.reducedRate.applied
+                    ? `Taux réduit de ${rates.reduced} puis ${rates.normal}`
+                    : c.ifEligibleCents !== null
+                      ? `${formatEuros(c.ifEligibleCents)} avec le taux réduit, si ses conditions sont remplies`
+                      : `Taux normal de ${rates.normal}`
+              }
             />
             <StatCard
               label={view.balance && view.balance.balanceCents < 0 ? 'Excédent d’acomptes' : 'Solde à payer'}
@@ -871,19 +1444,21 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
               <CardTitle>
                 <h2>Calcul de l’impôt</h2>
               </CardTitle>
-              <CardDescription>Taux réduit de 15&nbsp;% jusqu’à {formatEuros(c.reducedRate.ceilingCents)} pour cet exercice, taux normal de 25&nbsp;% au-delà (CGI, art.&nbsp;219,&nbsp;I).</CardDescription>
+              <CardDescription>
+                {rates ? `Taux réduit de ${rates.reduced} jusqu’à ${formatEuros(c.reducedRate.ceilingCents)} pour cet exercice, taux normal de ${rates.normal} au-delà (CGI, art. 219, I).` : `Taux de l’impôt sur les sociétés (CGI, art. 219, I) : ${LAW_NOT_HELD}.`}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableBody>
                   <TableRow>
-                    <TableCell className="whitespace-normal">Taux réduit de 15&nbsp;% sur <Amount value={euros(c.reducedRate.baseCents)} /></TableCell>
+                    <TableCell className="whitespace-normal">Taux réduit{rates ? ` de ${rates.reduced}` : ''} sur <Amount value={euros(c.reducedRate.baseCents)} /></TableCell>
                     <TableCell numeric>
                       <Amount value={euros(c.reducedRate.taxCents)} />
                     </TableCell>
                   </TableRow>
                   <TableRow>
-                    <TableCell className="whitespace-normal">Taux normal de 25&nbsp;% sur <Amount value={euros(c.normalRate.baseCents)} /></TableCell>
+                    <TableCell className="whitespace-normal">Taux normal{rates ? ` de ${rates.normal}` : ''} sur <Amount value={euros(c.normalRate.baseCents)} /></TableCell>
                     <TableCell numeric>
                       <Amount value={euros(c.normalRate.taxCents)} />
                     </TableCell>
@@ -896,12 +1471,24 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
                   </TableRow>
                   <TableRow>
                     <TableCell className="whitespace-normal">
-                      {c.socialContribution.exempt ? 'Contribution sociale de 3,3 % : exonérée' : 'Contribution sociale de 3,3 % sur l’impôt au-delà de 763 000 € (CGI, art. 235 ter ZC)'}
+                      {!social
+                        ? `Contribution sociale (CGI, art. 235 ter ZC) : ${LAW_NOT_HELD}`
+                        : c.socialContribution.exempt
+                          ? `Contribution sociale de ${formatBp(social.rateBp)} : exonérée`
+                          : `Contribution sociale de ${formatBp(social.rateBp)} sur l’impôt au-delà de ${formatLawEuros(social.allowanceCents)} (CGI, art. 235 ter ZC)`}
                     </TableCell>
                     <TableCell numeric>
                       <Amount value={euros(c.socialContribution.cents)} />
                     </TableCell>
                   </TableRow>
+                  {c.exceptionalContribution?.liable ? (
+                    <TableRow>
+                      <TableCell className="whitespace-normal">Contribution exceptionnelle des grandes entreprises de {formatPercent(c.exceptionalContribution.ratePercent)} sur <Amount value={euros(c.exceptionalContribution.baseCents)} /> (loi n° 2025-127, art. 48)</TableCell>
+                      <TableCell numeric>
+                        <Amount value={euros(c.exceptionalContribution.contributionCents)} />
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
                   <TableRow>
                     <TableCell>Moins&nbsp;: crédits d’impôt</TableCell>
                     <TableCell numeric>
@@ -927,7 +1514,12 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
                 <CardTitle>
                   <h2>Historique des déficits</h2>
                 </CardTitle>
-                <CardDescription>D’après les dépôts enregistrés et cet exercice. Imputation limitée à 1&nbsp;000&nbsp;000&nbsp;€, majorés de 50&nbsp;% du bénéfice au-delà (CGI, art.&nbsp;209,&nbsp;I).</CardDescription>
+                <CardDescription>
+                  D’après les dépôts enregistrés et cet exercice.{' '}
+                  {deficitLimits
+                    ? `Imputation limitée à ${formatLawEuros(deficitLimits.limitCents)}, majorés de ${formatBp(deficitLimits.shareAboveBp)} du bénéfice au-delà (CGI, art. 209, I).`
+                    : `Plafond d’imputation (CGI, art. 209, I) : ${LAW_NOT_HELD}.`}
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <Table>
@@ -961,6 +1553,35 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
           ) : null}
 
           <ManualLinesCard companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
+          <CarryBackCard view={view} />
+
+          <FactsCard key={`${key}:facts`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
+          <CreditsCard view={view} />
+
+          <ResearchFormCard view={view} />
+
+          <NonProfessionalAssetsCard key={`${key}:tanp`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
+          {view.fiscalYear ? (
+            <InternationalCard
+              key={`${key}:international`}
+              companyId={companyId}
+              fiscalYearId={view.fiscalYear.id}
+              facts={view.international ?? {}}
+              turnoverCents={view.turnoverCents ?? 0}
+              grossAssetsCents={view.grossAssetsCents ?? 0}
+              canWrite={canWrite}
+              onSaved={reload}
+            />
+          ) : null}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <VehiclesCard companyId={companyId} view={view} />
+            <PartnerInterestCard key={`${key}:${view.partnerInterest?.averageLoansCents ?? ''}:${view.partnerInterest?.rateBp ?? ''}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+            <RelatedInterestCard companyId={companyId} view={view} />
+          </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <BalanceCard companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />

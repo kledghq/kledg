@@ -6,7 +6,7 @@
  *
  * Linear depreciation over the usual useful life of the kind of equipment,
  * from the acquisition date (the purchase is taken as put into service the
- * day it is paid, PCG art. 214-13: depreciation starts when the asset is
+ * day it is paid, PCG art. 214-12: depreciation starts when the asset is
  * ready to be used). The accountant can change the duration on the fixed
  * asset page before the first allowance is booked.
  *
@@ -19,14 +19,19 @@
  * its fast obsolescence, a duration accepted in practice as the usage of the
  * profession for micro computers.
  *
- * Accounts (PCG art. 932-1): allowance to 6811 (dotations aux amortissements
+ * Accounts (PCG art. 1121-1): allowance to 6811 (dotations aux amortissements
  * sur immobilisations incorporelles et corporelles), accumulated
  * depreciation to 2815 (installations techniques, matériel et outillage
  * industriels) or 2818 (autres immobilisations corporelles).
  */
 
-/** The allowance account of every asset simple mode creates (PCG art. 932-1). */
-export const DEPRECIATION_EXPENSE_ACCOUNT = '6811'
+import { depreciationAllowanceAccounts } from '@kledg/law'
+
+/** The allowance account of every asset simple mode creates: 6811, the subdivision of 681 for depreciation (PCG art. 1221-68, `depreciationAllowanceAccounts` of @kledg/law). */
+export const DEPRECIATION_EXPENSE_ACCOUNT = (() => {
+  const accounts = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+  return (accounts.debitSubdivision ?? accounts.debit).number
+})()
 
 export interface AssetLifetime {
   /** Category of the catalogue (lib/simple/categories.ts) whose durable answer creates the asset. */

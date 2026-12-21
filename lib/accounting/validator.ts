@@ -12,13 +12,14 @@
  * - Permanence des méthodes (Art. 121-5)
  */
 
+import { entryBalance } from './entry-balance'
 import { type EntryLine, type EntryValidationResult } from './types'
 import { validateImageFidele } from '@/lib/pcg/principles/image-fidele'
 import { validatePrudence } from '@/lib/pcg/principles/prudence'
 import { checkEntryCompliance } from '@/lib/pcg/entry-compliance'
-import { formatCentsFr, fromCents, parseCents, sumCents, toCents, type AmountInput } from '@/lib/utils/money'
+import { formatCentsFr, fromCents, parseCents, toCents, type AmountInput } from '@/lib/utils/money'
 import { addUtcDays, endOfDay, todayUtc } from '@/lib/utils/date'
-import { isAccountCode } from '@/lib/accounting/account-code'
+import { isAccountCode, isAccountReference } from '@/lib/accounting/account-code'
 
 /**
  * Validates that an entry is balanced (debit = credit), exactly.
@@ -46,10 +47,6 @@ export function validateEntryBalance(
       totalCredit: 0,
       balance: 0,
     }
-  }
-
-  if (lines.length < 2) {
-    errors.push('Une écriture doit comporter au moins deux lignes (partie double)')
   }
 
   const debits: number[] = []
@@ -82,11 +79,19 @@ export function validateEntryBalance(
     credits.push(credit)
   }
 
-  const debitCents = sumCents(debits)
-  const creditCents = sumCents(credits)
+  // Double entry: two lines at least, debits equal credits (entryIsBalanced of @kledg/law, PCG art. 1031-1, entry-balance.ts).
+  // Positive amounts and one side per line are Kledg's rules (FEC, non-compensation), checked above.
+  // Every line counts for the two lines; an unreadable one carries no amount.
+  const check = entryBalance(lines.map((_, i) => ({ debitCents: debits[i] ?? 0, creditCents: credits[i] ?? 0 })))
+  const debitCents = check.totalDebitCents
+  const creditCents = check.totalCreditCents
   const balanceCents = debitCents - creditCents
+  const unbalanced = !check.sidesEqual
+  if (!check.atLeastTwoLines) errors.unshift('Une écriture doit comporter au moins deux lignes (partie double)')
 
-  if (balanceCents !== BigInt(0)) {
+  if (check.tooLarge) {
+    errors.push(`L'écriture dépasse ${formatCentsFr(BigInt(Number.MAX_SAFE_INTEGER))} au débit ou au crédit\u00a0: Kledg ne peut pas en vérifier l'équilibre, scindez-la.`)
+  } else if (unbalanced) {
     errors.push(
       `L'écriture n'est pas équilibrée : débit ${formatCentsFr(debitCents)}, crédit ${formatCentsFr(creditCents)}, écart ${formatCentsFr(balanceCents < BigInt(0) ? -balanceCents : balanceCents)}`
     )
@@ -178,40 +183,6 @@ export function validateDateRange(date: Date, maxFutureDays: number = 30, now: D
 }
 
 /**
- * Determines the nature of an account according to its PCG code
- * 
- * @param code - Account code
- * @returns Account nature: 'actif', 'passif', 'charge', 'produit', or null if invalid
- * 
- * @example
- * getAccountNature('411') // 'passif'
- * getAccountNature('512') // 'actif'
- * getAccountNature('601') // 'charge'
- * getAccountNature('701') // 'produit'
- */
-export function getAccountNature(code: string): 'actif' | 'passif' | 'charge' | 'produit' | null {
-  if (!code || code.length === 0) return null
-
-  const firstDigit = code[0]
-
-  switch (firstDigit) {
-    case '1':
-      return 'passif' // Shareholders' equity
-    case '2':
-    case '3':
-    case '4':
-    case '5':
-      return 'actif' // Fixed assets, inventory, receivables, financial assets
-    case '6':
-      return 'charge' // Expenses
-    case '7':
-      return 'produit' // Revenue
-    default:
-      return null
-  }
-}
-
-/**
  * Validates that an account can be used in an entry
  * Checks that the account exists and is not disabled
  * 
@@ -227,7 +198,8 @@ function validateAccountUsage(accountId: string, accountCode?: string): boolean 
   if (!accountId) return false
 
   // If a code is provided, validate the format
-  if (accountCode && !validateAccountCode(accountCode)) {
+  // The account exists already: a class 9 account of an imported chart is accepted (account-code.ts)
+  if (accountCode && !isAccountReference(accountCode)) {
     return false
   }
 

@@ -42,7 +42,7 @@ on balance.
 |---|---|
 | `pcg-data.ts`, `pcg-utils.ts` | The PCG 2026 chart and lookups on it. |
 | `pcg-compliance-checker.ts` | Checks a company chart against the PCG (minimal chart, structure). |
-| `create-account.service.ts` | Subdivision of an existing account (PCG art. 932-1). |
+| `create-account.service.ts` | Subdivision of an existing account (PCG art. 1121-1). |
 | `manage-accounts.service.ts` | Chart of a fiscal year: list, lookup by number, edit (a PCG account keeps its number), ledger of one account. |
 | `delete-accounts.service.ts` | Deletes an account with its sub-accounts, or the non PCG accounts of a chart, never a PCG account nor one holding entries. |
 | `pcg-chart.service.ts` | Seeds the PCG accounts in a chart and completes a chart with the missing ones. |

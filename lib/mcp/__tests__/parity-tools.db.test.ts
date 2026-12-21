@@ -66,6 +66,41 @@ const LEVEL: Record<string, AccessLevel> = {
   update_draft_expense_report: 'write',
   reclassify_doubtful_receivable: 'write',
   save_local_taxes: 'write',
+  get_dividends: 'read',
+  get_fees_return: 'read',
+  save_general_expenses_inputs: 'write',
+  save_fees_return_beneficiary: 'write',
+  get_loans: 'read',
+  save_loan: 'write',
+  delete_loan: 'write',
+  get_premises: 'read',
+  save_premises: 'write',
+  delete_premises: 'write',
+  get_other_taxes: 'read',
+  save_other_tax_facts: 'write',
+  get_vigilance: 'read',
+  save_supplier_vigilance: 'write',
+  save_vigilance_document: 'write',
+  delete_vigilance_document: 'write',
+  get_registers: 'read',
+  record_share_movement: 'write',
+  open_share_register: 'write',
+  record_company_decision: 'write',
+  save_beneficial_owner_controls: 'write',
+  record_beneficial_owner_declaration: 'write',
+  get_company_changes: 'read',
+  record_company_change: 'write',
+  apply_company_change: 'write',
+  record_company_change_formalities: 'write',
+  record_unpaid_capital: 'write',
+  record_capital_call: 'write',
+  record_capital_call_payment: 'write',
+  prepare_capital_entry: 'write',
+  prepare_2777_entry: 'write',
+  get_e_invoicing: 'read',
+  get_e_invoice: 'read',
+  save_e_invoicing_settings: 'write',
+  record_e_invoice_status: 'write',
   prepare_cfe_entry: 'write',
   save_corporate_tax_inputs: 'write',
   record_tax_filing: 'write',
@@ -90,6 +125,9 @@ const LEVEL: Record<string, AccessLevel> = {
   import_qonto_invoices: 'admin',
   import_stripe_invoices: 'admin',
   delete_tiers: 'admin',
+  delete_dividend_items: 'admin',
+  cancel_register_entry: 'admin',
+  cancel_company_change: 'admin',
   delete_budget_items: 'admin',
   delete_year_end_items: 'admin',
   manage_expense_report: 'admin',
@@ -123,6 +161,41 @@ const ARGS: Record<string, Record<string, unknown>> = {
   update_draft_expense_report: { reportId: 'x', report: { periodStart: '2025-03-01', periodEnd: '2025-03-31' } },
   reclassify_doubtful_receivable: { fiscalYearId: 'x', tiersCode: 'C00001' },
   save_local_taxes: { year: 2025 },
+  get_dividends: {},
+  get_fees_return: { year: 2025 },
+  save_general_expenses_inputs: { fiscalYearId: 'x' },
+  save_fees_return_beneficiary: { tiersId: 'x', profession: 'Avocat' },
+  get_loans: { year: 2025 },
+  save_loan: { kind: 'associate-current-account', lenderName: 'Camille Martin', concludedOn: '2025-03-01', principal: 10000, repayment: 'on-demand' },
+  delete_loan: { loanId: 'x' },
+  get_premises: { year: 2026 },
+  get_other_taxes: { year: 2026 },
+  save_other_tax_facts: { crypto: [] },
+  save_premises: { label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: '2025-01-01' },
+  delete_premises: { premisesId: 'x' },
+  get_vigilance: {},
+  save_supplier_vigilance: { tiersId: 'x', notConcerned: true },
+  save_vigilance_document: { tiersId: 'x', kind: 'urssaf', issuedOn: '2026-10-01', fileName: 'a.pdf', contentBase64: 'JVBERi0xLjQK' },
+  delete_vigilance_document: { documentId: 'x' },
+  get_registers: {},
+  record_share_movement: { kind: 'subscription', date: '2025-01-02', toShareholderId: 'x', shares: 10 },
+  open_share_register: { date: '2025-01-01' },
+  record_company_decision: { decision: { kind: 'other', decidedOn: '2025-01-02', title: 'Décision', text: 'Texte de la décision.' } },
+  save_beneficial_owner_controls: { controls: [] },
+  record_beneficial_owner_declaration: { effectiveOn: '2025-01-02', declaredOn: null },
+  get_company_changes: {},
+  record_company_change: { change: { kind: 'statutes', decidedOn: '2025-01-02', articles: 'Article 12', description: 'Durée des fonctions du président.' } },
+  apply_company_change: { changeId: 'x' },
+  record_company_change_formalities: { changeId: 'x', filedOn: null },
+  record_unpaid_capital: { startsOn: '2025-01-02', nominal: 10, paidAtSubscription: 5 },
+  record_capital_call: { subscriptionId: 'x', decidedOn: '2025-02-01', amount: 1, payBy: '2025-03-01' },
+  record_capital_call_payment: { callId: 'x', paidOn: null },
+  prepare_capital_entry: { entry: { kind: 'call', callId: 'x' } },
+  prepare_2777_entry: { month: '2025-06' },
+  get_e_invoicing: {},
+  get_e_invoice: { invoiceId: 'x' },
+  save_e_invoicing_settings: { headcount: 3 },
+  record_e_invoice_status: { action: 'record', invoiceId: 'x', status: 'deposee', occurredOn: '2025-06-01' },
   prepare_cfe_entry: { year: 2025, kind: 'acompte' },
   save_corporate_tax_inputs: { fiscalYearId: 'x' },
   record_tax_filing: { tax: 'vat', action: 'remove', period: '2025-03' },
@@ -147,6 +220,9 @@ const ARGS: Record<string, Record<string, unknown>> = {
   import_qonto_invoices: {},
   import_stripe_invoices: {},
   delete_tiers: { tiersId: 'x' },
+  delete_dividend_items: { kind: 'payment', paymentId: 'x' },
+  cancel_register_entry: { kind: 'decision', decisionId: 'x' },
+  cancel_company_change: { kind: 'change', changeId: 'x' },
   delete_budget_items: { kind: 'budget', budgetId: 'x' },
   delete_year_end_items: { action: 'delete_grant', grantId: 'x' },
   manage_expense_report: { action: 'validate', reportId: 'x' },
@@ -176,6 +252,9 @@ const HIGH_IMPACT: Record<string, Record<string, unknown>> = {
   import_qonto_invoices: ARGS.import_qonto_invoices,
   import_stripe_invoices: ARGS.import_stripe_invoices,
   delete_tiers: ARGS.delete_tiers,
+  delete_dividend_items: ARGS.delete_dividend_items,
+  cancel_register_entry: ARGS.cancel_register_entry,
+  cancel_company_change: ARGS.cancel_company_change,
   delete_budget_items: ARGS.delete_budget_items,
   delete_year_end_items: ARGS.delete_year_end_items,
   manage_expense_report: ARGS.manage_expense_report,
@@ -783,6 +862,12 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       expect(saved.changes.year).toBe(2025)
       const local = await ok(await apiKey('read'), 'get_local_taxes', { companyId: ids.aCompany, year: 2025 })
       expect(JSON.stringify(local)).toContain('1234.56')
+      // The cotisation minimum of the commune and the boxes of the CVAE forms, in euros
+      await ok(writer, 'save_local_taxes', { companyId: ids.aCompany, year: 2025, cfeMinimum: 532.5, cvaeBoxes: { additionalTaxExempt: true, noValueAddedCap: true, exemptions: 120, acompteReduction: 40.5 } })
+      const boxes = await ok(await apiKey('read'), 'get_local_taxes', { companyId: ids.aCompany, year: 2025 })
+      expect(boxes.cfe.cotisationMinimum.cotisation).toBe(532.5)
+      expect(boxes.cvae.boxes).toEqual({ additionalTaxExempt: true, noValueAddedCap: true, exemptions: 120, reduction: null, acompteExemptions: null, acompteReduction: 40.5 })
+      expect(boxes.cfe.avis.total).toBe(1234.56)
       const cfe = await call(writer, 'prepare_cfe_entry', { companyId: ids.aCompany, year: 2025, kind: 'acompte' })
       expect(cfe.ok, cfe.text).toBe(true)
 
@@ -868,7 +953,7 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       expect((await prisma.fiscalYear.findUniqueOrThrow({ where: { id: ids.aFy } })).periodLockedThrough).toBeNull()
       await approve(dry.data.actionId)
       const done = await call(key, 'manage_fiscal_years', { ...args, actionId: dry.data.actionId })
-      expect(done.data).toEqual({ executed: true, result: { action: 'lock_period', fiscalYearId: ids.aFy, periodLockedThrough: '2025-03-31', firstOpenDay: '2025-04-01' } })
+      expect(done.data).toMatchObject({ executed: true, result: { action: 'lock_period', fiscalYearId: ids.aFy, periodLockedThrough: '2025-03-31', firstOpenDay: '2025-04-01' } })
       expect((await prisma.fiscalYear.findUniqueOrThrow({ where: { id: ids.aFy } })).periodLockedThrough?.toISOString()).toBe('2025-03-31T00:00:00.000Z')
 
       // The same checks as the route: never backwards, never the last day, entries in the period refused

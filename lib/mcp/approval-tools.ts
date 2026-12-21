@@ -18,6 +18,15 @@ import { json, run } from '@/lib/mcp/tool-result'
 import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { getApproval } from '@/lib/approval/get-approval.service'
 import { fromCents } from '@/lib/utils/money'
+import type { PaymentDelaysTable } from '@/lib/late-payments/payment-delays'
+
+/** One table of the payment delays with euros for cents: the share in percent. */
+const delaysInEuros = (table: PaymentDelaysTable) => ({
+  direction: table.direction,
+  cells: table.cells.map((c) => ({ band: c.band, label: c.label, count: c.count, amount: fromCents(c.amountCents), sharePercent: c.shareBp === null ? null : c.shareBp / 100 })),
+  yearTotal: fromCents(table.yearTotalCents),
+  excluded: { count: table.excluded.count, amount: fromCents(table.excluded.amountCents) },
+})
 
 export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(
@@ -69,6 +78,9 @@ export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard
             distributable: fromCents(pack.plan.distributableCents),
             dividends: fromCents(pack.plan.dividendsCents),
             otherReserves: fromCents(pack.plan.otherReservesCents),
+            statutoryReserves: fromCents(pack.plan.statutoryReservesCents),
+            distributedFromReserves: fromCents(pack.plan.fromReservesCents),
+            maxDistribution: pack.plan.maxDistributionCents === null ? null : fromCents(pack.plan.maxDistributionCents),
             priorLossesCleared: fromCents(pack.plan.priorLossesClearedCents),
             retainedEarnings: fromCents(pack.plan.retainedEarningsCents),
             errors: pack.plan.errors,
@@ -76,7 +88,27 @@ export function registerApprovalReadTools(server: McpServer, guard: CompanyGuard
           votes: { total: pack.totalVotes, presentOrRepresented: pack.presentVotes },
           resolutions: pack.resolutions.map((r) => ({ id: r.id, title: r.title, adopted: r.outcome.adopted, quorumMet: r.outcome.quorumMet })),
           size: pack.size,
-          managementReport: pack.managementReport,
+          managementReport: {
+            ...pack.managementReport,
+            // The tables of C. com. D441-6, I, amounts in euros
+            paymentDelays: pack.managementReport.paymentDelays
+              ? {
+                  ...pack.managementReport.paymentDelays,
+                  received: delaysInEuros(pack.managementReport.paymentDelays.received),
+                  issued: delaysInEuros(pack.managementReport.paymentDelays.issued),
+                }
+              : null,
+          },
+          // Commissaire aux comptes (auditorRequired of @kledg/law), amounts in euros
+          auditor: pack.auditor
+            ? {
+                ...pack.auditor,
+                thresholds: { balanceSheetTotal: fromCents(pack.auditor.thresholds.balanceSheetTotalCents), turnover: fromCents(pack.auditor.thresholds.turnoverCents), averageHeadcount: pack.auditor.thresholds.averageHeadcount },
+                figures: { balanceSheetTotal: fromCents(pack.auditor.figures.balanceSheetTotalCents), turnover: fromCents(pack.auditor.figures.turnoverCents), averageHeadcount: pack.auditor.figures.averageHeadcount },
+              }
+            : null,
+          // Documents de gestion prévisionnelle (provisionalDocuments of @kledg/law)
+          provisionalDocuments: pack.provisionalDocuments,
           confidentiality: pack.confidentiality,
           documents: pack.documents.map((d) => ({ id: d.id, title: d.title, required: d.required, reason: d.reason, missing: d.missing })),
           publication: pack.publication,

@@ -5,19 +5,22 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { invoiceExemptionMentions, isVatExemption, mentionOf, VAT_EXEMPTIONS } from '../vat-exemptions'
+import { invoiceExemptionMentions, isVatExemption, mentionOf, trainingExemptionMention } from '../vat-exemptions'
+
+const D = '2026-03-10'
 
 describe('exemption mention', () => {
   it('is the legal basis of the training exemption by default', () => {
-    expect(VAT_EXEMPTIONS.training.defaultMention).toBe('Exonération de TVA, article 261, 4, 4° a du CGI')
-    expect(mentionOf('training', null)).toBe('Exonération de TVA, article 261, 4, 4° a du CGI')
-    expect(mentionOf('training', '  ')).toBe('Exonération de TVA, article 261, 4, 4° a du CGI')
-    expect(mentionOf('training', 'TVA non applicable, article 261-4-4° a du CGI')).toBe('TVA non applicable, article 261-4-4° a du CGI')
+    expect(trainingExemptionMention('2026-12-31')).toBe('Exonération de TVA, article 261, 4, 4° a du CGI')
+    expect(trainingExemptionMention('2027-01-01')).toBe('Exonération de TVA, article L. 213-93 du CIBS')
+    expect(mentionOf('training', null, D)).toBe('Exonération de TVA, article 261, 4, 4° a du CGI')
+    expect(mentionOf('training', '  ', D)).toBe('Exonération de TVA, article 261, 4, 4° a du CGI')
+    expect(mentionOf('training', 'TVA non applicable, article 261-4-4° a du CGI', D)).toBe('TVA non applicable, article 261-4-4° a du CGI')
   })
 
   it('appears only when a line is exempt', () => {
-    expect(invoiceExemptionMentions([{ position: 1, vatExemption: null }, { position: 2, vatExemption: null }], null)).toEqual([])
-    expect(invoiceExemptionMentions([{ position: 1, vatExemption: 'training' }], null)).toEqual([
+    expect(invoiceExemptionMentions([{ position: 1, vatExemption: null }, { position: 2, vatExemption: null }], null, D)).toEqual([])
+    expect(invoiceExemptionMentions([{ position: 1, vatExemption: 'training' }], null, D)).toEqual([
       { code: 'training', text: 'Exonération de TVA, article 261, 4, 4° a du CGI', positions: [1] },
     ])
   })
@@ -30,12 +33,13 @@ describe('exemption mention', () => {
         { position: 3, vatExemption: 'training' },
       ],
       null,
+      D,
     )
     expect(mentions).toEqual([{ code: 'training', text: 'Exonération de TVA, article 261, 4, 4° a du CGI (lignes 1, 3)', positions: [1, 3] }])
   })
 
   it('ignores an unknown code', () => {
     expect(isVatExemption('export')).toBe(false)
-    expect(invoiceExemptionMentions([{ position: 1, vatExemption: 'export' }], null)).toEqual([])
+    expect(invoiceExemptionMentions([{ position: 1, vatExemption: 'export' }], null, D)).toEqual([])
   })
 })

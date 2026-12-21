@@ -42,10 +42,26 @@ describe('taxe sur les salaires', () => {
 
   it('lists nothing for a year whose computed tax is nil (CGI ann. III art. 369, 5)', () => {
     // Franchise of 1 200 € or abattement of the associations: no relevé, no 2502
-    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: true } } }, 'salaires')).toEqual([])
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: true, annualTaxCents: 100_000 } } }, 'salaires')).toEqual([])
     // Not computed yet (no bases entered): the 2502 stays listed
     expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: false } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
-    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 150_000, known: true } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 150_000, known: true, annualTaxCents: 150_000 } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
+  })
+
+  // GAPS 102. CGI ann. III art. 369, 4, b and c (LEGIARTI000026848794): sixty days after a transfer or an end of
+  // business, six months after the death of the employer, 15 January of the following year at the latest.
+  it('dates the 2502 sixty days after a transfer or an end of business, six months after a death, without the admitted extension', () => {
+    const ended = of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'quarterly', event: { kind: 'transfer_or_end', date: '2026-03-10' } } } }, 'salaires')
+    expect(ended.map((d) => [d.id, d.date])).toEqual([
+      // 10 March 2026 + 60 days = 9 May 2026; the first quarter ends after the end of business: its tax goes with the 2502, no relevé (payrollTaxStatementRequired)
+      ['ts-2502:2026', '2026-05-09'],
+    ])
+    const declaration = ended[0]
+    expect(declaration.extendedDate ?? null).toBeNull()
+    expect(declaration.note).toMatch(/soixante jours .*art\. 369, 4, b/)
+    const death = of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', event: { kind: 'death', date: '2026-02-10' } } } }, 'salaires')
+    expect(death.map((d) => [d.id, d.date])).toEqual([['ts-2502:2026', '2026-08-10']])
+    expect(death[0].note).toMatch(/six mois .*art\. 369, 4, c/)
   })
 
   it('lists eleven monthly relevés, none for December', () => {

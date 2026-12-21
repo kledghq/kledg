@@ -84,6 +84,7 @@ const summary = {
   totalVatCents: 2_000,
   totalInclTaxCents: 12_000,
   paidCents: 5_000,
+  writtenOffCents: 0,
   remainingCents: 7_000,
   status: 'partially_paid',
   lastPaymentDate: '2026-04-02',
@@ -120,7 +121,10 @@ describe('list_tiers', () => {
           defaultVatRateBp: 2000,
           paymentTermsDays: 45,
           paymentTermsEndOfMonth: true,
+          paymentSector: null,
           vatOnDebits: false,
+          nonResidentWithholding: null,
+          nonCooperativeState: false,
           qontoId: null,
           stripeId: null,
           notes: null,
@@ -147,8 +151,11 @@ describe('list_tiers', () => {
       collectiveAccount: null,
       defaultAccount: '706',
       defaultVatRatePercent: 20,
+      paymentSector: null,
       paymentTerms: { days: 45, endOfMonth: true },
       vatOnDebits: false,
+      nonResidentWithholding: null,
+      nonCooperativeState: false,
       invoiceCount: 3,
       updatedAt: '2026-05-04T08:30:00.000Z',
     })
@@ -183,6 +190,7 @@ describe('list_invoices and get_invoice', () => {
           id: 'inv-1',
           number: 'V-1',
           creditNote: false,
+          deposit: false,
           issueDate: '2026-03-02',
           dueDate: '2026-04-01',
           tiers: 'Martin SA',
@@ -193,6 +201,7 @@ describe('list_invoices and get_invoice', () => {
           totalVat: 20,
           totalInclTax: 120,
           paid: 50,
+          writtenOff: 0,
           remaining: 70,
           status: 'partially_paid',
           lastPaymentDate: '2026-04-02',
@@ -327,6 +336,12 @@ describe('create_draft_invoice (full control)', () => {
     expect(issueInvoice).toHaveBeenCalledWith('c1', expect.objectContaining({ qontoStatus: 'draft', number: null }), { source: 'mcp' })
   })
 
+  it('passes the invoice a credit note corrects on (CGI art. 289, I, 5)', async () => {
+    vi.mocked(issueInvoice).mockResolvedValue({ id: 'inv-11', number: 'AV-1', origin: 'RECORDED', totalInclTaxCents: -33_164 } as never)
+    await server({ canAdmin: true, executionMode: 'automatic' }).get('create_draft_invoice')!({ ...args, number: 'AV-1', creditNote: true, creditedInvoiceId: 'inv-9' })
+    expect(issueInvoice).toHaveBeenCalledWith('c1', expect.objectContaining({ typeCode: '381', creditedInvoiceId: 'inv-9' }), { source: 'mcp' })
+  })
+
   it('reports a typed sales number under automatic numbering as a problem of the dry run', async () => {
     const { numbering: _numbering, ...typed } = args
     const data = parse(await server({ canAdmin: true }).get('create_draft_invoice')!(typed))
@@ -350,6 +365,8 @@ describe('import_e_invoice (full control)', () => {
     creditNote: false,
     issueDate: '2026-03-02',
     dueDate: '2026-04-01',
+    deliveryDate: null,
+    deposit: false,
     supplier: { name: 'Papeterie Durand SARL', siren: '930000104', vatNumber: 'FR91930000104', tiersId: null, auxiliaryAccountNumber: null },
     lines: [{ label: 'Ramettes', quantity: 2, unitPriceCents: 10_000, vatRateBp: 2000, totalExclTaxCents: 20_000 }],
     vatBreakdown: [{ vatRateBp: 2000, baseCents: 20_000, vatCents: 4_000 }],

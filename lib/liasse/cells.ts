@@ -7,9 +7,23 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
-/** What a cell holds: an amount in cents, a count, a percentage in hundredths, a number of months, a yes or no, a text. */
+import { taxBaseRounding } from '@kledg/law'
+
+/**
+ * What a cell holds: an amount in whole euros, a count, a percentage in
+ * hundredths, a number of months, a yes or no, a text.
+ *
+ * Amounts are whole euros, as the tables take them (notice 2032-NOT-SD,
+ * "Les arrondis fiscaux": every amount is rounded to the nearest euro, 0,50
+ * counting for 1; CGI art. 1649 undecies,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006306979).
+ * A total adds the rounded amounts of its lines, never the cents: the
+ * tables carry no cents, totals included, so a total is the sum of the
+ * boxes printed above it. The builders take the totals of the forms from
+ * the form rules of @kledg/law (formulaires-liasse) through lawForm.
+ */
 export type CellValue =
-  | { kind: 'amount'; cents: number }
+  | { kind: 'amount'; euros: number }
   | { kind: 'count'; value: number }
   | { kind: 'percent'; hundredths: number }
   | { kind: 'months'; value: number }
@@ -82,7 +96,38 @@ export interface LiasseForm {
   required: { value: boolean; reason: string | null }
 }
 
-export const amount = (cents: number): CellValue => ({ kind: 'amount', cents })
+/**
+ * The result of a form rule of @kledg/law for the millésime of the liasse
+ * (each builder takes it: `liasseMillesimeOf` of the closing, the nearest
+ * one @kledg/law holds); throws when the law does not hold the form, so a
+ * total is never computed locally. The box codes of the builders are those
+ * of the 2026 forms, and of the 2025 forms where they differ.
+ */
+export function lawForm<T extends { available: boolean; millesime: number }>(result: T, form: string): Extract<T, { available: true }> {
+  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${result.millesime}).`)
+  return result as Extract<T, { available: true }>
+}
+
+/**
+ * Cents to the nearest euro, half a euro counting for one; a negative amount
+ * rounds like its absolute value (-2,50 gives -3): CGI art. 1649 undecies,
+ * `taxBaseRounding` of @kledg/law; notice 2032-NOT-SD 2026, "Les arrondis
+ * fiscaux". `asOf`: the closing day (`liasseDay` for a builder that knows
+ * the millésime only). Throws when the law holds no text for the day.
+ */
+export function wholeEuros(cents: number, asOf: string): number {
+  const rule = taxBaseRounding({ asOf, amountCents: cents })
+  if (!rule.applicable) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
+  return rule.euros === 0 ? 0 : rule.euros
+}
+
+/** The first closing day a liasse of `millesime` covers (31 December of the year before, as `liasseMillesimeOf`): the day its amounts are rounded at. */
+export const liasseDay = (millesime: number): string => `${millesime - 1}-12-31`
+
+/** An amount of the books (cents), rounded to the euro for its box. */
+export const amount = (cents: number, asOf: string): CellValue => ({ kind: 'amount', euros: wholeEuros(cents, asOf) })
+/** An amount already in whole euros: a total or a difference of rounded boxes. */
+export const eurosAmount = (euros: number): CellValue => ({ kind: 'amount', euros })
 export const count = (value: number): CellValue => ({ kind: 'count', value })
 export const text = (value: string): CellValue => ({ kind: 'text', value })
 export const flag = (value: boolean): CellValue => ({ kind: 'flag', value })
@@ -111,21 +156,23 @@ export function field(id: string, c: LiasseCell): LiasseRow {
 }
 
 /**
- * The sum of amount cells. Cells to fill by hand count as zero and are
- * listed in `pending`, so a total never hides a box still empty.
+ * The sum of amount cells, in whole euros: the rounded lines are added, not
+ * their cents. Cells to fill by hand count as zero and are listed in
+ * `pending`, so a total never hides a box still empty.
  */
 export function sumCells(box: string | null, label: string, parts: readonly LiasseCell[], source: Exclude<CellSource, 'manual'> = 'books'): LiasseCell {
-  let cents = 0
+  let euros = 0
   const pending: string[] = []
   for (const p of parts) {
-    if (p.value?.kind === 'amount') cents += p.value.cents
+    if (p.value?.kind === 'amount') euros += p.value.euros
     else if (p.value === null) pending.push(p.box ?? p.label)
     pending.push(...(p.pending ?? []))
   }
-  return { box, label, value: amount(cents), source, ...(pending.length > 0 ? { pending } : {}) }
+  return { box, label, value: eurosAmount(euros), source, ...(pending.length > 0 ? { pending } : {}) }
 }
 
-export const centsOf = (c: LiasseCell | undefined): number | null => (c?.value?.kind === 'amount' ? c.value.cents : null)
+/** The whole euros of an amount cell; null when it holds no amount. */
+export const eurosOf = (c: LiasseCell | undefined): number | null => (c?.value?.kind === 'amount' ? c.value.euros : null)
 
 /** Every cell of a form, in order. */
 export function cellsOf(form: LiasseForm): Array<{ section: LiasseSection; row: LiasseRow; cell: LiasseCell }> {

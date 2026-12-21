@@ -23,12 +23,13 @@
  *   (assertEntryWritableInFiscalYear, lib/accounting/entry-guards.ts).
  */
 
+import { periodClosingDeadline } from '@kledg/law'
 import { sealFiscalYearInTx } from '@/lib/accounting/integrity/ledger-integrity.service'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay } from '@/lib/api/zod-fields'
-import { dayToDate } from '@/lib/accounting/entry-date'
+import { dayToDate, parisDayOf } from '@/lib/accounting/entry-date'
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
 import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
@@ -46,6 +47,13 @@ export interface PeriodLock {
   periodLockedThrough: string | null
   /** First day entries may still be dated (yyyy-mm-dd). */
   firstOpenDay: string
+  /**
+   * Last day the text allowed for this closing, the end of the month after
+   * the closed day (monthly periods), and whether it was met
+   * (periodClosingDeadline of @kledg/law, PCG art. 1031-4).
+   */
+  closingDeadline: string
+  closedInTime: boolean
 }
 
 /** Closes the periods of a fiscal year up to `through` (included). */
@@ -97,5 +105,14 @@ export async function lockPeriod(companyId: string, fiscalYearId: string, throug
     })
   })
 
-  return { fiscalYearId, periodLockedThrough: through, firstOpenDay: addIsoDays(through, 1) }
+  const nextMonth = addIsoDays(`${through.slice(0, 7)}-01`, 32).slice(0, 7)
+  const nextPeriodEnd = addIsoDays(`${addIsoDays(`${nextMonth}-01`, 32).slice(0, 7)}-01`, -1)
+  const deadline = periodClosingDeadline({ nextPeriodEnd, closedOn: parisDayOf(new Date()) })
+  return {
+    fiscalYearId,
+    periodLockedThrough: through,
+    firstOpenDay: addIsoDays(through, 1),
+    closingDeadline: deadline.lastDay,
+    closedInTime: deadline.inTime,
+  }
 }

@@ -42,13 +42,16 @@ describe('rendering a number', () => {
     expect(renderNumber(formatOf(settings({ padding: 1 }), 'INVOICE'), at(123))).toBe('F2026-123')
   })
 
-  it('numbers credit notes in the invoice series, or in their own with their prefix', () => {
+  it('numbers credit notes in the invoice series, or in their own with their prefix; deposit invoices with the invoices', () => {
     expect(seriesOf(settings(), '381')).toBe('INVOICE')
-    expect(typeCodesOf(settings(), 'INVOICE')).toEqual(['380', '381'])
+    expect(seriesOf(settings(), '386')).toBe('INVOICE')
+    expect(typeCodesOf(settings(), 'INVOICE')).toEqual(['380', '386', '381'])
     const own = settings({ creditNotes: 'OWN_SERIES', creditNotePrefix: 'A' })
     expect(seriesOf(own, '381')).toBe('CREDIT_NOTE')
     expect(seriesOf(own, '380')).toBe('INVOICE')
     expect(typeCodesOf(own, 'CREDIT_NOTE')).toEqual(['381'])
+    expect(typeCodesOf(own, 'INVOICE')).toEqual(['380', '386'])
+    expect(seriesOf(own, '386')).toBe('INVOICE')
     expect(renderNumber(formatOf(own, 'CREDIT_NOTE'), at(1))).toBe('A2026-0001')
   })
 })

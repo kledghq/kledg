@@ -9,7 +9,7 @@
  *   and 7, plus any balance left in the 12 accounts (a previous result not
  *   yet allocated). The closing entries of the year (journal CL) must be
  *   excluded from `accounts`: the statements of a year are drawn up before
- *   its closing entry (PCG art. 821-1 and 821-3: the result of the income
+ *   its closing entry (PCG art. 821-1 and 821-2: the result of the income
  *   statement is the result shown in the balance sheet).
  * - Totals are sums of the lines: Actif = Passif holds by construction when
  *   the ledger is balanced and every account is mapped; otherwise the
@@ -34,9 +34,7 @@ import {
   type StatementLineRule,
 } from './allocation'
 import { plural, pluralWord } from '@/lib/utils/plural'
-
-/** Form codes of the "Résultat de l'exercice" line (2050-2051: DI, 2033-A: 136). */
-const RESULT_FORM_CODES = ['DI', '136']
+import { resultFormCodes } from './result-box'
 
 export type BalanceSheetRule = StatementLineRule &
   Partial<Pick<BalanceSheetLineConfig, 'hideLabel' | 'notes' | 'amortissementFormCode'>> & {
@@ -51,7 +49,14 @@ export interface BuildBalanceSheetInput {
   rules: BalanceSheetRule[]
   /** Balances of every account of the year, closing entries excluded. */
   accounts: AccountTotals[]
+  /** First day of the fiscal year (YYYY-MM-DD): the date the law places the balances at. */
+  fiscalYearStart: string
 }
+
+/** Notice of a balance sheet the IR4 tables of @kledg/law do not cover. */
+export const SIGN_RULE_NOTICE =
+  "Les tableaux de passage du PCG (commentaires IR4 de l'ANC) lus par Kledg s'appliquent aux exercices ouverts à compter du 1er janvier 2025 : pour cet exercice, un solde débiteur est classé à l'actif et un solde créditeur au passif dès qu'une ligne de ce côté reprend le compte (règle de Kledg)."
+
 
 /** Flattens a configuration tree (children arrays) into a list with parentId set. */
 export function flattenRules<T extends { id: string; parentId?: string | null; children?: T[] }>(
@@ -92,17 +97,18 @@ function toAccountBalance(a: AccountTotals): AccountBalance {
   }
 }
 
-/** The leaf that receives the year's result. */
-function findResultRule<T extends StatementLineRule>(leaves: T[]): T | undefined {
+/** The leaf that receives the year's result: the box of the result on the forms of the fiscal year opened on `fiscalYearStart` (resultFormCodes), else the line of account 12. */
+function findResultRule<T extends StatementLineRule>(leaves: T[], fiscalYearStart: string): T | undefined {
+  const codes = resultFormCodes(fiscalYearStart)
   return (
-    leaves.find((r) => r.formCode && RESULT_FORM_CODES.includes(r.formCode)) ??
+    leaves.find((r) => r.formCode && codes.includes(r.formCode)) ??
     leaves.find((r) => r.accountCodes.includes('12'))
   )
 }
 
 /** Id of the line that receives the year's result (what the classes 6 and 7 feed), if the layout has one. */
-export function resultLineIdOf(rules: BalanceSheetRule[]): string | undefined {
-  return findResultRule(leafRules(flattenRules(rules)))?.id
+export function resultLineIdOf(rules: BalanceSheetRule[], fiscalYearStart: string): string | undefined {
+  return findResultRule(leafRules(flattenRules(rules)), fiscalYearStart)?.id
 }
 
 interface LineCents {
@@ -114,6 +120,7 @@ interface LineCents {
 export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetData & {
   netResult: number
   warnings: string[]
+  notices: string[]
 } {
   const rules = flattenRules(input.rules)
   const byId = new Map<string, BalanceSheetRule>(rules.map((r) => [r.id, r]))
@@ -125,7 +132,10 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
   )
   const yearResult = resultCents(input.accounts)
 
-  const allocation = allocateAccounts(rules, bsAccounts, 'balance-sheet')
+  const allocation = allocateAccounts(rules, bsAccounts, 'balance-sheet', {
+    variant: input.reportVariant,
+    asOf: input.fiscalYearStart,
+  })
   const cents = new Map<string, LineCents>()
   for (const leaf of leaves) cents.set(leaf.id, { main: 0, amort: 0, accounts: [] })
   for (const a of allocation.allocations) {
@@ -136,7 +146,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
     line.accounts.push(a.account)
   }
 
-  const resultRule = findResultRule(leaves)
+  const resultRule = findResultRule(leaves, input.fiscalYearStart)
   if (resultRule) cents.get(resultRule.id)!.main += yearResult
 
   // Tree
@@ -162,6 +172,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
       id: rule.id,
       lineLabel: rule.lineLabel,
       formCode: rule.formCode ?? undefined,
+      ...(rule.amortissementFormCode ? { amortissementFormCode: rule.amortissementFormCode } : {}),
       hideLabel: rule.hideLabel ?? false,
       order: rule.order,
       notes: rule.notes ?? undefined,
@@ -254,6 +265,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
 
   const imbalanceCents = actifCents - passifCents
   const warnings: string[] = []
+  const notices = allocation.signRuleNotApplicable ? [SIGN_RULE_NOTICE] : []
   const configurationIssues: ImbalanceDiagnostic['causes']['configurationIssues'] = []
   if (!resultRule) {
     configurationIssues.push({
@@ -316,6 +328,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
     diagnostic,
     netResult: fromCents(yearResult),
     warnings,
+    notices,
     generatedAt: new Date(),
   }
 }

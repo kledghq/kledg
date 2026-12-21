@@ -18,6 +18,8 @@ import { SecretGenerator, TestEmailButton } from '@/components/features/instance
 import { LegacySecretsRow, type LegacySecretsCounts } from '@/components/features/instance/legacy-secrets-row'
 import { countLegacySecrets } from '@/lib/crypto/reencrypt'
 import { logger } from '@/lib/logger'
+import { accountingRecordsRetention } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 
 export const dynamic = 'force-dynamic'
 
@@ -256,6 +258,13 @@ function SecurityRows({ status, legacySecrets }: { status: InstanceStatus; legac
  * here). Instance administrators only; an instance may hide it (policy
  * action "onboarding").
  */
+/** How long the books are kept (C. com. L123-22, al. 2, through @kledg/law). */
+function booksRetentionCopy(): string {
+  const retention = accountingRecordsRetention({ asOf: lawToday() })
+  if (!retention.applicable) return "Kledg ne connaît pas la durée de conservation des livres à cette date : gardez l'export FEC de chaque exercice clôturé."
+  return `Les livres se conservent ${retention.years} ans (${retention.sources[0].label}) : gardez aussi l'export FEC de chaque exercice clôturé.`
+}
+
 export default async function ConfigurationPage() {
   const user = await getCurrentUser()
   if (!user) redirect('/login')
@@ -385,7 +394,7 @@ export default async function ConfigurationPage() {
                   <code className="font-mono text-xs">pg_restore</code>.
                 </p>
               )}
-              <p>Les livres se conservent dix ans&nbsp;: gardez aussi l&apos;export FEC de chaque exercice clôturé.</p>
+              <p>{booksRetentionCopy()}</p>
               <p>
                 <ExternalLink href={status.platform === 'vercel' ? docsUrl('install') : `${docsUrl('docker')}#les-sauvegardes`}>
                   {status.platform === 'vercel' ? 'Installer et mettre à jour Kledg' : 'Sauvegarder une instance Docker'}

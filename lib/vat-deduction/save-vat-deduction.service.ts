@@ -18,7 +18,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { centsField, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { centsToDecimal } from '@/lib/utils/money'
-import { ACCOUNT_CODE_PATTERN } from '@/lib/accounting/account-code'
+import { isAccountCodeUnder } from '@/lib/accounting/account-code'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { taxationOf } from './coefficient'
 import { deductedVatOf } from './load-vat-deduction.service'
@@ -30,8 +30,7 @@ const percent = (message: string) => z.number({ error: message }).int(message).m
 export const revenueAccountCode = z
   .string({ error: 'Le compte est requis' })
   .trim()
-  .regex(ACCOUNT_CODE_PATTERN, 'Indiquez un compte de produits (classe 7)')
-  .refine((code) => code.startsWith('7'), 'Indiquez un compte de produits (classe 7)')
+  .refine((code) => isAccountCodeUnder(code, '7'), 'Indiquez un compte de produits (classe 7)')
 
 export const SaveVatDeductionBodySchema = z.object({
   partialVatDeduction: z.boolean().optional(),

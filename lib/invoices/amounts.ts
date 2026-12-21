@@ -1,5 +1,5 @@
 /**
- * Invoice amounts in integer cents. Pure module without imports: the invoice
+ * Invoice amounts in integer cents. Pure module: the invoice
  * form (live totals) and the server (stored totals, posting) run the same
  * code, so what the user sees is what Kledg records.
  *
@@ -8,7 +8,8 @@
  *    half away from zero ("arrondi commercial"). Quantities carry three
  *    decimals at most, unit prices two (cents).
  * 2. VAT is computed per rate, on the sum of the line totals at that rate,
- *    rounded to the cent the same way; never line by line. CGI ann. II
+ *    rounded to the cent the same way; never line by line (invoiceVatTotals
+ *    of @kledg/law). CGI ann. II
  *    art. 242 nonies A, I, 11° requires "par taux d'imposition, le total
  *    hors taxe et la taxe correspondante": the breakdown per rate is the
  *    legal amount, and rounding it once per rate keeps the VAT of the
@@ -21,14 +22,31 @@
  * touches an amount.
  */
 
-/** VAT rates of French law, in basis points (CGI art. 278 to 281 nonies, 296 for overseas, 297 for Corsica). */
-export const FRENCH_VAT_RATES_BP = [2000, 1300, 1000, 850, 550, 210, 175, 105, 90, 0] as const
+import { invoiceVatTotals } from '@kledg/law'
+import { amountTooLargeMessage, fitsAmountColumn } from '@/lib/utils/money'
+import { frenchVatRatesOn, isFrenchVatRateOn, vatRatesOfTerritory, VAT_RATES_HELD_FROM } from './vat-rates'
 
-/** Rates offered first in the forms: the mainland rates. */
-export const COMMON_VAT_RATES_BP = [2000, 1000, 550, 210, 0] as const
+/** Today as a calendar day (UTC). */
+const today = () => new Date().toISOString().slice(0, 10)
 
-export function isFrenchVatRate(rateBp: number): boolean {
-  return (FRENCH_VAT_RATES_BP as readonly number[]).includes(rateBp)
+/**
+ * VAT rates of French law in force on `day` (today by default), every
+ * territory together, in basis points, highest first (`vatRates` of
+ * @kledg/law through vat-rates.ts: CGI art. 278 to 281 nonies, 296 for
+ * overseas, 297 for Corsica; CIBS art. L213-151 from 2027-01-01).
+ */
+export function frenchVatRatesBp(day: string = today()): readonly number[] {
+  return frenchVatRatesOn(day) ?? frenchVatRatesOn(VAT_RATES_HELD_FROM) ?? []
+}
+
+/** Rates offered first in the forms: the mainland rates in force on `day`. */
+export function commonVatRatesBp(day: string = today()): readonly number[] {
+  return vatRatesOfTerritory('mainland', day) ?? []
+}
+
+/** Whether a rate is a French VAT rate in force on `day` (today by default), in any territory. */
+export function isFrenchVatRate(rateBp: number, day: string = today()): boolean {
+  return isFrenchVatRateOn(rateBp, day)
 }
 
 /** "20 %", "5,5 %", "0 %" (narrow no-break space before %). */
@@ -129,14 +147,24 @@ export interface InvoiceTotals {
   totalInclTaxCents: number
 }
 
-/** Totals of an invoice under the rounding rule of this module. */
-export function computeInvoiceTotals(lines: readonly AmountLine[]): InvoiceTotals {
+/**
+ * Totals of an invoice issued on `issueDate` (today by default): line totals
+ * under the rounding rule of this module, then per rate the total HT and the
+ * VAT computed once on it (invoiceVatTotals of @kledg/law, CGI ann. II art.
+ * 242 nonies A, I, 11°). Throws for an issue date before the first wording
+ * @kledg/law holds. Throws a RangeError for a line total beyond its column.
+ */
+export function computeInvoiceTotals(lines: readonly AmountLine[], issueDate: string = today()): InvoiceTotals {
   const lineTotalsCents = lines.map((line) => lineTotalCents(line.quantityThousandths, line.unitPriceCents))
-  const bases = new Map<number, number>()
-  lines.forEach((line, index) => bases.set(line.vatRateBp, (bases.get(line.vatRateBp) ?? 0) + lineTotalsCents[index]))
-  const breakdown = [...bases.entries()]
-    .sort(([a], [b]) => b - a)
-    .map(([vatRateBp, baseCents]) => ({ vatRateBp, baseCents, vatCents: vatOnBaseCents(baseCents, vatRateBp) }))
+  // A line beyond its Decimal(15, 2) column is refused before the law, which
+  // takes safe whole cents only (the services check it first: assertLineTotalsFit).
+  const lineIndex = lineTotalsCents.findIndex((cents) => !fitsAmountColumn(cents))
+  if (lineIndex >= 0) throw new RangeError(`Ligne ${lineIndex + 1}\u00a0: ${amountTooLargeMessage()}.`)
+  const law = invoiceVatTotals({ issueDate, lines: lines.map((line, index) => ({ baseCents: lineTotalsCents[index], rate: line.vatRateBp / 10000 })) })
+  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDate}.`)
+  const breakdown = law.perRate
+    .map((row) => ({ vatRateBp: Math.round(row.rate * 10000), baseCents: row.totalExclVatCents, vatCents: row.vatCents }))
+    .sort((a, b) => b.vatRateBp - a.vatRateBp)
   return totalsOfBreakdown(lineTotalsCents, breakdown)
 }
 

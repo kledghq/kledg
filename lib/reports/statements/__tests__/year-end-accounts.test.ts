@@ -7,7 +7,7 @@
  * reprises (781, 786, 787) on the operating, financial and exceptional
  * lines, the grant transfer (747) in operating income.
  *
- * Sources: PCG art. 821-1 and 821-3 (models of the balance sheet and of the
+ * Sources: PCG art. 821-1 and 821-2 (models of the balance sheet and of the
  * income statement); notices of forms 2050 to 2053 (lines DJ, DP, DQ, FO,
  * FP, GA to GD, GM, GQ, HD, HH) and 2033-A, 2033-B (lines 137, 230, 254,
  * 256).
@@ -17,13 +17,13 @@ import { describe, expect, it } from 'vitest'
 import { allocateAccounts } from '../allocation'
 import { defaultBalanceSheetRules, defaultIncomeStatementRules } from '../default-rules'
 import { ALLOWANCE_ACCOUNTS, allowedNatures, movementAccounts, PROVISION_CATEGORIES } from '@/lib/provisions/rules'
-import { GRANT_ACCOUNTS } from '@/lib/investment-grants/schedule'
+import { GRANT_ACCOUNT_CODES } from '@/lib/investment-grants/schedule'
 
 const totals = (code: string, debitCents: number, creditCents: number) => [{ accountId: `id-${code}`, code, label: code, debitCents, creditCents }]
 
 function balanceSheetPlace(variant: 'complete' | 'simplified', code: string, side: 'debit' | 'credit') {
   const rules = defaultBalanceSheetRules(variant)
-  const result = allocateAccounts(rules, totals(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0), 'balance-sheet')
+  const result = allocateAccounts(rules, totals(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0), 'balance-sheet', { variant, asOf: '2026-01-01' })
   expect(result.allocations, code).toHaveLength(1)
   const allocation = result.allocations[0]
   const rule = rules.find((r) => r.id === allocation.lineId)!
@@ -71,8 +71,8 @@ describe.each(['complete', 'simplified'] as const)('year-end accounts in the sta
   })
 
   it("nets the grant (131) and its transfers (139) on the line Subventions d'investissement", () => {
-    const grant = balanceSheetPlace(variant, GRANT_ACCOUNTS.grant.code, 'credit')
-    const transfers = balanceSheetPlace(variant, GRANT_ACCOUNTS.transfer.code, 'debit')
+    const grant = balanceSheetPlace(variant, GRANT_ACCOUNT_CODES.grant, 'credit')
+    const transfers = balanceSheetPlace(variant, GRANT_ACCOUNT_CODES.transfer, 'debit')
     expect(grant.label).toBe("Subventions d'investissement")
     expect(transfers.lineId).toBe(grant.lineId)
     expect(grant.formCode).toBe(variant === 'complete' ? 'DJ' : '137')
@@ -108,6 +108,6 @@ describe.each(['complete', 'simplified'] as const)('year-end accounts in the sta
   })
 
   it('brings the transfer of a grant (747) into operating income', () => {
-    expect(incomeLine(variant, GRANT_ACCOUNTS.income.code).formCode).toBe(variant === 'complete' ? 'FO' : '226')
+    expect(incomeLine(variant, GRANT_ACCOUNT_CODES.income).formCode).toBe(variant === 'complete' ? 'FO' : '226')
   })
 })

@@ -6,19 +6,23 @@ import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DateInput } from '@/components/ui/date-input'
 import { FileInput } from '@/components/ui/file-input'
 import { Textarea } from '@/components/ui/textarea'
 import { Field, formatAmount } from '@/components/shared'
 import { cn } from '@/lib/utils'
 import { answersFor, categoriesForSide, CATEGORY_GROUPS, findCategory, searchText } from '@/lib/simple/categories'
-import { buildPostingLines, isExploitantMeal, questionApplies, resolvePosting, type Answers } from '@/lib/simple/posting'
+import { buildPostingLines, defaultAnswerOf, isExploitantMeal, resolvePosting, type Answers } from '@/lib/simple/posting'
 import { MealSplitNote } from '@/components/features/expense-reports/meal-split-note'
 import type { ExpenseToReview } from '@/lib/simple/expenses-to-review.service'
+import { vatDueRule } from '@kledg/law'
 
 export interface CategoryChoice {
   categoryId: string
   answers: Answers
   note: string
+  /** Day the service of a supplier established outside France was performed (self-assessed VAT); empty: not given. */
+  serviceDate?: string
 }
 
 interface CategoryDialogProps {
@@ -45,18 +49,19 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
   const [categoryId, setCategoryId] = React.useState<string | null>(expense.suggestion.categoryId)
   const [answers, setAnswers] = React.useState<Answers>(expense.suggestion.answers)
   const [note, setNote] = React.useState(initialNote)
+  const [serviceDate, setServiceDate] = React.useState('')
   const [sending, setSending] = React.useState(false)
 
   const categories = categoriesForSide(expense.side)
   const category = findCategory(categoryId)
-  const question = category && questionApplies(category, expense.amountCents) ? category.question! : null
+  const question = category?.question ?? null
   const incomeTax = expense.mealRule === 'split'
   // At IR, who ate changes what is deductible: the meal question has no default
-  const answer = question ? (answers[question.id] ?? (incomeTax && question.id === 'meal-guests' ? undefined : question.defaultAnswerId)) : undefined
+  const answer = question ? (answers[question.id] ?? (incomeTax && question.id === 'meal-guests' ? undefined : defaultAnswerOf(category!, expense.amountCents, null, expense.date.slice(0, 10)))) : undefined
   const ready = category !== null && (!question || Boolean(answer))
   const chosen = question && answer ? { [question.id]: answer } : {}
   // Meal alone of the exploitant at a company taxed at IR: the split the server books (VAT recovered in full in this preview)
-  const resolution = category ? resolvePosting(category, chosen, expense.amountCents) : null
+  const resolution = category ? resolvePosting(category, chosen, expense.amountCents, null, expense.date.slice(0, 10)) : null
   const mealSplit =
     category && resolution?.status === 'ready' && incomeTax && isExploitantMeal(resolution.answers)
       ? (buildPostingLines({
@@ -69,6 +74,11 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           exploitantMeal: { year: Number(expense.date.slice(0, 4)) },
         }).mealSplit ?? null)
       : null
+  // A service of a supplier established outside France: its self-assessed VAT is due when the service is performed
+  // (vatDueRule of @kledg/law: CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027), so the day of the service is asked.
+  // Without a rule held for the day of the payment, the day is still asked.
+  const selfAssessedRule = vatDueRule({ asOf: expense.date.slice(0, 10), operation: 'reverse_charged_services' })
+  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other' && (!selfAssessedRule.applicable || selfAssessedRule.dueOn === 'supply')
   const mealUnknown = expense.mealRule === 'unknown' && resolution?.status === 'ready' && isExploitantMeal(resolution.answers)
 
   return (
@@ -150,6 +160,17 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           </fieldset>
         ) : null}
 
+        {selfAssessed ? (
+          <Field
+            label="Date de réalisation de la prestation"
+            htmlFor="service-date"
+            optional
+            hint="Si la prestation a été réalisée un mois antérieur au paiement, Kledg comptabilise la TVA autoliquidée à cette date, pour qu’elle soit déclarée sur la bonne période."
+          >
+            <DateInput id="service-date" value={serviceDate} onValueChange={setServiceDate} />
+          </Field>
+        ) : null}
+
         <Field label="Note pour votre comptable" optional hint={category?.notePrompt}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={2} placeholder="ex. déjeuner avec Studio Nord" />
         </Field>
@@ -181,7 +202,7 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           <Button
             loading={busy}
             disabled={!ready || Boolean(expense.blockedReason)}
-            onClick={() => category && onConfirm(expense, { categoryId: category.id, answers: chosen, note })}
+            onClick={() => category && onConfirm(expense, { categoryId: category.id, answers: chosen, note, ...(selfAssessed && serviceDate ? { serviceDate } : {}) })}
           >
             {expense.side === 'credit' ? 'Classer la recette' : 'Classer la dépense'}
           </Button>

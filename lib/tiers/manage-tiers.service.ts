@@ -15,6 +15,10 @@
  *   a database check); terms beyond the general rule of Code de commerce
  *   art. L441-10 (60 days, or 45 days end of month) are legal in the cases
  *   of L441-11 and L441-12, and the form warns (paymentTermsWarnings);
+ * - a supplier may carry the sector of the purchases from it whose shorter
+ *   term applies (Code de commerce art. L441-11, II; also a database
+ *   check): a customer never does, the sector of the sales being the
+ *   company's (lib/companies/payment-terms.service.ts);
  * - its address is an address of the company (lib/addresses), deleted with
  *   the change that leaves it unused;
  * - a tiers with invoices is never deleted.
@@ -28,9 +32,9 @@ import { createCompanyAddress, deleteAddressesIfUnused } from '@/lib/addresses/m
 import { optionalText } from '@/lib/api/zod-fields'
 import { changedSinceOrder, changedSinceWhere, changesPage, INVALID_CURSOR } from '@/lib/api/changed-since'
 import { writeAuditLog } from '@/lib/audit'
-import { paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import { MAX_TERMS_DAYS, PAYMENT_SECTOR_CHOICES, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 import { checkIdentifiers } from './identifiers'
-import { auxiliaryNumberError, normalizeAuxiliaryNumber, accountCodeError, TIERS_KIND_LABELS } from './rules'
+import { auxiliaryNumberError, normalizeAuxiliaryNumber, accountCodeError, NON_RESIDENT_WITHHOLDING_CHOICES, TIERS_KIND_LABELS } from './rules'
 
 export const TIERS_NOT_FOUND = 'Tiers introuvable'
 
@@ -50,7 +54,7 @@ const addressSchema = z
 
 const termsSchema = z
   .object({
-    days: z.number({ error: 'Indiquez le délai en jours' }).int('Le délai est un nombre entier de jours').min(0).max(60),
+    days: z.number({ error: 'Indiquez le délai en jours' }).int('Le délai est un nombre entier de jours').min(0).max(MAX_TERMS_DAYS, `Le délai ne peut dépasser ${MAX_TERMS_DAYS}\u00a0jours`),
     endOfMonth: z.boolean().default(false),
   })
   .nullable()
@@ -72,8 +76,14 @@ const fields = {
   defaultAccountCode: optionalText(20),
   defaultVatRateBp: z.number().int().min(0).max(10000).nullable().optional(),
   paymentTerms: termsSchema.optional(),
+  /** Supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II; null: none. */
+  paymentSector: z.enum(PAYMENT_SECTOR_CHOICES, { error: 'Secteur inconnu' }).nullable().optional(),
   /** Supplier that opted for VAT on debits (CGI art. 269, 2, c): its services VAT is deducted on the invoice. */
   vatOnDebits: z.boolean().optional(),
+  /** Supplier with no establishment in France: what applies to the withholding at source (CGI art. 182 B, 182 A bis; lib/invoices/non-resident-withholding.ts); null: nothing said. */
+  nonResidentWithholding: z.enum(NON_RESIDENT_WITHHOLDING_CHOICES, { error: 'Retenue à la source inconnue' }).nullable().optional(),
+  /** Supplier with no establishment in France domiciled in a non-cooperative State or territory (CGI art. 238-0 A): the withholding at 75 %. */
+  nonCooperativeState: z.boolean().optional(),
   address: addressSchema.optional(),
   notes: optionalText(2000),
 }
@@ -108,7 +118,10 @@ export const TIERS_SELECT = {
   defaultVatRateBp: true,
   paymentTermsDays: true,
   paymentTermsEndOfMonth: true,
+  paymentSector: true,
   vatOnDebits: true,
+  nonResidentWithholding: true,
+  nonCooperativeState: true,
   qontoId: true,
   stripeId: true,
   notes: true,
@@ -244,6 +257,12 @@ function checkFields(kind: TiersKind, input: Partial<CreateTiersInput>, current?
     out.paymentTermsDays = input.paymentTerms?.days ?? null
     out.paymentTermsEndOfMonth = input.paymentTerms ? input.paymentTerms.endOfMonth : null
   }
+  if (input.paymentSector && kind !== 'SUPPLIER') {
+    errors.push('Le secteur à délai de paiement réduit se renseigne sur un fournisseur\u00a0: pour vos ventes, il se règle dans les délais de paiement de la société.')
+  }
+  if ((input.nonResidentWithholding || input.nonCooperativeState) && kind !== 'SUPPLIER') {
+    errors.push('La retenue à la source sur les sommes versées à un non-résident se renseigne sur un fournisseur.')
+  }
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
   return out
 }
@@ -289,7 +308,10 @@ export async function createTiers(
         defaultVatRateBp: input.defaultVatRateBp ?? null,
         paymentTermsDays: checked.paymentTermsDays ?? null,
         paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth ?? null,
+        paymentSector: input.paymentSector ?? null,
         vatOnDebits: input.kind === 'SUPPLIER' ? (input.vatOnDebits ?? false) : false,
+        nonResidentWithholding: input.nonResidentWithholding ?? null,
+        nonCooperativeState: input.kind === 'SUPPLIER' ? (input.nonCooperativeState ?? false) : false,
         qontoId: input.qontoId ?? null,
         stripeId: input.stripeId ?? null,
         notes: input.notes ?? null,
@@ -337,7 +359,10 @@ export async function updateTiers(companyId: string, id: string, input: UpdateTi
         ...(checked.defaultAccountCode !== undefined ? { defaultAccountCode: checked.defaultAccountCode } : {}),
         ...(input.defaultVatRateBp !== undefined ? { defaultVatRateBp: input.defaultVatRateBp } : {}),
         ...(checked.paymentTermsDays !== undefined ? { paymentTermsDays: checked.paymentTermsDays, paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth } : {}),
+        ...(input.paymentSector !== undefined ? { paymentSector: input.paymentSector } : {}),
         ...(input.vatOnDebits !== undefined && current.kind === 'SUPPLIER' ? { vatOnDebits: input.vatOnDebits } : {}),
+        ...(input.nonResidentWithholding !== undefined ? { nonResidentWithholding: input.nonResidentWithholding } : {}),
+        ...(input.nonCooperativeState !== undefined && current.kind === 'SUPPLIER' ? { nonCooperativeState: input.nonCooperativeState } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(addressId !== undefined ? { addressId } : {}),
       },

@@ -49,11 +49,23 @@ import { registerApprovalReadTools } from '@/lib/mcp/approval-tools'
 import { registerAnnexeReadTools } from '@/lib/mcp/annexe-tools'
 import { registerLiasseReadTools } from '@/lib/mcp/liasse-tools'
 import { registerDeadlineReadTools } from '@/lib/mcp/deadline-tools'
+import { registerLateObligationTools } from '@/lib/mcp/late-obligation-tools'
 import { registerCashForecastTools } from '@/lib/mcp/cash-forecast-tools'
 import { registerVatReturnReadTools } from '@/lib/mcp/vat-return-tools'
 import { registerCorporateTaxReadTools } from '@/lib/mcp/corporate-tax-tools'
 import { registerRemunerationReadTools } from '@/lib/mcp/remuneration-tools'
 import { registerLocalTaxReadTools } from '@/lib/mcp/local-tax-tools'
+import { registerDividendReadTools } from '@/lib/mcp/dividend-tools'
+import { registerGeneralExpensesReadTools } from '@/lib/mcp/general-expenses-tools'
+import { registerForm2494ReadTools } from '@/lib/mcp/form-2494-tools'
+import { registerSmallReturnsReadTools } from '@/lib/mcp/small-returns-tools'
+import { registerEInvoicingReadTools } from '@/lib/mcp/e-invoicing-tools'
+import { registerRegisterReadTools } from '@/lib/mcp/register-tools'
+import { registerLegalMentionsReadTools } from '@/lib/mcp/legal-mentions-tools'
+import { registerAccountingProceduresTools } from '@/lib/mcp/accounting-procedures-tools'
+import { registerTaxAuditTools } from '@/lib/mcp/tax-audit-tools'
+import { registerCompanyChangeReadTools } from '@/lib/mcp/company-change-tools'
+import { registerLatePaymentReadTools } from '@/lib/mcp/late-payment-tools'
 import { registerTrainingReadTools } from '@/lib/mcp/training-tools'
 import { registerBankingReadTools } from '@/lib/mcp/banking-tools'
 import { registerThirdPartyReadTools } from '@/lib/mcp/third-party-tools'
@@ -65,11 +77,14 @@ import { registerLedgerReadTools } from '@/lib/mcp/ledger-read-tools'
 import { registerCompanySettingsTools } from '@/lib/mcp/company-settings-tools'
 import { registerTransactionReadTools } from '@/lib/mcp/transaction-read-tools'
 import { registerExportTools } from '@/lib/mcp/export-tools'
+import { registerPayrollReadTools } from '@/lib/mcp/payroll-tools'
 import { registerDocumentTools } from '@/lib/mcp/document-tools'
 import { registerCompanyLookupTools } from '@/lib/mcp/company-lookup-tools'
 import { registerFeedbackTools } from '@/lib/mcp/feedback-tools'
 import { READ_ONLY, describeTool, kledgPageUrl, writeAnnotations } from '@/lib/mcp/tool-meta'
 import { viewMeta, withView } from '@/lib/mcp/views'
+import { accountingRecordsRetention, maxPaymentDueDate, paymentTerm } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 import {
   balanceSheetView,
   bankTransactionsList,
@@ -138,6 +153,34 @@ const updatedSince = z.iso
     'Only the rows changed at or after this instant (ISO 8601 with Z or an offset), oldest change first. For a sync: pass the greatest updatedAt received, less a margin of a minute (a change committed meanwhile is read again, never missed); rows come again with the same id.',
   )
 const cursor = z.string().max(200).optional().describe('nextCursor of the previous page, with the same filters.')
+
+
+/** Days from one calendar day to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
+/** Last day of the month of a calendar day. */
+function endOfMonth(day: string): string {
+  const [y, m] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+/**
+ * The terms of Code de commerce art. L441-10 the aged balance describes, as
+ * paymentTerm and maxPaymentDueDate of @kledg/law count them today.
+ */
+function paymentTermsText(asOf: string): string {
+  const term = inForce(paymentTerm({ asOf, receivedOrPerformedOn: asOf }), 'C. com. L441-10')
+  const cap = inForce(maxPaymentDueDate({ asOf }), 'C. com. L441-10')
+  const byDefault = daysBetween(asOf, term.defaultDueDate)
+  const sixty = daysBetween(asOf, cap.sixtyDays)
+  const endOfMonthDays = daysBetween(endOfMonth(asOf), cap.endOfMonthThenFortyFiveDays)
+  return `${byDefault} days by default; Code de commerce art. L441-10 sets ${sixty} days or ${endOfMonthDays} days end of month as the general rule`
+}
+
+/** Years accounting documents are kept (Code de commerce art. L123-22, accountingRecordsRetention). */
+const retentionYears = () => inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years
 
 export function registerKledgTools(server: McpServer, access: McpAccess) {
   const { user, canWrite } = access
@@ -540,7 +583,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Balance âgée',
       description: describeTool({
         summary:
-          "Returns the aged balance (balance âgée) of a company on a day: unlettered customer (411) and supplier (401) lines per tiers (auxiliary account, else account), bucketed by days past their due date (not due, 0-30, 31-60, 61-90, over 90 days). Due date = entry date + the company's payment terms (30 days by default; Code de commerce art. L441-10 sets 60 days or 45 days end of month as the general rule, longer terms being allowed in the cases of L441-11 and L441-12). Positive when owed.",
+          `Returns the aged balance (balance âgée) of a company on a day: unlettered customer (411) and supplier (401) lines per tiers (auxiliary account, else account), bucketed by days past their due date (not due, 0-30, 31-60, 61-90, over 90 days). Due date = entry date + the company's payment terms (${paymentTermsText(lawToday())}, longer terms being allowed in the cases of L441-11 and L441-12). Positive when owed.`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -574,6 +617,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
           fiscalYear: report.fiscalYear,
           asOf: report.asOf,
           paymentTerms: report.terms,
+          ...(report.termsNotice && { paymentTermsNotice: report.termsNotice }),
           ...(kind !== 'suppliers' && { customers: section(report.customers) }),
           ...(kind !== 'customers' && { suppliers: section(report.suppliers) }),
         })
@@ -586,7 +630,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Justificatifs manquants',
       description: describeTool({
         summary:
-          'Lists bank transactions without a supporting document (justificatif, Code de commerce art. L123-22: kept 10 years), newest first, at or above an amount threshold, over a fiscal year or a period, optionally for one bank account. Each transaction carries the supplier recognised from its label (a known vendor or a tiers of the company, null when none) and, for known vendors, invoicesUrl: the official page where the customer downloads its invoices (sign in required). Look for the invoice in the user\'s own mail or file tools if you have them; Kledg never reads mail or drives. Receipts are attached at the bank: with upload_receipt when bank is QONTO, then synced into Kledg.',
+          `Lists bank transactions without a supporting document (justificatif, Code de commerce art. L123-22: kept ${retentionYears()} years), newest first, at or above an amount threshold, over a fiscal year or a period, optionally for one bank account. Each transaction carries the supplier recognised from its label (a known vendor or a tiers of the company, null when none) and, for known vendors, invoicesUrl: the official page where the customer downloads its invoices (sign in required). Look for the invoice in the user's own mail or file tools if you have them; Kledg never reads mail or drives. Receipts are attached at the bank: with upload_receipt when bank is QONTO, then synced into Kledg.`,
         access: 'read',
         permission: { banking: ['read'] },
         amounts: 'euros',
@@ -646,7 +690,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Clients et fournisseurs',
       description: describeTool({
         summary:
-          'Lists the customers and suppliers (tiers) of a company by name with their auxiliary account number (FEC CompAuxNum, used by lettering and the aged balance), identifiers, email, address, default accounts, payment terms and updatedAt, page by page (pass nextCursor back as cursor; truncated: another page follows). With updatedSince, only the tiers changed since then (their own fields or address, not their invoices), oldest change first. Use the id or the auxiliary number with list_invoices and create_draft_invoice.',
+          'Lists the customers and suppliers (tiers) of a company by name with their auxiliary account number (FEC CompAuxNum, used by lettering and the aged balance), identifiers, email, address, default accounts, payment terms, paymentSector (a supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II; null: none), nonResidentWithholding (a supplier with no establishment in France: withhold, artist, sports or treaty; null: nothing said), nonCooperativeState (such a supplier in a non-cooperative State or territory of CGI art. 238-0 A: the withholding at 75 %) and updatedAt, page by page (pass nextCursor back as cursor; truncated: another page follows). With updatedSince, only the tiers changed since then (their own fields or address, not their invoices), oldest change first. Use the id or the auxiliary number with list_invoices and create_draft_invoice.',
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'none',
@@ -690,7 +734,10 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
             defaultAccount: t.defaultAccountCode,
             defaultVatRatePercent: t.defaultVatRateBp === null ? null : t.defaultVatRateBp / 100,
             paymentTerms: t.paymentTermsDays === null ? null : { days: t.paymentTermsDays, endOfMonth: t.paymentTermsEndOfMonth },
+            paymentSector: t.paymentSector,
             vatOnDebits: t.vatOnDebits,
+            nonResidentWithholding: t.nonResidentWithholding,
+            nonCooperativeState: t.nonCooperativeState,
             invoiceCount: t._count.invoices,
             updatedAt: t.updatedAt.toISOString(),
           })),
@@ -704,7 +751,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Factures',
       description: describeTool({
         summary:
-          'Lists the purchase or sales invoices recorded in Kledg, newest first, with their tiers (tiersId and name), currency, totals, status (draft, posted, partially_paid, paid: derived from lettering and the bank payments recorded), amount still due, lastPaymentDate (date of the latest payment recorded) and updatedAt, page by page (pass nextCursor back as cursor; truncated: another page follows). With updatedSince, only the invoices changed since then, oldest change first: a payment recorded or removed, lettering, the validation or deletion of its entry count as changes of the invoice; a change of its tiers does not (list_tiers).',
+          'Lists the purchase or sales invoices recorded in Kledg, newest first, with their tiers (tiersId and name), currency, totals, status (draft, posted, partially_paid, paid: derived from lettering and the bank payments recorded; written_off: what was left unpaid was written off as an irrecoverable receivable, write_off_invoice), amount still due, lastPaymentDate (date of the latest payment recorded) and updatedAt, page by page (pass nextCursor back as cursor; truncated: another page follows). With updatedSince, only the invoices changed since then, oldest change first: a payment recorded or removed, lettering, the validation or deletion of its entry count as changes of the invoice; a change of its tiers does not (list_tiers).',
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'euros',
@@ -746,6 +793,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
             id: i.id,
             number: i.number,
             creditNote: i.typeCode === '381',
+            deposit: i.typeCode === '386',
             issueDate: i.issueDate,
             dueDate: i.dueDate,
             tiers: i.tiers.name,
@@ -756,6 +804,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
             totalVat: fromCents(i.totalVatCents),
             totalInclTax: fromCents(i.totalInclTaxCents),
             paid: fromCents(i.paidCents),
+            writtenOff: fromCents(i.writtenOffCents),
             remaining: fromCents(i.remainingCents),
             status: i.status,
             lastPaymentDate: i.lastPaymentDate,
@@ -793,8 +842,19 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
           direction: invoice.direction,
           number: invoice.number,
           creditNote: invoice.typeCode === '381',
+          deposit: invoice.typeCode === '386',
           issueDate: invoice.issueDate,
           dueDate: invoice.dueDate,
+          deliveryDate: invoice.deliveryDate,
+          deliveryMention: invoice.deliveryMention,
+          depositNote: invoice.depositNote,
+          reverseCharge: invoice.reverseCharge ? { kind: invoice.reverseCharge.kind, ratePercent: invoice.reverseCharge.rateBp / 100, vat: fromCents(invoice.reverseCharge.vatCents), note: invoice.reverseCharge.note } : null,
+          nonResidentWithholding: invoice.nonResidentWithholding
+            ? { note: invoice.nonResidentWithholding.note, booked: invoice.nonResidentWithholding.booked, due: fromCents(invoice.nonResidentWithholding.dueCents), dueDate: invoice.nonResidentWithholding.dueDate }
+            : null,
+          nonResidentWithholdingChoice: invoice.nonResidentWithholdingChoice?.choice ?? null,
+          vatDueEntry: invoice.vatDueEntry,
+          writeOff: invoice.writeOff ? { entry: invoice.writeOff.entry, amount: fromCents(invoice.writeOff.amountCents) } : null,
           tiers: invoice.tiers,
           parties: invoice.parties,
           status: invoice.status,
@@ -839,12 +899,24 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerApprovalReadTools(server, guard)
   registerAnnexeReadTools(server, access, guard)
   registerDeadlineReadTools(server, guard)
+  registerLateObligationTools(server, guard)
   registerCashForecastTools(server, guard)
   registerVatReturnReadTools(server, guard)
   registerCorporateTaxReadTools(server, access, guard)
   registerLiasseReadTools(server, access, guard)
   registerRemunerationReadTools(server, guard)
   registerLocalTaxReadTools(server, guard)
+  registerDividendReadTools(server, guard)
+  registerGeneralExpensesReadTools(server, guard)
+  registerForm2494ReadTools(server, guard)
+  registerSmallReturnsReadTools(server, guard)
+  registerEInvoicingReadTools(server, guard)
+  registerRegisterReadTools(server, guard)
+  registerLegalMentionsReadTools(server, guard)
+  registerAccountingProceduresTools(server, guard)
+  registerTaxAuditTools(server, guard)
+  registerCompanyChangeReadTools(server, guard)
+  registerLatePaymentReadTools(server, guard)
   registerTrainingReadTools(server, guard)
   registerBankingReadTools(server, guard)
   registerThirdPartyReadTools(server, guard)
@@ -852,6 +924,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerCompanySettingsTools(server, guard)
   registerTransactionReadTools(server, guard)
   registerExportTools(server, access, guard)
+  registerPayrollReadTools(server, access, guard)
   registerDocumentTools(server, access, guard)
   registerCompanyLookupTools(server, access)
   registerFeedbackTools(server)

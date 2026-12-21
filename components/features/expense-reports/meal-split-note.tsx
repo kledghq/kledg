@@ -1,6 +1,7 @@
 'use client'
 
 import { Amount } from '@/components/shared'
+import { EXPENSE_CATEGORIES } from '@/lib/expense-reports/categories'
 import { NON_DEDUCTIBLE_MEALS_ACCOUNT, mealSplitReason, type MealLineTreatment, type MealSplit } from '@/lib/expense-reports/exploitant-meals'
 
 /**
@@ -10,7 +11,8 @@ import { NON_DEDUCTIBLE_MEALS_ACCOUNT, mealSplitReason, type MealLineTreatment, 
  * with the year's thresholds and the BOFiP source. Shared by the expense
  * report editor and detail and by simple mode.
  */
-export function MealSplitNote({ split, account = '6256' }: { split: MealSplit; account?: string }) {
+// LAW-MISSING: the default account of meals (6256 missions), PCG list art. 1121-1: no @kledg/law function; Kledg's MEALS category sets it
+export function MealSplitNote({ split, account = EXPENSE_CATEGORIES.MEALS.account as string }: { split: MealSplit; account?: string }) {
   const source = split.thresholds.source
   return (
     <div className="space-y-1 text-xs" data-testid="meal-split">

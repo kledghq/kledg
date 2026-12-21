@@ -1,10 +1,13 @@
 /**
- * PCG 2026 checks of one accounting entry (art. 112-2: balance, no netting,
- * double entry). Pure module without disk access: lib/accounting/validator.ts
- * imports it on the request path of the app's routes.
+ * PCG 2026 checks of one accounting entry: double entry (art. 1031-1,
+ * entryIsBalanced of @kledg/law: debits equal credits on two lines at
+ * least) and no netting (art. 112-2). Pure module without disk access:
+ * lib/accounting/validator.ts imports it on the request path of the app's
+ * routes.
  */
 
-import { sumCents, toCents } from '@/lib/utils/money'
+import { toCents } from '@/lib/utils/money'
+import { entryBalance } from '@/lib/accounting/entry-balance'
 
 /**
  * Vérifie la conformité d'une écriture comptable
@@ -18,15 +21,13 @@ export function checkEntryCompliance(entry: {
   violations: Array<{ ruleId: string; message: string; severity: 'error' | 'warning' }>
 } {
   const violations: Array<{ ruleId: string; message: string; severity: 'error' | 'warning' }> = []
-  
-  // Vérifier l'équilibre (Art. 112-2)
-  // In cents (lib/utils/money.ts): a one cent imbalance is an imbalance
-  const totalDebit = sumCents(entry.lines.map((line) => toCents(line.debit || 0) ?? 0))
-  const totalCredit = sumCents(entry.lines.map((line) => toCents(line.credit || 0) ?? 0))
 
-  if (totalDebit !== totalCredit) {
+  // Double entry (PCG art. 1031-1), in cents (lib/utils/money.ts): a one cent imbalance is an imbalance
+  const balance = entryBalance(entry.lines.map((line) => ({ debitCents: toCents(line.debit || 0) ?? 0, creditCents: toCents(line.credit || 0) ?? 0 })))
+
+  if (!balance.sidesEqual) {
     violations.push({
-      ruleId: '112-2',
+      ruleId: '1031-1',
       message: 'L\'écriture n\'est pas équilibrée (débit ≠ crédit)',
       severity: 'error',
     })
@@ -43,10 +44,10 @@ export function checkEntryCompliance(entry: {
     }
   }
   
-  // Vérifier la partie double (minimum 2 lignes)
-  if (entry.lines.length < 2) {
+  // Partie double: two lines at least (PCG art. 1031-1)
+  if (!balance.atLeastTwoLines) {
     violations.push({
-      ruleId: '112-2',
+      ruleId: '1031-1',
       message: 'Principe de la partie double: minimum 2 lignes requises',
       severity: 'error',
     })

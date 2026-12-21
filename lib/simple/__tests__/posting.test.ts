@@ -7,7 +7,7 @@
  *   (6°), 80 % on passenger car fuel (CGI art. 298, 4, 1°, a), gifts up to
  *   73 € TTC (3°; ann. IV art. 28-00 A); prorata of an exempt company
  *   (its provisional coefficient de déduction, lib/vat-deduction/coefficient.ts);
- * - 44562 on fixed assets, 44566 otherwise, 44571 collected (PCG art. 944-44);
+ * - 44562 on fixed assets, 44566 otherwise, 44571 collected (PCG art. 1214-44);
  * - counterpart lines always sum to the bank amount, on the opposite side.
  */
 
@@ -73,7 +73,7 @@ describe('expense VAT lines', () => {
   it('recovers nothing on renting or repairing a passenger car', () => {
     const p = plan('location-vehicule', 36_000, { answers: { vehicle: 'passenger-car' } })
     expect(lines(p)).toEqual([['6135', 36_000, 0]])
-    expect(p.vatNote).toMatch(/206, IV, 2, 6°/)
+    expect(p.vatNote).toMatch(/206, IV, 2, 10°/)
     expect(lines(plan('entretien-vehicule', 24_000, { answers: { vehicle: 'utility' } }))).toEqual([
       ['6155', 20_000, 0],
       ['44566', 4_000, 0],
@@ -306,5 +306,44 @@ describe('meal alone of the exploitant at a company taxed at IR (BOI-BNC-BASE-40
       ['6256', 2_273, 0],
       ['44566', 227, 0],
     ])
+  })
+})
+
+describe('self-assessed VAT of a foreign service, on the day of the service (CGI art. 269, 2, b bis; CIBS art. L214-7; GAPS 35)', () => {
+  const foreign = (amountCents: number, serviceDay: string | null, vatDueDay: string | null, recoveryRatio: number | null = null) => {
+    const category = findCategory('logiciels')!
+    const resolution = resolvePosting(category, { 'supplier-vat': 'foreign' }, amountCents)
+    if (resolution.status !== 'ready') throw new Error(resolution.status)
+    return buildPostingLines({ category, posting: resolution.posting, kind: resolution.kind, side: 'debit', amountCents, recoveryRatio, day: '2026-03-10', serviceDay, vatDueDay })
+  }
+
+  it('moves the VAT lines to an entry of their own when the service is in an earlier month', () => {
+    const p = foreign(1_000, '2026-02-20', '2026-02-20')
+    expect(lines(p)).toEqual([['6511', 1_000, 0]])
+    expect(p.vatDueLines?.map((l) => [l.accountCode, l.debitCents, l.creditCents])).toEqual([
+      ['44566', 200, 0],
+      ['4452', 0, 200],
+    ])
+    expect(p.vatNote).toContain('Prestation réalisée le 20/02/2026')
+    expect(p.vatNote).toContain('CGI art. 269, 2, b bis')
+  })
+
+  it('keeps the part a partly exempt company cannot deduct in the charge, in that entry; balanced above 2^31 cents', () => {
+    const p = foreign(3_000_000_000, '2026-02-20', '2026-02-20', 0.6)
+    const due = p.vatDueLines!
+    expect(due.map((l) => [l.accountCode, l.debitCents, l.creditCents])).toEqual([
+      ['6511', 240_000_000, 0],
+      ['44566', 360_000_000, 0],
+      ['4452', 0, 600_000_000],
+    ])
+    expect(due.reduce((s, l) => s + l.debitCents - l.creditCents, 0)).toBe(0)
+  })
+
+  it('keeps the VAT with the payment otherwise, and says why', () => {
+    expect(foreign(1_000, '2026-03-02', null).vatDueLines).toBeUndefined()
+    expect(foreign(1_000, '2026-03-02', null).vatNote).toContain('exigible sur la période du paiement')
+    const late = foreign(1_000, '2025-11-30', null)
+    expect(lines(late).map((l) => l[0])).toEqual(['6511', '44566', '4452'])
+    expect(late.vatNote).toContain('régularisez-la sur la déclaration de TVA')
   })
 })

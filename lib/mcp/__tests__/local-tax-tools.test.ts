@@ -102,12 +102,17 @@ const VIEW = {
   settings: { cfeAcompte: false, cfeChanges: false, cvae: true, cvaeDue: true, cvaeAcomptes: false },
   cfe: {
     situation: 'normal',
-    avis: { totalCents: 400_000, acompteCents: null, noticeOn: '2026-09-20', note: null },
+    avis: { totalCents: 400_000, acompteCents: null, baseCents: 1_000_000, noticeOn: '2026-09-20', note: null },
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
-    minimum: { referenceYear: 2024, turnoverCents: null, exempt: null },
+    minimum: { referenceYear: 2024, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null, cotisationCents: 390_000 },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
+    establishments: [{ commune: '69002 lyon', label: '69002 Lyon', minimumBaseOnly: false, premises: [{ id: 'p1', label: 'Bureau de Lyon', occupancy: 'lease', occupancyLabel: 'Bail', surfaceM2: 80, localId: '6912345678', startOn: '2020-01-01', endOn: null }] }],
+    premisesRecorded: true,
+    check: { basis: 'rental-value', baseRange: { floorCents: 25_000, ceilingCents: 250_900 }, previousRatePercent: null, amountRange: null, ratePercent: 40, checks: [{ level: 'info', message: 'Base au-delà du plafond : valeur locative.' }] },
+    declarations: [{ form: 'M', year: 2025, kind: 'premises-taken', key: '2025', dueOn: '2026-05-05', premisesId: 'p2', establishment: '69002 Lyon', reason: 'Local ajouté.' }],
+    payment: { instalment: { legalDate: '2026-06-15', dueOn: '2026-06-15' }, balance: { legalDate: '2026-12-15', dueOn: '2026-12-15', payableFrom: '2026-12-01' }, sources: [] },
   },
   cvae: {
     year: 2026,
@@ -117,27 +122,49 @@ const VIEW = {
     books: { turnoverCents: 270_000_000, sigValueAddedCents: 120_000_000, subsidiesCents: 0, otherProductsCents: 0, chargeTransfersCents: 0, otherChargesCents: 0, valueAddedCents: 120_000_000 },
     adjustments: [{ id: 'cb', label: 'Loyers de crédit-bail', amountCents: 30_000_000 }],
     adjustmentsCents: 30_000_000,
+    boxes: { additionalTaxExempt: false, noValueAddedCap: false, exemptionsCents: 5_000, reductionCents: null, acompteExemptionsCents: null, acompteReductionCents: null },
     turnoverAnnualCents: 270_000_000,
+    annualizedByDays: false,
     computation: {
       year: 2026,
       status: 'in-force',
       declarationRequired: true,
       taxable: true,
       valueAdded: { beforeCapCents: 150_000_000, capCents: 216_000_000, capped: false, cents: 150_000_000 },
-      rateHundredths: 8,
+      ratePercent: 0.08,
       rateLabel: '0,08 %',
       grossCents: 120_000,
       degrevementCents: 0,
+      exemptionsCents: 0,
+      reductionCents: 0,
       cvaeCents: 120_000,
       franchise: false,
+      minimumApplied: false,
+      additionalTaxExempt: false,
       complementaryCents: 0,
+      additionalTaxCents: 11_100,
+      additionalTaxRateLabel: '9,23 %',
+      totalWithAdditionalTaxCents: 131_100,
       totalCents: 120_000,
+      settlement: {
+        cvae: { dueCents: 120_000, paidCents: 0, balanceCents: 120_000, excessCents: 0 },
+        additionalTax: { dueCents: 11_100, paidCents: 0, balanceCents: 11_100, excessCents: 0 },
+        complementary: { dueCents: 0, paidCents: 0, balanceCents: 0, excessCents: 0 },
+        instalmentsPaidCents: 0,
+        totalBalanceCents: 131_100,
+        totalExcessCents: 0,
+        toPayCents: 131_100,
+        refundCents: 0,
+        fromForm: false,
+      },
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null, form1329Ac: null, second: null },
+    instalmentReferences: { june: 2025, september: 2025, currentDeclarationDueOn: null },
     hints: [],
+    obligation: { declaration: 'required', cvaeDue: true, text: 'Déclaration 1330-CVAE due.' },
   },
-  plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0 },
+  plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0, minimumCfeCents: 390_000 },
   deadlines: [ACOMPTE, CFE],
   sources: [{ label: 'CGI, art. 1586 quater', url: 'https://www.legifrance.gouv.fr/' }],
 } as unknown as LocalTaxesView
@@ -162,9 +189,23 @@ describe('get_local_taxes', () => {
     expect(data.cfe).toMatchObject({ acompte: 1_750, balance: 2_250, acompteFrom: 'previous-year', expectedCharge: { amount: 4_000, account: '63511', months: [{ month: '2026-06', amount: 1_750 }, { month: '2026-12', amount: 2_250 }] } })
     expect(data.cvae).toMatchObject({ status: 'in-force', maxRate: '0,28 %', rate: '0,08 %', cvae: 1_200, valueAdded: { retained: 1_500_000, adjustments: [{ label: 'Loyers de crédit-bail', amount: 300_000 }] } })
     expect(data.cvae.summary).toMatch(/0,08 %/)
-    expect(data.plafonnement).toMatchObject({ rate: '1,531 %', ceiling: 22_965, possibleRelief: 0 })
+    // Taxe additionnelle of CGI art. 1600, III: 1 200 x 9,23 % = 110,76 €, 111 €
+    expect(data.cvae).toMatchObject({ additionalTax: 111, additionalTaxRate: '9,23 %', totalWithAdditionalTax: 1_311, acomptes: { due: false, each: null, additionalTax: null, total: null, dispensed: false, dispenseNotChecked: false, complementaryInstalment: null, second: null, references: { june: 2025, september: 2025 } } })
+    // The liquidation: nothing paid, the whole 1329-DEF to pay (line 27)
+    expect(data.cvae.settlement).toMatchObject({ instalmentsPaid: 0, toPay: 1_311, refund: 0, fromForm: false })
+    // What the user entered: the boxes of the forms and the cotisation minimum of the commune, floor of the plafonnement
+    expect(data.cvae).toMatchObject({ minimumApplied: false, boxes: { additionalTaxExempt: false, noValueAddedCap: false, exemptions: 50, reduction: null, acompteExemptions: null, acompteReduction: null } })
+    expect(data.cfe.cotisationMinimum.cotisation).toBe(3_900)
+    expect(data.plafonnement).toMatchObject({ rate: '1,531 %', ceiling: 22_965, possibleRelief: 0, minimumCfe: 3_900, floorIgnored: false })
     expect(data.deadlines[0]).toMatchObject({ deadlineId: 'cfe-acompte:2026', status: 'paid', paidOn: '2026-06-12', amount: 1_750, attachmentReference: 'Télépaiement 4321' })
     expect(data.reviewUrl).toMatch(/impots-locaux\?annee=2026$/)
+    // The base of the avis checked against the band, the establishments from the premises, the 1447-M, the payment days, the 1330
+    expect(data.cfe.avis).toMatchObject({ total: 4_000, base: 10_000 })
+    expect(data.cfe.establishments).toEqual([{ commune: '69002 Lyon', minimumBaseOnly: false, premises: [expect.objectContaining({ id: 'p1', occupancy: 'lease', surfaceM2: 80, localId: '6912345678' })] }])
+    expect(data.cfe.expectation).toMatchObject({ basis: 'rental-value', baseRange: { floor: 250, ceiling: 2_509 }, ratePercent: 40, checks: [{ level: 'info' }] })
+    expect(data.cfe.declarations).toEqual([{ form: '1447-M-SD', year: 2025, kind: 'premises-taken', dueOn: '2026-05-05', establishment: '69002 Lyon', reason: 'Local ajouté.' }])
+    expect(data.cfe.payment.balance).toEqual({ legalDate: '2026-12-15', dueOn: '2026-12-15', payableFrom: '2026-12-01' })
+    expect(data.cvae.obligation).toMatchObject({ declaration: 'required', cvaeDue: true })
   })
 
   it('refuses a company outside the connection’s grant', async () => {
@@ -217,6 +258,17 @@ describe('mark_declaration', () => {
     expect(data.result).toMatchObject({ changes: { deadlineId: 'cfe-acompte:2026', status: 'paid' }, deadline: { status: 'paid' } })
     expect(data.result.message).toMatch(/Payée/)
     expect(writeAuditLog).toHaveBeenCalledWith('info', expect.stringContaining('mark_declaration'), expect.objectContaining({ action: 'MCP_FULL_CONTROL', companyId: 'c1' }))
+  })
+
+  it('records how the tax was paid, and lists the duty of télérèglement with the surcharge of CGI 1738', async () => {
+    const byCheque = { ...ACOMPTE, status: { ...ACOMPTE.status, record: { ...ACOMPTE.status.record!, paymentMethod: 'other' as const } } }
+    vi.mocked(markDeclaration).mockResolvedValue(byCheque)
+    const data = parse(await tools(true, true).get('mark_declaration')!({ companyId: 'c1', deadlineId: 'cfe-acompte:2026', paymentMethod: 'other' }))
+    expect(markDeclaration).toHaveBeenCalledWith('c1', expect.objectContaining({ deadlineId: 'cfe-acompte:2026', paymentMethod: 'other' }), { userId: 'u1', source: 'mcp' })
+    expect(data.result.deadline).toMatchObject({ paymentMethod: 'other', electronicMeans: { onlinePayment: true, surcharge: 60 } })
+    expect(data.result.deadline.electronicMeans.message).toContain('télérèglement')
+    const refused = await tools(true, true).get('mark_declaration')!({ companyId: 'c1', deadlineId: 'cfe-acompte:2026', paymentMethod: 'cash' })
+    expect(refused.isError).toBe(true)
   })
 
   it('clears a record, and asks for something to record', async () => {

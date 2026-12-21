@@ -4,12 +4,15 @@
  * balance sheet (lib/reports/statements/load.ts, closing entries excluded),
  * so the indicators match them to the cent.
  *
- * Accounts are matched by the prefix of their number (PCG, art. 932-1: the
+ * Accounts are matched by the prefix of their number (PCG, art. 1121-1: the
  * first digit is the class, the following digits subdivide it).
  */
 
+import { accountNumber, pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
-import { CASH_ACCOUNT_PREFIXES } from './cash-accounts'
+import { lawAccountCodes } from '@/lib/reports/statements/law-placement'
+import { currentChartDay, listedAccount } from '@/lib/accounting/pcg-labels'
+import { cashAccountPrefixes } from './cash-accounts'
 
 /** Debit minus credit of the accounts whose number starts with one of `prefixes`. */
 function debitBalance(accounts: readonly AccountTotals[], prefixes: readonly string[]): number {
@@ -22,34 +25,53 @@ function debitBalance(accounts: readonly AccountTotals[], prefixes: readonly str
 
 const creditBalance = (accounts: readonly AccountTotals[], prefixes: readonly string[]) => -debitBalance(accounts, prefixes)
 
+/** Debit minus credit of the income statement accounts of a class (PCG art. 1111-1: class 6 charges, class 7 produits; @kledg/law accountNumber). */
+function classDebitBalance(accounts: readonly AccountTotals[], accountClass: 6 | 7): number {
+  let cents = 0
+  for (const a of accounts) {
+    const number = accountNumber(a.code)
+    if (number.kind === 'incomeStatement' && number.accountClass === accountClass) cents += a.debitCents - a.creditCents
+  }
+  return cents
+}
+
 function hasMovement(accounts: readonly AccountTotals[], prefixes: readonly string[]): boolean {
   return accounts.some((a) => prefixes.some((p) => a.code.startsWith(p)) && (a.debitCents !== 0 || a.creditCents !== 0))
 }
 
 /**
- * Charges by post, class 6 subdivisions 60 to 65 (PCG, list of accounts:
+ * Charges by post, class 6 subdivisions 60 to 65 (the posts the dashboard
+ * shows, a Kledg choice; PCG, list of accounts:
  * 60 Achats, 61 Services extérieurs, 62 Autres services extérieurs, 63
  * Impôts, taxes et versements assimilés, 64 Charges de personnel, 65 Autres
- * charges de gestion courante). Labels as in lib/accounting/pcg-data.ts.
+ * charges de gestion courante), labels from @kledg/law pcgAccount through
+ * listedAccount, the list in force for a fiscal year opened today.
  */
-export const EXPENSE_POSTS = [
-  { code: '60', label: 'Achats' },
-  { code: '61', label: 'Services extérieurs' },
-  { code: '62', label: 'Autres services extérieurs' },
-  { code: '63', label: 'Impôts, taxes et versements assimilés' },
-  { code: '64', label: 'Charges de personnel' },
-  { code: '65', label: 'Autres charges de gestion courante' },
-] as const
+export const EXPENSE_POSTS: ReadonlyArray<{ code: string; label: string }> = ['60', '61', '62', '63', '64', '65'].map((code) => listedAccount(code))
+
+/** 70 (ventes, PCG art. 1214-41), 411 clients and 401 fournisseurs (art. 1214-40, 1214-41), from @kledg/law. */
+const SALES_ACCOUNT = salesInvoiceAccounts().sales.number
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
+/** 445 État, taxes sur le chiffre d'affaires: the account above 4455, 4456 and 4457 (PCG art. 1214-44). */
+const TURNOVER_TAX_ACCOUNT = (() => {
+  const parent = pcgAccount(vatSettlementAccounts().toPay.number, currentChartDay())
+  if (!parent.applicable || !parent.parent) throw new Error('PCG art. 1121-1 has no account above 4455')
+  return parent.parent.number
+})()
 
 /**
  * Marge commerciale as the cerfa 2052 (compte de résultat, régime réel
- * normal) defines it: ventes de marchandises (line FC: 707, less the rebates
- * granted 7097) minus the cost of the goods sold (line FS achats de
- * marchandises: 607 and the related costs 6087, less the rebates obtained
- * 6097; line FT variation de stock de marchandises: 6037).
+ * normal) defines it: ventes de marchandises (line FC) minus the cost of the
+ * goods sold (line FS achats de marchandises, line FT variation de stock de
+ * marchandises). The accounts of those postes are those the income statement
+ * layout takes from @kledg/law (incomeStatementPlacement, PCG art. 821-2,
+ * through lawAccountCodes): 707 and 7097; 607 and 6037. 608 and 609, which
+ * the table names on every purchase line, go as the layout puts them: 6087
+ * and 6097 with the marchandises (Kledg choice, default-pcg-config-complete-2026).
  */
-const MERCHANDISE_SALES = ['707', '7097']
-const MERCHANDISE_COST = ['607', '6087', '6097', '6037']
+const MERCHANDISE_SALES = lawAccountCodes('income-statement', 'complete', { postes: ['VentesDeMarchandises'], except: ['708', '7098'] })
+const MERCHANDISE_COST = [...lawAccountCodes('income-statement', 'complete', { postes: ['AchatsDeMarchandises', 'VariationDeStocksDeMarchandises'], except: ['608', '609'] }), '6087', '6097']
 
 export interface LedgerSummary {
   /** Class 7, credit minus debit (PCG art. 821-1: produits). */
@@ -63,7 +85,7 @@ export interface LedgerSummary {
   /** Null when the fiscal year has no merchandise sale or purchase. */
   marge: { ventesCents: number; coutCents: number; margeCents: number } | null
   /**
-   * Comptes 445 (État, taxes sur le chiffre d'affaires, PCG art. 944-44:
+   * Comptes 445 (État, taxes sur le chiffre d'affaires, PCG art. 1214-44:
    * 4455 à décaisser, 4456 déductible, 4457 collectée), credit minus debit:
    * positive is VAT to pay (TVA collectée above TVA déductible), negative a
    * credit. An estimate: it reads the ledger, not the return. Null without
@@ -81,9 +103,10 @@ export interface LedgerSummary {
   autresChargesCents: number
 }
 
-export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSummary {
-  const produitsCents = creditBalance(accounts, ['7'])
-  const chargesCents = debitBalance(accounts, ['6'])
+/** `fiscalYearStart` (yyyy-mm-dd): the first day of the fiscal year, the day the list of accounts is read on (today by default). */
+export function summarizeLedger(accounts: readonly AccountTotals[], fiscalYearStart?: string): LedgerSummary {
+  const produitsCents = -classDebitBalance(accounts, 7)
+  const chargesCents = classDebitBalance(accounts, 6)
   const ventesCents = creditBalance(accounts, MERCHANDISE_SALES)
   const coutCents = debitBalance(accounts, MERCHANDISE_COST)
   const hasMerchandise = hasMovement(accounts, [...MERCHANDISE_SALES, ...MERCHANDISE_COST])
@@ -95,12 +118,12 @@ export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSumma
     produitsCents,
     chargesCents,
     resultatCents: produitsCents - chargesCents,
-    chiffreAffairesCents: creditBalance(accounts, ['70']),
+    chiffreAffairesCents: creditBalance(accounts, [SALES_ACCOUNT]),
     marge: hasMerchandise ? { ventesCents, coutCents, margeCents: ventesCents - coutCents } : null,
-    tvaCents: hasMovement(accounts, ['445']) ? creditBalance(accounts, ['445']) : null,
-    creancesClientsCents: debitBalance(accounts, ['411']),
-    dettesFournisseursCents: creditBalance(accounts, ['401']),
-    banqueCents: debitBalance(accounts, CASH_ACCOUNT_PREFIXES),
+    tvaCents: hasMovement(accounts, [TURNOVER_TAX_ACCOUNT]) ? creditBalance(accounts, [TURNOVER_TAX_ACCOUNT]) : null,
+    creancesClientsCents: debitBalance(accounts, [CUSTOMER_ACCOUNT]),
+    dettesFournisseursCents: creditBalance(accounts, [SUPPLIER_ACCOUNT]),
+    banqueCents: debitBalance(accounts, cashAccountPrefixes(fiscalYearStart)),
     chargesParPoste,
     autresChargesCents: chargesCents - postsCents,
   }

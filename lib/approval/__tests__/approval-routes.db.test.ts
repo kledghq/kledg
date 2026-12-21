@@ -175,6 +175,8 @@ describe.skipIf(!available)('approval of the accounts routes', () => {
     expect(view.saved).toBeNull()
     expect(view.pack.regime).toMatchObject({ form: 'SARL', officerTitle: { singular: 'gérant' } })
     expect(view.pack.resultCents).toBe(5_000_000)
+    // Chiffre d'affaires net of the size test: the credit of 706, a poste ProductionVendue of incomeStatementPlacement (PCG art. 821-2)
+    expect(view.context.figures.revenueCents).toBe(8_000_000)
     // L232-10: 5 % of the profit, capped at a tenth of the 10 000 € capital booked in 101.
     expect(view.pack.plan.legalReserveCents).toBe(100_000)
     expect(view.context.company.address).toBe('2 rue Neuve, 69001 Lyon')
@@ -183,7 +185,7 @@ describe.skipIf(!available)('approval of the accounts routes', () => {
       ['Holding Beta', 400],
     ])
     expect(view.persons).toEqual([{ id: expect.any(String), name: 'Jeanne Martin' }])
-    expect(view.pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-31' })
+    expect(view.pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-30' })
     expect(view.pack.documents.find((d) => d.id === 'decision')?.missing).toContain('Ville du greffe (RCS) où la société est immatriculée')
     expect(view.pack.warnings.join(' ')).toMatch(/n'est pas clôturé/)
     expect(view.sources.map((s) => s.label)).toContain('C. com., art. L223-26')

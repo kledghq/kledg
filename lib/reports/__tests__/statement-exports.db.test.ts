@@ -227,7 +227,7 @@ describe.skipIf(!available)('statements built from seeded entries', () => {
     })
   })
 
-  describe('result of the balance sheet against the income statement (PCG art. 821-1 and 821-3)', () => {
+  describe('result of the balance sheet against the income statement (PCG art. 821-1 and 821-2)', () => {
     it('matches when the result line carries the net result of the year', async () => {
       expect(await validateBalanceSheetAgainstIncomeStatement(ids.company, ids.fy2025, 'simplified')).toEqual({
         balanceSheetResult: 1100,
@@ -273,6 +273,8 @@ describe.skipIf(!available)('statements built from seeded entries', () => {
         id: ids.company,
         name: 'Atelier Lumière',
         siren: '552100554',
+        // No legal form nor RCS city in the seed: the SIREN alone (lib/legal-mentions)
+        identity: 'SIREN 552 100 554',
         address: '12 rue des Lilas, Bâtiment B, 69003 Lyon',
         logo: null,
       })

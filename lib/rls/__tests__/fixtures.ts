@@ -421,6 +421,35 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('investment_grant_transfers'), companyId, grantId: id('investment_grants'), fiscalYearId: id('fiscal_years') },
       })
       record('investment_grant_transfers', p, id('investment_grant_transfers'))
+      // Closing rate of a foreign currency for the fiscal year (migration 20270203090000)
+      await prisma.closingExchangeRate.create({ data: { id: id('closing_exchange_rates'), companyId, fiscalYearId: id('fiscal_years'), currency: 'USD', rate: '0.9' } })
+      record('closing_exchange_rates', p, id('closing_exchange_rates'))
+      // A passenger vehicle of the register (migration 20270202090000, lib/corporate-tax/vehicle-register.service.ts)
+      await prisma.companyVehicle.create({
+        data: {
+          id: id('company_vehicles'),
+          companyId,
+          registration: `AA-00${p.charCodeAt(0) % 10}-AA`,
+          firstRegistrationDate: day('2025-01-15'),
+          co2Scale: 'wltp',
+          co2GramsPerKm: 120,
+          pollutantCategory: '1',
+          usedFrom: day('2026-01-01'),
+          holding: 'owned',
+        },
+      })
+      record('company_vehicles', p, id('company_vehicles'))
+      // A gain on stock options, free shares or BSPCE (migration 20270325090000, lib/payroll/equity-gains.ts)
+      await prisma.equityGain.create({
+        data: { id: id('equity_gains'), companyId, beneficiaryName: `Bénéficiaire ${p}`, plan: 'free_shares', acquiredOn: day('2026-03-01') },
+      })
+      record('equity_gains', p, id('equity_gains'))
+      // A corrective return drafted for a filed return (migration 20270402090000, lib/late-obligations/corrective-returns.service.ts)
+      await prisma.correctiveReturn.create({ data: { id: id('corrective_returns'), companyId, deadlineId: 'tva-ca3:2026-09', filedAmount: 120, correctedAmount: 150 } })
+      record('corrective_returns', p, id('corrective_returns'))
+      // Facts of a year for the yearly payroll obligations (migration 20270327090000, lib/payroll/annual)
+      await prisma.payrollAnnualFacts.create({ data: { id: id('payroll_annual_facts'), companyId, year: 2026, facts: { disabledBeneficiaries: 1 } } })
+      record('payroll_annual_facts', p, id('payroll_annual_facts'))
       // Approval of the accounts (lib/approval)
       await prisma.accountsApproval.create({
         data: { id: id('accounts_approvals'), companyId, fiscalYearId: id('fiscal_years'), details: {}, approvedOn: day('2026-06-15') },
@@ -440,6 +469,18 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('vat_return_filings'), companyId, form: 'CA3', periodKey: '2026-09', periodStart: day('2026-09-01'), periodEnd: day('2026-09-30'), filedOn: day('2026-10-15'), amountDue: 120, creditAmount: 0 },
       })
       record('vat_return_filings', p, id('vat_return_filings'))
+      // What the user typed for that return and the books do not hold (lib/vat-returns/adjustments.ts)
+      await prisma.vatReturnAdjustment.create({ data: { id: id('vat_return_adjustments'), companyId, form: 'CA3', periodKey: '2026-09', assimilatedTaxes: 70 } })
+      record('vat_return_adjustments', p, id('vat_return_adjustments'))
+      // A movement of the register of goods moved with another member state (migration 20270324090000, lib/vat-returns/eu-goods-register.service.ts)
+      await prisma.euGoodsMovement.create({ data: { id: id('eu_goods_movements'), companyId, situation: 'callOffStockSent', memberState: 'DE', movedOn: day('2026-09-10'), description: 'Pièces détachées' } })
+      record('eu_goods_movements', p, id('eu_goods_movements'))
+      // An event on stock whose VAT was deducted (migration 20270403090000, lib/vat-returns/stock-regularisations.service.ts)
+      await prisma.vatStockRegularisation.create({ data: { id: id('vat_stock_regularisations'), companyId, eventOn: day('2026-09-12'), kind: 'disappearance', cause: 'theft', vat: 200, description: 'Marchandises volées' } })
+      record('vat_stock_regularisations', p, id('vat_stock_regularisations'))
+      // What the user typed once for the VAT instalments of a year (migration 20270122000003_vat, lib/vat-returns/instalments.service.ts)
+      await prisma.vatInstalmentBasis.create({ data: { id: id('vat_instalment_bases'), companyId, year: 2026, previousVat: 4000, creditOnInstalments: 300 } })
+      record('vat_instalment_bases', p, id('vat_instalment_bases'))
       // The impôt sur les sociétés of the fiscal year, filed (lib/corporate-tax)
       await prisma.corporateTaxReturn.create({
         data: {
@@ -480,6 +521,81 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       record('training_reports', p, id('training_reports'))
       await prisma.payrollTaxYear.create({ data: { id: id('payroll_tax_years'), companyId, year: 2026 } })
       record('payroll_tax_years', p, id('payroll_tax_years'))
+      // A dividend distribution and one payment (migration 20270216090000)
+      await prisma.dividendDistribution.create({
+        data: { id: id('dividend_distributions'), companyId, fiscalYearId: id('fiscal_years'), decidedOn: day('2027-05-20'), beneficiaries: [{ id: 'a', name: 'Associé', kind: 'natural', resident: true, grossCents: 100_000 }], totalAmount: 1_000 },
+      })
+      record('dividend_distributions', p, id('dividend_distributions'))
+      await prisma.dividendPayment.create({
+        data: { id: id('dividend_payments'), companyId, distributionId: id('dividend_distributions'), beneficiaryId: 'a', paidOn: day('2027-06-15'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: `DIV-RLS-${p}` },
+      })
+      record('dividend_payments', p, id('dividend_payments'))
+      // The inputs of the relevé des frais généraux and a beneficiary of the DAS2 (migration 20270220090000)
+      await prisma.generalExpensesStatement.create({ data: { id: id('general_expenses_statements'), companyId, fiscalYearId: id('fiscal_years'), inputs: { giftsCents: 100_000 } } })
+      record('general_expenses_statements', p, id('general_expenses_statements'))
+      await prisma.feesReturnBeneficiary.create({ data: { id: id('fees_return_beneficiaries'), companyId, tiersId: id('tiers'), profession: 'Avocat' } })
+      record('fees_return_beneficiaries', p, id('fees_return_beneficiaries'))
+      // A life cycle status of an e-invoice (migration 20270219090000)
+      await prisma.eInvoiceStatusEvent.create({ data: { id: id('e_invoice_status_events'), companyId, invoiceId: id('invoices'), status: 'deposee', occurredOn: day('2027-09-15'), source: 'user' } })
+      record('e_invoice_status_events', p, id('e_invoice_status_events'))
+      // Payroll: an employee, its contract, settings, pay elements, a pay period, a payslip and a DSN file (migration 20270122000004_payroll_dsn)
+      await prisma.employee.create({ data: { id: id('employees'), companyId, firstName: 'Alice', lastName: 'Martin' } })
+      record('employees', p, id('employees'))
+      await prisma.employmentContract.create({ data: { id: id('employment_contracts'), companyId, employeeId: id('employees'), startDate: day('2025-09-01'), monthlyGross: 2_500 } })
+      record('employment_contracts', p, id('employment_contracts'))
+      await prisma.payrollSettings.create({ data: { id: id('payroll_settings'), companyId } })
+      record('payroll_settings', p, id('payroll_settings'))
+      await prisma.payElement.create({ data: { id: id('pay_elements'), companyId, contractId: id('employment_contracts'), month: day('2026-03-01') } })
+      record('pay_elements', p, id('pay_elements'))
+      // A work stoppage of the contract (migration of claude/dsn-events)
+      await prisma.workStoppage.create({ data: { id: id('work_stoppages'), companyId, contractId: id('employment_contracts'), reason: '01', lastWorkedDay: day('2026-03-10'), expectedEndDate: day('2026-03-20'), knownOn: day('2026-03-11') } })
+      record('work_stoppages', p, id('work_stoppages'))
+      await prisma.dsnFile.create({ data: { id: id('dsn_files'), companyId, month: day('2026-02-01'), direction: 'import', fileName: 'fevrier.dsn', content: "S10.G00.00.001,'Kledg'" } })
+      record('dsn_files', p, id('dsn_files'))
+      await prisma.payrollPeriod.create({ data: { id: id('payroll_periods'), companyId, month: day('2026-03-01'), accidentRateBp: 75 } })
+      record('payroll_periods', p, id('payroll_periods'))
+      await prisma.payslip.create({
+        data: { id: id('payslips'), companyId, payrollPeriodId: id('payroll_periods'), employeeId: id('employees'), contractId: id('employment_contracts'), gross: 2_500, employeeContributions: 500, employerContributions: 600, taxable: 2_050, withholding: 0, netPay: 2_000, employerCost: 3_100 },
+      })
+      record('payslips', p, id('payslips'))
+      // The registers of a share company (migration 20270218090000): a decision, a movement, a control, a declaration
+      await prisma.companyDecision.create({
+        data: { id: id('company_decisions'), companyId, number: 1, decidedOn: day('2026-02-01'), kind: 'president-appointment', title: 'Nomination du président', blocks: [], details: { name: 'Jeanne' } },
+      })
+      record('company_decisions', p, id('company_decisions'))
+      await prisma.shareMovement.create({
+        data: { id: id('share_movements'), companyId, number: 1, date: day('2026-01-01'), kind: 'opening', toShareholderId: id('shareholders'), shares: 100 },
+      })
+      record('share_movements', p, id('share_movements'))
+      await prisma.beneficialOwnerControl.create({
+        data: { id: id('beneficial_owner_controls'), companyId, name: 'Jeanne', criterion: 'identity', nationality: 'française', startedOn: day('2026-01-01') },
+      })
+      record('beneficial_owner_controls', p, id('beneficial_owner_controls'))
+      await prisma.beneficialOwnerDeclaration.create({
+        data: { id: id('beneficial_owner_declarations'), companyId, effectiveOn: day('2026-01-01'), owners: [], declaredOn: day('2026-01-15') },
+      })
+      record('beneficial_owner_declarations', p, id('beneficial_owner_declarations'))
+      // A change of the company and the paying up of its capital (migration 20270221090000)
+      await prisma.companyChange.create({
+        data: { id: id('company_changes'), companyId, kind: 'name', decidedOn: day('2026-03-01'), effectiveOn: day('2026-03-01'), details: { name: 'Nouveau nom' }, previous: { name: 'Ancien nom' } },
+      })
+      record('company_changes', p, id('company_changes'))
+      await prisma.capitalSubscription.create({
+        data: { id: id('capital_subscriptions'), companyId, origin: 'incorporation', startsOn: day('2026-01-01'), nominal: 1_000, paidAtSubscription: 500 },
+      })
+      record('capital_subscriptions', p, id('capital_subscriptions'))
+      await prisma.capitalCall.create({
+        data: { id: id('capital_calls'), companyId, subscriptionId: id('capital_subscriptions'), decidedOn: day('2026-06-01'), amount: 500, payBy: day('2026-07-01') },
+      })
+      record('capital_calls', p, id('capital_calls'))
+      // A request to name the beneficiaries of an excess of distribution (migration 20270315090000)
+      await prisma.distributionInquiry.create({ data: { id: id('distribution_inquiries'), companyId, receivedOn: day('2026-09-01'), amount: 1_200 } })
+      record('distribution_inquiries', p, id('distribution_inquiries'))
+      // The text of the statuts (migration 20270302090000)
+      await prisma.companyStatutes.create({
+        data: { id: id('company_statutes'), companyId, asOf: day('2026-01-01'), articles: [{ number: '1', title: 'Forme', text: 'Société par actions simplifiée.', clause: null }] },
+      })
+      record('company_statutes', p, id('company_statutes'))
       // Invitation of a member by email (migration 20261128090000)
       await prisma.companyInvitation.create({
         data: { id: id('company_invitations'), companyId, email: `invite-${p}@rls.test`, role: 'viewer', tokenHash: p.charCodeAt(0).toString(16).padStart(64, '0'), expiresAt: new Date('2099-01-01') },
@@ -490,10 +606,40 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('ledger_seals'), companyId, fiscalYearId: id('fiscal_years'), reason: 'period_lock', entryCount: 0, sealHash: p.charCodeAt(0).toString(16).padStart(64, '0') },
       })
       record('ledger_seals', p, id('ledger_seals'))
+      // An archive of a closed period resting on that seal (migration 20270122000001_accounting_closing)
+      await prisma.ledgerArchive.create({
+        data: {
+          id: id('ledger_archives'),
+          companyId,
+          fiscalYearId: id('fiscal_years'),
+          sealId: id('ledger_seals'),
+          reason: 'period_lock',
+          periodStart: day('2026-01-01'),
+          periodEnd: day('2026-03-31'),
+          entryCount: 0,
+          entriesHash: p.charCodeAt(0).toString(16).padStart(64, '0'),
+          sealHash: p.charCodeAt(0).toString(16).padStart(64, '0'),
+          fileName: 'archive.zip',
+          sha256: p.charCodeAt(0).toString(16).padStart(64, '0'),
+          sizeBytes: 4,
+          content: Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+          keepUntil: day('2032-12-31'),
+        },
+      })
+      record('ledger_archives', p, id('ledger_archives'))
       // A receipt photographed in an assistant, staged with its stored file (migration 20261201090000)
       const sha256 = p.charCodeAt(0).toString(16).padStart(64, '0')
       await prisma.receiptFile.create({ data: { id: id('receipt_files'), companyId, sha256, contentType: 'image/jpeg', size: 4, content: Buffer.from([0xff, 0xd8, 0xff, 0xe0]) } })
       record('receipt_files', p, id('receipt_files'))
+      // The register of loans (2062), a premises (DECLOYER) and the vigilance of a supplier with an attestation (migration 20270223090000)
+      await prisma.loan.create({ data: { id: id('loans'), companyId, kind: 'associate-current-account', lenderName: 'Associé', concludedOn: day('2026-02-01'), principal: 10_000, repayment: 'on-demand' } })
+      record('loans', p, id('loans'))
+      await prisma.premises.create({ data: { id: id('premises'), companyId, label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: day('2025-01-01') } })
+      record('premises', p, id('premises'))
+      await prisma.supplierVigilance.create({ data: { id: id('supplier_vigilances'), companyId, tiersId: id('tiers'), notConcerned: true } })
+      record('supplier_vigilances', p, id('supplier_vigilances'))
+      await prisma.vigilanceDocument.create({ data: { id: id('vigilance_documents'), companyId, tiersId: id('tiers'), kind: 'urssaf', issuedOn: day('2026-03-01'), fileId: id('receipt_files') } })
+      record('vigilance_documents', p, id('vigilance_documents'))
       await prisma.stagedReceipt.create({
         data: { id: id('staged_receipts'), companyId, fileId: id('receipt_files'), sha256, fileName: 'ticket.jpg', contentType: 'image/jpeg', size: 4, source: 'view', expiresAt: new Date('2099-01-01') },
       })

@@ -23,13 +23,27 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { euros, isoDate, ownedFiscalYear } from './resolve'
 import { companyLock, fiscalYearTargets } from './fingerprint'
+import { depreciationAllowanceAccounts, depreciationForYear, fecFileName, periodClosingDeadline, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
+import { inForce } from '@/lib/utils/law-format'
+
+/** Accounts, articles and the FEC name the descriptions quote, from @kledg/law. */
+const labels = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
+const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
+const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
+const DEPRECIATION_RULE = labels(depreciationForYear({ startDate: '2025-01-01', fiscalYearStart: '2025-01-01', fiscalYearEnd: '2025-12-31', annualCents: 0 }).sources)
+const PROFIT_ACCOUNT = resultOfTheYear({ incomeCents: 1, expensesCents: 0 }).account ?? ''
+const LOSS_ACCOUNT = resultOfTheYear({ incomeCents: 0, expensesCents: 1 }).account ?? ''
+const PERIOD_LOCK = labels(periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' }).sources)
+const RESERVES = resultAllocationAccounts({ form: 'company', profit: true }).reserves
+const FEC_EXAMPLE = inForce(fecFileName({ siren: '123456789', closingDate: '2025-12-31' }), 'LPF art. A47 A-1').fileName
 
 const fiscalYearId = z.string().min(1).describe('Fiscal year id, from list_fiscal_years.')
 
 const generateDepreciation = fullControlTool({
   name: 'generate_depreciation',
   title: 'Générer les dotations',
-  description: `Books the missing depreciation entries of a fiscal year (Générer les dotations): one VALIDATED entry per fixed asset in the OD journal on the last day of the year, debit 6811 / credit 28 (PCG art. 214-13, prorata temporis). Allowances already booked are skipped, so running it twice books nothing twice. Refused on a closed year. ${ACTS_AS_USER} ${TWO_STEP} The dry run lists each allowance and the total.`,
+  description: `Books the missing depreciation entries of a fiscal year (Générer les dotations): one VALIDATED entry per fixed asset in the OD journal on the last day of the year, debit ${DEPRECIATION_CHARGE} / credit ${DEPRECIATION_CREDIT} (${DEPRECIATION_RULE}, prorata temporis). Allowances already booked are skipped, so running it twice books nothing twice. Refused on a closed year. ${ACTS_AS_USER} ${TWO_STEP} The dry run lists each allowance and the total.`,
   input: { fiscalYearId },
   permission: { entries: ['create', 'validate'] },
   amounts: 'euros',
@@ -70,7 +84,7 @@ const generateDepreciation = fullControlTool({
 const closeFiscalYearTool = fullControlTool({
   name: 'close_fiscal_year',
   title: "Clôturer l'exercice",
-  description: `Closes a fiscal year (clôture), irreversibly and in one transaction: closing entry bringing the result to 120 / 129, next fiscal year and its chart, opening entry (à-nouveaux), then the year is locked for good (PCG art. 1031-4). Refused while drafts remain, before the end date, or when an earlier year is open. ${ACTS_AS_USER} ${TWO_STEP} The dry run is the closing simulation: result, entries, next year and the blocking errors.`,
+  description: `Closes a fiscal year (clôture), irreversibly and in one transaction: closing entry bringing the result to ${PROFIT_ACCOUNT} / ${LOSS_ACCOUNT}, next fiscal year and its chart, opening entry (à-nouveaux), then the year is locked for good (${PERIOD_LOCK}). Refused while drafts remain, before the end date, or when an earlier year is open. ${ACTS_AS_USER} ${TWO_STEP} The dry run is the closing simulation: result, entries, next year and the blocking errors.`,
   input: { fiscalYearId },
   permission: { closing: ['execute'] },
   amounts: 'euros',
@@ -122,10 +136,14 @@ function euroPlan(plan: AllocationPlan) {
     distributable: plan.distributableCents / 100,
     dividends: plan.dividendsCents / 100,
     otherReserves: plan.otherReservesCents / 100,
+    statutoryReserves: plan.statutoryReservesCents / 100,
+    fromReserves: plan.fromReservesCents / 100,
+    maxDistribution: plan.maxDistributionCents === null ? null : plan.maxDistributionCents / 100,
     priorLossesCleared: plan.priorLossesClearedCents / 100,
     retainedEarnings: plan.retainedEarningsCents / 100,
     lines: plan.lines.map((l) => ({ account: l.code, debit: l.debitCents / 100, credit: l.creditCents / 100 })),
     errors: plan.errors,
+    warnings: plan.warnings,
   }
 }
 
@@ -143,12 +161,14 @@ const allocateInput = {
   date: isoDate.describe("Date of the shareholders' meeting (assemblée) that voted the allocation, in that fiscal year."),
   dividends: euros.optional().describe('Dividends voted, in euros (default 0).'),
   otherReserves: euros.optional().describe('Amount put to other reserves (autres réserves), in euros (default 0).'),
+  statutoryReserves: euros.optional().describe(`Amount the statuts send to reserves (réserves statutaires, account ${RESERVES.statutory.number}), taken before the distributable profit, in euros (default 0).`),
+  fromReserves: euros.optional().describe(`Distribution drawn on the autres réserves (account ${RESERVES.other.number}), on top of the dividends taken on the distributable profit (Code de commerce art. L. 232-11, al. 2), in euros (default 0).`),
 }
 
 const allocateResultTool = fullControlTool({
   name: 'allocate_result',
   title: 'Affecter le résultat',
-  description: `Books the allocation of the previous year's result (affectation du résultat) voted by the shareholders: legal reserve when required (Code de commerce art. L. 232-10), dividends, other reserves, retained earnings (report à nouveau), as one validated OD entry. Refused when the result is already allocated. ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the balances, the allocation plan and its entry lines.`,
+  description: `Books the allocation of the previous year's result (affectation du résultat) voted by the shareholders: legal reserve when required (Code de commerce art. L. 232-10), statutory reserves, dividends within the distributable profit and, when asked, a distribution drawn on the other reserves (art. L. 232-11), other reserves, retained earnings (report à nouveau), as one validated OD entry. Refused when the distribution would bring the equity below the capital plus the non-distributable reserves (art. L. 232-11, al. 3). Refused when the result is already allocated. ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the balances, the allocation plan and its entry lines.`,
   input: allocateInput,
   permission: { closing: ['execute'] },
   amounts: 'euros',
@@ -157,10 +177,12 @@ const allocateResultTool = fullControlTool({
   targetState: ({ companyId, fiscalYearId }) => [companyLock(companyId), ...fiscalYearTargets(companyId, fiscalYearId)],
   confirmation: true,
   destructive: true,
-  async preview({ companyId, fiscalYearId, dividends, otherReserves }) {
+  async preview({ companyId, fiscalYearId, dividends, otherReserves, statutoryReserves, fromReserves }) {
     const preview = await previewResultAllocation(companyId, fiscalYearId, {
       dividendsCents: cents(dividends, 'Dividendes'),
       otherReservesCents: cents(otherReserves, 'Autres réserves'),
+      statutoryReservesCents: cents(statutoryReserves, 'Réserves statutaires'),
+      fromReservesCents: cents(fromReserves, 'Prélèvement sur les réserves'),
     })
     return {
       fiscalYear: preview.fiscalYear.year,
@@ -171,16 +193,19 @@ const allocateResultTool = fullControlTool({
         capital: preview.balances.capitalCents / 100,
         retainedEarnings: preview.balances.retainedEarningsCents / 100,
         priorLosses: preview.balances.priorLossesCents / 100,
+        freeReserves: (preview.balances.freeReservesCents ?? 0) / 100,
       },
       plan: euroPlan(preview.plan),
     }
   },
-  async execute({ companyId, fiscalYearId, date, dividends, otherReserves }, { access }) {
+  async execute({ companyId, fiscalYearId, date, dividends, otherReserves, statutoryReserves, fromReserves }, { access }) {
     const fiscalYear = await ownedFiscalYear(companyId, fiscalYearId)
     const result = await allocateResult(companyId, fiscalYear.id, {
       date,
       dividendsCents: cents(dividends, 'Dividendes'),
       otherReservesCents: cents(otherReserves, 'Autres réserves'),
+      statutoryReservesCents: cents(statutoryReserves, 'Réserves statutaires'),
+      fromReservesCents: cents(fromReserves, 'Prélèvement sur les réserves'),
       userId: access.user.id,
     })
     return { entryId: result.entryId, entryNumber: result.entryNumber, plan: euroPlan(result.plan) }
@@ -191,7 +216,7 @@ const allocateResultTool = fullControlTool({
 const exportFecTool = fullControlTool({
   name: 'export_fec',
   title: 'Exporter le FEC',
-  description: `Exports the FEC (fichier des écritures comptables, LPF art. A47 A-1) of a fiscal year: the file name (SirenFECAAAAMMJJ.txt), its content (tab separated, validated entries only, in validation order) and the compliance report of the file (errors and warnings in French; stats.numbering tells how the entry numbers read: one sequence for all journals, one per journal, ambiguous, or unchecked; numbers outside any sequence are counted in stats.references, not reported as gaps). A FEC above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB is refused, like export_report: the user downloads it from Kledg. Within the export limit of the user. ${ACTS_AS_USER}`,
+  description: `Exports the FEC (fichier des écritures comptables, LPF art. A47 A-1) of a fiscal year: the file name (SIREN, FEC and the closing date, e.g. ${FEC_EXAMPLE}.txt), its content (tab separated, validated entries only, in validation order) and the compliance report of the file (errors and warnings). A FEC above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB is refused, like export_report: the user downloads it from Kledg. Within the export limit of the user. ${ACTS_AS_USER}`,
   input: { fiscalYearId },
   permission: { reports: ['export'] },
   amounts: 'euros',

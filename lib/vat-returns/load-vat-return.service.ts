@@ -11,10 +11,12 @@
  * - the VAT balances before the period (credit carried on 44567, 4455 and
  *   the other VAT accounts for the checks);
  * - the drafts and bank lines of the period, the settlement entry already
- *   prepared and the filings recorded;
+ *   prepared, the filings recorded and what the user typed for the period
+ *   (adjustments.ts: excise, taxes assimilées, payment group, typed lines);
  * then runs the pure modules: classify.ts, compute.ts, checks.ts.
  */
 
+import { isOtherMillesime, millesimeLabel, millesimeWarning } from '@/lib/forms/millesime'
 import type { Prisma } from '@prisma/client'
 import { POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { pendingVatOf, pendingVatRoot } from '@/lib/invoices/vat-transfer'
@@ -26,12 +28,17 @@ import type { FranchiseCheck } from './franchise'
 import { COEFFICIENT_LINE } from '@/lib/vat-deduction/rules'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { computeDeadlines } from '@/lib/deadlines/engine'
-import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
+import { computeDeadlines, simplifiedThresholdNote, simplifiedThresholdWarnings, vatFilingAt } from '@/lib/deadlines/engine'
+import { loadDeadlineContext } from '@/lib/deadlines/load-deadlines.service'
 import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { vatTerritoryOf } from '@/lib/invoices/vat-rates'
+import { parseBaseLines, toComputeAdjustments, type StoredVatAdjustments } from './adjustments'
 import {
   classifyEntries,
+  declaredRates,
+  importInferableRates,
+  inferableRates,
   isAcompteCode,
   isAutoliquidationCode,
   isBalanceEntry,
@@ -46,11 +53,20 @@ import {
   type VatInvoiceSource,
   type VatMovements,
 } from './classify'
-import { computeVatReturn, type VatReturnComputation } from './compute'
+import { computeVatReturn, importsWithoutBaseBuckets, type VatReturnComputation } from './compute'
+import { loadPrintedAdvertisingOfYear } from '@/lib/other-taxes/load-other-taxes.service'
+import { printedAdvertisingYearOf, vehicleTaxYearOf } from './annexes'
+import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
-import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_SOURCES, type VatSource } from './forms'
-import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, type VatPeriod } from './periods'
+import { stockRegularisationEvents } from './stock-regularisations.service'
+import { stockRegularisationChecks } from './stock-regularisation-checks'
+import { ca12ImportsCheck, importsWithoutBaseCheck, importVatCheck } from './imports'
+import { loadEuPeriodFacts } from './eu-statements.service'
+import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_FORMS_MILLESIME, VAT_SOURCES, type VatSource } from './forms'
+import { isRangePeriodKey } from './period-keys'
+import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
 import { settlementReference } from './settlement'
+import { instalmentAdjustmentsOf } from './instalments.service'
 
 /** Entries of one period read at most: a small company books a few hundred a month. */
 const MAX_PERIOD_ENTRIES = 20_000
@@ -76,7 +92,7 @@ export interface VatFilingRecord {
   filedOn: string
   amountDueCents: number
   creditCents: number
-  /** CA3 line 26: refund of the credit requested on form 3519 (0 when none). */
+  /** Refund of the credit requested with the return: CA3 line 26 (form 3519), CA12 line 50 (cadre VII); 0 when none. */
   refundCents: number
 }
 
@@ -100,6 +116,8 @@ export interface VatReturnView {
   movements: Pick<VatMovements, 'entries' | 'pendingCollectedCents' | 'unidentified' | 'unhandled'> | null
   settlement: { reference: string; status: 'none' | 'draft' | 'validated'; entryId: string | null; entryNumber: string | null }
   filing: VatFilingRecord | null
+  /** What the user typed for the period and the books do not hold (adjustments.ts); null when nothing is typed. */
+  adjustments: StoredVatAdjustments | null
   notFromTheBooks: string[]
   sources: VatSource[]
   /** Franchise en base today: the check of the ceilings (franchise.ts), with the date the franchise ends when one is exceeded. */
@@ -352,15 +370,12 @@ function emptyView(today: string, status: VatReturnView['status'], periods: VatR
     movements: null,
     settlement: { reference: '', status: 'none', entryId: null, entryNumber: null },
     filing: null,
+    adjustments: null,
     notFromTheBooks: [],
     sources: status === 'exempt' ? [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise] : [],
     franchiseCheck: null,
     deductionCoefficient: null,
   }
-}
-
-function deadlinesAround(context: CompanyContext, from: string, to: string) {
-  return computeDeadlines({ ...context, from, to })
 }
 
 async function filingsOf(companyId: string, keys: string[]): Promise<Map<string, VatFilingRecord>> {
@@ -373,6 +388,26 @@ async function filingsOf(companyId: string, keys: string[]): Promise<Map<string,
     rows.map((r) => [r.periodKey, { filedOn: day(r.filedOn), amountDueCents: cents(r.amountDue), creditCents: cents(r.creditAmount), refundCents: cents(r.refundAmount) }]),
   )
 }
+
+/** What the user typed for the period (vat_return_adjustments), null when nothing. */
+async function adjustmentsOf(companyId: string, period: VatPeriod): Promise<StoredVatAdjustments | null> {
+  const row = await prisma.vatReturnAdjustment.findUnique({
+    where: { companyId_periodKey: { companyId, periodKey: period.id } },
+    select: { exciseCredit: true, exciseDue: true, assimilatedTaxes: true, groupMember: true, baseLines: true },
+  })
+  if (!row) return null
+  const amount = (value: { toString(): string } | null) => (value === null ? null : cents(value))
+  return {
+    exciseCreditCents: amount(row.exciseCredit),
+    exciseDueCents: amount(row.exciseDue),
+    assimilatedTaxesCents: amount(row.assimilatedTaxes),
+    groupMember: period.form === 'CA3' && row.groupMember,
+    baseLines: parseBaseLines(period.form, row.baseLines),
+  }
+}
+
+/** Days ahead the calendar is read: the return of an exercice in progress is due three months after its closing. */
+const DEADLINE_HORIZON_DAYS = 500
 
 export interface BuiltVatReturn {
   view: VatReturnView
@@ -389,22 +424,28 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const firstStart = context.fiscalYears[0]?.startDate ?? null
   const earliest = `${Number(today.slice(0, 4)) - 5}-01-01`
   const from = firstStart && firstStart > earliest ? firstStart : earliest
-  const periods = firstStart ? listPeriods(context.company, context.settings, from, today).slice(0, MAX_PERIODS) : []
+  // The CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié
+  // (CIBS art. D162-2) are dated by the calendar, which gives their days (periods.ts, rangePeriodsOf)
+  const calendar = firstStart ? computeDeadlines({ ...context, from, to: addIsoDays(today, DEADLINE_HORIZON_DAYS) }) : []
+  const ranges = rangePeriodsOf(calendar).filter((p) => p.start <= today && p.end >= from)
+  const periods = firstStart
+    ? [...listPeriods(context.company, context.settings, from, today), ...ranges].sort((a, b) => b.start.localeCompare(a.start)).slice(0, MAX_PERIODS)
+    : []
 
   const requested = periodKey ? periodOfKey(periodKey) : null
   if (periodKey && !periods.some((p) => p.id === periodKey)) {
     if (current === 'none' && periods.length === 0) return { view: { ...emptyView(today, 'exempt'), franchiseCheck: await loadFranchiseCheck(companyId, now) }, basis: null }
     throw new ValidationError(`Aucune déclaration de TVA pour la période ${requested?.label ?? periodKey} : choisissez une période de la liste.`)
   }
-  // Réel simplifié with an exercice that does not end on 31 December: the annual return of the exercice is not prepared
-  // here (periods.ts), say so rather than show another period.
-  if (!periodKey && current === 'not-covered') return { view: emptyView(today, 'not-covered'), basis: null }
+  // Réel simplifié with an exercice that does not end on 31 December and no return the calendar dates (no fiscal
+  // year covers it): say so rather than show another period.
+  if (!periodKey && current === 'not-covered' && ranges.length === 0) return { view: emptyView(today, 'not-covered'), basis: null }
   if (periods.length === 0) {
     const status = current === 'none' ? 'exempt' : current === 'unknown' ? 'missing-regime' : 'no-period'
     return { view: { ...emptyView(today, status), franchiseCheck: status === 'exempt' ? await loadFranchiseCheck(companyId, now) : null }, basis: null }
   }
 
-  const deadlines = deadlinesAround(context, periods[periods.length - 1].end, addIsoDays(today, 400))
+  const deadlines = calendar.filter((d) => d.date >= periods[periods.length - 1].end)
   const dueDates = new Map(deadlines.map((d) => [d.id, d.date]))
   const period = (periodKey ? periods.find((p) => p.id === periodKey) : defaultPeriod(periods, dueDates, today)) as VatPeriod
   const index = periods.indexOf(period)
@@ -417,7 +458,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   // NOT on a nullable column would leave out the drafts without a reference.
   const notSettlement = { OR: [{ reference: null }, { reference: { not: reference } }] }
 
-  const [entries, openingBalances, drafts, draftCount, unreconciled, settlementEntry, filings, rejectedPosted] = await Promise.all([
+  const [entries, openingBalances, drafts, draftCount, unreconciled, settlementEntry, filings, rejectedPosted, adjustments] = await Promise.all([
     loadPeriodEntries(companyId, period),
     openingVatBalances(companyId, context.fiscalYears, fiscalYear?.id ?? null, period.start, reference),
     prisma.accountingEntry.findMany({
@@ -440,16 +481,47 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
       _count: { _all: true },
       _sum: { amount: true },
     }),
+    adjustmentsOf(companyId, period),
   ])
+  // The CA12 of a calendar exercice: the credit of line 52 and the reductions typed with the instalments of the next year
+  const instalments = period.form === 'CA12' && /^\d{4}$/.test(period.id) ? await instalmentAdjustmentsOf(companyId, Number(period.id) + 1) : null
+  const computeAdjustments = toComputeAdjustments(period.form, adjustments)
 
-  const movements = classifyEntries(entries)
+  // A company seated in Guadeloupe, Martinique or La Réunion also sells and buys press at 1,05 % (classify.ts)
+  // The rates in force at the end of the period (@kledg/law)
+  const rates = declaredRates(period.end)
+  const territory = vatTerritoryOf(context.company.postalCode, undefined, period.end)
+  const movements = classifyEntries(entries, { rates: inferableRates(territory, rates), importRates: importInferableRates(territory, rates, period.end) })
   const { opening, movedSettlements } = openingBalances
   // The credit of the previous return, with its settlement moved into this period (#122)
   const carriedCode = mainCode(opening, isCreditCarriedCode, '44567')
   const creditCarriedCents = Math.max(sumWhere(opening, isCreditCarriedCode) + sumWhere(movedSettlements, isCreditCarriedCode), 0)
-  // The refund requested with the filing (CA3 line 26) splits the credit between 44583 and 44567 (#173)
+  // The refund requested with the filing (CA3 line 26, CA12 line 50) splits the credit between 44583 and 44567 (#173)
   const refundRequestedCents = filings.get(period.id)?.refundCents ?? 0
-  const computation = computeVatReturn({ form: period.form, movements, creditCarriedCents, periodEnd: period.end, refundRequestedCents })
+  // A CA12 keyed by its days is the last one when the month after it is no longer under the régime simplifié
+  const lastReturn = isRangePeriodKey(period.id) ? vatFilingAt(context.company, context.settings, `${addIsoDays(period.end, 1).slice(0, 7)}-01`)?.form !== 'CA12' : undefined
+  // The vehicle taxes of the register on the return that carries them (annexes.ts): the CA3 of December or of the
+  // fourth quarter, filed in January (CIBS art. A. 421-49), the CA12 of a calendar exercice
+  const vehicleYear = vehicleTaxYearOf(period)
+  const vehicleTaxes = vehicleYear === null ? null : await loadVehicleTaxesOfYear(companyId, 'year' in vehicleYear ? vehicleYear.year : Number(period.end.slice(0, 4)))
+  // The tax on printed advertising of the expenses of the year before on the CA3 of March or of the first quarter,
+  // filed in April, or on the CA12 of the exercice holding 31 December (annexes.ts): line 47 of the annex 3310-A
+  const printedYear = printedAdvertisingYearOf(period)
+  const printedAdvertising = printedYear === null ? null : await loadPrintedAdvertisingOfYear(companyId, printedYear)
+  const computation = computeVatReturn({
+    form: period.form,
+    movements,
+    rates,
+    creditCarriedCents,
+    periodEnd: period.end,
+    refundRequestedCents,
+    adjustments: instalments ? { ...computeAdjustments, instalments } : computeAdjustments,
+    lastReturn,
+    vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
+    printedAdvertising,
+    // The events on stock and services of the period the user recorded (vatRegularisationNonFixedAssets through compute.ts)
+    stockRegularisations: await stockRegularisationEvents(companyId, { start: period.start, end: period.end }),
+  })
 
   // Balances at the end of the period, without this period's settlement (classify left settlements out).
   const nets = periodNets(entries, reference)
@@ -457,7 +529,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const declaredCollected = movements.groups.collected
   const balances: BalanceRow[] = [
     { group: 'collected', label: 'TVA collectée (4457)', balanceCents: -end(isCollectedCode), declaredCents: declaredCollected },
-    { group: 'autoliquidation', label: 'TVA due intracommunautaire (4452)', balanceCents: -end(isAutoliquidationCode), declaredCents: movements.groups.autoliquidation },
+    { group: 'autoliquidation', label: 'TVA autoliquidée (4452 et sous-comptes de 4457)', balanceCents: -end(isAutoliquidationCode), declaredCents: movements.groups.autoliquidation },
     { group: 'deductibleFixedAssets', label: 'TVA sur immobilisations (44562)', balanceCents: end(isDeductibleFixedAssetsCode), declaredCents: movements.groups.deductibleFixedAssets },
     { group: 'deductibleOther', label: 'TVA sur autres biens et services (44566)', balanceCents: end(isDeductibleOtherCode), declaredCents: movements.groups.deductibleOther },
   ]
@@ -489,8 +561,59 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     pendingCollectedCents: movements.pendingCollectedCents,
     pendingDeductibleCents: movements.pendingDeductibleCents,
     paidPendingInvoices: await paidInvoicesWithPendingVat(companyId),
+    refund: { form: period.form, refundEuros: computation.result.refundEuros, minimumEuros: computation.result.refundMinimumEuros, underMinimum: computation.result.refundUnderMinimum },
+    // Thresholds of the régime simplifié (CIBS art. L162-4 and L162-5), on the CA12 only: the regime stays the company's
+    regimeWarnings: period.form === 'CA12' ? [simplifiedThresholdNote(simplifiedThresholdWarnings(context.company, Number(period.end.slice(0, 4))))].filter((note): note is string => note !== undefined) : [],
+    // Trade with other member states: reverse charge left off, VAT of another member state, états récapitulatifs, registers
+    euTrade: { ...(await loadEuPeriodFacts(companyId, period.start, period.end)), periodEnd: period.end },
   })
 
+  // Import VAT self-assessed in a period the law has it paid at customs (CGI art. 1695: before 2022 without option or authorisation)
+  const importCheck = importVatCheck({
+    start: period.start,
+    end: period.end,
+    authorisationOn: context.settings.importVatAuthorisationOn,
+    conditions: context.settings.importVatAuthorisationConditions,
+    importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0),
+  })
+  if (importCheck) checks.push(importCheck)
+  // Imports on a CA12: no line of the form holds them (ca12ImportLine), an importer files CA3 returns (CGI art. 287, 3 ter)
+  const ca12Imports = ca12ImportsCheck({ form: period.form, importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0) })
+  if (ca12Imports) checks.push(ca12Imports)
+  // Regularisations on stock and services left to book, and goods held on cessation to declare as a supply
+  checks.push(...stockRegularisationChecks(period.form, computation.stockRegularisations))
+  // Import VAT booked without its base (the customs declaration alone): declared at the normal rate on a base reconstituted
+  const withoutBase = importsWithoutBaseBuckets(movements, rates)
+  const baseCheck = importsWithoutBaseCheck(
+    movements.importsWithoutBase.map((e, i) => ({ number: e.number, date: e.date, vatCents: e.vatCents, baseCents: withoutBase[i].baseCents })),
+    `${String(rates.normal / 100).replace('.', ',')}\u00a0%`,
+  )
+  if (baseCheck) checks.push(baseCheck)
+
+  if (vehicleTaxes && vehicleYear !== null && 'shifted' in vehicleYear) {
+    checks.push({
+      id: 'vehicle-taxes',
+      severity: 'warning',
+      title: 'Taxes sur les véhicules de l’exercice à calculer',
+      detail: 'Au régime simplifié, les taxes sur les véhicules de tourisme se déclarent sur la CA12 de l’exercice (lignes 70B et 70C, CIBS, art. D. 161-27). Kledg les calcule par année civile : pour un exercice qui ne finit pas le 31 décembre, calculez-les sur les jours de l’exercice et saisissez leur total dans les taxes assimilées.',
+      link: { label: 'Véhicules de tourisme', page: 'impot-societes/vehicules' },
+    })
+  } else if (vehicleTaxes && vehicleTaxes.notComputed.length > 0) {
+    checks.push({
+      id: 'vehicle-taxes',
+      severity: 'warning',
+      title: 'Taxes sur les véhicules incomplètes',
+      detail: `Des véhicules utilisés en ${vehicleTaxes.year} n’ont pas les caractéristiques qui fixent leur tarif : leurs taxes manquent à la ligne ${period.form === 'CA3' ? '29' : '55'}. Complétez le registre des véhicules.`,
+      link: { label: 'Véhicules de tourisme', page: 'impot-societes/vehicules' },
+      items: vehicleTaxes.notComputed,
+    })
+  }
+
+  // The forms of the year the return is filed in (the day after the period); Kledg fills the millésime it reads the lines and totals of
+  // (VAT_FORMS_MILLESIME): a later year's form not held yet is said in the title and a check, as for the other forms (lib/forms/millesime.ts)
+  const formChoice = { millesime: VAT_FORMS_MILLESIME, requestedMillesime: Math.max(Number(addIsoDays(period.end, 1).slice(0, 4)), VAT_FORMS_MILLESIME) }
+  const formNotice = millesimeWarning(period.form === 'CA3' ? '3310-CA3-SD' : '3517-S-SD', formChoice)
+  if (formNotice) checks.push({ id: 'form-millesime', severity: 'warning', title: 'Formulaire d’un autre millésime', detail: formNotice })
   const deadline = deadlines.find((d) => d.id === deadlineIdOfPeriod(period)) ?? null
   const coefficientYear = Number(period.start.slice(0, 4))
   const { mode } = await deductionModeOn(companyId, period.start)
@@ -500,7 +623,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     status: 'ready',
     periods: periods.map((p) => ({ id: p.id, label: p.label, form: p.form, start: p.start, end: p.end, filed: filings.has(p.id) })),
     period,
-    formTitle: FORM_TITLES[period.form],
+    formTitle: isOtherMillesime(formChoice) ? `${FORM_TITLES[period.form]}, millésime ${millesimeLabel(formChoice)}` : FORM_TITLES[period.form],
     deadline: deadline ? { date: deadline.date, legalDate: deadline.legalDate, estimated: deadline.estimated, label: deadline.label } : null,
     computation,
     checks,
@@ -513,11 +636,12 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
       entryNumber: settlementEntry?.entryNumber ?? null,
     },
     filing: filings.get(period.id) ?? null,
+    adjustments,
     notFromTheBooks: NOT_FROM_THE_BOOKS[period.form],
     sources:
       period.form === 'CA3'
-        ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.pcg944]
-        : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.pcg944],
+        ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944]
+        : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944],
     franchiseCheck: null,
     deductionCoefficient: coefficient
       ? { year: coefficientYear, line: COEFFICIENT_LINE[period.form], taxationPercent: coefficient.taxationPercent, deductionPercent: coefficient.deductionPercent, source: coefficient.source }

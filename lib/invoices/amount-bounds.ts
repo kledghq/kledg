@@ -7,7 +7,7 @@
 
 import { ValidationError } from '@/lib/accounting/errors'
 import { amountTooLargeMessage, fitsAmountColumn } from '@/lib/utils/money'
-import type { InvoiceTotals } from './amounts'
+import { lineTotalCents, type AmountLine, type InvoiceTotals } from './amounts'
 
 /**
  * Every amount an invoice stores (line totals, VAT breakdown, totals) fits
@@ -24,4 +24,14 @@ export function assertInvoiceAmountsFit(totals: InvoiceTotals): void {
     totals.totalInclTaxCents,
   ]
   if (!amounts.every(fitsAmountColumn)) throw new ValidationError(`Total de la facture\u00a0: ${amountTooLargeMessage()}.`)
+}
+
+/**
+ * Every line total fits its Decimal(15, 2) column, checked before the totals
+ * are computed (the VAT of @kledg/law takes safe whole cents only): a French
+ * 400 naming the first line beyond it.
+ */
+export function assertLineTotalsFit(lines: readonly AmountLine[]): void {
+  const lineIndex = lines.findIndex((line) => !fitsAmountColumn(lineTotalCents(line.quantityThousandths, line.unitPriceCents)))
+  if (lineIndex >= 0) throw new ValidationError(`Ligne ${lineIndex + 1}\u00a0: ${amountTooLargeMessage()}.`)
 }

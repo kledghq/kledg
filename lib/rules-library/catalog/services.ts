@@ -4,18 +4,62 @@
  * docs/bibliotheque-de-regles.md to add one.
  */
 
-import { DEBIT, detectedVatLine, labelMatches, reducedVatLine, selfAssessedLine, standardVatLine, type RuleTemplate, type RuleTemplateCategory } from '../template'
+import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, normalRateArticle, reducedVatLine, reverseChargeArticles, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
+import { energySubscriptionVatRate, pressVatRate, type EnergySubscription } from '@kledg/law'
+import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
-const FRENCH_SUPPLIER_WHY = 'Fournisseur établi en France : TVA à 20 % (CGI art. 278) sur la facture, détectée par la banque, 20 % sinon, déductible.'
+/**
+ * VAT rate of press publications registered with the CPPAP, printed,
+ * digitised or online, in percent: 2,1 % in mainland France, 1,05 % in
+ * Guadeloupe, Martinique and La Réunion (CGI art. 298 septies until
+ * 2026-12-31, CIBS art. L213-212 from 2027-01-01), from @kledg/law
+ * (`pressVatRate`), today's when the catalogue loads.
+ */
+export function pressRates(asOf: string = new Date().toISOString().slice(0, 10)): { mainland: number; overseas: number } {
+  const rate = (territory: 'mainland' | 'overseas') => {
+    const law = pressVatRate({ asOf, territory, conditionsMet: true })
+    if (!law.applicable || !law.eligible) throw new Error(`Kledg ne connaît pas le taux de TVA de la presse le ${asOf}.`)
+    return law.rateBasisPoints / 100
+  }
+  return { mainland: rate('mainland'), overseas: rate('overseas') }
+}
+
+/** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
+const NORMAL = frenchPercent(templateVatRates().normal)
+/** Today's press rates (pressVatRate), for the copy. */
+const PRESS = pressRates()
+
+/** Bare premises, the universal postal service and stamps at face value, exempt today (vatExemption of @kledg/law). */
+const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
+const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
+const STAMPS = exemptionToday({ kind: 'stamps' })
+
+/**
+ * The copy on the subscription of an energy, from its rate today
+ * (energySubscriptionVatRate of @kledg/law, CGI art. 278-0 bis, B, as loi
+ * n° 2025-127, art. 20 amends it): "abonnement compris" at the normal
+ * rate, the reduced rate otherwise; nothing when the library holds no rate
+ * for today (from 2027, CIBS art. L213-192 not written).
+ */
+function subscriptionCopy(subscription: EnergySubscription, asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const law = energySubscriptionVatRate({ asOf, subscription })
+  if (!law.applicable) return ''
+  const source = law.sources.map((s) => s.label).join(', ')
+  const rate = frenchPercent(law.rateBasisPoints / 100)
+  return law.reducedRate ? `, abonnement à ${rate} % (${source})` : `, abonnement compris (${source})`
+}
+
+const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (${normalRateArticle()}) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`
 
 /**
  * Self-assessment of a service bought from a supplier established outside
- * France (CGI art. 283, 2, BOI-TVA-DECLA-10-10-20 §130): the same entry for
+ * France (CGI art. 283, 2 until 2026-12-31, CIBS art. L215-5 from
+ * 2027-01-01; BOI-TVA-DECLA-10-10-20 §130): the same entry for
  * a supplier of the European Union or of a third country.
  */
 const selfAssessedWhy = (supplier: string) =>
-  `${supplier} facture sans TVA une entreprise qui lui a donné son numéro de TVA : la société autoliquide 20 % (CGI art. 283, 2), déductible et due dans la même écriture. Si la facture porte de la TVA française, passez la ligne en TVA déductible.`
+  `${supplier} facture sans TVA une entreprise qui lui a donné son numéro de TVA : la société autoliquide ${NORMAL} % (${vatCitationBoth('customerLiable')}), déductible et due dans la même écriture. Si la facture porte de la TVA française, passez la ligne en TVA déductible.`
 
 /** A French supplier whose invoices carry VAT at 20 %. */
 function frenchSupplier(
@@ -88,7 +132,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6511')],
     vat: {
       treatment: 'detected',
-      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2).",
+      why: `La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (${reverseChargeArticles()}).`,
     },
     sources: [SOURCES.reverseCharge],
     samples: { match: ['GOOGLE *GSUITE_MONDOMAINE', 'Google Workspace', 'GOOGLE GSUITE'], noMatch: ['GOOGLE *ADS1234567', 'GOOGLE PLAY'] },
@@ -102,7 +146,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6511')],
     vat: {
       treatment: 'detected',
-      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2).",
+      why: `La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (${reverseChargeArticles()}).`,
     },
     sources: [SOURCES.reverseCharge],
     samples: { match: ['AWS EMEA', 'Amazon Web Services EMEA SARL', 'AWS EMEA AWS.AMAZON.CO'], noMatch: ['AMAZON EU SARL', 'CB LAWSON'] },
@@ -120,12 +164,12 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
 
   {
     ...frenchSupplier('edf', 'EDF (électricité)', 'energie', '6061', 'Électricité EDF, en fournitures non stockables (6061).', '\\bedf\\b', 'EDF', ['PRLV SEPA EDF ENTREPRISES', 'EDF PRO', 'EDF CLIENTS'], ['CB EDFI']),
-    vat: { treatment: 'standard', why: "Électricité à 20 %, abonnement compris depuis le 1er août 2025 (loi 2025-127, art. 20) : TVA détectée par la banque, 20 % sinon, déductible." },
+    vat: { treatment: 'standard', why: `Électricité à ${NORMAL} %${subscriptionCopy({ energy: 'electricity', powerKva: 36 })} : TVA détectée par la banque, ${NORMAL} % sinon, déductible.` },
     sources: [SOURCES.energy],
   },
   {
     ...frenchSupplier('engie', 'Engie (gaz et électricité)', 'energie', '6061', 'Gaz et électricité Engie, en fournitures non stockables (6061).', '\\bengie\\b', 'ENGIE', ['PRLV SEPA ENGIE', 'ENGIE PRO']),
-    vat: { treatment: 'standard', why: "Gaz et électricité à 20 %, abonnement compris depuis le 1er août 2025 (loi 2025-127, art. 20) : TVA détectée par la banque, 20 % sinon, déductible." },
+    vat: { treatment: 'standard', why: `Gaz et électricité à ${NORMAL} %${subscriptionCopy({ energy: 'natural_gas' })} : TVA détectée par la banque, ${NORMAL} % sinon, déductible.` },
     sources: [SOURCES.energy],
   },
 
@@ -138,7 +182,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6132')],
     vat: {
       treatment: 'detected',
-      why: "Location de locaux nus exonérée (CGI art. 261 D, 2°) sauf option du bailleur pour la TVA (CGI art. 260, 2°) : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.",
+      why: `Location de locaux nus exonérée (${BARE_RENTAL.provision})${BARE_RENTAL.optionPossible && BARE_RENTAL.optionProvision ? ` sauf option du bailleur pour la TVA (${BARE_RENTAL.optionProvision})` : ''} : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.`,
     },
     sources: [SOURCES.rentExempt, SOURCES.rentOption],
     samples: { match: ['PRLV LOYER BUREAUX MARS', 'VIR SEPA LOYER LOCAL COMMERCIAL', 'Loyer 03/2026'], noMatch: ['VIR SEPA EMPLOYER'] },
@@ -176,7 +220,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('626')],
     vat: {
       treatment: 'detected',
-      why: 'Timbres et service universel postal exonérés (CGI art. 261 C, 3° et art. 261, 4, 11°) ; les autres envois peuvent porter la TVA : seule la TVA détectée par la banque est déduite.',
+      why: `Timbres et service universel postal exonérés (${STAMPS.provision} ; ${POSTAL.provision}) ; les autres envois peuvent porter la TVA : seule la TVA détectée par la banque est déduite.`,
     },
     sources: [SOURCES.postal],
     samples: { match: ['CB LA POSTE PARIS LOUVRE', 'LAPOSTE.FR BOUTIQUE', 'COLISSIMO'], noMatch: ['CB AFFICHE POSTER'] },
@@ -190,10 +234,11 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
       DEBIT,
       labelMatches('\\b(le monde|les echos|le figaro|liberation|l.express|le parisien|mediapart|la tribune|challenges|le point|l.obs)\\b', 'LE MONDE, LES ECHOS, LE FIGARO, MEDIAPART, LE POINT...'),
     ],
-    lines: [reducedVatLine('6181', 2.1)],
+    // 1,05 % in Guadeloupe, Martinique and La Réunion: the fallback rate of a company seated there (overseasVatRate)
+    lines: [{ ...reducedVatLine('6181', PRESS.mainland), overseasVatRate: PRESS.overseas }],
     vat: {
       treatment: 'reduced',
-      why: 'Presse inscrite à la CPPAP, papier ou en ligne, à 2,1 % (CGI art. 298 septies) : TVA détectée par la banque, 2,1 % sinon, déductible.',
+      why: `Presse inscrite à la CPPAP, papier ou en ligne, à ${frenchPercent(PRESS.mainland)} % (${frenchPercent(PRESS.overseas)} % en Guadeloupe, en Martinique et à La Réunion ; ${vatCitationBoth('pressRate')}) : TVA détectée par la banque, ${frenchPercent(PRESS.mainland)} % sinon (${frenchPercent(PRESS.overseas)} % pour une société de ces départements), déductible.`,
     },
     sources: [SOURCES.pressPrinted, SOURCES.pressOnline],
     samples: { match: ['PRLV LE MONDE ABONNEMENT', 'LES ECHOS', 'MEDIAPART'], noMatch: ['CB LE PAIN QUOTIDIEN'] },

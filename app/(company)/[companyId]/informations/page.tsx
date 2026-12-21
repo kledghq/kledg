@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { FileInput } from '@/components/ui/file-input'
 import { Label } from '@/components/ui/label'
 import { DatePicker } from '@/components/ui/date-picker'
+import { DateInput } from '@/components/ui/date-input'
 import {
   Select,
   SelectContent,
@@ -60,6 +61,15 @@ import { logger } from '@/lib/logger'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SECTOR_OPTIONS, type Sector } from '@/lib/companies/sectors'
 import { LEGAL_FORMS, isLegalType } from '@/lib/companies/legal-forms'
+import { bankBalances, pcgAccount } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** The bank account of the PCG (art. 1215-51) and its class (art. 1121-1), through @kledg/law. */
+const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_CLASS = (() => {
+  const account = pcgAccount(BANK_ACCOUNT, lawToday())
+  return String(account.applicable && account.accountClass !== null ? account.accountClass : BANK_ACCOUNT.slice(0, 1))
+})()
 
 
 const months = [
@@ -172,6 +182,10 @@ export default function CompanyInformationsPage() {
                 ? companyData.foundationDate.split('T')[0]
                 : companyData.foundationDate.split('T')[0])
               : '',
+            vatActivityStartedOn: typeof companyData.vatActivityStartedOn === 'string' ? companyData.vatActivityStartedOn.slice(0, 10) : '',
+            vatActivityEndedOn: typeof companyData.vatActivityEndedOn === 'string' ? companyData.vatActivityEndedOn.slice(0, 10) : '',
+            cessationKind: typeof companyData.cessationKind === 'string' ? companyData.cessationKind : '',
+            cessationPublishedOn: typeof companyData.cessationPublishedOn === 'string' ? companyData.cessationPublishedOn.slice(0, 10) : '',
             closingDay,
             closingMonth,
             vatRegime: companyData.vatRegime || '',
@@ -264,6 +278,9 @@ export default function CompanyInformationsPage() {
         },
         body: JSON.stringify({
           ...data,
+          // No cessation: no kind nor publication of a sale
+          cessationKind: data.vatActivityEndedOn && data.cessationKind ? data.cessationKind : null,
+          cessationPublishedOn: data.vatActivityEndedOn && data.cessationKind === 'business-sale' ? data.cessationPublishedOn ?? '' : '',
           shareCapital: calculatedShareCapital,
         }),
       })
@@ -581,6 +598,65 @@ export default function CompanyInformationsPage() {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="vatActivityStartedOn">Début des opérations imposables à la TVA</Label>
+              <DateInput
+                id="vatActivityStartedOn"
+                className="md:w-56"
+                value={watch('vatActivityStartedOn') ?? ''}
+                onValueChange={(iso) => setValue('vatActivityStartedOn', iso, { shouldDirty: true })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Jour de la première vente ou prestation soumise à la TVA. La déclaration d&apos;existence est due dans les quinze jours (CGI, art. 286)&nbsp;; elle se fait par la formalité de création au guichet unique, qui donne le numéro de TVA. Sans cette date, Kledg compte à partir de la date de création.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="vatActivityEndedOn">Cessation des opérations imposables à la TVA</Label>
+              <DateInput
+                id="vatActivityEndedOn"
+                className="md:w-56"
+                value={watch('vatActivityEndedOn') ?? ''}
+                onValueChange={(iso) => setValue('vatActivityEndedOn', iso, { shouldDirty: true })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Jour de la cession du fonds ou de la cessation de l&apos;activité. La cessation se déclare au service des impôts et la dernière déclaration de TVA se dépose dans un délai court (CGI, art. 287, 4)&nbsp;: Kledg l&apos;affiche dans le calendrier des échéances. Laissez vide tant que l&apos;activité continue.
+              </p>
+            </div>
+
+            {watch('vatActivityEndedOn') ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="cessationKind">Nature de la cessation</Label>
+                  <Select value={watch('cessationKind') || 'closure'} onValueChange={(v) => setValue('cessationKind', v, { shouldDirty: true })}>
+                    <SelectTrigger id="cessationKind">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="closure">Fermeture définitive de l&apos;entreprise</SelectItem>
+                      <SelectItem value="business-sale">Cession du fonds de commerce</SelectItem>
+                      <SelectItem value="other-sale">Autre cession de l&apos;entreprise</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    À l&apos;impôt sur les sociétés, le résultat du dernier exercice, arrêté à cette date, se déclare dans le délai de l&apos;article 201 du CGI, compté de la fermeture, de la publication de la cession du fonds ou de la prise de possession par l&apos;acquéreur&nbsp;: Kledg en affiche la date dans le calendrier.
+                  </p>
+                </div>
+                {watch('cessationKind') === 'business-sale' ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="cessationPublishedOn">Publication de la cession du fonds</Label>
+                    <DateInput
+                      id="cessationPublishedOn"
+                      className="md:w-56"
+                      value={watch('cessationPublishedOn') ?? ''}
+                      onValueChange={(iso) => setValue('cessationPublishedOn', iso, { shouldDirty: true })}
+                    />
+                    <p className="text-xs text-muted-foreground">Jour de la publication dans un journal d&apos;annonces légales. Sans cette date, Kledg compte à partir de la cession.</p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <p className="text-sm text-muted-foreground">
               L&apos;adresse du siège social est celle de l&apos;établissement principal&nbsp;: saisissez-la plus bas, dans
               Établissements.
@@ -868,7 +944,7 @@ export default function CompanyInformationsPage() {
                 <Label htmlFor="defaultBankAccountCode">Compte bancaire par défaut</Label>
                 <HelpTip term="Compte bancaire par défaut">
                   Ce compte est proposé par défaut pour les écritures créées lors du rapprochement bancaire. Il doit
-                  être un compte de classe 5 (ex&nbsp;: 512000, 531000). Le compte sera résolu dynamiquement selon
+                  être un compte de classe {BANK_CLASS} (ex&nbsp;: {BANK_ACCOUNT}000). Le compte sera résolu dynamiquement selon
                   l&apos;exercice actif.
                 </HelpTip>
               </div>
@@ -891,11 +967,11 @@ export default function CompanyInformationsPage() {
                     setValue('defaultBankAccountCode', account?.code || undefined, { shouldDirty: true })
                   }
                 }}
-                placeholder="Sélectionner un compte bancaire (classe 5)"
+                placeholder={`Sélectionner un compte bancaire (classe ${BANK_CLASS})`}
                 showNoneOption
                 noneOptionLabel="Aucun compte sélectionné"
                 className="w-full"
-                codePrefix="5"
+                codePrefix={BANK_CLASS}
               />
               {errors.defaultBankAccountCode && (
                 <p className="text-sm text-destructive">{errors.defaultBankAccountCode.message}</p>

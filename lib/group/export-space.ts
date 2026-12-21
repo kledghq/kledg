@@ -4,10 +4,13 @@
  * Pure: the service loads, these lay out.
  */
 
+import { parentSubsidiaryThresholds } from '@kledg/law'
 import { DEADLINE_CATEGORY_LABELS } from '@/lib/deadlines/types'
 import { INDICATOR_SECTIONS } from '@/lib/reports/financial-indicators/rows'
+import { withFormBoxLabels } from '@/lib/liasse/box-labels'
 import type { FinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { formatPercent } from '@/lib/utils/law-format'
 import { plural } from '@/lib/utils/plural'
 import { DEADLINE_COLUMNS, DEADLINE_COLUMN_LABELS } from './deadline-summary'
 import type { ExportDoc, Row, Section } from './export-doc'
@@ -22,7 +25,7 @@ import type { GroupTreasuryReport } from './get-group-treasury.service'
 import type { GroupStructureReport } from './get-group-structure.service'
 import type { GroupTaxReport } from './get-group-tax.service'
 import type { PeriodRef } from './get-group-view.service'
-import { FLOW_CATEGORY_LABELS, FIGURE_ROWS, PARTICIPATION_KIND_LABELS } from './labels'
+import { FLOW_CATEGORY_LABELS, FIGURE_ROWS } from './labels'
 import type { GroupTransaction } from './list-group-transactions.service'
 import type { GroupCompanyLink } from './members'
 
@@ -67,7 +70,7 @@ export function indicatorsDoc(report: GroupIndicatorsReport): ExportDoc {
   const sections: Section[] = INDICATOR_SECTIONS.map((section) => ({
     name: section.title,
     header: ['Indicateur', 'Comptes et lignes', ...columns.map((c) => c.label)],
-    rows: section.rows.map((row) => [row.label, row.source, ...columns.map((c) => (c.value ? indicatorCell(row.kind, row.value(c.value)) : null))]),
+    rows: section.rows.map((row) => [row.label, withFormBoxLabels(row.source, report.fiscalYear.endDate), ...columns.map((c) => (c.value ? indicatorCell(row.kind, row.value(c.value)) : null))]),
     amountColumns: [],
   }))
   return {
@@ -242,10 +245,16 @@ export function structureDoc(report: GroupStructureReport, year: number): Export
   const edges: Section = {
     name: 'Détentions',
     header: ['Détenteur', 'Société détenue', 'Pourcentage', 'Catégorie'],
-    rows: report.edges.map((e) => [labelOf.get(e.from) ?? '', labelOf.get(e.to) ?? '', e.bp === null ? 'Non lu' : percentCell(e.bp), e.kind ? PARTICIPATION_KIND_LABELS[e.kind] : '']),
+    rows: report.edges.map((e) => [labelOf.get(e.from) ?? '', labelOf.get(e.to) ?? '', e.bp === null ? 'Non lu' : percentCell(e.bp), e.kindLabel ?? '']),
     amountColumns: [],
   }
   return { title: `Structure du groupe ${report.holding.name}`, holdingName: report.holding.name, year, sections: [nodes, edges] }
+}
+
+/** "Seuil de 5 %": the capital share of the régime mère-fille on the closing day (CGI art. 145, @kledg/law `parentSubsidiaryThresholds`). */
+function parentSubsidiaryThresholdHeader(asOf: string): string {
+  const law = parentSubsidiaryThresholds({ asOf })
+  return law.applicable ? `Seuil de ${formatPercent(law.capitalSharePercent)}` : 'Seuil du régime mère-fille'
 }
 
 const CHECK_LABELS = { ok: 'Remplie', ko: 'Non remplie', check: 'À vérifier' } as const
@@ -274,7 +283,7 @@ export function taxDoc(report: GroupTaxReport): ExportDoc {
   companies.rows.push(...notReadRows(report.unreachable, companies.header.length))
   const parent: Section = {
     name: 'Régime mère-fille',
-    header: ['Société mère', 'Filiale', 'Détention', 'Seuil de 5 %', 'Dividendes reçus', 'Appliqué dans l’impôt de la mère'],
+    header: ['Société mère', 'Filiale', 'Détention', parentSubsidiaryThresholdHeader(report.fiscalYear.endDate), 'Dividendes reçus', 'Appliqué dans l’impôt de la mère'],
     rows: report.parentSubsidiary.map((p) => [p.parent.name, p.subsidiary.name, percentCell(p.stakeBp), p.eligible ? 'Atteint' : 'Non atteint', p.dividendsCents, p.applied ? 'Oui' : 'Non']),
     amountColumns: [5],
   }

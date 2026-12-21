@@ -17,6 +17,11 @@ import { LetteringPanel, type PanelLine } from '@/components/features/lettering/
 import { responseError } from '@/hooks/use-cursor-list'
 import { SUGGESTION_LABELS, type LetteringSuggestion } from '@/lib/lettering/match'
 import { plural } from '@/lib/utils/plural'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+
+/** Customer and supplier accounts of the PCG (art. 1214-40, 1214-41), through @kledg/law. */
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
 
 interface LetterableAccount {
   id: string
@@ -281,7 +286,7 @@ export default function LetteringPage() {
           bordered
           icon={Link2}
           title="Aucun compte de tiers à lettrer sur cet exercice"
-          description="Les comptes clients (411), fournisseurs (401) et les autres comptes de tiers apparaissent ici dès qu'ils portent des écritures validées."
+          description={`Les comptes clients (${CUSTOMER_ACCOUNT}), fournisseurs (${SUPPLIER_ACCOUNT}) et les autres comptes de tiers apparaissent ici dès qu'ils portent des écritures validées.`}
         />
       ) : error && !data ? (
         <Card>

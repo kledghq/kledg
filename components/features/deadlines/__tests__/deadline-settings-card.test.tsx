@@ -54,6 +54,12 @@ describe('deadline settings card', () => {
     expect(screen.getByRole('button', { name: /Enregistrer les paramètres/ })).toBeDisabled()
   })
 
+  it('shows the day computed from the grid when the company address and SIREN give it', async () => {
+    fetchMock.mockImplementation(async () => respond(200, { settings: SAVED, legalVatFilingDay: 21 }))
+    render(<DeadlineSettingsCard companyId="c1" legalType="SAS" canEdit />)
+    expect(await screen.findByRole('combobox', { name: 'Jour de déclaration de TVA' })).toHaveTextContent('Calculé (le 21)')
+  })
+
   it('saves the CA3 day and the switches that changed, in one PUT of the whole settings', async () => {
     const user = userEvent.setup()
     render(<DeadlineSettingsCard companyId="c1" legalType="SARL" canEdit />)

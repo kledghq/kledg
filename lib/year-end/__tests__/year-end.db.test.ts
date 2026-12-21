@@ -8,10 +8,12 @@
  * depreciation; doubtful receivables from the aged balance and their
  * transfer to 416; closed years locked by the services and by the database;
  * ids of another company refused; the closing checks warning about what is
- * left. Fictitious data.
+ * left; the charges à payer and produits à recevoir of invoices issued
+ * after the closing for deliveries made before it. Fictitious data.
  *
  * Sources: PCG art. 322-1 et seq., 214-15 et seq., 214-19, 312-1, 1031-3
- * and 1031-4; CGI art. 39, 1-5°, 42 septies, 272, 1.
+ * and 1031-4; CGI art. 39, 1-5°, 42 septies, 272, 1; C. com. L123-20, al. 3,
+ * L123-21.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -300,7 +302,7 @@ describe.skipIf(!available)('year-end work (PostgreSQL)', () => {
     await expect(provisions.createProvision(books.companyId, { ...LITIGATION, accountCode: '491' })).rejects.toThrow(/ne convient pas/)
     await expect(provisions.createProvision(books.companyId, { ...LITIGATION, category: 'SECURITY', accountCode: '5903', nature: 'OPERATING' })).rejects.toThrow(/ne peut pas être exploitation/)
     const fines = await provisions.createProvision(books.companyId, { ...LITIGATION, accountCode: '1514' })
-    expect(fines.taxDeductible).toBe(false)
+    expect(fines).toMatchObject({ taxDeductible: true, taxNature: 'FINES_AND_PENALTIES' })
   })
 
   it('warns at the closing about what is left to assess and to book', async () => {
@@ -317,5 +319,102 @@ describe.skipIf(!available)('year-end work (PostgreSQL)', () => {
     // The draft blocks the closing until the user validates it
     expect(checks.canClose).toBe(false)
     expect(checks.errors.join(' ')).toMatch(/brouillon/)
+  })
+
+  it('accrues the invoices issued after the closing for deliveries made before it (C. com. L123-20, al. 3, L123-21)', async () => {
+    const invoiceOf = (direction: 'PURCHASE' | 'SALE', tiersId: string, accountCode: string, exclTax: number, extra: { typeCode?: string; deliveryDate?: string | null; number: string }) =>
+      prisma.invoice.create({
+        data: {
+          companyId: books.companyId,
+          direction,
+          tiersId,
+          number: extra.number,
+          typeCode: extra.typeCode ?? '380',
+          issueDate: new Date('2027-01-10T00:00:00Z'),
+          dueDate: new Date('2027-02-10T00:00:00Z'),
+          deliveryDate: extra.deliveryDate === null ? null : new Date(`${extra.deliveryDate ?? '2026-12-20'}T00:00:00Z`),
+          totalExclTax: exclTax,
+          totalVat: exclTax / 5,
+          totalInclTax: (exclTax * 6) / 5,
+          lines: { create: [{ position: 1, label: 'Ligne', quantity: 1, unitPrice: exclTax, vatRateBp: 2000, totalExclTax: exclTax, accountCode }] },
+        },
+      })
+    await invoiceOf('PURCHASE', books.supplierId, '6064', 1_000, { number: 'FA-88' })
+    await invoiceOf('SALE', books.customerId, '706000', 3_000, { number: 'F-2027-1' })
+    await invoiceOf('SALE', books.customerId, '706000', 500, { number: 'F-2027-2', deliveryDate: '2027-01-05' })
+    await invoiceOf('PURCHASE', books.supplierId, '6064', 200, { number: 'FA-89', deliveryDate: null })
+    // Another company's invoice is never read
+    await prisma.invoice.create({
+      data: {
+        companyId: other.companyId, direction: 'PURCHASE', tiersId: other.supplierId, number: 'X-1', issueDate: new Date('2027-01-10T00:00:00Z'), dueDate: new Date('2027-02-10T00:00:00Z'),
+        deliveryDate: new Date('2026-12-01T00:00:00Z'), totalExclTax: 9_999, totalVat: 0, totalInclTax: 9_999,
+        lines: { create: [{ position: 1, label: 'x', quantity: 1, unitPrice: 9_999, vatRateBp: 0, totalExclTax: 9_999, accountCode: '6064' }] },
+      },
+    })
+
+    let view = await inventory.getYearEndInventory(books.companyId, books.fiscalYearId)
+    expect(view.accruals.items.map((i) => [i.side, i.number, i.exclTaxCents])).toEqual([
+      ['purchase', 'FA-88', 100_000],
+      ['sale', 'F-2027-1', 300_000],
+    ])
+    expect(view.accruals.skipped.map((s) => s.number)).toEqual(['FA-89'])
+    expect(view.accruals.sides.map((a) => [a.reference, a.status, a.totalCents])).toEqual([
+      ['FNP-2026', 'to_post', 120_000],
+      ['FAE-2026', 'to_post', 360_000],
+    ])
+    expect(view.totals.accrualsToPost).toBe(2)
+    // The inventory is taken at the closing date, its data kept ten years (closingInventory, C. com. R123-177, L123-22)
+    expect(view.record).toMatchObject({ atClosingDate: true, keepUntil: '2036-12-31' })
+    let checks = await closure.validateFiscalYearClosure(books.companyId, books.fiscalYearId, prisma, new Date('2027-02-01T00:00:00Z'))
+    expect(checks.warnings.join('\n')).toMatch(/Charges à payer et Produits à recevoir à comptabiliser/)
+
+    const first = await prepare.prepareYearEndEntries(books.companyId, books.fiscalYearId)
+    expect(first.created.map((c) => [c.kind, c.itemId, c.cents])).toEqual([
+      ['accrual', 'purchase', 120_000],
+      ['accrual', 'sale', 360_000],
+    ])
+    const [purchase, sale] = first.created
+    const entry = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: purchase.entryId }, include: { journal: true } })
+    expect([entry.status, entry.journal.code, entry.reference, entry.date.toISOString().slice(0, 10)]).toEqual(['draft', 'OD', 'FNP-2026', '2026-12-31'])
+    expect(await linesOf(purchase.entryId)).toEqual([
+      ['4081', '0', '1200'],
+      ['44586', '200', '0'],
+      ['6064', '1000', '0'],
+    ])
+    expect(await linesOf(sale.entryId)).toEqual([
+      ['4181', '3600', '0'],
+      ['44587', '0', '600'],
+      ['706000', '0', '3000'],
+    ])
+
+    // Idempotent; a change of the invoices replaces the draft
+    expect((await prepare.prepareYearEndEntries(books.companyId, books.fiscalYearId)).created).toEqual([])
+    view = await inventory.getYearEndInventory(books.companyId, books.fiscalYearId)
+    expect(view.accruals.sides.map((a) => a.status)).toEqual(['draft', 'draft'])
+    await invoiceOf('PURCHASE', books.supplierId, '6064', 100, { number: 'AV-3', typeCode: '381' })
+    view = await inventory.getYearEndInventory(books.companyId, books.fiscalYearId)
+    expect(view.accruals.sides[0].status).toBe('to_correct')
+    const again = await prepare.prepareYearEndEntries(books.companyId, books.fiscalYearId)
+    expect(again.created.map((c) => c.itemId)).toEqual(['purchase'])
+    expect(await prisma.accountingEntry.count({ where: { id: purchase.entryId } })).toBe(0)
+    expect(await linesOf(again.created[0].entryId)).toEqual([
+      ['4081', '0', '1200'],
+      ['4098', '120', '0'],
+      ['44586', '180', '0'],
+      ['6064', '900', '0'],
+    ])
+
+    // Validated, it is reported as to reverse at the opening of the next year
+    expect((await svc.validateEntries(books.companyId, [again.created[0].entryId, sale.entryId])).errors).toEqual([])
+    const next = await prisma.fiscalYear.create({
+      data: { companyId: books.companyId, year: 2027, startDate: new Date('2027-01-01T00:00:00Z'), endDate: new Date('2027-12-31T00:00:00Z') },
+    })
+    view = await inventory.getYearEndInventory(books.companyId, next.id)
+    expect(view.accruals.reversalsDue.map((r) => [r.side, r.year]).sort()).toEqual([
+      ['purchase', 2026],
+      ['sale', 2026],
+    ])
+    checks = await closure.validateFiscalYearClosure(books.companyId, next.id, prisma, new Date('2028-02-01T00:00:00Z'))
+    expect(checks.warnings.join('\n')).toMatch(/de l'exercice précédent non contre-passés/)
   })
 })

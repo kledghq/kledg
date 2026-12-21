@@ -11,15 +11,18 @@
  * - The recoverable part of that VAT follows vat-recovery.ts, then, for a
  *   partly exempt company, its coefficient de déduction on the day of the
  *   expense (CGI ann. II art. 205 and 206; lib/vat-deduction/coefficient.ts,
- *   as purchase invoices, simple mode and rules apply it), rounded half up
- *   as lib/invoices/posting-plan.ts does; the charge of the line is TTC
+ *   as purchase invoices, simple mode and rules apply it), the deductible
+ *   VAT of @kledg/law (`deductibleVat`); the charge of the line is TTC
  *   minus the recoverable VAT: VAT the company cannot recover is part of
  *   what the expense costs it.
+ * - A gift line naming its beneficiary is checked against the ceiling on
+ *   the gifts of the year to that beneficiary (gift-ceiling.ts).
  * - A mileage line is paid by the scale (mileage-scale.ts), without VAT.
  * - The report owes the claimant the sum of the TTC amounts; its charges
  *   and its recoverable VAT add up to that sum to the cent.
  */
 
+import { deductibleVat } from '@kledg/law'
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -36,6 +39,12 @@ export interface LineInput {
   /** VAT shown on the receipt; null: computed from the TTC and the rate. */
   vatCents: number | null
   receiptKind: ReceiptKind
+  /**
+   * The receipt the line comes from (its attachment id or reference): the
+   * lines of one receipt (one per rate) are one bill for the ceiling of a
+   * restaurant bill (vat-recovery.ts); null or absent, the line alone.
+   */
+  receiptKey?: string | null
   vehicleType?: VehicleType | null
   fiscalPower?: number | null
   electric?: boolean
@@ -50,6 +59,10 @@ export interface LineInput {
   deductionPercent?: number | null
   /** The company is under the franchise on the line's day (CGI art. 293 B): nothing recovered. */
   franchise?: boolean
+  /** Who received a gift line (gift-ceiling.ts); null: not given. */
+  giftBeneficiary?: string | null
+  /** Gifts of the year to that beneficiary, this one included (assignGiftTotals); null: checked alone. */
+  giftYearTotalInclTaxCents?: number | null
 }
 
 export interface ComputedLine {
@@ -78,12 +91,35 @@ export interface ReportTotals {
 
 const yearOf = (day: string) => Number(day.slice(0, 4))
 
-/** n x percent / 100 rounded half up, n >= 0 (the deductible share of lib/invoices/posting-plan.ts). */
-function percentHalfUp(n: number, percent: number): number {
-  return Math.floor((n * Math.max(0, Math.min(percent, 100)) * 2 + 100) / 200)
+/** The VAT deductible at a coefficient on a day (CGI ann. II art. 205 and 206, @kledg/law `deductibleVat`); null when the law holds no rule for the day. */
+function deductibleOn(day: string, vatCents: number, percent: number): number | null {
+  const law = deductibleVat({ asOf: day, vatCents, deductionPercent: Math.max(0, Math.min(percent, 100)) })
+  return law.applicable ? law.deductibleCents : null
 }
 
-export function computeLine(line: LineInput, company: { vatExempt: boolean }): ComputedLine {
+/**
+ * The amount HT of the receipt each line comes from: the lines of a report
+ * with the same receiptKey, receipt kind RECEIPT and day, added up (TTC
+ * minus the VAT shown or computed). Null for a line without a key.
+ */
+function receiptTotals(lines: readonly LineInput[]): Array<number | null> {
+  const keyOf = (line: LineInput) => (line.kind === 'EXPENSE' && line.receiptKind === 'RECEIPT' && line.receiptKey ? `${line.date}|${line.receiptKey}` : null)
+  const exclTax = (line: LineInput) => {
+    const amount = Math.max(0, line.amountInclTaxCents)
+    return amount - Math.min(amount, Math.max(0, line.vatCents ?? vatIncludedCents(amount, line.vatRateBp)))
+  }
+  const totals = new Map<string, number>()
+  for (const line of lines) {
+    const key = keyOf(line)
+    if (key) totals.set(key, (totals.get(key) ?? 0) + exclTax(line))
+  }
+  return lines.map((line) => {
+    const key = keyOf(line)
+    return key ? (totals.get(key) as number) : null
+  })
+}
+
+export function computeLine(line: LineInput, company: { vatExempt: boolean }, receiptTotalExclTaxCents: number | null = null): ComputedLine {
   if (line.kind === 'MILEAGE') {
     const result = mileageAllowance({
       year: yearOf(line.date),
@@ -116,10 +152,12 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
   else if (Math.abs(vat - computed) > VAT_TOLERANCE_CENTS) {
     error = `La TVA ne correspond pas au taux\u00a0: environ ${formatCentsFr(computed)} pour ce montant. Une note à deux taux se saisit sur deux lignes.`
   }
-  const recovery = recoverableVat({ category: line.category, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true })
+  const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true, giftYearTotalInclTaxCents: line.giftYearTotalInclTaxCents ?? null, receiptTotalExclTaxCents })
   const coefficient = line.deductionPercent ?? null
   const partial = coefficient !== null && coefficient < 100 && recovery.recoverableVatCents > 0
-  const recoverableVatCents = partial ? percentHalfUp(recovery.recoverableVatCents, coefficient) : recovery.recoverableVatCents
+  const atCoefficient = partial ? deductibleOn(line.date, recovery.recoverableVatCents, coefficient) : null
+  if (partial && atCoefficient === null) error ??= `Kledg ne connaît pas la règle de déduction de la TVA au ${line.date} (CGI, ann. II, art. 205).`
+  const recoverableVatCents = partial ? (atCoefficient ?? 0) : recovery.recoverableVatCents
   return {
     amountInclTaxCents: amount,
     vatCents: error ? 0 : vat,
@@ -133,7 +171,8 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
 }
 
 export function computeReport(lines: readonly LineInput[], company: { vatExempt: boolean }): ReportTotals {
-  const computed = lines.map((line) => computeLine(line, company))
+  const receipts = receiptTotals(lines)
+  const computed = lines.map((line, i) => computeLine(line, company, receipts[i]))
   const byRate = new Map<number, number>()
   computed.forEach((line, i) => {
     if (line.recoverableVatCents > 0) byRate.set(lines[i].vatRateBp, (byRate.get(lines[i].vatRateBp) ?? 0) + line.recoverableVatCents)

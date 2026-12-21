@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   // PDF.js loads its worker module at run time (lib/receipts/read/pdf-text.ts): required as is, not bundled.
-  serverExternalPackages: ["pdfjs-dist"],
+  serverExternalPackages: ["pdfjs-dist", "pdfkit"],
   // Former account pages, now in the settings area.
   async redirects() {
     return [

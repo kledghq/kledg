@@ -250,6 +250,21 @@ describe.skipIf(!available)('rules library', () => {
       expect(template.missingAccounts).toEqual([{ code: '6511', label: expect.stringContaining('Redevances'), parentCode: '65' }])
     })
 
+    it('prefills press at 1,05 % for a company seated in La Réunion, 2,1 % elsewhere (CGI art. 298 septies; CIBS art. L213-212; GAPS 54)', async () => {
+      const rateOf = async () => (await asOwner(() => library.getRuleTemplatePrefill(ids.aCompany, 'presse'))).prefill.entryLines[0].vatRate
+      expect(await rateOf()).toBe(2.1)
+      const address = await prisma.address.create({ data: { companyId: ids.aCompany, street: '1 rue de Paris', postalCode: '97400', city: 'Saint-Denis' } })
+      await prisma.company.update({ where: { id: ids.aCompany }, data: { headquartersAddressId: address.id } })
+      try {
+        expect(await rateOf()).toBe(1.05)
+        // Any other template keeps its rate
+        expect((await asOwner(() => library.getRuleTemplatePrefill(ids.aCompany, 'microsoft'))).prefill.entryLines[0].vatRate).toBe(20)
+      } finally {
+        await prisma.company.update({ where: { id: ids.aCompany }, data: { headquartersAddressId: null } })
+        await prisma.address.delete({ where: { id: address.id } })
+      }
+    })
+
     it('creates the missing accounts only when asked, under their parent', async () => {
       const created = await asOwner(() => library.createTemplateAccounts(ids.aCompany, 'microsoft'))
       expect(created).toEqual({ created: ['6511'] })

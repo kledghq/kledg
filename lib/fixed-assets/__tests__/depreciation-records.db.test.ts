@@ -78,7 +78,7 @@ describe.skipIf(!available)('depreciation records (PostgreSQL)', () => {
     const record = await records.saveDepreciationRecord(ids.company, ids.asset, { fiscalYearId: ids.fy, periodType: 'year' })
     expect(record.amount.toString()).toBe('1000')
     // An entry that is not an allowance (606 / 512) is refused
-    await expect(records.linkDepreciationRecord(ids.company, ids.asset, record.id, ids.other)).rejects.toThrow(/compte 68/)
+    await expect(records.linkDepreciationRecord(ids.company, ids.asset, record.id, ids.other)).rejects.toThrow(/compte 681, 686 ou 687 et créditer un compte 28/)
 
     // Booked by a validated entry: not replaced, deleted or unlinked any more
     await records.postDepreciationRecord(ids.company, ids.asset, record.id)

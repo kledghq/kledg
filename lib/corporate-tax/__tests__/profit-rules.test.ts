@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { bookAdjustments, goodwillAdjustments, isDeductibleGoodwill, provisionAdjustments } from '../adjustments'
+import { bookAdjustments, goodwillAdjustments, goodwillWindow, isDeductibleGoodwill, provisionAdjustments } from '../adjustments'
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { bookAssetsCents, nonProfessionalAssetsTest, passiveIncomeOf, passiveSharePercent } from '../non-professional-assets'
 
@@ -26,6 +26,7 @@ const debit = (code: string, cents: number) => ({ code, debitCents: cents, credi
 const credit = (code: string, cents: number) => ({ code, debitCents: 0, creditCents: cents })
 
 const base: CheckInput = {
+  closingDate: '2026-12-31',
   drafts: { count: 0, numbers: [] },
   unreconciled: { count: 0, totalCents: 0 },
   yearInProgress: false,
@@ -63,7 +64,7 @@ describe('taxe sur les actifs non professionnels (CGI art. 235 ter C)', () => {
 
   it('flags the exercices closed from 31 December 2026 with assets of 5 M€ or more and passive income above half', () => {
     const test = nonProfessionalAssetsTest({ endDate: '2026-12-31', accounts: holding, rentsIn706: false })
-    expect(test).toMatchObject({ applies: true, assetsOver: true, passiveOver: true, possible: true })
+    expect(test).toMatchObject({ applies: true, assetsOver: true, passiveOver: true, possible: true, firstClosing: '2026-12-31' })
     expect(passiveSharePercent(test)).toBe(70)
     expect(nonProfessionalAssetsTest({ endDate: '2026-12-30', accounts: holding, rentsIn706: false }).possible).toBe(false)
     // Exactly half is not "plus de 50 %"
@@ -81,11 +82,12 @@ describe('taxe sur les actifs non professionnels (CGI art. 235 ter C)', () => {
     expect(check?.detail).toMatch(/235 ter C/)
     expect(check?.detail).toMatch(/personne physique/)
     expect(check?.detail).toMatch(/63516/)
+    expect(check?.detail).toContain('clos à compter du 31 décembre 2026')
     expect(corporateTaxChecks({ ...base, nonProfessionalAssets: { ...test, possible: false } }).map((c) => c.id)).not.toContain('non-professional-assets')
   })
 
   it('reintegrates the tax booked on 63516, not deductible (IX)', () => {
-    const line = bookAdjustments([debit('63516', e(12_000))]).find((a) => a.id === 'books-non-professional-assets')
+    const line = bookAdjustments([debit('63516', e(12_000))], '2026-12-31').find((a) => a.id === 'books-non-professional-assets')
     expect(line).toMatchObject({ kind: 'reintegration', amountCents: e(12_000), source: 'cgi235terC' })
   })
 })
@@ -95,38 +97,52 @@ describe('fonds commercial (CGI art. 39, 1, 2°)', () => {
   const recent = { label: 'Fonds du port', acquisitionDate: '2022-01-01', yearCents: e(3_000) }
 
   it('deducts the amortisation of a fonds acquired from 2022 to 2029 only', () => {
-    expect(isDeductibleGoodwill('2021-12-31')).toBe(false)
-    expect(isDeductibleGoodwill('2022-01-01')).toBe(true)
-    expect(isDeductibleGoodwill('2029-12-31')).toBe(true)
-    expect(isDeductibleGoodwill('2030-01-01')).toBe(false)
+    expect(isDeductibleGoodwill('2021-12-31', '2026-12-31')).toBe(false)
+    expect(isDeductibleGoodwill('2022-01-01', '2026-12-31')).toBe(true)
+    expect(isDeductibleGoodwill('2029-12-31', '2026-12-31')).toBe(true)
+    expect(isDeductibleGoodwill('2030-01-01', '2026-12-31')).toBe(false)
   })
 
   it('reintegrates the amortisation of the others, at most what the year booked on 2807', () => {
-    const { adjustments, deductible } = goodwillAdjustments([old, recent], e(8_000))
+    const { adjustments, deductible } = goodwillAdjustments([old, recent], e(8_000), '2026-12-31')
     expect(adjustments).toEqual([expect.objectContaining({ id: 'register-goodwill', kind: 'reintegration', amountCents: e(5_000), form: { simplified: '318', normal: 'WE' } })])
     expect(deductible.map((a) => a.label)).toEqual(['Fonds du port'])
-    expect(goodwillAdjustments([old], e(2_000)).adjustments[0].amountCents).toBe(e(2_000))
-    expect(goodwillAdjustments([old], 0).adjustments).toEqual([])
+    expect(goodwillAdjustments([old], e(2_000), '2026-12-31').adjustments[0].amountCents).toBe(e(2_000))
+    expect(goodwillAdjustments([old], 0, '2026-12-31').adjustments).toEqual([])
   })
 
   it('reminds of the related-party exclusion, and warns on 2807 booked without a fonds in the register', () => {
-    const checks = corporateTaxChecks({ ...base, goodwill: { deductibleLabels: ['Fonds du port'], unmatchedBookedCents: e(1_000) } }).filter((c) => c.id === 'goodwill')
+    const checks = corporateTaxChecks({ ...base, goodwill: { deductibleLabels: ['Fonds du port'], unmatchedBookedCents: e(1_000), window: goodwillWindow('2026-12-31') } }).filter((c) => c.id === 'goodwill')
     expect(checks.map((c) => c.severity)).toEqual(['info', 'warning'])
     expect(checks[0].detail).toMatch(/entreprise liée/)
+    // The window of the text in force at the closing (goodwillAmortisation().windowStart and windowEnd)
+    expect(checks[0].detail).toContain('entre le 1 janvier 2022 et le 31 décembre 2029')
+    expect(goodwillWindow('2026-01-31')).toEqual({ start: '2022-01-01', end: '2025-12-31' })
   })
 })
 
 describe('provisions non déductibles (CGI art. 39, 1, 5°)', () => {
-  it('reintegrates the dotations and deducts the reprises', () => {
-    const lines = provisionAdjustments([
-      { label: 'Indemnités de départ à la retraite', dotationCents: e(4_000), repriseCents: 0 },
-      { label: 'Amende contestée', dotationCents: 0, repriseCents: e(1_500) },
-    ])
+  it('reintegrates the non-deductible part of the dotations and deducts the part of the reprises already taxed', () => {
+    const lines = provisionAdjustments({
+      lines: [
+        { label: 'Indemnités de départ à la retraite', dotationCents: e(4_000), repriseCents: 0, nonDeductibleCents: e(4_000), nonTaxableCents: 0 },
+        { label: 'Chantier Durand', dotationCents: e(5_000), repriseCents: 0, nonDeductibleCents: e(2_000), nonTaxableCents: 0 },
+        { label: 'Amende contestée', dotationCents: 0, repriseCents: e(1_500), nonDeductibleCents: 0, nonTaxableCents: e(1_500) },
+        { label: 'Litige', dotationCents: e(9_000), repriseCents: 0, nonDeductibleCents: 0, nonTaxableCents: 0 },
+      ],
+      notices: [],
+    }, '2025-12-31')
     expect(lines).toEqual([
-      expect.objectContaining({ id: 'provisions-dotations', kind: 'reintegration', amountCents: e(4_000), form: { simplified: '322', normal: 'WI' } }),
+      expect.objectContaining({ id: 'provisions-dotations', kind: 'reintegration', amountCents: e(6_000), form: { simplified: '322', normal: 'WI' } }),
       expect.objectContaining({ id: 'provisions-reprises', kind: 'deduction', amountCents: e(1_500), form: { simplified: '350', normal: 'WU' } }),
     ])
-    expect(provisionAdjustments([])).toEqual([])
+    expect(lines[0].hint).not.toMatch(/Litige/)
+    expect(provisionAdjustments({ lines: [], notices: [] }, '2025-12-31')).toEqual([])
+  })
+
+  it('shows what Kledg does not know as a check', () => {
+    const check = corporateTaxChecks({ ...base, provisionNotices: ['Chantier Durand : à compléter.'] }).find((c) => c.id === 'provisions')
+    expect(check).toMatchObject({ severity: 'warning', items: ['Chantier Durand : à compléter.'] })
   })
 })
 

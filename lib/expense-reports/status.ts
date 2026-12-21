@@ -11,6 +11,8 @@
  *   invoice.
  */
 
+import { currentAccountAccounts, pcgAccount } from '@kledg/law'
+
 export type StoredExpenseStatus = 'DRAFT' | 'SUBMITTED' | 'VALIDATED'
 export type ExpenseReportStatus = 'draft' | 'submitted' | 'validated' | 'posted' | 'reimbursed'
 
@@ -46,7 +48,7 @@ export const CLAIMANT_KIND_LABELS: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', 
 }
 
 /**
- * Account credited by default for each kind of claimant (PCG art. 932-1,
+ * Account credited by default for each kind of claimant (PCG art. 1121-1,
  * liste des comptes, classe 4):
  * - a salarié: 421 "Personnel, rémunérations dues", where the company
  *   records what it owes its staff;
@@ -58,10 +60,18 @@ export const CLAIMANT_KIND_LABELS: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', 
  * A dirigeant assimilé salarié is set to 421, an associé dirigeant to 455:
  * the account is chosen per claimant (accountCode).
  */
+/** An account of the list of PCG art. 1121-1 with its label there (@kledg/law pcgAccount). */
+function listedAccount(code: string): { root: string; label: string } {
+  const account = pcgAccount(code, '2025-01-01')
+  if (!account.applicable || !account.inList || !account.label) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return { root: account.number, label: account.label }
+}
+
 export const DEFAULT_CLAIMANT_ACCOUNT: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', { root: string; label: string }> = {
-  EMPLOYEE: { root: '421', label: 'Personnel, rémunérations dues' },
-  DIRIGEANT: { root: '467', label: 'Autres comptes débiteurs ou créditeurs' },
-  ASSOCIE: { root: '455', label: 'Associés, comptes courants' },
+  EMPLOYEE: listedAccount('421'),
+  DIRIGEANT: listedAccount('467'),
+  // Partners' current account (PCG art. 1214-45)
+  ASSOCIE: { root: currentAccountAccounts().partners.number, label: currentAccountAccounts().partners.label },
 }
 
 /** Prefix of the auxiliary numbers given to claimants (S00001 for salariés...). */

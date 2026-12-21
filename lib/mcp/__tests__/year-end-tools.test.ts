@@ -53,9 +53,10 @@ const provisionInput = {
 }
 const later = { ...provisionInput, id: 'p2', label: 'Futur', openedOn: '2027-03-01', assessments: [] }
 const grantInput = { id: 'g1', label: 'Aide', amountCents: 500_000, spreading: 'TENTHS' as const, grantedOn: '2026-04-01', durationYears: null, transferAccountCode: '139', carriedCents: 0, transfers: [] }
-const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, fixedAsset: null, tiersCode: null, carriedCents: 0 }
+const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, taxNature: 'PROBABLE_LOSS_OR_CHARGE' as const, fixedAsset: null, tiersCode: null, carriedCents: 0 }
 const inventory: YearEndInventory = {
   fiscalYear: year,
+  years: [year],
   provisions: [
     { ...provisionYear(provisionInput, year, [year]), ...common, id: 'p1', category: 'RISK_CHARGE', label: 'Litige', accountCode: '1511', nature: 'OPERATING', reversible: true, openedOn: '2026-02-01', closedOn: null },
     { ...provisionYear(later, year, [year]), ...common, id: 'p2', category: 'RISK_CHARGE', label: 'Futur', accountCode: '1511', nature: 'OPERATING', reversible: true, openedOn: '2027-03-01', closedOn: null },
@@ -67,7 +68,12 @@ const inventory: YearEndInventory = {
       fixedAsset: null, accountCode: '131', transferAccountCode: '139', incomeAccountCode: '747', carriedCents: 0, notes: null,
     },
   ],
-  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0 },
+  goodwillTests: [],
+  currencies: [],
+  conversionReversals: [],
+  accruals: { items: [], skipped: [], sides: [], reversalsDue: [], sources: [] },
+  record: null,
+  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0, accrualsToPost: 0 },
 }
 
 beforeEach(() => {
@@ -81,6 +87,7 @@ describe('get_year_end_inventory', () => {
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(getYearEndInventory).toHaveBeenCalledWith('c1', 'fy26')
     expect(data.totals).toEqual({ dotationsToBook: 12_345.67, reprisesToBook: 0, grantTransfersToBook: 500, itemsToAssess: 0, entriesToCorrect: 0 })
+    expect(data.accruals).toEqual({ entries: [], invoices: [], notTaken: [], toReverse: [], sources: [] })
     expect(data.provisions).toEqual([
       expect.objectContaining({ id: 'p1', account: '1511', dotationAccount: '6815', repriseAccount: '7815', openingBalance: 0, requiredBalance: 12_345.67, toBook: 12_345.67, status: 'to_post', entry: null }),
     ])
@@ -105,7 +112,7 @@ describe('get_capital_composition', () => {
     const composition = buildCapitalComposition({ legalType: 'SARL', shareCapitalCents: 500_000, totalShares: 500, nominalCents: 1_000 }, [
       { id: 's1', kind: 'PHYSICAL', name: 'Camille Martin', siren: null, shares: 475, percentHundredths: 9_500, capitalCents: null },
       { id: 's2', kind: 'PHYSICAL', name: 'Louis Bernard', siren: null, shares: 25, percentHundredths: 500, capitalCents: null },
-    ])
+    ], 2026)
     vi.mocked(getCapitalComposition).mockResolvedValue({
       ...composition,
       company: { name: 'Atelier', siren: '123456789', legalType: 'SARL' },

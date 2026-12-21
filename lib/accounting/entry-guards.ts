@@ -22,6 +22,7 @@
  * 20261108090000_period_lock.
  */
 
+import { entryCanChange, entryRecordingDate } from '@kledg/law'
 import { ConflictError, NotFoundError, ValidationError } from './errors'
 import { isDayWithin, requireDay, type CalendarDay } from './entry-date'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
@@ -83,28 +84,38 @@ export function assertEntryWritableInFiscalYear(
   action: EntryWriteAction = 'create',
 ): void {
   if (!fiscalYear) throw new NotFoundError('Exercice introuvable pour cette écriture')
-  if (isFiscalYearClosed(fiscalYear)) {
-    throw new ConflictError(
-      `L'exercice ${fiscalYear.year} est clôturé : aucune écriture ne peut y être ${ACTION_LABELS[action]}.`,
-    )
-  }
   const day = calendarDayOf(date)
-  if (!day) throw new ValidationError("Date de l'écriture invalide")
   const { start, end } = fiscalYearDays(fiscalYear)
+  if (isFiscalYearClosed(fiscalYear)) {
+    // A closed year is closed through its last day: an operation dated in it is recorded on the first day after it
+    // (PCG art. 1031-4, entryRecordingDate), so nothing is written, changed or deleted in the year itself
+    const recording = day ? entryRecordingDate({ operationDate: day, firstOpenDay: addIsoDays(end, 1) }) : null
+    // Every entry of a closed year is validated (the closing refuses drafts): a validated entry is never deleted (PCG
+    // art. 1031-3, entryCanChange)
+    const deleteRefused = action === 'delete' && !entryCanChange({ validated: true, computerised: true }).canDelete
+    if (deleteRefused || !recording || recording.occurrenceDateRequired) {
+      throw new ConflictError(
+        `L'exercice ${fiscalYear.year} est clôturé : aucune écriture ne peut y être ${ACTION_LABELS[action]}.`,
+      )
+    }
+  }
+  if (!day) throw new ValidationError("Date de l'écriture invalide")
   if (!isDayWithin(day, start, end)) {
     throw new ValidationError(
       `La date du ${formatIsoDateFr(day)} est hors de l'exercice ${fiscalYear.year} (du ${formatIsoDateFr(start)} au ${formatIsoDateFr(end)}).`,
     )
   }
   const lockedThrough = calendarDayOf(fiscalYear.periodLockedThrough ?? null)
-  if (action !== 'delete' && lockedThrough && day <= lockedThrough) {
-    throw new ConflictError(closedPeriodMessage(lockedThrough))
+  if (action !== 'delete' && lockedThrough) {
+    // An operation of a closed period is recorded on the first day not yet closed, its own day stated (PCG art. 1031-4)
+    const recording = entryRecordingDate({ operationDate: day, firstOpenDay: addIsoDays(lockedThrough, 1) })
+    if (recording.occurrenceDateRequired) throw new ConflictError(closedPeriodMessage(lockedThrough, recording.recordedOn))
   }
 }
 
 /** Refusal of an entry dated in a closed period: where to book it instead (PCG art. 1031-4). */
-function closedPeriodMessage(lockedThrough: CalendarDay): string {
-  return `La période est clôturée jusqu'au ${formatIsoDateFr(lockedThrough)} (PCG art. 1031-4) : datez l'écriture du ${formatIsoDateFr(addIsoDays(lockedThrough, 1))} au plus tôt et indiquez sa date réelle en date de pièce.`
+function closedPeriodMessage(lockedThrough: CalendarDay, recordedOn: string): string {
+  return `La période est clôturée jusqu'au ${formatIsoDateFr(lockedThrough)} (PCG art. 1031-4) : datez l'écriture du ${formatIsoDateFr(recordedOn)} au plus tôt et indiquez sa date réelle en date de pièce.`
 }
 
 /** The fiscal year (among `fiscalYears`) whose days contain `day`. */

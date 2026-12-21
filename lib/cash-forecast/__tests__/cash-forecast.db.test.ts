@@ -90,7 +90,8 @@ async function seed() {
   for (const user of Object.values(USERS)) {
     await prisma.user.create({ data: { id: user.id, email: user.email, name: user.name, role: user.role } })
   }
-  const company = await prisma.company.create({ data: { name: 'Atelier Lumen', slug: 'atelier-lumen', siren: '111111111', legalType: 'SAS' } })
+  // Founded before its first fiscal year in Kledg: the CFE of 2025 is still owed (no deadline before the company existed, gap 207)
+  const company = await prisma.company.create({ data: { name: 'Atelier Lumen', slug: 'atelier-lumen', siren: '111111111', legalType: 'SAS', foundationDate: day('2019-03-01') } })
   const other = await prisma.company.create({ data: { name: 'Bureau Beta', slug: 'bureau-beta', siren: '222222222' } })
   await prisma.organization.create({ data: { id: 'org-a', name: 'A', slug: 'org-a', createdAt: new Date(), companyId: company.id } })
   await prisma.organization.create({ data: { id: 'org-b', name: 'B', slug: 'org-b', createdAt: new Date(), companyId: other.id } })

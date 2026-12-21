@@ -244,6 +244,11 @@ export function addIsoDays(iso: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
 }
 
+/** Calendar days from `from` to `to` (ISO dates yyyy-mm-dd): "2026-06-01" to "2026-06-16" is 15. */
+export function isoDaysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
 /** ISO date -> Date at midnight UTC (how dates are stored). Throws on an invalid date. */
 export function isoDateToUtc(iso: string): Date {
   if (!isIsoDate(iso)) throw new RangeError(`Invalid ISO date: ${iso}`)
@@ -264,6 +269,21 @@ export function isoDateToLocal(iso: string): Date | undefined {
 export function localDateToIso(date: Date): string {
   // eslint-disable-next-line kledg/no-local-time-date
   return isoOf(date.getFullYear(), date.getMonth() + 1, date.getDate())
+}
+
+/**
+ * The same day `months` months later (or earlier, negative), or the last
+ * day of that month when it has no such day: 31/01 + 1 month is 28/02 or
+ * 29/02. For schedules and validity periods (loan instalments, an
+ * attestation valid six months).
+ */
+export function addIsoMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const index = y * 12 + (m - 1) + months
+  const year = Math.floor(index / 12)
+  const month = (index - year * 12) + 1
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${year}-${pad(month)}-${pad(Math.min(d, lastDayOfMonth(year, month)))}`
 }
 
 /**

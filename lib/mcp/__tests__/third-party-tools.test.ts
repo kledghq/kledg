@@ -81,7 +81,8 @@ describe('get_aged_balance', () => {
     vi.mocked(getAgedBalance).mockResolvedValue({
       fiscalYear: { id: 'fy-1', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false },
       asOf: '2026-06-30',
-      terms: { days: 30, endOfMonth: false },
+      terms: { days: 30, endOfMonth: false, sector: null },
+      termsNotice: 'Sans délai convenu, le délai légal court à compter de la réception des marchandises.',
       customers: { kind: 'customers', tiers: [{ code: 'C001', label: 'Martin SA', accountCodes: ['411000'], buckets: buckets(12_345), lineCount: 1, oldestDueDate: '2026-06-01' }], totals: buckets(12_345) },
       suppliers: { kind: 'suppliers', tiers: [], totals: buckets(0) },
     })
@@ -95,6 +96,7 @@ describe('get_aged_balance', () => {
     expect(data.customers.totals).toEqual({ notDue: 0, overdue0to30: 123.45, overdue31to60: 0, overdue61to90: 0, overdueOver90: 0, total: 123.45 })
     expect(data.customers.tiers[0]).toMatchObject({ tiers: 'C001', label: 'Martin SA', oldestDueDate: '2026-06-01', total: 123.45 })
     expect(data.suppliers).toBeDefined()
+    expect(data.paymentTermsNotice).toMatch(/réception des marchandises/)
   })
 
   it('returns one side when asked', async () => {

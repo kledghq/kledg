@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import { BusinessRegistrationFactsSchema } from '@/lib/registration-duties/schemas'
 
 const invalid = (field: string) => ({ error: `${field} invalide` })
 
@@ -36,10 +37,30 @@ const fixedAssetFields = {
   /** Depreciation booked before openingDepreciationDate, outside Kledg (an asset acquired before the first fiscal year in Kledg); null clears both. */
   openingDepreciation: numeric("Amortissements cumulés à l'ouverture"),
   openingDepreciationDate: text("Date des amortissements cumulés à l'ouverture"),
+  /** The asset was already used when the company acquired it: no declining depreciation (CGI ann. II art. 22). */
+  acquiredUsed: flag("Bien d'occasion"),
+  /** VAT borne on the acquisition and the reference coefficients of its deduction, whole percents (CGI ann. II art. 207, V); null clears. */
+  initialVat: numeric("TVA supportée à l'acquisition"),
+  vatLiabilityPercent: numeric("Coefficient d'assujettissement de référence"),
+  vatTaxationPercent: numeric('Coefficient de taxation de référence'),
+  vatAdmissionPercent: numeric("Coefficient d'admission de référence"),
+  /** How the asset entered the books (PCG art. 213-1 to 213-3): purchase, production, contribution, exchange or gift. */
+  acquisitionType: text("Mode d'entrée"),
+  /** For a fonds commercial or a droit au bail bought (206, 207): the commune and the zone of CGI art. 722 bis (businessPurchaseDuty); null clears. */
+  registrationFacts: BusinessRegistrationFactsSchema.nullish(),
+}
+
+/** A contribution in kind of isolated assets (art. 213-2) and the facts of an exchange (art. 213-3), all four or none: checked on creation, not stored. */
+const entryFactsFields = {
+  isolatedAssets: flag('Actifs isolés apportés'),
+  exchangeCommercialSubstance: flag("Substance commerciale de l'échange"),
+  exchangeMarketValueReliable: flag('Fiabilité de la valeur vénale'),
+  exchangeMarketValue: numeric("Valeur vénale de l'actif reçu"),
+  exchangeCarryingAmountGiven: numeric("Valeur comptable de l'actif remis"),
 }
 
 /** POST /api/fixed-assets (the service names the missing required fields). */
-export const CreateFixedAssetSchema = z.object(fixedAssetFields)
+export const CreateFixedAssetSchema = z.object({ ...fixedAssetFields, ...entryFactsFields })
 
 /** PATCH /api/fixed-assets/[id]: only the fields present change. */
 export const UpdateFixedAssetSchema = z.object({ ...fixedAssetFields, isActive: flag('Indicateur actif') })

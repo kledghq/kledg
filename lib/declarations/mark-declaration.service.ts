@@ -12,6 +12,8 @@
  * - a return is filed, a payment paid: the other date is refused; dates
  *   are never in the future; a deadline not due has neither;
  * - the receipt belongs to the company;
+ * - a mise en demeure received (lib/late-obligations) is dated after the
+ *   legal day of the deadline and never in the future;
  * - concurrent marks of one deadline are serialized (advisory lock), only
  *   the fields sent change, a record left empty is deleted.
  * Every change writes an audit row (MARK_DECLARATION, CLEAR_DECLARATION).
@@ -29,6 +31,7 @@ import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { centsToDecimal } from '@/lib/utils/money'
 import { trackDeadlines } from './load-declaration-statuses.service'
 import { declarationKindOf, type LockedField, type TrackedDeadline } from './status'
+import { FILING_METHODS, PAYMENT_METHODS } from './electronic-means'
 
 /** "cfe:2026", "is-acompte:2026-12-31:2", "tva-ca3:2026-T3": rule, colon, key. */
 export const DEADLINE_ID_PATTERN = /^[a-z0-9-]+:[0-9A-Za-z:-]+$/
@@ -48,6 +51,9 @@ export const MarkDeclarationBodySchema = z.object({
   attachmentId: z.string().trim().max(100).nullable().optional(),
   attachmentReference: optionalText(200),
   note: optionalText(1000),
+  filingMethod: z.enum(FILING_METHODS, { error: 'Mode de dépôt inconnu' }).nullable().optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS, { error: 'Mode de paiement inconnu' }).nullable().optional(),
+  formalNoticeReceivedOn: optionalCalendarDay('Date de la mise en demeure invalide'),
 })
 export type MarkDeclarationBody = z.input<typeof MarkDeclarationBodySchema>
 type MarkDeclarationInput = z.output<typeof MarkDeclarationBodySchema>
@@ -95,7 +101,7 @@ export async function markDeclaration(
 ): Promise<TrackedDeadline> {
   const today = day(todayUtc(options.now))
   const { deadline, context } = await findDeadline(companyId, body.deadlineId, today)
-  const kind = declarationKindOf(deadline.ruleId)
+  const kind = declarationKindOf(deadline)
   const [current] = await trackDeadlines(companyId, context, [deadline], today)
 
   // A fact another module owns is recorded there, never here.
@@ -109,8 +115,14 @@ export async function markDeclaration(
   }
   if (body.filedOn && kind === 'pay') throw new ValidationError('Cette échéance est un paiement : indiquez la date de paiement.')
   if (body.paidOn && kind === 'file') throw new ValidationError('Cette échéance est une déclaration sans paiement : indiquez la date de dépôt.')
-  for (const [field, label] of [['filedOn', 'de dépôt'], ['paidOn', 'de paiement']] as const) {
+  if (body.filingMethod && kind === 'pay') throw new ValidationError('Cette échéance est un paiement : indiquez le mode de paiement.')
+  if (body.paymentMethod && kind === 'file') throw new ValidationError('Cette échéance est une déclaration sans paiement : indiquez le mode de dépôt.')
+  for (const [field, label] of [['filedOn', 'de dépôt'], ['paidOn', 'de paiement'], ['formalNoticeReceivedOn', 'de la mise en demeure']] as const) {
     if (body[field] && body[field] > today) throw new ValidationError(`La date ${label} ne peut pas être dans le futur.`)
+  }
+  // A mise en demeure follows a missed deadline: it is received after the day the text sets.
+  if (body.formalNoticeReceivedOn && body.formalNoticeReceivedOn <= deadline.legalDate) {
+    throw new ValidationError('Une mise en demeure se reçoit après la date limite de l’échéance : vérifiez la date.')
   }
   if (body.attachmentId) {
     const own = await prisma.attachment.findFirst({ where: { id: body.attachmentId, companyId }, select: { id: true } })
@@ -128,6 +140,10 @@ export async function markDeclaration(
       attachmentId: body.attachmentId !== undefined ? body.attachmentId || null : (existing?.attachmentId ?? null),
       attachmentReference: body.attachmentReference !== undefined ? body.attachmentReference : (existing?.attachmentReference ?? null),
       note: body.note !== undefined ? body.note : (existing?.note ?? null),
+      filingMethod: body.filingMethod !== undefined ? body.filingMethod : (existing?.filingMethod ?? null),
+      paymentMethod: body.paymentMethod !== undefined ? body.paymentMethod : (existing?.paymentMethod ?? null),
+      formalNoticeReceivedOn:
+        body.formalNoticeReceivedOn !== undefined ? body.formalNoticeReceivedOn : existing?.formalNoticeReceivedOn ? day(existing.formalNoticeReceivedOn) : null,
     }
     // Marking a date says the deadline is due after all; saying it is not due clears the dates.
     if (body.notDue === true) {
@@ -136,8 +152,13 @@ export async function markDeclaration(
     } else if ((body.filedOn || body.paidOn) && body.notDue === undefined) {
       merged.notDue = false
     }
+    if (body.notDue === true) {
+      merged.filingMethod = null
+      merged.paymentMethod = null
+    }
     if (merged.notDue && (merged.filedOn || merged.paidOn)) throw new ValidationError('Une échéance non due n’a ni dépôt ni paiement.')
-    const empty = !merged.filedOn && !merged.paidOn && !merged.notDue && !merged.note && !merged.attachmentId && !merged.attachmentReference
+    const empty =
+      !merged.filedOn && !merged.paidOn && !merged.notDue && !merged.note && !merged.attachmentId && !merged.attachmentReference && !merged.filingMethod && !merged.paymentMethod && !merged.formalNoticeReceivedOn
     if (empty) {
       if (existing) await tx.declarationStatus.delete({ where: { id: existing.id } })
       return 'cleared' as const
@@ -150,6 +171,9 @@ export async function markDeclaration(
       attachmentId: merged.attachmentId,
       attachmentReference: merged.attachmentReference,
       note: merged.note,
+      filingMethod: merged.filingMethod,
+      paymentMethod: merged.paymentMethod,
+      formalNoticeReceivedOn: merged.formalNoticeReceivedOn ? utc(merged.formalNoticeReceivedOn) : null,
       updatedById: options.userId ?? null,
     }
     await tx.declarationStatus.upsert({

@@ -1,7 +1,7 @@
 /**
  * Allocation of balances to statement lines and the statements built from it.
  * Sources: PCG art. 821-1 (balance sheet model: soldes débiteurs à l'actif,
- * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-3 (income
+ * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-2 (income
  * statement), notices of forms 2033-A/B and 2050 to 2053.
  */
 
@@ -40,16 +40,18 @@ function bs(
   }
 }
 
+const LAW = { variant: 'complete', asOf: '2026-01-01' } as const
+
 const RULES: BalanceSheetRule[] = [
   bs('immo', 'actif', ['21'], { amortissementAccountCodes: ['281'], displayType: 'brut_amort_net' }),
-  bs('clients', 'actif', ['41']),
+  bs('clients', 'actif', ['411', '41']),
   bs('autres-creances', 'actif', ['40', '44', '45']),
   bs('dispo', 'actif', ['51']),
   bs('capital', 'passif', ['10']),
   bs('ran', 'passif', ['11']),
   bs('resultat', 'passif', ['12'], { formCode: 'DI' }),
   bs('emprunts', 'passif', ['16', '51']),
-  bs('fournisseurs', 'passif', ['40']),
+  bs('fournisseurs', 'passif', ['401', '40']),
   bs('fiscales', 'passif', ['44']),
   bs('autres-dettes', 'passif', ['41', '45']),
   bs('cca', 'passif', ['455']),
@@ -57,20 +59,33 @@ const RULES: BalanceSheetRule[] = [
 
 describe('allocateAccounts (balance sheet)', () => {
   const lineOf = (code: string, debit: number, credit = 0) =>
-    allocateAccounts(RULES, [acc(code, debit, credit)], 'balance-sheet').allocations[0]
+    allocateAccounts(RULES, [acc(code, debit, credit)], 'balance-sheet', LAW).allocations[0]
 
   it('puts a bank account in credit (overdraft) in Emprunts et dettes, "51 (C)"', () => {
     expect(lineOf('512', 100).lineId).toBe('dispo')
     expect(lineOf('512', 0, 100).lineId).toBe('emprunts')
   })
 
-  it('routes third-party accounts by the sign of their balance', () => {
-    expect(lineOf('401', 0, 50).lineId).toBe('fournisseurs')
-    expect(lineOf('401', 50).lineId).toBe('autres-creances')
-    expect(lineOf('411', 50).lineId).toBe('clients')
-    expect(lineOf('411', 0, 50).lineId).toBe('autres-dettes')
+  it('routes by the sign only the accounts the IR4 table marks (D) / (C) or does not name', () => {
+    // 44 and 45: (D) / (C)
     expect(lineOf('44566', 50).lineId).toBe('autres-creances')
     expect(lineOf('44551', 0, 50).lineId).toBe('fiscales')
+    // 408, 419: not named by the table, Kledg routes them by sign
+    expect(lineOf('408', 50).lineId).toBe('autres-creances')
+    expect(lineOf('4191', 0, 50).lineId).toBe('autres-dettes')
+  })
+
+  it('keeps a supplier in debit and a customer in credit on their line, as a negative amount (IR4)', () => {
+    expect(lineOf('401', 0, 50)).toMatchObject({ lineId: 'fournisseurs', againstSign: false })
+    expect(lineOf('401', 50)).toMatchObject({ lineId: 'fournisseurs', againstSign: true })
+    expect(lineOf('411', 50)).toMatchObject({ lineId: 'clients', againstSign: false })
+    expect(lineOf('411', 0, 50)).toMatchObject({ lineId: 'clients', againstSign: true })
+  })
+
+  it('routes by the Kledg rule for a fiscal year the IR4 tables do not cover, and says so', () => {
+    const before = allocateAccounts(RULES, [acc('401', 50)], 'balance-sheet', { variant: 'complete', asOf: '2024-01-01' })
+    expect(before.allocations[0].lineId).toBe('autres-creances')
+    expect(before.signRuleNotApplicable).toBe(true)
   })
 
   it('takes the most specific code among lines of the right sign', () => {
@@ -95,7 +110,8 @@ describe('allocateAccounts (balance sheet)', () => {
     const result = allocateAccounts(
       [...RULES, bs('doublon', 'actif', ['51'])],
       [acc('3700', 10), acc('512', 10)],
-      'balance-sheet'
+      'balance-sheet',
+      LAW
     )
     expect(result.unmapped.map((a) => a.code)).toEqual(['3700'])
     expect(result.ambiguous).toEqual([{ code: '512', lineIds: ['dispo', 'doublon'] }])
@@ -103,7 +119,7 @@ describe('allocateAccounts (balance sheet)', () => {
   })
 
   it('ignores accounts with a zero balance', () => {
-    expect(allocateAccounts(RULES, [acc('512', 10, 10)], 'balance-sheet').allocations).toHaveLength(0)
+    expect(allocateAccounts(RULES, [acc('512', 10, 10)], 'balance-sheet', LAW).allocations).toHaveLength(0)
   })
 })
 
@@ -115,7 +131,7 @@ describe('buildBalanceSheet', () => {
     acc('28154', 0, 2000), // amortissements
     acc('512', 0, 500), // découvert
     acc('411', 6000), // clients
-    acc('401', 300), // fournisseur débiteur
+    acc('401', 300), // fournisseur débiteur: stays in the dettes fournisseurs (IR4)
     acc('401', 0, 0),
     acc('44551', 0, 1200), // TVA à décaisser
     acc('701', 0, 4000),
@@ -123,7 +139,7 @@ describe('buildBalanceSheet', () => {
     acc('606', 400),
   ]
 
-  const sheet = buildBalanceSheet({
+  const sheet = buildBalanceSheet({ fiscalYearStart: '2026-01-01',
     companyId: 'c',
     fiscalYearId: 'fy',
     reportVariant: 'complete',
@@ -137,7 +153,7 @@ describe('buildBalanceSheet', () => {
     expect(sheet.netResult).toBe(1600) // 4000 - 2000 - 400
     expect(line('resultat').net).toBe(1600)
     expect(sheet.actifTotal).toBe(sheet.passifTotal)
-    expect(sheet.actifTotal).toBe(12300) // 6000 net immo + 6000 clients + 300
+    expect(sheet.actifTotal).toBe(12000) // 6000 net immo + 6000 clients
     expect(sheet.imbalance).toBeUndefined()
     expect(sheet.diagnostic).toBeUndefined()
   })
@@ -148,15 +164,16 @@ describe('buildBalanceSheet', () => {
     expect(line('immo').net).toBe(6000)
   })
 
-  it('puts each balance on the side of its sign', () => {
+  it('puts each (D) / (C) balance on the side of its sign, any other on its line', () => {
     expect(line('emprunts').net).toBe(500)
-    expect(line('autres-creances').net).toBe(300)
+    expect(line('autres-creances').net).toBe(0)
+    expect(line('fournisseurs').net).toBe(-300)
     expect(line('fiscales').net).toBe(1200)
     expect(line('ran').net).toBe(-1000)
   })
 
   it('adds a result left in account 12 (not yet allocated) to the result line', () => {
-    const next = buildBalanceSheet({
+    const next = buildBalanceSheet({ fiscalYearStart: '2026-01-01',
       companyId: 'c',
       fiscalYearId: 'fy',
       reportVariant: 'complete',
@@ -169,7 +186,7 @@ describe('buildBalanceSheet', () => {
   })
 
   it('reports an unmapped account and the difference it causes', () => {
-    const broken = buildBalanceSheet({
+    const broken = buildBalanceSheet({ fiscalYearStart: '2026-01-01',
       companyId: 'c',
       fiscalYearId: 'fy',
       reportVariant: 'complete',

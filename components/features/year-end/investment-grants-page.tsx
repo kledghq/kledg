@@ -20,10 +20,14 @@ import { Amount, EmptyState, Field, PageHeader, formatDisplayDate, useConfirm } 
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { docsUrl } from '@/lib/docs-links'
-import { GRANT_SPREADINGS, SPREADING_LABELS, type GrantSpreading } from '@/lib/investment-grants/schedule'
+import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS, SPREADING_LABELS, type GrantSpreading } from '@/lib/investment-grants/schedule'
 import type { GrantView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
+import { investmentGrantAccounts } from '@kledg/law'
+
+/** The account the grant is received on (PCG art. 1211-13), through @kledg/law. */
+const GRANT_ACCOUNTS = investmentGrantAccounts({ shareCents: 0 })
 
 interface AssetOption {
   id: string
@@ -141,7 +145,9 @@ export function InvestmentGrantsPage({ companyId }: { companyId: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Exercice {data.fiscalYear.year}</CardTitle>
-            <CardDescription>La quote-part de l&apos;exercice passe du compte 139 au compte 747&nbsp;; le reste demeure en capitaux propres.</CardDescription>
+            <CardDescription>
+              La quote-part de l&apos;exercice passe du compte {GRANT_ACCOUNT_CODES.transfer} au compte {GRANT_ACCOUNT_CODES.income}&nbsp;; le reste demeure en capitaux propres.
+            </CardDescription>
           </CardHeader>
           <CardContent className="@container/list">
             <ul className="divide-y rounded-md border @min-[56rem]/list:hidden" aria-label="Subventions">
@@ -289,7 +295,7 @@ function GrantForm({ companyId, grant, onOpenChange, onSaved }: { companyId: str
     <>
       <DialogHeader>
         <DialogTitle>{grant ? `Modifier ${grant.label}` : "Nouvelle subvention d'investissement"}</DialogTitle>
-        <DialogDescription>Enregistrez d&apos;abord la subvention au compte 131 (écriture de réception)&nbsp;; Kledg calcule ensuite sa reprise de chaque exercice.</DialogDescription>
+        <DialogDescription>Enregistrez d&apos;abord la subvention au compte {GRANT_ACCOUNTS.granted.number} (écriture de réception)&nbsp;; Kledg calcule ensuite sa reprise de chaque exercice.</DialogDescription>
       </DialogHeader>
       <form id="grant-form" onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Libellé" htmlFor="grant-label" required>

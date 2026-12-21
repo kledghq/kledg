@@ -24,6 +24,7 @@ const sub = (id: string, over: Partial<ComputeSubsidiary> = {}): ComputeSubsidia
 
 const input = (over: Partial<ComputeInput> = {}): ComputeInput => ({
   pricing: 'COST_PLUS',
+  issueDate: '2026-03-31',
   markupBp: 500,
   costShareBp: 10000,
   fixedAmountCents: null,

@@ -1,19 +1,24 @@
 /**
- * French company identifiers on plain values. Pure module without imports:
- * the tiers form and the server share it (docs/conventions.md, client and
- * server boundary).
+ * French company identifiers on plain values. The tiers form and the server
+ * share it (docs/conventions.md, client and server boundary): it imports
+ * only @kledg/law, by name.
  *
- * - SIREN: 9 digits, SIRET: SIREN + 5 digits of the establishment (NIC).
- *   INSEE gives both a Luhn check digit; La Poste (SIREN 356 000 000) is the
- *   documented exception, whose establishments have SIRET numbers whose
- *   digits sum to a multiple of 5 instead.
+ * - SIREN: 9 digits, SIRET: SIREN + 5 digits of the establishment (NIC),
+ *   the form of C. com. art. R123-221 (@kledg/law sireneNumberForm, read on
+ *   the day of the check). INSEE gives both a Luhn check digit; La Poste
+ *   (SIREN 356 000 000) is the documented exception, whose establishments
+ *   have SIRET numbers whose digits sum to a multiple of 5 instead.
  * - French VAT number (numéro de TVA intracommunautaire): "FR" + a key of two
  *   characters + the SIREN; the numeric key is (12 + 3 x (SIREN mod 97))
  *   mod 97, the key the DGFiP gives the numbers it assigns. Other member states' numbers are only checked for
  *   their shape (two letters, 2 to 12 characters).
  */
 
+import { sireneNumberForm, sireneNumberLengths } from '@kledg/law'
+
 const LA_POSTE_SIREN = '356000000'
+
+const today = () => new Date().toISOString().slice(0, 10)
 
 /** Digits of a typed identifier (spaces and dots removed), or null when other characters remain. */
 export function normalizeIdentifier(value: string | null | undefined): string | null {
@@ -35,15 +40,50 @@ function luhnValid(digits: string): boolean {
   return sum % 10 === 0
 }
 
-/** Whether a SIREN is 9 digits with a valid Luhn key (La Poste accepted). */
+/** The digits of C. com. art. R123-221 on `asOf` (@kledg/law sireneNumberLengths): 9 for a SIREN, 14 for a SIRET since 2023. */
+const lengths = (asOf: string = today()) => sireneNumberLengths({ asOf })
+
+/** The SIREN a SIRET starts with: its first `sirenDigits` digits. */
+const sirenOf = (siret: string): string => {
+  const law = lengths()
+  return law.applicable ? siret.slice(0, law.sirenDigits) : siret
+}
+
+/** Whether a SIREN, and a SIRET when given, have the form of C. com. art. R123-221 today (@kledg/law sireneNumberForm). */
+function hasLegalForm(siren: string, siret?: string): boolean {
+  const law = sireneNumberForm({ asOf: today(), siren, ...(siret === undefined ? {} : { siret }) })
+  if (!law.applicable) return false
+  return siret === undefined ? law.sirenConforming : law.sirenConforming && law.siretConforming === true
+}
+
+/** Whether a SIREN has the form of C. com. art. R123-221 today (nine digits), key not checked. */
+export const hasSirenForm = (siren: string): boolean => hasLegalForm(siren)
+
+/** Whether a SIRET has the form of C. com. art. R123-221 today (its SIREN followed by five digits), key not checked. */
+export const hasSiretForm = (siret: string): boolean => /^\d+$/.test(siret) && hasLegalForm(sirenOf(siret), siret)
+
+/**
+ * What a form says when a SIREN or a SIRET does not have the form of C. com.
+ * art. R123-221 on `asOf` (default today): the digits sireneNumberLengths of
+ * @kledg/law gives (9, and 14 for a SIRET since 2023; 11 to 14 before).
+ */
+export function sireneFormMessages(asOf: string = today()): { siren: string; siret: string } {
+  const law = lengths(asOf)
+  if (!law.applicable) return { siren: "Le SIREN n'a pas la forme attendue.", siret: "Le SIRET n'a pas la forme attendue." }
+  const siret = law.siretDigitsMin === law.siretDigitsMax ? `exactement ${law.siretDigitsMax}` : `de ${law.siretDigitsMin} à ${law.siretDigitsMax}`
+  return { siren: `Le SIREN compte exactement ${law.sirenDigits} chiffres.`, siret: `Le SIRET compte ${siret} chiffres.` }
+}
+
+// LAW-MISSING: the Luhn key of SIREN and SIRET numbers and the La Poste exception, INSEE SIRENE (not in C. com. art. R123-221, which sireneNumberForm reads)
+/** Whether a SIREN has the legal form (9 digits) with a valid Luhn key (La Poste accepted). */
 export function isValidSiren(value: string): boolean {
-  if (!/^\d{9}$/.test(value)) return false
+  if (!hasLegalForm(value)) return false
   return value === LA_POSTE_SIREN || luhnValid(value)
 }
 
-/** Whether a SIRET is 14 digits with a valid key (Luhn, or the La Poste rule). */
+/** Whether a SIRET has the legal form (SIREN + 5 digits) with a valid key (Luhn, or the La Poste rule). */
 export function isValidSiret(value: string): boolean {
-  if (!/^\d{14}$/.test(value)) return false
+  if (!/^\d+$/.test(value) || !hasLegalForm(sirenOf(value), value)) return false
   if (value.startsWith(LA_POSTE_SIREN)) {
     const sum = value.split('').reduce((total, digit) => total + Number(digit), 0)
     return sum % 5 === 0
@@ -100,16 +140,19 @@ export function checkIdentifiers(input: IdentifierInput): { values: NormalizedId
   const siret = normalizeIdentifier(input.siret)
   let siren = normalizeIdentifier(input.siren)
   const vatNumber = normalizeVatNumber(input.vatNumber)
+  const law = lengths()
+  const sirenDigits = law.applicable ? `${law.sirenDigits} chiffres` : 'le nombre de chiffres attendu'
+  const siretDigits = !law.applicable ? 'le nombre de chiffres attendu' : law.siretDigitsMin === law.siretDigitsMax ? `${law.siretDigitsMax} chiffres` : `de ${law.siretDigitsMin} à ${law.siretDigitsMax} chiffres`
   if (siren !== null && !isValidSiren(siren)) {
-    errors.push('Le SIREN doit compter 9 chiffres et sa clé de contrôle doit être exacte\u00a0: vérifiez-le sur l’avis de situation Sirene.')
+    errors.push(`Le SIREN doit compter ${sirenDigits} et sa clé de contrôle doit être exacte\u00a0: vérifiez-le sur l’avis de situation Sirene.`)
   }
   if (siret !== null && !isValidSiret(siret)) {
-    errors.push('Le SIRET doit compter 14 chiffres et sa clé de contrôle doit être exacte.')
+    errors.push(`Le SIRET doit compter ${siretDigits} et sa clé de contrôle doit être exacte.`)
   }
   if (siret !== null && siren !== null && isValidSiret(siret) && !siret.startsWith(siren)) {
     errors.push('Le SIRET doit commencer par le SIREN du tiers.')
   }
-  if (siren === null && siret !== null && isValidSiret(siret)) siren = siret.slice(0, 9)
+  if (siren === null && siret !== null && isValidSiret(siret)) siren = sirenOf(siret)
   if (vatNumber !== null && !isValidVatNumber(vatNumber)) {
     errors.push('Le numéro de TVA intracommunautaire est mal formé (ex. FR40303265045).')
   }

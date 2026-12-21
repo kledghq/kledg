@@ -253,6 +253,16 @@ describe.skipIf(!available)('storeSyncedTransactions', () => {
       expect([await dayOf(follows), await dayOf(chosen), await dayOf(validated)]).toEqual(['2026-09-03', '2026-08-28', '2026-09-01'])
     })
 
+    it('does not move a draft into a closed period (PCG art. 1031-4, entryRecordingDate)', async () => {
+      await storeSyncedTransactions(target, [line('p-1', 18, 'debit', '2026-09-10'), line('p-2', 18, 'debit', '2026-09-10')])
+      const back = await reconciledEntry('p-1', '2026-09-10')
+      const after = await reconciledEntry('p-2', '2026-09-10')
+      await prisma.fiscalYear.updateMany({ where: { companyId: target.companyId, year: 2026 }, data: { periodLockedThrough: new Date('2026-08-31T00:00:00Z') } })
+      const moved = await storeSyncedTransactions(target, [line('p-1', 18, 'debit', '2026-08-31'), line('p-2', 18, 'debit', '2026-09-01')])
+      expect(moved.entriesRedated).toBe(1)
+      expect([await dayOf(back), await dayOf(after)]).toEqual(['2026-09-10', '2026-09-01'])
+    })
+
     it('reports a posted operation the bank then reverses, and keeps its entry (#118)', async () => {
       await storeSyncedTransactions(target, [line('r-1', 18, 'debit', '2026-09-01')])
       const entryId = await reconciledEntry('r-1', '2026-09-01')

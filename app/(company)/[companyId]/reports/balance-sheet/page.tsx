@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { docsUrl } from '@/lib/docs-links'
 import { Label } from '@/components/ui/label'
 import { PageHeader } from '@/components/shared'
-import { Download, RefreshCw, AlertTriangle, Settings } from 'lucide-react'
+import { Download, RefreshCw, AlertTriangle, Settings, Info } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import Link from 'next/link'
@@ -30,6 +30,8 @@ import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
+import { resultPendingAllocation } from '@kledg/law'
+import { resultFormCodes } from '@/lib/reports/statements/result-box'
 
 const NET_COLUMNS: StatementColumn[] = [{ key: 'net', label: 'Net' }]
 // The actif is presented net of depreciation (PCG art. 821-1): Net is the
@@ -212,10 +214,19 @@ export default function BalanceSheetPage() {
     }
     return null
   }
-  const resultLine = balanceSheet ? findByFormCode(balanceSheet.passif.lines, ['DI', '136']) : null
+  // The box of the result of the year on the forms of the closing (resultFormCodes: form2051Liabilities and form2033ABalanceSheet of @kledg/law)
+  const closing = fiscalYears.find((fy) => fy.id === balanceSheet?.fiscalYearId)?.endDate ?? null
+  const resultLine = balanceSheet && closing ? findByFormCode(balanceSheet.passif.lines, resultFormCodes(closing.slice(0, 10))) : null
+  // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, resultPendingAllocation of
+  // @kledg/law): the balance of the result line less the year's products minus charges (netResult)
+  const netResultCents = balanceSheet?.netResult !== undefined ? Math.round(balanceSheet.netResult * 100) : null
   const pendingAllocation =
-    resultLine && balanceSheet?.netResult !== undefined
-      ? Math.round((resultLine.net - balanceSheet.netResult) * 100) / 100
+    resultLine && netResultCents !== null
+      ? resultPendingAllocation({
+          account12BalanceCents: Math.round(resultLine.net * 100),
+          productsCents: Math.max(netResultCents, 0),
+          chargesCents: Math.max(-netResultCents, 0),
+        }).earlierResultCents / 100
       : 0
 
   // Check if any line in the section needs brut/amortissement/net display
@@ -463,6 +474,20 @@ export default function BalanceSheetPage() {
             <ul className="list-disc list-inside space-y-1">
               {balanceSheet.warnings.map((warning, index) => (
                 <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {balanceSheet?.notices && balanceSheet.notices.length > 0 && (
+        <Alert>
+          <Info className="h-4 w-4" />
+          <AlertTitle>Règle appliquée</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc list-inside space-y-1">
+              {balanceSheet.notices.map((notice, index) => (
+                <li key={index}>{notice}</li>
               ))}
             </ul>
           </AlertDescription>

@@ -6,7 +6,7 @@
  *
  * Invariant: an account is never created silently. A code the chart lacks
  * comes back `missing`, with the account to create (its PCG label and the
- * existing account it subdivides, PCG art. 932-1) and, when the chart has
+ * existing account it subdivides, PCG art. 1121-1) and, when the chart has
  * one, the parent account to fall back on. The caller creates it only on an
  * explicit request (createMissingAccounts), or uses the fallback, or asks
  * the user.
@@ -28,6 +28,13 @@
  *    445662 picks neither: 445662 may be the intracommunity VAT);
  * 4. otherwise `missing`.
  */
+
+import { isSubdivisionOf, vatAccountsFor } from '@kledg/law'
+
+/** 44566, VAT on other goods and services (vatAccountsFor of @kledg/law, PCG art. 1214-44). */
+const DEDUCTIBLE_VAT_ACCOUNT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number
+/** Kledg's subdivision of 44566 for self-assessed deductible VAT, the rule editor's preset (a product choice, PCG art. 1131-1). */
+const SELF_ASSESSED_DEDUCTIBLE_ACCOUNT = `${DEDUCTIBLE_VAT_ACCOUNT}2`
 
 export interface ChartAccount {
   id: string
@@ -65,7 +72,12 @@ export type AccountMapping =
 export interface MappingOptions {
   kind?: MappingKind
   prefer?: readonly string[]
-  /** Labels of standard PCG codes (pcg-data.ts), for the account to create. */
+  /**
+   * Labels of standard PCG codes, for the account to create and to find the
+   * account of the list a code subdivides: PCG_ACCOUNTS of
+   * lib/accounting/pcg-data.ts, the list of PCG art. 1121-1 that `PCG_ACCOUNT_LIST`
+   * of @kledg/law holds, plus class 8.
+   */
   pcgLabels: ReadonlyMap<string, string>
 }
 
@@ -90,7 +102,7 @@ export function mapAccountCode(code: string, chart: readonly ChartAccount[], opt
   const exact = byCodeMap.get(code) ?? null
   const padded = code.length < 6 ? (byCodeMap.get(code.padEnd(6, '0')) ?? null) : null
   const subdivisions = chart
-    .filter((a) => a.code.length > code.length && a.code.startsWith(code))
+    .filter((a) => isSubdivisionOf(a.code, code).subdivision)
     .filter((a) => nearestPcgCode(a.code, options.pcgLabels) === nearestPcgCode(code, options.pcgLabels))
     .sort(byCode)
 
@@ -150,7 +162,7 @@ function accountFieldsOf(
   for (const line of lines) {
     if (line.accountCode) fields.push({ code: line.accountCode, kind: template && /^[67]/.test(line.accountCode) ? 'nature' : 'exact' })
     const selfAssessed = line.vatType === 'intracom' || line.vatType === 'import'
-    if (line.vatAccountCode) fields.push({ code: line.vatAccountCode, kind: 'exact', prefer: template && selfAssessed && line.vatAccountCode === '44566' ? ['445662'] : undefined })
+    if (line.vatAccountCode) fields.push({ code: line.vatAccountCode, kind: 'exact', prefer: template && selfAssessed && line.vatAccountCode === DEDUCTIBLE_VAT_ACCOUNT ? [SELF_ASSESSED_DEDUCTIBLE_ACCOUNT] : undefined })
     if (line.vatAccount2Code) fields.push({ code: line.vatAccount2Code, kind: 'exact' })
   }
   if (defaultVatAccountCode) fields.push({ code: defaultVatAccountCode, kind: 'exact' })

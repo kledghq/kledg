@@ -160,7 +160,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
   const form = (id: string) => view.forms.find((f) => f.id === id) as LiasseForm
   const cents = (formId: string, box: string) => {
     const value = cellByBox(form(formId), box)?.value
-    return value?.kind === 'amount' ? value.cents : null
+    return value?.kind === 'amount' ? value.euros * 100 : null
   }
 
   it('lists the tables of the régime simplifié and prepares 2065, 2033-D to 2033-G', async () => {
@@ -171,6 +171,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect(view.tables.map((t) => `${t.number}:${t.status}`)).toEqual([
       '2065-SD:here',
       '2033-A-SD:page',
+      '2033-A-SD:here',
       '2033-B-SD:page',
       '2033-B-SD:page',
       '2033-C-SD:page',
@@ -178,19 +179,42 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       '2033-E-SD:here',
       '2033-F-SD:here',
       '2033-G-SD:here',
+      '2067-SD:page',
+      'DAS2:page',
+      '2062:page',
+      'DECLOYER:page',
+      'CGI art. 54 bis:page',
     ])
-    expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-D', '2033-E', '2033-F', '2033-G'])
+    expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-A-renvois', '2033-D', '2033-E', '2033-F', '2033-G'])
+  })
+
+  it('prepares the liasse of the closing of 31 December 2026 on the forms of 2026, those of 2027 not published yet, and says so', () => {
+    // The closing of 31 December 2026 files the millésime 2027, which @kledg/law 0.25.0 does not hold: every table is still prepared
+    expect(view.fiscalYear.endDate).toBe('2026-12-31')
+    expect(view.millesime).toEqual({ millesime: 2026, requestedMillesime: 2027 })
+    expect(view.warnings).toContain(
+      "Liasse 2033-SD (millésime 2026, celui de 2027 n’est pas encore publié)\u00a0: les tableaux de l'exercice clos le 31/12/2026 sont préparés sur les formulaires du millésime 2026, à vérifier sur ceux de l'année.",
+    )
+    expect(view.forms.every((f) => f.sections.length > 0)).toBe(true)
   })
 
   it('reads 2033-D from the entries and the provisions register, reconciled with the balance sheet', () => {
     expect([cents('2033-D', '620'), cents('2033-D', '622'), cents('2033-D', '624'), cents('2033-D', '626')]).toEqual([100_000, 75_000, 0, 175_000])
-    expect(cellByBox(form('2033-D'), '780')).toMatchObject({ value: { kind: 'amount', cents: 75_000 }, source: 'record' })
+    expect(cellByBox(form('2033-D'), '780')).toMatchObject({ value: { kind: 'amount', euros: 750 }, source: 'record' })
     expect(form('2033-D').checks.find((c) => c.id === 'balance-sheet-risk-charges')).toMatchObject({ ok: true })
-    expect(form('2033-D').checks.find((c) => c.id === 'register-riskCharges')?.ok).toBe(false)
+    expect(form('2033-D').checks.find((c) => c.id === 'register-ProvisionsPourRisquesEtCharges')?.ok).toBe(false)
     // VAT of the year, the settlement entry left out
     expect([cents('2033-D', '374'), cents('2033-D', '378')]).toEqual([4_000_000, 600_000])
     // No deficit before a first exercice, none created by a profit
     expect([cents('2033-D', '982'), cents('2033-D', '860'), cents('2033-D', '870')]).toEqual([0, 0, 0])
+  })
+
+  it('prepares the renvois of the 2033-A-SD from the bilan and box 018 unticked', () => {
+    const f = form('2033-A-renvois')
+    expect(cellByBox(f, '199')).toMatchObject({ source: 'books', value: { kind: 'amount' } })
+    expect(cellByBox(f, '182')?.value?.kind).toBe('amount')
+    expect(cellByBox(f, '018')?.value).toEqual({ kind: 'flag', value: false })
+    expect(f.checks.every((c) => c.ok)).toBe(true)
   })
 
   it('computes 2033-E from the income statement and takes the headcount of the approval', () => {
@@ -215,7 +239,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     const result = cellsOf(cover).filter((x) => x.section.id === 'result').map((x) => [x.cell.label, x.cell.value])
     // 200 000 - 30 000 - 50 000 - 750 = 119 250 € of accounting result, plus the 750 € provision for a fine marked not
     // deductible, added back on line 322 (CGI art. 39, 1, 5° and 39, 2): 120 000 €, at the normal rate until the reduced rate is confirmed
-    const total = result.filter(([, v]) => v && (v as { kind: string }).kind === 'amount').reduce((s, [, v]) => s + (v as { cents: number }).cents, 0)
+    const total = result.filter(([, v]) => v && (v as { kind: string }).kind === 'amount').reduce((s, [, v]) => s + (v as { euros: number }).euros * 100, 0)
     expect(total).toBe(12_000_000)
     expect(cellsOf(cover).find((x) => x.cell.label === 'SIRET')?.cell.value).toEqual({ kind: 'text', value: '11111111100011' })
   })
@@ -226,7 +250,10 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect(csv.headers.get('content-type')).toContain('text/csv')
     const text = await csv.text()
     expect(text).toContain('2033-D-SD;I A. Relevé des provisions, amortissements dérogatoires;Provisions pour risques et charges;Montant à la fin de l')
-    expect(text).toContain(';626;1750,00;Écritures;')
+    expect(text).toContain(';626;1750;Écritures;')
+    // Each row names the millésime of the form, and why it is not the closing's
+    expect(text.split('\n')[0]).toContain(';Remarque;Millésime')
+    expect(text).toContain(';2026, celui de 2027 n’est pas encore publié')
     const pdf = await call('owner', route.liasseExport.GET, `/api/reports/liasse/export?${q()}`)
     expect(pdf.status).toBe(200)
     expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
@@ -248,7 +275,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       expect(response.status).toBe(200)
       view = (await response.json()) as LiasseView
       expect(view.regime).toBe('normal')
-      expect(view.forms.map((f) => f.id)).toEqual(['2065', '2056', '2057', '2058-B', '2058-C', '2059-E', '2059-F', '2059-G'])
+      expect(view.forms.map((f) => f.id)).toEqual(['2065', '2050-renvois', '2053-renvois', '2054-bis', '2055-BC', '2056', '2057', '2058-B', '2058-C', '2059-B', '2059-D', '2059-E', '2059-F', '2059-G'])
       expect(view.tables.find((t) => t.id === '2059-A')).toMatchObject({ status: 'page' })
       // 2056: litiges 1 000 € at the start, the fine 750 € (amendes et pénalités), dotations tied to 6815
       expect([cents('2056', '4A'), cents('2056', '4P'), cents('2056', 'UB'), cents('2056', 'UE')]).toEqual([100_000, 75_000, 75_000, 75_000])

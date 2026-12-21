@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { integrationInterests, simulateTaxIntegration, type IntegrationCompanyInput, type IntegrationInput } from '../tax-integration'
+import { groupDividendEffect, integrationInterests, integrationThresholdBp, simulateTaxIntegration, type IntegrationCompanyInput, type IntegrationInput } from '../tax-integration'
 
 const YEAR = { startDate: '2026-01-01', endDate: '2026-12-31', months: 12 }
 const EUR = 100
@@ -63,36 +63,50 @@ describe('who can be a member', () => {
       { holderId: 'h', companyId: 'b', bp: 8000 },
       { holderId: 'h', companyId: 'e', bp: 5000 },
       { holderId: 'b', companyId: 'e', bp: 5000 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(interests.get('a')).toBe(9500)
-    // 95 % x 100 %.
-    expect(interests.get('c')).toBe(9500)
-    // 60 % + 95 % x 40 % = 98 %.
-    expect(interests.get('d')).toBe(9800)
+    // A is held at 95 %: held in full for the chain (CGI ann. III, art. 46 quater-0 ZF), so 100 % x 100 %.
+    expect(interests.get('c')).toBe(10000)
+    // 60 % + 100 % x 40 %.
+    expect(interests.get('d')).toBe(10000)
     expect(interests.get('b')).toBe(8000)
     // B is not a member (80 %): its half of E does not count.
     expect(interests.get('e')).toBe(5000)
   })
 
-  // R3 QUAL-08: CGI art. 223 A requires 95 % at least; an indirect holding is
-  // the product of the rates (BOI-IS-GPE-10-20-10 § 140), compared exactly.
-  it('refuses a holding of 94,996818 % (99,86 % x 95,13 %) that rounds to 95 %', () => {
+  // CGI art. 223 A requires 95 % at least; an indirect holding is the product
+  // of the rates, a company holding 95 % at least of another being held to
+  // hold it in full (CGI, annexe III, art. 46 quater-0 ZF,
+  // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602).
+  it('accepts the chain 99,86 % x 95,13 %: A, held at 95 % at least, counts in full', () => {
     const interests = integrationInterests('P', ['P', 'A', 'B'], [
       { holderId: 'P', companyId: 'A', bp: 9986 },
       { holderId: 'A', companyId: 'B', bp: 9513 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(interests.get('A')).toBe(9986)
-    // Shown rounded down at 94,99 %: not a member
-    expect(interests.get('B')).toBe(9499)
+    // 100 % x 95,13 %, not 94,996818 %.
+    expect(interests.get('B')).toBe(9513)
+    // A link under 95 % still fails, compared exactly: 100 % x 94,99 %.
+    const under = integrationInterests('P', ['P', 'A', 'B'], [
+      { holderId: 'P', companyId: 'A', bp: 9986 },
+      { holderId: 'A', companyId: 'B', bp: 9499 },
+    ], integrationThresholdBp('2026-12-31'))
+    expect(under.get('B')).toBe(9499)
+    // A holder that is not a member (94,99 %) brings nothing.
+    const broken = integrationInterests('P', ['P', 'A', 'B'], [
+      { holderId: 'P', companyId: 'A', bp: 9499 },
+      { holderId: 'A', companyId: 'B', bp: 10000 },
+    ], integrationThresholdBp('2026-12-31'))
+    expect(broken.get('B')).toBe(0)
     // Exactly 95 % through a chain is enough: 100 % x 95 %
     const exact = integrationInterests('P', ['P', 'A', 'B'], [
       { holderId: 'P', companyId: 'A', bp: 10000 },
       { holderId: 'A', companyId: 'B', bp: 9500 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(exact.get('B')).toBe(9500)
   })
 
-  it('leaves out a sub-subsidiary held at 94,996818 % from the simulation', () => {
+  it('takes in a sub-subsidiary held at 95,13 % by a member held at 99,86 %', () => {
     const sim = simulateTaxIntegration(
       input({
         companies: [company('h'), company('a'), company('b')],
@@ -102,7 +116,8 @@ describe('who can be a member', () => {
         ],
       }),
     )
-    expect(sim.members.find((m) => m.companyId === 'b')).toMatchObject({ interestBp: 9499, member: false })
+    expect(sim.members.find((m) => m.companyId === 'b')).toMatchObject({ interestBp: 9513, member: true })
+    expect(sim.sources.map((s) => s.id)).toContain('cgiAnn3')
     expect(sim.members.find((m) => m.companyId === 'a')).toMatchObject({ interestBp: 9986, member: true })
   })
 
@@ -163,8 +178,42 @@ describe('worked example: a holding, a profitable subsidiary and a loss-making o
       ],
       dividends: [{ receiverId: 'h', payerId: 'a', cents: 50_000 * EUR, parentRegime: true }],
       managementFees: [{ sellerId: 'h', buyerId: 'a', revenueCents: 10_000 * EUR, chargeCents: 10_000 * EUR }],
+      membersForMoreThanOneExercice: true,
     }),
   )
+
+  // CGI art. 216, I, 1° (version from 2023-12-31, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340):
+  // 1 % only for a company "membre de ce groupe depuis plus d'un exercice"; the same words in art. 223 B for the 99 %.
+  it('keeps the 5 % quote-part and deducts nothing in the first exercice of the group', () => {
+    const first = simulateTaxIntegration(
+      input({
+        companies: [company('h', { resultBeforeDeficitsCents: 12_500 * EUR }), company('a', { resultBeforeDeficitsCents: 200_000 * EUR }), company('b', { resultBeforeDeficitsCents: 30_000_000 * EUR })],
+        holdings: [
+          { holderId: 'h', companyId: 'a', bp: 10000 },
+          { holderId: 'h', companyId: 'b', bp: 10000 },
+        ],
+        dividends: [
+          { receiverId: 'h', payerId: 'a', cents: 50_000 * EUR, parentRegime: true },
+          { receiverId: 'h', payerId: 'b', cents: 25_000_000 * EUR, parentRegime: false },
+        ],
+      }),
+    )
+    expect(first.adjustments.find((a) => a.id === 'dividends-h-a')).toMatchObject({ amountCents: 0, origin: 'info', source: 'cgi216' })
+    expect(first.adjustments.find((a) => a.id === 'dividends-h-b')).toMatchObject({ amountCents: 0, origin: 'info', source: 'cgi223' })
+    expect(first.resultBeforeDeficitsCents).toBe(first.sumOfResultsCents)
+    expect(first.warnings.some((w) => w.includes('depuis plus d’un exercice'))).toBe(true)
+    // From the second exercice: 99 % of 25 000 000 € (above 2^31 cents) come off.
+    const later = simulateTaxIntegration(
+      input({
+        companies: [company('h', { resultBeforeDeficitsCents: 26_000_000 * EUR }), company('b', { resultBeforeDeficitsCents: 30_000_000 * EUR })],
+        holdings: [{ holderId: 'h', companyId: 'b', bp: 10000 }],
+        dividends: [{ receiverId: 'h', payerId: 'b', cents: 25_000_000 * EUR, parentRegime: false }],
+        membersForMoreThanOneExercice: true,
+      }),
+    )
+    expect(later.adjustments.find((a) => a.id === 'dividends-h-b')).toMatchObject({ amountCents: -24_750_000 * EUR, origin: 'books' })
+    expect(later.resultBeforeDeficitsCents).toBe(31_250_000 * EUR)
+  })
 
   it('adds the results up and applies the 1 % quote-part on the dividends between members', () => {
     expect(sim.possible).toBe(true)
@@ -201,6 +250,7 @@ describe('worked example: a holding, a profitable subsidiary and a loss-making o
       holdings: [{ holderId: 'h', companyId: 'a', bp: 10000 }],
       dividends: [{ receiverId: 'h', payerId: 'a', cents: 10_000 * EUR, parentRegime: false }],
       manual: { provisions: 5_000 * EUR },
+      membersForMoreThanOneExercice: true,
       }),
     )
     expect(withManual.adjustments.find((a) => a.id === 'dividends-h-a')).toMatchObject({ amountCents: -9_900 * EUR, source: 'cgi223' })
@@ -255,6 +305,34 @@ describe('reduced rate once and deficits', () => {
     expect(sim.group?.taxableProfitCents).toBe(100_000 * EUR)
   })
 
+  it('caps the deficits from before the group on each member’s own profit (CGI art. 223 I, 4 and 209, I, preGroupDeficits)', () => {
+    const sim = simulateTaxIntegration(
+      input({
+        companies: [
+          company('h'),
+          company('a', { resultBeforeDeficitsCents: 3_000_000 * EUR, deficitsOpeningCents: 3_000_000 * EUR }),
+          company('b', { resultBeforeDeficitsCents: 3_000_000 * EUR, deficitsOpeningCents: 3_000_000 * EUR }),
+        ],
+        holdings: ['a', 'b'].map((id) => ({ holderId: 'h', companyId: id, bp: 10000 })),
+      }),
+    )
+    // Each: 1 000 000 € + 50 % of the 2 000 000 € above = 2 000 000 €, so 4 000 000 € (not 3 500 000 € on the total)
+    expect(sim.deficits).toMatchObject({ openingCents: 6_000_000 * EUR, usableCents: 4_000_000 * EUR, imputedCents: 4_000_000 * EUR, groupDeficitCents: 0 })
+    expect(sim.deficits.byCompany.map((b) => b.usableCents)).toEqual([0, 2_000_000 * EUR, 2_000_000 * EUR])
+    expect(sim.group?.taxableProfitCents).toBe(2_000_000 * EUR)
+  })
+
+  it('leaves a loss of the group when a member’s own deficits cover its profit and another member loses', () => {
+    const sim = simulateTaxIntegration(
+      input({
+        companies: [company('h', { resultBeforeDeficitsCents: -50_000 * EUR }), company('a', { resultBeforeDeficitsCents: 100_000 * EUR, deficitsOpeningCents: 100_000 * EUR })],
+        holdings: [{ holderId: 'h', companyId: 'a', bp: 10000 }],
+      }),
+    )
+    expect(sim.deficits).toMatchObject({ imputedCents: 100_000 * EUR, groupDeficitCents: 50_000 * EUR })
+    expect(sim.group?.taxableProfitCents).toBe(0)
+  })
+
   it('carries a loss of the group forward at the group level, without tax', () => {
     const sim = simulateTaxIntegration(
       input({
@@ -270,5 +348,26 @@ describe('reduced rate once and deficits', () => {
   it('warns that a subsidiary not read is left out', () => {
     const sim = simulateTaxIntegration(input({ unreachable: 1, companies: [company('h'), company('a')], holdings: [{ holderId: 'h', companyId: 'a', bp: 10000 }] }))
     expect(sim.warnings[0]).toBe('Une filiale n’est pas lue, faute d’accès : elle n’est pas dans la simulation, même si elle pourrait être membre du groupe.')
+  })
+})
+
+describe('dividends between members by date (CGI art. 216, 223 B; groupDividendDeduction, dividendCostShare)', () => {
+  // The whole simulation needs art. 209, I (held from 2019): the effect of the dividends is read on its own before.
+  it('deducts 100 % outside the régime mère-fille until 2018, 99 % from 2019', () => {
+    // Before 0.8.0 the 99 % applied whatever the date (GAPS 132); 25 000 000 € is above 2^31 cents
+    expect(groupDividendEffect('2018-12-31', 25_000_000 * EUR, false, true)).toMatchObject({ amountCents: -25_000_000 * EUR, deductedRate: 1 })
+    expect(groupDividendEffect('2019-12-31', 25_000_000 * EUR, false, true)).toMatchObject({ amountCents: -24_750_000 * EUR, deductedRate: 0.99 })
+    expect(groupDividendEffect('2026-12-31', 25_000_000 * EUR, false, false).amountCents).toBe(0)
+  })
+
+  it('takes the 5 % quote-part off the group result before 2016, keeps 1 % from 2016', () => {
+    expect(groupDividendEffect('2015-12-31', 50_000 * EUR, true, true)).toMatchObject({ amountCents: -2_500 * EUR, costShareDeductedCents: 2_500 * EUR })
+    expect(groupDividendEffect('2016-12-31', 50_000 * EUR, true, true)).toMatchObject({ amountCents: -2_000 * EUR, groupRate: 0.01, outsideRate: 0.05 })
+  })
+
+  it('reads the 95 % threshold of art. 223 A by date (groupHolding)', () => {
+    expect(integrationThresholdBp('2026-12-31')).toBe(9_500)
+    expect(integrationThresholdBp('2014-12-31')).toBe(9_500)
+    expect(() => integrationThresholdBp('2013-12-31')).toThrow(/Kledg ne connaît pas/)
   })
 })

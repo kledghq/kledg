@@ -89,15 +89,15 @@ describe('soldes intermédiaires de gestion (worked example)', () => {
 })
 
 describe('balance sheet indicators (worked example)', () => {
-  const bilan = computeBalanceIndicators(WORKED_EXAMPLE_ACCOUNTS)
+  const bilan = computeBalanceIndicators(WORKED_EXAMPLE_ACCOUNTS, '2026-01-01')
 
   it('computes the BFR, the net cash and the debts', () => {
     expect(bilan).toEqual({
       stocksCents: euros(39_000),
       creancesClientsCents: euros(58_000),
       creancesClientsBrutesCents: euros(59_800),
-      autresCreancesExploitationCents: euros(3_400),
-      dettesFournisseursCents: euros(21_600),
+      autresCreancesExploitationCents: euros(3_000),
+      dettesFournisseursCents: euros(21_200),
       dettesFiscalesSocialesCents: euros(18_000),
       bfrCents: euros(60_800),
       valeursMobilieresCents: euros(4_000),
@@ -111,7 +111,7 @@ describe('balance sheet indicators (worked example)', () => {
 })
 
 describe('delays and ratios (worked example)', () => {
-  const indicators = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365 })
+  const indicators = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365, fiscalYearStart: '2026-01-01' })
 
   it('brings sales and purchases to TTC before comparing them with receivables and payables', () => {
     expect(indicators.delais).toEqual({
@@ -120,7 +120,7 @@ describe('delays and ratios (worked example)', () => {
       achatsHtCents: euros(159_000),
       achatsTtcCents: euros(189_000),
       dsoDays: 61,
-      dpoDays: 42,
+      dpoDays: 41,
     })
   })
 
@@ -129,7 +129,7 @@ describe('delays and ratios (worked example)', () => {
   })
 
   it('counts only the days elapsed in a partial year', () => {
-    const half = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 182 })
+    const half = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 182, fiscalYearStart: '2026-01-01' })
     expect(half.delais.dsoDays).toBe(Math.round((59_800 / 358_800) * 182))
   })
 
@@ -142,6 +142,7 @@ describe('delays and ratios (worked example)', () => {
       ],
       vat: { collecteeCents: 0, deductibleCents: 0 },
       days: 365,
+      fiscalYearStart: '2026-01-01',
     })
     expect(services.sig.hasMarchandises).toBe(false)
     expect(services.ratios).toMatchObject({ tauxMarge: null, tauxMarque: null, endettement: null })
@@ -226,7 +227,7 @@ describe('consistency with the income statement', () => {
 })
 
 describe('consistency with the balance sheet', () => {
-  const sheet = buildBalanceSheet({
+  const sheet = buildBalanceSheet({ fiscalYearStart: '2026-01-01',
     companyId: 'c',
     fiscalYearId: 'fy',
     reportVariant: 'complete',
@@ -240,12 +241,12 @@ describe('consistency with the balance sheet', () => {
   }
   ;[...sheet.actif.lines, ...sheet.passif.lines].forEach(visit)
   const net = (code: string) => euros(lines.get(code)?.net ?? 0)
-  const bilan = computeBalanceIndicators(WORKED_EXAMPLE_ACCOUNTS)
-  const partnersCents = euros(5_000) // 455000 in credit (worked example)
+  const bilan = computeBalanceIndicators(WORKED_EXAMPLE_ACCOUNTS, '2026-01-01')
 
   it('reads a balanced balance sheet', () => {
-    expect(sheet.actifTotal).toBe(191_100)
-    expect(sheet.passifTotal).toBe(191_100)
+    // 191 100 before the IR4 sign rule: the 400 of 401 débiteur is now deducted in DX
+    expect(sheet.actifTotal).toBe(190_700)
+    expect(sheet.passifTotal).toBe(190_700)
   })
 
   it('takes each BFR component from its balance sheet line', () => {
@@ -257,21 +258,21 @@ describe('consistency with the balance sheet', () => {
     expect(bilan.autresCreancesExploitationCents).toBe(net('BV') + net('BZ') - euros(700))
     expect(bilan.valeursMobilieresCents).toBe(net('CD'))
     expect(bilan.disponibilitesCents).toBe(net('CF'))
-    // DV holds the partners' current accounts (45 in credit) the indicators keep out of the financial debts
-    expect(bilan.dettesFinancieresCents + bilan.concoursBancairesCents).toBe(net('DS') + net('DT') + net('DU') + net('DV') - partnersCents)
+    // The partners' current accounts (45 in credit) are in EA (IR4), out of the financial debts
+    expect(bilan.dettesFinancieresCents + bilan.concoursBancairesCents).toBe(net('DS') + net('DT') + net('DU') + net('DV'))
     expect(bilan.capitauxPropresCents).toBe(net('DL'))
   })
 
   it('equals BV + BZ when every other receivable is an operating one', () => {
     const operating = WORKED_EXAMPLE_ACCOUNTS.filter((a) => a.code !== '467000')
-    const other = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: 'complete', rules: defaultBalanceSheetRules('complete'), accounts: operating })
+    const other = buildBalanceSheet({ fiscalYearStart: '2026-01-01', companyId: 'c', fiscalYearId: 'fy', reportVariant: 'complete', rules: defaultBalanceSheetRules('complete'), accounts: operating })
     const bz = other.actif.lines.flatMap(function all(l): BalanceSheetLine[] { return [l, ...(l.children ?? []).flatMap(all)] }).filter((l) => l.formCode === 'BV' || l.formCode === 'BZ')
-    expect(computeBalanceIndicators(operating).autresCreancesExploitationCents).toBe(bz.reduce((s, l) => s + euros(l.net ?? 0), 0))
+    expect(computeBalanceIndicators(operating, '2026-01-01').autresCreancesExploitationCents).toBe(bz.reduce((s, l) => s + euros(l.net ?? 0), 0))
   })
 })
 
 describe('rows of the page and the exports', () => {
-  const indicators = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365 })
+  const indicators = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365, fiscalYearStart: '2026-01-01' })
   const value = (id: string) => INDICATOR_SECTIONS.flatMap((s) => s.rows).find((r) => r.id === id)!.value(indicators)
 
   it('read the computed indicators, with unique ids and a source on every row', () => {

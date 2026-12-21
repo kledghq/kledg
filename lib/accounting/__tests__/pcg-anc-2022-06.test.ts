@@ -5,7 +5,7 @@
  * now goes to the account of its nature (7587 insurance indemnities, 649
  * reimbursements of personnel costs, or a reduction of the charge itself).
  * Source: règlement ANC n° 2022-06 du 4 novembre 2022, homologated by
- * arrêté du 26 décembre 2022; PCG art. 932-1 (liste des comptes) in force
+ * arrêté du 26 décembre 2022; PCG art. 1121-1 (liste des comptes) in force
  * for 2025 and 2026.
  */
 

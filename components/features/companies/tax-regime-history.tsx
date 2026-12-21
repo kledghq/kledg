@@ -42,6 +42,39 @@ import {
 import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
+import { AmountInput } from '@/components/ui/amount-input'
+import { microCeilings, vatExemption, type VatExemptOperation } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
+
+/** Main activity that sets the turnover ceilings of the regimes (CGI art. 302 septies A bis and 50-0). */
+type MainActivity = 'sales_lodging' | 'other'
+interface YearTurnover {
+  salesCents: number
+  touristLettingsCents?: number
+  otherCents: number
+}
+/** Turnover by category of the two calendar years before the micro regime (CGI art. 50-0, 1). */
+interface MicroTurnover {
+  previousYear: YearTurnover
+  yearBefore: YearTurnover
+}
+type YearTurnoverForm = { sales: number | null; touristLettings: number | null; other: number | null }
+const EMPTY_YEAR: YearTurnoverForm = { sales: null, touristLettings: null, other: null }
+const yearForm = (year: YearTurnover | undefined): YearTurnoverForm => (year ? { sales: year.salesCents, touristLettings: year.touristLettingsCents ?? null, other: year.otherCents } : EMPTY_YEAR)
+const yearBody = (year: YearTurnoverForm): YearTurnover => ({ salesCents: year.sales ?? 0, ...(year.touristLettings ? { touristLettingsCents: year.touristLettings } : {}), otherCents: year.other ?? 0 })
+const yearTyped = (year: YearTurnoverForm) => year.sales !== null || year.touristLettings !== null || year.other !== null
+
+const mainActivities: Array<{ value: MainActivity; label: string }> = [
+  { value: 'sales_lodging', label: 'Vente de marchandises, restauration, hébergement' },
+  { value: 'other', label: 'Prestations de services et autres activités' },
+]
+
+const TURNOVER_FIELDS: Array<{ key: keyof YearTurnoverForm; label: string }> = [
+  { key: 'sales', label: 'Ventes et hébergement' },
+  { key: 'touristLettings', label: 'Meublés de tourisme non classés' },
+  { key: 'other', label: 'Prestations de services' },
+]
 
 interface TaxRegimeHistoryItem {
   id: string
@@ -53,6 +86,8 @@ interface TaxRegimeHistoryItem {
   isVatExempt?: boolean
   vatExemptReason?: string | null
   establishmentId?: string | null
+  mainActivity?: MainActivity | null
+  microTurnover?: MicroTurnover | null
   establishment?: {
     id: string
     siret: string
@@ -64,6 +99,7 @@ interface TaxRegimeHistoryProps {
   companyId: string
 }
 
+/** VAT regimes of the picker; the réel simplifié is offered only while it exists on the start date (simplifiedVatRegimeAvailability). */
 const vatRegimes = [
   { value: 'normal', label: 'Régime normal' },
   { value: 'simplified', label: 'Régime simplifié' },
@@ -80,6 +116,7 @@ const corporateTaxRegimes = [
   { value: 'income_tax', label: 'Impôt sur le revenu (pas d’IS)' },
 ]
 
+// LAW-MISSING: grounds of VAT exemption other than training, banking, insurance and bare lettings (teaching, medical, export and intra-EU, non-profit), CGI art. 261, 262, 262 ter (CIBS from 2027-01-01): vatExemption does not hold them
 const vatExemptReasons = [
   // Enseignement et formation (art. 261 CGI, 4°-4°)
   { value: 'Enseignement scolaire, universitaire ou technique', label: 'Enseignement scolaire, universitaire ou technique' },
@@ -100,6 +137,26 @@ const vatExemptReasons = [
   { value: 'Organisme à but non lucratif', label: 'Organisme à but non lucratif' },
   { value: 'Autre', label: 'Autre (à préciser)' },
 ]
+
+/** The operations of vatExemption a reason of the picker stands for (the reasons stay the stored text). */
+const EXEMPT_OPERATIONS: Record<string, VatExemptOperation[]> = {
+  'Formation professionnelle continue': [{ kind: 'vocational_training', certifiedPrivateBody: true }],
+  'Organisme de formation (avec attestation)': [{ kind: 'vocational_training', certifiedPrivateBody: true }],
+  'Activités bancaires et financières': [{ kind: 'credit' }, { kind: 'money_transfer' }],
+  "Activités d'assurance": [{ kind: 'insurance' }, { kind: 'insurance_intermediation' }],
+  'Activités immobilières exonérées': [{ kind: 'bare_rental' }],
+}
+
+/** The provisions of a reason on `day` and the invoice mention, from vatExemption; null when the law holds none for that reason. */
+function exemptionProvisions(reason: string, day: string): { provisions: string | null; mention: string } | null {
+  const operations = EXEMPT_OPERATIONS[reason]
+  if (!operations) return null
+  const results = operations.map((operation) => vatExemption({ asOf: day, operation }))
+  const held = results.flatMap((r) => (r.applicable ? [r] : []))
+  if (held.length === 0) return { provisions: null, mention: '' }
+  const provisions = [...new Set(held.map((r) => r.provision))]
+  return { provisions: provisions.join(', '), mention: held[0].invoiceMention }
+}
 
 /** A stored calendar day (midnight UTC), or "En cours" for an open period. */
 function formatDate(dateString: string | null): string {
@@ -134,6 +191,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
     vatExemptReason: '',
     customVatExemptReason: '',
     establishmentId: undefined as string | undefined,
+    mainActivity: '' as MainActivity | '',
+    previousYear: EMPTY_YEAR,
+    yearBefore: EMPTY_YEAR,
   })
   const [establishments, setEstablishments] = useState<Array<{ id: string; siret: string; name: string | null }>>([])
   const [submitting, setSubmitting] = useState(false)
@@ -192,6 +252,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
       vatExemptReason: '',
       customVatExemptReason: '',
       establishmentId: undefined,
+      mainActivity: '',
+      previousYear: EMPTY_YEAR,
+      yearBefore: EMPTY_YEAR,
     })
     setDialogOpen(true)
   }
@@ -210,6 +273,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
       vatExemptReason: isStandardReason ? reason : 'Autre',
       customVatExemptReason: isStandardReason ? '' : reason,
       establishmentId: regime.establishmentId || undefined,
+      mainActivity: regime.mainActivity ?? '',
+      previousYear: yearForm(regime.microTurnover?.previousYear),
+      yearBefore: yearForm(regime.microTurnover?.yearBefore),
     })
     setDialogOpen(true)
   }
@@ -218,6 +284,14 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
     if (!formData.regime || !formData.startDate) {
       toast.error('Veuillez remplir tous les champs requis')
       return
+    }
+
+    if (formData.regimeType === 'vat' && formData.regime === 'simplified') {
+      const simplified = simplifiedVatRegimeAvailability({ start: localDateToIso(formData.startDate) })
+      if (!simplified.offered) {
+        toast.error(simplified.note ?? 'Le réel simplifié de TVA ne s’applique plus à cette date.')
+        return
+      }
     }
 
     if (formData.isVatExempt && formData.regimeType === 'vat') {
@@ -230,6 +304,16 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
         return
       }
     }
+
+    // Corporate tax only: the main activity, and for the micro regime the turnover typed (null clears a stored one)
+    const corporate = formData.regimeType === 'corporateTax'
+    const microTyped = formData.regime === 'micro' && (yearTyped(formData.previousYear) || yearTyped(formData.yearBefore))
+    const turnoverFields = corporate
+      ? {
+          mainActivity: formData.mainActivity || null,
+          microTurnover: microTyped ? { previousYear: yearBody(formData.previousYear), yearBefore: yearBody(formData.yearBefore) } : null,
+        }
+      : {}
 
     setSubmitting(true)
     try {
@@ -248,6 +332,7 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
               ? (formData.vatExemptReason === 'Autre' ? formData.customVatExemptReason : formData.vatExemptReason)
               : null,
             establishmentId: formData.regimeType === 'vat' && formData.isVatExempt ? formData.establishmentId || null : null,
+            ...turnoverFields,
           }),
         })
 
@@ -276,6 +361,7 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                 ? (formData.vatExemptReason === 'Autre' ? formData.customVatExemptReason : formData.vatExemptReason)
                 : null,
               establishmentId: formData.regimeType === 'vat' && formData.isVatExempt ? formData.establishmentId || null : null,
+              ...turnoverFields,
             }),
           }
         )
@@ -324,7 +410,16 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
     }
   }
 
-  const currentRegimes = formData.regimeType === 'vat' ? vatRegimes : corporateTaxRegimes
+  // Loi n° 2025-127, art. 38, VI: no réel simplifié of VAT for a period starting after its end
+  const simplifiedVat = formData.regimeType === 'vat' && formData.startDate ? simplifiedVatRegimeAvailability({ start: localDateToIso(formData.startDate) }) : null
+  // CGI art. 50-0, 1: the 1° bis (unclassified tourist lettings) exists only in the versions whose ceilings carry it (microCeilings)
+  const microStart = formData.startDate ? localDateToIso(formData.startDate) : null
+  const micro = microStart ? microCeilings({ asOf: `${microStart.slice(0, 4)}-12-31` }) : null
+  const turnoverFields = micro?.applicable && micro.touristLettingsCeilingCents === null ? TURNOVER_FIELDS.filter((f) => f.key !== 'touristLettings') : TURNOVER_FIELDS
+  const currentRegimes =
+    formData.regimeType === 'vat'
+      ? vatRegimes.filter((r) => r.value !== 'simplified' || simplifiedVat === null || simplifiedVat.offered || formData.regime === 'simplified')
+      : corporateTaxRegimes
 
   return (
     <div className="space-y-8">
@@ -471,6 +566,11 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                   <TableRow key={regime.id}>
                     <TableCell className="font-medium">
                       {getRegimeLabel('corporateTax', regime.regime)}
+                      {regime.mainActivity ? (
+                        <span className="text-muted-foreground block text-xs font-normal">
+                          {mainActivities.find((a) => a.value === regime.mainActivity)?.label}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell>{formatDate(regime.startDate)}</TableCell>
                     <TableCell>{formatDate(regime.endDate)}</TableCell>
@@ -575,6 +675,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                 }
                 placeholder="Sélectionner la date de début"
               />
+              {simplifiedVat?.note && (formData.regime === 'simplified' || !simplifiedVat.offered) ? (
+                <p className={simplifiedVat.offered ? 'text-muted-foreground text-sm' : 'text-destructive text-sm'}>{simplifiedVat.note}</p>
+              ) : null}
             </div>
 
             {/* Exonération de TVA (uniquement pour les régimes TVA) */}
@@ -626,6 +729,16 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                           ))}
                         </SelectContent>
                       </Select>
+                      {(() => {
+                        const law = exemptionProvisions(formData.vatExemptReason, formData.startDate ? localDateToIso(formData.startDate) : lawToday())
+                        if (!law) return null
+                        return (
+                          <p className="text-muted-foreground text-xs">
+                            {law.provisions ? `Exonération prévue par ${law.provisions}.` : 'Article de l’exonération : non disponible dans @kledg/law à cette date.'}
+                            {law.mention ? ` Mention sur les factures : « ${law.mention} ».` : ''}
+                          </p>
+                        )
+                      })()}
                       {formData.vatExemptReason === 'Autre' && (
                         <Input
                           id="customVatExemptReason"
@@ -670,6 +783,67 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                   </div>
                 )}
               </>
+            )}
+
+            {/* Main activity and micro turnover (corporate tax regimes only) */}
+            {formData.regimeType === 'corporateTax' && (
+              <div className="space-y-2">
+                <Label htmlFor="regime-main-activity">Activité principale</Label>
+                <Select
+                  value={formData.mainActivity || 'unknown'}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, mainActivity: value === 'unknown' ? '' : (value as MainActivity) })
+                  }
+                >
+                  <SelectTrigger id="regime-main-activity">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unknown">Non renseignée</SelectItem>
+                    {mainActivities.map((activity) => (
+                      <SelectItem key={activity.value} value={activity.value}>
+                        {activity.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Elle fixe le seuil de chiffre d&apos;affaires du régime simplifié (CGI, art. 302 septies A bis).
+                </p>
+              </div>
+            )}
+            {formData.regimeType === 'corporateTax' && formData.regime === 'micro' && (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium">Chiffre d&apos;affaires hors taxes par catégorie</legend>
+                <p className="text-xs text-muted-foreground">
+                  Le régime micro ne s&apos;applique que sous les seuils de l&apos;article 50-0 du CGI, l&apos;année précédente ou celle d&apos;avant. Ramenez à douze mois une année incomplète. Laissez vide pour ne pas contrôler.
+                </p>
+                {([
+                  { key: 'previousYear', label: 'Année civile précédente' },
+                  { key: 'yearBefore', label: 'Année civile d’avant' },
+                ] as const).map((year) => (
+                  <div key={year.key} className="space-y-1">
+                    <p className="text-sm">{year.label}</p>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {turnoverFields.map((field) => (
+                        <div key={field.key} className="space-y-1">
+                          <Label htmlFor={`regime-${year.key}-${field.key}`} className="text-xs font-normal">
+                            {field.label}
+                          </Label>
+                          <AmountInput
+                            id={`regime-${year.key}-${field.key}`}
+                            aria-label={`${year.label}, ${field.label}`}
+                            value={formData[year.key][field.key]}
+                            onValueChange={(cents) =>
+                              setFormData({ ...formData, [year.key]: { ...formData[year.key], [field.key]: cents } })
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </fieldset>
             )}
 
             <div className="space-y-2">

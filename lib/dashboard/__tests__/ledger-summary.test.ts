@@ -1,7 +1,7 @@
 /**
  * Dashboard indicators from account totals (lib/dashboard/ledger-summary.ts).
- * Sources: PCG art. 821-1 (produits class 7, charges class 6), art. 932-1
- * (account numbering), art. 944-44 (comptes 445), cerfa 2052 lines FC, FS
+ * Sources: PCG art. 821-1 (produits class 7, charges class 6), art. 1121-1
+ * (account numbering), art. 1214-44 (comptes 445), cerfa 2052 lines FC, FS
  * and FT (marge commerciale).
  */
 
@@ -96,6 +96,9 @@ describe('summarizeLedger', () => {
       ['65', 0],
     ])
     expect(summary.autresChargesCents).toBe(21_234)
+    // Labels of the list of PCG art. 1121-1 in force for a fiscal year opened today (pcgAccount of @kledg/law)
+    expect(summary.chargesParPoste.find((p) => p.code === '64')?.label).toBe('Charges de personnel')
+    expect(summary.chargesParPoste.find((p) => p.code === '60')?.label).toBe('Achats (sauf 603)')
     expect(summary.chargesParPoste.reduce((s, p) => s + p.cents, 0) + summary.autresChargesCents).toBe(summary.chargesCents)
   })
 })

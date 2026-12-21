@@ -66,6 +66,9 @@ const ACCOUNTS: Array<[string, string]> = [
   ['445710', 'TVA collectée'],
   ['512000', 'Banque'],
   ['6064', 'Fournitures administratives'],
+  ['604000', 'Achats de prestations de formation'],
+  ['622600', 'Honoraires de formateurs'],
+  ['641100', 'Salaires des formateurs'],
   ['641000', 'Rémunérations du personnel'],
   ['706100', 'Formations intra'],
   ['706200', 'Formations financées'],
@@ -334,7 +337,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
     it('reads frame C from the books and the origins assigned', async () => {
       let view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', '/x'))
       expect(view.fiscalYear?.year).toBe(2026)
-      expect(view.deadline).toEqual({ date: '2027-04-29', extendedDate: null })
+      expect(view.deadline).toEqual({ date: '2027-04-29', before: '2027-04-30', extendedDate: null })
       expect(view.frameC?.unassignedCents).toBe(10_000_000)
 
       expect((await call('viewer', routes.origins.PUT, 'PUT', '/x', { accounts: [{ accountCode: '706', trainingOrigin: 'c1' }] })).status).toBe(403)
@@ -346,6 +349,24 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const line = (code: string) => view.frameC?.lines.find((l) => l.code === code)?.euros
       expect([line('c1'), line('c2e'), view.frameC?.opcoTotalEuros, view.frameC?.totalEuros, view.frameC?.sharePercent, view.frameC?.unassignedCents]).toEqual([60_000, 40_000, 40_000, 100_000, 100, 0])
       expect(view.frameD?.total).toEqual({ euros: 1_100, source: 'books' })
+      // The accounts of the « dont » lines come from trainingReportFrameDAccounts: 6411, then 604 and 6226 (6064 is not 604)
+      expect([view.frameD?.trainerSalaries, view.frameD?.trainingPurchases]).toEqual([{ euros: 0, source: 'books' }, { euros: 0, source: 'books' }])
+      const acc = a.accounts[2026]
+      await svc.createEntry({
+        companyId: a.companyId,
+        journalId: a.journals.OD,
+        date: '2026-06-30',
+        description: 'Charges de formation',
+        status: 'validated',
+        lines: [
+          { accountId: acc['641100'], debit: '2000', credit: '0' },
+          { accountId: acc['604000'], debit: '300.40', credit: '0' },
+          { accountId: acc['622600'], debit: '200.20', credit: '0' },
+          { accountId: acc['512000'], debit: '0', credit: '2500.60' },
+        ],
+      })
+      view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', '/x'))
+      expect(view.frameD).toMatchObject({ total: { euros: 3_601, source: 'books' }, trainerSalaries: { euros: 2_000, source: 'books' }, trainingPurchases: { euros: 501, source: 'books' } })
     })
 
     it('saves the frames entered, checks them and exports the CSV', async () => {
@@ -362,15 +383,43 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       await json(await call('accountant', routes.bpf.PUT, 'PUT', '/x', { fiscalYearId, data }))
       const view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', `/x?fiscalYearId=${fiscalYearId}`))
       expect(view.totals.trainees).toEqual({ count: 12, hours: 84 })
-      expect(view.checks).toEqual([])
+      // Filed in 2027: prepared on the nearest form @kledg/law holds (millésime 2026, bpfMillesime), with a notice
+      expect(view.form).toEqual({ millesime: 2026, requestedMillesime: 2027 })
+      expect(view.checks).toEqual(['Le bilan de cet exercice se dépose en 2027. Formulaire du bilan pédagogique et financier (cerfa 10443) du millésime 2026, celui de 2027 n’est pas encore publié\u00a0: vérifiez les cases sur le formulaire de l’année.'])
 
       const file = await call('accountant', routes.bpfExport.GET, 'GET', `/x?fiscalYearId=${fiscalYearId}&format=csv`)
       expect(file.status).toBe(200)
       const csv = await file.text()
+      expect(csv).toContain('Bilan pédagogique et financier, cerfa 10443 (millésime 2026, celui de 2027 n’est pas encore publié)')
       expect(csv).toContain('C. Bilan financier hors taxes')
       expect(csv).toContain('60000')
       expect(file.headers.get('content-disposition')).toContain('BPF_2026')
       expect((await call('outsider', routes.bpf.GET, 'GET', '/x')).status).toBe(404)
+    })
+
+    it('proposes counts for frames E, F-1 and G from the books, never hours', async () => {
+      const acc = a.accounts[2026]
+      // A trainer billing as a supplier on 6226, through 401
+      await svc.createEntry({
+        companyId: a.companyId,
+        journalId: a.journals.AC,
+        date: '2026-07-31',
+        description: 'Facture formateur',
+        status: 'validated',
+        lines: [
+          { accountId: acc['622600'], debit: '800', credit: '0' },
+          { accountId: acc['401000'], debit: '0', credit: '800', auxiliaryAccountNumber: 'F00001' },
+        ],
+      })
+      await json(await call('accountant', routes.origins.PUT, 'PUT', '/x', { customers: [{ tiersId: a.customers.C00001, trainingOrigin: 'c9' }] }))
+      const view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', '/x'))
+      expect(view.proposals).toEqual({ externalTrainers: { count: 1, suppliers: ['Papeterie'] }, individualTrainees: { count: 1 }, entrustedProductsEuros: 0 })
+      // Proposed only: the frames entered stay as they were
+      expect(view.data.trainers.external).toEqual({ count: 0, hours: 0 })
+      const csv = await (await call('accountant', routes.bpfExport.GET, 'GET', `/x?fiscalYearId=${view.fiscalYear?.id}&format=csv`)).text()
+      expect(csv).toMatch(/Proposé d’après les comptes\s: 1 fournisseur\(s\) de prestations ou d’honoraires de formation;1;Heures non tenues/)
+      expect(csv).toMatch(/Proposé d’après les comptes\s: clients de la ligne 9 du cadre C;1;Heures non tenues/)
+      await json(await call('accountant', routes.origins.PUT, 'PUT', '/x', { customers: [{ tiersId: a.customers.C00001, trainingOrigin: null }] }))
     })
 
     it('lists the BPF in the deadline calendar of a training organisation', async () => {
@@ -387,7 +436,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }, { id: 'e2', label: 'Assistant', baseCents: 800_000 }] }
       expect((await call('viewer', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data })).status).toBe(403)
       const saved = await json<{ computed: { liable: boolean; frequency: string; dueCents: number } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
-      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true })
+      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true, annualTaxCents: 154_400, association: false, event: null })
       const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
       expect(view).toMatchObject({ liability: 'liable', ratio: { source: 'books', truncatedPercent: 50, appliedPercent: 50 }, computation: { grossCents: 308_800, afterRatioCents: 154_400, decoteCents: 37_200, dueCents: 117_200 } })
       expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2027-01-15', extendedDate: '2027-01-31' }])
@@ -408,6 +457,34 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       ])
       expect((await json<{ status: string }>(await call('accountant', routes.payrollEntries.POST, 'POST', '/x', { year: 2026 }))).status).toBe('unchanged')
       expect((await call('outsider', routes.payroll.GET, 'GET', '/x')).status).toBe(404)
+    })
+
+    it('takes the relevés 2501 paid from the bank on line 18, the balance on lines 20 to 23 (2502)', async () => {
+      const other = await prisma.account.findFirstOrThrow({ where: { companyId: a.companyId, fiscalYearId: a.fy[2026], code: '447' } })
+      const pay = (date: string, description: string, amount: string) =>
+        svc.createEntry({ companyId: a.companyId, journalId: a.journals.BQ, date, description, status: 'validated', lines: [{ accountId: other.id, debit: amount, credit: '0' }, { accountId: a.accounts[2026]['512000'], debit: '0', credit: amount }] })
+      // A relevé paid; the balance of the 2502 of 2025 is not one
+      await pay('2026-04-15', 'Taxe sur les salaires, relevé 2501 du 1er trimestre', '500.00')
+      await pay('2026-02-10', 'Solde taxe sur les salaires 2025 (2502)', '300.00')
+      const { payrollTaxInstalmentsPaidOf } = await import('@/lib/payroll-tax/load-payroll-tax.service')
+      expect(await payrollTaxInstalmentsPaidOf(a.companyId, 2026)).toEqual({ cents: 50_000, from: 'books' })
+      let view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.instalmentsPaid).toEqual({ paidCents: 50_000, from: 'books', carriedCents: 0, totalCents: 50_000 })
+      // 1 172 € due, 500 € paid: 672 € left (line 20)
+      expect(view.computation?.balance).toEqual({ instalmentsPaidCents: 50_000, toPayCents: 67_200, surplusCents: 0, surplusUse: null })
+      // The surplus carried by the 2502 of 2025 (line 23) counts on line 18 of 2026, and a surplus asks how it is used
+      const data2026 = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }, { id: 'e2', label: 'Assistant', baseCents: 800_000 }] }
+      await prisma.payrollTaxYear.create({ data: { companyId: a.companyId, year: 2025, data: { employees: [], surplus: { refundCents: 0, imputationCents: 0, carryForwardCents: 80_000 } } } })
+      view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.instalmentsPaid).toMatchObject({ carriedCents: 80_000, totalCents: 130_000 })
+      expect(view.computation?.balance).toMatchObject({ instalmentsPaidCents: 130_000, toPayCents: 0, surplusCents: 12_800, surplusUse: null })
+      expect(view.hints.join(' ')).toMatch(/ligne 21 de la 2502/)
+      await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: { ...data2026, surplus: { refundCents: 12_800 } } }))
+      view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.computation?.balance?.surplusUse).toEqual({ refundCents: 12_800, imputationCents: 0, carryForwardCents: 0, fullyAllocated: true })
+      // Back to the year as the other tests read it
+      await prisma.payrollTaxYear.delete({ where: { companyId_year: { companyId: a.companyId, year: 2025 } } })
+      await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: data2026 }))
     })
 
     // R3 QUAL-24: the share entered keeps its decimals; 10,4 % is above 10 % (CGI art. 231, 1)
@@ -441,6 +518,64 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const { computeDeadlines } = await import('@/lib/deadlines/engine')
       const context = await loadDeadlineContext(a.companyId)
       expect(computeDeadlines({ ...context, from: '2026-01-01', to: '2027-01-31' }).filter((d) => d.id.startsWith('ts-') && d.id.includes('2026'))).toEqual([])
+    })
+
+    // GAPS 65. CGI art. 231, 2 bis and 5: overseas, one rate of 2,95 % or 2,55 %, without the higher rates.
+    it('applies the single overseas rate to an employer established in Guyane', async () => {
+      const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 30_000_000 }], ratioPercent: 100, territory: 'guyane_mayotte' }
+      await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      // 300 000 x 2,55 % = 7 650 €, where the mainland scale gives 39 468 €
+      expect(view.computation).toMatchObject({ baseRateHundredths: 255, firstBracketCents: 0, secondBracketCents: 0, grossCents: 765_000, dueCents: 765_000 })
+      expect(view.hints.join(' ')).toMatch(/Guyane ou à Mayotte\u00a0: taux unique de 2,55\u00a0%/)
+      expect((await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: { ...data, territory: 'corse' } })).status).toBe(400)
+    })
+
+    // GAPS 65. CGI art. 231 A: the pay of a member of a VAT group is exempt when it would not be liable on its own
+    // and at least 90 % of the group's taxable turnover of the year before opens a right to deduct.
+    it('exempts a member of a VAT group only when it would not be liable alone and the group is at 90 %', async () => {
+      const employees = [{ id: 'e1', label: 'Formatrice', baseCents: 30_000_000 }]
+      const group = (deductibleTurnoverCents: number) => ({ deductibleTurnoverCents, taxableTurnoverCents: 500_000_000_000 })
+      const put = async (data: object) => json<{ computed: { liable: boolean; known: boolean; dueCents: number } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      const get = async () => json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+
+      // Not liable on its own (5 % without a right to deduct), group at 90 %: exempt, nothing to file
+      expect((await put({ employees, ratioPercent: 5, vatGroup: group(450_000_000_000) })).computed).toMatchObject({ liable: false })
+      let view = await get()
+      expect(view).toMatchObject({ liability: 'group-exempt', vatGroup: { deductibleSharePercent: 90, applies: true, exempt: true }, computation: null, schedule: [] })
+      expect(view.hints.join(' ')).toMatch(/exonérées \(CGI, art\. 231 A\)/)
+
+      // Group under 90 %: not exempt; the member, no longer a VAT taxable person itself, is liable on its own rapport
+      // of 5 %, without the table of 10 % to 20 % (CGI art. 231, 1 and 256 C, III, 7; BOI-TVA-AU-30 §80). 300 000 €:
+      // 12 750 € + 391 € + 26 327 € = 39 468 €, x 5 % = 1 973 €, décote 3/4 x (2 040 € - 1 973 €) = 50 €: 1 923 €.
+      expect((await put({ employees, ratioPercent: 5, vatGroup: group(449_999_999_999) })).computed).toMatchObject({ liable: true, known: true, dueCents: 192_300 })
+      view = await get()
+      expect(view).toMatchObject({ liability: 'liable', vatGroup: { deductibleSharePercent: 89, exempt: false }, ratio: { source: 'entered', truncatedPercent: 5, appliedPercent: 5 }, computation: { grossCents: 3_946_800, ratioPercent: 5, dueCents: 192_300 } })
+      expect(view.schedule.map((s) => s.key)).toEqual(['2026'])
+      expect(view.hints.join(' ')).toMatch(/sous les 90\s% de l’article 231 A/)
+      expect(view.hints.join(' ')).toMatch(/son propre rapport d’assujettissement, 5\u00a0%/)
+
+      // Liable on its own (books: 50 %): art. 231 A does not apply, the tax is computed as for any employer
+      expect((await put({ employees, vatGroup: group(500_000_000_000) })).computed).toMatchObject({ liable: true, known: true })
+      view = await get()
+      expect(view).toMatchObject({ liability: 'liable', vatGroup: { exempt: false }, ratio: { source: 'books', appliedPercent: 50 } })
+      expect(view.computation?.dueCents).toBeGreaterThan(0)
+    })
+
+    // GAPS 102. CGI ann. III art. 369, 4, b and c: sixty days after a transfer or an end of business, six months after a death.
+    it('dates the 2502 from the end of the business, on the page and in the calendar', async () => {
+      const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 30_000_000 }], ratioPercent: 100, event: { kind: 'transfer_or_end', date: '2026-03-10' } }
+      const saved = await json<{ computed: { event: unknown } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      expect(saved.computed.event).toEqual({ kind: 'transfer_or_end', date: '2026-03-10' })
+      const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2026-05-09' }])
+      expect(view.hints.join(' ')).toMatch(/2502 est déposée, avec le paiement, au plus tard le 9 mai 2026 \(CGI, annexe III, art\. 369, 4, b\)/)
+      const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+      const { computeDeadlines } = await import('@/lib/deadlines/engine')
+      const context = await loadDeadlineContext(a.companyId)
+      const declaration = computeDeadlines({ ...context, from: '2026-01-01', to: '2027-01-31' }).find((d) => d.id === 'ts-2502:2026')
+      expect(declaration?.legalDate ?? declaration?.date).toBe('2026-05-09')
+      expect((await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: { ...data, event: { kind: 'death', date: '2026-02-30' } } })).status).toBe(400)
     })
   })
 })

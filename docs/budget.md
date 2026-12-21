@@ -17,7 +17,7 @@ API `GET|POST /api/budgets`, `GET|DELETE /api/budgets/[id]`.
 
 API `POST /api/budgets/[id]/lines`, `PATCH|DELETE /api/budget-lines/[id]`.
 
-- **Une ligne** porte sur un compte ou un début de compte de la classe 6 (charges) ou 7 (produits), les deux classes du compte de résultat (PCG art. 821-1). Le premier chiffre est la classe, chaque chiffre suivant la subdivise (PCG art. 932-1) : `62` couvre tous les comptes 62, `6226` les seuls honoraires, `622600` un seul compte.
+- **Une ligne** porte sur un compte ou un début de compte de la classe 6 (charges) ou 7 (produits), les deux classes du compte de résultat (PCG art. 821-1). Le premier chiffre est la classe, chaque chiffre suivant la subdivise (PCG art. 1121-1) : `62` couvre tous les comptes 62, `6226` les seuls honoraires, `622600` un seul compte.
 - Un début de compte plutôt qu'un compte : les comptes de Kledg appartiennent à un exercice, un début de compte reste valable d'un exercice à l'autre.
 - **Lignes qui se recouvrent** : un compte va à la ligne dont le début est le plus long. Avec `62` et `6226`, les honoraires vont à `6226` et le reste des comptes 62 à `62`. Aucun montant n'est compté deux fois.
 - Le libellé est facultatif : vide, c'est celui du compte dans le plan de la société, sinon celui du compte PCG le plus proche.

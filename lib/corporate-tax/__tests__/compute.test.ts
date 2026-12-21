@@ -12,12 +12,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesNotDue, balanceOf, quarterOf, referenceTax, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { acomptesNotDue, firstAcompteOnPrevious, paidOnline, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { balance2572 } from '../form-2572'
 import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from '../adjustments'
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
 import { computeCorporateTax, eligibilityOf, type Adjustment, type ComputeInput } from '../compute'
 import { corporateTaxDeadlineTarget, corporateTaxPageOf } from '../deadline-links'
-import { annualize, deficitCap, durationOf, mulDivRound, prorate, roundToEuro, taxAtRates } from '../rules'
+import { deficitCap, durationOf, mulDivRound, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
 
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const k = (euros: number) => Math.round(euros * 100)
@@ -25,6 +26,7 @@ const k = (euros: number) => Math.round(euros * 100)
 function input(over: Partial<ComputeInput> = {}): ComputeInput {
   return {
     regime: 'simplified',
+    closingDate: '2026-12-31',
     duration: YEAR,
     accountingResultCents: k(60_000),
     adjustments: [],
@@ -46,21 +48,22 @@ describe('durations and prorata (CGI art. 219, I: "par période de douze mois")'
     expect(durationOf('2026-01-15', '2026-12-31')).toEqual({ months: null, days: 351 })
   })
 
-  it('prorates the 42 500 € ceiling and annualizes the chiffre d’affaires', () => {
-    expect(prorate(k(42_500), durationOf('2026-01-01', '2026-06-30'))).toBe(k(21_250))
-    expect(prorate(k(42_500), durationOf('2025-07-01', '2026-12-31'))).toBe(k(63_750))
-    // 351 days: 42 500 x 351 / 365 = 40 869,86 €
-    expect(prorate(k(42_500), durationOf('2026-01-15', '2026-12-31'))).toBe(4_086_986)
-    expect(annualize(k(6_000_000), durationOf('2026-01-01', '2026-06-30'))).toBe(k(12_000_000))
-  })
-
   it('rounds exactly, half away from zero, to the cent and to the euro', () => {
     expect(mulDivRound(5, 1, 2)).toBe(3)
     expect(mulDivRound(-5, 1, 2)).toBe(-3)
     expect(mulDivRound(99_999_999_999_999, 12, 7)).toBe(171_428_571_428_570)
-    expect(roundToEuro(123_450)).toBe(123_500)
-    expect(roundToEuro(123_449)).toBe(123_400)
-    expect(roundToEuro(-150)).toBe(-200)
+    // CGI art. 1649 undecies (taxBaseRounding): a negative amount like its absolute value, above 2^31 cents too
+    expect(roundToEuro(123_450, '2026-12-31')).toBe(123_500)
+    expect(roundToEuro(123_449, '2026-12-31')).toBe(123_400)
+    expect(roundToEuro(-150, '2026-12-31')).toBe(-200)
+    expect(roundToEuro(-249, '2026-12-31')).toBe(-200)
+    expect(roundToEuro(300_000_000_050, '2026-12-31')).toBe(300_000_000_100)
+    expect(roundToEuro(-300_000_000_050, '2026-12-31')).toBe(-300_000_000_100)
+    // CGI art. 1657, 1 (directTaxRounding from 2023): the tax itself
+    expect(roundTaxToEuro(123_450, '2026-12-31')).toBe(123_500)
+    expect(roundTaxToEuro(123_449, '2021-12-31')).toBe(123_400)
+    // Before the first text of art. 1649 undecies @kledg/law holds (2002-03-31): no silent rounding
+    expect(() => roundToEuro(150, '2001-12-31')).toThrow(/Kledg ne connaît pas/)
   })
 })
 
@@ -135,10 +138,10 @@ describe('IS at 15 % and 25 % (CGI art. 219, I)', () => {
 
 describe('deficits carried forward (CGI art. 209, I)', () => {
   it('caps the imputation at 1 000 000 € plus 50 % of the profit above', () => {
-    expect(deficitCap(k(800_000))).toBe(k(800_000))
-    expect(deficitCap(k(3_000_000))).toBe(k(2_000_000))
+    expect(deficitCap('2026-12-31', k(800_000))).toBe(k(800_000))
+    expect(deficitCap('2026-12-31', k(3_000_000))).toBe(k(2_000_000))
     const c = computeCorporateTax(input({ accountingResultCents: k(3_000_000), deficitsOpeningCents: k(2_500_000), turnoverCents: k(20_000_000) }))
-    expect(c.deficits).toEqual({ known: true, openingCents: k(2_500_000), capCents: k(2_000_000), imputedCents: k(2_000_000), createdCents: 0, closingCents: k(500_000) })
+    expect(c.deficits).toMatchObject({ known: true, openingCents: k(2_500_000), capCents: k(2_000_000), imputedCents: k(2_000_000), createdCents: 0, closingCents: k(500_000) })
     expect(c.taxableProfitCents).toBe(k(1_000_000))
     expect(c.corporateTaxCents).toBe(k(250_000))
   })
@@ -192,7 +195,7 @@ describe('reintegrations and deductions read from the accounts', () => {
   const acc = (code: string, debit: number, credit: number) => ({ accountId: code, code, label: code, debitCents: k(debit), creditCents: k(credit) })
 
   it('reintegrates the IS (art. 213), vehicle taxes (art. 213) and fines (art. 39, 2), never contractual penalties', () => {
-    const lines = bookAdjustments([acc('6951', 5_000, 0), acc('6954', 300, 0), acc('63514', 700, 0), acc('6582', 400, 0), acc('6712', 100, 0), acc('6581', 900, 0), acc('6257', 1_200, 0)])
+    const lines = bookAdjustments([acc('6951', 5_000, 0), acc('6954', 300, 0), acc('63514', 700, 0), acc('6582', 400, 0), acc('6712', 100, 0), acc('6581', 900, 0), acc('6257', 1_200, 0)], '2026-12-31')
     expect(lines.map((l) => [l.id, l.kind, l.amountCents, l.form.simplified, l.form.normal])).toEqual([
       ['books-income-tax', 'reintegration', k(5_000), '324', 'I7'],
       ['books-vehicle-tax', 'reintegration', k(700), '324', 'WG'],
@@ -201,7 +204,7 @@ describe('reintegrations and deductions read from the accounts', () => {
   })
 
   it('deducts an IS reversed and the carry-back credit (art. 220 quinquies)', () => {
-    const lines = bookAdjustments([acc('695', 0, 800), acc('699', 0, 2_000)])
+    const lines = bookAdjustments([acc('695', 0, 800), acc('699', 0, 2_000)], '2026-12-31')
     expect(lines.map((l) => [l.id, l.kind, l.amountCents])).toEqual([
       ['books-income-tax', 'deduction', k(800)],
       ['books-carry-back', 'deduction', k(2_000)],
@@ -209,7 +212,7 @@ describe('reintegrations and deductions read from the accounts', () => {
   })
 
   it('deducts dividends of subsidiaries held 5 % or more and reintegrates 5 % (art. 145 and 216)', () => {
-    const { adjustments, qualifying } = parentSubsidiaryAdjustments([
+    const { adjustments, qualifying } = parentSubsidiaryAdjustments('2026-12-31', [
       { subsidiaryId: 's1', name: 'Filiale Nord', stakeBp: 6_000, dividendsCents: k(100_000) },
       { subsidiaryId: 's2', name: 'Participation Sud', stakeBp: 300, dividendsCents: k(10_000) },
     ])
@@ -220,14 +223,14 @@ describe('reintegrations and deductions read from the accounts', () => {
     ])
     const c = computeCorporateTax(input({ accountingResultCents: k(160_000), adjustments }))
     expect(c.resultBeforeDeficitsCents).toBe(k(65_000))
-    expect(parentSubsidiaryAdjustments([{ subsidiaryId: 's', name: 'S', stakeBp: 499, dividendsCents: k(1) }]).adjustments).toEqual([])
+    expect(parentSubsidiaryAdjustments('2026-12-31', [{ subsidiaryId: 's', name: 'S', stakeBp: 499, dividendsCents: k(1) }]).adjustments).toEqual([])
   })
 
   it('keeps manual credits apart from the IS and reduces what is paid', () => {
     const { adjustments, credits } = manualAdjustments([
       { id: 'a', kind: 'reintegration', label: 'Dépenses de chasse', amountCents: k(2_000) },
       { id: 'b', kind: 'credit', label: 'Crédit d’impôt mécénat', amountCents: k(1_000) },
-    ])
+    ], { closing: '2026-12-31', turnoverCents: 0 })
     const c = computeCorporateTax(input({ adjustments, credits }))
     expect(c.taxableProfitCents).toBe(k(62_000))
     expect(c.corporateTaxCents).toBe(k(11_250))
@@ -239,8 +242,24 @@ describe('reintegrations and deductions read from the accounts', () => {
 
   it('lists the lines in the order of the form', () => {
     const adj: Adjustment = { id: 'x', kind: 'deduction', origin: 'books', label: 'D', amountCents: 100, form: { simplified: '350', normal: 'XG' }, source: null, hint: '' }
-    const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }])] }))
+    const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }], '2026-12-31')] }))
     expect(c.lines.map((l) => l.kind)).toEqual(['result', 'reintegration', 'deduction', 'subtotal', 'deficits', 'total'])
+  })
+})
+
+describe('the exercice the first acompte rests on (CGI ann. III art. 359, 1, corporateTaxInstalmentReference)', () => {
+  // Art. 359, 1: an acompte is computed on the last exercice closed at its due day whose return delay has run out;
+  // otherwise on the one before, the acompte being regularised with the next one.
+  it('rests on the exercice before when the return of the last one is not yet due on the first due day', () => {
+    expect(firstAcompteOnPrevious('2027-03-15', '2026-12-31', '2027-05-05')).toBe(true)
+  })
+
+  it('rests on the last exercice once its return is due', () => {
+    expect(firstAcompteOnPrevious('2027-06-15', '2026-12-31', '2027-05-05')).toBe(false)
+  })
+
+  it('is false when no acompte falls', () => {
+    expect(firstAcompteOnPrevious(null, '2026-12-31', '2027-05-05')).toBe(false)
   })
 })
 
@@ -254,14 +273,13 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
   const ref = (profitEuros: number, over: Partial<AcompteReference> = {}): AcompteReference => ({ label: 'exercice 2026', profitCents: k(profitEuros), duration: YEAR, reducedRate: true, filed: false, ...over })
 
   it('quarters the reference IS, rounded to the euro', () => {
-    expect(referenceTax(ref(60_000))).toBe(k(10_750))
-    expect(quarterOf(k(10_750))).toBe(k(2_688))
+    expect(referenceTax(ref(60_000), '2027-03-15')).toBe(k(10_750))
     // The reference profit is brought to twelve months (§ 60)
-    expect(referenceTax(ref(30_000, { duration: durationOf('2026-01-01', '2026-06-30') }))).toBe(k(10_750))
+    expect(referenceTax(ref(30_000, { duration: durationOf('2026-01-01', '2026-06-30') }), '2027-03-15')).toBe(k(10_750))
   })
 
   it('computes the first acompte on the year before and regularises it with the second', () => {
-    const s = scheduleAcomptes({ dues, current: ref(60_000), previous: ref(53_333, { label: 'exercice 2025' }), firstOnPrevious: true })
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(60_000), previous: ref(53_333, { label: 'exercice 2025' }), firstOnPrevious: true })
     // 2025: 42 500 x 15 % + 10 833 x 25 % = 9 083,25 €, a quarter 2 271 €
     expect(s.items.map((i) => [i.number, i.amountCents, i.reference])).toEqual([
       [1, k(2_271), 'previous'],
@@ -271,31 +289,47 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     ])
     expect(s.totalCents).toBe(k(10_752))
     expect(s.exempt).toBe(false)
+    // Paid by télérèglement (CGI art. 1681 septies, 4)
+    expect(s.paidOnline).toBe(true)
+    expect(paidOnline('2010-01-01')).toBeNull()
   })
 
   it('pays no acompte when the reference IS is 3 000 € or less', () => {
     // 20 000 € at 15 %: 3 000 €
-    const s = scheduleAcomptes({ dues, current: ref(20_000), previous: ref(20_000), firstOnPrevious: true })
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(20_000), previous: ref(20_000), firstOnPrevious: true })
     expect(s.exempt).toBe(true)
     expect(s.items.every((i) => i.amountCents === 0 && i.exempt)).toBe(true)
     // 20 004 €: 3 000,60 € of IS, acomptes due
-    expect(scheduleAcomptes({ dues, current: ref(20_004), previous: null, firstOnPrevious: false }).items[0].amountCents).toBe(k(750))
+    expect(scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(20_004), previous: null, firstOnPrevious: false }).items[0].amountCents).toBe(k(750))
   })
 
   it('judges the exemption at each due date: a small previous year, a large current one', () => {
-    const s = scheduleAcomptes({ dues, current: ref(60_000), previous: ref(10_000), firstOnPrevious: true })
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(60_000), previous: ref(10_000), firstOnPrevious: true })
     expect(s.items.map((i) => i.amountCents)).toEqual([0, k(5_376), k(2_688), k(2_688)])
     expect(s.items[0].exempt).toBe(true)
   })
 
   it('imputes a first acompte larger than half the new IS on the following ones', () => {
-    const s = scheduleAcomptes({ dues, current: ref(26_667), previous: ref(240_000), firstOnPrevious: true })
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(26_667), previous: ref(240_000), firstOnPrevious: true })
     // previous: 6 375 + 197 500 x 25 % = 55 750 €, quarter 13 938 €; current 4 000,05 € → quarter 1 000 €
     expect(s.items.map((i) => i.amountCents)).toEqual([k(13_938), 0, 0, 0])
+    // A05 of each relevé is the part of the regularisation that acompte takes, within its amount (@kledg/law
+    // instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph; notice 2571-SD)
+    expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(1_000), -k(1_000)])
+    const second = regularisationOn('2027-06-15', k(1_000), k(13_938), 2)
+    expect(second).toMatchObject({ regularisationCents: -k(12_938), rankAdjustmentCents: -k(1_000), dueCents: 0, excessLeftCents: k(11_938) })
+    expect(second.sources[0].label).toContain('359')
+  })
+
+  it('takes a first acompte paid in excess off the second, then the next ones within their amount', () => {
+    // previous 60 000 € → quarter 2 688 €; current 26 667 € → quarter 1 000 €: 2 688 - 2 000 = 688 € left after the second
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(26_667), previous: ref(60_000), firstOnPrevious: true })
+    expect(s.items.map((i) => i.amountCents)).toEqual([k(2_688), 0, k(312), k(1_000)])
+    expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(688), 0])
   })
 
   it('new company: nothing on the first date, the second brings half of the IS (BOI-IS-DECLA-20-30)', () => {
-    const s = scheduleAcomptes({ dues, current: ref(60_000), previous: 'none', firstOnPrevious: true })
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(60_000), previous: 'none', firstOnPrevious: true })
     expect(s.items.map((i) => [i.amountCents, i.reference])).toEqual([
       [0, 'none'],
       [k(5_376), 'current'],
@@ -305,7 +339,7 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
   })
 
   it('leaves the first two to compute when the previous return is not recorded', () => {
-    const s = scheduleAcomptes({ dues, current: ref(60_000), previous: null, firstOnPrevious: true })
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(60_000), previous: null, firstOnPrevious: true })
     expect(s.items.map((i) => i.amountCents)).toEqual([null, null, k(2_688), k(2_688)])
   })
 
@@ -342,23 +376,29 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
   })
 
   it('a short next year pays as many acomptes as it holds due dates', () => {
-    const s = scheduleAcomptes({ dues: dues.slice(0, 3), current: ref(60_000), previous: null, firstOnPrevious: false })
+    const s = scheduleAcomptes({ dues: dues.slice(0, 3), asOf: '2026-12-31', current: ref(60_000), previous: null, firstOnPrevious: false })
     expect(s.items).toHaveLength(3)
     expect(s.totalCents).toBe(k(3 * 2_688))
   })
 
-  it('the balance is the tax less the acomptes paid, negative for an excess', () => {
-    expect(balanceOf(k(10_750), [{ number: 1, paidOn: '2026-03-15', amountCents: k(2_000) }, { number: 2, paidOn: '2026-06-15', amountCents: k(2_000) }])).toEqual({ paidCents: k(4_000), balanceCents: k(6_750) })
-    expect(balanceOf(k(1_000), [{ number: 1, paidOn: '2026-03-15', amountCents: k(2_500) }]).balanceCents).toBe(k(-1_500))
+  it('the balance of the relevé 2572 is the tax less the acomptes paid, an excess otherwise', () => {
+    const solde = (normalBase: number, reducedBase: number, paid: number) => {
+      const form = balance2572({ filingYear: 2027, closingDate: '2026-12-31', normalRateBaseCents: k(normalBase), reducedRateBaseCents: k(reducedBase), carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: k(paid), socialContributionBaseCents: 0 })
+      return form ? form.toPayEuros - form.excessEuros : null
+    }
+    // 6 375 € at 15 % and 4 375 € at 25 %, less 4 000 € of acomptes
+    expect(solde(17_500, 42_500, 4_000)).toBe(6_750)
+    expect(solde(4_000, 0, 2_500)).toBe(-1_500)
   })
 
   it('taxAtRates never taxes a loss', () => {
-    expect(taxAtRates(k(-5_000), true, k(42_500)).taxCents).toBe(0)
+    expect(taxAtRates('2026-12-31', k(-5_000), true, k(42_500)).taxCents).toBe(0)
   })
 })
 
 describe('checks', () => {
   const base: CheckInput = {
+    closingDate: '2026-12-31',
     drafts: { count: 0, numbers: [] },
     unreconciled: { count: 0, totalCents: 0 },
     yearInProgress: false,
@@ -408,7 +448,7 @@ describe('links with the deadline calendar', () => {
 // from 1 January 2021 (BOI-IS-LIQ-20-10 § 1 and 10), so exactly 10 M€ keeps the reduced rate.
 describe('reduced rate turnover ceiling (CGI art. 219, I, b)', () => {
   it('keeps the 15 % rate at exactly 10 000 000 €, not one cent above', () => {
-    const base = { duration: YEAR, capitalPaidUp: true, naturalPersons75: true }
+    const base = { closingDate: '2026-12-31', duration: YEAR, capitalPaidUp: true, naturalPersons75: true }
     expect(eligibilityOf({ ...base, turnoverCents: 1_000_000_000 })).toMatchObject({ turnoverOk: true, eligible: true })
     expect(eligibilityOf({ ...base, turnoverCents: 1_000_000_001 })).toMatchObject({ turnoverOk: false, eligible: false })
   })

@@ -14,21 +14,47 @@ import { BANK_TRADEMARKS_NOTICE, STRIPE_API_KEYS_URL } from '@/lib/banking/links
 import { docsUrl } from '@/lib/docs-links'
 import { BankProviderLogo } from './bank-provider-logo'
 import { responseError } from './types'
+import { listedAccountFor, pcgAccount, vatRates, type ListedAccountRole } from '@kledg/law'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
 
+// LAW-MISSING: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
+// ou créditeurs, a receivable), a classification under the list of accounts of PCG art. 1121-1: no @kledg/law function
+// gives it. The labels are those of the list (pcgAccount).
 type BalanceAccount = '517' | '467'
+
+/** "517 Autres organismes financiers": the number and its label in the list of the PCG (pcgAccount of @kledg/law). */
+function listLabel(number: BalanceAccount): string {
+  const account = pcgAccount(number, lawToday())
+  return account.applicable && account.label ? `${number} ${account.label}` : number
+}
 
 const BALANCE_ACCOUNTS: Array<{ value: BalanceAccount; label: string; description: string }> = [
   {
     value: '517',
-    label: '517 Autres organismes financiers (recommandé)',
+    label: `${listLabel('517')} (recommandé)`,
     description: 'Le solde Stripe est de la trésorerie, comme un compte bancaire. Kledg crée le compte 517100 Stripe.',
   },
   {
     value: '467',
-    label: '467 Divers comptes débiteurs',
+    label: listLabel('467'),
     description: 'Le solde Stripe est une créance sur Stripe, hors trésorerie. Kledg crée le compte 467100 Stripe.',
   },
 ]
+
+/** The normal VAT rate of mainland France today (vatRates of @kledg/law), the rate of the Stripe payment rules. */
+const normalRate = (() => {
+  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
+  return rates.applicable ? formatBp(rates.normalBp) : null
+})()
+
+/** The account of the list of PCG art. 1121-1 that records `role` today (listedAccountFor of @kledg/law): the accounts of the Stripe rules (lib/rules-library/catalog/stripe.ts). */
+function listedNumber(role: ListedAccountRole): string {
+  const listed = listedAccountFor(role, lawToday())
+  return listed.applicable ? listed.account.number : '?'
+}
+const SERVICES = listedNumber('services')
+const SERVICE_FEES = listedNumber('otherServiceFees')
+const INTERNAL_TRANSFERS = listedNumber('internalTransfers')
 
 type Granularity = 'payment' | 'payout'
 
@@ -247,7 +273,7 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
       for (const kept of stripe?.rules.kept ?? []) {
         if (kept.template.startsWith('Virements Stripe reçus')) {
           toast.warning(
-            `Votre règle « ${kept.rule} » passe déjà les virements de Stripe reçus en banque : avec le compte Stripe connecté, ils vont en 58 « Virements internes ». Changez son compte, sinon chaque virement est passé deux fois, en 58 côté Stripe et en 467 côté banque.`,
+            `Votre règle « ${kept.rule} » passe déjà les virements de Stripe reçus en banque : avec le compte Stripe connecté, ils vont en ${INTERNAL_TRANSFERS} « Virements internes ». Changez son compte, sinon chaque virement est passé deux fois, en ${INTERNAL_TRANSFERS} côté Stripe et en 467 côté banque.`,
           )
         }
       }
@@ -330,7 +356,10 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
           )}
           {editing ? null : (
             <p className="text-muted-foreground text-xs">
-              Kledg ajoute aussi les règles Stripe : paiements en ventes (706, TVA 20 %), commissions (6278), frais des logiciels Stripe (6278, TVA autoliquidée), virements vers la banque (58). Modifiez-les dans Règles.
+              {/* The accounts of the Stripe rules from listedAccountFor (PCG art. 1121-1), the rate from vatRates */}
+              Kledg ajoute aussi les règles Stripe&nbsp;: paiements en ventes ({SERVICES}
+              {normalRate ? `, TVA ${normalRate}` : ''}), commissions ({SERVICE_FEES}), frais des logiciels Stripe ({SERVICE_FEES}, TVA autoliquidée), virements vers la banque ({INTERNAL_TRANSFERS}). Modifiez-les dans
+              Règles.
             </p>
           )}
         </form>

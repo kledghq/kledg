@@ -154,10 +154,21 @@ describe.skipIf(!available)('company settings routes', () => {
       expect(company.email).toBeNull()
     })
 
+    it("records the start of the taxable operations, the start of the fifteen days of the déclaration d'existence (CGI art. 286, I, 1°)", async () => {
+      expect((await patch({ vatActivityStartedOn: '2026-03-06' })).status).toBe(200)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).vatActivityStartedOn?.toISOString()).toBe('2026-03-06T00:00:00.000Z')
+      const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+      const context = await loadDeadlineContext(A())
+      expect(context.vatExistence).toMatchObject({ startedOn: '2026-03-06' })
+      expect((await patch({ vatActivityStartedOn: '' })).status).toBe(200)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).vatActivityStartedOn).toBeNull()
+    })
+
     it.each([
       [{ siren: '12345' }, /SIREN compte exactement 9 chiffres/],
       [{ legalType: 'LLC' }, /Forme juridique inconnue/],
       [{ foundationDate: 'hier' }, /Date de création invalide/],
+      [{ vatActivityStartedOn: 'demain' }, /Date de début des opérations imposables invalide/],
       [{ color: 'red' }, /Couleur invalide/],
       [{ totalShares: 'beaucoup' }, /nombre de parts est invalide/],
       [{ shareNominalValue: 'x', totalShares: 10 }, /valeur nominale/],

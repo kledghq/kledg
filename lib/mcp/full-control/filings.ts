@@ -37,6 +37,7 @@ import { TWO_STEP } from './descriptions'
 import { companyLock } from './fingerprint'
 import { DEADLINE_ID_PATTERN, clearDeclaration, getTrackedDeadline, markDeclaration } from '@/lib/declarations/mark-declaration.service'
 import { DECLARATIONS_WRITE } from '@/lib/declarations/permissions'
+import { FILING_METHODS, PAYMENT_METHODS } from '@/lib/declarations/electronic-means'
 import { VatFilingBodySchema, VatFilingQuerySchema, deleteVatFiling, recordVatFiling } from '@/lib/vat-returns/record-vat-filing.service'
 import {
   CorporateTaxFilingBodySchema,
@@ -46,10 +47,30 @@ import {
 } from '@/lib/corporate-tax/record-corporate-tax.service'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { fromCents, parseCents } from '@/lib/utils/money'
+import { ca12BoxCodes, ca3BoxCodes, vatAccountsFor, type VatReturnLines } from '@kledg/law'
+import { VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
+
+/** Account of the refund of a VAT credit requested (PCG art. 1214-44, list of art. 1121-1), from @kledg/law. */
+const REFUND_ACCOUNT = vatAccountsFor('refundRequested').account.number
+
+/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request (ca3BoxCodes, ca12BoxCodes of @kledg/law: line, form or cadre, credit line, unit). */
+function refundLinesOf(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines['refund'] {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
+  return law.refund
+}
+const CA3_REFUND = refundLinesOf(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
+const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
+
+/** How a refund request is declared on a return, from its lines: "on form 3519 (line 26, whole euros, at most the credit of line 25)". */
+function refundCopy(refund: VatReturnLines['refund'], credit: string): string {
+  const where = refund.form ? `on form ${refund.form}` : `in cadre ${refund.cadre} of the return`
+  const unit = refund.unit === 'euro' ? 'whole euros, ' : ''
+  return `${where} (line ${refund.line}, ${unit}at most the ${credit} of line ${refund.statementLine})`
+}
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide\u00a0: aaaa-mm-jj')
 
-const DECLARATION_FIELDS = ['filedOn', 'paidOn', 'amount', 'notDue', 'attachmentReference', 'note'] as const
+const DECLARATION_FIELDS = ['filedOn', 'paidOn', 'amount', 'notDue', 'attachmentReference', 'note', 'filingMethod', 'paymentMethod', 'formalNoticeReceivedOn'] as const
 
 const SETTLES =
   'A record settles the deadline in Kledg (its reminder stops), so the call is approved by the user like other high-impact actions:'
@@ -58,7 +79,7 @@ export const markDeclarationTool = fullControlTool({
   name: 'mark_declaration',
   title: 'Marquer une échéance déposée ou payée',
   level: 'write',
-  description: `Records in the declarations tracker that the user filed and/or paid a deadline of the calendar (deadlineId from list_declarations_status or list_tax_deadlines): filedOn for a return, paidOn for a payment (a CA3, CA12 or 1329-DEF takes both), the amount in euros, a reference of the receipt (accusé de réception, avis) and a note; notDue true when a conditional deadline does not apply (acompte under its threshold). Only the fields given change; null clears one. clear true removes the whole record. Dates cannot be in the future. Facts recorded elsewhere are refused with the page where they go: VAT returns (record_tax_filing), the 2065 and the IS acomptes (Impôt sur les sociétés), the approval and filing of the accounts (Approbation des comptes). Returns the deadline with its new status. ${SETTLES} ${TWO_STEP}`,
+  description: `Records in the declarations tracker that the user filed and/or paid a deadline of the calendar (deadlineId from list_declarations_status or list_tax_deadlines): filedOn for a return, paidOn for a payment (a CA3, CA12 or 1329-DEF takes both), the amount in euros, a reference of the receipt (accusé de réception, avis) and a note; notDue true when a conditional deadline does not apply (acompte under its threshold); formalNoticeReceivedOn, the day a mise en demeure to file was received (after the legal day; it changes the surcharge stage shown by list_late_obligations). Only the fields given change; null clears one. clear true removes the whole record. Dates cannot be in the future. Facts recorded elsewhere are refused with the page where they go: VAT returns (record_tax_filing), the 2065 and the IS acomptes (Impôt sur les sociétés), the approval and filing of the accounts (Approbation des comptes). Returns the deadline with its new status. ${SETTLES} ${TWO_STEP}`,
   input: {
     deadlineId: z.string().max(100).regex(DEADLINE_ID_PATTERN, 'Échéance inconnue').describe('Deadline id, e.g. cfe:2026, is-solde:2026-12-31, cvae-acompte:2026:1.'),
     filedOn: day.nullable().optional().describe('Day the return was filed (yyyy-mm-dd); null clears it.'),
@@ -67,6 +88,20 @@ export const markDeclarationTool = fullControlTool({
     notDue: z.boolean().optional().describe('true: the deadline does not apply this time (clears the dates).'),
     attachmentReference: z.string().max(200).nullable().optional().describe('Reference of the receipt kept elsewhere.'),
     note: z.string().max(1000).nullable().optional().describe('Free note.'),
+    filingMethod: z
+      .enum(FILING_METHODS)
+      .nullable()
+      .optional()
+      .describe('How the return was filed: online (espace professionnel), edi (an EDI partner) or other (paper: surcharge of CGI 1738 for a return due online); null clears it.'),
+    paymentMethod: z
+      .enum(PAYMENT_METHODS)
+      .nullable()
+      .optional()
+      .describe('How the tax was paid: online (télérèglement), debit (direct debit) or other (cheque, transfer: surcharge of CGI 1738 for a tax due online); null clears it.'),
+    formalNoticeReceivedOn: day
+      .nullable()
+      .optional()
+      .describe('Day the company received a mise en demeure to file this return (yyyy-mm-dd, after the legal day of the deadline); null clears it.'),
     clear: z.boolean().optional().describe('true: remove the whole record of this deadline (other fields ignored).'),
   },
   permission: DECLARATIONS_WRITE,
@@ -78,7 +113,7 @@ export const markDeclarationTool = fullControlTool({
   // The deadline's status is in the dry run (bound to the approval); the company lock serializes the record.
   targetState: ({ companyId }) => [companyLock(companyId)],
   async preview(args) {
-    if (!args.clear && DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note ou notDue.')
+    if (!args.clear && DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note, une mise en demeure ou notDue.')
     const current = await getTrackedDeadline(args.companyId, args.deadlineId)
     return {
       deadline: deadlineStatusJson(current),
@@ -100,7 +135,7 @@ export const markDeclarationTool = fullControlTool({
         message: `Enregistrement retiré\u00a0: l’échéance est « ${tracked.status.label} ».`,
       }
     }
-    if (DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note ou notDue.')
+    if (DECLARATION_FIELDS.every((f) => args[f] === undefined)) throw new ValidationError('Indiquez au moins une date, un montant, une note, une mise en demeure ou notDue.')
     const tracked = await markDeclaration(
       args.companyId,
       {
@@ -111,6 +146,9 @@ export const markDeclarationTool = fullControlTool({
         notDue: args.notDue,
         attachmentReference: args.attachmentReference === undefined ? undefined : args.attachmentReference?.trim() || null,
         note: args.note === undefined ? undefined : args.note?.trim() || null,
+        filingMethod: args.filingMethod,
+        paymentMethod: args.paymentMethod,
+        formalNoticeReceivedOn: args.formalNoticeReceivedOn,
       },
       { userId: ctx.access.user.id, source: 'mcp' },
     )
@@ -156,13 +194,13 @@ export const recordTaxFilingTool = fullControlTool({
   name: 'record_tax_filing',
   title: 'Enregistrer le dépôt d’une déclaration',
   level: 'write',
-  description: `Records that the user filed a return on impots.gouv.fr, or removes that record (action remove): tax vat for a VAT return (period aaaa-mm, aaaa-Tn or aaaa; filing date, amount paid, credit carried forward and, on a CA3, the refund of the credit requested on form 3519 (line 26, whole euros, at most the credit of line 25; the settlement entry books it on 44583)), tax corporate_tax for the corporate tax return of a fiscal year (filing date, result before deficits, deficits imputed, tax, reduced rate). The deadlines then show it filed; with the automatic closing after a VAT filing, the periods it covers are closed. Other deadlines are marked with mark_declaration. ${SETTLES} ${TWO_STEP}`,
+  description: `Records that the user filed a return on impots.gouv.fr, or removes that record (action remove): tax vat for a VAT return (period aaaa-mm, aaaa-Tn or aaaa, or the key get_vat_return lists for the CA12 of an exercice that does not end on 31 December; filing date, amount paid, credit carried forward and the refund of the credit requested: on a CA3, ${refundCopy(CA3_REFUND, 'credit')}; on a CA12, ${refundCopy(CA12_REFUND, 'surplus')}; the settlement entry books it on ${REFUND_ACCOUNT}), tax corporate_tax for the corporate tax return of a fiscal year (filing date, result before deficits, deficits imputed, tax, reduced rate). The deadlines then show it filed; with the automatic closing after a VAT filing, the periods it covers are closed. Other deadlines are marked with mark_declaration. ${SETTLES} ${TWO_STEP}`,
   input: {
     tax: z.enum(['vat', 'corporate_tax']),
     action: z.enum(['record', 'remove']).default('record'),
     vat: assistantInput(VatFilingBodySchema).optional().describe('tax vat, action record: the filing (period, filedOn, amountDue, credit, refund).'),
     corporateTax: assistantInput(CorporateTaxFilingBodySchema).optional().describe('tax corporate_tax, action record: the filing.'),
-    period: z.string().max(20).optional().describe('tax vat, action remove: the period.'),
+    period: z.string().max(40).optional().describe('tax vat, action remove: the period.'),
     fiscalYearId: z.string().max(100).optional().describe('tax corporate_tax, action remove: the fiscal year.'),
   },
   permission: { entries: ['create'] },

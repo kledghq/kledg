@@ -9,6 +9,7 @@ import * as z from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
 import {
   Select,
@@ -33,7 +34,9 @@ import { EntryLineTiers, type EntryTiersOption } from '@/components/features/acc
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
-import { parseCents, sumCents } from '@/lib/utils/money'
+import { centsToDecimal, parseCents, sumCents } from '@/lib/utils/money'
+import { entryIsBalanced, fecPairedFields } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import { isoDateToLocal, localDateToIso } from '@/lib/utils/date'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { offeredAxes, useAnalyticAxes } from '@/components/features/analytics/analytic-target-fields'
@@ -48,12 +51,23 @@ function totalCents(lines: Array<{ debit: number; credit: number }>, side: 'debi
   return sumCents(lines.map((line) => parseCents(line[side] || 0) ?? 0))
 }
 
+/** ISO 4217 code of a foreign currency as typed: three letters, not the euro (the line is already in euros); a Kledg format, the FEC text names the field only. */
+const isForeignCurrencyCode = (code: string) => /^[A-Za-z]{3}$/.test(code) && code.toUpperCase() !== 'EUR'
+
 // Montants négatifs autorisés (ex. compte en découvert)
 const entryLineSchema = z.object({
   accountId: z.string().min(1, 'Compte requis'),
   debit: z.number(),
   credit: z.number(),
   description: z.string().optional(),
+  /**
+   * Operation in a foreign currency: the amount in that currency, in
+   * hundredths, and its ISO code (FEC Montantdevise and Idevise, LPF art.
+   * A47 A-1). Receivables, debts and cash carrying them are converted at the
+   * closing rate (PCG art. 420-5, 420-7). Both or none.
+   */
+  currencyAmountCents: z.number().int().positive().nullish(),
+  currencyCode: z.string().optional(),
   /** Customer (41 account) or supplier (40 account) of the line: its auxiliary account (#268). */
   auxiliaryAccountNumber: z.string().optional(),
   auxiliaryAccountLabel: z.string().optional(),
@@ -64,6 +78,42 @@ const entryLineSchema = z.object({
     .array(z.object({ axisId: z.string(), tagId: z.string().optional(), keyId: z.string().optional(), label: z.string().optional() }))
     .optional(),
 })
+
+/**
+ * Double entry (PCG art. 1031-1, `entryIsBalanced` of @kledg/law): two lines
+ * at least, debits equal to credits to the cent, and some amount.
+ */
+function checkEntryBalance(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
+  const balance = entryIsBalanced(lines.map((line) => ({ debitCents: parseCents(line.debit || 0) ?? 0, creditCents: parseCents(line.credit || 0) ?? 0 })))
+  if (!balance.atLeastTwoLines) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Au moins 2 lignes requises' })
+  else if (balance.totalDebitCents !== balance.totalCreditCents) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Le total débit doit être égal au total crédit' })
+  else if (balance.noAmount) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Saisissez au moins un montant au débit et au crédit' })
+}
+
+/**
+ * Checks the foreign amount and currency of each line: Montantdevise and
+ * Idevise go together (`fecPairedFields` of @kledg/law, LPF art. A47 A-1, VII
+ * 1°, on the day of the entry), and the code is a foreign ISO code. No pairing
+ * check on a day the FEC text does not cover.
+ */
+function checkLineCurrencies(date: string, lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : lawToday()
+  lines.forEach((line, index) => {
+    const code = line.currencyCode?.trim() ?? ''
+    if (code && !isForeignCurrencyCode(code)) {
+      ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Devise invalide\u00a0: le code à trois lettres de la devise étrangère, par exemple USD' })
+      return
+    }
+    const paired = fecPairedFields({ asOf, fields: { montantdevise: line.currencyAmountCents != null, idevise: code !== '' } })
+    if (!paired.applicable) return
+    // `unpaired` names the field filled alone
+    if (paired.unpaired.includes('Montantdevise')) {
+      ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Indiquez la devise du montant, par exemple USD' })
+    } else if (paired.unpaired.includes('Idevise')) {
+      ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyAmountCents'], message: 'Indiquez le montant en devise' })
+    }
+  })
+}
 
 type LineAnalytics = NonNullable<z.infer<typeof entryLineSchema>['analytics']>
 
@@ -91,18 +141,10 @@ const entrySchema = z
     date: z.string().min(1, 'Date requise'),
     description: z.string().optional(),
     reference: z.string().optional(),
-    lines: z.array(entryLineSchema).min(2, 'Au moins 2 lignes requises'),
+    lines: z.array(entryLineSchema),
   })
-  .refine(
-    (data) => {
-      // Exact comparison in cents (the server refuses any difference)
-      return totalCents(data.lines, 'debit') === totalCents(data.lines, 'credit')
-    },
-    {
-      message: 'Le total débit doit être égal au total crédit',
-      path: ['lines'],
-    }
-  )
+  .superRefine((data, ctx) => checkEntryBalance(data.lines, ctx))
+  .superRefine((data, ctx) => checkLineCurrencies(data.date, data.lines, ctx))
 
 type EntryFormData = z.infer<typeof entrySchema>
 
@@ -138,6 +180,9 @@ interface EntryFormProps {
       debit: number
       credit: number
       description?: string | null
+      /** Amount in a foreign currency, in hundredths, and its ISO code: kept and shown when the draft is edited. */
+      currencyAmountCents?: number | null
+      currencyCode?: string | null
       auxiliaryAccountNumber?: string | null
       auxiliaryAccountLabel?: string | null
     }>
@@ -151,6 +196,8 @@ function formLine(line: NonNullable<EntryFormProps['initialData']>['lines'][numb
     debit: line.debit || 0,
     credit: line.credit || 0,
     description: line.description ?? undefined,
+    currencyAmountCents: line.currencyAmountCents ?? undefined,
+    currencyCode: line.currencyCode ?? undefined,
     auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? undefined,
     auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? undefined,
     lineId: line.id,
@@ -172,6 +219,13 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
   const activeAxes = useMemo(() => offeredAxes(axes ?? [], []).active, [axes])
   /** Saved lines of the edited draft with their tags, or 'error' when they could not be read. */
   const [savedLines, setSavedLines] = useState<Map<string, EntryAnalyticsLine> | 'error' | null>(null)
+  // Foreign currency fields of the lines: shown on demand, and at once for a draft that carries some
+  const [currencyShown, setCurrencyShown] = useState(false)
+  const [currencySeen, setCurrencySeen] = useState<EntryFormProps['initialData']>(undefined)
+  if (initialData !== currencySeen) {
+    setCurrencySeen(initialData)
+    if (initialData?.lines.some((line) => line.currencyCode || line.currencyAmountCents != null)) setCurrencyShown(true)
+  }
 
   const {
     register,
@@ -380,6 +434,15 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
       .filter((a) => entryId || 'tagId' in a || 'keyId' in a)
     return sent.length > 0 ? sent : undefined
   }
+  /** Unticked: the entry is in euros only, so the foreign amounts typed are dropped with their fields. */
+  const toggleCurrency = (shown: boolean) => {
+    setCurrencyShown(shown)
+    if (shown) return
+    getValues('lines').forEach((_, index) => {
+      setValue(`lines.${index}.currencyAmountCents`, undefined, { shouldDirty: true })
+      setValue(`lines.${index}.currencyCode`, '', { shouldDirty: true, shouldValidate: false })
+    })
+  }
   /** Customer or supplier of a 41 or 40 line, null for another account. */
   const lineTiersKind = (index: number) => (watchedLines[index] ? tiersKindOfAccount(codeOf(watchedLines[index].accountId)) : null)
   const setLineTiers = (index: number, value: { auxiliaryAccountNumber?: string; auxiliaryAccountLabel?: string }) => {
@@ -420,11 +483,14 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
           // The form's own fields (lineId, the picked labels) stay in the form
           lines: data.lines.map((line) => {
             const analytics = analyticsOf(line)
+            const currencyCode = line.currencyCode?.trim().toUpperCase()
             return {
               accountId: line.accountId,
               debit: line.debit,
               credit: line.credit,
               description: line.description,
+              // Exact decimal of the hundredths typed ("1000.50"), never a float
+              ...(currencyCode && line.currencyAmountCents != null && { currencyAmount: centsToDecimal(line.currencyAmountCents), currencyCode }),
               // The lines are replaced on save: a line without tiers sends none
               ...(line.auxiliaryAccountNumber && {
                 auxiliaryAccountNumber: line.auxiliaryAccountNumber,
@@ -668,6 +734,41 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
                           </Button>
                         )}
                       </div>
+                      {currencyShown ? (
+                        <div className="col-span-2 grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 @min-[44rem]/lines:col-span-5 @min-[44rem]/lines:grid-cols-[minmax(0,1fr)_9rem_6rem] @min-[44rem]/lines:items-center">
+                          <span aria-hidden className="text-muted-foreground col-span-2 text-xs @min-[44rem]/lines:col-span-1 @min-[44rem]/lines:text-right">
+                            Montant en devise
+                          </span>
+                          <Controller
+                            name={`lines.${index}.currencyAmountCents`}
+                            control={control}
+                            render={({ field: amount }) => (
+                              <AmountInput
+                                aria-label={`Montant en devise, ligne ${n}`}
+                                aria-invalid={errors.lines?.[index]?.currencyAmountCents ? true : undefined}
+                                placeholder="0,00"
+                                value={amount.value ?? null}
+                                onValueChange={(next) => amount.onChange(next === null || next === 0 ? undefined : next)}
+                                onBlur={amount.onBlur}
+                              />
+                            )}
+                          />
+                          <Input
+                            {...register(`lines.${index}.currencyCode`)}
+                            aria-label={`Devise, ligne ${n}`}
+                            aria-invalid={errors.lines?.[index]?.currencyCode ? true : undefined}
+                            placeholder="USD"
+                            maxLength={3}
+                            autoCapitalize="characters"
+                            className="uppercase"
+                          />
+                          {errors.lines?.[index]?.currencyAmountCents || errors.lines?.[index]?.currencyCode ? (
+                            <p role="alert" className="text-destructive col-span-2 text-xs @min-[44rem]/lines:col-span-3 @min-[44rem]/lines:text-right">
+                              {errors.lines?.[index]?.currencyAmountCents?.message ?? errors.lines?.[index]?.currencyCode?.message}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
                       {lineTiersKind(index) ? (
                         <div className="col-span-2 min-w-0 @min-[44rem]/lines:col-span-5">
                           <EntryLineTiers
@@ -721,6 +822,19 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
               <Plus aria-hidden />
               Ajouter une ligne
             </Button>
+
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Checkbox id="entry-currency" checked={currencyShown} onCheckedChange={(checked) => toggleCurrency(checked === true)} aria-describedby="entry-currency-hint" />
+                <Label htmlFor="entry-currency" className="text-sm font-normal">
+                  Opération en devise étrangère
+                </Label>
+              </div>
+              <p id="entry-currency-hint" className="text-muted-foreground text-xs">
+                Les débits et crédits restent en euros. Indiquez en plus, sur les lignes concernées, le montant dans la devise et son code (USD, GBP, CHF)&nbsp;: à la clôture, les
+                créances, dettes et liquidités en devises sont converties au dernier cours (PCG art. 420-5 et 420-7).
+              </p>
+            </div>
 
             {tagging && watchedLines.some(taggable) ? (
               <p className="text-muted-foreground text-xs">

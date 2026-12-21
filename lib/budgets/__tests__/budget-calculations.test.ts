@@ -1,6 +1,6 @@
 /**
  * Budget calculations on plain values: months of a fiscal year, recurring
- * items, prefixes of a line (PCG art. 932-1, longest prefix wins), the even
+ * items, prefixes of a line (PCG art. 1121-1, longest prefix wins), the even
  * spread of an annual amount and the comparison with the books (charges
  * debit minus credit, produits credit minus debit, PCG art. 821-1).
  */

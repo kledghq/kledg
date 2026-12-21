@@ -30,9 +30,11 @@ import {
 import { isoDateToUtc } from '@/lib/utils/date'
 import { legalIdentifierTaken, SIRET_TAKEN_MESSAGE } from './identifiers'
 import { optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
+import { hasSiretForm, sireneFormMessages } from '@/lib/tiers/identifiers'
 
 export const ESTABLISHMENT_NOT_FOUND_MESSAGE = 'Établissement introuvable'
-const SIRET_FORMAT_MESSAGE = 'Le SIRET doit contenir exactement 14 chiffres'
+/** C. com. R123-221: the digits of a SIRET (sireneNumberLengths of @kledg/law, read today). */
+const SIRET_FORMAT_MESSAGE = sireneFormMessages().siret
 
 /** Address id from a form: '' and null detach the address. */
 const addressId = z
@@ -58,7 +60,7 @@ export const CreateEstablishmentSchema = z.object({
     .string({ error: 'Le SIRET est requis' })
     .trim()
     .min(1, 'Le SIRET est requis')
-    .regex(/^\d{14}$/, SIRET_FORMAT_MESSAGE),
+    .refine(hasSiretForm, SIRET_FORMAT_MESSAGE),
   ...establishmentFields,
 })
 
@@ -181,7 +183,7 @@ export async function updateEstablishment(companyId: string, establishmentId: st
 
     const data: Prisma.EstablishmentUpdateInput = {}
     if (input.siret && input.siret !== current.siret) {
-      if (!/^\d{14}$/.test(input.siret)) throw new ValidationError(SIRET_FORMAT_MESSAGE)
+      if (!hasSiretForm(input.siret)) throw new ValidationError(SIRET_FORMAT_MESSAGE)
       await assertSiretAvailable(input.siret, companyId, tx)
       data.siret = input.siret
       data.siren = sirenOf(input.siret)

@@ -9,23 +9,28 @@
  * - Not due the year of creation; the base is halved the year after
  *   (CGI art. 1478, II). The initial declaration 1447-C-SD is filed by
  *   31 December of the year of creation (CGI art. 1477, II).
- * - Cotisation minimum on a base the commune sets within a scale by
- *   turnover (CGI art. 1647 D); no cotisation minimum when the turnover of
- *   the reference period (the year N-2) is 5 000 € or less.
- * - Acompte of 50 % of the CFE of the year before, by 15 June, when that
- *   CFE reached 3 000 €; the balance by 15 December (CGI art. 1679
- *   quinquies). The monthly payment option is not covered.
+ * - Cotisation minimum on a base the commune sets within the limits of a
+ *   table of six bands of turnover (CGI art. 1647 D, I, 1); no cotisation
+ *   minimum when the turnover of the reference period (the year N-2, CGI
+ *   art. 1467 A), brought to twelve months, is 5 000 € or less. The band,
+ *   its limits and the exemption are the Catala rule of @kledg/law
+ *   (`cfeMinimumBase`); the base itself is voted by the commune and stays
+ *   unknown to Kledg.
+ * - Acompte of 50 % of the CFE of the year before when that CFE reached
+ *   3 000 €, payable on 31 May and paid by 15 June; the balance is payable
+ *   from 1 December (CGI art. 1679 quinquies) and its payment deadline is
+ *   15 December (BOI-IF-CFE-40-10 §110, law-missing.ts cfePaymentDeadlines).
+ *   The monthly payment option is not covered.
+ *
+ * Server side only (imports @kledg/law).
  */
 
-import { CFE_ACOMPTE_THRESHOLD_CENTS } from '@/lib/deadlines/engine'
+import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation, otherTaxAccounts } from '@kledg/law'
 
-export { CFE_ACOMPTE_THRESHOLD_CENTS }
-
-/** No cotisation minimum up to this turnover of the reference year (CGI art. 1647 D, I). */
-const CFE_MINIMUM_EXEMPT_TURNOVER_CENTS = 500_000
-
-/** The PCG account of the CET (CFE and CVAE): 63511 "Contribution économique territoriale". */
-export const CFE_CHARGE_ACCOUNT = { code: '63511', label: 'Contribution économique territoriale' } as const
+// PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
+const CET_ACCOUNTS = otherTaxAccounts('cet')
+export const CFE_CHARGE_ACCOUNT = { code: CET_ACCOUNTS.charge.number, label: CET_ACCOUNTS.charge.label }
+export const CFE_PAYABLE_ACCOUNT = { code: CET_ACCOUNTS.credit.number, label: CET_ACCOUNTS.credit.label }
 
 export type CfeYearSituation =
   /** No CFE: the year the company was created (CGI art. 1478, II). */
@@ -36,23 +41,32 @@ export type CfeYearSituation =
   /** The foundation date is not known. */
   | 'unknown'
 
+/** The situation of `year` for a company founded in `foundationYear` (CGI art. 1478, II, @kledg/law `cfeYearSituation`); 'unknown' without the foundation year or a rule for the year. */
 export function cfeYearSituation(year: number, foundationYear: number | null): CfeYearSituation {
   if (foundationYear === null) return 'unknown'
-  if (year <= foundationYear) return 'creation-year'
-  if (year === foundationYear + 1) return 'half-base'
-  return 'normal'
+  const law = lawCfeYearSituation({ year, creationYear: foundationYear })
+  if (!law.applicable) return 'unknown'
+  if (law.situation === 'before-creation' || law.situation === 'creation-year') return 'creation-year'
+  return law.situation === 'first-taxed-year' ? 'half-base' : 'normal'
+}
+
+/** The share of the base of `year` (CGI art. 1478, II, @kledg/law `cfeYearSituation`): 0 the year of creation, 0,5 the year after, else 1. */
+export function cfeBaseShare(year: number, foundationYear: number | null): number {
+  if (foundationYear === null) return 1
+  const law = lawCfeYearSituation({ year, creationYear: foundationYear })
+  return law.applicable ? (law.due ? law.baseShare : 0) : 1
 }
 
 /**
- * 50 % of the CFE of the year before when it reached 3 000 €, 0 below. The
- * acompte "est arrondi à l'euro le plus proche ; la fraction d'euro égale à
- * 0,50 est comptée pour 1" (CGI art. 1679 quinquies, third paragraph,
- * version in force since 1 January 2019).
+ * The acompte of the CFE of `year`: 50 % of the CFE of the year before when
+ * it reached 3 000 €, 0 below, "arrondi à l'euro le plus proche ; la
+ * fraction d'euro égale à 0,50 est comptée pour 1" (CGI art. 1679
+ * quinquies, @kledg/law `cfeInstalment`). Null when no version of the
+ * article is held for the year.
  */
-export function cfeAcompteOf(previousTotalCents: number): number {
-  if (previousTotalCents < CFE_ACOMPTE_THRESHOLD_CENTS) return 0
-  // Half of the total in cents, then to the euro: half up, on integers (amounts are positive).
-  return Math.floor((previousTotalCents + 100) / 200) * 100
+export function cfeAcompteOf(year: number, previousTotalCents: number): number | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previousTotalCents, 0) })
+  return law.applicable ? law.instalmentCents : null
 }
 
 export interface CfeAvis {
@@ -76,7 +90,7 @@ export interface CfeSchedule {
  * 3 000 € (CGI art. 1679 quinquies), and the balance once the avis gives
  * the total.
  */
-export function cfeSchedule(avis: CfeAvis | null, previous: CfeAvis | null, situation: CfeYearSituation): CfeSchedule {
+export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvis | null, situation: CfeYearSituation): CfeSchedule {
   if (situation === 'creation-year') return { acompteCents: 0, acompteFrom: 'none', balanceCents: avis ? avis.totalCents : 0 }
   let acompteCents = 0
   let acompteFrom: CfeSchedule['acompteFrom']
@@ -87,12 +101,48 @@ export function cfeSchedule(avis: CfeAvis | null, previous: CfeAvis | null, situ
     // No CFE the year before (the year of creation), so no acompte.
     acompteFrom = 'none'
   } else if (previous) {
-    acompteCents = cfeAcompteOf(previous.totalCents)
-    acompteFrom = acompteCents > 0 ? 'previous-year' : 'none'
+    const fromPrevious = cfeAcompteOf(year, previous.totalCents)
+    acompteCents = fromPrevious ?? 0
+    acompteFrom = fromPrevious === null ? 'unknown' : fromPrevious > 0 ? 'previous-year' : 'none'
   } else {
     acompteFrom = 'unknown'
   }
   return { acompteCents, acompteFrom, balanceCents: avis ? Math.max(avis.totalCents - acompteCents, 0) : null }
+}
+
+/**
+ * The day the acompte of the CFE of `year` is due (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`), from the
+ * CFE of the year before; null when the article gives no day for the year.
+ */
+export function cfeAcompteDueOn(year: number, previousTotalCents: number): string | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previousTotalCents, 0) })
+  return law.applicable ? law.dueOn : null
+}
+
+/**
+ * The day the acompte of the CFE of `year` becomes due (CGI art. 1679
+ * quinquies, @kledg/law `cfeInstalment`, payableFrom): CGI art. 1731 B, 2°
+ * counts its last day without surcharge from it. Null when the article gives
+ * no version for the year.
+ */
+export function cfeAcompteDueSince(year: number): string | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: 0 })
+  return law.applicable ? law.payableFrom : null
+}
+
+/** "15 juin" from 2026-06-15. */
+const dayMonth = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+/**
+ * Labels of the two payments of the CFE of `year` for the exports: the acompte on the day of CGI art. 1679
+ * quinquies (@kledg/law `cfeInstalment`), the balance on the day of the CFE deadline of the year (deadlines
+ * engine). Without a day, the label names the payment only.
+ */
+export function cfePaymentLabels(year: number, deadlines: ReadonlyArray<{ id: string; legalDate: string }>): { acompte: string; balance: string } {
+  const instalment = cfeInstalment({ year, previousYearCfeCents: 0 })
+  const acompteDay = instalment.applicable ? instalment.dueOn : null
+  const balanceDay = deadlines.find((d) => d.id === `cfe:${year}`)?.legalDate ?? null
+  return { acompte: acompteDay ? `Acompte du ${dayMonth(acompteDay)}` : 'Acompte', balance: balanceDay ? `Solde du ${dayMonth(balanceDay)}` : 'Solde' }
 }
 
 export interface ExpectedCfeCharge {
@@ -117,7 +167,7 @@ export function expectedCfeCharge(year: number, avis: CfeAvis | null, previous: 
   if (situation === 'creation-year') return { ...base, cents: 0, source: 'creation-year', months: [] }
   const total = avis?.totalCents ?? previous?.totalCents ?? null
   if (total === null) return { ...base, cents: null, source: 'unknown', months: [] }
-  const schedule = cfeSchedule(avis ?? { totalCents: total, acompteCents: null }, previous, situation)
+  const schedule = cfeSchedule(year, avis ?? { totalCents: total, acompteCents: null }, previous, situation)
   const acompte = Math.min(schedule.acompteCents, total)
   const months = [
     ...(acompte > 0 ? [{ month: `${year}-06`, cents: acompte }] : []),
@@ -126,7 +176,45 @@ export function expectedCfeCharge(year: number, avis: CfeAvis | null, previous: 
   return { ...base, cents: total, source: avis ? 'avis' : 'previous-year', months }
 }
 
-/** Whether the turnover of the reference year (N-2) exempts the company from the cotisation minimum (CGI art. 1647 D). */
-export function cfeMinimumExempt(referenceTurnoverCents: number | null): boolean | null {
-  return referenceTurnoverCents === null ? null : referenceTurnoverCents <= CFE_MINIMUM_EXEMPT_TURNOVER_CENTS
+export interface CfeMinimum {
+  /** Turnover of the reference period brought to twelve months. */
+  turnoverTwelveMonthsCents: number
+  /** Turnover of 5 000 € at most: no cotisation minimum. */
+  exempt: boolean
+  /** Band of the table of art. 1647 D, I, 1: 1 (up to 10 000 €) to 6 (above 500 000 €). */
+  band: number
+  /** Limits between which the commune sets the minimum base of the band, in the version of the table used. */
+  baseFloorCents: number
+  baseCeilingCents: number
+  /** The version of the article the limits come from. */
+  source: { label: string; url: string }
+}
+
+/**
+ * The cotisation minimum of the CFE of `year` (CGI art. 1647 D, I, 1) from
+ * the turnover of the reference period and its length in months: the
+ * turnover "ramené ou porté, selon le cas, à douze mois", the exemption up
+ * to 5 000 €, the band of the table and the limits of its minimum base.
+ *
+ * The limits are revalued every year and the new table is published in the
+ * course of the year it applies to (the table "en vigueur au 1er janvier
+ * 2023" of BOI-IF-CFE-20-20-40-10 §150 is the version of 3 June 2023), so
+ * Kledg reads the version in force on 31 December of the year: for a year
+ * whose table is not published yet, that is the latest one, which the page
+ * says. The bands of turnover and the 5 000 € do not change with it. Null
+ * without a turnover, or before the first version held (2014).
+ */
+export function cfeMinimum(year: number, referenceTurnoverCents: number | null, months = 12): CfeMinimum | null {
+  if (referenceTurnoverCents === null || months <= 0) return null
+  // A negative turnover (credit notes above the sales) falls in the first band, as zero does.
+  const base = cfeMinimumBase({ asOf: `${year}-12-31`, turnoverCents: Math.max(referenceTurnoverCents, 0), months })
+  if (!base.applicable) return null
+  return {
+    turnoverTwelveMonthsCents: base.turnoverTwelveMonthsCents,
+    exempt: base.exemptionProvided && base.exempt,
+    band: base.band,
+    baseFloorCents: base.floorCents,
+    baseCeilingCents: base.ceilingCents,
+    source: base.sources[0],
+  }
 }

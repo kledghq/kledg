@@ -6,9 +6,10 @@
  * to an EDI partner box by box.
  */
 
-import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
+import type { Block, GeneratedDocument } from '@/lib/approval/documents/model'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToDecimal } from '@/lib/utils/money'
+import { formHeading, millesimeLabel } from '@/lib/forms/millesime'
 import type { LiasseView } from './build-liasse'
 import type { CellValue, LiasseCell, LiasseForm } from './cells'
 
@@ -22,11 +23,16 @@ export const SOURCE_LABELS: Record<LiasseCell['source'], string> = {
 
 const percentText = (hundredths: number) => `${centsToDecimal(hundredths).replace(/\.?0+$/, '').replace('.', ',')} %`
 
-/** A value as French text: amounts with the euro sign, yes or no, percentages. */
+/** Whole euros as "1 234 €" with no-break spaces: the tables carry no cents (notice 2032-NOT-SD, "Les arrondis fiscaux"). */
+export function eurosText(euros: number): string {
+  return `${euros < 0 ? '-' : ''}${String(Math.abs(euros)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0€`
+}
+
+/** A value as French text: amounts in whole euros with the euro sign, yes or no, percentages. */
 export function valueText(value: CellValue): string {
   switch (value.kind) {
     case 'amount':
-      return eur(value.cents)
+      return eurosText(value.euros)
     case 'count':
       return String(value.value)
     case 'percent':
@@ -40,10 +46,10 @@ export function valueText(value: CellValue): string {
   }
 }
 
-/** A value as a CSV cell: amounts as decimals with a comma, the rest as text. */
+/** A value as a CSV cell: amounts as whole euros, the rest as text. */
 function csvValue(value: CellValue | null): string {
   if (value === null) return ''
-  if (value.kind === 'amount') return centsToDecimal(value.cents).replace('.', ',')
+  if (value.kind === 'amount') return String(value.euros)
   return valueText(value)
 }
 
@@ -95,6 +101,7 @@ function formBlocks(form: LiasseForm): Block[] {
 export function liasseDocument(view: LiasseView): GeneratedDocument {
   const fy = view.fiscalYear
   const blocks: Block[] = [
+    ...(view.millesime ? [{ kind: 'paragraph' as const, text: `${formHeading(view.regime === 'simplified' ? '2033-SD' : '2050-LIASSE', view.millesime, 'Liasse')}.` }] : []),
     { kind: 'paragraph', text: view.filing },
     {
       kind: 'table',
@@ -103,7 +110,7 @@ export function liasseDocument(view: LiasseView): GeneratedDocument {
     },
     ...(view.warnings.length > 0 ? [{ kind: 'list' as const, items: view.warnings }] : []),
     ...view.forms.flatMap(formBlocks),
-    { kind: 'note', text: `Montants lus dans les écritures validées de l'exercice (écriture de clôture exclue) et les fiches de la société. Sources : ${view.sources.map((s) => s.label).join(' ; ')}.` },
+    { kind: 'note', text: `Montants en euros, sans centimes : chaque montant est arrondi à l'euro le plus proche (0,50 € compte pour 1 €) et les totaux additionnent les montants arrondis. Montants lus dans les écritures validées de l'exercice (écriture de clôture exclue) et les fiches de la société. Sources : ${view.sources.map((s) => s.label).join(' ; ')}.` },
   ]
   return {
     header: [view.company.name, `SIREN ${view.company.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}`],
@@ -115,15 +122,16 @@ export function liasseDocument(view: LiasseView): GeneratedDocument {
   }
 }
 
-/** One CSV row per cell: form, frame, line, column, box, value, origin, note. */
+/** One CSV row per cell: form, frame, line, column, box, value, origin, note, and the millésime of the form (with why when it is not the closing's). */
 export function liasseCsv(view: LiasseView): string {
-  const rows: Array<Array<string | number | null>> = [['Formulaire', 'Cadre', 'Ligne', 'Colonne', 'Case', 'Valeur', 'Origine', 'Comptes', 'Remarque']]
+  const millesime = view.millesime ? millesimeLabel(view.millesime) : ''
+  const rows: Array<Array<string | number | null>> = [['Formulaire', 'Cadre', 'Ligne', 'Colonne', 'Case', 'Valeur', 'Origine', 'Comptes', 'Remarque', 'Millésime']]
   for (const form of view.forms) {
     for (const section of form.sections) {
       for (const row of section.rows) {
         for (const c of row.cells) {
           const note = [c.note, c.pending?.length ? `Sans les cases à remplir : ${c.pending.join(', ')}` : null, c.hint ? `Repère : ${valueText(c.hint)}` : null].filter(Boolean).join(' ')
-          rows.push([form.number, section.title, row.label, section.columns ? c.label : '', c.box ?? '', csvValue(c.value), SOURCE_LABELS[c.source], (c.accounts ?? []).join(' '), note])
+          rows.push([form.number, section.title, row.label, section.columns ? c.label : '', c.box ?? '', csvValue(c.value), SOURCE_LABELS[c.source], (c.accounts ?? []).join(' '), note, millesime])
         }
       }
     }

@@ -10,7 +10,7 @@ import { LedgerAccountSelect } from '../ledger-account-select'
 
 const norm = (text: string | null | undefined) => (text ?? '').replace(/[\u202f\u00a0]/g, ' ')
 
-// Class 512 "Banques" holds one sub-account per bank account (PCG art. 932-1, chart of accounts)
+// Class 512 "Banques" holds one sub-account per bank account (PCG art. 1121-1, chart of accounts)
 const OPTIONS = [
   { id: 'acc-1', code: '512100', label: 'Banque BNP' },
   { id: 'acc-2', code: '512200', label: 'Banque Qonto' },

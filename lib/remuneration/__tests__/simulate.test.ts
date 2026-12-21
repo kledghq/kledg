@@ -3,22 +3,30 @@
  * examples per status, the TNS dividends above 10 % of the capital, PFU
  * against the scale, the IS thresholds, the legal reserve, the income tax
  * and the optimiser. Fictitious figures. Sources: CGI art. 83, 158, 197,
- * 200 A, 219; CSS art. L131-6, L136-8 (LFSS 2026); C. com. L232-10;
+ * 200 A, 219, 223 sexies, 1657; CSS art. L131-6, L136-2, L136-3, L136-8
+ * (LFSS 2026); C. com. L232-10;
  * décret n° 2024-688; PASS 2026 (48 060 €).
  */
 
 import { describe, expect, it } from 'vitest'
-import { incomeTax, salaryAfterDeduction } from '../income-tax'
-import { PASS_CENTS } from '../rules'
+import { householdOf, incomeTax, salaryAfterDeduction, taxDay } from '../income-tax'
 import { employeePay, employeePayForCost, tnsContributions, tnsPayForCost } from '../social-contributions'
 import { optimalCost, simulate, simulateScenario } from '../simulate'
-import { breakdownRows, SCENARIO_ORDER } from '../breakdown'
+import { breakdownRows, SCENARIO_ORDER, simulatedDividendsCents, taxationLabels } from '../breakdown'
 import { RemunerationInputsSchema, type RemunerationInputs } from '../schemas'
-import { sourcesFor } from '../sources'
+import { selfEmployedFigures, sourcesFor } from '../sources'
 import { simpleCardSentence, simpleSplitSentence, SIMPLE_CARD_HINT, SIMPLE_CARD_TITLE } from '../simple-wording'
 import { jargonIn } from '@/lib/simple/vocabulary'
 
 const k = (euros: number) => Math.round(euros * 100)
+
+/** Plafond annuel de la sécurité sociale 2026 (arrêté du 22 décembre 2025). */
+const PASS_CENTS = k(48_060)
+/** The tax on the incomes of 2026, read from @kledg/law on 31 December 2027 (the scale of LFI 2026, the latest held). */
+const TAX_DAY = taxDay(2026)
+const SINGLE = householdOf({}, TAX_DAY)
+const COUPLE = householdOf({ familySituation: 'married' }, TAX_DAY)
+const COUPLE_ONE_CHILD = householdOf({ familySituation: 'married', children: 1 }, TAX_DAY)
 
 /** A SASU whose président holds the whole capital, single, no other income. */
 const SASU: RemunerationInputs = {
@@ -33,7 +41,7 @@ const SASU: RemunerationInputs = {
   shareBp: 10_000,
   premiumsCents: 0,
   currentAccountCents: 0,
-  householdParts: 1,
+  familySituation: 'single',
   otherIncomeCents: 0,
   dividendTaxation: 'best',
   distributionBp: 10_000,
@@ -46,45 +54,46 @@ const EURL: RemunerationInputs = { ...SASU, status: 'tns', resultBeforePayCents:
 describe('income tax (CGI art. 197, scale of LFI 2026)', () => {
   it('applies the scale per part', () => {
     // (29 579 - 11 600) x 11 % + (30 000 - 29 579) x 30 % = 1 977,69 + 126,30
-    expect(incomeTax(k(30_000), 1).taxCents).toBe(k(2_103.99))
-    expect(incomeTax(k(30_000), 1).marginalRateBp).toBe(3_000)
-    expect(incomeTax(k(11_600), 1).taxCents).toBe(0)
+    expect(incomeTax(k(30_000), SINGLE, TAX_DAY).taxCents).toBe(k(2_103.99))
+    expect(incomeTax(k(30_000), SINGLE, TAX_DAY).marginalRateBp).toBe(3_000)
+    expect(incomeTax(k(11_600), SINGLE, TAX_DAY).taxCents).toBe(0)
   })
 
   it('grants the décote under 1 982 € of tax for a single person', () => {
     // 924 € by the scale; décote 897 - 45,25 % x 924 = 478,89
-    const r = incomeTax(k(20_000), 1)
+    const r = incomeTax(k(20_000), SINGLE, TAX_DAY)
     expect(r.grossTaxCents).toBe(k(924))
     expect(r.decoteCents).toBe(k(478.89))
     expect(r.taxCents).toBe(k(445.11))
   })
 
   it('caps the advantage of each half part above the couple at 1 807 €', () => {
-    const couple = incomeTax(k(150_000), 2)
-    const withChild = incomeTax(k(150_000), 2.5)
+    const couple = incomeTax(k(150_000), COUPLE, TAX_DAY)
+    const withChild = incomeTax(k(150_000), COUPLE_ONE_CHILD, TAX_DAY)
     expect(withChild.capped).toBe(true)
     expect(withChild.taxCents).toBe(couple.taxCents - k(1_807))
   })
 
   it('deducts 10 % for professional expenses within 509 € and 14 555 € (CGI art. 83, 3°)', () => {
-    expect(salaryAfterDeduction(k(40_000))).toBe(k(36_000))
-    expect(salaryAfterDeduction(k(3_000))).toBe(k(2_491))
-    expect(salaryAfterDeduction(k(200_000))).toBe(k(185_445))
-    expect(salaryAfterDeduction(0)).toBe(0)
+    expect(salaryAfterDeduction(k(40_000), TAX_DAY)).toBe(k(36_000))
+    expect(salaryAfterDeduction(k(3_000), TAX_DAY)).toBe(k(2_491))
+    expect(salaryAfterDeduction(k(200_000), TAX_DAY)).toBe(k(185_445))
+    expect(salaryAfterDeduction(0, TAX_DAY)).toBe(0)
   })
 })
 
 describe('assimilé salarié contributions (cadre, 2026)', () => {
   it('computes each contribution on its base for a gross pay of 40 000 €', () => {
     const pay = employeePay(k(40_000))
-    // Employer: 13 + 8,55 + 2,11 + 5,25 + 0,30 + 0,10 + 0,75 + 4,72 + 1,29 + 0,04 + 1,50 + 0,55 + 0,68 = 38,84 %
-    expect(pay.employerCents).toBe(k(15_536))
-    // Employee: 6,90 + 0,40 + 3,15 + 0,86 + 0,02 % of the gross, CSG and CRDS 9,7 % of 98,25 %
-    expect(pay.employeeCents).toBe(k(8_344.1))
-    expect(pay.netCents).toBe(k(31_655.9))
-    // The non deductible CSG and CRDS (2,9 % of 39 300 €) stay taxable
-    expect(pay.taxableCents).toBe(k(32_795.6))
-    expect(pay.employee.find((l) => l.id === 'csg-crds')?.baseCents).toBe(k(39_300))
+    // Employer: 13 + 8,55 + 2,11 + 5,25 + 0,30 + 0,10 + 0,75 + 4,72 + 1,29 + 0,036 + 1,50 + 0,55 + 0,68 = 38,836 %
+    expect(pay.employerCents).toBe(k(15_534.4))
+    // Employee: 6,90 + 0,40 + 3,15 + 0,86 + 0,024 % of the gross, CSG and CRDS 9,7 % of 39 900 €
+    expect(pay.employeeCents).toBe(k(8_403.9))
+    expect(pay.netCents).toBe(k(31_596.1))
+    // The non deductible CSG and CRDS (2,9 % of 39 900 €) stay taxable
+    expect(pay.taxableCents).toBe(k(32_753.2))
+    // CSS art. L136-2, I: 98,25 % of 40 000 € plus the employer's prévoyance contribution (600 €) without reduction
+    expect(pay.employee.find((l) => l.id === 'csg-crds')?.baseCents).toBe(k(39_900))
   })
 
   it('adds the T2 contributions above the PASS (48 060 €)', () => {
@@ -181,10 +190,20 @@ describe('SASU président, 100 000 € before pay (worked example)', () => {
     expect(rows.find((r) => r.id === 'net')?.values.allDividends).toBe(k(58_757.21))
     expect(rows.find((r) => r.id === 'is')?.values.allDividends).toBe(k(20_750))
   })
+
+  it('labels the levies and the two taxations with the rates of the year on the dividends simulated (GAPS 185)', () => {
+    const rows = breakdownRows(sim)
+    // CSG 10,6 % + CRDS 0,5 % + prélèvement de solidarité 7,5 % (CGI art. 235 ter)
+    expect(rows.find((r) => r.id === 'levies')?.label).toBe('Prélèvements sociaux (18,6\u00a0%)')
+    expect(rows.find((r) => r.id === 'tns-dividends')?.label).toBe('Cotisations sur la part des dividendes au-delà de 10\u00a0%')
+    expect(taxationLabels(2026, simulatedDividendsCents(sim))).toEqual({ pfu: 'Prélèvement forfaitaire unique (31,4\u00a0%)', bareme: 'Barème progressif après abattement de 40\u00a0%' })
+    // 2025: CSG of 9,2 % on investment income
+    expect(taxationLabels(2025, simulatedDividendsCents(sim)).pfu).toBe('Prélèvement forfaitaire unique (30\u00a0%)')
+  })
 })
 
 describe('EURL gérant majoritaire (TNS), 50 000 € before pay (worked example)', () => {
-  it('all in dividends: the part above 10 % of capital and current account bears the TNS contributions (CSS L131-6)', () => {
+  it('all in dividends: the part above 10 % of capital and current account bears the TNS contributions (CSS L136-3, II, 2°)', () => {
     const s = simulateScenario(EURL, 0, 'allDividends')
     // IS 42 500 x 15 % + 7 500 x 25 % = 8 250; legal reserve 1 000 (a tenth of the capital, below 5 %)
     expect(s.company.corporateTaxCents).toBe(k(8_250))
@@ -235,8 +254,53 @@ describe('PFU against the scale (CGI art. 200 A, 158, 3, 2°)', () => {
   it('prefers the PFU for a household already in the top brackets', () => {
     const s = simulateScenario({ ...SASU, otherIncomeCents: k(250_000) }, 0)
     expect(s.dividends.taxation).toBe('pfu')
-    expect(s.incomeTax.directorCents).toBe(k(10_144))
-    expect(s.incomeTax.other?.directorCents).toBeGreaterThan(k(10_144))
+    // PFU of 12,8 % on 79 250 € of dividends, plus the contribution on high incomes: 3 % of the 79 250 € above
+    // 250 000 € of revenu fiscal de référence for a single person (CGI art. 223 sexies).
+    expect(s.incomeTax.highIncomeContributionCents).toBe(k(2_377.5))
+    expect(s.incomeTax.directorCents).toBe(k(10_144 + 2_377.5))
+    expect(s.incomeTax.other?.directorCents).toBeGreaterThan(k(10_144 + 2_377.5))
+  })
+
+  it('owes no contribution on high incomes under the threshold, doubled for a couple', () => {
+    expect(simulateScenario(SASU, 0).incomeTax.highIncomeContributionCents).toBe(0)
+    const couple = simulateScenario({ ...SASU, otherIncomeCents: k(250_000), familySituation: 'married' }, 0)
+    expect(couple.incomeTax.highIncomeContributionCents).toBe(0)
+  })
+
+  it('counts the whole dividends in the reference income at the scale too (the 40 % abatement is added back)', () => {
+    const s = simulateScenario({ ...SASU, otherIncomeCents: k(250_000), dividendTaxation: 'bareme' }, 0)
+    // 79 250 € of dividends less the deductible CSG (6,8 %): 3 % of 73 861 €
+    expect(s.incomeTax.highIncomeContributionCents).toBe(k(2_215.83))
+  })
+
+  it('says the contribution on high incomes is in the tax, and names the year of the ceiling', () => {
+    const high = simulate({ ...SASU, otherIncomeCents: k(250_000) }).notes.join(' ')
+    expect(high).toContain('223 sexies')
+    expect(high).toContain('Au-delà de 250\u202f000\u00a0€ de revenu fiscal de référence (500\u202f000\u00a0€ pour un couple), la contribution exceptionnelle sur les hauts revenus de 3\u202f% puis 4\u202f%')
+    expect(simulate(SASU).notes.join(' ')).not.toContain('223 sexies')
+    expect(simulate({ ...SASU, ceilingYear: 2025 }).notes.join(' ')).toMatch(/SMIC, .*impôt sur le revenu de 2025, l’année de l’exercice/)
+    // 2027: the ceiling of 2027 (arrêté held by @kledg/law), the scale of the incomes of 2025, the latest published.
+    expect(simulate({ ...SASU, ceilingYear: 2027 }).notes.join(' ')).toMatch(/Le barème de l’impôt sur les revenus de 2027 n’est pas encore publié\s: celui des revenus de 2025 est appliqué/)
+    expect(simulate(SASU).notes.join(' ')).toContain('taux notifié')
+    expect(simulate({ ...SASU, accidentRateBp: 120 }).notes.join(' ')).not.toContain('taux notifié')
+  })
+})
+
+describe('optional inputs (RemunerationInputsSchema)', () => {
+  it('accepts a simulation without them and with them, and refuses a versement mobilité rate above 5 %', () => {
+    expect(RemunerationInputsSchema.safeParse(SASU).success).toBe(true)
+    const full = { ...SASU, familyShareBp: 4_000, ceilingYear: 2025, tnsTraining: 'craft', headcount: 60, accidentRateBp: 120, mobilityRateBp: 295 }
+    expect(RemunerationInputsSchema.parse(full)).toMatchObject({ headcount: 60, tnsTraining: 'craft', ceilingYear: 2025 })
+    expect(RemunerationInputsSchema.safeParse({ ...SASU, mobilityRateBp: 600 }).success).toBe(false)
+    expect(RemunerationInputsSchema.safeParse({ ...SASU, tnsTraining: 'farmer' }).success).toBe(false)
+    expect(RemunerationInputsSchema.safeParse({ ...SASU, headcount: 1.5 }).success).toBe(false)
+  })
+
+  it('costs more for the company from eleven and from fifty employees', () => {
+    const cost = (headcount: number) => simulateScenario({ ...SASU, headcount, mobilityRateBp: 200 }, k(60_000)).pay.grossCents ?? 0
+    // Within the same budget, a higher employer rate leaves a lower gross pay
+    expect(cost(11)).toBeLessThan(cost(10))
+    expect(cost(50)).toBeLessThan(cost(11))
   })
 })
 
@@ -331,9 +395,34 @@ describe('inputs, sources and plain words', () => {
   })
 
   it('cites the TNS texts for a gérant, the URSSAF rates for a président', () => {
-    expect(sourcesFor('tns').map((s) => s.label).join(' ')).toContain('L131-6')
-    expect(sourcesFor('assimile').map((s) => s.label).join(' ')).toContain('URSSAF')
-    expect(sourcesFor('assimile').every((s) => s.url.startsWith('https://'))).toBe(true)
+    const year = { year: 2026, dividendsCents: k(79_250) }
+    expect(sourcesFor('tns', year).map((s) => s.label).join(' ')).toContain('L131-6')
+    expect(sourcesFor('tns', year).map((s) => s.label).join(' ')).toContain('L136-3, II, 2°')
+    expect(sourcesFor('assimile', year).map((s) => s.label).join(' ')).toContain('L136-2')
+    expect(sourcesFor('assimile', year).map((s) => s.label).join(' ')).toContain('URSSAF')
+    expect(sourcesFor('assimile', year).every((s) => s.url.startsWith('https://'))).toBe(true)
+  })
+
+  it('cites the texts of the year simulated with their figures, the prélèvement de solidarité under CGI art. 235 ter (GAPS 185)', () => {
+    const labels = (year: number) => sourcesFor('assimile', { year, dividendsCents: k(79_250) }).map((s) => s.label)
+    expect(labels(2026)).toContain('CGI, art. 235 ter (prélèvement de solidarité sur les revenus du capital en 2026\u00a0: 7,5\u00a0%)')
+    expect(labels(2026)).toContain('CSS, art. L136-8 (taux de la CSG sur les revenus du capital en 2026\u00a0: 10,6\u00a0%)')
+    expect(labels(2026).join(' ')).toContain('plafond 2026\u00a0: 48\u00a0060\u00a0€')
+    expect(labels(2025)).toContain('CSS, art. L136-8 (taux de la CSG sur les revenus du capital en 2025\u00a0: 9,2\u00a0%)')
+    expect(labels(2025).join(' ')).toContain('plafond 2025\u00a0: 47\u00a0100\u00a0€')
+    expect(labels(2026).join(' ')).not.toContain('L235-1')
+  })
+
+  it('quotes the figures of décret n° 2024-688 and of the LFSS 2026 from @kledg/law, by year', () => {
+    // CSS D621-1: 8,5 % up to 3 ceilings (selfEmployedHealthContribution); L136-3 and D136-5: abatement of 26 % (selfEmployedCsgBase)
+    expect(selfEmployedFigures(2026)).toEqual({ healthRateBp: 850, thresholdCeilings: 3, abatementBp: 2_600 })
+    // The single base starts with the periods of 2025: no abatement before
+    expect(selfEmployedFigures(2024)).toBeNull()
+    const tns = (year: number) => sourcesFor('tns', { year, dividendsCents: 0 }).map((s) => s.label)
+    expect(tns(2026).find((l) => l.startsWith('Décret n° 2024-688'))).toContain('en 2026, maladie de 8,5\u00a0% jusqu’à 3\u00a0plafonds, abattement d’assiette de 26\u00a0%)')
+    expect(tns(2024).find((l) => l.startsWith('Décret n° 2024-688'))).not.toContain('maladie de')
+    // LFSS 2026, art. 12: the CSG on investment income from 1 January 2026 (csgRate)
+    expect(tns(2026).find((l) => l.startsWith('Loi n° 2025-1403'))).toContain('taux de la CSG sur les revenus de capitaux, portée à 10,6\u00a0%)')
   })
 
   it('words the simple home card without jargon', () => {

@@ -9,11 +9,19 @@
  * (cadre A to K) and their label as printed. The tax result is split by
  * rate, as the notice of the form asks ("Le résultat fiscal doit être
  * ventilé en fonction des différents taux applicables à l'entreprise"):
- * the profit taxed at the reduced rate of 15 % (CGI art. 219, I-b) and the
- * profit taxed at the normal rate, or the deficit.
+ * cadre C1 is @kledg/law `form2065Boxes` (CGI art. 219, I: the profit at
+ * 15 % within the ceiling prorated to the exercice, the chiffre d'affaires
+ * threshold and the capital conditions; the rest at the normal rate; the
+ * loss), from the taxable result of the impôt sur les sociétés worksheet.
+ * Cadre G of the 2065 bis-SD is `form2065BisBoxes` (lines a, d, i, j and
+ * the total a à h).
  */
 
+import { article219IVRate, corporateTaxRates, dividendAbatementRate, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
+import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
+import { millesimeWarning, readNearestMillesime } from '@/lib/forms/millesime'
+import { formatBp } from '@/lib/utils/law-format'
 import { addressLine, type CompanyIdentity } from './capital'
 import { amount, cell, check, field, flag, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
 
@@ -23,42 +31,192 @@ export interface CoverInput {
   fiscalYear: { startDate: string; endDate: string }
   /** The impôt sur les sociétés worksheet of the year; null when there is none (`why` says why). */
   corporateTax: {
-    normalBaseCents: number
-    reducedBaseCents: number
-    deficitCents: number
-    /** The reduced rate is not applied because a question of eligibility is unanswered. */
-    eligibilityUnknown: boolean
+    /** Taxable result after deficits (2033-B 370, 2058-A XN), or minus the deficit of the exercice carried forward; cents. */
+    taxResultCents: number
+    /** Chiffre d'affaires HT of the exercice (not brought to twelve months: the law does it), cents. */
+    turnoverCents: number
+    /** Capital conditions of CGI art. 219, I, b; null: not answered, the reduced rate is not applied. */
+    capitalPaidUp: boolean | null
+    naturalPersons75: boolean | null
     reliable: boolean
   } | null
   why: string
   /** Debit balance of 641 (rémunérations du personnel), a hint for cadre J. */
   salariesCents: number
+  /**
+   * What cadre F (contribution exceptionnelle des grandes entreprises) reads:
+   * the chiffre d'affaires of the exercice and of the one before, brought to
+   * twelve months, and their IS at the rates of art. 219; null for a figure
+   * Kledg does not hold (no worksheet, the previous return not recorded).
+   */
+  exceptionalContribution: { turnoverCents: number | null; previousTurnoverCents: number | null; corporateTaxCents: number | null; previousCorporateTaxCents: number | null }
+  /**
+   * Cadre G of the 2065 bis-SD: the dividends paid during the exercice as
+   * recorded in Kledg (lib/dividends), gross, and the part paid to natural
+   * persons domiciled in France (eligible to the allowance of CGI art. 158,
+   * 3, 2°); null when none is recorded.
+   */
+  distributions?: { grossCents: number; eligibleCents: number } | null
+  /** Debit balance of the partners' current accounts (455) at the closing: sums the company lent its associés. */
+  partnerLoansCents?: number
+  /** Rents subject to the contribution sur les revenus locatifs of the IS worksheet (cadre E); null when none. */
+  rentalIncomeCents?: number | null
+  /** Where those rents come from: typed on the worksheet, or read from the premises let and the books (CGI art. 234 nonies, `rentalIncomeScope`). */
+  rentalIncomeFrom?: 'typed' | 'premises' | null
 }
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 const sections = (list: Array<[string, string, LiasseCell[]]>): LiasseSection[] =>
   list.map(([id, title, cells]) => ({ id, title, columns: null, rows: cells.map((c, i) => field(`${id}-${i}`, c)) }))
 
+const CES_LABEL = "Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d'affaires, taux"
+
+/**
+ * Cadre F of the company (`form2065ExceptionalContribution` of the
+ * millésime of the closing, notice 2065-SD): due or not on the chiffre
+ * d'affaires of the two years, its rate, base and amount; a field to fill
+ * by hand when Kledg lacks a figure or @kledg/law the form.
+ */
+function exceptionalContributionCell(closing: string, figures: CoverInput['exceptionalContribution']): LiasseCell {
+  const { turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents } = figures
+  if (turnoverCents === null || previousTurnoverCents === null || corporateTaxCents === null || previousCorporateTaxCents === null) {
+    return manual(null, CES_LABEL, "Due par les plus grandes entreprises selon le chiffre d'affaires de l'exercice et du précédent (notice 2065-SD) : Kledg ne connaît pas le chiffre d'affaires ou l'impôt de l'exercice précédent (déclaration non enregistrée sur la page Impôt sur les sociétés).")
+  }
+  const form = form2065ExceptionalContribution({ millesime: liasseMillesimeOf(closing), turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents })
+  // No fallback to another millésime: the contribution is temporary, its rates and the exercices it covers are those of the loi de finances of each year
+  if (!form.available) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${form.millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
+  if (!form.liable) return cell(null, CES_LABEL, text('Non due'), 'worksheet', { note: "Chiffre d'affaires de l'exercice et du précédent sous le seuil de la contribution (notice 2065-SD)." })
+  return cell(null, CES_LABEL, amount(form.contribution * 100, closing), 'worksheet', {
+    note: `Base de ${form.base.toLocaleString('fr-FR')} €, moyenne de l'impôt sur les sociétés des deux exercices, au taux de ${formatBp(Math.round(form.ratePercent * 100))} (notice 2065-SD).`,
+  })
+}
+
+/**
+ * The rates the labels of the form name, in force at the closing (@kledg/law
+ * `corporateTaxRates`, `longTermGainRate`, `article219IVRate`, `dividendAbatementRate`), as "à
+ * 15 %"; when the law holds no rate for the day, the label says so.
+ */
+function labelRates(closing: string) {
+  const unknown = 'à un taux que Kledg ne connaît pas pour cette date'
+  const is = corporateTaxRates({ asOf: closing })
+  const longTerm = (kind: LongTermGainKind) => {
+    const law = longTermGainRate({ asOf: closing, kind })
+    return law.applicable ? `à ${formatBp(law.rateBp)}` : unknown
+  }
+  const abatement = dividendAbatementRate({ asOf: closing })
+  const article219IV = article219IVRate({ asOf: closing })
+  return {
+    reduced: is.applicable ? `à ${formatBp(Math.round(is.reducedRatePercent * 100))}` : 'au taux réduit',
+    patent: longTerm('patent_income'),
+    ventureCapital: longTerm('venture_capital_units'),
+    realEstate: longTerm('listed_real_estate_shares'),
+    participations: longTerm('participation_shares'),
+    article219IV: article219IV.applicable ? `à ${formatBp(article219IV.rateBp)}` : unknown,
+    abatement: abatement.applicable ? `de ${formatBp(Math.round(abatement.ratePercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
+  }
+}
+
+/**
+ * Cadre G of the 2065 bis-SD (`form2065BisBoxes`): line a, the dividends
+ * paid by the company during the exercice (lib/dividends); line d, the
+ * sums lent to the associés (debit balance of 455); lines i and j, the part
+ * eligible to the allowance of CGI art. 158, 3, 2° and the rest; the total
+ * (a à h). Without a payment recorded, line a and the total stay to fill:
+ * Kledg cannot tell no dividend from one not recorded. Lines b, c and e to
+ * h (paid by a bank, hidden or other distributions) are left to the user.
+ */
+function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
+  const closing = input.fiscalYear.endDate
+  const paid = input.distributions ?? null
+  const loansCents = input.partnerLoansCents !== undefined ? Math.max(input.partnerLoansCents, 0) : undefined
+  // The millésime of the closing, else the nearest one @kledg/law holds until the form of the year is published (said in the note)
+  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) =>
+    form2065BisBoxes({
+      millesime,
+      distributions: {
+        ...(paid ? { a: paid.grossCents, i: paid.eligibleCents, j: paid.grossCents - paid.eligibleCents } : {}),
+        ...(loansCents !== undefined ? { d: loansCents } : {}),
+      },
+    }),
+  )
+  const other = law ? millesimeWarning('2065 bis-SD', law) : null
+  const otherNote = other ? ` ${other}` : ''
+  const gross =
+    paid && law
+      ? cell(null, 'Montant global brut des distributions', amount(law.distributions.a * 100, closing), 'record', { note: `Dividendes mis en paiement au cours de l’exercice, enregistrés dans Kledg (page Dividendes), ligne a.${otherNote}` })
+      : manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561).")
+  const split =
+    paid && law
+      ? [
+          cell(null, `Revenus distribués éligibles à l'abattement ${abatement}`, amount(law.distributions.i * 100, closing), 'record', { note: 'Versés à des personnes physiques domiciliées en France (CGI, art. 158, 3, 2°), ligne i.' }),
+          cell(null, `Revenus distribués non éligibles à l'abattement ${abatement}`, amount(law.distributions.j * 100, closing), 'record', { note: 'Versés à des personnes morales ou à des non-résidents, ligne j.' }),
+        ]
+      : [manual(null, `Revenus distribués éligibles et non éligibles à l'abattement ${abatement}`, 'Selon la qualité des bénéficiaires.')]
+  const loans =
+    loansCents !== undefined && law
+      ? cell(null, 'Prêts, avances ou acomptes consentis aux associés', amount(law.distributions.d * 100, closing), 'books', { accounts: ['455'], note: "Solde débiteur des comptes courants d'associés à la clôture, ligne d." })
+      : manual(null, 'Prêts, avances ou acomptes consentis aux associés', "Le solde débiteur des comptes courants d'associés en fait partie.")
+  const total =
+    paid && law
+      ? cell(null, 'Montant des revenus répartis, total (a à h)', amount(law.total * 100, closing), 'record', { note: `Lignes a et d de Kledg, à compléter des lignes b, c et e à h s'il y en a.${otherNote}` })
+      : manual(null, 'Montant des revenus répartis, total (a à h)', 'Somme des lignes a à h.')
+  return [gross, manual(null, 'Distributions dont la société ne désigne pas les bénéficiaires', 'Rémunérations ou avantages occultes.'), loans, ...split, total]
+}
+
+/**
+ * Cadre C1 of the 2065-SD (`form2065Boxes` of the millésime of the closing,
+ * else the nearest one held): the profit at the normal rate, at 15 % and
+ * the loss, in whole euros, with a note when the form is another year's.
+ * Null when @kledg/law holds no 2065-SD.
+ */
+function resultBoxes(input: CoverInput) {
+  const is = input.corporateTax
+  if (!is) return null
+  const { startDate, endDate } = input.fiscalYear
+  const duration = durationOf(startDate, endDate)
+  const law = readNearestMillesime(liasseMillesimeOf(endDate), (millesime) =>
+    form2065Boxes({
+      millesime,
+      openedOn: startDate,
+      closedOn: endDate,
+      length: duration.months !== null ? { months: duration.months } : { days: duration.days },
+      regime: input.regime,
+      taxResultCents: is.taxResultCents,
+      turnoverCents: is.turnoverCents,
+      // An unanswered condition leaves the reduced rate out, as the worksheet does
+      capitalFullyPaid: is.capitalPaidUp === true,
+      heldByNaturalPersons: is.naturalPersons75 === true,
+    }),
+  )
+  return law ? { profitNormalRate: law.profitNormalRate, profit15: law.profit15, loss: law.loss, other: millesimeWarning('2065-SD', law) } : null
+}
+
 export function buildCoverForm(input: CoverInput): LiasseForm {
   const { company, corporateTax: is } = input
   const fromWorksheet = 'Calcul de la page Impôt sur les sociétés.'
-  const result: LiasseCell[] = is
+  const rates = labelRates(input.fiscalYear.endDate)
+  const reducedLabel = `Bénéfice imposable ${rates.reduced}`
+  const boxes = resultBoxes(input)
+  const unanswered = is !== null && (is.capitalPaidUp === null || is.naturalPersons75 === null)
+  const note = `${fromWorksheet}${boxes?.other ? ` ${boxes.other}` : ''}`
+  const why = is && !boxes ? "Kledg ne tient pas le formulaire 2065-SD de cet exercice : reportez le résultat de la page Impôt sur les sociétés." : input.why
+  const result: LiasseCell[] = boxes
     ? [
-        cell(null, 'Bénéfice imposable au taux normal', amount(is.normalBaseCents), 'worksheet', {
-          note: is.eligibilityUnknown ? `${fromWorksheet} Le taux réduit n'est pas appliqué tant que ses conditions ne sont pas confirmées.` : fromWorksheet,
+        cell(null, 'Bénéfice imposable au taux normal', amount(boxes.profitNormalRate * 100, input.fiscalYear.endDate), 'worksheet', {
+          note: unanswered ? `${note} Le taux réduit n'est pas appliqué tant que ses conditions ne sont pas confirmées.` : note,
         }),
-        cell(null, 'Bénéfice imposable à 15 %', amount(is.reducedBaseCents), 'worksheet', { note: fromWorksheet }),
-        cell(null, 'Déficit', amount(is.deficitCents), 'worksheet', { note: fromWorksheet }),
+        cell(null, reducedLabel, amount(boxes.profit15 * 100, input.fiscalYear.endDate), 'worksheet', { note }),
+        cell(null, 'Déficit', amount(boxes.loss * 100, input.fiscalYear.endDate), 'worksheet', { note }),
       ]
-    : [manual(null, 'Bénéfice imposable au taux normal', input.why), manual(null, 'Bénéfice imposable à 15 %', input.why), manual(null, 'Déficit', input.why)]
+    : [manual(null, 'Bénéfice imposable au taux normal', why), manual(null, reducedLabel, why), manual(null, 'Déficit', why)]
   result.push(
     manual(
       null,
-      'Résultat net de cession, de concession ou de sous-concession des brevets et droits de propriété industrielle assimilés imposable au taux de 10 %',
+      `Résultat net de cession, de concession ou de sous-concession des brevets et droits de propriété industrielle assimilés imposable ${rates.patent}`,
       "Seulement en cas d'option pour le régime de l'article 238 du CGI.",
     ),
   )
-  const capitalGains = ['PV à long terme imposables à 15 %', 'PV à long terme imposables à 19 %', 'PV exonérées (art. 238 quindecies)', 'Autres PV imposables à 19 %', 'PV à long terme imposables à 0 %'].map((label) =>
+  const capitalGains = [`PV à long terme imposables ${rates.ventureCapital}`, `PV à long terme imposables ${rates.realEstate}`, 'PV exonérées (art. 238 quindecies)', `Autres PV imposables ${rates.article219IV}`, `PV à long terme imposables ${rates.participations}`].map((label) =>
     manual(null, label, 'Les plus-values de cession ne sont pas calculées par Kledg (tableaux 2033-C cadre III, 2059-A à 2059-D).'),
   )
   const exemptions = manual(null, 'Abattements sur le bénéfice et exonérations (jeunes entreprises innovantes, entreprises nouvelles, zones...)', "Kledg n'applique aucun régime d'exonération : à remplir si la société en relève.")
@@ -107,7 +265,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       'contributions',
       'Contributions exceptionnelles (CES, CTM)',
       [
-        manual(null, 'Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d\'affaires, taux', "Seulement pour un chiffre d'affaires supérieur à 1 milliard d'euros (notice 2065-SD)."),
+        exceptionalContributionCell(input.fiscalYear.endDate, input.exceptionalContribution),
         manual(null, 'Contribution exceptionnelle des grandes entreprises de transport maritime : base, taux', 'Seulement pour les entreprises de transport maritime au régime de la taxation au tonnage.'),
       ],
     ],
@@ -117,7 +275,9 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       [
         manual(null, "Imputations au titre des revenus mobiliers (certificats de crédits d'impôt)", 'Selon les certificats reçus.'),
         manual(null, "Imputations au titre des revenus étrangers ouvrant droit à un crédit d'impôt conventionnel", 'Selon les conventions fiscales.'),
-        manual(null, 'Recettes nettes soumises à la contribution de 2,5 %', 'Seulement pour les revenus locatifs concernés.'),
+        input.rentalIncomeCents != null
+          ? cell(null, 'Recettes nettes soumises à la contribution de 2,5 %', amount(input.rentalIncomeCents, input.fiscalYear.endDate), 'worksheet', { note: input.rentalIncomeFrom === 'premises' ? 'Loyers des locaux donnés en location (immeubles achevés depuis quinze ans au moins, hors TVA), lus dans les comptes.' : 'Loyers indiqués comme soumis sur la page Impôt sur les sociétés.' })
+          : manual(null, 'Recettes nettes soumises à la contribution de 2,5 %', 'Seulement pour les revenus locatifs concernés : décrivez les locaux donnés en location sur la page Locaux, ou indiquez les loyers sur la page Impôt sur les sociétés.'),
       ],
     ],
     [
@@ -142,10 +302,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       'distributions',
       '2065 bis-SD, G. Répartition des produits des actions et parts sociales et revenus distribués',
       [
-        manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561)."),
-        manual(null, 'Distributions dont la société ne désigne pas les bénéficiaires', "Rémunérations ou avantages occultes."),
-        manual(null, 'Prêts, avances ou acomptes consentis aux associés', "Le solde débiteur des comptes courants d'associés en fait partie."),
-        manual(null, 'Revenus distribués éligibles et non éligibles à l\'abattement de 40 %', "Selon la qualité des bénéficiaires."),
+        ...distributionCells(input, rates.abatement),
       ],
     ],
     [
@@ -168,10 +325,10 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
           null,
           'Montant brut des salaires (a)',
           "Bases brutes fiscales des DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2065-SD) : la DSN fait foi.",
-          input.salariesCents > 0 ? amount(input.salariesCents) : undefined,
+          input.salariesCents > 0 ? amount(input.salariesCents, input.fiscalYear.endDate) : undefined,
         ),
         manual(null, "Rétrocessions d'honoraires, de commissions et de courtages (b)", 'Kledg ne les distingue pas des honoraires.'),
-        manual(null, 'Moins-values à long terme (MVLT) à 0 %, 15 % et 19 %', 'Kledg ne suit pas les moins-values à long terme.'),
+        manual(null, `Moins-values à long terme (MVLT) ${rates.participations}, ${rates.ventureCapital} et ${rates.realEstate}`, 'Kledg ne suit pas les moins-values à long terme.'),
       ],
     ])
   }

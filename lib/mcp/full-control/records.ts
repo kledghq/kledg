@@ -19,6 +19,15 @@ import { listPaymentCandidates, recordInvoicePayment, removeInvoicePayment, sett
 import { ImportQontoBodySchema, importQontoInvoices } from '@/lib/invoices/import-qonto-invoices.service'
 import { ImportStripeBodySchema, importStripeInvoices } from '@/lib/invoices/import-stripe-invoices.service'
 import { deleteTiers, getTiers } from '@/lib/tiers/manage-tiers.service'
+import { deleteDistribution } from '@/lib/dividends/save-distribution.service'
+import { deleteDividendPayment } from '@/lib/dividends/record-dividend-payment.service'
+import { DIVIDENDS_WRITE } from '@/lib/dividends/permissions'
+import { REGISTERS_WRITE } from '@/lib/registers/permissions'
+import { CHANGES_WRITE } from '@/lib/company-changes/permissions'
+import { cancelCompanyChange } from '@/lib/company-changes/record-company-change.service'
+import { cancelCapitalCall, deleteIncorporationSubscription } from '@/lib/company-changes/capital-payup.service'
+import { cancelLastDecision } from '@/lib/registers/record-decision.service'
+import { cancelLastShareMovement } from '@/lib/registers/record-share-movement.service'
 import { deleteBudget, deleteBudgetLine, getBudget } from '@/lib/budgets/manage-budgets.service'
 import { AssessmentQuerySchema, deleteAssessment, deleteProvision, getProvision } from '@/lib/provisions/manage-provisions.service'
 import { deleteInvestmentGrant, getInvestmentGrant } from '@/lib/investment-grants/manage-investment-grants.service'
@@ -36,10 +45,26 @@ import { deleteFixedAsset } from '@/lib/fixed-assets/delete-fixed-asset.service'
 import { getFixedAsset } from '@/lib/fixed-assets/read-fixed-assets.service'
 import { deleteDepreciationRecord, postDepreciationRecord } from '@/lib/fixed-assets/manage-depreciation-records.service'
 import { cancelDisposal, previewDisposal, recordDisposal, RecordDisposalSchema } from '@/lib/fixed-assets/record-disposal.service'
+import { VatChangeOfUseBodySchema, prepareVatChangeOfUse } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, expenseReportTarget, invoiceTarget, rowTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, ownedFiscalYear } from './resolve'
+import { depreciationAllowanceAccounts, disposalEntryAccounts, vatAccountsFor } from '@kledg/law'
+import { listedAccountNumber } from '@/lib/mcp/law-copy'
+
+/** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-44, 1214-46, 1212-28). */
+const VAT_FIXED_ASSETS = (() => {
+  const accounts = vatAccountsFor('deductibleFixedAssets')
+  return (accounts.subdivision ?? accounts.account).number
+})()
+const DISPOSAL = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
+// The counterparts of a VAT regularisation are Kledg's choice (no text fixes them); their numbers are those of the list of the PCG
+const OTHER_INCOME = listedAccountNumber('otherOperatingIncome')
+const NON_RECOVERABLE_TAX = listedAccountNumber('nonRecoverableTurnoverTax')
+/** 261 Titres de participation, from the list of PCG art. 1121-1 (listedAccountFor). */
+const PARTICIPATING_INTERESTS = listedAccountNumber('participatingInterests')
+const DEPRECIATION_ACCOUNT = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit?.number ?? ''
 
 const need = (value: string | undefined | null, field: string): string => {
   if (!value) throw new ValidationError(`${field} est requis pour cette action.`)
@@ -154,6 +179,117 @@ const deleteTiersTool = fullControlTool({
   preview: async ({ companyId, tiersId }) => ({ tiers: forAssistant(await getTiers(companyId, tiersId)) }),
   execute: async ({ companyId, tiersId }) => ({ deleted: (await deleteTiers(companyId, tiersId)).id }),
   audit: ({ tiersId }) => ({ tiersId }),
+})
+
+const deleteDividendItemsTool = fullControlTool({
+  name: 'delete_dividend_items',
+  title: 'Supprimer une distribution ou un paiement de dividende',
+  description: `Deletes a dividend payment (kind payment, paymentId from get_dividends) with its draft entry, refused (409) once the entry is validated; or a distribution (kind distribution, distributionId), refused while it has payments. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: {
+    kind: z.enum(['distribution', 'payment']),
+    distributionId: z.string().max(64).optional(),
+    paymentId: z.string().max(64).optional(),
+  },
+  permission: DIVIDENDS_WRITE,
+  amounts: 'none',
+  never: 'deletes a validated entry, or a distribution that has payments.',
+  targetState: ({ companyId, kind, distributionId, paymentId }) => [
+    companyLock(companyId),
+    ...(kind === 'payment' ? rowTargets('dividend_payments', companyId, paymentId) : rowTargets('dividend_distributions', companyId, distributionId)),
+  ],
+  confirmation: true,
+  destructive: true,
+  preview: async ({ companyId, kind, distributionId, paymentId }) => {
+    if (kind === 'payment') {
+      if (!paymentId) throw new ValidationError('Indiquez le paiement (paymentId)')
+      const payment = await prisma.dividendPayment.findFirst({ where: { id: paymentId, companyId }, select: { id: true, paidOn: true, gross: true, net: true, reference: true } })
+      return { payment: forAssistant(payment) }
+    }
+    if (!distributionId) throw new ValidationError('Indiquez la distribution (distributionId)')
+    const distribution = await prisma.dividendDistribution.findFirst({ where: { id: distributionId, companyId }, select: { id: true, decidedOn: true, totalAmount: true, _count: { select: { payments: true } } } })
+    return { distribution: forAssistant(distribution) }
+  },
+  execute: async ({ companyId, kind, distributionId, paymentId }) => {
+    if (kind === 'payment') {
+      await deleteDividendPayment(companyId, paymentId as string)
+      return { deleted: paymentId }
+    }
+    await deleteDistribution(companyId, distributionId as string)
+    return { deleted: distributionId }
+  },
+  audit: ({ kind, distributionId, paymentId }) => ({ kind, distributionId: distributionId ?? null, paymentId: paymentId ?? null }),
+})
+
+const cancelRegisterEntryTool = fullControlTool({
+  name: 'cancel_register_entry',
+  title: 'Annuler la dernière inscription d’un registre',
+  description: `Cancels the last inscription of a register, an input error: the last share movement (kind movement, movementId from get_registers; the capital table follows) or the last decision (kind decision, decisionId), so the register stays numbered without gaps. Any earlier entry is corrected by a new one. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: {
+    kind: z.enum(['movement', 'decision']),
+    movementId: z.string().max(64).optional(),
+    decisionId: z.string().max(64).optional(),
+  },
+  permission: REGISTERS_WRITE,
+  amounts: 'none',
+  never: 'cancels an entry other than the last one of its register.',
+  targetState: ({ companyId, kind, movementId, decisionId }) => [
+    companyLock(companyId),
+    ...(kind === 'movement' ? rowTargets('share_movements', companyId, movementId) : rowTargets('company_decisions', companyId, decisionId)),
+  ],
+  confirmation: true,
+  destructive: true,
+  preview: async ({ companyId, kind, movementId, decisionId }) => {
+    if (kind === 'movement') {
+      if (!movementId) throw new ValidationError('Indiquez le mouvement (movementId)')
+      const movement = await prisma.shareMovement.findFirst({ where: { id: movementId, companyId }, select: { id: true, number: true, date: true, kind: true, shares: true } })
+      return { movement: forAssistant(movement) }
+    }
+    if (!decisionId) throw new ValidationError('Indiquez la décision (decisionId)')
+    const decision = await prisma.companyDecision.findFirst({ where: { id: decisionId, companyId }, select: { id: true, number: true, decidedOn: true, kind: true, title: true } })
+    return { decision: forAssistant(decision) }
+  },
+  execute: async ({ companyId, kind, movementId, decisionId }) =>
+    kind === 'movement' ? { cancelled: await cancelLastShareMovement(companyId, movementId as string) } : { cancelled: await cancelLastDecision(companyId, decisionId as string) },
+  audit: ({ kind, movementId, decisionId }) => ({ kind, movementId: movementId ?? null, decisionId: decisionId ?? null }),
+})
+
+const cancelCompanyChangeTool = fullControlTool({
+  name: 'cancel_company_change',
+  title: 'Annuler une modification de la société ou un appel du capital',
+  description: `Cancels, with its decision, a change of the company recorded by error (kind change, changeId from get_company_changes; refused once the company data follows a seat, name or capital change) or a call of the capital not paid (kind call, callId), when its decision is the last of the register of decisions; or removes the unpaid capital of the incorporation entered by error (kind subscription, subscriptionId; no call decided). Their draft entries go with them. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: {
+    kind: z.enum(['change', 'call', 'subscription']),
+    changeId: z.string().max(64).optional(),
+    callId: z.string().max(64).optional(),
+    subscriptionId: z.string().max(64).optional(),
+  },
+  permission: CHANGES_WRITE,
+  amounts: 'euros',
+  never: 'cancels a decision other than the last one of the register, or undoes company data already updated.',
+  targetState: ({ companyId, kind, changeId, callId, subscriptionId }) => [
+    companyLock(companyId),
+    ...(kind === 'change' ? rowTargets('company_changes', companyId, changeId) : kind === 'call' ? rowTargets('capital_calls', companyId, callId) : rowTargets('capital_subscriptions', companyId, subscriptionId)),
+  ],
+  confirmation: true,
+  destructive: true,
+  preview: async ({ companyId, kind, changeId, callId, subscriptionId }) => {
+    if (kind === 'change') {
+      const change = await prisma.companyChange.findFirst({ where: { id: need(changeId, 'changeId'), companyId }, select: { id: true, kind: true, decidedOn: true, effectiveOn: true, appliedOn: true, decision: { select: { number: true } } } })
+      return { change: forAssistant(change) }
+    }
+    if (kind === 'call') {
+      const call = await prisma.capitalCall.findFirst({ where: { id: need(callId, 'callId'), companyId }, select: { id: true, decidedOn: true, amount: true, payBy: true, paidOn: true, decision: { select: { number: true } } } })
+      return { call: forAssistant(call) }
+    }
+    const subscription = await prisma.capitalSubscription.findFirst({ where: { id: need(subscriptionId, 'subscriptionId'), companyId }, select: { id: true, origin: true, startsOn: true, nominal: true, paidAtSubscription: true } })
+    return { subscription: forAssistant(subscription) }
+  },
+  execute: async ({ companyId, kind, changeId, callId, subscriptionId }) => {
+    if (kind === 'change') return { cancelled: await cancelCompanyChange(companyId, changeId as string) }
+    if (kind === 'call') return { cancelled: await cancelCapitalCall(companyId, callId as string) }
+    return { deleted: await deleteIncorporationSubscription(companyId, subscriptionId as string) }
+  },
+  audit: ({ kind, changeId, callId, subscriptionId }) => ({ kind, changeId: changeId ?? null, callId: callId ?? null, subscriptionId: subscriptionId ?? null }),
 })
 
 const deleteBudgetItemsTool = fullControlTool({
@@ -382,26 +518,41 @@ const autoLetterTool = fullControlTool({
 const manageFixedAssetTool = fullControlTool({
   name: 'manage_fixed_asset',
   title: 'Modifier ou supprimer une immobilisation',
-  description: `Action update changes the fields given of a fixed asset (label, dates, values, depreciation method, duration or rate, coefficient, disposal date, accounts by number in the current fiscal year, paid, active); action delete deletes it with its depreciation records and its draft depreciation entries, refused while validated depreciation entries exist (reverse them, or record a disposal instead). Create one with create_fixed_asset. ${ACTS_AS_USER} Action delete is high impact: ${TWO_STEP}`,
+  description: `Action update changes the fields given of a fixed asset (label, dates, values, depreciation method, duration or rate, coefficient, disposal date, accounts by number in the current fiscal year, paid, active, entry mode acquisitionType, acquiredUsed, initialVat and the three reference VAT coefficients in whole percents); the result carries pcgWarnings, the warnings of the legal checks of the plan; action delete deletes it with its depreciation records and its draft depreciation entries, refused while validated depreciation entries exist (reverse them, or record a disposal instead); action vat_change records a change of use (vatChange: day, kind admission_change or taxation_change, newPercent): it computes the global regularisation of the VAT deducted on the asset (CGI ann. II art. 207, III, 1, 3° and 4°; for changes the CIBS governs, the residual tax deductible at the new share, CIBS art. L223-32 to L223-34, the next year becoming the year of taking into account of the yearly regularisations), prepares it as a DRAFT on the day of the change, reference COEF-TVA-USAGE-<asset>-<day> (${VAT_FIXED_ASSETS} / ${OTHER_INCOME} or ${NON_RECOVERABLE_TAX} / ${VAT_FIXED_ASSETS}), and replaces the reference coefficient of the asset (art. 207, V, 2; CIBS art. L223-34); under the CIBS, kinds sector_transfer and deemed_supply (CIBS art. L223-35, 2° and 3°) give the residual tax and the first year of its new deduction period (art. L223-39, 1°), without a draft. Create one with create_fixed_asset. ${ACTS_AS_USER} Action delete is high impact: ${TWO_STEP}`,
   input: {
-    action: z.enum(['update', 'delete']),
+    action: z.enum(['update', 'delete', 'vat_change']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),
+    vatChange: z
+      .object({
+        date: z.string().max(10).describe('Day of the change, yyyy-mm-dd.'),
+        kind: z
+          .enum(['admission_change', 'taxation_change', 'sector_transfer', 'deemed_supply'])
+          .describe('admission_change: the rules change the coefficient d’admission (3°); taxation_change: the asset serves taxed operations in another proportion (4°); under the CIBS also sector_transfer, deemed_supply.'),
+        newPercent: z.number().int().min(0).max(100).optional().describe('New coefficient, whole percent (admission_change, taxation_change).'),
+      })
+      .optional()
+      .describe('Action vat_change.'),
     fields: assistantInput(UpdateFixedAssetSchema.omit({ assetAccountId: true, depreciationAccountId: true, expenseAccountId: true })).optional(),
     assetAccountCode: z.string().max(20).optional(),
     depreciationAccountCode: z.string().max(20).optional(),
     expenseAccountCode: z.string().max(20).optional(),
   },
   permission: { ledger: ['manage'] },
+  actions: { vat_change: { ledger: ['manage'], entries: ['create'] } },
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, rates in percent, durations in years.',
-  never: 'deletes or changes a validated depreciation entry.',
+  never: 'deletes or changes a validated depreciation entry, or validates the draft of a VAT regularisation.',
   targetState: ({ companyId, fixedAssetId }) => [companyLock(companyId), ...rowTargets('fixed_assets', companyId, fixedAssetId)],
   confirmation: true,
   highImpactActions: ['delete'],
   destructive: true,
-  preview: async ({ companyId, action, fixedAssetId }) => ({ action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }),
-  async execute({ companyId, action, fixedAssetId, fields, assetAccountCode, depreciationAccountCode, expenseAccountCode }) {
+  async preview({ companyId, action, fixedAssetId, vatChange }) {
+    if (action === 'vat_change') return { action, ...(forAssistant(await prepareVatChangeOfUse(companyId, fixedAssetId, routeBody(VatChangeOfUseBodySchema, { ...vatChange, dryRun: true }), { source: 'mcp' })) as object) }
+    return { action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }
+  },
+  async execute({ companyId, action, fixedAssetId, vatChange, fields, assetAccountCode, depreciationAccountCode, expenseAccountCode }) {
     if (action === 'delete') return { action, deletedDraftEntries: await deleteFixedAsset(companyId, fixedAssetId) }
+    if (action === 'vat_change') return { action, ...(forAssistant(await prepareVatChangeOfUse(companyId, fixedAssetId, routeBody(VatChangeOfUseBodySchema, { ...vatChange }), { source: 'mcp' })) as object) }
     const codes = [assetAccountCode, depreciationAccountCode, expenseAccountCode].filter((c): c is string => Boolean(c))
     const fiscalYear = codes.length ? await getActiveFiscalYear(companyId) : null
     if (codes.length && !fiscalYear) throw new ValidationError('Aucun exercice ouvert pour retrouver les comptes.')
@@ -447,17 +598,30 @@ const manageDepreciationRecordTool = fullControlTool({
   audit: ({ action, fixedAssetId, recordId }) => ({ action, fixedAssetId, recordId }),
 })
 
+// LAW-MISSING: the asset accounts that may leave (classes 20 to 23 and 266 Autres formes de participation), PCG art. 1121-1 list of accounts; 261 comes from listedAccountFor
 const recordDisposalTool = fullControlTool({
   name: 'record_fixed_asset_disposal',
   title: "Enregistrer la sortie d'une immobilisation",
-  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23): day, kind (sale, scrap, destruction), sale price or compensation excluding VAT in euros, and whether a sale invoice already books the price (priceRecorded). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (short or long term: everything short term under IS; CGI art. 39 duodecies under IR), and prepares the exit entry as a DRAFT in the OD journal (28 and 657 debit, 2x credit; 462 debit and 757 credit for a price not booked yet), replacing an earlier draft. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the draft and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23) or of titres de participation (${PARTICIPATING_INTERESTS}, 266): day, kind (sale, scrap, destruction, theft), sale price or compensation excluding VAT in euros, whether a sale invoice already books the price (priceRecorded), for a sale whether it bears VAT (saleSubjectToVat), and under the CIBS whether it is exempt with a right to deduct (saleExemptWithDeduction), whether the buyer holds the asset as an investment good (buyerHoldsAsInvestmentGood), and for a scrap, destruction or theft whether the link with the taxed operations is broken (vatLinkBroken). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (the short and long term split of disposalGainRegime, with its explanation), and prepares the exit entry as a DRAFT in the OD journal (${DEPRECIATION_ACCOUNT} and ${DISPOSAL.exit.number} debit, 2x credit; ${DISPOSAL.receivable.number} debit and ${DISPOSAL.price.number} credit for a price not booked yet), replacing an earlier draft. When the VAT borne is recorded on the asset and the exit falls inside its regularisation period, it also computes the global VAT regularisation (CGI ann. II art. 207, III; under the CIBS the residual tax of CIBS art. L223-29 and L223-35 to L223-42, with what becomes of it: vatRegularisation.treatment) and prepares it as a second DRAFT on the day of exit, reference COEF-TVA-SORTIE-<asset> (${VAT_FIXED_ASSETS} / ${OTHER_INCOME} for a complement, ${NON_RECOVERABLE_TAX} / ${VAT_FIXED_ASSETS} for VAT paid back): vatRegularisation, vatLines, vatEntry. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the drafts and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: {
     action: z.enum(['record', 'cancel']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),
     disposalDate: z.string().max(32).optional().describe('Day of exit, yyyy-mm-dd (action record).'),
-    kind: z.enum(['sale', 'scrap', 'destruction']).optional().describe('Action record.'),
+    kind: z.enum(['sale', 'scrap', 'destruction', 'theft']).optional().describe('Action record.'),
     price: z.number().min(0).optional().describe('Sale price or compensation excluding VAT, in euros; omit for none.'),
     priceRecorded: z.boolean().optional().describe('A sale invoice already credits 757 with the price: the entry leaves it out.'),
+    saleSubjectToVat: z.boolean().optional().describe('Kind sale: true when the sale bears VAT on its whole price, false for a sale without VAT. Decides the VAT regularisation; read as true when omitted, the other amount being given in the warnings.'),
+    saleExemptWithDeduction: z.boolean().optional().describe('Kind sale, under the CIBS: the sale is exempt with a right to deduct (export, intra-EU supply): the residual tax is fully deductible (CIBS art. L223-41).'),
+    buyerHoldsAsInvestmentGood: z.boolean().optional().describe('Kind sale without a right to deduct, under the CIBS: the buyer is a taxable person for whom the asset is an investment good; the residual tax passes to it (CIBS art. L223-39, 2°, b and L223-40).'),
+    vatLinkBroken: z
+      .boolean()
+      .optional()
+      .describe('Kinds scrap, destruction, theft, under the CIBS: true when the asset leaves the economic activity (CIBS art. L223-35, 5°: residual tax not deductible), false when it only stops being an investment good (1°, art. L223-38; a destruction or theft linked to the activity, art. L221-17). Read as true for a scrap, false otherwise, when omitted.'),
+    universalityTransfer: z
+      .boolean()
+      .optional()
+      .describe('Kind sale: the sale is part of the transfer of a universality (the whole business or a branch able to go on by itself) that the buyer continues (CGI art. 257 bis until 2026, CIBS art. L211-107 and L211-108 from 2027, vatBusinessTransfer): no VAT supply and no regularisation of the deductions, the buyer taking them over (CGI ann. II art. 207, III, 4).'),
+    buyerLiableToVat: z.boolean().optional().describe('With universalityTransfer, until 2026: the buyer is liable to VAT (CGI art. 257 bis applies between redevables). Read as true when omitted.'),
   },
   permission: { ledger: ['manage'] },
   actions: { record: { ledger: ['manage'], entries: ['create'] }, cancel: { ledger: ['manage'], entries: ['delete'] } },
@@ -467,14 +631,14 @@ const recordDisposalTool = fullControlTool({
   targetState: ({ companyId, fixedAssetId }) => [companyLock(companyId), ...rowTargets('fixed_assets', companyId, fixedAssetId)],
   confirmation: true,
   destructive: true,
-  async preview({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded }) {
+  async preview({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat }) {
     if (action === 'cancel') return { action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }
-    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded })
+    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat })
     return { action, ...(forAssistant(await previewDisposal(companyId, fixedAssetId, body)) as object) }
   },
-  async execute({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded }) {
+  async execute({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat }) {
     if (action === 'cancel') return { action, ...(await cancelDisposal(companyId, fixedAssetId)) }
-    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded })
+    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat, saleExemptWithDeduction, buyerHoldsAsInvestmentGood, vatLinkBroken, universalityTransfer, buyerLiableToVat })
     return { action, ...(forAssistant(await recordDisposal(companyId, fixedAssetId, body)) as object) }
   },
   audit: ({ action, fixedAssetId, kind }) => ({ action, fixedAssetId, kind: kind ?? null }),
@@ -485,6 +649,9 @@ export function registerRecordTools(register: RegisterTool) {
   register(importQontoInvoicesTool)
   register(importStripeInvoicesTool)
   register(deleteTiersTool)
+  register(deleteDividendItemsTool)
+  register(cancelRegisterEntryTool)
+  register(cancelCompanyChangeTool)
   register(deleteBudgetItemsTool)
   register(deleteYearEndItemsTool)
   register(manageExpenseReportTool)

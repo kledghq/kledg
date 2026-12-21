@@ -16,6 +16,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { entryCanChange } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { validateAccountCode } from '@/lib/accounting/validator'
@@ -115,7 +116,9 @@ export async function updateAccount(companyId: string, id: string, input: Update
   }
 
   if (code !== undefined) {
-    if (!validateAccountCode(code)) throw new ValidationError(ACCOUNT_CODE_MESSAGE)
+    // A new number is one of the eight classes (PCG art. 1111-1); the number the account already
+    // holds is not checked again, so a class 9 account of an imported chart can still be relabelled
+    if (code !== account.code && !validateAccountCode(code)) throw new ValidationError(ACCOUNT_CODE_MESSAGE)
     if (code !== account.code) {
       const existing = await prisma.account.findFirst({
         where: { companyId, code, fiscalYearId: account.fiscalYearId },
@@ -134,11 +137,16 @@ export async function updateAccount(companyId: string, id: string, input: Update
       throw new ConflictError(`Le compte ${account.code} appartient à l'exercice ${fiscalYear.year}, clôturé : il ne peut plus changer (PCG art. 1031-4).`)
     }
   }
-  if (codeChanges) {
+  const labelChanges = label !== undefined && label !== account.label
+  if (codeChanges || labelChanges) {
+    // The number and the label of the account are part of the validated entries it carries (FEC CompteNum,
+    // CompteLib): a validated entry is final (PCG art. 1031-3, GAPS 120)
     const validated = await prisma.entryLine.count({ where: { accountId: account.id, accountingEntry: { companyId, status: 'validated' } } })
-    if (validated > 0) {
+    if (validated > 0 && !entryCanChange({ validated: true }).canModify) {
       throw new ConflictError(
-        `Le compte ${account.code} porte des écritures validées : son numéro ne peut plus changer (PCG art. 1031-3). Créez un nouveau compte pour les écritures à venir.`,
+        codeChanges
+          ? `Le compte ${account.code} porte des écritures validées : son numéro ne peut plus changer (PCG art. 1031-3). Créez un nouveau compte pour les écritures à venir.`
+          : `Le compte ${account.code} porte des écritures validées : son libellé ne peut plus changer (PCG art. 1031-3). Créez un sous-compte pour les écritures à venir.`,
       )
     }
   }

@@ -3,12 +3,12 @@
  * forms 2050-SD to 2053-SD (régime réel normal) and 2033-A-SD, 2033-B-SD
  * (régime simplifié), as published on impots.gouv.fr with their notices
  * 2032-NOT-SD and 2033-NOT-SD 2026, after règlement ANC n° 2022-06 (PCG art.
- * 821-1 balance sheet model, 821-3 income statement model).
+ * 821-1 balance sheet model, 821-2 income statement model).
  *
  * 1. Every account of Kledg's seeded chart lands in one box of each model,
- *    with the side rules of the models (soldes débiteurs à l'actif,
- *    créditeurs au passif: 512 in credit is a bank overdraft in DU, 401 in
- *    debit an "autres créances"...), depreciation in the Amortissements
+ *    with the side rules of the models' IR4 tables (44, 45, 51, 52 "(D)" /
+ *    "(C)": 512 in credit is a bank overdraft in DU; 401 in debit stays in
+ *    DX, a negative amount), depreciation in the Amortissements
  *    column of its asset: the table of fixtures/pcg-account-boxes.ts, which
  *    lists every account (none unmapped, none on two lines).
  * 2. Every box used exists on the 2026 form.
@@ -76,19 +76,27 @@ describe('every account of the seeded chart on the official models', () => {
   it('applies the side rules and columns of the models', () => {
     // [2050/2051 D, 2050/2051 C, 2033-A D, 2033-A C]
     expect(PCG_ACCOUNT_BOXES['512']).toEqual(['CF', 'DU', '084', '156']) // overdraft: concours bancaires (2051 renvoi EH)
-    expect(PCG_ACCOUNT_BOXES['401']).toEqual(['BZ', 'DX', '072', '166'])
-    expect(PCG_ACCOUNT_BOXES['411']).toEqual(['BX', 'EA', '068', '175'])
-    expect(PCG_ACCOUNT_BOXES['4091']).toEqual(['BV', 'DX', '064', '166'])
-    expect(PCG_ACCOUNT_BOXES['4191']).toEqual(['BX', 'DW', '068', '164'])
-    expect(PCG_ACCOUNT_BOXES['455']).toEqual(['BZ', 'DV', '072', '173']) // 2033-A line 173 comptes courants d'associés
+    // The IR4 tables route by the sign only 44, 45, 51, 52: a supplier in debit stays in DX
+    expect(PCG_ACCOUNT_BOXES['401']).toEqual(['DX (-)', 'DX', '166 (-)', '166'])
+    expect(PCG_ACCOUNT_BOXES['411']).toEqual(['BX', 'BX (-)', '068', '068 (-)'])
+    expect(PCG_ACCOUNT_BOXES['4091']).toEqual(['BV', 'BV (-)', '064', '064 (-)'])
+    expect(PCG_ACCOUNT_BOXES['4191']).toEqual(['DW (-)', 'DW', '164 (-)', '164'])
+    // 408, 409 (2050), 419: not named by the table, routed by the sign (Kledg choice)
+    expect(PCG_ACCOUNT_BOXES['408']).toEqual(['BZ', 'DX', '072', '166'])
+    expect(PCG_ACCOUNT_BOXES['419']).toEqual(['BX', 'EA', '068', '175'])
+    expect(PCG_ACCOUNT_BOXES['455']).toEqual(['BZ', 'EA', '072', '173']) // IR4: 45 (C) in the autres dettes; 2033-A line 173 comptes courants d'associés
     expect(PCG_ACCOUNT_BOXES['44567']).toEqual(['BZ', 'DY', '072', '172'])
     expect(PCG_ACCOUNT_BOXES['44571']).toEqual(['BZ', 'DY', '072', '172'])
     expect(PCG_ACCOUNT_BOXES['444']).toEqual(['BZ', 'DY', '072', '172'])
-    expect(PCG_ACCOUNT_BOXES['206']).toEqual(['AH', 'AH (-)', '010', '010 (-)']) // droit au bail with the fonds commercial
+    // Droit au bail: autres immobilisations incorporelles (IR4); with the fonds commercial on the 2033-A (notice, line 010)
+    expect(PCG_ACCOUNT_BOXES['206']).toEqual(['AJ', 'AJ (-)', '010', '010 (-)'])
     expect(PCG_ACCOUNT_BOXES['2961']).toEqual(['CT (-)', 'CT', '042 (-)', '042'])
     expect(PCG_ACCOUNT_BOXES['2974']).toEqual(['BG (-)', 'BG', '042 (-)', '042']) // dépréciation des prêts
     expect(PCG_ACCOUNT_BOXES['2975']).toEqual(['BI (-)', 'BI', '042 (-)', '042'])
     expect(PCG_ACCOUNT_BOXES['16711']).toEqual(['DM (-)', 'DM', '156 (-)', '156'])
+    // The other fonds non remboursables: no box of their own, inside DO (IR4: not avances conditionnées)
+    expect(PCG_ACCOUNT_BOXES['16712']).toEqual(['DO (-)', 'DO', '156 (-)', '156'])
+    expect(PCG_ACCOUNT_BOXES['269']).toEqual(['DZ (-)', 'DZ', '175 (-)', '175'])
     expect(PCG_ACCOUNT_BOXES['107']).toEqual(['EK (-)', 'EK', '124 (-)', '124']) // dont écart d'équivalence, inside DC
     expect(PCG_ACCOUNT_BOXES['1521']).toEqual(['DQ (-)', 'DQ', '154 (-)', '154'])
     // [2052/2053, 2033-B]
@@ -100,9 +108,10 @@ describe('every account of the seeded chart on the official models', () => {
     expect(PCG_ACCOUNT_BOXES['6817']).toEqual(['GC', '256'])
     // No 2033-B box for opérations faites en commun nor participation: autres produits, autres charges, class 69 (306)
     expect([PCG_ACCOUNT_BOXES['755'], PCG_ACCOUNT_BOXES['655'], PCG_ACCOUNT_BOXES['691']]).toEqual([['GH', '230'], ['GI', '262'], ['HJ', '306']])
-    // Réserves indisponibles with the réserves réglementées; personnel deposits as financial debts
-    expect(PCG_ACCOUNT_BOXES['1062']).toEqual(['DF (-)', 'DF', '130 (-)', '130'])
-    expect(PCG_ACCOUNT_BOXES['426']).toEqual(['BZ', 'DV', '072', '156'])
+    // Réserves indisponibles with the réserves statutaires (IR4), réglementées on the 2033-A (Kledg choice);
+    // personnel deposits in the dettes fiscales et sociales (IR4)
+    expect(PCG_ACCOUNT_BOXES['1062']).toEqual(['DE (-)', 'DE', '130 (-)', '130'])
+    expect(PCG_ACCOUNT_BOXES['426']).toEqual(['DY (-)', 'DY', '172 (-)', '172'])
     // Travaux: services by default (FI and 218 name the travaux), goods for a construction company (below)
     expect(PCG_ACCOUNT_BOXES['704']).toEqual(['FG', '218'])
     expect(Object.keys(PCG_ACCOUNT_BOXES).some((code) => code.startsWith('79'))).toBe(false)
@@ -133,7 +142,7 @@ const RESULT = 14_500
 
 type Variant = 'complete' | 'simplified'
 function statements(variant: Variant, accounts = ACCOUNTS) {
-  const bs = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules: defaultBalanceSheetRules(variant), accounts })
+  const bs = buildBalanceSheet({ fiscalYearStart: '2026-01-01', companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules: defaultBalanceSheetRules(variant), accounts })
   const is = buildIncomeStatement({ companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules: defaultIncomeStatementRules(variant), accounts })
   const bsLines = [...bs.actif.lines, ...bs.passif.lines].flatMap(function all(l: BalanceSheetLine): BalanceSheetLine[] {
     return [l, ...(l.children ?? []).flatMap(all)]
@@ -166,7 +175,8 @@ describe('worked example on 2050 to 2053 (régime réel normal)', () => {
   const { bs, is, brut, amort, net, value } = statements('complete')
 
   it('fills the actif box by box, brut, amortissements and net', () => {
-    expect([brut('AH'), amort('AH')]).toEqual([13_000, 0]) // 206 + 207
+    expect([brut('AH'), amort('AH')]).toEqual([8_000, 0]) // 207
+    expect([brut('AJ'), amort('AJ')]).toEqual([5_000, 0]) // 206
     expect([brut('AT'), amort('AT'), net('AT')]).toEqual([6_000, 2_000, 4_000])
     expect([brut('CS'), amort('CS')]).toEqual([4_000, 1_000]) // 261, 2961
     expect([brut('BF'), amort('BF')]).toEqual([500, 0])
@@ -186,7 +196,8 @@ describe('worked example on 2050 to 2053 (régime réel normal)', () => {
     expect([net('DA'), net('DB'), net('DD'), net('DH'), net('DI')]).toEqual([10_000, 2_000, 1_000, 500, RESULT])
     expect(net('DL')).toBe(28_000)
     expect(net('DU')).toBe(21_200) // 164 + overdraft of 512100
-    expect(net('DV')).toBe(3_000) // 455
+    expect(net('DV')).toBe(0)
+    expect(net('EA')).toBe(3_000) // 455 (IR4: 45 in credit)
     expect([net('DW'), net('DX'), net('DY'), net('EB')]).toEqual([900, 7_000, 6_400, 300])
     expect(bs.passifTotal).toBe(66_800)
     expect(bs.imbalance).toBeUndefined()

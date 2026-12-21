@@ -97,6 +97,14 @@ export const TABLES = {
     columns: ID,
   },
   staged_receipts: { from: Prisma.sql`"staged_receipts"`, company: byCompany, columns: ID },
+  dividend_distributions: { from: Prisma.sql`"dividend_distributions"`, company: byCompany, columns: ID },
+  dividend_payments: { from: Prisma.sql`"dividend_payments"`, company: byCompany, columns: ID },
+  e_invoice_status_events: { from: Prisma.sql`"e_invoice_status_events"`, company: byCompany, columns: ID },
+  share_movements: { from: Prisma.sql`"share_movements"`, company: byCompany, columns: ID },
+  company_decisions: { from: Prisma.sql`"company_decisions"`, company: byCompany, columns: ID },
+  company_changes: { from: Prisma.sql`"company_changes"`, company: byCompany, columns: ID },
+  capital_calls: { from: Prisma.sql`"capital_calls"`, company: byCompany, columns: ID },
+  capital_subscriptions: { from: Prisma.sql`"capital_subscriptions"`, company: byCompany, columns: ID },
 } as const satisfies Record<string, TableSpec>
 
 export type TargetTable = keyof typeof TABLES

@@ -3,21 +3,70 @@
  * voted by the shareholders. Pure: amounts in cents, no database access.
  *
  * Sources:
- * - Code de commerce art. L. 232-10 (SARL and sociétés par actions: SA,
- *   SAS, SASU, SCA): on the year's profit, less prior losses, at least one
- *   twentieth (5 %) goes to the legal reserve (1061), until the reserve
- *   reaches one tenth of the share capital.
- * - Code de commerce art. L. 232-11: the distributable profit is the
- *   year's profit, less prior losses and the reserves the law or the
- *   articles require, plus the report à nouveau bénéficiaire; dividends
- *   (457 Associés - Dividendes à payer) cannot exceed it.
- * - PCG accounts: 120 / 129 (result), 1061 (réserve légale), 1068 (autres
- *   réserves), 110 / 119 (report à nouveau créditeur / débiteur).
+ * - Code de commerce art. L. 232-10 (LEGIARTI000051322888; SARL and sociétés
+ *   par actions: SA, SAS, SASU, SCA): on the year's profit, less prior
+ *   losses, at least one twentieth (5 %) goes to the legal reserve (1061),
+ *   until the reserve reaches one tenth of the share capital. The twentieth
+ *   and the tenth are rounded up to the cent ("un vingtième au moins",
+ *   "atteint le dixième").
+ * - Code de commerce art. L. 232-11 (LEGIARTI000006229026):
+ *   - al. 1: the distributable profit is the year's profit, less prior
+ *     losses and the sums the law or the statuts send to reserves (legal
+ *     reserve, réserves statutaires 1063), plus the report à nouveau
+ *     bénéficiaire;
+ *   - al. 2: the meeting may also distribute sums drawn on the reserves at
+ *     its disposal (autres réserves, 1068), the decision naming the reserve
+ *     accounts drawn on; dividends are taken first on the distributable
+ *     profit of the year;
+ *   - al. 3: no distribution when the capitaux propres are, or would become
+ *     after it, lower than the capital plus the reserves the law or the
+ *     statuts do not allow to distribute (legal reserve 1061, réserves
+ *     indisponibles 1062, réserves statutaires 1063, écart de réévaluation
+ *     105, al. 4).
+ * - PCG art. 1211-10, 1211-11, 1211-12, 1214-45: the accounts of the entry,
+ *   120 / 129 (result), 1061 (réserve légale), 1063 (réserves statutaires ou
+ *   contractuelles), 1068 (autres réserves), 110 / 119 (report à nouveau
+ *   créditeur / débiteur), 1209 (acomptes sur dividendes), 457 (dividendes à
+ *   payer), given by @kledg/law (`resultAllocationAccounts`,
+ *   `dividendsPayableAccounts`, `resultAllocationAccount`).
  *
- * A profit goes, in this order, to the legal reserve, the dividends, the
- * other reserves, then to clear a debit report à nouveau (119), the rest to
- * 110. A loss goes to 119.
+ * A profit goes, in this order, to the legal reserve, the statutory
+ * reserves, the dividends, the other reserves, then to clear a debit report
+ * à nouveau (119), the rest to 110. A loss goes to 119.
+ *
+ * - Code de commerce art. L. 232-12 (LEGIARTI000006229027): al. 1, the
+ *   dividend voted after the approval of the accounts stays within the
+ *   distributable sums (`dividendAllowed`); al. 2, an interim dividend
+ *   (1209) needs a balance sheet certified by a commissaire aux comptes
+ *   showing a profit and stays within it (`interimDividendAllowed`),
+ *   otherwise it is a fictitious dividend (L. 242-6, 1°, applied to the SAS
+ *   by L. 244-1). Kledg books no interim dividend itself: it finds them on
+ *   1209 and warns when no commissaire aux comptes is recorded for the
+ *   exercice.
+ *
+ * The forms subject to the legal reserve, the legal reserve, the
+ * distributable profit, the limit of al. 3 and the dividend checks are the
+ * Catala rules of @kledg/law (`legalReserveRequired`, `legalReserve`,
+ * `distributableProfit`, `distributionLimit`, `dividendAllowed`,
+ * `interimDividendAllowed`), read on the day of the allocation decision (`asOf`,
+ * yyyy-mm-dd); a day before the first version they hold throws. The
+ * remuneration simulator, a client component, imports this module by named
+ * imports only.
  */
+
+import {
+  COMPANY_LEGAL_FORMS,
+  distributableProfit,
+  distributionLimit,
+  dividendAllowed,
+  dividendsPayableAccounts,
+  interimDividendAllowed,
+  legalReserve,
+  legalReserveRequired,
+  resultAllocationAccount,
+  resultAllocationAccounts,
+  type CompanyLegalForm,
+} from '@kledg/law'
 
 export interface AllocationBalances {
   /** Result to allocate: credit balance of 120 minus debit balance of 129. */
@@ -30,13 +79,39 @@ export interface AllocationBalances {
   retainedEarningsCents: number
   /** Report à nouveau débiteur, prior losses (debit balance of 119). */
   priorLossesCents: number
-  /** Interim dividends already paid out of this result (debit balance of 1209, PCG art. 941-12); 0 when none. */
+  /** Interim dividends already paid out of this result (debit balance of 1209, PCG art. 1211-12); 0 when none. */
   interimDividendsCents?: number
+  /**
+   * The interim dividends were paid on a balance sheet certified by a
+   * commissaire aux comptes (L. 232-12, al. 2): true when the company has
+   * one for the exercice; false or not given, a warning when 1209 holds
+   * interim dividends.
+   */
+  interimCertifiedBalanceSheet?: boolean
+  /**
+   * Capitaux propres before the distribution, the result to allocate
+   * included (classes 10 to 14): the limit of L. 232-11 al. 3 is checked
+   * when given.
+   */
+  equityCents?: number
+  /**
+   * Reserves the law or the statuts do not allow to distribute, before this
+   * allocation: credit balances of 1061, 1062, 1063 and 105. Default: the
+   * legal reserve.
+   */
+  nonDistributableReservesCents?: number
+  /** Reserves at the meeting's disposal (credit balance of 1068): the most a distribution may draw on them, when given. */
+  freeReservesCents?: number
 }
 
 export interface AllocationChoice {
+  /** Dividends taken on the distributable profit of the year. */
   dividendsCents: number
   otherReservesCents: number
+  /** Sums the statuts send to reserves (réserves statutaires, 1063), taken before the distributable profit (L. 232-11 al. 1). */
+  statutoryReservesCents?: number
+  /** Distribution drawn on the autres réserves (1068), on top of the dividends taken on the profit (L. 232-11 al. 2). */
+  fromReservesCents?: number
 }
 
 export interface AllocationPlan {
@@ -48,40 +123,163 @@ export interface AllocationPlan {
   distributableCents: number
   dividendsCents: number
   otherReservesCents: number
+  /** Allocation to the réserves statutaires (1063). */
+  statutoryReservesCents: number
+  /** Distribution drawn on the autres réserves (1068). */
+  fromReservesCents: number
+  /**
+   * Most that may be distributed in all (dividends and reserves, interim
+   * dividends already paid left out) without the capitaux propres falling
+   * below the capital plus the non-distributable reserves (L. 232-11 al. 3);
+   * null when the capitaux propres are not given.
+   */
+  maxDistributionCents: number | null
   /** Part of the profit that clears prior losses (119). */
   priorLossesClearedCents: number
   /** Rest to report à nouveau: 110 (credit) when positive, 119 (debit) for a loss. */
   retainedEarningsCents: number
   lines: Array<{ code: string; debitCents: number; creditCents: number }>
+  /** What blocks the allocation. */
   errors: string[]
+  /** What the allocation books anyway but the user must look at (interim dividends without a certified balance sheet). */
+  warnings: string[]
 }
 
 /**
- * Legal forms subject to the legal reserve (Code de commerce L. 232-10:
- * SARL and sociétés par actions). SASU is an SAS, EURL an SARL, SELARL and
- * SELAS are SARL and SAS of the liberal professions (loi n° 90-1258).
+ * Whether the company funds a legal reserve (Code de commerce L. 232-10:
+ * SARL and sociétés par actions, EURL, SELARL, SASU, SELAS included), on
+ * the day of the decision. A form the law does not list (none set) does
+ * not; a day before the first version of L. 232-10 throws.
  */
-export function legalReserveApplies(legalType: string | null | undefined): boolean {
-  return ['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'].includes(legalType ?? '')
+export function legalReserveApplies(legalType: string | null | undefined, asOf: string): boolean {
+  if (!legalType || !(COMPANY_LEGAL_FORMS as readonly string[]).includes(legalType)) return false
+  const law = legalReserveRequired({ asOf, legalForm: legalType as CompanyLegalForm })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  return law.required
 }
 
-/** Legal reserve to set aside: 5 % of the profit less prior losses, up to 10 % of the capital. */
-export function legalReserveFor(balances: AllocationBalances): number {
-  const base = Math.max(0, balances.resultCents - balances.priorLossesCents)
-  const ceiling = Math.max(0, Math.round(balances.capitalCents / 10) - balances.legalReserveCents)
-  return Math.min(Math.ceil(base / 20), ceiling)
+/** Accounts of the allocation entry (PCG art. 1211-10, 1211-11, 1211-12, 1214-45), from @kledg/law. */
+function allocationAccounts() {
+  const profit = resultAllocationAccounts({ form: 'company', profit: true })
+  const loss = resultAllocationAccounts({ form: 'company', profit: false })
+  const dividends = dividendsPayableAccounts({ from: 'result' })
+  return {
+    profit: profit.result,
+    loss: loss.result,
+    legalReserve: profit.reserves.legal,
+    statutoryReserves: profit.reserves.statutory,
+    otherReserves: profit.reserves.other,
+    interimDividends: profit.interimDividends,
+    dividendsPayable: dividends.credit,
+    /** Report à nouveau créditeur (110) and débiteur (119): where a positive or negative remainder goes. */
+    retainedEarnings: resultAllocationAccount({ entity: 'company', remainderCents: 1 }).account,
+    priorLosses: resultAllocationAccount({ entity: 'company', remainderCents: -1 }).account,
+  }
+}
+
+/** Label of each account the allocation entry may use, from the PCG list of @kledg/law. */
+export function allocationAccountLabels(): Record<string, string> {
+  const a = resultAllocationAccounts({ form: 'company', profit: true })
+  const l = resultAllocationAccounts({ form: 'company', profit: false })
+  return Object.fromEntries(
+    [a.result, l.result, a.unallocated, l.unallocated, a.reserves.legal, a.reserves.statutory, a.reserves.other, a.interimDividends, a.dividendsPayable].map(
+      (r) => [r.number, r.label]
+    )
+  )
+}
+
+/**
+ * Legal reserve to set aside: 5 % of the profit less prior losses, up to
+ * 10 % of the capital. Both are rounded up to the cent: a reserve one cent
+ * short of the tenth has not reached it (capital of 1 000,05 €: the tenth is
+ * 100,01 €, not 100,00 €).
+ */
+export function legalReserveFor(balances: AllocationBalances, asOf: string): number {
+  const law = legalReserve({
+    asOf,
+    subject: true,
+    profitCents: balances.resultCents,
+    priorLossesCents: Math.max(0, balances.priorLossesCents),
+    legalReserveCents: balances.legalReserveCents,
+    shareCapitalCents: balances.capitalCents,
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  return law.minimumAllocationCents
+}
+
+/** Distributable profit of L. 232-11 al. 1, at least 0. */
+function distributableFor(balances: AllocationBalances, reserveAllocationsCents: number, asOf: string): number {
+  const law = distributableProfit({
+    asOf,
+    profitCents: balances.resultCents,
+    priorLossesCents: balances.priorLossesCents,
+    reserveAllocationsCents,
+    retainedEarningsCents: balances.retainedEarningsCents,
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  return law.distributableCents
+}
+
+/**
+ * L. 232-11 al. 3: the most that may still be distributed without the
+ * capitaux propres falling below the capital plus the non-distributable
+ * reserves, the reserves this allocation sets aside (legal, statutory)
+ * included. Null when the capitaux propres are not given.
+ */
+export function maxDistributionFor(balances: AllocationBalances, asOf: string, newNonDistributableCents = 0): number | null {
+  if (balances.equityCents === undefined) return null
+  const law = distributionLimit({
+    asOf,
+    equityCents: balances.equityCents,
+    shareCapitalCents: balances.capitalCents,
+    nonDistributableReservesCents: (balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents,
+    distributionCents: 0,
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  return law.maxDistributionCents
 }
 
 const euros = (cents: number) =>
   `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
 
+/** L. 232-12, al. 1: the dividend voted with the approved accounts stays within the distributable sums. */
+function dividendWithin(distributableCents: number, dividendCents: number, asOf: string): boolean {
+  const law = dividendAllowed({ asOf, accountsApproved: true, distributableCents, dividendCents })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  // A dividend of zero is not "allowed" (nothing distributed) but not fictitious either
+  return !law.fictitious
+}
+
+/**
+ * L. 232-12, al. 2: the interim dividends found on 1209, against the
+ * distributable sums of the approved accounts (the profit of the certified
+ * interim balance sheet is not in the books; one above the final sums is
+ * already refused as a dividend above them). A warning, in French, when the
+ * law calls them fictitious: no certified balance sheet recorded.
+ */
+function interimDividendWarning(balances: AllocationBalances, interimCents: number, profitCents: number, asOf: string): string | null {
+  if (interimCents <= 0) return null
+  const law = interimDividendAllowed({ asOf, certifiedBalanceSheet: balances.interimCertifiedBalanceSheet === true, profitCents: Math.max(profitCents, 0), alreadyPaidCents: 0, interimCents })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  if (!law.fictitious) return null
+  if (balances.interimCertifiedBalanceSheet !== true) {
+    return `Des acomptes sur dividendes de ${euros(interimCents)} ont été versés (compte 1209) sans commissaire aux comptes indiqué pour l'exercice\u00a0: un acompte n'est permis que sur un bilan certifié par un commissaire aux comptes faisant apparaître un bénéfice, et dans la limite de ce bénéfice. Sinon, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
+  }
+  return `Les acomptes sur dividendes (${euros(interimCents)}, compte 1209) dépassent le bénéfice distribuable (${euros(law.ceilingCents)})\u00a0: au-delà, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
+}
+
 export function planAllocation(
   balances: AllocationBalances,
   choice: AllocationChoice,
-  options: { legalReserveRequired: boolean }
+  /** asOf: day of the allocation decision (yyyy-mm-dd). */
+  options: { legalReserveRequired: boolean; asOf: string }
 ): AllocationPlan {
+  const { asOf } = options
   const errors: string[] = []
   const lines: AllocationPlan['lines'] = []
+  const accounts = allocationAccounts()
+  const statutory = choice.statutoryReservesCents ?? 0
+  const fromReserves = choice.fromReservesCents ?? 0
   const plan: AllocationPlan = {
     resultCents: balances.resultCents,
     legalReserveRequired: options.legalReserveRequired,
@@ -89,12 +287,16 @@ export function planAllocation(
     distributableCents: 0,
     dividendsCents: 0,
     otherReservesCents: 0,
+    statutoryReservesCents: 0,
+    fromReservesCents: 0,
+    maxDistributionCents: maxDistributionFor(balances, asOf),
     priorLossesClearedCents: 0,
     retainedEarningsCents: 0,
     lines,
     errors,
+    warnings: [],
   }
-  if (choice.dividendsCents < 0 || choice.otherReservesCents < 0) {
+  if (choice.dividendsCents < 0 || choice.otherReservesCents < 0 || statutory < 0 || fromReserves < 0) {
     errors.push('Les montants affectés ne peuvent pas être négatifs.')
     return plan
   }
@@ -102,38 +304,80 @@ export function planAllocation(
     errors.push("Aucun résultat à affecter : les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté).")
     return plan
   }
+  // L. 232-11 al. 2: sums drawn on the reserves at the meeting's disposal, within their balance
+  if (fromReserves > 0 && balances.freeReservesCents !== undefined && fromReserves > balances.freeReservesCents) {
+    errors.push(
+      `Le prélèvement sur les autres réserves (${euros(fromReserves)}) dépasse leur solde (${euros(Math.max(0, balances.freeReservesCents))}, compte 1068).`
+    )
+  }
+  const interim = balances.interimDividendsCents ?? 0
+  /** L. 232-11 al. 3: interim dividends already paid have left the capitaux propres, the rest of the distribution must fit. */
+  const checkDistributionLimit = (newNonDistributableCents: number) => {
+    const max = maxDistributionFor(balances, asOf, newNonDistributableCents)
+    plan.maxDistributionCents = max
+    const remaining = choice.dividendsCents + fromReserves - interim
+    if (max !== null && remaining > 0 && remaining > max) {
+      errors.push(
+        `La distribution (${euros(remaining)}) ferait passer les capitaux propres sous le montant du capital augmenté des réserves non distribuables\u00a0: ${euros(max)} au plus peuvent être distribués (Code de commerce art. L. 232-11, al. 3).`
+      )
+    }
+  }
 
   if (balances.resultCents < 0) {
-    if (choice.dividendsCents > 0 || choice.otherReservesCents > 0) {
+    if (choice.dividendsCents > 0 || choice.otherReservesCents > 0 || statutory > 0) {
       errors.push('Une perte ne peut pas être distribuée ni mise en réserve : elle est reportée à nouveau (compte 119).')
     }
     const loss = -balances.resultCents
     plan.retainedEarningsCents = balances.resultCents
-    lines.push({ code: '119', debitCents: loss, creditCents: 0 }, { code: '129', debitCents: 0, creditCents: loss })
+    const interimWarning = interimDividendWarning(balances, interim, Math.max(0, balances.resultCents - balances.priorLossesCents + balances.retainedEarningsCents) + fromReserves, asOf)
+    if (interimWarning) plan.warnings.push(interimWarning)
+    lines.push({ code: accounts.priorLosses, debitCents: loss, creditCents: 0 }, { code: accounts.loss.number, debitCents: 0, creditCents: loss })
+    if (fromReserves > 0) {
+      // Dividends come first out of the distributable profit: a report à nouveau bénéficiaire above the loss is one
+      if (balances.resultCents - balances.priorLossesCents + balances.retainedEarningsCents > 0) {
+        errors.push(
+          "Le report à nouveau bénéficiaire dépasse la perte\u00a0: les dividendes se prélèvent par priorité sur ce bénéfice distribuable (Code de commerce art. L. 232-11, al. 2), ce que Kledg ne comptabilise pas pour un exercice déficitaire. Passez l'écriture de distribution à la main."
+        )
+      }
+      checkDistributionLimit(0)
+      plan.fromReservesCents = fromReserves
+      if (errors.length === 0) {
+        lines.push(
+          { code: accounts.otherReserves.number, debitCents: fromReserves, creditCents: 0 },
+          { code: accounts.dividendsPayable.number, debitCents: 0, creditCents: fromReserves }
+        )
+      }
+    }
     return plan
   }
 
-  const legal = options.legalReserveRequired ? legalReserveFor(balances) : 0
-  const distributable = Math.max(
-    0,
-    balances.resultCents - balances.priorLossesCents - legal + balances.retainedEarningsCents
-  )
+  const legal = options.legalReserveRequired ? legalReserveFor(balances, asOf) : 0
+  const distributable = distributableFor(balances, legal + statutory, asOf)
   plan.legalReserveCents = legal
   plan.distributableCents = distributable
   plan.dividendsCents = choice.dividendsCents
   plan.otherReservesCents = choice.otherReservesCents
+  plan.statutoryReservesCents = statutory
+  plan.fromReservesCents = fromReserves
+  const interimWarning = interimDividendWarning(balances, interim, distributable + fromReserves, asOf)
+  if (interimWarning) plan.warnings.push(interimWarning)
 
-  if (choice.dividendsCents > distributable) {
+  if (!dividendWithin(distributable, choice.dividendsCents, asOf)) {
     errors.push(
       `Les dividendes (${euros(choice.dividendsCents)}) dépassent le bénéfice distribuable (${euros(distributable)}, Code de commerce art. L. 232-11).`
     )
+  } else if (fromReserves > 0 && choice.dividendsCents < distributable) {
+    errors.push(
+      `Les dividendes se prélèvent par priorité sur le bénéfice distribuable de l'exercice (Code de commerce art. L. 232-11, al. 2)\u00a0: distribuez d'abord ce bénéfice (${euros(distributable)}) avant de prélever sur les réserves.`
+    )
   }
+  checkDistributionLimit(legal + statutory)
   // This allocation spends the year's profit; dividends taken on the
   // existing report à nouveau come out of 110.
-  let rest = balances.resultCents - legal - choice.otherReservesCents
+  let rest = balances.resultCents - legal - statutory - choice.otherReservesCents
   if (rest < 0) {
     errors.push(
-      `Les réserves (${euros(legal + choice.otherReservesCents)}) dépassent le bénéfice de l'exercice (${euros(balances.resultCents)}).`
+      `Les réserves (${euros(legal + statutory + choice.otherReservesCents)}) dépassent le bénéfice de l'exercice (${euros(balances.resultCents)}).`
     )
     return plan
   }
@@ -147,21 +391,23 @@ export function planAllocation(
   if (errors.length > 0) return plan
 
   // Interim dividends already paid are part of the dividend voted: they settle 1209, only the rest goes to 457
-  const interim = balances.interimDividendsCents ?? 0
-  if (interim > choice.dividendsCents) {
+  const distributed = choice.dividendsCents + fromReserves
+  if (interim > distributed) {
     errors.push(
-      `Les dividendes votés (${euros(choice.dividendsCents)}) doivent couvrir les acomptes sur dividendes déjà versés (${euros(interim)}, compte 1209).`
+      `Les dividendes votés (${euros(distributed)}) doivent couvrir les acomptes sur dividendes déjà versés (${euros(interim)}, compte 1209).`
     )
     return plan
   }
 
-  lines.push({ code: '120', debitCents: balances.resultCents, creditCents: 0 })
-  if (fromRetained > 0) lines.push({ code: '110', debitCents: fromRetained, creditCents: 0 })
-  if (legal > 0) lines.push({ code: '1061', debitCents: 0, creditCents: legal })
-  if (choice.otherReservesCents > 0) lines.push({ code: '1068', debitCents: 0, creditCents: choice.otherReservesCents })
-  if (interim > 0) lines.push({ code: '1209', debitCents: 0, creditCents: interim })
-  if (choice.dividendsCents - interim > 0) lines.push({ code: '457', debitCents: 0, creditCents: choice.dividendsCents - interim })
-  if (cleared > 0) lines.push({ code: '119', debitCents: 0, creditCents: cleared })
-  if (rest > 0) lines.push({ code: '110', debitCents: 0, creditCents: rest })
+  lines.push({ code: accounts.profit.number, debitCents: balances.resultCents, creditCents: 0 })
+  if (fromRetained > 0) lines.push({ code: accounts.retainedEarnings, debitCents: fromRetained, creditCents: 0 })
+  if (fromReserves > 0) lines.push({ code: accounts.otherReserves.number, debitCents: fromReserves, creditCents: 0 })
+  if (legal > 0) lines.push({ code: accounts.legalReserve.number, debitCents: 0, creditCents: legal })
+  if (statutory > 0) lines.push({ code: accounts.statutoryReserves.number, debitCents: 0, creditCents: statutory })
+  if (choice.otherReservesCents > 0) lines.push({ code: accounts.otherReserves.number, debitCents: 0, creditCents: choice.otherReservesCents })
+  if (interim > 0) lines.push({ code: accounts.interimDividends.number, debitCents: 0, creditCents: interim })
+  if (distributed - interim > 0) lines.push({ code: accounts.dividendsPayable.number, debitCents: 0, creditCents: distributed - interim })
+  if (cleared > 0) lines.push({ code: accounts.priorLosses, debitCents: 0, creditCents: cleared })
+  if (rest > 0) lines.push({ code: accounts.retainedEarnings, debitCents: 0, creditCents: rest })
   return plan
 }

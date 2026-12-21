@@ -16,6 +16,8 @@
 import { prisma } from '@/lib/prisma'
 import type { McpAccess } from '@/lib/mcp/company-access'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
+import { PCG_CLASSES, accountingRecordsRetention } from '@kledg/law'
+import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { id as promptId, QUOTED_DATA_NOTICE, quote } from '@/lib/ai-assist/prompts'
 import { formatCentsFr, fromCents, toCents } from '@/lib/utils/money'
@@ -31,7 +33,8 @@ import type { GroupView } from '@/lib/group/get-group-view.service'
 import type { GroupTreasuryReport } from '@/lib/group/get-group-treasury.service'
 import type { GroupStructureReport } from '@/lib/group/get-group-structure.service'
 import { flowDiagram, moneyFlows, MONEY_FLOW_LABELS, type MoneyFlowKind } from '@/lib/group/flows'
-import { INDICATIVE_NOTICE, PARTICIPATION_KIND_LABELS } from '@/lib/group/labels'
+import { INDICATIVE_NOTICE } from '@/lib/group/labels'
+import { participationThresholds } from '@/lib/group/periods'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { qontoStanding } from '@/lib/invoices/origin'
 import { EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
@@ -193,15 +196,13 @@ export function incomeStatementStatement(ctx: StatementContext, current: IncomeS
   }
 }
 
-const PCG_CLASSES: Record<string, string> = {
-  '1': 'Classe 1\u00a0: comptes de capitaux',
-  '2': "Classe 2\u00a0: comptes d'immobilisations",
-  '3': 'Classe 3\u00a0: comptes de stocks et en-cours',
-  '4': 'Classe 4\u00a0: comptes de tiers',
-  '5': 'Classe 5\u00a0: comptes financiers',
-  '6': 'Classe 6\u00a0: comptes de charges',
-  '7': 'Classe 7\u00a0: comptes de produits',
-  '8': 'Classe 8\u00a0: comptes spéciaux',
+/** "Classe 1 : comptes de capitaux", from the class labels of the PCG list (PCG_CLASSES of @kledg/law). */
+function pcgClassTitle(key: string): string {
+  const label = PCG_CLASSES.get(Number(key))
+  if (label) return `Classe ${key}\u00a0: ${label.toLowerCase()}`
+  // LAW-MISSING: label of class 8 (comptes spéciaux), PCG art. 1111-1 (not in the list of accounts of @kledg/law)
+  if (key === '8') return 'Classe 8\u00a0: comptes spéciaux'
+  return `Classe ${key}`
 }
 
 export function trialBalanceStatement(companyId: string, companyName: string, data: TrialBalanceData): StatementView {
@@ -217,7 +218,7 @@ export function trialBalanceStatement(companyId: string, companyName: string, da
     const key = row.code.charAt(0)
     let section = byClass.get(key)
     if (!section) {
-      section = { title: PCG_CLASSES[key] ?? `Classe ${key}`, rows: [] }
+      section = { title: pcgClassTitle(key), rows: [] }
       byClass.set(key, section)
       sums.set(key, [0, 0, 0])
     }
@@ -275,6 +276,15 @@ export function tiersFlowsChart(companyId: string, report: TiersFlowsReport, kin
     ],
     links: [{ label: 'Ouvrir les tiers dans Kledg', url: kledgPageUrl(companyId, 'tiers') }],
   }
+}
+
+/** Subtitle of the organigramme, with the bounds of C. com. L233-1 and L233-2 in force today (@kledg/law participationKind). */
+function organigramSubtitle(): string {
+  const t = participationThresholds(lawToday())
+  const kinds = t
+    ? `filiale au-delà de ${formatBp(t.subsidiaryAboveBp)}, participation de ${formatBp(t.participationFromBp).replace(/\s%$/, '')} à ${formatBp(t.subsidiaryAboveBp)}`
+    : 'filiale et participation non déterminées à cette date'
+  return `Associés, holding et sociétés détenues\u00a0; ${kinds} (Code de commerce, art. L233-1 et L233-2)`
 }
 
 const FLOW_COLORS: Record<MoneyFlowKind, ChartColor> = {
@@ -564,7 +574,7 @@ export function missingReceiptsList(companyId: string, access: Pick<McpAccess, '
       result.period?.startDate && result.period.endDate
         ? `Transactions sans justificatif du ${formatIsoDateFr(result.period.startDate)} au ${formatIsoDateFr(result.period.endDate)}`
         : 'Transactions sans justificatif',
-    notice: 'Chaque pièce justificative se conserve 10 ans (Code de commerce, art. L123-22). Les justificatifs se joignent à la banque (Qonto) puis se synchronisent dans Kledg.',
+    notice: `Chaque pièce justificative se conserve ${inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years} ans (Code de commerce, art. L123-22). Les justificatifs se joignent à la banque (Qonto) puis se synchronisent dans Kledg.`,
     ...(result.truncated && { warnings: [`Liste limitée\u00a0: ${result.count} transactions au total, les plus récentes affichées.`] }),
     executionMode: executionModeOf(access),
     columns: [
@@ -787,7 +797,7 @@ export function groupStructureOrganigram(companyId: string, report: GroupStructu
   return {
     view: 'organigram',
     title: `Structure du groupe ${report.holding.name}`,
-    subtitle: 'Associés, holding et sociétés détenues\u00a0; filiale au-delà de 50 %, participation de 10 à 50 % (Code de commerce, art. L233-1 et L233-2)',
+    subtitle: organigramSubtitle(),
     nodes: report.nodes.map((n) => ({
       id: n.id,
       label: n.label,
@@ -799,7 +809,7 @@ export function groupStructureOrganigram(companyId: string, report: GroupStructu
       holders: n.holders.map((h) => ({ label: h.label, percent: pct(h.totalBp) })),
       officers: n.officers.map((o) => (o.title ? `${o.name} (${o.title})` : o.name)),
     })),
-    edges: report.edges.map((e) => ({ from: e.from, to: e.to, percent: pct(e.bp), kind: e.kind ? PARTICIPATION_KIND_LABELS[e.kind] : null })),
+    edges: report.edges.map((e) => ({ from: e.from, to: e.to, percent: pct(e.bp), kind: e.kindLabel })),
     ...(warnings.length && { warnings }),
     links: [{ label: 'Ouvrir la structure dans Kledg', url: kledgPageUrl(companyId, 'group/structure') }],
   }

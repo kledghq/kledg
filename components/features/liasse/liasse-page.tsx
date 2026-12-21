@@ -12,11 +12,25 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, EmptyState, HelpTip, PageHeader, StatusBadge } from '@/components/shared'
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { downloadFile } from '@/components/features/reports/download-file'
-import { euros, useJson } from '@/components/features/year-end/shared'
+import { useJson } from '@/components/features/year-end/shared'
+import { LiasseAnswersEditor } from './liasse-answers-editor'
 import { docsUrl } from '@/lib/docs-links'
 import { SOURCE_LABELS, valueText } from '@/lib/liasse/liasse-document'
 import type { LiasseTable, LiasseView } from '@/lib/liasse/build-liasse'
 import type { LiasseCell, LiasseForm, LiasseSection } from '@/lib/liasse/cells'
+import type { LiasseGridId } from '@/lib/liasse/answers'
+import { formHeading } from '@/lib/forms/millesime'
+
+/** The grids typed on this page: the tables of the régime réel normal prepared here from what the user types. */
+const NORMAL_REGIME_GRIDS: readonly LiasseGridId[] = ['revaluation2054bis', 'imputedDeficits2054bis', 'derogatory2055', 'relatedTo2057', 'conditional2058C', 'conditional2053', 'components2058B', 'yearGains2059B', 'earlierGains2059B', 'contributionGains2059B', 'specialReserve2059D', 'priceFluctuation2059D']
+/** The grids of the régime simplifié: the derogatory depreciation by asset (2033-D-SD, cadre I B). */
+const SIMPLIFIED_REGIME_GRIDS: readonly LiasseGridId[] = ['derogatory2033D']
+
+/** Whether cadre I B of the 2033-D-SD has anything to split: a line not read as zero in the books (account 145 moved). */
+function hasDerogatoryMovements(forms: readonly LiasseForm[]): boolean {
+  const section = forms.find((f) => f.id === '2033-D')?.sections.find((s) => s.id === 'derogatory')
+  return Boolean(section?.rows.some((r) => !r.total && r.cells.some((c) => c.source !== 'books')))
+}
 
 /** One box: its value (or "À remplir" with the reason), its code and where the value comes from. */
 function CellView({ cell, showLabel = false }: { cell: LiasseCell; showLabel?: boolean }) {
@@ -26,7 +40,7 @@ function CellView({ cell, showLabel = false }: { cell: LiasseCell; showLabel?: b
       {cell.value === null ? (
         <span className="text-muted-foreground">À remplir</span>
       ) : cell.value.kind === 'amount' ? (
-        <Amount value={euros(cell.value.cents)} />
+        <Amount value={cell.value.euros} decimals={0} />
       ) : (
         <span>{valueText(cell.value)}</span>
       )}
@@ -272,6 +286,7 @@ export function LiassePage({ companyId }: { companyId: string }) {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {data.millesime ? <p className="text-sm font-medium">{formHeading(data.regime === 'simplified' ? '2033-SD' : '2050-LIASSE', data.millesime, 'Liasse')}</p> : null}
               <div className="overflow-x-auto rounded-md border">
                 <Table aria-label="Tableaux de la liasse">
                   <TableHeader>
@@ -306,6 +321,24 @@ export function LiassePage({ companyId }: { companyId: string }) {
               ) : null}
             </CardContent>
           </Card>
+
+          {data.regime === 'normal' ? (
+            <LiasseAnswersEditor
+              companyId={companyId}
+              fiscalYearId={data.fiscalYear.id}
+              grids={NORMAL_REGIME_GRIDS}
+              description={"Écarts de réévaluation (2054 bis), ventilation des amortissements dérogatoires (2055, cadre B), répartition du compte 4088 (2057), cotisations syndicales et professionnelles (2058-C), plus-values en sursis (2059-B) et réserves spéciales (2059-D)\u00a0: ce que ni les écritures ni le registre ne disent. Les montants se saisissent avec leurs centimes, Kledg les arrondit à l'euro case par case et calcule les totaux."}
+              onSaved={reload}
+            />
+          ) : hasDerogatoryMovements(data.forms) ? (
+            <LiasseAnswersEditor
+              companyId={companyId}
+              fiscalYearId={data.fiscalYear.id}
+              grids={SIMPLIFIED_REGIME_GRIDS}
+              description={"Ventilation des amortissements dérogatoires par immobilisation (2033-D, cadre I B)\u00a0: le compte 145 ne la dit pas. Les montants se saisissent avec leurs centimes, Kledg les arrondit à l'euro case par case."}
+              onSaved={reload}
+            />
+          ) : null}
 
           {/* The tables stacked (no tabs), in the order of the liasse */}
           {data.forms.map((form) => (

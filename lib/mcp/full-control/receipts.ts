@@ -56,6 +56,7 @@ import {
 } from '@/lib/receipts/file-receipt.service'
 import { discardStagedReceipt, stageReceipt, type StagedReceiptView } from '@/lib/receipts/stage-receipt.service'
 import { fromCents } from '@/lib/utils/money'
+import { mainlandVatRatesText } from '@/lib/mcp/law-copy'
 import { fullControlTool, type FullControlContext } from './define'
 import { TWO_STEP } from './descriptions'
 import { companyLock, rowTargets } from './fingerprint'
@@ -70,7 +71,7 @@ const fieldInputs = {
   date: day.optional().describe('Date of the purchase printed on the receipt.'),
   merchant: z.string().max(200).optional().describe('Merchant or supplier name printed on the receipt.'),
   vat: z
-    .array(z.object({ rate: z.number().min(0).max(100).describe('VAT rate in percent: 20, 10, 5.5 or 2.1.'), amount: eurosInput.describe('VAT amount of that rate, in euros.') }))
+    .array(z.object({ rate: z.number().min(0).max(100).describe(`VAT rate in percent: ${mainlandVatRatesText(false)}.`), amount: eurosInput.describe('VAT amount of that rate, in euros.') }))
     .max(5)
     .optional()
     .describe('VAT amounts printed on the receipt, one per rate; omit when none is printed.'),

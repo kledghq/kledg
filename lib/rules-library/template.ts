@@ -17,8 +17,71 @@
  * balances the entry on the bank account of the transaction.
  */
 
+import { pcgAccount, servicePlace, vatAccountsFor, vatExemption, vatLiablePerson, vatRates, type VatExemptOperation } from '@kledg/law'
 import { z } from 'zod'
 import { accountCode } from '@/lib/api/zod-fields'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+
+/**
+ * The mainland VAT rates of today in percent (CGI art. 278 and 279; CIBS
+ * art. L213-1 and L213-4 from 2027), from @kledg/law (`vatRates`): the
+ * fallback rates of the templates, read when the catalogue loads.
+ */
+export function templateVatRates(asOf: string = new Date().toISOString().slice(0, 10)): { normal: number; intermediate: number } {
+  const law = vatRates({ asOf, territory: 'mainland' })
+  if (!law.applicable) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  return { normal: law.normalBp / 100, intermediate: law.intermediateBp / 100 }
+}
+
+/** The article that sets the normal rate today, as @kledg/law vatRates cites it first (CGI art. 278; CIBS from 2027). */
+export function normalRateArticle(asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const law = vatRates({ asOf, territory: 'mainland' })
+  if (!law.applicable || law.sources.length === 0) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  return law.sources[0].label
+}
+
+/** The articles that make the taxable customer liable for a service bought outside France today (vatLiablePerson: CGI art. 283, 2; CIBS art. L215-5 from 2027). */
+export function reverseChargeArticles(asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const law = vatLiablePerson({ asOf, operation: 'service_b2b', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })
+  if (!law.applicable || !law.reverseCharge) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
+  return law.sources.map((source) => source.label).join(' ; ')
+}
+
+/** A rate in percent the French way, for the copy of the templates: 20, 5,5, 2,1, 1,05. */
+export function frenchPercent(rate: number): string {
+  return rate.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+}
+
+/** The subdivision of the list for a VAT movement (vatAccountsFor of @kledg/law, PCG art. 1214-44 and 1121-1). */
+function vatSubdivision(kind: 'deductibleGoodsAndServices' | 'collected'): string {
+  const { subdivision } = vatAccountsFor(kind)
+  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
+  return subdivision.number
+}
+
+/**
+ * VAT accounts of the template lines, from @kledg/law (PCG art. 1214-44):
+ * 44566 deductible VAT on other goods and services, 44571 collected VAT,
+ * 4452 VAT due on an intra-Community operation, and for a service of a
+ * supplier established outside the Union the sub-account of 4457 the article
+ * asks for (44572, lib/invoices/self-assessed-accounts.ts; GAPS 164).
+ */
+export const TEMPLATE_VAT_ACCOUNTS = {
+  deductible: vatSubdivision('deductibleGoodsAndServices'),
+  collected: vatSubdivision('collected'),
+  intraCommunityDue: vatAccountsFor('intraCommunityDue').account.number,
+  foreignServicesDue: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code,
+} as const
+
+/** First day of the list of accounts of PCG art. 1121-1 that @kledg/law holds (ANC 2022-06). */
+const PCG_LIST_DAY = '2025-01-01'
+
+/** An account of the list of PCG art. 1121-1 and its label there (pcgAccount of @kledg/law); throws when it is not in the list. */
+export function pcgListAccount(code: string): { code: string; label: string } {
+  const account = pcgAccount(code, PCG_LIST_DAY)
+  if (!account.applicable || !account.inList || account.label === null) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return { code: account.number, label: account.label }
+}
 
 export const RULE_TEMPLATE_CATEGORIES = [
   { id: 'frais-bancaires', label: 'Frais bancaires' },
@@ -57,8 +120,8 @@ const CATEGORY_IDS = RULE_TEMPLATE_CATEGORIES.map((c) => c.id) as [RuleTemplateC
  *   opted, mixed sellers): VAT detected by the bank only, no fallback rate;
  *   needs a source;
  * - `self-assessed`: a supplier established outside France, VAT
- *   autoliquidée at 20 % on 44566 and 4452 (CGI art. 283, 2); needs a
- *   source;
+ *   autoliquidée at 20 % on 44566 and 4452 (44572 outside the Union) (CGI art. 283, 2 until
+ *   2026-12-31, CIBS art. L215-5 from 2027-01-01); needs a source;
  * - `partial`: VAT deductible on a share of the amount only (fuel of
  *   passenger cars): a percentage line with VAT, the rest without; needs a
  *   source;
@@ -95,6 +158,12 @@ const TemplateLineSchema = z.object({
   vatType: z.enum(['none', 'deductible', 'intracom', 'import', 'collectible']).optional(),
   vatRateSource: z.enum(['fixed', 'transaction']).optional(),
   vatRate: z.number().min(0).max(100).optional(),
+  /**
+   * The rate in Guadeloupe, Martinique and La Réunion when the law sets
+   * another one there for the operation (press: 1,05 %): taken instead of
+   * `vatRate` for a company seated there (vatRateOfLine).
+   */
+  overseasVatRate: z.number().min(0).max(100).optional(),
   vatAccountCode: pcgCode.optional(),
   vatAccount2Code: pcgCode.optional(),
   /** Collected VAT on the debit side: a refund, which reverses the VAT of the sale (entry-line-calculator.ts). */
@@ -148,29 +217,69 @@ export function labelMatches(pattern: string, words: string): RuleTemplateCondit
   return { conditionType: 'label', operator: 'regex', value: pattern, display: `Libellé contenant ${words}` }
 }
 
-/** Expense line with VAT deductible at 20 %, detected by the bank, 20 % when it detects nothing. */
+/** Expense line with VAT deductible at the normal rate (20 %), detected by the bank, the normal rate when it detects nothing. */
 export function standardVatLine(accountCode: string): RuleTemplateLine {
-  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: 20, vatAccountCode: '44566' }
+  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: templateVatRates().normal, vatAccountCode: TEMPLATE_VAT_ACCOUNTS.deductible }
 }
 
 /** Expense line whose VAT is the one detected by the bank, none when it detects nothing. */
 export function detectedVatLine(accountCode: string): RuleTemplateLine {
-  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatAccountCode: '44566' }
+  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatAccountCode: TEMPLATE_VAT_ACCOUNTS.deductible }
+}
+
+/**
+ * Fallback rate of a template line for a company: `overseasVatRate` when
+ * the line has one and the company's seat is in Guadeloupe, Martinique or
+ * La Réunion (lib/invoices/vat-rates.ts vatTerritoryOf), else `vatRate`.
+ */
+export function vatRateOfLine(line: Pick<RuleTemplateLine, 'vatRate' | 'overseasVatRate'>, territory: 'mainland' | 'corsica' | 'overseas' | null): number | undefined {
+  return territory === 'overseas' && line.overseasVatRate !== undefined ? line.overseasVatRate : line.vatRate
 }
 
 /** Expense line with VAT deductible at a reduced rate, detected by the bank, `rate` when it detects nothing. */
 export function reducedVatLine(accountCode: string, rate: number): RuleTemplateLine {
-  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: rate, vatAccountCode: '44566' }
+  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: rate, vatAccountCode: TEMPLATE_VAT_ACCOUNTS.deductible }
 }
 
 /**
  * Service bought from a supplier established outside France: the amount
- * paid is the price without VAT, the company self-assesses 20 % (deductible
- * on 44566, due on 4452), CGI art. 283, 2. `intracom` for a supplier in the
- * European Union, `import` outside it: the entry is the same.
+ * paid is the price without VAT, the company self-assesses the normal rate
+ * (deductible on 44566, due on 4452 for a supplier in another member state,
+ * on 44572 outside the Union: PCG art. 1214-44), CGI art. 283, 2 until 2026-12-31,
+ * CIBS art. L215-5 from 2027-01-01: the service is located in France
+ * (servicePlace of @kledg/law, CGI art. 259, 1°) and the customer is liable
+ * (vatLiablePerson, a service of art. 259, 1° to a taxable person), read
+ * today. `intracom` for a supplier in the European Union,
+ * `import` outside it.
  */
-export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'import'): RuleTemplateLine {
-  return { accountCode, lineType: 'debit', amountType: 'full', vatType, vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '44566', vatAccount2Code: '4452' }
+export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'import', asOf: string = new Date().toISOString().slice(0, 10)): RuleTemplateLine {
+  // Located in France, at the taxable customer's (servicePlace), and due by the customer (vatLiablePerson)
+  const place = servicePlace({ asOf, customerTaxable: true, seat: 'france' })
+  const liable = vatLiablePerson({ asOf, operation: 'service_b2b', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })
+  if (!place.applicable || !place.inFrance || !liable.applicable || !liable.reverseCharge) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
+  return {
+    accountCode,
+    lineType: 'debit',
+    amountType: 'full',
+    vatType,
+    vatRateSource: 'fixed',
+    vatRate: templateVatRates(asOf).normal,
+    vatAccountCode: TEMPLATE_VAT_ACCOUNTS.deductible,
+    vatAccount2Code: vatType === 'intracom' ? TEMPLATE_VAT_ACCOUNTS.intraCommunityDue : TEMPLATE_VAT_ACCOUNTS.foreignServicesDue,
+  }
+}
+
+/**
+ * The exemption of an operation today (vatExemption of @kledg/law: CGI art.
+ * 261 to 261 D until 2026-12-31, CIBS from 2027-01-01), read when the
+ * catalogue loads: its provision cited in the copy. Throws when the law
+ * holds no wording or the operation is no longer exempt: a template booked
+ * without VAT would then be wrong.
+ */
+export function exemptionToday(operation: VatExemptOperation, asOf: string = new Date().toISOString().slice(0, 10)): { provision: string; optionPossible: boolean; optionProvision: string | null } {
+  const law = vatExemption({ asOf, operation })
+  if (!law.applicable || !law.exempt) throw new Error(`Kledg ne connaît pas d’exonération de TVA pour ${operation.kind} le ${asOf}.`)
+  return { provision: law.provision, optionPossible: law.optionPossible, optionProvision: law.optionProvision }
 }
 
 /** Line without VAT (exempt, outside the scope of VAT, or VAT that is not deductible and stays in the cost). */
@@ -189,8 +298,8 @@ export function collectedVatLine(accountCode: string, lineType: 'debit' | 'credi
     amountType: 'full',
     vatType: 'collectible',
     vatRateSource: 'fixed',
-    vatRate: 20,
-    vatAccountCode: '44571',
+    vatRate: templateVatRates().normal,
+    vatAccountCode: TEMPLATE_VAT_ACCOUNTS.collected,
     ...(lineType === 'debit' ? { vatOnDebit: true } : {}),
   }
 }

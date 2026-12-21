@@ -206,7 +206,8 @@ export function grantYear(grant: GrantInput, year: YearRef, years: YearRef[], as
   const bookedCents = linked ? grantTransferMovementCents(linked, grant.transferAccountCode) : 0
   const entry: EntryRef | null = linked ? { id: linked.id, entryNumber: linked.entryNumber, status: linked.status, cents: bookedCents } : null
   const terms: GrantTerms = { amountCents: grant.amountCents, spreading: grant.spreading, grantedOn: grant.grantedOn, durationYears: grant.durationYears }
-  const context = { grantYear: yearNumberOf(grant.grantedOn, years), asset }
+  // The year the financed asset left the books: the balance of the grant goes to the result (and, on option, to the taxable result, CGI art. 42 septies)
+  const context = { grantYear: yearNumberOf(grant.grantedOn, years), asset, disposalYear: asset?.disposed && asset.disposedOn ? yearNumberOf(asset.disposedOn, years) : null }
   const expectedCumulativeCents = cumulativeTransferCents(terms, year, context)
   const proposedCents = transferDueCents(terms, year, context, transferredBeforeCents + bookedCents)
   const remainingCents = grant.amountCents - transferredBeforeCents - bookedCents - proposedCents

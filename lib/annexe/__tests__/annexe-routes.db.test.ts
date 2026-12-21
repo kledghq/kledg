@@ -204,8 +204,8 @@ describe.skipIf(!available)('annexe, fixed asset forms and accounting methods ro
       expect(csv.status).toBe(200)
       expect(csv.headers.get('content-type')).toContain('text/csv')
       const text = await csv.text()
-      expect(text).toContain('2054-SD;Matériel de transport;Acquisitions, créations, apports, virements;LA;20000,00;218200')
-      expect(text).toContain('2033-C-SD cadre II;Total;Amortissements à la fin;576;5600,00;')
+      expect(text).toContain('2054-SD;Matériel de transport;Acquisitions, créations, apports, virements;LA;20000;218200')
+      expect(text).toContain('2033-C-SD cadre II;Total;Amortissements à la fin;576;5600;')
       const pdf = await call('owner', route.movementsExport.GET, 'GET', `/api/reports/fixed-asset-movements/export?${q()}`)
       expect(pdf.status).toBe(200)
       expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
@@ -310,13 +310,13 @@ describe.skipIf(!available)('annexe, fixed asset forms and accounting methods ro
       expect(response.status).toBe(200)
       const view = (await response.json()) as AnnexeView
       expect(view.annexe).toMatchObject({ list: 'small', required: true, categoryConfirmed: true })
-      expect(view.annexe.missing.map((m) => m.id).sort()).toEqual(
-        ['commitments', 'debtMaturities', 'derogations', 'directorAdvances', 'employees', 'postClosingEvents', 'receivableMaturities', 'relatedParties', 'taxCredits'].sort(),
-      )
+      // An SARL: no related-party note, the SA's only (PCG art. 834-2, GAPS 169). Read from the books and records,
+      // not asked: maturities (no borrowing, no long-term receivable), headcount (no contract, no salary booked)
+      expect(view.annexe.missing.map((m) => m.id).sort()).toEqual(['commitments', 'derogations', 'directorAdvances', 'postClosingEvents', 'taxCredits'].sort())
       expect(view.annexe.notes.map((n) => n.id)).toEqual(expect.arrayContaining(['rules', 'changes', 'fixed-assets', 'depreciation', 'equity']))
       const exported = await call('owner', route.annexeExport.GET, 'GET', `/api/annexe/export?${q({ format: 'md' })}`)
       expect(exported.status).toBe(400)
-      expect(((await exported.json()) as { missing: string[] }).missing).toHaveLength(9)
+      expect(((await exported.json()) as { missing: string[] }).missing).toHaveLength(5)
     })
 
     it('saves the answers (closing:execute) and generates the annexe in Markdown and PDF', async () => {

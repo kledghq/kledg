@@ -8,13 +8,15 @@
  * company is a 404.
  */
 
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { addUtcDays, isoDateToUtc } from '@/lib/utils/date'
 import { calendarDay, optionalCalendarDay } from '@/lib/api/zod-fields'
+import { calendarDayOf } from '@/lib/utils/date'
 import { microRegimeRefusal } from './profit-taxation'
+import { MAIN_ACTIVITIES, MicroTurnoverSchema, isMainActivity, microTurnoverRefusal, type MainActivity, type MicroTurnoverInput } from './regime-turnover'
 
 export type RegimeType = 'vat' | 'corporateTax'
 export type VATRegime = 'normal' | 'simplified' | 'franchise' | 'real' | 'mini_real'
@@ -31,6 +33,10 @@ interface TaxRegimeHistory {
   isVatExempt: boolean
   vatExemptReason: string | null
   establishmentId: string | null
+  /** corporateTax: main activity that sets the turnover ceilings (regime-turnover.ts); null when not answered. */
+  mainActivity: MainActivity | null
+  /** corporateTax, micro: the turnover by category typed when the regime was chosen. */
+  microTurnover: MicroTurnoverInput | null
 }
 
 /**
@@ -101,6 +107,10 @@ const regimeFields = {
   isVatExempt: z.boolean().optional(),
   vatExemptReason: z.string().max(500).nullable().optional(),
   establishmentId: z.string().nullable().optional(),
+  /** corporateTax: "sales_lodging" (sales of goods, food and drink, lodging) or "other" (CGI art. 302 septies A bis, III, b). */
+  mainActivity: z.enum(MAIN_ACTIVITIES, { error: 'mainActivity doit être "sales_lodging" ou "other"' }).nullable().optional(),
+  /** corporateTax, micro: turnover by category of the two calendar years before, in cents; checked against CGI art. 50-0, 1. */
+  microTurnover: MicroTurnoverSchema.nullable().optional(),
 }
 
 /** Body of POST /api/companies/[id]/tax-regimes. */
@@ -128,8 +138,26 @@ export const DeleteTaxRegimeQuerySchema = z.object({
 export type AddTaxRegimeInput = z.infer<typeof AddTaxRegimeSchema>
 export type UpdateTaxRegimeInput = Omit<z.infer<typeof UpdateTaxRegimeSchema>, 'id'>
 
+function storedMicroTurnover(json: unknown): MicroTurnoverInput | null {
+  const parsed = MicroTurnoverSchema.safeParse(json)
+  return parsed.success ? parsed.data : null
+}
+
 function asHistory(row: Prisma.TaxRegimeHistoryGetPayload<object>): TaxRegimeHistory {
-  return { ...row, regimeType: row.regimeType as RegimeType }
+  return { ...row, regimeType: row.regimeType as RegimeType, mainActivity: isMainActivity(row.mainActivity) ? row.mainActivity : null, microTurnover: storedMicroTurnover(row.microTurnover) }
+}
+
+/**
+ * The micro regime only within its turnover ceilings (CGI art. 50-0, 1,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373853):
+ * refused when the turnover typed exceeds them the previous year and the
+ * year before. Without the turnover nothing is checked: the books do not
+ * split it by category.
+ */
+function assertMicroTurnoverAllowed(startDate: string, turnover: MicroTurnoverInput | null | undefined): void {
+  if (!turnover) return
+  const refusal = microTurnoverRefusal(startDate, turnover)
+  if (refusal) throw new ValidationError(refusal)
 }
 
 /** An exemption is a VAT matter and needs its reason. */
@@ -177,7 +205,10 @@ export async function addTaxRegime(companyId: string, input: AddTaxRegimeInput):
   const startDate = isoDateToUtc(input.startDate)
   return prisma.$transaction(async (tx) => {
     await assertEstablishmentOfCompany(tx, companyId, input.establishmentId)
-    if (input.regimeType === 'corporateTax' && input.regime === 'micro') await assertMicroRegimeAllowed(tx, companyId)
+    if (input.regimeType === 'corporateTax' && input.regime === 'micro') {
+      await assertMicroRegimeAllowed(tx, companyId)
+      assertMicroTurnoverAllowed(input.startDate, input.microTurnover)
+    }
     await tx.taxRegimeHistory.updateMany({
       where: { companyId, regimeType: input.regimeType, endDate: null },
       data: { endDate: addUtcDays(startDate, -1) },
@@ -192,6 +223,8 @@ export async function addTaxRegime(companyId: string, input: AddTaxRegimeInput):
         isVatExempt: input.isVatExempt || false,
         vatExemptReason: input.vatExemptReason || null,
         establishmentId: input.establishmentId || null,
+        mainActivity: input.regimeType === 'corporateTax' ? (input.mainActivity ?? null) : null,
+        ...(input.regimeType === 'corporateTax' && input.regime === 'micro' && input.microTurnover ? { microTurnover: input.microTurnover } : {}),
       },
     })
     return asHistory(created)
@@ -234,17 +267,24 @@ export async function getTaxRegimeHistory(
     isVatExempt: r.isVatExempt,
     vatExemptReason: r.vatExemptReason,
     establishmentId: r.establishmentId,
+    mainActivity: isMainActivity(r.mainActivity) ? r.mainActivity : null,
+    microTurnover: storedMicroTurnover(r.microTurnover),
   }))
 }
 
 /** Updates a regime of the company (fields left undefined keep their value). */
 export async function updateTaxRegime(companyId: string, id: string, input: UpdateTaxRegimeInput): Promise<TaxRegimeHistory> {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.taxRegimeHistory.findFirst({ where: { id, companyId }, select: { id: true, regimeType: true } })
+    const existing = await tx.taxRegimeHistory.findFirst({ where: { id, companyId }, select: { id: true, regimeType: true, regime: true, startDate: true, microTurnover: true } })
     if (!existing) throw new NotFoundError(REGIME_NOT_FOUND_MESSAGE)
     assertExemption(existing.regimeType, input.isVatExempt, input.vatExemptReason)
     await assertEstablishmentOfCompany(tx, companyId, input.establishmentId)
     if (existing.regimeType === 'corporateTax' && input.regime === 'micro') await assertMicroRegimeAllowed(tx, companyId)
+    // The turnover typed now, or the one stored, against the ceilings of the year the regime starts
+    const micro = existing.regimeType === 'corporateTax' && (input.regime ?? existing.regime) === 'micro'
+    if (micro && (input.microTurnover !== undefined || input.startDate !== undefined)) {
+      assertMicroTurnoverAllowed(input.startDate ?? (calendarDayOf(existing.startDate) as string), input.microTurnover === undefined ? storedMicroTurnover(existing.microTurnover) : input.microTurnover)
+    }
 
     const data: Prisma.TaxRegimeHistoryUncheckedUpdateInput = {}
     if (input.regime !== undefined) data.regime = input.regime
@@ -254,6 +294,11 @@ export async function updateTaxRegime(companyId: string, id: string, input: Upda
     if (input.isVatExempt !== undefined) data.isVatExempt = input.isVatExempt
     if (input.vatExemptReason !== undefined) data.vatExemptReason = input.vatExemptReason
     if (input.establishmentId !== undefined) data.establishmentId = input.establishmentId
+    if (existing.regimeType === 'corporateTax') {
+      if (input.mainActivity !== undefined) data.mainActivity = input.mainActivity
+      if (input.microTurnover !== undefined) data.microTurnover = micro && input.microTurnover ? input.microTurnover : Prisma.DbNull
+      else if (!micro) data.microTurnover = Prisma.DbNull
+    }
 
     return asHistory(await tx.taxRegimeHistory.update({ where: { id: existing.id }, data }))
   })

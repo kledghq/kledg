@@ -7,6 +7,7 @@
  */
 
 import { renderToStream } from '@react-pdf/renderer'
+import { corporateTaxRates } from '@kledg/law'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError } from '@/lib/accounting/errors'
@@ -16,7 +17,7 @@ import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS } from './breakdown'
+import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER, STATUS_LABELS } from './breakdown'
 import { loadRemuneration, RemunerationQuerySchema, type RemunerationView } from './load-remuneration.service'
 
 export const RemunerationExportQuerySchema = RemunerationQuerySchema.extend({
@@ -25,6 +26,12 @@ export const RemunerationExportQuerySchema = RemunerationQuerySchema.extend({
 export type RemunerationExportQuery = z.infer<typeof RemunerationExportQuerySchema>
 
 const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
+
+/** "Taux réduit de 15 %", with the reduced IS rate of the closing (CGI art. 219, I, b) from @kledg/law. */
+function reducedRateLabel(closing: string): string {
+  const rates = corporateTaxRates({ asOf: closing })
+  return rates.applicable ? `Taux réduit de ${percent(rates.reducedRatePercent * 100)}` : 'Taux réduit de l’impôt sur les sociétés'
+}
 
 function remunerationCsv(view: RemunerationView, companyName: string): string {
   const sim = view.simulation
@@ -42,11 +49,11 @@ function remunerationCsv(view: RemunerationView, companyName: string): string {
       ['Hypothèse', 'Valeur'],
       ['Résultat avant rémunération et impôt', centsToFecAmount(inputs.resultBeforePayCents)],
       ['Statut du dirigeant', STATUS_LABELS[inputs.status]],
-      ['Taux réduit de 15 %', inputs.reducedRate ? 'Oui' : 'Non'],
+      [reducedRateLabel(fy?.endDate ?? `${view.rulesYear}-12-31`), inputs.reducedRate ? 'Oui' : 'Non'],
       ['Plafond du taux réduit', centsToFecAmount(inputs.reducedRateCeilingCents)],
       ['Part du capital détenue', percent(inputs.shareBp)],
       ['Part distribuée', percent(inputs.distributionBp)],
-      ['Parts du foyer', String(inputs.householdParts).replace('.', ',')],
+      ['Foyer fiscal', householdText(inputs)],
       ['Autres revenus imposables du foyer', centsToFecAmount(inputs.otherIncomeCents)],
       ['Capital social', centsToFecAmount(inputs.capitalCents)],
       ['Réserve légale', centsToFecAmount(inputs.legalReserveCents)],

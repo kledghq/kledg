@@ -14,6 +14,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { writeAuditLog } from '@/lib/audit'
+import { inscribedApproval } from '@/lib/registers/record-decision.service'
 import { ApprovalDetailsSchema, type ApprovalDetails } from './schemas'
 
 /**
@@ -32,15 +33,21 @@ const MINUTES_FIELDS = [
   'officers',
   'attendance',
   'statutoryRule',
+  'statutesExcludeSecondConsultation',
+  'saStatutoryQuorumPercent',
+  'saListed',
   'sarlBefore2005',
+  'extraordinaryStatutoryQuorum',
   'votes',
   'allocation',
   'priorDividends',
+  'shareCategories',
   'nonDeductibleExpensesCents',
   'regulatedAgreements',
   'hasAuditor',
   'auditorName',
   'managementReport',
+  'stakesTaken',
   'signatureCity',
 ] as const
 
@@ -93,6 +100,14 @@ export async function saveApproval(
       throw new ValidationError(
         `Les comptes de l'exercice ${fiscalYear.year} sont approuvés depuis le ${formatIsoDateFr(calendarDayOf(saved.approvedOn) ?? '')}\u00a0: la décision ne se modifie plus telle qu'elle a été adoptée. Seules les informations de dépôt changent encore. Pour corriger une erreur de saisie, effacez d'abord la date d'approbation.`,
       )
+    }
+  }
+
+  // Inscribed in the register of decisions (lib/registers): the approval stays as inscribed
+  if (saved?.approvedOn && calendarDayOf(saved.approvedOn) !== (details.approvedOn ?? null)) {
+    const number = await inscribedApproval(companyId, fiscalYear.id)
+    if (number !== null) {
+      throw new ValidationError(`L'approbation des comptes de l'exercice ${fiscalYear.year} est inscrite au registre des décisions (n° ${number})\u00a0: sa date ne se modifie plus. Annulez d'abord cette inscription si c'est la dernière du registre.`)
     }
   }
 

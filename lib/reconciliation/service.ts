@@ -410,6 +410,20 @@ export async function unreconcileTransaction(companyId: string, transactionId: s
             entry.id,
             (label) => `Le rapprochement ne peut pas être annulé\u00a0: l'écriture n° ${entry.entryNumber} a créé l'immobilisation « ${label} », qui ne peut pas être supprimée.`,
           )
+          // The self-assessed VAT simple mode booked apart on the day of the service goes with the bank entry
+          const companion = await db.simpleModeEntry.findFirst({
+            where: { entryId: entry.id, companyId },
+            select: { vatDueEntry: { select: { id: true, entryNumber: true, status: true, fiscalYear: { select: { year: true, isClosed: true } } } } },
+          })
+          if (companion?.vatDueEntry) {
+            const due = companion.vatDueEntry
+            if (due.status !== 'draft' || due.fiscalYear.isClosed) {
+              throw new ConflictError(
+                `L'écriture n° ${due.entryNumber} (TVA autoliquidée de cette opération) est validée ou dans un exercice clôturé\u00a0: le rapprochement ne peut pas être annulé. Passez une écriture de contrepassation.`,
+              )
+            }
+            await db.accountingEntry.delete({ where: { id: due.id } })
+          }
           await db.accountingEntry.delete({ where: { id: entry.id } })
           deletedEntryId = entry.id
         } else if (entry) {

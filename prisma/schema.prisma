@@ -84,6 +84,10 @@ model Company {
   headquartersAddressId      String? // Référence vers l'adresse du siège social
   activityCode               String? // Code APE/NAF
   taxOffice                  String? // Centre des impôts compétent
+  /// City of the greffe where the company is registered at the RCS, printed
+  /// after "RCS" on its invoices, letters and website (C. com. art. R123-237,
+  /// 2°; lib/legal-mentions). Null: not given yet (the mentions list it as missing).
+  rcsCity                    String?
   // Configuration pour le rapprochement bancaire
   defaultBankAccountCode     String? // Code du compte bancaire par défaut à utiliser pour le rapprochement (classe 5, ex: 512000). Résolu dynamiquement selon l'exercice fiscal actif.
   /// Payment terms of the aged balance (lib/reports/third-parties/aged-balance.ts):
@@ -92,6 +96,16 @@ model Company {
   /// (checked by the database, migration 20261018090000).
   paymentTermsDays           Int               @default(30)
   paymentTermsEndOfMonth     Boolean           @default(false)
+  /// Sector of the company's sales whose shorter payment term applies (Code de
+  /// commerce art. L441-11, II, 1° to 5°): one of PAYMENT_SECTOR_CHOICES
+  /// (lib/reports/third-parties/payment-terms.ts; database check, migration
+  /// 20270204090000); null: the general rule of L441-10.
+  paymentSector              String?
+  /// Late payment penalty rate set by the company's conditions of sale (Code de
+  /// commerce art. L441-10, II), in basis points a year (1215 = 12,15 %); at
+  /// least three times the legal interest rate (lib/late-payments). Null:
+  /// nothing agreed, the legal rate (ECB refinancing rate plus 10 points).
+  latePenaltyRateBp          Int?
   /// What the tax and legal deadline calendar needs and Kledg cannot infer
   /// (VAT filing day, quarterly CA3, IS and CFE acomptes...): JSON validated by
   /// DeadlineSettingsSchema (lib/deadlines/settings.ts); null: the defaults.
@@ -100,6 +114,11 @@ model Company {
   /// the flows the projection counts; JSON validated by
   /// CashForecastSettingsSchema (lib/cash-forecast/settings.ts); null: defaults.
   cashForecastSettings       Json?
+  /// E-invoicing reform (lib/e-invoicing, docs/facturation-electronique.md):
+  /// headcount of the reference fiscal year, category chosen by the user,
+  /// plateforme agréée chosen; JSON validated by EInvoicingSettingsSchema
+  /// (lib/e-invoicing/settings.ts); null: nothing given yet.
+  eInvoicingSettings         Json?
   /// VAT on services is due when the price is received (CGI art. 269, 2, c);
   /// a company may opt to pay it on debits (invoice). False: sales invoices of
   /// services post their VAT to 44574 "TVA collectée en attente d'encaissement"
@@ -137,15 +156,41 @@ model Company {
   /// whoever knows the address can send receipts, so it is random and can be changed (null: no address yet).
   receiptInboxToken          String?           @unique
   receiptInboxChangedAt      DateTime?
+  /// Day the company entered liquidation (decision of dissolution, or the
+  /// judgment opening a judicial liquidation): from then its invoices, letters
+  /// and other papers add "société en liquidation" (C. com. art. R123-237, 4°;
+  /// lib/legal-mentions). Null: not in liquidation.
+  liquidationStartedOn       DateTime?
+  /// Day of the first taxable operation (CGI art. 286, I, 1°: the déclaration
+  /// d'existence is due within fifteen days of the start of the operations;
+  /// lib/deadlines). Null: the creation date (foundationDate) stands for it.
+  vatActivityStartedOn       DateTime?         @db.Date
+  /// Day the taxable operations ceased (sale of the business, cessation of
+  /// the activity): the last VAT return is due within thirty days, sixty at
+  /// the simplified regime (CGI art. 287, 4; lib/deadlines). Null: none.
+  vatActivityEndedOn         DateTime?         @db.Date
+  /// How the activity ended on vatActivityEndedOn (CGI art. 201, 1; lib/deadlines, the return of the profit within sixty
+  /// days): business-sale (sale of the fonds de commerce, from its publication), other-sale (from the taking over) or
+  /// closure (check constraint). Null: closure.
+  cessationKind              String?
+  /// Day the sale of the fonds de commerce was published (journal d'annonces légales, BODACC): starts the sixty days of a
+  /// business-sale. Null: not published yet, vatActivityEndedOn stands for it.
+  cessationPublishedOn       DateTime?         @db.Date
+  /// Facts of the other taxes the books do not hold (lib/other-taxes/schemas.ts OtherTaxFactsSchema): crypto-asset
+  /// accounts held abroad by exercice (3916-bis, CGI art. 1649 bis C), insurers established abroad (CGI art. 1000).
+  otherTaxFacts              Json              @default("{}")
+  /// TGAP and taxes on waste (lib/other-taxes/tgap-schemas.ts TgapFactsSchema): by calendar year, the components the company
+  /// carries on, the quantities by operation and the indexed rates it read (C. douanes art. 266 sexies, CGI art. 299, CIBS L433-1).
+  tgapFacts                  Json              @default("{}")
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 
   // Relations
-  address                    Address?                    @relation("CompanyAddress", fields: [addressId], references: [id], onDelete: SetNull)
-  headquartersAddress        Address?                    @relation("CompanyHeadquartersAddress", fields: [headquartersAddressId], references: [id], onDelete: SetNull)
-  ownedAddresses             Address[]                   @relation("CompanyOwnedAddresses") // Adresses appartenant à la société
-  shareholders               Shareholder[]               @relation("CompanyShareholders") // Actionnaires de cette société
-  shareholdings              Shareholder[]               @relation("CompanyAsShareholder") // Sociétés dont cette société est actionnaire
+  address                    Address?                     @relation("CompanyAddress", fields: [addressId], references: [id], onDelete: SetNull)
+  headquartersAddress        Address?                     @relation("CompanyHeadquartersAddress", fields: [headquartersAddressId], references: [id], onDelete: SetNull)
+  ownedAddresses             Address[]                    @relation("CompanyOwnedAddresses") // Adresses appartenant à la société
+  shareholders               Shareholder[]                @relation("CompanyShareholders") // Actionnaires de cette société
+  shareholdings              Shareholder[]                @relation("CompanyAsShareholder") // Sociétés dont cette société est actionnaire
   accounts                   Account[]
   journals                   Journal[]
   accountingEntries          AccountingEntry[]
@@ -163,7 +208,7 @@ model Company {
   balanceSheetLineConfigs    BalanceSheetLineConfig[]
   incomeStatementLineConfigs IncomeStatementLineConfig[]
   fixedAssetDepreciations    FixedAssetDepreciation[]
-  organization               Organization?               @relation("CompanyOrganization")
+  organization               Organization?                @relation("CompanyOrganization")
   aiAccessGrants             AiAccessGrantCompany[]
   mcpConfirmations           McpConfirmation[]
   mcpPendingActions          McpPendingAction[]
@@ -188,19 +233,26 @@ model Company {
   subscriptionDecisions      SubscriptionDecision[]
   managementFeeConventions   ManagementFeeConvention[]
   managementFeeSubsidiaryOf  ManagementFeeSubsidiary[]
-  managementFeeBillings      ManagementFeeBilling[]      @relation("ManagementFeeBillingHolding")
-  managementFeeBilled        ManagementFeeBilling[]      @relation("ManagementFeeBillingSubsidiary")
+  managementFeeBillings      ManagementFeeBilling[]       @relation("ManagementFeeBillingHolding")
+  managementFeeBilled        ManagementFeeBilling[]       @relation("ManagementFeeBillingSubsidiary")
   provisions                 Provision[]
   provisionAssessments       ProvisionAssessment[]
+  closingExchangeRates       ClosingExchangeRate[]
   investmentGrants           InvestmentGrant[]
   investmentGrantTransfers   InvestmentGrantTransfer[]
   accountsApprovals          AccountsApproval[]
   simpleModeEntries          SimpleModeEntry[]
   vatReturnFilings           VatReturnFiling[]
+  vatReturnAdjustments       VatReturnAdjustment[]
+  euGoodsMovements           EuGoodsMovement[]
+  vatStockRegularisations    VatStockRegularisation[]
+  vatInstalmentBases         VatInstalmentBasis[]
   corporateTaxReturns        CorporateTaxReturn[]
+  companyVehicles            CompanyVehicle[]
   remunerationScenarios      RemunerationScenario[]
   localTaxYears              LocalTaxYear[]
   declarationStatuses        DeclarationStatus[]
+  correctiveReturns          CorrectiveReturn[]
   accountingMethods          AccountingMethod[]
   accountingChanges          AccountingChange[]
   annexeNotes                AnnexeNote[]
@@ -208,8 +260,37 @@ model Company {
   revenueAccountSettings     RevenueAccountSetting[]
   trainingReports            TrainingReport[]
   payrollTaxYears            PayrollTaxYear[]
+  dividendDistributions      DividendDistribution[]
+  dividendPayments           DividendPayment[]
+  generalExpensesStatements  GeneralExpensesStatement[]
+  feesReturnBeneficiaries    FeesReturnBeneficiary[]
+  loans                      Loan[]
+  premises                   Premises[]
+  supplierVigilances         SupplierVigilance[]
+  vigilanceDocuments         VigilanceDocument[]
+  eInvoiceStatusEvents       EInvoiceStatusEvent[]
+  employees                  Employee[]
+  equityGains                EquityGain[]
+  payrollAnnualFacts         PayrollAnnualFacts[]
+  employmentContracts        EmploymentContract[]
+  workStoppages              WorkStoppage[]
+  payrollPeriods             PayrollPeriod[]
+  payslips                   Payslip[]
+  payElements                PayElement[]
+  payrollSettings            PayrollSettings?
+  dsnFiles                   DsnFile[]
+  shareMovements             ShareMovement[]
+  companyDecisions           CompanyDecision[]
+  companyChanges             CompanyChange[]
+  capitalSubscriptions       CapitalSubscription[]
+  capitalCalls               CapitalCall[]
+  distributionInquiries      DistributionInquiry[]
+  statutes                   CompanyStatutes?
+  beneficialOwnerControls    BeneficialOwnerControl[]
+  beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
+  ledgerArchives             LedgerArchive[]
   receiptFiles               ReceiptFile[]
   stagedReceipts             StagedReceipt[]
 
@@ -241,6 +322,7 @@ model Establishment {
   company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   address          Address?           @relation(fields: [addressId], references: [id], onDelete: SetNull)
   taxRegimeHistory TaxRegimeHistory[] // Historique des régimes fiscaux pour cet établissement
+  payrollSettings  PayrollSettings[]
 
   @@index([companyId])
   @@index([siret])
@@ -273,10 +355,15 @@ model Shareholder {
   updatedAt            DateTime        @updatedAt
 
   // Relations
-  company            Company  @relation("CompanyShareholders", fields: [companyId], references: [id], onDelete: Cascade)
-  companyShareholder Company? @relation("CompanyAsShareholder", fields: [companyShareholderId], references: [id], onDelete: SetNull)
-  person             Person?  @relation(fields: [personId], references: [id], onDelete: SetNull)
+  company            Company         @relation("CompanyShareholders", fields: [companyId], references: [id], onDelete: Cascade)
+  companyShareholder Company?        @relation("CompanyAsShareholder", fields: [companyShareholderId], references: [id], onDelete: SetNull)
+  person             Person?         @relation(fields: [personId], references: [id], onDelete: SetNull)
+  /// Movements of the share register (lib/registers) debiting or crediting this holder's account.
+  movementsFrom      ShareMovement[] @relation("ShareMovementFrom")
+  movementsTo        ShareMovement[] @relation("ShareMovementTo")
 
+  /// Target of the composite foreign keys of share_movements: a movement only names holders of its company.
+  @@unique([id, companyId])
   @@index([companyId])
   @@index([companyShareholderId])
   @@index([personId])
@@ -302,20 +389,25 @@ model FiscalYear {
   updatedAt           DateTime  @updatedAt
 
   // Relations
-  company                  Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  accounts                 Account[]                 @relation("FiscalYearAccounts")
-  accountingEntries        AccountingEntry[]
-  ledgerSeals              LedgerSeal[]
-  fixedAssetDepreciations  FixedAssetDepreciation[]
-  budgets                  Budget[]
-  provisionAssessments     ProvisionAssessment[]
-  investmentGrantTransfers InvestmentGrantTransfer[]
-  accountsApproval         AccountsApproval?
-  corporateTaxReturn       CorporateTaxReturn?
-  remunerationScenarios    RemunerationScenario[]
-  accountingChanges        AccountingChange[]
-  annexeNote               AnnexeNote?
-  trainingReports          TrainingReport[]
+  company                   Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accounts                  Account[]                  @relation("FiscalYearAccounts")
+  accountingEntries         AccountingEntry[]
+  ledgerSeals               LedgerSeal[]
+  ledgerArchives            LedgerArchive[]
+  fixedAssetDepreciations   FixedAssetDepreciation[]
+  budgets                   Budget[]
+  provisionAssessments      ProvisionAssessment[]
+  closingExchangeRates      ClosingExchangeRate[]
+  investmentGrantTransfers  InvestmentGrantTransfer[]
+  accountsApproval          AccountsApproval?
+  corporateTaxReturn        CorporateTaxReturn?
+  remunerationScenarios     RemunerationScenario[]
+  accountingChanges         AccountingChange[]
+  annexeNote                AnnexeNote?
+  trainingReports           TrainingReport[]
+  dividendDistributions     DividendDistribution[]
+  companyDecisions          CompanyDecision[]
+  generalExpensesStatements GeneralExpensesStatement[]
 
   @@unique([companyId, year])
   /// Target of composite foreign keys that keep a child row in the company of its fiscal year (budgets).
@@ -413,6 +505,9 @@ model AccountingEntry {
   reversalOf              AccountingEntry?         @relation("EntryReversal", fields: [reversalOfId], references: [id], onDelete: NoAction)
   reversedBy              AccountingEntry?         @relation("EntryReversal")
   invoice                 Invoice?                 @relation("InvoiceEntry")
+  invoiceVatDue           Invoice?                 @relation("InvoiceVatDueEntry")
+  invoiceWriteOff         Invoice?                 @relation("InvoiceWriteOffEntry")
+  simpleModeVatDue        SimpleModeEntry?         @relation("SimpleModeVatDueEntry")
   expenseReport           ExpenseReport?           @relation("ExpenseReportEntry")
   vatTransfers            InvoicePayment[]         @relation("InvoicePaymentVatTransfer")
   simpleModeEntry         SimpleModeEntry?
@@ -972,6 +1067,19 @@ model FixedAsset {
   disposalPrice           Decimal?  @db.Decimal(15, 2)
   /// Exit entry Kledg prepared as a draft (record-disposal.service.ts).
   disposalEntryId         String?
+  /// A sale that is part of the transfer of a universality of goods (CGI
+  /// art. 257 bis; CIBS art. L211-107 and L211-108 from 2027), as the user
+  /// recorded it with the exit; null: not a sale, or not said. Read by
+  /// vatBusinessTransfer for the cessation deadline (lib/deadlines).
+  disposalUniversalityTransfer Boolean?
+  /// Until 2026, for that transfer: the buyer is liable to VAT (CGI art.
+  /// 257 bis, "entre redevables"); null outside a transfer.
+  disposalBuyerLiableToVat Boolean?
+  /// For a fonds commercial or a droit au bail bought: the commune, the zone
+  /// of CGI art. 722 bis and its conditions (lib/registration-duties/schemas.ts
+  /// BusinessRegistrationFacts); null: a commune of more than 5 000
+  /// inhabitants, no zone.
+  registrationFacts Json?
   depreciationRate        Decimal?  @db.Decimal(5, 2) // Taux d'amortissement annuel (%)
   depreciationDuration    Int? // Durée d'amortissement en années
   depreciationMethod      String    @default("linear") // linear, declining
@@ -987,6 +1095,27 @@ model FixedAsset {
   /// that day add up to it (lib/fixed-assets/depreciation-plan.ts). Both or neither.
   openingDepreciation     Decimal?  @db.Decimal(15, 2)
   openingDepreciationDate DateTime?
+  /// The asset had already been used when the company acquired it: excluded
+  /// from declining depreciation (CGI ann. II art. 22, last paragraph).
+  acquiredUsed            Boolean   @default(false)
+  /// VAT borne on the acquisition, the "taxe initiale" of CGI ann. II art. 207, V, 1
+  /// (CIBS art. L223-25 from 2027); null when not followed. With it Kledg computes
+  /// the yearly and global regularisations (lib/vat-deduction/fixed-asset-regularisation.ts).
+  initialVat              Decimal?  @db.Decimal(15, 2)
+  /// Reference coefficients of the initial deduction, whole percents
+  /// (CGI ann. II art. 207, V, 2); null reads as 100.
+  vatLiabilityPercent     Int?
+  vatTaxationPercent      Int?
+  vatAdmissionPercent     Int?
+  /// Day of the last change of use regularised from 2027 (CIBS art. L223-32 to
+  /// L223-34): the next calendar year is the year of taking into account, without
+  /// the 10-point tolerance (art. L223-31), and the reference of the later years
+  /// (art. L223-34). Null when none.
+  vatChangeOfUseDate      DateTime?
+  /// How the asset entered the books (PCG art. 213-1 to 213-3): purchase,
+  /// production, contribution (in kind), exchange or gift (free acquisition).
+  /// Check constraint in migration 20270207090000.
+  acquisitionType         String    @default("purchase")
   /// Entry that booked the acquisition, when Kledg created the asset with it
   /// (simple mode, durable equipment). The asset goes with that entry: deleting
   /// the draft deletes the asset first (deleteFixedAssetsAcquiredByEntryInTx),
@@ -1006,6 +1135,7 @@ model FixedAsset {
   depreciations       FixedAssetDepreciation[]
   provisions          Provision[]
   investmentGrants    InvestmentGrant[]
+  companyVehicles     CompanyVehicle[]
 
   @@index([companyId])
   @@index([acquisitionEntryId])
@@ -1063,6 +1193,10 @@ model TaxRegimeHistory {
   isVatExempt     Boolean   @default(false) // Indique si ce régime inclut une exonération de TVA
   vatExemptReason String? // Raison de l'exonération (ex: "organisme de formation")
   establishmentId String? // ID de l'établissement concerné par l'exonération (null = tous les établissements)
+  /// corporateTax: the main activity that sets the turnover ceilings of the regime, "sales_lodging" or "other" (CGI art. 302 septies A bis, III, b; art. 50-0, 1). Null: not answered.
+  mainActivity    String?
+  /// corporateTax, micro: turnover excluding tax by category of CGI art. 50-0, 1 of the two calendar years before the regime starts, as typed when it was chosen (lib/companies/regime-turnover.ts, MicroTurnoverSchema).
+  microTurnover   Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1131,11 +1265,12 @@ model Person {
   updatedAt       DateTime  @updatedAt
 
   // Relations
-  address          Address?          @relation(fields: [addressId], references: [id], onDelete: SetNull)
-  shareholders     Shareholder[] // Link to shareholders (type PHYSICAL)
-  expenseClaimants ExpenseClaimant[]
-  company          Company?          @relation(fields: [companyId], references: [id])
-  companyId        String?
+  address                 Address?                 @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  shareholders            Shareholder[] // Link to shareholders (type PHYSICAL)
+  expenseClaimants        ExpenseClaimant[]
+  beneficialOwnerControls BeneficialOwnerControl[]
+  company                 Company?                 @relation(fields: [companyId], references: [id])
+  companyId               String?
 
   @@unique([companyId, email])
   @@index([email])
@@ -1965,6 +2100,15 @@ enum InvoiceOrigin {
   MANAGEMENT_FEES // Series of a management fee convention (lib/management-fees)
 }
 
+/// A purchase whose VAT the buyer owes (autoliquidation): Kledg books it
+/// when the invoice is posted (lib/invoices/posting-plan.ts).
+enum InvoiceReverseCharge {
+  INTRA_EU_ACQUISITION // Acquisition intracommunautaire de biens (CGI art. 283, 2 bis ; TVA exigible : art. 269, 2, d)
+  FOREIGN_SERVICES // Prestation d'un fournisseur non établi en France (CGI art. 283, 2 ; CIBS art. L215-5 à compter de 2027)
+  DOMESTIC // Opération interne dont l'acheteur est redevable : sous-traitance du bâtiment, déchets, télécommunications, gaz et électricité, quotas (CGI art. 283, 2 quinquies à 2 decies)
+  NON_ESTABLISHED_SUPPLIER // Bien situé en France (ou service de l'art. 259 A) acheté à un assujetti non établi en France, l'acheteur identifié en France redevable (CGI art. 283, 1, second alinéa ; CIBS art. L215-5 à compter de 2027) : CA3 ligne B4, TVA due au 44576
+}
+
 enum InvoiceLineNature {
   GOODS // Livraison de biens : TVA exigible à la livraison (CGI art. 269, 2, a)
   SERVICES // Prestation de services : TVA exigible à l'encaissement sauf option pour les débits (CGI art. 269, 2, c)
@@ -1996,10 +2140,29 @@ model Tiers {
   /// Payment terms of the tiers; null: the company's (Code de commerce art. L441-10).
   paymentTermsDays       Int?
   paymentTermsEndOfMonth Boolean?
+  /// Sector of the purchases from a supplier whose shorter payment term applies
+  /// (Code de commerce art. L441-11, II, 1° to 5°): one of
+  /// PAYMENT_SECTOR_CHOICES; null: the general rule. Suppliers only (database
+  /// check, migration 20270204090000).
+  paymentSector          String?
   /// A supplier that opted to pay VAT on its services on debits (CGI art.
   /// 269, 2, c, mention on its invoices): their VAT is deducted on the
   /// invoice. Otherwise it is deductible once paid (CGI art. 271, I-2).
   vatOnDebits            Boolean   @default(false)
+  /// A supplier with no establishment in France: what applies to the
+  /// withholding at source on its invoices (CGI art. 182 B, 182 A bis;
+  /// lib/invoices/non-resident-withholding.ts): withhold, artist, sports
+  /// (posting books it on 4425) or treaty (a tax treaty sets it aside);
+  /// null: nothing said, Kledg warns. Suppliers only (database check,
+  /// migration 20270318090000).
+  nonResidentWithholding String?
+  /// A supplier with no establishment in France domiciled or established in
+  /// a non-cooperative State or territory (CGI art. 238-0 A, other than
+  /// those of its 2 bis, 2°): the withholding of CGI art. 182 B and 182 A bis
+  /// is at 75 % (lib/invoices/non-resident-withholding.ts). Kledg holds no
+  /// list of these States: the user says so. Suppliers only (database
+  /// check, migration 20270327090000).
+  nonCooperativeState    Boolean   @default(false)
   /// Id of the client or supplier at Qonto (idempotent import).
   qontoId                String?
   /// Id of the customer at Stripe (cus_..., idempotent import of Stripe invoices).
@@ -2012,9 +2175,12 @@ model Tiers {
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  address  Address?  @relation(fields: [addressId], references: [id], onDelete: SetNull)
-  invoices Invoice[]
+  company                 Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  address                 Address?                @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  invoices                Invoice[]
+  feesReturnBeneficiaries FeesReturnBeneficiary[]
+  supplierVigilances      SupplierVigilance[]
+  vigilanceDocuments      VigilanceDocument[]
 
   @@unique([companyId, auxiliaryAccountNumber])
   @@unique([companyId, kind, qontoId])
@@ -2050,59 +2216,91 @@ model InvoiceNumberCounter {
 }
 
 model Invoice {
-  id                   String           @id @default(cuid())
-  companyId            String
-  direction            InvoiceDirection
-  tiersId              String
+  id                     String                @id @default(cuid())
+  companyId              String
+  direction              InvoiceDirection
+  tiersId                String
   /// Null only for a sales draft numbered by Kledg's series (given when posted) or waiting for Qonto.
-  number               String?
+  number                 String?
   /// AUTO: when the series gave the number (the invoice then keeps it and is never deleted).
-  numberAssignedAt     DateTime?
-  origin               InvoiceOrigin    @default(MANUAL)
+  numberAssignedAt       DateTime?
+  origin                 InvoiceOrigin         @default(MANUAL)
   /// When Kledg asked Qonto to create the invoice (origin QONTO); externalId still null: the answer is pending.
-  qontoRequestedAt     DateTime?
+  qontoRequestedAt       DateTime?
   /// Created as a draft in Qonto (origin QONTO): no number and not postable until finalized in Qonto, then completed by the import.
-  qontoDraft           Boolean          @default(false)
-  issueDate            DateTime
-  dueDate              DateTime
-  /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note.
-  typeCode             String           @default("380")
-  currency             String           @default("EUR")
-  label                String?
+  qontoDraft             Boolean               @default(false)
+  issueDate              DateTime
+  dueDate                DateTime
+  /// Day the goods were delivered or the service performed (EN 16931 BT-72; CGI ann. II art. 242 nonies A, I, 10°: on the invoice when it differs from its date). Null: not known, or the invoice date. Decides when the VAT of a reverse charged purchase is due (lib/invoices/reverse-charge.ts).
+  deliveryDate           DateTime?
+  /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte).
+  typeCode               String                @default("380")
+  currency               String                @default("EUR")
+  label                  String?
   /// Parties as printed on the document (EN 16931 BT-30 / BT-47 SIREN, BT-31 / BT-48 VAT number), for e-invoicing.
-  sellerSiren          String?
-  sellerVatNumber      String?
-  buyerSiren           String?
-  buyerVatNumber       String?
+  sellerSiren            String?
+  sellerVatNumber        String?
+  buyerSiren             String?
+  buyerVatNumber         String?
   /// Sale taxed in another EU member state through the one-stop shop (OSS, CGI art. 298 sexdecies G): that member state of consumption (ISO 3166-1 alpha-2, "DE"), its VAT rates on the lines; null for French VAT.
-  vatCountry           String?          @db.VarChar(2)
+  vatCountry             String?               @db.VarChar(2)
+  /// Purchase received without VAT because the company owes it (autoliquidation): the VAT is booked when the invoice is posted, due on 4452 and deducted on 44566 or 44562. Null: the supplier's VAT is on the invoice, or none is due. Every line is then at 0 %.
+  reverseCharge          InvoiceReverseCharge?
+  /// Rate the company self-assesses on a reverse charged purchase, in basis points (2000 = 20 %). Null without reverseCharge.
+  reverseChargeRateBp    Int?
+  /// A purchase from a supplier with no establishment in France: whether it
+  /// bears the withholding at source of CGI art. 182 B or 182 A bis
+  /// (lib/invoices/non-resident-withholding.ts). 'withhold': posting books
+  /// it, whatever the supplier's record says; 'none': the purchase is out of
+  /// its scope (a service used outside France, goods) or a treaty sets it
+  /// aside. Null: the supplier's record decides. Purchases only (database
+  /// check, migration 20270327090000).
+  nonResidentWithholding String?
   /// A credit note (381): the invoice it corrects, in the same company (EN 16931 BT-25, preceding invoice reference). Set by the Stripe import; lets the invoice be lettered with its credit note.
-  creditedInvoiceId    String?
+  creditedInvoiceId      String?
   /// Stripe customer balance (cents): on an invoice, the credit it used; on a credit note, what it credited to that balance. Lets them be lettered together.
-  customerBalanceCents Int              @default(0)
-  totalExclTax         Decimal          @db.Decimal(15, 2)
-  totalVat             Decimal          @db.Decimal(15, 2)
-  totalInclTax         Decimal          @db.Decimal(15, 2)
+  customerBalanceCents   Int                   @default(0)
+  totalExclTax           Decimal               @db.Decimal(15, 2)
+  totalVat               Decimal               @db.Decimal(15, 2)
+  totalInclTax           Decimal               @db.Decimal(15, 2)
   /// Draft entry created by posting (null: brouillon). Deleting that draft brings the invoice back to brouillon.
-  entryId              String?          @unique
-  source               InvoiceSource    @default(MANUAL)
+  entryId                String?               @unique
+  /// Entry booking the self-assessed VAT of a reverse charged purchase on the day it was due, when that day is in an earlier month than the invoice (CGI art. 269, 2, b bis and d). Null: the VAT is in the invoice's entry.
+  vatDueEntryId          String?               @unique
+  /// Entry writing off what is left unpaid of a sales invoice (créance irrécouvrable, lib/invoices/write-off-invoice.service.ts). Deleting that draft undoes the write-off.
+  writeOffEntryId        String?               @unique
+  source                 InvoiceSource         @default(MANUAL)
   /// Provider id (Qonto invoice uuid): a re-import updates the same invoice.
-  externalId           String?
-  externalStatus       String?
+  externalId             String?
+  externalStatus         String?
   /// Provider reference of the PDF (Qonto attachment uuid): Kledg stores no file, it asks Qonto for a fresh link.
-  externalAttachmentId String?
+  externalAttachmentId   String?
   /// Provider ids of the payments of the invoice (source STRIPE: the charges ch_... that paid it), matched with the bank lines' reference.
-  externalPaymentRefs  String[]         @default([])
-  attachmentFileName   String?
+  externalPaymentRefs    String[]              @default([])
+  attachmentFileName     String?
   /// The imported e-invoice file as received (source E_INVOICE), kept in its original format (LPF art. L102 B).
-  documentFileId       String?
-  createdAt            DateTime         @default(now())
-  updatedAt            DateTime         @updatedAt
+  documentFileId         String?
+  /// Address the goods are delivered to when it differs from the customer's (CGI ann. II art. 242 nonies A, I, 7° bis; EN 16931 BG-15): { street, street2, postalCode, city, country }. Null: the customer's address.
+  deliveryAddress        Json?
+  /// Number of the buyer's purchase order when the buyer issued one (C. com. art. L441-9, I; EN 16931 BT-13). Null: none.
+  purchaseOrderReference String?
+  /// Reference of the delivery note or of the record of the service performed the invoice bills (EN 16931 BT-16): the audit trail between the invoice and the delivery (CGI art. 289, VII, 1°). Null: none.
+  deliveryNoteReference  String?
+  /// Billing address of the buyer when it differs from its address (C. com. art. L441-9, I): { street, street2, postalCode, city, country }. Null: the customer's address.
+  billingAddress         Json?
+  /// SHA-256 (hex) of the invoice's content as posted (lib/invoices/integrity.ts): the proof of integrity of LPF art. L102 B bis, checked again by verifyInvoicesIntegrity. Null: not posted, or posted before the seal existed.
+  contentSha256          String?
+  /// When contentSha256 was computed (the posting).
+  sealedAt               DateTime?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
 
   company               Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   tiers                 Tiers                 @relation(fields: [tiersId], references: [id], onDelete: Restrict)
   documentFile          ReceiptFile?          @relation(fields: [documentFileId], references: [id], onDelete: NoAction)
   entry                 AccountingEntry?      @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: SetNull)
+  vatDueEntry           AccountingEntry?      @relation("InvoiceVatDueEntry", fields: [vatDueEntryId], references: [id], onDelete: SetNull)
+  writeOffEntry         AccountingEntry?      @relation("InvoiceWriteOffEntry", fields: [writeOffEntryId], references: [id], onDelete: SetNull)
   creditedInvoice       Invoice?              @relation("CreditedInvoice", fields: [creditedInvoiceId], references: [id], onDelete: SetNull)
   creditNotes           Invoice[]             @relation("CreditedInvoice")
   lines                 InvoiceLine[]
@@ -2112,6 +2310,7 @@ model Invoice {
   managementFeeSale     ManagementFeeBilling? @relation("ManagementFeeSalesInvoice")
   managementFeePurchase ManagementFeeBilling? @relation("ManagementFeePurchaseInvoice")
   simpleModeEntries     SimpleModeEntry[]
+  eInvoiceStatusEvents  EInvoiceStatusEvent[]
 
   @@unique([id, companyId])
   @@unique([companyId, direction, tiersId, number])
@@ -2234,10 +2433,11 @@ model ExpenseClaimant {
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 
-  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  person  Person?         @relation(fields: [personId], references: [id], onDelete: SetNull)
-  user    User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
-  reports ExpenseReport[]
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person   Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
+  user     User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reports  ExpenseReport[]
+  vehicles CompanyVehicle[]
 
   @@unique([companyId, auxiliaryAccountNumber])
   @@unique([companyId, userId])
@@ -2334,6 +2534,11 @@ model ExpenseLine {
   /// company at IR: EXPLOITANT or EMPLOYEE (check constraint, migration
   /// 20261119090000); null: given by the claimant (lib/expense-reports/exploitant-meals.ts).
   mealTaker           String?
+  /// Who received a gift (GIFTS): the ceiling of CGI ann. IV art. 28-00 A is
+  /// "par objet et par an pour un même bénéficiaire", so Kledg sums the gifts
+  /// of the year per beneficiary (lib/expense-reports/gift-ceiling.ts). Null:
+  /// not given, the ceiling is checked on the line alone.
+  giftBeneficiary     String?
 
   report            ExpenseReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   receiptAttachment Attachment?   @relation(fields: [receiptAttachmentId], references: [id], onDelete: SetNull)
@@ -2614,6 +2819,22 @@ enum ProvisionNature {
   EXCEPTIONAL // Dotations 687, reprises 787
 }
 
+/// What a provision covers for its tax deductibility (CGI art. 39, 1, 5°
+/// and 2; `provisionDeductibility` of @kledg/law).
+enum ProvisionTaxNature {
+  PROBABLE_LOSS_OR_CHARGE // General case: losses or charges nettement précisées made probable by events in progress
+  RETIREMENT // Allowances on the retirement or early retirement of staff or corporate officers: never deductible
+  LOSS_ON_CONTRACT_IN_PROGRESS // Loss on operations in progress: deductible up to the excess of the cost of the work done over its price
+  UNSOLD_STOCK_MARKETING // Costs not yet incurred to sell products in stock: never deductible
+  ARTWORK // Impairment of a work of art: above 7 600 EUR of cost, only when an approved expert finds it
+  LENT_PLEDGED_OR_REPO_SECURITIES // Securities lent, under repurchase agreement or pledged: never deductible
+  REAL_ESTATE_COMPANY_SHARES // Shares of sociétés à prépondérance immobilière: not deductible up to the latent gains of the set
+  ECONOMIC_REDUNDANCY // Redundancy payments for economic reasons: never deductible
+  EXCHANGE_RISK_ON_OPTED_LOANS // Exchange risk on loans under the option of CGI art. 38, 4: never deductible
+  INVESTMENT_PROPERTY_IMPAIRMENT // Impairment of investment property: not deductible up to the latent gains of the set
+  FINES_AND_PENALTIES // Fines and penalties (CGI art. 39, 2): never deductible
+}
+
 /// A provision for risks and charges (PCG art. 322-1 et seq.) or an
 /// impairment of an asset (PCG art. 214-15 et seq.), followed from one
 /// closing to the next (lib/provisions, docs/provisions-et-subventions.md).
@@ -2622,7 +2843,7 @@ enum ProvisionNature {
 /// The balance required at each closing is a ProvisionAssessment; the
 /// movement is proposed as a draft entry the user validates.
 model Provision {
-  id            String            @id @default(cuid())
+  id            String             @id @default(cuid())
   companyId     String
   category      ProvisionCategory
   label         String
@@ -2630,11 +2851,13 @@ model Provision {
   justification String
   /// Allowance account credited by a dotation (15xx, 29xx, 39x, 49x, 59x).
   accountCode   String
-  nature        ProvisionNature   @default(OPERATING)
-  /// Deductible for corporate tax (CGI art. 39, 1-5°); a non-deductible one is added back on the tax return.
-  taxDeductible Boolean           @default(true)
+  nature        ProvisionNature    @default(OPERATING)
+  /// The conditions of CGI art. 39, 1, 5° are met (loss or charge nettement précisée and probable, booked); false adds every dotation back on the tax return.
+  taxDeductible Boolean            @default(true)
+  /// What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2).
+  taxNature     ProvisionTaxNature @default(PROBABLE_LOSS_OR_CHARGE)
   /// False for an impairment of goodwill (fonds commercial), which is never reversed (PCG art. 214-19).
-  reversible    Boolean           @default(true)
+  reversible    Boolean            @default(true)
   fixedAssetId  String?
   /// Auxiliary account number (or account) of the doubtful customer of a receivable impairment.
   tiersCode     String?
@@ -2643,9 +2866,9 @@ model Provision {
   /// Day the risk ended or the asset left the books: no assessment is expected after it.
   closedOn      DateTime?
   /// Balance already booked before Kledg followed it (opening entries of a company migrated to Kledg).
-  carriedAmount Decimal           @default(0) @db.Decimal(15, 2)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  carriedAmount Decimal            @default(0) @db.Decimal(15, 2)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
 
   company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fixedAsset  FixedAsset?           @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
@@ -2687,6 +2910,31 @@ model ProvisionAssessment {
   @@index([companyId])
   @@index([fiscalYearId])
   @@map("provision_assessments")
+}
+
+/// Closing rate of a foreign currency for a fiscal year: the last exchange
+/// rate the receivables, debts and cash in that currency are converted at
+/// (PCG art. 420-5 and 420-7), kept so the year-end work reads it again
+/// instead of asking for it at each preparation.
+model ClosingExchangeRate {
+  id             String   @id @default(cuid())
+  companyId      String
+  fiscalYearId   String
+  /// ISO 4217 code, upper case, never EUR.
+  currency       String
+  /// Euros for one unit of the currency.
+  rate           Decimal  @db.Decimal(19, 10)
+  /// PCG art. 420-6, 3°: the unrealised losses and gains of this currency form an overall exchange position, so the provision is limited to the excess of the losses over the gains. Ticked by the user, who answers for the conditions of the article.
+  globalPosition Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([fiscalYearId, currency])
+  @@index([companyId])
+  @@map("closing_exchange_rates")
 }
 
 enum InvestmentGrantSpreading {
@@ -2793,9 +3041,9 @@ model AccountsApproval {
 /// counterparty feeds the next suggestions. Deleted with its entry (a draft
 /// removed by undoing the reconciliation).
 model SimpleModeEntry {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   companyId         String
-  entryId           String   @unique
+  entryId           String    @unique
   bankTransactionId String?
   /// Category of the catalogue (lib/simple/categories.ts); null when a transaction rule chose the lines.
   categoryId        String?
@@ -2807,21 +3055,26 @@ model SimpleModeEntry {
   /// Normalized counterparty (lib/subscriptions/detect.ts counterpartyKey): the history key.
   counterpartyKey   String
   /// The entry was left a draft for the accountant (company setting at confirmation).
-  needsReview       Boolean  @default(false)
+  needsReview       Boolean   @default(false)
   /// Transaction rule created or updated from this choice after repeated identical choices.
   learnedRuleId     String?
   /// web or mcp.
-  source            String   @default("web")
+  source            String    @default("web")
   /// Fixed asset created with the entry (durable equipment); null once the asset is deleted.
-  fixedAssetId      String?  @unique
+  fixedAssetId      String?   @unique
   /// Sales invoice a customer payment confirmed in simple mode pays; recorded on it (invoice_payments) once the entry is validated. The invoice cannot be deleted while it is named here.
   invoiceId         String?
+  /// Day the service of a supplier established outside France was performed, when the user gave it: its self-assessed VAT was due that day (CGI art. 269, 2, b bis).
+  serviceDate       DateTime?
+  /// Entry booking that VAT on the day it was due, when it is in an earlier month than the payment. Null: the VAT is in the entry of the payment.
+  vatDueEntryId     String?   @unique
   createdById       String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   entry           AccountingEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  vatDueEntry     AccountingEntry? @relation("SimpleModeVatDueEntry", fields: [vatDueEntryId], references: [id], onDelete: SetNull)
   bankTransaction BankTransaction? @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
   fixedAsset      FixedAsset?      @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
   invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: NoAction)
@@ -2839,24 +3092,26 @@ model SimpleModeEntry {
 /// (CA3 line 22, CA12 line 24) against the credit declared. Kledg never
 /// files a return itself.
 model VatReturnFiling {
-  id           String   @id @default(cuid())
-  companyId    String
+  id             String   @id @default(cuid())
+  companyId      String
   /// CA3 or CA12.
-  form         String
-  /// yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), as the deadline calendar keys them.
-  periodKey    String
-  periodStart  DateTime
-  periodEnd    DateTime
-  filedOn      DateTime
+  form           String
+  /// yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), as the deadline calendar keys them; exercice-<end> or periode-<start>-<end> for the CA12 of a shifted exercice (CIBS art. D162-2).
+  periodKey      String
+  periodStart    DateTime
+  periodEnd      DateTime
+  filedOn        DateTime
   /// Amount paid with the return (CA3 line 28, CA12 line 33), 0 for a credit.
-  amountDue    Decimal  @db.Decimal(15, 2)
+  amountDue      Decimal  @db.Decimal(15, 2)
   /// Credit carried forward (CA3 line 27, CA12 line 51), 0 when VAT is due.
-  creditAmount Decimal  @db.Decimal(15, 2)
-  /// Refund of the credit requested on form 3519 (CA3 line 26), whole euros, 0 when none: booked on 44583.
-  refundAmount Decimal  @default(0) @db.Decimal(15, 2)
-  createdById  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  creditAmount   Decimal  @db.Decimal(15, 2)
+  /// Refund of the credit requested with the return (CA3 line 26, form 3519; CA12 line 50, cadre VII), whole euros, 0 when none: booked on 44583.
+  refundAmount   Decimal  @default(0) @db.Decimal(15, 2)
+  /// CA12 of a calendar exercice: line 57 (base of the next year's instalments, CGI art. 287, 3) as Kledg computed it when the filing was recorded, whole euros; null for a CA3 or a filing recorded before.
+  instalmentBase Decimal? @db.Decimal(15, 2)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -2864,6 +3119,149 @@ model VatReturnFiling {
   @@unique([companyId, periodKey])
   @@index([companyId])
   @@map("vat_return_filings")
+}
+
+/// What a VAT return asks and the books do not hold
+/// (docs/declarations-tva.md, lib/vat-returns/adjustments.service.ts): the
+/// amounts the user types for a period, which the worksheet then carries to
+/// their lines and totals (CA3 lines X5, 28, 29, Z5, AA, AB, 32; CA12 lines
+/// X5, 54, 55, Z5, 56). A null amount is not answered: its line stays to
+/// fill by hand.
+model VatReturnAdjustment {
+  id               String   @id @default(cuid())
+  companyId        String
+  /// CA3 or CA12.
+  form             String
+  /// Period key of the worksheet (lib/vat-returns/period-keys.ts).
+  periodKey        String
+  /// Energy excise credits found (line X4): imputed on the VAT on line X5, within the VAT due.
+  exciseCredit     Decimal? @db.Decimal(15, 2)
+  /// Energy excise due (line Z4, carried to line Z5).
+  exciseDue        Decimal? @db.Decimal(15, 2)
+  /// Taxes assimilées: CA3 line 29 (total of annex 3310 A), CA12 line 55 (total of lines 36 to 94).
+  assimilatedTaxes Decimal? @db.Decimal(15, 2)
+  /// CA3: member of a group that opted for the consolidated payment (CGI art. 1693 ter): lines AA and AB.
+  groupMember      Boolean  @default(false)
+  /// Bases typed for the lines of operations the books cannot tell (CA3 A5, B1, B3, E4 to E6, F1, F3 to F7, F9; CA12 01, 3B, 4B, 4D): line code to integer cents.
+  baseLines        Json     @default("{}")
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  /// One row per period of a company.
+  @@unique([companyId, periodKey])
+  @@index([companyId])
+  @@map("vat_return_adjustments")
+}
+
+/// A movement of the company's own goods with another member state that is
+/// not a sale (lib/vat-returns/eu-goods-register.service.ts): goods sent
+/// for a temporary use or works, call-off stock sent or received, goods
+/// received for processing or works. The register of CGI art. 286 quater
+/// (CIBS art. L216-42 and L216-43 from 2027), which no invoice shows: the
+/// user records each movement, @kledg/law euGoodsRegister says whether the
+/// register is due.
+model EuGoodsMovement {
+  id           String    @id @default(cuid())
+  companyId    String
+  /// EuRegisterSituation of @kledg/law: sentForTemporaryUseOrWorks, callOffStockSent, callOffStockReceived, processing, worksOnGoodsReceived.
+  situation    String
+  /// The other member state (ISO 3166-1 alpha-2).
+  memberState  String    @db.VarChar(2)
+  /// Day the goods are sent or received.
+  movedOn      DateTime  @db.Date
+  description  String
+  /// Quantity as on the documents (free text: "3 palettes", "12 unités").
+  quantity     String?
+  /// Value excluding VAT, in euros; null: not known.
+  value        Decimal?  @db.Decimal(15, 2)
+  /// The customer of the call-off stock, the worker, or the owner of goods received: name and VAT number.
+  counterparty String?
+  /// Day the goods come back, are sold from the stock, or leave after the works; null while not.
+  closedOn     DateTime? @db.Date
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, movedOn])
+  @@map("eu_goods_movements")
+}
+
+/// An event on goods other than fixed assets (stock, overheads) or on
+/// services whose VAT was deducted, recorded by the user: they disappeared,
+/// came to serve an operation not taxed, goods in stock came to serve taxed
+/// operations, or goods remain when the activity stops. @kledg/law
+/// (vatRegularisationNonFixedAssets) gives the VAT to pay back or to deduct,
+/// its deadline and its line (CGI ann. II art. 207, IV, 2 and VI; CIBS art.
+/// L221-17, L224-8 and L211-45 from 2027); the VAT return lists the events
+/// of its period (lib/vat-returns/stock-regularisations.ts).
+model VatStockRegularisation {
+  id                String   @id @default(cuid())
+  companyId         String
+  /// Day of the event.
+  eventOn           DateTime @db.Date
+  /// NonFixedAssetEvent of @kledg/law: disappearance, untaxedUse, taxableUse, cessation.
+  kind              String
+  /// DisappearanceCause of @kledg/law (disappearance only): destruction, breakage, theft, loss, unknown.
+  cause             String?
+  /// The destruction or the theft is proven (CGI ann. II 207, VI; CIBS L221-17).
+  proven            Boolean  @default(false)
+  /// The proof kept (procès-verbal, dépôt de plainte, constat d'huissier), free text.
+  proof             String?
+  /// Until 2026: the goods were used or sold before their destruction.
+  usedOrSoldBefore  Boolean  @default(false)
+  /// From 2027: the destruction or loss is tied to the economic activities.
+  lossInTheBusiness Boolean  @default(true)
+  /// taxableUse: deduction coefficient of the change; untaxedUse from 2027: share still deductible; whole percent.
+  deductiblePercent Int?
+  /// VAT deducted on the goods or services (taxableUse: the VAT borne and not deducted), euros.
+  vat               Decimal  @db.Decimal(15, 2)
+  description       String
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, eventOn])
+  @@map("vat_stock_regularisations")
+}
+
+/// The VAT instalments of the régime simplifié of one calendar year
+/// (docs/declarations-tva.md, lib/vat-returns/instalments.service.ts): what
+/// the user types once and the books do not hold. The tax of the previous
+/// exercice (line 57 of its CA12) when that CA12 is not in Kledg; the credit
+/// of line 52 of that CA12 set against the instalments (form 3516, line 02 of
+/// the 3514); and an instalment the company reduces or suspends (CGI art.
+/// 287, 3), with its 5 % surcharge warning.
+model VatInstalmentBasis {
+  id                  String   @id @default(cuid())
+  companyId           String
+  /// Calendar year of the instalments (July and December).
+  year                Int
+  /// Line 57 of the CA12 of the previous exercice, typed; null: from the books.
+  previousVat         Decimal? @db.Decimal(15, 2)
+  /// Line 52 of that CA12: credit set against the instalments of the year.
+  creditOnInstalments Decimal? @db.Decimal(15, 2)
+  /// Instalment of July and of December the company pays instead of the one due (reduction or suspension); null: the one due.
+  julyAmount          Decimal? @db.Decimal(15, 2)
+  decemberAmount      Decimal? @db.Decimal(15, 2)
+  /// VAT the company estimates for the year (3514-SD line 04, suspension of the instalments); null: not given.
+  estimatedYearVat    Decimal? @db.Decimal(15, 2)
+  updatedById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  /// One row per year of a company.
+  @@unique([companyId, year])
+  @@index([companyId])
+  @@map("vat_instalment_bases")
 }
 
 /// The impôt sur les sociétés of a fiscal year (docs/impot-societes.md):
@@ -2897,6 +3295,22 @@ model CorporateTaxReturn {
   corporateTax         Decimal?  @db.Decimal(15, 2)
   /// The 15 % reduced rate was applied.
   reducedRate          Boolean?
+  /// Average of the sums the partners left with the company over the year, in sus de leur part du capital (CGI art. 39, 1, 3°); null: not given.
+  partnerLoansAverage  Decimal?  @db.Decimal(15, 2)
+  /// Limit rate of the year published for art. 39, 1, 3°, in hundredths of a percent (477 = 4,77 %); null: not given.
+  partnerRateBp        Int?
+  /// Links abroad and overseas investments of the exercice, JSON validated by InternationalFactsSchema
+  /// (lib/corporate-tax/international.ts): transfer pricing (CGI art. 223 quinquies B, LPF L13 AA), foreign
+  /// enterprises and entities held (CGI art. 209 B), overseas investments (CGI art. 242 sexies).
+  international        Json      @default("{}")
+  /// Taxe sur les actifs non professionnels (CGI art. 235 ter C): what the books cannot tell, JSON validated by
+  /// NonProfessionalAssetsFactsSchema (lib/corporate-tax/non-professional-assets.ts): market value of the assets, share of
+  /// a natural person, control in fact, base of the tax.
+  nonProfessionalAssets Json     @default("{}")
+  /// What the books cannot tell for the IS rules, JSON validated by CorporateTaxFactsSchema (lib/corporate-tax/facts.ts):
+  /// EU size of the company (research and innovation credit), activity added or given up (CGI art. 221, 5), expenses
+  /// paid abroad (CGI art. 238 A), estimate of the contribution exceptionnelle.
+  facts                Json      @default("{}")
   createdById          String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
@@ -2909,6 +3323,62 @@ model CorporateTaxReturn {
   @@unique([fiscalYearId, companyId])
   @@index([companyId])
   @@map("corporate_tax_returns")
+}
+
+/// A passenger vehicle (véhicule de tourisme, CIBS art. L. 421-2) the company
+/// uses for its business (docs/impot-societes.md, lib/corporate-tax): the
+/// register behind the annual taxes on CO2 and pollutant emissions (CIBS
+/// art. L. 421-94 and following; the état récapitulatif of art. L. 421-164)
+/// and the cap on the depreciation of passenger cars (CGI art. 39, 4).
+model CompanyVehicle {
+  id                    String    @id @default(cuid())
+  companyId             String
+  /// Registration number, as on the certificate.
+  registration          String
+  label                 String?
+  /// First registration (certificate, box B).
+  firstRegistrationDate DateTime  @db.Date
+  /// Scale of the CO2 tax (CIBS art. L. 421-119-1): wltp, nedc or power (fiscal horsepower).
+  co2Scale              String
+  /// CO2 emissions in g/km (certificate, box V.7); null under the power scale when unknown.
+  co2GramsPerKm         Int?
+  /// Fiscal horsepower (certificate, box P.6).
+  fiscalHorsepower      Int?
+  /// The energy source includes superéthanol E85 (CIBS art. L. 421-125).
+  e85                   Boolean   @default(false)
+  /// Category of pollutant emissions (CIBS art. L. 421-134): E, 1 or most-polluting.
+  pollutantCategory     String
+  /// Exemption of both taxes for the whole period of use, null when none: wheelchair, vat-exempt-activity, rental, short-rental, public-transport, agricultural, driving-school-or-competition.
+  exemption             String?
+  /// First and last day of use for the business; usedTo null: still in use.
+  usedFrom              DateTime  @db.Date
+  usedTo                DateTime? @db.Date
+  /// Purchase price, taxes included (the base of the depreciation cap); null when not known (a leased vehicle).
+  purchasePrice         Decimal?  @db.Decimal(15, 2)
+  /// owned, leased (crédit-bail, location) or reimbursed: a car of a director or an employee whose costs the company bears by mileage allowances (CIBS art. L. 421-95, 2°).
+  holding               String
+  /// The asset of the register whose depreciation is capped (an owned vehicle).
+  fixedAssetId          String?
+  /// reimbursed: the claimant of the expense reports whose mileage allowances (cars) give the kilometres of each year (CIBS art. L. 421-110).
+  claimantId            String?
+  /// reimbursed: kilometres reimbursed in France typed by year ({"2026": 18000}), when the allowances are not in Kledg; they win over the expense reports.
+  reimbursedKm          Json      @default("{}")
+  /// Affectation of the vehicle for the statement of CGI art. 54 bis attached to the return of results ("Président, usage professionnel et privé").
+  allocation            String?
+  /// leased: rents the company bore, cents by fiscal year ({"2026": 420000}, the year of the fiscal year), for the statement of CGI art. 54 bis.
+  rents                 Json      @default("{}")
+  createdById           String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fixedAsset FixedAsset?      @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
+  claimant   ExpenseClaimant? @relation(fields: [claimantId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([fixedAssetId])
+  @@index([claimantId])
+  @@map("company_vehicles")
 }
 
 /// Saved simulations of the "Rémunération et dividendes" simulator of a
@@ -2949,25 +3419,46 @@ model RemunerationScenario {
 /// the CFE avis d'imposition as the user reads it in the professional space
 /// of impots.gouv.fr (Kledg cannot compute the rental value of CGI art. 1467
 /// nor the commune rate), and the manual adjustments of the value added of
-/// the CVAE (CGI art. 1586 sexies). Kledg never files nor pays: payments are
+/// the CVAE (CGI art. 1586 sexies), with what the company ticks or enters on
+/// the CVAE forms of the year (1329-AC and 1329-DEF) and the cotisation
+/// minimum of CFE of its commune, the floor of the plafonnement (CGI art.
+/// 1647 B sexies, IV). Kledg never files nor pays: payments are
 /// recorded in the declarations tracker (declaration_statuses).
 model LocalTaxYear {
-  id              String    @id @default(cuid())
-  companyId       String
+  id                      String    @id @default(cuid())
+  companyId               String
   /// Calendar year of imposition.
-  year            Int
+  year                    Int
   /// Total CFE of the avis (taxes additionnelles and frais included); null: not entered.
-  cfeTotal        Decimal?  @db.Decimal(15, 2)
+  cfeTotal                Decimal?  @db.Decimal(15, 2)
   /// Acompte of 15 June asked by the avis d'acompte (CGI art. 1679 quinquies); null: none or not entered.
-  cfeAcompte      Decimal?  @db.Decimal(15, 2)
+  cfeAcompte              Decimal?  @db.Decimal(15, 2)
   /// Date of the avis d'imposition.
-  cfeNoticeOn     DateTime?
-  cfeNote         String?
+  cfeNoticeOn             DateTime?
+  cfeNote                 String?
   /// Adjustments of the CVAE value added, JSON array of { id, label, amountCents } (signed).
-  cvaeAdjustments Json      @default("[]")
-  createdById     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  cvaeAdjustments         Json      @default("[]")
+  /// Cotisation minimum of CFE the commune set for the company this year (CGI art. 1647 D), read on the avis: the plafonnement cannot bring the CET under it; null: not entered.
+  cfeMinimum              Decimal?  @db.Decimal(15, 2)
+  /// Net base of the CFE printed on the avis (CGI art. 1467, 1647 D), to check it against the band of the minimum base; null: not entered.
+  cfeBase                 Decimal?  @db.Decimal(15, 2)
+  /// Exempt from the taxe additionnelle to the CVAE (CGI art. 1600): box M0 of the 1329-AC, J0 of the 1329-DEF.
+  cvaeAdditionalTaxExempt Boolean   @default(false)
+  /// Box D0 of both forms: a company "notamment à caractère financier", whose value added is not capped.
+  cvaeNoValueAddedCap     Boolean   @default(false)
+  /// Box G of the 1329-DEF: exemptions; null: none.
+  cvaeExemptions          Decimal?  @db.Decimal(15, 2)
+  /// Box H of the 1329-DEF: réduction supplémentaire; null: none.
+  cvaeReduction           Decimal?  @db.Decimal(15, 2)
+  /// Box G of each relevé 1329-AC of the year; null: none.
+  cvaeAcompteExemptions   Decimal?  @db.Decimal(15, 2)
+  /// Box H of each relevé 1329-AC of the year; null: none.
+  cvaeAcompteReduction    Decimal?  @db.Decimal(15, 2)
+  /// Installations subject to the IFER held on 1 January (lib/local-taxes/ifer.ts IferInstallationSchema), JSON array.
+  iferInstallations       Json      @default("[]")
+  createdById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -2984,25 +3475,31 @@ model LocalTaxYear {
 /// approval of the accounts) are never stored here: they feed the same
 /// status (lib/declarations).
 model DeclarationStatus {
-  id                  String    @id @default(cuid())
-  companyId           String
+  id                     String    @id @default(cuid())
+  companyId              String
   /// The deadline id of the engine: "<rule>:<key>" (cfe:2026, is-solde:2026-12-31).
-  deadlineId          String
-  filedOn             DateTime?
-  paidOn              DateTime?
+  deadlineId             String
+  filedOn                DateTime?
+  paidOn                 DateTime?
   /// Amount filed or paid, in euros with cents.
-  amount              Decimal?  @db.Decimal(15, 2)
+  amount                 Decimal?  @db.Decimal(15, 2)
   /// The conditional deadline does not apply this time (acompte under its threshold...).
-  notDue              Boolean   @default(false)
+  notDue                 Boolean   @default(false)
   /// A receipt already in Kledg (a Qonto attachment): Kledg stores no file.
-  attachmentId        String?
+  attachmentId           String?
   /// Reference of a receipt kept elsewhere (accusé de réception, avis).
-  attachmentReference String?
-  note                String?
-  createdById         String?
-  updatedById         String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  attachmentReference    String?
+  note                   String?
+  /// How the return was filed (lib/declarations/electronic-means.ts): online (espace professionnel), edi (a partner), other (paper or e-mail, liable to CGI art. 1738). Null: not said.
+  filingMethod           String?
+  /// How the tax was paid: online (télérèglement, or online payment), debit (prélèvement), other (cheque, transfer, liable to CGI art. 1738). Null: not said.
+  paymentMethod          String?
+  /// Day the company received a mise en demeure to file this return (lib/late-obligations: it changes the surcharge stage of CGI art. 1728). Null: none recorded.
+  formalNoticeReceivedOn DateTime? @db.Date
+  createdById            String?
+  updatedById            String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   attachment Attachment? @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
@@ -3011,6 +3508,44 @@ model DeclarationStatus {
   @@index([companyId])
   @@index([attachmentId])
   @@map("declaration_statuses")
+}
+
+/// A corrective return (déclaration rectificative) Kledg drafts for a return
+/// already filed and found wrong (lib/late-obligations/corrective-returns.service.ts):
+/// the user marks it, or Kledg proposes it when entries of the period were
+/// validated after the filing and the amount it computes differs. A draft:
+/// Kledg never files it; the user may record the day they filed it.
+model CorrectiveReturn {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// The deadline id of the return corrected ("tva-ca3:2026-09", "liasse:2025-12-31", "cfe-1447c:2026", "das2:2025", "dividendes-2777:2026-05").
+  deadlineId        String
+  /// user: marked by the user; books: proposed by Kledg after a change of the books.
+  origin            String    @default("user")
+  /// draft or dismissed (a proposal the user set aside; proposed again if the books change the amount).
+  status            String    @default("draft")
+  /// Duties of the return as filed, euros; null for a return without duties (1447, DAS2) or when not known.
+  filedAmount       Decimal?  @db.Decimal(15, 2)
+  /// Duties after the correction, euros (negative for a VAT credit).
+  correctedAmount   Decimal?  @db.Decimal(15, 2)
+  /// good-faith, deliberate, abuse-of-law or fraud (CGI art. 1729): stated by the user, never guessed.
+  conduct           String    @default("good-faith")
+  /// First failure to apply this rule (CRPA art. L123-1, droit à l'erreur).
+  firstOffence      Boolean   @default(true)
+  /// Omissions or errors corrected on a return without duties (CGI art. 1729 B, 2).
+  omissions         Int       @default(0)
+  reason            String?
+  /// Day the user filed the corrective return themselves; null while it is a draft.
+  correctionFiledOn DateTime? @db.Date
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, deadlineId])
+  @@index([companyId])
+  @@map("corrective_returns")
 }
 
 enum AccountingChangeKind {
@@ -3098,13 +3633,15 @@ model AccountingChange {
 /// validated by AnnexeDetailsSchema (lib/annexe/schemas.ts) on every write.
 /// The figures come from the books; nothing here is a figure Kledg can read.
 model AnnexeNote {
-  id           String   @id @default(cuid())
-  companyId    String
-  fiscalYearId String
-  details      Json
-  updatedById  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  companyId     String
+  fiscalYearId  String
+  details       Json
+  /// What only the user knows for the liasse fiscale of the year (revaluation, derogatory depreciation by line, deferred gains, special reserve...), validated by LiasseAnswersSchema (lib/liasse/answers.ts) on every write. Null: nothing typed.
+  liasseAnswers Json?
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fiscalYear FiscalYear @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
@@ -3214,6 +3751,458 @@ model PayrollTaxYear {
   @@map("payroll_tax_years")
 }
 
+/// Payroll (docs/paie.md): an employee of the company, with the identity
+/// the DSN declares (NIR, birth, address). The NIR is personal data that only
+/// payroll readers see (lib/payroll/permissions.ts).
+model Employee {
+  id                     String    @id @default(cuid())
+  companyId              String
+  firstName              String
+  /// Nom de famille.
+  lastName               String
+  /// Nom d'usage, when it differs.
+  usageName              String?
+  jobTitle               String?
+  /// Matricule.
+  employeeNumber         String?
+  /// NIR without its key (13 characters, 2A/2B for Corsica).
+  nir                    String?
+  birthDate              DateTime? @db.Date
+  birthPlace             String?
+  /// Department of birth (2 or 3 characters, 99 abroad).
+  birthDepartment        String?
+  /// ISO 3166 code of the country of birth.
+  birthCountry           String?
+  addressLine            String?
+  postalCode             String?
+  city                   String?
+  /// ISO 3166 code of the country of the employee's tax domicile (CGI art. 4 B) when it is not France: the pay bears the
+  /// withholding of CGI art. 182 A instead of the prélèvement à la source; null: domiciled in France.
+  taxCountry             String?
+  /// Waiver of the mandatory collective health cover (lib/payroll/health-cover.ts): the case of CSS art. R242-1-6 or
+  /// D911-2 (hired_before_unilateral_decision, fixed_term_12_months_or_more, fixed_term_under_12_months,
+  /// part_time_or_apprentice, css, acs, individual_insurance, other_collective_cover); null: covered.
+  healthCoverWaiver      String?
+  /// The employee gave the written request and its proof (R242-1-6), kept by the employer.
+  healthCoverWaiverProof Boolean   @default(false)
+  /// The act that set up the cover provides for this waiver (R242-1-6, cases a to c).
+  healthCoverWaiverInAct Boolean   @default(false)
+  /// Last day of the cover or of the right the waiver rests on (CSS, individual or other collective cover); null: still running.
+  healthCoverWaiverUntil DateTime? @db.Date
+  /// The employee asked to be paid in cash (C. trav. art. L3241-1, alinéa 3; décret n° 85-1073, art. 2 for the advances).
+  cashPaymentRequested      Boolean @default(false)
+  /// The employee asked for the advance of the fortnight, half the monthly pay (C. trav. art. L3242-1, alinéa 3).
+  fortnightAdvanceRequested Boolean @default(false)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contracts   EmploymentContract[]
+  payslips    Payslip[]
+  equityGains EquityGain[]
+
+  @@unique([companyId, nir])
+  @@index([companyId])
+  @@map("employees")
+}
+
+/// Payroll: an exercise of stock options or BSPCE, or a final acquisition of free shares, by a beneficiary of the company
+/// (docs/paie.md): the individual statement due by 1 March of the next year (CGI ann. III art. 38 septdecies, 41 V bis)
+/// and, when the shares are sold by a beneficiary not domiciled in France, the withholding of CGI art. 182 A ter on the
+/// gain (lib/payroll/equity-gains.ts). Kledg files and pays nothing.
+model EquityGain {
+  id                      String    @id @default(cuid())
+  companyId               String
+  /// The beneficiary, when an employee of the payroll; else the name below only.
+  employeeId              String?
+  beneficiaryName         String
+  /// stock_options (CGI art. 80 bis), free_shares (art. 80 quaterdecies) or bspce (art. 163 bis G).
+  plan                    String
+  /// Day the options or BSPCE were granted, or the free shares allotted (required for options and free shares).
+  grantedOn               DateTime? @db.Date
+  /// Day of the exercise of the options or BSPCE, or of the final acquisition of the free shares.
+  acquiredOn              DateTime  @db.Date
+  /// Day the shares were sold, when known: the gain bears the withholding of a non-resident then.
+  soldOn                  DateTime? @db.Date
+  /// Gain of the BSPCE, or net amount of the gain of the options or free shares (CGI art. 182 A ter, II); null: not known.
+  gain                    Decimal?  @db.Decimal(15, 2)
+  /// The beneficiary is not domiciled in France for tax purposes (CGI art. 4 B) at the sale.
+  nonResident             Boolean   @default(false)
+  /// BSPCE: the beneficiary has worked in the company for three years at least at the sale (12,8 %, else 30 %).
+  threeYearsInCompany     Boolean   @default(true)
+  /// The information is sent in the DSN (CGI art. 87): no duplicate of the statement to the tax office.
+  inDsn                   Boolean   @default(true)
+  /// The shares are on a securities account kept by another institution: it owes the withholding, and gets a copy of the statement.
+  accountKeptElsewhere    Boolean   @default(false)
+  /// Employer contribution of CSS art. L137-13 (lib/payroll/equity-gains.ts): options, the base chosen (fair_value or
+  /// quarter_of_shares) and its value at the grant (fair value of the options, or value of the shares under option);
+  /// free shares, the value of the shares at the final acquisition.
+  optionsBase             String?
+  contributionValue       Decimal?  @db.Decimal(15, 2)
+  /// Exemption of the free shares (L137-13, II bis): no dividend since the company was created, SME or mid-cap
+  /// (company_size sme or mid_cap; null: neither), within the de minimis aid ceiling.
+  noDividendSinceCreation Boolean   @default(false)
+  companySize             String?
+  deMinimisRespected      Boolean   @default(false)
+  /// The gain is taxed as salary: it bears the employee contribution of 10 % (CSS art. L137-14).
+  gainTaxedAsSalary       Boolean   @default(false)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("equity_gains")
+}
+
+/// Payroll: what the company tells Kledg of a calendar year for the yearly and headcount-threshold obligations that
+/// the payroll does not hold (lib/payroll/annual): beneficiaries of the employment obligation of disabled workers,
+/// work-study employees, construction effort invested, value-sharing scheme, BTP activity, exposures to risk factors,
+/// foreign workers hired and apprenticeship contracts. Validated by PayrollAnnualFactsSchema (lib/payroll/annual/facts.ts).
+model PayrollAnnualFacts {
+  id        String   @id @default(cuid())
+  companyId String
+  /// The calendar year the facts are about (the pay of that year).
+  year      Int
+  facts     Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, year])
+  @@map("payroll_annual_facts")
+}
+
+/// Payroll: the employment contract a payslip is computed from (kind,
+/// cadre or not, monthly gross pay, working time, rate of the prélèvement
+/// à la source sent by the administration) and what the DSN declares of it.
+model EmploymentContract {
+  id                 String    @id @default(cuid())
+  companyId          String
+  employeeId         String
+  /// permanent (CDI), fixed_term (CDD) or corporate_officer (mandat social of an officer affiliated as an employee, CSS art. L311-3).
+  kind               String    @default("permanent")
+  /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
+  executive          Boolean   @default(false)
+  /// corporate_officer only: the company pays the death cover of cadres (1,50 % of tranche 1) for the officer, a choice and not an obligation for a mandat social.
+  officerDeathCover  Boolean   @default(false)
+  startDate          DateTime  @db.Date
+  endDate            DateTime? @db.Date
+  monthlyGross       Decimal   @db.Decimal(15, 2)
+  /// Contractual working time over the legal one, 1 for full time.
+  workingTimeShare   Decimal   @default(1) @db.Decimal(5, 4)
+  /// Personalised rate of the prélèvement à la source, basis points; null: the default rate (CGI art. 204 H, III).
+  withholdingRateBp  Int?
+  /// Identifier of the rate sent by the DGFiP in its compte rendu (S21.G00.50.008); null with a typed rate not received.
+  withholdingRateId  String?
+  /// Numéro du contrat declared in the DSN (S21.G00.40.009).
+  contractNumber     String?
+  /// Statut conventionnel (S21.G00.40.002), code of the DSN norm.
+  conventionalStatus String?
+  /// PCS-ESE code of the job (S21.G00.40.004).
+  pcsEse             String?
+  /// IDCC of the collective agreement (S21.G00.40.017), 9999 without one; null: the one of the company (PayrollSettings.idcc).
+  idcc               String?
+  /// Classification of the employee in the agreement's grid (lib/payroll/collective-agreement.ts, agreementMinimumWage of
+  /// @kledg/law): IDCC 1486 category (etam, ic) and coefficient; IDCC 1979 level and échelon; IDCC 2216 level and
+  /// période d'accueil. Null: not given.
+  agreementCategory      String?
+  agreementCoefficient   Int?
+  agreementLevel         Int?
+  agreementEchelon       Int?
+  agreementWelcomePeriod Boolean   @default(false)
+  /// Working-time arrangement of the accord du 22 juin 1999 (IDCC 1486, chap. II): standard, missions (réalisation de
+  /// missions, art. 3) or forfait-jours (art. 4); null: standard.
+  workingTimeArrangement String?
+  /// Motif de la rupture (S21.G00.62.002), code of the DSN norm, when the contract ended.
+  endReason          String?
+  /// Motif de recours of a CDD (S21.G00.40.021).
+  fixedTermReason    String?
+  /// Type réalisation et paiement du préavis (S21.G00.63.001), code of the DSN norm, for the signalement of the end of the contract.
+  noticeType         String?
+  /// Préavis (S21.G00.63.002 and .003), when one runs.
+  noticeStartDate    DateTime? @db.Date
+  noticeEndDate      DateTime? @db.Date
+  /// Date de notification de la rupture (S21.G00.62.003).
+  endNotifiedOn      DateTime? @db.Date
+  /// Dernier jour travaillé et payé au salaire habituel (S21.G00.62.006); null: the end date.
+  lastPaidDay        DateTime? @db.Date
+  /// Permanent benefits in kind valued under the arrêté du 25 février 2025: { housing: { rooms }, vehicle: {...}, ntic: {...} }.
+  benefits           Json?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee      Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payslips      Payslip[]
+  payElements   PayElement[]
+  workStoppages WorkStoppage[]
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("employment_contracts")
+}
+
+/// Payroll: what the DSN of the company needs beyond its establishments
+/// (contact, organisms it pays) and the headcounts of the five previous
+/// years (CSS art. L130-1, II).
+model PayrollSettings {
+  id                        String    @id @default(cuid())
+  companyId                 String    @unique
+  /// Establishment declared (S21.G00.11); null: the main one.
+  establishmentId           String?
+  contactName               String?
+  contactEmail              String?
+  contactPhone              String?
+  /// SIRET of the URSSAF the contributions are paid to (S21.G00.20.001).
+  urssafId                  String?
+  /// SIRET of the AGIRC-ARRCO group the pension institution belongs to (S21.G00.20.001).
+  pensionId                 String?
+  /// IBAN debited for the payments the DSN orders (S21.G00.20.004).
+  paymentIban               String?
+  /// Code risque accident du travail of the establishment (S21.G00.40.040, table RAT).
+  accidentRiskCode          String?
+  /// Day the compte AT/MP was opened on net-entreprises.fr (CSS art. D242-6-2); null: not yet.
+  accidentAccountOpenedOn   DateTime? @db.Date
+  /// Work-accident rate last notified through the compte AT/MP, in basis points, and the day it applies from (CSS art. L242-5).
+  notifiedAccidentRateBp    Int?
+  notifiedAccidentRateFrom  DateTime? @db.Date
+  /// Forecast rates (basis points) that revalue the amounts of the arrêté du 25 février 2025 on benefits in kind, one per year from 2026 (art. 8).
+  benefitRevaluationRatesBp Int[]     @default([])
+  /// INSEE code of the commune of the establishment, for the versement mobilité (S21.G00.23.006, S21.G00.81.005).
+  establishmentInseeCode    String?
+  /// Death cover of cadres: reference of the contract and code of the insurer (S21.G00.15.001, .002), delegate when the insurer gives one (.003).
+  deathCoverContractRef     String?
+  deathCoverInsurerCode     String?
+  deathCoverDelegateCode    String?
+  /// Annual headcounts of the five previous calendar years, most recent first.
+  previousHeadcounts        Int[]     @default([])
+  /// Collective health cover (mutuelle, CSS art. L911-7): monthly contribution per employee, the employer's part, and
+  /// the act that set it up (unilateral, agreement or referendum, CSS art. L911-1); null: none recorded.
+  healthCoverMonthly        Decimal?  @db.Decimal(15, 2)
+  healthCoverEmployer       Decimal?  @db.Decimal(15, 2)
+  healthCoverAct            String?
+  /// IDCC of the collective agreement of the main activity (C. trav. art. L2261-2), 9999 without one: the default of
+  /// the contracts that name none.
+  idcc                      String?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  establishment Establishment? @relation(fields: [establishmentId], references: [id], onDelete: SetNull)
+
+  @@index([establishmentId])
+  @@map("payroll_settings")
+}
+
+/// Payroll: a month of pay of the company, with the values @kledg/law takes
+/// as inputs (notified AT/MP rate, local versement mobilité rate, headcount).
+/// `closed` freezes its payslips; `dsn` months come from an imported DSN and
+/// only give the year-to-date amounts of the months after them.
+model PayrollPeriod {
+  id                 String    @id @default(cuid())
+  companyId          String
+  /// First day of the month.
+  month              DateTime  @db.Date
+  /// kledg (computed) or dsn (imported).
+  source             String    @default("kledg")
+  /// open or closed.
+  status             String    @default("open")
+  closedAt           DateTime?
+  /// Annual headcount of the employer (CSS art. L130-1, I).
+  headcount          Int       @default(1)
+  /// AT/MP rate notified to the establishment, basis points.
+  accidentRateBp     Int?
+  /// Versement mobilité rate voted by the mobility authority, basis points; 0: none.
+  mobilityRateBp     Int       @default(0)
+  /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
+  mobilityPopulation Int?
+  /// Date the pay of the month is paid (C. trav. art. R3243-1, 9°; DSN S21.G00.50.001); null: the last day of the month.
+  paymentDate        DateTime? @db.Date
+  /// How the net pay of the month is paid (C. trav. art. L3241-1): transfer (virement), cheque (chèque barré) or cash (espèces, not above the monthly amount of D3241-1).
+  paymentMethod      String    @default("transfer")
+  /// Last export of the month's DSN (not a test file); cleared when the month is computed again. A month closes only once set.
+  dsnExportedAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payslips Payslip[]
+
+  @@unique([companyId, month])
+  @@index([companyId])
+  @@map("payroll_periods")
+}
+
+/// Payroll: the variable elements of a contract for a month, entered
+/// before the payslip is computed (absences, overtime by week, bonus,
+/// benefits in kind, advance, paid leave taken).
+model PayElement {
+  id                    String   @id @default(cuid())
+  companyId             String
+  contractId            String
+  /// First day of the month.
+  month                 DateTime @db.Date
+  /// Unpaid hours of absence, deducted from the pay.
+  absenceHours          Decimal  @default(0) @db.Decimal(7, 2)
+  /// Calendar days of these absences, that reduce the ceiling (CSS art. R242-2).
+  absenceDays           Int      @default(0)
+  /// Overtime or complementary hours of each week of the month.
+  weeklyOvertime        Json     @default("[]")
+  bonus                 Decimal  @default(0) @db.Decimal(15, 2)
+  benefitInKind         Decimal  @default(0) @db.Decimal(15, 2)
+  /// Meals provided in the month, valued under the arrêté du 25 février 2025, art. 1: { count, contributionPerMealCents, canteen }.
+  meals                 Json?
+  /// Advance paid during the month, deducted from the net pay.
+  advance               Decimal  @default(0) @db.Decimal(15, 2)
+  leaveDaysTaken        Decimal  @default(0) @db.Decimal(5, 2)
+  /// The end-of-contract indemnity of a CDD is owed (C. trav. art. L1243-8, L1243-10).
+  endIndemnityOwed      Boolean  @default(true)
+  /// Cost of the public transport or bike-hire passes the employee bought for the month (C. trav. art. R3261-1).
+  transportPassCost     Decimal  @default(0) @db.Decimal(15, 2)
+  /// Indemnity paid at the end of the contract (licenciement, rupture conventionnelle, mise à la retraite); kind:
+  /// agreed_termination, forced_retirement or dismissal. terminationConventional: the indemnity of the collective
+  /// agreement when above the legal one; terminationPensionEntitled: on a rupture conventionnelle, the employee may
+  /// claim a pension (CGI art. 80 duodecies, 1, 6°). Kledg computes the part not taxable with @kledg/law;
+  /// terminationNonTaxable, the part the user entered before, is no longer read.
+  terminationIndemnity  Decimal  @default(0) @db.Decimal(15, 2)
+  terminationNonTaxable Decimal  @default(0) @db.Decimal(15, 2)
+  terminationConventional Decimal @default(0) @db.Decimal(15, 2)
+  terminationPensionEntitled Boolean @default(false)
+  terminationKind       String?
+  /// Intéressement and participation paid to the employee in the month (forfait social, CSS art. L137-15).
+  incentiveBonus        Decimal  @default(0) @db.Decimal(15, 2)
+  profitSharing         Decimal  @default(0) @db.Decimal(15, 2)
+  /// Daily allowances of the sécurité sociale and employer-funded prévoyance benefits for the days of a work stoppage
+  /// in the month, deducted from the sick pay the employer guarantees (C. trav. art. D1226-5).
+  sickAllowances        Decimal  @default(0) @db.Decimal(15, 2)
+  /// Days of paid leave earned and not taken at the end of the contract, paid as the indemnité compensatrice (C. trav. art. L3141-28); null: none.
+  leaveDaysOwed         Decimal? @db.Decimal(5, 2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, month])
+  @@index([companyId])
+  @@map("pay_elements")
+}
+
+/// Payroll: the payslip of a contract for a period, computed by
+/// lib/payroll/compute-payslip.ts or read from an imported DSN. `detail` is
+/// the snapshot of its pay items and lines, each with the version and
+/// sources of the rule that gave it, its notes and the year-to-date amounts.
+model Payslip {
+  id                    String   @id @default(cuid())
+  companyId             String
+  payrollPeriodId       String
+  employeeId            String
+  contractId            String
+  gross                 Decimal  @db.Decimal(15, 2)
+  employeeContributions Decimal  @db.Decimal(15, 2)
+  employerContributions Decimal  @db.Decimal(15, 2)
+  taxable               Decimal  @db.Decimal(15, 2)
+  withholding           Decimal  @db.Decimal(15, 2)
+  /// Benefits in kind: in the gross, not paid.
+  benefitsInKind        Decimal  @default(0) @db.Decimal(15, 2)
+  /// Advance already paid, deducted from the net pay.
+  advance               Decimal  @default(0) @db.Decimal(15, 2)
+  /// Sums paid outside the gross (transport refund, excluded rupture indemnity, intéressement, participation): in the net pay and the employer cost.
+  exempt                Decimal  @default(0) @db.Decimal(15, 2)
+  netPay                Decimal  @db.Decimal(15, 2)
+  employerCost          Decimal  @db.Decimal(15, 2)
+  detail                Json     @default("{}")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company       Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payrollPeriod PayrollPeriod      @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employee      Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  contract      EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollPeriodId, contractId])
+  @@index([companyId])
+  @@index([payrollPeriodId])
+  @@index([employeeId])
+  @@index([contractId])
+  @@map("payslips")
+}
+
+/// Payroll: a DSN file imported (a past month) or generated (the month to
+/// declare, or a signalement), kept as it was read or written: every export
+/// stays, a replaced one included.
+model DsnFile {
+  id              String    @id @default(cuid())
+  companyId       String
+  /// First day of the month declared (S20.G00.05.005).
+  month           DateTime  @db.Date
+  /// import or export.
+  direction       String
+  /// monthly, work_stoppage, work_return or end_of_contract (natures 01, 04, 05, 07).
+  kind            String    @default("monthly")
+  /// Type of the declaration (S20.G00.05.002): 01 normal, 03 annule et remplace intégral, 04 annule.
+  declarationType String    @default("01")
+  /// S20.G00.05.004 and .007 of an export; null for a file written before they were kept (read from its content).
+  orderNumber     Int?
+  createdOn       DateTime? @db.Date
+  test            Boolean   @default(false)
+  /// The export this one replaces or cancels.
+  replacesId      String?
+  contractId      String?
+  workStoppageId  String?
+  fileName        String
+  content         String
+  createdAt       DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([workStoppageId])
+  @@index([contractId])
+  @@map("dsn_files")
+}
+
+/// Payroll: a work stoppage of an employee (arrêt de travail), reported by
+/// a signalement (DSN nature 04) and, on an early return, a second one
+/// (nature 05).
+model WorkStoppage {
+  id                     String    @id @default(cuid())
+  companyId              String
+  contractId             String
+  /// Motif de l'arrêt (S21.G00.60.001), code of the DSN norm.
+  reason                 String
+  /// Dernier jour travaillé (S21.G00.60.002).
+  lastWorkedDay          DateTime  @db.Date
+  /// Date de fin prévisionnelle (S21.G00.60.003).
+  expectedEndDate        DateTime  @db.Date
+  /// Day the employer learned of it: the deadline of the signalement runs from it.
+  knownOn                DateTime  @db.Date
+  /// Date de l'accident ou de la première constatation (S21.G00.60.012), for an accident or occupational disease.
+  accidentDate           DateTime? @db.Date
+  /// Subrogation (S21.G00.60.004 to .006): the employer receives the daily allowances.
+  subrogation            Boolean   @default(false)
+  subrogationStartDate   DateTime? @db.Date
+  subrogationEndDate     DateTime? @db.Date
+  /// Date de la reprise (S21.G00.60.010) and its motif (.011).
+  returnDate             DateTime? @db.Date
+  returnReason           String?
+  /// The medical certificate reached the employer within 48 hours (C. trav. art. L1226-1): a condition of the sick pay.
+  certifiedWithin48Hours Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([contractId])
+  @@map("work_stoppages")
+}
+
 /// Invitation of a person to a company by its administrators (GitHub issue
 /// #13, lib/rbac/company-invitations.service.ts, docs/membres-et-invitations.md).
 /// The emailed link carries a random token; only its SHA-256 is stored. An
@@ -3268,10 +4257,11 @@ model ReceiptFile {
   storageKey    String?  @unique
   createdAt     DateTime @default(now())
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  attachments    Attachment[]
-  stagedReceipts StagedReceipt[]
-  invoices       Invoice[]
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attachments        Attachment[]
+  stagedReceipts     StagedReceipt[]
+  invoices           Invoice[]
+  vigilanceDocuments VigilanceDocument[]
 
   @@unique([companyId, sha256])
   @@map("receipt_files")
@@ -3348,18 +4338,56 @@ model LedgerSeal {
   reason       String
   /// Last day of the closed period (period_lock).
   throughDay   DateTime?
+  /// First and last day of the period an archive's seal covers (the entries dated in it); null: the whole fiscal year.
+  periodStart  DateTime? @db.Date
+  periodEnd    DateTime? @db.Date
   entryCount   Int
   lastHashedAt DateTime?
   sealHash     String
   createdById  String?
   createdAt    DateTime  @default(now())
 
-  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  company    Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear      @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  archives   LedgerArchive[]
 
   @@index([companyId])
   @@index([fiscalYearId, createdAt])
   @@map("ledger_seals")
+}
+
+/// Archive of the ledger of a closed period (CGI art. 286, I, 3° bis; CIBS art. L216-40 from 2027; BOI-TVA-DECLA-30-10-30 § 220 to 260): the FEC of the period, a French notice and a manifest in a ZIP, frozen once on a seal. Append only (trigger of migration 20270330090000_ledger_archives).
+model LedgerArchive {
+  id           String   @id @default(cuid())
+  companyId    String
+  fiscalYearId String
+  sealId       String
+  /// period_lock or closing: the seal the archive rests on.
+  reason       String
+  periodStart  DateTime @db.Date
+  periodEnd    DateTime @db.Date
+  /// Validated entries dated in the period, and the SHA-256 of their content hashes in number order.
+  entryCount   Int
+  entriesHash  String
+  sealHash     String
+  fileName     String
+  /// SHA-256 of the ZIP.
+  sha256       String
+  sizeBytes    Int
+  content      Bytes
+  /// Last day the archive is kept (LPF art. L102 B, C. com. art. L123-22, the later).
+  keepUntil    DateTime @db.Date
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
+  seal       LedgerSeal @relation(fields: [sealId], references: [id], onDelete: Cascade)
+
+  @@unique([fiscalYearId, periodEnd])
+  @@index([companyId])
+  @@index([sealId])
+  @@map("ledger_archives")
 }
 
 /// The transaction of a company purge (#161): kledg_purge_companies writes
@@ -3496,4 +4524,586 @@ model EntryLineAllocation {
   @@index([tagId, axisId, companyId])
   @@index([companyId])
   @@map("entry_line_allocations")
+}
+
+/// Dividends voted at the approval of the accounts of an exercice
+/// (lib/dividends, docs/dividendes.md): the day of the decision and the
+/// share of each associé (`beneficiaries`, JSON validated by
+/// lib/dividends/schemas.ts). The decision itself is booked to 457 by the
+/// allocation of the result (lib/accounting/result-allocation); the
+/// payments follow in dividend_payments. The exercice gives the nine months
+/// to pay them (C. com. L232-13).
+model DividendDistribution {
+  id            String   @id @default(cuid())
+  companyId     String
+  fiscalYearId  String
+  decidedOn     DateTime
+  beneficiaries Json     @default("[]")
+  /// Sum of the gross amounts of the beneficiaries, euros with cents.
+  totalAmount   Decimal  @db.Decimal(15, 2)
+  note          String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// On (fiscalYearId, companyId): the exercice is always one of the company's.
+  fiscalYear FiscalYear        @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
+  payments   DividendPayment[]
+  /// The entry of the decision in the register of decisions (lib/registers), once inscribed.
+  decision   CompanyDecision?
+
+  @@index([companyId])
+  @@index([fiscalYearId, companyId])
+  @@map("dividend_distributions")
+}
+
+/// A payment of a dividend to one beneficiary of a distribution, with what
+/// was withheld on its day (lib/dividends/rules.ts, frozen when recorded):
+/// the prélèvement forfaitaire non libératoire or the retenue à la source
+/// (`incomeTax`), the prélèvements sociaux, the net paid. Its entry is a
+/// draft found by `reference`; the 2777 of its month and the IFU of its
+/// year are built from these rows.
+model DividendPayment {
+  id              String   @id @default(cuid())
+  companyId       String
+  distributionId  String
+  /// Key of the beneficiary in the distribution's JSON.
+  beneficiaryId   String
+  paidOn          DateTime
+  /// pfnl, pfnl-dispensed, non-resident, non-resident-exempt or none.
+  regime          String
+  incomeTaxRateBp Int
+  gross           Decimal  @db.Decimal(15, 2)
+  incomeTax       Decimal  @db.Decimal(15, 2)
+  csg             Decimal  @db.Decimal(15, 2)
+  crds            Decimal  @db.Decimal(15, 2)
+  solidarity      Decimal  @db.Decimal(15, 2)
+  net             Decimal  @db.Decimal(15, 2)
+  /// Reference of the entry of the payment (draft until the user validates it).
+  reference       String
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  distribution DividendDistribution @relation(fields: [distributionId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, reference])
+  @@index([companyId, paidOn])
+  @@index([distributionId])
+  @@map("dividend_payments")
+}
+
+/// What the books do not say for the relevé détaillé des frais généraux
+/// (form 2067-SD, CGI art. 54 quater, ann. IV art. 4 J; lib/general-expenses,
+/// docs/frais-generaux.md) of an exercice: the costs of the vehicles and
+/// other property the best-paid persons use outside the premises and of the
+/// buildings not used for the business (3°), and the amounts that replace
+/// what the accounts give for the travel, gifts and reception costs. `inputs`
+/// is JSON validated by lib/general-expenses/schemas.ts.
+model GeneralExpensesStatement {
+  id           String   @id @default(cuid())
+  companyId    String
+  fiscalYearId String   @unique
+  inputs       Json     @default("{}")
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// On (fiscalYearId, companyId): the exercice is always one of the company's.
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([fiscalYearId, companyId])
+  @@map("general_expenses_statements")
+}
+
+/// A beneficiary of the declaration of fees (DAS2, CGI art. 240 and 241;
+/// lib/fees-return, docs/das2.md): what the tiers record does not hold
+/// (profession or quality, CGI ann. III art. 47 and BOI-BIC-DECLA-30-70-20
+/// § 380) and whether the user leaves it out of the declaration (with why).
+/// The amounts are never stored: they are read from the books each time.
+model FeesReturnBeneficiary {
+  id         String   @id @default(cuid())
+  companyId  String
+  tiersId    String
+  profession String?
+  excluded   Boolean  @default(false)
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers   @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, tiersId])
+  @@index([tiersId])
+  @@map("fees_return_beneficiaries")
+}
+
+/// A life cycle status of an e-invoice (CGI ann. II art. 242 nonies E, 6°;
+/// lib/e-invoicing/lifecycle.ts): received from the plateforme agréée,
+/// recorded by the user from what the platform shows, or set by Kledg when it
+/// sends one (encaissée). Kledg is not a platform: nothing here was sent by
+/// Kledg to the administration.
+model EInvoiceStatusEvent {
+  id          String   @id @default(cuid())
+  companyId   String
+  invoiceId   String
+  /// One of LIFECYCLE_STATUSES (lib/e-invoicing/law-missing.ts).
+  status      String
+  occurredOn  DateTime
+  /// platform (from the connector), user (typed), kledg (derived from the books).
+  source      String
+  /// Why an invoice was rejected, refused, disputed (free text from the platform or the user).
+  reason      String?
+  /// Amount received, for encaissée (CGI ann. II art. 242 nonies P, I, 4°).
+  amount      Decimal? @db.Decimal(15, 2)
+  /// Id of the status message at the platform: a status received twice is recorded once.
+  platformRef String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([companyId, platformRef])
+  @@index([invoiceId, companyId])
+  @@index([companyId, occurredOn])
+  @@map("e_invoice_status_events")
+}
+
+/// The register of the registered shares of a share company (lib/registers,
+/// docs/registres.md): the comptes-titres the issuer keeps (CMF L211-3,
+/// L211-4, R211-1, R211-2; C. com. L228-1, R228-8), as a chronological list
+/// of movements numbered without gaps. The account of a holder is the
+/// Shareholder row; its number of shares, percentage and capital held are
+/// recomputed from the movements once the register is opened, so the
+/// capital table and the register never disagree. A movement is never
+/// edited: the last one may be cancelled (an input error), the others are
+/// corrected by a new movement.
+model ShareMovement {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// Number in the register (1, 2, 3...), in the order of inscription.
+  number            Int
+  /// Day of the inscription in the accounts: the transfer of ownership (CMF L211-17, C. com. R228-10).
+  date              DateTime
+  /// opening, subscription, transfer, gift, inheritance, pledge, pledge-release or cancellation (lib/registers/share-ledger.ts).
+  kind              String
+  /// Account debited (transferor, holder of a pledge or of cancelled shares); null for an opening or a subscription.
+  fromShareholderId String?
+  /// Account credited; null for a pledge, its release and a cancellation.
+  toShareholderId   String?
+  shares            Int
+  shareCategory     String    @default("ordinaires")
+  firstShareNumber  Int?
+  lastShareNumber   Int?
+  /// Price paid or value of the shares moved (subscription: nominal and premium), euros with cents.
+  amount            Decimal?  @db.Decimal(15, 2)
+  /// Day of the ordre de mouvement signed by the holder (transfer, gift, inheritance).
+  orderDate         DateTime?
+  /// Creditor of a pledge (nantissement du compte-titres, CMF L211-20).
+  pledgee           String?
+  /// A pledge-release: the pledge movement it lifts.
+  releasesId        String?
+  /// The decision of the register of decisions behind it (capital change, approval of a transfer).
+  decisionId        String?
+  /// For a transfer: the case of CGI art. 726, II and a real-estate company of
+  /// art. 726, I, 2° (lib/registration-duties/schemas.ts ShareRegistrationFacts);
+  /// null: a taxable transfer of the company's own shares.
+  registrationFacts Json?
+  note              String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  from     Shareholder?     @relation("ShareMovementFrom", fields: [fromShareholderId, companyId], references: [id, companyId], onDelete: NoAction)
+  to       Shareholder?     @relation("ShareMovementTo", fields: [toShareholderId, companyId], references: [id, companyId], onDelete: NoAction)
+  decision CompanyDecision? @relation(fields: [decisionId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+  @@index([fromShareholderId])
+  @@index([toShareholderId])
+  @@index([decisionId])
+  @@map("share_movements")
+}
+
+/// The register of the decisions of the associés (lib/registers): for a
+/// SASU, the decisions of the associé unique "répertoriées dans un registre"
+/// (C. com. L227-9, al. 3), with the agreements of L227-10, al. 4. Numbered
+/// without gaps; the text is frozen when inscribed (blocks of
+/// lib/approval/documents/model.ts). The approval of the accounts and a
+/// distribution of dividends are inscribed from their own pages' data
+/// (fiscalYearId, distributionId), which then no longer change.
+model CompanyDecision {
+  id             String   @id @default(cuid())
+  companyId      String
+  number         Int
+  decidedOn      DateTime
+  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, capital-call, president-appointment, president-revocation, regulated-agreement, seat-transfer, name-change, purpose-change, statutes-amendment, share-transfer-approval or other.
+  kind           String
+  title          String
+  /// The decision as inscribed: Block[] (JSON), frozen.
+  blocks         Json     @default("[]")
+  /// The facts of the decision by kind (lib/registers/schemas.ts), JSON.
+  details        Json     @default("{}")
+  fiscalYearId   String?
+  distributionId String?  @unique
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear   FiscalYear?           @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: NoAction)
+  distribution DividendDistribution? @relation(fields: [distributionId], references: [id], onDelete: NoAction)
+  movements    ShareMovement[]
+  change       CompanyChange?
+  capitalCall  CapitalCall?
+
+  @@unique([companyId, number])
+  /// One approval of the accounts per exercice.
+  @@unique([fiscalYearId, companyId])
+  @@index([companyId, decidedOn])
+  @@map("company_decisions")
+}
+
+/// What the share register cannot tell about the beneficial owners (CMF
+/// L561-2-2, R561-1; lib/registers/beneficial-owners.ts): a natural person
+/// holding more than the threshold of the votes or, indirectly, of the
+/// capital through holders Kledg does not know, controlling the company by
+/// other means (C. com. L233-3, I, 3° and 4°), or its legal representative
+/// when no one else qualifies. Dated, so the history is kept.
+model BeneficialOwnerControl {
+  id          String    @id @default(cuid())
+  companyId   String
+  personId    String?
+  name        String
+  /// votes, indirect-capital, de-facto-control, appointment-power, legal-representative, or identity (no criterion: completes the identity of a beneficial owner the register gives).
+  criterion   String
+  /// Share held, in basis points, for votes and indirect-capital.
+  percentBp   Int?
+  description String?
+  /// Nationality of the person (CMF R561-56, 2°, a), which the company record does not hold.
+  nationality String?
+  startedOn   DateTime
+  endedOn     DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person  Person? @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([personId])
+  @@map("beneficial_owner_controls")
+}
+
+/// A declaration of the beneficial owners filed at the registry through the
+/// guichet unique (CMF L561-46, R561-55): the change it declares (the day the
+/// beneficial owners changed), what was declared, frozen, and the day it
+/// was filed. Kledg never files: the user records it here.
+model BeneficialOwnerDeclaration {
+  id          String   @id @default(cuid())
+  companyId   String
+  /// First day of the beneficial owners declared.
+  effectiveOn DateTime
+  /// The beneficial owners as declared (JSON).
+  owners      Json     @default("[]")
+  declaredOn  DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, effectiveOn])
+  @@map("beneficial_owner_declarations")
+}
+
+/// A loan the company received (lib/loans, docs/emprunts-2062.md): the
+/// register of the declaration of loan contracts 2062 (CGI art. 242 ter, 3,
+/// ann. III art. 49 B): lender, day, principal, rate, term and repayment.
+/// The books say a loan moved (accounts 164, 168, 455); the contract terms
+/// only the user knows. A current account of an associé is declared once,
+/// at its opening (BOI-RPPM-PVBMI-40-30-65 § 230): `concludedOn` is that day.
+model Loan {
+  id               String    @id @default(cuid())
+  companyId        String
+  /// bank, associate-current-account, associate-loan or other-loan (check constraint, lib/loans/schemas.ts).
+  kind             String
+  lenderName       String
+  lenderAddress    String?
+  /// Intermediary of the contract (a crowdlending platform, a notary): it files the 2062 then (ann. III art. 49 B, 3).
+  intermediaryName String?
+  /// Account of the books the loan is booked on (164..., 168..., 455...).
+  accountCode      String?
+  /// Day the contract was concluded; the opening of a current account.
+  concludedOn      DateTime
+  principal        Decimal   @db.Decimal(15, 2)
+  /// Annual interest rate in basis points (250 = 2,50 %); null: no interest.
+  rateBp           Int?
+  /// Term in months; null: none set (a current account repayable on demand).
+  durationMonths   Int?
+  /// constant-instalments, linear, in-fine or on-demand (check constraint).
+  repayment        String
+  /// First repayment day; null: one month after the contract.
+  firstRepaymentOn DateTime?
+  /// Particular conditions the 2062 asks for (suspensive or resolutory condition, indexation clause).
+  conditions       String?
+  /// Who the lender is to the company for CGI art. 212, I (lib/loans/schemas.ts): related (an enterprise related, CGI art. 39, 12), associate (an enterprise that is an associée without being related) or other (a natural person, a bank, a third party); null: not answered.
+  lenderLink       String?
+  /// Rate the company could have obtained from independent banks in similar conditions, when it justifies one (CGI art. 212, I, a), basis points; null: none justified.
+  marketRateBp     Int?
+  note             String?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, concludedOn])
+  @@map("loans")
+}
+
+/// Professional premises the company occupies (lib/premises,
+/// docs/locaux-decloyer.md): what the declaration of rents DECLOYER asks for
+/// the premises it rents on 1 January (CGI art. 1498 bis, ann. IV art. 121
+/// quinquies-0 DC): address, surface, lease, lessor and annual rent. The
+/// rent of the books (account 6132) is read each time, never stored.
+model Premises {
+  id              String    @id @default(cuid())
+  companyId       String
+  label           String
+  street          String
+  postalCode      String
+  city            String
+  /// lease, sublease, domiciliation, owned or free (check constraint, lib/premises/schemas.ts).
+  occupancy       String
+  lessorName      String?
+  /// Identifier of the local (invariant, 10 characters) from the avis of CFE or of taxe foncière.
+  localId         String?
+  surfaceM2       Int?
+  /// Area by use, m² (1447-C-SD and 1447-M-SD, cadre C lines 8 to 15): professional, industrial, commercial, dwelling, and of the professional area shop, warehouse, offices, other (lib/premises/schemas.ts). Null: not given.
+  areaByUse       Json?
+  /// First day of the lease, or of the occupancy.
+  startOn         DateTime
+  /// Last day; null: still occupied.
+  endOn           DateTime?
+  /// Annual rent of the year of filing, charges and taxes excluded (ann. IV art. 121 quinquies-0 DC); null: read from the books.
+  annualRent      Decimal?  @db.Decimal(15, 2)
+  /// Account of the rent in the books; null: 6132.
+  rentAccountCode String?
+  note            String?
+  /// Real-estate taxes of the premises (lib/premises/schemas.ts RealEstateSchema): right on owned premises, market value and own use (CGI 990 D), dwelling and occupation (1418, 232, 1407), Île-de-France surfaces (231 ter), avis by roll (1730) and works (1406). Null: none.
+  realEstate      Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("premises")
+}
+
+/// What the user says of a supplier for the obligation of vigilance
+/// (C. trav. L8222-1, D8222-5; CSS L243-15; lib/vigilance,
+/// docs/vigilance.md): not concerned (with why), or not required to be
+/// registered (no Kbis to ask). One row per tiers.
+model SupplierVigilance {
+  id                      String   @id @default(cuid())
+  companyId               String
+  tiersId                 String
+  notConcerned            Boolean  @default(false)
+  registrationNotRequired Boolean  @default(false)
+  note                    String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers   @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, tiersId])
+  @@index([tiersId])
+  @@map("supplier_vigilances")
+}
+
+/// A document a supplier handed over for the obligation of vigilance
+/// (C. trav. D8222-5): the URSSAF attestation (CSS L243-15) or the proof of
+/// registration (Kbis, RNE), with the day it was issued; its file is kept as
+/// a justificatif (receipt_files). Valid six months.
+model VigilanceDocument {
+  id          String   @id @default(cuid())
+  companyId   String
+  tiersId     String
+  /// urssaf or registration (check constraint).
+  kind        String
+  issuedOn    DateTime
+  fileId      String?
+  fileName    String?
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers        @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+  file    ReceiptFile? @relation(fields: [fileId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, tiersId])
+  @@index([tiersId])
+  @@index([fileId])
+  @@map("vigilance_documents")
+}
+
+/// A change of the company (lib/company-changes, docs/modifications-societe.md):
+/// président, registered seat, share capital in cash, name, purpose or other
+/// clause of the statuts. The decision is inscribed in the register of
+/// decisions (decisionId) when the change is recorded; the company data
+/// (seat address, name, capital table through the share register) follow on
+/// the effective day (appliedOn); the legal notice (C. com. R210-9) and the
+/// filing on the guichet unique within one month (R123-66, R123-105) are the
+/// user's acts, recorded here. Kledg never files anything.
+model CompanyChange {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// president, seat, capital-increase, capital-reduction, name, purpose or statutes (lib/company-changes/kinds.ts).
+  kind              String
+  decidedOn         DateTime
+  /// Day the change takes effect (the day the capital increase becomes definitive, the transfer, the start of the new président).
+  effectiveOn       DateTime
+  /// The facts of the change by kind (lib/company-changes/schemas.ts), JSON.
+  details           Json      @default("{}")
+  /// The mentions the change replaces (name, seat, capital, président), for the legal notice ("l'ancienne mention à côté de la nouvelle", R210-9, 6°).
+  previous          Json      @default("{}")
+  decisionId        String?   @unique
+  /// Day the company data were updated in Kledg (null: not yet).
+  appliedOn         DateTime?
+  /// Day the legal notice was published, and where.
+  noticePublishedOn DateTime?
+  noticeMedium      String?
+  /// Day the filing was made on the guichet unique (recorded by the user).
+  filedOn           DateTime?
+  note              String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  decision     CompanyDecision?     @relation(fields: [decisionId], references: [id], onDelete: NoAction)
+  subscription CapitalSubscription?
+
+  @@index([companyId, decidedOn])
+  @@map("company_changes")
+}
+
+/// The text of the statuts of the company as the user gave it
+/// (lib/company-changes/statutes.ts): its articles, the clause each one holds
+/// (name, seat, purpose, capital, contributions, président) and the day the
+/// text is up to date. The changes recorded after that day rewrite those
+/// articles in the updated statuts Kledg produces for the filing (C. com.
+/// R123-105: "statuts mis à jour"); the text itself is never rewritten here.
+model CompanyStatutes {
+  id          String   @id @default(cuid())
+  companyId   String   @unique
+  /// Day the text is up to date: the changes effective after it are applied to it.
+  asOf        DateTime
+  /// The articles: [{ number, title, text, clause }] (StatutesArticlesSchema).
+  articles    Json     @default("[]")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_statutes")
+}
+
+/// Share capital subscribed in cash and not fully paid up when subscribed
+/// (lib/company-changes, CO-CAPITAL-PAYUP): at the incorporation, half of the
+/// nominal at least (C. com. L225-3 by L227-1), at a capital increase a
+/// quarter and the whole premium (L225-144); the rest is called by the
+/// président within five years of the registration or of the day the
+/// increase became definitive (startsOn).
+model CapitalSubscription {
+  id                 String   @id @default(cuid())
+  companyId          String
+  /// incorporation or increase.
+  origin             String
+  /// The capital increase it comes from (null for the incorporation).
+  changeId           String?  @unique
+  /// Start of the five years: the day of the registration, or the day the increase became definitive.
+  startsOn           DateTime
+  /// Nominal subscribed in cash, euros with cents.
+  nominal            Decimal  @db.Decimal(15, 2)
+  /// Part of the nominal paid up at the subscription.
+  paidAtSubscription Decimal  @db.Decimal(15, 2)
+  note               String?
+  createdById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  change  CompanyChange? @relation(fields: [changeId], references: [id], onDelete: NoAction)
+  calls   CapitalCall[]
+
+  @@index([companyId])
+  @@map("capital_subscriptions")
+}
+
+/// A call of the unpaid capital decided by the président (C. com. L225-3,
+/// L225-144, L227-1), inscribed in the register of decisions, and its payment.
+model CapitalCall {
+  id             String    @id @default(cuid())
+  companyId      String
+  subscriptionId String
+  decidedOn      DateTime
+  amount         Decimal   @db.Decimal(15, 2)
+  /// Day the associés are asked to pay by.
+  payBy          DateTime
+  decisionId     String?   @unique
+  /// Day the amount called was paid (null: not yet).
+  paidOn         DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscription CapitalSubscription @relation(fields: [subscriptionId], references: [id], onDelete: NoAction)
+  decision     CompanyDecision?    @relation(fields: [decisionId], references: [id], onDelete: NoAction)
+
+  @@index([companyId])
+  @@index([subscriptionId])
+  @@map("capital_calls")
+}
+
+/// A request of the tax administration to name the beneficiaries of an
+/// excess of distribution (CGI art. 117; lib/tax-audit, docs/controle-fiscal.md):
+/// the day it was received starts the thirty days to answer, on pain of the
+/// fine of CGI art. 1759. Kledg drafts the answer; the company sends it.
+model DistributionInquiry {
+  id          String    @id @default(cuid())
+  companyId   String
+  /// Day the request was received (start of the thirty days).
+  receivedOn  DateTime  @db.Date
+  /// Reference of the request (proposition de rectification, letter number).
+  reference   String?
+  /// Calendar years or exercices the request covers, as written in it ("2024 et 2025").
+  period      String?
+  /// Amount of the excess of distribution the administration found, euros with cents; null when not stated.
+  amount      Decimal?  @db.Decimal(15, 2)
+  /// Day the answer was sent (recorded by the user); null: still to answer.
+  answeredOn  DateTime? @db.Date
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("distribution_inquiries")
 }

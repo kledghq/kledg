@@ -22,6 +22,7 @@ import { DashboardGrid, EditableDashboardGrid } from './dashboard-grid'
 import { WidgetCatalogue } from './widget-catalogue'
 import { guideVisible } from './widgets'
 import { CashForecastStatusCard } from '@/components/features/cash-forecast/cash-forecast-alert'
+import { CompanyChecksCard } from '@/components/features/company-checks/company-checks-card'
 import { forecastPath } from '@/components/features/cash-forecast/forecast-path'
 
 interface FiscalYearOption {
@@ -245,6 +246,9 @@ export function Dashboard({ companyId }: { companyId: string }) {
 
       {/* The cash forecast status (docs/prevision-tresorerie.md): above the widgets, whatever the layout, loaded after the page. */}
       {editing ? null : <CashForecastStatusCard companyId={companyId} mode="expert" href={forecastPath(companyId)} invite={canSetForecastThreshold} />}
+
+      {/* Standing checks of the company (docs/controle-fiscal.md): bank account, associé current account in debit. */}
+      {editing ? null : <CompanyChecksCard companyId={companyId} />}
 
       {editing ? (
         // Phones: the actions sit in a bar at the bottom of the screen (above

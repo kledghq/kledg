@@ -54,6 +54,27 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { docsUrl } from '@/lib/docs-links'
 import { defaultFiscalYearDates } from '@/lib/accounting/default-fiscal-year-dates'
+import { fiscalYearLength, resultAllocationAccounts } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** Result accounts the closing credits or debits (PCG art. 1211-12), through @kledg/law. */
+const PROFIT_ACCOUNT = resultAllocationAccounts({ form: 'company', profit: true }).result.number
+const LOSS_ACCOUNT = resultAllocationAccounts({ form: 'company', profit: false }).result.number
+
+/**
+ * The page description: a fiscal year longer than a year needs an inventory
+ * before its closing (C. com. L123-12, through @kledg/law: a year and a day
+ * from the first day of this month is asked).
+ */
+function fiscalYearDescription(): string {
+  const [y, m] = lawToday().split('-')
+  const length = fiscalYearLength({ start: `${y}-${m}-01`, end: `${Number(y) + 1}-${m}-01` })
+  const longer = length.applicable && length.interimInventoryRequired
+    ? ` Plus long qu'une année, il demande un inventaire avant sa clôture (${length.sources[0].label}).`
+    : ''
+  return `Un exercice est la période, une année en général, sur laquelle la société arrête ses comptes\u00a0: bilan, compte de résultat et FEC.${longer}`
+}
+const FISCAL_YEAR_DESCRIPTION = fiscalYearDescription()
 
 interface FiscalYear {
   id: string
@@ -390,7 +411,7 @@ export default function FiscalYearsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Exercices"
-        description="Un exercice est la période (12 mois en général) sur laquelle la société arrête ses comptes&nbsp;: bilan, compte de résultat et FEC."
+        description={FISCAL_YEAR_DESCRIPTION}
         docsHref={docsUrl('fiscalYear')}
         actions={
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -558,7 +579,7 @@ export default function FiscalYearsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Clôturer l'exercice</AlertDialogTitle>
             <AlertDialogDescription>
-              La clôture solde les comptes de charges et de produits dans le résultat (compte 120 ou 129, journal CL),
+              La clôture solde les comptes de charges et de produits dans le résultat (compte {PROFIT_ACCOUNT} ou {LOSS_ACCOUNT}, journal CL),
               crée l'exercice suivant avec ses comptes et reporte les soldes des comptes de bilan (journal AN). Elle est
               définitive et sans réouverture possible&nbsp;: aucune écriture de l'exercice clôturé ne pourra plus être ajoutée,
               modifiée ni supprimée.

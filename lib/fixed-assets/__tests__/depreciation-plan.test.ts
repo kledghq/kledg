@@ -1,12 +1,13 @@
 /**
  * Linear depreciation, prorata temporis in days from the in-service date.
- * Sources: PCG art. 214-13 (depreciation starts when the asset starts being
+ * Sources: PCG art. 214-12 (depreciation starts when the asset starts being
  * used), CGI art. 39, 1-2° and BOFiP BOI-BIC-AMT-20-20-20-10 (linear
  * allowance base x rate, reduced in proportion to the time of use in the
  * first year).
  */
 
 import { describe, expect, it } from 'vitest'
+import { depreciationForYear } from '@kledg/law'
 import { buildDepreciationPlan, sumPlanForPeriod } from '../depreciation-plan'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
@@ -33,6 +34,26 @@ describe('linear depreciation plan', () => {
     expect(yearOf(plan, 2025)).toBe(2500)
     expect(yearOf(plan, 2026)).toBe(2500)
     expect(yearOf(plan, 2027)).toBe(0)
+  })
+
+  it('takes the allowance of each exercice from depreciationForYear, above 2^31 cents, exercices closing in June', () => {
+    const plan = buildDepreciationPlan({
+      acquisitionValue: 30_000_000,
+      amortizableAmount: 30_000_000,
+      depreciationMethod: 'linear',
+      depreciationRate: null,
+      depreciationDuration: 5,
+      decliningCoefficient: null,
+      depreciationStartDate: day('2025-03-15'),
+      fiscalYearClosingMonth: 6,
+    })
+    const exercice = (start: string, end: string) => sumPlanForPeriod(plan, day(start), day(end))
+    // 108 days out of the 365 of the year ending on 30/06/2025
+    const first = depreciationForYear({ startDate: '2025-03-15', fiscalYearStart: '2024-07-01', fiscalYearEnd: '2025-06-30', annualCents: 600_000_000 })
+    expect(first).toMatchObject({ days: 108, yearDays: 365 })
+    expect(exercice('2024-07-01', '2025-06-30')).toBe(first.allowanceCents / 100)
+    expect(exercice('2025-07-01', '2026-06-30')).toBe(6_000_000)
+    expect(exercice('2024-07-01', '2030-06-30')).toBe(30_000_000)
   })
 
   it('applies the prorata of days in service to the first and last years', () => {

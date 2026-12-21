@@ -5,7 +5,7 @@
  * closed year, and the depreciation entries. Skipped without the test
  * database.
  *
- * Sources: PCG art. 941-12 (result in 120 / 129 until its allocation),
+ * Sources: PCG art. 1211-12 (result in 120 / 129 until its allocation),
  * Code de commerce art. L. 123-19 (opening balance sheet = closing balance
  * sheet of the previous year), PCG art. 1031-3 and 1031-4 (entries of a
  * closed period are definitive), PCG art. 214-13 and BOFiP
@@ -260,7 +260,7 @@ describe.skipIf(!available)('fiscal year closing', () => {
     expect(report.warnings).toEqual([])
   })
 
-  it('gives the à-nouveaux the first number of the new year when the year is closed on time, and places them first in the FEC when it is closed late', async () => {
+  it('gives the à-nouveaux the first number of the new year, closed on time or late (A47 A-1, VII 3°)', async () => {
     // On time: nothing validated yet in 2026, the opening entry is number 1 (BOI-CF-IOR-60-40-20 § 100)
     const onTime = await createCompany()
     await bookYear(onTime)
@@ -268,9 +268,8 @@ describe.skipIf(!available)('fiscal year closing', () => {
     const opening = await prisma.accountingEntry.findFirstOrThrow({ where: { fiscalYearId: closed.nextFiscalYearId!, journal: { code: 'AN' } } })
     expect(opening.entryNumber).toBe('1')
 
-    // Late: a 2026 entry is validated before 2025 is closed. Validated numbers never change (PCG art.
-    // 1031-3), so the opening entry takes the next number; BOFiP § 110 admits it ("il est admis qu'elles
-    // soient enregistrées au cours de l'exercice") and the FEC puts it first.
+    // Late: a 2026 entry is validated before 2025 is closed. Number 1 is kept for the opening entry while
+    // 2025 is open (LPF art. A47 A-1, VII 3°, GAPS 117): the 2026 entry takes number 2, the opening entry 1.
     const late = await createCompany()
     await bookYear(late)
     const fy2026 = await prisma.fiscalYear.create({ data: { companyId: late.id, year: 2026, startDate: day('2026-01-01'), endDate: day('2026-12-31') } })
@@ -282,12 +281,13 @@ describe.skipIf(!available)('fiscal year closing', () => {
     await book(late, 'BQ', '2026-01-05', [['606', 50, 0], ['512', 0, 50]], { fiscalYearId: fy2026.id, accounts: accounts2026 })
     expect((await closeFiscalYear(late.id, late.fy2025)).success).toBe(true)
     const lateOpening = await prisma.accountingEntry.findFirstOrThrow({ where: { fiscalYearId: fy2026.id, journal: { code: 'AN' } } })
-    expect(lateOpening.entryNumber).toBe('2')
+    expect(lateOpening.entryNumber).toBe('1')
+    expect((await prisma.accountingEntry.findFirstOrThrow({ where: { fiscalYearId: fy2026.id, journal: { code: 'BQ' } } })).entryNumber).toBe('2')
     const { exportFec } = await import('@/lib/fec/export')
     const { validateFec } = await import('@/lib/fec/validator')
     const fec = await exportFec(late.id, fy2026.id)
     const firstRecord = fec.content.split('\r\n')[1].split('\t')
-    expect([firstRecord[0], firstRecord[2]]).toEqual(['AN', '2'])
+    expect([firstRecord[0], firstRecord[2]]).toEqual(['AN', '1'])
     expect(validateFec(fec.content, { fileName: fec.fileName, closingDate: '20261231' }).errors).toEqual([])
   })
 
@@ -505,9 +505,8 @@ describe.skipIf(!available)('fiscal year closing', () => {
   it('keeps validated à-nouveaux of an imported next year when they bring forward the closing balances (#117)', async () => {
     const c = await createCompany()
     await bookYear(c)
-    const next = await createNextYear(c, [['110', 'Report à nouveau (solde créditeur)']])
-    // Result brought forward to report à nouveau, as some software does: compared with 120 on 11 and 12 together.
-    const imported = await book(c, 'AN', '2026-01-01', OPENING_2025('110'), { fiscalYearId: next.id, accounts: next.accounts })
+    const next = await createNextYear(c, [['120', "Résultat de l'exercice - bénéfice"]])
+    const imported = await book(c, 'AN', '2026-01-01', OPENING_2025('120'), { fiscalYearId: next.id, accounts: next.accounts })
 
     const simulation = await simulateFiscalYearClosure(c.id, c.fy2025)
     expect(simulation.success).toBe(true)
@@ -518,6 +517,19 @@ describe.skipIf(!available)('fiscal year closing', () => {
     expect(result.warnings?.some((w) => w.includes('reprennent les soldes de clôture'))).toBe(true)
     const openings = await prisma.accountingEntry.findMany({ where: { fiscalYearId: next.id, journal: { code: 'AN' } } })
     expect(openings.map((e) => e.id)).toEqual([imported.id])
+  })
+
+  it('refuses imported à-nouveaux that allocate the result to report à nouveau: the opening balance sheet is before allocation (PCG art. 112-2, GAPS 118)', async () => {
+    const c = await createCompany()
+    await bookYear(c)
+    const next = await createNextYear(c, [['110', 'Report à nouveau (solde créditeur)']])
+    await book(c, 'AN', '2026-01-01', OPENING_2025('110'), { fiscalYearId: next.id, accounts: next.accounts })
+    const result = await closeFiscalYear(c.id, c.fy2025)
+    expect(result.success).toBe(false)
+    const message = result.errors?.join(' ') ?? ''
+    expect(message).toContain('compte 110')
+    expect(message).toContain('compte 120')
+    expect(message).toContain('PCG art. 112-2')
   })
 
   it('refuses the closing, with the differing accounts, when the validated à-nouveaux of the next year do not match (#117)', async () => {
@@ -877,7 +889,7 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     expect(handleError(again).message).toMatch(/déjà été affecté/)
   })
 
-  it('keeps an interim dividend (1209) out of the result and settles it with the dividend voted (PCG art. 941-12)', async () => {
+  it('keeps an interim dividend (1209) out of the result and settles it with the dividend voted (PCG art. 1211-12)', async () => {
     const { c, next } = await closedSas()
     // 3 000 € paid as an interim dividend before the meeting
     const interim = await prisma.account.create({ data: { companyId: c.id, fiscalYearId: next, code: '1209', label: 'Acomptes sur dividendes', isPCG: true } })
@@ -894,6 +906,30 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     const amounts = Object.fromEntries(entry.lines.map((l) => [l.account.code, Number(l.debit) - Number(l.credit)]))
     // Same result and legal reserve as without the interim dividend; 1209 is settled, 457 gets the rest
     expect(amounts).toEqual({ '120': 8600, '1061': -430, '1209': -3000, '457': -2000, '110': -3170 })
+  })
+
+  it('books the statutory reserves on 1063 before the distributable profit (GAPS 61, C. com. L. 232-11 al. 1)', async () => {
+    const { c, next } = await closedSas()
+    // Profit 8 600 €, legal reserve 430 €, statutory reserves 1 000 €: 7 170 € distributable
+    const over = await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 717_001, otherReservesCents: 0, statutoryReservesCents: 100_000 }).then(() => null, (e: unknown) => e)
+    expect(handleError(over).message).toMatch(/distribuable \(7\s170,00\s€/)
+    await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 717_000, otherReservesCents: 0, statutoryReservesCents: 100_000 })
+    const entry = await prisma.accountingEntry.findFirstOrThrow({ where: { fiscalYearId: next, reference: 'AFF-2025' }, include: { lines: { include: { account: true } } } })
+    const amounts = Object.fromEntries(entry.lines.map((l) => [l.account.code, Number(l.debit) - Number(l.credit)]))
+    expect(amounts).toEqual({ '120': 8600, '1061': -430, '1063': -1000, '457': -7170 })
+  })
+
+  it('counts uncalled capital (109) as an asset, not a deduction from equity (PCG art. 821-1, balanceSheetPlacement; GAPS 61 limit in compute.test.ts)', async () => {
+    const { c, next } = await closedSas()
+    // Capital raised by 2 000 € not yet called (109): capital 12 000 €, and 2 000 € of receivable on the asset side
+    const uncalled = await prisma.account.create({ data: { companyId: c.id, fiscalYearId: next, code: '109', label: 'Actionnaires : capital souscrit - non appelé', isPCG: true } })
+    const capital = await prisma.account.findFirstOrThrow({ where: { companyId: c.id, fiscalYearId: next, code: '101' } })
+    await book(c, 'OD', '2026-02-01', [['109', 2000, 0], ['101', 0, 2000]], { fiscalYearId: next, accounts: new Map([['109', uncalled.id], ['101', capital.id]]) })
+    // Equity 20 600 €, capital and legal reserve 12 430 €: the whole distributable profit of 8 170 € may leave it
+    const refused = await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 817_001, otherReservesCents: 0 }).then(() => null, (e: unknown) => e)
+    expect(handleError(refused).statusCode).toBe(400)
+    await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 817_000, otherReservesCents: 0 })
+    expect(await prisma.accountingEntry.count({ where: { fiscalYearId: next, reference: 'AFF-2025' } })).toBe(1)
   })
 
   it('refuses dividends above the distributable profit', async () => {

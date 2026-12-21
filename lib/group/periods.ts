@@ -9,6 +9,8 @@
  * differ instead of leaving the company out silently.
  */
 
+import { participationKind, participationThresholds as lawParticipationThresholds, subsidiaryThreshold, type ParticipationKind as LawParticipationKind } from '@kledg/law'
+
 export interface YearSpan {
   id: string
   startDate: Date
@@ -54,14 +56,29 @@ export function shareOfCents(cents: number, bp: number): number {
 
 export type ParticipationKind = 'filiale' | 'participation' | 'autre'
 
+const KIND_OF_LAW: Record<LawParticipationKind, ParticipationKind> = { subsidiary: 'filiale', participation: 'participation', none: 'autre' }
+
 /**
- * Code de commerce, art. L233-1: a company holding more than half of the
- * capital of another is its parent (filiale); art. L233-2: a holding of 10 %
- * to 50 % is a participation. The 2059-G-SD and 2033-G-SD forms list them
- * in those two groups.
+ * What a holding of `bp` of another company's capital is on `asOf` (the
+ * closing day of the period read): a filiale above half (Code de commerce
+ * art. L233-1), a participation from 10 % to 50 % (art. L233-2), from
+ * @kledg/law `participationKind`. The 2059-G-SD and 2033-G-SD forms list
+ * them in those two groups. Null when the law holds no rule on that day.
  */
-export function participationKindOf(bp: number): ParticipationKind {
-  if (bp > 5000) return 'filiale'
-  if (bp >= 1000) return 'participation'
-  return 'autre'
+export function participationKindOf(bp: number, asOf: string): ParticipationKind | null {
+  const law = participationKind({ asOf, capitalBasisPoints: bp })
+  return law.applicable ? KIND_OF_LAW[law.kind] : null
+}
+
+/**
+ * The bounds of `participationKindOf` on `asOf`, read from @kledg/law: a
+ * participation from `participationFromBp`, a filiale above
+ * `subsidiaryAboveBp` (`subsidiaryThreshold`). Null when the law holds no
+ * rule on that day.
+ */
+export function participationThresholds(asOf: string): { participationFromBp: number; subsidiaryAboveBp: number } | null {
+  const subsidiary = subsidiaryThreshold({ asOf })
+  const participation = lawParticipationThresholds({ asOf })
+  if (!subsidiary.applicable || !participation.applicable) return null
+  return { participationFromBp: Math.round(participation.capitalFromPercent * 100), subsidiaryAboveBp: Math.round(subsidiary.capitalAbovePercent * 100) }
 }

@@ -17,9 +17,12 @@ import { AmountInput } from '@/components/ui/amount-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Amount, Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { COMMON_VAT_RATES_BP, FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
+import { commonVatRatesBp, formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
 import { assignPriorDistances, computeReport, type LineInput } from '@/lib/expense-reports/amounts'
+import { assignGiftTotals, isGiftCategory } from '@/lib/expense-reports/gift-ceiling'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
+// LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function; Kledg's category sets it
+const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { matchCategoryRule, type CategoryRule } from '@/lib/expense-reports/category-rules'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
 import { CLAIMANT_KIND_LABELS } from '@/lib/expense-reports/status'
@@ -29,6 +32,32 @@ import { ExpenseTotals } from './expense-totals'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import type { MealRuleView } from '@/lib/expense-reports/meal-rule.service'
 import { MealTreatmentNote } from './meal-split-note'
+import { lowValueGift, mileageAllowance, simplifiedInvoiceMentions, vatRates } from '@kledg/law'
+import { formatEuros, lawToday } from '@/lib/utils/law-format'
+
+/** The normal VAT rate of mainland France on `day` (vatRates of @kledg/law), empty when no rule is held: the user picks one. */
+function normalRateOn(day: string): string {
+  const rates = vatRates({ asOf: day || lawToday(), territory: 'mainland' })
+  return rates.applicable ? String(rates.normalBp) : ''
+}
+
+/** The ceiling of a ticket that is enough to recover VAT (CGI ann. II art. 242 nonies A, II), today. */
+function ticketCeiling(): string {
+  const rule = simplifiedInvoiceMentions({ asOf: lawToday(), amountExclVatCents: 0 })
+  return rule.applicable ? `${formatEuros(rule.ceilingCents)} HT` : 'le plafond de la loi'
+}
+
+/** The ceiling of a gift whose VAT is recoverable on `day` (lowValueGift, CGI ann. IV art. 28-00 A). */
+function giftCeiling(day: string): string {
+  const rule = lowValueGift({ asOf: day || lawToday(), valueInclVatCents: 0 })
+  return rule.applicable ? `${formatEuros(rule.ceilingCents)} TTC` : 'le plafond de la loi'
+}
+
+/** The increase of the mileage scale for an electric vehicle in the year of `day`, in whole percent (mileageAllowance, CGI ann. IV art. 6 B). */
+function electricIncrease(day: string): string | null {
+  const rule = mileageAllowance({ year: Number((day || lawToday()).slice(0, 4)), vehicle: 'car', fiscalPower: 4, distanceKm: 1000, electric: true })
+  return rule.applicable && rule.scaleCents > 0 ? `${Math.round((rule.electricIncreaseCents * 100) / rule.scaleCents)}\u00a0%` : null
+}
 
 const lineSchema = z.object({
   kind: z.enum(['EXPENSE', 'MILEAGE']),
@@ -49,6 +78,8 @@ const lineSchema = z.object({
   distanceKm: z.string(),
   /** Who took a meal alone when the claimant does not say it (company at IR); '' when not asked. */
   mealTaker: z.enum(['', 'EXPLOITANT', 'EMPLOYEE']),
+  /** Who received a gift (gift categories only); '' when not given. */
+  giftBeneficiary: z.string().max(200),
 })
 
 const formSchema = z
@@ -100,6 +131,8 @@ export interface ExpenseReportEditorProps {
   canReadReceipts?: boolean
   /** Distance already counted per vehicle and year by the claimant's other reports. */
   mileageBaselines?: Record<string, number>
+  /** Gifts TTC per beneficiary and year in the company's other validated reports (lib/expense-reports/gift-ceiling.ts). */
+  giftBaselines?: Record<string, number>
   /** The company is under the VAT franchise (CGI art. 293 B): no VAT recovered. */
   vatExempt?: boolean
   /** Coefficient de déduction of each year (CGI ann. II art. 205), for the preview; null or absent: full deduction. */
@@ -114,7 +147,7 @@ export const emptyExpenseLine = (kind: 'EXPENSE' | 'MILEAGE', date: string): Exp
   category: kind === 'MILEAGE' ? 'MILEAGE' : 'OTHER',
   accountCode: '',
   amountInclTaxCents: null,
-  vatRateBp: kind === 'MILEAGE' ? '0' : '2000',
+  vatRateBp: kind === 'MILEAGE' ? '0' : normalRateOn(date),
   vatCents: null,
   receiptKind: kind === 'MILEAGE' ? 'NONE' : 'RECEIPT',
   receiptAttachmentId: '',
@@ -124,6 +157,7 @@ export const emptyExpenseLine = (kind: 'EXPENSE' | 'MILEAGE', date: string): Exp
   electric: false,
   distanceKm: '',
   mealTaker: '',
+  giftBeneficiary: '',
 })
 
 /** The lines as the amounts module reads them (invalid fields count as empty). */
@@ -136,10 +170,13 @@ function lineInputsOf(lines: readonly ExpenseFormLine[]): LineInput[] {
     vatRateBp: Number(line.vatRateBp) || 0,
     vatCents: line.vatCents,
     receiptKind: line.receiptKind,
+    // The lines of one receipt are one bill for the ceiling of a restaurant bill, as the server counts them
+    receiptKey: line.receiptAttachmentId || line.receiptReference || null,
     vehicleType: line.vehicleType,
     fiscalPower: Number(line.fiscalPower) || null,
     electric: line.electric,
     distanceKm: Number(line.distanceKm) || null,
+    giftBeneficiary: line.kind === 'EXPENSE' ? line.giftBeneficiary || null : null,
   }))
 }
 
@@ -157,6 +194,7 @@ export function ExpenseReportEditor({
   canManage,
   canReadReceipts = false,
   mileageBaselines = {},
+  giftBaselines = {},
   vatExempt = false,
   deductionPercentByYear = {},
 }: ExpenseReportEditorProps) {
@@ -214,7 +252,7 @@ export function ExpenseReportEditor({
   }, [formState.isDirty, submitting])
 
   // The coefficient de déduction of the line's year: the server applies the one of its day when saving
-  const inputs = assignPriorDistances(lineInputsOf(lines ?? []), mileageBaselines).map((line) => ({ ...line, deductionPercent: deductionPercentByYear[line.date.slice(0, 4)] ?? null }))
+  const inputs = assignGiftTotals(assignPriorDistances(lineInputsOf(lines ?? []), mileageBaselines), giftBaselines).map((line) => ({ ...line, deductionPercent: deductionPercentByYear[line.date.slice(0, 4)] ?? null }))
   const totals = computeReport(inputs, { vatExempt })
 
   // Meals of the exploitant at a company taxed at IR: the company side and the claimant's role, for the report's last day
@@ -282,6 +320,7 @@ export function ExpenseReportEditor({
                 receiptAttachmentId: line.receiptAttachmentId || null,
                 receiptReference: line.receiptReference || null,
                 mealTaker: line.category === 'MEALS' && line.mealTaker ? line.mealTaker : null,
+                giftBeneficiary: isGiftCategory(line.category as ExpenseCategory) ? line.giftBeneficiary.trim() || null : null,
               },
         ),
       }
@@ -349,7 +388,7 @@ export function ExpenseReportEditor({
           <CardTitle className="flex items-center gap-1.5">
             Dépenses et trajets
             <HelpTip term="TVA récupérable">
-              La TVA d’une dépense se récupère avec une facture au nom de la société, ou un ticket détaillé de 150 € HT au plus. Elle ne se récupère jamais sur le transport de
+              La TVA d’une dépense se récupère avec une facture au nom de la société, ou un ticket détaillé de {ticketCeiling()} au plus. Elle ne se récupère jamais sur le transport de
               personnes ni sur l’hébergement des dirigeants et du personnel (CGI, annexe II, art. 206, IV, 2).
             </HelpTip>
           </CardTitle>
@@ -423,7 +462,7 @@ export function ExpenseReportEditor({
                       render={({ field }) => (
                         <label className="flex items-center gap-2 self-end text-sm sm:col-span-2 lg:col-span-4">
                           <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
-                          Véhicule électrique (barème majoré de 20 %)
+                          Véhicule électrique{electricIncrease(line.date) ? ` (barème majoré de ${electricIncrease(line.date)})` : ''}
                         </label>
                       )}
                     />
@@ -473,7 +512,7 @@ export function ExpenseReportEditor({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {[...COMMON_VAT_RATES_BP, ...FRENCH_VAT_RATES_BP.filter((r) => !(COMMON_VAT_RATES_BP as readonly number[]).includes(r))].map((rate) => (
+                              {[...commonVatRatesBp(), ...frenchVatRatesBp().filter((r) => !commonVatRatesBp().includes(r))].map((rate) => (
                                 <SelectItem key={rate} value={String(rate)}>
                                   {formatVatRate(rate)}
                                 </SelectItem>
@@ -535,6 +574,17 @@ export function ExpenseReportEditor({
                     <Field label="Référence du justificatif" optional className="lg:col-span-3">
                       <Input {...register(`lines.${index}.receiptReference`)} placeholder="ex. ticket n° 4521, classé mars" autoComplete="off" />
                     </Field>
+                    {isGiftCategory(line.category as ExpenseCategory) ? (
+                      <Field
+                        label="Bénéficiaire du cadeau"
+                        htmlFor={`line-${index}-gift-beneficiary`}
+                        optional
+                        className="lg:col-span-4"
+                        hint={`Kledg additionne les cadeaux de l’année à ce bénéficiaire, notes validées comprises\u00a0: la TVA n’est récupérable que jusqu’à ${giftCeiling(line.date)} par an et par bénéficiaire.`}
+                      >
+                        <Input id={`line-${index}-gift-beneficiary`} {...register(`lines.${index}.giftBeneficiary`)} placeholder="ex. Société Martin, Mme Durand" autoComplete="off" />
+                      </Field>
+                    ) : null}
                     {askTaker ? (
                       <Field
                         label="Qui a pris ce repas ?"
@@ -581,7 +631,7 @@ export function ExpenseReportEditor({
                       </>
                     )}
                   </p>
-                  {meal ? <MealTreatmentNote treatment={meal} account={line.accountCode || category.account || '6256'} /> : null}
+                  {meal ? <MealTreatmentNote treatment={meal} account={line.accountCode || category.account || MEALS_ACCOUNT} /> : null}
                   <Button type="button" variant="ghost" size="sm" onClick={() => remove(index)}>
                     <Trash2 aria-hidden />
                     Retirer la ligne

@@ -23,7 +23,9 @@ import { mapLines, mapRuleAccounts, type AccountProposal, type ChartAccount, typ
 import { RULE_TEMPLATES, ruleTemplateById } from './catalog'
 import { duplicateStatus, sideOf, type DuplicateStatus, type ExistingRule } from './duplicates'
 import { rankTemplateSuggestions, type TemplateSuggestion } from './suggestions'
-import { RULE_TEMPLATE_CATEGORIES, type RuleTemplate } from './template'
+import { RULE_TEMPLATE_CATEGORIES, vatRateOfLine, type RuleTemplate } from './template'
+import { vatTerritoryOf, type VatTerritory } from '@/lib/invoices/vat-rates'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
 export const TEMPLATE_NOT_FOUND_MESSAGE = 'Modèle de règle introuvable'
 export const NO_FISCAL_YEAR_MESSAGE = "La société n'a pas d'exercice ouvert : créez-en un pour que les comptes de la règle existent."
@@ -32,8 +34,11 @@ export const NO_FISCAL_YEAR_MESSAGE = "La société n'a pas d'exercice ouvert :
 export const SUGGESTION_TRANSACTION_CAP = 5000
 const SUGGESTION_DAYS = 365
 
-/** Labels of the standard PCG accounts, for the accounts to create. */
-export const PCG_LABELS: ReadonlyMap<string, string> = new Map(PCG_ACCOUNTS.map((a) => [a.code, a.label]))
+/** Labels of the standard PCG accounts, and of the sub-accounts of 4457 Kledg opens for self-assessed VAT, for the accounts to create. */
+export const PCG_LABELS: ReadonlyMap<string, string> = new Map([
+  ...PCG_ACCOUNTS.map((a): [string, string] => [a.code, a.label]),
+  ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
+])
 
 /** The chart of the active fiscal year (empty without an open fiscal year). */
 export async function loadActiveChart(companyId: string): Promise<{ fiscalYear: { id: string; year: number } | null; chart: ChartAccount[] }> {
@@ -45,6 +50,19 @@ export async function loadActiveChart(companyId: string): Promise<{ fiscalYear: 
     orderBy: { code: 'asc' },
   })
   return { fiscalYear: { id: fiscalYear.id, year: fiscalYear.year }, chart }
+}
+
+/**
+ * VAT territory of the company, from the postal code of its seat (its
+ * address when no seat is recorded): a template line with a rate of its own
+ * overseas (press at 1,05 %) takes it for a company of Guadeloupe,
+ * Martinique or La Réunion. Null when unknown: the mainland rate.
+ */
+async function companyVatTerritory(companyId: string): Promise<VatTerritory | null> {
+  const ADDRESS = { select: { postalCode: true, country: true } } as const
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { headquartersAddress: ADDRESS, address: ADDRESS } })
+  const seat = company?.headquartersAddress ?? company?.address ?? null
+  return vatTerritoryOf(seat?.postalCode, seat?.country)
 }
 
 function existingRulesOf(rules: RuleWithDetails[]): ExistingRule[] {
@@ -143,7 +161,7 @@ function findTemplate(templateId: string): RuleTemplate {
 }
 
 /** Rule body of a template, its accounts mapped (null where the chart has nothing that fits). */
-function ruleLinesOf(template: RuleTemplate, mapping: RuleMapping, created: ReadonlySet<string> = new Set()) {
+function ruleLinesOf(template: RuleTemplate, mapping: RuleMapping, territory: VatTerritory | null, created: ReadonlySet<string> = new Set()) {
   return mapLines(template.lines, mapping, created).map(({ line, accountCode, vatAccountCode, vatAccount2Code }, index) => ({
     accountCode,
     lineType: line.lineType,
@@ -153,7 +171,7 @@ function ruleLinesOf(template: RuleTemplate, mapping: RuleMapping, created: Read
     order: index,
     vatType: line.vatType ?? null,
     vatRateSource: line.vatType && line.vatType !== 'none' ? (line.vatRateSource ?? 'fixed') : 'fixed',
-    vatRate: line.vatRate ?? null,
+    vatRate: vatRateOfLine(line, territory) ?? null,
     vatAccountCode,
     vatAccount2Code,
     vatOnDebit: line.vatOnDebit ?? false,
@@ -172,7 +190,7 @@ function ruleDescription(template: RuleTemplate): string {
  */
 export async function getRuleTemplatePrefill(companyId: string, templateId: string) {
   const template = findTemplate(templateId)
-  const [rules, { chart }] = await Promise.all([listRules(companyId), loadActiveChart(companyId)])
+  const [rules, { chart }, territory] = await Promise.all([listRules(companyId), loadActiveChart(companyId), companyVatTerritory(companyId)])
   const mapping = mapRuleAccounts(template.lines, chart, PCG_LABELS)
   const idOf = new Map(chart.map((a) => [a.code, a.id]))
   const id = (code: string | null) => (code ? (idOf.get(code) ?? '') : '')
@@ -183,7 +201,7 @@ export async function getRuleTemplatePrefill(companyId: string, templateId: stri
       description: ruleDescription(template),
       journalCode: 'BQ',
       conditions: template.conditions.map(({ conditionType, operator, value, value2 }) => ({ conditionType, operator, value, value2: value2 ?? '' })),
-      entryLines: ruleLinesOf(template, mapping).map((line) => ({
+      entryLines: ruleLinesOf(template, mapping, territory).map((line) => ({
         accountId: id(line.accountCode),
         lineType: line.lineType,
         amountType: line.amountType,
@@ -202,7 +220,7 @@ export async function getRuleTemplatePrefill(companyId: string, templateId: stri
 
 /**
  * Creates accounts the chart lacks, in the active fiscal year, each under
- * the existing account it subdivides (PCG art. 932-1). Only the proposals
+ * the existing account it subdivides (PCG art. 1121-1). Only the proposals
  * of a mapping: never a code the caller made up.
  */
 export async function createProposedAccounts(companyId: string, proposals: readonly AccountProposal[], chart: readonly ChartAccount[], fiscalYearId: string): Promise<string[]> {
@@ -253,7 +271,7 @@ export async function addRuleFromTemplate(companyId: string, templateId: string,
   }
   const mapping = mapRuleAccounts(template.lines, chart, PCG_LABELS)
   const created = new Set(input.createMissingAccounts ? await createProposedAccounts(companyId, mapping.missing, chart, fiscalYear.id) : [])
-  const lines = ruleLinesOf(template, mapping, created)
+  const lines = ruleLinesOf(template, mapping, await companyVatTerritory(companyId), created)
   const unmapped = lines.flatMap((l, i) => {
     const original = template.lines[i]
     const codes: string[] = []

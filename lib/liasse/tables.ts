@@ -5,6 +5,11 @@
  * - page: on another page of Kledg (balance sheet, income statement,
  *   impôt sur les sociétés, fixed assets), linked;
  * - manual: not prepared by Kledg, to fill by hand.
+ * The relevé des frais généraux (2067-SD), the DAS2, the 2062, the
+ * DECLOYER and the statement of the passenger cars (CGI art. 54 bis), filed
+ * with the 2065 when they are due, close each list.
+ * Some tables prepared here or on a page take figures the user types
+ * (answers.ts): Kledg stores them and computes the totals.
  *
  * Régime simplifié (CGI art. 302 septies A bis): declaration 2065-SD with
  * the tables 2033-A-SD to 2033-G-SD (liasse 2033-SD 2026, notice
@@ -17,6 +22,7 @@
  * the DGFiP (EDI-TDFC): the figures are copied from Kledg's page or exports.
  */
 
+import type { ReturnDocument } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 
 export type TableStatus = 'here' | 'page' | 'manual'
@@ -29,46 +35,97 @@ export interface LiasseTableDef {
   /** Company-relative URL of the page that prepares it (status page). */
   href: string | null
   note: string | null
+  /** The documents of CGI ann. III art. 38 the table carries (@kledg/law returnAttachments names them). */
+  documents: readonly ReturnDocument[]
 }
 
-const t = (id: string, number: string, title: string, status: TableStatus, href: string | null = null, note: string | null = null): LiasseTableDef => ({ id, number, title, status, href, note })
+const t = (id: string, number: string, title: string, status: TableStatus, documents: readonly ReturnDocument[], href: string | null = null, note: string | null = null): LiasseTableDef => ({
+  id,
+  number,
+  title,
+  status,
+  href,
+  note,
+  documents,
+})
 
-const COVER = t('2065', '2065-SD', 'Déclaration de résultat (impôt sur les sociétés) et annexe 2065 bis-SD', 'here')
+const COVER = t('2065', '2065-SD', 'Déclaration de résultat (impôt sur les sociétés) et annexe 2065 bis-SD', 'here', [])
 
+const VEHICLES_54_BIS = t('54-bis', 'CGI art. 54 bis', 'État des véhicules de tourisme (s\'il est dû)', 'page', [], '/impot-societes/vehicules', 'Joint à la déclaration de résultat quand un véhicule de tourisme a figuré à l\'actif ou que la société en a supporté les frais pendant l\'exercice : affectation de chacun (CGI art. 54 bis et 223, 3).')
+
+// LAW-MISSING: which DGFiP table carries each document of CGI ann. III art. 38 (forms 2033-SD, 2050-LIASSE, 2065-SD; returnAttachments lists the documents, not the tables)
 export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]> = {
   simplified: [
     COVER,
-    t('2033-A', '2033-A-SD', 'Bilan simplifié', 'page', '/reports/balance-sheet', 'Présentation simplifiée du bilan, cases 010 à 180.'),
-    t('2033-B', '2033-B-SD', 'Compte de résultat simplifié de l\'exercice', 'page', '/reports/income-statement', 'Cadre A (résultat comptable) : compte de résultat en présentation simplifiée.'),
-    t('2033-B-fiscal', '2033-B-SD', 'Compte de résultat simplifié : cadre B, résultat fiscal', 'page', '/impot-societes', 'Lignes 310 à 372 : réintégrations, déductions et déficits.'),
-    t('2033-C', '2033-C-SD', 'Immobilisations, amortissements, plus-values, moins-values', 'page', '/reports/fixed-asset-movements', 'Cadres I, II et III (plus et moins-values des sorties enregistrées au registre).'),
-    t('2033-D', '2033-D-SD', 'Relevé des provisions, amortissements dérogatoires, déficits reportables, divers', 'here'),
-    t('2033-E', '2033-E-SD', 'Détermination des effectifs et de la valeur ajoutée', 'here'),
-    t('2033-F', '2033-F-SD', 'Composition du capital social', 'here'),
-    t('2033-G', '2033-G-SD', 'Filiales et participations', 'here'),
+    t('2033-A', '2033-A-SD', 'Bilan simplifié', 'page', ['simplifiedBalanceSheet'], '/reports/balance-sheet', 'Présentation simplifiée du bilan, cases 010 à 180.'),
+    t('2033-A-renvois', '2033-A-SD', 'Bilan simplifié : renvois et case 018 du 2033-B-SD', 'here', []),
+    t('2033-B', '2033-B-SD', 'Compte de résultat simplifié de l\'exercice', 'page', ['simplifiedIncomeStatement'], '/reports/income-statement', 'Cadre A (résultat comptable) : compte de résultat en présentation simplifiée.'),
+    t('2033-B-fiscal', '2033-B-SD', 'Compte de résultat simplifié : cadre B, résultat fiscal', 'page', [], '/impot-societes', 'Lignes 310 à 372 : réintégrations, déductions et déficits.'),
+    t('2033-C', '2033-C-SD', 'Immobilisations, amortissements, plus-values, moins-values', 'page', ['fixedAssets', 'depreciation', 'capitalGains'], '/reports/fixed-asset-movements', 'Cadres I, II et III (plus et moins-values des sorties enregistrées au registre).'),
+    t('2033-D', '2033-D-SD', 'Relevé des provisions, amortissements dérogatoires, déficits reportables, divers', 'here', ['provisionsStatement', 'nonDeductibleProvisions', 'deficits']),
+    t('2033-E', '2033-E-SD', 'Détermination des effectifs et de la valeur ajoutée', 'here', ['valueAdded']),
+    t('2033-F', '2033-F-SD', 'Composition du capital social', 'here', ['holdersOfTenPercent']),
+    t('2033-G', '2033-G-SD', 'Filiales et participations', 'here', ['subsidiariesAndHoldings']),
+    t('2067', '2067-SD', 'Relevé détaillé des frais généraux (s\'il est dû)', 'page', [], '/frais-generaux', 'Déposé avec la déclaration de résultat quand une catégorie de l\'article 4 J de l\'annexe IV au CGI dépasse son seuil (CGI art. 54 quater).'),
+    t('DAS2', 'DAS2', 'Déclaration des honoraires versés (si elle est due)', 'page', [], '/honoraires-das2', 'Déposée avec la déclaration de résultat, pour l\'année civile écoulée (CGI art. 240), quand un bénéficiaire a reçu plus que le seuil de l\'année.'),
+    t('2062', '2062', 'Déclaration des contrats de prêts (si elle est due)', 'page', [], '/emprunts', 'Déposée avec la déclaration de résultat par la société qui a emprunté dans l\'année civile écoulée, hors prêts bancaires et sous le seuil (CGI ann. III art. 49 B).'),
+    t('DECLOYER', 'DECLOYER', 'Déclaration des loyers des locaux professionnels (si elle est due)', 'page', [], '/locaux', 'Déposée en ligne à la date de la déclaration de résultat, pour les locaux loués au 1er janvier (CGI art. 1498 bis).'),
+    VEHICLES_54_BIS,
   ],
   normal: [
     COVER,
-    t('2050', '2050-SD', 'Bilan : actif', 'page', '/reports/balance-sheet', 'Présentation complète du bilan.'),
-    t('2051', '2051-SD', 'Bilan : passif avant répartition', 'page', '/reports/balance-sheet', 'Présentation complète du bilan.'),
-    t('2052', '2052-SD', 'Compte de résultat de l\'exercice (en liste)', 'page', '/reports/income-statement', 'Présentation complète.'),
-    t('2053', '2053-SD', 'Compte de résultat de l\'exercice (suite)', 'page', '/reports/income-statement', 'Présentation complète.'),
-    t('2054', '2054-SD', 'Immobilisations', 'page', '/reports/fixed-asset-movements', "La colonne de la valeur d'origine des immobilisations réévaluées reste à remplir à la main."),
-    t('2054-bis', '2054 bis-SD', 'Tableau des écarts de réévaluation sur immobilisations amortissables', 'manual', null, 'Seulement après une réévaluation légale : Kledg ne la suit pas.'),
-    t('2055', '2055-SD', 'Amortissements', 'page', '/reports/fixed-asset-movements', 'Cadre A ; les amortissements dérogatoires (cadre B) restent à remplir à la main.'),
-    t('2056', '2056-SD', 'Provisions inscrites au bilan', 'here'),
-    t('2057', '2057-SD', 'État des échéances des créances et des dettes à la clôture de l\'exercice', 'here'),
-    t('2058-A', '2058-A-SD', 'Détermination du résultat fiscal', 'page', '/impot-societes', 'Lignes WA à XO.'),
-    t('2058-B', '2058-B-SD', 'Déficits, indemnités pour congés à payer et provisions non déductibles', 'here'),
-    t('2058-C', '2058-C-SD', 'Tableau d\'affectation du résultat et renseignements divers', 'here'),
-    t('2059-A', '2059-A-SD', 'Détermination des plus et moins-values', 'page', '/reports/fixed-asset-movements', 'Cadre I (immobilisations) : sorties enregistrées au registre. Le cadre II (régularisations, titres) reste à remplir à la main.'),
-    t('2059-B', '2059-B-SD', 'Suivi des plus-values à court terme et des plus-values de fusion ou d\'apport', 'manual', null, "Seulement en cas d'étalement de plus-values (fusion, apport, indemnité d'assurance) : Kledg ne le suit pas."),
-    t('2059-C', '2059-C-SD', 'Suivi des moins-values à long terme', 'manual', null, "À l'IS, le long terme ne vise que les titres de participation : Kledg ne suit pas les moins-values à long terme."),
-    t('2059-D', '2059-D-SD', 'Réserve spéciale des plus-values à long terme', 'manual', null, 'Kledg ne suit pas la réserve spéciale des plus-values à long terme : à remplir à la main.'),
-    t('2059-E', '2059-E-SD', 'Détermination des effectifs et de la valeur ajoutée', 'here'),
-    t('2059-F', '2059-F-SD', 'Composition du capital social', 'here'),
-    t('2059-G', '2059-G-SD', 'Filiales et participations', 'here'),
+    t('2050', '2050-SD', 'Bilan : actif', 'page', ['balanceSheet'], '/reports/balance-sheet', 'Présentation complète du bilan.'),
+    t('2051', '2051-SD', 'Bilan : passif avant répartition', 'page', ['balanceSheet'], '/reports/balance-sheet', 'Présentation complète du bilan.'),
+    t('2050-renvois', '2050-SD et 2051-SD', 'Bilan : renvois', 'here', []),
+    t('2052', '2052-SD', 'Compte de résultat de l\'exercice (en liste)', 'page', ['incomeStatement'], '/reports/income-statement', 'Présentation complète.'),
+    t('2053', '2053-SD', 'Compte de résultat de l\'exercice (suite)', 'page', ['incomeStatement'], '/reports/income-statement', 'Présentation complète.'),
+    t('2053-renvois', '2053-SD', 'Compte de résultat : renvois', 'here', []),
+    t('2054', '2054-SD', 'Immobilisations', 'page', ['fixedAssets'], '/reports/fixed-asset-movements', "La valeur d'origine des immobilisations réévaluées (cadre B, colonne 4) et les composants se saisissent sur la page."),
+    t('2054-bis', '2054 bis-SD', 'Tableau des écarts de réévaluation sur immobilisations amortissables', 'here', ['revaluationDifferences']),
+    t('2055', '2055-SD', 'Amortissements : cadre A', 'page', ['depreciation'], '/reports/fixed-asset-movements', 'Amortissements techniques.'),
+    t('2055-BC', '2055-SD', 'Amortissements : cadres B et C', 'here', ['depreciation']),
+    t('2056', '2056-SD', 'Provisions inscrites au bilan', 'here', ['provisions']),
+    t('2057', '2057-SD', 'État des échéances des créances et des dettes à la clôture de l\'exercice', 'here', ['maturities']),
+    t('2058-A', '2058-A-SD', 'Détermination du résultat fiscal', 'page', ['taxResult'], '/impot-societes', 'Lignes WA à XO.'),
+    t('2058-B', '2058-B-SD', 'Déficits, indemnités pour congés à payer et provisions non déductibles', 'here', ['deficitsAndNonDeductibleProvisions']),
+    t('2058-C', '2058-C-SD', 'Tableau d\'affectation du résultat et renseignements divers', 'here', ['miscellaneous']),
+    t('2059-A', '2059-A-SD', 'Détermination des plus et moins-values', 'page', ['capitalGains'], '/reports/fixed-asset-movements', 'Lignes 1 à 12 : sorties enregistrées au registre. La valeur nette réévaluée, les autres amortissements et les lignes 13 à 20 se saisissent sur la page.'),
+    t('2059-B', '2059-B-SD', 'Suivi des plus-values à court terme et des plus-values de fusion ou d\'apport', 'here', ['capitalGains']),
+    t('2059-C', '2059-C-SD', 'Suivi des moins-values à long terme', 'manual', ['capitalGains'], null, "À l'IS, le cadre II ne suit que les moins-values à long terme à 15 % ou 19 % (titres de FCPR, de SCR, de sociétés immobilières cotées) : Kledg ne les suit pas. À l'IR, la moins-value nette à long terme de l'exercice (cadre I, ligne N) est sur la page Immobilisations et amortissements."),
+    t('2059-D', '2059-D-SD', 'Réserve spéciale des plus-values à long terme', 'here', ['capitalGains']),
+    t('2059-E', '2059-E-SD', 'Détermination des effectifs et de la valeur ajoutée', 'here', ['valueAdded']),
+    t('2059-F', '2059-F-SD', 'Composition du capital social', 'here', ['holdersOfTenPercent']),
+    t('2059-G', '2059-G-SD', 'Filiales et participations', 'here', ['subsidiariesAndHoldings']),
+    t('2067', '2067-SD', 'Relevé détaillé des frais généraux (s\'il est dû)', 'page', [], '/frais-generaux', 'Déposé avec la déclaration de résultat quand une catégorie de l\'article 4 J de l\'annexe IV au CGI dépasse son seuil (CGI art. 54 quater).'),
+    t('DAS2', 'DAS2', 'Déclaration des honoraires versés (si elle est due)', 'page', [], '/honoraires-das2', 'Déposée avec la déclaration de résultat, pour l\'année civile écoulée (CGI art. 240), quand un bénéficiaire a reçu plus que le seuil de l\'année.'),
+    t('2062', '2062', 'Déclaration des contrats de prêts (si elle est due)', 'page', [], '/emprunts', 'Déposée avec la déclaration de résultat par la société qui a emprunté dans l\'année civile écoulée, hors prêts bancaires et sous le seuil (CGI ann. III art. 49 B).'),
+    t('DECLOYER', 'DECLOYER', 'Déclaration des loyers des locaux professionnels (si elle est due)', 'page', [], '/locaux', 'Déposée en ligne à la date de la déclaration de résultat, pour les locaux loués au 1er janvier (CGI art. 1498 bis).'),
+    VEHICLES_54_BIS,
   ],
+}
+
+/** The documents of CGI ann. III art. 38, as the article names them (for the notices). */
+export const RETURN_DOCUMENT_LABELS: Record<ReturnDocument, string> = {
+  balanceSheet: 'le bilan',
+  incomeStatement: 'le compte de résultat',
+  simplifiedBalanceSheet: 'le bilan simplifié',
+  simplifiedIncomeStatement: 'le compte de résultat simplifié',
+  fixedAssets: 'le tableau des immobilisations',
+  depreciation: 'le tableau des amortissements',
+  provisions: 'le tableau des provisions',
+  maturities: 'l’état des échéances des créances et des dettes',
+  holdersOfTenPercent: 'la liste des personnes détenant au moins 10 % du capital',
+  subsidiariesAndHoldings: 'la liste des filiales et participations',
+  valueAdded: 'le tableau de calcul de la valeur ajoutée',
+  detailedInformation: 'l’information détaillée sur les dérogations aux prescriptions comptables, les changements de méthode, les produits à recevoir et charges à payer et les comptes de régularisation (4°)',
+  taxResult: 'le tableau de détermination du résultat fiscal',
+  deficitsAndNonDeductibleProvisions: 'l’état des déficits et des provisions non déductibles',
+  miscellaneous: 'l’état des renseignements divers',
+  capitalGains: 'le tableau des plus-values et moins-values',
+  revaluationDifferences: 'le tableau des écarts de réévaluation',
+  provisionsStatement: 'le relevé des provisions',
+  nonDeductibleProvisions: 'le relevé des provisions non déductibles',
+  deficits: 'l’état des déficits',
 }
 
 export interface LiasseSource {

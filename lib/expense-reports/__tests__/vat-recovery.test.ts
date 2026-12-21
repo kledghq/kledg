@@ -8,12 +8,16 @@
  * - CGI ann. II art. 206, IV, 2 (version in force since 8 July 2024): 2°
  *   lodging of dirigeants and staff, 3° gifts (73 € TTC per beneficiary and
  *   per year, CGI ann. IV art. 28-00 A), 5° passenger transport;
- * - CGI art. 298, 4, 1°, a: 80 % of the VAT on fuel of passenger cars;
- * - CGI art. 293 B: no deduction under the VAT franchise.
+ * - CGI art. 298, 4, 1°: 80 % of the VAT on petrol and diesel of passenger
+ *   cars (a), 50 % on LPG and natural gas (c and d);
+ * - CGI art. 293 B and 293 E: no deduction under the VAT franchise.
  */
 
 import { describe, expect, it } from 'vitest'
-import { recoverableVat, vatIncludedCents, SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS, GIFT_MAX_INCL_TAX_CENTS } from '../vat-recovery'
+import { fuelVatDeduction, lowValueGift } from '@kledg/law'
+import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, simplifiedReceiptMaxExclTaxCents } from '../vat-recovery'
+const FUEL_RECOVERY_PERCENT = 80
+const GAS_FUEL_RECOVERY_PERCENT = 50
 
 const base = { receiptKind: 'INVOICE' as const, vatExempt: false }
 
@@ -24,12 +28,28 @@ describe('recoverable VAT of an expense line', () => {
   })
 
   it('accepts a detailed receipt up to 150 € HT, refuses it above (BOI-TVA-DECLA-30-20-20-20, § 130 to 150)', () => {
-    expect(SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS).toBe(15_000)
+    expect(simplifiedReceiptMaxExclTaxCents('2026-06-01')).toBe(15_000)
     // 165 € TTC at 10 %: 150 € HT exactly, accepted
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 16_500, vatCents: 1_500 }).recoverableVatCents).toBe(1_500)
     // 165,11 € TTC: 150,01 € HT, an invoice is needed
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 16_511, vatCents: 1_510 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-over-150' })
     expect(recoverableVat({ ...base, receiptKind: 'INVOICE', category: 'MEALS', amountInclTaxCents: 16_511, vatCents: 1_510 }).recoverableVatCents).toBe(1_510)
+  })
+
+  it('applies the 150 € HT tolerance to restaurant bills only, per bill (GAPS 149)', () => {
+    // A supplies ticket is not an invoice, whatever its amount
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'SUPPLIES', amountInclTaxCents: 2_400, vatCents: 400 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-not-invoice' })
+    // A completed toll or parking receipt is deductible with no ceiling (BOI-TVA-DED-40-40)
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'TOLLS_PARKING', amountInclTaxCents: 24_000, vatCents: 4_000 }).recoverableVatCents).toBe(4_000)
+    // One restaurant bill of 160 € HT typed on two lines (one per rate): 100 € HT and 60 € HT, both over
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, receiptTotalExclTaxCents: 16_000 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-over-150' })
+  })
+
+  it('says it does not know the receipt tolerance before the doctrine of 19 January 2022 (@kledg/law restaurantBillTolerance)', () => {
+    expect(simplifiedReceiptMaxExclTaxCents('2021-06-01')).toBeNull()
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2021-06-01' })).toEqual({ recoverableVatCents: 0, reason: 'unknown-rule' })
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2022-01-19' }).recoverableVatCents).toBe(1_000)
+    expect(recoverableVat({ ...base, receiptKind: 'INVOICE', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2021-06-01' }).recoverableVatCents).toBe(1_000)
   })
 
   it('recovers nothing without a receipt', () => {
@@ -45,7 +65,7 @@ describe('recoverable VAT of an expense line', () => {
   })
 
   it('recovers the VAT of a gift up to 73 € TTC only (CGI ann. II art. 206, IV, 2, 3°; CGI ann. IV art. 28-00 A)', () => {
-    expect(GIFT_MAX_INCL_TAX_CENTS).toBe(7_300)
+    expect(giftMaxInclTaxCents('2026-06-30')).toBe(7_300)
     expect(recoverableVat({ ...base, category: 'GIFTS', amountInclTaxCents: 7_300, vatCents: 1_217 }).recoverableVatCents).toBe(1_217)
     expect(recoverableVat({ ...base, category: 'GIFTS', amountInclTaxCents: 7_301, vatCents: 1_217 })).toEqual({ recoverableVatCents: 0, reason: 'gift-over-73' })
   })
@@ -56,6 +76,65 @@ describe('recoverable VAT of an expense line', () => {
     expect(recoverableVat({ ...base, category: 'FUEL', amountInclTaxCents: 7_398, vatCents: 1_233 }).recoverableVatCents).toBe(986)
     expect(recoverableVat({ ...base, category: 'FUEL', amountInclTaxCents: 78, vatCents: 13 }).recoverableVatCents).toBe(10)
     expect(recoverableVat({ ...base, category: 'FUEL', amountInclTaxCents: 42, vatCents: 7 }).recoverableVatCents).toBe(6)
+  })
+
+  it('recovers 50 % of the VAT on LPG and natural gas (CGI art. 298, 4, 1°, c and d)', () => {
+    expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 6_000, vatCents: 1_000 })).toEqual({ recoverableVatCents: 500, reason: 'fuel-gas-50' })
+    // 50 % of 0,13 € = 0,065: the non-deductible half is rounded up (0,07 €), 0,06 € is deducted
+    expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 78, vatCents: 13 }).recoverableVatCents).toBe(6)
+    expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 18_000_000_000, vatCents: 3_000_000_001 }).recoverableVatCents).toBe(1_500_000_000)
+  })
+
+  it('dates the gift ceiling: 65 € before 13 June 2016, 69 € until 11 June 2021, 73 € since', () => {
+    expect(giftMaxInclTaxCents('2016-06-12')).toBe(6_500)
+    expect(giftMaxInclTaxCents('2016-06-13')).toBe(6_900)
+    expect(giftMaxInclTaxCents('2021-06-11')).toBe(6_900)
+    expect(giftMaxInclTaxCents('2021-06-12')).toBe(7_300)
+    expect(giftMaxInclTaxCents()).toBe(7_300)
+    const gift = { ...base, category: 'GIFTS' as const, amountInclTaxCents: 7_000, vatCents: 1_167 }
+    expect(recoverableVat({ ...gift, date: '2021-06-11' }).reason).toBe('gift-over-73')
+    expect(recoverableVat({ ...gift, date: '2021-06-12' }).reason).toBe('gift-no-beneficiary')
+    expect(recoverableVat({ ...gift, date: '2021-06-12', giftYearTotalInclTaxCents: 7_000 }).reason).toBe('full')
+  })
+
+  it('applies the ceiling to the gifts of the year to one beneficiary when it is named (CGI ann. IV art. 28-00 A)', () => {
+    // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043644622: "par objet et par an pour un même bénéficiaire"
+    const gift = { ...base, category: 'GIFTS' as const, amountInclTaxCents: 3_600, vatCents: 600, date: '2026-03-10' }
+    // Without a beneficiary: the line alone, with a note
+    expect(recoverableVat(gift)).toEqual({ recoverableVatCents: 600, reason: 'gift-no-beneficiary' })
+    // 73 € in the year: allowed ("n'excède pas"); 73,01 €: nothing recovered
+    expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 7_300 })).toEqual({ recoverableVatCents: 600, reason: 'full' })
+    expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 7_301 })).toEqual({ recoverableVatCents: 0, reason: 'gift-year-over-ceiling' })
+    // A line above the ceiling on its own stays refused for that reason
+    expect(recoverableVat({ ...gift, amountInclTaxCents: 8_000, vatCents: 1_333, giftYearTotalInclTaxCents: 8_000 }).reason).toBe('gift-over-73')
+    // Large totals stay exact
+    expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 3_000_000_000_000 }).reason).toBe('gift-year-over-ceiling')
+    // The Catala rule reads the value of the year to the same beneficiary, at each version
+    for (const [asOf, total] of [['2016-06-12', 6_500], ['2016-06-12', 6_501], ['2021-06-11', 6_900], ['2021-06-11', 6_901], ['2026-03-10', 7_300], ['2026-03-10', 7_301]] as const) {
+      const law = lowValueGift({ asOf, valueInclVatCents: total })
+      if (!law.applicable) throw new Error(`no gift rule on ${asOf}`)
+      expect(recoverableVat({ ...gift, amountInclTaxCents: 1_200, vatCents: 200, date: asOf, giftYearTotalInclTaxCents: total }).recoverableVatCents > 0, `${asOf} ${total}`).toBe(law.lowValue)
+    }
+  })
+
+  it('holds the figures of the Catala rules of @kledg/law (fuelVatDeduction, lowValueGift)', () => {
+    for (const asOf of ['2026-06-01', '2027-06-01']) {
+      for (const [fuel, percent] of [['petrol', FUEL_RECOVERY_PERCENT], ['diesel', FUEL_RECOVERY_PERCENT], ['lpg', GAS_FUEL_RECOVERY_PERCENT], ['natural_gas', GAS_FUEL_RECOVERY_PERCENT]] as const) {
+        for (const vatCents of [7, 13, 1_000, 1_233, 3_000_000_001]) {
+          const law = fuelVatDeduction({ asOf, fuel, excludedVehicle: true, vatCents })
+          if (!law.applicable) throw new Error(`no fuel rule on ${asOf}`)
+          expect(100 - law.nonDeductiblePercent, `${fuel} ${asOf}`).toBe(percent)
+          const category = percent === FUEL_RECOVERY_PERCENT ? 'FUEL' : 'FUEL_GAS'
+          const kledg = recoverableVat({ ...base, category, receiptKind: 'INVOICE', amountInclTaxCents: vatCents * 6, vatCents, date: asOf }).recoverableVatCents
+          expect(kledg, `${fuel} ${vatCents}`).toBe(law.deductibleCents)
+        }
+      }
+    }
+    for (const asOf of ['2012-01-01', '2016-06-12', '2016-06-13', '2021-06-11', '2021-06-12', '2026-12-13', '2027-06-01']) {
+      const law = lowValueGift({ asOf, valueInclVatCents: 7_000 })
+      if (!law.applicable) throw new Error(`no gift rule on ${asOf}`)
+      expect(giftMaxInclTaxCents(asOf), asOf).toBe(law.ceilingCents)
+    }
   })
 
   it('recovers nothing under the VAT franchise (CGI art. 293 B), nor on a mileage allowance or a line without VAT', () => {

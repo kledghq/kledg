@@ -3,18 +3,38 @@
  * the management report exemption (C. com. L232-1 IV) and the confidentiality
  * options at filing (L232-25). Pure, amounts in cents.
  *
- * Thresholds of décret n° 2024-152 (C. com. D123-200 and D230-1), for fiscal
- * years opened from 1 January 2024: a company belongs to a category when it
- * does not exceed two of the three thresholds (total du bilan, chiffre
- * d'affaires net, average headcount). A change of category only counts when
- * it holds for two consecutive fiscal years (L123-16, L123-16-1, D230-1).
- * Categories are exclusive (L230-1).
+ * A company belongs to a category when it does not exceed two of the three
+ * thresholds (total du bilan, chiffre d'affaires net, average headcount),
+ * "au titre du dernier exercice comptable clos et sur une base annuelle"
+ * (C. com. L123-16, LEGIARTI000038611029; L123-16-1, LEGIARTI000028556285):
+ * the revenue of a fiscal year that does not last twelve months is brought
+ * to twelve months; the balance sheet total is a figure at one day and the
+ * headcount an average, neither is prorated. A change of category only
+ * counts when it holds for two consecutive fiscal years (L123-16, L123-16-1,
+ * D230-1). Categories are exclusive (L230-1).
+ *
+ * Thresholds of C. com. D123-200 (and D230-1), picked by the opening day of
+ * the fiscal year whose accounts are drawn up, the two years compared being
+ * judged with the same set: the thresholds, the revenue brought to twelve
+ * months and the categories are the Catala rule of @kledg/law
+ * (`companySize`), which holds the versions of D123-200 of 2014
+ * (LEGIARTI000028620622, fiscal years opened from 20 February 2014: no
+ * medium companies, `thresholds.medium` null, above the small thresholds a
+ * company is large), of 2019 (LEGIARTI000038617141, from 31 May 2019), of
+ * décret n° 2020-101 (LEGIARTI000041553396, from 9 February 2020) and of
+ * décret n° 2024-152, art. 4 (LEGIARTI000049216681, from 1 January 2024).
+ * A fiscal year opened earlier is judged with the first version held, the
+ * proposal saying so (`notice`) and never certain.
+ *
+ * Imported by the approval form (client) through named imports only.
  *
  * Kledg reads the balance sheet total and the revenue from the books; the
  * headcount is not in the books and is asked. The category is a proposal:
  * the user confirms it, since an earlier year may keep the company in its
  * previous category.
  */
+
+import { companySize, type CompanySize } from '@kledg/law'
 
 export const SIZE_CATEGORIES = ['micro', 'small', 'medium', 'large'] as const
 export type SizeCategory = (typeof SIZE_CATEGORIES)[number]
@@ -26,17 +46,39 @@ export const SIZE_LABELS: Record<SizeCategory, string> = {
   large: 'Grande entreprise',
 }
 
-interface Thresholds {
-  totalAssetsCents: number
-  revenueCents: number
-  employees: number
+export type ThresholdSet = CompanySize['thresholds']
+
+/** First opening day @kledg/law holds the thresholds of (D123-200 of 2014): earlier fiscal years are judged with them, with a notice. */
+const FIRST_THRESHOLDS_DAY = '2014-02-20'
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+/** companySize on the opening day `openedOn` (today when not given), or on the first day held, with a notice, before it. */
+function sizeOn(year: YearSize, previous: YearSize | null, openedOn?: string | null): CompanySize & { notice: string | null } {
+  const asOf = openedOn ?? todayIso()
+  let law = companySize({ asOf, year, previousYear: previous })
+  const held = law.applicable ? asOf : FIRST_THRESHOLDS_DAY
+  if (!law.applicable) law = companySize({ asOf: held, year, previousYear: previous })
+  if (!law.applicable) throw new RangeError(`No version of C. com. D123-200 on ${held}`)
+  const notice =
+    held === asOf
+      ? null
+      : `Exercice ouvert avant le 20\u00a0février 2014\u00a0: Kledg ne connaît pas les seuils de l’article D123-200 alors en vigueur et applique ceux du décret n°\u00a02014-136. Vérifiez la catégorie.`
+  return { ...law, notice }
 }
 
-/** D123-200 / D230-1 (décret n° 2024-152 du 28 février 2024). */
-export const SIZE_THRESHOLDS: Record<Exclude<SizeCategory, 'large'>, Thresholds> = {
-  micro: { totalAssetsCents: 45_000_000, revenueCents: 90_000_000, employees: 10 },
-  small: { totalAssetsCents: 750_000_000, revenueCents: 1_500_000_000, employees: 50 },
-  medium: { totalAssetsCents: 2_500_000_000, revenueCents: 5_000_000_000, employees: 250 },
+/** The thresholds of a fiscal year opened on `openedOn` (yyyy-mm-dd); the current ones when the day is not given. `medium` is null before 31 May 2019. */
+export function sizeThresholdsFor(openedOn?: string | null): ThresholdSet {
+  return sizeOn({ totalAssetsCents: 0, revenueCents: 0, employees: 0 }, null, openedOn).thresholds
+}
+
+/**
+ * Whether the medium category exists for a fiscal year opened on
+ * `openedOn`: L123-16 and D123-200 know no medium companies for fiscal
+ * years opened before 31 May 2019 (the law's thresholds have no `medium`).
+ */
+export function mediumCategoryExists(openedOn?: string | null): boolean {
+  return sizeThresholdsFor(openedOn).medium !== null
 }
 
 export interface YearSize {
@@ -44,24 +86,34 @@ export interface YearSize {
   revenueCents: number
   /** Average headcount; null when unknown (then two of the two known figures must stay below). */
   employees: number | null
+  /** Length of the fiscal year in months, default 12: the revenue is brought to twelve months (fiscalYearMonths). */
+  months?: number
 }
 
-/** Whether a year stays within a set of thresholds: no more than one of the three exceeded. */
-function within(year: YearSize, t: Thresholds): boolean {
-  let exceeded = 0
-  if (year.totalAssetsCents > t.totalAssetsCents) exceeded++
-  if (year.revenueCents > t.revenueCents) exceeded++
-  if (year.employees === null) return exceeded === 0
-  if (year.employees > t.employees) exceeded++
-  return exceeded <= 1
+/**
+ * Length of a fiscal year in whole months, 1 at least: the months from its
+ * first day to its last, a part of a month counting when it reaches half of
+ * it (1 January to 31 December: 12; 1 July 2025 to 31 December 2026: 18;
+ * 15 March to 31 December: 10).
+ */
+export function fiscalYearMonths(startDate: string, endDate: string): number {
+  const [sy, sm, sd] = startDate.split('-').map(Number)
+  const [ey, em, ed] = endDate.split('-').map(Number)
+  // Day after the closing, so that 1 January to 31 December counts twelve months exactly
+  const next = new Date(Date.UTC(ey, em - 1, ed + 1))
+  const whole = (next.getUTCFullYear() - sy) * 12 + (next.getUTCMonth() + 1 - sm)
+  const days = next.getUTCDate() - sd
+  return Math.max(1, whole + (days >= 15 ? 1 : days <= -15 ? -1 : 0))
 }
 
-/** The category of one fiscal year taken alone. */
-export function categoryOfYear(year: YearSize): SizeCategory {
-  if (within(year, SIZE_THRESHOLDS.micro)) return 'micro'
-  if (within(year, SIZE_THRESHOLDS.small)) return 'small'
-  if (within(year, SIZE_THRESHOLDS.medium)) return 'medium'
-  return 'large'
+/** Revenue "sur une base annuelle": brought to twelve months, to the nearest cent (L123-16). */
+export function annualRevenueCents(year: YearSize, openedOn?: string | null): number {
+  return sizeOn(year, null, openedOn).annualRevenueCents
+}
+
+/** The category of one fiscal year taken alone, with the thresholds of a fiscal year opened on `openedOn`. */
+export function categoryOfYear(year: YearSize, openedOn?: string | null): SizeCategory {
+  return sizeOn(year, null, openedOn).categoryOfYear
 }
 
 /**
@@ -78,11 +130,17 @@ export function categoryOfYear(year: YearSize): SizeCategory {
  *   which Kledg does not read): a small company becoming medium for one year
  *   stays small, a medium company becoming small for one year stays medium;
  * - no previous year: this year's figures, to be confirmed.
+ * `openedOn` is the opening day of the fiscal year whose accounts are drawn
+ * up: both years are judged with its thresholds (D123-200).
  */
-export function proposeCategory(current: YearSize, previous: YearSize | null): { category: SizeCategory; certain: boolean } {
-  const now = categoryOfYear(current)
-  if (!previous) return { category: now, certain: false }
-  const before = categoryOfYear(previous)
-  if (now === before) return { category: now, certain: current.employees !== null && previous.employees !== null }
-  return { category: before, certain: false }
+export function proposeCategory(
+  current: YearSize,
+  previous: YearSize | null,
+  openedOn?: string | null,
+): { category: SizeCategory; certain: boolean; notice: string | null } {
+  const size = sizeOn(current, previous, openedOn)
+  if (!previous) return { category: size.category, certain: false, notice: size.notice }
+  const before = sizeOn(previous, null, openedOn).categoryOfYear
+  const certain = size.notice === null && size.categoryOfYear === before && current.employees !== null && previous.employees !== null
+  return { category: size.category, certain, notice: size.notice }
 }

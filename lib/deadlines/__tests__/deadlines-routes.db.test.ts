@@ -172,22 +172,24 @@ describe.skipIf(!available)('deadline routes', () => {
 
     const saved = await call('owner', settingsRoute.PUT, 'PUT', path, { id: ids.company }, SETTINGS)
     expect(saved.status).toBe(200)
-    expect(((await saved.json()) as DeadlineSettingsView)).toEqual({ settings: { ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general' }, isDefault: false })
+    expect(((await saved.json()) as DeadlineSettingsView)).toEqual({ settings: { ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general', importVatAuthorisationOn: null, importVatAuthorisationConditions: null }, isDefault: false, legalVatFilingDay: null })
 
     const data = await view('viewer', `&fiscalYearId=${ids.fy2026}`)
     const byId = new Map(data.deadlines.map((d) => [d.id, d]))
     expect(byId.get('tva-ca3:2026-06')).toMatchObject({ date: '2026-07-21', estimated: false })
     expect(data.deadlines.filter((d) => d.ruleId === 'is-acompte')).toEqual([])
-    expect(byId.get('depot-comptes:2025-12-31')?.date).toBe('2026-08-31')
-    expect(data.settings).toEqual({ ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general' })
+    expect(byId.get('depot-comptes:2025-12-31')?.date).toBe('2026-08-30')
+    expect(data.settings).toEqual({ ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general', importVatAuthorisationOn: null, importVatAuthorisationConditions: null })
   })
 
   it('serves the dashboard source: the next 60 days and the deadlines missed in the last 15', async () => {
     const { loadDeadlinesWidget } = await import('../load-deadlines.service')
     const data = await loadDeadlinesWidget(ids.company, new Date('2026-05-10T09:00:00Z'))
     expect(data).toMatchObject({ today: '2026-05-10', horizonDays: 60, overdueDays: 15, missingRegimes: false })
+    // The closing of each open period (PCG art. 1031-4): March 2026 at the latest on 30 April, missed ten days ago
+    expect(data.deadlines.filter((d) => d.ruleId === 'cloture-periode').map((d) => [d.id, d.date])[0]).toEqual([expect.stringMatching(/:2026-03$/), '2026-04-30'])
     // Missed five days ago, VAT before liasse on the same day.
-    expect(data.deadlines.slice(0, 2).map((d) => [d.id, d.date])).toEqual([
+    expect(data.deadlines.filter((d) => d.ruleId !== 'cloture-periode').slice(0, 2).map((d) => [d.id, d.date])).toEqual([
       ['tva-ca12:2025', '2026-05-05'],
       ['liasse:2025-12-31', '2026-05-05'],
     ])
@@ -264,6 +266,14 @@ describe.skipIf(!available)('deadline routes', () => {
     await selfAssessed('4', machine.id, due.id, 3_000)
     context = await loadDeadlineContext(ids.other)
     expect(context.company.turnoverCentsByYear).toEqual({ 2026: 110_600_050 })
+
+    // CIBS art. A161-30: the months holding import VAT (44527), whose return is due on the 24th; none so far
+    expect(context.company.importVatMonths).toEqual([])
+    expect(context.company.siren).toMatch(/^\d{9}$/)
+    const importDue = await account('445270', 'TVA due à l\u2019importation')
+    await selfAssessed('5', goods.id, importDue.id, 4_000)
+    context = await loadDeadlineContext(ids.other)
+    expect(context.company.importVatMonths).toEqual(['2026-05'])
   })
 
   it('flags an approved year whose equity is below half the capital, and dates the decision and the restoration (C. com. L225-248)', async () => {
@@ -290,6 +300,8 @@ describe.skipIf(!available)('deadline routes', () => {
     const deadlines = computeDeadlines({ ...context, from: '2026-01-01', to: '2028-12-31' })
     expect(deadlines.find((d) => d.id === 'capitaux-propres-decision:2025-12-31')?.legalDate).toBe('2026-10-20')
     expect(deadlines.find((d) => d.id === 'capitaux-propres-reconstitution:2025-12-31')?.legalDate).toBe('2028-12-31')
+    // Approved after 11 March 2023: the capital reduction of al. 4, two exercices after the restoration deadline
+    expect(context.approvals[ids.fy2025].capitalReductionBy).toBe('2030-12-31')
 
     // Restored above half the capital by a contribution booked in the same year: no alert
     const reserve = await account('106800', 'Autres réserves')
@@ -301,6 +313,24 @@ describe.skipIf(!available)('deadline routes', () => {
     })
     await prisma.accountingEntry.update({ where: { id: entry.id }, data: { status: 'validated', entryNumber: 'EQ-3' } })
     expect((await loadDeadlineContext(ids.company)).approvals[ids.fy2025].equityBelowHalfCapital).toBe(false)
+  })
+
+  it('gives a company founded in July 2026 no deadline of a period before it, on the page, the dashboard and the late count (gap 207)', async () => {
+    const young = await prisma.company.create({ data: { name: 'Jeune Pousse', slug: 'jeune-pousse', siren: '333333333', legalType: 'SAS', vatRegime: 'normal', corporateTaxRegime: 'simplified', foundationDate: day('2026-07-01') } })
+    const first = await prisma.fiscalYear.create({ data: { companyId: young.id, year: 2027, startDate: day('2026-07-01'), endDate: day('2027-06-30') } })
+    const { loadDeadlinesView, loadDeadlinesWidget } = await import('../load-deadlines.service')
+    // Échéances page and the MCP deadlines tool (lib/mcp/deadline-tools.ts reads loadDeadlinesView)
+    const page = await loadDeadlinesView(young.id, { fiscalYearId: first.id }, new Date('2026-07-25T09:00:00Z'))
+    expect(page.deadlines.length).toBeGreaterThan(0)
+    expect(page.deadlines.filter((d) => d.date < '2026-07-01')).toEqual([])
+    expect(page.deadlines.find((d) => d.ruleId === 'tva-ca3')?.id).toBe('tva-ca3:2026-07')
+    // Late: only the déclaration d'existence, due on 16 July (CGI art. 286, I, 1°), not a return of a month before the company
+    expect(page.deadlines.filter((d) => d.date <= '2026-07-25').map((d) => d.id)).toEqual(['tva-existence:2026-07-01'])
+    expect(page.late).toEqual({ count: 1, open: 1 })
+    // Dashboard: from 15 days back, the CA3 of June 2026 (due in July) would show without the rule
+    const widget = await loadDeadlinesWidget(young.id, new Date('2026-07-25T09:00:00Z'))
+    expect(widget.deadlines.map((d) => d.id)).not.toContain('tva-ca3:2026-06')
+    expect(widget.deadlines.filter((d) => d.date < '2026-07-01')).toEqual([])
   })
 
   it('answers 404 to a member of another company and 401 to an anonymous request', async () => {

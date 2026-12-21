@@ -4,11 +4,12 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { BookCheck, FileDown, Link2, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { BookCheck, FileDown, FileText, Link2, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, DateDisplay, PageHeader, StatusBadge, useConfirm } from '@/components/shared'
@@ -17,7 +18,11 @@ import { DocumentAnalyticsCard } from '@/components/features/analytics/document-
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
+import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
+import { vatAccountsFor, vatDueRule, type VatDueMoment } from '@kledg/law'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
+import { WriteOffDialog } from './write-off-dialog'
+import { downloadFile } from '@/components/features/reports/download-file'
 import { invoiceOriginLabel, qontoStanding, type InvoiceOriginCode } from '@/lib/invoices/origin'
 
 interface Detail {
@@ -34,8 +39,36 @@ interface Detail {
   typeCode: string
   issueDate: string
   dueDate: string
+  deliveryDate?: string | null
+  /** The buyer's purchase order and the delivery note the invoice bills (C. com. L441-9, I; CGI 289, VII, 1°). */
+  purchaseOrderReference?: string | null
+  deliveryNoteReference?: string | null
+  /** A sale: the customer's billing address when it differs from its address (C. com. L441-9, I). */
+  billingAddress?: { street: string; street2: string | null; postalCode: string; city: string; country: string } | null
+  /** The integrity seal of the posted invoice (LPF L102 B bis). */
+  seal?: { sha256: string; sealedAt: string } | null
+  /** Mention of the delivery date a sales invoice bears (CGI ann. II art. 242 nonies A, I, 10°). */
+  deliveryMention?: string | null
+  /** A deposit invoice (type 386): how it is booked and what is left to do on the final invoice. */
+  depositNote?: string | null
+  /** Self-assessed VAT booked apart, on the day it was due. */
+  vatDueEntry?: { id: string; entryNumber: string; status: string; date: string } | null
+  /** The unpaid part written off as an irrecoverable receivable. */
+  writeOff?: { entry: { id: string; entryNumber: string; status: string; date: string }; amountCents: number } | null
   /** A sale due beyond the general rule of L441-10, with the cases that allow it. */
   dueDateWarning?: string | null
+  vatRateWarning?: string | null
+  ossThresholdWarning?: string | null
+  /** A purchase from a supplier with no establishment in France: the withholding at source it may owe (CGI art. 182 B, 182 A bis). */
+  nonResidentWithholding?: { note: string; booked: boolean; dueCents: number; dueDate: string | null } | null
+  /** A purchase from a supplier established outside France: what the user said of the withholding on it (null: the supplier's record decides). */
+  nonResidentWithholdingChoice?: { choice: 'withhold' | 'none' | null } | null
+  /** A purchase whose VAT the company owes: what Kledg books and what to check. */
+  reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
+  /** A purchase bearing the VAT of another member state: where Kledg books it and how it is claimed back (lib/invoices/foreign-vat.ts). */
+  foreignVat?: { country: string; note: string } | null
+  /** A credit note: the invoice it corrects (CGI art. 289, I, 5). */
+  creditedInvoice?: { id: string; number: string | null; issueDate: string } | null
   label: string | null
   status: InvoiceStatus
   source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
@@ -53,6 +86,7 @@ interface Detail {
   lines: Array<{ id: string; label: string; quantity: string; unitPriceCents: number; vatRateBp: number; totalExclTaxCents: number; accountCode: string | null; nature: 'GOODS' | 'SERVICES'; fixedAsset: boolean; vatExemption?: 'training' | null }>
   /** Mentions of the exempt lines (CGI ann. II art. 242 nonies A, I, 12°). */
   vatExemptionMentions?: Array<{ code: string; text: string; positions: number[] }>
+  zeroRatedMentions?: string[]
   vatBreakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
   payments: Array<{ id: string; amountCents: number; entry: { id: string; entryNumber: string; date: string; description: string | null }; vatTransferEntry: { id: string; entryNumber: string; status: string } | null }>
 }
@@ -74,6 +108,28 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   })
   if (!response.ok) throw new Error(await responseError(response, fallback))
   return response.status === 204 ? null : response.json()
+}
+
+const DUE_MOMENT: Record<VatDueMoment, string> = {
+  supply: 'à la réalisation de la prestation',
+  payment: 'à l’encaissement',
+  invoice: 'à la facturation',
+  invoice_or_15th_of_next_month: 'à la facturation ou le 15 du mois suivant',
+}
+
+/**
+ * When the VAT of a service invoiced on `day` is due (vatDueRule of
+ * @kledg/law: CGI art. 269, 2, c, CIBS art. L214-6 from 2027) and the
+ * accounts it waits on: Kledg's sub-account of pending collected VAT, then
+ * the collected VAT of the list (PCG art. 1214-44).
+ */
+function servicesVatNote(day: string): string {
+  const rule = vatDueRule({ asOf: day, operation: 'services' })
+  if (!rule.applicable) return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
+  const collected = vatAccountsFor('collected')
+  const sources = rule.sources.map((s) => s.label).join(', ')
+  const waiting = rule.dueOn === 'payment' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
+  return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[rule.dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
 }
 
 export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string; invoiceId: string }) {
@@ -159,9 +215,22 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
   const mayPost = can({ entries: ['create'] })
   const mayUpdate = can({ entries: ['update'] })
   const mayDelete = can({ entries: ['delete'] })
+  // The invoice document Kledg issues (Factur-X, lib/e-invoicing): a sale numbered by its series, not one issued elsewhere (Qonto, Stripe, recorded)
+  const issuedByKledg = sale && !!invoice.number && (invoice.origin === 'AUTO' || invoice.origin === 'MANAGEMENT_FEES') && can({ reports: ['export'] })
+  const downloadPdf = async () => {
+    try {
+      await downloadFile(`/api/invoices/${invoiceId}/e-invoice?format=factur-x`, `facture-${invoice.number}-facturx.pdf`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   const listUrl = `/${companyId}/invoices/${sale ? 'sales' : 'purchases'}`
-  const kind = invoice.typeCode === '381' ? 'Avoir' : 'Facture'
+  // LAW-MISSING: invoice type codes (381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  const kind = invoice.typeCode === '381' ? 'Avoir' : invoice.typeCode === '386' ? 'Facture d’acompte' : 'Facture'
   const name = invoice.number ? `${kind.toLowerCase()} ${invoice.number}` : `${kind.toLowerCase()} en brouillon`
+  const writeOff = invoice.writeOff ?? null
+  // A receivable is written off on a validated entry, for what is left unpaid (lib/invoices/write-off-invoice.service.ts)
+  const mayWriteOff = sale && invoice.typeCode === '380' && invoice.entry?.status === 'validated' && !writeOff && !invoice.letteringCode && invoice.remainingCents > 0
   // A number given by the series, or an invoice created in Qonto, stays: a credit note cancels it.
   const deletable = !(invoice.origin === 'AUTO' && invoice.number) && (!invoice.createdInQonto || invoice.qontoDraft)
   const resumeQonto = () => run(() => send(`/api/invoices/${invoiceId}/qonto`, 'POST'), 'Facture créée dans Qonto')
@@ -198,6 +267,12 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
       setBusy(false)
     }
   }
+  // What the user says of the withholding at source on this purchase (lib/invoices/non-resident-withholding.ts)
+  const saveWithholdingChoice = (value: string) =>
+    run(
+      () => send(`/api/invoices/${invoiceId}/lines`, 'PATCH', { lines: [], nonResidentWithholding: value === 'withhold' || value === 'none' ? value : null }),
+      'Retenue à la source enregistrée',
+    )
   const saveAccounts = () =>
     run(
       () => send(`/api/invoices/${invoiceId}/lines`, 'PATCH', { lines: invoice.lines.map((l) => ({ id: l.id, accountCode: accounts[l.id] || null })) }),
@@ -205,8 +280,9 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
     )
   const recordPayment = (entryLineId: string) =>
     run(async () => {
-      const result = (await send(`/api/invoices/${invoiceId}/payments`, 'POST', { entryLineId })) as { letteringPending: string | null; lettered: boolean; letteringCode: string | null }
+      const result = (await send(`/api/invoices/${invoiceId}/payments`, 'POST', { entryLineId })) as { letteringPending: string | null; lettered: boolean; letteringCode: string | null; advancePaymentWarning?: string | null }
       if (result.letteringPending) toast.info(result.letteringPending)
+      if (result.advancePaymentWarning) toast.warning(result.advancePaymentWarning)
       else if (result.lettered) toast.info(`Facture lettrée ${result.letteringCode} avec ses règlements`)
     }, 'Règlement enregistré')
   const removePayment = async (paymentId: string) => {
@@ -217,6 +293,14 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
       tone: 'default',
     })
     if (ok) await run(() => send(`/api/invoices/${invoiceId}/payments/${paymentId}`, 'DELETE'), 'Règlement retiré')
+  }
+  const cancelWriteOff = async () => {
+    const ok = await confirm({
+      title: 'Annuler le passage en perte ?',
+      description: 'Son écriture en brouillon est supprimée et la facture redevient impayée.',
+      confirmLabel: 'Annuler le passage en perte',
+    })
+    if (ok) await run(() => send(`/api/invoices/${invoiceId}/write-off`, 'DELETE'), 'Passage en perte annulé')
   }
   const settle = () =>
     run(async () => {
@@ -236,6 +320,16 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             </Link>{' '}
             (<span className="font-mono text-xs">{invoice.tiers.auxiliaryAccountNumber}</span>), du <DateDisplay value={invoice.issueDate} />, échéance le{' '}
             <DateDisplay value={invoice.dueDate} />.
+            {invoice.creditedInvoice ? (
+              <>
+                {' '}
+                Rectifie la{' '}
+                <Link href={`/${companyId}/invoices/${invoice.creditedInvoice.id}`} className="text-link underline-offset-4 hover:underline">
+                  facture {invoice.creditedInvoice.number ?? 'en brouillon'}
+                </Link>{' '}
+                du <DateDisplay value={invoice.creditedInvoice.issueDate} />.
+              </>
+            ) : null}
           </>
         }
         actions={
@@ -244,6 +338,12 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               size="default"
               target={{ kind: 'invoice', id: invoice.id, direction: invoice.direction, number: invoice.number, date: invoice.issueDate, tiersName: invoice.tiers.name, totalInclTaxCents: invoice.totalInclTaxCents, posted }}
             />
+            {issuedByKledg ? (
+              <Button variant="outline" onClick={() => void downloadPdf()}>
+                <FileText aria-hidden />
+                Facture PDF
+              </Button>
+            ) : null}
             {invoice.hasAttachment ? (
               <Button variant="outline" asChild>
                 <a href={`/api/invoices/${invoiceId}/attachment`} target="_blank" rel="noreferrer">
@@ -270,6 +370,22 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               <Button variant="outline" onClick={unpost} disabled={busy}>
                 <Undo2 aria-hidden />
                 Supprimer l’écriture
+              </Button>
+            ) : null}
+            {mayWriteOff && mayPost ? (
+              <WriteOffDialog
+                invoiceId={invoiceId}
+                disabled={busy}
+                onDone={() => {
+                  toast.success('Créance passée en perte : écriture créée en brouillon')
+                  reload()
+                }}
+              />
+            ) : null}
+            {writeOff && writeOff.entry.status === 'draft' && mayDelete ? (
+              <Button variant="outline" onClick={cancelWriteOff} disabled={busy}>
+                <Undo2 aria-hidden />
+                Annuler le passage en perte
               </Button>
             ) : null}
             {invoice.qontoPending && mayPost ? (
@@ -311,6 +427,16 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               Écriture n° {invoice.entry.entryNumber} ({invoice.entry.status === 'validated' ? 'validée' : 'brouillon'})
             </Link>
           ) : null}
+          {invoice.vatDueEntry ? (
+            <Link href={`/${companyId}/entries/${invoice.vatDueEntry.id}`} className="text-link text-sm underline-offset-4 hover:underline" data-testid="vat-due-entry">
+              TVA autoliquidée&nbsp;: écriture n° {invoice.vatDueEntry.entryNumber} du <DateDisplay value={invoice.vatDueEntry.date} />
+            </Link>
+          ) : null}
+          {writeOff ? (
+            <Link href={`/${companyId}/entries/${writeOff.entry.id}`} className="text-link text-sm underline-offset-4 hover:underline" data-testid="write-off-entry">
+              Passage en perte&nbsp;: écriture n° {writeOff.entry.entryNumber} ({writeOff.entry.status === 'validated' ? 'validée' : 'brouillon'})
+            </Link>
+          ) : null}
         </div>
       </PageHeader>
 
@@ -325,10 +451,20 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
           Qonto n’a pas confirmé la création de cette facture. Reprenez sa création : Kledg vérifie d’abord si Qonto l’a créée, pour ne jamais la créer deux fois.
         </p>
       ) : null}
+      {invoice.depositNote ? (
+        <p className="text-muted-foreground max-w-prose text-sm" role="note" data-testid="deposit-note">
+          {invoice.depositNote}
+        </p>
+      ) : null}
+      {writeOff ? (
+        <p className="max-w-prose text-sm" role="status" data-testid="write-off-note">
+          <Amount value={writeOff.amountCents / 100} /> passés en perte le <DateDisplay value={writeOff.entry.date} /> (créance irrécouvrable). Lettrez la facture avec cette
+          écriture depuis le Lettrage une fois l’écriture validée.
+        </p>
+      ) : null}
       {sale && invoice.lines.some((l) => l.nature === 'SERVICES') && invoice.vatBreakdown.some((b) => b.vatCents > 0) ? (
         <p className="text-muted-foreground max-w-prose text-sm" role="note">
-          TVA sur les prestations de services&nbsp;: exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c). Sans option, elle attend au compte 44574 et passe
-          au 44571 quand un règlement est enregistré sur la facture. L’option se règle sur la page Factures de vente.
+          {servicesVatNote(invoice.issueDate)}
         </p>
       ) : null}
 
@@ -468,6 +604,90 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               <p className="text-muted-foreground text-sm" data-testid="due-date-warning">
                 {invoice.dueDateWarning}
               </p>
+            ) : null}
+            {invoice.vatRateWarning ? (
+              <p className="text-muted-foreground text-sm" data-testid="vat-rate-warning">
+                {invoice.vatRateWarning}
+              </p>
+            ) : null}
+            {invoice.reverseCharge ? (
+              <p className="text-muted-foreground text-sm" data-testid="reverse-charge-note">
+                {invoice.reverseCharge.note}
+              </p>
+            ) : null}
+            {invoice.foreignVat ? (
+              <p className="text-muted-foreground text-sm" data-testid="foreign-vat-note">
+                {invoice.foreignVat.note}
+              </p>
+            ) : null}
+            {invoice.ossThresholdWarning ? (
+              <p className="text-muted-foreground text-sm" data-testid="oss-threshold-warning">
+                {invoice.ossThresholdWarning}
+              </p>
+            ) : null}
+            {invoice.nonResidentWithholding ? (
+              <p className={invoice.nonResidentWithholding.booked ? 'text-muted-foreground text-sm' : 'text-warning text-sm'} role="note" data-testid="non-resident-withholding">
+                {invoice.nonResidentWithholding.note}
+              </p>
+            ) : null}
+            {invoice.nonResidentWithholdingChoice && !posted && mayUpdate ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="non-resident-withholding-choice">
+                <label htmlFor="invoice-non-resident-withholding" className="text-muted-foreground">
+                  Retenue à la source sur cet achat (CGI, art. 182 B et 182 A bis){'\u00a0'}:
+                </label>
+                <Select value={invoice.nonResidentWithholdingChoice.choice ?? 'record'} onValueChange={(v) => void saveWithholdingChoice(v)} disabled={busy}>
+                  <SelectTrigger id="invoice-non-resident-withholding" className="w-auto min-w-64">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="record">Selon la fiche du fournisseur</SelectItem>
+                    <SelectItem value="withhold">Retenir et comptabiliser la retenue</SelectItem>
+                    <SelectItem value="none">Pas de retenue (prestation utilisée hors de France, convention)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            {invoice.purchaseOrderReference || invoice.deliveryNoteReference ? (
+              <p className="text-muted-foreground text-sm" data-testid="invoice-references">
+                {[invoice.purchaseOrderReference ? `Bon de commande n° ${invoice.purchaseOrderReference}` : null, invoice.deliveryNoteReference ? `bon de livraison n° ${invoice.deliveryNoteReference}` : null]
+                  .filter(Boolean)
+                  .join(', ')}
+                .
+              </p>
+            ) : null}
+            {invoice.billingAddress ? (
+              <p className="text-muted-foreground text-sm" data-testid="billing-address">
+                Adresse de facturation&nbsp;: {[invoice.billingAddress.street, invoice.billingAddress.street2].filter(Boolean).join(', ')}, {invoice.billingAddress.postalCode} {invoice.billingAddress.city}.
+              </p>
+            ) : null}
+            {invoice.seal ? (
+              <p className="text-muted-foreground text-xs" data-testid="invoice-seal">
+                Empreinte d’intégrité (SHA-256) calculée à la comptabilisation&nbsp;: <span className="font-mono break-all">{invoice.seal.sha256}</span>
+              </p>
+            ) : null}
+            {invoice.deliveryDate && !invoice.deliveryMention ? (
+              <p className="text-muted-foreground text-sm" data-testid="delivery-date">
+                {invoice.typeCode === '386' ? 'Acompte versé le ' : 'Livraison ou réalisation le '}
+                <DateDisplay value={invoice.deliveryDate} />.
+              </p>
+            ) : null}
+            {invoice.deliveryMention ? (
+              <div className="space-y-1" data-testid="delivery-mention">
+                <p className="text-sm font-medium">Mention de date</p>
+                <p className="text-sm">{invoice.deliveryMention}</p>
+                <p className="text-muted-foreground text-xs">À porter sur la facture émise, cette date différant de celle de la facture (CGI, ann. II, art. 242 nonies A, I, 10°).</p>
+              </div>
+            ) : null}
+            {invoice.zeroRatedMentions?.length ? (
+              <div className="space-y-1" data-testid="zero-rated-mentions">
+                <p className="text-sm font-medium">Mention d’exonération</p>
+                {invoice.zeroRatedMentions.map((m) => (
+                  <p key={m} className="text-sm">
+                    {m}
+                  </p>
+                ))}
+                <p className="text-muted-foreground text-xs">À porter sur la facture émise (CGI, ann. II, art. 242 nonies A, I, 12°).</p>
+              </div>
             ) : null}
             {invoice.vatExemptionMentions?.length ? (
               <div className="space-y-1" data-testid="vat-exemption-mentions">

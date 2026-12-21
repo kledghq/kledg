@@ -56,7 +56,7 @@ function tools() {
 const parse = (result: ToolResult) => JSON.parse(result.content[0].text)
 
 const fiscalYear = { id: 'fy-2026', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false, asOf: '2026-12-31' }
-const indicators = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365 })
+const indicators = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365, fiscalYearStart: '2026-01-01' })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -102,7 +102,7 @@ describe('get_financial_ratios', () => {
     const data = parse(await tools().ratios({ companyId: 'c1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(data.current.balanceSheet).toMatchObject({ bfr: 60_800, tresorerieNette: 32_500, dettesFinancieres: 30_000, capitauxPropres: 114_000 })
-    expect(data.current.paymentDelays).toMatchObject({ days: 365, dsoDays: 61, dpoDays: 42, chiffreAffairesTtc: 358_800 })
+    expect(data.current.paymentDelays).toMatchObject({ days: 365, dsoDays: 61, dpoDays: 41, chiffreAffairesTtc: 358_800 })
     expect(data.current.ratios).toEqual({ tauxMarge: 0.5968, tauxMarque: 0.3737, margeEbe: 0.2057, margeNette: 0.1472, endettement: 0.2632 })
   })
 

@@ -51,10 +51,17 @@ import type { ToolResult } from '@/lib/mcp/tool-result'
 
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>
 
+const descriptions = new Map<string, string>()
+
 function tools(canWrite: boolean) {
   const handlers = new Map<string, Handler>()
   registerKledgTools(
-    { registerTool: (name: string, _config: unknown, handler: Handler) => handlers.set(name, handler) } as never,
+    {
+      registerTool: (name: string, config: { description?: string }, handler: Handler) => {
+        descriptions.set(name, config.description ?? '')
+        handlers.set(name, handler)
+      },
+    } as never,
     { user: { id: 'u1', email: 'a@b.c', name: 'Camille', role: 'user' }, canWrite, canAdmin: false, caller: { kind: 'apiKey', apiKeyId: 'k1' }, executionMode: 'validation' },
   )
   return handlers
@@ -94,6 +101,13 @@ describe('read tools', () => {
     expect(data.reviewUrl).toMatch(/coefficient-tva\?annee=2025$/)
   })
 
+  it('get_training_report names the cerfa and the lines of frame C as trainingReportFrameC gives them', () => {
+    tools(false)
+    // Cerfa n° 10443*17, cadre C: lines 1 to 11, line 2 detailed in a to h (notice 50199#17)
+    expect(descriptions.get('get_training_report')).toContain('The bilan pédagogique et financier (cerfa n° 10443*17)')
+    expect(descriptions.get('get_training_report')).toContain('lines 1 to 11, line 2 detailed in a to h')
+  })
+
   it('get_training_report reads frame C and the frames entered', async () => {
     vi.mocked(loadTrainingReport).mockResolvedValue({
       trainingOrganisation: true,
@@ -108,12 +122,16 @@ describe('read tools', () => {
       data: EMPTY_TRAINING_REPORT,
       totals: { trainees: { count: 0, hours: 0 }, objectives: { count: 0, hours: 0 }, specialities: { count: 0, hours: 0 } },
       checks: [],
+      form: { millesime: 2026, requestedMillesime: 2026 },
+      proposals: { externalTrainers: { count: 1, suppliers: ['Cabinet B'] }, individualTrainees: { count: 2 }, entrustedProductsEuros: 0 },
       sources: [],
     } as unknown as TrainingReportView)
     const data = parse(await tools(false).get('get_training_report')!({ companyId: 'c1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', READ)
     expect(data.frameC).toMatchObject({ total: 10_000, sharePercent: 100, lines: [{ line: '1', euros: 10_000 }] })
     expect(data.reviewUrl).toMatch(/bilan-pedagogique-financier\?exercice=fy25$/)
+    expect(data.form).toEqual({ millesime: 2026, requestedMillesime: 2026 })
+    expect(data.proposals).toEqual({ externalTrainers: { count: 1, suppliers: ['Cabinet B'] }, individualTrainees: { count: 2 }, entrustedProducts: 0 })
   })
 
   it('get_payroll_tax reads the computation in euros', async () => {
@@ -123,10 +141,13 @@ describe('read tools', () => {
       liability: 'liable',
       reference: { year: 2025, nonDeductibleCents: 8_000_000, totalCents: 10_000_000, toClassifyCents: 0 },
       ratio: { source: 'books', exactBasisPoints: 8_000, truncatedPercent: 80, appliedPercent: 80 },
-      data: { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }], association: false, ratioPercent: null, previousYearTaxCents: null, note: null },
-      computation: { baseCents: 3_000_000, firstBracketCents: 919_400, secondBracketCents: 1_157_700, taxBaseCents: 127_500, taxFirstCents: 39_100, taxSecondCents: 108_200, grossCents: 274_800, ratioPercent: 80, afterRatioCents: 219_800, franchise: false, decoteCents: 0, afterDecoteCents: 219_800, abatementCents: 0, dueCents: 219_800 },
+      data: { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 500_000, employeeId: 'emp1' }], association: false, ratioPercent: null, previousYearTaxCents: null, note: null },
+      computation: { baseCents: 3_000_000, firstBracketCents: 919_400, secondBracketCents: 1_157_700, taxBaseCents: 127_500, taxFirstCents: 39_100, taxSecondCents: 108_200, grossCents: 274_800, ratioPercent: 80, afterRatioCents: 219_800, franchise: false, decoteCents: 0, afterDecoteCents: 219_800, abatementCents: 0, dueCents: 219_800, balance: { instalmentsPaidCents: 100_000, toPayCents: 119_800, surplusCents: 0, surplusUse: null } },
+      instalmentsPaid: { paidCents: 100_000, from: 'books', carriedCents: 0, totalCents: 100_000 },
       booksSalariesCents: 3_000_000,
       enteredBasesCents: 3_000_000,
+      employeeBases: [{ id: 'e1', label: 'Formatrice', employeeId: 'emp1', payslipsCents: 2_500_000, enteredCents: 500_000, totalCents: 3_000_000 }],
+      releves: [{ key: '2026-01', period: '2026-01', date: '2026-02-15', baseCents: 250_000, taxCents: 18_300 }],
       previous: { taxCents: null, source: 'none' },
       frequency: 'annual',
       schedule: [],
@@ -136,7 +157,11 @@ describe('read tools', () => {
     } as unknown as PayrollTaxView)
     const data = parse(await tools(false).get('get_payroll_tax')!({ companyId: 'c1', year: 2026 }))
     expect(guard.require).toHaveBeenCalledWith('c1', READ)
-    expect(data).toMatchObject({ liability: 'liable', computation: { due: 2_198, gross: 2_748 }, employees: [{ base: 30_000 }] })
+    expect(data).toMatchObject({ liability: 'liable', computation: { due: 2_198, gross: 2_748 }, employees: [{ base: 5_000, employeeId: 'emp1' }], employeeBases: [{ payslips: 25_000, entered: 5_000, total: 30_000 }], releves: [{ period: '2026-01', dueDate: '2026-02-15', tax: 183 }] })
+    // Lines 18 and 20 of the 2502, the relevés paid read in the books
+    expect(data.computation.balance).toEqual({ line18InstalmentsPaid: 1_000, line20ToPay: 1_198, line21Surplus: 0, surplusUse: null })
+    expect(data.instalmentsPaid).toEqual({ relevesPaid: 1_000, from: 'books', carriedFromLastYear: 0 })
+    expect(data.surplus).toBeNull()
   })
 })
 
@@ -184,10 +209,20 @@ describe('draft tools', () => {
   })
 
   it('save_payroll_tax sends the bases in cents, prepare_payroll_tax_entry prepares the draft', async () => {
-    vi.mocked(savePayrollTax).mockResolvedValue({ year: 2026, computed: { liable: true, frequency: 'annual', dueCents: 219_800, known: true } })
+    vi.mocked(savePayrollTax).mockResolvedValue({ year: 2026, computed: { liable: true, frequency: 'annual', dueCents: 219_800, known: true, annualTaxCents: 219_800, association: false, event: null } })
     vi.mocked(preparePayrollTaxEntry).mockResolvedValue({ status: 'created', reference: 'TS-2026', entryId: 'e2', entryNumber: 'BR-2', lines: [], message: 'Écriture préparée' })
-    parse(await tools(true).get('save_payroll_tax')!({ companyId: 'c1', year: 2026, data: { employees: [{ id: 'e1', label: 'Formatrice', base: 30000 }] } }))
-    expect(savePayrollTax).toHaveBeenCalledWith('c1', expect.objectContaining({ year: 2026, data: expect.objectContaining({ employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }] }) }), { userId: 'u1' })
+    parse(await tools(true).get('save_payroll_tax')!({ companyId: 'c1', year: 2026, data: { employees: [{ id: 'e1', label: 'Formatrice', base: 30000, sectorId: 'fin', exemptions: [{ kind: 'cfa_teacher', pay: 1000, month: '2026-03' }] }], sectors: [{ id: 'fin', label: 'Financier', totalReceipts: 200000, nonDeductibleReceipts: 200000 }] } }))
+    expect(savePayrollTax).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({
+        year: 2026,
+        data: expect.objectContaining({
+          employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000, employeeId: null, exemptions: [{ kind: 'cfa_teacher', payCents: 100_000, month: '2026-03' }], sectorId: 'fin' }],
+          sectors: [{ id: 'fin', label: 'Financier', totalReceiptsCents: 20_000_000, nonDeductibleReceiptsCents: 20_000_000 }],
+        }),
+      }),
+      { userId: 'u1' },
+    )
     parse(await tools(true).get('prepare_payroll_tax_entry')!({ companyId: 'c1', year: 2026 }))
     expect(preparePayrollTaxEntry).toHaveBeenCalledWith('c1', { year: 2026 }, { source: 'mcp' })
   })

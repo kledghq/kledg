@@ -6,29 +6,28 @@
  * The accounts are placed on the lines of the default PCG balance sheet
  * (cerfa 2050-SD and 2051-SD, lib/reports/balance-sheet/config/
  * default-pcg-config-complete-2026.ts) by the allocation engine of the
- * statements (lib/reports/statements/allocation.ts): an account goes to a
- * line of the sign of its balance, so a supplier in debit is an "Autres
- * créances" and a bank account in credit a bank overdraft, exactly as on the
- * balance sheet. Every component below is therefore a balance sheet line (or
- * the named part of one), which the tests check against buildBalanceSheet.
+ * statements (lib/reports/statements/allocation.ts), with the sign rule of
+ * @kledg/law: a bank account in credit is a bank overdraft, a supplier in
+ * debit reduces the dettes fournisseurs, exactly as on the balance sheet.
+ * Every component below is therefore a balance sheet line (or the named
+ * part of one), which the tests check against buildBalanceSheet.
  *
  * Definitions:
  * - BFR = stocks et en-cours (BL to BT, net of 39) + créances clients (BX,
  *   net of 491) + autres créances d'exploitation (BV, avances et acomptes
- *   versés, and the part of BZ on accounts 40, 42, 43 and 44: suppliers in
- *   debit, personnel, social bodies, State including deductible VAT) -
+ *   versés, and the part of BZ on accounts 40, 42, 43 and 44: suppliers
+ *   not named by the PCG table in debit, personnel, social bodies, State
+ *   including deductible VAT) -
  *   dettes fournisseurs (DX) - dettes fiscales et sociales (DY).
  * - Trésorerie nette = valeurs mobilières de placement (CD, net of 59) +
  *   disponibilités (CF) - concours bancaires courants (accounts 51 in
  *   credit, inside DU).
  * - Dettes financières = emprunts obligataires (DS, DT) + emprunts auprès
  *   des établissements de crédit (DU) without the bank overdrafts + emprunts
- *   et dettes financières divers (DV). The balance sheet shows the
- *   partners' accounts (45 in credit) and the personnel deposits (426) in
- *   DV, as the PCG list of the model does; the indicators keep them out of
- *   the financial debts (partners' current accounts are quasi fonds
- *   propres, deposits of the personnel are operating debts counted with the
- *   dettes fiscales et sociales).
+ *   et dettes financières divers (DV). The partners' accounts (45 in credit)
+ *   are in the autres dettes (EA) and the personnel deposits (426) in the
+ *   dettes fiscales et sociales (DY), as the IR4 table of PCG art. 821-1
+ *   puts them: neither is a financial debt.
  * - Capitaux propres = the DL total, result of the year included.
  *
  * The closing entries of the year (journal CL) must be excluded from the
@@ -85,18 +84,17 @@ function rules() {
   return cachedRules
 }
 
-export function computeBalanceIndicators(accounts: readonly AccountTotals[]): BalanceIndicators {
+/** `fiscalYearStart`: first day of the fiscal year (YYYY-MM-DD), the date the law places the balances at. */
+export function computeBalanceIndicators(accounts: readonly AccountTotals[], fiscalYearStart: string): BalanceIndicators {
   const { rules: all, formCodeOf, underEquity } = rules()
   const byId = new Map(all.map((r) => [r.id, r]))
   const bsAccounts = accounts.filter((a) => '12345'.includes(a.code.charAt(0)) && a.code !== '')
-  const allocation = allocateAccounts(all, bsAccounts, 'balance-sheet')
+  const allocation = allocateAccounts(all, bsAccounts, 'balance-sheet', { variant: 'complete', asOf: fiscalYearStart })
 
   const net = new Map<string, number>()
   let creancesClientsBrutesCents = 0
   let autresCreancesExploitationCents = 0
   let concoursBancairesCents = 0
-  let associesCents = 0
-  let depotsPersonnelCents = 0
   let capitauxPropresCents = resultCents([...accounts])
   for (const a of allocation.allocations) {
     const rule = byId.get(a.lineId)!
@@ -110,8 +108,6 @@ export function computeBalanceIndicators(accounts: readonly AccountTotals[]): Ba
       autresCreancesExploitationCents += value
     }
     if (code === 'DU' && a.account.code.startsWith('51')) concoursBancairesCents += value
-    if (code === 'DV' && a.account.code.startsWith('45')) associesCents += value
-    if (code === 'DV' && a.account.code.startsWith('426')) depotsPersonnelCents += value
   }
   const line = (code: string) => net.get(code) ?? 0
 
@@ -119,7 +115,7 @@ export function computeBalanceIndicators(accounts: readonly AccountTotals[]): Ba
   const creancesClientsCents = line('BX')
   autresCreancesExploitationCents += line('BV')
   const dettesFournisseursCents = line('DX')
-  const dettesFiscalesSocialesCents = line('DY') + depotsPersonnelCents
+  const dettesFiscalesSocialesCents = line('DY')
   const valeursMobilieresCents = line('CD')
   const disponibilitesCents = line('CF')
 
@@ -135,7 +131,7 @@ export function computeBalanceIndicators(accounts: readonly AccountTotals[]): Ba
     disponibilitesCents,
     concoursBancairesCents,
     tresorerieNetteCents: valeursMobilieresCents + disponibilitesCents - concoursBancairesCents,
-    dettesFinancieresCents: line('DS') + line('DT') + line('DU') - concoursBancairesCents + line('DV') - associesCents - depotsPersonnelCents,
+    dettesFinancieresCents: line('DS') + line('DT') + line('DU') - concoursBancairesCents + line('DV'),
     capitauxPropresCents,
   }
 }

@@ -8,7 +8,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { calculateAcquisitionCost, validateAcquisitionCost, type AssetAcquisition } from '../../assets/initial-valuation'
+import { entryValuation } from '@kledg/law'
+import { acquisitionArticle, calculateAcquisitionCost, validateAcquisitionCost, type AssetAcquisition } from '../../assets/initial-valuation'
 
 const acquisition = (over: Partial<AssetAcquisition> = {}): AssetAcquisition => ({
   id: 'acq-1',
@@ -31,7 +32,54 @@ describe('calculateAcquisitionCost (PCG art. 213-8)', () => {
   })
 })
 
-describe('validateAcquisitionCost (PCG art. 213-1)', () => {
+describe('entry modes (PCG art. 213-1 to 213-3, https://www.anc.gouv.fr, PCG au 1er janvier 2026, page 16)', () => {
+  it('holds the four modes of art. 213-1 with the basis @kledg/law gives them', () => {
+    expect(
+      (['purchase', 'production', 'gift', 'exchange'] as const).map((mode) => [mode, entryValuation({ mode }).basis, acquisitionArticle(mode)]),
+    ).toEqual([
+      ['purchase', 'acquisitionCost', '213-1'],
+      ['production', 'productionCost', '213-1'],
+      ['gift', 'marketValue', '213-1'],
+      ['exchange', 'marketValue', '213-3'],
+    ])
+  })
+
+  it('reads a contribution in kind under art. 213-2, not as a case of art. 213-1', () => {
+    expect(acquisitionArticle('contribution')).toBe('213-2')
+  })
+})
+
+describe('an exchange with its facts (PCG art. 213-3, assetEntryValue)', () => {
+  // Art. 213-3: "le coût d'acquisition d'un actif reçu en échange est évalué à sa valeur vénale, à moins que
+  // l'échange n'ait pas de substance commerciale ou que la juste valeur ne puisse être évaluée de façon fiable;
+  // dans ce cas, le coût est égal à la valeur comptable de l'actif cédé" (PCG au 1er janvier 2026, page 16).
+  const exchange = (commercialSubstance: boolean, marketValueReliable: boolean) => ({ commercialSubstance, marketValueReliable, marketValue: 20000, carryingAmountGiven: 12000 })
+
+  it('enters at the market value received when the exchange has commercial substance and a reliable value', () => {
+    expect(validateAcquisitionCost(acquisition({ acquisitionType: 'exchange', exchange: exchange(true, true) }))).toEqual({ valid: true, errors: [], warnings: [] })
+  })
+
+  it('enters at the carrying amount given without commercial substance or without a reliable market value', () => {
+    for (const facts of [exchange(false, true), exchange(true, false)]) {
+      expect(validateAcquisitionCost(acquisition({ acquisitionType: 'exchange', exchange: facts })).errors).toEqual([
+        "Un actif évalué comme un échange entre à 12 000,00 € (valeur comptable de l'actif remis, Art. 213-3), saisi 20 000,00 €",
+      ])
+    }
+    const atCarrying = acquisition({ acquisitionType: 'exchange', purchasePrice: 12000, additionalCosts: 0, totalCost: 12000, exchange: exchange(false, true) })
+    expect(validateAcquisitionCost(atCarrying).valid).toBe(true)
+  })
+
+  it('values isolated assets contributed as an exchange (art. 213-2), under art. 213-3', () => {
+    expect(acquisitionArticle('contribution', { isolatedAssets: true })).toBe('213-3')
+    expect(validateAcquisitionCost(acquisition({ acquisitionType: 'contribution', isolatedAssets: true })).warnings).toHaveLength(1)
+    expect(validateAcquisitionCost(acquisition({ acquisitionType: 'contribution', isolatedAssets: true, exchange: exchange(true, true) })).valid).toBe(true)
+    expect(validateAcquisitionCost(acquisition({ acquisitionType: 'contribution', isolatedAssets: true, purchasePrice: 0, additionalCosts: 0, totalCost: 0 })).errors).toEqual([
+      "La valeur d'entrée doit être positive pour un actif apporté isolément",
+    ])
+  })
+})
+
+describe('validateAcquisitionCost (PCG art. 213-1 to 213-3)', () => {
   it('accepts a consistent purchase', () => {
     expect(validateAcquisitionCost(acquisition())).toEqual({ valid: true, errors: [], warnings: [] })
   })
@@ -47,7 +95,7 @@ describe('validateAcquisitionCost (PCG art. 213-1)', () => {
   it.each([
     ['production', 'Le coût de production doit être positif'],
     ['gift', 'La valeur vénale doit être positive pour un actif acquis à titre gratuit'],
-    ['exchange', 'La valeur vénale doit être positive pour un actif acquis par échange'],
+    ['exchange', "La valeur d'entrée doit être positive pour un actif acquis par échange"],
     ['contribution', "La valeur du traité d'apport doit être positive"],
   ] as const)('refuses a %s without value', (acquisitionType, error) => {
     const result = validateAcquisitionCost(acquisition({ acquisitionType, purchasePrice: -1, additionalCosts: 0, totalCost: -1 }))
@@ -60,7 +108,7 @@ describe('validateAcquisitionCost (PCG art. 213-1)', () => {
       'Vérifier que la valeur vénale correspond au prix qui aurait été acquitté dans des conditions normales de marché',
     ])
     expect(validateAcquisitionCost(acquisition({ acquisitionType: 'exchange' })).warnings).toEqual([
-      "Vérifier que l'échange a une substance commerciale (Art. 213-3)",
+      "Vérifier que l'échange a une substance commerciale et que la valeur vénale est mesurée de façon fiable\u00a0: à défaut, l'actif reçu entre à la valeur comptable de l'actif remis (Art. 213-3)",
     ])
   })
 

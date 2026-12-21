@@ -15,7 +15,6 @@ import {
   ALLOWANCE_ACCOUNTS,
   allowedNatures,
   defaultNature,
-  defaultTaxDeductible,
   fixedAssetImpairmentCents,
   impairmentAccountOfAsset,
   isAllowanceAccountOf,
@@ -162,11 +161,3 @@ describe('movements', () => {
   })
 })
 
-describe('deductibility (CGI art. 39)', () => {
-  it('treats fines and retirement allowances as not deductible by default', () => {
-    expect(defaultTaxDeductible('1514')).toBe(false)
-    expect(defaultTaxDeductible('1521')).toBe(false)
-    expect(defaultTaxDeductible('1511')).toBe(true)
-    expect(defaultTaxDeductible('1512')).toBe(true)
-  })
-})

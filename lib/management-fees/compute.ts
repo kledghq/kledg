@@ -71,6 +71,8 @@ export interface ComputeSubsidiary {
 }
 
 export interface ComputeInput {
+  /** Day the invoices are dated (the end of the period by default when billing): the text of invoiceVatTotals in force that day. */
+  issueDate: string
   pricing: ManagementFeePricing
   markupBp: number
   costShareBp: number
@@ -152,7 +154,7 @@ export function computeManagementFees(input: ComputeInput): ComputeResult {
   const amounts = allocateCents(totalCents, weights)
   const parts = input.subsidiaries.map((s, i) => {
     const amount = amounts[i]
-    const totals = amount > 0 ? computeInvoiceTotals([{ quantityThousandths: 1000, unitPriceCents: amount, vatRateBp: input.vatRateBp }]) : null
+    const totals = amount > 0 ? computeInvoiceTotals([{ quantityThousandths: 1000, unitPriceCents: amount, vatRateBp: input.vatRateBp }], input.issueDate) : null
     return {
       subsidiaryId: s.subsidiaryId,
       name: s.name,

@@ -24,15 +24,37 @@ import { getAccountingRegister } from '@/lib/annexe/methods/manage-accounting-me
 import type { FormRow } from '@/lib/annexe/movements'
 import type { Block } from '@/lib/approval/documents/model'
 import { fromCents } from '@/lib/utils/money'
+import { annexRequirements } from '@kledg/law'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
-/** A form row for an assistant: label, box code and amount in euros per column. */
+/** The articles of a size category's annex, as annexRequirements of @kledg/law cites them ("PCG art. 811-8"). */
+function annexArticles(category: 'micro' | 'small' | 'medium', simplifiedRegime: boolean): string {
+  return annexRequirements({ category, simplifiedRegime })
+    .sources.filter((s) => s.label.startsWith('PCG'))
+    .map((s) => s.label.replace('PCG, art.', 'PCG art.'))
+    .join(', ')
+}
+
+/** What the annex of a micro company is, from annexRequirements of @kledg/law: optional or due (a company managing securities), and what it states after the balance sheet. */
+function microAnnex(securitiesHolding: boolean): string {
+  const annex = annexRequirements({ category: 'micro', simplifiedRegime: false, securitiesHolding })
+  const after = annex.mentionsAfterBalanceSheet.length > 0 ? `, the mentions after the balance sheet: ${annex.mentionsAfterBalanceSheet.join(', ')}` : ''
+  return `${annex.optional ? 'annexe optional' : 'annexe due'}${after} (${annex.sources.map((s) => s.label).join(', ')})`
+}
+
+/** get_annexe: which annex each size category carries, from annexRequirements of @kledg/law. */
+function annexeSummary(): string {
+  const all = annexRequirements({ category: 'medium', simplifiedRegime: false })
+  return `Annexe des comptes annuels of a fiscal year (${all.sources.map((s) => s.label).join(', ')}), driven by the size category of the approval (confirmed, else proposed): micro-entreprise (${microAnnex(false)}; managing participations and securities: ${microAnnex(true)}), small company under the régime simplifié (${annexArticles('small', true)}), small company (${annexArticles('small', false)}) or medium and large (${annexArticles('medium', false)}). Returns each note (rules and methods, changes of method or estimate and corrections of errors, fixed assets, depreciation, provisions and impairments, revaluation, subsidiaries and participations, receivables and debts by maturity, equity, own shares, accruals, exceptional result, tax credits, related parties, officers, commitments off the balance sheet, headcount, events after the closing) with its PCG source and its tables, what the user must still answer (missing), warnings, the register of accounting methods and the changes of the year. Figures come from the validated entries.`
+}
+
+/** A form row for an assistant: label, box code and amount in whole euros per column, as the form takes it. */
 function formRow<C extends string>(row: FormRow<C>) {
   return {
     line: row.label,
     total: row.isTotal,
-    boxes: Object.fromEntries(Object.entries(row.amounts).map(([column, cents]) => [column, { box: row.codes[column as C] ?? null, amount: euros(cents as number | null) }])),
+    boxes: Object.fromEntries(Object.entries(row.boxes).map(([column, box]) => [column, { box: row.codes[column as C] ?? null, amount: box as number | null }])),
     accounts: row.accounts,
   }
 }
@@ -60,8 +82,7 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
     {
       title: 'Annexe des comptes',
       description: describeTool({
-        summary:
-          "Annexe des comptes annuels of a fiscal year (PCG art. 811-6 to 838-x), driven by the size category of the approval (confirmed, else proposed): micro-entreprise (no annexe, the information after the balance sheet of PCG art. 811-7), small company under the régime simplifié (art. 811-8), small company (art. 811-9) or medium and large (every article). Returns each note (rules and methods, changes of method or estimate and corrections of errors, fixed assets, depreciation, provisions and impairments, revaluation, subsidiaries and participations, receivables and debts by maturity, equity, own shares, accruals, exceptional result, tax credits, related parties, officers, commitments off the balance sheet, headcount, events after the closing) with its PCG source and its tables, what the user must still answer (missing), warnings, the register of accounting methods and the changes of the year. Figures come from the validated entries.",
+        summary: annexeSummary(),
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -112,11 +133,11 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
       title: 'Immobilisations, amortissements, plus et moins-values (2054, 2055, 2033-C, 2059-A)',
       description: describeTool({
         summary:
-          'Movements of fixed assets and depreciation of a fiscal year, line by line of the official 2026 forms with their box codes: 2054-SD (gross value at the start, increases from revaluation, acquisitions and transfers in, transfers out, disposals, gross value at the end), 2055-SD cadre A (depreciation at the start, allowances, decreases, at the end) and 2033-C-SD cadres I and II for the régime simplifié; the disposals of the year recorded on the fixed assets (2033-C-SD cadre III with its box totals, 2059-A-SD columns 2 to 10: gross value, depreciation to the day of exit, residual value, price, gain or loss, short and long term); totals by rubrique; and the checks: gross value at the end against the "Actif immobilisé" of the balance sheet (box BJ), depreciation plus impairments against its depreciation column, acquisitions, disposals, gross values and allowances of the fixed asset register against the lines. Read from the validated entries of the year (opening entry included, closing entry excluded).',
+          'Movements of fixed assets and depreciation of a fiscal year, line by line of the official forms of the millésime Kledg holds, with the box codes each row returns: 2054-SD (gross value at the start, increases from revaluation, acquisitions and transfers in, transfers out, disposals, gross value at the end), 2055-SD cadre A (depreciation at the start, allowances, decreases, at the end) and 2033-C-SD cadres I and II for the régime simplifié; the disposals of the year recorded on the fixed assets (2033-C-SD cadre III with its box totals, 2059-A-SD: gross value, revalued net value and other depreciation as typed, depreciation to the day of exit, residual value, price, gain or loss, short and long term, with form2059a: its lines as typed and the cadres A, B (by rate) and C, and form2059c: under the impôt sur le revenu the net long-term gain or loss of the year carried to 2059-C-SD cadre I); the original value of revalued items (2054-SD cadre B, column 4, box origin) and the components (components2054) when typed with update_liasse_answers; totals by rubrique; and the checks: gross value at the end against the "Actif immobilisé" of the balance sheet, depreciation plus impairments against its depreciation column, acquisitions, disposals, gross values and allowances of the fixed asset register against the lines. Read from the validated entries of the year (opening entry included, closing entry excluded).',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
-        never: 'computes derogatory depreciation (2055 cadre B), the original value of revalued items or regularisations of capital gains (revaluation, irregular depreciation), the gains of securities (26, 27), or changes anything (read only).',
+        never: 'computes the cadres B and C of the 2055 (on the liasse, get_liasse_fiscale), guesses the original value of revalued items, the revalued net value or the regularisations of capital gains (typed with update_liasse_answers), the gains of securities other than titres de participation (27), or changes anything (read only).',
       }),
       inputSchema: z.object({
         companyId: z.string().describe('Company id, from list_companies.'),
@@ -131,6 +152,7 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
         return json({
           fiscalYear: report.fiscalYear,
           form2054: report.form2054.map(formRow),
+          components2054: report.components2054,
           form2055: report.form2055.map(formRow),
           form2033c: { assets: report.form2033c.assets.map(formRow), depreciation: report.form2033c.depreciation.map(formRow) },
           rubriques: report.rubriques.map((r) => ({ rubrique: r.label, opening: euros(r.openingCents), increase: euros(r.increaseCents), decrease: euros(r.decreaseCents), closing: euros(r.closingCents) })),

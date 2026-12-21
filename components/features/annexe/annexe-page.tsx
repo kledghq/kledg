@@ -22,6 +22,7 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { COMMITMENT_KINDS, COMMITMENT_LABELS, type AnnexeDetails, type CommitmentKind } from '@/lib/annexe/schemas'
 import type { AnnexeView } from '@/lib/annexe/get-annexe.service'
+import { annexRequirements, type Annex } from '@kledg/law'
 import type { Block } from '@/lib/approval/documents/model'
 
 type Answer = { none: boolean; text: string | null } | null
@@ -94,14 +95,25 @@ function AnswerField({ id, label, hint, value, onChange }: { id: string; label: 
   )
 }
 
+/** Whether the annex of the list holds an article of PCG title VIII chapter III ("838-1 et suivants" covers 838-x). */
+function annexHolds(annex: Annex, article: string): boolean {
+  if (annex.list === 'full') return true
+  return annex.articles.some((a) => {
+    const following = a.match(/^(\d+)-\d+ et suivants$/)
+    return following ? article.startsWith(`${following[1]}-`) : a === article
+  })
+}
+
 function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId: string; onSaved: (next: AnnexeView) => void }) {
   const [details, setDetails] = React.useState<AnnexeDetails>(view.details)
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const set = <K extends keyof AnnexeDetails>(key: K, value: AnnexeDetails[K]) => setDetails((d) => ({ ...d, [key]: value }))
   const asked = new Set(view.annexe.missing.map((m) => m.id))
-  const micro = view.annexe.list === 'micro'
-  const full = view.annexe.list === 'full'
+  // The fields asked follow the annex of the list (PCG art. 811-7 to 811-9, C. com. L123-16-1), as annexRequirements gives it
+  const annex = annexRequirements({ category: view.annexe.category, simplifiedRegime: view.annexe.list === 'simplified', securitiesHolding: details.securitiesHolding === true })
+  const holds = (article: string) => annexHolds(annex, article)
+  const micro = annex.list === 'micro'
   const commitments = details.commitments
   const credits = details.taxCredits
 
@@ -131,11 +143,24 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
       </CardHeader>
       <CardContent>
         <form onSubmit={save} className="space-y-6" noValidate>
-          {!micro ? (
+          {view.annexe.category === 'micro' ? (
+            <div className="flex items-start gap-2">
+              <Switch id="annexe-securities-holding" checked={details.securitiesHolding ?? false} onCheckedChange={(c) => set('securitiesHolding', c)} />
+              <div className="space-y-0.5">
+                <Label htmlFor="annexe-securities-holding" className="text-sm font-normal">
+                  L&apos;activité de la société consiste à gérer des titres de participations et des valeurs mobilières
+                </Label>
+                <p className="text-muted-foreground text-xs">Une micro-entreprise de ce type doit établir une annexe (C. com. art. L123-16-1).</p>
+              </div>
+            </div>
+          ) : null}
+          {holds('831-1') ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <AnswerField id="annexe-derogations" label="Dérogations aux règles générales" hint="PCG art. 831-1, 2°" value={details.derogations} onChange={(v) => set('derogations', v)} />
               <AnswerField id="annexe-events" label="Événements postérieurs à la clôture" hint="PCG art. 831-1, 4°" value={details.postClosingEvents} onChange={(v) => set('postClosingEvents', v)} />
-              <AnswerField id="annexe-related" label="Transactions avec les parties liées hors conditions de marché" hint="PCG art. 834-2" value={details.relatedParties} onChange={(v) => set('relatedParties', v)} />
+              {holds('834-2') ? (
+                <AnswerField id="annexe-related" label="Transactions avec les parties liées hors conditions de marché" hint="PCG art. 834-2" value={details.relatedParties} onChange={(v) => set('relatedParties', v)} />
+              ) : null}
               <Field label="Autres informations" htmlFor="annexe-other" optional hint="PCG art. 831-1, 5°">
                 <Textarea id="annexe-other" rows={2} maxLength={6000} value={details.otherInformation ?? ''} onChange={(e) => set('otherInformation', e.target.value || null)} />
               </Field>
@@ -191,6 +216,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
             </Button>
           </fieldset>
 
+          {holds('835-1') || annex.mentionsAfterBalanceSheet.includes('directorAdvances') ? (
           <fieldset className="grid gap-4 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-medium sm:col-span-2">Dirigeants</legend>
             <Field label="Avances et crédits alloués aux dirigeants" htmlFor="annexe-advances" hint="PCG art. 835-1">
@@ -204,7 +230,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
                 </div>
               </div>
             </Field>
-            {full ? (
+            {holds('835-2') ? (
               <Field label="Rémunérations des dirigeants, montant global" htmlFor="annexe-remuneration" hint="PCG art. 835-2">
                 <div className="space-y-2">
                   <AmountInput id="annexe-remuneration" disabled={details.directorRemuneration?.omitted ?? false} value={details.directorRemuneration?.amountCents ?? null} onValueChange={(v) => set('directorRemuneration', v === null ? null : { omitted: false, amountCents: v })} />
@@ -218,12 +244,16 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
               </Field>
             ) : null}
           </fieldset>
+          ) : null}
 
           {!micro ? (
             <div className="grid gap-4 sm:grid-cols-2">
+              {holds('837-1') ? (
               <Field label="Effectif moyen" htmlFor="annexe-employees" hint="PCG art. 837-1 ; par défaut, celui de la page Approbation des comptes.">
                 <Input id="annexe-employees" type="number" inputMode="numeric" min={0} value={details.employees ?? ''} onChange={(e) => set('employees', e.target.value === '' ? null : Math.max(0, Math.trunc(Number(e.target.value))))} />
               </Field>
+              ) : null}
+              {holds('833-2') ? (
               <Field label="Crédits d'impôt" htmlFor="annexe-credits" hint="PCG art. 833-2">
                 <div className="space-y-2">
                   {(credits?.items ?? []).map((c, i) => (
@@ -246,6 +276,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
                   </div>
                 </div>
               </Field>
+              ) : null}
               {asked.has('receivableMaturities') || details.receivableMaturities ? (
                 <Field label="Créances à plus d'un an" htmlFor="annexe-receivables" hint="Part des créances de la clôture dont l'échéance dépasse un an (PCG art. 832-9).">
                   <AmountInput id="annexe-receivables" value={details.receivableMaturities?.overOneYearCents ?? null} onValueChange={(v) => set('receivableMaturities', v === null ? null : { overOneYearCents: v })} />

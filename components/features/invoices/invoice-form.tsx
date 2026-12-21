@@ -18,8 +18,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { FRENCH_VAT_RATES_BP, formatVatRate, parseQuantity } from '@/lib/invoices/amounts'
+import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
+import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
+import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
+import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
+import { formatLawDay } from '@/lib/utils/law-format'
+import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -42,6 +47,21 @@ const lineSchema = z.object({
   fixedAsset: z.boolean(),
 })
 
+/** Select value of a purchase without reverse charge. */
+const NO_REVERSE_CHARGE = 'NONE'
+
+/** Select value of a purchase at French VAT (or none). */
+const NO_FOREIGN_VAT = 'NONE'
+/** The member states whose VAT a purchase may bear: all of the Union but France (lib/invoices/foreign-vat.ts). */
+const FOREIGN_VAT_COUNTRIES = [...EU_MEMBER_STATES].filter(isForeignVatCountry).sort()
+/** "1900" shown as "19", "550" as "5,5". */
+const bpToPercentText = (bp: string) => (bp === '' || Number.isNaN(Number(bp)) ? '' : String(Number(bp) / 100).replace('.', ','))
+/** "19" or "5,5" in basis points ("1900", "550"); empty or not a number: "". */
+const percentTextToBp = (text: string) => {
+  const value = Number(text.trim().replace(',', '.'))
+  return text.trim() === '' || Number.isNaN(value) ? '' : String(Math.round(value * 100))
+}
+
 const formSchema = z.object({
   tiersId: z.string().min(1, 'Choisissez le tiers'),
   /** Checked on submit: required only when the number is typed (numberIsTyped). */
@@ -51,15 +71,45 @@ const formSchema = z.object({
   qontoStatus: z.enum(['finalized', 'draft']).optional(),
   issueDate: z.string().min(1, 'La date est requise'),
   dueDate: z.string(),
-  typeCode: z.enum(['380', '381']),
+  /** Day of the delivery or of the service, when it differs from the invoice date; empty: none. */
+  deliveryDate: z.string().optional(),
+  /** The buyer's purchase-order number (C. com. L441-9, I); empty: none. */
+  purchaseOrderReference: z.string().trim().max(100).optional(),
+  /** The delivery note or record of the service the invoice bills (CGI 289, VII, 1°); empty: none. */
+  deliveryNoteReference: z.string().trim().max(100).optional(),
+  /** A sale: the customer's billing address when it differs from its address (C. com. L441-9, I); empty street: none. */
+  billingStreet: z.string().trim().max(200).optional(),
+  billingPostalCode: z.string().trim().max(20).optional(),
+  billingCity: z.string().trim().max(100).optional(),
+  // LAW-MISSING: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  // (electronic invoicing, CGI art. 289 bis): @kledg/law holds no e-invoicing code list.
+  typeCode: z.enum(['380', '381', '386']),
+  /** A credit note: the invoice it corrects (CGI art. 289, I, 5); empty: not chosen. */
+  creditedInvoiceId: z.string().optional(),
   label: z.string().max(500),
   lines: z.array(lineSchema).min(1, 'Ajoutez au moins une ligne'),
+  /** A purchase whose VAT the company owes (lib/invoices/reverse-charge.ts); absent or NONE: none. */
+  reverseCharge: z.enum([NO_REVERSE_CHARGE, ...REVERSE_CHARGE_KINDS]).optional(),
+  /** Rate self-assessed, in basis points as a string. */
+  reverseChargeRateBp: z.string().optional(),
+  /** A purchase bearing the VAT of another member state (lib/invoices/foreign-vat.ts): its ISO code; absent or NONE: French VAT. */
+  foreignVatCountry: z.string().optional(),
 })
 
 /** The same schema when the number is typed: required. */
 const typedNumberSchema = formSchema.extend({ number: z.string().trim().min(1, 'Le numéro est requis').max(60) })
 
 export type InvoiceFormValues = z.infer<typeof formSchema>
+
+/** No credited invoice chosen (a Select item cannot have an empty value). */
+const NO_CREDITED = 'none'
+
+interface CreditableInvoice {
+  id: string
+  number: string | null
+  issueDate: string
+  typeCode: string
+}
 
 interface TiersOption {
   id: string
@@ -101,11 +151,41 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
   return info?.settings.mode !== 'AUTO'
 }
 
-const emptyLine = (tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({
+/** The normal VAT rate of mainland France on `day` (vatRates of @kledg/law), empty when no rule is held: the user picks one. */
+function normalRateOn(day: string): string {
+  const rates = vatRates({ asOf: day, territory: 'mainland' })
+  return rates.applicable ? String(rates.normalBp) : ''
+}
+
+/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, maxPaymentDueDate). */
+function dueDateHint(day: string): string {
+  const max = day ? maxPaymentDueDate({ asOf: day }) : null
+  const limit = max?.applicable ? ` Au plus tard le ${formatLawDay(max.maxDueDate)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
+  return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
+}
+
+/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (vatDueRule on `day`). */
+function depositHint(sale: boolean, day: string): string {
+  const account = sale ? salesInvoiceAccounts().advancesReceived.number : purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+  const rule = day ? vatDueRule({ asOf: day, operation: 'goods' }) : null
+  const vat = !rule?.applicable
+    ? 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
+    : rule.advancePaymentsDue
+      ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${rule.sources.map((s) => s.label).join(', ')}).`
+      : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${rule.sources.map((s) => s.label).join(', ')}).`
+  return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${vat}`
+}
+
+const FIXED_ASSET_VAT = (() => {
+  const accounts = vatAccountsFor('deductibleFixedAssets')
+  return (accounts.subdivision ?? accounts.account).number
+})()
+
+const emptyLine = (day: string, tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({
   label: '',
   quantity: '1',
   unitPriceCents: null,
-  vatRateBp: String(tiers?.defaultVatRateBp ?? 2000),
+  vatRateBp: tiers?.defaultVatRateBp !== undefined && tiers?.defaultVatRateBp !== null ? String(tiers.defaultVatRateBp) : normalRateOn(day),
   accountCode: tiers?.defaultAccountCode ?? '',
   nature: 'SERVICES',
   fixedAsset: false,
@@ -138,7 +218,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
       dueDate: '',
       typeCode: '380',
       label: '',
-      lines: [emptyLine()],
+      lines: [emptyLine(localDateToIso(new Date()))],
     },
   })
   const { control, register, handleSubmit, formState, setValue } = form
@@ -146,7 +226,30 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const lines = useWatch({ control, name: 'lines' })
   const choice = useWatch({ control, name: 'numbering' })
   const typeCode = useWatch({ control, name: 'typeCode' })
+  const reverseChargeChoice = useWatch({ control, name: 'reverseCharge' })
+  const foreignCountryChoice = useWatch({ control, name: 'foreignVatCountry' })
+  const foreign = !sale && !!foreignCountryChoice && foreignCountryChoice !== NO_FOREIGN_VAT
+  const issueDateChoice = useWatch({ control, name: 'issueDate' })
   const qontoStatus = useWatch({ control, name: 'qontoStatus' })
+  const tiersChoice = useWatch({ control, name: 'tiersId' })
+  const [creditable, setCreditable] = React.useState<CreditableInvoice[] | null>(null)
+
+  // A credit note names the invoice it corrects: the numbered invoices of the same customer or supplier
+  React.useEffect(() => {
+    if (typeCode !== '381' || !tiersChoice) return
+    let cancelled = false
+    fetch(`/api/invoices?${new URLSearchParams({ companyId, direction, tiersId: tiersChoice, limit: '200' })}`)
+      .then((response) => (response.ok ? (response.json() as Promise<{ items: CreditableInvoice[] }>) : { items: [] }))
+      .then((result) => {
+        if (!cancelled) setCreditable(result.items.filter((i) => i.typeCode !== '381' && i.number && i.id !== invoiceId))
+      })
+      .catch(() => {
+        if (!cancelled) setCreditable([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, direction, typeCode, tiersChoice, invoiceId])
 
   // A new sales invoice follows the company's numbering: created in Qonto first when it is on.
   React.useEffect(() => {
@@ -167,7 +270,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
 
   // Qonto does not let Kledg create credit notes: an avoir is numbered by Kledg.
   React.useEffect(() => {
-    if (typeCode === '381' && choice === 'qonto') setValue('numbering', 'kledg')
+    if (typeCode !== '380' && choice === 'qonto') setValue('numbering', 'kledg')
   }, [typeCode, choice, setValue])
 
   const typed = numberIsTyped(sale, choice, numbering, edited)
@@ -208,11 +311,14 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const amountLines = (lines ?? []).map((line) => ({
     quantityThousandths: parseQuantity(line.quantity) ?? 0,
     unitPriceCents: line.unitPriceCents ?? 0,
-    vatRateBp: rateOf(line.vatRateBp),
+    // A reverse charged purchase bears no VAT: its total is the amount excluding tax
+    vatRateBp: !sale && !foreign && reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? 0 : rateOf(line.vatRateBp),
   }))
 
   const onSubmit = async (values: InvoiceFormValues) => {
     setSubmitting(true)
+    const foreignVatCountry = !sale && values.foreignVatCountry && values.foreignVatCountry !== NO_FOREIGN_VAT ? values.foreignVatCountry : null
+    const reverseCharge = !sale && !foreignVatCountry && values.reverseCharge && values.reverseCharge !== NO_REVERSE_CHARGE ? values.reverseCharge : null
     setFormError(null)
     try {
       const body = {
@@ -224,13 +330,26 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         number: typed ? values.number : (edited?.number ?? null),
         issueDate: values.issueDate,
         dueDate: values.dueDate || null,
+        deliveryDate: values.deliveryDate || null,
+        purchaseOrderReference: values.purchaseOrderReference || null,
+        deliveryNoteReference: values.deliveryNoteReference || null,
+        ...(sale
+          ? { billingAddress: values.billingStreet ? { street: values.billingStreet, postalCode: values.billingPostalCode ?? '', city: values.billingCity ?? '', country: 'FR' } : null }
+          : {}),
         typeCode: values.typeCode,
+        ...(values.typeCode === '381' ? { creditedInvoiceId: values.creditedInvoiceId || null } : {}),
         label: values.label || null,
+        ...(sale
+          ? {}
+          : reverseCharge
+            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? reverseChargeDefaultRateBp(values.issueDate)), foreignVatCountry: null }
+            : { reverseCharge: null, foreignVatCountry }),
         lines: values.lines.map((line) => ({
           label: line.label,
           quantity: line.quantity.replace(',', '.'),
           unitPriceCents: line.unitPriceCents ?? 0,
-          vatRateBp: rateOf(line.vatRateBp),
+          // A reverse charged invoice bears no VAT: its lines are at 0 %, Kledg computes the VAT the company owes
+          vatRateBp: reverseCharge ? 0 : rateOf(line.vatRateBp),
           vatExemption: sale && line.vatRateBp === EXEMPT_TRAINING ? 'training' : null,
           accountCode: line.accountCode || null,
           nature: line.nature,
@@ -243,9 +362,10 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         body: JSON.stringify(body),
       })
       if (!response.ok) throw new Error(await responseError(response, 'La facture n’a pas été enregistrée. Réessayez.'))
-      const saved = (await response.json()) as { id: string; number: string | null; origin: string; qontoDraft?: boolean; dueDateWarning?: string | null }
+      const saved = (await response.json()) as { id: string; number: string | null; origin: string; qontoDraft?: boolean; dueDateWarning?: string | null; vatRateWarning?: string | null }
       toast.success(invoiceId ? 'Facture modifiée' : saved.origin === 'QONTO' ? `${saved.qontoDraft ? 'Brouillon créé dans Qonto' : 'Facture créée dans Qonto'}${saved.number ? ` sous le n°\u00a0${saved.number}` : ''}` : 'Facture enregistrée')
       if (saved.dueDateWarning) toast.warning(saved.dueDateWarning)
+      if (saved.vatRateWarning) toast.warning(saved.vatRateWarning)
       form.reset(values)
       router.push(`/${companyId}/invoices/${saved.id}`)
     } catch (e) {
@@ -288,7 +408,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                     className="flex-wrap"
                   >
                     {numbering?.qonto.connected ? (
-                      <ToggleGroupItem value="qonto" disabled={!numbering.qonto.active || typeCode === '381'}>
+                      <ToggleGroupItem value="qonto" disabled={!numbering.qonto.active || typeCode !== '380'}>
                         Créer la facture dans Qonto
                       </ToggleGroupItem>
                     ) : null}
@@ -402,9 +522,21 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
             label="Échéance"
             htmlFor="invoice-due-date"
             optional
-            hint="Vide&nbsp;: le délai de paiement du tiers, sinon celui de la société. Au plus 60 jours, ou 45 jours fin de mois (Code de commerce, art. L441-10)."
+            hint={dueDateHint(issueDateChoice)}
           >
             <Controller control={control} name="dueDate" render={({ field }) => <DateInput id="invoice-due-date" value={field.value} onValueChange={field.onChange} />} />
+          </Field>
+          <Field
+            label={typeCode === '386' ? 'Date de versement de l’acompte' : 'Date de livraison ou de réalisation'}
+            htmlFor="invoice-delivery-date"
+            optional
+            hint={
+              sale
+                ? 'Si elle diffère de la date de la facture\u00a0: la facture la mentionne (CGI, annexe II, art. 242 nonies A, I, 10°).'
+                : 'Si elle diffère de la date de la facture. Pour un achat en autoliquidation, Kledg date la TVA due par la société d’après cette date.'
+            }
+          >
+            <Controller control={control} name="deliveryDate" render={({ field }) => <DateInput id="invoice-delivery-date" value={field.value ?? ''} onValueChange={field.onChange} />} />
           </Field>
           <div className="space-y-2">
             <p className="text-sm font-medium">Type</p>
@@ -422,13 +554,140 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                 >
                   <ToggleGroupItem value="380">Facture</ToggleGroupItem>
                   <ToggleGroupItem value="381">Avoir</ToggleGroupItem>
+                  <ToggleGroupItem value="386">Acompte</ToggleGroupItem>
                 </ToggleGroup>
               )}
             />
+            {typeCode === '381' ? (
+              <Field label="Facture rectifiée" htmlFor="invoice-credited" hint="Un avoir mentionne la facture qu’il modifie (CGI, art. 289, I, 5)." className="pt-2">
+                <Controller
+                  control={control}
+                  name="creditedInvoiceId"
+                  render={({ field }) => (
+                    <Select value={field.value || NO_CREDITED} onValueChange={(value) => field.onChange(value === NO_CREDITED ? '' : value)} disabled={!tiersChoice}>
+                      <SelectTrigger id="invoice-credited" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_CREDITED}>{tiersChoice ? 'Choisissez la facture' : 'Choisissez d’abord le tiers'}</SelectItem>
+                        {(tiersChoice ? (creditable ?? []) : []).map((i) => (
+                          <SelectItem key={i.id} value={i.id}>
+                            N° {i.number} du {formatLawDay(i.issueDate)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
+            {typeCode === '386' ? (
+              <p className="text-muted-foreground text-xs" data-testid="deposit-hint">
+                {depositHint(sale, issueDateChoice)}
+              </p>
+            ) : null}
           </div>
           <Field label="Libellé" optional>
             <Input {...register('label')} placeholder="ex. Maintenance de septembre" />
           </Field>
+          <Field
+            label="N° de bon de commande"
+            htmlFor="invoice-purchase-order"
+            optional
+            hint={sale ? 'Le numéro du bon de commande du client, s’il en a établi un (C. com., art. L441-9).' : 'Le numéro de votre bon de commande, si vous en avez établi un.'}
+          >
+            <Input id="invoice-purchase-order" {...register('purchaseOrderReference')} maxLength={100} />
+          </Field>
+          <Field
+            label="N° de bon de livraison"
+            htmlFor="invoice-delivery-note"
+            optional
+            hint="Le bon de livraison ou le procès-verbal de la prestation que la facture règle : il relie la facture à la livraison (piste d’audit, CGI, art. 289, VII)."
+          >
+            <Input id="invoice-delivery-note" {...register('deliveryNoteReference')} maxLength={100} />
+          </Field>
+          {sale ? (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Adresse de facturation</legend>
+              <p className="text-muted-foreground text-xs">Seulement si elle diffère de l’adresse du client (C. com., art. L441-9).</p>
+              <Input aria-label="Rue de l’adresse de facturation" placeholder="Rue" {...register('billingStreet')} maxLength={200} />
+              <div className="grid grid-cols-[8rem_1fr] gap-2">
+                <Input aria-label="Code postal de l’adresse de facturation" placeholder="Code postal" {...register('billingPostalCode')} maxLength={20} />
+                <Input aria-label="Ville de l’adresse de facturation" placeholder="Ville" {...register('billingCity')} maxLength={100} />
+              </div>
+            </fieldset>
+          ) : null}
+          {sale ? null : (
+            <>
+              <Field label="TVA d’un autre État membre" htmlFor="invoice-foreign-vat" className="sm:col-span-2" hint="Une facture d’un hôtel, d’un salon ou de carburant à l’étranger porte la TVA de cet État : elle ne se déduit pas en France, elle se demande à cet État (CGI, art. 289 D). Les lignes sont alors aux taux de cet État.">
+                <Controller
+                  control={control}
+                  name="foreignVatCountry"
+                  render={({ field }) => (
+                    <Select value={field.value ?? NO_FOREIGN_VAT} onValueChange={field.onChange}>
+                      <SelectTrigger id="invoice-foreign-vat" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_FOREIGN_VAT}>Non, TVA française ou sans TVA</SelectItem>
+                        {FOREIGN_VAT_COUNTRIES.map((country) => (
+                          <SelectItem key={country} value={country}>
+                            {country}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+              {foreign ? null : (
+              <Field label="TVA due par la société (autoliquidation)" htmlFor="invoice-reverse-charge" className="sm:col-span-2">
+                <Controller
+                  control={control}
+                  name="reverseCharge"
+                  render={({ field }) => (
+                    <Select value={field.value ?? NO_REVERSE_CHARGE} onValueChange={field.onChange}>
+                      <SelectTrigger id="invoice-reverse-charge" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_REVERSE_CHARGE}>Non, la TVA est sur la facture</SelectItem>
+                        {REVERSE_CHARGE_KINDS.map((kind) => (
+                          <SelectItem key={kind} value={kind}>
+                            {REVERSE_CHARGE_LABELS[kind]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+              )}
+              {!foreign && reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? (
+                <Field label="Taux à autoliquider" htmlFor="invoice-reverse-charge-rate">
+                  <Controller
+                    control={control}
+                    name="reverseChargeRateBp"
+                    render={({ field }) => (
+                      <Select value={field.value ?? String(reverseChargeDefaultRateBp(issueDateChoice) ?? '')} onValueChange={field.onChange}>
+                        <SelectTrigger id="invoice-reverse-charge-rate" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {frenchVatRatesBp().filter((rate) => rate > 0).map((rate) => (
+                            <SelectItem key={rate} value={String(rate)}>
+                              {formatVatRate(rate)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  <p className="text-muted-foreground mt-1 text-sm">La facture est sans TVA&nbsp;: Kledg calcule la TVA due par la société sur le total hors taxe et la déduit dans la même écriture.</p>
+                </Field>
+              ) : null}
+            </>
+          )}
         </CardContent>
       </Card>
 
@@ -464,13 +723,23 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                   <Controller
                     control={control}
                     name={`lines.${index}.vatRateBp`}
-                    render={({ field }) => (
+                    render={({ field }) =>
+                      foreign ? (
+                        // Another member state's rate, typed in percent (19, 5,5)
+                        <Input
+                          id={`line-${index}-rate`}
+                          inputMode="decimal"
+                          aria-describedby={`line-${index}-rate-unit`}
+                          defaultValue={bpToPercentText(field.value)}
+                          onChange={(event) => field.onChange(percentTextToBp(event.target.value))}
+                        />
+                      ) : (
                       <Select value={field.value} onValueChange={field.onChange}>
                         <SelectTrigger id={`line-${index}-rate`} className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {FRENCH_VAT_RATES_BP.map((rate) => (
+                          {frenchVatRatesBp().map((rate) => (
                             <SelectItem key={rate} value={String(rate)}>
                               {formatVatRate(rate)}
                             </SelectItem>
@@ -478,8 +747,14 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                           {sale ? <SelectItem value={EXEMPT_TRAINING}>Exonérée, formation (art. 261, 4, 4° a)</SelectItem> : null}
                         </SelectContent>
                       </Select>
-                    )}
+                      )
+                    }
                   />
+                  {foreign ? (
+                    <span id={`line-${index}-rate-unit`} className="text-muted-foreground text-xs">
+                      en %, taux de {foreignCountryChoice}
+                    </span>
+                  ) : null}
                 </Field>
                 <Field label="Compte" optional className="lg:col-span-2" hint={sale ? 'Vide\u00a0: 706 ou 707' : undefined}>
                   <Input {...register(`lines.${index}.accountCode`)} placeholder={sale ? 'ex. 706' : 'ex. 6064'} className="font-mono" autoComplete="off" />
@@ -509,7 +784,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                       render={({ field }) => (
                         <label className="flex items-center gap-2 text-sm">
                           <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
-                          Immobilisation (TVA au 44562)
+                          Immobilisation (TVA au {FIXED_ASSET_VAT})
                         </label>
                       )}
                     />
@@ -524,7 +799,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
               </fieldset>
             )
           })}
-          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine(tiersById.get(form.getValues('tiersId'))))}>
+          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine(form.getValues('issueDate'), tiersById.get(form.getValues('tiersId'))))}>
             <Plus aria-hidden />
             Ajouter une ligne
           </Button>

@@ -21,6 +21,13 @@ import { listClaimants } from '@/lib/expense-reports/manage-expense-claimants.se
 import { EXPENSE_STATUS_FILTERS } from '@/lib/expense-reports/status'
 import { fromCents } from '@/lib/utils/money'
 import type { MealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
+import { simplifiedInvoiceMentions, vatDeductionExclusion } from '@kledg/law'
+import { formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Ceiling of a ticket or simplified invoice for the VAT (CGI ann. II art. 242 nonies A), from @kledg/law on the day the server starts. */
+/** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (vatDeductionExclusion). */
+const EXCLUDED_CASES = (['passenger_transport', 'free_lodging'] as const).map((kind) => `${inForce(vatDeductionExclusion({ asOf: lawToday(), expense: { kind } }), 'CGI ann. II art. 206').exclusionCase}°`).join(' and ')
+const TICKET_CEILING = formatEuros(inForce(simplifiedInvoiceMentions({ asOf: lawToday(), amountExclVatCents: 0 }), 'CGI ann. II art. 242 nonies A').ceilingCents)
 
 /**
  * A meal line under the rule on the meals of the exploitant of a company at
@@ -110,7 +117,7 @@ export function registerExpenseReportReadTools(server: McpServer, access: McpAcc
       title: 'Note de frais',
       description: describeTool({
         summary:
-          'One expense report with its lines: date, supplier, category, account, amount paid, VAT shown and the part recoverable with the reason (no recovery on passenger transport and staff lodging, CGI ann. II art. 206, IV, 2; a receipt over 150 € HT needs an invoice in the company name), mileage trips with the scale year applied, its entry and status. For a company taxed at the impôt sur le revenu, each meal alone (MEALS) of the exploitant or an associé carries meal: the deductible part (frais supplémentaires above the home meal value, up to the yearly limit, BOI-BNC-BASE-40-60-60) and the non-deductible part posted to 62568 and added back on the return, with the year’s thresholds and source; status ask when who took the meal is unknown (posting is refused until mealTaker is given). mealRule gives the company taxation and the claimant role.',
+          `One expense report with its lines: date, supplier, category, account, amount paid, VAT shown and the part recoverable with the reason (no recovery on passenger transport and staff lodging, CGI ann. II art. 206, IV, 2, ${EXCLUDED_CASES}; a receipt over ${TICKET_CEILING} HT needs an invoice in the company name), mileage trips with the scale year applied, its entry and status. For a company taxed at the impôt sur le revenu, each meal alone (MEALS) of the exploitant or an associé carries meal: the deductible part (frais supplémentaires above the home meal value, up to the yearly limit, BOI-BNC-BASE-40-60-60) and the non-deductible part posted to 62568 and added back on the return, with the year’s thresholds and source; status ask when who took the meal is unknown (posting is refused until mealTaker is given). mealRule gives the company taxation and the claimant role.`,
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'euros',
@@ -154,6 +161,7 @@ export function registerExpenseReportReadTools(server: McpServer, access: McpAcc
             receipt: l.receiptKind,
             hasReceiptFile: l.receiptAttachmentId !== null,
             mealTaker: l.mealTaker,
+            giftBeneficiary: l.giftBeneficiary,
             meal: mealOut(l.meal),
             ...(l.kind === 'MILEAGE' ? { mileage: { distanceKm: l.distanceKm, vehicle: l.vehicleType, fiscalPower: l.fiscalPower, electric: l.electric, scaleYear: l.scaleYear, priorDistanceKm: l.priorDistanceKm } } : {}),
           })),

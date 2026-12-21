@@ -21,7 +21,7 @@ Les modèles utilisent les comptes du PCG 2026 (`lib/accounting/pcg-data.ts`). �
 | --- | --- |
 | Charge ou produit (classes 6 et 7) | Une subdivision que la société a créée est préférée (6262 ou 626000 pour 626) ; un compte du PCG n'est jamais pris pour une subdivision (6271 « Frais sur titres » n'est pas utilisé pour 627). Plusieurs subdivisions : le code complété de zéros, sinon le code lui-même, sinon la première, signalée comme à vérifier. |
 | TVA et tiers | Le code exact, puis le code complété de zéros (445660), puis une subdivision unique ; jamais une subdivision devinée parmi plusieurs. 445662 est préféré pour la TVA autoliquidée déductible, comme le modèle « Achat intracommunautaire » de l'éditeur. |
-| Absent | Proposé à la création (libellé du PCG, sous le compte existant qu'il subdivise, PCG art. 932-1), sinon le compte parent de 3 chiffres au moins ; un compte n'est jamais créé sans votre accord. |
+| Absent | Proposé à la création (libellé du PCG, sous le compte existant qu'il subdivise, PCG art. 1121-1), sinon le compte parent de 3 chiffres au moins ; un compte n'est jamais créé sans votre accord. |
 
 Une règle enregistre des codes de compte, résolus dans l'exercice de chaque transaction quand elle s'applique : un compte créé dans l'exercice ouvert doit aussi exister dans un autre exercice ouvert pour les transactions de cet exercice.
 
@@ -41,7 +41,7 @@ Sources (chaque modèle cite les siennes) :
 
 - taux normal : CGI art. 278, [BOI-TVA-LIQ-20](https://bofip.impots.gouv.fr/bofip/1376-PGP.html) ; électricité et gaz à 20 % abonnement compris depuis le 1er août 2025 : [BOI-RES-TVA-000209](https://bofip.impots.gouv.fr/bofip/14705-PGP.html) ;
 - autoliquidation des services d'un fournisseur établi hors de France, dans l'UE ou non : CGI art. 283, 2, [BOI-TVA-DECLA-10-10-20](https://bofip.impots.gouv.fr/bofip/3218-PGP.html) § 130 ;
-- transport de personnes à 10 % : CGI art. 279, b quater, [BOI-TVA-LIQ-30-20-60](https://bofip.impots.gouv.fr/bofip/477-PGP.html) ; exclu de la déduction : CGI ann. II [art. 206, IV, 2°, 5°](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036174761/), [BOI-TVA-DED-30-30-30](https://bofip.impots.gouv.fr/bofip/1193-PGP.html) ; vols internationaux exonérés : CGI art. 262, II, 8°, [BOI-TVA-CHAMP-20-60-10](https://bofip.impots.gouv.fr/bofip/2270-PGP.html) ;
+- transport de personnes à 10 % : CGI art. 279, b quater, [BOI-TVA-LIQ-30-20-60](https://bofip.impots.gouv.fr/bofip/477-PGP.html) ; exclu de la déduction : CGI ann. II [art. 206, IV, 2°, 5°](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904359/), [BOI-TVA-DED-30-30-30](https://bofip.impots.gouv.fr/bofip/1193-PGP.html) ; vols internationaux exonérés : CGI art. 262, II, 8°, [BOI-TVA-CHAMP-20-60-10](https://bofip.impots.gouv.fr/bofip/2270-PGP.html) ;
 - péages et stationnement déductibles : [BOI-TVA-DED-40-40](https://bofip.impots.gouv.fr/bofip/1109-PGP.html) ;
 - restauration à 10 % (alcool à 20 %) : CGI art. 279, m, [BOI-TVA-LIQ-30-20-10-20](https://bofip.impots.gouv.fr/bofip/256-PGP.html) ; dépenses de restaurant déductibles : [BOI-TVA-DED-30-30-10](https://bofip.impots.gouv.fr/bofip/1190-PGP.html) ;
 - carburants, 80 % pour les véhicules exclus de la déduction, 100 % pour les autres : CGI art. 298, 4, 1°, [BOI-TVA-DED-30-30-40](https://bofip.impots.gouv.fr/bofip/1194-PGP.html) ;

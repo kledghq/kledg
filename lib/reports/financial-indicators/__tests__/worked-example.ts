@@ -96,13 +96,14 @@
  *
  *   Stocks                 12 000 + 30 000 - 3 000           =  39 000 (2050 BL + BT)
  *   Créances clients       59 800 - 1 800                    =  58 000 (2050 BX)
- *   Autres créances d'exploitation 2 000 (4091, BV) + 400 (401 débiteur) + 1 000 (44566) = 3 400
+ *   Autres créances d'exploitation 2 000 (4091, BV) + 1 000 (44566) = 3 000
  *     (467 débiteurs divers is in BZ but outside the operating cycle)
- *   Dettes fournisseurs                                       =  21 600 (2051 DX)
+ *   Dettes fournisseurs 21 600 - 400 (401 débiteur, deducted in DX: the IR4
+ *     table routes only 44, 45, 51, 52 by their sign) =  21 200 (2051 DX)
  *   Dettes fiscales et sociales 4 000 + 6 000 + 3 000 + 5 000 =  18 000 (2051 DY)
- *   BFR  39 000 + 58 000 + 3 400 - 21 600 - 18 000            =  60 800
+ *   BFR  39 000 + 58 000 + 3 000 - 21 200 - 18 000            =  60 800
  *   Trésorerie nette 4 000 + 31 000 - 2 500                   =  32 500
- *   Dettes financières 30 000 + 2 500 - 2 500                 =  30 000 (455, in DV on the balance sheet, kept out)
+ *   Dettes financières 30 000 + 2 500 - 2 500                 =  30 000 (455 in credit is in EA, IR4)
  *   Capitaux propres 50 000 + 20 000 + 44 000                 = 114 000
  *   Ratio d'endettement 30 000 / 114 000 = 0.263157...        ->  0.2632
  *
@@ -110,7 +111,7 @@
  *   TVA collectée (4457 credits) 59 800, TVA déductible (44566 debits) 30 000
  *   CA TTC 299 000 + 59 800 = 358 800; DSO = 59 800 / 358 800 x 365 = 60.8 -> 61 days
  *   Achats HT (60 without 603, 61, 62) 120 000 - 1 000 + 20 000 + 3 000 + 12 000 + 4 000 + 1 000 = 159 000
- *   Achats TTC 159 000 + 30 000 = 189 000; DPO = 21 600 / 189 000 x 365 = 41.7 -> 42 days
+ *   Achats TTC 159 000 + 30 000 = 189 000; DPO = 21 200 / 189 000 x 365 = 40.9 -> 41 days
  *
  * Ratios: taux de marge 74 000 / 124 000 = 0.5968, taux de marque
  * 74 000 / 198 000 = 0.3737, EBE / CA 61 500 / 299 000 = 0.2057, résultat /

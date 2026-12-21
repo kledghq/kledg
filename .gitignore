@@ -41,3 +41,4 @@ pnpm-debug.log*
 
 # local Docker Compose overrides (published port, docs/self-hosting.md)
 docker-compose.override.yml
+

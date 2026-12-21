@@ -4,17 +4,21 @@
  * Stripe import, the posting of an invoice and the VAT returns.
  *
  * - Which sales: B2C distance sales of goods and B2C services whose place of
- *   taxation is the member state of consumption (CGI art. 258 A and 259 D:
- *   above the 10 000 EUR threshold of art. 259 D, 2, or by option), declared
- *   and paid in France through the OSS return (CGI art. 298 sexdecies G,
- *   Directive 2006/112/CE art. 369a to 369k). Kledg takes the member state
- *   and the rate the seller's tool (Stripe Tax) applied; it does not judge
- *   the threshold.
+ *   taxation is the member state of consumption: above the 10 000 EUR
+ *   threshold, or by option (until 2026-12-31: CGI art. 258 A for the goods,
+ *   art. 259 D, II, 1 for the threshold of a seller established in France
+ *   and II, 2 for its option; from 2027-01-01: CIBS art. L232-16 and
+ *   L232-18), declared and paid in France through the OSS return (CGI art.
+ *   298 sexdecies G, Directive 2006/112/CE art. 369a to 369k). Kledg takes
+ *   the member state and the rate the seller's tool (Stripe Tax) applied,
+ *   and checks them against the threshold on what it booked
+ *   (oss-threshold.service.ts): an invoice taxed abroad while the sales
+ *   taxed abroad are below the threshold carries a warning.
  * - Account: their VAT is owed to the other member state, paid through the
  *   OSS return, never on the CA3. The PCG names no account for it; Kledg
  *   opens 44579 "TVA collectée due dans un autre État membre (guichet
  *   unique)", a subdivision of 4457 "Taxes sur le chiffre d'affaires
- *   collectées par l'entreprise" (PCG art. 932-1 list, art. 933-1 lets the
+ *   collectées par l'entreprise" (PCG art. 1121-1 list, art. 1131-1 lets the
  *   company open subdivisions), outside 44571 so the CA3 never declares it.
  * - CA3 and CA12 (notices 3310-CA3-SD and 3517-S-SD 2026): the base of the
  *   distance sales of goods on line E3 (CA3) or 3A (CA12), "Ventes à
@@ -26,6 +30,10 @@
  *   consommation via le mini-guichet unique") and CA12 line 03.
  */
 
+import { vatAccountsFor } from '@kledg/law'
+import { openedSubdivision } from './law-accounts'
+
+// LAW-MISSING: the 27 member states of the European Union (since 1 February 2020), TUE art. 52
 /** Member states of the European Union (ISO 3166-1 alpha-2, European Commission: 27 since 1 February 2020). */
 export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
   'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT',
@@ -35,9 +43,17 @@ export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
 /** A member state a French seller declares through the one-stop shop: any other than France. */
 export const isOssCountry = (country: string | null | undefined): boolean => !!country && country !== 'FR' && EU_MEMBER_STATES.has(country)
 
-/** 44579, the account of the VAT due in another member state (see above). */
-export const OSS_VAT_ACCOUNT = '44579'
 export const OSS_VAT_ACCOUNT_LABEL = 'TVA collectée due dans un autre État membre (guichet unique)'
+/**
+ * 44579, the account of the VAT due in another member state (see above): the
+ * subdivision 9 Kledg opens under 4457 (vatAccountsFor 'collected' of
+ * @kledg/law), checked by openedSubdivision (pcgAccount: a subdivision the
+ * list does not name, art. 1131-1).
+ */
+export const OSS_VAT_ACCOUNT = (() => {
+  const collected = vatAccountsFor('collected').account.number
+  return openedSubdivision(`${collected}9`, collected, OSS_VAT_ACCOUNT_LABEL).root
+})()
 
 export const isOssVatCode = (code: string) => code.startsWith(OSS_VAT_ACCOUNT)
 

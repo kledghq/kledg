@@ -17,8 +17,8 @@ export function fileNameOf(disposition: string | null, fallback: string): string
   return plain ? plain[1] : fallback
 }
 
-/** Downloads a generated file from an export route; throws the French error of a refused export. */
-export async function downloadFile(url: string, fallbackName: string): Promise<void> {
+/** Downloads a generated file from an export route, returning its headers; throws the French error of a refused export. */
+export async function downloadFile(url: string, fallbackName: string): Promise<Headers> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(await responseError(response, "L'export n'a pas abouti. Réessayez dans un instant."))
   const blob = await response.blob()
@@ -30,4 +30,5 @@ export async function downloadFile(url: string, fallbackName: string): Promise<v
   link.click()
   link.remove()
   URL.revokeObjectURL(href)
+  return response.headers
 }

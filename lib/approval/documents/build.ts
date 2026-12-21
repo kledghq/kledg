@@ -24,12 +24,14 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
+import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments, sumptuaryExpensesApproval } from '@kledg/law'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
 import type { ApprovalDetails, ResolutionId } from '../schemas'
 import { majorityRuleText, count } from '../votes'
 import { eur, type Block, type GeneratedDocument } from './model'
+import type { PaymentDelaysTable } from '@/lib/late-payments/payment-delays'
 
 /** "a, b et c". */
 const joinFr = (items: string[]) => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`)
@@ -101,6 +103,92 @@ function subjectOf(regime: ApprovalRegime, mode: ApprovalPack['decisionMode']): 
  * The allocation of the result: decided (`subject` decides) in the minutes,
  * proposed (`subject` null: "Nous vous proposons") in the management report.
  */
+/**
+ * CGI art. 243 bis (LEGIARTI000006304154): next to the dividends of each of the three previous exercices, the
+ * income eligible to the 40 % allowance of art. 158, 3, 2° and the income that is not. Empty for an exercice
+ * without dividends, or whose split was not entered (minutes approved before Kledg asked for it). The rate of
+ * the allowance and the part not eligible are priorDividendsRecall of @kledg/law on the day of the decision.
+ */
+function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }, asOf: string, subjectToCorporateTax = true): string {
+  // A company not subject to corporate tax: none of its distributions is eligible (CGI art. 158, 3, 2°)
+  const given = d.eligibleCents ?? (subjectToCorporateTax ? null : 0)
+  if (d.amountCents <= 0 || given == null) return ''
+  const eligible = Math.min(given, d.amountCents)
+  const law = priorDividendsRecall({ asOf, distributedCents: d.amountCents, eligibleCents: eligible })
+  if (!law.applicable) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+  const rate = `${(law.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%`
+  return `, dont ${eur(eligible)} éligibles à l'abattement de ${rate} mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(law.notEligibleCents)} non éligibles`
+}
+
+/**
+ * The same amounts "ventilés par catégorie d'actions ou de parts" (CGI art. 243 bis), when the company has several
+ * categories and the split of the exercice was entered; empty otherwise.
+ */
+function categorySplit(
+  d: { amountCents: number; byCategory?: ReadonlyArray<{ category: string; amountCents: number; eligibleCents: number | null }> },
+  byCategory: boolean,
+  subjectToCorporateTax: boolean,
+  asOf: string,
+): string {
+  if (!byCategory || d.amountCents <= 0 || !d.byCategory || d.byCategory.length === 0) return ''
+  const parts = d.byCategory.map((c) => {
+    if (c.amountCents <= 0) return `${c.category}\u00a0: aucun dividende`
+    const given = c.eligibleCents ?? (subjectToCorporateTax ? null : 0)
+    if (given == null) return `${c.category}\u00a0: ${eur(c.amountCents)}`
+    // The part not eligible is the law's (priorDividendsRecall, CGI art. 243 bis)
+    const eligible = Math.min(given, c.amountCents)
+    const law = priorDividendsRecall({ asOf, distributedCents: c.amountCents, eligibleCents: eligible })
+    if (!law.applicable) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+    const split = `, dont ${eur(eligible)} éligibles et ${eur(law.notEligibleCents)} non éligibles`
+    return `${c.category}\u00a0: ${eur(c.amountCents)}${split}`
+  })
+  return `\u00a0; par catégorie de titres, ${parts.join('\u00a0; ')}`
+}
+
+/**
+ * What the minutes say of the legal reserve (C. com. L232-10, @kledg/law
+ * `legalReserve` on the day of the decision): the twentieth of the profit
+ * less prior losses, or what brings the reserve to one tenth of the capital
+ * when that is less, or the minimum when the allocation decided exceeds it;
+ * why none is due otherwise.
+ */
+function legalReserveText(plan: AllocationPlan, input: Input): string | null {
+  const { context, details } = input
+  const balances = context.balances
+  const asOf = details.meeting.date ?? context.today
+  const law = legalReserve({
+    asOf,
+    subject: true,
+    profitCents: plan.resultCents,
+    priorLossesCents: balances.priorLossesCents,
+    legalReserveCents: balances.legalReserveCents,
+    shareCapitalCents: Math.max(balances.capitalCents, 0),
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  if (plan.legalReserveCents > 0) {
+    if (law.mandatory && plan.legalReserveCents === law.twentiethCents) {
+      return 'La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10).'
+    }
+    if (law.mandatory && plan.legalReserveCents === law.minimumAllocationCents) {
+      return 'La dotation à la réserve légale la porte au dixième du capital social (C. com. art. L. 232-10).'
+    }
+    return law.mandatory
+      ? `La dotation à la réserve légale excède le minimum de ${eur(law.minimumAllocationCents)} prévu par la loi (C. com. art. L. 232-10).`
+      : null
+  }
+  if (law.mandatory) return null
+  if (balances.capitalCents > 0 && law.missingToTenthCents === 0) return 'La réserve légale ayant atteint le dixième du capital social, aucune dotation n’est requise (C. com. art. L. 232-10).'
+  if (law.baseCents === 0) return 'Le bénéfice étant absorbé par les pertes antérieures, aucune dotation à la réserve légale n’est requise (C. com. art. L. 232-10).'
+  return null
+}
+
+/** Dividends paid within nine months of the closing, unless a court extends it (C. com. L232-13, @kledg/law `dividendPaymentDeadline`). */
+function dividendPaymentText(context: ApprovalContext): string {
+  const law = dividendPaymentDeadline({ asOf: context.fiscalYear.endDate })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-13 on ${context.fiscalYear.endDate}`)
+  return `Les dividendes sont mis en paiement au plus tard le ${longDate(law.deadline)}, neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice (C. com. art. L. 232-13).`
+}
+
 function allocationParagraphs(plan: AllocationPlan, input: Input, subject: string | null): Block[] {
   const { context, details, pack } = input
   const decides = (rest: string) => (subject ? `${subject} décide ${rest}` : `Nous vous proposons ${rest}`)
@@ -108,12 +196,13 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
   const regime = regimeOf(pack)
   const blocks: Block[] = []
   const balances = context.balances
+  const to = regime.sole ? "à l'associé unique" : `aux ${regime.holderWord.plural}`
   if (plan.resultCents > 0) {
     blocks.push({ kind: 'paragraph', text: decides(`d'affecter le bénéfice de l'exercice, qui s'élève à ${eur(plan.resultCents)}, de la manière suivante :`) })
     const items: string[] = []
     if (plan.legalReserveCents > 0) items.push(`à la réserve légale : ${eur(plan.legalReserveCents)}`)
+    if (plan.statutoryReservesCents > 0) items.push(`aux réserves statutaires\u00a0: ${eur(plan.statutoryReservesCents)}`)
     if (plan.otherReservesCents > 0) items.push(`aux autres réserves : ${eur(plan.otherReservesCents)}`)
-    const to = regime.sole ? "à l'associé unique" : `aux ${regime.holderWord.plural}`
     if (plan.dividendsCents > 0) items.push(`${regime.form === 'SCI' ? to : `${to}, à titre de dividendes`} : ${eur(plan.dividendsCents)}`)
     if (plan.priorLossesClearedCents > 0) items.push(`à l'apurement du report à nouveau débiteur : ${eur(plan.priorLossesClearedCents)}`)
     if (plan.retainedEarningsCents > 0) items.push(`au compte report à nouveau : ${eur(plan.retainedEarningsCents)}`)
@@ -122,23 +211,26 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       blocks.push({ kind: 'paragraph', text: `Les dividendes sont prélevés, à hauteur de ${eur(-plan.retainedEarningsCents)}, sur le compte report à nouveau antérieur.` })
     }
     if (plan.legalReserveRequired) {
-      if (plan.legalReserveCents > 0) {
-        blocks.push({ kind: 'paragraph', text: "La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10)." })
-      } else if (balances.capitalCents > 0 && balances.legalReserveCents * 10 >= balances.capitalCents) {
-        blocks.push({ kind: 'paragraph', text: 'La réserve légale ayant atteint le dixième du capital social, aucune dotation n’est requise (C. com. art. L. 232-10).' })
-      } else if (plan.resultCents <= balances.priorLossesCents) {
-        blocks.push({ kind: 'paragraph', text: 'Le bénéfice étant absorbé par les pertes antérieures, aucune dotation à la réserve légale n’est requise (C. com. art. L. 232-10).' })
-      }
+      const text = legalReserveText(plan, input)
+      if (text) blocks.push({ kind: 'paragraph', text })
     }
-    if (plan.dividendsCents > 0 && regime.form !== 'SCI') {
-      blocks.push({ kind: 'paragraph', text: "Les dividendes sont mis en paiement dans un délai maximal de neuf mois après la clôture de l'exercice (C. com. art. L. 232-13)." })
-    }
+    if (plan.dividendsCents > 0 && regime.form !== 'SCI') blocks.push({ kind: 'paragraph', text: dividendPaymentText(context) })
   } else if (plan.resultCents < 0) {
     const after = balances.retainedEarningsCents - balances.priorLossesCents + plan.resultCents
     blocks.push({
       kind: 'paragraph',
       text: decides(`d'affecter la perte de l'exercice, qui s'élève à ${eur(-plan.resultCents)}, au compte report à nouveau, dont le solde ${after < 0 ? 'débiteur' : 'créditeur'} est ainsi porté à ${eur(Math.abs(after))}.`),
     })
+  }
+  // L232-11 al. 2: a distribution drawn on reserves names the reserve accounts it is taken from
+  if (plan.fromReservesCents > 0 && plan.resultCents !== 0) {
+    blocks.push({
+      kind: 'paragraph',
+      text: decides(
+        `${plan.dividendsCents > 0 ? 'en outre ' : ''}de distribuer ${to} une somme de ${eur(plan.fromReservesCents)}, prélevée sur le poste «\u00a0Autres réserves\u00a0» (C. com. art. L. 232-11, al. 2).`,
+      ),
+    })
+    if (plan.dividendsCents === 0 && regime.form !== 'SCI') blocks.push({ kind: 'paragraph', text: dividendPaymentText(context) })
   }
   if (pack.priorDividendsRequired && details.priorDividends) {
     const paid = details.priorDividends.filter((d) => d.amountCents > 0)
@@ -151,7 +243,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       })
       blocks.push({
         kind: 'list',
-        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}`),
+        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d, details.meeting.date ?? context.today, pack.subjectToCorporateTax)}${categorySplit(d, pack.priorDividendsByCategory, pack.subjectToCorporateTax, details.meeting.date ?? context.today)}`),
       })
     }
   }
@@ -175,11 +267,14 @@ function resolutionBlocks(id: ResolutionId, input: Input, subject: string): Bloc
         },
       ]
       const nd = details.nonDeductibleExpensesCents
-      if (pack.priorDividendsRequired && nd != null) {
+      // The meeting approves the global amount of the expenses of CGI art. 39, 4 (sumptuaryExpensesApproval of @kledg/law, CGI art. 223 quater)
+      const sumptuary = nd != null ? sumptuaryExpensesApproval({ asOf: context.fiscalYear.endDate, liableToCorporateTax: pack.subjectToCorporateTax, expensesCents: nd }) : null
+      if (sumptuary && !sumptuary.applicable) throw new Error(`No version of CGI art. 223 quater held on ${context.fiscalYear.endDate}`)
+      if (pack.subjectToCorporateTax && nd != null && sumptuary?.applicable) {
         blocks.push({
           kind: 'paragraph',
           text:
-            nd > 0
+            sumptuary.meetingApproval
               ? `En application de l'article 223 quater du Code général des impôts, ${lower(subject)} approuve le montant global des dépenses et charges visées à l'article 39, 4 de ce code, soit ${eur(nd)}.`
               : `${subject} prend acte qu'aucune dépense ni charge visée à l'article 39, 4 du Code général des impôts n'a été engagée au cours de l'exercice.`,
         })
@@ -348,7 +443,14 @@ function decisionDocument(input: Input): GeneratedDocument {
     }
   }
   blocks.push(holdersTable(input, false))
-  blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, { secondCall: details.meeting.secondCall, statutoryRule: details.statutoryRule ?? null }) })
+  blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, {
+      secondCall: details.meeting.secondCall,
+      statutoryRule: details.statutoryRule ?? null,
+      decisionDay: details.meeting.date ?? null,
+      statutesExcludeSecondConsultation: details.statutesExcludeSecondConsultation,
+      saStatutoryQuorumPercent: details.saStatutoryQuorumPercent,
+      saListed: details.saListed,
+    }) })
   const quorum = pack.resolutions[0]?.outcome.quorumMet
   if (regime.form === 'SA' && quorum !== null && quorum !== undefined) {
     blocks.push({
@@ -420,7 +522,14 @@ function convocationDocument(input: Input): GeneratedDocument {
   }
   blocks.push({ kind: 'paragraph', text: `Vous trouverez joints à la présente ${joinFr(enclosed)}.` })
   if (regime.form === 'SARL') {
-    blocks.push({ kind: 'paragraph', text: "L'inventaire est tenu à votre disposition au siège social pendant les quinze jours qui précèdent l'assemblée (C. com. art. R. 223-18)." })
+    // The inventory is kept at the head office from the day sarlMeetingDocuments of @kledg/law gives (R223-18)
+    const docs = sarlMeetingDocuments({ meetingDate: date })
+    blocks.push({
+      kind: 'paragraph',
+      text: docs.applicable
+        ? `L'inventaire est tenu à votre disposition au siège social à compter du ${longDate(docs.inventoryAtHeadOfficeFrom)} jusqu'à l'assemblée (C. com. art. R. 223-18).`
+        : "L'inventaire est tenu à votre disposition au siège social avant l'assemblée (C. com. art. R. 223-18).",
+    })
   }
   if (pack.decisionMode !== 'written') {
     blocks.push({ kind: 'paragraph', text: "Si vous ne pouvez assister à l'assemblée, vous pouvez vous y faire représenter dans les conditions prévues par la loi et les statuts." })
@@ -460,6 +569,28 @@ function attendanceDocument(input: Input): GeneratedDocument {
   }
 }
 
+/** "12,34 %" from basis points; "" when the total of the exercice is 0. */
+const percentBp = (bp: number | null) => (bp === null ? '' : `${(bp / 100).toFixed(2).replace('.', ',')}\u00a0%`)
+
+/**
+ * One table of C. com. D441-6, I in the shape of the model of the arrêté
+ * (A441-2, annexes 4-1 and 4-2): the bands of delay in columns, the number
+ * of invoices, their amount and its share of the purchases or turnover.
+ */
+function paymentDelaysBlock(table: PaymentDelaysTable): Block {
+  const share = table.direction === 'received' ? "Pourcentage du montant total des achats de l'exercice (TTC)" : "Pourcentage du chiffre d'affaires de l'exercice (TTC)"
+  return {
+    kind: 'table',
+    columns: ['', ...table.cells.map((c) => c.label)],
+    rows: [
+      ['Nombre de factures concernées', ...table.cells.map((c) => String(c.count))],
+      ['Montant total des factures concernées (TTC)', ...table.cells.map((c) => eur(c.amountCents))],
+      [share, ...table.cells.map((c) => percentBp(c.shareBp))],
+    ],
+    numeric: table.cells.map((_, i) => i + 1),
+  }
+}
+
 function managementReportDocument(input: Input): GeneratedDocument {
   const { context, details, pack } = input
   const regime = regimeOf(pack)
@@ -491,19 +622,59 @@ function managementReportDocument(input: Input): GeneratedDocument {
   const items: Array<[string, string | null]> = [
     ['Situation d’endettement', report.debt],
     ['Succursales existantes', report.branches],
+    ['Indicateurs clés de performance', report.keyIndicators],
     ['Principaux risques et incertitudes', report.risks],
     ['Mécénat', report.patronage],
+    ['Instruments financiers et exposition aux risques', report.financialInstruments],
     ['Ressources incorporelles essentielles', report.intangibleResources],
-    ['Prises de participation et de contrôle', report.participations],
   ]
   if (regime.form !== 'SCI') {
     for (const [title, text] of items) if (text) blocks.push({ kind: 'heading', text: title }, { kind: 'paragraph', text })
+    // C. com. L233-6: each stake that crossed a fraction of the capital of a French company, or whose control was
+    // taken, from the percentages entered; then the text of the user, unless it says "Aucune" against those stakes
+    const mentions = pack.managementReport.stakes.map((s) => s.mention).filter((m): m is string => m !== null)
+    const text = mentions.length > 0 && report.participations && /^\s*aucun/i.test(report.participations) ? null : report.participations
+    if (mentions.length > 0 || text) {
+      blocks.push({ kind: 'heading', text: 'Prises de participation et de contrôle' })
+      if (mentions.length > 0) blocks.push({ kind: 'paragraph', text: "En application de l'article L. 233-6 du Code de commerce, les prises de participation et de contrôle de l'exercice sont les suivantes\u00a0:" }, { kind: 'list', items: mentions })
+      if (text) blocks.push({ kind: 'paragraph', text })
+    }
+    // C. com. L233-13: the holders of the capital or of the voting rights above its fractions (participationsDisclosure of @kledg/law)
+    const holders = pack.managementReport.disclosure?.holdersToMention ?? []
+    if (holders.length > 0) {
+      blocks.push(
+        { kind: 'heading', text: 'Répartition du capital' },
+        { kind: 'paragraph', text: "En application de l'article L. 233-13 du Code de commerce, nous vous indiquons l'identité des personnes détenant plus des fractions du capital social ou des droits de vote que fixe cet article :" },
+        { kind: 'list', items: holders.map((h) => h.mention) },
+      )
+    }
+  }
+  // C. com. L441-14 and D441-6, I: the invoices received and issued unpaid at the closing, from the invoices Kledg holds
+  const delays = pack.managementReport.paymentDelays
+  if (delays) {
+    blocks.push({ kind: 'heading', text: 'Délais de paiement des fournisseurs et des clients' })
+    blocks.push({
+      kind: 'paragraph',
+      text: `En application des articles L. 441-14 et D. 441-6 du Code de commerce, nous vous indiquons ci-après les factures reçues et émises non réglées à la date de clôture de l'exercice dont le terme est échu, ventilées par tranche de retard. Les délais de paiement de référence sont ${delays.delaysReference === 'contractual' ? 'les délais contractuels' : "les délais légaux de l'article L. 441-10 du Code de commerce"}.`,
+    })
+    blocks.push({ kind: 'paragraph', text: "Factures reçues non réglées à la date de clôture de l'exercice dont le terme est échu (tableau prévu au I de l'article D. 441-6)\u00a0:" }, paymentDelaysBlock(delays.received))
+    blocks.push({ kind: 'paragraph', text: "Factures émises non réglées à la date de clôture de l'exercice dont le terme est échu (tableau prévu au I de l'article D. 441-6)\u00a0:" }, paymentDelaysBlock(delays.issued))
+    const excluded = [delays.received, delays.issued].filter((t) => t.excluded.count > 0)
+    blocks.push({
+      kind: 'paragraph',
+      text:
+        excluded.length === 0
+          ? 'Aucune facture n’est exclue des tableaux.'
+          : `Factures exclues des tableaux, dont la date de paiement n'est pas connue\u00a0: ${excluded.map((t) => `${t.direction === 'received' ? 'reçues' : 'émises'}, ${t.excluded.count} pour ${eur(t.excluded.amountCents)}`).join('\u00a0; ')}.`,
+    })
+    if (delays.auditorAttestation) blocks.push({ kind: 'note', text: 'Ces informations font l’objet d’une attestation du commissaire aux comptes (C. com. art. L. 441-14).' })
   }
   blocks.push({ kind: 'heading', text: 'Évolution prévisible et perspectives' }, { kind: 'paragraph', text: report.outlook ?? '' })
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })
   blocks.push(...allocationParagraphs(pack.plan, input, null))
   const nd = details.nonDeductibleExpensesCents
-  if (pack.priorDividendsRequired && nd != null && nd > 0) {
+  const sumptuary = nd != null ? sumptuaryExpensesApproval({ asOf: context.fiscalYear.endDate, liableToCorporateTax: pack.subjectToCorporateTax, expensesCents: nd }) : null
+  if (nd != null && sumptuary?.applicable && sumptuary.meetingApproval) {
     blocks.push({ kind: 'heading', text: 'Dépenses non déductibles fiscalement' })
     blocks.push({ kind: 'paragraph', text: `Les dépenses et charges visées à l'article 39, 4 du Code général des impôts s'élèvent à ${eur(nd)} (CGI art. 223 quater).` })
   }
@@ -520,39 +691,50 @@ function managementReportDocument(input: Input): GeneratedDocument {
   }
 }
 
+/**
+ * The confidentiality or simplified publication declaration (C. com. L232-25,
+ * R123-111-1): its object and what the legal representative attests follow
+ * the model of the arrêté (accountsConfidentialityDeclaration of @kledg/law,
+ * A123-61-1 and annexes 1-5, 1-5-1, 1-5-2) on the day it is signed.
+ */
 function confidentialityDocument(input: Input): GeneratedDocument {
   const { context, details, pack } = input
   const regime = regimeOf(pack)
   const officer = officerList(details, regime)[0]
   const option = details.confidentiality
+  const signDate = details.filedOn ?? context.today
+  const model = accountsConfidentialityDeclaration({ asOf: signDate, category: option === 'full' ? 'micro' : option === 'income_statement' ? 'small' : 'medium' })
+  if (!model.applicable || model.model === null) throw new Error(`No model of the confidentiality declaration (C. com. A123-61-1) held on ${signDate}`)
   const definition =
     option === 'full'
       ? "de micro-entreprise au sens de l'article L. 123-16-1 du Code de commerce"
       : option === 'income_statement'
         ? "de petite entreprise au sens de l'article L. 123-16 du Code de commerce"
         : "de moyenne entreprise au sens de l'article L. 123-16 du Code de commerce"
-  const exclusions = ["qu'elle n'est pas une entité mentionnée à l'article L. 123-16-2 du Code de commerce"]
-  if (option === 'full') exclusions.push("que son activité ne consiste pas à gérer des titres de participations ou des valeurs mobilières")
-  else exclusions.push("qu'elle n'appartient pas à un groupe au sens de l'article L. 233-16 du Code de commerce")
-  const request =
-    option === 'full'
-      ? 'que les comptes annuels déposés ne soient pas rendus publics'
-      : option === 'income_statement'
-        ? 'que le compte de résultat déposé ne soit pas rendu public'
-        : 'que le bilan et l’annexe déposés soient rendus publics sous une forme simplifiée'
-  const signDate = details.filedOn ?? context.today
+  const exclusions: string[] = []
+  if (model.attestsOutsideL123_16_2) exclusions.push("qu'elle n'est pas une entité mentionnée à l'article L. 123-16-2 du Code de commerce")
+  if (model.attestsNotHoldingActivity) exclusions.push("que son activité ne consiste pas à gérer des titres de participations ou des valeurs mobilières")
+  if (model.attestsOutsideGroup) exclusions.push("qu'elle n'appartient pas à un groupe au sens de l'article L. 233-16 du Code de commerce")
+  const request = model.accountsNotPublic
+    ? 'que les comptes annuels déposés ne soient pas rendus publics'
+    : model.incomeStatementNotPublic
+      ? 'que le compte de résultat déposé ne soit pas rendu public'
+      : 'que le bilan et l’annexe déposés soient rendus publics sous une forme simplifiée'
   const blocks: Block[] = [
     {
       kind: 'paragraph',
       text: `Je soussigné(e) ${officer.name}, ${officer.role} de la société ${context.company.name}, déclare que la société répond, pour ${endLabel(context)}, à la définition ${definition}, ${exclusions.join(' et ')}.`,
     },
     { kind: 'paragraph', text: `En conséquence, conformément à l'article L. 232-25 du Code de commerce, je demande ${request}.` },
-    { kind: 'note', text: "Les comptes restent communiqués aux autorités judiciaires, aux autorités administratives et à la Banque de France. Le guichet unique propose le modèle de déclaration fixé par arrêté (C. com. art. R. 123-111-1) : ce document en reprend les éléments." },
+    {
+      kind: 'note',
+      text: `Les comptes restent communiqués aux autorités judiciaires, aux autorités administratives et à la Banque de France. Le guichet unique propose le modèle de déclaration fixé par arrêté (C. com. art. R. 123-111-1, ${model.sources.map((source) => source.label.replace(/^Code de commerce, /, '')).join(', ')})\u00a0: ce document en reprend les éléments.`,
+    },
     { kind: 'signatures', place: details.signatureCity, date: longDate(signDate), signers: [officer] },
   ]
   return {
     header: companyHeader(input),
-    title: option === 'simplified' ? 'Déclaration de publication simplifiée des comptes annuels' : 'Déclaration de confidentialité des comptes annuels',
+    title: model.simplifiedBalanceSheetAndNotes ? 'Déclaration de publication simplifiée des comptes annuels' : 'Déclaration de confidentialité des comptes annuels',
     subtitle: `Exercice clos le ${longDate(context.fiscalYear.endDate)}`,
     blocks,
     footer: `${context.company.name}, déclaration de confidentialité`,
@@ -581,6 +763,77 @@ function filingChecklistDocument(input: Input): GeneratedDocument {
   }
 }
 
+/**
+ * The legal notice of the decision taken when the equity fell below half the
+ * capital (C. com. L225-248 by L227-1 for an SAS, L223-42 for a SARL): the
+ * decision is published in a support of legal notices, filed at the greffe
+ * and inscribed at the RCS (equityBelowHalfPublicity of @kledg/law, R225-166,
+ * R223-36). Only the continuation is written: a dissolution is not the
+ * simple case.
+ */
+function equityNoticeDocument(input: Input): GeneratedDocument {
+  const { context, details, pack } = input
+  const regime = regimeOf(pack)
+  const c = context.company
+  const article = regime.form === 'SARL' || regime.form === 'EURL' ? 'L. 223-42' : 'L. 225-248'
+  const who = pack.decisionMode === 'sole' ? "l'associé unique" : pack.decisionMode === 'written' ? 'des associés' : "l'assemblée générale"
+  const text =
+    `${c.name}, ${regime.formLabel.toLowerCase()} au capital de ${eur(c.shareCapitalCents ?? 0)}, siège social : ${c.address ?? ''}, ` +
+    `${c.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')} RCS ${details.rcsCity ?? ''}. ` +
+    `Aux termes d'une décision ${pack.decisionMode === 'sole' ? 'de ' : ''}${who} du ${longDate(details.approvedOn as string)}, statuant en application de l'article ${article} du Code de commerce, ` +
+    `il a été décidé de ne pas prononcer la dissolution anticipée de la société, bien que ses capitaux propres soient devenus inférieurs à la moitié du capital social au vu des comptes de ${endLabel(context)}. ` +
+    `Mention en sera faite au registre du commerce et des sociétés de ${details.rcsCity ?? ''}.`
+  return {
+    header: companyHeader(input),
+    title: 'Avis de continuation malgré la perte de la moitié du capital',
+    subtitle: 'Texte de l’annonce légale',
+    blocks: [
+      { kind: 'paragraph', text },
+      { kind: 'heading', text: 'Formalités' },
+      {
+        kind: 'checklist',
+        items: [
+          'Publier l’avis dans un support habilité à recevoir les annonces légales du département du siège.',
+          'Déposer la décision au greffe et demander l’inscription modificative au registre du commerce et des sociétés, avec l’attestation de parution, sur le guichet unique.',
+        ],
+      },
+      {
+        kind: 'note',
+        text: `Sans dissolution, les capitaux propres doivent être reconstitués à hauteur de la moitié au moins du capital social, ou le capital réduit, au plus tard le ${pack.equityAlert ? longDate(pack.equityAlert.restoreBy) : '[date]'}. Kledg prépare ce texte : la publication et le dépôt restent à faire par la société.`,
+      },
+    ],
+    footer: `${c.name}, avis de continuation`,
+    fileName: `Avis_continuation_${fileSafe(c.name)}_${context.fiscalYear.year}`,
+  }
+}
+
+/**
+ * The filing pack (C. com. L232-22, L232-23, L232-25): the checklist and the
+ * deadline, then the decision approving the accounts and allocating the
+ * result, then the declaration of confidentiality when one is chosen, in one
+ * file. The accounts themselves (and the annexe) are their own PDF.
+ */
+function filingPackDocument(input: Input): GeneratedDocument {
+  const { context, details } = input
+  const checklist = filingChecklistDocument(input)
+  const decision = decisionDocument(input)
+  const confidentiality = details.confidentiality !== 'none' ? confidentialityDocument(input) : null
+  const blocks: Block[] = [
+    ...checklist.blocks,
+    { kind: 'heading', text: decision.title },
+    ...decision.blocks,
+    ...(confidentiality ? [{ kind: 'heading' as const, text: confidentiality.title }, ...confidentiality.blocks] : []),
+  ]
+  return {
+    header: companyHeader(input),
+    title: 'Dossier de dépôt des comptes annuels',
+    subtitle: `Exercice clos le ${longDate(context.fiscalYear.endDate)}`,
+    blocks,
+    footer: `${context.company.name}, dossier de dépôt des comptes`,
+    fileName: `Dossier_depot_comptes_${fileSafe(context.company.name)}_${context.fiscalYear.year}`,
+  }
+}
+
 /** The document `id` of the pack. Call only when the pack lists nothing missing for it. */
 export function buildDocument(id: DocumentId, input: Input): GeneratedDocument {
   switch (id) {
@@ -596,6 +849,10 @@ export function buildDocument(id: DocumentId, input: Input): GeneratedDocument {
       return confidentialityDocument(input)
     case 'filing-checklist':
       return filingChecklistDocument(input)
+    case 'equity-notice':
+      return equityNoticeDocument(input)
+    case 'filing-pack':
+      return filingPackDocument(input)
     case 'annexe':
       // Built from the books by lib/annexe (export-approval-document.service.tsx routes it there)
       throw new Error('The annexe is built by lib/annexe')

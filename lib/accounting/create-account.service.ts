@@ -1,11 +1,13 @@
 /**
  * Creates an account in the chart of a fiscal year (accounts are per fiscal
- * year). A new account is a subdivision of an existing one (PCG art. 932-1:
- * the chart can be subdivided as needed): its code starts with the parent's
- * code, it belongs to the same fiscal year and keeps the parent's nomenclature
+ * year). A new account is a subdivision of an existing one (PCG art. 1131-1,
+ * isSubdivisionOf of @kledg/law): the parent has two digits or more and the
+ * longer code starts with the parent's code, it belongs to the same fiscal year and keeps the parent's nomenclature
  * (PCG or not).
  */
 
+import { isSubdivisionOf } from '@kledg/law'
+import { isListedOn } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { validateAccountCode } from '@/lib/accounting/validator'
@@ -27,12 +29,16 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   if (!validateAccountCode(code)) throw new ValidationError(ACCOUNT_CODE_MESSAGE)
 
   let fiscalYearId: string
+  let fiscalYearStart: Date
   if (input.fiscalYearId) {
-    const fiscalYear = await prisma.fiscalYear.findFirst({ where: { id: input.fiscalYearId, companyId }, select: { id: true } })
+    const fiscalYear = await prisma.fiscalYear.findFirst({ where: { id: input.fiscalYearId, companyId }, select: { id: true, startDate: true } })
     if (!fiscalYear) throw new NotFoundError('Exercice introuvable')
     fiscalYearId = fiscalYear.id
+    fiscalYearStart = fiscalYear.startDate
   } else {
-    fiscalYearId = (await ensureActiveFiscalYear(companyId)).id
+    const active = await ensureActiveFiscalYear(companyId)
+    fiscalYearId = active.id
+    fiscalYearStart = active.startDate
   }
 
   const existing = await prisma.account.findUnique({
@@ -46,7 +52,13 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   if (parent.fiscalYearId !== fiscalYearId) {
     throw new ValidationError('Le compte parent doit appartenir au même exercice fiscal')
   }
-  if (!code.startsWith(parent.code)) {
+  const subdivision = isSubdivisionOf(code, parent.code)
+  // A class is not subdivided (PCG art. 1131-1), but an account of the list itself (58 under class 5) may be added
+  const listedUnderClass = code.startsWith(parent.code) && isListedOn(code, fiscalYearStart.toISOString().slice(0, 10))
+  if (!subdivision.parentSubdivisible && !listedUnderClass) {
+    throw new ValidationError(`Le compte ${parent.code} est une classe : choisissez comme parent un compte d'au moins deux chiffres (PCG, art. 1131-1)`)
+  }
+  if (!subdivision.subdivision && !listedUnderClass) {
     throw new ValidationError(`Le code du compte enfant doit commencer par le code du parent (${parent.code})`)
   }
 

@@ -33,18 +33,25 @@
  *   its Qonto id and completes its number and document.
  */
 
+import { franchiseConsequences, franchiseOperationExemption, invoiceVatTotals, latePaymentMentions, reverseChargeMention } from '@kledg/law'
 import { Prisma, type Tiers } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { zeroRatedMention, zeroRatedOperationsOf, type ZeroRatedOperation } from './zero-rated'
 import { writeAuditLog } from '@/lib/audit'
 import { limitBankCalls } from '@/lib/banking/guard'
 import { getQontoCredentials, QONTO_NOT_CONNECTED_MESSAGE } from '@/lib/integrations/providers/qonto/get-credentials'
-import { QontoInvoicing, type QontoClientInvoice, type QontoCreateOutcome } from '@/lib/integrations/providers/qonto/invoicing'
+import { QontoInvoicing, type QontoClientInvoice, type QontoCreateOutcome, type QontoNewClientInvoice } from '@/lib/integrations/providers/qonto/invoicing'
+import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
+import { franchiseEndedOn } from '@/lib/vat-returns/franchise-check.service'
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToDecimal, parseCents, toCents } from '@/lib/utils/money'
 import { createInvoice, getInvoice, lockInvoice, originOfNewInvoice, type CreateInvoiceInput, type InvoiceDetail } from './manage-invoices.service'
 import { loadNumberingSettings } from './numbering/series'
 import { mapClientInvoice } from './qonto-mapping'
+import { invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
+import { supplierInOtherMemberState } from './self-assessed-accounts'
+import { euCustomerOwesServiceVat } from './reverse-charge'
 
 const cents = (value: { toString(): string }) => parseCents(value) ?? 0
 
@@ -230,9 +237,11 @@ async function loadForQonto(companyId: string, invoiceId: string) {
       createdAt: true,
       issueDate: true,
       dueDate: true,
+      deliveryDate: true,
       totalInclTax: true,
-      tiers: { select: { name: true } },
-      lines: { orderBy: { position: 'asc' }, select: { label: true, quantity: true, unitPrice: true, vatRateBp: true } },
+      tiers: { select: { name: true, siren: true, vatNumber: true, address: { select: { country: true } } } },
+      company: { select: { vatExemptionMention: true } },
+      lines: { orderBy: { position: 'asc' }, select: { position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, vatExemption: true, nature: true } },
     },
   })
   if (!invoice) throw new NotFoundError('Facture introuvable')
@@ -241,15 +250,116 @@ async function loadForQonto(companyId: string, invoiceId: string) {
 
 type LoadedInvoice = Awaited<ReturnType<typeof loadForQonto>>
 
-function payloadOf(invoice: LoadedInvoice, clientId: string, iban: string) {
+/** Qonto's code of the legal basis of an exempt line (items[].vat_exemption_reason): training is CGI art. 261, 4, 4° a. */
+const QONTO_EXEMPTION_REASON: Record<VatExemption, 'S261'> = { training: 'S261' }
+/** Length Qonto accepts for terms_and_conditions. */
+const QONTO_TERMS_MAX = 525
+
+/**
+ * The mention of the franchise en base an invoice carries: from 2027 the
+ * derogatory exemption of CIBS art. L233-21 (franchiseOperationExemption of
+ * @kledg/law); before, the wording of CGI art. 293 E, II
+ * (franchiseConsequences, "TVA non applicable, article 293 B du CGI").
+ */
+export function franchiseMention(day: string): string {
+  const cibs = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
+  if (cibs.applicable && cibs.derogatoryExemption) {
+    const article = (cibs.sources[0]?.label ?? '').replace(/^CIBS, art\. L(\d+)-(\d+)$/, 'L. $1-$2')
+    return `TVA non applicable, article ${article} du CIBS`
+  }
+  const cgi = franchiseConsequences({ asOf: day, basis: '293B' })
+  if (!cgi.applicable || cgi.invoiceMention === null) throw new ValidationError(`Kledg ne connaît pas la mention de la franchise en base de TVA en vigueur le ${day}.`)
+  return cgi.invoiceMention
+}
+
+/**
+ * The fixed indemnity for recovery costs an invoice to a professional
+ * customer mentions (latePaymentMentions of @kledg/law, C. com. L441-9, I and
+ * D441-5). The penalty rate is the one of the Qonto organization's settings,
+ * which Qonto prints: Kledg does not hold it. Null when not required.
+ */
+export function recoveryIndemnityMention(day: string): string | null {
+  const law = latePaymentMentions({ asOf: day, professionalPurchase: true })
+  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l’article L. 441-9 du Code de commerce en vigueur le ${day}.`)
+  if (!law.paymentMentionsRequired) return null
+  const euros = law.recoveryIndemnityCents % 100 === 0 ? String(law.recoveryIndemnityCents / 100) : (law.recoveryIndemnityCents / 100).toFixed(2).replace('.', ',')
+  return `Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: ${euros}\u00a0€ (C. com. art. L. 441-10 et D. 441-5).`
+}
+
+/** The mention "Autoliquidation" of an invoice whose customer owes the VAT (CGI ann. II art. 242 nonies A, I, 13°, reverseChargeMention of @kledg/law). */
+function selfAssessmentMention(day: string): string {
+  const law = reverseChargeMention({ asOf: day, customerLiable: true })
+  if (!law.applicable || law.mention === null) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${day}.`)
+  return law.mention
+}
+
+/**
+ * Whether the customer owes the VAT of a service the invoice bills
+ * (CGI ann. II art. 242 nonies A, I, 13°: the invoice then bears
+ * "Autoliquidation"): a service line at 0 % that is not an exempt supply,
+ * to a customer identified for VAT in another member state, treated as a
+ * taxable person there (CGI art. 259-0) where the service is located
+ * (euCustomerOwesServiceVat: serviceCustomerTreatedAsTaxable and
+ * servicePlace of @kledg/law, CGI art. 259, 1° under the general rule; Kledg
+ * does not hold the exceptions of 259 A to 259 D). Goods at 0 % to such a
+ * customer are an exempt intra-Community supply, not a reverse charge.
+ */
+export function customerSelfAssesses(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null } | null }, day: string): boolean {
+  if (!invoice.tiers?.vatNumber || !supplierInOtherMemberState({ vatNumber: invoice.tiers.vatNumber })) return false
+  if (!invoice.lines.some((line) => line.nature === 'SERVICES' && line.vatRateBp === 0 && !isVatExemption(line.vatExemption))) return false
+  const owes = euCustomerOwesServiceVat({ vatNumber: invoice.tiers.vatNumber }, day)
+  if (owes === null) throw new ValidationError(`Kledg ne connaît pas la règle du lieu des prestations de services en vigueur le ${day}.`)
+  return owes
+}
+
+/** Facts of the invoice date the payload depends on: the franchise en base of the company, whether the customer is a professional (it has a SIREN or a VAT number), whether it self-assesses the VAT (customerSelfAssesses) and the zero-rated operations of its lines (zeroRatedOperationsOf). */
+export interface QontoPayloadFacts {
+  franchise: boolean
+  professionalCustomer: boolean
+  customerSelfAssesses?: boolean
+  zeroRated?: ZeroRatedOperation[]
+}
+
+
+/**
+ * What Kledg sends to Qonto (GAPS 148, 166): with the lines, the legal basis
+ * of each exempt line and the mention of the exemption (CGI ann. II art. 242
+ * nonies A, I, 12°) in the notes, the mention of the franchise en base, the
+ * fixed recovery indemnity for a professional customer, and the date of the
+ * delivery or of the end of the service when it differs from the invoice
+ * date (same article, 10°), "Autoliquidation" when the customer owes
+ * the VAT (13°, customerSelfAssesses), and the reference of the exemption of
+ * an intra-Community supply or an export (12°, exemptionReference of
+ * @kledg/law through zeroRatedMention).
+ */
+export function payloadOf(
+  invoice: Pick<LoadedInvoice, 'issueDate' | 'dueDate' | 'deliveryDate' | 'qontoDraft' | 'lines' | 'company'>,
+  clientId: string,
+  iban: string,
+  facts: QontoPayloadFacts = { franchise: false, professionalCustomer: false },
+): QontoNewClientInvoice {
+  const issueDay = calendarDayOf(invoice.issueDate) as string
+  const deliveryDay = calendarDayOf(invoice.deliveryDate)
+  // The operation date is printed when it is determined and differs from the issue date (I, 10°, invoiceVatTotals of @kledg/law)
+  const operationDate = deliveryDay ? invoiceVatTotals({ issueDate: issueDay, lines: [], operationDate: deliveryDay }) : null
+  if (operationDate && !operationDate.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDay}.`)
+  const mentions = [
+    ...invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention, issueDay).map((m) => m.text),
+    ...(facts.franchise ? [franchiseMention(issueDay)] : []),
+    ...(facts.zeroRated ?? []).flatMap((operation) => zeroRatedMention(operation, issueDay) ?? []),
+    ...(facts.customerSelfAssesses ? [selfAssessmentMention(issueDay)] : []),
+    ...(facts.professionalCustomer ? [recoveryIndemnityMention(issueDay)].filter((m): m is string => m !== null) : []),
+  ].join('\n')
   return {
     client_id: clientId,
-    issue_date: calendarDayOf(invoice.issueDate) as string,
+    issue_date: issueDay,
     due_date: calendarDayOf(invoice.dueDate) as string,
     currency: 'EUR',
     // Finalized (numbered by Qonto) unless the user asked for a draft in Qonto.
     status: invoice.qontoDraft ? ('draft' as const) : ('unpaid' as const),
     payment_methods: { iban },
+    ...(deliveryDay && operationDate?.applicable && operationDate.operationDateRequired ? { performance_start_date: deliveryDay } : {}),
+    ...(mentions ? { terms_and_conditions: mentions.slice(0, QONTO_TERMS_MAX) } : {}),
     items: invoice.lines.map((line) => ({
       // Qonto: title at most 40 characters, the full label in the description (1800).
       title: line.label.slice(0, 40),
@@ -257,6 +367,7 @@ function payloadOf(invoice: LoadedInvoice, clientId: string, iban: string) {
       quantity: quantityText(line.quantity),
       unit_price: { value: euros(cents(line.unitPrice)), currency: 'EUR' },
       vat_rate: String(line.vatRateBp / 10000),
+      ...(isVatExemption(line.vatExemption) ? { vat_exemption_reason: QONTO_EXEMPTION_REASON[line.vatExemption] } : {}),
     })),
   }
 }
@@ -366,7 +477,11 @@ async function send(companyId: string, invoiceId: string, qonto: QontoInvoicing,
       return getInvoice(companyId, invoiceId)
     }
   }
-  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban))
+  const issueDay = calendarDayOf(invoice.issueDate) as string
+  // Under the franchise unless a ceiling was exceeded on or before the issue day (franchiseEndedOn): no franchise mention then
+  const franchise = (await vatRegimeOn(companyId, issueDay)).franchise && (await franchiseEndedOn(companyId, issueDay)) === null
+  const professionalCustomer = Boolean(invoice.tiers?.siren || invoice.tiers?.vatNumber)
+  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay), zeroRated: franchise ? [] : zeroRatedOperationsOf(invoice) }))
   if (outcome.kind === 'created') {
     await adopt(companyId, invoiceId, outcome.value)
     return getInvoice(companyId, invoiceId)

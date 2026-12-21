@@ -17,9 +17,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, DateDisplay, EmptyState, PageHeader, StatCard, StatusBadge } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
+import { pedagogicalFrames } from '@/lib/training-report/compute'
 import { TRAINING_ORIGINS, type TrainingOrigin } from '@/lib/training-report/origins'
 import type { CountHours, TrainingReportData } from '@/lib/training-report/schemas'
 import type { TrainingReportView } from '@/lib/training-report/load-training-report.service'
+import { trainingReportBefore } from './report-deadline'
+import { TRAINING_REPORT_C_LINES } from '@kledg/law'
+
+/** Line 10 of cadre C of the BPF (cerfa 10443*17, TRAINING_REPORT_C_LINES of @kledg/law): products of contracts with other training providers. */
+const C_LINE_10 = TRAINING_REPORT_C_LINES.find((l) => l.line === '10')!
 
 const LOAD_ERROR = 'Le bilan pédagogique et financier ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Le bilan n’a pas été enregistré. Réessayez dans un instant.'
@@ -101,7 +107,10 @@ function FrameTable({ title, description, children }: { title: string; descripti
   )
 }
 
-const add = (...pairs: CountHours[]) => pairs.reduce((s, p) => ({ count: s.count + p.count, hours: s.hours + p.hours }), { count: 0, hours: 0 })
+/** A count the books suggest for a frame entered by hand (load-training-report.service.ts, proposals): never saved on its own. */
+function proposalText(text: string | null): string | undefined {
+  return text ? `Proposé d’après les comptes : ${text}. Les heures restent à saisir.` : undefined
+}
 
 function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string; view: TrainingReportView; canWrite: boolean; onSaved: () => void }) {
   const [data, setData] = React.useState<TrainingReportData>(view.data)
@@ -110,6 +119,9 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
   const set = <K extends keyof TrainingReportData>(key: K, value: TrainingReportData[K]) => setData((d) => ({ ...d, [key]: value }))
   const trainee = (key: keyof TrainingReportData['trainees']) => (value: CountHours) => set('trainees', { ...data.trainees, [key]: value })
   const objective = (key: keyof TrainingReportData['objectives']) => (value: CountHours) => set('objectives', { ...data.objectives, [key]: value })
+  // Frames E, F and G as the form prints them, from @kledg/law (compute.ts), recomputed as the user types
+  const millesime = view.frames?.millesime ?? view.form?.millesime
+  const frames = React.useMemo(() => (millesime === undefined ? null : pedagogicalFrames(data, millesime)), [data, millesime])
 
   const save = async () => {
     if (!view.fiscalYear) return
@@ -168,18 +180,21 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
         </CardContent>
       </Card>
 
-      <FrameTable title="E. Personnes dispensant des heures de formation">
+      <FrameTable title="E. Personnes dispensant des heures de formation" description={proposalText(view.proposals?.externalTrainers.count ? `${view.proposals.externalTrainers.count} fournisseur${view.proposals.externalTrainers.count > 1 ? 's' : ''} facturant des prestations ou des honoraires de formation dans l’exercice (${view.proposals.externalTrainers.suppliers.slice(0, 5).join(', ')}${view.proposals.externalTrainers.suppliers.length > 5 ? '...' : ''}) : autant de personnes extérieures au plus, à vérifier` : null)}>
         <PairRow label="Personnes de votre organisme" value={data.trainers.internal} onChange={(v) => set('trainers', { ...data.trainers, internal: v })} disabled={disabled} />
         <PairRow label="Personnes extérieures (sous-traitance)" value={data.trainers.external} onChange={(v) => set('trainers', { ...data.trainers, external: v })} disabled={disabled} />
       </FrameTable>
 
-      <FrameTable title="F-1. Type de stagiaires" description="Heures suivies par les stagiaires : 12 stagiaires de 6 heures font 72 heures.">
+      <FrameTable
+        title="F-1. Type de stagiaires"
+        description={`Heures suivies par les stagiaires : 12 stagiaires de 6 heures font 72 heures.${view.proposals?.individualTrainees.count ? ` ${proposalText(`${view.proposals.individualTrainees.count} client${view.proposals.individualTrainees.count > 1 ? 's' : ''} de la ligne 9 du cadre C (particuliers à leurs frais), un stagiaire chacun en ligne d`)}` : ''}`}
+      >
         <PairRow code="a" label="Salariés d’employeurs privés hors apprentis" value={t.employees} onChange={trainee('employees')} disabled={disabled} />
         <PairRow code="b" label="Apprentis" value={t.apprentices} onChange={trainee('apprentices')} disabled={disabled} />
         <PairRow code="c" label="Personnes en recherche d’emploi" value={t.jobSeekers} onChange={trainee('jobSeekers')} disabled={disabled} />
         <PairRow code="d" label="Particuliers à leurs propres frais" value={t.individuals} onChange={trainee('individuals')} disabled={disabled} />
         <PairRow code="e" label="Autres stagiaires" value={t.others} onChange={trainee('others')} disabled={disabled} />
-        <TotalRow code="1" label="Total" value={add(t.employees, t.apprentices, t.jobSeekers, t.individuals, t.others)} />
+        {frames ? <TotalRow code="1" label="Total" value={frames.traineesTotal} /> : null}
         <PairRow code="2" label="F-2. Dont activité confiée à un autre organisme" value={data.subcontracted} onChange={(v) => set('subcontracted', v)} disabled={disabled} />
       </FrameTable>
 
@@ -196,7 +211,7 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
         <PairRow code="d" label="Autres formations professionnelles" value={o.other} onChange={objective('other')} disabled={disabled} />
         <PairRow code="e" label="Bilans de compétence" value={o.skillsAssessment} onChange={objective('skillsAssessment')} disabled={disabled} />
         <PairRow code="f" label="Accompagnement à la validation des acquis de l’expérience" value={o.vae} onChange={objective('vae')} disabled={disabled} />
-        <TotalRow code="3" label="Total" value={add(o.rncp, o.rs, o.cqpNotRegistered, o.other, o.skillsAssessment, o.vae)} />
+        {frames ? <TotalRow code="3" label="Total" value={frames.objectivesTotal} /> : null}
       </FrameTable>
 
       <Card>
@@ -204,7 +219,9 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
           <CardTitle>
             <h2>F-4. Spécialités de formation</h2>
           </CardTitle>
-          <CardDescription>Les cinq principales, avec le code NSF à trois chiffres de la notice (314 Comptabilité, gestion...)&nbsp;; les autres ensemble.</CardDescription>
+          <CardDescription>
+            Une ligne par spécialité, avec le code NSF à trois chiffres de la notice (314 Comptabilité, gestion...)&nbsp;: le formulaire retient les cinq principales (le plus d’heures, puis le plus de stagiaires) et regroupe les autres.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {data.specialities.map((s, i) => (
@@ -218,23 +235,69 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
               </Button>
             </div>
           ))}
-          {canWrite && data.specialities.length < 5 ? (
+          {canWrite && data.specialities.length < 200 ? (
             <Button variant="outline" size="sm" onClick={() => set('specialities', [...data.specialities, { code: '', label: '', count: 0, hours: 0 }])}>
               <Plus aria-hidden />
               Ajouter une spécialité
             </Button>
           ) : null}
-          <Table>
-            <TableBody>
-              <PairRow label="Autres spécialités" value={data.otherSpecialities} onChange={(v) => set('otherSpecialities', v)} disabled={disabled} />
-              <TotalRow code="4" label="Total" value={add(...data.specialities.map((s) => ({ count: s.count, hours: s.hours })), data.otherSpecialities)} />
-            </TableBody>
-          </Table>
+          {frames?.undetailedSpecialities ? (
+            <Table>
+              <TableBody>
+                <PairRow label="Autres spécialités saisies sans code" value={data.otherSpecialities} onChange={(v) => set('otherSpecialities', v)} disabled={disabled} />
+              </TableBody>
+            </Table>
+          ) : null}
+          {frames ? (
+            <Table aria-label="Spécialités du formulaire">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Code</TableHead>
+                  <TableHead>Sur le formulaire</TableHead>
+                  <TableHead>Nombre</TableHead>
+                  <TableHead>Heures</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {frames.mainSpecialities.map((s, i) => (
+                  <TableRow key={`${s.code}-${i}`}>
+                    <TableCell className="w-10 font-mono text-xs">{s.code}</TableCell>
+                    <TableCell className="min-w-56 whitespace-normal">{s.label}</TableCell>
+                    <TableCell className="num">{s.count}</TableCell>
+                    <TableCell className="num">{s.hours}</TableCell>
+                  </TableRow>
+                ))}
+                <TableRow>
+                  <TableCell />
+                  <TableCell>Autres spécialités</TableCell>
+                  <TableCell className="num">{frames.otherSpecialities.count}</TableCell>
+                  <TableCell className="num">{frames.otherSpecialities.hours}</TableCell>
+                </TableRow>
+                <TotalRow code="4" label="Total" value={frames.specialitiesTotal} />
+              </TableBody>
+            </Table>
+          ) : null}
+          {frames && !frames.totalsEqual ? (
+            <p className="text-sm" role="status">
+              <StatusBadge tone="warning">À revoir</StatusBadge> Les totaux (1), (3) et (4) doivent être égaux, en nombre et en heures.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
-      <FrameTable title="G. Stagiaires confiés par un autre organisme de formation" description="Correspond aux produits de la ligne 10 du cadre C.">
+      <FrameTable
+        title="G. Stagiaires confiés par un autre organisme de formation"
+        description={`Correspond aux produits de la ligne ${C_LINE_10.line} du cadre C, ${C_LINE_10.label}${view.proposals?.entrustedProductsEuros ? ` : ${view.proposals.entrustedProductsEuros.toLocaleString('fr-FR')} € cet exercice ; la comptabilité ne tient ni les stagiaires ni les heures` : ''}.`}
+      >
         <PairRow code="5" label="Formations confiées à votre organisme par un autre organisme" value={data.entrusted} onChange={(v) => set('entrusted', v)} disabled={disabled} />
+        {frames && view.proposals?.entrustedProductsEuros && frames.entrusted.count === 0 ? (
+          <TableRow>
+            <TableCell />
+            <TableCell colSpan={3} className="text-sm whitespace-normal">
+              <StatusBadge tone="warning">À compléter</StatusBadge> La ligne {C_LINE_10.line} du cadre C a des produits&nbsp;: indiquez les stagiaires et les heures de la ligne 5.
+            </TableCell>
+          </TableRow>
+        ) : null}
       </FrameTable>
 
       {canWrite ? (
@@ -368,6 +431,7 @@ export function TrainingReportPage({ companyId }: { companyId: string }) {
   const base = `/api/companies/${encodeURIComponent(companyId)}/training-report`
   const { data, error, loading, reload } = useJson<TrainingReportView>(`${base}${fyParam ? `?fiscalYearId=${encodeURIComponent(fyParam)}` : ''}`, LOAD_ERROR)
   const view = data && (!fyParam || data.fiscalYear?.id === fyParam) ? data : null
+  const reportBefore = (view?.fiscalYear ? trainingReportBefore(Number(view.fiscalYear.endDate.slice(0, 4)) + 1) : trainingReportBefore()) ?? 'la date légale'
 
   const choose = (id: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '')
@@ -380,7 +444,7 @@ export function TrainingReportPage({ companyId }: { companyId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Bilan pédagogique et financier"
-        description="Le bilan annuel d’un organisme de formation (cerfa 10443), à déposer avant le 30 avril sur Mon Activité Formation : Kledg calcule l’origine des produits depuis les comptes, vous saisissez les stagiaires et les heures."
+        description={`Le bilan annuel d’un organisme de formation (cerfa 10443), à déposer avant le ${reportBefore} sur Mon Activité Formation : Kledg calcule l’origine des produits depuis les comptes, vous saisissez les stagiaires et les heures.`}
         actions={
           canExport && view?.fiscalYear ? (
             <Button asChild variant="outline">

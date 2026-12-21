@@ -17,12 +17,36 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
+import { formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
+import { generalCapDays } from '@/lib/reports/third-parties/payment-terms'
+import { lawToday } from '@/lib/utils/law-format'
+import { vatDeductionRule } from '@kledg/law'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
-import { paymentTermsErrors, paymentTermsWarnings } from '@/lib/reports/third-parties/payment-terms'
-import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber, type TiersKindValue } from '@/lib/tiers/rules'
+import {
+  PAYMENT_SECTOR_CHOICES,
+  PAYMENT_SECTOR_NAMES,
+  paymentSectorOf,
+  paymentTermsErrors,
+  paymentTermsWarnings,
+  sectorTermsWarning,
+  shorterSectorCapsNotice,
+} from '@/lib/reports/third-parties/payment-terms'
+import {
+  accountCodeError,
+  auxiliaryNumberError,
+  DEFAULT_COLLECTIVE,
+  isNonResidentWithholdingChoice,
+  NON_RESIDENT_WITHHOLDING_CHOICES,
+  NON_RESIDENT_WITHHOLDING_LABELS,
+  normalizeAuxiliaryNumber,
+  type TiersKindValue,
+} from '@/lib/tiers/rules'
 
 const NO_RATE = 'none'
+/** Value of the sector select for no sector (the general rule). */
+const NO_SECTOR = 'none'
+/** Value of the withholding select when nothing is said (Kledg warns on its invoices). */
+const NO_WITHHOLDING = 'none'
 
 const schema = z
   .object({
@@ -39,7 +63,10 @@ const schema = z
     ownTerms: z.boolean(),
     termsDays: z.string(),
     termsEndOfMonth: z.boolean(),
+    paymentSector: z.string(),
     vatOnDebits: z.boolean(),
+    nonResidentWithholding: z.string(),
+    nonCooperativeState: z.boolean(),
     street: z.string(),
     postalCode: z.string(),
     city: z.string(),
@@ -88,7 +115,10 @@ const EMPTY_TIERS: TiersFormValues = {
   ownTerms: false,
   termsDays: '30',
   termsEndOfMonth: false,
+  paymentSector: NO_SECTOR,
   vatOnDebits: false,
+  nonResidentWithholding: NO_WITHHOLDING,
+  nonCooperativeState: false,
   street: '',
   postalCode: '',
   city: '',
@@ -108,6 +138,17 @@ interface TiersFormProps {
 
 const text = (value: string) => (value.trim() ? value.trim() : null)
 
+const DEDUCTIBLE_ON = { supply: 'à la réalisation', payment: 'au paiement', invoice: 'à la facture', invoice_or_15th_of_next_month: 'à la facture ou le 15 du mois suivant' } as const
+
+/** When the VAT of a supplier's services is deducted, with and without its option for debits (vatDeductionRule of @kledg/law, on `day`). */
+function debitsOptionNote(day: string): string {
+  const withOption = vatDeductionRule({ asOf: day, operation: 'services', supplierDebitsOption: true })
+  const without = vatDeductionRule({ asOf: day, operation: 'services', supplierDebitsOption: false })
+  if (!withOption.applicable || !without.applicable) return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
+  const sources = [...new Set([...withOption.sources, ...without.sources].map((s) => s.label))].join(', ')
+  return `La mention figure sur ses factures. Sa TVA sur prestations est alors déduite ${DEDUCTIBLE_ON[withOption.deductibleOn]}\u00a0; sinon elle est déduite ${DEDUCTIBLE_ON[without.deductibleOn]} (${sources}).`
+}
+
 export function TiersForm({ companyId, tiersId, initial, locked = false, canWrite, canDelete = false }: TiersFormProps) {
   const router = useRouter()
   const { confirm, dialog } = useConfirm()
@@ -119,8 +160,20 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
   const ownTerms = useWatch({ control, name: 'ownTerms' })
   const termsDays = useWatch({ control, name: 'termsDays' })
   const termsEndOfMonth = useWatch({ control, name: 'termsEndOfMonth' })
+  // The sector of the purchases from a supplier (L441-11, II); a customer's is the company's, set with its terms
+  const paymentSector = useWatch({ control, name: 'paymentSector' })
+  const sector = kind === 'SUPPLIER' ? paymentSectorOf(paymentSector) : null
+  // The withholding at source concerns a supplier established abroad (CGI art. 182 B, 182 A bis)
+  const country = useWatch({ control, name: 'country' })
+  const withholding = useWatch({ control, name: 'nonResidentWithholding' })
+  const abroad = kind === 'SUPPLIER' && (country.trim().toUpperCase() !== 'FR' || withholding !== NO_WITHHOLDING)
   // Above the general caps of L441-10: saved, with the cases where the law allows it
-  const termsWarning = ownTerms && termsDays.trim() !== '' ? paymentTermsWarnings({ days: Number(termsDays), endOfMonth: termsEndOfMonth })[0] : undefined
+  const typedTerms = { days: Number(termsDays), endOfMonth: termsEndOfMonth }
+  // The general cap first, then the cap of the supplier's sector, or without one the sectors with a shorter cap
+  const termsWarning =
+    ownTerms && termsDays.trim() !== ''
+      ? [paymentTermsWarnings(typedTerms)[0], sector ? sectorTermsWarning(sector, typedTerms) : shorterSectorCapsNotice(typedTerms)].filter(Boolean).join(' ') || undefined
+      : undefined
 
   React.useEffect(() => {
     if (!formState.isDirty || submitting) return
@@ -145,7 +198,14 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
       defaultAccountCode: text(values.defaultAccountCode),
       defaultVatRateBp: values.defaultVatRateBp === NO_RATE ? null : Number(values.defaultVatRateBp),
       paymentTerms: values.ownTerms ? { days: Number(values.termsDays), endOfMonth: values.termsEndOfMonth } : null,
-      ...(values.kind === 'SUPPLIER' ? { vatOnDebits: values.vatOnDebits } : {}),
+      ...(values.kind === 'SUPPLIER'
+        ? {
+            vatOnDebits: values.vatOnDebits,
+            paymentSector: paymentSectorOf(values.paymentSector),
+            nonResidentWithholding: isNonResidentWithholdingChoice(values.nonResidentWithholding) ? values.nonResidentWithholding : null,
+            nonCooperativeState: abroad && values.nonCooperativeState,
+          }
+        : {}),
       address: values.street.trim()
         ? { street: values.street.trim(), postalCode: values.postalCode.trim(), city: values.city.trim(), country: values.country.trim().toUpperCase() || 'FR' }
         : null,
@@ -266,7 +326,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NO_RATE}>Aucun</SelectItem>
-                      {FRENCH_VAT_RATES_BP.map((rate) => (
+                      {frenchVatRatesBp().map((rate) => (
                         <SelectItem key={rate} value={String(rate)}>
                           {formatVatRate(rate)}
                         </SelectItem>
@@ -298,13 +358,42 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                     render={({ field }) => (
                       <label className="flex items-center gap-2 self-end pb-2 text-sm">
                         <Checkbox checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
-                        Fin de mois (45 jours au plus en règle générale)
+                        Fin de mois ({generalCapDays().endOfMonthDays} jours au plus en règle générale)
                       </label>
                     )}
                   />
                 </div>
               ) : null}
             </div>
+            {kind === 'SUPPLIER' ? (
+              <Field
+                label="Secteur à délai réduit"
+                htmlFor="tiers-payment-sector"
+                optional
+                className="sm:col-span-2"
+                hint="Si vos achats auprès de ce fournisseur relèvent d’un de ces secteurs, la loi y fixe un délai maximal plus court (Code de commerce, art. L441-11, II) : le délai et l’échéance de ses factures y sont confrontés."
+              >
+                <Controller
+                  control={control}
+                  name="paymentSector"
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="tiers-payment-sector" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_SECTOR}>Aucun (règle générale)</SelectItem>
+                        {PAYMENT_SECTOR_CHOICES.map((s) => (
+                          <SelectItem key={s} value={s}>
+                            {PAYMENT_SECTOR_NAMES[s]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
             {kind === 'SUPPLIER' ? (
               <div className="sm:col-span-2">
                 <Controller
@@ -316,8 +405,54 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                       <span>
                         Ce fournisseur a opté pour le paiement de la TVA d’après les débits
                         <span className="block text-muted-foreground">
-                          La mention figure sur ses factures. Sa TVA sur prestations est alors déduite à la facture ; sinon elle est déduite au paiement (CGI, art. 271 et 269).
+                          {debitsOptionNote(lawToday())}
                         </span>
+                      </span>
+                    </label>
+                  )}
+                />
+              </div>
+            ) : null}
+            {abroad ? (
+              <Field
+                label="Retenue à la source (non-résident)"
+                htmlFor="tiers-non-resident-withholding"
+                optional
+                className="sm:col-span-2"
+                hint="Un fournisseur sans établissement en France payé pour des prestations utilisées en France, des redevances ou des logiciels subit une retenue à la source (CGI, art. 182 B et 182 A bis), souvent supprimée par la convention fiscale de son pays. Sans choix, Kledg signale la retenue sur ses factures sans la comptabiliser."
+              >
+                <Controller
+                  control={control}
+                  name="nonResidentWithholding"
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="tiers-non-resident-withholding" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_WITHHOLDING}>Non précisé (avertissement sur les factures)</SelectItem>
+                        {NON_RESIDENT_WITHHOLDING_CHOICES.map((c) => (
+                          <SelectItem key={c} value={c}>
+                            {NON_RESIDENT_WITHHOLDING_LABELS[c]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
+            {abroad ? (
+              <div className="sm:col-span-2">
+                <Controller
+                  control={control}
+                  name="nonCooperativeState"
+                  render={({ field }) => (
+                    <label className="flex items-start gap-2 text-sm">
+                      <Checkbox className="mt-0.5" checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} aria-label="Établi dans un État ou territoire non coopératif" />
+                      <span>
+                        Établi dans un État ou territoire non coopératif (CGI, art. 238-0 A, hors ceux du 2° de son 2 bis)
+                        <span className="block text-muted-foreground">La retenue à la source passe à 75{'\u00a0'}%, libératoire, sauf si la société prouve que ses paiements ne visent pas à localiser ces sommes dans cet État. Kledg ne tient pas la liste de ces États{'\u00a0'}: vérifiez la liste en vigueur.</span>
                       </span>
                     </label>
                   )}

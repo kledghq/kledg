@@ -12,7 +12,7 @@
  *   settlement idempotent (created, unchanged, replaced, validated), the
  *   filing record, the exports, the franchise company with nothing to
  *   file, the simple home's TVA à payer, the routes for every role.
- * Fictitious data. Sources: 3310-CA3-SD and its notice, PCG art. 944-44
+ * Fictitious data. Sources: 3310-CA3-SD and its notice, PCG art. 1214-44
  * and 1031-3, CGI art. 287 and 293 B.
  */
 
@@ -46,7 +46,7 @@ let settle: typeof import('../prepare-vat-settlement.service')
 let filing: typeof import('../record-vat-filing.service')
 let forDeadline: typeof import('../vat-return-for-deadline.service')
 let simpleHome: typeof import('@/lib/simple/load-simple-home.service')
-let routes: { view: Record<'GET', Handler>; exportFile: Record<'GET', Handler>; settlement: Record<'POST', Handler>; filing: Record<'PUT' | 'DELETE', Handler> }
+let routes: { view: Record<'GET', Handler>; exportFile: Record<'GET', Handler>; ossExport: Record<'GET', Handler>; settlement: Record<'POST', Handler>; filing: Record<'PUT' | 'DELETE', Handler> }
 
 const USERS = {
   owner: { id: 'u-vat-owner', email: 'owner@vat.test', name: 'Gérante', role: 'user' },
@@ -112,6 +112,7 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     routes = {
       view: (await import('@/app/api/companies/[id]/vat-returns/route')) as unknown as typeof routes.view,
       exportFile: (await import('@/app/api/companies/[id]/vat-returns/export/route')) as unknown as typeof routes.exportFile,
+      ossExport: (await import('@/app/api/companies/[id]/vat-returns/oss/export/route')) as unknown as typeof routes.ossExport,
       settlement: (await import('@/app/api/companies/[id]/vat-returns/settlement/route')) as unknown as typeof routes.settlement,
       filing: (await import('@/app/api/companies/[id]/vat-returns/filing/route')) as unknown as typeof routes.filing,
     }
@@ -301,6 +302,16 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     const { view } = await load.buildVatReturn(franchise.companyId, undefined, NOW)
     expect(view.franchiseCheck).toMatchObject({ status: 'current', endsOn: '2026-09-02', year: 2026 })
     expect(view.franchiseCheck?.message).toMatch(/02\/09\/2026/)
+    // From the day of the excess a sale bears VAT, before the regime history is changed (CGI art. 293 B, II); the day before it does not
+    const { createInvoice } = await import('@/lib/invoices/manage-invoices.service')
+    const { franchiseEndedOn } = await import('../franchise-check.service')
+    expect(await franchiseEndedOn(franchise.companyId, '2026-09-01')).toBeNull()
+    expect(await franchiseEndedOn(franchise.companyId, '2026-09-10')).toBe('2026-09-02')
+    const taxed = (number: string, issueDate: string) =>
+      createInvoice(franchise.companyId, { direction: 'SALE', tiersId: franchise.customerId, number, issueDate, typeCode: '380', lines: [{ label: 'Conseil', quantity: '1', unitPriceCents: 10_000, vatRateBp: 2000, accountCode: null, nature: 'SERVICES', fixedAsset: false }] })
+    await prisma.company.update({ where: { id: franchise.companyId }, data: { invoiceNumbering: { mode: 'MANUAL' } } })
+    await expect(taxed('FR-AVANT', '2026-09-01')).rejects.toThrow(/franchise en base/)
+    expect((await taxed('FR-APRES', '2026-09-10')).number).toBe('FR-APRES')
     const { loadFranchiseCheck } = await import('../franchise-check.service')
     expect(await loadFranchiseCheck(books.companyId, NOW)).toBeNull()
     // Lawyer ceilings (CGI art. 293 B, I bis): 55 000 € already exceeded on 10 March
@@ -310,6 +321,73 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     expect((await loadDeadlinesWidget(franchise.companyId, NOW)).franchiseAlert).toMatch(/franchise en base/)
     // A company that is not under the franchise gets no check
     expect((await loadDeadlinesWidget(books.companyId, NOW)).franchiseAlert).toBeNull()
+  })
+
+  it('leaves the exempt sales and the sales taxed in another member state out of the franchise turnover (CGI art. 293 D, I; CIBS art. L233-14 and L233-15, 1°)', async () => {
+    const { loadFranchiseCheck } = await import('../franchise-check.service')
+    await prisma.company.update({ where: { id: franchise.companyId }, data: { deadlineSettings: { vatFranchiseActivity: 'general' } } })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-09-02' })
+    // 10 000 € more in the books on 1 February: counted whole, the ceiling of 93 500 € would be passed on 20 August
+    const invoiced = async (number: string, date: string, euros: number, extra: { vatExemption?: string; vatCountry?: string; typeCode?: string }) => {
+      const sign = extra.typeCode === '381' ? -1 : 1
+      const entry = await svc.createEntry({
+        companyId: franchise.companyId,
+        journalId: franchise.journals.VE,
+        date,
+        description: number,
+        status: 'validated',
+        lines: [
+          { accountId: franchise.accounts['411000'], debit: sign > 0 ? euros.toFixed(2) : '0', credit: sign > 0 ? '0' : euros.toFixed(2) },
+          { accountId: franchise.accounts['707000'], debit: sign > 0 ? '0' : euros.toFixed(2), credit: sign > 0 ? euros.toFixed(2) : '0' },
+        ],
+      })
+      await prisma.invoice.create({
+        data: {
+          companyId: franchise.companyId,
+          direction: 'SALE',
+          tiersId: franchise.customerId,
+          number,
+          issueDate: new Date(`${date}T00:00:00Z`),
+          dueDate: new Date(`${date}T00:00:00Z`),
+          typeCode: extra.typeCode ?? '380',
+          vatCountry: extra.vatCountry ?? null,
+          totalExclTax: euros,
+          totalVat: 0,
+          totalInclTax: euros,
+          entryId: entry.id,
+          lines: { create: [{ position: 1, label: number, quantity: 1, unitPrice: euros, vatRateBp: 0, totalExclTax: euros, accountCode: '707000', vatExemption: extra.vatExemption ?? null }] },
+        },
+      })
+    }
+    await invoiced('FR-EXO-1', '2026-02-01', 6_000, { vatExemption: 'training' })
+    await invoiced('FR-OSS-1', '2026-02-02', 4_000, { vatCountry: 'DE' })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-09-02' })
+    // A credit note of the exempt sale takes nothing more off the turnover
+    await invoiced('AV-EXO-1', '2026-02-03', 1_000, { vatExemption: 'training', typeCode: '381' })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-09-02' })
+    // An export (0 % without exemption, CGI art. 262, I) stays in the turnover: 293 D, I, B, 3°
+    await invoiced('FR-EXP-1', '2026-02-04', 10_000, {})
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-08-20' })
+    // Débours of 40 000 € booked without an invoice on 7068: counted until the account is marked "excluded" on the
+    // deduction coefficient page, the only marker of a sale without an invoice (GAPS 32)
+    const debours = (await prisma.account.create({ data: { companyId: franchise.companyId, fiscalYearId: franchise.fiscalYearId, code: '706800', label: 'Débours refacturés' } })).id
+    await svc.createEntry({
+      companyId: franchise.companyId,
+      journalId: franchise.journals.VE,
+      date: '2026-02-05',
+      description: 'Débours refacturés',
+      status: 'validated',
+      lines: [
+        { accountId: franchise.accounts['411000'], debit: '40000.00', credit: '0' },
+        { accountId: debours, debit: '0', credit: '40000.00' },
+      ],
+    })
+    expect((await loadFranchiseCheck(franchise.companyId, NOW))?.endsOn).toBe('2026-03-10')
+    await prisma.revenueAccountSetting.create({ data: { companyId: franchise.companyId, accountCode: '7068', vatTreatment: 'exempt' } })
+    // "exempt" may be real estate or financial operations that count (CGI art. 293 D, I, B, 5°): still counted
+    expect((await loadFranchiseCheck(franchise.companyId, NOW))?.endsOn).toBe('2026-03-10')
+    await prisma.revenueAccountSetting.update({ where: { companyId_accountCode: { companyId: franchise.companyId, accountCode: '7068' } }, data: { vatTreatment: 'excluded' } })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-08-20' })
   })
 
   it('reads the VAT collected, due and the intra-Community acquisitions of goods per year for the calendar (engine.ts)', async () => {
@@ -377,6 +455,18 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
       expect((await call('viewer', routes.exportFile.GET, 'GET', `${base()}/export?period=2026-09&format=csv`)).status).toBe(403)
     })
 
+    it('exports the OSS return of a quarter as CSV (reports:export), due on the day of ossReturnDueDate', async () => {
+      expect((await call('anonymous', routes.ossExport.GET, 'GET', `${base()}/oss/export?quarter=2026-T3`)).status).toBe(401)
+      expect((await call('owner', routes.ossExport.GET, 'GET', `${base()}/oss/export?quarter=2026-T9`)).status).toBe(400)
+      const csv = await call('accountant', routes.ossExport.GET, 'GET', `${base()}/oss/export?quarter=2026-T3`)
+      expect(csv.status).toBe(200)
+      expect(csv.headers.get('content-type')).toContain('text/csv')
+      expect(csv.headers.get('content-disposition')).toContain('TVA_OSS_2026-T3_vat_a.csv')
+      const text = Buffer.from(await csv.arrayBuffer()).toString('utf8')
+      expect(text).toContain('Échéance (dépôt et paiement);2026-10-31')
+      expect(text).toContain('Code État membre;État membre de consommation;Nature;Taux (%)')
+    })
+
     it('prepares the settlement for entries:create only', async () => {
       await book('VE', '2026-10-06', 'Facture octobre', [['411000', 600, 0], ['706000', 0, 500], ['445710', 0, 100]])
       expect((await call('viewer', routes.settlement.POST, 'POST', `${base()}/settlement`, { period: '2026-10' })).status).toBe(403)
@@ -398,7 +488,7 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
       expect((await call('viewer', routes.filing.PUT, 'PUT', `${base()}/filing`, { period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0 })).status).toBe(403)
       const saved = await call('accountant', routes.filing.PUT, 'PUT', `${base()}/filing`, { period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0 })
       expect(saved.status).toBe(200)
-      expect(await saved.json()).toEqual({ period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0, refundCents: 0, periodLock: null })
+      expect(await saved.json()).toEqual({ period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0, refundCents: 0, periodLock: null, warnings: [] })
       const removed = await call('accountant', routes.filing.DELETE, 'DELETE', `${base()}/filing?period=2026-07`)
       expect(removed.status).toBe(200)
       expect((await call('accountant', routes.filing.DELETE, 'DELETE', `${base()}/filing?period=2026-07`)).status).toBe(404)
@@ -470,5 +560,39 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     expect(lineOf(view, '08')).toMatchObject({ base: 1_000, amount: 200 })
     expect(view.checks.find((c) => c.id === 'balances')?.severity).toBe('ok')
     expect((await svc.validateEntries(books.companyId, [november.entryId as string])).errors).toEqual([])
+  })
+
+  it('carries the vehicle taxes of the register to the annex 3310-A and line 29 of the December return, filed in January (CIBS art. A. 421-49)', async () => {
+    const vehicle = await prisma.companyVehicle.create({
+      data: { companyId: books.companyId, registration: 'AB-123-CD', firstRegistrationDate: new Date('2024-03-01T00:00:00Z'), co2Scale: 'wltp', co2GramsPerKm: 150, pollutantCategory: '1', usedFrom: new Date('2026-01-01T00:00:00Z'), holding: 'leased' },
+    })
+    try {
+      const january = new Date('2027-01-10T09:00:00Z')
+      const { view } = await load.buildVatReturn(books.companyId, '2026-12', january)
+      const annex = view.computation?.annex
+      expect(annex).toMatchObject({ form: '3310-A', year: 2026, carriedTo: '29' })
+      expect(annex?.lines.map((l) => l.line)).toEqual(['117', '118', 'Total'])
+      expect(annex!.totalEuros).toBeGreaterThan(0)
+      expect(lineOf(view, '29')).toMatchObject({ status: 'computed', amount: annex!.totalEuros })
+      expect(lineOf(view, '32')?.amount).toBe((lineOf(view, '28')?.amount ?? 0) + annex!.totalEuros)
+      // The November return carries none
+      const november = await load.buildVatReturn(books.companyId, '2026-11', january)
+      expect(november.view.computation?.annex).toBeNull()
+      // The worksheet files carry the annex
+      const { exportVatReturn } = await import('../export-vat-return.service')
+      const csv = await exportVatReturn(books.companyId, { period: '2026-12', format: 'csv' }, january)
+      expect(String(csv.content)).toContain('Annexe 3310-A, taxes 2026 sur les véhicules')
+      const pdf = await exportVatReturn(books.companyId, { period: '2026-12', format: 'pdf' }, january)
+      expect((pdf.content as Buffer).subarray(0, 4).toString()).toBe('%PDF')
+      // The calendar shows the declaration with the return filed in January 2027
+      const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+      const { computeDeadlines } = await import('@/lib/deadlines/engine')
+      const context = await loadDeadlineContext(books.companyId)
+      expect(context.vehicleTaxYears).toContain(2026)
+      const deadline = computeDeadlines({ ...context, from: '2027-01-01', to: '2027-01-31' }).find((d) => d.id === 'taxes-vehicules:2026')
+      expect(deadline).toMatchObject({ date: '2027-01-21', form: '3310-A' })
+    } finally {
+      await prisma.companyVehicle.delete({ where: { id: vehicle.id } })
+    }
   })
 })

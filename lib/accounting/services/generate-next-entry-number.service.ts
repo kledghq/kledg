@@ -10,7 +10,8 @@
  * therefore never leaves a gap.
  *
  * Kledg numbers entries with one sequence per fiscal year shared by all
- * journals (1, 2, 3, ...), which BOI-CF-IOR-60-40-20 § 100 allows as well as
+ * journals (1, 2, 3, ...), number 1 kept for the opening entry while the
+ * previous year is not closed (openingNumbering, LPF art. A47 A-1, VII 3°), which BOI-CF-IOR-60-40-20 § 100 allows as well as
  * one sequence per journal. The sequence restarts at 1 each fiscal year
  * (entryNumber is unique per fiscal year). Numbers are assigned under a
  * transaction-scoped advisory lock per fiscal year, so concurrent validations
@@ -33,6 +34,9 @@
 import { randomBytes } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { nextEntryNumber } from '@kledg/law'
+import { isOpeningJournal } from '@/lib/fec/format'
+import { todayParis } from '@/lib/accounting/entry-date'
 
 /**
  * Largest sequence number a fiscal year can reach. Longer numbers are not part
@@ -84,6 +88,17 @@ export async function lockEntryNumbering(
 }
 
 /**
+ * The number after the highest one given in a sequence, 1 for the first
+ * (@kledg/law nextEntryNumber: « séquence continue », LPF art. A47 A-1, VII
+ * and VIII). `asOf`: the day the number is given. Before the version the
+ * library holds (2013), the same rule: one more than the highest.
+ */
+export function followingEntryNumber(highest: number, asOf: string = todayParis(), opening = false): number {
+  const law = nextEntryNumber({ asOf, numbers: highest > 0 ? [highest] : [], openingBalance: opening })
+  return law.applicable ? law.number : Math.max(highest, 0) + 1
+}
+
+/**
  * Next definitive number of a fiscal year: one more than the largest
  * sequence number of its validated entries (index
  * accounting_entries_validated_sequence_idx). Call under lockEntryNumbering
@@ -99,13 +114,38 @@ export async function nextDefinitiveEntryNumber(
       SELECT max(kledg_entry_sequence("entryNumber")) AS max
       FROM "accounting_entries"
       WHERE "fiscalYearId" = ${fiscalYearId} AND "status" = 'validated' AND "journalId" = ${journal.id}`
-    return `${journal.code}-${Number(row?.max ?? 0) + 1}`
+    return `${journal.code}-${followingEntryNumber(Number(row?.max ?? 0))}`
   }
-  const [row] = await db.$queryRaw<Array<{ max: bigint | null }>>`
-    SELECT max(kledg_entry_sequence("entryNumber")) AS max
-    FROM "accounting_entries"
-    WHERE "fiscalYearId" = ${fiscalYearId} AND "status" = 'validated'`
-  return String(Number(row?.max ?? 0) + 1)
+  const [row] = await db.$queryRaw<Array<{ max: bigint | null; first_free: boolean; opening_expected: boolean }>>`
+    SELECT
+      max(kledg_entry_sequence(e."entryNumber")) AS max,
+      NOT bool_or(kledg_entry_sequence(e."entryNumber") = 1) IS TRUE AS first_free,
+      EXISTS (
+        SELECT 1 FROM "fiscal_years" f JOIN "fiscal_years" p ON p."companyId" = f."companyId" AND p."endDate" < f."startDate"
+        WHERE f."id" = ${fiscalYearId} AND NOT p."isClosed"
+          AND EXISTS (SELECT 1 FROM "accounting_entries" pe WHERE pe."fiscalYearId" = p."id" AND pe."status" = 'validated')
+      ) AS opening_expected
+    FROM "accounting_entries" e
+    WHERE e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'`
+  const max = Number(row?.max ?? 0)
+  const opening = journal !== undefined && isOpeningJournal(journal.code)
+  const order = openingNumbering({ max, firstFree: row?.first_free ?? true, openingExpected: row?.opening_expected ?? false, opening })
+  return String(order)
+}
+
+/**
+ * The number an entry takes in a global sequence: the one after the highest
+ * (`followingEntryNumber`), except that the opening entry carries the first
+ * one (LPF art. A47 A-1, VII 3°, GAPS 117): while the previous fiscal year,
+ * with validated entries, is not closed, its opening entry is still to come,
+ * so number 1 is kept for it and the other entries start at 2; the opening
+ * entry then takes number 1 when it is free. Reserving number 1 is Kledg's
+ * choice (the article only says the first numbers go to those entries).
+ */
+export function openingNumbering(input: { max: number; firstFree: boolean; openingExpected: boolean; opening: boolean; asOf?: string }): number {
+  if (input.opening && input.firstFree && input.max >= 2) return 1
+  if (!input.opening && input.max === 0 && input.openingExpected) return 2
+  return followingEntryNumber(input.max, input.asOf, input.opening)
 }
 
 /**

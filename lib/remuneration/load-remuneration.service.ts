@@ -19,25 +19,30 @@
  */
 
 import { z } from 'zod'
+import { corporateTaxRates, currentAccountAccounts, managerTreatedAsEmployee, type ManagerOffice } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
+import { taxDomicileAbroad } from '@/lib/payroll/tax-domicile'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { allocationBalances } from '@/lib/accounting/result-allocation/allocate-result.service'
 import { legalReserveApplies } from '@/lib/accounting/result-allocation/compute'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { REDUCED_RATE_PROFIT_CEILING_CENTS } from '@/lib/corporate-tax/rules'
+import { durationOf, LawNotHeldError, reducedRateCeiling } from '@/lib/corporate-tax/rules'
 import { percentToBp } from '@/lib/group/periods'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { formatPercent } from '@/lib/utils/law-format'
 import { mulDiv } from './income-tax'
-import { PASS_CENTS, RULES_YEAR } from './rules'
+import { managersShareOf } from './managers-share'
+import { contributionContext, fiscalYearMonths, RULES_YEAR } from './rules'
 import { RemunerationOverridesSchema, type DirectorStatus, type RemunerationInputs } from './schemas'
 import { toSavedScenario, type SavedScenario } from './save-remuneration-scenario.service'
 import { simulate, type Simulation } from './simulate'
 import { sourcesFor, type RemunerationSource } from './sources'
+import { simulatedDividendsCents } from './breakdown'
 
 export const BASES = ['current', 'projection', 'closed'] as const
 export type Basis = (typeof BASES)[number]
@@ -53,10 +58,8 @@ export const RemunerationQuerySchema = z.object({
 })
 export type RemunerationQuery = z.infer<typeof RemunerationQuerySchema>
 
-/** Legal forms whose officer is an assimilé salarié (président, président du conseil d'administration). */
-const ASSIMILE_FORMS = new Set(['SAS', 'SASU', 'SA', 'SELAS'])
-/** Legal forms whose gérant is a TNS when he holds the majority, an assimilé salarié otherwise (CSS art. L311-3, 11°; CGI art. 62). */
-const GERANT_FORMS = new Set(['SARL', 'EURL', 'SELARL'])
+/** The office of the director by legal form, as CSS art. L311-3 names it (@kledg/law managerTreatedAsEmployee): the forms the simulator covers. */
+const OFFICES: Record<string, ManagerOffice> = { SAS: 'sas_officer', SASU: 'sas_officer', SELAS: 'sas_officer', SA: 'sa_officer', SARL: 'sarl_manager', EURL: 'sarl_manager', SELARL: 'sarl_manager' }
 const MAX_SHAREHOLDERS = 200
 const MAX_SCENARIOS = 50
 
@@ -151,17 +154,23 @@ async function figureOf(companyId: string, fy: FiscalYearOption, basis: Basis, t
   }
 }
 
-/** Status of the director from the legal form and the share held. */
-export function directorStatusOf(legalType: string | null, shareBp: number): { status: DirectorStatus | null; reason: string } {
-  if (legalType && ASSIMILE_FORMS.has(legalType)) {
-    return { status: 'assimile', reason: `${legalType} : le président est assimilé salarié (CSS, art. L311-3, 12° et 23°).` }
+/**
+ * Status of the director on `asOf` from the legal form and the share held (CSS art. L311-3, @kledg/law). The share
+ * of the gérants of a SARL is the share of the capital all the gérants hold together, in basis points: the law
+ * compares it with the capital, so the capital is taken as 10 000.
+ */
+export function directorStatusOf(legalType: string | null, shareBp: number, asOf: string): { status: DirectorStatus | null; reason: string } {
+  const office = legalType ? OFFICES[legalType] : undefined
+  if (!legalType || !office) return { status: null, reason: 'Le simulateur couvre les SAS, SASU, SA, SARL, EURL, SELARL et SELAS à l’impôt sur les sociétés.' }
+  const sarl = office === 'sarl_manager'
+  const rule = managerTreatedAsEmployee({ asOf, office, ...(sarl && { capitalCents: 10_000, managersSharesCents: shareBp }) })
+  if (!rule.applicable) throw new ValidationError(new LawNotHeldError('le régime social des dirigeants (CSS, art. L311-3)', asOf).message)
+  if (!rule.treatedAsEmployee) {
+    return { status: 'tns', reason: `${legalType}\u00a0: un gérant qui détient plus de la moitié des parts (avec son conjoint, ses enfants mineurs et les autres gérants) est travailleur non salarié.` }
   }
-  if (legalType && GERANT_FORMS.has(legalType)) {
-    return shareBp > 5_000
-      ? { status: 'tns', reason: `${legalType} : un gérant qui détient plus de la moitié des parts (avec son conjoint, ses enfants mineurs et les autres gérants) est travailleur non salarié.` }
-      : { status: 'assimile', reason: `${legalType} : un gérant minoritaire ou égalitaire est assimilé salarié (CSS, art. L311-3, 11°).` }
-  }
-  return { status: null, reason: 'Le simulateur couvre les SAS, SASU, SA, SARL, EURL, SELARL et SELAS à l’impôt sur les sociétés.' }
+  return sarl
+    ? { status: 'assimile', reason: `${legalType}\u00a0: un gérant minoritaire ou égalitaire est assimilé salarié (CSS, art. L311-3, ${rule.item}°).` }
+    : { status: 'assimile', reason: `${legalType}\u00a0: le président est assimilé salarié (CSS, art. L311-3, ${rule.item}°).` }
 }
 
 function parseOverrides(json: string | undefined) {
@@ -182,7 +191,7 @@ function emptyView(today: string, status: RemunerationView['status'], extra: Par
     today,
     status,
     rulesYear: RULES_YEAR,
-    passCents: PASS_CENTS,
+    passCents: contributionContext().passCents,
     legalType: null,
     fiscalYears: [],
     fiscalYear: null,
@@ -205,6 +214,16 @@ function emptyView(today: string, status: RemunerationView['status'], extra: Par
 }
 
 /** GET /api/companies/[id]/remuneration: the simulator of a fiscal year (the one in progress by default). */
+/** The ceiling of the reduced rate of the fiscal year (@kledg/law), said when the law holds no rule for its closing day. */
+function defaultCeiling(fy: { startDate: string; endDate: string }): number {
+  try {
+    return reducedRateCeiling(fy.endDate, durationOf(fy.startDate, fy.endDate))
+  } catch (error) {
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
+}
+
 export async function loadRemuneration(companyId: string, query: RemunerationQuery, options: { now?: Date } = {}): Promise<RemunerationView> {
   const today = day(todayUtc(options.now))
   const overrides = parseOverrides(query.inputs)
@@ -235,7 +254,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   if (tax.status !== 'ready') return emptyView(today, tax.status === 'not-subject' ? 'not-subject' : tax.status === 'missing-regime' ? 'missing-regime' : 'no-fiscal-year', { legalType, fiscalYears: listed, fiscalYear: fy })
 
   const closed = [...fiscalYears].reverse().find((y) => y.isClosed && y.endDate <= fy.endDate) ?? null
-  const [current, projection, closedFigure, balances, shareholders, savedRows, approval, currentAccounts] = await Promise.all([
+  const [current, projection, closedFigure, balances, shareholders, savedRows, approval, currentAccounts, approvals, officer] = await Promise.all([
     figureOf(companyId, fy, 'current', today),
     figureOf(companyId, fy, 'projection', today),
     closed ? figureOf(companyId, closed, 'closed', today) : Promise.resolve(null),
@@ -254,9 +273,13 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     }),
     prisma.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } }, select: { details: true } }),
     prisma.entryLine.aggregate({
-      where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: '455' } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
+      where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: currentAccountAccounts().partners.number } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
       _sum: { debit: true, credit: true },
     }),
+    // The officers named on the approvals of the accounts: the gérants among them (CSS art. L311-3, 11°)
+    prisma.accountsApproval.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' }, take: 10, select: { fiscalYearId: true, details: true } }),
+    // The président paid on the payroll (mandat social): his tax domicile (Employee.taxCountry, CGI art. 4 B)
+    prisma.employee.findFirst({ where: { companyId, contracts: { some: { kind: 'corporate_officer' } } }, orderBy: { createdAt: 'asc' }, select: { taxCountry: true } }),
   ])
 
   const bases = [current, projection, ...(closedFigure && closedFigure.fiscalYear.id !== fy.id ? [closedFigure] : [])]
@@ -270,9 +293,19 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     shareBp: percentToBp(s.sharePercentage.toString()),
     natural: s.type === 'PHYSICAL',
   }))
-  const director = holders.find((h) => h.natural) ?? null
+  // The officers of this year's approval, else of the latest one that names some
+  const officersOf = (row: { details: unknown }) => parseStoredDetails(row.details).officers
+  const officerRow = approvals.find((a) => a.fiscalYearId === fy.id && officersOf(a).length > 0) ?? approvals.find((a) => officersOf(a).length > 0)
+  const managers = managersShareOf(
+    shareholders.map((s, i) => ({ ...holders[i], names: s.person ? [`${s.person.firstName} ${s.person.usualName || s.person.name}`, `${s.person.firstName} ${s.person.name}`] : [] })),
+    officerRow ? officersOf(officerRow) : [],
+  )
+  const director = managers.directorId ? (holders.find((h) => h.id === managers.directorId) ?? null) : null
   const shareBp = director?.shareBp ?? 10_000
-  const { status, reason } = directorStatusOf(legalType, overrides.shareBp ?? shareBp)
+  // The gérants together: the director's share (as entered, when changed) and the other gérants', with the family's
+  const otherManagersBp = managers.named ? managers.managersBp - shareBp : 0
+  const managersBp = Math.min((overrides.shareBp ?? shareBp) + otherManagersBp + (overrides.familyShareBp ?? 0), 10_000)
+  const { status, reason } = directorStatusOf(legalType, managersBp, fy.endDate)
   const proposed = approval ? parseStoredDetails(approval.details).allocation.dividendsCents : null
   const scenarios = savedRows.map(toSavedScenario).filter((s): s is SavedScenario => s !== null)
   const currentAccountsCents = Math.max(cents(currentAccounts._sum.credit) - cents(currentAccounts._sum.debit), 0)
@@ -285,40 +318,65 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     resultBeforePayCents: figure.resultBeforePayCents,
     status,
     reducedRate: eligible === true,
-    reducedRateCeilingCents: tax.computation?.reducedRate.ceilingCents ?? REDUCED_RATE_PROFIT_CEILING_CENTS,
-    legalReserveRequired: legalReserveApplies(legalType),
+    reducedRateCeilingCents: tax.computation?.reducedRate.ceilingCents ?? defaultCeiling(fy),
+    legalReserveRequired: legalReserveApplies(legalType, today),
     capitalCents: capital,
     legalReserveCents: balances.legalReserveCents,
     priorLossesCents: balances.priorLossesCents,
     shareBp,
     premiumsCents: 0,
     currentAccountCents: 0,
-    householdParts: 1,
     otherIncomeCents: 0,
     dividendTaxation: 'best',
     distributionBp: 10_000,
     mixBp: 5_000,
+    // A président domiciled abroad on the payroll: the minimum tax of CGI art. 197 A and the withholding of art. 182 A
+    ...(taxDomicileAbroad(officer?.taxCountry) && { nonResident: true }),
+    // The ceiling, the SMIC and the rates are those of the calendar year the fiscal year ends in (@kledg/law).
+    ceilingYear: Number(fy.endDate.slice(0, 4)),
+    // A fiscal year that is not of twelve months: the ceiling of its months (CSS art. R242-2).
+    ...(fiscalYearMonths(fy.startDate, fy.endDate) !== 12 && { payMonths: fiscalYearMonths(fy.startDate, fy.endDate) }),
   }
   const scenario = scenarioRow ? toSavedScenario(scenarioRow) : null
   const inputs: RemunerationInputs = { ...defaults, ...(scenario?.inputs ?? {}), ...overrides }
 
   const checks: string[] = []
-  if (eligible === null) checks.push('Les conditions du taux réduit de 15 % ne sont pas confirmées sur la page Impôt sur les sociétés : la simulation applique 25 % tant que vous ne les avez pas confirmées.')
-  if (eligible === false) checks.push('La société ne remplit pas les conditions du taux réduit de 15 % : tout le bénéfice est imposé à 25 %.')
+  if (eligible !== true) {
+    // The IS rates of the exercice (CGI art. 219, I), from @kledg/law; a closing it holds no rates for is said, not simulated
+    const rates = corporateTaxRates({ asOf: fy.endDate })
+    if (!rates.applicable) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
+    const reduced = formatPercent(rates.reducedRatePercent)
+    const normal = formatPercent(rates.normalRatePercent)
+    if (eligible === null) checks.push(`Les conditions du taux réduit de ${reduced} ne sont pas confirmées sur la page Impôt sur les sociétés\u00a0: la simulation applique ${normal} tant que vous ne les avez pas confirmées.`)
+    else checks.push(`La société ne remplit pas les conditions du taux réduit de ${reduced}\u00a0: tout le bénéfice est imposé à ${normal}.`)
+  }
   if (balances.resultCents !== 0) checks.push('Le résultat de l’exercice précédent n’est pas encore affecté : la réserve légale et le report à nouveau peuvent changer.')
   if (figure.directorPayBookedCents > 0) checks.push(`La rémunération du dirigeant déjà comptabilisée (comptes 644 et 646) est ajoutée au résultat : ${(figure.directorPayBookedCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €.`)
   checks.push('Si la rémunération du dirigeant est comptabilisée en 641 et 645 avec celle des salariés, ajoutez-la au résultat avant rémunération.')
   if (!director) checks.push('Aucun associé personne physique enregistré : la simulation suppose que le dirigeant détient tout le capital.')
   if (defaultBasis === 'projection' && figure.daysElapsed < 90) checks.push('Moins de trois mois d’écritures : la projection sur l’année est fragile, saisissez plutôt le résultat attendu.')
 
+  // A year whose values @kledg/law does not hold: said to the user, not simulated with other values.
+  let passCents: number
+  let simulation: ReturnType<typeof simulate>
+  let sources: RemunerationSource[]
+  try {
+    passCents = contributionContext(inputs).passCents
+    simulation = simulate(inputs)
+    sources = sourcesFor(inputs.status, { year: contributionContext(inputs).year, dividendsCents: simulatedDividendsCents(simulation) })
+  } catch (error) {
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
   return {
     ...emptyView(today, 'ready', common),
     reducedRateEligible: eligible,
     defaults,
     inputs,
+    passCents,
     scenario,
-    simulation: simulate(inputs),
+    simulation,
     checks,
-    sources: sourcesFor(inputs.status),
+    sources,
   }
 }

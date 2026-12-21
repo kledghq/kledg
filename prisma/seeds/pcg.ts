@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { PCG_ACCOUNTS, isOptionalPcgAccount } from '@/lib/accounting/pcg-data'
 
@@ -6,8 +7,9 @@ import { PCG_ACCOUNTS, isOptionalPcgAccount } from '@/lib/accounting/pcg-data'
  * @param companyId - ID de l'entreprise
  * @param fiscalYearId - ID de l'exercice fiscal
  * @param includeOptionalAccounts - Si true, inclut les comptes facultatifs (classe 8 et comptes > 4 chiffres, hors comptes mouvementés par Kledg)
+ * @param db - Client Prisma, ou la transaction qui crée l'exercice (le plan est alors créé avec lui ou pas du tout)
  */
-export async function seedPCG(companyId: string, fiscalYearId: string, includeOptionalAccounts: boolean = false) {
+export async function seedPCG(companyId: string, fiscalYearId: string, includeOptionalAccounts: boolean = false, db: Prisma.TransactionClient = prisma) {
   console.log(`Seeding PCG for company ${companyId}, fiscal year ${fiscalYearId} (optional accounts: ${includeOptionalAccounts})...`)
 
   // Filtrer les comptes selon le paramètre
@@ -19,7 +21,7 @@ export async function seedPCG(companyId: string, fiscalYearId: string, includeOp
   const accountMap = new Map<string, string>()
 
   // Récupérer les comptes existants pour cet exercice fiscal pour initialiser accountMap
-  const existingAccounts = await prisma.account.findMany({
+  const existingAccounts = await db.account.findMany({
     where: {
       companyId,
       fiscalYearId,
@@ -47,7 +49,7 @@ export async function seedPCG(companyId: string, fiscalYearId: string, includeOp
       if (parentExists) {
         const parentId = pcgAccount.parentCode ? accountMap.get(pcgAccount.parentCode) : null
 
-        const account = await prisma.account.upsert({
+        const account = await db.account.upsert({
           where: {
             companyId_code_fiscalYearId: {
               companyId,

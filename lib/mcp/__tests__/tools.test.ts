@@ -78,6 +78,7 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   unletter_entry_lines: true,
   create_draft_invoice: true,
   import_e_invoice: true,
+  write_off_invoice: true,
   manage_accounts: true,
   manage_journals: true,
   manage_fiscal_years: true,
@@ -99,6 +100,9 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   import_qonto_invoices: true,
   import_stripe_invoices: true,
   delete_tiers: true,
+  delete_dividend_items: true,
+  cancel_register_entry: true,
+  cancel_company_change: true,
   delete_budget_items: true,
   delete_year_end_items: true,
   manage_expense_report: true,
@@ -111,6 +115,9 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   archive_company: true,
   restore_company: true,
   create_company: true,
+  close_pay_period: true,
+  reopen_pay_period: true,
+  import_dsn: true,
 }
 
 /** Full control tools acting outside any company (no companyId: the instance policy and a grant of every company). */
@@ -129,6 +136,20 @@ const DRAFT_TOOLS = [
   'save_training_origins',
   'save_payroll_tax',
   'prepare_payroll_tax_entry',
+  'create_employee',
+  'update_employee',
+  'save_payroll_settings',
+  'save_pay_elements',
+  'compute_pay_period',
+  'delete_pay_period',
+  'prepare_payroll_entry',
+  'save_work_stoppage',
+  'update_work_stoppage',
+  'delete_work_stoppage',
+  'save_equity_gain',
+  'update_equity_gain',
+  'delete_equity_gain',
+  'save_payroll_annual_facts',
   'create_budget',
   'create_budget_line',
   'create_analytic_axis',
@@ -145,14 +166,20 @@ const DRAFT_TOOLS = [
   'create_provision',
   'record_provision_assessment',
   'create_investment_grant',
+  'record_closing_rate',
   'prepare_year_end_entries',
   'create_draft_expense_report',
   'update_year_end_formalities',
   'manage_accounting_methods',
   'manage_accounting_changes',
   'update_annexe_notes',
+  'update_liasse_answers',
   'accept_expense_suggestion',
   'prepare_vat_settlement',
+  'set_vat_return_adjustments',
+  'set_vat_instalments',
+  'manage_eu_goods_register',
+  'manage_vat_stock_regularisations',
   'prepare_corporate_tax_entry',
   'accept_all_expense_suggestions',
   'manage_tiers',
@@ -163,8 +190,43 @@ const DRAFT_TOOLS = [
   'update_draft_expense_report',
   'reclassify_doubtful_receivable',
   'save_local_taxes',
+  'save_ifer_installations',
+  'prepare_corrective_return',
   'prepare_cfe_entry',
+  'prepare_cvae_entry',
+  'record_dividend_distribution',
+  'record_dividend_payment',
+  'prepare_2777_entry',
+  'save_general_expenses_inputs',
+  'save_fees_return_beneficiary',
+  'save_loan',
+  'delete_loan',
+  'save_premises',
+  'delete_premises',
+  'save_other_tax_facts',
+  'save_tgap_facts',
+  'save_supplier_vigilance',
+  'save_vigilance_document',
+  'delete_vigilance_document',
+  'save_e_invoicing_settings',
+  'record_e_invoice_status',
+  'record_share_movement',
+  'update_share_transfer_registration',
+  'open_share_register',
+  'record_company_decision',
+  'save_beneficial_owner_controls',
+  'record_beneficial_owner_declaration',
+  'record_company_change',
+  'record_distribution_inquiry',
+  'apply_company_change',
+  'record_company_change_formalities',
+  'record_unpaid_capital',
+  'record_capital_call',
+  'record_capital_call_payment',
+  'prepare_capital_entry',
+  'save_statutes',
   'save_corporate_tax_inputs',
+  'save_company_vehicle',
   'save_remuneration_scenario',
   'save_depreciation_record',
   'prepare_opening_balances',
@@ -223,6 +285,14 @@ describe('registerKledgTools', () => {
         expect(config.inputSchema?.shape, name).not.toHaveProperty('actionId')
       }
     }
+  })
+
+  it('names the accounts of a fixed asset exit from the PCG list of @kledg/law (listedAccountFor, PCG art. 1121-1)', () => {
+    const admin = fakeServer()
+    registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'validation' })
+    const description = admin.tools.get('record_fixed_asset_disposal')?.description ?? ''
+    expect(description).toContain('titres de participation (261, 266)')
+    expect(description).toContain('/ 758 for a complement, 6352 /')
   })
 
   it('in automatic mode, runs high-impact tools at once with an optional dry run', () => {
@@ -334,7 +404,7 @@ describe('full control tools', () => {
   // through registerFullControlTool (define.ts), which checks
   // guard.requireFullControl before any preview or action.
   const dir = path.resolve(__dirname, '../full-control')
-  const toolFiles = ['entries.ts', 'banking.ts', 'ledger.ts', 'year-end.ts', 'lettering.ts', 'invoices.ts', 'chart.ts', 'settings.ts', 'bank-admin.ts', 'records.ts', 'companies.ts', 'rules-library.ts']
+  const toolFiles = ['entries.ts', 'banking.ts', 'ledger.ts', 'year-end.ts', 'lettering.ts', 'invoices.ts', 'chart.ts', 'settings.ts', 'bank-admin.ts', 'records.ts', 'companies.ts', 'rules-library.ts', 'payroll.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks full control first, in the single registration path', () => {
@@ -383,7 +453,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'training.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts', 'payroll.ts', 'registers.ts', 'company-changes.ts', 'e-invoicing.ts', 'general-expenses.ts', 'small-returns.ts', 'tax-audit.ts', 'corrective-returns.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

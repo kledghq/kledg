@@ -6,6 +6,8 @@
  * Skipped without the test database server.
  */
 
+import { businessPurchaseDuty } from '@kledg/law'
+import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -192,7 +194,110 @@ describe.skipIf(!available)('fixed asset routes', () => {
     expect(allowed.status).toBe(200)
     const shorter = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationDuration: '2' }, { id: ids.fixedAsset })
     expect(shorter.status).toBe(400)
+    // Already used when acquired: excluded from the declining method (same article, last paragraph)
+    const used = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), depreciationMethod: 'declining', depreciationDuration: 5, acquiredUsed: true })
+    expect(used.status).toBe(400)
+    expect((await used.json()).error).toMatch(/déjà usagé/)
+    const becomesUsed = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: true }, { id: ids.fixedAsset })
+    expect(becomesUsed.status).toBe(400)
     expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'linear' }, { id: ids.fixedAsset })).status).toBe(200)
+    // In linear, a used asset is recorded as such
+    const linearUsed = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: true }, { id: ids.fixedAsset })
+    expect(linearUsed.status).toBe(200)
+    expect((await linearUsed.json()).acquiredUsed).toBe(true)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'declining' }, { id: ids.fixedAsset })).status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: false }, { id: ids.fixedAsset })).status).toBe(200)
+  })
+
+  it('gives the registration duties of a fonds commercial bought, its deadline and its entry (CGI art. 719, 638; businessPurchaseDuty)', async () => {
+    const goodwill = await prisma.account.create({ data: { companyId: ids.company, fiscalYearId: ids.fy, code: '207000', label: 'Fonds commercial' } })
+    const created = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Fonds de commerce', acquisitionDate: '2025-03-15', acquisitionValue: 150000, depreciationMethod: 'none', assetAccountId: goodwill.id, depreciationAccountId: null, expenseAccountId: null })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as { id: string; pcgWarnings: Array<{ code: string; message: string }> }
+    const duty = body.pcgWarnings.find((w) => w.code === 'RULE-CGI-719')?.message.replace(/[\u00a0\u202f]/g, ' ') ?? ''
+    // 2 % of 84 000 + 0,60 % of 43 000 (1 938 €), 0,60 % then 1,40 % (1 106 €), 0,40 % then 1 % (766 €)
+    expect(duty).toContain('soit 3 810 €')
+    expect(duty).toContain('formulaire 2672 au plus tard le 15/04/2025')
+    expect(duty).toContain('débit 6354')
+    const deadlines = await loadRegistrationDeadlines(ids.company)
+    expect(deadlines.filter((d) => d.ruleId === 'enregistrement-fonds').map((d) => [d.key, d.legalDate])).toEqual([[body.id, '2025-04-15']])
+    // The commune recorded on the asset: 1595 bis instead of 1584 (businessPurchaseDuty with communeOver5000 false)
+    const small = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: { communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false } }, { id: body.id })
+    expect(small.status).toBe(200)
+    expect((await small.json()).registrationFacts).toEqual({ communeOver5000: false, zone: null, fiveYearUndertaking: false, deMinimisRespected: false })
+    const law = businessPurchaseDuty({ asOf: '2025-03-15', taxableValueCents: 15_000_000, communeOver5000: false, byAct: false })
+    if (!law.applicable) throw new Error('not held')
+    const note = (await loadRegistrationDeadlines(ids.company)).find((d) => d.key === body.id)?.note.replace(/[\u00a0\u202f]/g, ' ') ?? ''
+    expect(note).toContain(`soit ${(law.amountDueCents / 100).toLocaleString('fr-FR').replace(/[\u00a0\u202f]/g, ' ')} €`)
+    expect(note).toContain('Commune de 5 000 habitants au plus')
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: { zone: 'nowhere' } }, { id: body.id })).status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { registrationFacts: null }, { id: body.id })).status).toBe(200)
+    expect((await prisma.fixedAsset.findUniqueOrThrow({ where: { id: body.id }, select: { registrationFacts: true } })).registrationFacts).toBeNull()
+    // Another asset: no duty
+    const computer = (await (await call(routes.assets.POST, 'POST', '/api/fixed-assets', newAsset())).json()) as { id: string; pcgWarnings: Array<{ code: string }> }
+    expect(computer.pcgWarnings.some((w) => w.code === 'RULE-CGI-719')).toBe(false)
+    await prisma.fixedAsset.deleteMany({ where: { id: { in: [body.id, computer.id] } } })
+  })
+
+  it('warns on a new declining asset about the listed categories, and refuses a depreciable amount above the gross value (PCG art. 214-4)', async () => {
+    const created = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Presse', depreciationMethod: 'declining', depreciationDuration: 5 })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as { id: string; pcgWarnings: Array<{ code: string; message: string }> }
+    expect(body.pcgWarnings.some((w) => w.code === 'RULE-CGI-ann-II-22' && w.message.includes('article 22'))).toBe(true)
+    await prisma.fixedAsset.delete({ where: { id: body.id } })
+    const above = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), amortizableAmount: 1200.01 })
+    expect(above.status).toBe(400)
+    expect((await above.json()).error).toMatch(/214-4/)
+    const patched = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { amortizableAmount: 999999 }, { id: ids.fixedAsset })
+    expect(patched.status).toBe(400)
+  })
+
+  it('records the VAT borne and its reference coefficients (CGI ann. II art. 207, V), whole percents from 0 to 100', async () => {
+    const saved = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { initialVat: '240,00', vatTaxationPercent: 80 }, { id: ids.fixedAsset })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({ initialVat: '240', vatTaxationPercent: 80, vatLiabilityPercent: null, vatAdmissionPercent: null })
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { vatTaxationPercent: 101 }, { id: ids.fixedAsset })).status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { vatAdmissionPercent: 79.5 }, { id: ids.fixedAsset })).status).toBe(400)
+    const cleared = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { initialVat: null, vatTaxationPercent: null }, { id: ids.fixedAsset })
+    expect(await cleared.json()).toMatchObject({ initialVat: null, vatTaxationPercent: null })
+  })
+
+  it('records how the asset entered the books and checks it by its article (PCG art. 213-1 to 213-3), and warns on an update like on a creation', async () => {
+    // An exchange: market value, with the reminder of art. 213-3; above 2^31 cents
+    const created = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Machine échangée', acquisitionValue: 30_000_000.25, acquisitionType: 'exchange' })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as { id: string; acquisitionType: string; acquisitionValue: string; pcgWarnings: Array<{ code: string; article: string; message: string }> }
+    expect(body).toMatchObject({ acquisitionType: 'exchange', acquisitionValue: '30000000.25' })
+    expect(body.pcgWarnings).toContainEqual(expect.objectContaining({ code: 'PCG-213-3', article: '213-3', message: expect.stringContaining('substance commerciale') }))
+    // With the facts of the exchange, the value entered is the one assetEntryValue gives (art. 213-3): without commercial
+    // substance, the carrying amount of the asset given; all four facts or none
+    const facts = { exchangeCommercialSubstance: false, exchangeMarketValueReliable: true, exchangeMarketValue: 30_000, exchangeCarryingAmountGiven: 12_000 }
+    const wrong = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Presse', acquisitionValue: 30_000, acquisitionType: 'exchange', ...facts })
+    expect(wrong.status).toBe(400)
+    expect((await wrong.json()).error).toMatch(/12 000,00 € \(valeur comptable de l'actif remis, Art\. 213-3\)/)
+    const partial = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), acquisitionType: 'exchange', exchangeCommercialSubstance: true })
+    expect(partial.status).toBe(400)
+    const exchanged = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Presse', acquisitionValue: 12_000, acquisitionType: 'exchange', ...facts })
+    expect(exchanged.status).toBe(201)
+    const exchangedBody = (await exchanged.json()) as { id: string; pcgWarnings: Array<{ code: string }> }
+    expect(exchangedBody.pcgWarnings.filter((w) => w.code.startsWith('PCG-213'))).toEqual([])
+    await prisma.fixedAsset.delete({ where: { id: exchangedBody.id } })
+    // A purchase by default, with no warning on its entry value
+    const purchase = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Écran' })
+    const purchased = (await purchase.json()) as { id: string; acquisitionType: string; pcgWarnings: Array<{ code: string }> }
+    expect(purchased.acquisitionType).toBe('purchase')
+    expect(purchased.pcgWarnings.filter((w) => w.code.startsWith('PCG-213'))).toEqual([])
+    // Another value is refused, on creation and on update
+    const refused = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), acquisitionType: 'lease' })
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).error).toMatch(/Mode d'entrée invalide/)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { acquisitionType: 'lease' }, { id: body.id })).status).toBe(400)
+    const patched = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { acquisitionType: 'contribution', depreciationMethod: 'declining', depreciationDuration: 5 }, { id: body.id })
+    expect(patched.status).toBe(200)
+    const updated = (await patched.json()) as { acquisitionType: string; pcgWarnings: Array<{ code: string }> }
+    expect(updated.acquisitionType).toBe('contribution')
+    expect(updated.pcgWarnings.map((w) => w.code)).toEqual(['RULE-CGI-ann-II-22'])
+    await prisma.fixedAsset.deleteMany({ where: { id: { in: [body.id, purchased.id] } } })
   })
 
   it('takes the depreciation booked before Kledg for an older asset, and the year suggests only the rest (issue #30)', async () => {

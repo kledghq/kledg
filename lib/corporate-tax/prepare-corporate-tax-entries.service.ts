@@ -6,7 +6,7 @@
  * - charge: the IS of the year (and the contribution sociale), debit of
  *   695 "Impôts sur les bénéfices", credit of 444 "État, impôts sur les
  *   bénéfices", journal OD, on the last day of the fiscal year, reference
- *   "IS-2026" (PCG art. 944-44 for 444; 695 in the list of accounts).
+ *   "IS-2026" (PCG art. 1214-44 for 444; 695 in the list of accounts).
  *   Credits d'impôt are booked by the user (their account depends on the
  *   credit);
  * - acompte n of the next fiscal year: debit of 444, credit of the bank
@@ -20,6 +20,7 @@
  */
 
 import { z } from 'zod'
+import { bankBalances, corporateTaxAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ClosedFiscalYearError, ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
@@ -54,10 +55,13 @@ export interface CorporateTaxEntryResult {
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const BANK_JOURNAL = { code: 'BQ', label: 'Banque' }
+// PCG art. 1214-44: the IS is charged to 695 by the credit of 444, paid through a cash account (512, bankBalances).
+const IS_LAW = corporateTaxAccounts()
+const BANK = bankBalances([]).account
 export const IS_ACCOUNTS = {
-  charge: { code: '695', label: 'Impôts sur les bénéfices' },
-  state: { code: '444', label: 'État - Impôts sur les bénéfices' },
-  bank: { code: '512', label: 'Banques' },
+  charge: { code: IS_LAW.charge.number, label: IS_LAW.charge.label },
+  state: { code: IS_LAW.state.number, label: IS_LAW.state.label },
+  bank: { code: BANK.number, label: BANK.label },
 } as const
 
 /** A draft entry to write (also used by the CFE drafts, lib/local-taxes). */
@@ -170,6 +174,9 @@ export async function prepareCorporateTaxEntry(
     const reference = acompteReference(schedule.exercice.year, item.number)
     if (item.amountCents === null) throw new ConflictError('Le montant de cet acompte n’est pas connu : enregistrez le dépôt de l’exercice précédent.')
     if (item.amountCents <= 0) return { status: 'nothing', reference, entryId: null, entryNumber: null, lines: [], message: 'Cet acompte est nul : il n’y a rien à comptabiliser.' }
+    // What is paid is line A18 of the relevé: the acompte less the credits set off on it (lines A07 to A16).
+    const paidCents = item.payableCents ?? item.amountCents
+    if (paidCents <= 0) return { status: 'nothing', reference, entryId: null, entryNumber: null, lines: [], message: 'Les crédits imputés couvrent cet acompte : il n’y a pas de paiement à comptabiliser.' }
     if (!nextFiscalYear) throw new NotFoundError('L’exercice qui paie cet acompte n’existe pas encore : créez-le pour préparer l’écriture de paiement.')
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { defaultBankAccountCode: true } })
     preferredBank = company?.defaultBankAccountCode ?? null
@@ -181,8 +188,8 @@ export async function prepareCorporateTaxEntry(
       description,
       reference,
       lines: [
-        { ...IS_ACCOUNTS.state, debitCents: item.amountCents, creditCents: 0 },
-        { ...IS_ACCOUNTS.bank, debitCents: 0, creditCents: item.amountCents },
+        { ...IS_ACCOUNTS.state, debitCents: paidCents, creditCents: 0 },
+        { ...IS_ACCOUNTS.bank, debitCents: 0, creditCents: paidCents },
       ],
     }
   }

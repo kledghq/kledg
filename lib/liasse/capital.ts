@@ -25,10 +25,18 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
-import { cell, check, count, field, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { form2033FCapital, form2033FListingThreshold, form2059FCapital, form2059FListingThreshold, form2059GSubsidiaries, form2033GListingThreshold, form2059GListingThreshold } from '@kledg/law'
+import { formatPercent } from '@/lib/utils/law-format'
+import { cell, check, count, field, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
-/** Threshold of both forms, hundredths of a percent. */
-export const DECLARATION_THRESHOLD_HUNDREDTHS = 1_000
+/**
+ * For each holding (hundredths of a percent), whether the 2059-G-SD lists it:
+ * held at 10 % at least (form2059GSubsidiaries of @kledg/law; the 2033-G-SD
+ * has the same threshold).
+ */
+export function listedHoldings(hundredths: readonly number[], millesime: number): boolean[] {
+  return lawForm(form2059GSubsidiaries({ millesime, holdingsHundredths: [...hundredths] }), '2059-G-SD').listed
+}
 
 export interface AddressText {
   street: string
@@ -120,7 +128,7 @@ const notRequiredForIndividual = (legalType: string | null) =>
   legalType === INDIVIDUAL ? { value: false, reason: "Les entreprises individuelles n'ont pas à servir ce tableau (notices 2033-NOT-SD et 2032-NOT-SD, annexe III au CGI, art. 38)." } : null
 
 /** Composition du capital social (2033-F-SD, 2059-F-SD). */
-export function buildCapitalForm(input: CapitalInput): LiasseForm {
+export function buildCapitalForm(input: CapitalInput, millesime: number): LiasseForm {
   const { codes, holders } = input
   const legal = holders.filter((h) => h.kind === 'LEGAL')
   const natural = holders.filter((h) => h.kind === 'PHYSICAL')
@@ -141,7 +149,14 @@ export function buildCapitalForm(input: CapitalInput): LiasseForm {
       : manual(codes.totalShares, `Total des lignes ${codes.legalShares} + ${codes.naturalShares}`, "Le nombre de parts ou d'actions manque pour au moins un associé."),
   ]
 
-  const declared = (h: HolderIdentity) => h.percentHundredths >= DECLARATION_THRESHOLD_HUNDREDTHS
+  // Who holds enough of the capital to be listed, and the share from which they are: form2033FCapital or form2059FCapital,
+  // form2033FListingThreshold or form2059FListingThreshold of @kledg/law
+  const simplified = input.form.number === '2033-F-SD'
+  const capitalInput = { millesime, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }
+  const listedHolders = lawForm(simplified ? form2033FCapital(capitalInput) : form2059FCapital(capitalInput), input.form.number).listed
+  const threshold = formatPercent(lawForm((simplified ? form2033FListingThreshold : form2059FListingThreshold)({ millesime }), input.form.number).thresholdPercent)
+  const declaredIds = new Set(holders.filter((_, i) => listedHolders[i]).map((h) => h.id))
+  const declared = (h: HolderIdentity) => declaredIds.has(h.id)
   const sharesCell = (h: HolderIdentity) =>
     h.shares !== null ? cell(null, "Nb de parts ou actions", count(h.shares), 'record') : manual(null, 'Nb de parts ou actions', "Complétez le nombre de parts de l'associé dans Société, Informations.")
   const legalRows: LiasseRow[] = legal.filter(declared).map((h) => ({
@@ -190,14 +205,14 @@ export function buildCapitalForm(input: CapitalInput): LiasseForm {
       title: 'I. Capital détenu par les personnes morales',
       columns: ['Forme juridique', 'Dénomination', 'N° SIREN', '% de détention', 'Nb de parts ou actions', 'Adresse'],
       rows: legalRows,
-      note: legalRows.length === 0 ? "Aucune personne morale ne détient 10 % ou plus du capital." : undefined,
+      note: legalRows.length === 0 ? `Aucune personne morale ne détient ${threshold} ou plus du capital.` : undefined,
     },
     {
       id: 'natural',
       title: 'II. Capital détenu par les personnes physiques',
       columns: ['Titre', 'Nom de famille', 'Prénom(s)', "Nom d'usage", '% de détention', 'Nb de parts ou actions', 'Naissance', 'Adresse'],
       rows: naturalRows,
-      note: naturalRows.length === 0 ? 'Aucune personne physique ne détient 10 % ou plus du capital.' : undefined,
+      note: naturalRows.length === 0 ? `Aucune personne physique ne détient ${threshold} ou plus du capital.` : undefined,
     },
   ]
   const required =
@@ -240,8 +255,11 @@ export interface SubsidiariesInput {
 }
 
 /** Filiales et participations (2033-G-SD, 2059-G-SD). */
-export function buildSubsidiariesForm(input: SubsidiariesInput): LiasseForm {
-  const listed = input.subsidiaries.filter((s) => s.ownershipHundredths >= DECLARATION_THRESHOLD_HUNDREDTHS)
+export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: number): LiasseForm {
+  // The share from which a company is listed, for the copy below: form2033GListingThreshold or form2059GListingThreshold of @kledg/law
+  const threshold = formatPercent(lawForm((input.form.number === '2033-G-SD' ? form2033GListingThreshold : form2059GListingThreshold)({ millesime }), input.form.number).thresholdPercent)
+  const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths), millesime)
+  const listed = input.subsidiaries.filter((_, i) => listedFlags[i])
   const countCell: LiasseCell =
     input.unreachable > 0
       ? manual(input.countBox, "Nombre total de filiales détenues par l'entreprise", `${input.unreachable} filiale${input.unreachable > 1 ? 's' : ''} enregistrée${input.unreachable > 1 ? 's' : ''} dans Kledg ne vous ${input.unreachable > 1 ? 'sont' : 'est'} pas accessible${input.unreachable > 1 ? 's' : ''} : ajoutez-la${input.unreachable > 1 ? 's' : ''} au décompte.`, count(listed.length))
@@ -269,7 +287,7 @@ export function buildSubsidiariesForm(input: SubsidiariesInput): LiasseForm {
     ...input.unattributed.map((u) => `Le compte ${u.accountCode} (${u.label || 'sans libellé'}, ${formatCentsFr(u.cents)}) ne nomme aucune filiale accessible dans Kledg : vérifiez qu'elle figure au tableau.`),
     ...(listed.length > 8 ? ['Plus de huit filiales : utilisez des tableaux supplémentaires numérotés (notice).'] : []),
   ]
-  const required = notRequiredForIndividual(input.company.legalType) ?? (listed.length === 0 && input.unreachable === 0 ? { value: true, reason: 'Aucune filiale ni participation de 10 % ou plus : cochez « Néant ».' } : { value: true, reason: null })
+  const required = notRequiredForIndividual(input.company.legalType) ?? (listed.length === 0 && input.unreachable === 0 ? { value: true, reason: `Aucune filiale ni participation de ${threshold} ou plus : cochez « Néant ».` } : { value: true, reason: null })
   return {
     id: input.form.id,
     number: input.form.number,
@@ -279,10 +297,10 @@ export function buildSubsidiariesForm(input: SubsidiariesInput): LiasseForm {
       { id: 'count', title: "I. Nombre total de filiales détenues par l'entreprise", columns: null, rows: [{ ...field('count', countCell), total: true }] },
       {
         id: 'subsidiaries',
-        title: 'Filiales et participations (10 % du capital ou plus)',
+        title: `Filiales et participations (${threshold} du capital ou plus)`,
         columns: ['Forme juridique', 'Dénomination', 'N° SIREN', '% de détention', 'Adresse'],
         rows,
-        note: rows.length === 0 ? "Aucune société dont l'entreprise détient directement 10 % ou plus du capital." : undefined,
+        note: rows.length === 0 ? `Aucune société dont l'entreprise détient directement ${threshold} ou plus du capital.` : undefined,
       },
     ],
     checks,

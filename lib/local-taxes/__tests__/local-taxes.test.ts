@@ -1,6 +1,8 @@
 /**
  * Local taxes (lib/local-taxes, docs/impots-locaux.md): worked examples of
- * each rule against its source, verified on 5 October 2026.
+ * each rule against its source, verified on 5 October 2026. The comparison
+ * with the Catala rules of @kledg/law, the taxe additionnelle and the forms
+ * 1329-DEF and 1329-AC are in local-taxes-law.test.ts.
  * - CFE: CGI art. 1447, 1467, 1477 (1447-C-SD by 31 December of the year of
  *   creation, 1447-M-SD in May), 1478, II (no CFE the year of creation, base
  *   halved the year after), 1647 D (no cotisation minimum up to 5 000 € of
@@ -11,8 +13,9 @@
  *   47,4 %, 0,28 % in 2026 and 2027, 0,19 % in 2028, 0,09 % in 2029,
  *   abolished from 2030; the loi de finances pour 2026 kept this calendar);
  *   BOI-CVAE-LIQ-10 (rates by band, rounded to the hundredth, its example
- *   at 2 700 000 €: 0,08 %; dégrèvement of 188 € under 2 000 000 €; no CVAE
- *   of 63 € or less); art. 1586 sexies, VII (value added capped at 80 % or
+ *   at 2 700 000 €: 0,08 %; dégrèvement of 188 € under 2 000 000 €); art.
+ *   1586 septies (no CVAE of 63 € or less); art. 1586 sexies, I, 7 (value
+ *   added capped at 80 % or
  *   85 % of turnover); art. 1586 octies (1330-CVAE above 152 500 €); art.
  *   1679 septies (acomptes above 1 500 €).
  * - Plafonnement: CGI art. 1647 B sexies, BOI-IF-CFE-40-30-20-30 §190
@@ -24,13 +27,11 @@ import { describe, expect, it } from 'vitest'
 import { cfeAcompteDue, computeDeadlines, type DeadlineCompany, type DeadlineInput } from '@/lib/deadlines/engine'
 import { DEFAULT_DEADLINE_SETTINGS, type DeadlineSettings } from '@/lib/deadlines/settings'
 import type { Deadline } from '@/lib/deadlines/types'
-import { cfeAcompteOf, cfeMinimumExempt, cfeSchedule, cfeYearSituation, expectedCfeCharge } from '../cfe'
+import { cfeAcompteOf, cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge } from '../cfe'
 import {
-  capValueAdded,
   computeCvae,
   cvaeAcomptes,
   cvaeMaxRateLabel,
-  cvaeRateHundredths,
   cvaeYearStatus,
   plafonnementEstimate,
   plafonnementRate,
@@ -57,12 +58,12 @@ const byId = (list: Deadline[], id: string) => list.find((d) => d.id === id)
 
 describe('CFE acompte (CGI art. 1679 quinquies)', () => {
   it('asks 50 % of last year’s CFE when it reached 3 000 €, nothing below', () => {
-    expect(cfeAcompteOf(e(3_000))).toBe(e(1_500))
+    expect(cfeAcompteOf(2026, e(3_000))).toBe(e(1_500))
     // Rounded to the nearest euro, 0,50 counting for 1 (CGI art. 1679 quinquies, third paragraph)
-    expect(cfeAcompteOf(e(4_321.15))).toBe(e(2_161)) // 2 160,575 €
-    expect(cfeAcompteOf(e(3_001))).toBe(e(1_501)) // 1 500,50 €
-    expect(cfeAcompteOf(e(3_000.98))).toBe(e(1_500)) // 1 500,49 €
-    expect(cfeAcompteOf(e(2_999.99))).toBe(0)
+    expect(cfeAcompteOf(2026, e(4_321.15))).toBe(e(2_161)) // 2 160,575 €
+    expect(cfeAcompteOf(2026, e(3_001))).toBe(e(1_501)) // 1 500,50 €
+    expect(cfeAcompteOf(2026, e(3_000.98))).toBe(e(1_500)) // 1 500,49 €
+    expect(cfeAcompteOf(2026, e(2_999.99))).toBe(0)
   })
 
   it('lets the avis of the year before decide the 15 June deadline, whatever the setting', () => {
@@ -80,14 +81,14 @@ describe('CFE acompte (CGI art. 1679 quinquies)', () => {
   })
 
   it('computes the schedule: acompte from the avis d’acompte, else 50 % of last year; balance once the avis is known', () => {
-    expect(cfeSchedule({ totalCents: e(4_000), acompteCents: null }, { totalCents: e(3_500), acompteCents: null }, 'normal')).toEqual({
+    expect(cfeSchedule(2026, { totalCents: e(4_000), acompteCents: null }, { totalCents: e(3_500), acompteCents: null }, 'normal')).toEqual({
       acompteCents: e(1_750),
       acompteFrom: 'previous-year',
       balanceCents: e(2_250),
     })
-    expect(cfeSchedule({ totalCents: e(4_000), acompteCents: e(1_600) }, null, 'normal')).toEqual({ acompteCents: e(1_600), acompteFrom: 'avis', balanceCents: e(2_400) })
-    expect(cfeSchedule(null, { totalCents: e(800), acompteCents: null }, 'normal')).toEqual({ acompteCents: 0, acompteFrom: 'none', balanceCents: null })
-    expect(cfeSchedule(null, null, 'normal').acompteFrom).toBe('unknown')
+    expect(cfeSchedule(2026, { totalCents: e(4_000), acompteCents: e(1_600) }, null, 'normal')).toEqual({ acompteCents: e(1_600), acompteFrom: 'avis', balanceCents: e(2_400) })
+    expect(cfeSchedule(2026, null, { totalCents: e(800), acompteCents: null }, 'normal')).toEqual({ acompteCents: 0, acompteFrom: 'none', balanceCents: null })
+    expect(cfeSchedule(2026, null, null, 'normal').acompteFrom).toBe('unknown')
   })
 
   it('plans the charge on 63511, June and December, from the avis or last year’s CFE', () => {
@@ -121,7 +122,7 @@ describe('CFE of a new company (CGI art. 1477, II and 1478, II)', () => {
     // First CFE in 2027, without an acompte (no CFE in 2026)
     expect(byId(deadlines, 'cfe:2027')).toMatchObject({ date: '2027-12-15', label: 'Paiement de la CFE 2027' })
     expect(byId(deadlines, 'cfe-acompte:2027')).toBeUndefined()
-    expect(cfeSchedule({ totalCents: e(900), acompteCents: null }, null, 'half-base')).toMatchObject({ acompteCents: 0, acompteFrom: 'none', balanceCents: e(900) })
+    expect(cfeSchedule(2026, { totalCents: e(900), acompteCents: null }, null, 'half-base')).toMatchObject({ acompteCents: 0, acompteFrom: 'none', balanceCents: e(900) })
   })
 
   it('files the 1447-M-SD in May when the company says something changed', () => {
@@ -130,9 +131,9 @@ describe('CFE of a new company (CGI art. 1477, II and 1478, II)', () => {
   })
 
   it('exempts from the cotisation minimum up to 5 000 € of turnover (CGI art. 1647 D)', () => {
-    expect(cfeMinimumExempt(e(5_000))).toBe(true)
-    expect(cfeMinimumExempt(e(5_000.01))).toBe(false)
-    expect(cfeMinimumExempt(null)).toBeNull()
+    expect(cfeMinimum(2026, e(5_000))?.exempt).toBe(true)
+    expect(cfeMinimum(2026, e(5_000.01))?.exempt).toBe(false)
+    expect(cfeMinimum(2026, null)).toBeNull()
   })
 })
 
@@ -148,8 +149,12 @@ describe('CVAE rate by year and turnover (CGI art. 1586 quater, BOI-CVAE-LIQ-10)
     expect(cvaeYearStatus(2026)).toBe('in-force')
     expect(cvaeYearStatus(2030)).toBe('abolished')
     expect(cvaeYearStatus(2041)).toBe('abolished')
-    expect(cvaeYearStatus(2023)).toBe('not-covered')
+    expect(cvaeYearStatus(2013)).toBe('not-covered')
   })
+
+  // The rate in hundredths of a percent (0,08 % = 8)
+  const cvaeRateHundredths = (year: number, turnoverCents: number) =>
+    Math.round(computeCvae({ year, turnoverCents, turnoverAnnualCents: turnoverCents, valueAddedCents: Math.round(turnoverCents / 2) }).ratePercent * 100)
 
   it('rounds the effective rate to the hundredth, as the BOFiP example (2 700 000 €: 0,0827 % gives 0,08 %)', () => {
     expect(cvaeRateHundredths(2026, e(2_700_000))).toBe(8)
@@ -178,13 +183,13 @@ describe('CVAE liability by turnover and year', () => {
     // 1 800 000 €: 0,094 x 1,3 / 2,5 = 0,0489 %, rounded to 0,05 %; value added capped at 1 440 000 €
     const c = cvae(2026, 1_800_000, 1_500_000)
     expect(c.valueAdded).toEqual({ beforeCapCents: e(1_500_000), capCents: e(1_440_000), capped: true, cents: e(1_440_000) })
-    expect(c).toMatchObject({ rateHundredths: 5, grossCents: e(720), degrevementCents: e(188), cvaeCents: e(532), franchise: false })
-    expect(capValueAdded(e(9_000_000), e(10_000_000))).toEqual({ cents: e(8_500_000), capCents: e(8_500_000), capped: true })
+    expect(c).toMatchObject({ ratePercent: 0.05, grossCents: e(720), degrevementCents: e(188), cvaeCents: e(532), franchise: false })
+    expect(cvae(2026, 10_000_000, 9_000_000).valueAdded).toEqual({ beforeCapCents: e(9_000_000), capCents: e(8_500_000), capped: true, cents: e(8_500_000) })
     // The dégrèvement never makes the CVAE negative
     expect(cvae(2026, 1_200_000, 600_000)).toMatchObject({ grossCents: e(180), degrevementCents: e(180), cvaeCents: 0 })
   })
 
-  it('drops a CVAE of 63 € or less after the dégrèvement (BOI-CVAE-LIQ-10 §180)', () => {
+  it('drops a CVAE of 63 € or less after the dégrèvement (CGI art. 1586 septies)', () => {
     // 2028: 0,063 x 0,8 / 2,5 = 0,0202 %, rounded to 0,02 %; 940 000 x 0,02 % = 188 €, minus 125 € = 63 €
     expect(cvae(2028, 1_300_000, 940_000)).toMatchObject({ grossCents: e(188), degrevementCents: e(125), franchise: true, cvaeCents: 0, totalCents: 0 })
     expect(cvae(2028, 1_300_000, 950_000)).toMatchObject({ grossCents: e(190), franchise: false, cvaeCents: e(65) })
@@ -196,16 +201,18 @@ describe('CVAE liability by turnover and year', () => {
     expect(cvae(2029, 60_000_000, 10_000_000)).toMatchObject({ rateLabel: '0,09 %', cvaeCents: e(9_000) })
   })
 
-  it('computes nothing for an abolished year or a year before 2024', () => {
+  it('computes nothing for an abolished year or a year the law package does not hold', () => {
     expect(cvae(2030, 60_000_000, 10_000_000)).toMatchObject({ status: 'abolished', declarationRequired: false, taxable: false, totalCents: 0 })
-    expect(cvae(2023, 60_000_000, 10_000_000)).toMatchObject({ status: 'not-covered', totalCents: 0 })
+    expect(cvae(2013, 60_000_000, 10_000_000)).toMatchObject({ status: 'not-covered', totalCents: 0 })
   })
 
   it('asks two acomptes when last year’s CVAE exceeded 1 500 € (CGI art. 1679 septies)', () => {
-    expect(cvaeAcomptes(2026, e(1_500), e(2_000))).toEqual({ due: false, eachCents: null })
-    expect(cvaeAcomptes(2026, e(1_500.01), e(2_000.01))).toEqual({ due: true, eachCents: 100_001 })
-    expect(cvaeAcomptes(2026, null, null)).toEqual({ due: null, eachCents: null })
-    expect(cvaeAcomptes(2030, e(9_000), e(9_000))).toEqual({ due: false, eachCents: null })
+    const reference = { turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000) }
+    expect(cvaeAcomptes(2026, e(1_500), reference)).toMatchObject({ due: false, eachCents: null })
+    // 28 000 € of CVAE at the scale of 2026: 14 000 € each
+    expect(cvaeAcomptes(2026, e(1_500.01), reference)).toMatchObject({ due: true, eachCents: e(14_000) })
+    expect(cvaeAcomptes(2026, null, null)).toMatchObject({ due: null, eachCents: null })
+    expect(cvaeAcomptes(2030, e(9_000), reference)).toMatchObject({ due: false, eachCents: null })
   })
 })
 
@@ -245,7 +252,7 @@ describe('value added from the books and period', () => {
       account('651000', 3_000, 0),
       account('641000', 400_000, 0),
       account('635110', 20_000, 0),
-    ])
+    ], 2026)
     expect(books).toEqual({
       turnoverCents: e(1_300_000),
       sigValueAddedCents: e(950_000),
@@ -255,6 +262,15 @@ describe('value added from the books and period', () => {
       otherChargesCents: e(3_000),
       valueAddedCents: e(964_000),
     })
+  })
+
+  it('sums the items of art. 1586 sexies with cvaeValueAdded, above 2^31 cents, stock built up beyond the purchases counted as a positive change', () => {
+    const big = valueAddedFromBooks([account('706000', 0, 90_000_000), account('604000', 10_000_000, 0), account('713000', 0, 1_000_000), account('651000', 500_000, 0)], 2027)
+    expect(big.turnoverCents).toBe(e(90_000_000))
+    expect(big.valueAddedCents).toBe(e(80_500_000))
+    // 603 credited beyond the purchases: the value added grows by the net credit
+    const stocked = valueAddedFromBooks([account('706000', 0, 100_000), account('601000', 10_000, 0), account('603100', 0, 30_000)], 2026)
+    expect(stocked.valueAddedCents).toBe(e(120_000))
   })
 
   it('takes the fiscal years closed in the year, annualizes the turnover of a short one', () => {
@@ -273,7 +289,8 @@ describe('value added from the books and period', () => {
 describe('plafonnement of the CET (CGI art. 1647 B sexies)', () => {
   it('uses the rate of the year and gives back the CET above it, at most the CFE', () => {
     expect([2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031].map(plafonnementRate)).toEqual([1531, 1438, 1531, 1531, 1438, 1344, 1250, 1250])
-    expect(plafonnementRate(2023)).toBeNull()
+    expect(plafonnementRate(2023)).toBe(1625)
+    expect(plafonnementRate(2011)).toBeNull()
     // Value added 1 000 000 € in 2026: ceiling 15 310 €; CFE 20 000 € + CVAE 800 € = 20 800 €
     expect(plafonnementEstimate(2026, e(20_000), e(800), e(1_000_000))).toEqual({ rate: 1531, ceilingCents: e(15_310), excessCents: e(5_490) })
     expect(plafonnementEstimate(2026, e(1_000), e(800), e(1_000_000))?.excessCents).toBe(0)

@@ -41,6 +41,7 @@ import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import type { ExpenseActor } from './actor'
 import { assignPriorDistances, computeReport, vehicleKey, type LineInput } from './amounts'
+import { assignGiftTotals, giftBeneficiaryName, giftYearKey, isGiftCategory } from './gift-ceiling'
 import { deductionPercentByYear, withDeduction } from './deduction'
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_KEYS, isExpenseAccountCode, type ExpenseCategory } from './categories'
 import { matchCategoryRule } from './category-rules'
@@ -89,6 +90,12 @@ const lineSchema = z.object({
    * MEALS lines only.
    */
   mealTaker: z.enum(['EXPLOITANT', 'EMPLOYEE'], { error: 'Réponse inconnue : EXPLOITANT ou EMPLOYEE' }).nullish(),
+  /**
+   * Who received a gift (a category of the gift rule, GIFTS): the gifts of
+   * the year to the same beneficiary are added up against the ceiling of
+   * CGI ann. IV art. 28-00 A (gift-ceiling.ts). Kept on gift lines only.
+   */
+  giftBeneficiary: optionalText(200),
 })
 export type ExpenseLineBody = z.infer<typeof lineSchema>
 
@@ -289,6 +296,7 @@ const DETAIL_SELECT = {
       priorDistanceKm: true,
       scaleYear: true,
       mealTaker: true,
+      giftBeneficiary: true,
     },
   },
 } satisfies Prisma.ExpenseReportSelect
@@ -304,11 +312,13 @@ function lineInputOf(line: DetailRow['lines'][number]): LineInput {
     vatRateBp: line.vatRateBp,
     vatCents: cents(line.vatAmount),
     receiptKind: line.receiptKind,
+    receiptKey: line.receiptAttachmentId ?? line.receiptReference,
     vehicleType: line.vehicleType as LineInput['vehicleType'],
     fiscalPower: line.fiscalPower,
     electric: line.electric,
     distanceKm: line.distanceKm,
     priorDistanceKm: line.priorDistanceKm,
+    giftBeneficiary: line.giftBeneficiary,
   }
 }
 
@@ -316,7 +326,8 @@ export async function getExpenseReport(companyId: string, id: string, actor: Exp
   const row = await prisma.expenseReport.findFirst({ where: { id, ...visibleTo(companyId, actor) }, select: DETAIL_SELECT })
   if (!row) throw new NotFoundError(REPORT_NOT_FOUND)
   // Franchise and coefficient de déduction on each line's day (deduction.ts); the editor previews with the year's
-  const computed = computeReport(await withDeduction(companyId, row.lines.map(lineInputOf)), { vatExempt: false })
+  const giftBase = await giftBaselines(prisma, companyId, id, row.lines.map((l) => calendarDayOf(l.date) as string))
+  const computed = computeReport(assignGiftTotals(await withDeduction(companyId, row.lines.map(lineInputOf)), giftBase), { vatExempt: false })
   const today = todayParis()
   const years = row.lines.map((l) => Number((calendarDayOf(l.date) as string).slice(0, 4)))
   const deduction = await deductionPercentByYear(companyId, Math.min(Number(today.slice(0, 4)), ...years), Number(today.slice(0, 4)), today)
@@ -339,6 +350,8 @@ export async function getExpenseReport(companyId: string, id: string, actor: Exp
     deductionPercentByYear: deduction.percentByYear,
     /** Distance already counted per vehicle and year by the claimant's other submitted reports (the editor's starting point). */
     mileageBaselines: baselines,
+    /** Gifts TTC per beneficiary and year (gift-ceiling.ts giftYearKey) in the company's other validated reports. */
+    giftBaselines: giftBase,
     lines: row.lines.map((l, i) => ({
       id: l.id,
       position: l.position,
@@ -366,6 +379,7 @@ export async function getExpenseReport(companyId: string, id: string, actor: Exp
       scaleYear: l.scaleYear,
       powerClass: computed.lines[i].powerClass,
       mealTaker: (l.mealTaker as MealTaker | null) ?? null,
+      giftBeneficiary: l.giftBeneficiary,
       /** Meal alone of the exploitant of a company at IR: the split, or what to ask (exploitant-meals.ts); null: not concerned. */
       meal: meals.lines[i],
     })),
@@ -435,6 +449,34 @@ async function mileageBaselines(db: Db, companyId: string, claimantId: string, e
   for (const row of rows) {
     const key = vehicleKey({ date: calendarDayOf(row.date) as string, vehicleType: row.vehicleType as LineInput['vehicleType'], fiscalPower: row.fiscalPower, electric: row.electric })
     baselines[key] = (baselines[key] ?? 0) + (row.distanceKm ?? 0)
+  }
+  return baselines
+}
+
+/**
+ * Gifts TTC per beneficiary and calendar year (giftYearKey) in the
+ * company's validated reports other than `exceptReportId`, whoever the
+ * claimant: the ceiling of CGI ann. IV art. 28-00 A is per beneficiary.
+ */
+export async function giftBaselines(db: Db, companyId: string, exceptReportId: string | null, days: string[]): Promise<Record<string, number>> {
+  const years = [...new Set(days.map((d) => Number(d.slice(0, 4))))]
+  if (years.length === 0) return {}
+  const giftCategories = EXPENSE_CATEGORY_KEYS.filter(isGiftCategory)
+  const rows = await db.expenseLine.findMany({
+    where: {
+      kind: 'EXPENSE',
+      category: { in: giftCategories },
+      giftBeneficiary: { not: null },
+      report: { companyId, status: 'VALIDATED', ...(exceptReportId ? { id: { not: exceptReportId } } : {}) },
+      OR: years.map((year) => ({ date: { gte: dayToDate(`${year}-01-01`), lte: dayToDate(`${year}-12-31`) } })),
+    },
+    select: { date: true, amountInclTax: true, giftBeneficiary: true },
+    take: 10_000,
+  })
+  const baselines: Record<string, number> = {}
+  for (const row of rows) {
+    const key = giftYearKey(calendarDayOf(row.date) as string, row.giftBeneficiary as string)
+    baselines[key] = (baselines[key] ?? 0) + cents(row.amountInclTax)
   }
   return baselines
 }
@@ -538,15 +580,19 @@ async function prepareLines(
       vatRateBp: mileage ? 0 : body.vatRateBp,
       vatCents: mileage ? 0 : (body.vatCents ?? null),
       receiptKind: body.receiptKind,
+      receiptKey: body.receiptAttachmentId || body.receiptReference || null,
       vehicleType: mileage ? (body.vehicleType ?? null) : null,
       fiscalPower: mileage && body.vehicleType !== 'MOPED' ? (body.fiscalPower ?? null) : null,
       electric: mileage ? body.electric : false,
       distanceKm: mileage ? (body.distanceKm ?? null) : null,
+      giftBeneficiary: !mileage && isGiftCategory(category) ? giftBeneficiaryName(body.giftBeneficiary) : null,
     })),
     baselines,
   )
   // Franchise and coefficient de déduction on each line's day (CGI art. 293 B; CGI ann. II art. 205 and 206)
-  const totals = computeReport(await withDeduction(companyId, lineInputs), { vatExempt: false })
+  // Gifts of the year per beneficiary, with the company's validated reports (CGI ann. IV art. 28-00 A)
+  const gifts = await giftBaselines(tx, companyId, reportId, lineInputs.filter((l) => l.giftBeneficiary).map((l) => l.date))
+  const totals = computeReport(assignGiftTotals(await withDeduction(companyId, lineInputs), gifts), { vatExempt: false })
   totals.lines.forEach((line, i) => {
     if (line.error) errors.push(`Ligne ${i + 1} : ${line.error}`)
   })
@@ -578,6 +624,7 @@ async function prepareLines(
         priorDistanceKm: mileage ? (input.priorDistanceKm ?? 0) : null,
         scaleYear: computed.scaleYear,
         mealTaker: !mileage && category === 'MEALS' ? (body.mealTaker ?? null) : null,
+        giftBeneficiary: input.giftBeneficiary ?? null,
       }
     }),
     totals: { totalInclTaxCents: totals.totalInclTaxCents, recoverableVatCents: totals.recoverableVatCents, totalExpenseCents: totals.totalExpenseCents },
@@ -720,6 +767,7 @@ function lineBodyOf(line: Prisma.ExpenseLineGetPayload<object>): ExpenseLineBody
     electric: line.electric,
     distanceKm: line.distanceKm,
     mealTaker: line.mealTaker as MealTaker | null,
+    giftBeneficiary: line.giftBeneficiary,
   }
 }
 
@@ -798,6 +846,7 @@ export async function runExpenseWorkflow(
         requireManager()
         if (report.status !== 'SUBMITTED') throw new ConflictError(`La note de frais ${report.number} doit être soumise avant d’être validée.`)
         await assertPostable(tx, companyId, id)
+        await refreshGiftLinesInTx(tx, companyId, id)
         // Its own author (claimant linked to them, or recorded or submitted by them) validates it
         // only as the company's sole validator, and that is recorded.
         if (report.authored) {
@@ -824,6 +873,31 @@ export async function runExpenseWorkflow(
     metadata: { reportId: id, source: options.source ?? 'web', ...(input.action === 'validate' && { selfValidated }) },
   })
   return getExpenseReport(companyId, id, actor)
+}
+
+/**
+ * At validation, the gift lines naming a beneficiary are computed again
+ * against the gifts of the year in the reports validated meanwhile (CGI
+ * ann. IV art. 28-00 A): their recoverable VAT and the report's totals are
+ * updated when the total of the year changed the answer. Under a lock per
+ * company, so two reports validated at once count each other.
+ */
+async function refreshGiftLinesInTx(tx: Prisma.TransactionClient, companyId: string, id: string) {
+  const row = await tx.expenseReport.findUniqueOrThrow({ where: { id }, select: { lines: DETAIL_SELECT.lines } })
+  if (!row.lines.some((l) => l.giftBeneficiary && isGiftCategory(l.category as ExpenseCategory))) return
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:expense-gifts:${companyId}`}))`
+  const gifts = await giftBaselines(tx, companyId, id, row.lines.map((l) => calendarDayOf(l.date) as string))
+  const computed = computeReport(assignGiftTotals(await withDeduction(companyId, row.lines.map(lineInputOf)), gifts), { vatExempt: false })
+  let changed = false
+  for (const [i, line] of row.lines.entries()) {
+    if (!line.giftBeneficiary || computed.lines[i].recoverableVatCents === cents(line.recoverableVat)) continue
+    await tx.expenseLine.update({ where: { id: line.id }, data: { recoverableVat: centsToDecimal(computed.lines[i].recoverableVatCents) } })
+    changed = true
+  }
+  if (!changed) return
+  const recoverableVatCents = row.lines.reduce((sum, line, i) => sum + (line.giftBeneficiary ? computed.lines[i].recoverableVatCents : cents(line.recoverableVat)), 0)
+  const totalInclTaxCents = row.lines.reduce((sum, line) => sum + cents(line.amountInclTax), 0)
+  await tx.expenseReport.update({ where: { id }, data: amountData({ totalInclTaxCents, recoverableVatCents, totalExpenseCents: totalInclTaxCents - recoverableVatCents }) })
 }
 
 /** What validation needs so that posting can follow: every line has an account (category or its own). */

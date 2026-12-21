@@ -8,7 +8,7 @@ Les dépenses qu'un salarié, un dirigeant ou un associé avance pour la sociét
 
 Page **Notes de frais, Bénéficiaires et catégories** (`/expense-reports/settings`), API `GET|POST /api/expense-claimants`, `PATCH|DELETE /api/expense-claimants/[id]`, `GET /api/expense-claimants/options`.
 
-Un bénéficiaire est une personne que la société rembourse, liée à une personne de la société (ou à un associé personne physique) ou à un membre. Sa qualité donne le compte crédité par ses notes (PCG art. 932-1, liste des comptes) :
+Un bénéficiaire est une personne que la société rembourse, liée à une personne de la société (ou à un associé personne physique) ou à un membre. Sa qualité donne le compte crédité par ses notes (PCG art. 1121-1, liste des comptes) :
 
 | Qualité | Compte par défaut | Pourquoi |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Règles appliquées dans cet ordre, la première qui s'applique décide (`lib/ex
 4. **Exclusions** de l'article 206, IV, 2 de l'annexe II du CGI (version en vigueur depuis le 8 juillet 2024), dont le coefficient d'admission est nul :
    - 2° : la fourniture à titre gratuit du logement des dirigeants ou du personnel, donc l'hôtel d'un déplacement (BOI-TVA-DED-30-30-10) ;
    - 5° : les transports de personnes et leurs opérations accessoires (BOI-TVA-DED-30-30-30) ;
-   - 3° : les biens cédés sans rémunération, sauf ceux de très faible valeur, 73 € TTC par bénéficiaire et par an (CGI ann. IV art. 28-00 A). Kledg vérifie la ligne, d'où une ligne par bénéficiaire.
+   - 3° : les biens cédés sans rémunération, sauf ceux de très faible valeur, 73 € TTC « par objet et par an pour un même bénéficiaire » (CGI ann. IV art. 28-00 A ; 69 € du 13 juin 2016 au 11 juin 2021, 65 € avant). Une ligne de cadeau (`GIFTS`) peut nommer son bénéficiaire (`expense_lines.giftBeneficiary`, champ « Bénéficiaire du cadeau », argument `giftBeneficiary` des outils MCP) : Kledg additionne alors les cadeaux de l'année civile à ce bénéficiaire, ceux de la note et ceux des notes validées de la société, quel que soit le demandeur (noms comparés sans casse, accents ni espaces superflus ; `lib/expense-reports/gift-ceiling.ts`), et ne récupère la TVA d'aucun de ces cadeaux quand le total dépasse le plafond. Le calcul est refait à la validation de la note, avec les notes validées entre-temps. Sans bénéficiaire, la ligne est vérifiée seule et son résultat invite à le renseigner. La TVA déjà récupérée sur une note validée avant le dépassement n'est pas corrigée : le comptable la régularise.
 
    Dans le texte en vigueur, le 4° (publicité pour les boissons alcooliques) est abrogé : les exclusions utiles aux notes de frais sont les 2°, 3° et 5°.
 5. **Carburant** d'un véhicule de tourisme : 80 % de la TVA sur l'essence et le gazole (CGI art. 298, 4, 1°, a ; BOI-TVA-DED-30-30-40), arrondi au centime. Un véhicule utilitaire ouvre droit à 100 % : il relève d'une autre catégorie.
@@ -96,14 +96,10 @@ L'éditeur affiche sous chaque repas la part déductible, la part non déductibl
 
 ### Indemnités kilométriques
 
-Barème forfaitaire fixé par arrêté, appliqué par l'URSSAF (une indemnité dans la limite du barème est exonérée de cotisations) et versionné par année dans `lib/expense-reports/mileage-scale.ts` :
-
-| Années | Source |
-| --- | --- |
-| 2022 à 2026 | Arrêté du 27 mars 2023 (JORF du 7 avril 2023), BOI-BAREME-000001-20230720 ; barème reconduit à l'identique pour 2024, 2025 et 2026 (URSSAF, Indemnités kilométriques) |
+Barème forfaitaire du CGI, annexe IV, art. 6 B, fixé chaque année par un arrêté qui modifie cet article, appliqué par l'URSSAF (une indemnité dans la limite du barème est exonérée de cotisations). Le barème est celui de `mileageAllowance` de `@kledg/law` (`lib/expense-reports/mileage-scale.ts`) : le barème des revenus d'une année est la version de l'article en vigueur au 31 décembre de l'année suivante, connue depuis les revenus de 2012.
 
 - Voitures de 3 CV et moins à 7 CV et plus (tranches jusqu'à 5 000 km, de 5 001 à 20 000 km, au-delà), motos (1 ou 2 CV, 3 à 5 CV, plus de 5 CV) et cyclomoteurs (tranches jusqu'à 3 000 km, de 3 001 à 6 000 km, au-delà).
-- Véhicule électrique : majoration de 20 % (BOI-BAREME-000001).
+- Véhicule électrique : majoration de 20 % (CGI, annexe IV, art. 6 B, II ; BOI-BAREME-000001).
 - **Tranches annuelles** : la distance du barème est celle de l'année avec ce véhicule. Un trajet est payé la différence entre le barème au kilométrage cumulé après lui et avant lui ; le cumul compte les trajets des autres notes du bénéficiaire déjà soumises ou validées dans l'année, puis les trajets plus anciens de la note. Les trajets d'une année font ainsi exactement le barème de la distance de l'année, dans n'importe quel ordre.
 - Une année absente du tableau est refusée : Kledg ne devine jamais un barème. Ajoutez l'année et sa source à la publication de l'arrêté.
 - Pas de TVA ; compte 6251.
@@ -185,6 +181,6 @@ Un remboursement payé par Qonto arrive comme une transaction bancaire, rapproch
 - Kledg ne stocke pas les fichiers des justificatifs (voir Justificatifs).
 - Pas de note en devise : une dépense à l'étranger se saisit pour le montant débité en euros, à 0 % de TVA.
 - Pas d'avance sur frais ni de lettrage partiel : un remboursement partiel attend d'être complété pour lettrer la note.
-- La limite des cadeaux (73 € TTC par bénéficiaire et par an) est vérifiée par ligne, pas sur l'année.
+- La limite des cadeaux s'applique au total de l'année seulement aux lignes qui nomment leur bénéficiaire ; une ligne qui regroupe plusieurs objets ou bénéficiaires est vérifiée comme un seul cadeau.
 - Le cumul kilométrique de l'année compte les notes saisies dans Kledg : des trajets remboursés hors de Kledg dans l'année ne sont pas connus.
 - Repas de l'exploitant : les circonstances exceptionnelles qui justifieraient une dépense au-delà de la limite (BOI-BNC-BASE-40-60-60, § 150) ne sont pas saisies ; le comptable les apprécie et corrige l'écriture. Les seuils ne s'appliquent qu'au compte 62568 : Kledg ne prépare pas la 2031-SD ni la 2035-SD.

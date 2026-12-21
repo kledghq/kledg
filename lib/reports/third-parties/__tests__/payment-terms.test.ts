@@ -11,14 +11,21 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   capPaymentTerms,
   daysBetween,
-  DEFAULT_PAYMENT_TERMS,
+  DEFAULT_TERM_FROM_INVOICE_NOTICE,
+  isLegalDefaultTerms,
+  legalDefaultDueDate,
+  legalDefaultTerms,
   describePaymentTerms,
   dueDateOf,
-  MAX_END_OF_MONTH_DAYS,
-  MAX_PAYMENT_DAYS,
+  generalCapDays,
   MAX_TERMS_DAYS,
   paymentTermsErrors,
   paymentTermsWarnings,
+  sectorMaxDueDate,
+  sectorsWithShorterCap,
+  paymentSectorOf,
+  sectorTermsWarning,
+  shorterSectorCapsNotice,
 } from '../payment-terms'
 
 const ORIGINAL_TZ = process.env.TZ
@@ -35,9 +42,19 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
   })
 
   it('defaults to 30 days, the legal term when nothing is agreed (L441-10, I, al. 1)', () => {
-    expect(DEFAULT_PAYMENT_TERMS).toEqual({ days: 30, endOfMonth: false })
-    expect(dueDateOf('2026-01-15', DEFAULT_PAYMENT_TERMS)).toBe('2026-02-14')
-    expect(dueDateOf('2026-12-15', DEFAULT_PAYMENT_TERMS)).toBe('2027-01-14')
+    expect(legalDefaultTerms('2026-01-15')).toEqual({ days: 30, endOfMonth: false })
+    expect(dueDateOf('2026-01-15', legalDefaultTerms('2026-01-15'))).toBe('2026-02-14')
+    expect(dueDateOf('2026-12-15', legalDefaultTerms('2026-12-15'))).toBe('2027-01-14')
+    expect(isLegalDefaultTerms({ days: 30, endOfMonth: false }, '2026-01-15')).toBe(true)
+    expect(isLegalDefaultTerms({ days: 30, endOfMonth: true }, '2026-01-15')).toBe(false)
+    expect(isLegalDefaultTerms({ days: 45, endOfMonth: false }, '2026-01-15')).toBe(false)
+  })
+
+  it('counts the default term from the receipt of the goods, the invoice day only when Kledg does not know it (GAPS 129)', () => {
+    // Delivered on 5 January, invoiced on 15 January: due on 4 February, not 14 February
+    expect(legalDefaultDueDate('2026-01-15', '2026-01-05')).toEqual({ dueDate: '2026-02-04', fromInvoiceDay: false })
+    expect(legalDefaultDueDate('2026-01-15', null)).toEqual({ dueDate: '2026-02-14', fromInvoiceDay: true })
+    expect(DEFAULT_TERM_FROM_INVOICE_NOTICE).toMatch(/réception des marchandises/)
   })
 
   it('counts calendar days across month ends and leap years', () => {
@@ -47,7 +64,7 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
   })
 
   it('computes terms beyond the general cap of 60 days as agreed (L441-11 II 10°: 95 days for toys; L441-12: 90 days for exports)', () => {
-    expect(MAX_PAYMENT_DAYS).toBe(60)
+    expect(generalCapDays().days).toBe(60)
     expect(dueDateOf('2026-01-01', { days: 90, endOfMonth: false })).toBe('2026-04-01')
     expect(dueDateOf('2026-01-01', { days: 95, endOfMonth: false })).toBe('2026-04-06')
     expect(capPaymentTerms({ days: 90, endOfMonth: false })).toEqual({ days: 90, endOfMonth: false })
@@ -57,7 +74,7 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
   })
 
   it('computes "45 jours fin de mois" as 45 days then the end of that month, capped at 45 days', () => {
-    expect(MAX_END_OF_MONTH_DAYS).toBe(45)
+    expect(generalCapDays().endOfMonthDays).toBe(45)
     // 10 January + 45 days = 24 February, end of month 28 February (2026 is not a leap year)
     expect(dueDateOf('2026-01-10', { days: 45, endOfMonth: true })).toBe('2026-02-28')
     expect(dueDateOf('2028-01-10', { days: 45, endOfMonth: true })).toBe('2028-02-29')
@@ -97,5 +114,71 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
     expect(daysBetween('2026-02-14', '2026-03-16')).toBe(30)
     expect(daysBetween('2026-03-29', '2026-03-30')).toBe(1) // daylight saving change in Europe and the US
     expect(daysBetween('2026-03-16', '2026-02-14')).toBe(-30)
+  })
+})
+
+/**
+ * GAPS 62. Code de commerce art. L441-11, II, 1° to 5°
+ * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048639492,
+ * from 2027-01-01 LEGIARTI000053151438). payment-terms.ts calls
+ * `sectorPaymentDueDate` of @kledg/law.
+ */
+describe('shorter sector caps (L441-11, II)', () => {
+  it('computes the cap of each sector from the delivery or the invoice', () => {
+    // 1° a: thirty days after the delivery; 1° b: after the end of the décade of delivery for a periodic invoice
+    expect(sectorMaxDueDate('perishableFood', '2026-03-12', { deliveryDay: '2026-03-05' })).toBe('2026-04-04')
+    expect(sectorMaxDueDate('perishableFood', '2026-03-31', { deliveryDay: '2026-03-05', periodic: true })).toBe('2026-04-09')
+    expect(sectorMaxDueDate('perishableFood', '2026-03-31', { deliveryDay: '2026-03-21', periodic: true })).toBe('2026-04-30')
+    // 2°: twenty days after the delivery
+    expect(sectorMaxDueDate('livestockAndFreshMeat', '2026-03-12', { deliveryDay: '2026-03-05' })).toBe('2026-03-25')
+    // 3°: thirty days after the end of the month of delivery
+    expect(sectorMaxDueDate('spirits', '2026-02-10', { deliveryDay: '2026-02-03' })).toBe('2026-03-30')
+    // 4°: sixty days after the invoice date, after the delivery when the buyer draws up the invoice
+    expect(sectorMaxDueDate('nonPerishableFarmProducts', '2026-03-12')).toBe('2026-05-11')
+    expect(sectorMaxDueDate('nonPerishableFarmProducts', '2026-03-12', { deliveryDay: '2026-03-02', issuedByBuyer: true })).toBe('2026-05-01')
+    // 5°: thirty days after the invoice date
+    expect(sectorMaxDueDate('transport', '2026-12-15')).toBe('2027-01-14')
+    // Before 2021-11-01 the 1° counted from the end of the décade of delivery in every case (wording of 2019)
+    expect(sectorMaxDueDate('perishableFood', '2021-10-31', { deliveryDay: '2021-10-25' })).toBe('2021-11-30')
+    // Before the first wording of L441-11 held (2019-04-26): no cap computed
+    expect(sectorMaxDueDate('perishableFood', '2019-01-01')).toBeNull()
+  })
+
+
+  it('names the sectors whose cap the terms can exceed', () => {
+    expect(sectorsWithShorterCap({ days: 20, endOfMonth: false })).toEqual([])
+    // The default 30 days: only the twenty days of livestock are shorter
+    expect(sectorsWithShorterCap({ days: 30, endOfMonth: false })).toEqual(['livestockAndFreshMeat'])
+    expect(sectorsWithShorterCap({ days: 31, endOfMonth: false })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
+    // "Fin de mois" on an invoice of the 1st: the 31st is thirty days later, within 30 days but above 20
+    expect(sectorsWithShorterCap({ days: 0, endOfMonth: true })).toEqual(['livestockAndFreshMeat'])
+    // 45 days end of month reaches 75 days after an invoice of the 16th: beyond the 60 days of 4° too
+    expect(sectorsWithShorterCap({ days: 45, endOfMonth: true })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport', 'nonPerishableFarmProducts'])
+    expect(sectorsWithShorterCap({ days: 60, endOfMonth: false })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
+    expect(sectorsWithShorterCap({ days: -1, endOfMonth: false })).toEqual([])
+    expect(shorterSectorCapsNotice({ days: 15, endOfMonth: false })).toBeNull()
+    expect(shorterSectorCapsNotice({ days: 30, endOfMonth: false })).toBe(
+      'Délais plus courts imposés à certains secteurs, que ce délai peut dépasser (Code de commerce, art. L441-11, II)\u00a0: 20 jours après la livraison pour le bétail sur pied et les viandes fraîches.'
+    )
+    expect(shorterSectorCapsNotice({ days: 45, endOfMonth: false })).toMatch(/viandes fraîches\u00a0; 30 jours après la livraison pour les produits alimentaires périssables\u00a0; 30 jours après la fin du mois de livraison pour les alcools\u00a0; 30 jours après la date de la facture pour le transport/)
+  })
+
+  it('checks the terms typed against the sector recorded', () => {
+    expect(sectorTermsWarning('transport', { days: 30, endOfMonth: false })).toBeNull()
+    expect(sectorTermsWarning('transport', { days: 31, endOfMonth: false })).toBe(
+      'Ce délai dépasse le délai maximal du secteur\u00a0: 30 jours après la date de la facture pour le transport routier de marchandises, la location de véhicules et les intermédiaires de transport (Code de commerce, art. L441-11, II).'
+    )
+    // Counted from the delivery: the warning says Kledg takes the invoice day
+    expect(sectorTermsWarning('livestockAndFreshMeat', { days: 30, endOfMonth: false })).toMatch(/bétail sur pied.*comme si la livraison avait lieu le jour de la facture/)
+    expect(sectorTermsWarning('spirits', { days: 30, endOfMonth: false })).toBeNull()
+    expect(sectorTermsWarning('nonPerishableFarmProducts', { days: 60, endOfMonth: false })).toBeNull()
+    expect(sectorTermsWarning('nonPerishableFarmProducts', { days: 45, endOfMonth: true })).toMatch(/60 jours après la date de la facture/)
+    expect(sectorTermsWarning('transport', { days: -1, endOfMonth: false })).toBeNull()
+  })
+
+  it('reads a stored sector, anything else as none', () => {
+    expect(paymentSectorOf('spirits')).toBe('spirits')
+    expect(paymentSectorOf('toys')).toBeNull()
+    expect(paymentSectorOf(null)).toBeNull()
   })
 })

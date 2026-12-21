@@ -1,0 +1,586 @@
+/**
+ * The yearly and headcount-threshold payroll obligations of a calendar year
+ * (docs/paie.md, "Obligations liées à l'effectif"), each decided by
+ * @kledg/law (paie-obligations.ts, paie-autres.ts, seuils-effectif.ts,
+ * paie-dsn.ts, salaire-minimum.ts):
+ *
+ * - employment of disabled workers (OETH): disabledEmploymentObligation,
+ *   disabledEmploymentContribution, from the headcount of
+ *   yearlyObligationThreshold, declared in the DSN of the period of
+ *   disabledEmploymentDeclarationPeriod (dsnDeadline);
+ * - participation: yearlyObligationThreshold, participationRequired,
+ *   participationReserve;
+ * - value sharing of companies of 11 employees: valueSharingRequired;
+ * - construction effort (PEEC): yearlyObligationThreshold, constructionEffort,
+ *   constructionEffortContribution (investment and 2485-SD);
+ * - contribution supplémentaire à l'apprentissage (CSA):
+ *   employerThresholds, headcountThreshold, yearlyObligationThreshold (the
+ *   higher rates above 2 000), apprenticeshipSurcharge;
+ * - tax on foreign workers: foreignWorkerTax, foreignWorkerTaxFiling,
+ *   minimumWage;
+ * - compte professionnel de prévention (C2P): riskExposure, declared in the
+ *   DSN of the pay riskExposureDeclaration gives (dsnDeadline), correctable
+ *   until its correctionDeadline;
+ * - BTP paid leave fund: paidLeaveFundMembership;
+ * - filing of apprenticeship contracts: apprenticeContractFilingDeadline.
+ *
+ * The headcounts are the averages of the months of each calendar year
+ * (CSS art. L130-1, I and R130-1: lib/annexe/headcount.ts computes them
+ * from the contracts with annualHeadcount and monthlyHeadcountShare). The
+ * headcount of a year under L130-1 is the average of the year before; the
+ * OETH counts the year of the declaration's year before (C. trav. art.
+ * D5212-1), so the average of the year itself, and so does the CSA (L6242-1:
+ * the headcount of the reference year). Pure, client-safe.
+ */
+
+import {
+  apprenticeContractFilingDeadline,
+  apprenticeshipSurcharge,
+  constructionEffort,
+  constructionEffortContribution,
+  disabledEmploymentContribution,
+  disabledEmploymentDeclarationPeriod,
+  disabledEmploymentObligation,
+  dsnDeadline,
+  employerThresholds,
+  foreignWorkerTax,
+  foreignWorkerTaxFiling,
+  headcountThreshold,
+  minimumWage,
+  paidLeaveFundMembership,
+  participationRequired,
+  participationReserve,
+  riskExposure,
+  riskExposureDeclaration,
+  valueSharingRequired,
+  yearlyObligationThreshold,
+  type LawSource,
+  type YearlyObligationThreshold,
+  type VatRegime,
+} from '@kledg/law'
+import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
+import type { PayrollAnnualFacts } from './facts'
+import type { YearHeadcount } from '../headcount'
+
+// LAW-MISSING: the month of the DSN that carries the contribution supplémentaire à l'apprentissage (DSN of April of the next year, URSSAF), no article in @kledg/law.
+const CSA_DSN_MONTH = '04'
+
+export const ANNUAL_OBLIGATION_IDS = ['oeth', 'participation', 'value-sharing', 'peec', 'csa', 'foreign-worker-tax', 'c2p', 'paid-leave-fund', 'apprentice-contract'] as const
+export type AnnualObligationId = (typeof ANNUAL_OBLIGATION_IDS)[number]
+
+export const ANNUAL_OBLIGATION_TITLES: Record<AnnualObligationId, string> = {
+  oeth: 'Obligation d’emploi des travailleurs handicapés (OETH)',
+  participation: 'Participation des salariés aux résultats',
+  'value-sharing': 'Partage de la valeur (entreprises de 11 salariés et plus)',
+  peec: 'Participation à l’effort de construction (PEEC)',
+  csa: 'Contribution supplémentaire à l’apprentissage (CSA)',
+  'foreign-worker-tax': 'Taxe sur l’emploi de travailleurs étrangers',
+  c2p: 'Compte professionnel de prévention (C2P)',
+  'paid-leave-fund': 'Caisse de congés payés du BTP',
+  'apprentice-contract': 'Dépôt des contrats d’apprentissage',
+}
+
+/** The rule ids of the deadline calendar of these obligations (lib/payroll/annual/rules.ts). */
+export type AnnualPayrollRuleId = 'paie-oeth' | 'paie-peec-investissement' | 'paie-peec-2485' | 'paie-csa' | 'paie-taxe-etrangers' | 'paie-c2p' | 'paie-contrat-apprentissage'
+
+/** A deadline dated by @kledg/law, as the calendar engine takes it (DeadlineInput.lawDated). */
+export interface AnnualPayrollDeadline {
+  key: string
+  ruleId: AnnualPayrollRuleId
+  legalDate: string
+  label: string
+  form: string
+  note: string
+}
+
+export type { YearHeadcount } from '../headcount'
+
+/** The exercise opened in the year, with what the books give for participation and value sharing (loaded only when needed). */
+export interface ExerciseFacts {
+  startDate: string
+  endDate: string
+  /** B, C, S and VA of C. trav. art. L3324-1 for the exercise; null: not loaded or not computable. */
+  participation: { netProfitCents: number; equityCents: number; salariesCents: number; valueAddedCents: number } | null
+  /** Net tax profits and turnovers of the three exercises before, most recent first; null: not loaded. */
+  lastThree: { profitsCents: number[]; turnoversCents: number[] } | null
+}
+
+export interface AnnualPayrollInput {
+  year: number
+  /** Average headcounts by calendar year (null: unknown), for the year and the six before. */
+  headcounts: Readonly<Record<number, YearHeadcount | null>>
+  facts: PayrollAnnualFacts
+  /** Gross pay of the year (payslips), the base of the PEEC and the CSA; null when unknown. */
+  payCents: number | null
+  /** The pay of a month is paid in the month (DSN due date). */
+  paidInSameMonth: boolean
+  vatRegime: VatRegime
+  /** Liable to the taxe sur les salaires for the year (CGI art. 231); null when Kledg cannot tell. */
+  payrollTaxLiable: boolean | null
+  exercise: ExerciseFacts | null
+}
+
+export interface AnnualObligation {
+  id: AnnualObligationId
+  title: string
+  /** true: due this year; false: the condition is not met; null: Kledg cannot tell (a fact or a rule is missing). */
+  applies: boolean | null
+  /** Why, in French (threshold and headcount). */
+  reason: string
+  /** What is due, in French: amounts, deadlines, what to do. */
+  lines: string[]
+  amountCents: number | null
+  deadlines: Array<{ date: string; label: string }>
+  sources: LawSource[]
+}
+
+export interface AnnualPayrollResult {
+  year: number
+  /** The averages Kledg used, most recent first. */
+  headcounts: Array<{ year: number; value: number | null; from: YearHeadcount['from'] | null }>
+  obligations: AnnualObligation[]
+  deadlines: AnnualPayrollDeadline[]
+  /** For the loader: the exercise data to load, then compute again. */
+  needs: { participationFinancials: boolean; valueSharingProfits: boolean; payrollTax: boolean }
+}
+
+const fmt = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
+const people = (n: number) => `${fmt(n)}\u00a0salarié${n >= 2 ? 's' : ''}`
+const sourcesOf = (...lists: ReadonlyArray<readonly LawSource[]>) =>
+  lists
+    .flat()
+    .map((s) => ({ label: s.label, url: s.url }))
+    .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+const noRule = (what: string, day: string) => `Kledg ne connaît pas la règle ${what} au ${formatLawDay(day)}.`
+
+/** The average of a year, or null. */
+const avg = (input: AnnualPayrollInput, year: number) => input.headcounts[year]?.value ?? null
+
+/** The averages of the `n` years before `year`, most recent first; null when one is unknown. */
+function before(input: AnnualPayrollInput, year: number, n = 5): number[] | null {
+  const out: number[] = []
+  for (let y = year - 1; y >= year - n; y--) {
+    const h = input.headcounts[y]
+    if (h === null || h === undefined) return null
+    if (h.from === 'none') break // the employer did not exist yet
+    out.push(h.value)
+  }
+  return out
+}
+
+interface Crossing {
+  applies: boolean | null
+  reached: boolean
+  headcount: number | null
+  sources: LawSource[]
+  why: string
+}
+
+/** A threshold under the five years of CSS L130-1, II (headcountThreshold), on the headcount `headcount` and the five years before `year`. */
+function crossing(input: AnnualPayrollInput, asOf: string, threshold: number, headcount: number | null, previousOf: number): Crossing {
+  if (headcount === null) return { applies: null, reached: false, headcount, sources: [], why: 'Effectif inconnu\u00a0: des salaires sont comptabilisés sans contrat de travail dans la paie de Kledg.' }
+  const previous = before(input, previousOf)
+  const law = headcountThreshold({ asOf, threshold, headcount, previousFiveYears: previous ?? [] })
+  if (!law.applicable) return { applies: null, reached: false, headcount, sources: [], why: noRule('du franchissement des seuils d’effectif', asOf) }
+  if (law.reachedThisYear && previous === null) {
+    return { applies: null, reached: true, headcount, sources: law.sources, why: `Effectif de ${fmt(headcount)}, au moins ${threshold}\u00a0; les effectifs des cinq années précédentes sont inconnus (saisissez-les dans les réglages de la paie), le seuil ne compte qu’atteint cinq années civiles consécutives (CSS, art. L130-1, II).` }
+  }
+  const why = !law.reachedThisYear
+    ? `Effectif de ${fmt(headcount)}, sous le seuil de ${threshold}\u00a0salariés.`
+    : law.applies
+      ? `Effectif de ${fmt(headcount)}, au moins ${threshold}\u00a0salariés depuis cinq années civiles consécutives (CSS, art. L130-1, II).`
+      : `Effectif de ${fmt(headcount)}, au moins ${threshold}\u00a0salariés, mais pas depuis cinq années civiles consécutives\u00a0: le seuil ne s’applique pas encore (CSS, art. L130-1, II).`
+  return { applies: law.applies, reached: law.reachedThisYear, headcount, sources: law.sources, why }
+}
+
+/** The DSN of a period (yyyy-mm): its due date (dsnDeadline). */
+function dsnOf(period: string, headcount: number, paidInSameMonth: boolean) {
+  const law = dsnDeadline({ asOf: `${period}-01`, headcount, paidInSameMonth })
+  return law.applicable ? law : null
+}
+
+const MONTH_NAMES = ['de janvier', 'de février', 'de mars', 'd’avril', 'de mai', 'de juin', 'de juillet', 'd’août', 'de septembre', 'd’octobre', 'de novembre', 'de décembre']
+/** "DSN d’avril 2027" for the period 2027-04. */
+const dsnName = (period: string) => `DSN ${MONTH_NAMES[Number(period.slice(5, 7)) - 1]} ${period.slice(0, 4)}`
+
+/** The headcount from which a yearly obligation applies on `asOf` (yearlyObligationThreshold), null when @kledg/law has no rule. */
+function thresholdOf(obligation: YearlyObligationThreshold, asOf: string) {
+  const law = yearlyObligationThreshold({ asOf, obligation })
+  return law.applicable ? law : null
+}
+
+function oeth(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): AnnualObligation {
+  const y = input.year
+  const asOf = `${y}-12-31`
+  const base = { id: 'oeth' as const, title: ANNUAL_OBLIGATION_TITLES.oeth, lines: [] as string[], amountCents: null as number | null, deadlines: [] as AnnualObligation['deadlines'] }
+  const headcount = avg(input, y)
+  const threshold = thresholdOf('disabled_employment', asOf)
+  if (!threshold) return { ...base, applies: null, reason: noRule('du seuil de l’obligation d’emploi des travailleurs handicapés', asOf), sources: [] }
+  const c = crossing(input, asOf, threshold.threshold, headcount, y)
+  if (headcount === null) return { ...base, applies: null, reason: c.why, sources: [] }
+  const law = disabledEmploymentObligation({ asOf, headcount, thresholdCrossed: c.applies === true })
+  if (!law.applicable) return { ...base, applies: null, reason: noRule('de l’obligation d’emploi des travailleurs handicapés', asOf), sources: c.sources }
+  const sources = sourcesOf(c.sources, law.sources)
+  const declares = law.declares ? ' Chaque employeur déclare tout de même chaque mois ses bénéficiaires de l’obligation d’emploi dans la DSN.' : ''
+  if (!law.bound) return { ...base, applies: c.applies === null ? null : false, reason: `${c.why}${declares}`, sources }
+  const wage = minimumWage({ asOf })
+  if (!wage.applicable) return { ...base, applies: true, reason: c.why, lines: [noRule('du SMIC', asOf)], sources }
+  const f = input.facts
+  const contribution = disabledEmploymentContribution({
+    asOf,
+    headcount,
+    beneficiariesUnder50: f.disabledBeneficiaries,
+    beneficiaries50AndOver: f.disabledBeneficiaries50AndOver,
+    hourlyMinimumWageCents: wage.hourlyCents,
+    noBeneficiaryThreeYears: f.noDisabledActionThreeYears,
+    noAgreementThreeYears: f.noDisabledActionThreeYears,
+    shelteredContractsNetCents: f.shelteredContractsNetCents,
+    expensesCents: f.disabledExpensesCents,
+    aptitudeJobsHeadcount: f.aptitudeJobsHeadcount,
+  })
+  const lines = [`Taux d’emploi de ${formatBp(law.rateBp)}\u00a0: ${law.requiredCount ?? '?'} bénéficiaire${(law.requiredCount ?? 0) >= 2 ? 's' : ''} à employer.`]
+  let amountCents: number | null = null
+  if (contribution.applicable) {
+    amountCents = contribution.dueCents
+    lines.push(
+      contribution.missing > 0
+        ? `${fmt(contribution.missing)} bénéficiaire${contribution.missing >= 2 ? 's' : ''} manquant${contribution.missing >= 2 ? 's' : ''} (${fmt(contribution.beneficiaries)} déclaré${contribution.beneficiaries >= 2 ? 's' : ''}) à ${contribution.wageMultiple} fois le SMIC horaire\u00a0: contribution de ${formatEuros(contribution.grossCents)} avant déductions, ${formatEuros(contribution.dueCents)} due.`
+        : `Obligation remplie avec ${fmt(contribution.beneficiaries)} bénéficiaire${contribution.beneficiaries >= 2 ? 's' : ''}\u00a0: pas de contribution.`,
+    )
+  } else lines.push(noRule('de la contribution OETH', asOf))
+  // The DSN of the declaration (C. trav. art. D5212-8), by the rule in force when the year ends.
+  const period = disabledEmploymentDeclarationPeriod({ asOf: `${y + 1}-01-01`, year: y })
+  const dsn = period.applicable ? dsnOf(period.period, headcount, input.paidInSameMonth) : null
+  if (!period.applicable) lines.push(noRule('de la DSN de la déclaration annuelle (C. trav., art. D5212-8)', `${y + 1}-01-01`))
+  const dated: AnnualObligation['deadlines'] = []
+  if (dsn && period.applicable) {
+    const label = `Déclaration annuelle de l’obligation d’emploi des travailleurs handicapés de ${y} (${dsnName(period.period)})`
+    dated.push({ date: dsn.deadline, label })
+    lines.push(`À déclarer, avec la contribution, dans la ${dsnName(period.period)}, au plus tard le ${formatLawDay(dsn.deadline)} (C. trav., art. D5212-8).`)
+    deadlines.push({ key: String(y), ruleId: 'paie-oeth', legalDate: dsn.dueDate, label, form: 'DSN (DOETH)', note: `${amountCents ? `Contribution\u00a0: ${formatEuros(amountCents)}. ` : ''}Détail sur la page Paie. Kledg ne dépose rien.` })
+  }
+  return { ...base, applies: true, reason: c.why, lines, amountCents, deadlines: dated, sources: sourcesOf(threshold.sources, sources, contribution.applicable ? contribution.sources : [], wage.sources, period.applicable ? period.sources : []) }
+}
+
+/** Consecutive calendar years, up to `year`, whose L130-1 headcount (average of the year before) reaches `threshold`. */
+function consecutiveYears(input: AnnualPayrollInput, year: number, threshold: number): number | null {
+  let n = 0
+  for (let y = year; y > year - 10; y--) {
+    const h = input.headcounts[y - 1]
+    if (h === null || h === undefined) return n === 0 ? null : n
+    if (h.from === 'none' || h.value < threshold) return n
+    n++
+  }
+  return n
+}
+
+function participation(input: AnnualPayrollInput, needs: AnnualPayrollResult['needs']): AnnualObligation {
+  const base = { id: 'participation' as const, title: ANNUAL_OBLIGATION_TITLES.participation, lines: [] as string[], amountCents: null as number | null, deadlines: [] }
+  const ex = input.exercise
+  if (!ex) return { ...base, applies: null, reason: `Aucun exercice ne s’ouvre en ${input.year} dans Kledg.`, sources: [] }
+  const headcount = avg(input, input.year - 1)
+  const threshold = thresholdOf('profit_sharing', ex.startDate)
+  if (!threshold) return { ...base, applies: null, reason: noRule('du seuil de la participation', ex.startDate), sources: [] }
+  const atLeast = threshold.threshold
+  const years = consecutiveYears(input, input.year, atLeast)
+  if (years === null || headcount === null) return { ...base, applies: null, reason: 'Effectif inconnu\u00a0: saisissez les effectifs des années précédentes dans les réglages de la paie.', sources: [] }
+  const law = participationRequired({ asOf: ex.startDate, consecutiveYearsAt50: years })
+  if (!law.applicable) return { ...base, applies: null, reason: noRule('de la participation', ex.startDate), sources: [] }
+  if (!law.required) {
+    const reason = headcount < atLeast ? `Effectif de ${fmt(headcount)}, sous le seuil de ${atLeast}\u00a0salariés.` : `Effectif d’au moins ${atLeast}\u00a0salariés depuis ${years} année${years >= 2 ? 's' : ''} seulement\u00a0: la participation s’impose après cinq années civiles consécutives (CSS, art. L130-1, II).`
+    return { ...base, applies: false, reason, sources: law.sources }
+  }
+  const reason = `Effectif d’au moins ${atLeast}\u00a0salariés depuis ${years} années civiles consécutives\u00a0: la participation est obligatoire pour l’exercice ouvert le ${formatLawDay(ex.startDate)}.`
+  needs.participationFinancials = true
+  if (!ex.participation) return { ...base, applies: true, reason, lines: ['Kledg ne peut pas calculer la réserve spéciale de participation\u00a0: le résultat fiscal ou les comptes de l’exercice manquent.'], sources: law.sources }
+  const p = ex.participation
+  const reserve = participationReserve({ asOf: ex.endDate, ...p })
+  if (!reserve.applicable) return { ...base, applies: true, reason, lines: [noRule('de la réserve spéciale de participation', ex.endDate)], sources: law.sources }
+  return {
+    ...base,
+    applies: true,
+    reason,
+    amountCents: reserve.reserveCents,
+    lines: [
+      `Réserve spéciale de participation de l’exercice clos le ${formatLawDay(ex.endDate)}\u00a0: ${formatEuros(reserve.reserveCents)} (½ × (bénéfice net ${formatEuros(p.netProfitCents)} − 5\u00a0% des capitaux propres ${formatEuros(p.equityCents)}) × salaires ${formatEuros(p.salariesCents)} / valeur ajoutée ${formatEuros(p.valueAddedCents)}).`,
+      'Un accord de participation se conclut avec les salariés\u00a0; la réserve se comptabilise au compte 691.',
+    ],
+    sources: sourcesOf(law.sources, reserve.sources),
+  }
+}
+
+function valueSharing(input: AnnualPayrollInput, participationDue: boolean, needs: AnnualPayrollResult['needs']): AnnualObligation {
+  const base = { id: 'value-sharing' as const, title: ANNUAL_OBLIGATION_TITLES['value-sharing'], lines: [] as string[], amountCents: null, deadlines: [] }
+  const ex = input.exercise
+  if (!ex) return { ...base, applies: null, reason: `Aucun exercice ne s’ouvre en ${input.year} dans Kledg.`, sources: [] }
+  const headcount = avg(input, input.year - 1)
+  if (headcount === null) return { ...base, applies: null, reason: 'Effectif inconnu\u00a0: saisissez les effectifs des années précédentes dans les réglages de la paie.', sources: [] }
+  const three = ex.lastThree
+  // The headcount and participation conditions alone: the same rule on three exercises that meet the profit condition.
+  const probe = valueSharingRequired({ asOf: ex.startDate, headcount, participationRequired: participationDue, lastThreeProfitsCents: [1, 1, 1], lastThreeTurnoversCents: [1, 1, 1], schemeInPlace: false })
+  const law = valueSharingRequired({
+    asOf: ex.startDate,
+    headcount,
+    participationRequired: participationDue,
+    lastThreeProfitsCents: three?.profitsCents ?? [],
+    lastThreeTurnoversCents: three?.turnoversCents ?? [],
+    schemeInPlace: input.facts.valueSharingSchemeInPlace,
+  })
+  if (!law.applicable) return { ...base, applies: null, reason: noRule('du partage de la valeur', ex.startDate), sources: [] }
+  if (!law.experimentalPeriod) return { ...base, applies: false, reason: `L’exercice ouvert le ${formatLawDay(ex.startDate)} est hors de la période d’expérimentation (exercices ouverts du 1er janvier 2025 au 28 novembre 2028).`, sources: law.sources }
+  if (probe.applicable && !probe.concerned) {
+    const reason = participationDue ? 'La société est soumise à la participation.' : `Effectif de ${fmt(headcount)}, sous le seuil de 11\u00a0salariés.`
+    return { ...base, applies: false, reason, sources: law.sources }
+  }
+  if (!three) {
+    needs.valueSharingProfits = true
+    return { ...base, applies: null, reason: `Effectif de ${fmt(headcount)}, au moins 11\u00a0salariés\u00a0: Kledg n’a pas les résultats des trois exercices précédents.`, sources: law.sources }
+  }
+  if (!law.profitCondition) return { ...base, applies: false, reason: `Effectif de ${fmt(headcount)}, au moins 11\u00a0salariés, mais le bénéfice net fiscal n’a pas atteint 1\u00a0% du chiffre d’affaires trois exercices de suite.`, sources: law.sources }
+  if (!law.required) return { ...base, applies: false, reason: 'Un dispositif de partage de la valeur s’applique déjà.', sources: law.sources }
+  return {
+    ...base,
+    applies: true,
+    reason: `Effectif de ${fmt(headcount)}, au moins 11\u00a0salariés, et un bénéfice net fiscal d’au moins 1\u00a0% du chiffre d’affaires trois exercices de suite.`,
+    lines: [`Pour l’exercice ouvert le ${formatLawDay(ex.startDate)}, mettez en place un dispositif de partage de la valeur\u00a0: participation, intéressement, abondement à un plan d’épargne salariale ou prime de partage de la valeur. Le texte ne prévoit pas de sanction propre.`],
+    sources: law.sources,
+  }
+}
+
+function peec(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[], needs: AnnualPayrollResult['needs']): AnnualObligation {
+  const y = input.year
+  const base = { id: 'peec' as const, title: ANNUAL_OBLIGATION_TITLES.peec, lines: [] as string[], amountCents: null as number | null, deadlines: [] as AnnualObligation['deadlines'] }
+  const asOf = `${y + 1}-01-01`
+  const threshold = thresholdOf('housing_contribution', asOf)
+  if (!threshold) return { ...base, applies: null, reason: noRule('du seuil de la participation à l’effort de construction', asOf), sources: [] }
+  const c = crossing(input, asOf, threshold.threshold, avg(input, y - 1), y - 1)
+  c.sources = sourcesOf(threshold.sources, c.sources)
+  if (c.applies !== true) return { ...base, applies: c.applies === null ? null : false, reason: c.why, sources: c.sources }
+  needs.payrollTax = true
+  if (input.payrollTaxLiable === null) return { ...base, applies: null, reason: `${c.why} Kledg ne sait pas si la société est redevable de la taxe sur les salaires de ${y}.`, sources: c.sources }
+  if (input.payCents === null) return { ...base, applies: null, reason: `${c.why} Kledg ne connaît pas les rémunérations de ${y}.`, sources: c.sources }
+  const effort = constructionEffort({ asOf, thresholdCrossed: true, payrollTaxLiable: input.payrollTaxLiable, payCents: input.payCents, carriedSurplusCents: input.facts.constructionCarriedSurplusCents })
+  if (!effort.applicable) return { ...base, applies: null, reason: noRule('de la participation à l’effort de construction', asOf), sources: c.sources }
+  if (!effort.liable) return { ...base, applies: false, reason: `${c.why} La société n’est pas redevable de la taxe sur les salaires.`, sources: sourcesOf(c.sources, effort.sources) }
+  const contribution = constructionEffortContribution({ asOf: `${y}-12-31`, payCents: input.payCents, obligationCents: effort.minimumCents, investedCents: input.facts.constructionInvestedCents })
+  const lines = [`Investissement de ${formatBp(effort.rateBp)} des rémunérations de ${y} (${formatEuros(input.payCents)})\u00a0: ${formatEuros(effort.minimumCents)}, ${formatEuros(effort.remainingCents)} après les excédents antérieurs.`]
+  const dated: AnnualObligation['deadlines'] = []
+  let amountCents: number | null = effort.remainingCents
+  if (contribution.applicable) {
+    dated.push({ date: contribution.investmentDeadline, label: `Investissement de la PEEC sur les rémunérations de ${y}` })
+    deadlines.push({ key: String(y), ruleId: 'paie-peec-investissement', legalDate: contribution.investmentDeadline, label: `Participation à l’effort de construction sur les rémunérations de ${y}`, form: 'PEEC (Action Logement)', note: `Montant à investir\u00a0: ${formatEuros(effort.remainingCents)}. Kledg ne verse rien.` })
+    lines.push(`À investir au plus tard le ${formatLawDay(contribution.investmentDeadline)}.`)
+    if (contribution.shortfallCents > 0) {
+      amountCents = effort.remainingCents
+      dated.push({ date: contribution.filingDeadline, label: `Bordereau 2485-SD et cotisation de 2\u00a0% sur les rémunérations de ${y}` })
+      deadlines.push({ key: String(y), ruleId: 'paie-peec-2485', legalDate: contribution.filingDeadline, label: `Bordereau 2485-SD de la participation à l’effort de construction de ${y}`, form: '2485-SD', note: `Si l’investissement n’est pas fait à temps\u00a0: cotisation de ${formatEuros(contribution.contributionCents)}. Kledg ne dépose rien.` })
+      lines.push(`Faute d’investissement de ${formatEuros(contribution.shortfallCents)} à temps, cotisation de 2\u00a0% de ${formatEuros(contribution.contributionCents)} à déclarer sur le bordereau 2485-SD au plus tard le ${formatLawDay(contribution.filingDeadline)}.`)
+    } else lines.push('Investissement saisi suffisant\u00a0: pas de cotisation de 2\u00a0%.')
+  }
+  return { ...base, applies: true, reason: c.why, lines, amountCents, deadlines: dated, sources: sourcesOf(c.sources, effort.sources, contribution.applicable ? contribution.sources : []) }
+}
+
+function csa(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): AnnualObligation {
+  const y = input.year
+  const asOf = `${y}-12-31`
+  const base = { id: 'csa' as const, title: ANNUAL_OBLIGATION_TITLES.csa, lines: [] as string[], amountCents: null as number | null, deadlines: [] as AnnualObligation['deadlines'] }
+  const headcount = avg(input, y)
+  if (headcount === null) return { ...base, applies: null, reason: 'Effectif inconnu\u00a0: des salaires sont comptabilisés sans contrat de travail dans la paie de Kledg.', sources: [] }
+  const previous = before(input, y)
+  const thresholds = employerThresholds({ asOf, headcount, previousFiveYears: previous ?? [] })
+  const measure = thresholds.applicable ? thresholds.thresholds.find((t) => t.measure === 'additional_apprenticeship_contribution') : undefined
+  if (!thresholds.applicable || !measure) return { ...base, applies: null, reason: noRule('du seuil de la contribution supplémentaire à l’apprentissage', asOf), sources: [] }
+  const reached = `Effectif de ${fmt(headcount)}`
+  if (!measure.reachedThisYear) return { ...base, applies: false, reason: `${reached}, sous le seuil de ${measure.threshold}\u00a0salariés.`, sources: sourcesOf(measure.source ? [measure.source] : [], thresholds.sources) }
+  if (previous === null) return { ...base, applies: null, reason: `${reached}, au moins ${measure.threshold}\u00a0salariés\u00a0; les effectifs des cinq années précédentes sont inconnus (CSS, art. L130-1, II).`, sources: thresholds.sources }
+  if (!measure.applies) return { ...base, applies: false, reason: `${reached}, au moins ${measure.threshold}\u00a0salariés, mais pas depuis cinq années civiles consécutives (CSS, art. L130-1, II).`, sources: thresholds.sources }
+  if (input.payCents === null) return { ...base, applies: null, reason: `${reached}\u00a0: Kledg ne connaît pas les rémunérations de ${y}.`, sources: thresholds.sources }
+  // The higher rates above 2 000 employees (C. trav. art. L6242-1, « excède »: strictly above), under the five years of
+  // CSS L130-1, II.
+  const higher = thresholdOf('apprenticeship_contribution_higher_rate', asOf)
+  if (!higher) return { ...base, applies: null, reason: noRule('du seuil des taux majorés de la contribution supplémentaire à l’apprentissage', asOf), sources: thresholds.sources }
+  const large = headcountThreshold({ asOf, threshold: higher.threshold, headcount, previousFiveYears: previous })
+  const above = (h: number) => (higher.strictlyAbove ? h > higher.threshold : h >= higher.threshold)
+  const law = apprenticeshipSurcharge({
+    asOf,
+    atLeast250: true,
+    above2000: large.applicable && large.applies && above(headcount) && previous.every(above),
+    headcount,
+    workStudyHeadcount: input.facts.workStudyHeadcount,
+    previousWorkStudyHeadcount: input.facts.previousWorkStudyHeadcount,
+    baseCents: input.payCents,
+  })
+  if (!law.applicable) return { ...base, applies: null, reason: noRule('de la contribution supplémentaire à l’apprentissage', asOf), sources: thresholds.sources }
+  const sources = sourcesOf(thresholds.sources, higher.sources, law.sources)
+  const quota = `${reached}, au moins ${measure.threshold}\u00a0salariés depuis cinq ans, avec ${formatPercent(law.quotaPercent)} d’alternants`
+  if (!law.liable) return { ...base, applies: false, reason: `${quota}${law.progressExemption ? ', en progression d’au moins 10\u00a0%' : ''}\u00a0: pas de contribution.`, sources }
+  const csaPeriod = `${y + 1}-${CSA_DSN_MONTH}`
+  const dsn = dsnOf(csaPeriod, headcount, input.paidInSameMonth)
+  const lines = [`Contribution de ${formatPercent(law.ratePercent)} sur ${formatEuros(law.declaredBaseCents)}\u00a0: ${formatEuros(law.declaredContributionCents)}.`]
+  const dated: AnnualObligation['deadlines'] = []
+  if (dsn) {
+    const label = `Contribution supplémentaire à l’apprentissage de ${y} (${dsnName(csaPeriod)})`
+    dated.push({ date: dsn.deadline, label })
+    lines.push(`À déclarer dans la ${dsnName(csaPeriod)}, au plus tard le ${formatLawDay(dsn.deadline)}.`)
+    deadlines.push({ key: String(y), ruleId: 'paie-csa', legalDate: dsn.dueDate, label, form: 'DSN (CSA)', note: `Montant\u00a0: ${formatEuros(law.declaredContributionCents)}. Kledg ne dépose rien.` })
+  }
+  return { ...base, applies: true, reason: `${quota}, sous le quota de 5\u00a0%.`, lines, amountCents: law.declaredContributionCents, deadlines: dated, sources }
+}
+
+function foreignWorkers(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): AnnualObligation {
+  const base = { id: 'foreign-worker-tax' as const, title: ANNUAL_OBLIGATION_TITLES['foreign-worker-tax'] }
+  const workers = input.facts.foreignWorkers
+  if (workers.length === 0) return { ...base, applies: false, reason: `Aucun travailleur étranger embauché ou autorisé à travailler en ${input.year} saisi.`, lines: [], amountCents: null, deadlines: [], sources: [] }
+  const lines: string[] = []
+  const dated: AnnualObligation['deadlines'] = []
+  const byDeadline = new Map<string, { cents: number; names: string[] }>()
+  let total = 0
+  let sources: LawSource[] = []
+  let unknown = false
+  for (const w of workers) {
+    const asOf = w.taxableEventOn ?? w.firstWorkDay
+    const wage = minimumWage({ asOf })
+    if (!wage.applicable || wage.monthlyCents === null) {
+      lines.push(`${w.employeeName}\u00a0: ${noRule('du SMIC', asOf)}`)
+      unknown = true
+      continue
+    }
+    const tax = foreignWorkerTax({
+      asOf,
+      contractMonths: w.contractMonths,
+      seasonal: w.seasonal,
+      ...(w.seasonalMonths !== undefined && { seasonalMonths: w.seasonalMonths }),
+      youngProfessional: w.youngProfessional,
+      languageAssistant: w.languageAssistant,
+      exempt: w.exempt,
+      monthlyGrossCents: w.monthlyGrossCents,
+      monthlyMinimumWageCents: wage.monthlyCents,
+      firstWorkDay: w.firstWorkDay,
+    })
+    if (!tax.applicable) {
+      lines.push(`${w.employeeName}\u00a0: ${noRule('de la taxe sur l’emploi de travailleurs étrangers', asOf)}`)
+      unknown = true
+      continue
+    }
+    total += tax.taxCents
+    const filing = foreignWorkerTaxFiling({ asOf: tax.dueDateSet ? tax.dueDate : asOf, vatRegime: input.vatRegime })
+    sources = sourcesOf(sources, tax.sources, filing.applicable ? filing.sources : [])
+    const deadline = filing.applicable ? (filing.filingDeadline ?? filing.paymentDeadline) : null
+    const when = !filing.applicable
+      ? ''
+      : filing.returnPeriodStart
+        ? `, à déclarer et payer avec la déclaration de TVA de la période qui commence le ${formatLawDay(filing.returnPeriodStart)} (${input.vatRegime === 'simplified' ? 'CA12' : 'annexe 3310-A de la CA3'}), à son échéance`
+        : deadline
+          ? `, à déclarer et payer au plus tard le ${formatLawDay(deadline)}`
+          : ''
+    lines.push(`${w.employeeName}\u00a0: taxe de ${formatEuros(tax.taxCents)}${when}.`)
+    if (deadline && tax.taxCents > 0) {
+      const entry = byDeadline.get(deadline) ?? { cents: 0, names: [] }
+      entry.cents += tax.taxCents
+      entry.names.push(w.employeeName)
+      byDeadline.set(deadline, entry)
+    }
+  }
+  for (const [date, e] of byDeadline) {
+    const label = `Taxe sur l’emploi de travailleurs étrangers (${e.names.join(', ')})`
+    dated.push({ date, label })
+    deadlines.push({ key: date, ruleId: 'paie-taxe-etrangers', legalDate: date, label, form: input.vatRegime === 'other' ? 'Taxe travailleurs étrangers' : '3310-A ou CA12', note: `Montant\u00a0: ${formatEuros(e.cents)}. Kledg ne dépose ni ne paie rien.` })
+  }
+  return { ...base, applies: unknown && total === 0 ? null : true, reason: `${workers.length} travailleur${workers.length >= 2 ? 's' : ''} étranger${workers.length >= 2 ? 's' : ''} saisi${workers.length >= 2 ? 's' : ''} pour ${input.year}.`, lines, amountCents: total, deadlines: dated, sources }
+}
+
+function c2p(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): AnnualObligation {
+  const y = input.year
+  const asOf = `${y}-12-31`
+  const base = { id: 'c2p' as const, title: ANNUAL_OBLIGATION_TITLES.c2p, amountCents: null }
+  const exposures = input.facts.riskExposures
+  if (exposures.length === 0) return { ...base, applies: false, reason: `Aucune exposition aux facteurs de risques professionnels saisie pour ${y}.`, lines: [], deadlines: [], sources: [] }
+  const headcount = avg(input, y - 1) ?? 0
+  // The DSN of the employer is due on the 5th or the 15th (CSS art. R133-14), as dsnDeadline gives it for December.
+  const december = dsnOf(`${y}-12`, headcount, input.paidInSameMonth)
+  const dsnDueOnThe5th = december ? december.dueDate.endsWith('-05') : false
+  // The exposures to declare, by the DSN of the pay that carries them (C. trav. art. R4163-8).
+  const byPeriod = new Map<string, { names: string[]; correctionDeadline: string }>()
+  const notDue: string[] = []
+  let sources: LawSource[] = []
+  for (const e of exposures) {
+    const { employeeName, contractEnd, shortContract, ...hours } = e
+    const law = riskExposure({ asOf, ...hours })
+    if (!law.applicable) return { ...base, applies: null, reason: noRule('des seuils du compte professionnel de prévention', asOf), lines: [], deadlines: [], sources: [] }
+    sources = sourcesOf(sources, law.sources)
+    if (!law.toDeclare) continue
+    const ended = contractEnd && contractEnd >= `${y}-01-01` && contractEnd < `${y}-12-31` ? contractEnd : null
+    const declaration = riskExposureDeclaration({ asOf: ended ?? asOf, year: y, runningAtYearEnd: ended === null, ...(ended && { contractEnd: ended, lastedOneMonth: shortContract !== true }), dsnDueOnThe5th })
+    if (!declaration.applicable) return { ...base, applies: null, reason: noRule('de la déclaration des expositions (C. trav., art. R4163-8)', asOf), lines: [], deadlines: [], sources }
+    sources = sourcesOf(sources, declaration.sources)
+    const factors = [law.nightWork && 'travail de nuit', law.alternatingShifts && 'travail en équipes alternantes', law.repetitiveWork && 'travail répétitif', law.noise && 'bruit', law.temperatures && 'températures extrêmes', law.hyperbaric && 'milieu hyperbare'].filter(Boolean)
+    const who = `${employeeName} (${factors.join(', ')})`
+    if (!declaration.due) {
+      notDue.push(who)
+      continue
+    }
+    const entry = byPeriod.get(declaration.latestPayPeriod) ?? { names: [], correctionDeadline: declaration.correctionDeadline }
+    entry.names.push(who)
+    byPeriod.set(declaration.latestPayPeriod, entry)
+  }
+  const declared = [...byPeriod.values()].flatMap((p) => p.names)
+  if (declared.length === 0 && notDue.length === 0) return { ...base, applies: false, reason: `Aucune exposition saisie ne dépasse les seuils de ${y} (C. trav., art. D4163-2).`, lines: [], deadlines: [], sources }
+  const lines: string[] = []
+  const dated: AnnualObligation['deadlines'] = []
+  for (const [period, p] of [...byPeriod.entries()].sort(([x], [y2]) => x.localeCompare(y2))) {
+    const dsn = dsnOf(period, headcount, input.paidInSameMonth)
+    lines.push(`À déclarer au plus tard dans la ${dsnName(period)}${dsn ? `, due le ${formatLawDay(dsn.deadline)}` : ''}\u00a0: ${p.names.join('\u00a0; ')}. Correction possible jusqu’au ${formatLawDay(p.correctionDeadline)} (C. trav., art. R4163-8).`)
+    if (!dsn) continue
+    const label = `Expositions aux facteurs de risques professionnels de ${y} (${dsnName(period)})`
+    dated.push({ date: dsn.deadline, label })
+    deadlines.push({ key: period === `${y}-12` ? String(y) : period, ruleId: 'paie-c2p', legalDate: dsn.dueDate, label, form: 'DSN (C2P)', note: `${p.names.length} salarié${p.names.length >= 2 ? 's' : ''} à déclarer, correction possible jusqu’au ${formatLawDay(p.correctionDeadline)}. Kledg ne dépose rien.` })
+    sources = sourcesOf(sources, dsn.sources)
+  }
+  if (notDue.length) lines.push(`Contrat de moins d’un mois terminé en ${y}, pas de déclaration (C. trav., art. R4163-8, II)\u00a0: ${notDue.join('\u00a0; ')}.`)
+  if (declared.length === 0) return { ...base, applies: false, reason: `${people(notDue.length)} exposé${notDue.length >= 2 ? 's' : ''} au-delà des seuils, sur un contrat de moins d’un mois\u00a0: rien à déclarer.`, lines, deadlines: [], sources }
+  return { ...base, applies: true, reason: `${people(declared.length)} exposé${declared.length >= 2 ? 's' : ''} au-delà des seuils (C. trav., art. D4163-2).`, lines, deadlines: dated, sources }
+}
+
+function paidLeaveFund(input: AnnualPayrollInput): AnnualObligation {
+  const asOf = `${input.year}-12-31`
+  const base = { id: 'paid-leave-fund' as const, title: ANNUAL_OBLIGATION_TITLES['paid-leave-fund'], amountCents: null, deadlines: [] }
+  const f = input.facts
+  const law = paidLeaveFundMembership({ asOf, constructionActivity: f.constructionActivity, mainActivityOtherAgreement: f.mainActivityOtherAgreement, d3141_15Agreement: f.d3141_15Agreement })
+  if (!law.applicable) return { ...base, applies: null, reason: noRule('des caisses de congés payés', asOf), lines: [], sources: [] }
+  if (!f.constructionActivity) return { ...base, applies: false, reason: 'Activité hors du bâtiment et des travaux publics.', lines: [], sources: law.sources }
+  if (!law.mustJoin) return { ...base, applies: false, reason: `Activité principale relevant d’une autre convention nationale avec un accord de l’article D3141-15\u00a0: la société${law.mayPayItself ? ' peut payer elle-même' : ' paie'} les congés de ses salariés.`, lines: [], sources: law.sources }
+  return { ...base, applies: true, reason: 'Activité du bâtiment et des travaux publics.', lines: ['Adhérez à la caisse de congés payés du BTP dès le premier salarié\u00a0: elle verse les congés, la paie de Kledg ne les calcule pas dans ce cas.'], sources: law.sources }
+}
+
+function apprenticeContracts(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadline[]): AnnualObligation {
+  const base = { id: 'apprentice-contract' as const, title: ANNUAL_OBLIGATION_TITLES['apprentice-contract'], amountCents: null }
+  const contracts = input.facts.apprenticeContracts
+  if (contracts.length === 0) return { ...base, applies: false, reason: `Aucun contrat d’apprentissage saisi pour ${input.year}.`, lines: [], deadlines: [], sources: [] }
+  const lines: string[] = []
+  const dated: AnnualObligation['deadlines'] = []
+  let sources: LawSource[] = []
+  for (const c of contracts) {
+    const law = apprenticeContractFilingDeadline({ asOf: c.startDate })
+    if (!law.applicable) {
+      lines.push(`${c.employeeName}\u00a0: ${noRule('du dépôt du contrat d’apprentissage', c.startDate)}`)
+      continue
+    }
+    sources = sourcesOf(sources, law.sources)
+    const label = `Transmission à l’OPCO du contrat d’apprentissage de ${c.employeeName}`
+    dated.push({ date: law.deadline, label })
+    lines.push(`${c.employeeName}, contrat commencé le ${formatLawDay(c.startDate)}\u00a0: à transmettre à l’OPCO au plus tard le ${formatLawDay(law.deadline)}.`)
+    deadlines.push({ key: `${c.startDate}:${c.employeeName}`, ruleId: 'paie-contrat-apprentissage', legalDate: law.deadline, label, form: 'Contrat d’apprentissage (Cerfa FA13)', note: 'Avec la convention de formation. Kledg ne transmet rien.' })
+  }
+  return { ...base, applies: true, reason: `${contracts.length} contrat${contracts.length >= 2 ? 's' : ''} d’apprentissage saisi${contracts.length >= 2 ? 's' : ''} pour ${input.year}.`, lines, deadlines: dated, sources }
+}
+
+/** The obligations of the year, each from @kledg/law; `needs` tells the loader which exercise data to load before computing again. */
+export function annualPayrollObligations(input: AnnualPayrollInput): AnnualPayrollResult {
+  const deadlines: AnnualPayrollDeadline[] = []
+  const needs = { participationFinancials: false, valueSharingProfits: false, payrollTax: false }
+  const part = participation(input, needs)
+  const obligations = [oeth(input, deadlines), part, valueSharing(input, part.applies === true, needs), peec(input, deadlines, needs), csa(input, deadlines), foreignWorkers(input, deadlines), c2p(input, deadlines), paidLeaveFund(input), apprenticeContracts(input, deadlines)]
+  const headcounts = []
+  for (let y = input.year; y >= input.year - 6; y--) headcounts.push({ year: y, value: input.headcounts[y]?.value ?? null, from: input.headcounts[y]?.from ?? null })
+  return { year: input.year, headcounts, obligations, deadlines, needs }
+}

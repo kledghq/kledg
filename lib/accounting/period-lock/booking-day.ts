@@ -18,6 +18,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { entryRecordingDate } from '@kledg/law'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 
 /**
@@ -51,8 +52,10 @@ export interface BookingDay {
 export async function bookingDayInTx(tx: Pick<Prisma.TransactionClient, 'fiscalYear'>, fiscalYearId: string, day: string): Promise<BookingDay> {
   const year = await tx.fiscalYear.findUnique({ where: { id: fiscalYearId }, select: { periodLockedThrough: true } })
   const lockedThrough = calendarDayOf(year?.periodLockedThrough ?? null)
-  if (!lockedThrough || day > lockedThrough) return { date: day, pieceDate: null }
-  return { date: addIsoDays(lockedThrough, 1), pieceDate: day }
+  if (!lockedThrough) return { date: day, pieceDate: null }
+  // Its own day, or the first day of the period not yet closed with its day stated (entryRecordingDate, PCG art. 1031-4)
+  const recording = entryRecordingDate({ operationDate: day, firstOpenDay: addIsoDays(lockedThrough, 1) })
+  return { date: recording.recordedOn, pieceDate: recording.occurrenceDateRequired ? day : null }
 }
 
 /** The French note added to a draft moved out of a closed period. */

@@ -42,10 +42,28 @@
  * purchase, no partial VAT recovery a rule cannot express), a transaction
  * rule is created, or the one simple mode created for it updated. Rules
  * created this way are suggestions (autoCreate off): the user still confirms.
+ *
+ * A service of a supplier established outside France whose day the user
+ * gives (serviceDate): its self-assessed VAT is due on that day (CGI art.
+ * 269, 2, b bis; CIBS art. L214-7 from 2027). When it falls in an earlier
+ * month than the bank payment, and an entry can still be written on that
+ * day, the VAT lines go to a second entry (OD journal, dated on the service
+ * day, on the accounts of the fiscal year of that day), created in the same
+ * transaction, with the same status, and linked by
+ * simple_mode_entries.vatDueEntryId; undoing the reconciliation deletes it
+ * with the bank entry (lib/reconciliation/service.ts). Otherwise the VAT
+ * stays in the bank entry and the note says why.
  */
 
 import { z } from 'zod'
+import { franchiseEligibility } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
+import { calendarDay } from '@/lib/api/zod-fields'
+import { AccountingError } from '@/lib/accounting/errors'
+import { assertEntryWritableInFiscalYear, fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
+import { createEntryInTx, validateEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
+import { earlierVatDueDay, selfAssessedVatDueDay } from '@/lib/invoices/reverse-charge'
+import { addIsoDays } from '@/lib/utils/date'
 import { journalByCode } from '@/lib/accounting/journal-by-code'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -97,6 +115,8 @@ export const ConfirmExpenseBodySchema = z.object({
   invoiceId: z.string().min(1).max(64).optional(),
   answers: answersSchema,
   note: z.string().trim().max(1000, 'Note trop longue : 1 000 caractères au plus').optional(),
+  /** Day the service of a supplier established outside France was performed: dates its self-assessed VAT. */
+  serviceDate: calendarDay('Date de réalisation de la prestation invalide').nullish(),
   /** false: never create or update a rule from this choice. */
   learn: z.boolean().optional(),
 })
@@ -167,6 +187,34 @@ interface Prepared {
   asset: PreparedAsset | null
   /** The sales invoice the credit pays. */
   invoice: { id: string; number: string; customerName: string } | null
+  /** Day of the service of a self-assessed purchase, as the user gave it. */
+  serviceDay?: string | null
+  /** Self-assessed VAT booked apart on the day of the service (see the module header). */
+  vatDue?: { day: string; fiscalYearId: string; journalId: string; description: string; lines: GeneratedLine[] } | null
+}
+
+/** A service is performed at most ten years before its payment, and at most a year after (an advance payment). */
+const SERVICE_DAY_BOUNDS = { before: -3653, after: 366 } as const
+
+/**
+ * The day the self-assessed VAT of a service is booked apart: the day of
+ * the service when it falls in an earlier month than the payment and an
+ * entry can be written on it (an open fiscal year, a period not locked).
+ */
+async function vatDueTarget(companyId: string, serviceDay: string | null, paymentDay: string): Promise<{ day: string; fiscalYearId: string; year: number } | null> {
+  // Due when the service is performed (vatDueRule of @kledg/law, through selfAssessedVatDueDay)
+  const dueDay = earlierVatDueDay(selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: paymentDay, supplyDay: serviceDay }), paymentDay)
+  if (!dueDay) return null
+  const years = await prisma.fiscalYear.findMany({ where: { companyId }, select: GUARDED_FISCAL_YEAR_SELECT, orderBy: { startDate: 'asc' } })
+  const fiscalYear = fiscalYearContaining(years, dueDay)
+  if (!fiscalYear) return null
+  try {
+    assertEntryWritableInFiscalYear(fiscalYear, dueDay, 'create')
+  } catch (error) {
+    if (error instanceof AccountingError) return null
+    throw error
+  }
+  return { day: dueDay, fiscalYearId: fiscalYear.id, year: fiscalYear.year }
 }
 
 interface PreparedAsset {
@@ -184,14 +232,29 @@ async function deductionFor(companyId: string, day: string): Promise<VatDeductio
   return vatDeductionOn(companyId, day)
 }
 
+/**
+ * Whether a company under the franchise en base collects no VAT on `day`:
+ * @kledg/law `franchiseEligibility` (`vatPaymentWaived`: the « dispense du
+ * paiement de la taxe » of CGI art. 293 B until 2026, the exonération
+ * dérogatoire of CIBS art. L233-21 from 2027). The ceilings are checked
+ * elsewhere (lib/vat-returns/franchise.ts), so no turnover is passed here.
+ */
+function franchiseCollectsNoVat(day: string): boolean {
+  const law = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
+  // LAW-MISSING: CGI art. 293 B before 1 March 2025 (franchiseEligibility holds the versions from then): the franchise collects no VAT
+  return law.applicable ? law.vatPaymentWaived : true
+}
+
+const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
+
 /** A category books the same way every time, so a rule can repeat it. */
-function canLearn(category: SimpleCategory, posting: Posting, franchise: boolean): boolean {
+function canLearn(category: SimpleCategory, posting: Posting, franchise: boolean, day: string): boolean {
   // A refund reverses a charge and its VAT: rules book the charge side only
   if (category.kind === 'refund') return false
   if (category.question && !category.question.reusable) return false
   if (posting.vatRule === 'fuel' || posting.vatRule === 'gift') return false
-  // A rule books the collected VAT of its rate: a company under the franchise collects none (CGI art. 293 B)
-  if (franchise && category.kind === 'income' && posting.vatRateBp > 0) return false
+  // A rule books the collected VAT of its rate: a company under the franchise collects none
+  if (franchise && category.kind === 'income' && posting.vatRateBp > 0 && franchiseCollectsNoVat(day)) return false
   return true
 }
 
@@ -200,6 +263,7 @@ async function prepareCategory(
   transaction: Awaited<ReturnType<typeof loadTransaction>>,
   category: SimpleCategory,
   answers: Answers,
+  serviceDate: string | null = null,
 ): Promise<Prepared> {
   const day = toIsoDateUtc(transaction.date)
   const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), day)
@@ -210,7 +274,7 @@ async function prepareCategory(
   const bankVatCents = bankVatCentsOf(transaction)
   // A supplier the rules library knows to bill without French VAT answers the supplier question (lib/simple/foreign-suppliers.ts)
   const withKnown = category.question?.id === SUPPLIER_VAT.id && !answers[SUPPLIER_VAT.id] ? { ...answers, [SUPPLIER_VAT.id]: supplierVatAnswerOf(transaction) } : answers
-  const resolution = resolvePosting(category, withKnown, amountCents, bankVatCents)
+  const resolution = resolvePosting(category, withKnown, amountCents, bankVatCents, day)
   if (resolution.status === 'pending') {
     throw new ValidationError(`Répondez d'abord à la question : ${resolution.question.text}`).withDetails({ question: resolution.question })
   }
@@ -228,7 +292,14 @@ async function prepareCategory(
   }
   // A meal alone of the exploitant, at a company taxed at the impôt sur le revenu: only the frais supplémentaires are deductible
   const exploitantMeal = mealRule?.applies && isExploitantMeal(resolution.answers) ? { year: Number(day.slice(0, 4)) } : null
-  const plan = buildPostingLines({ category, posting: resolution.posting, kind: resolution.kind, side, amountCents, bankVatCents, recoveryRatio: deduction.share, franchise: deduction.franchise, exploitantMeal })
+  // The day of the service counts for a self-assessed purchase only
+  const selfAssessed = resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other'
+  const serviceDay = selfAssessed ? serviceDate : null
+  if (serviceDay && (serviceDay < addIsoDays(day, SERVICE_DAY_BOUNDS.before) || serviceDay > addIsoDays(day, SERVICE_DAY_BOUNDS.after))) {
+    throw new ValidationError(`Date de réalisation de la prestation invraisemblable pour un paiement du ${formatIsoDateFr(day)}\u00a0: vérifiez-la.`)
+  }
+  const vatDueOn = await vatDueTarget(companyId, serviceDay, day)
+  const plan = buildPostingLines({ category, posting: resolution.posting, kind: resolution.kind, side, amountCents, bankVatCents, recoveryRatio: deduction.share, franchise: deduction.franchise, exploitantMeal, day, serviceDay, vatDueDay: vatDueOn?.day ?? null })
   const nonDeductibleLine = plan.lines.find((l) => l.role === 'non-deductible')
 
   // Durable equipment: the asset line of the posting, with the category's depreciation accounts
@@ -270,7 +341,31 @@ async function prepareCategory(
         line.role === 'vat' ? `${vatLabel(line)}, ${name}` : line.role === 'non-deductible' ? `${category.label}, ${name}, part non déductible (repas de l’exploitant)` : `${category.label}, ${name}`,
     })),
   ]
-  const codes = new Map(plan.lines.map((l) => [l.accountCode, accounts.get(l.accountCode)!.code]))
+  let vatDue: Prepared['vatDue'] = null
+  if (vatDueOn && plan.vatDueLines?.length) {
+    // On the accounts of the fiscal year of the service day, in the OD journal
+    const dueAccounts = await resolveLedgerAccounts(companyId, vatDueOn.fiscalYearId, plan.vatDueLines.map((l) => l.accountCode))
+    if (plan.vatDueLines.some((l) => !dueAccounts.get(l.accountCode))) {
+      throw new ValidationError(
+        `La catégorie « ${category.label} » n'a pas de compte dans le plan comptable de l'exercice ${vatDueOn.year}\u00a0: demandez à votre comptable de compléter le plan de comptes.`,
+      )
+    }
+    const od = await journalByCode(prisma, companyId, 'OD', { create: { label: 'Opérations diverses' } })
+    const dueDescription = `TVA autoliquidée, prestation du ${formatIsoDateFr(vatDueOn.day)}, ${name}`.slice(0, 250)
+    vatDue = {
+      day: vatDueOn.day,
+      fiscalYearId: vatDueOn.fiscalYearId,
+      journalId: od.id,
+      description: dueDescription,
+      lines: plan.vatDueLines.map((line) => ({
+        accountId: dueAccounts.get(line.accountCode)!.id,
+        debitCents: line.debitCents,
+        creditCents: line.creditCents,
+        description: line.role === 'vat' ? `${vatLabel(line)}, ${name}` : `${category.label}, ${name}, TVA non déductible`,
+      })),
+    }
+  }
+  const codes = new Map([...plan.lines, ...(plan.vatDueLines ?? [])].map((l) => [l.accountCode, accounts.get(l.accountCode)?.code ?? l.accountCode]))
   const asset: PreparedAsset | null =
     lifetime && assetLine
       ? {
@@ -294,9 +389,11 @@ async function prepareCategory(
     answers: Object.keys(resolution.answers).length ? resolution.answers : null,
     vatNote: plan.vatNote,
     mealNote: plan.mealSplit ? mealSplitReason(plan.mealSplit) : mealRule?.unknown && isExploitantMeal(resolution.answers) ? mealRule.explanation : null,
-    learnable: canLearn(category, resolution.posting, deduction.franchise) ? { category, posting: resolution.posting, codes } : null,
+    learnable: canLearn(category, resolution.posting, deduction.franchise, day) ? { category, posting: resolution.posting, codes } : null,
     asset,
     invoice: null,
+    serviceDay,
+    vatDue,
   }
 }
 
@@ -532,7 +629,7 @@ export async function confirmExpense(companyId: string, transactionId: string, i
     ? await prepareInvoice(companyId, transaction, chosen.invoiceId)
     : chosen.ruleId
       ? await prepareRule(companyId, transactionId, chosen.ruleId, category?.id ?? null)
-      : await prepareCategory(companyId, transaction, category!, chosen.answers)
+      : await prepareCategory(companyId, transaction, category!, chosen.answers, input.serviceDate ?? null)
 
   const needsReview = await accountantReviewRequired(companyId)
   const status = actor.source === 'web' && !needsReview && actor.canValidate ? 'validated' : 'draft'
@@ -562,7 +659,7 @@ export async function confirmExpense(companyId: string, transactionId: string, i
             acquisitionValue: centsToDecimal(asset.acquisitionCents),
             depreciationMethod: 'linear',
             depreciationDuration: asset.years,
-            // Put into service the day it is paid (PCG art. 214-13)
+            // Put into service the day it is paid (PCG art. 214-12)
             depreciationStartDate: prepared.date,
             assetAccountId: asset.assetAccountId,
             depreciationAccountId: asset.depreciationAccountId,
@@ -573,10 +670,37 @@ export async function confirmExpense(companyId: string, transactionId: string, i
         )
         fixedAsset = { id: created.fixedAsset.id, label: created.fixedAsset.label, years: asset.years, amountCents: asset.acquisitionCents }
       }
+      // The self-assessed VAT due on the day of the service, in its own entry, with the status of the bank entry
+      let vatDueEntryId: string | null = null
+      if (prepared.vatDue) {
+        const due = prepared.vatDue
+        const created = await createEntryInTx(db, {
+          companyId,
+          journalId: due.journalId,
+          fiscalYearId: due.fiscalYearId,
+          date: due.day,
+          pieceDate: toIsoDateUtc(prepared.date),
+          description: due.description,
+          reference: transaction.reference || null,
+          status: 'draft',
+          lines: due.lines.map((line) => ({
+            accountId: line.accountId,
+            debit: centsToDecimal(line.debitCents),
+            credit: centsToDecimal(line.creditCents),
+            description: line.description || due.description,
+            auxiliaryAccountNumber: null,
+            auxiliaryAccountLabel: null,
+          })),
+        })
+        vatDueEntryId = created.id
+        if (status === 'validated') await validateEntryInTx(db, created.id, companyId)
+      }
       const origin = await db.simpleModeEntry.create({
         data: {
           companyId,
           entryId,
+          serviceDate: prepared.serviceDay ? isoDateToUtc(prepared.serviceDay) : null,
+          vatDueEntryId,
           bankTransactionId: transactionId,
           categoryId: prepared.categoryId,
           ruleId: prepared.ruleId,

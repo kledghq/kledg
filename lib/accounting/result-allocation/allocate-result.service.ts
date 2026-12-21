@@ -8,14 +8,17 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { resultAllocationAccounts } from '@kledg/law'
+import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { parseCents } from '@/lib/utils/money'
-import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { calendarDayOf, isoDateToUtc, parisIsoDay } from '@/lib/utils/date'
 import { assertEntryWritableInFiscalYear } from '@/lib/accounting/entry-guards'
 import { createValidatedEntry, ensureAccounts, ensureJournal } from '../fiscal-year-closure/ledger'
 import { lockFiscalYearRow } from '../fiscal-year-closure/lock'
 import {
+  allocationAccountLabels,
   legalReserveApplies,
   planAllocation,
   type AllocationBalances,
@@ -25,44 +28,69 @@ import {
 
 type Db = Prisma.TransactionClient | typeof prisma
 
-const ACCOUNT_LABELS: Record<string, string> = {
-  '110': 'Report à nouveau - solde créditeur',
-  '119': 'Report à nouveau - solde débiteur',
-  '120': "Résultat de l'exercice - bénéfice",
-  '129': "Résultat de l'exercice - perte",
-  '1061': 'Réserve légale',
-  '1068': 'Autres réserves',
-  '457': 'Associés - Dividendes à payer',
-  '1209': 'Acomptes sur dividendes',
-}
+/** Labels of the accounts of the allocation entry (PCG list, @kledg/law). */
+const ACCOUNT_LABELS = allocationAccountLabels()
 
-/** Balances of the accounts the allocation uses, in the fiscal year (validated entries). */
+/** The accounts of the allocation of a company (resultAllocationAccounts of @kledg/law, PCG art. 1211-10 to 1211-12, 1214-45). */
+const PROFIT = resultAllocationAccounts({ form: 'company', profit: true })
+const LOSS = resultAllocationAccounts({ form: 'company', profit: false })
+/**
+ * Balances of the accounts the allocation uses, in the fiscal year
+ * (validated entries). The allocation accounts come from
+ * resultAllocationAccounts; the capital, the écart de réévaluation and the
+ * capitaux propres (L. 232-11 al. 3) from the balance sheet the accounts go
+ * to on the closing day (equityOfBalances, PCG art. 821-1).
+ */
 export async function allocationBalances(db: Db, companyId: string, fiscalYearId: string): Promise<AllocationBalances> {
+  const year = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId }, select: { startDate: true, endDate: true } })
+  if (!year) throw new NotFoundError('Exercice comptable introuvable')
   const rows = await db.$queryRaw<Array<{ code: string; debit: Prisma.Decimal; credit: Prisma.Decimal }>>`
     SELECT a."code", COALESCE(SUM(l."debit"), 0) AS debit, COALESCE(SUM(l."credit"), 0) AS credit
     FROM "entry_lines" l
     JOIN "accounts" a ON a."id" = l."accountId"
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-      AND (a."code" LIKE '12%' OR a."code" LIKE '101%' OR a."code" LIKE '1061%' OR a."code" LIKE '11%')
     GROUP BY a."code"
   `
+  const balances = rows.map((r) => ({ code: r.code, debitCents: parseCents(r.debit) ?? 0, creditCents: parseCents(r.credit) ?? 0 }))
+  const equity = equityOfBalances(balances, calendarDayOf(year.endDate)!)
   const credit = (prefix: string) =>
-    rows
+    balances
       .filter((r) => r.code.startsWith(prefix))
-      .reduce((s, r) => s + (parseCents(r.credit) ?? 0) - (parseCents(r.debit) ?? 0), 0)
+      .reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   // 120 and its subaccounts, but never 1209 (acomptes sur dividendes): an interim dividend is not a loss of result
-  const interimBalance = credit('1209')
-  const result = credit('120') - interimBalance + credit('129')
+  const interimBalance = credit(PROFIT.interimDividends.number)
+  const result = credit(PROFIT.result.number) - interimBalance + credit(LOSS.result.number)
   const interimDividends = -interimBalance
   return {
+    ...(interimDividends > 0 ? { interimCertifiedBalanceSheet: await auditedAllocatedYear(db, companyId, year.startDate) } : {}),
     resultCents: result,
-    legalReserveCents: Math.max(0, credit('1061')),
-    capitalCents: Math.max(0, credit('101')),
-    retainedEarningsCents: Math.max(0, credit('110')),
-    priorLossesCents: Math.max(0, -credit('119')),
+    legalReserveCents: Math.max(0, credit(PROFIT.reserves.legal.number)),
+    capitalCents: equity.capitalCents,
+    retainedEarningsCents: Math.max(0, credit(PROFIT.unallocated.number)),
+    priorLossesCents: Math.max(0, -credit(LOSS.unallocated.number)),
     interimDividendsCents: Math.max(0, interimDividends),
+    // Capitaux propres before the distribution, the result carried in 120 / 129 included: L. 232-11 al. 3
+    equityCents: equity.equityCents,
+    // Legal reserve, réserves indisponibles, réserves statutaires and écart de réévaluation are not distributable
+    nonDistributableReservesCents:
+      [PROFIT.reserves.legal.number, PROFIT.reserves.unavailable.number, PROFIT.reserves.statutory.number].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0) +
+      Math.max(0, equity.revaluationCents),
+    freeReservesCents: Math.max(0, credit(PROFIT.reserves.other.number)),
   }
+}
+
+/**
+ * Whether the exercice whose result is allocated (the one ending before
+ * `openStart`) has a commissaire aux comptes on its approval (hasAuditor):
+ * the interim dividends of L. 232-12, al. 2 need a balance sheet he
+ * certified.
+ */
+async function auditedAllocatedYear(db: Db, companyId: string, openStart: Date): Promise<boolean> {
+  const allocated = await db.fiscalYear.findFirst({ where: { companyId, endDate: { lt: openStart } }, orderBy: { endDate: 'desc' }, select: { id: true } })
+  if (!allocated) return false
+  const approval = await db.accountsApproval.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: allocated.id, companyId } }, select: { details: true } })
+  return (approval?.details as Record<string, unknown> | null)?.hasAuditor === true
 }
 
 export interface AllocationPreview {
@@ -71,18 +99,23 @@ export interface AllocationPreview {
   plan: AllocationPlan
 }
 
-/** What the allocation would book with these choices (dividends and other reserves in cents). */
+/**
+ * What the allocation would book with these choices (dividends and other
+ * reserves in cents). `choice.date`, the day of the decision (yyyy-mm-dd),
+ * picks the version of L. 232-10 and L. 232-11; today when not given.
+ */
 export async function previewResultAllocation(
   companyId: string,
   fiscalYearId: string,
-  choice: AllocationChoice = { dividendsCents: 0, otherReservesCents: 0 },
+  choice: AllocationChoice & { date?: string } = { dividendsCents: 0, otherReservesCents: 0 },
   db: Db = prisma
 ): Promise<AllocationPreview> {
   const fiscalYear = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId } })
   if (!fiscalYear) throw new NotFoundError('Exercice comptable introuvable')
   const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
   const balances = await allocationBalances(db, companyId, fiscalYearId)
-  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType) })
+  const asOf = calendarDayOf(choice.date) ?? parisIsoDay(new Date())
+  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType, asOf), asOf })
   return {
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: fiscalYear.startDate, endDate: fiscalYear.endDate },
     balances,
@@ -142,6 +175,8 @@ export async function allocateResult(
             legalReserveCents: plan.legalReserveCents,
             dividendsCents: plan.dividendsCents,
             otherReservesCents: plan.otherReservesCents,
+            statutoryReservesCents: plan.statutoryReservesCents,
+            fromReservesCents: plan.fromReservesCents,
             retainedEarningsCents: plan.retainedEarningsCents,
           },
         },

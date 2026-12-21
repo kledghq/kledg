@@ -224,6 +224,8 @@ describe.skipIf(!available)('financial indicators', () => {
     expect(text).toContain("Soldes intermédiaires de gestion;Excédent brut d'exploitation (EBE);Solde;€;500,00;1000,00;-500,00;")
     expect(text).toContain('Besoin en fonds de roulement et trésorerie;Besoin en fonds de roulement (BFR);Solde;€;-300,00;')
     expect(text).toContain('Ratios et délais;Délai de paiement des clients (DSO);;jours;183;')
+    // GAPS 268: the boxes with the labels of the liasse of the closing (2025-12-31, millésime 2026: FZ « Cotisations sociales »)
+    expect(text).toContain('64 (2052 FY «\u00a0Salaires et traitements\u00a0» + FZ «\u00a0Cotisations sociales\u00a0»\u00a0; 2033-B 250 + 252)')
 
     const xlsx = await get(routes.export, `/api/reports/financial-indicators/export?companyId=${ids.company}&fiscalYearId=${ids.fy2025}`)
     expect(xlsx.status).toBe(200)

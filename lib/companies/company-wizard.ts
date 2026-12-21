@@ -6,12 +6,13 @@
  * like the server.
  *
  * Fiscal year rules (cited in the wizard):
- * - an exercice normally lasts twelve months: the accounts are closed and an
- *   inventory is taken "au moins une fois tous les douze mois" (Code de
- *   commerce, art. L123-12);
- * - the first exercice may be shorter or longer. No text sets a maximum for
- *   a company's first exercice; common practice (greffes, statuts types,
- *   CCI Paris Ile-de-France) caps it at 24 months;
+ * - an exercice runs from one closing date of the statuts to the next, a
+ *   year in practice; no text sets its length: Code de commerce art. L123-12
+ *   asks for an inventory "au moins une fois tous les douze mois" (GAPS 179,
+ *   `fiscalYearLength` of @kledg/law gives the article);
+ * - the first exercice may be shorter or longer. No text sets a maximum
+ *   (GAPS 116): an exercice over twelve months gets the notice of the interim
+ *   inventory L123-12 asks for (`fiscalYearLength` of @kledg/law);
  * - for a company subject to corporate tax, when no exercice closes in the
  *   year of creation, the first tax period runs from the start of activity
  *   to the closing of the first exercice and at the latest to 31 December of
@@ -20,8 +21,13 @@
  */
 
 import { z } from 'zod'
+import { firstCorporateTaxPeriod, fiscalYearLength, minimumShareCapital } from '@kledg/law'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
+import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
+import { lawToday } from '@/lib/utils/law-format'
+import { hasSirenForm, hasSiretForm, sireneFormMessages } from '@/lib/tiers/identifiers'
+import { simplifiedVatRegimeAvailability } from './simplified-vat-regime'
 
 export { periodEnd }
 
@@ -33,7 +39,6 @@ export type VatRegime = (typeof VAT_REGIMES)[number]
 export const CORPORATE_TAX_REGIMES = ['simplified', 'normal'] as const
 export type CorporateTaxRegime = (typeof CORPORATE_TAX_REGIMES)[number]
 
-const FIRST_FISCAL_YEAR_MAX_MONTHS = 24
 export const MAX_SHAREHOLDERS = 20
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
@@ -73,7 +78,8 @@ export interface FiscalYearCheck {
 /**
  * Checks the first fiscal year Kledg opens for the company.
  * `isFirst`: it is the company's very first exercice (new company), so it
- * may run from 1 to 24 months; otherwise it is a normal 12 month exercice.
+ * may be shorter or longer than twelve months; otherwise it is a normal 12
+ * month exercice.
  */
 export function checkFirstFiscalYear(input: {
   startDate: string
@@ -93,13 +99,16 @@ export function checkFirstFiscalYear(input: {
   }
   const months = periodMonths(startDate, endDate)
   if (input.isFirst) {
-    if (endDate > periodEnd(startDate, FIRST_FISCAL_YEAR_MAX_MONTHS)) {
-      errors.push(
-        `Le premier exercice ne peut pas dépasser ${FIRST_FISCAL_YEAR_MAX_MONTHS} mois (usage admis par les greffes) : choisissez une clôture au plus tard le ${formatIsoDateFr(periodEnd(startDate, FIRST_FISCAL_YEAR_MAX_MONTHS))}.`,
-      )
-    } else if (input.subjectToCorporateTax && endDate > `${Number(startDate.slice(0, 4)) + 1}-12-31`) {
+    // First IS period (CGI art. 209, I, @kledg/law firstCorporateTaxPeriod): from the creation (else the start of the
+    // exercice) to the closing, at the latest 31 December of the next year; a balance sheet drawn up in the year of
+    // creation (a closing that year) sets the rule aside
+    const created = input.foundationDate && isRealIsoDate(input.foundationDate) ? input.foundationDate : startDate
+    const period = input.subjectToCorporateTax ? firstCorporateTaxPeriod({ created, firstClosing: endDate, balanceSheetInFirstYear: endDate.slice(0, 4) === created.slice(0, 4) }) : null
+    if (period && !period.applicable) {
+      warnings.push(`Kledg ne connaît pas la rédaction de l'article 209 du CGI en vigueur le ${formatIsoDateFr(endDate)}\u00a0: vérifiez la première période d'imposition.`)
+    } else if (period?.twoPeriods) {
       warnings.push(
-        `Pour une société à l'IS, un premier exercice clos après le 31/12/${Number(startDate.slice(0, 4)) + 1} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
+        `Pour une société à l'IS, un premier exercice clos après le ${formatIsoDateFr(period.firstPeriodEnd)} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
       )
     }
     if (months < 12 && errors.length === 0) {
@@ -111,10 +120,16 @@ export function checkFirstFiscalYear(input: {
       errors.push("Le premier exercice ne peut pas commencer avant la date de création de la société.")
     }
   } else if (endDate !== periodEnd(startDate, 12)) {
+    // Kledg's check: an exercice after the first runs from one closing of the statuts to the next. L123-12 sets no
+    // length, it asks for an inventory at least every twelve months (GAPS 179): its article comes from fiscalYearLength
+    const length = fiscalYearLength({ start: startDate, end: endDate })
+    const article = length.applicable ? ` (${length.sources.map((s) => s.label).join(', ')})` : ''
     warnings.push(
-      "Un exercice dure normalement 12 mois (Code de commerce, art. L123-12). Une autre durée n'est possible que pour le premier exercice ou après un changement de date de clôture.",
+      `Hors premier exercice, un exercice va d'une date de clôture à la suivante, en principe un an\u00a0: une autre durée suppose un changement de date de clôture. Aucun texte ne fixe cette durée, la loi impose un inventaire au moins une fois tous les douze mois${article}.`,
     )
   }
+  const inventory = fiscalYearInventoryNotice(startDate, endDate)
+  if (inventory) warnings.push(inventory)
   return { errors, warnings, months }
 }
 
@@ -135,6 +150,9 @@ const ShareholderInputSchema = z
 
 export type ShareholderInput = z.infer<typeof ShareholderInputSchema>
 
+/** The lengths the messages quote, C. com. R123-221 (sireneNumberLengths of @kledg/law, read today). */
+const SIRENE_MESSAGES = sireneFormMessages()
+
 export const CreateCompanySchema = z
   .object({
     // Step 1: identity
@@ -142,7 +160,7 @@ export const CreateCompanySchema = z
     siren: z
       .string()
       .transform((v) => v.replace(/\s+/g, ''))
-      .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.')),
+      .pipe(z.string().refine(hasSirenForm, SIRENE_MESSAGES.siren)),
     legalType: z.enum(LEGAL_TYPES).optional().nullable(),
     activityCode: optionalText(10),
     foundationDate: isoDate('Date de création invalide.').optional().nullable(),
@@ -153,7 +171,7 @@ export const CreateCompanySchema = z
         siret: z
           .string()
           .transform((v) => v.replace(/\s+/g, ''))
-          .pipe(z.string().regex(/^(\d{14})?$/, 'Le SIRET compte exactement 14 chiffres.'))
+          .pipe(z.string().refine((v) => v === '' || hasSiretForm(v), SIRENE_MESSAGES.siret))
           .optional(),
         street: optionalText(200),
         street2: optionalText(200),
@@ -166,7 +184,7 @@ export const CreateCompanySchema = z
     firstFiscalYear: z.object({
       startDate: isoDate("Date de début de l'exercice invalide."),
       endDate: isoDate("Date de fin de l'exercice invalide."),
-      /** The company's very first exercice (new company), 1 to 24 months. */
+      /** The company's very first exercice (new company), of any length. */
       isFirst: z.boolean(),
     }),
     vatRegime: z.enum(VAT_REGIMES, { error: 'Choisissez le régime de TVA.' }),
@@ -187,6 +205,13 @@ export const CreateCompanySchema = z
       foundationDate: value.foundationDate,
     })
     for (const message of check.errors) ctx.addIssue({ code: 'custom', path: ['firstFiscalYear', 'endDate'], message })
+    // The réel simplifié of VAT ends with loi n° 2025-127, art. 38, VI (simplifiedVatRegimeEnd, GAPS 141): the server refuses it as the wizard hides it
+    if (value.vatRegime === 'simplified') {
+      const simplified = simplifiedVatRegimeAvailability({ start: value.firstFiscalYear.startDate, asOf: lawToday(), exerciceEnd: value.firstFiscalYear.endDate })
+      if (!simplified.offered) ctx.addIssue({ code: 'custom', path: ['vatRegime'], message: simplified.note ?? "Le réel simplifié de TVA n'est plus ouvert pour cet exercice." })
+    }
+    const capitalError = shareCapitalError(value.legalType, shareCapitalCents(value.totalShares, value.shareNominalValueCents), value.foundationDate ?? value.firstFiscalYear.startDate)
+    if (capitalError) ctx.addIssue({ code: 'custom', path: ['shareNominalValueCents'], message: capitalError })
     if (value.shareholders.length > 0) {
       if (!value.totalShares) {
         ctx.addIssue({ code: 'custom', path: ['totalShares'], message: 'Indiquez le nombre total de parts pour répartir le capital.' })
@@ -205,6 +230,19 @@ export const CreateCompanySchema = z
 
 export type CreateCompanyInput = z.input<typeof CreateCompanySchema>
 export type CreateCompanyData = z.output<typeof CreateCompanySchema>
+
+/**
+ * Why the share capital of a société anonyme or en commandite par actions is
+ * too low on `asOf` (minimumShareCapital of @kledg/law, C. com. L224-2); null
+ * for the other forms, an unknown capital, or a capital that reaches it.
+ */
+export function shareCapitalError(legalType: string | null | undefined, capitalCents: number | null, asOf: string): string | null {
+  if ((legalType !== 'SA' && legalType !== 'SCA') || capitalCents === null || !isRealIsoDate(asOf)) return null
+  const law = minimumShareCapital({ asOf, form: legalType, shareCapitalCents: capitalCents })
+  if (!law.applicable) return `Kledg ne connaît pas le capital minimal d'une ${legalType} (Code de commerce, art. L224-2) en vigueur le ${formatIsoDateFr(asOf)}.`
+  if (law.sufficient) return null
+  return `Le capital d'une ${legalType} est d'au moins ${(law.minimumCents / 100).toLocaleString('fr-FR')} € (Code de commerce, art. L224-2) : nombre de parts × valeur nominale donne ${(capitalCents / 100).toLocaleString('fr-FR')} €.`
+}
 
 /** Share capital in cents (number of shares times nominal value), or null when either is missing. */
 export function shareCapitalCents(totalShares: number | null | undefined, nominalCents: number | null | undefined): number | null {

@@ -56,6 +56,7 @@ const accounts = [
   { id: 'acc-2183', code: '218300', label: 'Matériel de bureau et informatique' },
   { id: 'acc-28183', code: '281830', label: 'Amortissements du matériel informatique' },
   { id: 'acc-6811', code: '681120', label: 'Dotations aux amortissements des immobilisations corporelles' },
+  { id: 'acc-207', code: '207000', label: 'Fonds commercial' },
 ]
 
 /** Intl fr-FR puts narrow no-break spaces in amounts: compare on plain spaces. */
@@ -146,7 +147,8 @@ describe('FixedAssetFormDialog', () => {
     // 36 months plus three year separators plus the total line.
     expect(monthly).toHaveLength(36 + 3 + 1)
     expect(monthly[0]).toEqual(['Année 2024'])
-    expect(monthly[1]).toEqual(['janvier 2024', '100,00 €', '100,00 €'])
+    // The plan of the books, prorata temporis in days (PCG art. 214-12): January 2024 is 31 of the 366 days of 2024.
+    expect(monthly[1]).toEqual(['janvier 2024', '101,64 €', '101,64 €'])
     expect(monthly.at(-1)).toEqual(['Total prévisionnel', '3 600,00 €', '3 600,00 €'])
 
     await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-2183')
@@ -189,19 +191,19 @@ describe('FixedAssetFormDialog', () => {
 
   it('ends the linear plan on the full base when the first month is a prorata', async () => {
     const { user } = renderForm()
-    // In service on 16 July: PCG art. 214-13 starts depreciation on that day,
-    // so July carries 16/31 of a month and the remainder falls in the month
-    // after the last full year (July 2025), as the server plan does
-    // (lib/fixed-assets/depreciation-plan.ts).
+    // In service on 16 July: PCG art. 214-12 starts depreciation on that day,
+    // so 2024 carries 169 of its 366 days (554,10 euros, as depreciationForYear
+    // of @kledg/law gives it) and the plan ends on 15 July 2025, as the plan
+    // of the books (lib/fixed-assets/depreciation-plan.ts) the preview uses.
     await fillLinearAsset(user, { value: '1200', start: '2024-07-16', years: '1' })
 
     const monthly = tableRows('Tableau prévisionnel mensuel')
-    expect(monthly[1]).toEqual(['juillet 2024', '51,61 €', '51,61 €'])
-    expect(monthly.at(-2)).toEqual(['juillet 2025', '48,39 €', '1 200,00 €'])
+    expect(monthly[1]).toEqual(['juillet 2024', '52,46 €', '52,46 €'])
+    expect(monthly.at(-2)).toEqual(['juillet 2025', '50,83 €', '1 200,00 €'])
     expect(monthly.at(-1)).toEqual(['Total prévisionnel', '1 200,00 €', '1 200,00 €'])
     expect(tableRows('Récapitulatif annuel').map((r) => r.slice(0, 1).concat(r.slice(3, 4)))).toEqual([
-      ['2024', '551,61 €'],
-      ['2025', '648,39 €'],
+      ['2024', '554,10 €'],
+      ['2025', '645,90 €'],
       ['Total', '0,00 €'],
     ])
   })
@@ -224,8 +226,9 @@ describe('FixedAssetFormDialog', () => {
       ['2024', '10 000,00 €', '35 %', '35 %', 'Dégressif', '3 500,00 €', '3 500,00 €', '6 500,00 €'],
       ['2025', '6 500,00 €', '35 %', '57,75 %', 'Dégressif', '2 275,00 €', '5 775,00 €', '4 225,00 €'],
       ['2026', '4 225,00 €', '35 %', '72,54 %', 'Dégressif', '1 478,75 €', '7 253,75 €', '2 746,25 €'],
-      ['2027', '2 746,25 €', '50 %', '86,27 %', 'Linéaire (bascule)', '1 373,13 €', '8 626,88 €', '1 373,13 €'],
-      ['2028', '1 373,13 €', '100 %', '100 %', 'Linéaire (bascule)', '1 373,13 €', '10 000,00 €', '0,00 €'],
+      // Allowances rounded to the cent as the books do, the last year taking what is left
+      ['2027', '2 746,25 €', '50 %', '86,27 %', 'Linéaire (bascule)', '1 373,13 €', '8 626,88 €', '1 373,12 €'],
+      ['2028', '1 373,12 €', '100 %', '100 %', 'Linéaire (bascule)', '1 373,12 €', '10 000,00 €', '0,00 €'],
       ['Total', '10 000,00 €', '10 000,00 €', '0,00 €'],
     ])
   })
@@ -261,6 +264,23 @@ describe('FixedAssetFormDialog', () => {
       depreciationAccountId: '',
       expenseAccountId: '',
     })
+  })
+
+  it('asks the commune and the zone of a fonds commercial bought, and submits them with the asset (CGI art. 722 bis, 1584)', async () => {
+    const { onSubmit, user } = renderForm()
+    await chooseMethod(user, 'Non amortissable')
+    await user.type(screen.getByLabelText('Nom de cette immobilisation *'), 'Fonds de commerce')
+    setDate('acquisitionDate', '2026-03-15')
+    await user.type(screen.getByLabelText("Montant d'achat (Hors Taxes) *"), '150000')
+    expect(screen.queryByText('Droits d\'enregistrement de l\'acquisition')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-207')
+    expect(screen.getByText('Droits d\'enregistrement de l\'acquisition')).toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: /commune de plus de 5 000 habitants/ }))
+    await user.click(screen.getByRole('combobox', { name: /Zone du fonds/ }))
+    await user.click(await screen.findByRole('option', { name: /France ruralités revitalisation/ }))
+    await user.click(screen.getByRole('switch', { name: /maintenir l'exploitation cinq ans/ }))
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ assetAccountId: 'acc-207', registrationFacts: { communeOver5000: false, zone: 'frr', fiveYearUndertaking: true, deMinimisRespected: false } })
   })
 
   it('clears the disposal date with its button', async () => {
@@ -316,8 +336,8 @@ describe('FixedAssetFormDialog', () => {
     expect(screen.getByRole('heading', { name: "Modifier l'immobilisation" })).toBeInTheDocument()
     expect(screen.getByLabelText('Nom de cette immobilisation *')).toHaveValue('Serveur')
     expect(screen.getByTestId('date-acquisitionDate')).toHaveValue('2023-04-01')
-    // 2 400 over 4 years from 1 April 2023: 9 months in 2023 = 450 euros.
-    expect(tableRows('Récapitulatif annuel')[0]).toEqual(['2023', '18,75 %', '18,75 %', '450,00 €', '450,00 €', '1 950,00 €'])
+    // 2 400 over 4 years from 1 April 2023: 275 of the 365 days of 2023 = 452,05 euros, as the plan of the books.
+    expect(tableRows('Récapitulatif annuel')[0]).toEqual(['2023', '18,84 %', '18,84 %', '452,05 €', '452,05 €', '1 947,95 €'])
 
     await user.click(screen.getByRole('button', { name: 'Modifier' }))
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
@@ -329,7 +349,82 @@ describe('FixedAssetFormDialog', () => {
     })
   })
 
-  it('shows the server error and locks the buttons while submitting', async () => {
+  it('submits the entry mode and the three reference coefficients of the VAT (PCG art. 213-1 to 213-3; CGI ann. II art. 206 and 207)', async () => {
+    const { onSubmit, user } = renderForm()
+    await chooseMethod(user, 'Non amortissable')
+    await user.type(screen.getByLabelText('Nom de cette immobilisation *'), 'Machine apportée')
+    setDate('acquisitionDate', '2026-03-15')
+    await user.type(screen.getByLabelText("Montant d'achat (Hors Taxes) *"), '25000000.50')
+    await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-2183')
+
+    // A purchase by default, with the article that values it
+    expect(screen.getByText('Évaluée au coût d’acquisition (PCG, art. 213-1).')).toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: "Mode d'entrée" }))
+    await user.click(await screen.findByRole('option', { name: 'Apport en nature' }))
+    expect(screen.getByText(/valeurs du traité d’apport/)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText("TVA supportée à l'acquisition"), '5000000.10')
+    await user.type(screen.getByLabelText('Coefficient de taxation de référence (%)'), '60')
+    await user.type(screen.getByLabelText("Coefficient d'assujettissement de référence (%)"), '80')
+    await user.type(screen.getByLabelText("Coefficient d'admission de référence (%)"), '50')
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      acquisitionType: 'contribution',
+      acquisitionValue: 25000000.5,
+      initialVat: 5000000.1,
+      vatTaxationPercent: 60,
+      vatLiabilityPercent: 80,
+      vatAdmissionPercent: 50,
+    })
+  })
+
+  it('refuses a reference coefficient above 100 and leaves empty ones null', async () => {
+    const { onSubmit, user } = renderForm()
+    await chooseMethod(user, 'Non amortissable')
+    await user.type(screen.getByLabelText('Nom de cette immobilisation *'), 'Terrain')
+    setDate('acquisitionDate', '2026-03-15')
+    await user.type(screen.getByLabelText("Montant d'achat (Hors Taxes) *"), '1000')
+    await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-2183')
+    const admission = screen.getByLabelText("Coefficient d'admission de référence (%)")
+    await user.type(admission, '120')
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+    // The browser refuses it first (max="100"); the schema refuses it too
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(admission).toBeInvalid()
+
+    await user.clear(admission)
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ acquisitionType: 'purchase', vatAdmissionPercent: null, vatLiabilityPercent: null, vatTaxationPercent: null })
+  })
+
+  it('prefills the entry mode and the coefficients of an asset being edited', async () => {
+    const { onSubmit, user } = renderForm({
+      editingAsset: {
+        id: 'fa-2',
+        label: 'Brevet reçu',
+        acquisitionDate: '2026-04-01T00:00:00.000Z',
+        acquisitionValue: 1000,
+        depreciationMethod: 'none',
+        depreciationStartDate: '2026-04-01T00:00:00.000Z',
+        assetAccountId: 'acc-2183',
+        depreciationAccountId: 'acc-2183',
+        expenseAccountId: 'acc-2183',
+        isFullyPaid: true,
+        acquisitionType: 'gift',
+        vatLiabilityPercent: 70,
+        vatAdmissionPercent: 0,
+      },
+    })
+    expect(screen.getByRole('combobox', { name: "Mode d'entrée" })).toHaveTextContent('Acquisition à titre gratuit')
+    expect(screen.getByLabelText("Coefficient d'assujettissement de référence (%)")).toHaveValue(70)
+    expect(screen.getByLabelText("Coefficient d'admission de référence (%)")).toHaveValue(0)
+    await user.click(screen.getByRole('button', { name: 'Modifier' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ acquisitionType: 'gift', vatLiabilityPercent: 70, vatAdmissionPercent: 0 })
+  })
+
+  it('shows the server error and locks the buttons while submittin', async () => {
     const { onCancel, user } = renderForm({ error: 'Exercice clôturé', submitting: true })
     expect(screen.getByText('Exercice clôturé')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Enregistrement...' })).toBeDisabled()

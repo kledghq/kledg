@@ -11,7 +11,7 @@
  *   write;
  * - custom shares add up to exactly 100 % (10 000 basis points); the VAT
  *   rate is a French rate, 0 % when the holding is under the VAT franchise
- *   (CGI art. 293 B); the revenue account is a class 7 account and the
+ *   (CGI art. 293 B, CIBS L233-21 from 2027: @kledg/law); the revenue account is a class 7 account and the
  *   expense account a class 6 one;
  * - a convention already invoiced is never deleted (its billings are the
  *   audit trail of the invoices); end it with an end date instead.
@@ -23,6 +23,8 @@ import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
+import { franchiseConsequences, franchiseOperationExemption, franchisePaymentDispense } from '@kledg/law'
+import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { formatVatRate, isFrenchVatRate } from '@/lib/invoices/amounts'
@@ -200,14 +202,45 @@ export async function getConvention(holdingId: string, id: string, access: Group
   return { ...convention, subsidiaries: convention.subsidiaries.map((s) => ({ ...s, ...views.get(s.subsidiaryId)! })) }
 }
 
+/**
+ * Whether the invoices of a company under the franchise carry no VAT on
+ * `day`: from 2027 its operations fall under the exonération dérogatoire of
+ * CIBS art. L233-21 (@kledg/law `franchiseOperationExemption`); from
+ * 2025-03-01 the VAT may not appear on its invoices (CGI art. 293 E, II,
+ * `franchiseConsequences`) and it is dispensed from paying it (CGI art.
+ * 293 B, I, `franchisePaymentDispense`).
+ */
+function franchiseInvoicesWithoutVat(day: string): boolean {
+  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
+  if (exemption.applicable) return exemption.derogatoryExemption
+  const consequences = franchiseConsequences({ asOf: day, basis: '293B' })
+  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
+  if (consequences.applicable && dispense.applicable) return consequences.vatOnInvoiceBarred && dispense.dispensed
+  if (consequences.applicable) return consequences.vatOnInvoiceBarred
+  // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: franchiseConsequences and franchisePaymentDispense start on 2025-03-01
+  return true
+}
+
+/** The article of the franchise on `day`: CIBS L233-21 from 2027 (`franchiseOperationExemption`), CGI art. 293 B, I from 2025-03-01 (`franchisePaymentDispense`), else the text `franchiseEligibility` reads (CGI art. 293 B). */
+function franchiseArticle(day: string): string {
+  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
+  if (exemption.applicable) return exemption.sources[0].label
+  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
+  if (dispense.applicable) return dispense.sources[0].label
+  const ceilings = franchiseCeilingsOn('general', day)
+  if (!ceilings) throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
+  return ceilings.sources[0].label
+}
+
 /** Checks of a convention that need no subsidiary: one French 400 listing every problem. */
 async function checkConvention(holdingId: string, input: ConventionInput): Promise<void> {
   const errors: string[] = []
   // The franchise is the VAT regime of today (lib/companies/vat-regime-on.ts); each invoice is checked again on its date.
-  const holding = await vatRegimeOn(holdingId, todayParis())
+  const today = todayParis()
+  const holding = await vatRegimeOn(holdingId, today)
   if (!isFrenchVatRate(input.vatRateBp)) errors.push(`${formatVatRate(input.vatRateBp)} n’est pas un taux de TVA français.`)
-  if (holding.franchise && input.vatRateBp !== 0) {
-    errors.push('La holding bénéficie de la franchise en base de TVA (CGI art. 293 B) : ses factures sont sans TVA, choisissez 0 %.')
+  if (holding.franchise && input.vatRateBp !== 0 && franchiseInvoicesWithoutVat(today)) {
+    errors.push(`La holding bénéficie de la franchise en base de TVA (${franchiseArticle(today)}) : ses factures sont sans TVA, choisissez 0 %.`)
   }
   const revenueError = accountCodeError('CUSTOMER', 'line', input.revenueAccountCode)
   if (revenueError) errors.push(revenueError)

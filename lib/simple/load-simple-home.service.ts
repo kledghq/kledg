@@ -275,7 +275,7 @@ async function loadResult(companyId: string, fy: FiscalYear) {
   const accounts = await loadStatementAccounts(companyId, fy);
   const sig = computeSig(accounts);
   return {
-    vatCents: summarizeLedger(accounts).tvaCents,
+    vatCents: summarizeLedger(accounts, calendarDayOf(fy.startDate) as string).tvaCents,
     // Résultat de l'exercice (2053 HN) + impôts sur les bénéfices (69 except 691, 2053 HK): the result before that tax
     profit: {
       beforeTaxCents: sig.resultatExerciceCents + sig.impotsBeneficesCents,
@@ -330,7 +330,7 @@ async function homeDeadlines(
     if (d.status.amountCents !== null) return d.status.amountCents;
     if (d.ruleId !== "cfe" && d.ruleId !== "cfe-acompte") return null;
     const year = Number(d.id.slice(d.id.indexOf(":") + 1));
-    const schedule = cfeSchedule(avisOf(year), avisOf(year - 1), "normal");
+    const schedule = cfeSchedule(year, avisOf(year), avisOf(year - 1), "normal");
     return d.ruleId === "cfe" ? schedule.balanceCents : schedule.acompteCents || null;
   };
   return {

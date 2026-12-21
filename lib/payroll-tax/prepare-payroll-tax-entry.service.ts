@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod'
+import { otherTaxAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -36,9 +37,11 @@ export interface PayrollTaxEntryResult {
   message: string
 }
 
+// PCG art. 1214-44 and the list of accounts: the taxe sur les salaires is charged to 6311 by the credit of 447.
+const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
 const ACCOUNTS = {
-  charge: { code: '6311', label: 'Taxe sur les salaires' },
-  payable: { code: '447', label: 'Autres impôts, taxes et versements assimilés' },
+  charge: { code: PAYROLL_TAX_ACCOUNTS.charge.number, label: PAYROLL_TAX_ACCOUNTS.charge.label },
+  payable: { code: PAYROLL_TAX_ACCOUNTS.credit.number, label: PAYROLL_TAX_ACCOUNTS.credit.label },
 } as const
 
 export async function preparePayrollTaxEntry(companyId: string, input: PayrollTaxEntryBody, options: { now?: Date; source?: 'web' | 'mcp' } = {}): Promise<PayrollTaxEntryResult> {

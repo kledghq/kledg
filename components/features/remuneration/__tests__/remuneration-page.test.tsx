@@ -39,7 +39,7 @@ const INPUTS: RemunerationInputs = {
   shareBp: 10_000,
   premiumsCents: 0,
   currentAccountCents: 0,
-  householdParts: 1,
+  familySituation: 'single',
   otherIncomeCents: 0,
   dividendTaxation: 'best',
   distributionBp: 10_000,
@@ -124,6 +124,67 @@ describe('RemunerationPage', () => {
     await waitFor(() => expect(screen.getAllByText(/39\s625,00/).length).toBeGreaterThan(0))
     await user.click(screen.getByRole('button', { name: /Revenir aux chiffres des comptes/ }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /Revenir aux chiffres des comptes/ })).not.toBeInTheDocument())
+  })
+
+  it('asks an assimilé salarié for the headcount, the notified AT/MP rate and the versement mobilité rate', async () => {
+    const user = userEvent.setup()
+    renderAs('viewer')
+    await screen.findByText('Simulation indicative, pas un conseil')
+    // Not the questions of a non salarié
+    expect(screen.queryByLabelText(/Part du capital détenue par votre conjoint/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Taux d’accidents du travail notifié')).toHaveValue('0,75')
+    expect(screen.getAllByText(/un choix de Kledg et non une valeur légale/)[0]).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Effectif de la société'), '60')
+    const rate = screen.getByLabelText('Taux d’accidents du travail notifié')
+    await user.clear(rate)
+    await user.type(rate, '1,2')
+    await waitFor(() => expect(screen.queryByText(/Kledg retient 0,75\s% tant que le taux notifié/)).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Revenir aux chiffres des comptes/ })).toBeInTheDocument()
+  })
+
+  it('asks an assimilé salarié for the months of pay and prorates the ceiling (GAPS 66, CSS art. R242-2)', async () => {
+    const user = userEvent.setup()
+    renderAs('viewer')
+    await screen.findByText('Simulation indicative, pas un conseil')
+    expect(screen.queryByText(/Rémunération sur 6\smois/)).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText(/Mois de rémunération sur l’exercice/), '6')
+    await waitFor(() => expect(screen.getByText(/Rémunération sur 6\smois/)).toBeInTheDocument())
+    expect(screen.getByText(/24\s030\s€/)).toBeInTheDocument()
+    // A value outside 1 to 24 is not taken; emptying the field goes back to twelve months.
+    await user.clear(screen.getByLabelText(/Mois de rémunération sur l’exercice/))
+    await waitFor(() => expect(screen.queryByText(/Rémunération sur 6\smois/)).not.toBeInTheDocument())
+  })
+
+  it('saves the high income inputs with the scenario (GAPS 82, CGI art. 223 sexies, 224, 1417)', async () => {
+    const user = userEvent.setup()
+    renderAs('accountant')
+    await screen.findByText('Simulation indicative, pas un conseil')
+    expect(screen.getByText(/Vide\s: 0, les enfants saisis/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Situation de famille')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/Autres montants du revenu fiscal de référence/), '1500')
+    await user.type(screen.getByLabelText(/Personnes à charge/), '2')
+    await user.type(screen.getByLabelText(/Revenu fiscal de référence de l’année précédente/), '120000')
+    await user.type(screen.getByLabelText(/Revenu fiscal de référence de l’avant-dernière année/), '80000')
+    await user.type(screen.getByLabelText('Nom du scénario'), 'Hauts revenus')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le scénario' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Scénario enregistré'))
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
+    expect(JSON.parse(String(put[1].body)).inputs).toEqual({
+      ...INPUTS,
+      otherReferenceIncomeCents: 150_000,
+      dependents: 2,
+      highIncomeSmoothing: { previousYearCents: 12_000_000, yearBeforeCents: 8_000_000, liableBothYears: true },
+    })
+  })
+
+  it('takes the tax domicile abroad of the président and shows the 182 A withholding (CGI art. 182 A, 197 A)', async () => {
+    const abroad = { ...INPUTS, nonResident: true }
+    view = { ...VIEW, defaults: abroad, inputs: abroad, simulation: simulate(abroad) }
+    renderAs('viewer')
+    await screen.findByText('Simulation indicative, pas un conseil')
+    expect(screen.getByRole('combobox', { name: 'Domicile fiscal' })).toHaveTextContent('Hors de France')
+    expect(screen.getAllByText(/Dont retenue à la source sur la rémunération/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Dirigeant domicilié fiscalement hors de France/)).toBeInTheDocument()
   })
 
   it('saves a scenario and proposes its dividends for an accountant', async () => {

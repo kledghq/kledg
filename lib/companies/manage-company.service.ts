@@ -19,11 +19,12 @@ import { isoDateToUtc } from '@/lib/utils/date'
 import { COMPANY_NOT_FOUND_MESSAGE, isGlobalAdmin } from '@/lib/rbac/authorize'
 import { optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { LEGAL_TYPES } from './legal-forms'
+import { shareCapitalError } from './company-wizard'
 import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
 import { legalIdentifierTaken } from './identifiers'
 import { assertMicroRegimeAllowed } from './tax-regimes'
-import { isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
+import { hasSirenForm, isValidVatNumber, normalizeVatNumber, sireneFormMessages } from '@/lib/tiers/identifiers'
 
 /** A whole number or a decimal string, as forms send them; '' and null clear the value. */
 const numberInput = z.union([z.number(), z.string(), z.null()]).optional()
@@ -39,12 +40,14 @@ export const UpdateCompanySchema = z.object({
   siren: z
     .string()
     .transform((value) => value.replace(/\s+/g, ''))
-    .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.'))
+    .pipe(z.string().refine(hasSirenForm, sireneFormMessages().siren))
     .optional(),
   /** Numéro de TVA intracommunautaire: checked against the SIREN in updateCompany. */
   vatNumber: optionalText(20),
   /** Service des impôts des entreprises (SIE) the company files with. */
   taxOffice: optionalText(200),
+  /** City of the greffe of the RCS registration, printed after "RCS" (C. com. R123-237, 2°; lib/legal-mentions). */
+  rcsCity: optionalText(100),
   phone: optionalText(50),
   email: z
     .union([z.literal(''), z.null(), z.email('Email invalide.')], { error: 'Email invalide.' })
@@ -52,6 +55,16 @@ export const UpdateCompanySchema = z.object({
     .optional(),
   logo: z.string().nullable().optional(),
   foundationDate: optionalCalendarDay('Date de création invalide.'),
+  /** Day of the first taxable operation: the déclaration d'existence is due within fifteen days (CGI art. 286, I, 1°; lib/deadlines). */
+  vatActivityStartedOn: optionalCalendarDay('Date de début des opérations imposables invalide.'),
+  /** Day the taxable operations ceased (sale of the business, cessation): the last VAT return of CGI art. 287, 4 (lib/deadlines). */
+  vatActivityEndedOn: optionalCalendarDay('Date de cessation des opérations imposables invalide.'),
+  /** How the activity ended (CGI art. 201, 1): sale of the fonds de commerce, other sale, closure; null: closure (lib/deadlines). */
+  cessationKind: z.enum(['business-sale', 'other-sale', 'closure'], { error: 'Nature de la cessation invalide.' }).nullable().optional(),
+  /** Day the sale of the fonds de commerce was published: starts the sixty days of the return of the profit (CGI art. 201, 1 and 3). */
+  cessationPublishedOn: optionalCalendarDay('Date de publication de la cession invalide.'),
+  /** Day the company entered liquidation; null: not in liquidation (C. com. R123-237, 4°, lib/legal-mentions). */
+  liquidationStartedOn: optionalCalendarDay('Date de mise en liquidation invalide.'),
   closingDay: z.number().int().min(1).max(31).nullable().optional(),
   closingMonth: z.number().int().min(1).max(12).nullable().optional(),
   vatRegime: z.string().max(50).nullable().optional(),
@@ -163,7 +176,7 @@ function companyVatNumber(value: string, siren: string): string {
  * are given.
  */
 export async function updateCompany(id: string, input: UpdateCompanyInput) {
-  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true } })
+  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true, legalType: true } })
   if (!current) throw new NotFoundError(COMPANY_NOT_FOUND_MESSAGE)
 
   const data: Prisma.CompanyUpdateInput = {}
@@ -180,10 +193,16 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
     data.vatNumber = input.vatNumber ? companyVatNumber(input.vatNumber, input.siren ?? current.siren) : null
   }
   if (input.taxOffice !== undefined) data.taxOffice = input.taxOffice
+  if (input.rcsCity !== undefined) data.rcsCity = input.rcsCity
   if (input.name !== undefined) data.name = input.name
   if (input.phone !== undefined) data.phone = input.phone
   if (input.email !== undefined) data.email = input.email
   if (input.foundationDate !== undefined) data.foundationDate = input.foundationDate ? isoDateToUtc(input.foundationDate) : null
+  if (input.vatActivityStartedOn !== undefined) data.vatActivityStartedOn = input.vatActivityStartedOn ? isoDateToUtc(input.vatActivityStartedOn) : null
+  if (input.vatActivityEndedOn !== undefined) data.vatActivityEndedOn = input.vatActivityEndedOn ? isoDateToUtc(input.vatActivityEndedOn) : null
+  if (input.cessationKind !== undefined) data.cessationKind = input.cessationKind
+  if (input.cessationPublishedOn !== undefined) data.cessationPublishedOn = input.cessationPublishedOn ? isoDateToUtc(input.cessationPublishedOn) : null
+  if (input.liquidationStartedOn !== undefined) data.liquidationStartedOn = input.liquidationStartedOn ? isoDateToUtc(input.liquidationStartedOn) : null
   if (input.closingDay !== undefined) data.closingDay = input.closingDay
   if (input.closingMonth !== undefined) data.closingMonth = input.closingMonth
   if (input.vatRegime !== undefined) data.vatRegime = input.vatRegime
@@ -197,7 +216,12 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
     data.shareNominalValue = input.shareNominalValue ? centsToDecimal(nominalValueCents(input.shareNominalValue)) : null
   }
   const shareCapital = calculateShareCapital(input.totalShares, input.shareNominalValue)
-  if (shareCapital !== undefined) data.shareCapital = shareCapital
+  if (shareCapital !== undefined) {
+    // An SA or SCA keeps the minimum capital of C. com. L224-2 (minimumShareCapital of @kledg/law, today)
+    const capitalError = shareCapitalError(input.legalType ?? current.legalType, toCents(shareCapital), new Date().toISOString().slice(0, 10))
+    if (capitalError) throw new ValidationError(capitalError)
+    data.shareCapital = shareCapital
+  }
   if (input.sector !== undefined) data.sector = input.sector
   if (input.isHolding !== undefined) data.isHolding = input.isHolding
   if (input.defaultBankAccountCode !== undefined) data.defaultBankAccountCode = input.defaultBankAccountCode

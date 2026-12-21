@@ -4,13 +4,15 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { accountNumber, inventoryDeadline } from '@kledg/law'
+import { entryBalance } from '../entry-balance'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { endOfDay, formatTransactionDate, normalizeDate, startOfDay, todayUtc } from '@/lib/utils/date'
+import { addIsoDays, calendarDayOf, endOfDay, formatIsoDateFr, formatTransactionDate, normalizeDate, startOfDay, todayUtc } from '@/lib/utils/date'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from './constants'
 import { applyLines, computeClosingEntry, computeOpeningEntry, OpeningEntryImbalanceError, type ClosingLine } from './closing-entries'
 import { findNextFiscalYear, loadYearBalances, nextFiscalYearConflict, nextFiscalYearDates, type Tx } from './ledger'
-import { loadRecordedOpening, openingDifferences, openingDifferencesMessage } from './recorded-opening'
+import { loadRecordedOpening, openingDifferences, openingDifferencesMessage, openingUncheckedMessage } from './recorded-opening'
 import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '../entry-guards'
 import { findUnpostedDepreciation } from '@/lib/fixed-assets/depreciation-entries'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
@@ -27,6 +29,38 @@ type Client = Prisma.TransactionClient | typeof prisma
 
 const formatAmount = (cents: number) =>
   (cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Most unbalanced entries named in the error. */
+const MAX_UNBALANCED_SHOWN = 20
+
+/** Validated entries of the year whose debits and credits differ (entryIsBalanced of @kledg/law, entry-balance.ts), the first MAX_UNBALANCED_SHOWN. */
+async function unbalancedEntries(
+  client: Client,
+  companyId: string,
+  fiscalYearId: string,
+): Promise<Array<{ entryNumber: string; differenceCents: number }>> {
+  const rows = await client.$queryRaw<Array<{ entryId: string; entryNumber: string; debit: string; credit: string }>>`
+    SELECT e."id" AS "entryId", e."entryNumber", l."debit"::text AS debit, l."credit"::text AS credit
+    FROM "accounting_entries" e
+    JOIN "entry_lines" l ON l."accountingEntryId" = e."id"
+    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
+    ORDER BY e."id"
+  `
+  const entries = new Map<string, { entryNumber: string; lines: Array<{ debitCents: number; creditCents: number }> }>()
+  for (const row of rows) {
+    const entry = entries.get(row.entryId) ?? { entryNumber: row.entryNumber, lines: [] }
+    entry.lines.push({ debitCents: parseCents(row.debit) ?? 0, creditCents: parseCents(row.credit) ?? 0 })
+    entries.set(row.entryId, entry)
+  }
+  const out: Array<{ entryNumber: string; differenceCents: number }> = []
+  for (const entry of entries.values()) {
+    const balance = entryBalance(entry.lines)
+    if (balance.sidesEqual) continue
+    out.push({ entryNumber: entry.entryNumber, differenceCents: Number(balance.totalDebitCents - balance.totalCreditCents) })
+    if (out.length === MAX_UNBALANCED_SHOWN) break
+  }
+  return out
+}
 
 export async function validateFiscalYearClosure(
   companyId: string,
@@ -86,22 +120,26 @@ export async function validateFiscalYearClosure(
     )
   }
 
-  // Unbalanced entries would make the opening balances unbalanced.
-  const unbalanced = await client.$queryRaw<Array<{ entryNumber: string; difference: Prisma.Decimal }>>`
-    SELECT e."entryNumber", SUM(l."debit") - SUM(l."credit") AS difference
-    FROM "accounting_entries" e
-    JOIN "entry_lines" l ON l."accountingEntryId" = e."id"
-    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-    GROUP BY e."id", e."entryNumber"
-    HAVING SUM(l."debit") <> SUM(l."credit")
-    LIMIT 20
-  `
+  // Unbalanced entries would make the opening balances unbalanced (entryIsBalanced, PCG art. 1031-1).
+  const unbalanced = await unbalancedEntries(client, companyId, fiscalYearId)
   if (unbalanced.length > 0) {
     errors.push(
       `${pluralWord(unbalanced.length, 'Écriture déséquilibrée', 'Écritures déséquilibrées')}\u00a0: ${unbalanced
-        .map((u) => `n° ${u.entryNumber} (écart ${formatAmount((parseCents(u.difference) ?? 0))} €)`)
+        .map((u) => `n° ${u.entryNumber} (écart ${formatAmount(u.differenceCents)} €)`)
         .join(', ')}.`
     )
+  }
+
+  // An inventory at least once every twelve months (Code de commerce art. L123-12, al. 2): a longer year needs one before its closing.
+  const yearStart = calendarDayOf(fiscalYear.startDate)
+  const yearEnd = calendarDayOf(fiscalYear.endDate)
+  if (yearStart && yearEnd) {
+    const inventoryCheck = inventoryDeadline({ previousInventory: addIsoDays(yearStart, -1), inventoryDate: yearEnd })
+    if (inventoryCheck.applicable && !inventoryCheck.inTime) {
+      warnings.push(
+        `L'exercice ${fiscalYear.year} est clos après le ${formatIsoDateFr(inventoryCheck.lastDay)}\u00a0: un inventaire est dû au plus tard ce jour-là (${inventoryCheck.sources.map((source) => source.label).join(', ')}).`
+      )
+    }
   }
 
   // The next year must still be open. Draft opening entries there are
@@ -134,27 +172,28 @@ export async function validateFiscalYearClosure(
         if (!(error instanceof OpeningEntryImbalanceError)) throw error
       }
       if (expected) {
-        const differences = openingDifferences(expected, recorded)
-        if (differences.length > 0) errors.push(openingDifferencesMessage(fiscalYear.year, next.year, differences))
+        const nextStart = calendarDayOf(next.startDate)!
+        const differences = openingDifferences(nextStart, expected, recorded)
+        if (!differences) errors.push(openingUncheckedMessage(next.year, nextStart))
+        else if (differences.length > 0) errors.push(openingDifferencesMessage(fiscalYear.year, next.year, differences))
         else warnings.push(`Les à-nouveaux déjà validés de l'exercice ${next.year} reprennent les soldes de clôture\u00a0: la clôture n'en passe pas d'autres.`)
       }
     }
   }
 
-  // Class 8 accounts are outside the statements and are not carried forward.
-  const special = await client.$queryRaw<Array<{ code: string; balance: Prisma.Decimal }>>`
+  // Special accounts (class 8, PCG art. 1111-1, the kind accountNumber gives) are outside the statements and are not carried forward.
+  const balances = await client.$queryRaw<Array<{ code: string; balance: Prisma.Decimal }>>`
     SELECT a."code", SUM(l."debit") - SUM(l."credit") AS balance
     FROM "entry_lines" l
     JOIN "accounts" a ON a."id" = l."accountId"
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-      AND a."code" LIKE '8%'
     GROUP BY a."code"
     HAVING SUM(l."debit") <> SUM(l."credit")
   `
-  for (const s of special) {
+  for (const s of balances.filter((row) => accountNumber(row.code).kind === 'special')) {
     warnings.push(
-      `Le compte ${s.code} (classe 8) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
+      `Le compte ${s.code} (classe ${accountNumber(s.code).accountClass}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
     )
   }
 
@@ -203,6 +242,39 @@ export async function validateFiscalYearClosure(
   if (toCorrect > 0) {
     warnings.push(
       `${plural(toCorrect, "écriture d'inventaire", "écritures d'inventaire")} ne ${pluralWord(toCorrect, 'correspond', 'correspondent')} plus au montant attendu\u00a0: voyez Saisie, Travaux de clôture.`
+    )
+  }
+
+  // PCG art. 214-15, al. 2: goodwill with an unlimited useful life is tested every fiscal year
+  const untested = inventory.goodwillTests.filter((g) => !g.tested)
+  if (untested.length > 0) {
+    warnings.push(
+      `Fonds commercial non amorti (${untested.map((g) => g.label).join(', ')})\u00a0: le test de dépréciation annuel n'est pas enregistré pour cet exercice (PCG art. 214-15). Comparez la valeur nette comptable à la valeur actuelle et enregistrez le résultat dans Saisie, Dépréciations, même s'il est nul.`
+    )
+  }
+  // PCG art. 420-5 and 420-7: receivables, debts and cash in a foreign currency are converted at the closing rate
+  const toConvert = inventory.currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post' || c.status === 'to_correct').map((c) => c.currency)
+  if (toConvert.length > 0) {
+    warnings.push(
+      `Créances, dettes ou liquidités en devises (${toConvert.join(', ')}) à convertir au cours de clôture (PCG art. 420-5 et 420-7)\u00a0: indiquez le cours dans Saisie, Travaux de clôture, puis préparez et validez les écritures.`
+    )
+  }
+  if (inventory.conversionReversals.length > 0) {
+    warnings.push(
+      `Écarts de conversion de l'exercice précédent non contre-passés (${inventory.conversionReversals.map((r) => `${r.currency}, écriture n° ${r.entryNumber}`).join('\u00a0; ')})\u00a0: contre-passez-les au premier jour de l'exercice.`
+    )
+  }
+
+  // C. com. L123-20, al. 3 and L123-21: invoices issued after the closing for deliveries made before it
+  const accrualSides = inventory.accruals.sides.filter((a) => a.status === 'to_post' || a.status === 'to_correct')
+  if (accrualSides.length > 0) {
+    warnings.push(
+      `${accrualSides.map((a) => (a.side === 'purchase' ? 'Charges à payer' : 'Produits à recevoir')).join(' et ')} à comptabiliser pour les factures émises après la clôture et livrées avant (C. com. art. L123-20 et L123-21)\u00a0: préparez les écritures depuis Saisie, Travaux de clôture, puis validez-les.`
+    )
+  }
+  if (inventory.accruals.reversalsDue.length > 0) {
+    warnings.push(
+      `Charges à payer ou produits à recevoir de l'exercice précédent non contre-passés (${inventory.accruals.reversalsDue.map((r) => `écriture n° ${r.entryNumber}`).join(', ')})\u00a0: contre-passez-les au premier jour de l'exercice, la facture étant comptabilisée dans celui-ci.`
     )
   }
 

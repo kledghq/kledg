@@ -1,7 +1,9 @@
 /**
  * Form 2058-C-SD 2026, "Tableau d'affectation du résultat et
- * renseignements divers" (régime réel normal), on plain values (pure,
- * amounts in cents).
+ * renseignements divers" (régime réel normal), on plain values (pure;
+ * inputs in cents, boxes in whole euros, the totals 0F, ZH, ZJ and YX
+ * adding the rounded lines as form2058CAllocation and form2058CDetail of
+ * @kledg/law do).
  *
  * Affectation du résultat: the form shows the allocation, made during the
  * year declared, of the result of the year before ("Résultat de l'exercice
@@ -20,16 +22,23 @@
  *   (lib/approval, lib/accounting/result-allocation, C. com. art. L232-10
  *   and L232-11).
  *
- * Renseignements divers: the detail of "Autres achats et charges externes"
- * (ZJ, line FW of 2052-SD: 604, 605, 606, 608, 609, 61, 62) with
+ * Renseignements divers, their lines, boxes and accounts from
+ * liasseTableLines of @kledg/law: the detail of "Autres achats et charges
+ * externes" (ZJ, line FW of 2052-SD: 604, 605, 606, 608, 609, 61, 62) with
  * sous-traitance (YT, 611), locations et charges locatives (XQ, 613 and
- * 614), personnel extérieur (YU, 621), honoraires (SS, 622 except 6224),
- * rétrocessions (YV, 6224) and the rest (ST); impôts et taxes (YX, line FX,
- * 63) with the contribution économique territoriale (YW, 63511) and the
- * rest (9Z); the VAT collected and deductible of the year (YY, YZ, vat.ts);
- * whether the company holds subsidiaries listed on 2059-G (ZR). Commitments
- * of crédit-bail, effets escomptés, the share of rents of more than six
- * months, salaries of the DSN, the highest interest rate paid to
+ * 614), personnel extérieur (YU, 621), honoraires (SS, 622), rétrocessions
+ * (YV, no account of its own: within 622) and the rest (ST); impôts et taxes
+ * (YX, line FX, 63) with the contribution économique territoriale (YW,
+ * 63511) and the rest (9Z); the VAT collected and deductible of the year (YY, YZ, vat.ts);
+ * whether the company holds subsidiaries listed on 2059-G (ZR). ES, the
+ * part of 6281 paid to trade unions and professional bodies, is a line
+ * liasseTableLines takes `conditional` on that fact: zero when 6281 is, else
+ * the part the user types in the answers of the liasse (grid
+ * conditional2058C), else to fill by hand. ØB, the gross wages, is read in
+ * the DSN, not in an account (the form says so; liasseTableLines gives it
+ * no account): the gross of the payslips Kledg computed or imported for the
+ * months of the exercice. Commitments of crédit-bail, effets escomptés, the
+ * share of rents of more than six months, the highest interest rate paid to
  * associates, the group regime and the revenu brut social are not in the
  * books.
  *
@@ -39,7 +48,10 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, check, count, field, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { form2058CAllocation, form2058CDetail, form2058CMiscellaneous, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
+import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
+import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
+import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
 export interface Form2058CInput {
@@ -51,11 +63,22 @@ export interface Form2058CInput {
   leasingCommitmentsCents: number | null
   /** Companies held for 10 % or more (2059-G-SD) and subsidiaries that could not be read. */
   subsidiaries: { listed: number; unreachable: number }
+  /** Gross of the payslips of the months of the exercice (payroll, the DSN Kledg writes or imported); null when Kledg holds none. */
+  payroll?: { grossCents: number; payslips: number } | null
+  /** What the user typed for the liasse: the part of 6281 on ES (grid conditional2058C). */
+  answers?: LiasseAnswers
+  /**
+   * The current accounts and loans of the associés in the loan register
+   * (lib/loans: kinds associate-current-account and associate-loan) open at
+   * the closing, with their annual rate in hundredths of a percent (null: no
+   * interest); null when the register holds none.
+   */
+  partnerLoanRatesBp?: ReadonlyArray<number | null> | null
 }
 
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
 
-export function buildForm2058C(input: Form2058CInput): LiasseForm {
+export function buildForm2058C(input: Form2058CInput, millesime: number): LiasseForm {
   const euro = formatCentsFr
   const { accounts } = input
   const pick = (prefixes: string[], except: string[] = []) => accounts.filter((a) => matches(a.code, prefixes) && !matches(a.code, except))
@@ -66,60 +89,145 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   const debits = (prefixes: string[], except: string[] = []) => pick(prefixes, except).reduce((s, a) => s + a.debitCents, 0)
   /** Debit minus credit over the year (income statement accounts). */
   const charge = (prefixes: string[], except: string[] = []) => pick(prefixes, except).reduce((s, a) => s + a.openingCents + a.debitCents - a.creditCents, 0)
-  const books = (box: string, label: string, cents: number, prefixes: string[], except: string[] = []) => cell(box, label, amount(cents), 'books', { accounts: codes(pick(prefixes, except)) })
+  const books = (box: string, label: string, cents: number, prefixes: string[], except: string[] = []) => cell(box, label, amount(cents, liasseDay(millesime)), 'books', { accounts: codes(pick(prefixes, except)) })
 
-  // Affectation du résultat
-  const retainedOpening = books('0C', "Report à nouveau figurant au bilan de l'exercice antérieur à celui pour lequel la déclaration est établie", opening(['11']), ['11'])
-  const previousResult = books('0D', "Résultat de l'exercice précédant celui pour lequel la déclaration est établie", opening(['12']), ['12'])
-  const fromReserves = books('0E', 'Prélèvements sur les réserves', debits(['106']), ['106'])
-  const totalI = sumCells('0F', 'Total I', [retainedOpening, previousResult, fromReserves])
-  const legal = books('ZB', 'Affectations aux réserves : réserves légales', credits(['1061']), ['1061'])
-  const otherReserves = books('ZD', 'Affectations aux réserves : autres réserves', credits(['106'], ['1061']), ['106'], ['1061'])
-  const dividends = books('ZE', 'Dividendes', credits(['457']), ['457'])
+  // Affectation du résultat: the accounts of PCG art. 1211-10 to 1211-12 and 1214-45 (@kledg/law, law-accounts.ts)
+  const retainedOpening = books('0C', "Report à nouveau figurant au bilan de l'exercice antérieur à celui pour lequel la déclaration est établie", opening([RETAINED_EARNINGS_ACCOUNT]), [RETAINED_EARNINGS_ACCOUNT])
+  const previousResult = books('0D', "Résultat de l'exercice précédant celui pour lequel la déclaration est établie", opening([RESULT_ACCOUNT]), [RESULT_ACCOUNT])
+  const fromReserves = books('0E', 'Prélèvements sur les réserves', debits([RESERVES_ACCOUNT]), [RESERVES_ACCOUNT])
+  const totalIParts = [retainedOpening, previousResult, fromReserves]
+  const fromReservesCents = debits([RESERVES_ACCOUNT])
+  const legal = books('ZB', 'Affectations aux réserves : réserves légales', credits([LEGAL_RESERVE_ACCOUNT]), [LEGAL_RESERVE_ACCOUNT])
+  const otherReserves = books('ZD', 'Affectations aux réserves : autres réserves', credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), [RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT])
+  const dividends = books('ZE', 'Dividendes', credits([DIVIDENDS_PAYABLE_ACCOUNT]), [DIVIDENDS_PAYABLE_ACCOUNT])
   const otherAllocations = manual('ZF', 'Autres répartitions', 'Tantièmes, parts de bénéfices des associés en industrie... : ne se lisent pas dans les comptes.')
-  const retainedClosing = books('ZG', 'Report à nouveau', pick(['11']).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0), ['11'])
-  const totalII = sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing])
+  const retainedClosingCents = pick([RETAINED_EARNINGS_ACCOUNT]).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
+  const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, [RETAINED_EARNINGS_ACCOUNT])
+  const allocation = lawForm(
+    form2058CAllocation({
+      millesime,
+      boxes: { '0C': opening([RETAINED_EARNINGS_ACCOUNT]), '0D': opening([RESULT_ACCOUNT]), '0E': fromReservesCents, ZB: credits([LEGAL_RESERVE_ACCOUNT]), ZD: credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), ZE: credits([DIVIDENDS_PAYABLE_ACCOUNT]), ZG: retainedClosingCents },
+    }),
+    '2058-C-SD',
+  )
+  const totalI = { ...sumCells('0F', 'Total I', totalIParts), value: eurosAmount(allocation.lines['0F']) }
+  const totalII = { ...sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing]), value: eurosAmount(allocation.lines.ZH) }
 
-  // Renseignements divers
-  const externalTotal = charge(['604', '605', '606', '608', '609', '61', '62'])
-  const subcontracting = charge(['611'])
-  const rents = charge(['613', '614'])
-  const staff = charge(['621'])
-  const fees = charge(['622'], ['6224'])
-  const retrocessions = charge(['6224'])
-  const taxesTotal = charge(['63'])
-  const cet = charge(['63511'])
-  const unions = charge(['6281'])
+  // Renseignements divers: the lines of the 2058-SD, their boxes and accounts (liasseTableLines)
+  const lawLines = lawForm(liasseTableLines({ millesime, table: '2058-C' }), '2058-C-SD').lines
+  const line = (name: string): LiasseLine => {
+    const found = lawLines.find((l) => l.line === name)
+    if (!found) throw new Error(`@kledg/law gives no line ${name} of the 2058-C-SD ${millesime}`)
+    return found
+  }
+  const boxOf = (l: LiasseLine) => l.boxes[0]!
+  /** The amount lines a total adds: those since the total before it (ZJ: YT to ST; YX: YW, 9Z). */
+  const partsOf = (total: LiasseLine) => {
+    const end = lawLines.indexOf(total)
+    const start = lawLines.slice(0, end).findLastIndex((l) => l.role === 'total') + 1
+    return lawLines.slice(start, end).filter((l) => l.role === 'amount' && !l.accounts.some((a) => a.startsWith('8')))
+  }
+  const externalLine = line('TotalDesChargesExternes')
+  const taxesLine = line('TotalDesImpots')
+  const externalParts = partsOf(externalLine)
+  const taxParts = partsOf(taxesLine)
+  const chargeOf = (l: LiasseLine) => charge(l.accounts, l.excluded)
+  // The total of a poste: the accounts of its lines (604, 605, 606, 608, 609, 61, 62; 63)
+  const accountsOfTotal = (parts: LiasseLine[]) => parts.flatMap((l) => l.accounts)
+  const exceptOfTotal = (parts: LiasseLine[]) => parts.flatMap((l) => l.excluded).filter((x) => !accountsOfTotal(parts).includes(x))
+  // ØB is read in the DSN (form 2058-C-SD), not in an account: 641 is only a hint when Kledg holds no payslip
   const salaries = charge(['641'])
+  const answers = input.answers ?? {}
+  const detailCells = (parts: LiasseLine[]) =>
+    parts.map((l) =>
+      l.accounts.length > 0
+        ? books(boxOf(l), l.label, chargeOf(l), l.accounts, l.excluded)
+        : cell(boxOf(l), l.label, amount(0, liasseDay(millesime)), 'books', { note: 'Aucun compte du plan ne les porte\u00a0: elles restent dans la ligne du compte qui les enregistre.' }),
+    )
+  const externalCells = detailCells(externalParts)
+  const taxCells = detailCells(taxParts)
+  // The totals ZJ and YX add their rounded lines (form2058CDetail of @kledg/law).
+  const detailBoxes = Object.fromEntries([...externalParts, ...taxParts].map((l) => [boxOf(l), l.accounts.length > 0 ? chargeOf(l) : 0])) as Parameters<typeof form2058CDetail>[0]['boxes']
+  const detail = lawForm(form2058CDetail({ millesime, boxes: detailBoxes }), '2058-C-SD')
+  const detailTotal = (box: string) => (detail.lines as Record<string, number>)[box]!
+  // YY and YZ rounded to the euro (form2058CVat of @kledg/law)
+  const vat = lawForm(form2058CVat({ millesime, collectedVatCents: input.vat.collectedCents, deductibleVatCents: input.vat.deductibleCents }), '2058-C-SD')
+  /** The "dont" line of a line: J8 of XQ, ES of ST, ZS of 9Z. */
+  const partOf = (of: LiasseLine) => lawLines.find((l) => l.role === 'of' && l.of === of.line)
+  const after = (cells: LiasseCell[], parts: LiasseLine[], extra: (l: LiasseLine) => LiasseCell | null) => parts.flatMap((l, i) => [cells[i]!, ...[extra(l)].filter((c): c is LiasseCell => c !== null)])
+  const dontCell = (l: LiasseLine): LiasseCell | null => {
+    const part = partOf(l)
+    if (!part) return null
+    const box = boxOf(part)
+    if (box === 'J8') return manual(box, part.label, 'Kledg ne connaît pas la durée des contrats de location.')
+    if (part.conditional && part.accounts.length > 0) {
+      // A part of the accounts the books do not tell (ES: the part of 6281 paid to trade unions and professional bodies)
+      const total = charge(part.accounts, part.excluded)
+      if (total === 0) return books(box, part.label, 0, part.accounts, part.excluded)
+      if (answeredGrid(answers, 'conditional2058C') && part.accounts.some((a) => answers.conditional2058C?.[part.line]?.[a] !== undefined)) {
+        const typed = part.accounts.reduce((s, a) => s + centsAt(answers, 'conditional2058C', part.line, a), 0)
+        return cell(box, part.label, amount(typed, liasseDay(millesime)), 'answer', { accounts: codes(pick(part.accounts, part.excluded)), note: `Part saisie dans les saisies de la liasse, sur ${euro(total)} au compte ${part.accounts.join(', ')}.` })
+      }
+      return manual(box, part.label, `Le compte ${part.accounts.join(', ')} peut comprendre d'autres cotisations : indiquez la part qui relève de la ligne dans les saisies de la liasse (2058-C-SD).`, amount(total, liasseDay(millesime)))
+    }
+    if (box === 'ZS') return manual(box, part.label, 'Kledg ne la distingue pas des autres taxes.')
+    return manual(box, part.label, 'Kledg ne distingue pas ce montant.')
+  }
+  const grossWages = (): LiasseCell => {
+    const label = 'Montant brut des salaires (cf. la dernière déclaration sociale nominative DSN)'
+    const payroll = input.payroll
+    if (payroll) {
+      return cell('0B', label, amount(payroll.grossCents, liasseDay(millesime)), 'record', {
+        note: `Salaire brut des ${payroll.payslips} bulletin${payroll.payslips > 1 ? 's' : ''} de paie des mois de l'exercice, déclarés par la DSN. Retirez-en les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD) s'il y en a : Kledg ne les distingue pas.`,
+      })
+    }
+    if (salaries === 0) return cell('0B', label, amount(0, liasseDay(millesime)), 'books', { note: 'Aucun bulletin de paie dans Kledg ni salaire dans les écritures (compte 641).' })
+    return manual('0B', label, "Kledg ne tient pas les bulletins de paie de l'exercice : reprenez le montant brut des salaires de la DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD).", amount(salaries, liasseDay(millesime)))
+  }
+  // ZR, 1 when the company lists subsidiaries and holdings on the 2059-G-SD, and ZK, the highest rate of the sums the associés put at its
+  // disposal that the loan register holds (form2058CMiscellaneous of @kledg/law, `partnerSums`). Kledg holds neither the indexation rates,
+  // nor RG and RH, nor whether the company is in an integrated group (JA to JH): they stay to fill by hand and are not given to the law.
+  const partnerRates = input.partnerLoanRatesBp && input.partnerLoanRatesBp.length > 0 ? input.partnerLoanRatesBp : null
+  const misc = lawForm(
+    form2058CMiscellaneous({
+      millesime,
+      subsidiariesAndHoldings: input.subsidiaries.listed > 0,
+      ...(partnerRates ? { partnerSums: partnerRates.map((bp) => ({ remunerationRatePercent: (bp ?? 0) / 100 })) } : {}),
+    }),
+    '2058-C-SD',
+  )
+  const zr = misc.ZR
+  const zkLabel = 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société'
+  const zk = partnerRates
+    ? cell('ZK', zkLabel, percent(Math.round(misc.ZK * 100)), 'record', {
+        note: `Taux de rémunération le plus élevé des ${partnerRates.length > 1 ? `${partnerRates.length} comptes courants et prêts d'associés` : "compte courant ou prêt d'associé"} du registre des emprunts. Ajoutez le taux d'indexation s'il y en a un (notice 2032-NOT-SD).`,
+      })
+    : manual('ZK', zkLabel, "Selon les conventions de comptes courants : enregistrez les comptes courants et prêts d'associés et leur taux dans le registre des emprunts.")
+  const commitments = (name: string, note: string, hint?: number | null) => {
+    const l = line(name)
+    return manual(boxOf(l), l.label, note, hint ? amount(hint, liasseDay(millesime)) : undefined)
+  }
+  const leasing = line('CreditBailMobilier')
   const divers: LiasseCell[] = [
-    manual('YQ', 'Engagements de crédit-bail mobilier', "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents ? amount(input.leasingCommitmentsCents) : undefined),
-    manual('J7', 'Prix de revient des biens pris en crédit-bail', "Prix de revient d'origine des biens du contrat (notice 2032-NOT-SD)."),
-    manual('YR', 'Engagements de crédit-bail immobilier', 'Voir la case YQ.'),
-    manual('YS', "Effets portés à l'escompte et non échus", 'Kledg ne suit pas les effets escomptés.'),
-    books('YT', 'Sous-traitance', subcontracting, ['611']),
-    books('XQ', 'Locations, charges locatives et de copropriété', rents, ['613', '614']),
-    manual('J8', 'Dont montant des loyers des biens pris en location pour une durée supérieure à 6 mois', 'Kledg ne connaît pas la durée des contrats de location.'),
-    books('YU', "Personnel extérieur à l'entreprise", staff, ['621']),
-    books('SS', "Rémunérations d'intermédiaires et honoraires (hors rétrocessions)", fees, ['622'], ['6224']),
-    books('YV', "Rétrocessions d'honoraires, commissions et courtage", retrocessions, ['6224']),
-    cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions), 'books', { note: 'Le reste des autres achats et charges externes.' }),
-    manual('ES', 'Dont cotisations versées aux organisations syndicales et professionnelles', 'Le compte 6281 peut comprendre d\'autres cotisations.', unions > 0 ? amount(unions) : undefined),
-    books('ZJ', 'Total du poste correspondant à la ligne FW du tableau n° 2052-SD', externalTotal, ['604', '605', '606', '608', '609', '61', '62']),
-    books('YW', 'CFE et CVAE', cet, ['63511']),
-    cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet), 'books'),
-    manual('ZS', 'Dont taxe intérieure de consommation sur les produits énergétiques', 'Kledg ne la distingue pas des autres taxes.'),
-    books('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', taxesTotal, ['63']),
-    cell('YY', 'Montant de la TVA collectée', amount(input.vat.collectedCents), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
-    cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", amount(input.vat.deductibleCents), 'books', {
+    commitments(leasing.line, "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents),
+    ...(partOf(leasing) ? [manual(boxOf(partOf(leasing)!), partOf(leasing)!.label, "Prix de revient d'origine des biens du contrat (notice 2032-NOT-SD).")] : []),
+    commitments('CreditBailImmobilier', `Voir la case ${boxOf(leasing)}.`),
+    commitments('EffetsEscomptesNonEchus', 'Kledg ne suit pas les effets escomptés.'),
+    ...after(externalCells, externalParts, dontCell),
+    { ...sumCells(boxOf(externalLine), externalLine.label, externalCells), value: eurosAmount(detailTotal(boxOf(externalLine))), accounts: codes(pick(accountsOfTotal(externalParts), exceptOfTotal(externalParts))) },
+    ...after(taxCells, taxParts, dontCell),
+    { ...sumCells(boxOf(taxesLine), taxesLine.label, taxCells), value: eurosAmount(detailTotal(boxOf(taxesLine))), accounts: codes(pick(accountsOfTotal(taxParts), exceptOfTotal(taxParts))) },
+    cell('YY', 'Montant de la TVA collectée', eurosAmount(vat.lines.YY), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
+    cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", eurosAmount(vat.lines.YZ), 'books', {
       accounts: input.vat.deductibleAccounts,
       note: input.vat.note,
     }),
-    manual('0B', 'Montant brut des salaires (cf. la dernière déclaration sociale nominative DSN)', 'Sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD) : la DSN fait foi.', salaries > 0 ? amount(salaries) : undefined),
+    grossWages(),
     manual('0S', "Montant de la plus-value constatée en franchise d'impôt lors de la première option pour le régime simplifié d'imposition", 'Seulement pour les entreprises concernées depuis 1984.'),
-    manual('ZK', 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société', 'Selon les conventions de comptes courants : Kledg ne connaît pas les taux.'),
+    zk,
     input.subsidiaries.unreachable > 0
-      ? manual('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', "Une filiale enregistrée dans Kledg ne vous est pas accessible.", count(input.subsidiaries.listed > 0 ? 1 : 0))
-      : cell('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', count(input.subsidiaries.listed > 0 ? 1 : 0), 'record'),
+      ? manual('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', "Une filiale enregistrée dans Kledg ne vous est pas accessible.", count(zr))
+      : cell('ZR', 'Filiales et participations (liste au tableau 2059-G-SD) : 1 si oui, 0 sinon', count(zr), 'record'),
     manual('RG', "Aides perçues ayant donné droit à la réduction d'impôt prévue au 4 de l'article 238 bis du CGI pour l'entreprise donatrice", 'Mécénat reçu.'),
     manual('RH', "Montant de l'investissement reçu qui a donné lieu à amortissement exceptionnel chez l'entreprise investisseur dans le cadre de l'article 217 octies du CGI", "Information détenue par l'investisseur."),
   ]
@@ -136,8 +244,9 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   ]
 
   const checks: LiasseCheck[] = []
-  const t1 = totalI.value?.kind === 'amount' ? totalI.value.cents : 0
-  const t2 = totalII.value?.kind === 'amount' ? totalII.value.cents : 0
+  // The checks compare the books to the cent: the boxes are rounded to the euro.
+  const t1 = opening([RETAINED_EARNINGS_ACCOUNT]) + opening([RESULT_ACCOUNT]) + debits([RESERVES_ACCOUNT])
+  const t2 = credits([LEGAL_RESERVE_ACCOUNT]) + credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]) + credits([DIVIDENDS_PAYABLE_ACCOUNT]) + retainedClosingCents
   checks.push(
     check(
       'allocation-totals',
@@ -148,16 +257,20 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   )
   const a = input.approvedAllocation
   if (a) {
-    const zd = otherReserves.value?.kind === 'amount' ? otherReserves.value.cents : 0
-    const ze = dividends.value?.kind === 'amount' ? dividends.value.cents : 0
+    const zd = credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT])
+    const ze = credits([DIVIDENDS_PAYABLE_ACCOUNT])
     checks.push(
       check('approved-dividends', `Dividendes (ZE) et affectation votée à l'approbation des comptes ${a.year}`, ze === a.dividendsCents, `Les écritures montrent ${euro(ze)} de dividendes, l'affectation votée ${euro(a.dividendsCents)} : comptabilisez l'affectation telle qu'elle a été votée, ou corrigez la décision enregistrée.`),
       check('approved-reserves', `Autres réserves (ZD) et affectation votée à l'approbation des comptes ${a.year}`, zd === a.otherReservesCents, `Les écritures montrent ${euro(zd)} d'autres réserves, l'affectation votée ${euro(a.otherReservesCents)}.`),
     )
   }
   const warnings: string[] = []
-  const previous = previousResult.value?.kind === 'amount' ? previousResult.value.cents : 0
-  const leftInResult = pick(['12']).reduce((s, a2) => s - (a2.openingCents + a2.debitCents - a2.creditCents), 0)
+  const previous = opening([RESULT_ACCOUNT])
+  const roundingGap = (eurosOf(totalI) ?? 0) - (eurosOf(totalII) ?? 0)
+  if (t1 === t2 && roundingGap !== 0) {
+    warnings.push(`Les totaux 0F et ZH diffèrent de ${Math.abs(roundingGap)}\u00a0€ par le seul effet des arrondis à l'euro\u00a0: ajustez une ligne d'affectation de cet écart pour que le total I égale le total II.`)
+  }
+  const leftInResult = pick([RESULT_ACCOUNT]).reduce((s, a2) => s - (a2.openingCents + a2.debitCents - a2.creditCents), 0)
   if (previous !== 0 && leftInResult === previous) warnings.push("Le résultat de l'exercice précédent est toujours au compte 12 : affectez-le depuis la page Exercices (affectation du résultat).")
   if (!a && previous !== 0) warnings.push("Aucune affectation votée n'est enregistrée pour l'exercice précédent dans Kledg : le contrôle avec la décision des associés n'est pas fait.")
 
@@ -168,7 +281,7 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
     sections: [
       { id: 'origins', title: 'Affectation du résultat : origines', columns: null, rows: [retainedOpening, previousResult, fromReserves, totalI].map((c, i) => ({ ...field(`origin-${i}`, c), total: c === totalI })) },
       { id: 'allocations', title: 'Affectation du résultat : affectations', columns: null, rows: [legal, otherReserves, dividends, otherAllocations, retainedClosing, totalII].map((c, i) => ({ ...field(`allocation-${i}`, c), total: c === totalII })) },
-      { id: 'divers', title: 'Renseignements divers', columns: null, rows: divers.map((c, i) => ({ ...field(`divers-${i}`, c), total: c.box === 'ZJ' || c.box === 'YX' })) },
+      { id: 'divers', title: 'Renseignements divers', columns: null, rows: divers.map((c, i) => ({ ...field(`divers-${i}`, c), total: c.box === boxOf(externalLine) || c.box === boxOf(taxesLine) })) },
       { id: 'group', title: 'Régime de groupe', columns: null, rows: group.map((c, i) => field(`group-${i}`, c)) },
       { id: 'independents', title: 'Travailleurs indépendants', columns: null, rows: independents.map((c, i) => field(`independents-${i}`, c)) },
     ],

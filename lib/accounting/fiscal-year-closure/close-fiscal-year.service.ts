@@ -21,6 +21,7 @@
  * is a separate entry of the next year, voted by the shareholders.
  */
 
+import { accountNumber } from '@kledg/law'
 import { sealFiscalYearInTx } from '@/lib/accounting/integrity/ledger-integrity.service'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -53,7 +54,9 @@ import {
   nextFiscalYearDates,
 } from './ledger'
 import { lockFiscalYearRow } from './lock'
-import { loadRecordedOpening, openingDifferences, openingDifferencesMessage } from './recorded-opening'
+import { openingCurrencyLines } from '@/lib/year-end/foreign-currency'
+import { loadOpenCurrencyItems } from '@/lib/year-end/load-foreign-currency.service'
+import { loadRecordedOpening, openingDifferences, openingDifferencesMessage, openingUncheckedMessage } from './recorded-opening'
 import { bookingDayInTx } from '@/lib/accounting/period-lock/booking-day'
 import { calendarDayOf } from '@/lib/utils/date'
 
@@ -151,9 +154,19 @@ export async function closeFiscalYear(
         // the validation checked they bring forward these balances.
         const recorded = await loadRecordedOpening(tx, companyId, next.id)
         if (recorded) {
-          const differences = openingDifferences(opening, recorded)
+          const nextStart = calendarDayOf(next.startDate)!
+          const differences = openingDifferences(nextStart, opening, recorded)
+          if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
           if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
         } else if (opening.length > 0) {
+          // The opening balance sheet is the closing one (L123-19, openingMatchesClosing of @kledg/law): the computed lines against the balances after closing
+          const nextStart = calendarDayOf(next.startDate)!
+          const closingSheet = applyLines(balances, closing.lines).filter((b) => accountNumber(b.code).kind === 'balanceSheet')
+          const openingByAccount = new Map<string, number>()
+          for (const line of opening) openingByAccount.set(line.code, (openingByAccount.get(line.code) ?? 0) + line.debitCents - line.creditCents)
+          const differences = openingDifferences(nextStart, closingSheet, openingByAccount)
+          if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
+          if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
           const journal = await ensureJournal(tx, companyId, OPENING_JOURNAL)
           const labels = new Map(balances.map((b) => [b.code, b.label ?? '']))
           labels.set(PROFIT_ACCOUNT.code, PROFIT_ACCOUNT.label)
@@ -173,8 +186,12 @@ export async function closeFiscalYear(
             pieceDate: booking.pieceDate,
             description: `À-nouveaux de l'exercice ${next.year} (soldes de clôture ${fiscalYear.year})`,
             reference: openingReference(next.year),
-            // One line per tiers on the customer and supplier accounts (#140)
-            lines: splitOpeningByTiers(opening, await loadAuxiliaryBalances(tx, companyId, fiscalYearId)),
+            // One line per tiers on the customer and supplier accounts (#140), and one per receivable or debt
+            // in a foreign currency still open, with its foreign amount (PCG art. 420-5)
+            lines: openingCurrencyLines(
+              splitOpeningByTiers(opening, await loadAuxiliaryBalances(tx, companyId, fiscalYearId)),
+              await loadOpenCurrencyItems(companyId, fiscalYearId, tx),
+            ),
             lineDescription: (line) => `À-nouveau ${line.code} ${line.auxiliaryAccountLabel || labels.get(line.code) || ''}`.trim(),
             accountIds,
           })

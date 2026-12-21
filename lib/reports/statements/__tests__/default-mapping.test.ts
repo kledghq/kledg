@@ -5,9 +5,10 @@
  * consistent: Actif = Passif, and the result of the income statement is the
  * result of the balance sheet.
  *
- * Sources: PCG art. 821-1 (balance sheet model, soldes débiteurs à l'actif,
- * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-3 (income
- * statement model), notices of forms 2033-A, 2033-B, 2050 to 2053.
+ * Sources: PCG art. 821-1, 822-1 (balance sheet models, "(D)" / "(C)"
+ * accounts of the IR4 tables), art. 821-2, 822-2 (income statement
+ * models), through @kledg/law; notices of forms 2033-A, 2033-B, 2050 to
+ * 2053.
  * Class 8 (comptes spéciaux: engagements, bilan d'ouverture et de clôture)
  * is outside both statements.
  */
@@ -18,6 +19,16 @@ import { allocateAccounts, type AccountTotals } from '../allocation'
 import { buildBalanceSheet } from '../balance-sheet'
 import { buildIncomeStatement } from '../income-statement'
 import { defaultBalanceSheetRules, defaultIncomeStatementRules } from '../default-rules'
+import {
+  abridgedBalanceSheetPlacement,
+  abridgedIncomeStatementPlacement,
+  balanceSheetPlacement,
+  incomeStatementPlacement,
+} from '@kledg/law'
+import { COMPLETE_BALANCE_SHEET_CONFIG_2026 } from '../../balance-sheet/config/default-pcg-config-complete-2026'
+import { SIMPLIFIED_BALANCE_SHEET_CONFIG_2026 } from '../../balance-sheet/config/default-pcg-config-simplified-2026'
+import { COMPLETE_INCOME_STATEMENT_CONFIG_2026 } from '../../income-statement/config/default-pcg-config-complete-2026'
+import { SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026 } from '../../income-statement/config/default-pcg-config-simplified-2026'
 
 const VARIANTS = ['complete', 'simplified'] as const
 /** Every account that can carry a balance: all codes but the class headers (1 to 8). */
@@ -40,7 +51,8 @@ describe.each(VARIANTS)('default balance sheet mapping (%s)', (variant) => {
     const result = allocateAccounts(
       rules,
       [account(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0)],
-      'balance-sheet'
+      'balance-sheet',
+      { variant, asOf: '2026-01-01' }
     )
     return { ...result, allocation: result.allocations[0], label: result.allocations[0] && labelOf(result.allocations[0].lineId) }
   }
@@ -58,14 +70,18 @@ describe.each(VARIANTS)('default balance sheet mapping (%s)', (variant) => {
     expect(problems).toEqual([])
   })
 
-  it('applies the (D) / (C) rules of the official model', () => {
+  it('applies the (D) / (C) rules of the IR4 table of the model', () => {
     expect(place('512', 'debit').label).toBe('Disponibilités')
     expect(place('512', 'credit').label).toMatch(/^Emprunts et dettes/)
     expect(place('5191', 'credit').label).toMatch(/^Emprunts et dettes/)
     expect(place('411', 'debit').label).toBe('Clients et comptes rattachés')
-    expect(place('411', 'credit').label).toBe('Autres dettes')
+    // Not (D) / (C) in the table: on their line, a negative amount
+    expect(place('411', 'credit')).toMatchObject({ label: 'Clients et comptes rattachés', allocation: { againstSign: true } })
     expect(place('401', 'credit').label).toMatch(/[Ff]ournisseurs et comptes rattachés$/)
-    expect(place('401', 'debit').label).toMatch(/^Autres/)
+    expect(place('401', 'debit')).toMatchObject({ label: expect.stringMatching(/[Ff]ournisseurs et comptes rattachés$/), allocation: { againstSign: true } })
+    // Not named by the table: routed by the sign (Kledg choice)
+    expect(place('419', 'credit').label).toBe('Autres dettes')
+    expect(place('408', 'debit').label).toMatch(/^Autres/)
     expect(place('4091', 'debit').label).toBe('Avances et acomptes versés sur commandes')
     expect(place('4191', 'credit').label).toBe('Avances et acomptes reçus sur commandes en cours')
     expect(place('44566', 'debit').label).toMatch(/^Autres/)
@@ -221,7 +237,7 @@ describe.each(VARIANTS)('statements of random balanced ledgers (%s)', (variant) 
     for (let seed = 1; seed <= 300; seed++) {
       const accounts = randomLedger(seed)
       const input = { companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, accounts }
-      const sheet = buildBalanceSheet({ ...input, rules: bsRules })
+      const sheet = buildBalanceSheet({ fiscalYearStart: '2026-01-01', ...input, rules: bsRules })
       const statement = buildIncomeStatement({ ...input, rules: isRules })
       expect(sheet.imbalance, `seed ${seed}`).toBeUndefined()
       expect(Math.round(sheet.actifTotal * 100), `seed ${seed}`).toBe(Math.round(sheet.passifTotal * 100))
@@ -284,7 +300,7 @@ describe.each(VARIANTS)('fixed assets depreciated over two years (%s)', (variant
     account('706', 0, 300_000),
     account('606', 220_000),
   ]
-  const sheet = buildBalanceSheet({
+  const sheet = buildBalanceSheet({ fiscalYearStart: '2026-01-01',
     companyId: 'c',
     fiscalYearId: 'fy',
     reportVariant: variant,
@@ -312,5 +328,54 @@ describe.each(VARIANTS)('fixed assets depreciated over two years (%s)', (variant
     expect(computer.brut).toBe(variant === 'complete' ? 2400 : 102400)
     expect(computer.amortissements).toBe(variant === 'complete' ? 1446.58 : 1446.58 + 17000)
     expect(Math.round(computer.net * 100)).toBe(Math.round(computer.brut! * 100) - Math.round(computer.amortissements! * 100))
+  })
+})
+
+/** The entries of a default layout in the order default-rules.ts numbers them. */
+function flatEntries<T extends { lineLabel: string; law?: { postes: readonly string[] }; children?: unknown[] }>(entries: T[]): T[] {
+  const out: T[] = []
+  const visit = (e: T) => {
+    out.push(e)
+    for (const c of (e.children ?? []) as T[]) visit(c)
+  }
+  entries.forEach(visit)
+  return out
+}
+
+describe.each(VARIANTS)('the default layouts follow the IR4 tables of @kledg/law (%s)', (variant) => {
+  const asOf = '2026-01-01'
+
+  it('puts every account the balance sheet table names on a line of its poste', () => {
+    const rules = defaultBalanceSheetRules(variant)
+    const entries = flatEntries(variant === 'complete' ? COMPLETE_BALANCE_SHEET_CONFIG_2026 : SIMPLIFIED_BALANCE_SHEET_CONFIG_2026)
+    const problems: string[] = []
+    for (const code of BALANCE_SHEET_CODES) {
+      for (const side of ['debit', 'credit'] as const) {
+        const r = variant === 'complete' ? balanceSheetPlacement(code, asOf, side) : abridgedBalanceSheetPlacement(code, asOf, side)
+        if (!r.applicable || r.placements.length === 0) continue
+        const result = allocateAccounts(rules, [account(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0)], 'balance-sheet', { variant, asOf })
+        const a = result.allocations[0]
+        const entry = entries[rules.findIndex((x) => x.id === a.lineId)]
+        const postes: readonly string[] = entry.law?.postes ?? []
+        const ok = r.placements.some((p) => postes.includes(p.line) && (p.column === 'depreciation') === (a.slot === 'amortissement'))
+        if (!ok) problems.push(`${code} ${side}: ${entry.lineLabel} instead of ${r.placements.map((p) => p.line).join(' | ')}`)
+      }
+    }
+    expect(problems).toEqual([])
+  })
+
+  it('puts every account the income statement table names on a line of its poste', () => {
+    const rules = defaultIncomeStatementRules(variant)
+    const entries = flatEntries(variant === 'complete' ? COMPLETE_INCOME_STATEMENT_CONFIG_2026 : SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026)
+    const problems: string[] = []
+    for (const code of INCOME_STATEMENT_CODES) {
+      const r = variant === 'complete' ? incomeStatementPlacement(code, asOf) : abridgedIncomeStatementPlacement(code, asOf)
+      if (!r.applicable || r.placements.length === 0) continue
+      const a = allocateAccounts(rules, [account(code, 100)], 'income-statement').allocations[0]
+      const entry = entries[rules.findIndex((x) => x.id === a.lineId)]
+      const postes: readonly string[] = entry.law?.postes ?? []
+      if (!r.placements.some((p) => postes.includes(p.line))) problems.push(`${code}: ${entry.lineLabel} instead of ${r.placements.map((p) => p.line).join(' | ')}`)
+    }
+    expect(problems).toEqual([])
   })
 })

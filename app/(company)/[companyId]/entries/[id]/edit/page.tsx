@@ -13,6 +13,7 @@ import { toIsoDateUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import Link from 'next/link'
+import { entryCanChange } from '@kledg/law'
 
 interface Journal {
   id: string
@@ -31,6 +32,8 @@ interface EntryLine {
   debit: number
   credit: number
   description?: string | null
+  currencyAmount?: number | string | null
+  currencyCode?: string | null
   auxiliaryAccountNumber?: string | null
   auxiliaryAccountLabel?: string | null
   account: {
@@ -123,6 +126,9 @@ export default function EditEntryPage() {
         debit: (parseCents(String(line.debit)) ?? 0) / 100,
         credit: (parseCents(String(line.credit)) ?? 0) / 100,
         description: line.description || '',
+        // Foreign amount and currency of the line, kept by the form (stored unsigned or signed: the side of the line decides)
+        currencyAmountCents: line.currencyAmount == null ? null : Math.abs(parseCents(String(line.currencyAmount)) ?? 0) || null,
+        currencyCode: line.currencyCode ?? null,
         // Its customer or supplier (#268), kept when the draft is saved again
         auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? null,
         auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
@@ -167,8 +173,8 @@ export default function EditEntryPage() {
     )
   }
 
-  // A validated entry is definitive (PCG art. 1031-3): no edit form
-  if (entry.status === 'validated') {
+  // A validated entry is definitive (PCG art. 1031-3, through @kledg/law): no edit form
+  if (!entryCanChange({ validated: entry.status === 'validated' }).canModify) {
     return (
       <div className="space-y-6">
         <PageHeader title={`Écriture n° ${entry.entryNumber}`} description="Écriture validée" />

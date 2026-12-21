@@ -22,6 +22,25 @@ import { saveApproval } from '@/lib/approval/save-approval.service'
 import { ApprovalDetailsSchema, CONFIDENTIALITY_OPTIONS, DECISION_MODES, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
+import { equityBelowHalfCapital, priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment } from '@kledg/law'
+import { formatBp, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Figures of the descriptions, from @kledg/law on the day the server starts. */
+const LAW_DAY = lawToday()
+const saQuorum = (vote: typeof saOrdinaryMeetingVote, secondCall: boolean) =>
+  formatPercent(inForce(vote({ asOf: LAW_DAY, votingShares: 100, presentShares: 100, votesFor: 1, votesAgainst: 0, secondCall }), 'C. com. quorum').legalQuorumPercent)
+const SA_ORDINARY_QUORUM = saQuorum(saOrdinaryMeetingVote, false)
+const SA_EXTRAORDINARY_QUORUM_FIRST = saQuorum(saExtraordinaryMeetingVote, false)
+const SA_EXTRAORDINARY_QUORUM_SECOND = saQuorum(saExtraordinaryMeetingVote, true)
+const PRIOR_DIVIDENDS = inForce(priorDividendsRecall({ asOf: LAW_DAY, distributedCents: 0, eligibleCents: 0 }), 'CGI art. 243 bis')
+const DIVIDEND_ALLOWANCE = formatBp(PRIOR_DIVIDENDS.allowanceBp)
+/** The articles @kledg/law applies to the votes and to equity below half the capital, as it cites them. */
+const cited = (sources: ReadonlyArray<{ label: string }>) => sources.map((s) => s.label.replace('Code de commerce, art.', 'C. com.')).join(', ')
+const SARL_ORDINARY_VOTE = cited(inForce(sarlOrdinaryVote({ asOf: LAW_DAY, totalParts: 1, votesFor: 0, votesAgainst: 0 }), 'C. com. L223-29').sources)
+const EQUITY_BELOW_HALF = (['SARL', 'SA'] as const)
+  .map((form) => cited(inForce(equityBelowHalfCapital({ asOf: LAW_DAY, form, equityCents: 0, shareCapitalCents: 0, lossesNotedYearEnd: LAW_DAY }), 'C. com. L223-42, L225-248').sources))
+  .join('; ')
+const SARL_AMENDMENT = cited(inForce(sarlStatutesAmendment({ asOf: LAW_DAY, decision: 'other', formedOn: LAW_DAY, totalParts: 1, presentParts: 1, votesFor: 1 }), 'C. com. L223-30').sources)
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
 const text = (max: number) => z.string().max(max).nullable().optional()
@@ -44,10 +63,32 @@ const input = {
   chair: z.object({ name: text(120), title: text(120) }).optional(),
   secretary: text(120),
   tellers: z
-    .object({ first: text(120), second: text(120) })
+    .object({ first: text(120), second: text(120), declined: z.array(z.string().max(120)).max(50).optional().describe('Names of the shareholders present who refused the office: left out of the suggested tellers.') })
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
-  sarlBefore2005: z.boolean().optional().describe('SARL formed before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
+  statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, which covers the approval of the accounts only in its versions that allow it, applied by date; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
+  statutesExcludeSecondConsultation: z.boolean().optional().describe(`SARL: the statuts set aside the rule of the second consultation (${SARL_ORDINARY_VOTE}): the decision is then counted as on the first consultation (sarlOrdinaryVote).`),
+  saStatutoryQuorumPercent: z.number().min(0).max(100).nullable().optional().describe(`SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than the legal quorum (${SA_ORDINARY_QUORUM} today, C. com. L225-98); null: the legal quorum. A figure below the legal quorum is refused.`),
+  saListed: z.boolean().optional().describe('SA whose shares are admitted to trading on a regulated market: under the former versions of C. com. L225-96 and L225-98 its statuts could not raise the quorums (applied by the date of the meeting).'),
+  safeguardProceedings: z.boolean().optional().describe(`The company is in sauvegarde or redressement judiciaire, or under such a plan: equityBelowHalfCapital takes it into account (${EQUITY_BELOW_HALF}).`),
+  sarlBefore2005: z.boolean().optional().describe(`SARL formed before the rule of al. 3 of ${SARL_AMENDMENT} came in force that never opted, unanimously, for it: the decision not to dissolve early is counted under the rule sarlStatutesAmendment gives that company.`),
+  extraordinaryStatutoryQuorum: z
+    .object({ firstCallPercent: z.number().min(0).max(100).nullable().optional(), secondCallPercent: z.number().min(0).max(100).nullable().optional() })
+    .optional()
+    .describe(`SA, and SARL under the 2005 rule: quorums of the statuts for the extraordinary decisions (the early dissolution when equity is below half the capital), in percent of the voting shares or parts, when higher than the legal quorum (today ${SA_EXTRAORDINARY_QUORUM_FIRST} on first call and ${SA_EXTRAORDINARY_QUORUM_SECOND} on second call, C. com. L225-96 al. 2, L223-30 al. 3); null: the legal quorum. Only the fields given change.`),
+  stakesTaken: z
+    .array(
+      z.object({
+        company: z.string().max(160).describe('Name of the company held.'),
+        seatInFrance: z.boolean().optional().describe('Its registered office is in France (default true): the mention only concerns such companies.'),
+        openingPercent: z.number().min(0).max(100).describe('Share of its capital held at the opening of the fiscal year, in percent (0 when none).'),
+        closingPercent: z.number().min(0).max(100).describe('Share of its capital held at the closing of the fiscal year, in percent.'),
+        controlTaken: z.boolean().optional().describe('Control of the company was taken during the year (C. com. L233-3); default false.'),
+      }),
+    )
+    .max(50)
+    .optional()
+    .describe('Stakes in other companies that changed during the year (the list given replaces the saved one). Kledg computes the fractions of the capital of C. com. L233-6 crossed and writes the mention in the management report.'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -64,15 +105,42 @@ const input = {
     .optional()
     .describe('Votes per resolution (approval, agreements, allocation, powers); a resolution given replaces its votes.'),
   allocation: z
-    .object({ dividends: eurosInput.min(0).optional(), otherReserves: eurosInput.min(0).optional() })
+    .object({
+      dividends: eurosInput.min(0).optional(),
+      otherReserves: eurosInput.min(0).optional(),
+      statutoryReserves: eurosInput.min(0).optional().describe('Sums the statuts send to reserves (réserves statutaires, 1063), taken before the distributable profit (C. com. L232-11 al. 1).'),
+      fromReserves: eurosInput.min(0).optional().describe('Distribution drawn on the autres réserves (1068), on top of the dividends taken on the distributable profit (C. com. L232-11 al. 2).'),
+    })
     .optional()
     .describe('Allocation proposed to the decision, in euros (Kledg computes the legal reserve and the retained earnings).'),
   priorDividends: z
-    .array(z.object({ year: z.number().int().min(1900).max(2200), amount: eurosInput.min(0) }))
-    .max(3)
+    .array(
+      z.object({
+        year: z.number().int().min(1900).max(2200),
+        amount: eurosInput.min(0),
+        eligible: eurosInput.min(0).nullable().optional().describe(`Part of the dividend eligible to the ${DIVIDEND_ALLOWANCE} allowance of CGI art. 158, 3, 2° (the rest is not eligible); at most the amount.`),
+        byCategory: z
+          .array(
+            z.object({
+              category: z.string().min(1).max(80).describe('One of shareCategories.'),
+              amount: eurosInput.min(0),
+              eligible: eurosInput.min(0).nullable().optional(),
+            }),
+          )
+          .max(8)
+          .optional()
+          .describe('The same amounts per category of shares or parts, for a company with several (shareCategories): the amount and the eligible part of the year are then their sums.'),
+      }),
+    )
+    .max(PRIOR_DIVIDENDS.exercices)
     .nullable()
     .optional()
-    .describe('Dividends of the three previous fiscal years (CGI art. 243 bis), in euros.'),
+    .describe(`Dividends of the ${PRIOR_DIVIDENDS.exercices} previous fiscal years and, for each, the part eligible to the ${DIVIDEND_ALLOWANCE} allowance (CGI art. 243 bis), in euros. Recalled by every company whose associés decide on the result; the eligible part is asked of the companies subject to corporate tax.`),
+  shareCategories: z
+    .array(z.string().min(1).max(80))
+    .max(8)
+    .optional()
+    .describe('Categories of shares or parts of the company when it has several (actions ordinaires, actions de préférence...): the recall of the prior dividends is then split by category (CGI art. 243 bis). Empty list: one category.'),
   nonDeductibleExpenses: eurosInput.min(0).nullable().optional().describe('Expenses not deductible (CGI art. 39, 4), in euros.'),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).optional(),
   filedOnline: z.boolean().nullable().optional(),
@@ -85,7 +153,7 @@ type Input = z.infer<z.ZodObject<typeof input>>
 
 // The approval and filing days are the user's to record in Kledg (#134): they settle the approval and filing
 // deadlines, a fact an assistant at draft level does not assert.
-const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
+const SCALARS = ['shareCategories', 'decisionMode', 'rcsCity', 'secretary', 'statutesAllowWrittenConsultation', 'statutesExcludeSecondConsultation', 'saStatutoryQuorumPercent', 'saListed', 'safeguardProceedings', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
 
 /** What is saved, with the fields given replacing theirs (objects merged one level down). */
 function merged(current: ApprovalDetails, args: Input): { details: Record<string, unknown>; fields: string[] } {
@@ -109,6 +177,14 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
     details.tellers = { ...current.tellers, ...args.tellers }
     fields.push('tellers')
   }
+  if (args.extraordinaryStatutoryQuorum) {
+    details.extraordinaryStatutoryQuorum = { ...current.extraordinaryStatutoryQuorum, ...args.extraordinaryStatutoryQuorum }
+    fields.push(...Object.keys(args.extraordinaryStatutoryQuorum).map((k) => `extraordinaryStatutoryQuorum.${k}`))
+  }
+  if (args.stakesTaken !== undefined) {
+    details.stakesTaken = args.stakesTaken
+    fields.push('stakesTaken')
+  }
   if (args.size) {
     details.size = { ...current.size, ...args.size }
     fields.push(...Object.keys(args.size).map((k) => `size.${k}`))
@@ -122,11 +198,23 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
       ...current.allocation,
       ...(args.allocation.dividends !== undefined && { dividendsCents: centsFromEuros(args.allocation.dividends, 'Dividendes') }),
       ...(args.allocation.otherReserves !== undefined && { otherReservesCents: centsFromEuros(args.allocation.otherReserves, 'Autres réserves') }),
+      ...(args.allocation.statutoryReserves !== undefined && { statutoryReservesCents: centsFromEuros(args.allocation.statutoryReserves, 'Réserves statutaires') }),
+      ...(args.allocation.fromReserves !== undefined && { fromReservesCents: centsFromEuros(args.allocation.fromReserves, 'Prélèvement sur les réserves') }),
     }
     fields.push(...Object.keys(args.allocation).map((k) => `allocation.${k}`))
   }
   if (args.priorDividends !== undefined) {
-    details.priorDividends = args.priorDividends?.map((d) => ({ year: d.year, amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`) })) ?? null
+    details.priorDividends =
+      args.priorDividends?.map((d) => ({
+        year: d.year,
+        amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`),
+        eligibleCents: d.eligible == null ? null : centsFromEuros(d.eligible, `Dividendes ${d.year} éligibles à l'abattement`),
+        byCategory: (d.byCategory ?? []).map((c) => ({
+          category: c.category,
+          amountCents: centsFromEuros(c.amount, `Dividendes ${d.year}, ${c.category}`),
+          eligibleCents: c.eligible == null ? null : centsFromEuros(c.eligible, `Dividendes ${d.year} éligibles à l'abattement, ${c.category}`),
+        })),
+      })) ?? null
     fields.push('priorDividends')
   }
   if (args.nonDeductibleExpenses !== undefined) {
@@ -140,7 +228,7 @@ const updateApprovalTool = draftTool({
   name: 'update_year_end_formalities',
   title: 'Renseigner l’approbation des comptes',
   summary:
-    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the three previous years, non-deductible expenses, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
+    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the previous years recalled (by category of shares when the company has several), non-deductible expenses, quorum of the statuts for extraordinary decisions, stakes in other companies that changed during the year, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
   never: 'records the approval or filing day (the user does, on the Approbation des comptes page), generates or signs a document, files the accounts, approves anything for the shareholders, changes approved minutes or books the allocation of the result (allocate_result does, in full control).',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, votes as numbers of votes.',

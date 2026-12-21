@@ -20,12 +20,16 @@ const euroCents = z
     return cents
   })
 
-const AllocationQuery = z.object({ dividends: euroCents, otherReserves: euroCents })
+const AllocationQuery = z.object({ dividends: euroCents, otherReserves: euroCents, statutoryReserves: euroCents, fromReserves: euroCents })
 
 const AllocationBody = z.object({
   date: z.string({ error: "Date de l'assemblée obligatoire (AAAA-MM-JJ)" }),
   dividends: euroCents,
   otherReserves: euroCents,
+  /** Réserves statutaires (1063), set aside before the distributable profit (C. com. L232-11 al. 1). */
+  statutoryReserves: euroCents,
+  /** Distribution drawn on the autres réserves (1068), on top of the dividends (C. com. L232-11 al. 2). */
+  fromReserves: euroCents,
 })
 
 const toEuros = (plan: AllocationPlan) => ({
@@ -35,13 +39,17 @@ const toEuros = (plan: AllocationPlan) => ({
   distributable: fromCents(plan.distributableCents),
   dividends: fromCents(plan.dividendsCents),
   otherReserves: fromCents(plan.otherReservesCents),
+  statutoryReserves: fromCents(plan.statutoryReservesCents),
+  fromReserves: fromCents(plan.fromReservesCents),
+  maxDistribution: plan.maxDistributionCents === null ? null : fromCents(plan.maxDistributionCents),
   priorLossesCleared: fromCents(plan.priorLossesClearedCents),
   retainedEarnings: fromCents(plan.retainedEarningsCents),
   lines: plan.lines.map((l) => ({ code: l.code, debit: fromCents(l.debitCents), credit: fromCents(l.creditCents) })),
   errors: plan.errors,
+  warnings: plan.warnings,
 })
 
-/** GET ?dividends=&otherReserves=: the allocation of the previous result that would be booked. */
+/** GET ?dividends=&otherReserves=&statutoryReserves=&fromReserves=: the allocation of the previous result that would be booked. */
 export const GET = companyRoute(
   { company: fromParam('id'), permission: { reports: ['read'] }, query: AllocationQuery },
   async ({ params, companyId, query }) => {
@@ -49,6 +57,8 @@ export const GET = companyRoute(
     const preview = await previewResultAllocation(companyId, fiscalYear.id, {
       dividendsCents: query.dividends,
       otherReservesCents: query.otherReserves,
+      statutoryReservesCents: query.statutoryReserves,
+      fromReservesCents: query.fromReserves,
     })
     return NextResponse.json(
       {
@@ -59,6 +69,7 @@ export const GET = companyRoute(
           capital: fromCents(preview.balances.capitalCents),
           retainedEarnings: fromCents(preview.balances.retainedEarningsCents),
           priorLosses: fromCents(preview.balances.priorLossesCents),
+          freeReserves: fromCents(preview.balances.freeReservesCents ?? 0),
         },
         plan: toEuros(preview.plan),
       },
@@ -68,7 +79,7 @@ export const GET = companyRoute(
 )
 
 /**
- * POST { date, dividends, otherReserves }: books the allocation voted by the
+ * POST { date, dividends, otherReserves, statutoryReserves, fromReserves }: books the allocation voted by the
  * shareholders (one validated OD entry). 409 when the result is already
  * allocated.
  */
@@ -80,6 +91,8 @@ export const POST = companyRoute(
       date: body.date,
       dividendsCents: body.dividends,
       otherReservesCents: body.otherReserves,
+      statutoryReservesCents: body.statutoryReserves,
+      fromReservesCents: body.fromReserves,
       userId: user.id,
     })
     return NextResponse.json({ entryId: result.entryId, entryNumber: result.entryNumber, plan: toEuros(result.plan) })

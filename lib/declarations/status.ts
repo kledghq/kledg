@@ -3,8 +3,8 @@
  * payée, en retard or non due, from what the user recorded in the tracker
  * (declaration_statuses) and the facts other modules already hold (VAT
  * filing records, corporate tax filings and acomptes paid, the approval of
- * the accounts, a CFE avis of zero). Pure, no imports beyond types: the
- * Échéances page uses it on the client.
+ * the accounts, a CFE avis of zero). Pure: the Échéances page uses it on
+ * the client (one named import of @kledg/law, tree-shaken).
  *
  * Invariant: a fact has one home. A field another module owns (the filing
  * of a VAT return, of the 2065, an IS acompte paid, the approval and the
@@ -12,20 +12,31 @@
  * same fact is never entered twice and never disagrees.
  */
 
+import { vatPaymentDay } from '@kledg/law'
 import type { Deadline } from '@/lib/deadlines/types'
 
 /** What a deadline asks: a return to file, a payment, or both. */
 export type DeclarationKind = 'file' | 'pay' | 'file-and-pay'
 
+/** The VAT returns, paid when filed when @kledg/law says so (`vatPaymentDay`). */
+const VAT_RETURNS = new Set(['tva-ca3', 'tva-ca12'])
+
+/**
+ * Kledg's classing of the other deadlines over the articles that set them
+ * (IS acomptes CGI art. 1668, CVAE art. 1679 septies, CFE avis, TS...): no
+ * single text says which deadline is a return, a payment or both.
+ */
 const DECLARATION_KINDS: Record<string, DeclarationKind> = {
-  // The VAT is paid when the return is filed (CGI art. 1692): a CA3 or a CA12 is both.
-  'tva-ca3': 'file-and-pay',
-  'tva-ca12': 'file-and-pay',
   'tva-acompte': 'pay',
   'is-acompte': 'pay',
   'is-solde': 'pay',
+  'is-cessation': 'file',
   liasse: 'file',
   das2: 'file',
+  '2067': 'file',
+  '2062': 'file',
+  decloyer: 'file',
+  vigilance: 'file',
   cvae: 'file',
   'cvae-acompte': 'pay',
   'cvae-solde': 'file-and-pay',
@@ -38,10 +49,39 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'ts-releve': 'file-and-pay',
   'ts-2502': 'file-and-pay',
   bpf: 'file',
+  'dividendes-paiement': 'pay',
+  'dividendes-2777': 'file-and-pay',
+  'dividendes-ifu': 'file',
+  'retenue-2494': 'file-and-pay',
+  'facturation-reception': 'file',
+  'facturation-emission': 'file',
+  'facturation-e-reporting': 'file',
+  'facturation-encaissements': 'file',
+  'beneficiaires-effectifs': 'file',
+  'modification-societe': 'file',
+  'liberation-capital': 'pay',
+  // TASCOM: 3350-SD filed with the payment (décret n° 95-85 art. 3); friches: a roll tax (CGI art. 1530, VII); C3S filed and paid together (CSS art. L137-35); 2787 with its payment (CGI ann. III art. 390)
+  tascom: 'file-and-pay',
+  'taxe-friches': 'pay',
+  'taxe-amenagement': 'file',
+  c3s: 'file-and-pay',
+  'tsca-2787': 'file-and-pay',
+  '3916-bis': 'file',
 }
 
-export function declarationKindOf(ruleId: string): DeclarationKind {
-  return DECLARATION_KINDS[ruleId] ?? 'file'
+/**
+ * What a deadline asks. A CA3 or a CA12 is filed and paid together when the
+ * VAT is paid on the day the return is filed (`vatPaymentDay` of @kledg/law,
+ * payOnFiling: CGI art. 1692, CIBS art. L171-2 from 2027), read on the day
+ * of the deadline; a return on a day the law holds no rule for is a return
+ * only.
+ */
+export function declarationKindOf(deadline: Pick<Deadline, 'ruleId' | 'date'>): DeclarationKind {
+  if (VAT_RETURNS.has(deadline.ruleId)) {
+    const law = vatPaymentDay({ asOf: deadline.date, filedOn: deadline.date })
+    return law.applicable && law.payOnFiling ? 'file-and-pay' : 'file'
+  }
+  return DECLARATION_KINDS[deadline.ruleId] ?? 'file'
 }
 
 export type DeclarationStatusCode = 'todo' | 'filed' | 'paid' | 'overdue' | 'not-due'
@@ -49,7 +89,7 @@ export type DeclarationStatusCode = 'todo' | 'filed' | 'paid' | 'overdue' | 'not
 export const DECLARATION_STATUS_CODES = ['todo', 'filed', 'paid', 'overdue', 'not-due'] as const satisfies readonly DeclarationStatusCode[]
 
 /** Where a fact comes from. */
-export type DeclarationSource = 'vat-return' | 'corporate-tax' | 'approval' | 'local-taxes' | 'tracker'
+export type DeclarationSource = 'vat-return' | 'corporate-tax' | 'approval' | 'local-taxes' | 'dividends' | 'registers' | 'company-changes' | 'tracker'
 
 /** The tracker fields a source owns. */
 export type LockedField = 'filedOn' | 'paidOn' | 'notDue'
@@ -80,6 +120,12 @@ export interface TrackerRecord {
   attachmentReference: string | null
   note: string | null
   updatedAt: string | null
+  /** How the return was filed (electronic-means.ts): online, by an EDI partner, or otherwise. */
+  filingMethod?: 'online' | 'edi' | 'other' | null
+  /** How the tax was paid: télérèglement, direct debit, or otherwise. */
+  paymentMethod?: 'online' | 'debit' | 'other' | null
+  /** Day a mise en demeure to file was received (lib/late-obligations), yyyy-mm-dd. */
+  formalNoticeReceivedOn?: string | null
 }
 
 export interface DeadlineStatus {
@@ -129,7 +175,7 @@ export function statusLabel(status: DeclarationStatusCode, ruleId: string): stri
  * - otherwise "À faire".
  */
 export function deriveStatus(deadline: Pick<Deadline, 'ruleId' | 'date' | 'extendedDate'>, facts: SourceFacts | null, record: TrackerRecord | null, today: string): DeadlineStatus {
-  const kind = declarationKindOf(deadline.ruleId)
+  const kind = declarationKindOf(deadline)
   const locked = facts?.locked ?? []
   const pick = <K extends 'filedOn' | 'paidOn'>(field: K): { value: string | null; from: DeclarationSource | null } => {
     const fromSource = facts?.[field] ?? null

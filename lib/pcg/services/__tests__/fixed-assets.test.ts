@@ -1,7 +1,7 @@
 /**
  * PCG checks before a fixed asset is created (lib/pcg/services/fixed-assets.ts):
  * acquisition cost (PCG art. 213-1), depreciable amount and depreciation plan
- * (PCG art. 214-1 and 214-7), and the accounts used (class 2 asset account,
+ * (PCG art. 214-1 and 214-4), and the accounts used (class 2 asset account,
  * PCG art. 211-6; 28 depreciation and 681 allowance accounts, art. 214-1).
  * Errors refuse the creation; warnings are returned to the user.
  */
@@ -82,7 +82,7 @@ describe('PCG checks of a new fixed asset', () => {
     )
     expect(result.valid).toBe(true)
     const messages = result.warnings.map((w) => w.message)
-    expect(messages[0]).toBe("Le montant amortissable (3500) est supérieur à la valeur d'acquisition (3000). Vérifier la cohérence (Art. 213-1).")
+    expect(messages[0]).toBe("Le montant amortissable (3500) est supérieur à la valeur d'acquisition (3000). Vérifier la cohérence (Art. 214-4).")
     // 3 years: legal coefficient 1,25 (CGI art. 39 A, 1)
     expect(messages[1]).toMatch(/coefficient dégressif légal d'un bien amorti sur 3 ans est de 1,25/)
     expect(messages[2]).toBe("La date de début d'amortissement est antérieure à la date d'acquisition. Vérifier la cohérence (Art. 214-1).")
@@ -107,11 +107,34 @@ describe('PCG checks of a new fixed asset', () => {
     await expect(createFixedAssetWithPCGValidation(asset({ acquisitionValue: -10 }))).rejects.toMatchObject({ statusCode: 400 })
   })
 
-  it('refuses a negative useful life (PCG art. 214-7)', async () => {
+  // PCG art. 213-1 (four entry modes), 213-2 (contribution in kind), 213-3 (exchange):
+  // https://www.anc.gouv.fr, PCG au 1er janvier 2026, page 16
+  it('checks the asset under its entry mode and cites the article of that mode', async () => {
+    const exchange = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'exchange' }))
+    expect(exchange.warnings).toEqual([
+      { code: 'PCG-213-3', message: "Vérifier que l'échange a une substance commerciale et que la valeur vénale est mesurée de façon fiable\u00a0: à défaut, l'actif reçu entre à la valeur comptable de l'actif remis (Art. 213-3)", severity: 'warning', article: '213-3' },
+    ])
+    const gift = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'gift' }))
+    expect(gift.warnings.map((w) => [w.code, w.article])).toEqual([['PCG-213-1', '213-1']])
+    const contribution = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'contribution', acquisitionValue: 0 }))
+    expect(contribution.valid).toBe(false)
+    expect(contribution.errors).toHaveLength(1)
+    expect(contribution.errors[0]).toMatch(/La valeur du traité d'apport doit être positive$/)
+    // Produced by the entity: production cost, checked under art. 213-1 like a purchase
+    const production = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'production', acquisitionValue: 0 }))
+    expect(production.valid).toBe(false)
+    expect(production.errors).toHaveLength(1)
+    expect((await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'production' }))).valid).toBe(true)
+    // Without a mode the asset is checked as acquired for a price
+    expect((await validateFixedAssetBeforeCreation(asset())).warnings).toEqual([])
+    expect(await validateFixedAssetBeforeCreation(asset())).toEqual(await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'purchase' })))
+  })
+
+  it('refuses a negative useful life (PCG art. 214-1)', async () => {
     expect(await validateFixedAssetBeforeCreation(asset({ depreciationDuration: -1 }))).toEqual({
       valid: false,
       warnings: [],
-      errors: ["Validation plan d'amortissement échouée : La durée d'utilisation doit être positive (Art. 214-7)"],
+      errors: ["Validation plan d'amortissement échouée : La durée d'utilisation doit être positive (Art. 214-1)"],
     })
   })
 })

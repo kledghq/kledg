@@ -68,6 +68,9 @@ importers:
       '@hookform/resolvers':
         specifier: ^7.0.8
         version: 7.0.8(@standard-schema/spec@1.1.0)(ajv@8.20.0)(effect@3.22.5)(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@6.0.3))(zod@4.6.7)
+      '@kledg/law':
+        specifier: 0.47.0
+        version: 0.47.0
       '@modelcontextprotocol/server':
         specifier: ^2.4.0
         version: 2.4.0
@@ -188,6 +191,9 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      pdfkit:
+        specifier: 0.20.1
+        version: 0.20.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -1078,6 +1084,13 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@kledg/catala-runtime@0.1.0':
+    resolution: {integrity: sha512-nfAphvnyckOwvaPsZMtb+W82GhLrJE47fPNEFxrOJ3kPz1NtsLwQe2ZIRf/0SGYAqOo8MzwZMOg3bWotzu2brw==}
+
+  '@kledg/law@0.47.0':
+    resolution: {integrity: sha512-BWBoFQ6pkvKOAFCIQxCHIDvueF8REaouvjcSjizhFXH2OYjWvOoMn6JLedtNznakdYYTwMcWXrYYvJEx5BJMRQ==}
+    engines: {node: '>=20'}
 
   '@modelcontextprotocol/core@2.4.0':
     resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
@@ -6044,6 +6057,12 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@kledg/catala-runtime@0.1.0': {}
+
+  '@kledg/law@0.47.0':
+    dependencies:
+      '@kledg/catala-runtime': 0.1.0
 
   '@modelcontextprotocol/core@2.4.0':
     dependencies:

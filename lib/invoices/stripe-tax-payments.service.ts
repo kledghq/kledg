@@ -24,7 +24,8 @@
  * - a refund (stripe.refund debit, re_...) of a payment booked with its
  *   tax names its charge (GET /v1/refunds/:id): it takes back its share of
  *   each rate (refundTaxOf), the same accounts on the opposite sides, which
- *   reduces the VAT of its own period (CGI art. 272, 1) and, for another
+ *   reduces the VAT of its own period (CGI art. 272, 1 until 2026-12-31,
+ *   CIBS art. L214-12 from 2027-01-01) and, for another
  *   member state, the OSS return of its quarter. The refund of any other
  *   payment stays with the "Remboursements Stripe" rule.
  *
@@ -53,6 +54,7 @@ import { isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 import { formatVatRate } from './amounts'
 import { accountByRoot } from './ledger-accounts'
+import { listedAccount, vatAccount } from './law-accounts'
 import { openedVatAccountId } from './post-invoice.service'
 import { STRIPE_CHARGE_OPERATION } from './stripe-payments.service'
 import { checkoutTaxOf, refundTaxOf, type StoredPayoutTax, type StoredStripeTax } from './stripe-tax-mapping'
@@ -80,21 +82,25 @@ const STRIPE_REFUND_OPERATIONS = ['stripe.refund', 'stripe.payment_refund']
 
 /** The class 7 account the company's rule books this payment to, else 706. */
 async function salesAccountCodeOf(companyId: string, transactionId: string, matcher: Matcher | null): Promise<string> {
-  if (!matcher) return '706'
+  if (!matcher) return DEFAULT_SALES.root
   const transaction = await prisma.bankTransaction.findUnique({ where: { id: transactionId }, include: { bankAccount: { select: { name: true, iban: true } } } })
-  if (!transaction) return '706'
+  if (!transaction) return DEFAULT_SALES.root
   const { pickRule } = await import('@/lib/transactions/rule-matcher')
   const match = pickRule(matcher(transaction))
-  if (!match) return '706'
+  if (!match) return DEFAULT_SALES.root
   const line = await prisma.transactionRuleEntryLine.findFirst({
     where: { ruleId: match.ruleId, rule: { companyId }, accountCode: { startsWith: '7' } },
     orderBy: { order: 'asc' },
     select: { accountCode: true },
   })
-  return line?.accountCode ?? '706'
+  return line?.accountCode ?? DEFAULT_SALES.root
 }
 
 type Matcher = Awaited<ReturnType<typeof import('@/lib/transactions/rule-service').loadRuleMatcher>>
+
+/** Sales account of a payment with no rule (706 Prestations de services, a subdivision of 70, PCG art. 1214-41) and its collected VAT (44571, vatAccountsFor). */
+const DEFAULT_SALES = listedAccount('706')
+const COLLECTED_VAT = vatAccount('collected')
 
 interface PaymentLine {
   id: string
@@ -112,10 +118,10 @@ async function bookPayment(companyId: string, transaction: PaymentLine, chargeId
   const fiscalYear = dateCheck.fiscalYear
   const bank = await resolveBankAccountLedger(companyId, fiscalYear.id, transaction.bankAccountId)
   if (!bank) throw new ValidationError(bankAccountMissingMessage(fiscalYear.year))
-  const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, '706', 'Prestations de services', 'ce paiement'))
+  const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, DEFAULT_SALES.root, DEFAULT_SALES.label, 'ce paiement'))
   const vatAccountId = tax.country
     ? await openedVatAccountId(prisma, companyId, fiscalYear, 'collectedOss')
-    : (await accountByRoot(prisma, companyId, fiscalYear, '44571', 'TVA collectée', 'ce paiement')).id
+    : (await accountByRoot(prisma, companyId, fiscalYear, COLLECTED_VAT.root, COLLECTED_VAT.label, 'ce paiement')).id
   const journal = await journalByCode(prisma, companyId, 'BQ', { create: { label: 'Banque' } })
 
   const refund = Boolean(tax.refundOf)
@@ -268,7 +274,7 @@ async function bookRefunds(companyId: string, stripe: StripeClient, result: Stri
         select: { id: true },
       })
       // The sale account the payment was booked to, through the same rule lookup
-      const salesCode = payment ? await salesAccountCodeOf(companyId, payment.id, matcher) : '706'
+      const salesCode = payment ? await salesAccountCodeOf(companyId, payment.id, matcher) : DEFAULT_SALES.root
       await bookPayment(companyId, transaction, refundId, tax, salesCode)
       result.refunds += 1
     } catch (error) {

@@ -3,8 +3,19 @@
  * provisions non déductibles" (régime réel normal), on plain values (pure):
  * - cadre I, suivi des déficits (K4 to YK): deficits.ts, from the impôt sur
  *   les sociétés worksheet (CGI art. 209, I);
- * - cadre II (ZT): congés à payer of the régime of art. 39-1-1° bis, 1er
- *   alinéa du CGI, not followed by Kledg;
+ * - cadre II (ZT): the dotations of the exercice of the paid-leave rights
+ *   acquired by the employees, deductible under the régime of art.
+ *   39-1-1° bis, 1er alinéa du CGI (the ordinary one): the credits of the
+ *   year of 4282 and 4382 (dettes provisionnées pour congés à payer and
+ *   their charges sociales), rounded by `form2058BLeaveAndComponents`.
+ *   A company under the option of the 2e alinéa puts them in cadre III
+ *   (ZV) instead: Kledg does not hold the option, the cell says so;
+ * - the consequences of the méthode par composants (art. 237 septies, the
+ *   reintegration or deduction spread from its first application, box L1,
+ *   and the amounts imputed and left of the three columns of the table):
+ *   typed by the user (grid components2058B of answers.ts, the opening and
+ *   the imputations), L1 and the net amount at the end from
+ *   `form2058BLeaveAndComponents`; untyped, L1 stays to fill by hand;
  * - cadre III: dotations and reprises of the year of the provisions the
  *   register marks non deductible (CGI art. 39, 1-5° and 39, 2), in the
  *   slots of the form (8X to 9C for provisions pour risques et charges, 9D
@@ -16,91 +27,113 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import { amount, cell, field, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
-import { deficitsSection, type DeficitCodes, type DeficitsInput } from './deficits'
+import { form2058BLeaveAndComponents, form2058BNonDeductibleProvisions, form2058BProvisionBoxes, type Form2058BProvisionKind } from '@kledg/law'
+import type { AccountYear } from '@/lib/annexe/build-annexe'
+import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
+import { centsAt, rowAnswered, type LiasseAnswers } from './answers'
 
-export const DEFICIT_CODES_2058B: DeficitCodes = { opening: 'K4', transferred: 'K4 bis', operations: 'K4 ter', imputed: 'K5', reportable: 'K6', created: 'YJ', total: 'YK' }
-
-const RISK_SLOTS: ReadonlyArray<[string, string]> = [
-  ['8X', '8Y'],
-  ['8Z', '9A'],
-  ['9B', '9C'],
-]
-const IMPAIRMENT_SLOTS: ReadonlyArray<[string, string]> = [
-  ['9D', '9E'],
-  ['9F', '9G'],
-  ['9H', '9J'],
-]
-const ACCRUAL_SLOTS: ReadonlyArray<[string, string]> = [
-  ['9K', '9L'],
-  ['9M', '9N'],
-  ['9P', '9R'],
-  ['9S', '9T'],
-]
+/** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `form2058BProvisionBoxes` of @kledg/law. */
+function slotsOf(kind: Form2058BProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
+  return lawForm(form2058BProvisionBoxes({ millesime, kind }), '2058-B-SD').lines.map((l) => [l.dotation, l.reprise] as [string, string])
+}
 
 export interface Form2058BInput {
   deficits: DeficitsInput | null
   deficitsWhy: string
   register: readonly ProvisionRegisterItem[]
+  /** The accounts of the year (opening, debits, credits): the paid-leave dotations of ZT. */
+  accounts?: readonly AccountYear[]
+  /** What the user typed for the liasse: the components table (grid components2058B). */
+  answers?: LiasseAnswers
 }
 
+// LAW-MISSING: the accounts of the paid-leave rights of box ZT of the 2058-B-SD (notice 2032-NOT-SD; PCG 4282 dettes provisionnées pour congés à payer, 4382 charges sociales sur congés à payer); no function of @kledg/law lists them
+const PAID_LEAVE_ACCOUNTS = ['4282', '4382']
+
 /** The provisions of a kind in the slots of the form: one per slot, the rest added up in the last one. */
-function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string): LiasseRow[] {
+function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string, cents: Record<string, number>, millesime: number): LiasseRow[] {
   return slots.map(([dotationBox, repriseBox], i) => {
     const last = i === slots.length - 1
     const here = last ? items.slice(i) : items.slice(i, i + 1)
     if (here.length === 0) {
-      return { id: `${prefix}-${i}`, label: empty, cells: [cell(dotationBox, 'Dotation de l\'exercice', amount(0), 'record'), cell(repriseBox, "Reprises sur l'exercice", amount(0), 'record')] }
+      return { id: `${prefix}-${i}`, label: empty, cells: [cell(dotationBox, 'Dotation de l\'exercice', amount(0, liasseDay(millesime)), 'record'), cell(repriseBox, "Reprises sur l'exercice", amount(0, liasseDay(millesime)), 'record')] }
     }
     const dotation = here.reduce((s, p) => s + Math.max(p.movementCents, 0), 0)
     const reprise = here.reduce((s, p) => s + Math.max(-p.movementCents, 0), 0)
+    cents[dotationBox] = dotation
+    cents[repriseBox] = reprise
     const label = here.length === 1 ? here[0].label : `${here.length} provisions (détail sur feuillet séparé) : ${here.map((p) => p.label).join(', ')}`
     const accounts = [...new Set(here.map((p) => p.accountCode))]
     return {
       id: `${prefix}-${i}`,
       label,
       cells: [
-        cell(dotationBox, "Dotation de l'exercice", amount(dotation), 'record', { accounts, note: 'Provision marquée non déductible dans le registre des provisions.' }),
-        cell(repriseBox, "Reprises sur l'exercice", amount(reprise), 'record', { accounts }),
+        cell(dotationBox, "Dotation de l'exercice", amount(dotation, liasseDay(millesime)), 'record', { accounts, note: 'Provision marquée non déductible dans le registre des provisions.' }),
+        cell(repriseBox, "Reprises sur l'exercice", amount(reprise, liasseDay(millesime)), 'record', { accounts }),
       ],
     }
   })
 }
 
-export function buildForm2058B(input: Form2058BInput): LiasseForm {
-  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', DEFICIT_CODES_2058B, input.deficits, input.deficitsWhy)
+export function buildForm2058B(input: Form2058BInput, millesime: number): LiasseForm {
+  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', 'normal', input.deficits, input.deficitsWhy, millesime)
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents !== 0)
   const risks = nonDeductible.filter((p) => p.category === 'RISK_CHARGE')
   const impairments = nonDeductible.filter((p) => p.category !== 'RISK_CHARGE')
 
+  const [[paidLeaveDotation, paidLeaveReprise]] = slotsOf('paidLeave', millesime)
   const paidLeave: LiasseRow = {
     id: 'paid-leave',
     label: 'Indemnités pour congés à payer, charges sociales et fiscales correspondantes non déductibles (article 39-1-1° bis, 2e alinéa du CGI)',
     cells: [
-      manual('ZV', "Dotation de l'exercice", "Seulement pour les entreprises placées sous le régime optionnel de l'article 39-1-1° bis, 2e alinéa du CGI."),
-      manual('ZW', "Reprises sur l'exercice", 'Voir la case ZV.'),
+      manual(paidLeaveDotation, "Dotation de l'exercice", "Seulement pour les entreprises placées sous le régime optionnel de l'article 39-1-1° bis, 2e alinéa du CGI."),
+      manual(paidLeaveReprise, "Reprises sur l'exercice", `Voir la case ${paidLeaveDotation}.`),
     ],
   }
-  const accruals: LiasseRow[] = ACCRUAL_SLOTS.map(([d, r], i) => ({
+  const accruals: LiasseRow[] = slotsOf('accruedCharges', millesime).map(([d, r], i) => ({
     id: `accrual-${i}`,
     label: 'Charges à payer non déductibles',
     cells: [manual(d, "Dotation de l'exercice", "Kledg ne sait pas quelles charges à payer ne sont pas déductibles : ajoutez-les s'il y en a."), manual(r, "Reprises sur l'exercice", 'Voir la dotation.')],
   }))
+  const cents: Record<string, number> = {}
   const rows: LiasseRow[] = [
     paidLeave,
-    ...slotRows('risks', risks, RISK_SLOTS, 'Provisions pour risques et charges (aucune non déductible au registre)'),
-    ...slotRows('impairments', impairments, IMPAIRMENT_SLOTS, 'Provisions pour dépréciation (aucune non déductible au registre)'),
+    ...slotRows('risks', risks, slotsOf('risksAndCharges', millesime), 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('impairments', impairments, slotsOf('impairment', millesime), 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
     ...accruals,
   ]
   const column = (i: number) => rows.map((r) => r.cells[i])
-  const yn = sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record')
-  const yo = sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record')
+  const law = lawForm(form2058BNonDeductibleProvisions({ millesime, boxes: cents }), '2058-B-SD')
+  const yn = { ...sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record'), value: eurosAmount(law.lines.YN) }
+  const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
   rows.push({ id: 'totals', label: 'Totaux', total: true, cells: [yn, yo] })
 
-  const components: LiasseCell[] = [
-    manual('L1', 'Conséquences de la méthode par composants (art. 237 septies du CGI) : montant de la réintégration ou de la déduction', 'Seulement pour la première application de la méthode par composants.'),
-  ]
+  // ZT: the credits of the year of the paid-leave accounts, rounded to the euro (form2058BLeaveAndComponents of @kledg/law)
+  const leaveAccounts = (input.accounts ?? []).filter((a) => PAID_LEAVE_ACCOUNTS.some((p) => a.code.startsWith(p)))
+  const leaveDotationsCents = leaveAccounts.reduce((s, a) => s + Math.max(a.creditCents, 0), 0)
+  // L1 and the net amount at the end of the components table: what the user typed of the opening and the imputations (grid components2058B)
+  const answers = input.answers ?? {}
+  const componentsTyped = rowAnswered(answers, 'components2058B', 'components')
+  const componentsOpeningCents = centsAt(answers, 'components2058B', 'components', 'opening')
+  const componentsImputationsCents = centsAt(answers, 'components2058B', 'components', 'imputations')
+  const leave = lawForm(form2058BLeaveAndComponents({ millesime, paidLeaveDotationsCents: leaveDotationsCents, ...(componentsTyped ? { componentsOpeningCents, componentsImputationsCents } : {}) }), '2058-B-SD')
+  const ztLabel = "Montant déductible correspondant aux droits acquis par les salariés (article 39-1-1° bis, 1er alinéa du CGI), dotations de l'exercice"
+  const zt: LiasseCell = input.accounts
+    ? cell('ZT', ztLabel, eurosAmount(leave.lines.ZT), 'books', {
+        accounts: leaveAccounts.filter((a) => a.creditCents !== 0).map((a) => a.code),
+        note: `Dotations de l'exercice aux comptes ${PAID_LEAVE_ACCOUNTS.join(' et ')}. Ajoutez les taxes sur les salaires correspondantes s'il y en a. Sous l'option de l'article 39-1-1° bis, 2e alinéa, ces dotations ne sont pas déductibles : portez-les en ${paidLeaveDotation} et laissez ZT à zéro.`,
+      })
+    : manual('ZT', ztLabel, 'Seulement pour les entreprises placées sous ce régime.')
+  const l1Label = 'Conséquences de la méthode par composants (art. 237 septies du CGI) : montant de la réintégration ou de la déduction'
+  const components: LiasseCell[] = componentsTyped
+    ? [
+        cell('L1', l1Label, eurosAmount(leave.lines.L1), 'answer', { note: "Montant au début de l'exercice saisi dans les saisies de la liasse (tableau de la méthode par composants), positif pour une réintégration, négatif pour une déduction." }),
+        cell(null, "Imputations de l'exercice", amount(componentsImputationsCents, liasseDay(millesime)), 'answer', { note: 'Saisi dans les saisies de la liasse ; le formulaire n’imprime que la case L1.' }),
+        cell(null, "Montant net à la fin de l'exercice", eurosAmount(leave.componentsNetClosing), 'answer', { note: 'Montant au début de l’exercice diminué des imputations de l’exercice.' }),
+      ]
+    : [manual('L1', l1Label, "Seulement pour la première application de la méthode par composants : saisissez le montant au début de l'exercice et les imputations dans les saisies de la liasse (tableau 2058-B-SD).")]
   const dotations = risks.concat(impairments).reduce((s, p) => s + Math.max(p.movementCents, 0), 0)
   const reprises = risks.concat(impairments).reduce((s, p) => s + Math.max(-p.movementCents, 0), 0)
   return {
@@ -113,7 +146,7 @@ export function buildForm2058B(input: Form2058BInput): LiasseForm {
         id: 'paid-leave-deductible',
         title: 'II. Indemnités pour congés à payer, charges sociales et fiscales correspondantes',
         columns: null,
-        rows: [field('zt', manual('ZT', "Montant déductible correspondant aux droits acquis par les salariés (article 39-1-1° bis, 1er alinéa du CGI), dotations de l'exercice", 'Seulement pour les entreprises placées sous ce régime.'))],
+        rows: [field('zt', zt)],
       },
       { id: 'non-deductible', title: "III. Provisions et charges à payer, non déductibles pour l'assiette de l'impôt", columns: ["Dotation de l'exercice", "Reprises sur l'exercice"], rows },
       { id: 'components', title: 'Conséquences de la méthode par composants', columns: null, rows: components.map((c, i) => field(`components-${i}`, c)) },

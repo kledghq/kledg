@@ -25,10 +25,12 @@ import {
   incurredFromDeducted,
   regularisationCents,
   regularisationDeadline,
+  becameLiableDuring,
   regularisationLine,
   regularisationReference,
 } from './rules'
 import { VAT_DEDUCTION_SOURCES, type VatDeductionSource } from './sources'
+import { fixedAssetVatYearReference, yearlyVatRegularisation, type FixedAssetVatRegime } from './fixed-asset-regularisation'
 
 export const VatDeductionQuerySchema = z.object({
   year: z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide').optional(),
@@ -73,13 +75,127 @@ export interface VatDeductionView {
     entryDate: string
     draft: DraftState
   }
+  /**
+   * Yearly regularisations of the VAT deducted on fixed assets, from the
+   * coefficients of the year (definitive once the year is over); empty
+   * outside the coefficient mode or without turnover. Not in the draft
+   * entry of the coefficient: they have their own drafts, one for the
+   * complements of deduction and one for the VAT to pay back
+   * (prepare-fixed-asset-regularisation.service.ts).
+   */
+  fixedAssets: { rows: FixedAssetVatRow[]; totalCents: number; complementCents: number; reversalCents: number; drafts: { complement: DraftState; reversal: DraftState } }
   settings: { estimatedTaxationPercent: number | null; assujettissementPercent: number; incurredVatCents: number | null; note: string | null }
   accountSettings: Array<{ accountCode: string; vatTreatment: VatTreatment | null }>
   hints: string[]
   sources: VatDeductionSource[]
 }
 
+/** One fixed asset whose deducted VAT is regularised for the year (lib/vat-deduction/fixed-asset-regularisation.ts). */
+export interface FixedAssetVatRow {
+  fixedAssetId: string
+  label: string
+  assetAccountCode: string
+  regime: FixedAssetVatRegime
+  firstYear: number
+  lastYear: number
+  initialVatCents: number
+  referenceDeductionPercent: number
+  yearDeductionPercent: number
+  due: boolean
+  /** Positive: more VAT to deduct; negative: VAT to pay back. */
+  regularisationCents: number
+  /** From 2027: VAT deductible for the year on its share of the VAT. */
+  deductibleCents: number | null
+  deadline: string | null
+}
+
+/** Fixed assets read at most for the regularisations of a year. */
+const MAX_FOLLOWED_ASSETS = 2_000
+
 const day = (value: Date) => calendarDayOf(value) as string
+
+/**
+ * The yearly regularisations of the fixed assets whose VAT borne is
+ * recorded, from the definitive coefficients of `year` (CGI ann. II art.
+ * 207, II until 2026; CIBS art. L223-25 and L223-26 from 2027).
+ */
+export async function fixedAssetVatRows(companyId: string, year: number, coefficients: { liabilityPercent: number; taxationPercent: number }): Promise<FixedAssetVatRow[]> {
+  // After a change of use from 2027 (CIBS art. L223-34): the deduction percent of the year of taking into account, the year after the change
+  const takingIntoAccount = new Map<number, Promise<number | null>>()
+  const deductionPercentOf = (y: number): Promise<number | null> => {
+    if (!takingIntoAccount.has(y)) {
+      takingIntoAccount.set(
+        y,
+        (async () => {
+          const [taxation, row] = await Promise.all([
+            taxationOf(companyId, `${y}-01-01`, `${y}-12-31`),
+            prisma.vatDeductionYear.findUnique({ where: { companyId_year: { companyId, year: y } }, select: { assujettissementPercent: true } }),
+          ])
+          return taxation.percent === null ? null : deductionPercent(`${y}-12-31`, row?.assujettissementPercent ?? 100, taxation.percent)
+        })(),
+      )
+    }
+    return takingIntoAccount.get(y) as Promise<number | null>
+  }
+  const assets = await prisma.fixedAsset.findMany({
+    where: { companyId, initialVat: { gt: 0 }, acquisitionDate: { lt: utc(`${year}-01-01`) } },
+    select: {
+      id: true,
+      label: true,
+      acquisitionDate: true,
+      depreciationStartDate: true,
+      disposalDate: true,
+      initialVat: true,
+      vatLiabilityPercent: true,
+      vatTaxationPercent: true,
+      vatAdmissionPercent: true,
+      vatChangeOfUseDate: true,
+      assetAccount: { select: { code: true } },
+    },
+    orderBy: [{ acquisitionDate: 'asc' }, { id: 'asc' }],
+    take: MAX_FOLLOWED_ASSETS,
+  })
+  const rows: FixedAssetVatRow[] = []
+  for (const asset of assets) {
+    const initialVatCents = parseCents(asset.initialVat?.toString() ?? '') ?? 0
+    const changeOfUseDate = asset.vatChangeOfUseDate ? day(asset.vatChangeOfUseDate) : null
+    const takingIntoAccountYear = changeOfUseDate ? Number(changeOfUseDate.slice(0, 4)) + 1 : null
+    const takingIntoAccountPercent = takingIntoAccountYear !== null && year > takingIntoAccountYear ? await deductionPercentOf(takingIntoAccountYear) : null
+    const result = yearlyVatRegularisation(
+      {
+        assetAccountCode: asset.assetAccount.code,
+        acquisitionDate: day(asset.acquisitionDate),
+        inServiceDate: day(asset.depreciationStartDate),
+        initialVatCents,
+        liabilityPercent: asset.vatLiabilityPercent,
+        taxationPercent: asset.vatTaxationPercent,
+        admissionPercent: asset.vatAdmissionPercent,
+        disposalDate: asset.disposalDate ? day(asset.disposalDate) : null,
+        changeOfUseDate,
+      },
+      year,
+      coefficients,
+      takingIntoAccountPercent,
+    )
+    if (!result) continue
+    rows.push({
+      fixedAssetId: asset.id,
+      label: asset.label,
+      assetAccountCode: asset.assetAccount.code,
+      regime: result.regime,
+      firstYear: result.firstYear,
+      lastYear: result.lastYear,
+      initialVatCents,
+      referenceDeductionPercent: result.referenceDeductionPercent,
+      yearDeductionPercent: result.yearDeductionPercent,
+      due: result.due,
+      regularisationCents: result.regularisationCents,
+      deductibleCents: result.deductibleCents,
+      deadline: result.deadline,
+    })
+  }
+  return rows
+}
 const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 
 /** VAT deducted on 44562 and 44566 between two days: validated entries, balances, settlements and regularisations aside. */
@@ -99,14 +215,16 @@ export async function deductedVatOf(companyId: string, from: string, to: string)
 }
 
 async function draftState(companyId: string, reference: string): Promise<DraftState> {
-  const entry = await prisma.accountingEntry.findFirst({ where: { companyId, reference }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } })
+  // The reversal of a validated entry keeps its reference: the entry itself is the one to show
+  const entry = await prisma.accountingEntry.findFirst({ where: { companyId, reference, reversalOfId: null, reversedBy: { is: null } }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } })
   return { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null }
 }
 
 export async function loadVatDeduction(companyId: string, query: VatDeductionQuery, options: { now?: Date } = {}): Promise<VatDeductionView> {
   const today = day(todayUtc(options.now))
   const currentYear = Number(today.slice(0, 4))
-  const year = query.year ?? (today <= `${currentYear}-04-24` ? currentYear - 1 : currentYear)
+  // The year before until the day its coefficients must be set (CGI ann. II art. 206, V, 2)
+  const year = query.year ?? (today <= regularisationDeadline(currentYear - 1) ? currentYear - 1 : currentYear)
   const yearEnd = `${year}-12-31`
   const yearClosed = today > yearEnd
   const asOf = yearClosed ? yearEnd : today
@@ -122,15 +240,17 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     isTrainingOrganisation(companyId),
     deductionModeOn(companyId, asOf),
   ])
-  const [taxation, provisional, deductedCents, draft] = await Promise.all([
+  const [taxation, provisional, deductedCents, draft, complementDraft, reversalDraft] = await Promise.all([
     taxationOf(companyId, `${year}-01-01`, asOf, accountSettings),
     provisionalCoefficientOf(companyId, year, asOf, accountSettings),
     deductedVatOf(companyId, `${year}-01-01`, yearEnd),
     draftState(companyId, regularisationReference(year)),
+    draftState(companyId, fixedAssetVatYearReference(year, 'complement')),
+    draftState(companyId, fixedAssetVatYearReference(year, 'reversal')),
   ])
 
   const assujettissement = row?.assujettissementPercent ?? 100
-  const definitive = taxation.percent === null ? null : deductionPercent(assujettissement, taxation.percent)
+  const definitive = taxation.percent === null ? null : deductionPercent(yearEnd, assujettissement, taxation.percent)
   const entered = row?.incurredVat === null || row?.incurredVat === undefined ? null : parseCents(row.incurredVat.toString())
   // The VAT borne reads back from the VAT deducted only when one coefficient applied all year: the
   // definitive one of the year before, or an estimate set before any deduction (not the books to date,
@@ -139,7 +259,8 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   const derived = constantApplied ? incurredFromDeducted(deductedCents, provisional.deductionPercent) : null
   const incurredCents = entered ?? derived
   // CGI ann. II art. 207, I; BOI-TVA-DED-20-10-40, example 3: definitive x VAT borne - VAT deducted
-  const amountCents = mode === 'coefficient' && definitive !== null && incurredCents !== null ? regularisationCents(incurredCents, deductedCents, definitive) : null
+  const amountCents = mode === 'coefficient' && definitive !== null && incurredCents !== null ? regularisationCents(yearEnd, incurredCents, deductedCents, definitive) : null
+  const assetRows = mode === 'coefficient' && taxation.percent !== null ? await fixedAssetVatRows(companyId, year, { liabilityPercent: assujettissement, taxationPercent: taxation.percent }) : []
   const filing = vatFilingAt(context.company, context.settings, `${year + 1}-03-01`)
   const form = filing && filing.form !== 'none' ? filing.form : null
 
@@ -166,7 +287,21 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     }
   }
   if (form === 'CA12') {
-    hints.push('Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due avant le 25 avril : vérifiez avec votre service des impôts.')
+    hints.push(`Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due au plus tard le ${formatIsoDateFr(regularisationDeadline(year))} (le ${formatIsoDateFr(regularisationDeadline(year, true))} pour une société devenue redevable en cours d’année) : vérifiez avec votre service des impôts.`)
+  }
+
+  const dueRows = assetRows.filter((r) => r.due)
+  // Last day of the yearly regularisation (CGI ann. II art. 207, II, @kledg/law annualVatRegularisation)
+  const deadline = dueRows.map((r) => r.deadline).find((d): d is string => d !== null) ?? null
+  if (dueRows.length > 0) {
+    hints.push(
+      year >= 2027
+        ? `Biens d’investissement : le coefficient de ${year} s’écarte de celui de la première année au-delà de l’écart toléré pour ${dueRows.length} immobilisation${dueRows.length > 1 ? 's' : ''} (CIBS, art. L223-25 et L223-26). Kledg affiche l’écart, hors du brouillon de régularisation du coefficient : préparez son écriture dans « Immobilisations ${year} ».`
+        : `Immobilisations : ${dueRows.length} régularisation${dueRows.length > 1 ? 's' : ''} par cinquième ou vingtième ${dueRows.length > 1 ? 'sont dues' : 'est due'} pour ${year} (CGI, annexe II, art. 207, II), hors du brouillon de régularisation du coefficient : préparez ${dueRows.length > 1 ? 'leur' : 'son'} écriture dans « Immobilisations ${year} » et déclarez-${dueRows.length > 1 ? 'les' : 'la'}${deadline ? ` au plus tard le ${formatIsoDateFr(deadline)}` : ''}.`,
+    )
+  }
+  if (assetRows.length > 0 && year >= 2027 && assetRows.some((r) => r.firstYear < 2027)) {
+    hints.push('Les textes que Kledg détient ne disent rien des biens dont la période a commencé avant 2027 : Kledg leur applique le régime du CIBS, vérifiez-le avec votre conseil.')
   }
 
   const firstYear = Math.min(...context.fiscalYears.map((fy) => Number(fy.startDate.slice(0, 4))), currentYear)
@@ -194,9 +329,16 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
       amountCents,
       form,
       line: form && amountCents !== null && amountCents !== 0 ? regularisationLine(form, amountCents) : null,
-      deadline: regularisationDeadline(year),
+      deadline: regularisationDeadline(year, becameLiableDuring(context.company, year)),
       entryDate: `${year + 1}-03-31`,
       draft,
+    },
+    fixedAssets: {
+      rows: assetRows,
+      totalCents: assetRows.reduce((sum, r) => sum + r.regularisationCents, 0),
+      complementCents: assetRows.reduce((sum, r) => sum + Math.max(r.regularisationCents, 0), 0),
+      reversalCents: assetRows.reduce((sum, r) => sum + Math.max(-r.regularisationCents, 0), 0),
+      drafts: { complement: complementDraft, reversal: reversalDraft },
     },
     settings: {
       estimatedTaxationPercent: row?.estimatedTaxationPercent ?? null,
@@ -206,6 +348,6 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     },
     accountSettings: accountSettings.filter((s) => s.vatTreatment !== null).map((s) => ({ accountCode: s.accountCode, vatTreatment: s.vatTreatment })),
     hints,
-    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.ann2art209, S.cgi261, S.cgi293B, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
+    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.cibsL223_25, S.ann2art209, S.cgi261, S.cgi293E, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
   }
 }

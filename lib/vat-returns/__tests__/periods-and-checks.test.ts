@@ -6,9 +6,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { DeadlineCompany } from '@/lib/deadlines/engine'
-import { listPeriods, periodOfKey, previousPeriodKey, deadlineIdOfPeriod, periodOfMonth } from '../periods'
-import { periodKeyOfDeadline, parsePeriodKey } from '../period-keys'
+import { computeDeadlines, type DeadlineCompany } from '@/lib/deadlines/engine'
+import { parseDeadlineSettings } from '@/lib/deadlines/settings'
+import { listPeriods, periodOfKey, previousPeriodKey, deadlineIdOfPeriod, periodOfMonth, rangePeriodsOf } from '../periods'
+import { isRangePeriodKey, periodKeyOfDeadline, parsePeriodKey, PERIOD_KEY_PATTERN } from '../period-keys'
 import { isReliable, vatChecks, type CheckInput } from '../checks'
 
 const company = (over: Partial<DeadlineCompany> = {}): DeadlineCompany => ({
@@ -84,6 +85,63 @@ describe('VAT return periods', () => {
   })
 })
 
+describe('CA12 keyed by its days: shifted exercice, start and end periods of the régime simplifié (CIBS art. D162-2, LEGIARTI000049803740; GAPS 41)', () => {
+  const fy = (startDate: string, endDate: string) => ({ id: `fy-${endDate}`, startDate, endDate })
+  const years = [fy('2023-07-01', '2024-06-30'), fy('2024-07-01', '2025-06-30'), fy('2025-07-01', '2026-06-30'), fy('2026-07-01', '2027-06-30')]
+  const history = (startDate: string, endDate: string | null, regime: string) => ({ regimeType: 'vat', regime, startDate, endDate })
+  const calendar = (over: Partial<DeadlineCompany>, fiscalYears = years, from = '2025-01-01', to = '2027-12-31') =>
+    computeDeadlines({ company: company({ vatRegime: 'simplified', ...over }), fiscalYears, settings: parseDeadlineSettings(null), from, to })
+
+  it('accepts the keys of the calendar and no other', () => {
+    for (const key of ['2026', '2026-09', '2026-T3', 'exercice-2026-06-30', 'periode-2025-07-01-2025-12-31']) expect(PERIOD_KEY_PATTERN.test(key)).toBe(true)
+    for (const key of ['2026-13', 'exercice-2026', 'periode-2025-07-01', 'exercice-2026-06-30-x', '']) expect(PERIOD_KEY_PATTERN.test(key)).toBe(false)
+    expect(isRangePeriodKey('exercice-2026-06-30')).toBe(true)
+    expect(isRangePeriodKey('2026')).toBe(false)
+    // The days of such a key are the company's: the key alone does not give them
+    expect(parsePeriodKey('exercice-2026-06-30')).toBeNull()
+    expect(periodOfKey('periode-2025-07-01-2025-12-31')).toBeNull()
+    expect(periodKeyOfDeadline({ id: 'tva-ca12:exercice-2026-06-30', ruleId: 'tva-ca12' })).toBe('exercice-2026-06-30')
+    expect(periodKeyOfDeadline({ id: 'tva-ca12:periode-2025-07-01-2025-12-31', ruleId: 'tva-ca12' })).toBe('periode-2025-07-01-2025-12-31')
+    expect(deadlineIdOfPeriod({ id: 'exercice-2026-06-30', form: 'CA12' })).toBe('tva-ca12:exercice-2026-06-30')
+    expect(previousPeriodKey({ id: 'exercice-2026-06-30' })).toBe('2025')
+  })
+
+  it('gives the return of each exercice its days', () => {
+    expect(rangePeriodsOf(calendar({}))).toEqual([
+      { id: 'exercice-2025-06-30', form: 'CA12', frequency: 'annual', start: '2024-07-01', end: '2025-06-30', label: 'du 01/07/2024 au 30/06/2025' },
+      { id: 'exercice-2026-06-30', form: 'CA12', frequency: 'annual', start: '2025-07-01', end: '2026-06-30', label: 'du 01/07/2025 au 30/06/2026' },
+      { id: 'exercice-2027-06-30', form: 'CA12', frequency: 'annual', start: '2026-07-01', end: '2027-06-30', label: 'du 01/07/2026 au 30/06/2027' },
+    ])
+  })
+
+  it('starts the first return on 1 January when the regime begins in mid-exercice (1°)', () => {
+    const entering = { regimeHistory: [history('2020-01-06', '2024-12-31', 'normal'), history('2025-01-01', null, 'simplified')] }
+    expect(rangePeriodsOf(calendar(entering))[0]).toEqual({ id: 'exercice-2025-06-30', form: 'CA12', frequency: 'annual', start: '2025-01-01', end: '2025-06-30', label: 'du 01/01/2025 au 30/06/2025' })
+  })
+
+  it('ends the last return on 31 December when the regime stops on 1 January (2°)', () => {
+    const leaving = { vatRegime: 'normal', regimeHistory: [history('2020-01-06', '2025-12-31', 'simplified'), history('2026-01-01', null, 'normal')] }
+    expect(rangePeriodsOf(calendar(leaving, years, '2025-07-01', '2026-12-31')).map((p) => [p.id, p.start, p.end])).toEqual([
+      ['exercice-2025-06-30', '2024-07-01', '2025-06-30'],
+      ['periode-2025-07-01-2025-12-31', '2025-07-01', '2025-12-31'],
+    ])
+  })
+
+  it('covers the calendar year in which no exercice closes (3°), then 1 January to the closing (1°)', () => {
+    const long = [fy('2023-10-01', '2024-09-30'), fy('2024-10-01', '2026-03-31'), fy('2026-04-01', '2027-03-31')]
+    expect(rangePeriodsOf(calendar({}, long, '2025-01-01', '2026-12-31')).map((p) => [p.id, p.start, p.end])).toEqual([
+      ['periode-2025-01-01-2025-12-31', '2025-01-01', '2025-12-31'],
+      ['exercice-2026-03-31', '2026-01-01', '2026-03-31'],
+    ])
+  })
+
+  it('leaves the calendar year and the CA3 to their own keys', () => {
+    const calendarYear = [fy('2025-01-01', '2025-12-31'), fy('2026-01-01', '2026-12-31')]
+    expect(rangePeriodsOf(calendar({}, calendarYear))).toEqual([])
+    expect(rangePeriodsOf(calendar({ vatRegime: 'normal' }))).toEqual([])
+  })
+})
+
 const clean: CheckInput = {
   drafts: { count: 0, numbers: [] },
   unreconciled: { count: 0, totalCents: 0 },
@@ -126,6 +184,26 @@ describe('consistency checks', () => {
     const checks = vatChecks({ ...clean, toPay: { openingCents: 50_000, paidCents: 40_000, previousDueCents: 50_000, previousDeadlinePassed: true }, credit: { carriedCents: 10_000, previousCreditCents: 12_000 } })
     expect(checks.find((c) => c.id === 'to-pay')).toMatchObject({ severity: 'warning' })
     expect(checks.find((c) => c.id === 'credit')).toMatchObject({ severity: 'warning' })
+  })
+
+  it('warns, without blocking, when the refund recorded is under the minimum of a request (CGI ann. II art. 242-0 C)', () => {
+    const under = vatChecks({ ...clean, refund: { form: 'CA3', refundEuros: 600, minimumEuros: 760, underMinimum: true } })
+    const warning = under.find((c) => c.id === 'refund-minimum')
+    expect(warning).toMatchObject({ severity: 'warning' })
+    expect(warning?.detail).toContain('600,00')
+    expect(warning?.detail).toContain('minimum de 760\u00a0€')
+    expect(warning?.detail).toContain('CGI, annexe II, art. 242-0 C')
+    expect(isReliable(under)).toBe(true)
+    const ca12 = vatChecks({ ...clean, refund: { form: 'CA12', refundEuros: 100, minimumEuros: 150, underMinimum: true } })
+    expect(ca12.find((c) => c.id === 'refund-minimum')?.detail).toContain('ligne 29')
+    expect(vatChecks({ ...clean, refund: { form: 'CA3', refundEuros: 800, minimumEuros: 760, underMinimum: false } }).some((c) => c.id === 'refund-minimum')).toBe(false)
+    expect(vatChecks({ ...clean, refund: { form: 'CA3', refundEuros: 0, minimumEuros: 760, underMinimum: false } }).some((c) => c.id === 'refund-minimum')).toBe(false)
+  })
+
+  it('repeats the threshold warnings of the régime simplifié (CIBS art. L162-4 and L162-5)', () => {
+    const checks = vatChecks({ ...clean, regimeWarnings: ['Seuil dépassé.', 'Autre.'] })
+    expect(checks.find((c) => c.id === 'regime')).toMatchObject({ severity: 'warning', detail: 'Seuil dépassé. Autre.' })
+    expect(vatChecks({ ...clean, regimeWarnings: [] }).some((c) => c.id === 'regime')).toBe(false)
   })
 
   it('warns about posted operations the bank then declined or reversed (#118)', () => {

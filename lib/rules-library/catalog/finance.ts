@@ -3,13 +3,21 @@
  * insurance. See docs/bibliotheque-de-regles.md to add one.
  */
 
-import { CREDIT, DEBIT, detectedVatLine, labelMatches, noVatLine, type RuleTemplate } from '../template'
+import { corporateTaxAccounts, listedAccountFor, otherTaxAccounts, vatAccountsFor, type ListedAccountRole } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
+import { CREDIT, DEBIT, detectedVatLine, exemptionToday, labelMatches, noVatLine, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
-const BANK_FEES_WHY =
-  "Opérations bancaires exonérées (CGI art. 261 C, 1°) sauf option de la banque (CGI art. 260 B) : seule la TVA que la banque détecte sur la facture est déduite."
+/** Banking (payments, account keeping) and insurance operations, exempt today (vatExemption of @kledg/law). */
+const BANKING = exemptionToday({ kind: 'money_transfer' })
+const INSURANCE = exemptionToday({ kind: 'insurance' })
+const CREDIT_EXEMPTION = exemptionToday({ kind: 'credit' })
 
-const INSURANCE_WHY = "Opérations d'assurance exonérées de TVA (CGI art. 261 C, 2°) : la prime est une charge sans TVA."
+// LAW-MISSING: the bank's option for VAT on banking operations, CGI art. 260 B (vatExemption gives optionPossible false for them)
+const BANK_FEES_WHY =
+  `Opérations bancaires exonérées (${BANKING.provision}) sauf option de la banque (CGI art. 260 B) : seule la TVA que la banque détecte sur la facture est déduite.`
+
+const INSURANCE_WHY = `Opérations d'assurance exonérées de TVA (${INSURANCE.provision}) : la prime est une charge sans TVA.`
 
 /** An insurer whose premiums are debited from the bank account (616, no VAT). */
 function insurer(id: string, name: string, pattern: string, words: string, match: string[], noMatch: string[] = []): RuleTemplate {
@@ -17,14 +25,38 @@ function insurer(id: string, name: string, pattern: string, words: string, match
     id,
     name: `${name} (assurance)`,
     category: 'assurance',
-    description: `Primes d'assurance ${name} prélevées sur le compte, en primes d'assurances (616).`,
+    description: `Primes d'assurance ${name} prélevées sur le compte, en primes d'assurances (${INSURANCE_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches(pattern, words)],
-    lines: [noVatLine('616')],
+    lines: [noVatLine(INSURANCE_ACCOUNT)],
     vat: { treatment: 'none', why: INSURANCE_WHY },
     sources: [SOURCES.insurance],
     samples: { match, noMatch },
   }
 }
+
+/**
+ * Accounts PCG art. 1214-44 names, from @kledg/law: 444 État, impôts sur
+ * les bénéfices (corporateTaxAccounts), 44551 TVA à décaisser
+ * (vatAccountsFor 'toPay'), 63511 contribution économique territoriale
+ * (otherTaxAccounts 'cet'). The accounts of the list named by what they
+ * record (listedAccountFor, PCG art. 1121-1, read when the catalogue loads):
+ * 616 primes d'assurances, 627 services bancaires, 6616 intérêts bancaires,
+ * 431 sécurité sociale, 437 autres organismes sociaux. Which operation goes
+ * to them, and 467 for the payouts of payment providers, is Kledg's choice.
+ */
+const listed = (role: ListedAccountRole) => inForce(listedAccountFor(role, lawToday()), 'PCG art. 1121-1').account.number
+const INSURANCE_ACCOUNT = listed('insurancePremiums')
+const BANK_SERVICES_ACCOUNT = listed('bankServices')
+const BANK_INTEREST_ACCOUNT = listed('bankInterest')
+const SOCIAL_SECURITY_ACCOUNT = listed('socialSecurity')
+const OTHER_SOCIAL_BODIES_ACCOUNT = listed('otherSocialBodies')
+const CORPORATE_TAX_ACCOUNT = corporateTaxAccounts().state.number
+const VAT_TO_PAY_ACCOUNT = (() => {
+  const { subdivision } = vatAccountsFor('toPay')
+  if (!subdivision) throw new Error('PCG art. 1214-44 names no subdivision of the VAT to pay')
+  return subdivision.number
+})()
+const CET_ACCOUNT = otherTaxAccounts('cet').charge.number
 
 const DGFIP = labelMatches('\\b(dgfip|imp(o|ô)ts?\\.gouv|finances publiques|tr(e|é)sor public)\\b', 'DGFIP ou IMPOTS.GOUV')
 
@@ -33,9 +65,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'qonto-frais',
     name: 'Abonnement et frais Qonto',
     category: 'frais-bancaires',
-    description: "Abonnement et frais de la banque en ligne Qonto, en services bancaires (627).",
+    description: `Abonnement et frais de la banque en ligne Qonto, en services bancaires (${BANK_SERVICES_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\bqonto\\b', 'QONTO')],
-    lines: [detectedVatLine('627')],
+    lines: [detectedVatLine(BANK_SERVICES_ACCOUNT)],
     vat: { treatment: 'detected', why: BANK_FEES_WHY },
     sources: [SOURCES.bankFees],
     samples: { match: ['Qonto', 'Frais Qonto - Abonnement Essential', 'QONTO SUBSCRIPTION'], noMatch: ['CB QONTOPIA SHOP'] },
@@ -44,9 +76,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'shine-frais',
     name: 'Abonnement et frais Shine',
     category: 'frais-bancaires',
-    description: 'Abonnement et frais de la banque en ligne Shine, en services bancaires (627).',
+    description: `Abonnement et frais de la banque en ligne Shine, en services bancaires (${BANK_SERVICES_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\bshine\\b', 'SHINE')],
-    lines: [detectedVatLine('627')],
+    lines: [detectedVatLine(BANK_SERVICES_ACCOUNT)],
     vat: { treatment: 'detected', why: BANK_FEES_WHY },
     sources: [SOURCES.bankFees],
     samples: { match: ['SHINE', 'Frais Shine Business', 'Abonnement SHINE PLUS'], noMatch: ['CB SUNSHINE BAKERY'] },
@@ -55,7 +87,7 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'frais-tenue-de-compte',
     name: 'Frais de tenue de compte et cotisations carte',
     category: 'frais-bancaires',
-    description: "Frais de tenue de compte, cotisations de carte, commissions d'intervention et frais de virement des banques, en services bancaires (627).",
+    description: `Frais de tenue de compte, cotisations de carte, commissions d'intervention et frais de virement des banques, en services bancaires (${BANK_SERVICES_ACCOUNT}).`,
     conditions: [
       DEBIT,
       labelMatches(
@@ -63,7 +95,7 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
         'FRAIS TENUE DE COMPTE, COTISATION CARTE, COMMISSION D’INTERVENTION, FRAIS BANCAIRES',
       ),
     ],
-    lines: [detectedVatLine('627')],
+    lines: [detectedVatLine(BANK_SERVICES_ACCOUNT)],
     vat: { treatment: 'detected', why: BANK_FEES_WHY },
     sources: [SOURCES.bankFees],
     samples: { match: ['FRAIS TENUE DE COMPTE', 'COTISATION CARTE VISA BUSINESS', "COMMISSION D'INTERVENTION 12/03"], noMatch: ['CB FRAISIER PATISSERIE', 'FRAIS DE PORT CLIENT'] },
@@ -72,10 +104,10 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'agios',
     name: 'Agios et intérêts débiteurs',
     category: 'frais-bancaires',
-    description: 'Agios et intérêts du découvert prélevés par la banque, en intérêts bancaires (6616).',
+    description: `Agios et intérêts du découvert prélevés par la banque, en intérêts bancaires (${BANK_INTEREST_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\b(agios|int.r.ts d.biteurs)\\b', 'AGIOS, INTERETS DEBITEURS')],
-    lines: [noVatLine('6616')],
-    vat: { treatment: 'none', why: 'Intérêts : opération bancaire exonérée de TVA (CGI art. 261 C, 1°).' },
+    lines: [noVatLine(BANK_INTEREST_ACCOUNT)],
+    vat: { treatment: 'none', why: `Intérêts : opération de crédit exonérée de TVA (${CREDIT_EXEMPTION.provision}).` },
     sources: [SOURCES.bankFees],
     samples: { match: ['AGIOS TRIMESTRIELS', 'INTERETS DEBITEURS 3EME TRIM', 'Intérêts débiteurs'], noMatch: ['INTERETS CREDITEURS'] },
   },
@@ -109,9 +141,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'dgfip-impot-societes',
     name: 'Impôt sur les sociétés (acomptes et solde)',
     category: 'impots',
-    description: "Acomptes et solde d'impôt sur les sociétés payés à la DGFIP : ils soldent la dette d'impôt (444).",
+    description: `Acomptes et solde d'impôt sur les sociétés payés à la DGFIP : ils soldent la dette d'impôt (${CORPORATE_TAX_ACCOUNT}).`,
     conditions: [DEBIT, DGFIP, labelMatches('\\b(is|imp(o|ô)t sur les soci(e|é)t(e|é)s|2571|2572)\\b', 'IS, 2571 ou 2572')],
-    lines: [noVatLine('444')],
+    lines: [noVatLine(CORPORATE_TAX_ACCOUNT)],
     vat: { treatment: 'none', why: "Un impôt n'est la contrepartie d'aucune prestation : il est hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA DGFIP IMPOT IS', 'DGFIP ACOMPTE IS 2026', 'IMPOTS.GOUV 2572 SOLDE'], noMatch: ['PRLV SEPA DGFIP TVA', 'DGFIP CFE 2026'] },
@@ -120,10 +152,10 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'dgfip-tva',
     name: 'Paiement de la TVA',
     category: 'impots',
-    description: 'TVA payée à la DGFIP après une déclaration CA3 ou CA12 : le paiement solde la TVA à décaisser (44551).',
+    description: `TVA payée à la DGFIP après une déclaration CA3 ou CA12 : le paiement solde la TVA à décaisser (${VAT_TO_PAY_ACCOUNT}).`,
     conditions: [DEBIT, DGFIP, labelMatches('\\b(tva|3310|ca3|ca12|3517)\\b', 'TVA, CA3 ou CA12')],
-    lines: [noVatLine('44551')],
-    vat: { treatment: 'none', why: "Le paiement de la TVA due n'est pas une opération soumise à la TVA : il solde le compte 44551." },
+    lines: [noVatLine(VAT_TO_PAY_ACCOUNT)],
+    vat: { treatment: 'none', why: `Le paiement de la TVA due n'est pas une opération soumise à la TVA : il solde le compte ${VAT_TO_PAY_ACCOUNT}.` },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA DGFIP TVA', 'DGFIP TVA 3310CA3 032026', 'IMPOTS.GOUV CA12 2025'], noMatch: ['PRLV SEPA DGFIP IMPOT IS', 'TVA REMBOURSEMENT CLIENT'] },
   },
@@ -131,9 +163,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'cfe',
     name: 'Cotisation foncière des entreprises (CFE)',
     category: 'impots',
-    description: "CFE payée à la DGFIP (acompte de juin et solde de décembre), en contribution économique territoriale (63511).",
+    description: `CFE payée à la DGFIP (acompte de juin et solde de décembre), en contribution économique territoriale (${CET_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\bcfe\\b|cotisation fonci.re', 'CFE ou COTISATION FONCIERE')],
-    lines: [noVatLine('63511')],
+    lines: [noVatLine(CET_ACCOUNT)],
     vat: { treatment: 'none', why: "Un impôt n'est la contrepartie d'aucune prestation : il est hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['DGFIP CFE 2026', 'PRLV SEPA CFE ACOMPTE', 'COTISATION FONCIERE DES ENTREPRISES'], noMatch: ['CB CFEST BOUTIQUE'] },
@@ -143,9 +175,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     name: 'URSSAF',
     category: 'social',
     description:
-      "Cotisations payées à l'URSSAF : le paiement solde la dette sociale de la paie (431). Sans paie dans Kledg (cotisations du dirigeant non salarié), remplacez le compte par 646.",
+      `Cotisations payées à l'URSSAF : le paiement solde la dette sociale de la paie (${SOCIAL_SECURITY_ACCOUNT}). Sans paie dans Kledg (cotisations du dirigeant non salarié), remplacez le compte par 646.`,
     conditions: [DEBIT, labelMatches('\\burssaf\\b', 'URSSAF')],
-    lines: [noVatLine('431')],
+    lines: [noVatLine(SOCIAL_SECURITY_ACCOUNT)],
     vat: { treatment: 'none', why: "Les cotisations sociales ne sont la contrepartie d'aucune prestation : elles sont hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA URSSAF ILE DE FRANCE', 'URSSAF RHONE ALPES', 'Urssaf cotisations'], noMatch: ['VIR SEPA URSULA MARTIN'] },
@@ -154,9 +186,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'retraite-complementaire',
     name: 'Retraite complémentaire et prévoyance',
     category: 'social',
-    description: 'Cotisations payées aux caisses de retraite complémentaire et de prévoyance, en dettes envers les autres organismes sociaux (437).',
+    description: `Cotisations payées aux caisses de retraite complémentaire et de prévoyance, en dettes envers les autres organismes sociaux (${OTHER_SOCIAL_BODIES_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\b(malakoff|ag2r|klesia|humanis|pro btp|agirc|arrco|apicil|audiens|irp auto)\\b', 'MALAKOFF, AG2R, KLESIA, PRO BTP, APICIL, AUDIENS')],
-    lines: [noVatLine('437')],
+    lines: [noVatLine(OTHER_SOCIAL_BODIES_ACCOUNT)],
     vat: { treatment: 'none', why: "Les cotisations sociales ne sont la contrepartie d'aucune prestation : elles sont hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA MALAKOFF HUMANIS', 'AG2R LA MONDIALE', 'KLESIA RETRAITE'], noMatch: ['CB KLEBER SPORT'] },

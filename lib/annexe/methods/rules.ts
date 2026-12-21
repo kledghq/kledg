@@ -23,10 +23,12 @@
  *   directly in equity (then on a separate line of report à nouveau);
  * - art. 831-2: the annexe mentions and justifies each of them with its impact.
  *
- * Accounts (PCG chart, art. 932-1): 110 report à nouveau (solde créditeur),
+ * Accounts (PCG chart, art. 1121-1): 110 report à nouveau (solde créditeur),
  * 119 (solde débiteur); 678 autres charges exceptionnelles, 778 autres
  * produits exceptionnels; 444 État, impôts sur les bénéfices.
  */
+
+import { accountingChangeTreatment, pcgAccount, type AccountingChange, type AccountingChangeTreatment } from '@kledg/law'
 
 export const METHOD_TOPICS = [
   'inventory_valuation',
@@ -98,17 +100,33 @@ export const CHANGE_SOURCES: Record<ChangeKind, string> = {
   ERROR_CORRECTION: 'PCG art. 122-6 et 831-2',
 }
 
-/** Treatments a kind admits, the first being the default. */
+/** Kledg's treatment for where the law books the effect of a change. */
+const TREATMENT_OF_BOOKING: Record<NonNullable<AccountingChangeTreatment['booking']>, ChangeTreatment> = {
+  openingRetainedEarnings: 'EQUITY',
+  equity: 'EQUITY',
+  resultOutsideCurrentResult: 'RESULT',
+  resultOfTheYear: 'RESULT',
+  currentAndFutureYears: 'PROSPECTIVE',
+}
+
+/**
+ * The cases of each kind the form offers, the usual one first: for a method
+ * change, effect at the opening computable (report à nouveau), tax rules
+ * imposing the result, effect not computable (prospective); for an error,
+ * an ordinary entry, then one booked directly in equity.
+ */
+const METHOD_CASES = [{ openingEffectComputable: true }, { openingEffectComputable: true, taxRulesRequireResult: true }, { openingEffectComputable: false }]
+const CHANGE_CASES: Record<ChangeKind, AccountingChange[]> = {
+  REGULATION_CHANGE: METHOD_CASES.map((c) => ({ kind: 'regulation', ...c })),
+  METHOD_CHANGE: METHOD_CASES.map((c) => ({ kind: 'entityMethod', choiceBetweenMethods: true, betterInformation: true, ...c })),
+  ESTIMATE_CHANGE: [{ kind: 'estimate' }],
+  ERROR_CORRECTION: [false, true].map((correctsEquityEntry) => ({ kind: 'error', correctsEquityEntry, significant: true })),
+}
+
+/** Treatments a kind admits, the first being the default (accountingChangeTreatment of @kledg/law, PCG art. 122-1 to 122-6). */
 export function allowedTreatments(kind: ChangeKind): readonly ChangeTreatment[] {
-  switch (kind) {
-    case 'REGULATION_CHANGE':
-    case 'METHOD_CHANGE':
-      return ['EQUITY', 'RESULT', 'PROSPECTIVE']
-    case 'ESTIMATE_CHANGE':
-      return ['PROSPECTIVE']
-    case 'ERROR_CORRECTION':
-      return ['RESULT', 'EQUITY']
-  }
+  const treatments = CHANGE_CASES[kind].map((change) => accountingChangeTreatment(change).booking).filter((b) => b !== null).map((b) => TREATMENT_OF_BOOKING[b])
+  return [...new Set(treatments)]
 }
 
 export function defaultTreatment(kind: ChangeKind): ChangeTreatment {
@@ -138,6 +156,8 @@ export interface ChangeEntryInput {
   /** Tax on that impact, positive (EQUITY only: in the result, the tax of the year carries it). */
   taxCents: number
   accountCode: string | null
+  /** First day of the fiscal year: the day the labels of the accounts are read in the list of the PCG. */
+  asOf: string
 }
 
 export interface ChangeEntryLine {
@@ -147,17 +167,30 @@ export interface ChangeEntryLine {
   creditCents: number
 }
 
-export const ACCOUNT_LABELS: Record<string, string> = {
-  '110': 'Report à nouveau - solde créditeur',
-  '119': 'Report à nouveau - solde débiteur',
-  '678': 'Autres charges exceptionnelles',
-  '778': 'Autres produits exceptionnels',
-  '444': 'État - Impôts sur les bénéfices',
+/** The label of an account of the list of PCG art. 1121-1 on `asOf` (pcgAccount of @kledg/law). */
+export function pcgLabel(code: string, asOf: string): string {
+  const law = pcgAccount(code, asOf)
+  if (!law.applicable || law.label === null) throw new Error(`Kledg ne connaît pas le compte ${code} de la liste du PCG (art. 1121-1) le ${asOf}.`)
+  return law.label
 }
 
-/** The impact after tax, in the direction of the impact (PCG art. 122-3). */
+/**
+ * Whether a method held as giving better information (a reference method)
+ * may be given up for another one: never, the change is refused (PCG art.
+ * 121-5 and 122-2, accountingChangeTreatment of @kledg/law with
+ * revertsBetterMethod).
+ */
+export function referenceMethodReversible(): boolean {
+  const law = accountingChangeTreatment({ kind: 'entityMethod', choiceBetweenMethods: true, betterInformation: false, revertsBetterMethod: true, openingEffectComputable: true })
+  return law.qualification !== 'methodChangeRefused'
+}
+
+/** The impact after tax, the tax (positive) going against the impact (accountingChangeTreatment of @kledg/law, PCG art. 122-3). */
 export function netImpactCents(impactCents: number, taxCents: number): number {
-  return impactCents >= 0 ? impactCents - taxCents : impactCents + taxCents
+  const signedTax = impactCents >= 0 ? taxCents : -taxCents
+  const law = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: true, effectBeforeTaxCents: impactCents, taxCents: signedTax })
+  if (law.impactAfterTaxCents === null) throw new Error('Impact après impôt non calculé (PCG art. 122-3).')
+  return law.impactAfterTaxCents
 }
 
 /**
@@ -177,8 +210,8 @@ export function changeEntryLines(input: ChangeEntryInput, accountLabel: string):
   const resultCode = up ? '778' : '678'
   const target = input.treatment === 'EQUITY' ? equityCode : resultCode
   const lines: ChangeEntryLine[] = [{ code: input.accountCode, label: accountLabel, debitCents: up ? gross : 0, creditCents: up ? 0 : gross }]
-  if (tax > 0) lines.push({ code: '444', label: ACCOUNT_LABELS['444'], debitCents: up ? 0 : tax, creditCents: up ? tax : 0 })
-  if (net > 0) lines.push({ code: target, label: ACCOUNT_LABELS[target], debitCents: up ? 0 : net, creditCents: up ? net : 0 })
+  if (tax > 0) lines.push({ code: '444', label: pcgLabel('444', input.asOf), debitCents: up ? 0 : tax, creditCents: up ? tax : 0 })
+  if (net > 0) lines.push({ code: target, label: pcgLabel(target, input.asOf), debitCents: up ? 0 : net, creditCents: up ? net : 0 })
   return lines
 }
 

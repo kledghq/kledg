@@ -5,7 +5,7 @@
  * - confirming a purchase the user will use more than a year books it to
  *   the fixed asset account and creates the fixed asset in the same
  *   transaction: amount excluding the recovered VAT, transaction date as
- *   acquisition and depreciation start (PCG art. 214-13), linear over the
+ *   acquisition and depreciation start (PCG art. 214-12), linear over the
  *   usual life of the category (BOI-BIC-AMT-10-40-30), linked to the entry
  *   and recorded on the simple mode row;
  * - a consumable answer or a purchase under 500 € HT creates none;
@@ -193,12 +193,16 @@ describe.skipIf(!available)('simple mode fixed assets (PostgreSQL)', () => {
     ])
   })
 
-  it('creates no asset for a consumable or a purchase under 500 € HT', async () => {
+  it('creates no asset for a consumable or a purchase under 500 € HT unless the user says it is one', async () => {
     const mouse = await transaction(a, 'CB APPLE STORE OPERA', 1499)
     expect((await (await confirm(mouse.id, { categoryId: 'materiel-informatique', answers: { durable: 'consumable' } })).json()).fixedAsset).toBeNull()
+    // Under 500 € HT the answer defaults to an expense (BOI-BIC-CHG-20-30-10, @kledg/law lowValueAsset)
     const cable = await transaction(a, 'CB FNAC', 120)
-    expect((await (await confirm(cable.id, { categoryId: 'materiel-informatique', answers: { durable: 'durable' } })).json()).fixedAsset).toBeNull()
+    expect((await (await confirm(cable.id, { categoryId: 'materiel-informatique' })).json()).fixedAsset).toBeNull()
     expect(await prisma.fixedAsset.count({ where: { companyId: a.id } })).toBe(0)
+    // The user may still book it as an asset (the object of the business, a first fit-out of the office: § 1 and 30)
+    const desk = await transaction(a, 'CB IKEA', 300)
+    expect((await (await confirm(desk.id, { categoryId: 'mobilier', answers: { durable: 'durable' } })).json()).fixedAsset).not.toBeNull()
   })
 
   it('with accountant review, links the asset to the draft and shows it in the review list', async () => {

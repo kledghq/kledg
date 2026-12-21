@@ -5,7 +5,7 @@
  * (vatRegime 'franchise'), never the isVatExempt flag, which marks an
  * exemption (organisme de formation, medical activity): an exempt company
  * still charges VAT on the operations that are not exempt and deducts on
- * them (CGI art. 261; CIBS art. L213-78 and following, exemptions are per
+ * them (CGI art. 261; CIBS art. L213-78 and following from 1 January 2027, exemptions are per
  * operation), a franchise company charges none and deducts none (CGI
  * art. 293 B, LEGIARTI000052488142, until 2026-12-31; CIBS art. L233-21 and
  * L221-4, 1°, from 2027-01-01).

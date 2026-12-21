@@ -18,7 +18,7 @@ import type { StoredBankTax } from '@/lib/invoices/stripe-tax-mapping'
 import { calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { ValidationError } from '@/lib/accounting/errors'
-import { ossQuarterDue, ossQuarterOf, ossRowsOf, type OssCorrection, type OssCountryTotal, type OssInvoice, type OssQuarter, type OssRow } from './oss-return'
+import { ossQuarterDue, ossQuarterKeyOf, ossQuarterOf, ossRowsOf, type OssCorrection, type OssCountryTotal, type OssInvoice, type OssQuarter, type OssRow } from './oss-return'
 
 export const OssReturnQuerySchema = z.object({
   quarter: z.string().regex(/^\d{4}-T[1-4]$/, 'Trimestre invalide : aaaa-Tn').optional(),
@@ -143,7 +143,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
     // A payout line holds the tax of each payment it sums (StoredPayoutTax)
     const taxes = stored?.kind === 'payout' ? Object.entries(stored.items) : stored ? [[entry.reference ?? '', stored] as const] : []
     const issueDate = calendarDayOf(entry.date) as string
-    // Goods when the sale is on a goods account (PCG art. 947-70), as classify.ts reads it
+    // Goods when the sale is on a goods account (PCG art. 1222-70), as classify.ts reads it
     const goodsSale = entry.lines.some((l) => /^(70[1-3]|707)/.test(l.account.code) && (cents(l.credit) > 0 || cents(l.debit) > 0))
     const nature = goodsSale ? 'GOODS' : 'SERVICES'
     for (const [id, tax] of taxes) {
@@ -206,4 +206,56 @@ async function chargeDaysOf(companyId: string, chargeIds: readonly string[]): Pr
     if (payout) days.set(id, calendarDayOf(payout.date) as string)
   }
   return days
+}
+
+/** A quarter whose one-stop shop return the company files: the VAT of the quarter on 44579, 0 for a nil return. */
+export interface OssDeadlineQuarter {
+  /** "2026-T3". */
+  quarter: string
+  /** Net credit of 44579 in the quarter's entries, drafts included (the return itself counts the validated ones). */
+  vatCents: number
+}
+
+/**
+ * The quarters of the one-stop shop returns of the deadline calendar, from
+ * the quarter of `from` (or of the first movement of 44579, when later) to
+ * the quarter of `today`: a company registered to the scheme files a
+ * return each quarter, a nil one when it made no such sale (Directive
+ * 2006/112/CE art. 369f; Kledg reads the registration from the first sale
+ * booked with another member state's VAT). Empty when the company never
+ * booked one.
+ */
+export async function loadOssDeadlineQuarters(companyId: string, from: string, today: string): Promise<OssDeadlineQuarter[]> {
+  const first = await prisma.entryLine.findFirst({
+    where: { account: { code: { startsWith: OSS_VAT_ACCOUNT } }, accountingEntry: { companyId } },
+    orderBy: { accountingEntry: { date: 'asc' } },
+    select: { accountingEntry: { select: { date: true } } },
+  })
+  if (!first) return []
+  const firstDay = calendarDayOf(first.accountingEntry.date) as string
+  const start = firstDay > from ? firstDay : from
+  if (start > today) return []
+  const lines = await prisma.entryLine.findMany({
+    where: { account: { code: { startsWith: OSS_VAT_ACCOUNT } }, accountingEntry: { companyId, date: { gte: isoDateToUtc(start), lte: isoDateToUtc(today) } } },
+    select: { credit: true, debit: true, accountingEntry: { select: { date: true } } },
+    take: MAX_OSS_LINES,
+  })
+  const vat = new Map<string, number>()
+  for (const line of lines) {
+    const key = ossQuarterKeyOf(calendarDayOf(line.accountingEntry.date) as string)
+    vat.set(key, (vat.get(key) ?? 0) + cents(line.credit) - cents(line.debit))
+  }
+  const quarters: OssDeadlineQuarter[] = []
+  const last = ossQuarterKeyOf(today)
+  for (let key = ossQuarterKeyOf(start); key <= last; key = nextQuarterKey(key)) quarters.push({ quarter: key, vatCents: vat.get(key) ?? 0 })
+  return quarters
+}
+
+/** Lines of 44579 read at most for the calendar (a few years of sales). */
+const MAX_OSS_LINES = 20_000
+
+const nextQuarterKey = (key: string) => {
+  const year = Number(key.slice(0, 4))
+  const quarter = Number(key.slice(6))
+  return quarter === 4 ? `${year + 1}-T1` : `${year}-T${quarter + 1}`
 }

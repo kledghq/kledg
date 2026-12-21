@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { CheckCircle2, AlertTriangle, Download } from 'lucide-react'
+import Link from 'next/link'
+import { CheckCircle2, AlertTriangle, Download, FileText } from 'lucide-react'
 import { logger } from '@/lib/logger'
 
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,35 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { PageHeader } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
+import { fecEntryOrder, fecFileName } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import type { FecNumbering } from '@/lib/fec/validator'
+
+/** An example of the name of the FEC (LPF art. A47 A-1, IX), through @kledg/law: a SIREN and the last 31 December. */
+const FEC_NAME_EXAMPLE = (() => {
+  const name = fecFileName({ siren: '123456789', closingDate: `${Number(lawToday().slice(0, 4)) - 1}-12-31` })
+  return name.applicable ? name.fileName : 'aucune règle de nom connue à cette date'
+})()
+
+/**
+ * Which entries the FEC holds and in what order (LPF art. A47 A-1, VII 1° and
+ * 3°), in words: read from fecEntryOrder on small probe files, today.
+ */
+const FEC_ORDER_TEXT = (() => {
+  const asOf = lawToday()
+  const order = (entries: Parameters<typeof fecEntryOrder>[0]['entries']) => fecEntryOrder({ asOf, entries })
+  const byValidation = order([{ number: 1, validatedOn: '2025-02-01' }, { number: 2, validatedOn: '2025-01-01' }])
+  const openingsFirst = order([{ number: 1, validatedOn: '2025-01-01' }, { number: 2, validatedOn: '2025-01-01', opening: true }])
+  const withoutCentralisation = order([{ number: 1, validatedOn: '2025-01-01', centralisation: true }])
+  const withoutClosing = order([{ number: 1, validatedOn: '2025-01-01', incomeExpenseClosing: true }])
+  if (!byValidation.applicable || !openingsFirst.applicable || !withoutCentralisation.applicable || !withoutClosing.applicable) return 'écritures validées (ordre des écritures non disponible dans @kledg/law à cette date)'
+  const parts = [
+    `écritures validées${byValidation.outOfValidationOrder.length > 0 ? ' dans l’ordre de validation' : ''}`,
+    openingsFirst.misnumberedOpenings.length > 0 ? 'à-nouveaux en tête' : null,
+    withoutCentralisation.excluded.length > 0 && withoutClosing.excluded.length > 0 ? 'sans écritures de centralisation ni de solde des comptes de charges et de produits' : null,
+  ]
+  return parts.filter(Boolean).join(', ')
+})()
 
 interface FecIssue {
   line: number | null
@@ -111,8 +140,8 @@ export default function FECExportPage() {
         <CardHeader>
           <CardTitle>Exporter un exercice</CardTitle>
           <CardDescription>
-            Un FEC par exercice, au format de l&apos;article A47 A-1 du livre des procédures fiscales&nbsp;: écritures validées
-            dans l&apos;ordre de validation, à-nouveaux en tête, fichier nommé SirenFECAAAAMMJJ. Kledg contrôle le fichier
+            Un FEC par exercice, au format de l&apos;article A47 A-1 du livre des procédures fiscales&nbsp;: {FEC_ORDER_TEXT}, fichier nommé du SIREN, de FEC et de la date de clôture
+            ({FEC_NAME_EXAMPLE} par exemple). Kledg contrôle le fichier
             à l&apos;export&nbsp;; avant de le remettre, vous pouvez aussi le tester avec Test Compta Demat de la DGFiP.
           </CardDescription>
         </CardHeader>
@@ -153,6 +182,31 @@ export default function FECExportPage() {
               </AlertDescription>
             </Alert>
           )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Documentation des traitements</CardTitle>
+          <CardDescription>
+            À remettre avec le FEC lors d&apos;un contrôle&nbsp;: la description des procédures comptables et des traitements informatisés de Kledg (journaux, numérotation, validation, verrouillage, production du FEC), que le contrôle d&apos;une comptabilité
+            informatisée couvre (LPF, art. L13, IV). Établie à partir des réglages et des données de la société, datée du jour.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <a href={`/api/accounting-procedures/export?${new URLSearchParams({ companyId, format: 'pdf' })}`} download>
+              <FileText aria-hidden />
+              Télécharger en PDF
+            </a>
+          </Button>
+          <Button variant="ghost" asChild>
+            <a href={`/api/accounting-procedures/export?${new URLSearchParams({ companyId, format: 'md' })}`} download>
+              Télécharger en Markdown
+            </a>
+          </Button>
+          <Button variant="ghost" asChild>
+            <Link href={`/${companyId}/controle-fiscal`}>Contrôle fiscal et conservation</Link>
+          </Button>
         </CardContent>
       </Card>
     </div>

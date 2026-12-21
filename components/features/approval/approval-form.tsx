@@ -25,14 +25,102 @@ import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Amount, Field, HelpTip } from '@/components/shared'
-import { ApprovalDetailsSchema, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
+import { ApprovalDetailsSchema, MAX_SHARE_CATEGORIES, RESOLUTION_IDS, categoryTotals, type ApprovalDetails } from '@/lib/approval/schemas'
 import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
+import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
+import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
+import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
+import { companySize } from '@kledg/law'
+import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
+
+/** "du vingtième, du dixième, [...] ou de la moitié": the fractions of C. com. L233-6 as @kledg/law names them (lib/approval/stakes). */
+const STAKE_FRACTIONS = `${STAKE_THRESHOLDS.slice(0, -1).map((t) => t.of).join(', ')} ou ${STAKE_THRESHOLDS[STAKE_THRESHOLDS.length - 1].of}`
 
 type FormInput = z.input<typeof ApprovalDetailsSchema>
 type FormOutput = z.output<typeof ApprovalDetailsSchema>
 
 const euros = (cents: number) => cents / 100
+
+type PaymentDelaysView = NonNullable<ApprovalView['pack']['managementReport']['paymentDelays']>
+
+/** The tables of C. com. D441-6, I that Kledg writes in the management report, from its invoices (lib/late-payments/payment-delays.ts). */
+function PaymentDelaysSummary({ delays }: { delays: PaymentDelaysView }) {
+  const tables = [
+    { title: 'Factures reçues non réglées à la clôture', table: delays.received },
+    { title: 'Factures émises non réglées à la clôture', table: delays.issued },
+  ]
+  return (
+    <section aria-label="Délais de paiement des fournisseurs et des clients" className="space-y-3">
+      <p className="text-sm font-medium">Délais de paiement des fournisseurs et des clients</p>
+      <p className="text-xs text-muted-foreground">
+        Le rapport d&apos;une société dont les comptes sont certifiés donne ces tableaux (C. com. art. L. 441-14 et D. 441-6)&nbsp;: Kledg les calcule à partir des factures comptabilisées, montants TTC, et les écrit dans le rapport.
+      </p>
+      {tables.map(({ title, table }) => (
+        <div key={table.direction} className="overflow-x-auto">
+          <table className="w-full text-sm" aria-label={title}>
+            <caption className="text-left text-xs text-muted-foreground">{title}</caption>
+            <thead>
+              <tr>
+                <th className="text-left font-medium">Retard</th>
+                <th className="text-right font-medium">Factures</th>
+                <th className="text-right font-medium">Montant TTC</th>
+                <th className="text-right font-medium">{table.direction === 'received' ? 'Part des achats' : 'Part du chiffre d’affaires'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {table.cells.map((c) => (
+                <tr key={c.band}>
+                  <td>{c.label}</td>
+                  <td className="text-right tabular-nums">{c.count}</td>
+                  <td className="text-right">
+                    <Amount value={euros(c.amountCents)} />
+                  </td>
+                  <td className="text-right tabular-nums">{c.shareBp === null ? '' : formatPercent(c.shareBp / 100)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {table.excluded.count > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {table.excluded.count} facture{table.excluded.count > 1 ? 's' : ''} lettrée{table.excluded.count > 1 ? 's' : ''} sans paiement enregistré, exclue{table.excluded.count > 1 ? 's' : ''} des tableaux&nbsp;: <Amount value={euros(table.excluded.amountCents)} />.
+            </p>
+          ) : null}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/**
+ * The size rule in words (C. com. L123-16, L123-16-1, D123-200) for a fiscal
+ * year opened on `openedOn`, read from companySize: how many of the three
+ * thresholds must be exceeded, whether over two consecutive exercices, and
+ * the thresholds themselves.
+ */
+function sizeRuleHelp(openedOn: string): string {
+  const zero = { totalAssetsCents: 0, revenueCents: 0, employees: 0 }
+  const base = companySize({ asOf: openedOn, year: zero, previousYear: null })
+  if (!base.applicable) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
+  const micro = base.thresholds.micro
+  const above = (count: number) => ({
+    revenueCents: count >= 1 ? micro.revenueCents + 100 : 0,
+    totalAssetsCents: count >= 2 ? micro.totalAssetsCents + 100 : 0,
+    employees: count >= 3 ? micro.employees + 1 : 0,
+  })
+  const leavesMicro = (count: number) => {
+    const r = companySize({ asOf: openedOn, year: above(count), previousYear: null })
+    return r.applicable && r.categoryOfYear !== 'micro'
+  }
+  const needed = [1, 2, 3].find(leavesMicro)
+  const oneYear = companySize({ asOf: openedOn, year: above(3), previousYear: zero })
+  const twoYears = companySize({ asOf: openedOn, year: above(3), previousYear: above(3) })
+  const consecutive = oneYear.applicable && twoYears.applicable && oneYear.category === 'micro' && twoYears.category !== 'micro'
+  const count = needed === undefined ? 'Les' : `${['Un', 'Deux', 'Trois'][needed - 1]} des`
+  const set = (t: typeof micro) => `bilan ${formatEuros(t.totalAssetsCents)}, chiffre d'affaires ${formatEuros(t.revenueCents)}, ${t.employees} salariés`
+  const sets = [`micro\u00a0: ${set(micro)}`, `petite\u00a0: ${set(base.thresholds.small)}`, base.thresholds.medium ? `moyenne\u00a0: ${set(base.thresholds.medium)}` : null].filter(Boolean).join('\u00a0; ')
+  return `${count} trois seuils (bilan, chiffre d'affaires, effectif) ${consecutive ? 'sur deux exercices consécutifs' : 'sur le dernier exercice'} (${base.sources.map((s) => s.label).join(', ')}). Seuils ${sets}.`
+}
 
 const STATUS_LABELS = { present: 'Présent', represented: 'Représenté', remote: 'À distance', absent: 'Absent' } as const
 const YES_NO = [
@@ -71,7 +159,7 @@ function Choice({
 }
 
 /** A boolean asked as Oui / Non, null until answered. */
-function YesNo({ control, name, id }: { control: Control<FormInput>; name: 'hasAuditor' | 'groupMember' | 'filedOnline'; id: string }) {
+function YesNo({ control, name, id }: { control: Control<FormInput>; name: 'hasAuditor' | 'groupMember' | 'filedOnline' | 'auditorFacts.groupHeadRequired'; id: string }) {
   return (
     <Controller
       control={control}
@@ -105,6 +193,51 @@ function NumberInput({ value, onChange, id, placeholder }: { value: number | nul
   )
 }
 
+/** Names separated by commas or semicolons, kept as typed while the list follows ("Actions ordinaires, Actions de préférence"). */
+function CategoriesInput({ value, onChange, id }: { value: string[]; onChange: (value: string[]) => void; id: string }) {
+  const parse = (text: string) => [...new Set(text.split(/[,;]/).map((name) => name.trim()).filter(Boolean))].slice(0, MAX_SHARE_CATEGORIES)
+  const [text, setText] = React.useState(value.join(', '))
+  // Follow a value set from outside (reset, cancel) without rewriting what is being typed
+  if (parse(text).join('|') !== value.join('|')) setText(value.join(', '))
+  return (
+    <Input
+      id={id}
+      autoComplete="off"
+      placeholder="ex. Actions ordinaires, Actions de préférence"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        onChange(parse(e.target.value))
+      }}
+    />
+  )
+}
+
+/** A share in percent, typed with a decimal comma or point (two decimals at most); empty reads as 0. */
+function PercentInput({ value, onChange, id }: { value: number | null | undefined; onChange: (value: number) => void; id: string }) {
+  const shown = value === null || value === undefined ? '' : String(value).replace('.', ',')
+  const [text, setText] = React.useState(shown)
+  // Follow a value set from outside (reset, cancel) without rewriting what is being typed ("12," reads as 12)
+  const typed = text.trim() === '' ? 0 : Number(text.replace(',', '.'))
+  if (typed !== (value ?? 0)) setText(shown)
+  return (
+    <Input
+      id={id}
+      inputMode="decimal"
+      autoComplete="off"
+      placeholder="0"
+      className="num"
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value.replace(/\s/g, '')
+        if (!/^\d{0,3}([.,]\d{0,2})?$/.test(next)) return
+        setText(next)
+        onChange(next === '' || next === ',' || next === '.' ? 0 : Number(next.replace(',', '.')))
+      }}
+    />
+  )
+}
+
 const RESOLUTION_TITLES: Record<(typeof RESOLUTION_IDS)[number], string> = {
   approval: 'Approbation des comptes',
   agreements: 'Conventions réglementées',
@@ -131,11 +264,23 @@ function formDefaults(view: ApprovalView): FormInput {
     tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
     sarlBefore2005: d.sarlBefore2005 ?? false,
+    saListed: d.saListed ?? false,
+    extraordinaryStatutoryQuorum: {
+      firstCallPercent: d.extraordinaryStatutoryQuorum?.firstCallPercent ?? null,
+      secondCallPercent: d.extraordinaryStatutoryQuorum?.secondCallPercent ?? null,
+    },
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
+    shareCategories: d.shareCategories ?? [],
+    stakesTaken: d.stakesTaken ?? [],
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
     regulatedAgreements: d.regulatedAgreements ?? null,
     hasAuditor: d.hasAuditor ?? null,
+    auditorFacts: {
+      groupFigures: d.auditorFacts?.groupFigures ?? null,
+      groupHeadRequired: d.auditorFacts?.groupHeadRequired ?? null,
+      associatesRequest: d.auditorFacts?.associatesRequest ?? false,
+    },
     groupMember: d.groupMember ?? null,
     filedOnline: d.filedOnline ?? null,
     approvedOn: d.approvedOn ?? null,
@@ -158,9 +303,22 @@ export function ApprovalForm({
   const form = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(ApprovalDetailsSchema), defaultValues: defaults })
   const { control, register, handleSubmit, reset, formState } = form
   const officers = useFieldArray({ control, name: 'officers' })
+  const stakes = useFieldArray({ control, name: 'stakesTaken' })
+  const stakeValues = useWatch({ control, name: 'stakesTaken' }) ?? []
+  const categories = useWatch({ control, name: 'shareCategories' }) ?? []
   const mode = useWatch({ control, name: 'decisionMode' }) ?? pack.decisionMode
   const produce = useWatch({ control, name: 'managementReport.produce' })
+  const secondCall = useWatch({ control, name: 'meeting.secondCall' })
+  const safeguard = useWatch({ control, name: 'safeguardProceedings' })
+  const sarlBefore2005 = useWatch({ control, name: 'sarlBefore2005' })
   const category = useWatch({ control, name: 'size.category' })
+  const meetingDate = useWatch({ control, name: 'meeting.date' })
+  // Rules of @kledg/law read on the day of the decision (today until it is typed)
+  const lawDay = decisionDay(meetingDate)
+  const { quorums, reserveRule, priorRule, sarlRule } = React.useMemo(
+    () => ({ quorums: saQuorums(lawDay), reserveRule: legalReserveRule(lawDay), priorRule: priorDividendsRule(lawDay), sarlRule: sarlAmendmentRule(lawDay) }),
+    [lawDay],
+  )
 
   React.useEffect(() => reset(defaults), [defaults, reset])
 
@@ -208,6 +366,25 @@ export function ApprovalForm({
                 )}
               />
             </Field>
+          ) : null}
+          {!sole && mode === 'written' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="statutesAllowWrittenConsultation"
+                  render={({ field }) => <Checkbox id="approval-written-clause" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-written-clause">Les statuts prévoient la consultation écrite</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {regime.form === 'SARL'
+                  ? sarlWrittenConsultationHint(lawDay)
+                  : regime.form === 'SCI'
+                    ? 'Sans cette clause, la décision se prend en assemblée (C. civ. art. 1853).'
+                    : 'Les statuts fixent les formes des décisions collectives (C. com. art. L. 227-9).'}
+              </p>
+            </div>
           ) : null}
           <Field label={`Date ${meetingWord}`} htmlFor="approval-date">
             <Controller control={control} name="meeting.date" render={({ field }) => <DateInput id="approval-date" value={field.value ?? ''} onValueChange={field.onChange} />} />
@@ -270,6 +447,56 @@ export function ApprovalForm({
               <Label htmlFor="approval-second">{regime.majority === 'sarl' ? 'Deuxième consultation' : 'Deuxième convocation'}</Label>
             </div>
           ) : null}
+          {regime.majority === 'sarl' && secondCall ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="statutesExcludeSecondConsultation"
+                  render={({ field }) => <Checkbox id="approval-second-excluded" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-second-excluded">Les statuts écartent la règle de la deuxième consultation</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {sarlSecondConsultationHint(lawDay)}
+              </p>
+            </div>
+          ) : null}
+          {regime.majority === 'sa' && !secondCall ? (
+            <Field
+              label="Quorum des statuts (%)"
+              htmlFor="approval-sa-quorum"
+              optional
+              hint={
+                quorums
+                  ? `À remplir si les statuts prévoient un quorum plus élevé que ${quorums.ordinary} des actions ayant le droit de vote (${quorums.ordinarySource}).`
+                  : "Kledg ne connaît pas le quorum légal à cette date."
+              }
+            >
+              <Controller
+                control={control}
+                name="saStatutoryQuorumPercent"
+                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder={quorums ? String(quorums.ordinaryPercent) : undefined} />}
+              />
+            </Field>
+          ) : null}
+          {regime.majority === 'sa' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="saListed"
+                  render={({ field }) => <Checkbox id="approval-sa-listed" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-sa-listed">Actions admises aux négociations sur un marché réglementé</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {quorums
+                  ? `À la date de l'assemblée, les statuts d'une société cotée ${quorums.listedMayRaise ? 'peuvent' : 'ne peuvent pas'} prévoir de quorum plus élevé que le quorum légal (${quorums.extraordinarySource} et ${quorums.ordinarySource}).`
+                  : "Kledg ne connaît pas la règle du quorum à cette date."}
+              </p>
+            </div>
+          ) : null}
           {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
             <div className="space-y-1 sm:col-span-2">
               <div className="flex items-center gap-2">
@@ -278,10 +505,67 @@ export function ApprovalForm({
                   name="sarlBefore2005"
                   render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
                 />
-                <Label htmlFor="approval-sarl-2005">SARL constituée avant le 3 août 2005</Label>
+                <Label htmlFor="approval-sarl-2005">{sarlRule ? `SARL constituée le ${formatLawDay(sarlRule.formerLastFormationDay)} au plus tard` : 'SARL constituée avant la règle de 2005'}</Label>
               </div>
               <p className="text-muted-foreground text-xs">
-                Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+                {sarlRule
+                  ? `Sauf option prise à l'unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend à ${formatPercent(sarlRule.formerMajorityPercent)} des parts sociales${sarlRule.formerWithoutQuorum ? ', sans quorum' : ''} (${sarlRule.source}).`
+                  : 'Kledg ne connaît pas la règle à cette date.'}
+              </p>
+            </div>
+          ) : null}
+          {resolutionIds.includes('continuation') && (regime.form === 'SA' || (regime.form === 'SARL' && !sarlBefore2005)) ? (
+            <Controller
+              key={secondCall ? 'second' : 'first'}
+              control={control}
+              name={secondCall ? 'extraordinaryStatutoryQuorum.secondCallPercent' : 'extraordinaryStatutoryQuorum.firstCallPercent'}
+              render={({ field, fieldState }) => (
+                <Field
+                  label={secondCall ? 'Quorum des statuts pour les décisions extraordinaires, deuxième convocation (%)' : 'Quorum des statuts pour les décisions extraordinaires (%)'}
+                  htmlFor="approval-extraordinary-quorum"
+                  optional
+                  className="sm:col-span-2"
+                  error={fieldState.error?.message}
+                  hint={
+                    regime.form === 'SA'
+                      ? quorums
+                        ? `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? quorums.extraordinarySecond : quorums.extraordinaryFirst} des actions ayant le droit de vote pour la décision sur la dissolution anticipée (${quorums.extraordinarySource}).`
+                        : 'Kledg ne connaît pas le quorum légal à cette date.'
+                      : sarlRule
+                        ? `À remplir si les statuts prévoient un quorum plus élevé que ${formatPercent(secondCall ? sarlRule.secondCallPercent : sarlRule.firstCallPercent)} des parts sociales pour la décision sur la dissolution anticipée (${sarlRule.source}).`
+                        : 'Kledg ne connaît pas le quorum légal à cette date.'
+                  }
+                >
+                  <NumberInput
+                    id="approval-extraordinary-quorum"
+                    value={field.value ?? null}
+                    onChange={field.onChange}
+                    placeholder={
+                      regime.form === 'SA'
+                        ? quorums
+                          ? String(secondCall ? quorums.extraordinarySecondPercent : quorums.extraordinaryFirstPercent)
+                          : undefined
+                        : sarlRule
+                          ? String(secondCall ? sarlRule.secondCallPercent : sarlRule.firstCallPercent)
+                          : undefined
+                    }
+                  />
+                </Field>
+              )}
+            />
+          ) : null}
+          {pack.equityAlert || safeguard ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="safeguardProceedings"
+                  render={({ field }) => <Checkbox id="approval-safeguard" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-safeguard">Société en sauvegarde ou en redressement judiciaire, ou bénéficiant d&apos;un plan</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Les règles sur les capitaux propres inférieurs à la moitié du capital ne s&apos;appliquent alors pas (C. com. art. L. 223-42 et L. 225-248, dernier alinéa).
               </p>
             </div>
           ) : null}
@@ -487,7 +771,11 @@ export function ApprovalForm({
           <CardTitle>Résultat et affectation</CardTitle>
           <CardDescription>
             Résultat de l&apos;exercice&nbsp;: <Amount value={euros(pack.resultCents)} tone="signed" />. La réserve légale est calculée par Kledg
-            {pack.plan.legalReserveRequired ? ' (5 % du bénéfice, jusqu’au dixième du capital, C. com. art. L. 232-10)' : ' (non applicable à cette forme)'}.
+            {pack.plan.legalReserveRequired
+              ? reserveRule
+                ? ` (${reserveRule.levy} du bénéfice, jusqu’à ${reserveRule.cap} du capital, ${reserveRule.source})`
+                : ''
+              : ' (non applicable à cette forme)'}.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -505,6 +793,25 @@ export function ApprovalForm({
               render={({ field }) => <AmountInput id="alloc-reserves" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
             />
           </Field>
+          <Field label="Réserves statutaires" htmlFor="alloc-statutory" help={"Dotation que les statuts imposent\u00a0: elle se déduit du bénéfice distribuable (C. com. art. L. 232-11)."}>
+            <Controller
+              control={control}
+              name="allocation.statutoryReservesCents"
+              render={({ field }) => <AmountInput id="alloc-statutory" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
+            />
+          </Field>
+          <Field
+            label="Distribution prélevée sur les autres réserves"
+            htmlFor="alloc-from-reserves"
+            help="En plus des dividendes pris sur le bénéfice distribuable, qui se distribue en priorité. La décision nomme le poste de réserves prélevé (C. com. art. L. 232-11)."
+            hint={context.balances.freeReservesCents !== undefined ? <>Autres réserves&nbsp;: <Amount value={euros(context.balances.freeReservesCents)} /></> : undefined}
+          >
+            <Controller
+              control={control}
+              name="allocation.fromReservesCents"
+              render={({ field }) => <AmountInput id="alloc-from-reserves" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
+            />
+          </Field>
           {pack.plan.errors.length > 0 && pack.resultCents !== 0 ? <p className="text-destructive text-sm sm:col-span-2">{pack.plan.errors.join(' ')}</p> : null}
           {pack.resultCents > 0 ? (
             <p className="text-muted-foreground text-sm sm:col-span-2">
@@ -518,31 +825,133 @@ export function ApprovalForm({
               name="priorDividends"
               render={({ field }) => {
                 const rows = field.value ?? null
+                const byCategory = categories.length > 1
                 const amountOf = (year: number) => rows?.find((r) => r.year === year)?.amountCents ?? 0
+                const eligibleOf = (year: number) => rows?.find((r) => r.year === year)?.eligibleCents ?? null
+                const splitOf = (year: number) => rows?.find((r) => r.year === year)?.byCategory ?? []
+                const rowOf = (y: number, patch: { year: number; amountCents?: number; eligibleCents?: number | null }) => ({
+                  year: y,
+                  amountCents: y === patch.year && patch.amountCents !== undefined ? patch.amountCents : amountOf(y),
+                  eligibleCents: y === patch.year && patch.eligibleCents !== undefined ? patch.eligibleCents : eligibleOf(y),
+                  byCategory: [],
+                })
+                // One line per category of the company, in its order; the amounts of the year are their sums
+                const categoryOf = (year: number, name: string) => splitOf(year).find((c) => c.category.toLowerCase() === name.toLowerCase())
+                const setCategory = (year: number, name: string, patch: { amountCents?: number; eligibleCents?: number | null }) =>
+                  field.onChange(
+                    previousYears.map((y) => {
+                      const split = categories.map((category) => {
+                        const current = categoryOf(y, category)
+                        const base = { category, amountCents: current?.amountCents ?? 0, eligibleCents: current?.eligibleCents ?? null }
+                        return y === year && category === name ? { ...base, ...patch } : base
+                      })
+                      return { year: y, ...categoryTotals(split), byCategory: split }
+                    }),
+                  )
                 return (
                   <fieldset className="space-y-3 sm:col-span-2">
                     <legend className="flex items-center gap-1 text-sm font-medium">
-                      Dividendes des trois exercices précédents
-                      <HelpTip term="Article 243 bis du CGI">Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents.</HelpTip>
+                      Dividendes des {priorRule?.exercices ?? ''} exercices précédents
+                      <HelpTip term="Article 243 bis du CGI">
+                        Le procès-verbal rappelle les dividendes distribués au titre des {priorRule?.exercices ?? ''} exercices précédents, et pour chacun la part éligible à l&apos;abattement de {priorRule?.allowance ?? ''} (dividendes
+                        versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible, ventilées par catégorie d&apos;actions ou de parts quand la société en a
+                        plusieurs.
+                      </HelpTip>
                     </legend>
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="prior-answered"
                         checked={rows !== null}
-                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0 })) : null)}
+                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0, eligibleCents: null, byCategory: [] })) : null)}
                       />
                       <Label htmlFor="prior-answered">Renseigner les montants (0 quand aucun dividende)</Label>
                     </div>
+                    {view.prefilled?.priorDividends ? (
+                      <p className="text-muted-foreground text-xs">Prérempli d&apos;après les distributions enregistrées dans Kledg pour ces exercices, la part éligible étant celle versée aux personnes physiques domiciliées en France&nbsp;: vérifiez puis enregistrez.</p>
+                    ) : null}
                     {rows !== null ? (
-                      <div className="grid gap-3 sm:grid-cols-3">
-                        {previousYears.map((year) => (
-                          <Field key={year} label={`Exercice ${year}`} htmlFor={`prior-${year}`}>
-                            <AmountInput
-                              id={`prior-${year}`}
-                              value={amountOf(year)}
-                              onValueChange={(c) => field.onChange(previousYears.map((y) => ({ year: y, amountCents: y === year ? (c ?? 0) : amountOf(y) })))}
+                      <Controller
+                        control={control}
+                        name="shareCategories"
+                        render={({ field: names, fieldState }) => (
+                          <Field
+                            label="Catégories d'actions ou de parts"
+                            htmlFor="prior-categories"
+                            optional
+                            error={fieldState.error?.message ?? (Array.isArray(fieldState.error) ? fieldState.error.find(Boolean)?.message : undefined)}
+                            hint="À remplir si la société a plusieurs catégories de titres, séparées par des virgules (ex. Actions ordinaires, Actions de préférence) : le rappel est alors ventilé par catégorie (CGI art. 243 bis)."
+                          >
+                            <CategoriesInput
+                              id="prior-categories"
+                              value={names.value ?? []}
+                              onChange={(next) => {
+                                names.onChange(next)
+                                // The split follows the categories: lines of a category removed go, and a single category has no split
+                                const kept = new Set(next.map((n) => n.toLowerCase()))
+                                field.onChange(
+                                  rows.map((r) => {
+                                    const split = next.length > 1 ? (r.byCategory ?? []).filter((c) => kept.has(c.category.toLowerCase())) : []
+                                    return split.length > 0 ? { ...r, ...categoryTotals(split.map((c) => ({ amountCents: c.amountCents, eligibleCents: c.eligibleCents ?? null }))), byCategory: split } : { ...r, byCategory: [] }
+                                  }),
+                                )
+                              }}
                             />
                           </Field>
+                        )}
+                      />
+                    ) : null}
+                    {rows !== null && !byCategory ? (
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {previousYears.map((year) => (
+                          <div key={year} className="space-y-2">
+                            <Field label={`Exercice ${year}`} htmlFor={`prior-${year}`}>
+                              <AmountInput
+                                id={`prior-${year}`}
+                                value={amountOf(year)}
+                                onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, amountCents: c ?? 0 })))}
+                              />
+                            </Field>
+                            {amountOf(year) > 0 && pack.subjectToCorporateTax ? (
+                              <Field label={`Dont éligible à l'abattement de ${priorRule?.allowance ?? ''} (${year})`} htmlFor={`prior-eligible-${year}`}>
+                                <AmountInput
+                                  id={`prior-eligible-${year}`}
+                                  value={eligibleOf(year)}
+                                  onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, eligibleCents: c })))}
+                                />
+                              </Field>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                    {rows !== null && byCategory ? (
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {previousYears.map((year) => (
+                          <div key={year} className="space-y-2">
+                            <p className="text-sm font-medium">
+                              Exercice {year}&nbsp;: <Amount value={euros(amountOf(year))} />
+                            </p>
+                            {categories.map((name, index) => (
+                              <div key={name} className="space-y-2">
+                                <Field label={`${name} (${year})`} htmlFor={`prior-${year}-category-${index}`}>
+                                  <AmountInput
+                                    id={`prior-${year}-category-${index}`}
+                                    value={categoryOf(year, name)?.amountCents ?? 0}
+                                    onValueChange={(c) => setCategory(year, name, { amountCents: c ?? 0 })}
+                                  />
+                                </Field>
+                                {(categoryOf(year, name)?.amountCents ?? 0) > 0 && pack.subjectToCorporateTax ? (
+                                  <Field label={`Dont éligible à l'abattement de ${priorRule?.allowance ?? ''} (${name}, ${year})`} htmlFor={`prior-eligible-${year}-category-${index}`}>
+                                    <AmountInput
+                                      id={`prior-eligible-${year}-category-${index}`}
+                                      value={categoryOf(year, name)?.eligibleCents ?? null}
+                                      onValueChange={(c) => setCategory(year, name, { eligibleCents: c })}
+                                    />
+                                  </Field>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
                         ))}
                       </div>
                     ) : null}
@@ -552,7 +961,7 @@ export function ApprovalForm({
             />
           ) : null}
 
-          {pack.priorDividendsRequired ? (
+          {pack.subjectToCorporateTax ? (
             <Field label="Dépenses non déductibles (CGI art. 39, 4)" htmlFor="approval-nd" optional hint="Dépenses somptuaires à approuver ; 0 s'il n'y en a pas.">
               <Controller
                 control={control}
@@ -583,6 +992,53 @@ export function ApprovalForm({
           <Field label="Commissaire aux comptes" htmlFor="approval-auditor">
             <YesNo control={control} name="hasAuditor" id="approval-auditor" />
           </Field>
+          {pack.auditor ? (
+            <>
+              <div className="flex items-center gap-2 sm:col-span-2">
+                <Controller
+                  control={control}
+                  name="auditorFacts.associatesRequest"
+                  render={({ field }) => <Checkbox id="approval-auditor-request" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-auditor-request">Des associés détenant au moins le tiers du capital ont demandé la désignation d’un commissaire aux comptes</Label>
+              </div>
+              {pack.auditor.controlledBy.length > 0 ? (
+                <Field
+                  label={`${pack.auditor.controlledBy.map((c) => c.name).join(', ')} doit désigner un commissaire aux comptes comme tête de groupe`}
+                  htmlFor="approval-auditor-head"
+                  hint="La société qui contrôle la société dépasse, avec les sociétés qu’elle contrôle, deux des trois seuils des petits groupes."
+                >
+                  <YesNo control={control} name="auditorFacts.groupHeadRequired" id="approval-auditor-head" />
+                </Field>
+              ) : null}
+              {pack.auditor.controls.length > 0 ? (
+                <Controller
+                  control={control}
+                  name="auditorFacts.groupFigures"
+                  render={({ field }) => {
+                    const value = field.value ?? null
+                    const set = (patch: Partial<NonNullable<typeof value>>) => {
+                      const next = { balanceSheetTotalCents: value?.balanceSheetTotalCents ?? 0, turnoverCents: value?.turnoverCents ?? 0, averageHeadcount: value?.averageHeadcount ?? 0, ...patch }
+                      field.onChange(next.balanceSheetTotalCents === 0 && next.turnoverCents === 0 && next.averageHeadcount === 0 ? null : next)
+                    }
+                    return (
+                      <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+                        <Field label="Total du bilan cumulé du groupe" htmlFor="approval-group-assets" optional hint={`Avec ${pack.auditor?.controls.map((c) => c.name).join(', ')}.`}>
+                          <AmountInput id="approval-group-assets" value={value?.balanceSheetTotalCents ?? null} onValueChange={(c) => set({ balanceSheetTotalCents: c ?? 0 })} />
+                        </Field>
+                        <Field label="Chiffre d’affaires cumulé du groupe" htmlFor="approval-group-turnover" optional>
+                          <AmountInput id="approval-group-turnover" value={value?.turnoverCents ?? null} onValueChange={(c) => set({ turnoverCents: c ?? 0 })} />
+                        </Field>
+                        <Field label="Effectif moyen cumulé du groupe" htmlFor="approval-group-headcount" optional>
+                          <NumberInput id="approval-group-headcount" value={value?.averageHeadcount ?? null} onChange={(n) => set({ averageHeadcount: n ?? 0 })} />
+                        </Field>
+                      </div>
+                    )
+                  }}
+                />
+              ) : null}
+            </>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -596,13 +1052,21 @@ export function ApprovalForm({
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <Field label="Effectif moyen" htmlFor="approval-employees">
+          <Field
+            label="Effectif moyen"
+            htmlFor="approval-employees"
+            hint={
+              context.companyFacts?.averageHeadcount !== null && context.companyFacts?.averageHeadcount !== undefined
+                ? `Calculé par la paie de Kledg : ${String(context.companyFacts.averageHeadcount).replace('.', ',')} (moyenne des mois de l’exercice, C. com. art. D123-200), retenu pour la catégorie.`
+                : 'Kledg ne le calcule pas sans la paie de l’exercice : saisissez-le.'
+            }
+          >
             <Controller control={control} name="size.employees" render={({ field }) => <NumberInput id="approval-employees" value={field.value ?? null} onChange={field.onChange} />} />
           </Field>
           <Field
             label="Catégorie retenue"
             htmlFor="approval-category"
-            help="Deux des trois seuils (bilan, chiffre d'affaires, effectif) sur deux exercices consécutifs (C. com. art. L. 123-16, D. 123-200)."
+            help={sizeRuleHelp(context.fiscalYear.startDate)}
           >
             <Controller
               control={control}
@@ -690,6 +1154,16 @@ export function ApprovalForm({
                   <Field label="Succursales existantes" htmlFor="report-branches" hint="Écrivez « Aucune » s'il n'y en a pas (C. com. art. L. 232-1, II, 3°)." optional={pack.managementReport.required !== true}>
                     <Textarea id="report-branches" rows={2} {...register('managementReport.branches')} />
                   </Field>
+                  {pack.managementReport.keyIndicators ? (
+                    <Field
+                      label="Indicateurs clés de performance"
+                      htmlFor="report-key-indicators"
+                      hint="Indicateurs de nature financière et, le cas échéant, non financière ayant trait à l'activité, dans la mesure nécessaire à la compréhension de la situation (C. com. art. L. 232-1, II, 4°)."
+                      optional={pack.managementReport.required !== true}
+                    >
+                      <Textarea id="report-key-indicators" rows={3} {...register('managementReport.keyIndicators')} />
+                    </Field>
+                  ) : null}
                   <Field label="Principaux risques et incertitudes" htmlFor="report-risks" hint="C. com. art. L. 232-1, II, 5°." optional={pack.managementReport.required !== true}>
                     <Textarea id="report-risks" rows={3} {...register('managementReport.risks')} />
                   </Field>
@@ -713,6 +1187,16 @@ export function ApprovalForm({
                       <Textarea id="report-patronage" rows={3} {...register('managementReport.patronage')} />
                     </Field>
                   ) : null}
+                  {pack.managementReport.financialInstruments ? (
+                    <Field
+                      label="Instruments financiers et exposition aux risques"
+                      htmlFor="report-financial-instruments"
+                      hint="Objectifs et politique de gestion des risques financiers, exposition aux risques de prix, de crédit, de liquidité et de trésorerie, lorsque cela est pertinent (C. com. art. L. 232-1, II, 6°)."
+                      optional={pack.managementReport.required !== true}
+                    >
+                      <Textarea id="report-financial-instruments" rows={3} {...register('managementReport.financialInstruments')} />
+                    </Field>
+                  ) : null}
                   {pack.managementReport.intangibleResources ? (
                     <Field label="Ressources incorporelles essentielles" htmlFor="report-intangible" hint={"Grande entreprise\u00a0: ressources dont dépend le modèle commercial et en quoi elles créent de la valeur (C. com. art. L. 232-1, II, 7°)."} optional={pack.managementReport.required !== true}>
                       <Textarea id="report-intangible" rows={3} {...register('managementReport.intangibleResources')} />
@@ -724,10 +1208,11 @@ export function ApprovalForm({
                     optional={pack.managementReport.required !== true}
                     hint={
                       <>
-                        Participation de plus du vingtième, du dixième, du cinquième, du tiers ou de la moitié du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
+                        Participation de plus {STAKE_FRACTIONS} du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
                         {context.figures.participationsAcquiredCents ? (
                           <>
                             {' '}
+                            {/* LAW-MISSING: the accounts of the participations (261, 266), PCG list art. 1121-1: no article assigns them; lib reads their debits */}
                             Débits des comptes 261 et 266 sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
                           </>
                         ) : null}
@@ -736,8 +1221,89 @@ export function ApprovalForm({
                   >
                     <Textarea id="report-participations" rows={3} {...register('managementReport.participations')} />
                   </Field>
+                  <fieldset className="space-y-3">
+                    <legend className="flex items-center gap-1 text-sm font-medium">
+                      Participations dont la part a changé pendant l&apos;exercice
+                      <HelpTip term="Article L. 233-6 du Code de commerce">
+                        Indiquez la part du capital détenue à l&apos;ouverture et à la clôture de l&apos;exercice&nbsp;: Kledg repère les seuils franchis (plus {STAKE_FRACTIONS} du capital d&apos;une société ayant son siège en France) et écrit la mention dans le rapport.
+                      </HelpTip>
+                    </legend>
+                    {stakes.fields.map((f, index) => {
+                      const outcome = stakeOutcome({
+                        seatInFrance: stakeValues[index]?.seatInFrance ?? true,
+                        openingPercent: stakeValues[index]?.openingPercent ?? 0,
+                        closingPercent: stakeValues[index]?.closingPercent ?? 0,
+                        controlTaken: stakeValues[index]?.controlTaken ?? false,
+                      }, context.fiscalYear.endDate)
+                      return (
+                        <div key={f.id} className="space-y-2 rounded-md border p-3">
+                          <div className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_8rem_auto]">
+                            <Field label="Société" htmlFor={`stake-company-${index}`}>
+                              <Input id={`stake-company-${index}`} autoComplete="off" {...register(`stakesTaken.${index}.company`)} />
+                            </Field>
+                            <Field label="Part à l'ouverture (%)" htmlFor={`stake-opening-${index}`}>
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.openingPercent`}
+                                render={({ field }) => <PercentInput id={`stake-opening-${index}`} value={field.value} onChange={field.onChange} />}
+                              />
+                            </Field>
+                            <Field label="Part à la clôture (%)" htmlFor={`stake-closing-${index}`}>
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.closingPercent`}
+                                render={({ field }) => <PercentInput id={`stake-closing-${index}`} value={field.value} onChange={field.onChange} />}
+                              />
+                            </Field>
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label="Retirer cette participation" title="Retirer" onClick={() => stakes.remove(index)}>
+                              <Trash2 aria-hidden />
+                            </Button>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                            <div className="flex items-center gap-2">
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.seatInFrance`}
+                                render={({ field }) => <Checkbox id={`stake-france-${index}`} checked={field.value !== false} onCheckedChange={(c) => field.onChange(c === true)} />}
+                              />
+                              <Label htmlFor={`stake-france-${index}`}>Siège social en France</Label>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.controlTaken`}
+                                render={({ field }) => <Checkbox id={`stake-control-${index}`} checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                              />
+                              <Label htmlFor={`stake-control-${index}`}>Contrôle pris pendant l&apos;exercice</Label>
+                            </div>
+                          </div>
+                          <p className="text-muted-foreground text-xs" data-testid={`stake-outcome-${index}`}>
+                            {outcome.mentionRequired
+                              ? outcome.crossed.length > 0
+                                ? `Seuil franchi\u00a0: plus ${outcome.crossed.map((id) => STAKE_THRESHOLDS.find((t) => t.id === id)?.of).join(', ')} du capital. Mention portée au rapport (C. com. art. L. 233-6).`
+                                : 'Prise de contrôle\u00a0: mention portée au rapport (C. com. art. L. 233-6).'
+                              : stakeValues[index]?.seatInFrance === false
+                                ? 'Siège hors de France\u00a0: l’article L. 233-6 ne demande pas de mention.'
+                                : 'Aucun seuil franchi pendant l’exercice\u00a0: pas de mention à porter au rapport.'}
+                          </p>
+                        </div>
+                      )
+                    })}
+                    {stakes.fields.length < 50 ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => stakes.append({ company: '', seatInFrance: true, openingPercent: 0, closingPercent: 0, controlTaken: false })}
+                      >
+                        <Plus aria-hidden />
+                        Ajouter une participation
+                      </Button>
+                    ) : null}
+                  </fieldset>
                 </>
               ) : null}
+              {pack.managementReport.paymentDelays ? <PaymentDelaysSummary delays={pack.managementReport.paymentDelays} /> : null}
               <Field label="Évolution prévisible et perspectives" htmlFor="report-outlook">
                 <Textarea id="report-outlook" rows={3} {...register('managementReport.outlook')} />
               </Field>

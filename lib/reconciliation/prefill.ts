@@ -13,6 +13,7 @@ import { findMatchingRules } from '@/lib/transactions/rule-service'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import type { EnrichedTransaction } from '@/lib/transactions/types'
 import { toCents } from '@/lib/utils/money'
+import { pressVatRate, vatRates } from '@kledg/law'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { transactionOfCompany } from '@/lib/api/resources'
 import { normalizeBankSide } from '@/lib/banking/side'
@@ -51,15 +52,32 @@ export function enrichTransaction(transaction: Transaction): EnrichedTransaction
   }
 }
 
-/** French VAT rates (CGI art. 278 to 281 nonies, Corse and DOM rates included). */
-const KNOWN_VAT_RATES = [20, 13, 10, 8.5, 5.5, 2.1, 1.75, 1.05, 0.9]
+/**
+ * French VAT rates in percent on `asOf`, Corsica and the overseas
+ * departments included, the 2,1 % and 1,05 % of the press too, without the
+ * zero rate, highest first: from @kledg/law (`vatRates`, `pressVatRate`).
+ * Empty on a day the law holds no rates for.
+ */
+function knownVatRates(asOf: string): number[] {
+  const bps = new Set<number>()
+  for (const territory of ['mainland', 'corsica', 'overseas'] as const) {
+    const law = vatRates({ asOf, territory })
+    if (!law.applicable) continue
+    for (const bp of [law.normalBp, law.intermediateBp, law.reducedBp, law.superReducedBp ?? 0, ...(law.particularBp ?? [])]) bps.add(bp)
+  }
+  for (const territory of ['mainland', 'overseas'] as const) {
+    const press = pressVatRate({ asOf, territory, conditionsMet: true })
+    if (press.applicable && press.eligible) bps.add(press.rateBasisPoints)
+  }
+  return [...bps].filter((bp) => bp > 0).sort((a, b) => b - a).map((bp) => bp / 100)
+}
 
-/** VAT rate implied by lines (deductible or collected VAT over the tax-free base), snapped to a legal rate. */
-function vatRateOf(lines: Array<{ accountCode: string; debitCents: number; creditCents: number }>): number | null {
-  const { vatCents, baseCents } = checkVat(lines.map((l) => ({ ...l, accountId: l.accountCode })))
+/** VAT rate implied by lines (deductible or collected VAT over the tax-free base), snapped to a legal rate of `asOf`. */
+function vatRateOf(lines: Array<{ accountCode: string; debitCents: number; creditCents: number }>, asOf: string): number | null {
+  const { vatCents, baseCents } = checkVat(lines.map((l) => ({ ...l, accountId: l.accountCode })), asOf)
   if (vatCents === 0 || baseCents === 0) return null
   const rate = (vatCents * 100) / baseCents
-  const known = KNOWN_VAT_RATES.find((r) => Math.abs(r - rate) <= 0.2)
+  const known = knownVatRates(asOf).find((r) => Math.abs(r - rate) <= 0.2)
   return known ?? Math.round(rate * 10) / 10
 }
 
@@ -133,7 +151,7 @@ export async function ruleSuggestion(companyId: string, transaction: Pick<BankTr
       source: 'rule',
       title: `Suggestion de la règle « ${prepared.ruleName} »`,
       ruleId,
-      vatRatePercent: vatRateOf(lines),
+      vatRatePercent: vatRateOf(lines, toIsoDateUtc(prepared.date)),
       lines,
     },
     ruleName: prepared.ruleName,
@@ -203,7 +221,7 @@ async function fromHistory(companyId: string, transaction: Transaction): Promise
       source: 'history',
       title: `Suggestion d'après le dernier rapprochement avec ${counterparty} (${formatIsoDateFr(toIsoDateUtc(candidate.date))})`,
       fromTransactionId: candidate.id,
-      vatRatePercent: hasVat ? vatRateOf(lines) : null,
+      vatRatePercent: hasVat ? vatRateOf(lines, toIsoDateUtc(candidate.date)) : null,
       lines,
     }
   }

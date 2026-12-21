@@ -10,6 +10,7 @@
  * information instead.
  */
 
+import { sireneNumberForm } from '@kledg/law'
 import { legalTypeFromNatureJuridique, type LegalType } from './legal-forms'
 
 /** What the wizard prefills, every field editable. */
@@ -66,10 +67,12 @@ export interface ApiSearchResponse {
   total_results?: number
 }
 
-/** A SIREN is 9 digits (spaces allowed when typed). */
+/** The SIREN typed (spaces allowed) when it has the form of C. com. art. R123-221 today (nine digits, @kledg/law sireneNumberForm). */
 export function normalizeSiren(value: string): string | null {
   const digits = value.replace(/\s+/g, '')
-  return /^\d{9}$/.test(digits) ? digits : null
+  if (digits === '') return null
+  const law = sireneNumberForm({ asOf: new Date().toISOString().slice(0, 10), siren: digits })
+  return law.applicable && law.sirenConforming ? digits : null
 }
 
 /**

@@ -37,6 +37,10 @@ import { isPostableTransaction } from '@/lib/banking/postable'
 import { normalizeBankSide, signedBankCents } from '@/lib/banking/side'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
 import { addIsoDays, calendarDayOf, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { entryCanChange, entryRecordingDate } from '@kledg/law'
+
+/** Statuses of an accounting entry (AccountingEntry.status). */
+const ENTRY_STATUSES = ['draft', 'validated'] as const
 
 type Tx = Prisma.TransactionClient
 
@@ -170,21 +174,34 @@ interface MovedTransaction {
  */
 export async function followMovedTransactions(db: Tx, companyId: string, moved: readonly MovedTransaction[]): Promise<number> {
   if (moved.length === 0) return 0
-  return db.$executeRaw`
-    UPDATE "accounting_entries" AS e
-    SET "date" = m.to_date, "updatedAt" = now()
+  // Statuses whose entry may still change (PCG art. 1031-3, @kledg/law entryCanChange): drafts only.
+  const changeable = ENTRY_STATUSES.filter((status) => entryCanChange({ validated: status === 'validated' }).canModify)
+  const candidates = await db.$queryRaw<Array<{ entryId: string; toDate: Date; lockedThrough: Date | null }>>`
+    SELECT e."id" AS "entryId", m.to_date AS "toDate", f."periodLockedThrough" AS "lockedThrough"
     FROM unnest(${moved.map((m) => m.id)}::text[], ${moved.map((m) => m.from)}::timestamp[], ${moved.map((m) => m.to)}::timestamp[]) AS m(transaction_id, from_date, to_date),
-      "bank_transactions" t, "fiscal_years" f
+      "bank_transactions" t, "accounting_entries" e, "fiscal_years" f
     WHERE t."id" = m.transaction_id
       AND t."reconciled" = true
       AND e."id" = t."reconciledWith"
       AND e."companyId" = ${companyId}
-      AND e."status" = 'draft'
+      AND e."status" = ANY(${changeable}::text[])
       AND e."date" = m.from_date
       AND f."id" = e."fiscalYearId"
       AND f."isClosed" = false
       AND m.to_date >= f."startDate" AND m.to_date <= f."endDate"
-      AND (f."periodLockedThrough" IS NULL OR m.to_date::date > f."periodLockedThrough"::date)`
+    FOR UPDATE OF e`
+  // The new date must be the day the operation is recorded on: not in a closed period (PCG art. 1031-4, entryRecordingDate)
+  const follow = candidates.filter((c) => {
+    const locked = calendarDayOf(c.lockedThrough)
+    if (!locked) return true
+    return !entryRecordingDate({ operationDate: toIsoDateUtc(c.toDate), firstOpenDay: addIsoDays(locked, 1) }).occurrenceDateRequired
+  })
+  if (follow.length === 0) return 0
+  return db.$executeRaw`
+    UPDATE "accounting_entries" AS e
+    SET "date" = m.to_date, "updatedAt" = now()
+    FROM unnest(${follow.map((c) => c.entryId)}::text[], ${follow.map((c) => c.toDate)}::timestamp[]) AS m(entry_id, to_date)
+    WHERE e."id" = m.entry_id AND e."companyId" = ${companyId}`
 }
 
 export async function storeSyncedTransactions(account: SyncTarget, incoming: ProviderTransaction[]): Promise<StoreOutcome> {

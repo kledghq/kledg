@@ -15,12 +15,15 @@ import { Amount, EmptyState, PageHeader, StatusBadge, formatAmount, formatDispla
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { docsUrl } from '@/lib/docs-links'
-import { CATEGORY_LABELS, NATURE_LABELS, receivableBaseExclTaxCents } from '@/lib/provisions/rules'
+import { CATEGORY_LABELS, NATURE_LABELS, defaultAllowanceAccount, receivableBaseExclTaxCents } from '@/lib/provisions/rules'
+import { deductibilityOf } from '@/lib/provisions/tax'
 import type { ProvisionView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
+import { provisionAccounts, salesInvoiceAccounts, vatRates } from '@kledg/law'
+import { formatBp } from '@/lib/utils/law-format'
 
 export type ProvisionGroup = 'risks' | 'impairments'
 
@@ -130,7 +133,7 @@ export function ProvisionsPage({ companyId, group }: { companyId: string; group:
       `${p.accountCode} ${p.accountLabel}`,
       p.category === 'RISK_CHARGE' ? null : CATEGORY_LABELS[p.category],
       NATURE_LABELS[p.nature].toLowerCase(),
-      p.taxDeductible ? null : 'non déductible',
+      { full: null, none: 'non déductible', partial: 'déductible en partie' }[deductibilityOf(p.taxNature, p.taxDeductible)],
       p.fixedAsset ? `${p.fixedAsset.label}, valeur nette ${formatAmount(p.fixedAsset.netBookValueCents / 100)}` : null,
       p.tiersCode ? `client ${p.tiersCode}` : null,
       p.closedOn ? `fin le ${formatDisplayDate(p.closedOn, 'short')}` : null,
@@ -273,7 +276,8 @@ export function ProvisionsPage({ companyId, group }: { companyId: string; group:
 
 /**
  * Customers overdue at the closing (aged balance), as candidates for an
- * impairment of their receivable (491) and a transfer to 416.
+ * impairment of their receivable (a subdivision of 49, PCG art. 1214-49) and a
+ * transfer to the doubtful customers account (416).
  */
 function DoubtfulReceivablesCard({
   companyId,
@@ -297,7 +301,7 @@ function DoubtfulReceivablesCard({
   const reclassify = async (item: DoubtfulReceivable) => {
     const ok = await confirm({
       title: `Reclasser ${item.label} en clients douteux ?`,
-      description: `Une écriture en brouillon au ${formatDisplayDate(fiscalYear.endDate, 'short')} passe ${formatAmount(item.openInclTaxCents / 100)} du compte ${item.accountCodes.join(', ')} au compte 416. Vous la validerez depuis les écritures.`,
+      description: `Une écriture en brouillon au ${formatDisplayDate(fiscalYear.endDate, 'short')} passe ${formatAmount(item.openInclTaxCents / 100)} du compte ${item.accountCodes.join(', ')} au compte ${salesInvoiceAccounts().doubtfulCustomers.number}. Vous la validerez depuis les écritures.`,
       confirmLabel: 'Préparer le reclassement',
     })
     if (!ok) return
@@ -313,13 +317,20 @@ function DoubtfulReceivablesCard({
     }
   }
 
+  // The impairment account of third-party accounts and its allowance account (PCG art. 1214-49), through @kledg/law
+  const impairment = provisionAccounts({ item: 'thirdParties' })
+  // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-1 from 2027), through @kledg/law
+  const rates = vatRates({ asOf: fiscalYear.endDate, territory: 'mainland' })
+  const baseNote = (openInclTaxCents: number) =>
+    rates.applicable ? `Base hors taxe à ${formatBp(rates.normalBp)} : ${formatAmount(receivableBaseExclTaxCents(openInclTaxCents, rates.normalBp) / 100)}. ` : ''
   const draftFor = (item: DoubtfulReceivable): ProvisionDraft => ({
     category: 'RECEIVABLE',
-    accountCode: '491',
+    // Kledg's default subdivision of 49 for customers (lib/provisions/rules.ts)
+    accountCode: defaultAllowanceAccount('RECEIVABLE'),
     tiersCode: item.tiersCode,
     label: `Créance douteuse ${item.label}`,
     openedOn: fiscalYear.endDate,
-    justification: `${formatAmount(item.overdueInclTaxCents / 100)} TTC en retard depuis le ${item.oldestDueDate ? formatDisplayDate(item.oldestDueDate, 'short') : '?'}. Base hors taxe à 20 % : ${formatAmount(receivableBaseExclTaxCents(item.openInclTaxCents, 2000) / 100)}. Perte probable estimée à `,
+    justification: `${formatAmount(item.overdueInclTaxCents / 100)} TTC en retard depuis le ${item.oldestDueDate ? formatDisplayDate(item.oldestDueDate, 'short') : '?'}. ${baseNote(item.openInclTaxCents)}Perte probable estimée à `,
   })
 
   return (
@@ -328,7 +339,7 @@ function DoubtfulReceivablesCard({
         <CardTitle>Créances en retard à la clôture</CardTitle>
         <CardDescription>
           Les clients dont des factures restent impayées au {formatDisplayDate(fiscalYear.endDate, 'short')}, d&apos;après la balance âgée. Jugez le risque de chacun&nbsp;:
-          la dépréciation porte sur le montant hors taxe (la TVA d&apos;une créance perdue se récupère) et sur la perte probable, pas sur toute la créance.
+          la dépréciation (compte {impairment.account.number}, dotation au {impairment.allowance.number}) porte sur le montant hors taxe (la TVA d&apos;une créance perdue se récupère) et sur la perte probable, pas sur toute la créance.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -378,7 +389,7 @@ function DoubtfulReceivablesCard({
                     ) : null}
                     {item.accountCodes.length === 1 ? (
                       <Button size="xs" variant="outline" loading={busy === item.tiersCode} onClick={() => reclassify(item)}>
-                        Reclasser en 416
+                        Reclasser en {salesInvoiceAccounts().doubtfulCustomers.number}
                       </Button>
                     ) : null}
                   </div>

@@ -294,3 +294,29 @@ describe('planFecImport', () => {
     expect(result.entries[0].entryNumber).toBe('42')
   })
 })
+
+describe('planFecImport: checks of LPF art. A47 A-1 (GAPS 119)', () => {
+  const pair = (n: string, extra: Row = {}) => [
+    row({ EcritureNum: n, Debit: '10,00', ...extra }),
+    row({ EcritureNum: n, CompteNum: '706000', CompteLib: 'Ventes', Credit: '10,00', ...extra }),
+  ]
+
+  it('refuses an entry whose account number does not start with three digits', () => {
+    const result = plan(fec(row({ CompteNum: 'CLI001', Debit: '10,00' }), row({ CompteNum: '706000', Credit: '10,00' })))
+    expect(result.entries).toEqual([])
+    expect(result.refused[0].reason).toContain('« CLI001 »')
+  })
+
+  it('warns on a gap in the numbering and on opening entries that do not carry the first numbers', () => {
+    const gap = plan(fec(...pair('1'), ...pair('3')))
+    expect(gap.entries).toHaveLength(2)
+    expect(gap.warnings.join('\n')).toContain('numérotation non continue (après le n° 1)')
+    const opening = plan(fec(...pair('1'), ...pair('2', { JournalCode: 'AN', JournalLib: 'À-nouveaux' })))
+    expect(opening.warnings.join('\n')).toContain('les à-nouveaux (n° 2) ne portent pas les premiers numéros')
+  })
+
+  it('reads amounts signed by their last character (XII 2°)', () => {
+    expect(parseFecAmount('100,00-')).toBe(-10000)
+    expect(parseFecAmount('100,00+')).toBe(10000)
+  })
+})

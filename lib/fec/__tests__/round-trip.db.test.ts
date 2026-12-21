@@ -84,6 +84,11 @@ async function bookLedger(companyId: string) {
       lines: lines.map(([code, debit, credit, extra]) => ({ accountId: accounts[code], debit, credit, ...extra })),
     })
 
+  // Opening entry first: the à-nouveaux carry the first number (LPF art. A47 A-1, VII 3°)
+  await entry('AN', '2025-01-01', "Écriture d'ouverture", 'OU-2025', [
+    ['512000', '50000.00', '0'],
+    ['101300', '0', '50000.00'],
+  ])
   const sale = await entry('VE', '2025-02-10', 'Facture Martin', 'FA-001', [
     ['411000', '1440.00', '0', { auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Martin SA' }],
     ['706000', '0', '1200.00'],
@@ -104,11 +109,6 @@ async function bookLedger(companyId: string) {
     where: { accountingEntryId: { in: [sale.id, payment.id] }, account: { code: '411000' } },
     data: { letteringCode: 'AA', letteringDate: new Date('2025-03-15T00:00:00Z') },
   })
-  // Opening entry, validated after the others (as when 2024 is closed late)
-  await entry('AN', '2025-01-01', "Écriture d'ouverture", 'OU-2025', [
-    ['512000', '50000.00', '0'],
-    ['101300', '0', '50000.00'],
-  ])
   const big = await entry('VE', '2025-12-31', 'Grosse vente', 'FA-999', [
     ['411000', '9999999999.99', '0', { auxiliaryAccountNumber: 'C002', auxiliaryAccountLabel: 'Client Éole' }],
     ['706000', '0', '9999999999.99'],
@@ -149,8 +149,8 @@ describe.skipIf(!available)('FEC round trip (PostgreSQL)', () => {
     const report = validator.validateFec(exported.content, { fileName: exported.fileName, closingDate: '20251231' })
     expect(report.errors).toEqual([])
     expect(report.warnings).toEqual([])
-    // Opening entry first although validated fourth
-    expect(exported.content.split('\r\n')[1].startsWith('AN\tÀ-nouveaux\t4\t20250101')).toBe(true)
+    // Opening entry first, number 1
+    expect(exported.content.split('\r\n')[1].startsWith('AN\tÀ-nouveaux\t1\t20250101')).toBe(true)
 
     const target = await company('987654321', 'target')
     const result = await fecImport.importFEC({ companyId: target.id, bytes: new TextEncoder().encode(exported.content) })
