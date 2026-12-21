@@ -157,6 +157,23 @@ describe.skipIf(!available)('fiscal years (PostgreSQL)', () => {
       expect(await prisma.account.count({ where: { companyId, fiscalYearId: created.id, code: '512' } })).toBe(1)
     })
 
+    it('creates the year and its chart in one transaction: a seeding failure creates no year (GAPS 237)', async () => {
+      const { createFiscalYear } = await import('@/lib/accounting/manage-fiscal-years.service')
+      const companyId = await company()
+      // The chart cannot be written for this company: the year must not be left without it.
+      await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION kledg_test_refuse_accounts() RETURNS trigger AS $$ BEGIN IF NEW."companyId" = '${companyId}' THEN RAISE EXCEPTION 'chart refused'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
+      await prisma.$executeRawUnsafe('CREATE TRIGGER kledg_test_refuse_accounts BEFORE INSERT ON accounts FOR EACH ROW EXECUTE FUNCTION kledg_test_refuse_accounts()')
+      try {
+        await expect(createFiscalYear(companyId, { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' })).rejects.toThrow(/chart refused/)
+        expect(await prisma.fiscalYear.count({ where: { companyId } })).toBe(0)
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER kledg_test_refuse_accounts ON accounts')
+        await prisma.$executeRawUnsafe('DROP FUNCTION kledg_test_refuse_accounts()')
+      }
+      const created = await createFiscalYear(companyId, { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' })
+      expect(await prisma.account.count({ where: { companyId, fiscalYearId: created.id, code: '512' } })).toBe(1)
+    })
+
     it('answers a typed French 404 for an unknown company', async () => {
       await expect(ensure.ensureActiveFiscalYear('missing')).rejects.toMatchObject({ statusCode: 404, message: 'Société introuvable' })
     })

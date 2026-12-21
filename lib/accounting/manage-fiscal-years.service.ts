@@ -17,7 +17,6 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { closeFiscalYear, simulateFiscalYearClosure } from '@/lib/accounting/fiscal-year-closure'
-import { logger } from '@/lib/logger'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from './fiscal-year-duration'
 
@@ -122,11 +121,12 @@ export async function assertNoFiscalYearOverlap(
 }
 
 /**
- * Creates a fiscal year with the closing day and month of the company, then
- * seeds its chart with the PCG accounts (optional accounts excluded). The
- * year is usable without the chart: a seeding failure is logged, not thrown.
- * Refused (409) when the year number exists or the dates overlap another
- * fiscal year of the company, closed or not.
+ * Creates a fiscal year with the closing day and month of the company and
+ * seeds its chart with the PCG accounts (optional accounts excluded), in one
+ * transaction: a year without its chart would make prepared entries fall
+ * back to root codes such as 512 (GAPS 237), so a seeding failure fails the
+ * creation. Refused (409) when the year number exists or the dates overlap
+ * another fiscal year of the company, closed or not.
  */
 export async function createFiscalYear(companyId: string, input: CreateFiscalYearInput) {
   const { start, end } = datesOf(input)
@@ -139,7 +139,7 @@ export async function createFiscalYear(companyId: string, input: CreateFiscalYea
     if (existing) throw new ConflictError(`Un exercice pour l'année ${input.year} existe déjà`)
     await assertNoFiscalYearOverlap(tx, companyId, { start, end })
 
-    return tx.fiscalYear.create({
+    const created = await tx.fiscalYear.create({
       data: {
         companyId,
         year: input.year,
@@ -149,13 +149,10 @@ export async function createFiscalYear(companyId: string, input: CreateFiscalYea
         endDate: end,
       },
     })
-  })
-
-  try {
-    await seedPCG(companyId, fiscalYear.id, false)
-  } catch (error) {
-    logger.error('Error seeding PCG for new fiscal year', { error, companyId, fiscalYearId: fiscalYear.id })
-  }
+    await seedPCG(companyId, created.id, false, tx)
+    return created
+    // The chart is several hundred accounts: longer than the default 5 s of an interactive transaction
+  }, { maxWait: 10_000, timeout: 60_000 })
   return withInventoryNotice(fiscalYear)
 }
 
