@@ -20,7 +20,7 @@ Page : Société, Mentions légales (`/<société>/mentions-legales`). Code :
 | Forme juridique, en toutes lettres ou en initiales (une SASU est une SAS, C. com. L227-1) | R123-238, 1° à 4° | `Company.legalType` |
 | Capital social (SARL, sociétés par actions ; arrondi à l'euro inférieur permis pour les sociétés par actions, 4°, b) | R123-238, 3° et 4° | `Company.shareCapital` |
 | Numéro SIREN (numéro unique d'identification, D123-235) | R123-237, 1° | `Company.siren` |
-| « RCS » suivi de la ville du greffe | R123-237, 2° | `Company.rcsCity` (migration `20270222090000_company_rcs_city`) |
+| « RCS » suivi de la ville du greffe | R123-237, 2° | `Company.rcsCity` (migration `20270122000002_invoices_e_invoicing`) |
 | Siège social | R123-237, 3° | adresse du siège, à défaut l'adresse de la société |
 | Numéro de TVA intracommunautaire (factures, sauf franchise en base) | CGI ann. II art. 242 nonies A, I, 2° | `Company.vatNumber` |
 

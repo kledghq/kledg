@@ -50,12 +50,10 @@ le demande :
 
 ## Modèle de données
 
-Migration `20270217090000_payroll`, sept tables de société avec leurs
-politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK` ;
-`20270224090000_payroll_payslip_model` ajoute la date de paiement du mois
-et le choix de la prévoyance des cadres d'un mandataire ;
-`20270306090000_payroll_dsn_exported` ajoute la date d'export de la DSN du
-mois ; `20270308090000_payroll_dsn_events` ajoute les arrêts de travail, la
+Migration `20270122000004_payroll_dsn` : sept tables de société avec leurs
+politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK`, la
+date de paiement du mois et le choix de la prévoyance des cadres d'un
+mandataire, la date d'export de la DSN du mois, les arrêts de travail, la
 fin de contrat telle que la signale la DSN et l'identité de chaque DSN
 exportée.
 

@@ -18,7 +18,7 @@
  * with the SHA-256 of each file, the hash of the entries of the period and
  * the seal; the row keeps the ZIP, its SHA-256 and the date of the database
  * clock. The table is append only (trigger of migration
- * 20270330090000_ledger_archives). Verifying an archive recomputes the
+ * 20270122000001_accounting_closing). Verifying an archive recomputes the
  * SHA-256 of the ZIP, the hash of the entries of the period from the books
  * and checks the seals of the year (verifyLedger).
  *

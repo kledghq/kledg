@@ -478,7 +478,7 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       // An event on stock whose VAT was deducted (migration 20270403090000, lib/vat-returns/stock-regularisations.service.ts)
       await prisma.vatStockRegularisation.create({ data: { id: id('vat_stock_regularisations'), companyId, eventOn: day('2026-09-12'), kind: 'disappearance', cause: 'theft', vat: 200, description: 'Marchandises volées' } })
       record('vat_stock_regularisations', p, id('vat_stock_regularisations'))
-      // What the user typed once for the VAT instalments of a year (migration 20270305090000, lib/vat-returns/instalments.service.ts)
+      // What the user typed once for the VAT instalments of a year (migration 20270122000003_vat, lib/vat-returns/instalments.service.ts)
       await prisma.vatInstalmentBasis.create({ data: { id: id('vat_instalment_bases'), companyId, year: 2026, previousVat: 4000, creditOnInstalments: 300 } })
       record('vat_instalment_bases', p, id('vat_instalment_bases'))
       // The impôt sur les sociétés of the fiscal year, filed (lib/corporate-tax)
@@ -538,7 +538,7 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       // A life cycle status of an e-invoice (migration 20270219090000)
       await prisma.eInvoiceStatusEvent.create({ data: { id: id('e_invoice_status_events'), companyId, invoiceId: id('invoices'), status: 'deposee', occurredOn: day('2027-09-15'), source: 'user' } })
       record('e_invoice_status_events', p, id('e_invoice_status_events'))
-      // Payroll: an employee, its contract, settings, pay elements, a pay period, a payslip and a DSN file (migration 20270217090000)
+      // Payroll: an employee, its contract, settings, pay elements, a pay period, a payslip and a DSN file (migration 20270122000004_payroll_dsn)
       await prisma.employee.create({ data: { id: id('employees'), companyId, firstName: 'Alice', lastName: 'Martin' } })
       record('employees', p, id('employees'))
       await prisma.employmentContract.create({ data: { id: id('employment_contracts'), companyId, employeeId: id('employees'), startDate: day('2025-09-01'), monthlyGross: 2_500 } })
@@ -606,7 +606,7 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('ledger_seals'), companyId, fiscalYearId: id('fiscal_years'), reason: 'period_lock', entryCount: 0, sealHash: p.charCodeAt(0).toString(16).padStart(64, '0') },
       })
       record('ledger_seals', p, id('ledger_seals'))
-      // An archive of a closed period resting on that seal (migration 20270330090000)
+      // An archive of a closed period resting on that seal (migration 20270122000001_accounting_closing)
       await prisma.ledgerArchive.create({
         data: {
           id: id('ledger_archives'),

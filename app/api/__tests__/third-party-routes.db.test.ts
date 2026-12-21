@@ -157,7 +157,7 @@ describe.skipIf(!available)('third-party routes (PostgreSQL)', () => {
   it('reads and saves the payment terms, above the general cap of L441-10 too (L441-11, L441-12)', async () => {
     const params = { id: ledger.companyId }
     const read = await call('terms', 'GET', `/api/companies/${ledger.companyId}/payment-terms`, undefined, params)
-    // No sector chosen yet (migration 20270204090000_payment_sector)
+    // No sector chosen yet (migration 20270122000002_invoices_e_invoicing)
     expect(await read.json()).toEqual({ days: 30, endOfMonth: false, sector: null, latePenaltyRateBp: null })
     const tooLong = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 400, endOfMonth: false }, params)
     expect(tooLong.status).toBe(400)

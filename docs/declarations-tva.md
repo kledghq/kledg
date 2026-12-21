@@ -558,7 +558,7 @@ sur la ligne 57 de la CA12 de l'exercice précédent (CGI art. 287, 3,
 
 - quand cette CA12 est enregistrée comme déposée dans Kledg : la ligne 57
   calculée est gardée avec le dépôt (`vat_return_filings.instalmentBase`,
-  migration `20270305090000_vat_instalments_reimbursed_vehicles`) ;
+  migration `20270122000003_vat`) ;
 - sinon quand l'utilisateur la saisit une fois pour l'année
   (`vat_instalment_bases.previousVat`) ; une saisie l'emporte.
 

@@ -8,7 +8,7 @@
  * the same bound as the database constraint (migration 20270121090000).
  *
  * The company also records the sector of its sales whose shorter term
- * applies (Code de commerce art. L441-11, II; migration 20270204090000),
+ * applies (Code de commerce art. L441-11, II; migration 20270122000002_invoices_e_invoicing),
  * none by default: its sales invoices and the terms of its customers are
  * then checked against the cap of that sector.
  */

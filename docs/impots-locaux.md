@@ -429,7 +429,7 @@ Table `local_taxes` (migration
 société et année (`companyId`, `year` unique). Contraintes de la base :
 années de 2010 à 2100, montants jamais négatifs, acompte jamais supérieur au
 total, détails de l'avis seulement avec son montant, ajustements en liste
-JSON. La migration `20270208090000_local_taxes_cvae_boxes_and_cfe_minimum`
+JSON. La migration `20270122000007_local_and_other_taxes`
 ajoute `cfeMinimum`, `cvaeAdditionalTaxExempt`, `cvaeNoValueAddedCap`,
 `cvaeExemptions`, `cvaeReduction`, `cvaeAcompteExemptions` et
 `cvaeAcompteReduction` (montants jamais négatifs). Une ligne sans avis, sans
