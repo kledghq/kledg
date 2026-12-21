@@ -4,8 +4,21 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+## [0.13.0] - 2026-12-22
+
 ### Ajouté
 
+- SASU à l'impôt sur les sociétés (#253) : Kledg couvre les obligations d'une SASU à l'IS avec un président rémunéré, des dividendes, des emprunts ou un compte courant d'associé, des honoraires, des véhicules, des locaux ou une domiciliation, et les changements de siège, de président ou de capital. Les autres cas restent hors du champ, par décision, issue par issue (#255 à #267). Kledg prépare les déclarations, les paiements et les courriers, et ne dépose ni n'envoie rien.
+- Règles de droit tirées de `@kledg/law` (0.47.0) : taux, seuils, échéances et cases des formulaires viennent d'une bibliothèque écrite en Catala à côté du texte de loi (kledghq/law), que Kledg appelle aussi côté navigateur. Les textes suivis sont mis à jour deux fois par semaine depuis les données ouvertes de la DILA.
+- Clôture : écritures d'inventaire, provisions (nature fiscale), immobilisations (TVA, changement d'affectation, transmission d'universalité), cours de clôture des devises, variations de stocks ; comptes annuels, approbation et dépôt au greffe avec l'échéance de l'année. Archives du grand livre et scellement des périodes, verrouillage des libellés des écritures validées. Dossier de contrôle fiscal et contrôles du FEC (**Contrôle fiscal**).
+- Impôt sur les sociétés : calcul, acomptes et solde, déclarations rectificatives ; 2065 et sa liasse (série 2033 ou 2050), cases calculées et réponses à saisir. Registre des véhicules de tourisme et taxes annuelles (**Registre des véhicules**, depuis la page Impôt sur les sociétés).
+- TVA : CA3 et CA12, régularisations, acomptes et remboursements, autoliquidation et fournisseurs non établis, mouvements intracommunautaires de biens ; annexe 3310-A, coefficient de déduction, fin d'une activité soumise à la TVA.
+- Factures : mentions légales, pénalités de retard et tableaux des délais de paiement. Facturation électronique : émission et import Factur-X, CII et UBL au profil EN 16931, exports des données d'e-reporting (**Facturation électronique**). Kledg produit et lit les fichiers, sans se connecter à une plateforme agréée.
+- Paie du président (**Paie du mois**, **Bulletins de paie**, **DSN**) : bulletins, charges patronales, DSN mensuelle et événementielle, faits annuels, convention collective, paiement du salaire et fin de contrat.
+- Autres obligations de la SASU : dividendes, 2777 et IFU (**Dividendes versés (2777, IFU)**) ; emprunts et compte courant d'associé (**Emprunts (2062)**) ; honoraires et DAS2 (**Honoraires versés (DAS2)**), frais généraux, obligation de vigilance envers les sous-traitants (**Vigilance fournisseurs**) ; locaux (**Locaux (DECLOYER)**), CFE et CVAE (**Impôts locaux (CFE, CVAE)**), taxes diverses (**Taxes diverses**), droits d'enregistrement ; registres des décisions, des mouvements de titres et des bénéficiaires effectifs (**Registres légaux**) ; modifications de la société avec l'annonce légale, le délai et les statuts à jour (**Modifications de la société**) ; retenue à la source sur les paiements à des non-résidents (**Retenues des non-résidents (2494)**).
+- Obligations en retard (**Obligations en retard**) : pour une obligation passée sans être remplie, le risque calculé (majorations, intérêts de retard, amendes) et la façon de régulariser.
+- Outils MCP pour ces nouveaux domaines.
+- Migration de la base : huit migrations, une par domaine (clôture, factures et facturation électronique, TVA, paie et DSN, registres de la société, IS et liasse, impôts locaux et taxes diverses, obligations en retard). Aucune table ni colonne n'est supprimée ou renommée ; la seule reprise de données renseigne la nature fiscale des provisions d'après leur compte.
 - Aperçu avec les brouillons (#269) : le grand livre, la balance, le bilan et le compte de résultat ont une case « Inclure les écritures en brouillon », décochée par défaut. Cochée, l'état est recalculé avec les brouillons de l'exercice, les lignes et les comptes qu'ils touchent portent la mention « Brouillon », et « État provisoire » s'affiche à l'écran et sur les exports PDF et Excel du bilan et du compte de résultat (fichiers suffixés _provisoire). Les écritures ne sont ni modifiées ni validées, et le FEC reste limité aux écritures validées. Paramètre `includeDrafts=1` des routes, et option `includeDrafts` des outils MCP de ces états.
 - TVA, franchise en base : Kledg compare le chiffre d'affaires d'une société en franchise aux plafonds (CGI art. 293 B jusqu'en 2026, CIBS art. L233-9 et L233-10 à partir de 2027, avec les plafonds des avocats, auteurs et artistes-interprètes) et signale, sur la page des déclarations de TVA, la page Échéances et le tableau de bord, la date où la franchise prend fin. Un avertissement : le régime n'est pas changé. Nouveau paramètre des échéances : plafonds de la franchise en base.
 - TVA à partir de 2027 : la CA3 est trimestrielle par défaut quand le chiffre d'affaires ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, au réel normal comme pour l'ancien réel simplifié ; la mensuelle reste une option (CGI art. 287, 3 et 3 bis). La condition de 4 000 € de TVA ne s'applique plus qu'aux périodes de 2026 et avant.
@@ -49,6 +62,9 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 - Conservation des pièces : le délai du droit de reprise de l'administration (LPF art. L102 B) est de dix ans pour les pièces dont le délai expire après le 1er janvier 2027 (loi n° 2026-534, art. 36), et non six.
 - Dépôt du rapport de gestion : les sociétés soumises à la publication d'informations en matière de durabilité le déposent aussi (C. com. art. L232-23).
 
+### Sécurité
+
+- Dépendances : versions corrigées de cross-spawn (7.1.2), unzipper (0.12.5), minimatch (11.0.20) et glob (14.0.9), qui ferment les huit alertes ouvertes, dont une critique et quatre élevées. cross-spawn ne sert qu'aux outils de développement et ne concernait que Windows.
 
 ## [0.12.0] - 2026-12-09
 
