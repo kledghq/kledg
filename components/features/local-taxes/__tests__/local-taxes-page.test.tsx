@@ -209,6 +209,8 @@ describe('local taxes page', () => {
     const user = userEvent.setup()
     renderAs('accountant')
     const total = await screen.findByLabelText('Montant de l’avis')
+    // GAPS 230: the date asked is the date the roll goes into collection, printed on the avis (CGI art. 1731 B)
+    expect(screen.getByLabelText(/Date de l’avis/)).toHaveAccessibleDescription('Date de mise en recouvrement du rôle, imprimée sur l’avis\u00a0: Kledg en part pour la majoration d’un paiement en retard (CGI, art. 1731 B).')
     await user.clear(total)
     await user.type(total, '4200')
     await user.click(screen.getByRole('button', { name: 'Enregistrer l’avis' }))

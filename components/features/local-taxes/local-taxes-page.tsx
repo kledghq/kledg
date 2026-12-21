@@ -311,7 +311,7 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
             <Field label="Base de l’avis" htmlFor="cfe-base" optional hint="Base nette imposée, pour la vérifier.">
               <AmountInput id="cfe-base" value={base} onValueChange={setBase} />
             </Field>
-            <Field label="Date de l’avis" htmlFor="cfe-notice" optional>
+            <Field label="Date de l’avis" htmlFor="cfe-notice" optional hint="Date de mise en recouvrement du rôle, imprimée sur l’avis : Kledg en part pour la majoration d’un paiement en retard (CGI, art. 1731 B).">
               <DateInput id="cfe-notice" value={noticeOn} onValueChange={setNoticeOn} />
             </Field>
             <Button type="submit" variant="outline" loading={saving}>
