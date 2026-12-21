@@ -414,7 +414,7 @@ describe('procedure and actions', () => {
     const cvae = deadline({ id: 'cvae-solde:2025', ruleId: 'cvae-solde', form: '1329-DEF', label: 'CVAE 2025', category: 'cvae', date: '2026-05-20', legalDate: '2026-05-20' })
     const item = assessLateObligation(lateFactsOf([tracked(cvae, record({ amountCents: 10_000 }))], TODAY)[0], TODAY, COMPANY)
     const step = item.steps.find((s) => s.code === 'official-assessment')
-    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2028-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L174' } })
+    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2028-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L174 (version June-December 2026)' } })
     expect(step?.detail).toContain('LPF, art. L55')
     expect(step?.detail).toContain('LPF, art. L73')
     expect(step?.detail).toContain('10\u00a0%')
