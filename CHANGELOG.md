@@ -4,7 +4,7 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
-## [0.13.0] - 2026-12-21
+## [0.13.0] - 2026-12-22
 
 ### Ajouté
 
