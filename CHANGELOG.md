@@ -4,11 +4,12 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+## [0.13.2] - 2026-12-22
+
 ### Modifié
 
-- Déploiement sur Vercel : le build construit l'application avant d'appliquer les migrations (`scripts/vercel-build.mjs`). Une version qui ne se construit pas ne modifie plus la base ; la 0.13.0 avait appliqué les siennes avant d'échouer, et la version précédente avait tourné sur le nouveau schéma jusqu'au correctif.
-
 - Mises à jour (**Mises à jour**) : Kledg n'installe plus une mise à jour tant que ses vérifications tournent ou après leur échec (aperçu de l'hébergeur, CI GitHub, statuts du commit). Le bouton Installer reste désactivé pendant la construction de l'aperçu et après son échec. Le jeton GitHub demande deux permissions de plus en lecture, Checks et Commit statuses : un jeton existant sans elles reste valable, Kledg se fie alors à l'aperçu.
+- Déploiement sur Vercel : le build construit l'application avant d'appliquer les migrations (`scripts/vercel-build.mjs`). Une version qui ne se construit pas ne modifie plus la base ; la 0.13.0 avait appliqué les siennes avant d'échouer, et la version précédente avait tourné sur le nouveau schéma jusqu'au correctif.
 
 ## [0.13.1] - 2026-12-22
 
