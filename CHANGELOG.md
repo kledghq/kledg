@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Modifié
+
+- Mises à jour (**Mises à jour**) : Kledg n'installe plus une mise à jour tant que ses vérifications tournent ou après leur échec (aperçu de l'hébergeur, CI GitHub, statuts du commit). Le bouton Installer reste désactivé pendant la construction de l'aperçu et après son échec. Le jeton GitHub demande deux permissions de plus en lecture, Checks et Commit statuses : un jeton existant sans elles reste valable, Kledg se fie alors à l'aperçu.
+
 ## [0.13.1] - 2026-12-22
 
 ### Corrigé

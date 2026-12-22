@@ -204,6 +204,70 @@ describe('update pull request', () => {
     await expect(mergeUpdatePull(copy, 7, 'c'.repeat(40))).rejects.toThrow('a changé depuis votre confirmation')
   })
 
+  describe('checks before merging', () => {
+    const merge = { 'PUT /repos/acme/compta/pulls/7/merge': { body: { merged: true, sha: MERGED } } }
+    const runs = (check_runs: unknown[]) => ({ [`GET /repos/acme/compta/commits/${SHA}/check-runs`]: { body: { check_runs } } })
+    const statuses = (list: unknown[]) => ({ [`GET /repos/acme/compta/commits/${SHA}/status`]: { body: { statuses: list } } })
+    const preview = (state: string) => ({
+      'GET /repos/acme/compta/deployments': { body: [{ id: 99 }] },
+      'GET /repos/acme/compta/deployments/99/statuses': { body: [{ state }] },
+    })
+
+    it('merges when the preview, the CI and the statuses passed', async () => {
+      const fake = fakeGitHub({
+        'GET /repos/acme/compta/pulls/7': { body: pull },
+        ...preview('success'),
+        ...runs([{ name: 'check', status: 'completed', conclusion: 'success' }, { name: 'lint', status: 'completed', conclusion: 'skipped' }]),
+        ...statuses([{ context: 'Vercel', state: 'success' }]),
+        ...merge,
+      })
+      expect(await mergeUpdatePull(copy, 7, SHA)).toEqual({ sha: MERGED })
+      expect(fake.called('PUT', '/repos/acme/compta/pulls/7/merge')).toBe(true)
+    })
+
+    it('refuses an update whose preview failed, without merging', async () => {
+      const fake = fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: pull }, ...preview('failure'), ...merge })
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('ont échoué (aperçu du déploiement)\u00a0:')
+      expect(fake.called('PUT', '/repos/acme/compta/pulls/7/merge')).toBe(false)
+    })
+
+    it('refuses an update whose CI failed or whose host status failed', async () => {
+      fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: pull }, ...runs([{ name: 'static', status: 'completed', conclusion: 'failure' }]), ...merge })
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('ont échoué (static)')
+      fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: pull }, ...statuses([{ context: 'Vercel', state: 'failure' }]), ...merge })
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('ont échoué (Vercel)')
+    })
+
+    it('waits for a preview still building or a CI still running', async () => {
+      fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: pull }, ...preview('in_progress'), ...merge })
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('sont en cours (aperçu du déploiement)')
+      fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: pull }, ...runs([{ name: 'test', status: 'in_progress', conclusion: null }]), ...merge })
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('sont en cours (test)')
+    })
+
+    it('waits for the CI of a pull request just opened, before any check run', async () => {
+      const fresh = { ...pull, created_at: new Date().toISOString() }
+      fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: fresh }, ...preview('success'), ...runs([]), ...merge })
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('sont en cours.')
+      // Ten minutes later without any CI: the repository has none, the preview decides.
+      const old = { ...pull, created_at: new Date(Date.now() - 11 * 60 * 1000).toISOString() }
+      fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: old }, ...preview('success'), ...runs([]), ...merge })
+      expect(await mergeUpdatePull(copy, 7, SHA)).toEqual({ sha: MERGED })
+    })
+
+    it('skips the checks the token cannot read', async () => {
+      const forbidden = { status: 403, body: { message: 'Resource not accessible by personal access token' } }
+      fakeGitHub({
+        'GET /repos/acme/compta/pulls/7': { body: pull },
+        'GET /repos/acme/compta/deployments': forbidden,
+        [`GET /repos/acme/compta/commits/${SHA}/check-runs`]: forbidden,
+        [`GET /repos/acme/compta/commits/${SHA}/status`]: forbidden,
+        ...merge,
+      })
+      expect(await mergeUpdatePull(copy, 7, SHA)).toEqual({ sha: MERGED })
+    })
+  })
+
   it('refuses to merge another pull request', async () => {
     fakeGitHub({ 'GET /repos/acme/compta/pulls/8': { body: { ...pull, number: 8, head: { sha: SHA, ref: 'feature' } } } })
     await expect(mergeUpdatePull(copy, 8, SHA)).rejects.toThrow("n'est pas une mise à jour Kledg")

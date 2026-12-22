@@ -45,6 +45,8 @@ function repoRoutes(repo: Record<string, unknown>, overrides: Record<string, Fak
     'GET /repos/acme/compta/actions/workflows?per_page=1': { body: { workflows: [] } },
     'GET /repos/acme/compta/actions/variables?per_page=1': { body: { variables: [] } },
     'GET /repos/acme/compta/deployments?per_page=1': { body: [] },
+    'GET /repos/acme/compta/commits/main/check-runs?per_page=1': { body: { check_runs: [] } },
+    'GET /repos/acme/compta/commits/main/status': { body: { statuses: [] } },
     ...overrides,
   }
 }
@@ -193,6 +195,8 @@ describe('tokenCreationUrl', () => {
       variables: 'write',
       workflows: 'write',
       deployments: 'read',
+      checks: 'read',
+      statuses: 'read',
       metadata: 'read',
     })
     expect(url.searchParams.get('name')!.length).toBeLessThanOrEqual(40)

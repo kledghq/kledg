@@ -33,6 +33,8 @@ const PERMISSIONS: Array<[string, string]> = [
   ['Variables', 'Read and write'],
   ['Workflows', 'Read and write'],
   ['Deployments', 'Read-only'],
+  ['Checks', 'Read-only'],
+  ['Commit statuses', 'Read-only'],
   ['Metadata', 'Read-only (ajoutée automatiquement)'],
 ]
 
