@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 /**
- * Vercel build (package.json "vercel-build"): apply the migrations, then
- * build Next.js.
+ * Vercel build (package.json "vercel-build"): build Next.js, then apply the
+ * migrations.
+ *
+ * The build comes first so that a version that does not build leaves the
+ * database alone: v0.13.0 applied its migrations, failed to bundle, and the
+ * previous version then ran on the new schema until the fix. Vercel only puts
+ * the deployment online once the whole script succeeded, so the new code still
+ * never serves requests before its migrations; a failed migration fails the
+ * deployment as before. `next build` reads no database.
  *
  * The Neon integration gives its connection variables to the production
  * environment. A preview deployment (the pull request of an update, for
@@ -31,6 +38,17 @@ export function shouldMigrate(env = process.env) {
   return hasDatabase || env.VERCEL_ENV === 'production'
 }
 
+/**
+ * Commands of the build, in order.
+ * @param {Record<string, string | undefined>} env
+ * @returns {Array<[string, string[]]>}
+ */
+export function buildSteps(env = process.env) {
+  const steps = /** @type {Array<[string, string[]]>} */ ([['next', ['build']]])
+  if (shouldMigrate(env)) steps.push(['prisma', ['migrate', 'deploy']])
+  return steps
+}
+
 function run(command, args) {
   const result = spawnSync(command, args, { stdio: 'inherit', shell: process.platform === 'win32' })
   if (result.error) console.error(`${command}: ${result.error.message} (run through \`pnpm run vercel-build\`)`)
@@ -38,13 +56,11 @@ function run(command, args) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  if (shouldMigrate()) {
-    run('prisma', ['migrate', 'deploy'])
-  } else {
+  if (!shouldMigrate()) {
     console.log(
       `No database URL for this ${process.env.VERCEL_ENV ?? 'unknown'} deployment: migrations skipped, building only. ` +
         'The pages that read the database need the production deployment.',
     )
   }
-  run('next', ['build'])
+  for (const [command, args] of buildSteps()) run(command, args)
 }
