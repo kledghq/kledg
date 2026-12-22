@@ -227,7 +227,7 @@ describe('update pull request', () => {
 
     it('refuses an update whose preview failed, without merging', async () => {
       const fake = fakeGitHub({ 'GET /repos/acme/compta/pulls/7': { body: pull }, ...preview('failure'), ...merge })
-      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('ont échoué (aperçu du déploiement)')
+      await expect(mergeUpdatePull(copy, 7, SHA)).rejects.toThrow('ont échoué (aperçu du déploiement)\u00a0:')
       expect(fake.called('PUT', '/repos/acme/compta/pulls/7/merge')).toBe(false)
     })
 

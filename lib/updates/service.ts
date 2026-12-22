@@ -508,7 +508,7 @@ async function assertUpdateChecked(conn: ActiveConnection, sha: string, pullCrea
   const list = (names: string[]) => (names.length ? ` (${names.join(', ')})` : '')
   if (checks.state === 'failed') {
     throw new ConflictError(
-      `Les vérifications de la mise à jour ont échoué${list(checks.names)} : l'installer casserait le déploiement. Ouvrez la pull request sur GitHub pour voir l'erreur.`,
+      `Les vérifications de la mise à jour ont échoué${list(checks.names)}\u00a0: l'installer casserait le déploiement. Ouvrez la pull request sur GitHub pour voir l'erreur.`,
     )
   }
   if (checks.state === 'pending') {
