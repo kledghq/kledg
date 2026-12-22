@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Corrigé
+
+- Le build de production de la 0.13.0 échouait (« Can't resolve '@aws-sdk/client-s3' ») : la version d'unzipper imposée pour la sécurité référence ce module optionnel. exceljs est désormais chargé à l'exécution au lieu d'être intégré au bundle.
+
 ## [0.13.0] - 2026-12-22
 
 ### Ajouté
