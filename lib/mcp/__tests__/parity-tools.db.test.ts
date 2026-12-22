@@ -463,7 +463,8 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
           expect(result.text, tool).toBe('Société introuvable')
         }
       }
-    })
+      // Every tool, twice, one after the other: longer than the default 20 s on CI runners.
+    }, 60_000)
 
     it('refuses a viewer every tool that writes, and lets it read', async () => {
       const viewer = await apiKey('admin', { user: VIEWER })
@@ -476,7 +477,7 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
           expect(result.text, tool).toMatch(/^Action non autorisée\u00a0: votre rôle \(Lecture seule\)/)
         }
       }
-    })
+    }, 60_000)
 
     it('checks the right of each action of a grouped tool', async () => {
       const viewer = await apiKey('admin', { user: VIEWER })
