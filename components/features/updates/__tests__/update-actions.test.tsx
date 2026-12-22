@@ -330,6 +330,24 @@ describe('UpdateActions', () => {
     expect(await screen.findByText(/aucune version à installer/)).toBeInTheDocument()
   })
 
+  it('cannot prepare on the releases channel when the instance runs the latest release, but can on main', async () => {
+    const { unmount } = render(<UpdateActions platform="vercel" isFork={false} previousCommit={null} overviewMigrations={[]} upToDate />)
+    expect(await screen.findByText(/Rien à préparer/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Préparer la mise à jour' })).toBeDisabled()
+    unmount()
+
+    github.channel = null // default channel: releases
+    const second = render(<UpdateActions platform="vercel" isFork={false} previousCommit={null} overviewMigrations={[]} upToDate />)
+    expect(await screen.findByText(/Rien à préparer/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Préparer la mise à jour' })).toBeDisabled()
+    second.unmount()
+
+    github.channel = 'main'
+    render(<UpdateActions platform="vercel" isFork={false} previousCommit={null} overviewMigrations={[]} upToDate />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Préparer la mise à jour' })).toBeEnabled())
+    expect(screen.queryByText(/Rien à préparer/)).not.toBeInTheDocument()
+  })
+
   it('shows the load error', async () => {
     routes({ 'GET /api/updates/github': () => Response.json({ error: 'GitHub ne répond pas' }, { status: 502 }) })
     render(<UpdateActions platform="vercel" isFork={false} previousCommit={null} overviewMigrations={[]} />)

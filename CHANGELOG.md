@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Corrigé
+
+- Mises à jour (**Mises à jour**) : le bouton Préparer la mise à jour est désactivé quand l'instance suit les versions publiées et contient déjà la dernière ; il restait cliquable sans rien avoir à préparer. Sur le canal main, il reste disponible, une version plus récente pouvant porter le même numéro.
+
 ## [0.13.2] - 2026-12-22
 
 ### Modifié
