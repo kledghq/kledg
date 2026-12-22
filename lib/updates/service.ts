@@ -246,6 +246,7 @@ interface GitHubPull {
   base?: { ref?: string; repo?: { id?: number } | null }
   mergeable?: boolean | null
   mergeable_state?: string
+  created_at?: string
 }
 
 export async function findUpdatePull(conn: ActiveConnection): Promise<UpdatePull | null> {
@@ -432,6 +433,92 @@ export async function pendingDeployment(conn: ActiveConnection, runningCommit: s
 }
 
 // ---------------------------------------------------------------------------
+// Checks before installing
+
+/** Conclusions of a GitHub check run that mean the update is broken. */
+const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale'])
+/** Without any check reported yet, a pull request this recent still waits for its CI to start. */
+const CHECKS_START_GRACE_MS = 10 * 60 * 1000
+
+export type UpdateChecks =
+  | { state: 'passed' }
+  | { state: 'pending'; names: string[] }
+  | { state: 'failed'; names: string[] }
+
+/**
+ * The checks of the update commit: the host's preview deployment (Deployments
+ * permission), GitHub Actions check runs (Checks) and commit statuses (Commit
+ * statuses, which Vercel also posts). A source the token cannot read is
+ * skipped. A pull request opened less than CHECKS_START_GRACE_MS ago without
+ * any check run yet (or whose check runs the token cannot read) counts as
+ * pending: its CI starts with the pull request, after the preview of the push.
+ */
+export async function updateChecks(conn: ActiveConnection, sha: string, pullCreatedAt: number): Promise<UpdateChecks> {
+  const failed: string[] = []
+  const pending: string[] = []
+  const preview = await previewFor(conn, sha)
+  if (preview && preview.state) {
+    if (FAILED_STATES.has(preview.state)) failed.push('aperçu du déploiement')
+    else if (BUILDING_STATES.has(preview.state)) pending.push('aperçu du déploiement')
+  }
+
+  const runs = await readOptional<{ check_runs?: Array<{ name?: string; status?: string; conclusion?: string | null }> }>(
+    conn,
+    `${repoPath(conn.repository, 'commits', sha, 'check-runs')}?per_page=100`,
+  )
+  const checkRuns = runs?.check_runs ?? []
+  for (const run of checkRuns) {
+    const name = run.name ?? 'vérification'
+    if (run.status !== 'completed') pending.push(name)
+    else if (run.conclusion && FAILED_CONCLUSIONS.has(run.conclusion)) failed.push(name)
+  }
+
+  const combined = await readOptional<{ statuses?: Array<{ context?: string; state?: string }> }>(
+    conn,
+    `${repoPath(conn.repository, 'commits', sha, 'status')}?per_page=100`,
+  )
+  for (const status of combined?.statuses ?? []) {
+    const name = status.context ?? 'statut'
+    if (status.state === 'pending') pending.push(name)
+    else if (status.state === 'failure' || status.state === 'error') failed.push(name)
+  }
+
+  if (failed.length) return { state: 'failed', names: [...new Set(failed)] }
+  if (pending.length) return { state: 'pending', names: [...new Set(pending)] }
+  if (checkRuns.length === 0 && Number.isFinite(pullCreatedAt) && Date.now() - pullCreatedAt < CHECKS_START_GRACE_MS) {
+    return { state: 'pending', names: [] }
+  }
+  return { state: 'passed' }
+}
+
+/** GET that returns null when the token lacks the permission (or the endpoint does not exist). */
+async function readOptional<T>(conn: ActiveConnection, path: string): Promise<T | null> {
+  try {
+    const { data } = await githubRequest<T>(path, { token: conn.token })
+    return data ?? null
+  } catch (error) {
+    if (error instanceof GitHubError && (error.githubCode === 'forbidden' || error.githubCode === 'not_found')) return null
+    throw error
+  }
+}
+
+/** Refuses to install an update whose checks failed or are still running: merging it would break the deployment. */
+async function assertUpdateChecked(conn: ActiveConnection, sha: string, pullCreatedAt: number): Promise<void> {
+  const checks = await updateChecks(conn, sha, pullCreatedAt)
+  const list = (names: string[]) => (names.length ? ` (${names.join(', ')})` : '')
+  if (checks.state === 'failed') {
+    throw new ConflictError(
+      `Les vérifications de la mise à jour ont échoué${list(checks.names)} : l'installer casserait le déploiement. Ouvrez la pull request sur GitHub pour voir l'erreur.`,
+    )
+  }
+  if (checks.state === 'pending') {
+    throw new ConflictError(
+      `Les vérifications de la mise à jour sont en cours${list(checks.names)}. Installez-la quand elles ont réussi.`,
+    )
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Install
 
 export interface InstallResult {
@@ -464,6 +551,7 @@ export async function mergeUpdatePull(conn: ActiveConnection, pullNumber: number
   if (pull.data.head.sha !== headSha) {
     throw new ConflictError('La mise à jour a changé depuis votre confirmation. Vérifiez-la de nouveau.')
   }
+  await assertUpdateChecked(conn, headSha, Date.parse(pull.data.created_at ?? ''))
   const { status, data } = await githubRequest<{ sha?: string; merged?: boolean; message?: string }>(
     repoPath(conn.repository, 'pulls', pullNumber, 'merge'),
     {

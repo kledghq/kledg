@@ -117,6 +117,21 @@ describe('UpdateActions', () => {
     expect(bodyOf('POST /api/updates/install')).toEqual({ mode: 'pull', pullNumber: 42, headSha: 'abc1234', confirm: true })
   })
 
+  it('cannot install a version whose preview failed or is still building', async () => {
+    github.pull = { ...pull, preview: { url: null, state: 'failure' } }
+    const { unmount } = render(<UpdateActions platform="vercel" isFork={false} previousCommit="old0000" overviewMigrations={[]} />)
+    expect(await screen.findByText(/Aperçu : en échec/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Installer la mise à jour' })).toBeDisabled()
+    expect(screen.getByText(/l'installer casserait le déploiement/)).toBeInTheDocument()
+    unmount()
+
+    github.pull = { ...pull, preview: { url: null, state: 'in_progress' } }
+    render(<UpdateActions platform="vercel" isFork={false} previousCommit="old0000" overviewMigrations={[]} />)
+    expect(await screen.findByText(/Aperçu : en construction/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Installer la mise à jour' })).toBeDisabled()
+    expect(screen.getByText("Disponible quand l'aperçu de cette version est construit.")).toBeInTheDocument()
+  })
+
   it('follows the deployment until the new commit answers, then offers to reload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })

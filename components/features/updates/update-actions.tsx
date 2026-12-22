@@ -232,7 +232,11 @@ export function UpdateActions({
   const branch = pull ? null : (state?.branch ?? null)
   const ready = pull ?? branch
   const migrations = ready ? ready.migrations : overviewMigrations
-  const canInstall = Boolean(ready) || mergeUpstreamMode
+  // The server refuses too (lib/updates/service.ts, updateChecks): installing a version whose preview failed breaks the deployment.
+  const previewState = ready?.preview?.state ?? null
+  const previewFailed = previewState === 'failure' || previewState === 'error'
+  const previewBuilding = previewState !== null && ['pending', 'queued', 'in_progress'].includes(previewState)
+  const canInstall = (Boolean(ready) && !previewFailed && !previewBuilding) || mergeUpstreamMode
 
   if (deployed) {
     return (
@@ -445,7 +449,16 @@ export function UpdateActions({
               <Rocket />
               Installer la mise à jour
             </Button>
-            {!canInstall && <p className="text-muted-foreground text-xs">Disponible une fois la version préparée.</p>}
+            {previewFailed ? (
+              <p className="text-destructive text-xs">
+                L&apos;aperçu de cette version n&apos;a pas pu être construit&nbsp;: l&apos;installer casserait le déploiement. Préparez-la de
+                nouveau quand une version corrigée est publiée.
+              </p>
+            ) : previewBuilding ? (
+              <p className="text-muted-foreground text-xs">Disponible quand l&apos;aperçu de cette version est construit.</p>
+            ) : (
+              !canInstall && <p className="text-muted-foreground text-xs">Disponible une fois la version préparée.</p>
+            )}
           </li>
         </ol>
 
