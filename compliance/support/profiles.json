@@ -1,0 +1,35 @@
+{
+  "about": "Company profiles whose support SUPPORT.md reports. `facts` gives the value of each dimension; a dimension left out means the profile covers every value of it. `status` is the product decision (target: the profile to support fully first, a simple SASU at IS; next: the ones after it, starting with every SASU at IS; later: offered, not yet a goal). A profile may also list `cases` (support/dimensions.json): it then gets only the obligations whose `cases` are all among its own.",
+  "taggedDomains": {
+    "about": "Domains whose rules have all been read for `applies`: an untagged rule of these applies to every profile by decision, not by default. In the other domains the counts take every rule, so they overstate what a profile needs.",
+    "domains": [
+      "company-law",
+      "vat",
+      "corporate-tax",
+      "forms",
+      "payroll",
+      "local-taxes",
+      "other",
+      "fec",
+      "accounting"
+    ]
+  },
+  "profiles": [
+    {"id": "sasu-is-simple", "label": "SASU at IS, simple", "status": "target", "facts": {"form": "SASU", "profitTax": "IS"}, "cases": ["president-paid", "dividends", "loans", "freelancers", "vehicles", "office-or-domiciliation", "common-events"],
+     "about": "One associé who is also the président (paid or not), no employees, a micro or small company without an auditor, VAT at the normal regime (or the simplified one until its 2026 CA12), French customers and suppliers only, no real estate owned, an office or a domiciliation, closing its accounts every year. Everything else is a GitHub issue (support/issues/)."},
+    {"id": "sasu-is", "label": "SASU at IS", "status": "next", "facts": {"form": "SASU", "profitTax": "IS"}},
+    {"id": "sas-is", "label": "SAS at IS", "status": "next", "facts": {"form": "SAS", "profitTax": "IS"}},
+    {"id": "sarl-is", "label": "SARL at IS", "status": "next", "facts": {"form": "SARL", "profitTax": "IS"}},
+    {"id": "eurl-is", "label": "EURL at IS (option, or a legal-person associé)", "status": "next", "facts": {"form": "EURL", "profitTax": "IS"}},
+    {"id": "eurl-ir", "label": "EURL at IR (sole natural-person associé, CGI 8, 4°)", "status": "later", "facts": {"form": "EURL", "profitTax": "IR"}},
+    {"id": "sa-is", "label": "SA at IS", "status": "later", "facts": {"form": "SA", "profitTax": "IS"}},
+    {"id": "selarl-is", "label": "SELARL at IS", "status": "later", "facts": {"form": "SELARL", "profitTax": "IS"}},
+    {"id": "selas-is", "label": "SELAS at IS", "status": "later", "facts": {"form": "SELAS", "profitTax": "IS"}},
+    {"id": "sci-ir", "label": "SCI at IR", "status": "later", "facts": {"form": "SCI", "profitTax": "IR", "profitCategory": "foncier"}},
+    {"id": "sci-is", "label": "SCI at IS (option)", "status": "later", "facts": {"form": "SCI", "profitTax": "IS"}},
+    {"id": "snc-ir", "label": "SNC at IR", "status": "later", "facts": {"form": "SNC", "profitTax": "IR"}},
+    {"id": "scs-ir", "label": "SCS at IR", "status": "later", "facts": {"form": "SCS", "profitTax": "IR"}},
+    {"id": "sca-is", "label": "SCA at IS", "status": "later", "facts": {"form": "SCA", "profitTax": "IS"}},
+    {"id": "ei-ir", "label": "Individual entrepreneur at IR", "status": "later", "facts": {"form": "EI", "profitTax": "IR"}}
+  ]
+}
