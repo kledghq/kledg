@@ -1,0 +1,778 @@
+{
+  "obligations": [
+    {
+      "id": "IR-2031",
+      "domain": "income-tax",
+      "label": "BIC results return 2031-SD (régime réel, simplifié or normal) of an exploitant or a company at IR",
+      "source": [
+        "CGI art. 53 A",
+        "CGI art. 172, 1°",
+        "CGI art. 175",
+        "CGI art. 60",
+        "CGI ann. III art. 38"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BIC"
+        ],
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ]
+      },
+      "when": null,
+      "frequency": "each year, for the exercice(s) closed in the previous year; CGI 175 sets the second working day after 1 April and lets the administration extend it (second working day after 1 May in its yearly calendar)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg says it does not cover the 2031 (lib/deadlines/engine.ts header) and the liasse page answers not-subject for a company at IR (lib/liasse/get-liasse.service.ts). Supporting it takes a 2031 cover built like lib/liasse/form-2065.ts (identification, result, list of associés of an SNC, SCS or EURL) and a 'liasse' deadline for regime income_tax in lib/deadlines/engine.ts; the law package has no 2031 module yet."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-2033",
+      "domain": "income-tax",
+      "label": "Liasse 2033-A to 2033-G-SD attached to the 2031 (régime simplifié, BIC at IR)",
+      "source": [
+        "CGI art. 302 septies A bis",
+        "CGI ann. III art. 38, III"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BIC"
+        ],
+        "taxRegime": [
+          "simplified"
+        ]
+      },
+      "when": null,
+      "frequency": "each exercice, with the 2031",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg builds the 2033 tables only for a company at IS (lib/liasse/get-liasse.service.ts returns not-subject for IR and micro). The builders could be opened to IR with its specifics: no 2033-F/G for an entrepreneur individuel (lib/liasse/capital.ts already knows it), the personal contributions of the exploitant (2033-D 380/381, CGI 154 bis), no balance sheet for a small sole trader (CGI 302 septies A bis, VI: balanceSheetWaiver); the law package's 2033 functions are not IS-specific."
+      },
+      "law": [
+        "form2033ABalanceSheet",
+        "form2033BAccountingResult",
+        "form2033BTaxResult",
+        "form2033CFixedAssets",
+        "form2033CDepreciation",
+        "form2033CGains",
+        "form2033DProvisions",
+        "form2033DDeficits",
+        "form2033DMiscellaneous",
+        "form2033EValueAdded",
+        "returnAttachments",
+        "balanceSheetWaiver",
+        "simplifiedRegime"
+      ]
+    },
+    {
+      "id": "IR-2050",
+      "domain": "income-tax",
+      "label": "Liasse 2050 to 2059-SD attached to the 2031 (régime normal, BIC at IR)",
+      "source": [
+        "CGI art. 53 A",
+        "CGI ann. III art. 38, II"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BIC"
+        ],
+        "taxRegime": [
+          "normal"
+        ]
+      },
+      "when": null,
+      "frequency": "each exercice, with the 2031",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Same as IR-2033: Kledg builds the 2050 liasse for IS only. Opening lib/liasse to the regime income_tax with the 2058-A/C lines of an IR business (exploitant's contributions, revenu brut social JQ to JT) would cover it with the existing law functions."
+      },
+      "law": [
+        "form2050Assets",
+        "form2051Liabilities",
+        "form2052IncomeStatement",
+        "form2053Result",
+        "form2054FixedAssets",
+        "form2055Depreciation",
+        "form2056Provisions",
+        "form2057Receivables",
+        "form2057Debts",
+        "form2058ATaxResult",
+        "form2058BDeficits",
+        "form2058CAllocation",
+        "form2059AGains",
+        "form2059CIncomeTaxLosses",
+        "returnAttachments"
+      ]
+    },
+    {
+      "id": "IR-2033D-RBS",
+      "domain": "income-tax",
+      "label": "Revenu brut social of the travailleurs indépendants on the liasse: 2033-D cadre IV (boxes 690 to 693), 2058-C (JQ to JT)",
+      "source": [
+        "CSS art. L131-6",
+        "CSS art. L136-3",
+        "Notice 2033-NOT-SD 2026, cadre IV"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BIC"
+        ],
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ],
+        "form": [
+          "EI",
+          "EURL",
+          "SNC",
+          "SCS"
+        ]
+      },
+      "when": "the exploitant or associés are travailleurs indépendants (from the liasse of 2025, assiette unique)",
+      "frequency": "each exercice, in the liasse",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Common to every liasse whose exploitant or associés are TNS (also on the 2033-D of an SARL at IS, where lib/liasse/form-2033d.ts leaves 690 to 693 to fill by hand); for the IR profiles there is no liasse at all yet. Calling form2033DSocialGrossIncome on the 2033-D boxes, with 690/691 typed, would fill it."
+      },
+      "law": [
+        "form2033DSocialGrossIncome"
+      ]
+    },
+    {
+      "id": "IR-2035",
+      "domain": "income-tax",
+      "label": "BNC return 2035-SD and its annexes 2035-A and 2035-B (déclaration contrôlée)",
+      "source": [
+        "CGI art. 96",
+        "CGI art. 97",
+        "CGI art. 172, 1°",
+        "CGI ann. III art. 40 A"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BNC"
+        ],
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ]
+      },
+      "when": null,
+      "frequency": "each calendar year, by the second working day after 1 May (CGI ann. III art. 40 A)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Nothing in Kledg (the only mention is a comment of lib/expense-reports/exploitant-meals.ts). The 2035 follows receipts and payments of the calendar year (CGI 93, 1), or claims and debts on option (CGI 93 A): it needs a cash view of the books (bank-matched entries) mapped to the 2035-A lines, and the deadline; the law package has no 2035 module."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-BNC-BOOKS",
+      "domain": "income-tax",
+      "label": "BNC books: livre-journal of professional receipts and expenses (client identity, amount, date and form of payment) and register of fixed assets",
+      "source": [
+        "CGI art. 99"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BNC"
+        ],
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ]
+      },
+      "when": null,
+      "frequency": "kept day by day, retained as LPF L102 B requires",
+      "kledg": {
+        "status": "partial",
+        "where": [
+          "lib/fixed-assets",
+          "app/(company)/[companyId]/reports/journal/page.tsx"
+        ],
+        "note": "Kledg keeps a double-entry journal on accruals and a fixed-asset register; missing are a receipts-and-expenses journal on the cash basis (the default of CGI 93, 1, unless the option of CGI 93 A) and, for each fee, the client's identity and the form of payment that art. 99 requires."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-FEC-BNC",
+      "domain": "income-tax",
+      "label": "FEC of a BNC taxpayer in the formats of LPF A47 A-1, VIII (commercial-law accounts 3°, cash accounting 7°)",
+      "source": [
+        "LPF art. L47 A",
+        "LPF art. A47 A-1, VIII"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BNC"
+        ],
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ]
+      },
+      "when": "on a tax audit of a taxpayer keeping computerised books",
+      "frequency": "on request of the administration",
+      "kledg": {
+        "status": "partial",
+        "where": [
+          "lib/fec/export.ts",
+          "lib/fec/validator.ts"
+        ],
+        "note": "A rule of the common FEC obligation specific to the BNC (the common one is in the other domain files). Kledg exports the VII format only (fecFieldSpec called without regime); passing regime 'bncOrBaCommercial' or 'bncCash' from the company's profit category would produce the VIII formats."
+      },
+      "law": [
+        "fecFieldSpec",
+        "fecLineErrors",
+        "fecHeaderErrors"
+      ]
+    },
+    {
+      "id": "IR-PARTNERS",
+      "domain": "income-tax",
+      "label": "Split of the result of a transparent company between its associés, each taxed on his share (BIC, BNC or revenus fonciers)",
+      "source": [
+        "CGI art. 8",
+        "CGI art. 60",
+        "CGI art. 238 bis K",
+        "CGI art. 151 nonies"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "form": [
+          "EURL",
+          "SNC",
+          "SCS",
+          "SCI"
+        ]
+      },
+      "when": null,
+      "frequency": "each exercice, on the company's return (2031 or 2072) and in each associé's own return",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg knows that the associés are taxed (lib/companies/profit-taxation.ts) and records the associés (Shareholder rows) but splits no result. Supporting it: the share of each associé from the shareholdings, adjusted for an associé that is an IS company (CGI 238 bis K), on the 2031 or 2072 and as a statement to each associé; the law package has partnersTaxation."
+      },
+      "law": [
+        "partnersTaxation"
+      ]
+    },
+    {
+      "id": "IR-2042-C-PRO",
+      "domain": "income-tax",
+      "label": "Professional income on the personal return 2042 and 2042-C-PRO of the exploitant or each associé",
+      "source": [
+        "CGI art. 170",
+        "CGI art. 175"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "profitCategory": [
+          "BIC",
+          "BNC"
+        ],
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ]
+      },
+      "when": null,
+      "frequency": "each year, with the income tax return (second working day after 1 April, extended by the administration's calendar)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg's income tax computations (lib/remuneration/income-tax.ts) serve the remuneration simulator of IS companies only. Supporting it: the boxes of the 2042-C-PRO from the 2031/2035 result (professional or not, with or without a CGA) for the exploitant, or each associé's share from IR-PARTNERS; incomeTaxByScale can then estimate the tax."
+      },
+      "law": [
+        "incomeTaxByScale",
+        "deductibleCsg",
+        "optionalContributionCaps"
+      ]
+    },
+    {
+      "id": "IR-2072",
+      "domain": "income-tax",
+      "label": "Return 2072-S or 2072-C of a société immobilière not at IS: associés and their shares, buildings, rental income split",
+      "source": [
+        "CGI art. 172 bis",
+        "CGI ann. III art. 46 C",
+        "CGI ann. III art. 46 D"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "form": [
+          "SCI"
+        ],
+        "profitCategory": [
+          "foncier"
+        ]
+      },
+      "when": null,
+      "frequency": "each year, by the second working day after 1 May, for the previous calendar year",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Nothing in Kledg. It needs the rental income and charges of the year in the categories of CGI 28 to 31 (gross rents, management costs, works, interest), the list of buildings and the associés' shares with the transfers of the year; the law package has no 2072 module."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-SCI-46B",
+      "domain": "income-tax",
+      "label": "Declaration of a société immobilière not at IS to the tax office: renewed within three months when its name, seat, object or managers change",
+      "source": [
+        "CGI art. 172 bis",
+        "CGI ann. III art. 46 B"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "form": [
+          "SCI"
+        ]
+      },
+      "when": "a change of managers, seat, name, object or duration",
+      "frequency": "within three months of the change (and of the constitution, out of scope here)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg tracks no change of managers or seat. A deadline three months after a recorded change of director or seat would cover it."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-2044-SCI",
+      "domain": "income-tax",
+      "label": "Each associé of an SCI at IR reports his share of the rental income on his own return (2044, or micro-foncier on the 2042)",
+      "source": [
+        "CGI art. 8, 1°",
+        "CGI art. 170",
+        "CGI ann. III art. 46 C, d"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "form": [
+          "SCI"
+        ],
+        "profitCategory": [
+          "foncier"
+        ]
+      },
+      "when": null,
+      "frequency": "each year, with the income tax return",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Follows IR-2072: once Kledg computes the share of each associé, a statement per associé with the 2044 lines would let him file it."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-2036",
+      "domain": "income-tax",
+      "label": "Return 2036 of a société civile de moyens: result and share of each associé",
+      "source": [
+        "CGI art. 239 quater A",
+        "CGI ann. III art. 46 terdecies G"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "form": [
+          "@civil"
+        ]
+      },
+      "when": "the société civile is a société civile de moyens of liberal professions",
+      "frequency": "each year, in the time limits of the 2031 or 2035 (CGI 53 A or 97)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg has no SCM legal form (lib/companies/legal-forms.ts): an SCM would be recorded as an SCI. It needs that form and the split of the result (IR-PARTNERS) on the 2036."
+      },
+      "law": [
+        "partnersTaxation"
+      ]
+    },
+    {
+      "id": "IR-MICRO-DECLARATION",
+      "domain": "income-tax",
+      "label": "Micro-BIC or micro-BNC: turnover or receipts of the year and professional gains reported on the 2042-C-PRO (no results return)",
+      "source": [
+        "CGI art. 50-0, 3",
+        "CGI art. 102 ter, 2",
+        "CGI art. 151-0, V"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "taxRegime": [
+          "micro"
+        ],
+        "form": [
+          "EI",
+          "EURL"
+        ]
+      },
+      "when": null,
+      "frequency": "each year, with the income tax return",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg records the turnover by category when the micro regime is chosen (lib/companies/regime-turnover.ts) but computes nothing for the year. The turnover of the calendar year by category of CGI 50-0, 1 (from accounts 70) and microProfit would give the boxes and the taxable profit."
+      },
+      "law": [
+        "microProfit"
+      ]
+    },
+    {
+      "id": "IR-MICRO-BOOKS",
+      "domain": "income-tax",
+      "label": "Micro books: receipts book kept day by day (with the client's identity and payment form in BNC) and, for sales, a yearly purchases register",
+      "source": [
+        "CGI art. 50-0, 5",
+        "CGI art. 102 ter, 4",
+        "C. com. art. L123-28"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "taxRegime": [
+          "micro"
+        ],
+        "form": [
+          "EI",
+          "EURL"
+        ]
+      },
+      "when": null,
+      "frequency": "kept continuously, shown on request",
+      "kledg": {
+        "status": "partial",
+        "where": [
+          "app/(company)/[companyId]/reports/journal/page.tsx",
+          "lib/simple"
+        ],
+        "note": "Kledg's double-entry journal holds the receipts and purchases, which goes beyond what the micro regime asks; missing is the receipts book itself (one line a day with origin, client identity and form of payment for the BNC) and the yearly purchases register, as a report on the journal."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-MICRO-CEILING",
+      "domain": "income-tax",
+      "label": "End of the micro regime when the turnover passes its ceiling two years in a row (real regime and its returns from then)",
+      "source": [
+        "CGI art. 50-0, 1 and 2",
+        "CGI art. 102 ter, 1 and 6"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "taxRegime": [
+          "micro"
+        ],
+        "form": [
+          "EI",
+          "EURL"
+        ]
+      },
+      "when": "turnover above the micro ceiling in the previous year and the one before",
+      "frequency": "checked each year",
+      "kledg": {
+        "status": "partial",
+        "where": [
+          "lib/companies/regime-turnover.ts",
+          "lib/companies/tax-regimes.ts",
+          "components/features/companies/tax-regime-history.tsx"
+        ],
+        "note": "Kledg checks the ceilings with microRegime when the micro regime is recorded, from turnover the user types; it does not recheck each year from the books nor warn that the real regime (2031/2035) starts. A yearly check of accounts 70 by category with microRegime in the deadline engine would cover it."
+      },
+      "law": [
+        "microRegime",
+        "microCeilings",
+        "microExclusion"
+      ]
+    },
+    {
+      "id": "IR-VERSEMENT-LIBERATOIRE",
+      "domain": "income-tax",
+      "label": "Versement libératoire of income tax on the micro turnover (1 %, 1,7 % or 2,2 %), declared and paid with the micro-social contributions",
+      "source": [
+        "CGI art. 151-0",
+        "CSS art. R613-8"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "taxRegime": [
+          "micro"
+        ],
+        "form": [
+          "EI"
+        ]
+      },
+      "when": "the micro-entrepreneur opted for it (household income within the limit of CGI 151-0, I, 2°)",
+      "frequency": "monthly or quarterly, with TNS-MICRO-DECLARATION",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Nothing in Kledg; the rates are in the article. It needs the turnover of the month or quarter by category and the rates of CGI 151-0, II, in the law package and in a micro-social worksheet."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-PAS-ACOMPTE",
+      "domain": "income-tax",
+      "label": "Prélèvement à la source: acompte on BIC, BNC or rental income, computed by the administration and debited monthly (15th) or quarterly",
+      "source": [
+        "CGI art. 204 A",
+        "CGI art. 204 C",
+        "CGI art. 204 G",
+        "CGI art. 1663 C"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ]
+      },
+      "when": "the last income tax assessed included such income (not the income under the versement libératoire, CGI 151-0, III)",
+      "frequency": "monthly by the 15th, or quarterly on 15 February, May, August and November on option",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "The administration computes and debits it from the person's account, so Kledg has nothing to file; it could show the schedule and book an EI's payments to the exploitant's account (108). The law package has no 204 G module."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-CFE-SCI",
+      "domain": "income-tax",
+      "label": "CFE of an SCI renting bare premises: due only when its rental receipts reach 100 000 € (none for bare residential letting)",
+      "source": [
+        "CGI art. 1447, I"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "form": [
+          "SCI"
+        ]
+      },
+      "when": "it lets bare non-residential premises",
+      "frequency": "each year (common CFE calendar)",
+      "kledg": {
+        "status": "partial",
+        "where": [
+          "lib/local-taxes/cfe.ts",
+          "lib/deadlines/rules.ts"
+        ],
+        "note": "A rule of the common CFE obligation specific to the bare letting of an SCI. Kledg shows the CFE deadlines and computes the minimum base for any company but never asks whether an SCI owes the CFE at all; calling cfeBareRental with its rental receipts would answer it."
+      },
+      "law": [
+        "cfeBareRental",
+        "cfeMinimumBase"
+      ]
+    },
+    {
+      "id": "IR-EI-DENOMINATION",
+      "domain": "income-tax",
+      "label": "Denomination of the entrepreneur individuel (name with « EI » or « entrepreneur individuel ») on professional documents and in the title of each professional bank account",
+      "source": [
+        "C. com. art. L526-22",
+        "C. com. art. R526-27"
+      ],
+      "applies": {
+        "form": [
+          "EI"
+        ]
+      },
+      "when": null,
+      "frequency": "permanent",
+      "kledg": {
+        "status": "partial",
+        "where": [
+          "lib/companies/legal-forms.ts"
+        ],
+        "note": "Kledg shows the EI tag next to the name; it does not check that the name used on invoices (issued through Qonto or Stripe) and on the bank accounts it connects carries « EI ». A check of the company name and of the connected accounts' titles would cover it."
+      },
+      "law": []
+    },
+    {
+      "id": "IR-182A",
+      "domain": "income-tax",
+      "label": "Withhold at source on the salaries paid to a président or employee not tax-resident in France (12 % and 20 % brackets), declare and pay it by the 15th of the month after each quarter",
+      "source": [
+        "CGI art. 182 A",
+        "CGI art. 1671 A",
+        "CGI art. 197 A"
+      ],
+      "applies": {
+        "profitTax": [
+          "IS"
+        ]
+      },
+      "when": "if the president paid (or an employee) is not domiciled in France for tax purposes",
+      "cases": [
+        "president-paid",
+        "non-resident-payments"
+      ],
+      "issue": "non-residents",
+      "frequency": "each payment, paid quarterly",
+      "penalty": "late payment: 5 % and interest (CGI art. 1731, 4 and 1727); omission: 40 % or 80 % (CGI art. 1729)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/payroll/compute-payslip.ts",
+          "lib/remuneration/income-tax.ts",
+          "lib/deadlines/engine.ts"
+        ],
+        "note": "An employee or the président can be marked as domiciled abroad (Employee.taxCountry): the payslip applies the 182 A withholding (nonResidentSalaryWithholding) instead of the PAS, the entry credits 4425, the DSN leaves it out of the PAS, and the 2494-SD deadline is dated (nonResidentWithholdingPayment). The Rémunération simulator applies the 197 A minimum (nonResidentMinimumTax). Treaties are not applied (« sauf convention fiscale »); the yearly floor and cap of the 10 % deduction are not applied month by month."
+      },
+      "law": [
+        "nonResidentSalaryWithholding",
+        "nonResidentMinimumTax",
+        "nonResidentWithholdingPayment"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/261"
+    },
+    {
+      "id": "IR-182A-TER",
+      "domain": "income-tax",
+      "label": "Withhold at source on the gains of stock options, free shares and BSPCE of beneficiaries not resident in France, at the sale of the shares or the exercise",
+      "source": [
+        "CGI art. 182 A ter",
+        "CGI art. 1671 A"
+      ],
+      "applies": {
+        "profitTax": [
+          "IS"
+        ]
+      },
+      "when": "if the company granted options, free shares or BSPCE to a person who is not tax-resident in France",
+      "cases": [
+        "events-rare",
+        "non-resident-payments"
+      ],
+      "frequency": "each sale or exercise",
+      "penalty": "interest and surcharges on the withholding not made (CGI art. 1727, 1729)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/payroll/equity-gains.ts"
+        ],
+        "note": "Stock options, free shares and BSPCE gains are recorded on the Salariés page (equity_gains); nonResidentEquityWithholding gives the withholding of a non-resident beneficiary and the retenue-2494-bis deadline, nothing due when another institution keeps the account. The territory of the beneficiary (75 % rate) is not asked."
+      },
+      "law": [
+        "nonResidentEquityWithholding",
+        "nonResidentWithholdingPayment"
+      ]
+    },
+    {
+      "id": "IR-EQUITY-STATES",
+      "domain": "income-tax",
+      "label": "Give each beneficiary of stock options, free shares or BSPCE, by 1 March, the individual statement of the gain of the year (lifting of options, final acquisition, exercise of BSPCE), with a copy to the tax office",
+      "source": [
+        "CGI ann. III art. 38 septdecies",
+        "CGI ann. III art. 41 V bis",
+        "CGI art. 80 bis",
+        "CGI art. 80 quaterdecies",
+        "CGI art. 163 bis G"
+      ],
+      "applies": {
+        "profitTax": [
+          "IS"
+        ]
+      },
+      "when": "the year after options are lifted, free shares acquired or BSPCE exercised",
+      "cases": [
+        "events-rare"
+      ],
+      "issue": "rare-events",
+      "frequency": "each year concerned, by 1 March",
+      "penalty": "150 € per missing document and 15 € per omission (CGI art. 1729 B)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/payroll/equity-gains.ts"
+        ],
+        "note": "equityGainStatement: statement to the beneficiary by 1 March, duplicate to the tax office and copy to the account keeper, with the etats-gains-actions deadline."
+      },
+      "law": [
+        "equityGainStatement",
+        "lateDocumentFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/263"
+    },
+    {
+      "id": "IR-PME-STATE",
+      "domain": "income-tax",
+      "label": "Deliver to a natural person who subscribes in cash to its capital the individual statement (état individuel) that lets the subscriber claim the IR-PME reduction",
+      "source": [
+        "CGI ann. III art. 46 AI bis",
+        "CGI art. 199 terdecies-0 A"
+      ],
+      "when": "at the creation or a cash capital increase, if the subscriber claims the reduction and the company meets the conditions of CGI 199 terdecies-0 A (SME, not listed, operating activity)",
+      "cases": [
+        "common-events"
+      ],
+      "frequency": "each subscription concerned",
+      "penalty": "no specific fine; the subscriber loses the reduction without the statement",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/registers/sme-statement.ts",
+          "lib/registers/sme-statements.service.ts",
+          "app/api/companies/[id]/registers/sme-statements/route.ts",
+          "app/api/companies/[id]/registers/movements/[movementId]/sme-statement/route.ts",
+          "components/features/registers/sme-statement-dialog.tsx",
+          "lib/deadlines/engine.ts"
+        ],
+        "note": "Simple case: the associé subscribes the initial capital, or a capital increase recorded on Modifications de la société (or directly in the share register). For each cash subscription of a natural person, the share register offers the état individuel of CGI ann. III art. 46 AI bis: company, subscriber and address, shares, amount and date, payments (paid at subscription and calls paid), each condition of A and C answered yes or no (pre-filled where Kledg knows: initial capital, already associé before an increase so A 1° b not met, IS, not listed), PDF; deadline proposed on 15 April of the next year in the calendar (the texts set none). Tests: sme-statement.test.ts, sme-statements.db.test.ts, sme-statement-tools.test.ts, engine.test.ts. LAW-MISSING: smeSubscriptionStatement (lib/registers/law-missing.ts)."
+      },
+      "law": [
+        "smeSubscriptionStatement"
+      ]
+    }
+  ]
+}
