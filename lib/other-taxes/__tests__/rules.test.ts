@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { annex3310A, c3sContribution, cryptoAssetAccountsFine, fleetIncentiveTax, insurancePremiumTax, printedAdvertisingTax } from '@kledg/law'
+import { c3sContribution, cryptoAssetAccountsFine, fleetIncentiveTax, insurancePremiumTax, printedAdvertisingTax } from '@kledg/law'
 import { otherTaxesYear, type FleetVehicle, type OtherTaxesFacts } from '../rules'
 
 const base = (over: Partial<OtherTaxesFacts> = {}): OtherTaxesFacts => ({
@@ -64,10 +64,8 @@ describe('otherTaxesYear', () => {
   it('printed advertising: 1 % of the 6236 of the year before, with line 47 of the 3310-A', () => {
     const y = otherTaxesYear(base({ printedAdvertisingCentsByYear: { 2025: 50_000_00 }, salesCentsByYear: { 2024: 1_000_000_00, 2025: 1_000_000_00 } }))
     const law = held(printedAdvertisingTax({ expensesYear: 2025, expensesCents: 50_000_00, turnoverExpensesYearCents: 1_000_000_00, turnoverYearBeforeCents: 1_000_000_00, vatRegistered: true }))
-    const annex = annex3310A({ millesime: 2026, printedAdvertisingBaseCents: 50_000_00 })
     const item = y.items.find((i) => i.kind === 'printed-advertising')!
     expect(law.taxCents).toBe(500_00)
-    expect(annex.available && annex.line47).toBe(500)
     expect(item.amountCents).toBe(500_00)
     expect(item.amountLabel).toContain('ligne 47')
   })

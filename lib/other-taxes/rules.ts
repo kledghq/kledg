@@ -11,7 +11,7 @@
  * - Tax on printed advertising (printedAdvertisingTax, CIBS art. L454-36
  *   and L454-37; CGI art. 302 bis MA for expenses up to 2023): 1 % of the
  *   expenses of the year before, the base of line 47 of the annex 3310-A
- *   (annex3310A); the expenses are those of 6236, catalogues et imprimés;
+ *   (`totalDeLAnnexe` of A3310_2025_taxes or A3310_2026_taxes); the expenses are those of 6236, catalogues et imprimés;
  *   the return that carries it and its due date (printedAdvertisingReturn).
  * - Insurance premium tax paid by the insured (insurancePremiumTax, CGI
  *   art. 1000, 1001; ann. III art. 390): each premium booked on 616 with a
@@ -30,7 +30,6 @@
  */
 
 import {
-  annex3310A,
   c3sContribution,
   c3sLiableForm,
   cryptoAssetAccountsDeclaration,
@@ -50,8 +49,31 @@ import {
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
+import { FORM_SOURCES } from '@/lib/vat-returns/forms'
+import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
+import * as A3310_2026 from '@kledg/law/A3310_2026_taxes'
+import { cents, money } from '@kledg/law/valeurs'
 import type { FleetQualification } from './kinds'
 import type { CryptoAccounts, ForeignInsurer } from './schemas'
+
+const PDF_3310A = 'https://www.impots.gouv.fr/sites/default/files/formulaires/'
+
+/** Line 47 of the annex 3310-A of a millésime, in whole euros, for the expenses given as its base, with the form it is read from; null for a millésime not held. */
+function annex3310ALine47(millesime: number, baseCents: number): { line47: number; sources: LawSource[] } | null {
+  // LAW-IN-KLEDG: the millésimes of the annex 3310-A-SD held (2025, 2026), each to its module and its PDF (impots.gouv.fr)
+  const base = { baseLigne47In: money(baseCents, 'printedAdvertisingBaseCents'), baseLigne90aAIn: money(0), baseLigne90aBIn: money(0), autresTaxesIn: [] }
+  if (millesime === 2025) {
+    return {
+      line47: cents(A3310_2025.totalDeLAnnexe({ ...base, baseLigne51In: money(0) }).ligne47) / 100,
+      sources: [
+        { label: 'Formulaire 3310-A-SD (cerfa n° 10960*35)', url: `${PDF_3310A}3310-a-sd/2025/3310-a-sd_4932.pdf` },
+        { label: 'Notice 3310-NOT-CA3-SD (n° 50449#28), VI', url: `${PDF_3310A}3310-ca3-sd/2025/3310-ca3-sd_5047.pdf` },
+      ],
+    }
+  }
+  if (millesime === 2026) return { line47: cents(A3310_2026.totalDeLAnnexe(base).ligne47) / 100, sources: [...FORM_SOURCES.a3310] }
+  return null
+}
 
 export type OtherTaxKind = 'c3s' | 'printed-advertising' | 'insurance-premium' | 'fleet' | 'crypto'
 
@@ -264,9 +286,9 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   else if (printed) {
     const expenses = printed.baseCents
     cite(printed.sources)
-    const annex = annex3310A({ millesime: year, printedAdvertisingBaseCents: expenses })
-    const line47 = annex.available ? annex.line47 : null
-    if (annex.available) cite(annex.sources)
+    const annex = annex3310ALine47(year, expenses)
+    const line47 = annex ? annex.line47 : null
+    if (annex) cite(annex.sources)
     else notice(`Annexe 3310-A : Kledg ne connaît pas le millésime ${year} du formulaire ; la ligne 47 n’est pas calculée.`)
     // The return that carries it and its due date (printedAdvertisingReturn), by the VAT regime of the company
     const filing = f.printedAdvertisingFiling?.(expensesYear) ?? null
@@ -289,7 +311,7 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
     } else {
       dueLabel = `Sur l’annexe ${ret.annex} de la déclaration de TVA ${ret.return === 'CA3-march' ? `de mars ${year}` : `du 1er trimestre ${year}`}${where}${dueDate ? `, au plus tard le ${formatIsoDateFr(dueDate)}` : ''}. ${carried}${estimated ? ' Jour de dépôt de la CA3 indicatif : indiquez le vôtre dans les paramètres des échéances.' : ''}`
     }
-    const itemSources = unique([...printed.sources, ...(annex.available ? annex.sources : []), ...(ret.applicable ? ret.sources : [])])
+    const itemSources = unique([...printed.sources, ...(annex ? annex.sources : []), ...(ret.applicable ? ret.sources : [])])
     const title = `Taxe sur les imprimés publicitaires, dépenses ${expensesYear}`
     const amountCents = line47 !== null ? line47 * 100 : printed.taxCents
     out.items.push({
