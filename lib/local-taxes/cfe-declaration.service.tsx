@@ -42,6 +42,9 @@ import * as Cfe1447c2025 from '@kledg/law/Cfe1447c_2025_declaration'
 import * as Cfe1447c2026 from '@kledg/law/Cfe1447c_2026_declaration'
 import * as Cfe1447m2025 from '@kledg/law/Cfe1447m_2025_declaration'
 import * as Cfe1447m2026 from '@kledg/law/Cfe1447m_2026_declaration'
+import * as Cfe1447c from '@kledg/law/Cfe1447c_declaration'
+import * as Cfe1447m from '@kledg/law/Cfe1447m_declaration'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { UNIT, absent, cents, date, decimal, integer, isoDate, money, present, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -178,19 +181,24 @@ const REASON_LABELS: Record<'areaIncrease' | 'areaDecrease' | 'employeesChange' 
 
 const day = (value: Date) => calendarDayOf(value) as string
 
-// LAW-IN-KLEDG: the millésimes of the 1447-C-SD and 1447-M-SD held (2025 and 2026), each to its module, with the form and its notice
+// LAW-IN-KLEDG: the millésimes of the 1447-C-SD and 1447-M-SD held (2025 and 2026), each to its module, for `casesDeLaDeclaration`, whose Occupation differs by millésime (Cfe1447c_declaration and Cfe1447m_declaration dispatch `recettesDeReference`), with the notice of each (the `formulaire` of the modules gives the form only)
 const CFE_1447 = {
   C: {
-    2025: { recettesDeReference: Cfe1447c2025.recettesDeReference, casesDeLaDeclaration: Cfe1447c2025.casesDeLaDeclaration, sources: [form1447Source('Formulaire 1447-C-SD (cerfa n° 14187*16)', '1447-c-sd/2025/1447-c-sd_5226.pdf'), form1447Source('Notice 1447-C-NOT-SD (n° 51447#15)', '1447-c-sd/2025/1447-c-sd_5228.pdf')] },
-    2026: { recettesDeReference: Cfe1447c2026.recettesDeReference, casesDeLaDeclaration: Cfe1447c2026.casesDeLaDeclaration, sources: [form1447Source('Formulaire 1447-C-SD (cerfa n° 14187*17)', '1447-c-sd/2026/1447-c-sd_5568.pdf'), form1447Source('Notice 1447-C-NOT-SD (n° 51447#16)', '1447-c-sd/2026/1447-c-sd_5570.pdf')] },
+    2025: { casesDeLaDeclaration: Cfe1447c2025.casesDeLaDeclaration, sources: [formSource(Cfe1447c2025.formulaire), noticeSource('Notice 1447-C-NOT-SD (n° 51447#15)', '1447-c-sd/2025/1447-c-sd_5228.pdf')] },
+    2026: { casesDeLaDeclaration: Cfe1447c2026.casesDeLaDeclaration, sources: [formSource(Cfe1447c2026.formulaire), noticeSource('Notice 1447-C-NOT-SD (n° 51447#16)', '1447-c-sd/2026/1447-c-sd_5570.pdf')] },
   },
   M: {
-    2025: { recettesDeReference: Cfe1447m2025.recettesDeReference, casesDeLaDeclaration: Cfe1447m2025.casesDeLaDeclaration, sources: [form1447Source('Formulaire 1447-M-SD (cerfa n° 14031*15)', '1447-m-sd/2025/1447-m-sd_5066.pdf'), form1447Source('Notice 1447-M-NOT-SD (n° 51410#15)', '1447-m-sd/2025/1447-m-sd_5078.pdf')] },
-    2026: { recettesDeReference: Cfe1447m2026.recettesDeReference, casesDeLaDeclaration: Cfe1447m2026.casesDeLaDeclaration, sources: [form1447Source('Formulaire 1447-M-SD (cerfa n° 14031*16)', '1447-m-sd/2026/1447-m-sd_5427.pdf'), form1447Source('Notice 1447-M-NOT-SD (n° 51410#16)', '1447-m-sd/2026/1447-m-sd_5439.pdf')] },
+    2025: { casesDeLaDeclaration: Cfe1447m2025.casesDeLaDeclaration, sources: [formSource(Cfe1447m2025.formulaire), noticeSource('Notice 1447-M-NOT-SD (n° 51410#15)', '1447-m-sd/2025/1447-m-sd_5078.pdf')] },
+    2026: { casesDeLaDeclaration: Cfe1447m2026.casesDeLaDeclaration, sources: [formSource(Cfe1447m2026.formulaire), noticeSource('Notice 1447-M-NOT-SD (n° 51410#16)', '1447-m-sd/2026/1447-m-sd_5439.pdf')] },
   },
 } as const
 
-function form1447Source(label: string, path: string): TextSource {
+/** The form of a 1447 module, as a source: « Formulaire 1447-C-SD (cerfa n° 14187*17) ». */
+function formSource(f: { form: string; cerfa: string; url: string }): TextSource {
+  return { label: `Formulaire ${f.form} (cerfa n° ${f.cerfa})`, url: f.url }
+}
+
+function noticeSource(label: string, path: string): TextSource {
   return { label, url: `https://www.impots.gouv.fr/sites/default/files/formulaires/${path}` }
 }
 
@@ -269,11 +277,12 @@ function checksOf(millesime: 2025 | 2026, cadres: Cfe1447Cadres): Cfe1447Checks 
 
 /** The 1447 of a filing in `year`, else of the nearest millésime held, with the receipts and the exemption it prints (`recettesDeReference`), and the checks of the cadres given. */
 function form1447(year: number, form: 'C' | 'M', receiptsCents: number, cadres?: Cfe1447Cadres) {
-  const held = nearestHeldMillesime(year, (m) => m in CFE_1447[form])
+  const dispatch = form === 'C' ? Cfe1447c : Cfe1447m
+  const held = nearestHeldMillesime(year, (m) => holdsMillesime(dispatch, m) && m in CFE_1447[form])
   if (!held) return null
   const millesime = held.millesime as 2025 | 2026
-  const { recettesDeReference, sources } = CFE_1447[form][millesime]
-  const r = recettesDeReference({ recettesIn: money(Math.max(receiptsCents, 0), 'receiptsCents'), dureeEnMoisIn: integer(12) })
+  const { sources } = CFE_1447[form][millesime]
+  const r = dispatch.recettesDeReference({ millesimeIn: millesimeIn(dispatch, millesime, `1447-${form}-SD`), recettesIn: money(Math.max(receiptsCents, 0), 'receiptsCents'), dureeEnMoisIn: integer(12) })
   return {
     ...held,
     sources: [...sources],

@@ -90,8 +90,8 @@ import * as Cgi1724 from '@kledg/law/Cgi_1724'
 import * as Loi2025127art62 from '@kledg/law/Loi_2025_127_62'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import * as Cvae1329def2024 from '@kledg/law/Cvae1329def_2024_declaration'
-import * as Cvae1329def2025 from '@kledg/law/Cvae1329def_2025_declaration'
+import * as Cvae1329def from '@kledg/law/Cvae1329def_declaration'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cvae1330_2025 from '@kledg/law/Cvae1330_2025_declaration'
 import * as Cvae1330_2026 from '@kledg/law/Cvae1330_2026_declaration'
 import { absent, cents, decimalOf, integer, money, type Decimal, cents as centsOf, date, isoDate, textInForce } from '@kledg/law/valeurs'
@@ -481,14 +481,9 @@ export function cvaeFormNotHeldNotice(form: '1329-DEF' | '1329-AC', year: number
 
 /** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025): no other millésime, see cvaeFormNotHeldNotice. */
 function liquidationForm(input: CvaeInput) {
-  // LAW-IN-KLEDG: the millésimes of the 1329-DEF held, the year of the CVAE to its module (1329-DEF-SD 2024 and 2025)
-  const mod =
-    input.year === 2024
-      ? { liquidation: Cvae1329def2024.liquidation, lignesDeLaDeclaration: Cvae1329def2024.lignesDeLaDeclaration }
-      : input.year === 2025
-        ? { liquidation: Cvae1329def2025.liquidation, lignesDeLaDeclaration: Cvae1329def2025.lignesDeLaDeclaration }
-        : null
-  if (!mod) return null
+  // The 1329-DEF of the year of the CVAE (`millesimesDisponibles` of Cvae1329def_declaration)
+  if (!holdsMillesime(Cvae1329def, input.year)) return null
+  const year = millesimeIn(Cvae1329def, input.year, '1329-DEF-SD')
   const paid = input.instalmentsPaid
   const args = {
     ...cvaeFormIn(formFigures(input, input.year)),
@@ -497,8 +492,8 @@ function liquidationForm(input: CvaeInput) {
     acompteContributionComplementaireIn: money(paid ? Math.max(paid.complementaryCents, 0) : 0, 'complementaryContributionInstalmentCents'),
     caseJ0In: input.additionalTaxExempt ?? false,
   }
-  const r = mod.liquidation(args)
-  const l = mod.lignesDeLaDeclaration(args)
+  const r = Cvae1329def.liquidation({ millesimeIn: year, ...args })
+  const l = Cvae1329def.lignesDeLaDeclaration({ millesimeIn: year, ...args })
   const keys = ['01', '02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26'] as const
   const lines: Record<string, number> = { ...Object.fromEntries(keys.map((k) => [k, euros(l[`ligne${k}`])])), '04': hundredths(l.ligne04) }
   return {

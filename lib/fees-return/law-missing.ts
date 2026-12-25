@@ -33,31 +33,30 @@ export const BOI_DAS2 = (paragraphs: string): TextSource => ({ label: `BOI-BIC-D
 
 /**
  * The état DAS2-T-SD of the sums paid in a year (the millésime is the year
- * of payment), as the Das2 modules hold it, with the form it fills.
- * LAW-IN-KLEDG: the millésimes held and their forms, DAS2-T-SD 2025 (cerfa n° 10144*30) and 2026 (cerfa n° 10144*31)
+ * of payment), as the Das2 modules hold it, with the form it fills (the
+ * `formulaire` of its module). The amounts and the beneficiaries listed come
+ * from the dispatch module Das2_etat (`montantADeclarer`, `sommesAIndiquer`).
+ * LAW-IN-KLEDG: the millésimes held (2025 and 2026), each to its module, for the columns of the état (colonnesDeLEtat, caseNat), whose natures and zones differ by millésime
  */
 export interface Das2Form {
   colonnesDeLEtat: typeof Das2_2026.colonnesDeLEtat
   caseNat: typeof Das2_2026.caseNat
-  montantADeclarer: typeof Das2_2026.montantADeclarer
-  sommesAIndiquer: typeof Das2_2026.sommesAIndiquer
   source: TextSource
 }
+
+/** The form of a Das2 module, as a source: « Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques ». */
+const formSource = (f: { form: string; cerfa: string; url: string }): TextSource => ({ label: `Formulaire ${f.form} (cerfa n° ${f.cerfa}), état et remarques`, url: f.url })
 
 const DAS2_FORMS: Record<number, Das2Form> = {
   2025: {
     colonnesDeLEtat: Das2_2025.colonnesDeLEtat,
     caseNat: Das2_2025.caseNat,
-    montantADeclarer: Das2_2025.montantADeclarer,
-    sommesAIndiquer: Das2_2025.sommesAIndiquer,
-    source: { label: 'Formulaire DAS2-T-SD (cerfa n° 10144*30), état et remarques', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/das2/2025/das2_5236.pdf' },
+    source: formSource(Das2_2025.formulaire),
   },
   2026: {
     colonnesDeLEtat: Das2_2026.colonnesDeLEtat,
     caseNat: Das2_2026.caseNat,
-    montantADeclarer: Das2_2026.montantADeclarer,
-    sommesAIndiquer: Das2_2026.sommesAIndiquer,
-    source: { label: 'Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/das2/2026/das2_5607.pdf' },
+    source: formSource(Das2_2026.formulaire),
   },
 }
 

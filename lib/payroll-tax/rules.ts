@@ -60,6 +60,8 @@
 
 import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
 import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
+import * as Ts2502 from '@kledg/law/Ts2502_declaration'
+import { millesimeIn } from '@/lib/law/millesime'
 import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
@@ -294,10 +296,10 @@ function bracketBases(year: number, territory: PayrollTaxTerritory, employeeBase
 /** Cents x whole percent, half up to the euro (line 13: G x H). */
 const afterRatioOf = (gross: number, ratioPercent: number) => roundEuro(Number((BigInt(gross) * BigInt(Math.round(ratioPercent * 100)) * BigInt(2) + BigInt(10_000)) / BigInt(20_000)))
 
-// LAW-IN-KLEDG: the millésimes of the 2502-SD held (2025 and 2026), each to its module
-const DECLARATION_2502: Record<number, { liquidation: typeof Ts2502_2026.liquidation; excedentDeVersement: typeof Ts2502_2026.excedentDeVersement }> = {
-  2025: { liquidation: Ts2502_2025.liquidation, excedentDeVersement: Ts2502_2025.excedentDeVersement },
-  2026: { liquidation: Ts2502_2026.liquidation, excedentDeVersement: Ts2502_2026.excedentDeVersement },
+// LAW-IN-KLEDG: the millésimes of the 2502-SD held (2025 and 2026), each to its module, for `liquidation`, which Ts2502_declaration does not dispatch (it dispatches `excedentDeVersement`)
+const DECLARATION_2502: Record<number, { liquidation: typeof Ts2502_2026.liquidation }> = {
+  2025: { liquidation: Ts2502_2025.liquidation },
+  2026: { liquidation: Ts2502_2026.liquidation },
 }
 
 interface Form2502Input {
@@ -331,7 +333,7 @@ function payrollTax2502(year: number, input: Form2502Input) {
   })
   const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
   const e = input.surplus
-    ? form.excedentDeVersement({ ligneQIn: r.ligneQ, remboursementIn: money(input.surplus.refundCents, 'refundCents'), imputationIn: money(input.surplus.imputationCents, 'imputationCents'), reportIn: money(input.surplus.carryForwardCents, 'carryForwardCents') })
+    ? Ts2502.excedentDeVersement({ millesimeIn: millesimeIn(Ts2502, year, '2502-SD'), ligneQIn: r.ligneQ, remboursementIn: money(input.surplus.refundCents, 'refundCents'), imputationIn: money(input.surplus.imputationCents, 'imputationCents'), reportIn: money(input.surplus.carryForwardCents, 'carryForwardCents') })
     : null
   return {
     lineA: euros(r.ligneA), lineA1: euros(r.ligneA1), lineA2: euros(r.ligneA2), lineB: euros(r.ligneB), lineC: euros(r.ligneC),

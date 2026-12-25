@@ -24,6 +24,7 @@ import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { liasseLegalDate, secondBusinessDayAfterMayFirst } from '@/lib/deadlines/engine'
 import { addIsoDays, calendarDayOf, isoDateToUtc, endOfDay } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import * as Das2 from '@kledg/law/Das2_etat'
 import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeColumn, type FeesAccount } from './law-missing'
 import { feesPaid, type BeneficiaryAmounts, type FeesEntry, type NatureAmounts, type UnidentifiedFee } from './rules'
 
@@ -229,14 +230,14 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
   const das2 = das2Form(year)
   const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: TextSource[] } => {
     if (das2) {
-      const r = das2.sommesAIndiquer({ sommesDeLAnneeIn: money(cents, 'yearCents') })
+      const r = Das2.sommesAIndiquer({ millesimeIn: integer(year), sommesDeLAnneeIn: money(cents, 'yearCents') })
       return { applicable: true, listed: r.aIndiquer, thresholdCents: centsOf(r.seuil), sources: [das2.source] }
     }
     const doctrine = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year, 'year'), sommesVerseesIn: money(cents, 'paidCents') })
     return { applicable: true, listed: doctrine.aDeclarer, thresholdCents: centsOf(doctrine.seuil), sources: [BOI_DAS2('§ 140 (doctrine)')] }
   }
   // The amount of each zone: paid in the year, VAT included, less a withholding Kledg does not read (montantADeclarer)
-  const zoneOf = (cents: number) => (das2 ? centsOf(das2.montantADeclarer({ sommesToutesTaxesComprisesIn: money(cents, 'taxIncludedCents'), retenueALaSourceIn: money(0) }).montant) : cents)
+  const zoneOf = (cents: number) => (das2 ? centsOf(Das2.montantADeclarer({ millesimeIn: integer(year), sommesToutesTaxesComprisesIn: money(cents, 'taxIncludedCents'), retenueALaSourceIn: money(0) }).montant) : cents)
   const thresholdLaw = listedOn(0)
   const beneficiaries: FeesReturnBeneficiary[] = paid.beneficiaries.map((b) => {
     const tiers = tiersByAux.get(b.auxiliary) ?? null

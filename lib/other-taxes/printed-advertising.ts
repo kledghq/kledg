@@ -157,18 +157,16 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
   }
 }
 
-const PDF_3310A = 'https://www.impots.gouv.fr/sites/default/files/formulaires/'
-
 /** Line 47 of the annex 3310-A of a millésime, in whole euros, for the expenses given as its base, with the form it is read from; null for a millésime not held. */
 export function annex3310ALine47(millesime: number, baseCents: number): { line47: number; sources: TextSource[] } | null {
-  // LAW-IN-KLEDG: the millésimes of the annex 3310-A-SD held (2025, 2026), each to its module and its PDF (impots.gouv.fr)
+  // LAW-IN-KLEDG: the millésimes of the annex 3310-A-SD held (2025, 2026), each to its module (TotalDeLAnnexe differs by millésime); the form and notice from the `formulaire` of each
   const base = { baseLigne47In: money(baseCents, 'printedAdvertisingBaseCents'), baseLigne90aAIn: money(0), baseLigne90aBIn: money(0), autresTaxesIn: [] }
   if (millesime === 2025) {
     return {
       line47: cents(A3310_2025.totalDeLAnnexe({ ...base, baseLigne51In: money(0) }).ligne47) / 100,
       sources: [
-        { label: 'Formulaire 3310-A-SD (cerfa n° 10960*35)', url: `${PDF_3310A}3310-a-sd/2025/3310-a-sd_4932.pdf` },
-        { label: 'Notice 3310-NOT-CA3-SD (n° 50449#28), VI', url: `${PDF_3310A}3310-ca3-sd/2025/3310-ca3-sd_5047.pdf` },
+        { label: `Formulaire ${A3310_2025.formulaire.form} (cerfa n° ${A3310_2025.formulaire.cerfa})`, url: A3310_2025.formulaire.url },
+        { label: `Notice 3310-NOT-CA3-SD (n° ${A3310_2025.formulaire.notice}), VI`, url: A3310_2025.formulaire.noticeUrl },
       ],
     }
   }
