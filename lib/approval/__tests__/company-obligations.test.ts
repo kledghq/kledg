@@ -82,6 +82,16 @@ describe('commissaire aux comptes (auditorRequired)', () => {
     expect(view.summary).toContain('Le mandat est de trois exercices')
   })
 
+  // Loi n° 90-1258 du 31 décembre 1990, art. 1: an SEL in SAS form follows Book II of the Code de commerce (C. com. L227-9-1) until the ordonnance n° 2023-77 takes effect on 1 September 2024
+  it('a SELAS: the rule of a SAS for an exercice closed until 31 August 2024, a notice after', () => {
+    const before = auditorObligation(facts({ legalType: 'SELAS', fiscalYear: { startDate: '2023-07-01', endDate: '2024-06-30' } }))!
+    expect(before).toMatchObject({ required: true, thresholdsExceeded: true })
+    const after = auditorObligation(facts({ legalType: 'SELAS' }))!
+    expect(after.required).toBeNull()
+    expect(after.summary).toContain('d’une SELAS')
+    expect(after.summary).toContain('ordonnance n° 2023-77')
+  })
+
   it('no rule for a SARL: no answer', () => {
     expect(auditorObligation(facts({ legalType: 'SARL' }))).toBeNull()
   })
