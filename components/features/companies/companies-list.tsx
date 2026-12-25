@@ -36,13 +36,15 @@ import type { Address } from '@/lib/utils/address'
 import { LEGAL_FORMS, LEGAL_TYPES, companyInitials, isLegalType, type LegalType } from '@/lib/companies/legal-forms'
 import { calendarDayOf, isoDateToLocal, localDateToIso } from '@/lib/utils/date'
 import { CompanyNameWithForm } from './legal-form-tag'
-import { accountingRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int, textInForce } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
-/** "10 ans" (C. com. art. L123-22, al. 2, accountingRecordsRetention of @kledg/law, today), or the article when no rule is held. */
+/** "10 ans" (C. com. art. L123-22, al. 2, Ccom_l123_22.conservation of @kledg/law, today), or the article when no rule is held. */
 function booksRetentionText(): string {
-  const r = accountingRecordsRetention({ asOf: lawToday() })
-  return r.applicable ? `${r.years} ans` : 'le temps que prévoit le Code de commerce (art. L123-22)'
+  const today = lawToday()
+  const r = textInForce(Ccom_l123_22, today) ? { years: int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees) } : null
+  return r ? `${r.years} ans` : 'le temps que prévoit le Code de commerce (art. L123-22)'
 }
 
 const companySchema = z.object({

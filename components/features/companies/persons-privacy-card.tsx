@@ -7,14 +7,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/shared'
-import { accountingRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int, textInForce } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** How long entries and supporting documents are kept (C. com. L123-22, al. 2), through @kledg/law. */
 function retentionNotice(): string {
-  const retention = accountingRecordsRetention({ asOf: lawToday() })
-  if (!retention.applicable) return 'Les écritures comptables et leurs pièces ne sont pas effacées.'
-  return `Les écritures comptables et leurs pièces sont conservées ${retention.years} ans (${retention.sources[0].label}) : elles ne sont pas effacées.`
+  const today = lawToday()
+  const retention = textInForce(Ccom_l123_22, today) ? { years: int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees) } : null
+  if (!retention) return 'Les écritures comptables et leurs pièces ne sont pas effacées.'
+  return `Les écritures comptables et leurs pièces sont conservées ${retention.years} ans (Code de commerce, art. L123-22, al. 2) : elles ne sont pas effacées.`
 }
 
 interface ListedPerson {

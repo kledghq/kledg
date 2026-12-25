@@ -18,7 +18,8 @@ import { SecretGenerator, TestEmailButton } from '@/components/features/instance
 import { LegacySecretsRow, type LegacySecretsCounts } from '@/components/features/instance/legacy-secrets-row'
 import { countLegacySecrets } from '@/lib/crypto/reencrypt'
 import { logger } from '@/lib/logger'
-import { accountingRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int, textInForce } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 export const dynamic = 'force-dynamic'
@@ -260,9 +261,10 @@ function SecurityRows({ status, legacySecrets }: { status: InstanceStatus; legac
  */
 /** How long the books are kept (C. com. L123-22, al. 2, through @kledg/law). */
 function booksRetentionCopy(): string {
-  const retention = accountingRecordsRetention({ asOf: lawToday() })
-  if (!retention.applicable) return "Kledg ne connaît pas la durée de conservation des livres à cette date : gardez l'export FEC de chaque exercice clôturé."
-  return `Les livres se conservent ${retention.years} ans (${retention.sources[0].label}) : gardez aussi l'export FEC de chaque exercice clôturé.`
+  const today = lawToday()
+  const retention = textInForce(Ccom_l123_22, today) ? { years: int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees) } : null
+  if (!retention) return "Kledg ne connaît pas la durée de conservation des livres à cette date : gardez l'export FEC de chaque exercice clôturé."
+  return `Les livres se conservent ${retention.years} ans (Code de commerce, art. L123-22, al. 2) : gardez aussi l'export FEC de chaque exercice clôturé.`
 }
 
 export default async function ConfigurationPage() {

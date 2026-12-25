@@ -1,13 +1,15 @@
 /**
  * Pure parts of the archives of the ledger (CGI art. 286, I, 3° bis;
  * BOI-TVA-DECLA-30-10-30 § 220 to 260): the next closed period to archive,
- * the retention from @kledg/law (accountingRecordsRetention and
- * taxRecordsRetention, the later), the notice, and the obligation of the
+ * the retention from @kledg/law (Ccom_l123_22.conservation and
+ * Lpf_l102_b.conservation, the later), the notice, and the obligation of the
  * company's own cash system (cash-register.ts).
  */
 
 import { describe, expect, it } from 'vitest'
-import { accountingRecordsRetention, taxRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { archiveKeepUntil, archiveNotice, nextArchivablePeriod } from '../ledger-archive.service'
 import { cashRegisterStatus } from '../cash-register'
 import { archiveLegalBasis } from '../archive-basis'
@@ -31,10 +33,9 @@ describe('nextArchivablePeriod', () => {
 
 describe('archiveKeepUntil', () => {
   it('keeps the archive until the later of the two retentions of @kledg/law', () => {
-    const books = accountingRecordsRetention({ asOf: '2026-12-31' })
-    const tax = taxRecordsRetention({ asOf: '2026-03-31' })
-    if (!books.applicable || !tax.applicable) throw new Error('retention not held')
-    expect(archiveKeepUntil('2026-12-31', '2026-03-31')).toBe(books.keepUntil > tax.keepUntil ? books.keepUntil : tax.keepUntil)
+    const books = isoDate(Ccom_l123_22.conservation({ dateAppreciationIn: date('2026-12-31') }).finDeConservation)
+    const tax = isoDate(Lpf_l102_b.conservation({ dateAppreciationIn: date('2026-03-31') }).finDeConservation)
+    expect(archiveKeepUntil('2026-12-31', '2026-03-31')).toBe(books > tax ? books : tax)
     expect(archiveKeepUntil('2026-12-31', '2026-03-31')).toBe('2036-12-31')
   })
 })
