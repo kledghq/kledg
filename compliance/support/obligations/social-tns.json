@@ -1,0 +1,179 @@
+{
+  "obligations": [
+    {
+      "id": "TNS-DECLARATION",
+      "domain": "social-tns",
+      "label": "Declaration of the TNS income for the social contributions, in the volet social of the income tax return 2042 (former DSI), filed and paid online",
+      "source": [
+        "CSS art. L613-2, I, II and IV",
+        "CSS art. L131-6",
+        "CSS art. L136-3"
+      ],
+      "applies": {
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ],
+        "form": [
+          "@self-employed-director"
+        ]
+      },
+      "when": "the exploitant, gérant or associé is a travailleur indépendant (CSS L611-1)",
+      "frequency": "each year, with the income tax return; a surcharge when not made online (CSS L133-5-5, II)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg computes TNS contributions only in the remuneration simulator, which covers SARL, EURL and SELARL at IS (lib/remuneration/load-remuneration.service.ts, social-contributions.ts). For the IR profiles it needs the revenu brut social of the year (IR-2033D-RBS) split by associé and the boxes of the volet social; the law package has the base functions. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
+      },
+      "law": [
+        "selfEmployedContributionBase",
+        "selfEmployedCsgBase",
+        "form2033DSocialGrossIncome"
+      ]
+    },
+    {
+      "id": "TNS-CONTRIBUTIONS",
+      "domain": "social-tns",
+      "label": "Provisional TNS contributions (maladie, indemnités journalières, retraite de base and complémentaire, invalidité-décès, allocations familiales, CSG-CRDS), paid monthly or quarterly, then adjusted and regularised on the declared income",
+      "source": [
+        "CSS art. L131-6-2",
+        "CSS art. R613-2",
+        "CSS art. R613-3",
+        "CSS art. R613-4"
+      ],
+      "applies": {
+        "taxRegime": [
+          "simplified",
+          "normal"
+        ],
+        "form": [
+          "@self-employed-director"
+        ]
+      },
+      "when": "the exploitant, gérant or associé is a travailleur indépendant",
+      "frequency": "monthly on the 5th or the 20th, or quarterly on 5 February, May, August and November on option; regularisation after the yearly declaration",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "For the IR profiles Kledg neither estimates the contributions nor books the schedules: the simulator's TNS computation (lib/remuneration/social-contributions.ts) is tied to a company at IS. Applying the same law functions to the result of an EI or of each associé, and proposing the entries of the monthly debits (account 108 for an EI, the associé's current account otherwise), would cover it. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
+      },
+      "law": [
+        "selfEmployedContributionBase",
+        "selfEmployedCsgBase",
+        "selfEmployedHealthContribution",
+        "selfEmployedDailyAllowanceContribution",
+        "selfEmployedBasicPension",
+        "selfEmployedSupplementaryPension",
+        "selfEmployedDisabilityDeath",
+        "selfEmployedFamilyAllowance",
+        "csgRate",
+        "crdsContribution",
+        "deductibleCsg"
+      ]
+    },
+    {
+      "id": "TNS-CFP",
+      "domain": "social-tns",
+      "label": "Contribution à la formation professionnelle of the travailleur indépendant (0,25 % of the PASS, 0,34 % with a conjoint collaborateur; 0,29 % for the businesses of the métiers et de l'artisanat; a share of the turnover under the micro-social)",
+      "source": [
+        "C. trav. art. L6331-48"
+      ],
+      "applies": {
+        "form": [
+          "@self-employed-director"
+        ]
+      },
+      "when": "the exploitant, gérant or associé is a travailleur indépendant",
+      "frequency": "each year, collected with the contributions (or the micro-social payments)",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg uses selfEmployedTrainingContribution only in the remuneration simulator of IS companies; the same call on the IR profiles' contributions worksheet would add it. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
+      },
+      "law": [
+        "selfEmployedTrainingContribution"
+      ]
+    },
+    {
+      "id": "TNS-MICRO-DECLARATION",
+      "domain": "social-tns",
+      "label": "Micro-social: monthly or quarterly declaration of the turnover or receipts to the URSSAF, even when nil, and payment of the contributions at the global rate",
+      "source": [
+        "CSS art. L613-7",
+        "CSS art. L613-8",
+        "CSS art. L613-2, III",
+        "CSS art. R613-8"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "taxRegime": [
+          "micro"
+        ],
+        "form": [
+          "EI"
+        ]
+      },
+      "when": null,
+      "frequency": "monthly, by the last day of the following month; or quarterly, by 30 April, 31 July, 31 October and 31 January",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Nothing in Kledg. It needs the turnover of each month or quarter by category of CGI 50-0 and 102 ter (accounts 70), the deadlines of R613-8 in the deadline engine and the global rates (set by decree, not in the law package yet)."
+      },
+      "law": []
+    },
+    {
+      "id": "TNS-MICRO-BANK-ACCOUNT",
+      "domain": "social-tns",
+      "label": "Micro-entrepreneur: account dedicated to all the professional transactions once the turnover passed 10 000 € two calendar years in a row",
+      "source": [
+        "CSS art. L613-10"
+      ],
+      "applies": {
+        "profitTax": [
+          "IR"
+        ],
+        "taxRegime": [
+          "micro"
+        ],
+        "form": [
+          "EI"
+        ]
+      },
+      "when": "turnover above 10 000 € in two consecutive calendar years",
+      "frequency": "permanent once the threshold is passed",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Kledg connects bank accounts but does not check this threshold; a yearly check of accounts 70 against 10 000 € with a notice would cover it (the law package has no L613-10 module)."
+      },
+      "law": []
+    },
+    {
+      "id": "TNS-CNAVPL",
+      "domain": "social-tns",
+      "label": "Retirement contributions of a profession libérale to its section of the CNAVPL (CIPAV, CARMF, CARPIMKO...), on brackets of income set by decree",
+      "source": [
+        "CSS art. L642-1"
+      ],
+      "applies": {
+        "profitCategory": [
+          "BNC"
+        ],
+        "form": [
+          "@self-employed-director"
+        ]
+      },
+      "when": "the activity falls under the Organisation autonome d'assurance vieillesse des professions libérales",
+      "frequency": "each year, provisional then regularised",
+      "kledg": {
+        "status": "missing",
+        "where": [],
+        "note": "Nothing in Kledg. The rates and brackets differ by section and are set by decree; selfEmployedBasicPension covers only the régime of the artisans and commerçants. Which body collects (URSSAF or the section) was not confirmed here. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
+      },
+      "law": []
+    }
+  ]
+}

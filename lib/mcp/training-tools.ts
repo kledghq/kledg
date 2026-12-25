@@ -22,11 +22,20 @@ import { loadVatDeduction } from '@/lib/vat-deduction/load-vat-deduction.service
 import { VAT_DEDUCTION_READ } from '@/lib/vat-deduction/permissions'
 import { regularisationLine } from '@/lib/vat-deduction/rules'
 import { loadTrainingReport } from '@/lib/training-report/load-training-report.service'
-import { bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
+import { bpfForm, bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
+import { TRAINING_REPORT_C_LINES } from '@/lib/training-report/origins'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import * as Cgian369 from '@kledg/law/Cgian3_369'
+import * as Cgi_1679 from '@kledg/law/Cgi_1679'
+import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
+import * as Cgi_231 from '@kledg/law/Cgi_231'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
+import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
+import { cents, date, integer, isoDate, money, textInForce, type Versioned, decimal, UNIT } from '@kledg/law/valeurs'
+import * as Cgian2205 from '@kledg/law/Cgian2_205'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
 import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
@@ -37,9 +46,19 @@ const lastYear = (asOf: string) => Number(asOf.slice(0, 4)) - 1
 /** Coefficient de déduction: its articles and the day the regularisation is due, from @kledg/law. */
 function coefficientFigures(asOf: string) {
   const year = lastYear(asOf)
-  const coefficient = inForce(deductionCoefficient({ asOf: `${year}-12-31`, use: 'mixed', deductibleTurnoverCents: 1, taxableTurnoverCents: 3 }), 'CGI ann. II art. 206')
-  const deductible = inForce(deductibleVat({ asOf: `${year}-12-31`, vatCents: 100, deductionPercent: 50 }), 'CGI ann. II art. 205')
-  return { year, coefficientSource: coefficient.sources.map((s) => s.label).join(', '), deductibleSource: deductible.sources.map((s) => s.label).join(', '), settleBy: formatLawDay(coefficient.settleBy) }
+  const d = date(`${year}-12-31`)
+  if (!textInForce(Cgian2206, d)) throw new Error(`CGI ann. II art. 206: aucune règle de @kledg/law au ${year}-12-31`)
+  if (!textInForce(Cgian2205, d)) throw new Error(`CGI ann. II art. 205: aucune règle de @kledg/law au ${year}-12-31`)
+  const coefficient = Cgian2206.coefficientDeduction({
+    dateAppreciationIn: d,
+    coefficientAssujettissementIn: decimal(1),
+    usageIn: Cgian2206.UsageOperations.Mixte(UNIT),
+    chiffreAffairesOuvrantDroitIn: money(1),
+    chiffreAffairesImposableIn: money(3),
+    coefficientAdmissionIn: decimal(1),
+    redevableEnCoursDAnneeIn: false,
+  })
+  return { year, coefficientSource: 'CGI, ann. II, art. 206', deductibleSource: 'CGI, ann. II, art. 205', settleBy: formatLawDay(isoDate(coefficient.dateLimiteArrete)) }
 }
 
 /**
@@ -47,50 +66,48 @@ function coefficientFigures(asOf: string) {
  * liability, of the VAT group exemption, of the franchise and décote and of
  * the abattement as the law cites them, and the thresholds of the relevés
  * 2501 (CGI ann. III art. 369, 1). The rates and limits of each year are in
- * the result of the tool, from payrollTaxOnEmployee and payrollTaxThresholds.
+ * the result of the tool, from Cgi_231.taxeIndividuelle and Cgi_231.seuils.
  */
 function payrollTaxFigures(asOf: string) {
   const year = lastYear(asOf)
-  const cited = (sources: ReadonlyArray<{ label: string }>) => sources.map((s) => s.label).join(', ')
-  const liability = inForce(payrollTaxLiability({ asOf, totalReceiptsCents: 0, nonDeductibleReceiptsCents: 0, withinVatFranchise: false }), 'CGI art. 231, 1')
-  const vatGroup = inForce(payrollTaxVatGroupExemption({ asOf, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 }), 'CGI art. 231 A')
-  const relief = inForce(payrollTaxRelief({ asOf, annualTaxCents: 0 }), 'CGI art. 1679')
-  const abatement = inForce(payrollTaxAssociationAbatement({ year, taxCents: 0 }), 'CGI art. 1679 A')
-  const frequency = inForce(payrollTaxPaymentFrequency({ asOf, previousYearTaxCents: 0 }), 'CGI ann. III art. 369')
+  /** The label of an article the tool cites, when a version of it is in force on `day`. */
+  const cited = (texteApplicable: Versioned<string>['texteApplicable'], label: string, rule: string, day = asOf) => {
+    if (texteApplicable({ dateAppreciationIn: date(day) }).texte.tag === 'AucunTexte') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+    return label
+  }
+  if (!Cgi_1679_a.abattement({ millesimeIn: integer(year, 'year'), taxeIn: money(0) }).montantConnu) throw new Error(`CGI art. 1679 A: aucune règle de @kledg/law au ${year}-12-31`)
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`CGI ann. III art. 369: aucune règle de @kledg/law au ${asOf}`)
+  const frequency = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
   return {
     year,
-    liability: cited(liability.sources),
-    vatGroup: cited(vatGroup.sources),
-    relief: cited(relief.sources),
-    abatement: cited(abatement.sources),
-    monthlyAbove: formatEuros(frequency.monthlyAboveCents),
-    quarterlyFrom: formatEuros(frequency.quarterlyFromCents),
+    liability: cited(Cgi_231.texteApplicable, 'CGI, art. 231, 1', 'CGI art. 231, 1'),
+    vatGroup: cited(Cgi_231_a.texteApplicable, 'CGI, art. 231 A', 'CGI art. 231 A'),
+    relief: cited(Cgi_1679.texteApplicable, 'CGI, art. 1679', 'CGI art. 1679'),
+    abatement: cited(Cgi_1679_a.texteApplicable, 'CGI, art. 1679 A', 'CGI art. 1679 A', `${year}-12-31`),
+    monthlyAbove: formatEuros(cents(frequency.seuilMensuel)),
+    quarterlyFrom: formatEuros(cents(frequency.seuilTrimestriel)),
   }
 }
 
 /** Next day before which the bilan pédagogique et financier is sent (C. trav. R6352-23). */
 function trainingReportBefore(asOf: string): string {
   const year = Number(asOf.slice(0, 4))
-  const thisYear = inForce(trainingReportDeadline({ asOf, filingYear: year }), 'C. trav. R6352-23')
-  const next = thisYear.lastDay >= asOf ? thisYear : inForce(trainingReportDeadline({ asOf, filingYear: year + 1 }), 'C. trav. R6352-23')
-  return formatLawDay(next.before)
+  if (!textInForce(Travail_r6352_23, asOf)) throw new Error(`C. trav. R6352-23: aucune règle de @kledg/law au ${asOf}`)
+  const deadline = (filingYear: number) => Travail_r6352_23.echeanceBilan({ dateAppreciationIn: date(asOf), anneeDepotIn: integer(filingYear, 'filingYear') })
+  const thisYear = deadline(year)
+  const next = isoDate(thisYear.dernierJour) >= asOf ? thisYear : deadline(year + 1)
+  return formatLawDay(isoDate(next.avantLe))
 }
-/**
- * The form and the lines of frames C and D of the BPF Kledg fills, from @kledg/law (`trainingReportFrameC`,
- * `trainingReportFrameD`, millésime of lib/training-report): the cerfa as their first source names it, the lines of
- * frame C in the order of the form (numbered lines, then the detail of line 2 by letter).
- */
 /** The millésime of the BPF filed this year (`bpfMillesime`: that year's form, else the nearest @kledg/law holds). */
 const bpfOfThisYear = () => bpfMillesime(Number(lawToday().slice(0, 4))).millesime
 
+/**
+ * The form and the lines of frame C of the BPF Kledg fills (`bpfForm`, millésime of lib/training-report): its cerfa,
+ * the lines of frame C in the order of the form (numbered lines, then the detail of line 2 by letter).
+ */
 function trainingReportForm(): { cerfa: string; frameCLines: string } {
-  const millesime = bpfOfThisYear()
-  const frameC = trainingReportFrameC({ millesime, linesCents: {}, turnoverCents: 0 })
-  const frameD = trainingReportFrameD({ millesime, trainingChargesCents: 0, trainerSalaries6411Cents: 0, trainingPurchases604Cents: 0, trainingFees6226Cents: 0 })
-  if (!frameC.available || !frameD.available) throw new Error(`No frame C or D of the BPF held for the millésime ${millesime}`)
-  const cerfa = /cerfa n° [\d*]+/.exec(frameC.sources[0]?.label ?? '')?.[0]
-  if (!cerfa) throw new Error('trainingReportFrameC names no cerfa')
-  const keys = Object.keys(frameC.lines)
+  const { cerfa } = bpfForm(bpfOfThisYear())
+  const keys: string[] = [...TRAINING_REPORT_C_LINES.map((l) => l.line), '2']
   const numbers = keys.filter((k) => /^\d+$/.test(k)).map(Number).sort((a, b) => a - b)
   const letters = keys.filter((k) => /^[a-z]$/.test(k)).sort()
   return { cerfa, frameCLines: `${numbers[0]} to ${numbers[numbers.length - 1]}, line 2 detailed in ${letters[0]} to ${letters[letters.length - 1]}` }
@@ -176,7 +193,7 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
       title: 'Bilan pédagogique et financier',
       description: describeTool({
         summary:
-          `The bilan pédagogique et financier (${trainingReportForm().cerfa}) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; next due before ${trainingReportBefore(lawToday())}, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines ${trainingReportForm().frameCLines}, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries ${frameDAccounts(bpfOfThisYear()).trainerSalaries.join(', ')} and training purchases ${[...frameDAccounts(bpfOfThisYear()).trainingPurchases, ...frameDAccounts(bpfOfThisYear()).trainingFees].join(' and ')}, accounts named by trainingReportFrameDAccounts) from the books unless entered, the frames entered by hand (frames: B distance learning, E trainers, F-1 to F-4 trainees, objectives, one row per speciality code, G entrusted) and the same frames as the form prints them (formFrames, from trainingReportFrameE, trainingReportFrameF and trainingReportFrameG of @kledg/law: hours rounded to the hour, totals (1), (3) and (4), the five main specialities ranked by hours then trainees then code and « Autres spécialités », whether the totals agree and the levels stay within line a, line (5)), proposals for those frames from the books (counts only, never hours, never saved on their own: externalTrainers, the suppliers billed on the training purchases and fees of frame D, for frame E outside; individualTrainees, the customers whose revenue goes to line 9, for frame F-1 d; entrustedProducts, the products of line 10 that frame G matches, whose trainees the books do not hold), the form filled (millesime of the filing year, the year after the closing, else the nearest held, requestedMillesime; a check says when they differ), the consistency checks of the notice, the deadline and the sources.`,
+          `The bilan pédagogique et financier (${trainingReportForm().cerfa}) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; next due before ${trainingReportBefore(lawToday())}, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines ${trainingReportForm().frameCLines}, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries ${frameDAccounts(bpfOfThisYear()).trainerSalaries.join(', ')} and training purchases ${[...frameDAccounts(bpfOfThisYear()).trainingPurchases, ...frameDAccounts(bpfOfThisYear()).trainingFees].join(' and ')}, accounts named by comptesDuCadreD) from the books unless entered, the frames entered by hand (frames: B distance learning, E trainers, F-1 to F-4 trainees, objectives, one row per speciality code, G entrusted) and the same frames as the form prints them (formFrames, from cadreE, cadreF and cadreG of the Bpf modules of @kledg/law: hours rounded to the hour, totals (1), (3) and (4), the five main specialities ranked by hours then trainees then code and « Autres spécialités », whether the totals agree and the levels stay within line a, line (5)), proposals for those frames from the books (counts only, never hours, never saved on their own: externalTrainers, the suppliers billed on the training purchases and fees of frame D, for frame E outside; individualTrainees, the customers whose revenue goes to line 9, for frame F-1 d; entrustedProducts, the products of line 10 that frame G matches, whose trainees the books do not hold), the form filled (millesime of the filing year, the year after the closing, else the nearest held, requestedMillesime; a check says when they differ), the consistency checks of the notice, the deadline and the sources.`,
         access: 'read',
         permission: TRAINING_REPORT_READ,
         amounts: 'euros',

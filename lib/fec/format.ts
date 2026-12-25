@@ -20,24 +20,28 @@
  *   fiscal year.
  */
 
-import { fecCharacterSet, fecFileName as lawFecFileName, sireneNumberForm, type FecCharacterSet } from '@kledg/law'
+import { sireneNumberForm } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { fecFileNameOf, fecJeu, type FecCharacterSet } from './law'
 
 /** The character set Kledg writes the FEC in: UTF-8, without BOM. */
 export const FEC_CHARACTER_SET: FecCharacterSet = 'utf8'
 
 /**
  * Whether the FEC may be encoded in `characterSet` (LPF art. A47 A-1, XII 1°,
- * @kledg/law fecCharacterSet) on `asOf`, the day the file is handed over;
- * null when Kledg holds no version of the article for that day.
+ * Lpf_a47_a_1.codageDesCaracteres of @kledg/law) on `asOf`, the day the
+ * file is handed over; null when Kledg holds no version of the article for
+ * that day.
  */
 export function fecCharacterSetAllowed(characterSet: FecCharacterSet, asOf: string): boolean | null {
-  const law = fecCharacterSet({ asOf, characterSet })
-  return law.applicable ? law.allowed : null
+  if (!textInForce(Fec, asOf)) return null
+  return Fec.codageDesCaracteres({ dateAppreciationIn: date(asOf), jeuIn: fecJeu(characterSet) }).admis
 }
 
 /**
  * The 18 fields of a Kledg FEC record (the record shape). The header and
- * its order come from fecFieldSpec of @kledg/law (export.ts, validator.ts).
+ * its order come from Lpf_a47_a_1.champs of @kledg/law (export.ts, validator.ts).
  */
 export const FEC_FIELDS = [
   'JournalCode',
@@ -63,9 +67,9 @@ export const FEC_FIELDS = [
 export type FecField = (typeof FEC_FIELDS)[number]
 export type FecRecord = Record<FecField, string>
 
-// The zone separator comes from fecFieldSpec of @kledg/law (export.ts, validator.ts).
+// The zone separator is checked with Lpf_a47_a_1.separateurs of @kledg/law (export.ts).
 // Kledg ends each record with CR/LF; fecLayout (export.ts) checks with
-// fecSeparators of @kledg/law (LPF art. A47 A-1, VI 1° a) that the
+// Lpf_a47_a_1.separateurs of @kledg/law (LPF art. A47 A-1, VI 1° a) that the
 // article allows it on the closing day.
 export const FEC_LINE_END = '\r\n'
 
@@ -103,14 +107,13 @@ export function normalizeSiren(siren: string | null | undefined, asOf: string = 
 
 /**
  * File name "SirenFECAAAAMMJJ.txt" (closing date of the fiscal year,
- * AAAAMMJJ): fecFileName of @kledg/law (art. A47 A-1, IX), with the ".txt"
+ * AAAAMMJJ): Lpf_a47_a_1.nomDuFichier of @kledg/law (art. A47 A-1, IX), with the ".txt"
  * of a flat file.
  */
 export function fecFileName(siren: string, closingDateAaaammjj: string): string {
   const closing = `${closingDateAaaammjj.slice(0, 4)}-${closingDateAaaammjj.slice(4, 6)}-${closingDateAaaammjj.slice(6, 8)}`
-  const name = lawFecFileName({ siren, closingDate: closing })
-  if (!name.applicable) throw new RangeError(`no version of LPF art. A47 A-1 on ${closing}`)
-  return `${name.fileName}.txt`
+  if (!textInForce(Fec, closing)) throw new RangeError(`no version of LPF art. A47 A-1 on ${closing}`)
+  return `${fecFileNameOf(siren, Fec.nomDuFichier({ dateAppreciationIn: date(closing) }))}.txt`
 }
 
 /** Matches a FEC file name, with or without extension. */

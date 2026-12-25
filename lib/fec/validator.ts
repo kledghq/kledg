@@ -4,38 +4,28 @@
  *
  * The rules come from @kledg/law, read at the closing date of the fiscal year
  * (the file name's date, or the latest EcritureDate of the file):
- * - the header and the fields of a line (`fecHeaderErrors`, `fecLineErrors`:
+ * - the header and the fields of a line (`Lpf_a47_a_1.enTete`, `Lpf_a47_a_1.ligne`:
  *   required zones, dates AAAAMMJJ, numbers with a decimal comma and possibly
  *   signed, three digits at the start of CompteNum, the "Sens" values), with
  *   "Debit" and "Credit" or "Montant" and "Sens" (VII 2°);
- * - the entries the file holds and their order (`fecEntryOrder`: no closing
+ * - the entries the file holds and their order (`Lpf_a47_a_1.ecritures`: no closing
  *   of the income and expense accounts, chronological order of validation, a
  *   continuous numbering, opening entries on the first numbers);
  * - one convention for "Sens" in the whole file, D/C or +1/-1
- *   (`fecDirectionConvention`, X);
- * - each entry balanced on two lines at least (`entryIsBalanced`, PCG art.
+ *   (`Lpf_a47_a_1.conventionDeSens`, X);
+ * - each entry balanced on two lines at least (`Pcg_1031_1.ecriture`, PCG art.
  *   1031-1, through lib/accounting/entry-balance.ts);
- * - the chronological recording of L123-12 (`recordingChronology`), a warning;
- * - the file name (`fecFileName`).
+ * - the chronological recording of L123-12 (`Ccom_l123_12.chronologie`), a warning;
+ * - the file name (`Lpf_a47_a_1.nomDuFichier`).
  *
  * Errors make the file non-compliant; warnings point at what an auditor
  * would question (numbering that cannot be checked, lines without amount...).
  */
 
-import {
-  fecDirectionConvention,
-  fecDirectionSide,
-  fecEntryOrder,
-  fecFieldSpec,
-  fecFileName as lawFecFileName,
-  fecHeaderErrors,
-  fecLineErrors,
-  fecPairedFields,
-  isFecDate,
-  fecNumberValue,
-  recordingChronology,
-  type FecPresentation,
-} from '@kledg/law'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date, optional, textInForce, type Decimal } from '@kledg/law/valeurs'
+import { FEC_CRLF, FEC_REGIME, FEC_ZONE_SEPARATORS, fecEcritures, fecFieldName, fecFileNameOf, fecFields, fecHeaderNames, fecLineZones, fecNumberParts, fecPresentation, fecSens, isFecDate, type FecPresentation } from './law'
 import { centsToFecAmount } from '@/lib/utils/money'
 import { entryBalance } from '@/lib/accounting/entry-balance'
 import { isProvisionalEntryNumber } from '@/lib/accounting/services/generate-next-entry-number.service'
@@ -95,15 +85,20 @@ const MAX_ISSUES = 500
 const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
 
 /**
- * Cents of a FEC number (XII 2°, fecNumberValue of @kledg/law: "1234,56",
- * signed by its first or last character: "-3", "3-"); null when it is not
- * a FEC number or its value goes beyond the cent, which Kledg cannot hold
- * (a product limit, not the text's).
+ * Cents of a FEC number (XII 2°, Lpf_a47_a_1.valeurNumerique of @kledg/law:
+ * "1234,56", signed by its first or last character: "-3", "3-"); null when
+ * it is not a FEC number or its value goes beyond the cent, which Kledg
+ * cannot hold (a product limit, not the text's), or past a safe integer.
+ * Read once the article is known in force on `asOf`.
  */
 function fecCents(value: string, asOf: string): bigint | null {
-  const read = fecNumberValue({ asOf, value })
-  if (!read || !read.applicable || read.cents === null) return null
-  return BigInt(read.cents)
+  const parts = fecNumberParts(value)
+  if (!parts) return null
+  const d: Decimal = Fec.valeurNumerique({ dateAppreciationIn: date(asOf), ...parts }).valeur
+  const hundred = d.num * BigInt(100)
+  if (hundred % d.den !== BigInt(0)) return null
+  const c = hundred / d.den
+  return c <= BigInt(Number.MAX_SAFE_INTEGER) && c >= -BigInt(Number.MAX_SAFE_INTEGER) ? c : null
 }
 
 /** Splits a FEC into records (CR, LF or CR/LF), dropping the trailing empty record. */
@@ -127,15 +122,17 @@ function closingDayOf(rows: string[], separator: string, options: FecValidationO
 }
 
 /**
- * The zone separators of VI 1° c (fecFieldSpec of @kledg/law), read on the
- * closing date given, else today: the closing date read from the lines needs
- * the separator first.
+ * The zone separators of VI 1° c (a tab or "|", as
+ * `Lpf_a47_a_1.separateurs` admits them), read on the closing date given, else
+ * today: the closing date read from the lines needs the separator first.
+ * None on a day @kledg/law holds no version of the article.
  */
 function fecSeparators(options: FecValidationOptions): readonly string[] {
   const given = options.closingDate ?? (options.fileName ? FEC_FILE_NAME.exec(options.fileName)?.[2] : undefined)
   const asOf = given && isFecDate(given) ? isoOfFecDate(given) : new Date().toISOString().slice(0, 10)
-  const spec = fecFieldSpec({ asOf })
-  return spec.applicable ? spec.separators : []
+  if (!textInForce(Fec, asOf)) return []
+  const day = date(asOf)
+  return FEC_ZONE_SEPARATORS.filter(([, zone]) => Fec.separateurs({ dateAppreciationIn: day, separateurDEnregistrementIn: FEC_CRLF, separateurDeZoneIn: zone }).zoneAdmise).map(([c]) => c)
 }
 
 const MALFORMED_DATE = (field: string, value: string) => `${field} « ${value} » : date attendue au format AAAAMMJJ`
@@ -170,7 +167,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     return done()
   }
 
-  // Header: the field names, in order, separated by tabs or "|" (VI 1° c, fecFieldSpec separators)
+  // Header: the field names, in order, separated by tabs or "|" (VI 1° c)
   const header = rows[0]
   const separator = fecSeparators(options).find((candidate) => header.includes(candidate)) ?? null
   stats.separator = separator === '\t' ? 'tab' : separator === '|' ? 'pipe' : null
@@ -196,22 +193,27 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     } else if (options.closingDate && m[2] !== options.closingDate) {
       error(null, `Nom de fichier : la date ${m[2]} n'est pas la date de clôture de l'exercice (${options.closingDate})`)
     } else {
-      const expected = lawFecFileName({ siren: m[1], closingDate: isoOfFecDate(m[2]) })
-      if (expected.applicable && !options.fileName.startsWith(expected.fileName)) {
-        error(null, `Nom de fichier « ${options.fileName} » non conforme : attendu ${expected.fileName} (art. A47 A-1, IX)`)
+      // SirenFECAAAAMMJJ, the date Lpf_a47_a_1.nomDuFichier gives (IX)
+      const closing = isoOfFecDate(m[2])
+      const expected = textInForce(Fec, closing) ? fecFileNameOf(m[1], Fec.nomDuFichier({ dateAppreciationIn: date(closing) })) : null
+      if (expected !== null && !options.fileName.startsWith(expected)) {
+        error(null, `Nom de fichier « ${options.fileName} » non conforme : attendu ${expected} (art. A47 A-1, IX)`)
       }
     }
   }
 
   // "Debit" and "Credit", or "Montant" and "Sens" (VII 2°)
   const presentation: FecPresentation = !names.includes('Debit') && names.includes('Montant') && names.includes('Sens') ? 'amountDirection' : 'debitCredit'
-  const spec = fecFieldSpec({ asOf, presentation })
-  if (!spec.applicable) {
+  if (!textInForce(Fec, asOf)) {
     error(null, `Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${asOf.split('-').reverse().join('/')} : le fichier ne peut pas être vérifié`)
     return done()
   }
-  const headerCheck = fecHeaderErrors({ asOf, presentation, header: names })
-  if (!headerCheck.applicable || !headerCheck.conforming || names.length < spec.fields.length) {
+  const lawDay = date(asOf)
+  const read = { dateAppreciationIn: lawDay, regimeIn: FEC_REGIME, presentationIn: fecPresentation(presentation) }
+  const champs = Fec.champs(read)
+  const spec = { fields: fecFields(champs) }
+  const headerCheck = Fec.enTete({ ...read, nomsIn: fecHeaderNames(names) })
+  if (!headerCheck.conforme || names.length < spec.fields.length) {
     const expected = spec.fields.map((f) => f.name)
     error(1, `En-tête non conforme : attendu les ${expected.length} zones ${expected.join(', ')} dans cet ordre, trouvé ${names.join(', ')}`)
     return done()
@@ -247,24 +249,24 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     }
     stats.records++
 
-    const lineCheck = fecLineErrors({ asOf, presentation, fields: values })
-    if (lineCheck.applicable) {
-      for (const e of lineCheck.errors) {
+    const lineErrors = Fec.ligne({ ...read, ...fecLineZones(champs, values) }).erreurs.map((e) => ({ rank: Number(e.rang), field: fecFieldName(e.champ), kind: e.nature.tag }))
+    {
+      for (const e of lineErrors) {
         const value = (values[e.rank - 1] ?? '').trim()
         const type = spec.fields[e.rank - 1]?.type
-        if (e.kind === 'missingField' || e.kind === 'blank') error(lineNo, `Zone ${e.field} obligatoire non renseignée`, e.field)
-        else if (e.kind === 'malformed') error(lineNo, type === 'date' ? MALFORMED_DATE(e.field, value) : MALFORMED_NUMBER(e.field, value), e.field)
-        else if (e.kind === 'accountNotInChart') {
+        if (e.kind === 'ZoneManquante' || e.kind === 'ZoneABlanc') error(lineNo, `Zone ${e.field} obligatoire non renseignée`, e.field)
+        else if (e.kind === 'ValeurMalFormee') error(lineNo, type === 'date' ? MALFORMED_DATE(e.field, value) : MALFORMED_NUMBER(e.field, value), e.field)
+        else if (e.kind === 'CompteHorsPlan') {
           error(lineNo, `CompteNum « ${value} » : les trois premiers caractères du numéro de compte sont des chiffres (art. A47 A-1, VII 1°)`, e.field)
         } else error(lineNo, `Sens « ${value} » : D, C, +1 ou -1 attendu (art. A47 A-1, X)`, e.field)
       }
     }
 
-    // Zones filled together (VII 1°, informations 7-8, 14-15, 17-18: @kledg/law fecPairedFields)
+    // Zones filled together (VII 1°, informations 7-8, 14-15, 17-18: @kledg/law Lpf_a47_a_1.zonesLiees)
     const filled = (field: string) => at(values, field) !== ''
-    const paired = fecPairedFields({
-      asOf,
-      fields: {
+    const paired = Fec.zonesLiees({
+      dateAppreciationIn: lawDay,
+      zonesIn: {
         compAuxNum: filled('CompAuxNum'),
         compAuxLib: filled('CompAuxLib'),
         ecritureLet: filled('EcritureLet'),
@@ -273,8 +275,8 @@ export function validateFec(content: string, options: FecValidationOptions = {})
         idevise: filled('Idevise'),
       },
     })
-    if (paired.applicable) {
-      const unpaired = new Set(paired.unpaired)
+    {
+      const unpaired = new Set(paired.zonesSeules.map(fecFieldName))
       if (unpaired.has('DateLet')) warn(lineNo, 'DateLet renseignée sans EcritureLet', 'DateLet')
       if (unpaired.has('EcritureLet')) warn(lineNo, 'EcritureLet renseignée sans DateLet', 'EcritureLet')
       if (unpaired.has('CompAuxNum') || unpaired.has('CompAuxLib')) warn(lineNo, 'CompAuxNum et CompAuxLib doivent être renseignés ensemble', 'CompAuxNum')
@@ -293,7 +295,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
       const cents = fecCents(value, asOf)
       if (cents === null) {
         readable = false
-        if (!lineCheck.applicable || !lineCheck.errors.some((e) => e.field === field)) {
+        if (!lineErrors.some((e) => e.field === field)) {
           error(lineNo, `${field} « ${value} » : montant au centime d'euro attendu (deux décimales au plus)`, field)
         }
         continue
@@ -304,9 +306,9 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     if (presentation === 'amountDirection' && readable && debit !== null) {
       const sens = at(values, 'Sens')
       directions.push(sens)
-      // The side of the Sens value (X): D or +1 debit, C or -1 credit (fecDirectionSide)
-      const direction = fecDirectionSide({ asOf, value: sens })
-      const side = direction.applicable ? direction.side : null
+      // The side of the Sens value (X): D or +1 debit, C or -1 credit (Lpf_a47_a_1.sensDuMontant)
+      const cote = optional(Fec.sensDuMontant({ dateAppreciationIn: lawDay, valeurIn: fecSens(sens.trim()) }).cote)
+      const side = cote === null ? null : cote.tag === 'AuDebit' ? 'debit' : 'credit'
       if (side === 'credit') {
         credit = debit
         debit = BigInt(0)
@@ -353,8 +355,8 @@ export function validateFec(content: string, options: FecValidationOptions = {})
 
   // One convention for the "Sens" of the whole file: D and C, or +1 and -1 (X)
   if (directions.length > 0) {
-    const convention = fecDirectionConvention({ asOf, values: directions })
-    if (convention.applicable && !convention.conforming && convention.letters && convention.digits) {
+    const convention = Fec.conventionDeSens({ dateAppreciationIn: lawDay, valeursIn: directions.map((v) => fecSens(v.trim())) })
+    if (!convention.conforme && convention.lettres && convention.chiffres) {
       error(null, 'Sens : le fichier mêle D/C et +1/-1, une seule de ces deux conventions est admise (art. A47 A-1, X)', 'Sens')
     }
   }
@@ -561,7 +563,7 @@ function checkNumbering(
 
     const repeated = (dups: Map<number, CounterMember[]>) =>
       [...dups].map(([seq, list]) => `le n° ${seq} (${list.map((m) => entryName(m.entry)).join(', ')})`)
-    // The breaks and the opening entries of each counter are decided by fecEntryOrder of @kledg/law
+    // The breaks and the opening entries of each counter are decided by Lpf_a47_a_1.ecritures of @kledg/law
     const report = (counter: CounterMember[], name: string) => {
       const breaks = counterBreaks(asOf, counter)
       if (!breaks) return
@@ -600,7 +602,7 @@ function checkNumbering(
 }
 
 /**
- * The breaks of one counter by fecEntryOrder of @kledg/law ("séquence
+ * The breaks of one counter by Lpf_a47_a_1.ecritures of @kledg/law ("séquence
  * continue", information 3; opening entries on the first numbers, VII 3°):
  * the numbers missing, the numbers given twice and the opening entries that
  * do not carry the first numbers. Null when the law has no rule on the day.
@@ -609,26 +611,28 @@ function counterBreaks(
   asOf: string,
   members: CounterMember[],
 ): { gaps: Array<[number, number]>; duplicates: Map<number, CounterMember[]>; openings: NumberedEntry[] } | null {
-  const check = fecEntryOrder({
-    asOf,
-    entries: members.map((m) => ({
-      number: m.seq,
-      validatedOn: isFecDate(m.entry.validDate) ? isoOfFecDate(m.entry.validDate) : asOf,
-      opening: isOpeningJournal(m.entry.journal),
-    })),
+  if (!textInForce(Fec, asOf)) return null
+  const check = Fec.ecritures({
+    dateAppreciationIn: date(asOf),
+    ecrituresIn: fecEcritures(
+      members.map((m) => ({
+        number: m.seq,
+        validatedOn: isFecDate(m.entry.validDate) ? isoOfFecDate(m.entry.validDate) : asOf,
+        opening: isOpeningJournal(m.entry.journal),
+      })),
+    ),
   })
-  if (!check.applicable) return null
   const sorted = [...new Set(members.map((m) => m.seq))].sort((a, b) => a - b)
   const repeated = duplicatesOf(members)
   const gaps: Array<[number, number]> = []
   const duplicates = new Map<number, CounterMember[]>()
-  for (const n of new Set(check.sequenceBreaks)) {
+  for (const n of new Set(check.rupturesDeSequence.map(Number))) {
     const list = repeated.get(n)
     if (list) duplicates.set(n, list)
     const next = sorted.find((seq) => seq > n)
     if (next !== undefined && next !== n + 1) gaps.push([n, next])
   }
-  const misnumbered = new Set(check.misnumberedOpenings)
+  const misnumbered = new Set(check.reprisesMalNumerotees.map(Number))
   const openings = members.filter((m) => misnumbered.has(m.seq) && isOpeningJournal(m.entry.journal)).map((m) => m.entry)
   return { gaps, duplicates, openings }
 }
@@ -652,24 +656,28 @@ function checkChronology(
   const placeOf = new Map<NumberedEntry, { group: number; seq: number }>()
   groups.forEach((group, g) => group.forEach((m) => placeOf.set(m.entry, { group: g, seq: m.seq })))
 
-  // The entries the file must not hold and the order of validation, by fecEntryOrder of @kledg/law (VII 1°), on the
+  // The entries the file must not hold and the order of validation, by Lpf_a47_a_1.ecritures of @kledg/law (VII 1°), on the
   // dated entries in file order (their positions stand for numbers: the numbering is checked counter by counter)
   const timeline = order.filter(dated)
-  const check = fecEntryOrder({
-    asOf,
-    entries: timeline.map((e, i) => ({
-      number: i + 1,
-      validatedOn: isoOfFecDate(e.validDate),
-      incomeExpenseClosing: e.journal.trim().toUpperCase() === CLOSING_JOURNAL.code,
-    })),
-  })
-  if (check.applicable) {
-    for (const i of check.excluded) {
-      const e = timeline[i]
+  const check = textInForce(Fec, asOf)
+    ? Fec.ecritures({
+        dateAppreciationIn: date(asOf),
+        ecrituresIn: fecEcritures(
+          timeline.map((e, i) => ({
+            number: i + 1,
+            validatedOn: isoOfFecDate(e.validDate),
+            incomeExpenseClosing: e.journal.trim().toUpperCase() === CLOSING_JOURNAL.code,
+          })),
+        ),
+      })
+    : null
+  if (check) {
+    for (const rank of check.exclues) {
+      const e = timeline[Number(rank) - 1]
       error(e.firstLine, `Écriture ${entryName(e)} : écriture de solde des comptes de charges et de produits, hors du FEC (art. A47 A-1, VII 1°)`)
     }
   }
-  const late = new Set(check.applicable ? check.outOfValidationOrder.map((i) => timeline[i]) : [])
+  const late = new Set(check ? check.horsOrdreDeValidation.map((rank) => timeline[Number(rank) - 1]) : [])
 
   let previous: NumberedEntry | null = null
   for (const entry of timeline) {
@@ -696,13 +704,16 @@ function checkChronology(
     const journals = new Set(group.map((m) => m.entry.journal))
     const scope = groups.length > 1 && journals.size === 1 ? ` du journal ${[...journals][0]}` : ''
     const byNumber = group.filter((m) => !isOpeningJournal(m.entry.journal) && isFecDate(m.entry.date)).sort((a, b) => a.seq - b.seq)
-    const chronology = recordingChronology({ asOf, dates: byNumber.map((m) => isoOfFecDate(m.entry.date)) })
-    if (chronology.applicable && !chronology.chronological) {
-      const shown = chronology.outOfOrder.slice(0, 5).map((i) => `n° ${byNumber[i].entry.number}`)
-      const more = chronology.outOfOrder.length > shown.length ? ` et ${chronology.outOfOrder.length - shown.length} autre(s)` : ''
+    const chronology = textInForce(Ccom_l123_12, asOf)
+      ? Ccom_l123_12.chronologie({ dateAppreciationIn: date(asOf), datesIn: byNumber.map((m) => date(isoOfFecDate(m.entry.date))) })
+      : null
+    const outOfOrder = chronology ? chronology.ruptures.map((rank) => Number(rank) - 1) : []
+    if (chronology && !chronology.chronologique) {
+      const shown = outOfOrder.slice(0, 5).map((i) => `n° ${byNumber[i].entry.number}`)
+      const more = outOfOrder.length > shown.length ? ` et ${outOfOrder.length - shown.length} autre(s)` : ''
       warn(
         null,
-        `Numérotation${scope} : ${chronology.outOfOrder.length} écriture(s) datée(s) avant celle qui la précède (${shown.join(', ')}${more}) : les écritures sont enregistrées chronologiquement (Code de commerce, art. L123-12)`,
+        `Numérotation${scope} : ${outOfOrder.length} écriture(s) datée(s) avant celle qui la précède (${shown.join(', ')}${more}) : les écritures sont enregistrées chronologiquement (Code de commerce, art. L123-12)`,
       )
     }
 

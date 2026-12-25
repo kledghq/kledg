@@ -38,8 +38,9 @@ const EMPTY: Draft = { situation: 'sentForTemporaryUseOrWorks', memberState: 'DE
  * The register of the company's own goods moved with another member state
  * without a sale (CGI art. 286 quater; CIBS art. L216-42 and L216-43 from
  * 2027), which no invoice shows: the user records each movement, Kledg says
- * from euGoodsRegister of @kledg/law whether the register is due and gives
- * the fines of vatFormalityFine (lib/vat-returns/eu-goods-register.ts).
+ * from the Catala modules of @kledg/law (Cgi_286_quater, Cibs_l216_42,
+ * Cibs_l216_43) whether the register is due and gives the fines of
+ * Cgi_1788_a (lib/vat-returns/eu-goods-register.ts).
  * Shown once a movement is recorded, or when the period trades goods with
  * other member states.
  */

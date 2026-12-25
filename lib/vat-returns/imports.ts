@@ -12,7 +12,7 @@
  * when the user records them (importVatAuthorisationConditions: established
  * in the Union, clearance approval with single domiciliation, imports of the
  * last twelve months, records, no serious infringement, solvency,
- * authorised economic operator): `importVatOptionEligibility` of
+ * authorised economic operator): `eligibiliteOption` of CGI art. 1695 in
  * @kledg/law says whether they allowed the option or the authorisation,
  * and the check warns when they did not.
  *
@@ -22,16 +22,30 @@
  * from it, and importsWithoutBaseCheck lists them to check against the
  * customs declaration.
  *
- * Pure: `importVatCollection`, `importVatOptionPeriod` and
- * `importVatOptionEligibility` of @kledg/law, named imports.
+ * Pure: `perceptionImportation`, `periodeOption` and `eligibiliteOption` of
+ * CGI art. 1695 in @kledg/law.
  */
 
-import { ca12ImportLine, importVatCollection, importVatOptionEligibility, importVatOptionPeriod, type ImportVatOptionInput, type LawSource } from '@kledg/law'
+import { ca12ImportLine } from '@kledg/law'
+import * as Cgi1695 from '@kledg/law/Cgi_1695'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { VatCheck } from './checks'
 import { VAT_FORMS_MILLESIME } from './forms'
 import type { VatForm } from './periods'
+
+/** An article and its page on Légifrance. */
+export interface LawSource {
+  label: string
+  url: string
+}
+
+/** The article 1695 in force on `day` as a source, null before the first version held. */
+function cgi1695(day: string, label: string): LawSource | null {
+  const text = textInForce(Cgi1695, day)
+  return text ? { label, url: text.text?.url ?? '' } : null
+}
 
 export interface ImportVatCollection {
   /** The import VAT of the period goes on the VAT return (self-assessed). */
@@ -50,13 +64,15 @@ export interface ImportVatCollection {
  * `end`.
  */
 export function importVatCollectionOf(input: { start: string; end: string; authorisationOn: string | null }): ImportVatCollection | null {
-  const period = input.authorisationOn ? importVatOptionPeriod({ asOf: input.authorisationOn, requestOrDecision: input.authorisationOn }) : null
-  const option = period?.applicable ? { from: period.from, to: period.to } : null
+  const periodSource = input.authorisationOn ? cgi1695(input.authorisationOn, 'CGI, art. 1695') : null
+  const period = input.authorisationOn && periodSource ? Cgi1695.periodeOption({ dateAppreciationIn: date(input.authorisationOn), dateDemandeOuDecisionIn: date(input.authorisationOn) }) : null
+  const option = period?.prevue ? { from: isoDate(period.debut), to: isoDate(period.fin) } : null
   const covered = option !== null && option.from <= input.start && input.end <= option.to
-  const law = importVatCollection({ asOf: input.end, importerTaxable: true, importerIdentified: true, optionOrAuthorisation: covered })
-  if (!law.applicable) return null
-  const sources = [...law.sources, ...(period?.applicable ? period.sources : [])]
-  return { onVatReturn: law.onVatReturn, option, sources }
+  const source = cgi1695(input.end, 'CGI, art. 1695, I')
+  if (!source) return null
+  const law = Cgi1695.perceptionImportation({ dateAppreciationIn: date(input.end), redevableAssujettiIn: true, redevableIdentifieIn: true, optionOuAutorisationIn: covered })
+  const sources = [source, ...(option && periodSource ? [periodSource] : [])]
+  return { onVatReturn: law.porteeSurLaDeclaration, option, sources }
 }
 
 /**
@@ -71,7 +87,18 @@ export function reconstitutedImportBaseCents(vatCents: number, rateBp: number): 
 }
 
 /** The conditions of CGI art. 1695, II the company met on the day of its request or decision (DeadlineSettings.importVatAuthorisationConditions). */
-export type ImportVatConditions = Omit<ImportVatOptionInput, 'asOf'>
+export interface ImportVatConditions {
+  establishedInEu: boolean
+  /** 2015: single-domiciliation clearance approval of the importer; for a non-EU importer (2015, 2016), of its customs representative. */
+  singleDomiciliationApproval?: boolean
+  /** 2017 to 2021: imports in the Union over the twelve months before the request. */
+  importsLastTwelveMonths?: number
+  recordsSystem?: boolean
+  noSeriousInfringement?: boolean
+  solvent?: boolean
+  /** Authorised economic operator: the importer, or the customs representative of a non-EU importer. */
+  authorisedEconomicOperator?: boolean
+}
 
 export interface ImportVatEligibility {
   eligible: boolean
@@ -81,14 +108,26 @@ export interface ImportVatEligibility {
 /**
  * Whether the conditions recorded allowed the option (2015, 2016) or the
  * authorisation (2017 to 2021) of CGI art. 1695, II on the day of the
- * request or decision (`importVatOptionEligibility` of @kledg/law). Null
+ * request or decision (`eligibiliteOption` of @kledg/law). Null
  * without a day or conditions, or on a day the law holds no version for.
  */
 export function importVatEligibilityOf(authorisationOn: string | null, conditions: ImportVatConditions | null): ImportVatEligibility | null {
   if (!authorisationOn || !conditions) return null
-  const law = importVatOptionEligibility({ asOf: authorisationOn, ...conditions })
-  if (!law.applicable) return null
-  return { eligible: law.eligible, sources: law.sources }
+  const source = cgi1695(authorisationOn, 'CGI, art. 1695, II')
+  if (!source) return null
+  const imports = conditions.importsLastTwelveMonths ?? 0
+  if (!Number.isSafeInteger(imports) || imports < 0) throw new RangeError(`importsLastTwelveMonths must be a whole number, got ${imports}`)
+  const law = Cgi1695.eligibiliteOption({
+    dateAppreciationIn: date(authorisationOn),
+    etabliDansLUnionIn: conditions.establishedInEu,
+    agrementDomiciliationUniqueIn: conditions.singleDomiciliationApproval ?? false,
+    nombreImportationsDouzeMoisIn: BigInt(imports),
+    systemeDeGestionIn: conditions.recordsSystem ?? false,
+    absenceDInfractionsIn: conditions.noSeriousInfringement ?? false,
+    solvabiliteIn: conditions.solvent ?? false,
+    operateurEconomiqueAgreeIn: conditions.authorisedEconomicOperator ?? false,
+  })
+  return { eligible: law.eligible, sources: [source] }
 }
 
 export function importVatCheck(input: { start: string; end: string; authorisationOn: string | null; importVatCents: number; conditions?: ImportVatConditions | null }): VatCheck | null {

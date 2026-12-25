@@ -23,7 +23,8 @@
  * itself for zero-decimal ones (JPY), thousandths for three-decimal ones.
  */
 
-import { monthlySummaryEntry } from '@kledg/law'
+import { recapitulation } from '@kledg/law/Pcg_1031_2'
+import { date as lawDate, isoDate, optional } from '@kledg/law/valeurs'
 import { lastDayOfMonth, parisDateOnly, parisIsoDay, utcDate } from '@/lib/utils/date'
 import type { ProviderTransaction } from '../types'
 import type { StripeBalanceTransaction } from './client'
@@ -199,11 +200,12 @@ export function mapStripePayout(
   }
 
   const summaries = [...groups.values()].map(({ kind, label, line, minor, items }): ProviderTransaction => {
-    // The summary of one calendar month, the detail kept (@kledg/law monthlySummaryEntry, PCG art. 1031-2); grouping by kind
+    // The summary of one calendar month, the detail kept (@kledg/law Pcg_1031_2.recapitulation, PCG art. 1031-2); grouping by kind
     // and the date of the summary are Kledg's choice.
-    const recap = monthlySummaryEntry({ operationDates: items.map((item) => String(item.day)), documentsKept: true })
-    if (!recap.allowed || recap.month === null) throw new Error(`Stripe payout ${payout.id}: a summary line spans more than one month`)
-    const month = recap.month.slice(0, 7)
+    const recap = recapitulation({ datesDesOperationsIn: items.map((item) => lawDate(String(item.day))), documentsConservesIn: true })
+    const recapMonth = optional(recap.moisRecapitule)
+    if (!recap.recapitulationPermise || recapMonth === null) throw new Error(`Stripe payout ${payout.id}: a summary line spans more than one month`)
+    const month = isoDate(recapMonth).slice(0, 7)
     const [year, monthNumber] = month.split('-').map(Number)
     // A month before the payout's: its last day; the payout's month: the payout's day
     const date = month < payoutMonth ? utcDate(year, monthNumber, lastDayOfMonth(year, monthNumber)) : parisDateOnly(new Date(payout.created * 1000))

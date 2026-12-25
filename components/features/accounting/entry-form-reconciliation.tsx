@@ -25,7 +25,13 @@ import {
 } from '@/lib/reconciliation/validation'
 import type { ReconciliationContext } from '@/lib/reconciliation/types'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
-import { bankBalances, salesInvoiceAccounts, vatAccountsFor, vatRates } from '@kledg/law'
+import { salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
+import * as Cgi279 from '@kledg/law/Cgi_279'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 
 /** VAT and customer accounts of the PCG (art. 1214-44, 1214-41), through @kledg/law. */
 const DEDUCTIBLE_VAT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number ?? vatAccountsFor('deductibleGoodsAndServices').account.number
@@ -35,10 +41,18 @@ const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
 const DEDUCTIBLE_INTRA_EU = `${DEDUCTIBLE_VAT}2`
 const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`
 
-/** Mainland VAT rates on the day of the transaction (CGI art. 278 to 279; CIBS L213-1 from 2027), null when @kledg/law holds none. */
-function ratesOn(day: string) {
-  const rates = vatRates({ asOf: day, territory: 'mainland' })
-  return rates.applicable ? rates : null
+/** Mainland VAT rates on the day of the transaction, basis points (CGI art. 278, 279 and 278-0 bis; CIBS art. L213-151 from 2027), null when @kledg/law holds none. */
+function ratesOn(day: string): { normalBp: number; intermediateBp: number; reducedBp: number } | null {
+  const d = date(day)
+  const a = { dateAppreciationIn: d }
+  const bp = (r: Decimal) => Number((r.num * BigInt(10000)) / r.den)
+  // LAW-IN-KLEDG: the general rates of mainland France, CIBS art. L213-151 from 2027, CGI art. 278, 279 and 278-0 bis until 2026.
+  if (textInForce(CibsL213151, d)) {
+    const r = CibsL213151.niveauxTaux({ ...a, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
+    return { normalBp: bp(r.normal), intermediateBp: bp(r.intermediaire), reducedBp: bp(r.reduit) }
+  }
+  if (!textInForce(Cgi278, d)) return null
+  return { normalBp: bp(Cgi278.taux(a).taux), intermediateBp: bp(Cgi279.taux(a).taux), reducedBp: bp(Cgi2780Bis.taux(a).taux) }
 }
 
 /** "20", "5,5": a rate in basis points as the label writes it. */
@@ -281,7 +295,7 @@ export function EntryFormReconciliation({
   if (!context.bankAccount) {
     globalErrors.unshift({
       path: 'bank',
-      message: `Aucun compte bancaire ${bankBalances([]).account.number} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
+      message: `Aucun compte bancaire ${String(soldesBancaires({ soldesIn: [] }).compte)} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
     })
   }
   const dateError = inputErrors.date ?? errorsAt('date')[0]

@@ -1,18 +1,19 @@
 /**
  * The tax of each relevé 2501 from the payslips of its period (CGI ann. II art. 142 and 143, BOI-TPS-TS-30 § 140:
  * the limits of the brackets brought to a twelfth or a quarter), the tax of @kledg/law `payrollTaxReleve` checked
- * against the annual tax of `payrollTaxOnEmployee` divided back, and the annual base of each employee from its payslips and the months entered.
+ * against the annual tax of `Cgi_231.taxeIndividuelle` divided back, and the annual base of each employee from its payslips and the months entered.
  */
 
 import { describe, expect, it } from 'vitest'
-import { payrollTaxOnEmployee } from '@kledg/law'
+import * as Cgi_231 from '@kledg/law/Cgi_231'
+import { UNIT, cents as centsOf, integer, money } from '@kledg/law/valeurs'
 import { monthsOfPeriod, releveAmounts } from '../rules'
 import { employeeBasesOf, releveBasesOf, undatedExemptions, type PayslipBases } from '../payslip-bases.service'
 
 const annualTax = (cents: number) => {
-  const r = payrollTaxOnEmployee({ year: 2026, annualPayCents: cents })
-  if (!r.applicable) throw new Error('no rule')
-  return r.taxCents
+  const r = Cgi_231.taxeIndividuelle({ millesimeIn: integer(2026), territoireIn: Cgi_231.Territoire.Metropole(UNIT), remunerationAnnuelleIn: money(cents) })
+  if (!r.seuilsConnus) throw new Error('no rule')
+  return centsOf(r.taxe)
 }
 
 describe('releveAmounts', () => {

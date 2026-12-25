@@ -33,7 +33,9 @@ import { validateAccountingEntry } from '@/lib/accounting/validator'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { fecEntryOrder, fecLineErrors } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { FEC_REGIME, fecEcritures, fecLineZones, fecPresentation } from '@/lib/fec/law'
 import { entryBalance } from '@/lib/accounting/entry-balance'
 
 /**
@@ -154,15 +156,17 @@ export function cleanEntryNumber(entryNumber: string): string {
 
 const isAsciiDigit = (code: number) => code >= 48 && code <= 57
 
-/** Whether the first three characters of an account number are digits (fecLineErrors of @kledg/law, information 5). */
+/** Whether the first three characters of an account number are digits (Lpf_a47_a_1.ligne of @kledg/law, information 5). */
 function accountStartsWithDigits(asOf: CalendarDay, accountCode: string): boolean {
-  const check = fecLineErrors({ asOf, fields: ['', '', '', '', accountCode] })
-  return !check.applicable || !check.errors.some((e) => e.kind === 'accountNotInChart')
+  if (!textInForce(Fec, asOf)) return true
+  const read = { dateAppreciationIn: date(asOf), regimeIn: FEC_REGIME, presentationIn: fecPresentation() }
+  const check = Fec.ligne({ ...read, ...fecLineZones(Fec.champs(read), ['', '', '', '', accountCode]) })
+  return !check.erreurs.some((e) => e.nature.tag === 'CompteHorsPlan')
 }
 
 /**
  * Warnings on the numbering of the entries of each fiscal year of the file
- * (fecEntryOrder of @kledg/law, LPF art. A47 A-1): gaps in the sequence and
+ * (Lpf_a47_a_1.ecritures of @kledg/law, LPF art. A47 A-1): gaps in the sequence and
  * opening entries that do not carry the first numbers. The file keeps its
  * numbers (they are the history of the books): they are reported, not changed.
  */
@@ -182,16 +186,19 @@ function numberingWarnings(entries: PlannedEntry[], fiscalYears: Map<number, Pla
     const numbered = list.map((e) => ({ e, seq: sequentialPartOf(e.entryNumber) }))
     if (numbered.some((x) => x.seq === null)) continue
     const scope = journal ? ` (journal ${journal})` : ''
-    const check = fecEntryOrder({
-      asOf: fy.end,
-      entries: numbered.map(({ e, seq }) => ({
-        number: seq as number,
-        validatedOn: e.validDay,
-        opening: isOpeningJournal(e.journalCode),
-        incomeExpenseClosing: e.journalCode.toUpperCase() === CLOSING_JOURNAL.code,
-      })),
+    if (!textInForce(Fec, fy.end)) continue
+    const order = Fec.ecritures({
+      dateAppreciationIn: date(fy.end),
+      ecrituresIn: fecEcritures(
+        numbered.map(({ e, seq }) => ({
+          number: seq as number,
+          validatedOn: e.validDay,
+          opening: isOpeningJournal(e.journalCode),
+          incomeExpenseClosing: e.journalCode.toUpperCase() === CLOSING_JOURNAL.code,
+        })),
+      ),
     })
-    if (!check.applicable) continue
+    const check = { sequenceBreaks: order.rupturesDeSequence.map(Number), misnumberedOpenings: order.reprisesMalNumerotees.map(Number) }
     if (check.sequenceBreaks.length > 0) {
       const shown = check.sequenceBreaks.slice(0, 5).map((n) => `après le n° ${n}`).join(', ')
       warnings.push(`Exercice ${year}${scope}\u00a0: numérotation non continue (${shown}${check.sequenceBreaks.length > 5 ? '...' : ''})\u00a0; le FEC de l'exercice sera signalé non conforme (art. A47 A-1 du LPF, « séquence continue »).`)
@@ -379,7 +386,7 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
       })
     }
     if (problems.length > 0) { refuse(problems.join(' ; ')); continue }
-    // Double entry: two lines at least with an amount, debits equal credits (entryIsBalanced, PCG art. 1031-1)
+    // Double entry: two lines at least with an amount, debits equal credits (Pcg_1031_1.ecriture, PCG art. 1031-1)
     const balance = entryBalance(planned)
     if (!balance.atLeastTwoLines) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
     if (balance.tooLarge) { refuse(`montants trop élevés pour vérifier l'équilibre : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`); continue }

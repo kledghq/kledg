@@ -149,7 +149,7 @@ describe('corporate tax page', () => {
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/export?fiscalYearId=fy26&format=pdf')
   })
 
-  it('points the opening deficits to the total box of the last deficits table (@kledg/law deficitTableBoxes)', async () => {
+  it('points the opening deficits to the total box of the last deficits table (casesDesDeficits of the 2033-D and 2058-B modules)', async () => {
     view = { ...VIEW, computation: { ...VIEW.computation!, deficits: { ...VIEW.computation!.deficits, known: false } } }
     renderAs('accountant')
     expect(await screen.findByText(/tableau 2033-D-SD, case 870/)).toBeInTheDocument()

@@ -3,7 +3,7 @@
  * research and innovation expenses typed on the impôt sur les sociétés
  * worksheet (manual kinds research-* and innovation, adjustments.ts). The
  * lines the declarant fills are placed by Kledg; every line the form
- * computes comes from @kledg/law `form2069ALines` on the millésime of the
+ * computes comes from `creditsRecherche` of the Cir2069a module on the millésime of the
  * return, else the nearest one it holds (lib/forms/millesime.ts):
  *
  * - research-depreciation: line 1 (dotations aux amortissements des
@@ -22,10 +22,31 @@
  * the declarant. Pure, client-safe.
  */
 
-import { form2069ALines, type Form2069AComputedLine, type Form2069AInputLine } from '@kledg/law'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import * as Cir2069a_2026 from '@kledg/law/Cir2069a_2026_credits'
+import { cents, money } from '@kledg/law/valeurs'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import type { ManualLine } from './adjustments'
 import { liasseMillesimeOf } from './rules'
+
+/** A line of the 2069-A-SD Kledg fills, by its number on the form. */
+type Form2069AInputLine = '1' | '3a' | '16a' | '23a' | '65'
+
+/** A line the form computes that Kledg shows (`creditsRecherche`), by its number. */
+type Form2069AComputedLine = '6' | '7' | '14' | '17' | '18' | '21' | '22' | '26a' | '34a' | '35a' | '36' | '38a' | '46a' | '70' | '71' | '76a' | '77' | '79a' | '80a'
+
+// LAW-IN-KLEDG: the millésimes of the 2069-A-SD held (2026), each to its module, with the form and its notice
+const FORM_2069A: Record<number, { creditsRecherche: typeof Cir2069a_2026.creditsRecherche; sources: Array<{ label: string; url: string }> }> = {
+  2026: {
+    creditsRecherche: Cir2069a_2026.creditsRecherche,
+    sources: [
+      { label: 'Formulaire 2069-A-SD (cerfa n° 11081*28)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2069-a-sd/2026/2069-a-sd_5266.pdf' },
+      { label: 'Notice 2069-A-NOT-SD (n° 50489#28)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2069-a-sd/2026/2069-a-sd_5270.pdf' },
+    ],
+  },
+}
+
+/** Every line the declarant fills on the 2069-A-SD (`creditsRecherche`), the ones Kledg does not fill at zero. */
+const INPUT_LINES = ['ligne1In', 'ligne1JusquAu14FevrierIn', 'ligne2In', 'ligne3aIn', 'ligne3aJusquAu14FevrierIn', 'ligne3bIn', 'ligne3bJusquAu14FevrierIn', 'ligne4In', 'ligne4JusquAu14FevrierIn', 'ligne5In', 'ligne8In', 'ligne9In', 'ligne10In', 'ligne11In', 'ligne12In', 'ligne13In', 'ligne15aIn', 'ligne15bIn', 'ligne16aIn', 'ligne16bIn', 'ligne23aIn', 'ligne23bIn', 'ligne24In', 'ligne25In', 'ligne26bIn', 'ligne27In', 'ligne28In', 'ligne30In', 'ligne31In', 'ligne32In', 'ligne33bIn', 'ligne37In', 'ligne41In', 'ligne78In', 'ligne89In', 'ligne43In', 'ligne65In', 'ligne66In', 'ligne67In', 'ligne68In', 'ligne69In', 'ligne72In', 'ligne73In', 'ligne74In', 'ligne75In', 'ligne76bIn', 'ligne76cIn', 'ligne76dIn', 'ligne81In', 'ligne82aIn', 'ligne82bIn', 'ligne84In', 'ligne85In', 'ligne87In'] as const satisfies ReadonlyArray<keyof Cir2069a_2026.CreditsRechercheIn>
 
 /** The line of the form each research kind of the worksheet is typed on. */
 const LINE_OF_KIND: Record<'research-depreciation' | 'research-staff' | 'research-entrusted' | 'research-grants' | 'innovation', Form2069AInputLine> = {
@@ -95,14 +116,20 @@ export function form2069A(closing: string, lines: readonly ManualLine[]): Form20
     linesCents[target] = (linesCents[target] ?? 0) + Math.max(line.amountCents, 0)
   }
   if (Object.keys(linesCents).length === 0) return null
-  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) => form2069ALines({ millesime, linesCents }))
-  if (!law) return null
-  const computed = law.lines as Record<string, number>
+  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (millesime) => millesime in FORM_2069A)
+  if (!held) return null
+  const form = FORM_2069A[held.millesime]
+  const args = Object.fromEntries(INPUT_LINES.map((key) => [key, money(0)])) as Record<(typeof INPUT_LINES)[number], ReturnType<typeof money>>
+  for (const [line, c] of Object.entries(linesCents) as Array<[Form2069AInputLine, number]>) args[`ligne${line}In`] = money(c, `linesCents.${line}`)
+  const r = form.creditsRecherche(args)
+  const computed = (line: Form2069AComputedLine) => cents(r[`ligne${line}`]) / 100
   const rows = SHOWN.flatMap((line): Form2069ARow[] => {
     const typed = linesCents[line as Form2069AInputLine]
-    const amount = typed !== undefined ? Math.round(typed / 100) : computed[line]
-    if (amount === undefined || amount === 0) return []
+    const input = (Object.values(LINE_OF_KIND) as string[]).includes(line)
+    if (input && typed === undefined) return []
+    const amount = typed !== undefined ? Math.round(typed / 100) : computed(line as Form2069AComputedLine)
+    if (amount === 0) return []
     return [{ line, label: LABELS[line] ?? `Ligne ${line}`, amount, computed: typed === undefined }]
   })
-  return { millesime: law.millesime, requestedMillesime: law.requestedMillesime, rows, frameIIIB: law.frameIIIB, totalCredit: law.lines['80a'], sources: law.sources }
+  return { ...held, rows, frameIIIB: r.cadreIiiB, totalCredit: computed('80a'), sources: form.sources }
 }

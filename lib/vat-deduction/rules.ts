@@ -38,16 +38,49 @@
  * (prepare-fixed-asset-regularisation.service.ts).
  */
 
-import { ca12RegularisationLine, ca3RegularisationLine, deductibleVat, deductionCoefficient, type DeductionCoefficient, type DeductionCoefficientInput, type VatRegularisation } from '@kledg/law'
+import { ca12RegularisationLine, ca3RegularisationLine, type VatRegularisation } from '@kledg/law'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import * as Cgian2205 from '@kledg/law/Cgian2_205'
+import { cents, date, decimal, isoDate, money, textInForce, Decimal, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { CA12_LINES, CA3_LINES, VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 
-/** The coefficients of ann. II art. 206 (@kledg/law, `deductionCoefficient`) of the calendar year of `asOf`. */
-function coefficientOf(asOf: string, input: Omit<DeductionCoefficientInput, 'asOf' | 'use'>): DeductionCoefficient {
-  const yearEnd = `${asOf.slice(0, 4)}-12-31`
-  const law = deductionCoefficient({ asOf: yearEnd, use: 'mixed', ...input })
-  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la règle du coefficient de déduction de TVA de ${asOf.slice(0, 4)} (CGI, ann. II, art. 206).`)
-  return law
+/** The facts of a mixed use the coefficients of ann. II art. 206 are computed from. */
+interface CoefficientInput {
+  /** Turnover of the year, excluding VAT, of the operations opening a right to deduct. */
+  deductibleTurnoverCents?: number
+  /** Turnover of the year, excluding VAT, of all the taxable operations. */
+  taxableTurnoverCents?: number
+  /** Coefficient d'assujettissement, 0 to 1; default 1. */
+  liabilityShare?: number
+  /** Coefficient d'admission, 0 to 1; default 1. */
+  admissionShare?: number
+  /** Became liable to VAT during the year. */
+  liableDuringYear?: boolean
+}
+
+/** A coefficient in whole percents, rounded up to the second decimal by the rule (art. 206, V, 2). */
+const wholePercent = (d: Decimal): number => Number((d.num * BigInt(100)) / d.den)
+
+const share = (x: number, name: string) => {
+  if (!Number.isFinite(x) || x < 0 || x > 1) throw new RangeError(`${name} must be between 0 and 1`)
+  return decimal(x)
+}
+
+/** The coefficients of ann. II art. 206 (@kledg/law Cgian2_206.coefficientDeduction) of the calendar year of `asOf`, in whole percents, and the day they are set by. */
+function coefficientOf(asOf: string, input: CoefficientInput): { taxationPercent: number; deductionPercent: number; settleBy: string } {
+  const yearEnd = date(`${asOf.slice(0, 4)}-12-31`)
+  if (!textInForce(Cgian2206, yearEnd)) throw new ValidationError(`Kledg ne connaît pas la règle du coefficient de déduction de TVA de ${asOf.slice(0, 4)} (CGI, ann. II, art. 206).`)
+  const r = Cgian2206.coefficientDeduction({
+    dateAppreciationIn: yearEnd,
+    coefficientAssujettissementIn: share(input.liabilityShare ?? 1, 'liabilityShare'),
+    usageIn: Cgian2206.UsageOperations.Mixte(UNIT),
+    chiffreAffairesOuvrantDroitIn: money(input.deductibleTurnoverCents ?? 0, 'deductibleTurnoverCents'),
+    chiffreAffairesImposableIn: money(input.taxableTurnoverCents ?? 0, 'taxableTurnoverCents'),
+    coefficientAdmissionIn: share(input.admissionShare ?? 1, 'admissionShare'),
+    redevableEnCoursDAnneeIn: input.liableDuringYear ?? false,
+  })
+  return { taxationPercent: wholePercent(r.taxation), deductionPercent: wholePercent(r.coefficient), settleBy: isoDate(r.dateLimiteArrete) }
 }
 
 /**
@@ -77,11 +110,12 @@ export function deductionPercent(asOf: string, assujettissementPercent: number, 
   }).deductionPercent
 }
 
-/** The VAT deductible on `vatCents` at a coefficient de déduction in whole percent (ann. II art. 205, @kledg/law `deductibleVat`), signed. */
+/** The VAT deductible on `vatCents` at a coefficient de déduction in whole percent (ann. II art. 205, @kledg/law `Cgian2_205.taxeDeductible`), signed. */
 export function deductibleAtPercent(asOf: string, vatCents: number, percent: number): number {
-  const law = deductibleVat({ asOf, vatCents, deductionPercent: percent })
-  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA au ${asOf} (CGI, ann. II, art. 205).`)
-  return law.deductibleCents
+  const d = date(asOf)
+  if (!textInForce(Cgian2205, d)) throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA au ${asOf} (CGI, ann. II, art. 205).`)
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError('deductionPercent must be a whole percent')
+  return cents(Cgian2205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(percent), BigInt(100)) }).taxeDeductible)
 }
 /**
  * The VAT borne in the year (before the coefficient) derived from the VAT
@@ -133,7 +167,7 @@ export function provisionalTaxation(input: {
  * Last day to set the definitive coefficients of `year` (CGI ann. II
  * art. 206, V, 2): "avant le 25 avril de l'année suivante", or before "le 31
  * décembre de l'année suivante" for a company that became liable to VAT
- * during the year (@kledg/law, deductionCoefficient, settleBy).
+ * during the year (@kledg/law, Cgian2_206.coefficientDeduction).
  */
 export function regularisationDeadline(year: number, liableDuringYear = false): string {
   return coefficientOf(`${year}-12-31`, { liableDuringYear }).settleBy

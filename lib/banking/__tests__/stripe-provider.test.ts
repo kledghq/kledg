@@ -7,7 +7,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { monthlySummaryEntry } from '@kledg/law'
+import { recapitulation } from '@kledg/law/Pcg_1031_2'
+import { date, optional } from '@kledg/law/valeurs'
 
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
@@ -206,9 +207,12 @@ describe('stripe per payout (PCG art. 1031-2, monthly recap at most)', () => {
     })
     expect(lines[0].label).toBe('Paiement : virement po_1 (01/2026), 1 opération')
     expect(lines[1].category).toBe('fee')
-    // Each summary is the one of a calendar month @kledg/law monthlySummaryEntry allows (PCG art. 1031-2)
-    expect(monthlySummaryEntry({ operationDates: ['2026-02-01', '2026-02-01'], documentsKept: true })).toMatchObject({ allowed: true, month: '2026-02-01' })
-    expect(monthlySummaryEntry({ operationDates: ['2026-01-30', '2026-02-01'], documentsKept: true })).toMatchObject({ allowed: false, month: null })
+    // Each summary is the one of a calendar month @kledg/law Pcg_1031_2.recapitulation allows (PCG art. 1031-2)
+    const recap = (days: string[]) => recapitulation({ datesDesOperationsIn: days.map(date), documentsConservesIn: true })
+    expect(recap(['2026-02-01', '2026-02-01']).recapitulationPermise).toBe(true)
+    expect(optional(recap(['2026-02-01', '2026-02-01']).moisRecapitule)).toEqual(date('2026-02-01'))
+    expect(recap(['2026-01-30', '2026-02-01']).recapitulationPermise).toBe(false)
+    expect(optional(recap(['2026-01-30', '2026-02-01']).moisRecapitule)).toBeNull()
   })
 
   it('reads the payouts since the last sync and the transactions each one took', async () => {

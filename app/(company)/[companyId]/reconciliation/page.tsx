@@ -29,12 +29,13 @@ import { docsUrl } from '@/lib/docs-links'
 import { logger } from '@/lib/logger'
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { useCompactLayout } from '@/hooks/ui/use-media-query'
-import { bankBalances, pcgAccount } from '@kledg/law'
+import { pcgAccount } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** The class of bank accounts: the parent of 512 in the list of the PCG (art. 1121-1, 1215-51), through @kledg/law. */
 function bankAccountsClass(): string {
-  const bank = bankBalances([]).account.number
+  const bank = String(soldesBancaires({ soldesIn: [] }).compte)
   const account = pcgAccount(bank, lawToday())
   return account.applicable && account.parent ? account.parent.number : bank
 }

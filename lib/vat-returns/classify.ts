@@ -106,20 +106,35 @@ import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
 import { listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
-import { disposalEntryAccounts, pressVatRate, vatAccountsFor, vatRates } from '@kledg/law'
+import { disposalEntryAccounts, vatAccountsFor } from '@kledg/law'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
+import * as Cgi279 from '@kledg/law/Cgi_279'
+import * as Cgi281Quater from '@kledg/law/Cgi_281_quater'
+import * as Cgi281Sexies from '@kledg/law/Cgi_281_sexies'
+import * as Cgi296 from '@kledg/law/Cgi_296'
+import * as Cgi296Bis from '@kledg/law/Cgi_296_bis'
+import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import * as CibsL213167 from '@kledg/law/Cibs_l213_167'
+import * as CibsL213190 from '@kledg/law/Cibs_l213_190'
+import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
+import * as CibsL213230 from '@kledg/law/Cibs_l213_230'
+import { date, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 
 /**
  * The rates of the rate lines of the CA3 (08 normal, 9B intermediate, 09
  * reduced, T6 2,1 %) and the CA12 (5A, 6C, 06, 09) in force on a day, in
  * basis points, read from @kledg/law: the general rates of the mainland
- * (`vatRates`: CGI art. 278, 279, 278-0 bis; CIBS art. L213-151 from
+ * (CGI art. 278, 279, 278-0 bis; CIBS art. L213-151 from
  * 2027), and 2,1 %, which until 2026 has no general article but one per
- * operation: it is read from the press (`pressVatRate`, CGI art. 298
+ * operation: it is read from CGI art. 281 quater or 281 sexies, else the
+ * press (CGI art. 298
  * septies; from 2027 the taux très réduit of L213-151).
  *
  * `overseasPress`: the press in Guadeloupe, Martinique and La Réunion,
- * 1,05 % (`pressVatRate`, CGI art. 298 septies, "au taux de 2,1 % dans les
+ * 1,05 % (CGI art. 298 septies, "au taux de 2,1 % dans les
  * départements de la France métropolitaine et de 1,05 % dans les
  * départements de la Guadeloupe, de la Martinique et de la Réunion"; CIBS
  * art. L213-212 from 2027). Declared on CA3 line T2 ("Opérations réalisées
@@ -138,19 +153,49 @@ export interface DeclaredRates {
   overseasPress: number
 }
 
+/** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
+function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
+  const d = date(asOf)
+  const mainland = territory === 'mainland'
+  // LAW-IN-KLEDG: the rate of the press, CIBS art. L213-212 from 2027, CGI art. 298 septies until 2026.
+  const r = textInForce(CibsL213212, d)
+    ? CibsL213212.tauxPresse({ dateAppreciationIn: d, operationIn: CibsL213212.Operation.PublicationDePresse(UNIT), territoireIn: (mainland ? CibsL213212.Territoire.Metropole : CibsL213212.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+    : textInForce(Cgi298Septies, d)
+      ? Cgi298Septies.tauxPresse({ dateAppreciationIn: d, supportIn: Cgi298Septies.Support.PublicationImprimee(UNIT), territoireIn: (mainland ? Cgi298Septies.Territoire.FranceMetropolitaine : Cgi298Septies.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+      : null
+  return r?.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+}
+
+/** A Catala rate in basis points (0.2 is 2000). */
+const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
+
+/** The general rates of mainland France on a day, basis points; null on a day no rule is held for. */
+function mainlandGeneralRates(asOf: string): { normal: number; intermediate: number; reduced: number; superReduced: number | null } | null {
+  const d = date(asOf)
+  const a = { dateAppreciationIn: d }
+  // LAW-IN-KLEDG: the mainland rates, CIBS art. L213-151 from 2027, CGI art. 278, 279, 278-0 bis, 281 quater and 281 sexies until 2026.
+  if (textInForce(CibsL213151, d)) {
+    const r = CibsL213151.niveauxTaux({ ...a, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
+    return { normal: bp(r.normal), intermediate: bp(r.intermediaire), reduced: bp(r.reduit), superReduced: bp(r.tresReduit) }
+  }
+  if (!textInForce(Cgi278, d)) return null
+  const superReduced = textInForce(Cgi281Quater, d) ? Cgi281Quater.taux(a).taux : textInForce(Cgi281Sexies, d) ? Cgi281Sexies.taux(a).taux : null
+  return { normal: bp(Cgi278.taux(a).taux), intermediate: bp(Cgi279.taux(a).taux), reduced: bp(Cgi2780Bis.taux(a).taux), superReduced: superReduced === null ? null : bp(superReduced) }
+}
+
 export function declaredRates(asOf: string): DeclaredRates {
-  const general = vatRates({ asOf, territory: 'mainland' })
-  const press = pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })
-  const overseas = pressVatRate({ asOf, territory: 'overseas', conditionsMet: true })
-  if (!general.applicable || !press.applicable || !press.eligible || !overseas.applicable || !overseas.eligible) {
+  const general = mainlandGeneralRates(asOf)
+  const press = pressRateBp(asOf, 'mainland')
+  const overseas = pressRateBp(asOf, 'overseas')
+  if (!general || press === null || overseas === null) {
     throw new ValidationError(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
   }
   return {
-    normal: general.normalBp,
-    intermediate: general.intermediateBp,
-    reduced: general.reducedBp,
-    superReduced: general.superReducedBp ?? press.rateBasisPoints,
-    overseasPress: overseas.rateBasisPoints,
+    normal: general.normal,
+    intermediate: general.intermediate,
+    reduced: general.reduced,
+    superReduced: general.superReduced ?? press,
+    overseasPress: overseas,
   }
 }
 
@@ -171,16 +216,26 @@ export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | 
 /**
  * The rates an import of a company seated overseas may bear on top of
  * those of mainland France: the rates of Guadeloupe, Martinique and La
- * Réunion (`vatRates` of @kledg/law, territory overseas: CGI art. 296 and
- * 296 bis), 8,5 % and 1,05 % among them, declared on CA3 lines I3 and I6
+ * Réunion (CGI art. 296 and 296 bis; CIBS art. L213-151 with the particular
+ * rates of L213-167, L213-190, L213-212 and L213-230 from 2027), 8,5 % and 1,05 % among them, declared on CA3 lines I3 and I6
  * (ca3RateLine, place import). Imports elsewhere bear the mainland rates.
  */
 export function importInferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined, rates: DeclaredRates, asOf: string): readonly number[] {
   const mainland = inferableRates(territory, rates)
   if (territory !== 'overseas') return mainland
-  const overseas = vatRates({ asOf, territory: 'overseas' })
-  if (!overseas.applicable) return mainland
-  return [...new Set([...mainland, overseas.normalBp, overseas.intermediateBp, overseas.reducedBp, ...(overseas.particularBp ?? [])])]
+  const d = date(asOf)
+  const a = { dateAppreciationIn: d }
+  let overseas: number[]
+  // LAW-IN-KLEDG: the rates of Guadeloupe, Martinique and La Réunion, CIBS art. L213-151 with L213-167, L213-190, L213-212 and L213-230 from 2027, CGI art. 296 and 296 bis until 2026.
+  if (textInForce(CibsL213151, d)) {
+    const r = CibsL213151.niveauxTaux({ ...a, territoireIn: CibsL213151.Territoire.GuadeloupeMartiniqueReunion(UNIT) })
+    const particular = [CibsL213167, CibsL213190, CibsL213212, CibsL213230].flatMap((m) => m.tauxParticuliers(a).outreMer)
+    overseas = [r.normal, r.intermediaire, r.reduit, ...particular].map(bp)
+  } else if (textInForce(Cgi278, d) && textInForce(Cgi296, d)) {
+    const r = Cgi296.taux(a)
+    overseas = [r.tauxNormal, r.tauxReduit, r.tauxReduit, ...Cgi296Bis.tauxParticuliers(a).outreMer].map(bp)
+  } else return mainland
+  return [...new Set([...mainland, ...overseas])]
 }
 
 interface VatEntryLine {

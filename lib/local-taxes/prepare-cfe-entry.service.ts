@@ -25,7 +25,8 @@ import { writeAuditLog } from '@/lib/audit'
 import { resolveCodes, writeDraft, type Planned } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
 import { formatCentsFr } from '@/lib/utils/money'
-import { bankBalances } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { CFE_CHARGE_ACCOUNT, CFE_PAYABLE_ACCOUNT, cfeAcompteDueOn } from './cfe'
 import { cfeReference, loadLocalTaxes } from './load-local-taxes.service'
 import { cfePaymentDeadlines } from './law-missing'
@@ -47,7 +48,7 @@ export interface CfeEntryResult {
 }
 
 // PCG art. 1214-44: paid through the bank (512) or credited to 447 (otherTaxAccounts('cet')).
-const BANK = bankBalances([]).account
+const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
 const ACCOUNTS = {
   bank: { code: BANK.number, label: BANK.label },
   payable: CFE_PAYABLE_ACCOUNT,

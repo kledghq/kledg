@@ -95,7 +95,7 @@ describe('cash register software (CGI art. 286, I, 3° bis; CGI art. 1770 duodec
 describe('archiveLegalBasis (Kledg\'s own books, not a cash system)', () => {
   it('rests on the accounting and FEC texts from @kledg/law, not on CGI art. 286', () => {
     const labels = archiveLegalBasis('2026-03-31').map((s) => s.label)
-    expect(labels).toEqual(['PCG, art. 1031-3', 'Code de commerce, art. L123-22, al. 2', 'LPF, art. L102 B, I (version 2023-2026)', 'LPF, art. L47 A (version 2018-2026)', 'CGI, art. 1734, premier alinéa', 'CGI, art. 1729 D'])
+    expect(labels).toEqual(['PCG, art. 1031-3', 'Code de commerce, art. L123-22, al. 2', 'LPF, art. L102 B, I (version 2023-2026)', 'LPF, art. L47 A', 'CGI, art. 1734, premier alinéa', 'CGI, art. 1729 D'])
   })
   it('cites the article when @kledg/law holds no version that day', () => {
     const labels = archiveLegalBasis('2010-06-30').map((s) => s.label)

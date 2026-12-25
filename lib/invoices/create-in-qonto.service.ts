@@ -33,7 +33,11 @@
  *   its Qonto id and completes its number and document.
  */
 
-import { franchiseConsequences, franchiseOperationExemption, invoiceVatTotals, latePaymentMentions, reverseChargeMention } from '@kledg/law'
+import { latePaymentMentions } from '@kledg/law'
+import * as Cgi293E from '@kledg/law/Cgi_293_e'
+import * as Cgian2242NoniesA from '@kledg/law/Cgian2_242_nonies_a'
+import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { Prisma, type Tiers } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -257,19 +261,26 @@ const QONTO_TERMS_MAX = 525
 
 /**
  * The mention of the franchise en base an invoice carries: from 2027 the
- * derogatory exemption of CIBS art. L233-21 (franchiseOperationExemption of
- * @kledg/law); before, the wording of CGI art. 293 E, II
- * (franchiseConsequences, "TVA non applicable, article 293 B du CGI").
+ * derogatory exemption of CIBS art. L233-21 (Cibs_l233_21.operationFranchisee
+ * of @kledg/law); before, the wording of CGI art. 293 E, II
+ * (Cgi_293_e.consequencesFranchise, "TVA non applicable, article 293 B du CGI").
  */
 export function franchiseMention(day: string): string {
-  const cibs = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (cibs.applicable && cibs.derogatoryExemption) {
-    const article = (cibs.sources[0]?.label ?? '').replace(/^CIBS, art\. L(\d+)-(\d+)$/, 'L. $1-$2')
-    return `TVA non applicable, article ${article} du CIBS`
+  const dateAppreciationIn = date(day)
+  // LAW-IN-KLEDG: the mention of the franchise en base, CIBS art. L233-21 from 2027, CGI art. 293 E, II until 2026
+  if (CibsL23321.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' && CibsL23321.operationFranchisee({ dateAppreciationIn, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire) {
+    return 'TVA non applicable, article L. 233-21 du CIBS'
   }
-  const cgi = franchiseConsequences({ asOf: day, basis: '293B' })
-  if (!cgi.applicable || cgi.invoiceMention === null) throw new ValidationError(`Kledg ne connaît pas la mention de la franchise en base de TVA en vigueur le ${day}.`)
-  return cgi.invoiceMention
+  const mention = Cgi293E.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte' ? null : FRANCHISE_MENTIONS[Cgi293E.consequencesFranchise({ dateAppreciationIn, baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) }).mention.tag]
+  if (mention === null) throw new ValidationError(`Kledg ne connaît pas la mention de la franchise en base de TVA en vigueur le ${day}.`)
+  return mention
+}
+
+/** The words of the mentions of CGI art. 293 E, II. */
+const FRANCHISE_MENTIONS: Record<Cgi293E.Mention['tag'], string | null> = {
+  AucuneMention: null,
+  TvaNonApplicableArticle293B: 'TVA non applicable, article 293 B du CGI',
+  TvaNonApplicableArticle293BBis: 'TVA non applicable, article 293 B bis du CGI',
 }
 
 /**
@@ -286,11 +297,12 @@ export function recoveryIndemnityMention(day: string): string | null {
   return `Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: ${euros}\u00a0€ (C. com. art. L. 441-10 et D. 441-5).`
 }
 
-/** The mention "Autoliquidation" of an invoice whose customer owes the VAT (CGI ann. II art. 242 nonies A, I, 13°, reverseChargeMention of @kledg/law). */
+/** The mention "Autoliquidation" of an invoice whose customer owes the VAT (CGI ann. II art. 242 nonies A, I, 13°, Cgian2_242_nonies_a.mentionAutoliquidation of @kledg/law). */
 function selfAssessmentMention(day: string): string {
-  const law = reverseChargeMention({ asOf: day, customerLiable: true })
-  if (!law.applicable || law.mention === null) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${day}.`)
-  return law.mention
+  const dateAppreciationIn = date(day)
+  const due = Cgian2242NoniesA.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' && Cgian2242NoniesA.mentionAutoliquidation({ dateAppreciationIn, acquereurRedevableIn: true }).mentionAutoliquidation
+  if (!due) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${day}.`)
+  return 'Autoliquidation'
 }
 
 /**
@@ -340,9 +352,11 @@ export function payloadOf(
 ): QontoNewClientInvoice {
   const issueDay = calendarDayOf(invoice.issueDate) as string
   const deliveryDay = calendarDayOf(invoice.deliveryDate)
-  // The operation date is printed when it is determined and differs from the issue date (I, 10°, invoiceVatTotals of @kledg/law)
-  const operationDate = deliveryDay ? invoiceVatTotals({ issueDate: issueDay, lines: [], operationDate: deliveryDay }) : null
-  if (operationDate && !operationDate.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDay}.`)
+  // The operation date is printed when it is determined and differs from the issue date (I, 10°, Cgian2_242_nonies_a.mentionsDeLaFacture of @kledg/law)
+  const issueDate = date(issueDay)
+  const lawHeld = Cgian2242NoniesA.texteApplicable({ dateAppreciationIn: issueDate }).texte.tag !== 'AucunTexte'
+  const operationDate = deliveryDay && lawHeld ? Cgian2242NoniesA.mentionsDeLaFacture({ dateAppreciationIn: issueDate, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(deliveryDay) }) : null
+  if (deliveryDay && !lawHeld) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDay}.`)
   const mentions = [
     ...invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention, issueDay).map((m) => m.text),
     ...(facts.franchise ? [franchiseMention(issueDay)] : []),
@@ -358,7 +372,7 @@ export function payloadOf(
     // Finalized (numbered by Qonto) unless the user asked for a draft in Qonto.
     status: invoice.qontoDraft ? ('draft' as const) : ('unpaid' as const),
     payment_methods: { iban },
-    ...(deliveryDay && operationDate?.applicable && operationDate.operationDateRequired ? { performance_start_date: deliveryDay } : {}),
+    ...(deliveryDay && operationDate?.dateOperationAMentionner ? { performance_start_date: deliveryDay } : {}),
     ...(mentions ? { terms_and_conditions: mentions.slice(0, QONTO_TERMS_MAX) } : {}),
     items: invoice.lines.map((line) => ({
       // Qonto: title at most 40 characters, the full label in the description (1800).

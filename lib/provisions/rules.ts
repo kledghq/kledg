@@ -46,8 +46,13 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, isSubdivisionOf, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
-import { currentChartDay, listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
+import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, listedAccountFor, provisionAccounts, reversalAccounts, type ProvisionItem } from '@kledg/law'
+import { subdivision } from '@kledg/law/Pcg_1131_1'
+import * as Cgi272 from '@kledg/law/Cgi_272'
+import * as CibsL21412 from '@kledg/law/Cibs_l214_12'
+import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import { cents, date, money, UNIT } from '@kledg/law/valeurs'
+import { currentChartDay, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
@@ -106,7 +111,7 @@ const CATEGORY_PREFIXES = Object.fromEntries(
     const account = provisionAccounts({ item }).account.number
     if (item !== 'riskOrCharge') return [category, [account]]
     const subdivisions = (['risks', 'charges'] as const).map((i) => allowanceCreditAccount(i).account.number)
-    return [category, subdivisions.filter((code) => isSubdivisionOf(code, account).subdivision)]
+    return [category, subdivisions.filter((code) => subdivision(subdivisionOfIn(code, account)).subdivision)]
   }),
 ) as Record<ProvisionCategory, string[]>
 
@@ -326,7 +331,7 @@ export interface LostReceivableVat {
   source: string
 }
 
-// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; vatRecoveryOnUnpaidSale gives the answer, not the text)
+// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; Cgi_272.recuperationTaxe gives the answer, not the text)
 /**
  * The mention of the duplicate of an unpaid invoice sent to the customer,
  * in the BOFiP wording (BOI-TVA-DED-40-10-20, § 110), with the amounts
@@ -345,19 +350,35 @@ export function unpaidInvoiceMention(netAmount: string, vatAmount: string): stri
  * unpaid for its amount excluding tax and its VAT that cannot be deducted,
  * CGI art. 272, 1, third paragraph); from 2027-01-01 CIBS art. L214-12 and
  * L214-14 do not name that correction, which the liquidation judiciaire,
- * still under CGI art. 272, 1, keeps. The answer and the article are
- * vatRecoveryOnUnpaidSale of @kledg/law; a day before the first version it
- * holds throws.
+ * still under CGI art. 272, 1, keeps. The answer is @kledg/law's
+ * (Cgi_272.recuperationTaxe, Cibs_l214_12.minorationAbsenceRealisation,
+ * Cibs_l214_14.minorationIrrecouvrabilite); a day before the first version
+ * it holds throws.
  *
  * Booking, once recoverable: debit 654 "Pertes sur créances irrécouvrables"
  * for the amount excluding tax and 44571 for this VAT, credit 411 or 416
  * for the receivable including tax; the impairment (491) is then reversed.
  */
 export function lostReceivableVat(input: { asOf: string; event: LostReceivableEvent; invoiceCorrected: boolean; vatCents: number }): LostReceivableVat {
-  const law = vatRecoveryOnUnpaidSale({ ...input, vatCents: Math.max(input.vatCents, 0) })
-  if (!law.applicable) throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
-  // "CGI, art. 272, 1" in the law, "CGI art. 272, 1" in Kledg
-  const source = law.sources[0].label.replace(', art.', ' art.')
+  const dateAppreciationIn = date(input.asOf)
+  const taxeIn = money(Math.max(input.vatCents, 0), 'vatCents')
+  // LAW-IN-KLEDG: VAT taken back on an unpaid sale, CIBS art. L214-12 (cancelled) and L214-14 (irrecoverable) from 2027, CGI art. 272, 1 until 2026 and for the liquidation judiciaire
+  const law = ((): { recoverable: boolean; recoverableCents: number; source: string } => {
+    if (input.event === 'cancelled' && CibsL21412.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') {
+      const r = CibsL21412.minorationAbsenceRealisation({ dateAppreciationIn, accordDesPartiesIn: true, constatDuJugeIn: false, taxeIn })
+      return { recoverable: r.exigible, recoverableCents: cents(r.minoration), source: 'CIBS art. L214-12' }
+    }
+    if ((input.event === 'unpaid' || input.event === 'irrecoverable') && CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') {
+      const r = CibsL21414.minorationIrrecouvrabilite({ dateAppreciationIn, irrecouvrabiliteConstateeIn: input.event === 'irrecoverable', taxeIn })
+      return { recoverable: r.exigible, recoverableCents: cents(r.minoration), source: 'CIBS art. L214-14' }
+    }
+    if (Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
+    const E = Cgi272.Evenement
+    const evenementIn = { unpaid: E.SimpleImpaye, cancelled: E.VenteResilieeOuAnnulee, irrecoverable: E.CreanceDefinitivementIrrecouvrable, court_ordered_liquidation: E.LiquidationJudiciairePrononcee }[input.event](UNIT)
+    const r = Cgi272.recuperationTaxe({ dateAppreciationIn, evenementIn, factureRectifieeIn: input.invoiceCorrected, taxeIn })
+    return { recoverable: r.recuperable, recoverableCents: cents(r.taxeRecuperable), source: 'CGI art. 272, 1' }
+  })()
+  const source = law.source
   const no = (reason: string): LostReceivableVat => ({ recoverable: false, recoverableCents: 0, reason, source })
   if (input.event === 'unpaid') {
     return no('Un simple retard de paiement ne permet pas de récupérer la TVA : il faut que la vente soit annulée, que la créance soit définitivement irrécouvrable ou que la liquidation judiciaire du client soit prononcée.')

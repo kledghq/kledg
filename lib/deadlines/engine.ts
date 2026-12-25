@@ -28,50 +28,29 @@
  * (lib/vat-returns/periods.ts).
  */
 
-import {
-  ca3Periodicity,
-  delayExpiry,
-  excessDistributionBeneficiaries,
-  vatExistenceDeadline,
-  simplifiedRegimeAdditionalPeriod,
-  simplifiedRegimeFirstPeriod,
-  simplifiedRegimeFiling,
-  simplifiedRegimeInstalments,
-  simplifiedRegimeLastPeriod,
-  simplifiedVatRegimeConditions,
-  simplifiedVatRegimeEnd,
-  vatInstalmentsOfShiftedExercice,
-  simplifiedReturnMayWorkingDayRank,
-  accountsApprovalDeadline,
-  accountsFiling,
-  cfeDeclarationsDue,
-  cfeInstalment,
-  cessationDeadlines,
-  cessationTaxation,
-  type CessationEvent,
-  corporateTaxBalanceDue,
-  corporateTaxInstalmentDates,
-  corporateTaxInstalmentRates,
-  corporateTaxReturnDue,
-  feesReturnDue,
-  feesReturnThreshold,
-  instalmentExemption,
-  type ApprovalDeadlineForm,
-  cvaeDeclarationDue,
-  cvaeInstalments,
-  cvaeLiability,
-  cvaeRate,
-  vatReturnDue,
-  vatReturnDueDate,
-  periodClosingDeadline,
-  beneficialOwnerUpdateDeadline,
-  cashSharesPayUp,
-  changeFilingDeadline,
-  dsnDeadline,
-  paymentDeadline,
-  euVatRefundClaim,
-  type LawSource,
-} from '@kledg/law'
+import { accountsApprovalDeadline, accountsFiling, cfeDeclarationsDue, cfeInstalment, feesReturnDue, feesReturnThreshold, type ApprovalDeadlineForm, cvaeDeclarationDue, cvaeInstalments, cvaeLiability, cvaeRate, periodClosingDeadline, beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, paymentDeadline, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
+import * as Cgi117 from '@kledg/law/Cgi_117'
+import * as Cgi1668 from '@kledg/law/Cgi_1668'
+import * as Cgi201 from '@kledg/law/Cgi_201'
+import * as Cgi221 from '@kledg/law/Cgi_221'
+import * as Cgi223 from '@kledg/law/Cgi_223'
+import * as Cgi286 from '@kledg/law/Cgi_286'
+import * as Cgian3359 from '@kledg/law/Cgian3_359'
+import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
+import { cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, textInForce, UNIT, date, integer, isoDate, optional, absent, cents, money, present, type CDate, type Option } from '@kledg/law/valeurs'
+import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
+import { echeanceDsn } from '@kledg/law/Securite_sociale_r133_14'
+import * as Cgi287 from '@kledg/law/Cgi_287'
+import * as Cgi289D from '@kledg/law/Cgi_289_d'
+import * as Cgian22420R from '@kledg/law/Cgian2_242_0_r'
+import * as Cgian22420U from '@kledg/law/Cgian2_242_0_u'
+import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
+import * as Cgian2242Sexies from '@kledg/law/Cgian2_242_sexies'
+import * as CibsA16128 from '@kledg/law/Cibs_a161_28'
+import * as CibsD1622 from '@kledg/law/Cibs_d162_2'
+import * as CibsL1624 from '@kledg/law/Cibs_l162_4'
+import * as CibsL1625 from '@kledg/law/Cibs_l162_5'
+import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
 
 import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
@@ -83,7 +62,6 @@ import type { Deadline } from './types'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
-import { nonResidentWithholdingPayment } from '@kledg/law'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { loanContractThreshold } from '@/lib/loans/law-missing'
 import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
@@ -198,13 +176,31 @@ export interface DeadlineCompany {
  * turnover thresholds of the previous and current years, monthly above them
  * or on option. The 4 000 € condition of the 2026 text is gone. Applies to
  * the operations whose VAT is exigible from 2027-01-01 (NOTA). The rule and
- * its thresholds are the Catala rule of @kledg/law (`ca3Periodicity`,
- * written under the article in kledghq/law): the 2027 text applies to a
- * period when the law reads turnover thresholds for it.
+ * its thresholds are the Catala rule of @kledg/law (`periodiciteCA3` of
+ * module Cgi_287, written under the article in kledghq/law): the 2027 text
+ * applies to a period when the law reads turnover thresholds for it.
  */
 export function newCa3RuleOn(monthStart: string): boolean {
-  const law = ca3Periodicity({ asOf: monthStart, previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 })
-  return law.applicable && law.turnoverThresholds !== null
+  return ca3TurnoverThresholds(ca3PeriodicityOn(monthStart, 0, 0, false)) !== null
+}
+
+/** The CA3 periodicity of CGI art. 287, 2 to 3 bis (Cgi_287.periodiciteCA3) for a period starting on `monthStart`; null before the first version held. */
+function ca3PeriodicityOn(monthStart: string, previousYearCents: number, currentYearCents: number, monthlyOption: boolean): Cgi287.PeriodiciteCA3 | null {
+  if (!textInForce(Cgi287, monthStart)) return null
+  return Cgi287.periodiciteCA3({
+    dateAppreciationIn: date(monthStart),
+    chiffreAffairesAnneePrecedenteIn: money(previousYearCents, 'previousYearCents'),
+    chiffreAffairesAnneeEnCoursIn: money(currentYearCents, 'currentYearCents'),
+    taxeExigibleAnnuelleIn: money(0),
+    optionMensuelleIn: monthlyOption,
+  })
+}
+
+/** The turnover thresholds of 287, 3, a and b (2027 version), cents; null under an earlier version. */
+function ca3TurnoverThresholds(law: Cgi287.PeriodiciteCA3 | null): { previousYearCents: number; currentYearCents: number } | null {
+  const previous = law ? optional(law.seuilAnneePrecedente) : null
+  const current = law ? optional(law.seuilAnneeEnCours) : null
+  return previous !== null && current !== null ? { previousYearCents: cents(previous), currentYearCents: cents(current) } : null
 }
 
 /**
@@ -219,10 +215,10 @@ function ca3Rule2027(company: DeadlineCompany, monthlyOption: boolean, monthStar
   const year = yearOf(monthStart)
   const turnover = company.turnoverCentsByYear ?? {}
   const previousYearCents = turnover[year - 1] ?? 0
-  const law = ca3Periodicity({ asOf: monthStart, previousYearCents, currentYearCents: turnover[year] ?? 0, monthlyOption })
-  if (!law.applicable || law.turnoverThresholds === null) throw new Error(`No CA3 rule of the 2027 text on ${monthStart}`)
-  const thresholds = law.turnoverThresholds
-  return { previous: previousYearCents > thresholds.previousYearCents, current: law.exceededCurrentYear, thresholds }
+  const law = ca3PeriodicityOn(monthStart, previousYearCents, turnover[year] ?? 0, monthlyOption)
+  const thresholds = ca3TurnoverThresholds(law)
+  if (!law || thresholds === null) throw new Error(`No CA3 rule of the 2027 text on ${monthStart}`)
+  return { previous: previousYearCents > thresholds.previousYearCents, current: law.depassementEnCoursDAnnee, thresholds }
 }
 
 /** Whole euros for a note: "1 000 000 €". */
@@ -569,7 +565,7 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
 /**
  * The day `months` months after `day`. Another day than the last of its
  * month ends on the same day of the target month, else on its last day
- * (Code de procédure civile art. 641, @kledg/law `delayExpiry`). The last
+ * (Code de procédure civile art. 641, @kledg/law `Procedure_civile_641.expirationDuDelai`). The last
  * day of a month gives the last day of the target month (28/02 + 3 months:
  * 31/05, 30/06 + 6: 31/12): how "dans les trois mois" and "dans les six
  * mois" of a month-end closing are read, as the rules of @kledg/law that
@@ -580,8 +576,8 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
 export function addMonthsEom(day: string, months: number): string {
   const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
   if (!endOfMonth && months >= 0) {
-    const law = delayExpiry({ from: day, months })
-    if (law.applicable) return law.expiresOn
+    const law = expirationDuDelai({ dateAppreciationIn: date(day), nombreAnneesIn: integer(0), nombreMoisIn: integer(months, 'months'), nombreJoursIn: integer(0) })
+    if (law.applicable) return isoDate(law.dateExpiration)
   }
   const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
   const last = lastDayOfMonth(y, m)
@@ -609,51 +605,86 @@ export function secondBusinessDayAfterMayFirst(year: number): string {
 /**
  * Day the CA12 of a period ending on 31 December of `year` is due: the
  * working day after 1 May of the next year of the rank CIBS art. A161-28
- * gives (@kledg/law simplifiedReturnMayWorkingDayRank).
+ * gives (@kledg/law Cibs_a161_28.echeanceDeclarative, rangJourOuvreDeMai).
  */
 export function ca12MayDueDate(year: number): string {
-  const law = simplifiedReturnMayWorkingDayRank({ asOf: `${year + 1}-01-01` })
+  const asOf = `${year + 1}-01-01`
+  const rank = textInForce(CibsA16128, asOf) ? Number(simplifiedReturnDueOf(asOf, 'calendar_year', asOf).rangJourOuvreDeMai) : null
   // LAW-MISSING: the second working day after 1 May of CGI ann. II art. 242 sexies, before CIBS art. A161-28 (2025): not held, rank 2
-  return nthBusinessDayAfter(isoOf(year + 1, 5, 1), law.applicable ? law.rank : 2)
+  return nthBusinessDayAfter(isoOf(year + 1, 5, 1), rank ?? 2)
+}
+
+/** The échéance déclarative of the annual return of the simplified regime (CIBS art. A161-28) of a period ending on `periodEnd` at the closing `exerciceEnd`. */
+function simplifiedReturnDueOf(periodEnd: string, period: 'calendar_year' | 'other', exerciceEnd: string) {
+  return CibsA16128.echeanceDeclarative({
+    dateAppreciationIn: date(periodEnd),
+    regimeIn: CibsA16128.Regime.Simplifie(UNIT),
+    periodeIn: (period === 'calendar_year' ? CibsA16128.Periode.AnneeCivile : CibsA16128.Periode.AutrePeriode)(UNIT),
+    finPeriodeIn: date(periodEnd),
+    clotureExerciceIn: date(exerciceEnd),
+    jourA161_29In: integer(15),
+  })
+}
+
+/**
+ * Day the annual return of the simplified regime of an exercice closed on
+ * `exerciceEnd` is due, for the period ending at that closing; null when no
+ * text sets one.
+ */
+function simplifiedAnnualReturnDueDate(exerciceEnd: string, period: 'calendar_year' | 'other'): string | null {
+  // LAW-IN-KLEDG: due date of the annual return of the simplified regime, CIBS art. A161-28 from 2025, before it CGI ann. II art. 242 sexies (closing on 31 December, the wording in force on 1 April of the year of filing) and 242 septies A, 1 (another closing)
+  if (textInForce(CibsA16128, exerciceEnd)) {
+    const due = optional(simplifiedReturnDueOf(exerciceEnd, period, exerciceEnd).echeance)
+    return due === null ? null : isoDate(due)
+  }
+  if (exerciceEnd.endsWith('-12-31')) {
+    if (period !== 'calendar_year' || !textInForce(Cgian2242Sexies, exerciceEnd)) return null
+    const r = Cgian2242Sexies.declarationAnnuelle({ dateAppreciationIn: date(exerciceEnd) })
+    if (r.texteDuDepot.tag === 'AucunTexte') return null
+    const due = optional(r.dateLimite)
+    return due === null ? null : isoDate(due)
+  }
+  if (!textInForce(Cgian2242SeptiesA, exerciceEnd)) return null
+  const due = optional(Cgian2242SeptiesA.declarationExercice({ dateAppreciationIn: date(exerciceEnd), clotureExerciceIn: date(exerciceEnd) }).dateLimite)
+  return due === null ? null : isoDate(due)
 }
 
 /**
  * Day the declaration of results (2065-SD and liasse) of an exercice is
  * due, before any online extension, by the wording of CGI art. 223, 1 in
- * force on the closing day (@kledg/law `corporateTaxReturnDue`): from 2009
+ * force on the closing day (@kledg/law `Cgi_223.delaiDeclaration`): from 2009
  * the second business day after 1 May for a calendar year, three months
  * after the closing otherwise; before 2009, three months after the closing
  * whatever the day. Throws for a closing before the first wording held.
  */
 export function liasseLegalDate(endDate: string): string {
-  const law = corporateTaxReturnDue(endDate)
-  if (!law.applicable) throw new Error(`No rule of CGI art. 223, 1 held for an exercice closed on ${endDate}`)
-  return law.dueDate
+  if (textInForce(Cgi223, endDate) === null) throw new Error(`No rule of CGI art. 223, 1 held for an exercice closed on ${endDate}`)
+  return lawIso(Cgi223.delaiDeclaration({ dateAppreciationIn: lawDate(endDate) }).dateLimite)
 }
 
 /**
  * Day the CA12 of a calendar year is due (CIBS art. A161-28 from 2025, CGI
  * ann. II art. 242 sexies before: the second business day after 1 May),
- * from @kledg/law (`vatReturnDueDate`).
+ * from @kledg/law (simplifiedAnnualReturnDueDate).
  */
 function ca12CalendarDueDate(year: number): string {
   const yearEnd = `${year}-12-31`
-  const law = vatReturnDueDate({ asOf: yearEnd, regime: 'simplified', period: 'calendar_year', periodEnd: yearEnd, exerciceEnd: yearEnd })
-  if (!law.applicable || law.dueDate === null) throw new Error(`No rule of CGI ann. II art. 242 sexies or CIBS art. A161-28 held for the CA12 of ${year}`)
-  return law.dueDate
+  const dueDate = simplifiedAnnualReturnDueDate(yearEnd, 'calendar_year')
+  if (dueDate === null) throw new Error(`No rule of CGI ann. II art. 242 sexies or CIBS art. A161-28 held for the CA12 of ${year}`)
+  return dueDate
 }
 
 /**
  * Day the annual return of an exercice closed on another day than 31
  * December is due (CGI ann. II art. 242 septies A, 1, from the end of 2011;
  * CIBS art. A161-28 from 2025: three months after the closing), from
- * @kledg/law (`vatReturnDueDate`). A day the law sets no date for (a
+ * @kledg/law (simplifiedAnnualReturnDueDate). A day the law sets no date for (a
  * closing within a month before 2025, an exercice closed before the end of
  * 2011) keeps three months after the closing, shown as indicative.
  */
 export function shiftedCa12DueDate(exerciceEnd: string): { legalDate: string; estimated: boolean; note?: string } {
-  const law = vatReturnDueDate({ asOf: exerciceEnd, regime: 'simplified', period: 'other', periodEnd: exerciceEnd, exerciceEnd })
-  if (law.applicable && law.dueDate !== null) return { legalDate: law.dueDate, estimated: false }
+  const dueDate = simplifiedAnnualReturnDueDate(exerciceEnd, 'other')
+  if (dueDate !== null) return { legalDate: dueDate, estimated: false }
   return {
     legalDate: addMonthsEom(exerciceEnd, 3),
     estimated: true,
@@ -684,7 +715,7 @@ export function firstExerciceOfCompany(foundationDate: string | null, fy: Pick<D
 export type VatRegime = 'normal' | 'simplified' | 'none'
 
 /**
- * Whether a VAT return is due on `day` (@kledg/law `vatReturnDue`, CGI art.
+ * Whether a VAT return is due on `day` (@kledg/law Cgi_287.declarationDue, CGI art.
  * 287, 1 and 6, c, from 2025): none when every operation is under the
  * franchise en base (Company.vatRegime 'franchise', CGI art. 293 B), none
  * for a company that is not an identified redevable, which an exempt one
@@ -694,11 +725,11 @@ export type VatRegime = 'normal' | 'simplified' | 'none'
  * art. 261), the taxable ones are declared.
  */
 function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean, day: string): VatRegime | null {
-  const law = vatReturnDue({ asOf: day, identifiedTaxpayer: !exempt || taxable, allOperationsUnderFranchise: regime === 'franchise' })
-  if (law.applicable) {
-    if (!law.returnDue) return 'none'
+  const law = Cgi287.declarationDue({ dateAppreciationIn: date(day), redevableIdentifieIn: !exempt || taxable, operationsToutesEnFranchiseIn: regime === 'franchise' })
+  if (law.applicable && textInForce(Cgi287, day)) {
+    if (!law.declarationDue) return 'none'
   } else {
-    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2025 (vatReturnDue holds the versions from 2025): same reading, no return under the franchise nor for an exempt company without taxable operations
+    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2025 (declarationDue holds the versions from 2025): same reading, no return under the franchise nor for an exempt company without taxable operations
     if (regime === 'franchise') return 'none'
     if (exempt && !taxable) return 'none'
   }
@@ -774,12 +805,30 @@ function transitionalExerciceEnd(company: Pick<DeadlineCompany, 'exercices'>): s
  * that includes 31 December 2026 (CGI art. 287, NOTA, version from
  * 2027-01-01: "il s'applique aux opérations réalisées après l'achèvement de
  * l'exercice comptable qui comprend le 31 décembre 2026"), from @kledg/law
- * (`simplifiedVatRegimeEnd`, loi n° 2025-127, art. 38, VI).
+ * (Loi_2025_127_38.entreeEnVigueur, loi n° 2025-127, art. 38, VI).
  */
 export function simplifiedVatEnd(company: Pick<DeadlineCompany, 'exercices'>): string {
-  const law = simplifiedVatRegimeEnd({ asOf: '2026-12-31', shiftedExerciceEnd: transitionalExerciceEnd(company) })
-  if (!law.applicable) throw new Error('No rule of loi n° 2025-127, art. 38, VI held on 2026-12-31')
-  return law.lastDay
+  if (!textInForce(Loi202512738, '2026-12-31')) throw new Error('No rule of loi n° 2025-127, art. 38, VI held on 2026-12-31')
+  const shifted = transitionalExerciceEnd(company)
+  const law = Loi202512738.entreeEnVigueur({ dateAppreciationIn: date('2026-12-31'), exerciceDecaleAuRegimeSimplifieIn: shifted !== undefined, finExerciceComprenant31Decembre2026In: date(shifted ?? '2026-12-31') })
+  return isoDate(law.dernierJourRegimeSimplifie)
+}
+
+/** The closing of the exercice including 31 December 2026 (loi n° 2025-127, art. 38, VI) as a Catala option. */
+const transitionalOption = (end: string | undefined): Option<CDate> => (end === undefined ? absent : present(date(end)))
+
+/** The returns of the simplified regime (CGI art. 287, 3 to 3 ter, Cgi_287.declarationRegimeSimplifie); null when no version governs it on `asOf`. */
+function simplifiedRegimeFilingOn(asOf: string, transitional: string | undefined, previousYearVatCents: number, acquisitionsOrImports: boolean): Cgi287.DeclarationRegimeSimplifie | null {
+  const end = transitionalOption(transitional)
+  if (Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: date(asOf), finExerciceTransitoireIn: end }).texte.tag === 'AucunTexte') return null
+  return Cgi287.declarationRegimeSimplifie({
+    dateAppreciationIn: date(asOf),
+    finExerciceTransitoireIn: end,
+    chiffreAffairesSousSeuilsIn: true,
+    taxeExigibleAnneePrecedenteIn: money(previousYearVatCents, 'previousYearVatCents'),
+    acquisitionsOuImportationsIn: acquisitionsOrImports,
+    taxeExigibleAnnuelleIn: money(0),
+  })
 }
 
 /** Why a company placed at the réel simplifié files CA3 instead of the CA12 (CGI art. 287, 3 bis and 3 ter, until 2026), with the threshold of the law. */
@@ -787,7 +836,7 @@ export type SimplifiedMonthlyReason = { reason: 'vat-over-15000'; year: number; 
 
 /**
  * The cases where a réel simplifié company files CA3 instead of the CA12,
- * from @kledg/law (`simplifiedRegimeFiling`, CGI art. 287, 3 bis and 3
+ * from @kledg/law (Cgi_287.declarationRegimeSimplifie, CGI art. 287, 3 bis and 3
  * ter): from 2015, VAT of the year before above 15 000 € (3 bis;
  * BOI-TVA-DECLA-20-20-30-10 § 250); from 2022, intra-Community
  * acquisitions, imports or exits from a suspensive regime (3 ter,
@@ -800,13 +849,17 @@ function simplifiedMonthlyReasons(company: DeadlineCompany, monthStart: string):
   const transitional = transitionalExerciceEnd(company)
   const previousYearVatCents = Math.max(company.vatDueCentsByYear?.[year - 1] ?? 0, 0)
   const out: SimplifiedMonthlyReason[] = []
-  const vat = simplifiedRegimeFiling({ asOf: monthStart, previousYearVatCents, transitionalExerciceEnd: transitional })
-  if (vat.applicable && vat.filing === 'monthly' && vat.monthlyThresholdCents !== null) out.push({ reason: 'vat-over-15000', year: year - 1, thresholdCents: vat.monthlyThresholdCents })
+  const vat = simplifiedRegimeFilingOn(monthStart, transitional, previousYearVatCents, false)
+  const monthlyThreshold = vat ? optional(vat.seuilDepotMensuel) : null
+  if (vat && vat.depot.tag === 'DepotMensuel' && monthlyThreshold !== null) out.push({ reason: 'vat-over-15000', year: year - 1, thresholdCents: cents(monthlyThreshold) })
   const since = company.goodsAcquisitionFirstDayByYear?.[year]
   if (since) {
     // The VAT of the whole year is known only afterwards: the note names the monthly and the quarterly returns
-    const goods = simplifiedRegimeFiling({ asOf: monthStart, previousYearVatCents: 0, acquisitionsOrImports: true, annualVatCents: 0, transitionalExerciceEnd: transitional })
-    if (goods.applicable && (goods.filing === 'monthly' || goods.filing === 'quarterly')) out.push({ reason: 'acquisitions', since, quarterlyThresholdCents: goods.quarterlyThresholdCents })
+    const goods = simplifiedRegimeFilingOn(monthStart, transitional, 0, true)
+    if (goods && (goods.depot.tag === 'DepotMensuel' || goods.depot.tag === 'DepotTrimestriel')) {
+      const quarterly = optional(goods.seuilDepotTrimestriel)
+      out.push({ reason: 'acquisitions', since, quarterlyThresholdCents: quarterly === null ? null : cents(quarterly) })
+    }
   }
   return out
 }
@@ -833,7 +886,7 @@ export interface SimplifiedThresholdWarning {
 
 /**
  * Thresholds of the régime simplifié for the calendar year `year`, read from
- * @kledg/law (`simplifiedVatRegimeConditions`, the Catala rule of CIBS art.
+ * @kledg/law (Cibs_l162_4.conditionAnneePrecedente and Cibs_l162_5.conditionAnneeEnCours, the Catala rules of CIBS art.
  * L162-4, L162-5 and A162-7): 2026, 945 000 € and 286 000 € the year before,
  * 1 040 000 € and 323 000 € in the year. The indexed values of 2023 to 2025
  * entered the code on 1 January 2025 and those of 2026 on 29 January 2026:
@@ -845,11 +898,15 @@ export function simplifiedThresholdWarnings(company: Pick<DeadlineCompany, 'sale
   const current = company.salesCentsByYear?.[year] ?? 0
   if (previous <= 0 && current <= 0) return []
   const asOf = year <= 2025 ? '2025-12-31' : `${year}-12-31`
-  const conditions = (activity: 'sales_lodging' | 'other') =>
-    simplifiedVatRegimeConditions({ asOf, year, activity, previousYearTurnoverCents: previous, currentYearTurnoverCents: current })
-  const sales = conditions('sales_lodging')
-  const other = conditions('other')
-  if (!sales.applicable || !other.applicable) return []
+  if (!textInForce(CibsL1624, asOf) || !textInForce(CibsL1625, asOf)) return []
+  const conditions = (sales: boolean) => {
+    const p = CibsL1624.conditionAnneePrecedente({ dateAppreciationIn: date(asOf), anneeIn: integer(year, 'year'), activiteIn: (sales ? CibsL1624.Activite.VenteRestaurationLogement : CibsL1624.Activite.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(previous, 'previous') })
+    const c = CibsL1625.conditionAnneeEnCours({ dateAppreciationIn: date(asOf), anneeIn: integer(year, 'year'), activiteIn: (sales ? CibsL1625.Activite.VenteRestaurationLogement : CibsL1625.Activite.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(current, 'current') })
+    return p.seuilConnu && c.seuilConnu ? { previousYearCents: cents(p.seuil), currentYearCents: cents(c.seuil), previousYearConditionMet: p.conditionRemplie, currentYearConditionMet: c.conditionRemplie } : null
+  }
+  const sales = conditions(true)
+  const other = conditions(false)
+  if (!sales || !other) return []
   const out: SimplifiedThresholdWarning[] = []
   if (!other.previousYearConditionMet) {
     const certain = !sales.previousYearConditionMet
@@ -1057,13 +1114,14 @@ const exerciceLabel = (fy: FiscalYearSpan) => `l'exercice clos le ${formatIsoDat
 
 /**
  * The condition of a quarterly CA3 until 2026 (CGI art. 287, 2: annual VAT
- * under 4 000 €), from @kledg/law (`ca3Periodicity`, from 2011); a period
+ * under 4 000 €), from @kledg/law (Cgi_287.periodiciteCA3, from 2011); a period
  * the law holds no version for says so.
  */
 function quarterlyCa3Condition(quarterStart: string): string {
-  const law = ca3Periodicity({ asOf: quarterStart, previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 })
-  if (!law.applicable || law.annualVatThresholdCents === null) return 'Option trimestrielle\u00a0: Kledg ne connaît pas le seuil de TVA annuelle de cette période (CGI, art. 287, 2), vérifiez-le.'
-  return `Option trimestrielle\u00a0: TVA annuelle inférieure à ${nbspEuros(law.annualVatThresholdCents)}.`
+  const law = ca3PeriodicityOn(quarterStart, 0, 0, false)
+  const annualVatThreshold = law ? optional(law.seuilTaxeAnnuelle) : null
+  if (annualVatThreshold === null) return 'Option trimestrielle\u00a0: Kledg ne connaît pas le seuil de TVA annuelle de cette période (CGI, art. 287, 2), vérifiez-le.'
+  return `Option trimestrielle\u00a0: TVA annuelle inférieure à ${nbspEuros(cents(annualVatThreshold))}.`
 }
 
 /** The warning of a réel simplifié company that should file CA3 (CGI art. 287, 3 bis and 3 ter, until 2026). */
@@ -1119,7 +1177,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
   }
   /**
    * Shifted exercice: the closing whose annual return sets each acompte
-   * (CGI ann. II art. 242 septies A, 2, `vatInstalmentsOfShiftedExercice`
+   * (CGI ann. II art. 242 septies A, 2, `acomptesDetermines`
    * of @kledg/law, by the month of the deadline of that return, three
    * months after the closing: January, February, April or May of n, July
    * and December n; June to October n, December n and July n+1; November
@@ -1133,9 +1191,9 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       if (filing?.form !== 'CA12' || filing.exerciceEnd.endsWith('-12-31')) continue
       if (monthOf(filing.exerciceEnd) !== m || yearOf(filing.exerciceEnd) !== y) continue
       const deadline = shiftedCa12DueDate(filing.exerciceEnd).legalDate
-      const set = vatInstalmentsOfShiftedExercice({ asOf: deadline, deadlineYear: yearOf(deadline), deadlineMonth: monthOf(deadline) })
-      if (!set.applicable) continue
-      for (const instalment of set.instalments) acompteClosings.set(`${instalment.year}-${pad(instalment.month)}`, { closing: filing.exerciceEnd, deadline })
+      if (!textInForce(Cgian2242SeptiesA, deadline)) continue
+      const set = Cgian2242SeptiesA.acomptesDetermines({ dateAppreciationIn: date(deadline), moisLimiteIn: integer(monthOf(deadline)), anneeLimiteIn: integer(yearOf(deadline)) })
+      for (const instalment of set.acomptes) acompteClosings.set(`${Number(instalment.anneeAcompte)}-${pad(Number(instalment.moisAcompte))}`, { closing: filing.exerciceEnd, deadline })
     }
   }
   for (let y = startYear; y <= endYear; y++) {
@@ -1181,11 +1239,14 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       const calendarExercice = filing.exerciceEnd.endsWith('-12-31')
       const monthlyNote = [simplifiedMonthlyNote(filing.monthly), simplifiedThresholdNote(filing.thresholds)].filter(Boolean).join(' ') || undefined
       const setBy = calendarExercice ? undefined : acompteClosings.get(`${y}-${pad(m)}`)
-      // Réel simplifié: the acomptes of CGI art. 287, 3 while the regime lasts (@kledg/law simplifiedRegimeInstalments:
+      // Réel simplifié: the acomptes of CGI art. 287, 3 while the regime lasts (@kledg/law Cgi_287.acomptesRegimeSimplifie:
       // July and December from 2015, April, July, October and December before); a shifted exercice follows the table of
       // CGI ann. II art. 242 septies A, 2 (setBy above).
-      const schedule = simplifiedRegimeInstalments({ asOf: periodStart, previousExerciceVatCents: INSTALMENT_SCHEDULE_PROBE_CENTS, transitionalExerciceEnd: transitionalExerciceEnd(company) })
-      const lawInstalment = schedule.applicable ? schedule.instalments.find((i) => i.month === m) : undefined
+      const transitional = transitionalOption(transitionalExerciceEnd(company))
+      const scheduled = Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: date(periodStart), finExerciceTransitoireIn: transitional }).texte.tag !== 'AucunTexte'
+      const schedule = scheduled ? Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: date(periodStart), finExerciceTransitoireIn: transitional, taxeDueExercicePrecedentIn: money(INSTALMENT_SCHEDULE_PROBE_CENTS) }) : null
+      const lawInstalment = schedule ? schedule.acomptes.find((i) => Number(i.moisAcompte) === m) : undefined
+      const scheduleThreshold = schedule ? optional(schedule.seuilDispense) : null
       const instalmentMonth = calendarExercice ? lawInstalment !== undefined : m === 7 || m === 12 || ((m === 4 || m === 10) && setBy !== undefined)
       // A calendar exercice whose line 57 Kledg knows: the instalments of the year, or none under the threshold
       const instalmentsKnown = calendarExercice && input.vatInstalmentFacts?.[y]?.previousVatCents != null ? vatInstalmentsOfYear(y, input.vatInstalmentFacts[y], { transitionalExerciceEnd: transitionalExerciceEnd(company) }) : null
@@ -1198,14 +1259,14 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           legalDate: isoOf(y, m, day),
           postpone: true,
           label: calendarExercice
-            ? `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y} (${lawInstalment?.percent} % de la TVA de ${y - 1})`
+            ? `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y} (${lawInstalment ? Number((lawInstalment.partTaxe.num * BigInt(100)) / lawInstalment.partTaxe.den) : undefined} % de la TVA de ${y - 1})`
             : `Acompte de TVA ${m === 4 || m === 10 ? "d'" : 'de '}${MONTHS[m - 1]} ${y}`,
           estimated,
-          condition: instalmentsKnown ? undefined : schedule.applicable && schedule.exemptionThresholdCents !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(schedule.exemptionThresholdCents)}.` : undefined,
+          condition: instalmentsKnown ? undefined : scheduleThreshold !== null ? `Pas d'acompte si la TVA de l'exercice précédent est inférieure à ${nbspEuros(cents(scheduleThreshold))}.` : undefined,
           note:
             [
               estimatedNote,
-              notice && instalmentsKnown ? instalmentNote(y, notice, instalmentsKnown) : calendarExercice && schedule.applicable ? `Saisissez la TVA de ${y - 1} (ligne 57 de la CA12) dans Déclarations de TVA, Acomptes : Kledg saura si l'acompte est dû.` : undefined,
+              notice && instalmentsKnown ? instalmentNote(y, notice, instalmentsKnown) : calendarExercice && schedule ? `Saisissez la TVA de ${y - 1} (ligne 57 de la CA12) dans Déclarations de TVA, Acomptes : Kledg saura si l'acompte est dû.` : undefined,
               calendarExercice
                 ? undefined
                 : setBy
@@ -1231,8 +1292,8 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           // from 1 January to the closing, due like any return of a shifted exercice (BOI-TVA-DECLA-20-20-30-20 § 40).
           const firstOfYear = `${y}-01-01`
           const startsInJanuary = exerciceStartOf(filing.exerciceEnd) < firstOfYear && (!isCa12(isoOf(y - 1, 12, 1)) || yearWithoutClosing(y - 1))
-          const first = startsInJanuary ? simplifiedRegimeFirstPeriod({ asOf: filing.exerciceEnd, exerciceEnd: filing.exerciceEnd }) : null
-          const firstStart = first?.applicable ? first.start : firstOfYear
+          const first = startsInJanuary && textInForce(CibsD1622, filing.exerciceEnd) ? CibsD1622.premierePeriode({ dateAppreciationIn: date(filing.exerciceEnd), clotureExerciceIn: date(filing.exerciceEnd) }) : null
+          const firstStart = first ? isoDate(first.debutPeriode) : firstOfYear
           const due = shiftedCa12DueDate(filing.exerciceEnd)
           const dueNote = [due.note, note].filter(Boolean).join(' ') || undefined
           out.push({
@@ -1264,8 +1325,8 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
         if (leaving) {
           // After a year without closing the period restarts on 1 January (3°)
           const localStart = opening < `${y}-01-01` ? `${y}-01-01` : opening
-          const law = simplifiedRegimeLastPeriod({ asOf: yearEnd, exerciceStart: localStart })
-          const start = law.applicable ? law.start : localStart
+          const law = textInForce(CibsD1622, yearEnd) ? CibsD1622.dernierePeriode({ dateAppreciationIn: date(yearEnd), ouvertureExerciceIn: date(localStart) }) : null
+          const start = law ? isoDate(law.debutPeriode) : localStart
           out.push({
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
@@ -1281,9 +1342,9 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
               .join(' '),
           })
         } else if (yearWithoutClosing(y)) {
-          const law = simplifiedRegimeAdditionalPeriod({ asOf: yearEnd, year: y, closings: known.map((fy) => fy.endDate) })
+          const law = textInForce(CibsD1622, yearEnd) ? CibsD1622.periodeAdditionnelle({ dateAppreciationIn: date(yearEnd), anneeCivileIn: integer(y, 'year'), cloturesIn: known.map((fy) => date(fy.endDate)) }) : null
           const regimeStart = known[0].startDate > `${y}-01-01` ? known[0].startDate : `${y}-01-01`
-          const start = law.applicable && law.additional && regimeStart === `${y}-01-01` ? law.start : regimeStart
+          const start = law && law.additionnelle && regimeStart === `${y}-01-01` ? isoDate(law.debutPeriode) : regimeStart
           out.push({
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
@@ -1308,7 +1369,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
 // ------------------------------------------------------------ IS and liasse
 
 /**
- * The IS acomptes of an exercice (corporateTaxInstalmentDates of @kledg/law,
+ * The IS acomptes of an exercice (Cgian3_360_bis.echeancesAcomptes of @kledg/law,
  * CGI ann. III art. 360 bis, BOI-IS-DECLA-20-10 § 60): the first one follows
  * the closing of the previous exercice (closing 20/11 to 19/02: 15/03;
  * 20/02 to 19/05: 15/06...), the next ones every three months, as many as
@@ -1316,16 +1377,16 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
  * the first wording the law holds.
  */
 export function isAcompteDates(fy: DeadlineFiscalYear): string[] {
-  const law = corporateTaxInstalmentDates({ previousClosing: addIsoDays(fy.startDate, -1), closing: fy.endDate })
-  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 360 bis de l'annexe III au CGI en vigueur le ${formatIsoDateFr(fy.startDate)}.`)
-  return law.dueDates
+  // The article read on the opening day of the exercice
+  if (textInForce(Cgian3360bis, fy.startDate) === null) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 360 bis de l'annexe III au CGI en vigueur le ${formatIsoDateFr(fy.startDate)}.`)
+  const law = Cgian3360bis.echeancesAcomptes({ dateAppreciationIn: lawDate(fy.startDate), clotureExercicePrecedentIn: lawDate(addIsoDays(fy.startDate, -1)), clotureExerciceIn: lawDate(fy.endDate) })
+  return law.echeances.map(lawIso)
 }
 
-/** The IS of reference up to which no acompte is due (CGI art. 1668, 1, corporateTaxInstalmentRates of @kledg/law), for an exercice opened on `asOf`. */
+/** The IS of reference up to which no acompte is due (CGI ann. III art. 359, 3, Cgian3_359.parametresAcompte of @kledg/law), for an exercice opened on `asOf`. */
 function isInstalmentExemptUpTo(asOf: string): string {
-  const rates = corporateTaxInstalmentRates({ asOf })
-  if (!rates.applicable) throw new RangeError(`Kledg ne connaît pas le seuil des acomptes d'IS (CGI, art. 1668) en vigueur le ${formatIsoDateFr(asOf)}.`)
-  return nbspEuros(rates.exemptUpToCents)
+  if (textInForce(Cgian3359, asOf) === null) throw new RangeError(`Kledg ne connaît pas le seuil des acomptes d'IS (CGI, art. 1668) en vigueur le ${formatIsoDateFr(asOf)}.`)
+  return nbspEuros(lawCents(Cgian3359.parametresAcompte({ dateAppreciationIn: lawDate(asOf) }).seuilDispense))
 }
 
 /** Acomptes of the earliest exercice in Kledg: their reference IS is one Kledg does not hold (CGI art. 1668, 1). */
@@ -1354,9 +1415,9 @@ export interface CorporateTaxCessation {
  * The cessation of a company that is at the IS that day, from the company
  * (@kledg/law): the end of its activity (Company.vatActivityEndedOn, with
  * Company.cessationKind and the publication of a sale of the fonds,
- * `cessationDeadlines`, CGI art. 201, 1 and 3: notice within forty-five
+ * `Cgi_201.delaisDeCessation`, CGI art. 201, 1 and 3: notice within forty-five
  * days, return within sixty), else its dissolution (liquidationStartedOn,
- * `cessationTaxation`, art. 221, 2: the IS as on a cessation, the return
+ * `Cgi_221.impositionImmediate`, art. 221, 2: the IS as on a cessation, the return
  * within sixty days). Null when neither is recorded, the company is not at
  * the IS that day, or @kledg/law holds no rule for it.
  */
@@ -1366,15 +1427,21 @@ export function corporateTaxCessation(company: DeadlineCompany): CorporateTaxCes
     const kind = company.cessationKind ?? 'closure'
     const publishedOn = company.cessationPublishedOn ?? null
     const startsOn = kind === 'business-sale' ? publishedOn ?? endedOn : endedOn
-    const event: CessationEvent = kind === 'business-sale' ? { kind, publishedOn: startsOn } : kind === 'other-sale' ? { kind, takenOverOn: startsOn } : { kind: 'closure', closedOn: startsOn }
-    const law = cessationDeadlines({ event })
-    if (law.applicable) return { ceasedOn: endedOn, kind, startsOn: law.startsOn, returnBy: law.returnBy, noticeBy: law.noticeBy, estimated: kind === 'business-sale' && publishedOn === null, returnDays: daysBetween(law.startsOn, law.returnBy) }
+    const on = lawDate(startsOn)
+    const event = kind === 'business-sale' ? Cgi201.Evenement.VenteDeFondsDeCommerce(on) : kind === 'other-sale' ? Cgi201.Evenement.CessionDAutreEntreprise(on) : Cgi201.Evenement.CessationDEntreprise(on)
+    const law = Cgi201.delaisDeCessation({ dateAppreciationIn: on, evenementIn: event })
+    if (textInForce(Cgi201, startsOn) !== null && law.applicable) {
+      const [from, returnBy] = [lawIso(law.pointDeDepart), lawIso(law.dateLimiteDeclaration)]
+      return { ceasedOn: endedOn, kind, startsOn: from, returnBy, noticeBy: lawIso(law.dateLimiteAvis), estimated: kind === 'business-sale' && publishedOn === null, returnDays: daysBetween(from, returnBy) }
+    }
   }
   const dissolvedOn = company.liquidationStartedOn ?? null
   if (!dissolvedOn || !corporateTaxRegimeAt(company, dissolvedOn)) return null
-  const taxation = cessationTaxation({ asOf: dissolvedOn, event: 'dissolution' })
-  if (!taxation.applicable || !taxation.cessation) return null
-  return { ceasedOn: dissolvedOn, kind: 'dissolution', startsOn: dissolvedOn, returnBy: taxation.returnBy, noticeBy: null, estimated: false, returnDays: daysBetween(dissolvedOn, taxation.returnBy) }
+  if (textInForce(Cgi221, dissolvedOn) === null) return null
+  const taxation = Cgi221.impositionImmediate({ dateAppreciationIn: lawDate(dissolvedOn), evenementIn: Cgi221.Evenement.Dissolution(UNIT), impotSurLesPlusValuesIn: lawMoney(0), paiementFractionneIn: false })
+  if (!taxation.cessation) return null
+  const returnBy = lawIso(taxation.dateLimiteDeclaration)
+  return { ceasedOn: dissolvedOn, kind: 'dissolution', startsOn: dissolvedOn, returnBy, noticeBy: null, estimated: false, returnDays: daysBetween(dissolvedOn, returnBy) }
 }
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
@@ -1421,11 +1488,21 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
     const december = monthOf(fy.endDate) === 12 && dayOf(fy.endDate) === 31
 
     // No acompte in the first exercice of a new company, nor in the first one at IS after the impôt sur le revenu
-    // (CGI art. 1668, 1, @kledg/law `instalmentExemption`); before the first version the law holds, shown with a notice.
-    const exemption = instalmentExemption({ asOf: fy.startDate, firstExercice: fy.first || newlySubjectToCorporateTax(company, fy.startDate) })
-    if (settings.isAcomptes && !(exemption.applicable && exemption.exempt)) {
+    // (CGI art. 1668, 1, @kledg/law `Cgi_1668.dispenseAcomptes`); before the first version the law holds, shown with a notice.
+    const exemptionKnown = textInForce(Cgi1668, fy.startDate) !== null
+    const exempt =
+      exemptionKnown &&
+      Cgi1668.dispenseAcomptes({
+        dateAppreciationIn: lawDate(fy.startDate),
+        premierExerciceIn: fy.first || newlySubjectToCorporateTax(company, fy.startDate),
+        organismeSansButLucratifIn: false,
+        chiffreAffairesDernierExerciceIn: lawMoney(0),
+        tauxArticle219BisIn: false,
+        acomptesCouvrentLImpotIn: false,
+      }).dispense
+    if (settings.isAcomptes && !exempt) {
       // The earliest exercice in Kledg: its acomptes rest on an IS Kledg never computed, the user decides.
-      const note = !exemption.applicable
+      const note = !exemptionKnown
         ? `Kledg ne connaît pas la rédaction de l'article 1668 du CGI en vigueur le ${formatIsoDateFr(fy.startDate)}\u00a0: vérifiez si les acomptes sont dus.`
         : index === 0
           ? acompteReferenceNotFollowedNote(fy.startDate)
@@ -1444,10 +1521,10 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       })
     }
 
-    // 15th of the fourth month after the closing, 15 May for a closing on 31 December (CGI art. 1668, 2, @kledg/law corporateTaxBalanceDue)
-    const balance = corporateTaxBalanceDue(fy.endDate)
-    if (balance.applicable) {
-      out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: balance.dueDate, postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
+    // 15th of the fourth month after the closing, 15 May for a closing on 31 December (CGI art. 1668, 2, @kledg/law Cgi_1668.dateSolde)
+    if (textInForce(Cgi1668, fy.endDate) !== null) {
+      const dueDate = lawIso(Cgi1668.dateSolde({ dateAppreciationIn: lawDate(fy.endDate) }).dateLimite)
+      out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: dueDate, postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
     } else {
       out.push({
         key: fy.endDate,
@@ -2066,7 +2143,7 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
 
 /**
  * The DSN mensuelle of each month of pay not declared yet (lib/payroll):
- * dsnDeadline of @kledg/law gives the 5th (50 employees or more, pay made in
+ * Securite_sociale_r133_14.echeanceDsn of @kledg/law gives the 5th (50 employees or more, pay made in
  * the month) or the 15th of the next month (CSS art. R133-14, R243-6), moved
  * past weekends and public holidays. A month stays in the calendar once its
  * DSN is exported: the export is a step, the deadline is settled only when
@@ -2075,15 +2152,17 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
  */
 function dsnDeadlines(input: DeadlineInput): Candidate[] {
   return (input.dsnMonths ?? []).flatMap((m) => {
-    const law = dsnDeadline({ asOf: `${m.month}-01`, headcount: m.headcount, paidInSameMonth: m.paymentDate === null || m.paymentDate.startsWith(m.month) })
-    if (!law.applicable) return []
+    const law = echeanceDsn({ dateAppreciationIn: date(`${m.month}-01`), effectifIn: integer(m.headcount, 'headcount'), paieMemeMoisIn: m.paymentDate === null || m.paymentDate.startsWith(m.month) })
+    const dueDate = optional(law.echeanceR243_6)
+    const deadline = optional(law.dateLimite)
+    if (!law.applicable || !dueDate || !deadline) return []
     const [y, month] = m.month.split('-').map(Number)
     return [
       {
         key: m.month,
         ruleId: 'dsn' as const,
-        legalDate: law.dueDate,
-        date: law.deadline,
+        legalDate: isoDate(dueDate),
+        date: isoDate(deadline),
         estimated: !m.computed,
         label: `DSN de ${MONTHS[month - 1]} ${y}`,
         note: m.exportedOn
@@ -2203,17 +2282,17 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ déclaration d'existence, article 117, IR-PME
 
-/** The déclaration d'existence of the VAT, by the day vatExistenceDeadline (CGI art. 286, I, 1°) gives from the first taxable operation; none for a company outside the VAT, nor before the first version @kledg/law holds. */
+/** The déclaration d'existence of the VAT, by the day Cgi_286.declarationDExistence (CGI art. 286, I, 1°) gives from the first taxable operation; none for a company outside the VAT, nor before the first version @kledg/law holds. */
 function vatExistenceDeadlines(input: DeadlineInput): Candidate[] {
   const facts = input.vatExistence
   if (!facts || input.company.isVatExempt) return []
-  const law = vatExistenceDeadline({ asOf: facts.startedOn, startOfOperations: facts.startedOn })
-  if (!law.applicable) return []
+  if (textInForce(Cgi286, facts.startedOn) === null) return []
+  const deadline = lawIso(Cgi286.declarationDExistence({ dateAppreciationIn: lawDate(facts.startedOn), commencementDesOperationsIn: lawDate(facts.startedOn) }).dateLimite)
   return [
     {
       key: facts.startedOn,
       ruleId: 'tva-existence' as const,
-      legalDate: law.deadline,
+      legalDate: deadline,
       postpone: true,
       label: `Déclaration d'existence à la TVA (opérations commencées le ${formatIsoDateFr(facts.startedOn)})`,
       note: facts.vatNumberRecorded
@@ -2223,21 +2302,21 @@ function vatExistenceDeadlines(input: DeadlineInput): Candidate[] {
   ]
 }
 
-/** One deadline per request of CGI art. 117 not answered yet: the day excessDistributionBeneficiaries gives from its receipt. */
+/** One deadline per request of CGI art. 117 not answered yet: the day Cgi_117.excedentDeDistribution gives from its receipt. */
 function distributionInquiryDeadlines(input: DeadlineInput): Candidate[] {
   return (input.distributionInquiries ?? []).flatMap((r) => {
-    const law = excessDistributionBeneficiaries({ asOf: r.receivedOn, requestReceived: r.receivedOn, answeredOn: r.receivedOn, refused: false, unnamedCents: 0, declaredSpontaneously: false })
-    return law.applicable
-      ? [
-          {
-            key: r.id,
-            ruleId: 'reponse-117' as const,
-            legalDate: law.deadline,
-            label: `Réponse à la demande de désignation des bénéficiaires (CGI, art. 117)${r.reference ? `, ${r.reference}` : ''}, reçue le ${formatIsoDateFr(r.receivedOn)}`,
-            note: 'Projet de réponse sur la page Contrôle fiscal. Kledg n’envoie rien.',
-          },
-        ]
-      : []
+    if (textInForce(Cgi117, r.receivedOn) === null) return []
+    const received = lawDate(r.receivedOn)
+    const law = Cgi117.excedentDeDistribution({ dateAppreciationIn: received, receptionDeLInvitationIn: received, dateDeReponseIn: received, refusIn: false, sommesNonDesigneesIn: lawMoney(0), declareesSpontanementIn: false })
+    return [
+      {
+        key: r.id,
+        ruleId: 'reponse-117' as const,
+        legalDate: lawIso(law.dateLimite),
+        label: `Réponse à la demande de désignation des bénéficiaires (CGI, art. 117)${r.reference ? `, ${r.reference}` : ''}, reçue le ${formatIsoDateFr(r.receivedOn)}`,
+        note: 'Projet de réponse sur la page Contrôle fiscal. Kledg n’envoie rien.',
+      },
+    ]
   })
 }
 
@@ -2334,11 +2413,15 @@ function euStatementDeadlines(input: DeadlineInput): Candidate[] {
   })
 }
 
-/** One deadline per calendar year whose purchases bear the VAT of another member state: the refund claim of `euVatRefundClaim` (CGI art. 289 D; CGI ann. II art. 242-0 R and U). */
+/** One deadline per calendar year whose purchases bear the VAT of another member state: the refund claim (CGI art. 289 D; CGI ann. II art. 242-0 R and U). */
 function euVatRefundDeadlines(input: DeadlineInput): Candidate[] {
   return (input.foreignVatByYear ?? []).flatMap(({ year, vatCents }) => {
-    const law = euVatRefundClaim({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents })
-    if (!law.applicable || !law.canClaim) return []
+    const asOf = `${year}-12-31`
+    if (!textInForce(Cgi289D, asOf) || !textInForce(Cgian22420R, asOf) || !textInForce(Cgian22420U, asOf)) return []
+    if (!Cgi289D.demande({ dateAppreciationIn: date(asOf), etabliEnFranceIn: true }).peutDemander) return []
+    const claim = Cgian22420R.demande({ dateAppreciationIn: date(asOf), baseDImpositionIn: money(0), carburantIn: false })
+    const minimum = Cgian22420U.montant({ dateAppreciationIn: date(asOf), taxeIn: money(vatCents, 'vatCents') })
+    const law = { lastDay: isoDate(claim.dateLimite), minimumReached: minimum.atteint, minimumCents: cents(minimum.seuil) }
     return [
       {
         key: `${year}`,

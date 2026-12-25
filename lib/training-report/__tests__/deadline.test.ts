@@ -9,7 +9,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { trainingReportDeadline } from '@kledg/law'
+import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
+import { textInForce } from '@kledg/law/valeurs'
 import { bpfDeadlineOf } from '../deadline'
 import { TRAINING_REPORT_SOURCES } from '../sources'
 import { RULES } from '@/lib/deadlines/rules'
@@ -36,9 +37,7 @@ describe('sources of the deadline', () => {
   const article = 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043766609'
 
   it('cite R6352-23 in the version in force, the same as the Catala rule', () => {
-    const law = trainingReportDeadline({ asOf: '2026-12-13', filingYear: 2027 })
-    if (!law.applicable) throw new Error('R6352-23 applies')
-    expect(law.sources.map((s) => s.url)).toEqual([article])
+    expect(textInForce(Travail_r6352_23, '2026-12-13')?.text?.url).toBe(article)
     expect(TRAINING_REPORT_SOURCES.r6352_23.url).toBe(article)
     expect(RULES.bpf.sources).toEqual([{ label: 'Code du travail, art. R6352-23 (bilan pédagogique et financier adressé avant le 30 avril)', url: article }])
   })

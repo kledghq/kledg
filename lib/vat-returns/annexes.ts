@@ -21,7 +21,7 @@
  *   credit as a simulation), box R, the minimum printed on the form (760 €
  *   in the year, 150 € for the request of December or of the fourth
  *   quarter) and the cap at the credit (`vatRefund3519`), the credit still
- *   carried after it (CGI ann. II art. 242-0 E, `vatCreditAfterRefundRequest`)
+ *   carried after it (CGI ann. II art. 242-0 E, `Cgian2_242_0_e.creditApresDemande`)
  *   and when to file it (CGI ann. II art. 242-0 A and 242-0 C).
  * - Avis d'acompte 3514-SD of the simplified regime: for each instalment
  *   the CA12 announces (55 % in July, 40 % in December of line 57), line 01
@@ -37,7 +37,10 @@
  *   instalments declared on the notices before it.
  */
 
-import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, printedAdvertisingReturn, printedAdvertisingTaxLine, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, vatRefundRequestOfReturn, type LawSource } from '@kledg/law'
+import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, printedAdvertisingReturn, printedAdvertisingTaxLine, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatInstalment3514, vatRefund3519, type LawSource } from '@kledg/law'
+import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
+import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
+import { UNIT, cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import { VAT_FORMS_MILLESIME } from './forms'
 import { formatCentsFr } from '@/lib/utils/money'
 import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A161_28, CIBS_A421_49, CIBS_D421_48, CIBS_D454_9, refund3519Timing } from './law-missing'
@@ -270,15 +273,16 @@ export interface Refund3519Worksheet {
 /**
  * The 3519 of a CA3 with a credit (line 25); null without one, or on a day
  * @kledg/law holds no version of CGI ann. II art. 242-0 C. The filing of
- * the 3519 follows the request the CA3 makes (vatRefundRequestOfReturn):
+ * the 3519 follows the request the CA3 makes (`Cgian2_242_0_c.demandeDeLaDeclaration`):
  * the annual request of December or of the fourth quarter is the year-end
  * one, any other the interim one.
  */
 export function refund3519Worksheet(input: { periodEnd: string; creditEuros: number; refundRequestedEuros: number }): Refund3519Worksheet | null {
   if (input.creditEuros <= 0) return null
-  const request = vatRefundRequestOfReturn({ asOf: input.periodEnd, form: 'ca3', periodEnd: input.periodEnd })
-  if (!request.applicable) return null
-  const filing = request.request === 'annual' ? 'yearEnd' : 'interim'
+  if (!textInForce(Cgian22420C, input.periodEnd)) return null
+  const on = date(input.periodEnd)
+  const request = Cgian22420C.demandeDeLaDeclaration({ dateAppreciationIn: on, declarationDeposeeIn: Cgian22420C.Declaration.DeclarationDuRegimeNormal(UNIT), finDePeriodeIn: on }).demande
+  const filing = request.tag === 'Annuelle' ? 'yearEnd' : 'interim'
   const codes = ca3BoxCodes(VAT_FORMS_MILLESIME)
   if (!codes.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3310-CA3-SD (millésime ${codes.millesime}).`)
   const { refund } = codes
@@ -286,8 +290,10 @@ export function refund3519Worksheet(input: { periodEnd: string; creditEuros: num
   const requestedEuros = simulated ? input.creditEuros : input.refundRequestedEuros
   const law = vatRefund3519({ millesime: VAT_REFUND_3519_MILLESIME, filing, refundRequestedCents: requestedEuros * 100, creditCents: input.creditEuros * 100 })
   if (!law.available) throw new Error(`Kledg ne connaît pas le formulaire 3519-SD (millésime ${law.millesime}).`)
-  const after = vatCreditAfterRefundRequest({ asOf: input.periodEnd, creditCents: input.creditEuros * 100, refundRequestedCents: law.admissible ? law.boxR * 100 : 0 })
-  const carriedForwardEuros = after.applicable ? roundEuros(after.carryForwardCents) : input.creditEuros
+  const after = textInForce(Cgian22420E, input.periodEnd)
+    ? Cgian22420E.creditApresDemande({ dateAppreciationIn: on, creditIn: money(input.creditEuros * 100), remboursementDemandeIn: money(law.admissible ? law.boxR * 100 : 0) })
+    : null
+  const carriedForwardEuros = after ? roundEuros(centsOf(after.creditImputable)) : input.creditEuros
   return {
     filing,
     creditEuros: input.creditEuros,

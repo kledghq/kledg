@@ -11,7 +11,8 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, dividendsPayableAccounts } from '@kledg/law'
+import { dividendsPayableAccounts } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { ValidationError } from '@/lib/accounting/errors'
 import { assistantShape, forAssistant, routeBody } from '@/lib/mcp/euros'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
@@ -26,7 +27,7 @@ import { draftTool, type RegisterDraftTool } from './define'
 
 /** Accounts the descriptions name, from @kledg/law (PCG art. 1214-45, 1215-51) and law-missing.ts, on the day the server starts. */
 const PAYABLE = dividendsPayableAccounts({ from: 'result' }).credit.number
-const BANK = bankBalances([]).account.number
+const BANK = String(soldesBancaires({ soldesIn: [] }).compte)
 const WITHHELD = withholdingAccounts(lawToday())
 
 const distributionTool = draftTool({

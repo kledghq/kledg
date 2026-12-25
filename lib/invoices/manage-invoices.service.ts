@@ -43,7 +43,9 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
-import { invoiceVatTotals, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { mentionsDeLaFacture, texteApplicable } from '@kledg/law/Cgian2_242_nonies_a'
+import { date } from '@kledg/law/valeurs'
 import { vatAccount } from './law-accounts'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
@@ -252,17 +254,18 @@ function deliveryDay(issueDay: string, typed: string | null | undefined): string
 
 /**
  * The mention of a sales invoice whose delivery date differs from its date
- * (CGI ann. II art. 242 nonies A, I, 10°, operationDateRequired of
- * @kledg/law invoiceVatTotals: the date of the delivery, of the service or
+ * (CGI ann. II art. 242 nonies A, I, 10°, dateOperationAMentionner of
+ * @kledg/law Cgian2_242_nonies_a.mentionsDeLaFacture: the date of the delivery, of the service or
  * of the deposit, when it is determined and differs from the issue date).
  * Null: no date, or the invoice date. Throws for an issue date before the
  * first wording @kledg/law holds.
  */
 export function deliveryMention(input: { typeCode: string; issueDay: string; deliveryDay: string | null }): string | null {
   if (!input.deliveryDay) return null
-  const law = invoiceVatTotals({ issueDate: input.issueDay, lines: [], operationDate: input.deliveryDay })
-  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
-  if (!law.operationDateRequired) return null
+  const dateAppreciationIn = date(input.issueDay)
+  if (texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
+  const law = mentionsDeLaFacture({ dateAppreciationIn, lignesIn: [], dateOperationDetermineeIn: true, dateOperationIn: date(input.deliveryDay) })
+  if (!law.dateOperationAMentionner) return null
   return input.typeCode === DEPOSIT_INVOICE_TYPE
     ? `Date de versement de l’acompte : ${formatIsoDateFr(input.deliveryDay)}`
     : `Date de livraison ou de fin d’exécution de la prestation : ${formatIsoDateFr(input.deliveryDay)}`

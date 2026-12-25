@@ -68,11 +68,31 @@
  * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
  */
 
-import { companyBorneVehicleMinorationAmount, fleetIncentiveTaxLiability, vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, touristVehicleTaxLine, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
+import { companyBorneVehicleMinorationAmount, fleetIncentiveTaxLiability, vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
 import { LawNotHeldError } from './rules'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { formatEuros } from '@/lib/utils/law-format'
-import { formHeading, isOtherMillesime, readNearestMillesime } from '@/lib/forms/millesime'
+import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms/millesime'
+import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
+import * as A3310_2026 from '@kledg/law/A3310_2026_taxes'
+import * as Ca12IV_2025 from '@kledg/law/Ca12_2025_cadre_iv'
+import * as Ca12IV_2026 from '@kledg/law/Ca12_2026_cadre_iv'
+import { UNIT } from '@kledg/law/valeurs'
+
+/** The line a tax on tourist vehicles goes on (`ligneDeTaxeSurLesVehicules`), without its "Ligne" prefix. */
+type VehicleTaxLineOf = (tax: 'co2' | 'pollutants') => string
+
+// LAW-IN-KLEDG: the millésimes of the annexe 3310-A and of the CA12 (3517-S) held (2025 and 2026), each to its module
+const VEHICLE_TAX_LINES: Record<'3310-A' | '3517-S', Record<number, VehicleTaxLineOf>> = {
+  '3310-A': {
+    2025: (tax) => A3310_2025.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? A3310_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : A3310_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
+    2026: (tax) => A3310_2026.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? A3310_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : A3310_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
+  },
+  '3517-S': {
+    2025: (tax) => Ca12IV_2025.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? Ca12IV_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : Ca12IV_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
+    2026: (tax) => Ca12IV_2026.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? Ca12IV_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : Ca12IV_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
+  },
+}
 
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
@@ -231,18 +251,16 @@ export type VehicleTaxVatRegime = 'normal' | 'simplified' | 'none'
 
 /**
  * Lines 117 and 118 (3310-A) or 70B and 70C (3517-S) of the form filed in
- * `millesime`, else of the nearest millésime held (from @kledg/law
- * touristVehicleTaxLine; lib/forms/millesime.ts): the text names the
+ * `millesime`, else of the nearest millésime held (`ligneDeTaxeSurLesVehicules` of the
+ * A3310 and Ca12 cadre IV modules; lib/forms/millesime.ts): the text names the
  * millésime when it is another one.
  */
 function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
-  const laws = (['co2', 'pollutants'] as const).map((tax) => {
-    const law = readNearestMillesime(millesime, (m) => touristVehicleTaxLine({ form, millesime: m, tax }))
-    if (!law) throw new LawNotHeldError(`les lignes de l’annexe ${form}`, `${millesime}-01-01`)
-    return law
-  })
-  const other = isOtherMillesime(laws[0]) ? ` (${formHeading(form, laws[0], 'annexe')})` : ''
-  return `lignes ${laws[0].line} et ${laws[1].line}${other}`
+  const held = nearestHeldMillesime(millesime, (m) => m in VEHICLE_TAX_LINES[form])
+  if (!held) throw new LawNotHeldError(`les lignes de l’annexe ${form}`, `${millesime}-01-01`)
+  const lineOf = VEHICLE_TAX_LINES[form][held.millesime]
+  const other = isOtherMillesime(held) ? ` (${formHeading(form, held, 'annexe')})` : ''
+  return `lignes ${lineOf('co2')} et ${lineOf('pollutants')}${other}`
 }
 
 /** The régime déclaratif of CIBS art. D. 161-26 of each VAT regime of the register: a company that files no VAT return is at the annual one. */

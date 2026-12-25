@@ -17,34 +17,104 @@
  * balances the entry on the bank account of the transaction.
  */
 
-import { pcgAccount, servicePlace, vatAccountsFor, vatExemption, vatLiablePerson, vatRates, type VatExemptOperation } from '@kledg/law'
+import { pcgAccount, vatAccountsFor } from '@kledg/law'
+import * as Cgi259 from '@kledg/law/Cgi_259'
+import * as Cgi260 from '@kledg/law/Cgi_260'
+import * as Cgi260B from '@kledg/law/Cgi_260_b'
+import * as Cgi261 from '@kledg/law/Cgi_261'
+import * as Cgi261C from '@kledg/law/Cgi_261_c'
+import * as Cgi261D from '@kledg/law/Cgi_261_d'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as Cgi279 from '@kledg/law/Cgi_279'
+import * as Cgi283 from '@kledg/law/Cgi_283'
+import * as CibsL21131 from '@kledg/law/Cibs_l211_31'
+import * as CibsL21192 from '@kledg/law/Cibs_l211_92'
+import * as CibsL213121 from '@kledg/law/Cibs_l213_121'
+import * as CibsL213123 from '@kledg/law/Cibs_l213_123'
+import * as CibsL213129 from '@kledg/law/Cibs_l213_129'
+import * as CibsL213134 from '@kledg/law/Cibs_l213_134'
+import * as CibsL213137 from '@kledg/law/Cibs_l213_137'
+import * as CibsL213140 from '@kledg/law/Cibs_l213_140'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import * as CibsL2155 from '@kledg/law/Cibs_l215_5'
+import * as CibsL23127 from '@kledg/law/Cibs_l231_27'
+import * as CibsL23128 from '@kledg/law/Cibs_l231_28'
+import { date, textInForce, UNIT, type CDate, type Decimal } from '@kledg/law/valeurs'
 import { z } from 'zod'
 import { accountCode } from '@/lib/api/zod-fields'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
+/** A Catala rate in basis points (0.2 is 2000). */
+const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
+
+/**
+ * The mainland normal and intermediate VAT rates of `day` in percent, with
+ * the article of the normal rate, or null on a day no rule is held for.
+ */
+function mainlandRates(asOf: string): { normal: number; intermediate: number; normalArticle: string } | null {
+  const d = date(asOf)
+  // LAW-IN-KLEDG: the mainland rates, CIBS art. L213-151 from 2027, CGI art. 278 and 279 until 2026.
+  if (textInForce(CibsL213151, d)) {
+    const r = CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
+    return { normal: bp(r.normal) / 100, intermediate: bp(r.intermediaire) / 100, normalArticle: 'CIBS, art. L213-151' }
+  }
+  if (!textInForce(Cgi278, d)) return null
+  return { normal: bp(Cgi278.taux({ dateAppreciationIn: d }).taux) / 100, intermediate: bp(Cgi279.taux({ dateAppreciationIn: d }).taux) / 100, normalArticle: 'CGI, art. 278' }
+}
+
 /**
  * The mainland VAT rates of today in percent (CGI art. 278 and 279; CIBS
- * art. L213-1 and L213-4 from 2027), from @kledg/law (`vatRates`): the
- * fallback rates of the templates, read when the catalogue loads.
+ * art. L213-151 from 2027), from @kledg/law: the fallback rates of the
+ * templates, read when the catalogue loads.
  */
 export function templateVatRates(asOf: string = new Date().toISOString().slice(0, 10)): { normal: number; intermediate: number } {
-  const law = vatRates({ asOf, territory: 'mainland' })
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
-  return { normal: law.normalBp / 100, intermediate: law.intermediateBp / 100 }
+  const law = mainlandRates(asOf)
+  if (!law) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  return { normal: law.normal, intermediate: law.intermediate }
 }
 
-/** The article that sets the normal rate today, as @kledg/law vatRates cites it first (CGI art. 278; CIBS from 2027). */
+/** The article that sets the normal rate today (CGI art. 278; CIBS art. L213-151 from 2027). */
 export function normalRateArticle(asOf: string = new Date().toISOString().slice(0, 10)): string {
-  const law = vatRates({ asOf, territory: 'mainland' })
-  if (!law.applicable || law.sources.length === 0) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
-  return law.sources[0].label
+  const law = mainlandRates(asOf)
+  if (!law) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  return law.normalArticle
 }
 
-/** The articles that make the taxable customer liable for a service bought outside France today (vatLiablePerson: CGI art. 283, 2; CIBS art. L215-5 from 2027). */
+/**
+ * The articles that make the taxable customer liable for a service of art.
+ * 259, 1° bought from a supplier established outside France on `asOf`, or
+ * null when no rule makes the customer liable that day.
+ */
+function serviceReverseChargeArticles(asOf: string): string[] | null {
+  const d = date(asOf)
+  // LAW-IN-KLEDG: who owes the VAT of a service bought from abroad, CIBS art. L215-5 (with L215-4) from 2027, CGI art. 283, 2 until 2026.
+  if (textInForce(CibsL2155, d)) {
+    const r = CibsL2155.redevable({ dateAppreciationIn: d, operationAssimileeIn: false, situeeSurUnTerritoireDeTaxationIn: true, siegeFournisseurSurUnTerritoireDeTaxationIn: false, etablissementFournisseurSurUnTerritoireDeTaxationIn: false, destinataireIn: CibsL2155.Destinataire.Assujetti(UNIT), petitAcquereurNonIdentifieIn: false })
+    return r.destinataireRedevable ? ['CIBS, art. L215-5', 'CIBS, art. L215-4'] : null
+  }
+  if (!textInForce(Cgi283, d)) return null
+  const r = Cgi283.redevable({ dateAppreciationIn: d, operationIn: Cgi283.Operation.PrestationArticle259_1(UNIT), fournisseurEtabliEnFranceIn: false, destinataireAssujettiIn: true, destinataireIdentifieEnFranceIn: true, destinataireEtabliEnFranceIn: true })
+  return r.enVigueur && r.destinataireRedevable ? ['CGI, art. 283, 2'] : null
+}
+
+/** A service supplied to a taxable customer whose seat is in France is located in France on `asOf` (CGI art. 259, 1°; CIBS art. L211-92 from 2027); null on a day no rule is held for. */
+function b2bServiceInFrance(asOf: string): boolean | null {
+  const d = date(asOf)
+  // LAW-IN-KLEDG: the place of a service to a taxable person, CIBS art. L211-92 (with L211-31) from 2027, CGI art. 259, 1° until 2026.
+  if (textInForce(CibsL21192, d)) {
+    const I = CibsL21131.Implantation
+    return CibsL21192.lieuPrestation({ dateAppreciationIn: d, siegeIn: I.SurLeTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false }).situeSurLeTerritoireDeTaxation
+  }
+  if (!textInForce(Cgi259, d)) return null
+  const I = Cgi259.Implantation
+  return Cgi259.lieuPrestation({ dateAppreciationIn: d, preneurAssujettiIn: true, siegeIn: I.EnFrance(UNIT), etablissementStableIn: I.Aucune(UNIT), domicileEnFranceIn: false }).situeEnFrance
+}
+
+/** The articles that make the taxable customer liable for a service bought outside France today (CGI art. 283, 2; CIBS art. L215-5 from 2027). */
 export function reverseChargeArticles(asOf: string = new Date().toISOString().slice(0, 10)): string {
-  const law = vatLiablePerson({ asOf, operation: 'service_b2b', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })
-  if (!law.applicable || !law.reverseCharge) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
-  return law.sources.map((source) => source.label).join(' ; ')
+  const articles = serviceReverseChargeArticles(asOf)
+  if (!articles) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
+  return articles.join(' ; ')
 }
 
 /** A rate in percent the French way, for the copy of the templates: 20, 5,5, 2,1, 1,05. */
@@ -247,16 +317,14 @@ export function reducedVatLine(accountCode: string, rate: number): RuleTemplateL
  * (deductible on 44566, due on 4452 for a supplier in another member state,
  * on 44572 outside the Union: PCG art. 1214-44), CGI art. 283, 2 until 2026-12-31,
  * CIBS art. L215-5 from 2027-01-01: the service is located in France
- * (servicePlace of @kledg/law, CGI art. 259, 1°) and the customer is liable
- * (vatLiablePerson, a service of art. 259, 1° to a taxable person), read
+ * (CGI art. 259, 1°; CIBS art. L211-92) and the customer is liable (a
+ * service of art. 259, 1° to a taxable person), read
  * today. `intracom` for a supplier in the European Union,
  * `import` outside it.
  */
 export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'import', asOf: string = new Date().toISOString().slice(0, 10)): RuleTemplateLine {
-  // Located in France, at the taxable customer's (servicePlace), and due by the customer (vatLiablePerson)
-  const place = servicePlace({ asOf, customerTaxable: true, seat: 'france' })
-  const liable = vatLiablePerson({ asOf, operation: 'service_b2b', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })
-  if (!place.applicable || !place.inFrance || !liable.applicable || !liable.reverseCharge) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
+  // Located in France, at the taxable customer's, and due by the customer
+  if (!b2bServiceInFrance(asOf) || !serviceReverseChargeArticles(asOf)) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
   return {
     accountCode,
     lineType: 'debit',
@@ -269,16 +337,88 @@ export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'imp
   }
 }
 
+/** An exempt operation of the templates, with the facts its exemption turns on. */
+export type VatExemptOperation =
+  | { kind: 'credit' }
+  | { kind: 'money_transfer'; debtCollection?: boolean }
+  | { kind: 'insurance' }
+  | { kind: 'universal_postal_service'; byUniversalProvider: boolean }
+  | { kind: 'stamps'; atOfficialValue?: boolean }
+  | { kind: 'bare_rental' }
+
+interface Exemption {
+  exempt: boolean
+  provision: string
+  optionPossible: boolean
+  optionProvision: string | null
+}
+
+/** The option to tax an exempt bank or financial operation: CIBS art. L213-134 when it applies, else CGI art. 260 B. */
+function financialExemption(d: CDate, exempt: boolean, provision: string): Exemption {
+  const cibs = CibsL213134.option({ dateAppreciationIn: d, exonereeParLeParagrapheIn: exempt })
+  const [possible, optionProvision] = cibs.applicable
+    ? [cibs.optionPossible, 'article L. 213-134 du CIBS']
+    : [Cgi260B.option({ dateAppreciationIn: d, operationBancaireOuFinanciereIn: true, exonereeIn: exempt }).optionPossible, 'article 260 B du CGI']
+  return { exempt, provision, optionPossible: possible, optionProvision: possible ? optionProvision : null }
+}
+
+/** Whether an operation is exempt on `asOf` and under which provision; null on a day no wording is held. */
+function exemptionOn(operation: VatExemptOperation, asOf: string): Exemption | null {
+  const d = date(asOf)
+  const a = { dateAppreciationIn: d }
+  const plain = (exempt: boolean, provision: string): Exemption => ({ exempt, provision, optionPossible: false, optionProvision: null })
+  const E = Cgi261C.OperationExonerable
+  // LAW-IN-KLEDG: VAT exemptions and the options to tax them, CIBS art. L213-121, L213-123, L213-129, L213-134, L213-137, L213-140, L231-27 and L231-28 from 2027; CGI art. 260, 2°, 260 B, 261, 4, 11°, 261 C and 261 D, 2° until 2026.
+  switch (operation.kind) {
+    case 'credit':
+      if (textInForce(CibsL213137, d)) return financialExemption(d, CibsL213137.exoneration({ ...a, octroiDUnCreditIn: true, gestionDUnCreditIn: false, parLePreteurIn: false }).exoneree, 'article L. 213-137, 1° du CIBS')
+      return textInForce(Cgi261C, d) ? financialExemption(d, Cgi261C.exoneration({ ...a, operationIn: E.Credit(UNIT) }).exoneree, 'article 261 C, 1°, a du CGI') : null
+    case 'money_transfer': {
+      const collection = operation.debtCollection ?? false
+      if (textInForce(CibsL213140, d)) return financialExemption(d, CibsL213140.exoneration({ ...a, transfertDArgentIn: true, recouvrementDeCreancesIn: collection }).exoneree, 'article L. 213-140 du CIBS')
+      return textInForce(Cgi261C, d) ? financialExemption(d, Cgi261C.exoneration({ ...a, operationIn: E.DepotsEtPaiements(collection) }).exoneree, 'article 261 C, 1°, c du CGI') : null
+    }
+    case 'insurance':
+      if (textInForce(CibsL213129, d)) return plain(CibsL213129.exoneration({ ...a, assuranceOuReassuranceIn: true, intermediationEnAssuranceIn: false, serviceAfferentDeLIntermediaireIn: false, releveDeLArticleL213_25In: false }).exoneree, 'article L. 213-129, 1° du CIBS')
+      return textInForce(Cgi261C, d) ? plain(Cgi261C.exoneration({ ...a, operationIn: E.Assurance(UNIT) }).exoneree, 'article 261 C, 2° du CGI') : null
+    case 'stamps': {
+      const official = operation.atOfficialValue ?? true
+      const cibs = CibsL213123.exoneration({ ...a, timbreIn: true, aSaValeurOfficielleIn: official })
+      if (cibs.applicable) return plain(cibs.exoneree, 'article L. 213-123 du CIBS')
+      return textInForce(Cgi261C, d) ? plain(Cgi261C.exoneration({ ...a, operationIn: official ? E.Timbres(UNIT) : E.AutreOperation(UNIT) }).exoneree, 'article 261 C, 3° du CGI') : null
+    }
+    case 'universal_postal_service':
+      if (textInForce(CibsL213121, d)) return plain(CibsL213121.exoneration({ ...a, serviceUniverselPostalIn: true, fourniParLePrestataireIn: operation.byUniversalProvider }).exoneree, 'article L. 213-121 du CIBS')
+      if (!textInForce(Cgi261, d)) return null
+      return plain(
+        Cgi261.exonerationsDuQuatre({ ...a, formationProfessionnelleContinueIn: false, personneMoraleDeDroitPublicIn: false, titulaireDeLAttestationIn: false, serviceUniverselPostalIn: true, prestataireDuServiceUniverselIn: operation.byUniversalProvider }).servicePostalExonere,
+        'article 261, 4, 11° du CGI',
+      )
+    case 'bare_rental': {
+      if (textInForce(CibsL23128, d)) {
+        const r = CibsL23128.exoneration({ ...a, terrainNonAmenageIn: false, activiteEtroitementAssocieeIn: false, usageAgricoleIn: false })
+        const possible = r.optionPossible && CibsL23127.option({ ...a, exonereeParLeParagrapheIn: r.exoneree }).optionPossible
+        return { exempt: r.exoneree, provision: 'article L. 231-28 du CIBS', optionPossible: possible, optionProvision: possible ? 'article L. 231-27 du CIBS' : null }
+      }
+      if (!textInForce(Cgi261D, d)) return null
+      const exempt = Cgi261D.locationNue({ ...a, stationnementIn: false, poursuiteDExploitationIn: false, bailleurParticipeAuxResultatsIn: false }).exoneree
+      // CGI art. 260, 2°: the option of the lessor of bare premises, to a tenant liable to VAT
+      const possible = exempt && Cgi260.locationDeLocauxNus({ ...a, preneurAssujettiIn: true, bailConcluDepuis1991In: true, bailMentionneLOptionIn: false, habitationOuUsageAgricoleIn: false }).optionPossible
+      return { exempt, provision: 'article 261 D, 2° du CGI', optionPossible: possible, optionProvision: possible ? 'article 260, 2° du CGI' : null }
+    }
+  }
+}
+
 /**
- * The exemption of an operation today (vatExemption of @kledg/law: CGI art.
- * 261 to 261 D until 2026-12-31, CIBS from 2027-01-01), read when the
- * catalogue loads: its provision cited in the copy. Throws when the law
- * holds no wording or the operation is no longer exempt: a template booked
- * without VAT would then be wrong.
+ * The exemption of an operation today (CGI art. 260 to 261 D until
+ * 2026-12-31, CIBS from 2027-01-01), read when the catalogue loads: its
+ * provision cited in the copy. Throws when the law holds no wording or the
+ * operation is no longer exempt: a template booked without VAT would then
+ * be wrong.
  */
 export function exemptionToday(operation: VatExemptOperation, asOf: string = new Date().toISOString().slice(0, 10)): { provision: string; optionPossible: boolean; optionProvision: string | null } {
-  const law = vatExemption({ asOf, operation })
-  if (!law.applicable || !law.exempt) throw new Error(`Kledg ne connaît pas d’exonération de TVA pour ${operation.kind} le ${asOf}.`)
+  const law = exemptionOn(operation, asOf)
+  if (!law || !law.exempt) throw new Error(`Kledg ne connaît pas d’exonération de TVA pour ${operation.kind} le ${asOf}.`)
   return { provision: law.provision, optionPossible: law.optionPossible, optionProvision: law.optionProvision }
 }
 

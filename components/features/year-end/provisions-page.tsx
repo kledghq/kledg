@@ -22,8 +22,19 @@ import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { provisionAccounts, salesInvoiceAccounts, vatRates } from '@kledg/law'
+import { provisionAccounts, salesInvoiceAccounts } from '@kledg/law'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
+
+/** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
+function normalRateBp(day: string): number | null {
+  const d = date(day)
+  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
+  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+}
 
 export type ProvisionGroup = 'risks' | 'impairments'
 
@@ -319,10 +330,10 @@ function DoubtfulReceivablesCard({
 
   // The impairment account of third-party accounts and its allowance account (PCG art. 1214-49), through @kledg/law
   const impairment = provisionAccounts({ item: 'thirdParties' })
-  // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-1 from 2027), through @kledg/law
-  const rates = vatRates({ asOf: fiscalYear.endDate, territory: 'mainland' })
+  // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-151 from 2027), through @kledg/law
+  const normalBp = normalRateBp(fiscalYear.endDate)
   const baseNote = (openInclTaxCents: number) =>
-    rates.applicable ? `Base hors taxe à ${formatBp(rates.normalBp)} : ${formatAmount(receivableBaseExclTaxCents(openInclTaxCents, rates.normalBp) / 100)}. ` : ''
+    normalBp !== null ? `Base hors taxe à ${formatBp(normalBp)} : ${formatAmount(receivableBaseExclTaxCents(openInclTaxCents, normalBp) / 100)}. ` : ''
   const draftFor = (item: DoubtfulReceivable): ProvisionDraft => ({
     category: 'RECEIVABLE',
     // Kledg's default subdivision of 49 for customers (lib/provisions/rules.ts)

@@ -9,7 +9,7 @@
  * ceiling was passed. In the calendar year of a creation or a cessation the
  * ceiling, not the turnover, is prorated to the days of activity (CIBS art.
  * L162-6 until 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30): the
- * caller gives the prorated ceilings (simplifiedRegimeProratedThreshold). Until 2026 the ceiling is the one of
+ * caller gives the prorated ceilings (Cibs_l162_6.seuilCorrige, Cgi_302_septies_a_bis.seuilAjuste). Until 2026 the ceiling is the one of
  * CIBS art. L162-4 (indexed, art. A162-7); from 2027 the article sets it
  * (840 000 € for sales and lodging, 254 000 € for the other activities).
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374027
@@ -30,7 +30,11 @@
  */
 
 import { z } from 'zod'
-import { microRegime, simplifiedRegime, simplifiedRegimeCeilings, simplifiedVatRegimeThresholds, type MicroTurnover } from '@kledg/law'
+import { microRegime, simplifiedRegime, simplifiedRegimeCeilings, type MicroTurnover } from '@kledg/law'
+import * as Cgi302SeptiesA from '@kledg/law/Cgi_302_septies_a'
+import * as CibsL1624 from '@kledg/law/Cibs_l162_4'
+import * as CibsL1625 from '@kledg/law/Cibs_l162_5'
+import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { eur } from '@/lib/approval/documents/model'
 
 /** Main activity of CGI art. 302 septies A bis, III, b and art. 50-0, 1: sales of goods and lodging, or another business. */
@@ -89,10 +93,30 @@ export interface SimplifiedRegimeCheck {
 export function simplifiedRegimeCeilingsOn(asOf: string): { salesCents: number; otherCents: number } | null {
   const own = simplifiedRegimeCeilings({ asOf })
   if (own.applicable && own.salesCeilingCents !== null && own.otherCeilingCents !== null) return { salesCents: own.salesCeilingCents, otherCents: own.otherCeilingCents }
-  const sales = simplifiedVatRegimeThresholds({ asOf, activity: 'sales_lodging' })
-  const other = simplifiedVatRegimeThresholds({ asOf, activity: 'other' })
-  if (!sales.applicable || !other.applicable) return null
-  return { salesCents: sales.previousYearCents, otherCents: other.previousYearCents }
+  const salesCents = vatRegimeThreshold(asOf, true)
+  const otherCents = vatRegimeThreshold(asOf, false)
+  if (salesCents === null || otherCents === null) return null
+  return { salesCents, otherCents }
+}
+
+/**
+ * Threshold of the régime simplifié of VAT for the previous year's turnover on `asOf`: CGI art. 302 septies A, I
+ * until 2021 (the text of the day), CIBS art. L162-4 for the thresholds of the year of `asOf` from 2022 to 2026 (null
+ * while the indexed threshold of the year is not in the code, art. A162-7, or the threshold of L162-5 is not); null
+ * from 2027 (repealed).
+ */
+function vatRegimeThreshold(asOf: string, salesLodging: boolean): number | null {
+  const d = date(asOf)
+  // LAW-IN-KLEDG: the threshold of the régime simplifié of VAT, CGI art. 302 septies A until 2021, CIBS art. L162-4 and L162-5 from 2022 to 2026
+  if (textInForce(Cgi302SeptiesA, asOf)) {
+    const r = Cgi302SeptiesA.seuils({ dateAppreciationIn: d, activiteIn: salesLodging ? Cgi302SeptiesA.Activite.VenteOuLogement(UNIT) : Cgi302SeptiesA.Activite.Autres(UNIT) })
+    if (r.fixes) return cents(r.seuil)
+  }
+  if (!textInForce(CibsL1624, asOf) || !textInForce(CibsL1625, asOf)) return null
+  const year = integer(Number(asOf.slice(0, 4)))
+  const previous = CibsL1624.conditionAnneePrecedente({ dateAppreciationIn: d, anneeIn: year, activiteIn: salesLodging ? CibsL1624.Activite.VenteRestaurationLogement(UNIT) : CibsL1624.Activite.Autres(UNIT), montantOperationsAnneePrecedenteIn: money(0) })
+  const current = CibsL1625.conditionAnneeEnCours({ dateAppreciationIn: d, anneeIn: year, activiteIn: salesLodging ? CibsL1625.Activite.VenteRestaurationLogement(UNIT) : CibsL1625.Activite.Autres(UNIT), montantOperationsAnneeEnCoursIn: money(0) })
+  return previous.seuilConnu && current.seuilConnu ? cents(previous.seuil) : null
 }
 
 /** Whether the turnover of the books still allows the régime simplifié the company declares. */

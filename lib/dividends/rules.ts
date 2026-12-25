@@ -31,9 +31,11 @@
  * (ifuObligation, ifuBoxes; CGI art. 242 ter).
  */
 
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import { date } from '@kledg/law/valeurs'
+import { textSource } from '@/lib/law/text-source'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import {
-  dividendAbatementEligibility,
   dividendPaymentDeadline,
   dividendWithholding,
   form2777DueDate,
@@ -442,7 +444,7 @@ export interface Ifu {
  * year (CGI art. 242 ter, 1: identity, amount and what was withheld; due
  * date and copy from ifuObligation). The dividends of a company at the IS
  * whose seat is in France and that were regularly decided are eligible to
- * the 40 % abatement (CGI art. 158, 3, 2°, dividendAbatementEligibility);
+ * the 40 % abatement (CGI art. 158, 3, 2°, Cgi_158.eligibiliteAbattement);
  * `corporateTax` says the company is at the IS. The zones of a natural
  * person domiciled in France come from ifuBoxes. Null when nothing was paid
  * in the year, or when @kledg/law holds no rule of the IFU for it.
@@ -453,8 +455,8 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
   const asOf = `${year}-12-31`
   const obligation = ifuObligation({ asOf, paidInvestmentIncome: true })
   if (!obligation.applicable || !obligation.required) return null
-  const eligibility = dividendAbatementEligibility({ asOf, distributorLiableToCorporateTax: corporateTax, seatInEuOrConventionState: true, regularDecision: true })
-  const eligible = eligibility.applicable && eligibility.eligible
+  const eligibilitySource = textSource('CGI, art. 158, 3, 2°', Cgi_158, asOf)
+  const eligible = eligibilitySource !== null && Cgi_158.eligibiliteAbattement({ dateAppreciationIn: date(asOf), distributricePassibleIsIn: corporateTax, siegeUeOuConventionIn: true, decisionReguliereIn: true, casExcluIn: false }).eligible
   const byBeneficiary = new Map<string, RecordedPayment[]>()
   for (const p of ofYear) byBeneficiary.set(`${p.distributionId}:${p.beneficiaryId}`, [...(byBeneficiary.get(`${p.distributionId}:${p.beneficiaryId}`) ?? []), p])
   // The same associé in two distributions of the year is one beneficiary of the IFU: grouped by shareholder, else by name and kind
@@ -506,7 +508,7 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
     millesime: chosen?.millesime ?? null,
     notice: chosen?.notice ?? null,
     beneficiaries: [...records.values()].map((record): IfuBeneficiary => ({ beneficiaryId: record.beneficiaryId, shareholderId: record.shareholderId, name: record.name, kind: record.kind, resident: record.resident, grossCents: record.grossCents, incomeTaxCents: record.incomeTaxCents, socialCents: record.socialCents, nonResidentCents: record.nonResidentCents, boxes: record.boxes })).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
-    sources: [...obligation.sources, ...formSources, ...(eligibility.applicable ? eligibility.sources : [])],
+    sources: [...obligation.sources, ...formSources, ...(eligibilitySource ? [eligibilitySource] : [])],
   }
 }
 

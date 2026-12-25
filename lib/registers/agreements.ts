@@ -27,7 +27,10 @@
  * Pure: no database, no clock.
  */
 
-import { isForbiddenDirectorLoan, sasRegulatedAgreements, type LawSource } from '@kledg/law'
+import { sasRegulatedAgreements, type LawSource } from '@kledg/law'
+import * as CcomL22543 from '@kledg/law/Ccom_l225_43'
+import * as CcomL22712 from '@kledg/law/Ccom_l227_12'
+import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { inForce } from '@/lib/utils/law-format'
 
 export interface RelatedParty {
@@ -114,6 +117,12 @@ const covers = (decision: RegisteredAgreement, kind: AgreementCandidateKind, cou
   return text.includes('compte courant')
 }
 
+/** Whether the SAS may let its président's current account go into debit (C. com. L227-12 with L225-43, `Ccom_l227_12.operationInterdite`). */
+function presidentOverdraftForbidden(asOf: string, naturalPerson: boolean): boolean {
+  if (!textInForce(CcomL22712, asOf)) throw new Error(`Prêts et découverts au président de la SAS (C. com., art. L227-12): aucune règle de @kledg/law au ${asOf}`)
+  return CcomL22712.operationInterdite({ dateAppreciationIn: date(asOf), personneMoraleIn: !naturalPerson, lienIn: CcomL22543.Lien.LuiMeme(UNIT), operationIn: CcomL22543.Operation.Decouvert(UNIT), operationCouranteBancaireIn: false }).interdite
+}
+
 export function reviewAgreements(input: {
   soleAssociate: boolean
   fiscalYear: { startDate: string; endDate: string }
@@ -195,7 +204,7 @@ export function reviewAgreements(input: {
   }
   // An overdraft of the président's current account, on the day it went into debit (C. com. L227-12 with L225-43)
   const overdraft = (asOf: string) =>
-    president ? inForce(isForbiddenDirectorLoan({ asOf, legalPersonDirector: !president.naturalPerson, relation: 'self', operation: 'overdraft' }), 'Prêts et découverts au président de la SAS (C. com., art. L227-12)').forbidden : false
+    president ? presidentOverdraftForbidden(asOf, president.naturalPerson) : false
   const forbiddenParty = president && from !== null && overdraft(from) && associate && namesMatch(associate.name, president.name) ? president : null
   const forbiddenLoan = from !== null && forbiddenParty ? { from, maxDebitCents: maxDebit, closingDebitCents: Math.max(0, -balance), counterparty: forbiddenParty.name } : null
   const notes = [

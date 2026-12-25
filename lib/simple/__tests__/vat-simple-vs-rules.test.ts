@@ -13,7 +13,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { vatDueRule } from '@kledg/law'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as CibsL2147 from '@kledg/law/Cibs_l214_7'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { bankText, matchDictionary, PAYEES } from '../payees'
 import { findCategory, SUPPLIER_VAT } from '../categories'
 import { foreignSupplierOf, supplierVatAnswerOf } from '../foreign-suppliers'
@@ -51,8 +53,9 @@ describe('foreign SaaS and ads: self-assessed, as the rules library books them (
     expect(noted('2026-12-31')).toContain('sa TVA était exigible à cette date (CGI art. 269, 2, b bis)')
     expect(noted('2027-01-01')).toContain('CIBS art. L211-92 et L215-5')
     expect(noted('2027-01-01')).toContain('CIBS art. L214-7')
-    expect(vatDueRule({ asOf: '2026-12-31', operation: 'reverse_charged_services' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
-    expect(vatDueRule({ asOf: '2027-01-01', operation: 'reverse_charged_services' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+    expect(Cgi269.exigibilite({ dateAppreciationIn: date('2026-12-31'), operationIn: Cgi269.Operation.PrestationDueParLePreneur(UNIT), optionDebitsIn: false })).toMatchObject({ moment: { tag: 'FaitGenerateur' }, acompteExigible: true })
+    expect(CibsL2147.texteApplicable({ dateAppreciationIn: date('2026-12-31') }).texte.tag).toBe('AucunTexte')
+    expect(CibsL2147.exigibiliteServiceEtranger({ dateAppreciationIn: date('2027-01-01') })).toMatchObject({ exigibleAuFaitGenerateur: true, exigibleALaPerceptionAnticipee: true })
     // The template of the rules library: the whole 10,00 on 6511, 20 % self-assessed
     const line = ruleTemplateById('notion')!.lines[0]
     expect(line.vatType).toBe('import')

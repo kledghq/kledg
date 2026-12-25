@@ -1,0 +1,84 @@
+{
+  "about": "The facts about a company that decide which rules apply to it. A rule of inventory.json may carry `applies`: {dimension: [value or @group, ...]}; a rule without `applies`, or without a dimension, applies whatever that dimension is. compliance/support.py builds SUPPORT.md and support.json from these tags.",
+  "dimensions": {
+    "form": {
+      "label": "Legal form (Kledg's list, lib/companies/legal-forms.ts)",
+      "values": ["SASU", "SAS", "SARL", "EURL", "SCI", "SA", "SNC", "SELARL", "SELAS", "SCS", "SCA", "EI"],
+      "groups": {
+        "sarl": {"label": "SARL and its variants (C. com. L223-1 and following)", "values": ["SARL", "EURL", "SELARL"]},
+        "sarl-plural": {"label": "SARL with several associés (collective decisions)", "values": ["SARL", "SELARL"]},
+        "sa": {"label": "SA, and the SCA under C. com. L226-1", "values": ["SA", "SCA"]},
+        "sas": {"label": "SAS and its variants (C. com. L227-1 and following)", "values": ["SAS", "SASU", "SELAS"]},
+        "capital": {"label": "SARL and sociétés par actions", "values": ["SARL", "EURL", "SELARL", "SA", "SCA", "SAS", "SASU", "SELAS"]},
+        "commercial": {"label": "Commercial companies (C. com. L210-1)", "values": ["SARL", "EURL", "SELARL", "SA", "SCA", "SAS", "SASU", "SELAS", "SNC", "SCS"]},
+        "company": {"label": "Every company (not an individual entrepreneur)", "values": ["SASU", "SAS", "SARL", "EURL", "SCI", "SA", "SNC", "SELARL", "SELAS", "SCS", "SCA"]},
+        "civil": {"label": "Sociétés civiles (C. civ. 1845 and following)", "values": ["SCI"]},
+        "self-employed-director": {"label": "Forms whose director may be a travailleur non salarié: every form but the SA, SAS, SASU and SELAS, whose directors are assimilés salariés (CSS L311-3, 12° and 23°)", "values": ["SARL", "EURL", "SELARL", "SCI", "SNC", "SCS", "SCA", "EI"]}
+      }
+    },
+    "profitTax": {
+      "label": "Tax on the profit",
+      "values": ["IS", "IR"]
+    },
+    "profitCategory": {
+      "label": "Category of the profit taxed at the impôt sur le revenu: bénéfices industriels et commerciaux (CGI 34, return 2031), bénéfices non commerciaux (CGI 92, return 2035; with taxRegime, normal or simplified stands for the déclaration contrôlée of CGI 96 and micro for CGI 102 ter), revenus fonciers of a société immobilière (CGI 14 and 172 bis, return 2072)",
+      "values": ["BIC", "BNC", "foncier"]
+    },
+    "taxRegime": {
+      "label": "Tax regime of the profit (liasse)",
+      "values": ["normal", "simplified", "micro"]
+    },
+    "vatRegime": {
+      "label": "VAT regime",
+      "values": ["franchise", "simplified", "normal"]
+    },
+    "employer": {
+      "label": "Pays salaries (to employees, or to a director affiliated to the general social security scheme as an assimilé salarié)",
+      "values": ["yes", "no"]
+    },
+    "territory": {
+      "label": "Where the company is established: mainland France, Corsica, or an overseas département (Guadeloupe, Martinique, Guyane, La Réunion, Mayotte)",
+      "values": ["mainland", "corsica", "overseas"]
+    },
+    "trainingProvider": {
+      "label": "Declared training provider (organisme de formation, C. trav. L6351-1), which sends the bilan pédagogique et financier",
+      "values": ["yes", "no"]
+    }
+    },
+  "cases": {
+    "about": "Situations a company may or may not be in, beyond its dimensions. An obligation of support/obligations/ that applies to SASU at IS names in `cases` the situations it needs (empty: every such company). A profile with `cases` (the simple SASU) gets the obligations whose cases are all among its own.",
+    "values": {
+      "president-paid": "The président is paid: an assimilé salarié with a payslip and a DSN",
+      "dividends": "Pays dividends to its associé",
+      "loans": "Has a bank loan or an associé current account (interest, loan contracts)",
+      "freelancers": "Buys services from freelancers or subcontractors (fees, DAS2, vigilance)",
+      "vehicles": "Uses passenger cars for the business (vehicle taxes)",
+      "office-or-domiciliation": "Rents or uses an office or a domiciliation, so the CFE applies",
+      "common-events": "Changes its seat, président or capital in cash once in a while",
+      "employees": "Employs staff under an employment contract",
+      "headcount-11": "11 employees or more",
+      "headcount-20": "20 employees or more",
+      "headcount-50": "50 employees or more",
+      "headcount-250": "250 employees or more",
+      "real-estate-owned": "Owns real estate (or has residential premises at its disposal), or lets premises",
+      "premises-rented-declaration": "Rents professional premises as a tenant, which the DECLOYER return lists",
+      "eu-trade": "Sells or buys goods or services in other member states of the EU",
+      "imports": "Imports goods from, or exports goods to, outside the EU",
+      "consumer-sales": "Sells to consumers (shop, cash register, e-commerce)",
+      "vat-franchise": "Under the VAT franchise en base: charges no VAT",
+      "vat-exempt-activity": "Has activities exempt from VAT or outside its scope (health, teaching, finance, holding)",
+      "tax-credits": "Claims tax credits (research, innovation...) or carries a deficit back",
+      "large-company": "Above the size of the simple case: turnover of 500 000 € or more (CVAE), 763 000 € (social contribution, printed advertising), medium or large company under C. com. L123-16, auditor, or large-group thresholds",
+      "group": "Belongs to a group, holds subsidiaries or foreign entities, or is a holding company",
+      "regulated-activity": "Carries on a regulated or specially taxed activity (construction, waste, insurance, energy networks, training provider)",
+      "non-resident-payments": "Pays non-residents or takes part in cross-border arrangements (withholding taxes, DAC 6, foreign insurer)",
+      "events-rare": "Rare corporate events: dissolution, transformation, merger, contribution in kind, transfer of shares, free shares",
+      "interns": "Hosts interns (stagiaires) under an internship agreement",
+      "posted-workers": "Has a foreign provider post its workers in France for the company (SIPSI checks)",
+      "crypto-assets": "Holds crypto-assets, in wallets with providers established abroad",
+      "platform-operator": "Runs an online platform or marketplace that puts sellers or providers in touch with users",
+      "large-scale-personal-data": "Processes personal data on a large scale (systematic monitoring or sensitive data as a core activity)",
+      "financial-difficulty": "In financial difficulty: cessation des paiements, alert or insolvency proceedings"
+    }
+  }
+}

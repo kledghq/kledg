@@ -53,7 +53,11 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import { accountNumber, lowValueAsset, vatAccountsFor, vatDeductionExclusion, vatRates } from '@kledg/law'
+import { accountNumber, lowValueAsset, vatAccountsFor } from '@kledg/law'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
@@ -317,29 +321,40 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
   }
 }
 
+/** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
+function normalRateBp(day: string): number | null {
+  const d = date(day)
+  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
+  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+}
+
 /**
  * Normal rate self-assessed when the category has none (CGI art. 278, CIBS
- * from 2027): vatRates of @kledg/law in mainland France on the day of the
- * payment (today for a preview).
+ * from 2027) in mainland France on the day of the payment (today for a
+ * preview).
  */
 function selfAssessedRateBp(day: string | undefined): number {
   const on = day ?? new Date().toISOString().slice(0, 10)
-  const rates = vatRates({ asOf: on, territory: 'mainland' })
-  if (!rates.applicable) throw new RangeError(`No VAT rates on ${on}`)
-  return rates.normalBp
+  const bp = normalRateBp(on)
+  if (bp === null) throw new RangeError(`No VAT rates on ${on}`)
+  return bp
 }
 
 /**
  * The rental, leasing or upkeep of a passenger car (the categories of rule
  * passenger-vehicle): a service for a vehicle of art. 206, IV, 2, 6°,
- * excluded under 10° (@kledg/law vatDeductionExclusion). A day the law holds
+ * excluded under 10° (@kledg/law Cgian2_206.admissionNulle). A day the law holds
  * no wording for: no VAT recovered, with a notice.
  */
 function passengerVehicleExclusion(day: string | undefined): { excluded: boolean; note: string } {
   const on = day ?? new Date().toISOString().slice(0, 10)
-  const law = vatDeductionExclusion({ asOf: on, expense: { kind: 'passenger_vehicle' }, relatedService: true })
-  if (!law.applicable) return { excluded: true, note: RECOVERY_LABELS['unknown-rule'] }
-  return { excluded: law.excluded, note: `Véhicule de tourisme\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, ${law.exclusionCase}°)` }
+  const d = date(on)
+  if (!textInForce(Cgian2206, d)) return { excluded: true, note: RECOVERY_LABELS['unknown-rule'] }
+  const exclusionCase = Number(
+    Cgian2206.admissionNulle({ dateAppreciationIn: d, depenseIn: Cgian2206.Depense.VehiculeTransportDePersonnes(Cgian2206.ExceptionVehicule.AucuneException(UNIT)), serviceAfferentIn: true }).cas,
+  )
+  return { excluded: exclusionCase > 0, note: `Véhicule de tourisme\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, ${exclusionCase}°)` }
 }
 
 /** The counterpart lines of the entry, summing to the amount on the side opposite to the bank line. */

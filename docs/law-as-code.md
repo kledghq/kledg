@@ -36,13 +36,13 @@ repository holds. Kledg never guesses a rule for a day it holds no text for:
 
 ## End to end, on L441-10
 
-1. In kledg-law: `python3 -I scripts/law.py implement CCOM L441-10 --from
+1. In kledg-law, with [kledghq/law-tools](https://github.com/kledghq/law-tools) checked out next to it: `scripts/tools.sh law.py implement CCOM L441-10 --from
    2019-04-26` turns `article_l441_10.md` into `article_l441_10.catala_fr`, a module that compiles, with
    both versions, their LEGIARTI ids and dates, at the article's place:
    `codes/code_de_commerce/partie_legislative/livre_4/titre_4/chapitre_1/section_3/sous_section_2/article_l441_10.catala_fr`.
 2. Declare the scope, write the code under each version and the `#[test]`
    scopes in the same file; `scripts/run.sh` runs them.
-3. `python3 -I scripts/law.py sync`, then `law.py check`: structure, places,
+3. `scripts/tools.sh law.py sync`, then `scripts/tools.sh law.py check`: structure, places,
    quotes and dates against LEGI.
 4. `scripts/generate.sh`: `src/generated/Ccom_l441_10.ts`.
 5. `src/api/commerce.ts`: `maxPaymentDueDate`, with its tests; `pnpm

@@ -58,7 +58,7 @@
  *   request must reach a minimum (CGI ann. II art. 242-0 C,
  *   LEGIARTI000030066036: 760 € on a monthly or quarterly return, II; 150 €
  *   for the annual request, December or the fourth quarter, I, 1, and on
- *   the CA12, I, 2), read from @kledg/law (`vatCreditRefundMinimum`). Shown,
+ *   the CA12, I, 2), read from @kledg/law (`Cgian2_242_0_c.montantMinimal`). Shown,
  *   not enforced: the result says when the request is under it.
  * CA12 (3517-S-SD):
  * - 03 sales without VAT (to split with 02 and 04), 5A (20 %), 6C (10 %),
@@ -100,7 +100,17 @@ import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { reconstitutedImportBaseCents } from './imports'
-import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, vatRefundRequestOfReturn, vatRegularisationNonFixedAssets, vatRepaymentDeadline, type VatRefundRequest } from '@kledg/law'
+import { ca12RegularisationLine, ca12Totals, ca3CadreA, ca3RegularisationLine, ca3Totals } from '@kledg/law'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as Cgi287 from '@kledg/law/Cgi_287'
+import * as Cgi296 from '@kledg/law/Cgi_296'
+import * as Cgian2207 from '@kledg/law/Cgian2_207'
+import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
+import * as CibsL21145 from '@kledg/law/Cibs_l211_45'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import * as CibsL22117 from '@kledg/law/Cibs_l221_17'
+import * as CibsL2248 from '@kledg/law/Cibs_l224_8'
+import { Decimal, UNIT, absent, cents, date, isoDate, money, optional, textInForce, type Version } from '@kledg/law/valeurs'
 import type { StockRegularisationEvent, StockRegularisationResult } from './stock-regularisations'
 import { formatCentsFr } from '@/lib/utils/money'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
@@ -259,7 +269,7 @@ export interface VatReturnAdjustments {
 /**
  * Whether a refund of `refundEuros` on this return ending on `periodEnd` is
  * under the minimum of a request (CGI ann. II art. 242-0 C,
- * vatCreditRefundMinimum `admissible` for the amount requested). CA12,
+ * `Cgian2_242_0_c.montantMinimal`, `recevable` for the amount requested). CA12,
  * cadre VII: what ca12Totals leaves refundable of right (box c) is
  * refundable; above it, the credit of line 29 under the minimum is not
  * (only the overpayment of line 34 is). Shown, not enforced.
@@ -270,35 +280,39 @@ export function refundUnderMinimum(
   result: Pick<VatReturnResult, 'refundableOfRightEuros' | 'overpaymentEuros'>,
   refundEuros: number,
 ): boolean {
-  // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what ca12Totals leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, vatCreditRefundMinimum), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
+  // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what ca12Totals leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, Cgian2_242_0_c.montantMinimal), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
   if (!periodEnd || refundEuros <= 0) return false
   const request = refundRequestOf(form, periodEnd)
   if (request === null) return false
-  const law = vatCreditRefundMinimum({ asOf: periodEnd, request, creditCents: refundEuros * 100 })
-  if (!law.applicable) return false
+  const law = refundMinimum(periodEnd, request, refundEuros * 100)
+  if (!law) return false
   if (form === 'CA3') return !law.admissible
   return refundEuros > result.refundableOfRightEuros || (!law.admissible && refundEuros > result.overpaymentEuros)
 }
 
 /**
  * The request of CGI ann. II art. 242-0 C a return ending on `periodEnd`
- * makes (vatRefundRequestOfReturn of @kledg/law, with art. 242-0 A): the
+ * makes (`Cgian2_242_0_c.demandeDeLaDeclaration`, with art. 242-0 A): the
  * CA12, the request of I, 2 (simplified); a CA3 of December or of the
  * fourth quarter, the annual request of I, 1 (annual); any other CA3, II
  * (periodic). Null on a day the law holds no version of the article.
  */
 export function refundRequestOf(form: VatForm, periodEnd: string): Exclude<VatRefundRequest, 'instalments_fixed_assets'> | null {
-  const law = vatRefundRequestOfReturn({ asOf: periodEnd, form: form === 'CA12' ? 'ca12' : 'ca3', periodEnd })
-  return law.applicable ? law.request : null
+  if (!textInForce(Cgian22420C, periodEnd)) return null
+  const D = Cgian22420C.Declaration
+  const r = Cgian22420C.demandeDeLaDeclaration({ dateAppreciationIn: date(periodEnd), declarationDeposeeIn: form === 'CA12' ? D.DeclarationAnnuelleDuRegimeSimplifie(UNIT) : D.DeclarationDuRegimeNormal(UNIT), finDePeriodeIn: date(periodEnd) })
+  const request = REFUND_REQUESTS[r.demande.tag]
+  if (request === 'instalments_fixed_assets') throw new Error('a return never makes the request of III')
+  return request
 }
 
-/** The minimum of a refund request on a return ending on `periodEnd` (vatCreditRefundMinimum, CGI ann. II art. 242-0 C), shown with the return. */
+/** The minimum of a refund request on a return ending on `periodEnd` (`Cgian2_242_0_c.montantMinimal`, CGI ann. II art. 242-0 C), shown with the return. */
 export function refundMinimumEuros(form: VatForm, periodEnd: string | undefined): number | null {
   if (!periodEnd) return null
   const request = refundRequestOf(form, periodEnd)
   if (request === null) return null
-  const law = vatCreditRefundMinimum({ asOf: periodEnd, request, creditCents: 0 })
-  return law.applicable ? law.minimumCents / 100 : null
+  const law = refundMinimum(periodEnd, request, 0)
+  return law ? law.minimumCents / 100 : null
 }
 
 /** The line of a declared rate (forms.ts rateLineOf, @kledg/law ca3RateLine and ca12RateLine): a declared rate with no line is a bug. */
@@ -311,7 +325,7 @@ function declaredLine(form: VatForm, rateBp: number, place: 'mainland' | 'overse
 
 /**
  * The acomptes the next exercice owes on line 57 (CGI art. 287, 3, from
- * @kledg/law `simplifiedRegimeInstalments`): 55 % in July and 40 % in
+ * @kledg/law `Cgi_287.acomptesRegimeSimplifie`): 55 % in July and 40 % in
  * December from 2015, a quarter in April, July and October and a fifth in
  * December before; none under 1 000 € of line 57, nor once the simplified
  * regime has ended. Each rounded to the euro, half up. `null` on a day the
@@ -320,14 +334,37 @@ function declaredLine(form: VatForm, rateBp: number, place: 'mainland' | 'overse
 function nextInstalments(periodEnd: string | undefined, line57Euros: number): { due: boolean; instalments: CA12Instalment[]; thresholdEuros: number | null } | null {
   // The rule in force today when the period is not dated
   const asOf = periodEnd === undefined ? new Date().toISOString().slice(0, 10) : addIsoDays(periodEnd, 1)
-  const law = simplifiedRegimeInstalments({ asOf, previousExerciceVatCents: line57Euros * 100 })
-  if (!law.applicable) return null
-  const due = law.instalmentsProvided && !law.exempt
+  const on = date(asOf)
+  if (Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: on, finExerciceTransitoireIn: absent }).texte.tag === 'AucunTexte') return null
+  const law = Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: on, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(line57Euros * 100) })
+  const due = law.acomptesPrevus && !law.dispense
+  const threshold = optional(law.seuilDispense)
   return {
     due,
-    instalments: law.instalments.map((i) => ({ month: i.month, monthName: MONTH_NAMES[i.month - 1], percent: i.percent, euros: roundEuros(i.amountCents) })),
-    thresholdEuros: law.exemptionThresholdCents === null ? null : roundEuros(law.exemptionThresholdCents),
+    instalments: law.acomptes.map((a) => {
+      const month = Number(a.moisAcompte)
+      return { month, monthName: MONTH_NAMES[month - 1], percent: Number((a.partTaxe.num * BigInt(100)) / a.partTaxe.den), euros: roundEuros(cents(a.montantAcompte)) }
+    }),
+    thresholdEuros: threshold === null ? null : roundEuros(cents(threshold)),
   }
+}
+
+/**
+ * A refund request of CGI ann. II art. 242-0 C: annual (I, 1), with the
+ * annual return of the régime simplifié (I, 2), on a monthly or quarterly
+ * return (II), or of the régime d'acomptes for fixed assets (III).
+ */
+export type VatRefundRequest = 'annual' | 'simplified' | 'periodic' | 'instalments_fixed_assets'
+
+const REFUND_REQUESTS = { Annuelle: 'annual', RegimeSimplifie: 'simplified', RegimeNormal: 'periodic', AcomptesImmobilisations: 'instalments_fixed_assets' } as const
+
+/** The minimum of a request of CGI ann. II art. 242-0 C and whether `creditCents` reaches it; null on a day the law holds no version of the article. */
+function refundMinimum(periodEnd: string, request: VatRefundRequest, creditCents: number): { minimumCents: number; admissible: boolean } | null {
+  if (!textInForce(Cgian22420C, periodEnd)) return null
+  const D = Cgian22420C.Demande
+  const demande = { annual: D.Annuelle, simplified: D.RegimeSimplifie, periodic: D.RegimeNormal, instalments_fixed_assets: D.AcomptesImmobilisations }[request]
+  const r = Cgian22420C.montantMinimal({ dateAppreciationIn: date(periodEnd), demandeIn: demande(UNIT), membreDeGroupeIn: false, creditIn: money(creditCents) })
+  return { minimumCents: cents(r.montantMinimal), admissible: r.recevable }
 }
 
 const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -401,34 +438,139 @@ export function importsWithoutBaseBuckets(m: Pick<VatMovements, 'importsWithoutB
 
 /**
  * What @kledg/law says of an event on goods other than fixed assets or on
- * services whose VAT was deducted (vatRegularisationNonFixedAssets: CGI ann.
- * II art. 207, IV, 2 and VI until 2026; CIBS art. L221-17, L224-8 and
- * L211-45 from 2027): the VAT to pay back or to deduct, the exemption of a
+ * services whose VAT was deducted (CGI ann. II art. 207, IV, 2 and VI until
+ * 2026, `Cgian2_207.regularisationAutresBiens`; CIBS art. L221-17, L224-8
+ * and L211-45 from 2027, `Cibs_l221_17.disparition`,
+ * `Cibs_l224_8.complementOuMinoration`, `Cibs_l211_45.consommationFinale`):
+ * the VAT to pay back or to deduct, the exemption of a
  * proven destruction or theft, the deadline or the day it becomes
  * chargeable, the lines of the CA3 and the CA12, and from 2027 goods held on
  * cessation as a deemed supply, whose tax the law does not compute here:
  * Kledg shows it as a supply to declare. `held` is false on a day the law
  * holds no rule for the event (goods left on cessation before 2027).
  */
-export function stockRegularisationOf(event: StockRegularisationEvent, entry: StockRegularisationResult['entry'] = null): StockRegularisationResult {
-  const law = vatRegularisationNonFixedAssets({
-    asOf: event.eventOn,
-    kind: event.kind,
-    deductedVatCents: Math.max(event.vatCents, 0),
-    cause: event.kind === 'disappearance' ? (event.cause ?? 'unknown') : undefined,
-    proven: event.proven,
-    usedOrSoldBefore: event.usedOrSoldBefore,
-    lossInTheBusiness: event.lossInTheBusiness,
-    deductiblePercent: event.deductiblePercent ?? undefined,
+type Source = { label: string; url: string }
+const linked = (label: string, text: Version | null | undefined): Source => ({ label, url: text?.url ?? '' })
+
+/** What the law says of a stock or services event, before its lines; null on a day it holds no rule for the event. */
+interface NonFixedAssetLaw {
+  regime: 'cgi' | 'cibs'
+  due: boolean
+  exempt: boolean
+  repaymentCents: number
+  additionalDeductionCents: number
+  deemedSupply: boolean
+  deadline: string | null
+  chargeableOn: string | null
+  regularisation: 'deductedVatToRepay' | 'additionalDeduction' | null
+  sources: Source[]
+}
+
+/** A whole percent as a Catala rate. */
+function wholePercent(p: number): Decimal {
+  if (!Number.isInteger(p) || p < 0 || p > 100) throw new RangeError(`deductiblePercent must be a whole percent between 0 and 100, got ${p}`)
+  return new Decimal(BigInt(p), BigInt(100))
+}
+
+function nonFixedAssetLaw(event: StockRegularisationEvent): NonFixedAssetLaw | null {
+  const day = event.eventOn
+  const on = date(day)
+  const vat = money(Math.max(event.vatCents, 0))
+  const cause = event.kind === 'disappearance' ? (event.cause ?? 'unknown') : 'unknown'
+  // LAW-IN-KLEDG: regularisation of goods other than fixed assets and of services, CGI ann. II art. 207, IV, 2 and VI until 2026-12-31, CIBS art. L221-17, L224-8 and L211-45 from 2027-01-01
+  if (day >= '2027-01-01') {
+    const empty = { regime: 'cibs' as const, exempt: false, repaymentCents: 0, additionalDeductionCents: 0, deemedSupply: false, deadline: null }
+    if (event.kind === 'cessation') {
+      const r = CibsL21145.consommationFinale({ dateAppreciationIn: on, evenementIn: CibsL21145.Evenement.CessationDesActivites(UNIT), ouvertDroitADeductionIn: true })
+      if (!r.applicable) return null
+      return { ...empty, due: false, deemedSupply: r.consommationFinale, chargeableOn: null, regularisation: null, sources: [linked('CIBS, art. L211-45, 2°', textInForce(CibsL21145, day)?.text)] }
+    }
+    const sources = [linked('CIBS, art. L224-8', textInForce(CibsL2248, day)?.text)]
+    let evenement: CibsL2248.Evenement
+    let exempt = false
+    if (event.kind === 'disappearance') {
+      const C = CibsL22117.CauseDeLaDisparition
+      const causes = { destruction: C.Destruction, breakage: C.Destruction, theft: C.Vol, loss: C.Perte, unknown: C.AutreCause }
+      const v = CibsL22117.disparition({ dateAppreciationIn: on, causeIn: causes[cause](UNIT), causeEtablieIn: event.proven, lieeAuxActivitesEconomiquesIn: event.lossInTheBusiness })
+      sources.unshift(linked('CIBS, art. L221-17', textInForce(CibsL22117, day)?.text))
+      exempt = !v.lienRompu
+      evenement = v.lienRompu ? CibsL2248.Evenement.RuptureDuLien(UNIT) : CibsL2248.Evenement.AutreEvenement(UNIT)
+    } else {
+      evenement = event.kind === 'untaxedUse' ? CibsL2248.Evenement.UtilisationNOuvrantPasDroit(UNIT) : CibsL2248.Evenement.UtilisationOuvrantDroit(UNIT)
+    }
+    const r = CibsL2248.complementOuMinoration({
+      dateAppreciationIn: on,
+      evenementIn: evenement,
+      taxeIn: vat,
+      taxeDeduiteIn: event.kind === 'taxableUse' ? money(0) : vat,
+      partDeductibleIn: wholePercent(event.deductiblePercent ?? (event.kind === 'taxableUse' ? 100 : 0)),
+    })
+    if (!r.applicable) return null
+    const amount = cents(r.montant)
+    return {
+      ...empty,
+      exempt,
+      due: amount !== 0,
+      repaymentCents: amount < 0 ? -amount : 0,
+      additionalDeductionCents: amount > 0 ? amount : 0,
+      chargeableOn: r.exigible ? day : null,
+      regularisation: amount < 0 ? 'deductedVatToRepay' : amount > 0 ? 'additionalDeduction' : null,
+      sources,
+    }
+  }
+  if (event.kind === 'cessation') return null
+  const text = textInForce(Cgian2207, day)
+  if (!text) return null
+  const C = Cgian2207.CauseDeLaDisparition
+  const causes = { destruction: C.Destruction, breakage: C.Destruction, theft: C.Vol, loss: C.AutreCause, unknown: C.AutreCause }
+  const E = Cgian2207.EvenementAutresBiens
+  const evenement = event.kind === 'disappearance' ? E.Disparition(UNIT) : event.kind === 'untaxedUse' ? E.OperationNonSoumise(UNIT) : E.UtilisationOuvrantDroit(wholePercent(event.deductiblePercent ?? 100))
+  const r = Cgian2207.regularisationAutresBiens({
+    dateAppreciationIn: on,
+    evenementIn: evenement,
+    taxeIn: vat,
+    causeIn: causes[cause](UNIT),
+    justifieeIn: event.proven,
+    utiliseOuCedeAvantIn: event.usedOrSoldBefore,
   })
+  const repaymentCents = cents(r.reversement)
+  const additionalDeductionCents = cents(r.deduction)
+  const regularisation = repaymentCents > 0 ? 'deductedVatToRepay' : additionalDeductionCents > 0 ? 'additionalDeduction' : null
+  const deadline = optional(r.dateLimite)
+  return {
+    regime: 'cgi',
+    due: regularisation !== null,
+    exempt: r.dispense,
+    repaymentCents,
+    additionalDeductionCents,
+    deemedSupply: false,
+    deadline: deadline === null ? null : isoDate(deadline),
+    chargeableOn: null,
+    regularisation,
+    sources: [linked(`CGI, ann. II, art. 207, ${event.kind === 'taxableUse' ? 'IV, 2' : 'VI'}`, text.text)],
+  }
+}
+
+/** The lines of the CA3 and the CA12 of a regularisation, on the latest millésime held up to the year of the event (2025 or 2026). */
+function regularisationLines(day: string, regularisation: NonFixedAssetLaw['regularisation']): { ca3Line: string | null; ca12Line: string | null } {
+  if (!regularisation) return { ca3Line: null, ca12Line: null }
+  const millesime = Math.min(2026, Math.max(2025, Number(day.slice(0, 4))))
+  const ca3 = ca3RegularisationLine({ millesime, regularisation })
+  const ca12 = ca12RegularisationLine({ millesime, regularisation })
+  return { ca3Line: ca3.available ? ca3.line : null, ca12Line: ca12.available ? ca12.line : null }
+}
+
+export function stockRegularisationOf(event: StockRegularisationEvent, entry: StockRegularisationResult['entry'] = null): StockRegularisationResult {
+  const found = nonFixedAssetLaw(event)
   const none = { regime: null, due: false, exempt: false, repaymentCents: 0, additionalDeductionCents: 0, deemedSupply: false, deadline: null, chargeableOn: null, ca3Line: null, ca12Line: null, sources: [] }
-  if (!law.applicable) {
+  if (!found) {
     const explanation =
       event.kind === 'cessation'
         ? 'Avant 2027, le CGI n’écrit aucune règle pour les biens qui restent à la cessation de l’activité\u00a0: un prélèvement pour des besoins privés ou une affectation à une opération non taxée s’enregistre comme une utilisation pour une opération non taxée.'
         : `Kledg ne connaît pas la règle de cette régularisation au ${formatIsoDateFr(event.eventOn)}\u00a0: calculez-la à la main.`
     return { ...event, ...none, held: false, explanation, entry }
   }
+  const law = { ...found, ...regularisationLines(event.eventOn, found.regularisation) }
   const cited = law.sources.map((s) => s.label).join(', ')
   const lines = (line: string | null, other: string | null) => (line === null ? '' : ` (ligne ${line} de la CA3, ligne ${other ?? '?'} de la CA12)`)
   const when = law.deadline ? `, au plus tard le ${formatIsoDateFr(law.deadline)}` : law.chargeableOn ? `, exigible le ${formatIsoDateFr(law.chargeableOn)}` : ''
@@ -466,7 +608,7 @@ export function stockRegularisationOf(event: StockRegularisationEvent, entry: St
 /**
  * The explanation of the line of the VAT deducted to pay back (CA3 15, CA12
  * 18): what Kledg reads, the deadline of a repayment for an event on the
- * last day of the period (`vatRepaymentDeadline` of @kledg/law, CGI ann. II
+ * last day of the period (`Cgian2_207.dateLimiteReversement`, CGI ann. II
  * art. 207, VI), and the events of the period recorded by the user with the
  * VAT @kledg/law has them pay back (stockRegularisationOf).
  */
@@ -478,9 +620,9 @@ function reversalExplanation(periodEnd: string | undefined, events: readonly Sto
     const booked = repayments.filter((e) => e.entry?.status === 'validated').reduce((t, e) => t + e.repaymentCents, 0)
     return `${read} Régularisations sur stocks et services de la période\u00a0: ${formatCentsFr(total)} à reverser${booked < total ? `, dont ${formatCentsFr(total - booked)} pas encore comptabilisés\u00a0: validez leur écriture pour qu’ils entrent dans cette ligne` : ', comptabilisés'}.`
   }
-  const law = periodEnd === undefined ? null : vatRepaymentDeadline({ asOf: periodEnd })
-  if (!law?.applicable) return read
-  return `${read} La TVA déduite sur des biens autres que des immobilisations (stocks, services) qui ont disparu ou servent une opération non taxée se reverse\u00a0: au plus tard le ${formatIsoDateFr(law.deadline)} pour un événement du ${formatIsoDateFr(periodEnd as string)} (${law.sources.map((s) => s.label).join(', ')}). Enregistrez ces événements dans les régularisations sur stocks et services\u00a0: Kledg calcule la TVA à reverser.`
+  if (periodEnd === undefined || !textInForce(Cgian2207, periodEnd)) return read
+  const deadline = isoDate(Cgian2207.dateLimiteReversement({ dateAppreciationIn: date(periodEnd) }).dateLimite)
+  return `${read} La TVA déduite sur des biens autres que des immobilisations (stocks, services) qui ont disparu ou servent une opération non taxée se reverse\u00a0: au plus tard le ${formatIsoDateFr(deadline)} pour un événement du ${formatIsoDateFr(periodEnd)} (CGI, ann. II, art. 207, VI). Enregistrez ces événements dans les régularisations sur stocks et services\u00a0: Kledg calcule la TVA à reverser.`
 }
 
 /** The part of the hint of CA3 line 21 (CA12 line 25) for the deductions of the events of the period (stockRegularisationOf). */
@@ -496,12 +638,25 @@ const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont l
 
 /**
  * A rate of Guadeloupe, Martinique and La Réunion in force at the end of the
- * period (@kledg/law `vatRates`), "de 8,5 %"; "en vigueur" when the period
- * is not dated or the law holds no rate for it.
+ * period (CGI art. 296, `Cgi_296.taux`; CIBS art. L213-151 from 2027,
+ * `Cibs_l213_151.niveauxTaux`), "de 8,5 %"; "en vigueur" when the period is
+ * not dated or the law holds no rate for it.
  */
 function overseasRateLabel(periodEnd: string | undefined, kind: 'normalBp' | 'reducedBp'): string {
-  const law = periodEnd === undefined ? null : vatRates({ asOf: periodEnd, territory: 'overseas' })
-  return law?.applicable ? `de ${rateLabel(law[kind])}` : kind === 'normalBp' ? 'normal en vigueur' : 'réduit en vigueur'
+  const bp = (d: Decimal) => Number((d.num * BigInt(10000)) / d.den)
+  let rate: number | null = null
+  if (periodEnd !== undefined) {
+    const on = date(periodEnd)
+    // LAW-IN-KLEDG: the rates of Guadeloupe, Martinique and La Réunion, CGI art. 296 until 2026-12-31, CIBS art. L213-151 from 2027-01-01
+    if (textInForce(CibsL213151, periodEnd)) {
+      const r = CibsL213151.niveauxTaux({ dateAppreciationIn: on, territoireIn: CibsL213151.Territoire.GuadeloupeMartiniqueReunion(UNIT) })
+      rate = bp(kind === 'normalBp' ? r.normal : r.reduit)
+    } else if (textInForce(Cgi278, periodEnd) && textInForce(Cgi296, periodEnd)) {
+      const r = Cgi296.taux({ dateAppreciationIn: on })
+      rate = bp(kind === 'normalBp' ? r.tauxNormal : r.tauxReduit)
+    }
+  }
+  return rate !== null ? `de ${rateLabel(rate)}` : kind === 'normalBp' ? 'normal en vigueur' : 'réduit en vigueur'
 }
 
 const rateLabel = (rate: number) => `${rate % 100 === 0 ? rate / 100 : String(rate / 100).replace('.', ',')} %`

@@ -14,7 +14,7 @@
  *   classes 6 and 7 are closed into the result at the end of each
  *   exercice (same rule as the closing, fiscal-year-closure/constants.ts);
  * - the entry balances to the cent (debits = credits) on two lines at least
- *   (entryIsBalanced of @kledg/law, PCG art. 1031-1).
+ *   (Pcg_1031_1.ecriture of @kledg/law, PCG art. 1031-1).
  */
 
 import { accountNumber } from '@kledg/law'
