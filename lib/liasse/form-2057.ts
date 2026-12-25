@@ -57,6 +57,8 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { currentAccountAccounts } from '@kledg/law'
 import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
 import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
+import * as F2057Form from '@kledg/law/F2050_2057'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
@@ -65,8 +67,8 @@ import { amount, cell, check, eurosAmount, eurosOf, accountStarts, lawEuros, law
 /** The partners' current account, 455 (PCG art. 1214-45). */
 const PARTNERS_ACCOUNT = currentAccountAccounts().partners.number
 
-// LAW-IN-KLEDG: the millésimes of the 2057-SD held (2025 and 2026), each to its module
-const F2057 = { 2025: { etatDesCreances: F2057_2025.etatDesCreances, etatDesDettes: F2057_2025.etatDesDettes, lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTableau: F2057_2025.lignesDuTableau, renvoisDuTableau: F2057_2025.renvoisDuTableau }, 2026: { etatDesCreances: F2057_2026.etatDesCreances, etatDesDettes: F2057_2026.etatDesDettes, lignesDuCompte: F2057_2026.lignesDuCompte, lignesDuTableau: F2057_2026.lignesDuTableau, renvoisDuTableau: F2057_2026.renvoisDuTableau } }
+// LAW-IN-KLEDG: the millésimes of the 2057-SD held (2025 and 2026), each to its module, for the scopes whose lines and renvois differ by millésime (F2050_2057 dispatches the états des créances et des dettes)
+const F2057 = { 2025: { lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTableau: F2057_2025.lignesDuTableau, renvoisDuTableau: F2057_2025.renvoisDuTableau }, 2026: { lignesDuCompte: F2057_2026.lignesDuCompte, lignesDuTableau: F2057_2026.lignesDuTableau, renvoisDuTableau: F2057_2026.renvoisDuTableau } }
 const module2057 = (millesime: number) => lawModule(F2057, millesime, '2057-SD')
 
 /** A renvoi at the foot of the 2057-SD (`renvoisDuTableau`): its box, the lines where the form calls it, and what it counts. */
@@ -273,7 +275,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   }
   const receivableTotal = totalOf('A')
   const [vtBox, vuBox, vvBox] = receivableTotal.boxes as [string, string, string]
-  const receivableLaw = module2057(millesime).etatDesCreances({ brutIn: grossColumn(cadre('A'), receivableCents), aUnAnAuPlusIn: zeros('A') })
+  const receivableLaw = F2057Form.etatDesCreances({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD'), brutIn: grossColumn(cadre('A'), receivableCents), aUnAnAuPlusIn: zeros('A') })
   const vt = { ...sumCells(vtBox, 'Montant brut', receivableGross), value: eurosAmount(lawEuros(receivableLaw.ligneVt)) }
   const vtEuros = eurosOf(vt) ?? 0
   /** Exact total of the books, for the checks: the boxes are rounded. */
@@ -340,7 +342,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   }
   const debtTotal = totalOf('B')
   const [vyBox, vzBox] = debtTotal.boxes as [string, string]
-  const vy = { ...sumCells(vyBox, 'Montant brut', debtGross), value: eurosAmount(lawEuros(module2057(millesime).etatDesDettes({ brutIn: grossColumn(cadre('B'), debtCents), aUnAnAuPlusIn: zeros('B'), aPlusDUnAnEtCinqAnsAuPlusIn: zeros('B') }).ligneVy)) }
+  const vy = { ...sumCells(vyBox, 'Montant brut', debtGross), value: eurosAmount(lawEuros(F2057Form.etatDesDettes({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD'), brutIn: grossColumn(cadre('B'), debtCents), aUnAnAuPlusIn: zeros('B'), aPlusDUnAnEtCinqAnsAuPlusIn: zeros('B') }).ligneVy)) }
   const vyEuros = eurosOf(vy) ?? 0
   // Columns 3 and 4 are rounded, column 2 is the rest of the rounded total.
   // Kledg holds the parts at more than one and five years for all the debts,

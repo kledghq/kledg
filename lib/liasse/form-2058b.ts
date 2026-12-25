@@ -29,6 +29,8 @@
 
 import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
 import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
+import * as F2058B from '@kledg/law/F2050_2058_b'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money, UNIT } from '@kledg/law/valeurs'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { amount, cell, eurosAmount, field, lawEuros, lawModule, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
@@ -36,9 +38,9 @@ import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 import { centsAt, rowAnswered, type LiasseAnswers } from './answers'
 
-// LAW-IN-KLEDG: the millésimes of the 2058-B-SD held (2025 and 2026), each to its module
-const F2058B = { 2025: { NatureDuCadreIII: F2058B2025.NatureDuCadreIII, cadreIIEtComposants: F2058B2025.cadreIIEtComposants, casesDuCadreIII: F2058B2025.casesDuCadreIII, provisionsNonDeductibles: F2058B2025.provisionsNonDeductibles }, 2026: { NatureDuCadreIII: F2058B2026.NatureDuCadreIII, cadreIIEtComposants: F2058B2026.cadreIIEtComposants, casesDuCadreIII: F2058B2026.casesDuCadreIII, provisionsNonDeductibles: F2058B2026.provisionsNonDeductibles } }
-const module2058B = (millesime: number) => lawModule(F2058B, millesime, '2058-B-SD')
+// LAW-IN-KLEDG: the millésimes of the 2058-B-SD held (2025 and 2026), each to its module, for `casesDuCadreIII`, whose NatureDuCadreIII and CasesDuCadreIII differ by millésime (F2050_2058_b dispatches the others)
+const CASES_2058B = { 2025: { NatureDuCadreIII: F2058B2025.NatureDuCadreIII, casesDuCadreIII: F2058B2025.casesDuCadreIII }, 2026: { NatureDuCadreIII: F2058B2026.NatureDuCadreIII, casesDuCadreIII: F2058B2026.casesDuCadreIII } }
+const module2058B = (millesime: number) => lawModule(CASES_2058B, millesime, '2058-B-SD')
 
 /** A kind of non-deductible provision or accrued charge of cadre III, as `NatureDuCadreIII` of the module names it. */
 type ProvisionKind = 'CongesAPayer' | 'ProvisionsPourRisquesEtCharges' | 'ProvisionsPourDepreciation' | 'ChargesAPayer'
@@ -120,7 +122,7 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   // YN and YO: `provisionsNonDeductibles` on the boxes of every slot of cadre III, in the order of the table
   const slots = KINDS.flatMap((kind) => slotsOf(kind, millesime))
   const boxCents = (box: string) => money(cents[box] ?? 0, `2058-B-SD ${box}`)
-  const r = module2058B(millesime).provisionsNonDeductibles({ dotationsIn: slots.map(([d]) => boxCents(d)), reprisesIn: slots.map(([, re]) => boxCents(re)) })
+  const r = F2058B.provisionsNonDeductibles({ millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'), dotationsIn: slots.map(([d]) => boxCents(d)), reprisesIn: slots.map(([, re]) => boxCents(re)) })
   const law = { lines: { YN: lawEuros(r.ligneYn), YO: lawEuros(r.ligneYo) } }
   const yn = { ...sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record'), value: eurosAmount(law.lines.YN) }
   const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
@@ -134,7 +136,8 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const componentsTyped = rowAnswered(answers, 'components2058B', 'components')
   const componentsOpeningCents = centsAt(answers, 'components2058B', 'components', 'opening')
   const componentsImputationsCents = centsAt(answers, 'components2058B', 'components', 'imputations')
-  const leaveLaw = module2058B(millesime).cadreIIEtComposants({
+  const leaveLaw = F2058B.cadreIIEtComposants({
+    millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'),
     dotationsCongesPayesIn: money(leaveDotationsCents),
     montantAuDebutIn: money(componentsTyped ? componentsOpeningCents : 0),
     imputationsIn: money(componentsTyped ? componentsImputationsCents : 0),

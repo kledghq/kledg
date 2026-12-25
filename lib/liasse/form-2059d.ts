@@ -28,13 +28,10 @@
  */
 
 import { answered, centsAt, type LiasseAnswers } from './answers'
-import * as F2059D2025 from '@kledg/law/F2050_2025_2059_d'
-import * as F2059D2026 from '@kledg/law/F2050_2026_2059_d'
+import * as F2059D from '@kledg/law/F2050_2059_d'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money, percentOf } from '@kledg/law/valeurs'
-import { cell, check, eurosAmount, lawEuros, lawModule, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
-
-// LAW-IN-KLEDG: the millésimes of the 2059-D-SD held (2025 and 2026), each to its module
-const F2059D = { 2025: { reserveSpecialeDesPlusValues: F2059D2025.reserveSpecialeDesPlusValues, reserveSpecialeFluctuationDesCours: F2059D2025.reserveSpecialeFluctuationDesCours, sousComptesDeLaReserve: F2059D2025.sousComptesDeLaReserve }, 2026: { reserveSpecialeDesPlusValues: F2059D2026.reserveSpecialeDesPlusValues, reserveSpecialeFluctuationDesCours: F2059D2026.reserveSpecialeFluctuationDesCours, sousComptesDeLaReserve: F2059D2026.sousComptesDeLaReserve } }
+import { cell, check, eurosAmount, lawEuros, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 const GRID = 'specialReserve2059D' as const
 const FLUCTUATION = 'priceFluctuation2059D' as const
@@ -52,11 +49,11 @@ const LINES: ReadonlyArray<{ line: string; label: string }> = [
 export function buildForm2059D(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, GRID, FLUCTUATION)
   const cents = (line: string, rate: string) => centsAt(answers, GRID, line, rate)
-  const m2059D = lawModule(F2059D, millesime, '2059-D-SD')
-  const rates = m2059D.sousComptesDeLaReserve({}).taux.map((t) => String(percentOf(t)))
+  const year = millesimeIn(F2059D, millesime, '2059-D-SD')
+  const rates = F2059D.sousComptesDeLaReserve({ millesimeIn: year }).taux.map((t) => String(percentOf(t)))
   // Lines 3, 6 and 7 of each sub-account: `reserveSpecialeDesPlusValues` of the 2059-D module, the sub-accounts in the order of the columns
   const line = (n: string) => rates.map((rate) => money(cents(n, rate)))
-  const special = m2059D.reserveSpecialeDesPlusValues({ ligne1In: line('1'), ligne2In: line('2'), ligne4In: line('4'), ligne5In: line('5') })
+  const special = F2059D.reserveSpecialeDesPlusValues({ millesimeIn: year, ligne1In: line('1'), ligne2In: line('2'), ligne4In: line('4'), ligne5In: line('5') })
   const law = {
     accounts: Object.fromEntries(rates.map((rate, i) => [rate, { line3: lawEuros(special.ligne3[i] ?? money(0)), line6: lawEuros(special.ligne6[i] ?? money(0)), line7: lawEuros(special.ligne7[i] ?? money(0)) }])),
   }
@@ -72,7 +69,8 @@ export function buildForm2059D(answers: LiasseAnswers, millesime: number): Liass
   const fc = (column: string) => centsAt(answers, FLUCTUATION, 'reserve', column)
   const f = (column: string) => wholeEuros(fc(column), liasseDay(millesime))
   const closing = lawEuros(
-    m2059D.reserveSpecialeFluctuationDesCours({
+    F2059D.reserveSpecialeFluctuationDesCours({
+      millesimeIn: year,
       ouvertureIn: money(fc('opening')),
       societesAbsorbeesIn: money(fc('absorbed')),
       prelevesAvecComplementIn: money(fc('withdrawnWithTax')),

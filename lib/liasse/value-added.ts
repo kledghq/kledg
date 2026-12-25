@@ -50,35 +50,22 @@ import * as F2033E2025 from '@kledg/law/F2033_2025_2033_e'
 import * as F2033E2026 from '@kledg/law/F2033_2026_2033_e'
 import * as F2059E2025 from '@kledg/law/F2050_2025_2059_e'
 import * as F2059E2026 from '@kledg/law/F2050_2026_2059_e'
+import * as F2033EForm from '@kledg/law/F2033_2033_e'
+import * as F2059EForm from '@kledg/law/F2050_2059_e'
+import { millesimeIn } from '@/lib/law/millesime'
 import { cents as centsOf, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 import { amount, cell, count, accountStarts, eurosAmount, field, lawEuros, lawModule, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-E-SD and 2059-E-SD held (2025 and 2026), each to its module
-const F2033E = { 2025: { casesDuCompte: F2033E2025.casesDuCompte, effectifsEtMonoEtablissement: F2033E2025.effectifsEtMonoEtablissement, valeurAjoutee: F2033E2025.valeurAjoutee }, 2026: { casesDuCompte: F2033E2026.casesDuCompte, effectifsEtMonoEtablissement: F2033E2026.effectifsEtMonoEtablissement, valeurAjoutee: F2033E2026.valeurAjoutee } }
-const F2059E = { 2025: { casesDuCompte: F2059E2025.casesDuCompte, effectifsEtMonoEtablissement: F2059E2025.effectifsEtMonoEtablissement, valeurAjoutee: F2059E2025.valeurAjoutee }, 2026: { casesDuCompte: F2059E2026.casesDuCompte, effectifsEtMonoEtablissement: F2059E2026.effectifsEtMonoEtablissement, valeurAjoutee: F2059E2026.valeurAjoutee } }
+// LAW-IN-KLEDG: the millésimes of the 2033-E-SD and 2059-E-SD held (2025 and 2026), each to its module, for the scopes that give boxes (CaseDuTableau, CaseDeLaValeurAjoutee), whose cases differ by millésime; F2033_2033_e and F2050_2059_e dispatch the totals
+const F2033E = { 2025: { casesDesTotaux: F2033E2025.casesDesTotaux, casesDuCompte: F2033E2025.casesDuCompte }, 2026: { casesDesTotaux: F2033E2026.casesDesTotaux, casesDuCompte: F2033E2026.casesDuCompte } }
+const F2059E = { 2025: { casesDesTotaux: F2059E2025.casesDesTotaux, casesDuCompte: F2059E2025.casesDuCompte }, 2026: { casesDesTotaux: F2059E2026.casesDesTotaux, casesDuCompte: F2059E2026.casesDuCompte } }
 
-// LAW-IN-KLEDG: the boxes of the totals 1, 2 and 3 of the 2033-E-SD and 2059-E-SD in the order `valeurAjoutee` takes them, millésimes 2025 (with 105 / OT and 116 / OI) and 2026 (liasse 2033 cerfa 15948, liasse 2050 cerfa 15949); the modules do not list them
-const VALUE_ADDED_LISTS = {
-  '2033-E': {
-    2025: { turnover: ['108', '118', '119', '105'], other: ['115', '143', '113', '111', '116', '153'] },
-    2026: { turnover: ['108', '118', '119'], other: ['115', '143', '113', '111', '153'] },
-    charges: ['121', '145', '125', '310', '133', '148', '128', '135', '150'],
-  },
-  '2059-E': {
-    2025: { turnover: ['OA', 'OK', 'OL', 'OT'], other: ['OH', 'OE', 'OF', 'OD', 'OI', 'XT'] },
-    2026: { turnover: ['OA', 'OK', 'OL'], other: ['OH', 'OE', 'OF', 'OD', 'XT'] },
-    charges: ['ON', 'OQ', 'OR', 'OS', 'OZ', 'OW', 'OU', 'O9', 'OY'],
-  },
-} as const
-
-/** The totals 1, 2, 3 lists of a form and millésime, read from `cents` (zero when absent). */
+/** The boxes of the totals 1, 2 and 3 in the order `valeurAjoutee` takes them (`casesDesTotaux` of the module), read from `cents` (zero when absent). */
 function valueAddedInput(form: '2033-E' | '2059-E', millesime: number, cents: Readonly<Record<string, number>>) {
-  const lists = VALUE_ADDED_LISTS[form]
-  const held = lists[millesime as 2025 | 2026]
-  if (!held) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form}-SD (millésime ${millesime}).`)
-  const read = (boxes: readonly string[]) => boxes.map((box) => money(cents[box] ?? 0, `${form}-SD ${box}`))
-  return { chiffreDAffairesIn: read(held.turnover), autresProduitsIn: read(held.other), chargesIn: read(lists.charges) }
+  const lists = form === '2059-E' ? lawModule(F2059E, millesime, '2059-E-SD').casesDesTotaux({}) : lawModule(F2033E, millesime, '2033-E-SD').casesDesTotaux({})
+  const read = (boxes: readonly { tag: string }[]) => boxes.map((c) => c.tag.replace(/^Case/, '')).map((box) => money(cents[box] ?? 0, `${form}-SD ${box}`))
+  return { chiffreDAffairesIn: read(lists.chiffreDAffaires), autresProduitsIn: read(lists.autresProduits), chargesIn: read(lists.charges) }
 }
 
 /** The conditions of the waiver of form 1330-CVAE-SD, none of which Kledg holds: all false, as the scopes take them. */
@@ -348,17 +335,18 @@ function lawValueAdded(input: ValueAddedInput, cents: Record<string, number>): L
         }
       : null
   if (codes.valueAdded === 'OG') {
-    const m = lawModule(F2059E, millesime, '2059-E-SD')
-    const r = m.valeurAjoutee({ ...valueAddedInput('2059-E', millesime, cents), ligneSaIn: money(cents.SA ?? 0) })
+    const year = millesimeIn(F2059EForm, millesime, '2059-E-SD')
+    const r = F2059EForm.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2059-E', millesime, cents), ligneSaIn: money(cents.SA ?? 0) })
     const w = workforce
-      ? m.effectifsEtMonoEtablissement({ ...workforce, ligneYfIn: decimal(0), ligneYgIn: decimal(0), ligneRlIn: decimal(0), ligneEvIn: false, ligneOxIn: r.ligneOx, ligneEyIn: integer(0) })
+      ? F2059EForm.effectifsEtMonoEtablissement({ millesimeIn: year, ...workforce, ligneYfIn: decimal(0), ligneYgIn: decimal(0), ligneRlIn: decimal(0), ligneEvIn: false, ligneOxIn: r.ligneOx, ligneEyIn: integer(0) })
       : null
     return { total1: lawEuros(r.ligneOx), total2: lawEuros(r.ligneOm), total3: lawEuros(r.ligneOj), valueAdded: lawEuros(r.ligneOg), workforce: w ? { average: decimalOf(w.ligneYp), turnover12: lawEuros(w.ligneGx) } : null }
   }
-  const m = lawModule(F2033E, millesime, '2033-E-SD')
-  const r = m.valeurAjoutee({ ...valueAddedInput('2033-E', millesime, cents), ligne117In: money(cents['117'] ?? 0) })
+  const year = millesimeIn(F2033EForm, millesime, '2033-E-SD')
+  const r = F2033EForm.valeurAjoutee({ millesimeIn: year, ...valueAddedInput('2033-E', millesime, cents), ligne117In: money(cents['117'] ?? 0) })
   const w = workforce
-    ? m.effectifsEtMonoEtablissement({
+    ? F2033EForm.effectifsEtMonoEtablissement({
+        millesimeIn: year,
         ...workforce,
         ligne657In: decimal(0),
         ligne651In: decimal(0),

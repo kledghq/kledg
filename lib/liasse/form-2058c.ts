@@ -50,6 +50,8 @@ import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import * as F2058C2025 from '@kledg/law/F2050_2025_2058_c'
 import * as F2058C2026 from '@kledg/law/F2050_2026_2058_c'
+import * as F2058CForm from '@kledg/law/F2050_2058_c'
+import { millesimeIn } from '@/lib/law/millesime'
 import { decimal, decimalOf, int, money, UNIT } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
@@ -57,8 +59,8 @@ import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RES
 import { amount, cell, check, count, eurosAmount, eurosOf, field, lawEuros, lawModule, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
-// LAW-IN-KLEDG: the millésimes of the 2058-C-SD held (2025 and 2026), each to its module
-const F2058C = { 2025: { QualiteDansLeGroupe: F2058C2025.QualiteDansLeGroupe, affectationDuResultat: F2058C2025.affectationDuResultat, detailDesPostes: F2058C2025.detailDesPostes, lignesDuTableau: F2058C2025.lignesDuTableau, montantsDeTva: F2058C2025.montantsDeTva, renseignementsDivers: F2058C2025.renseignementsDivers, tauxServiAuxAssocies: F2058C2025.tauxServiAuxAssocies }, 2026: { QualiteDansLeGroupe: F2058C2026.QualiteDansLeGroupe, affectationDuResultat: F2058C2026.affectationDuResultat, detailDesPostes: F2058C2026.detailDesPostes, lignesDuTableau: F2058C2026.lignesDuTableau, montantsDeTva: F2058C2026.montantsDeTva, renseignementsDivers: F2058C2026.renseignementsDivers, tauxServiAuxAssocies: F2058C2026.tauxServiAuxAssocies } }
+// LAW-IN-KLEDG: the millésimes of the 2058-C-SD held (2025 and 2026), each to its module, for the scopes whose types differ by millésime (lines of the table, QualiteDansLeGroupe, renseignements divers, rate served to partners); F2050_2058_c dispatches the others
+const F2058C = { 2025: { QualiteDansLeGroupe: F2058C2025.QualiteDansLeGroupe, lignesDuTableau: F2058C2025.lignesDuTableau, renseignementsDivers: F2058C2025.renseignementsDivers, tauxServiAuxAssocies: F2058C2025.tauxServiAuxAssocies }, 2026: { QualiteDansLeGroupe: F2058C2026.QualiteDansLeGroupe, lignesDuTableau: F2058C2026.lignesDuTableau, renseignementsDivers: F2058C2026.renseignementsDivers, tauxServiAuxAssocies: F2058C2026.tauxServiAuxAssocies } }
 
 export interface Form2058CInput {
   accounts: readonly AccountYear[]
@@ -110,8 +112,10 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const retainedClosingCents = pick([RETAINED_EARNINGS_ACCOUNT]).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
   const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, [RETAINED_EARNINGS_ACCOUNT])
   const m2058C = lawModule(F2058C, millesime, '2058-C-SD')
+  const year = millesimeIn(F2058CForm, millesime, '2058-C-SD')
   // Totals I and II: `affectationDuResultat`, the origins 0C, 0D, 0E and the allocations ZB, ZD, ZE, ZF (not typed: zero), ZG
-  const allocationLaw = m2058C.affectationDuResultat({
+  const allocationLaw = F2058CForm.affectationDuResultat({
+    millesimeIn: year,
     originesIn: [opening([RETAINED_EARNINGS_ACCOUNT]), opening([RESULT_ACCOUNT]), fromReservesCents].map((c) => money(c)),
     affectationsIn: [credits([LEGAL_RESERVE_ACCOUNT]), credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), credits([DIVIDENDS_PAYABLE_ACCOUNT]), 0, retainedClosingCents].map((c) => money(c)),
   })
@@ -154,11 +158,11 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const taxCells = detailCells(taxParts)
   // The totals ZJ and YX add their rounded lines (`detailDesPostes` of the 2058-C module), the lines in the order of the form.
   const partCents = (parts: LiasseLine[]) => parts.map((l) => money(l.accounts.length > 0 ? chargeOf(l) : 0))
-  const detailLaw = m2058C.detailDesPostes({ autresAchatsEtChargesExternesIn: partCents(externalParts), impotsEtTaxesIn: partCents(taxParts) })
+  const detailLaw = F2058CForm.detailDesPostes({ millesimeIn: year, autresAchatsEtChargesExternesIn: partCents(externalParts), impotsEtTaxesIn: partCents(taxParts) })
   const detailLines: Record<string, number> = { [boxOf(externalLine)]: lawEuros(detailLaw.ligneZj), [boxOf(taxesLine)]: lawEuros(detailLaw.ligneYx) }
   const detailTotal = (box: string) => detailLines[box]!
   // YY and YZ rounded to the euro (`montantsDeTva` of the 2058-C module)
-  const vatLaw = m2058C.montantsDeTva({ tvaCollecteeIn: money(input.vat.collectedCents), tvaDeductibleBiensEtServicesIn: money(input.vat.deductibleCents) })
+  const vatLaw = F2058CForm.montantsDeTva({ millesimeIn: year, tvaCollecteeIn: money(input.vat.collectedCents), tvaDeductibleBiensEtServicesIn: money(input.vat.deductibleCents) })
   const vat = { lines: { YY: lawEuros(vatLaw.ligneYy), YZ: lawEuros(vatLaw.ligneYz) } }
   /** The "dont" line of a line: J8 of XQ, ES of ST, ZS of 9Z. */
   const partOf = (of: LiasseLine) => lawLines.find((l) => l.role === 'of' && l.of === of.line)
