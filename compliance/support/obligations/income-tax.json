@@ -60,7 +60,7 @@
       },
       "law": [
         "balanceSheetWaiver",
-        "simplifiedRegime",
+        "Cgi_302_septies_a_bis.regimeSimplifie",
         "F2033_2025_2033_b.resultatFiscal",
         "F2033_2026_2033_b.resultatFiscal",
         "Cgian3_38.documentsJoints",
@@ -557,9 +557,9 @@
         "note": "Kledg checks the ceilings with microRegime when the micro regime is recorded, from turnover the user types; it does not recheck each year from the books nor warn that the real regime (2031/2035) starts. A yearly check of accounts 70 by category with microRegime in the deadline engine would cover it."
       },
       "law": [
-        "microRegime",
-        "microCeilings",
-        "microExclusion"
+        "Cgi_50_0.regimeMicro",
+        "Cgi_50_0.plafondsMicro",
+        "Cgi_50_0.exclusionMicro"
       ]
     },
     {

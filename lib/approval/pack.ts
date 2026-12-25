@@ -16,9 +16,11 @@
  * not generated until the user gives it.
  */
 
-import { accountsConfidentiality, accountsFilingSanction, civilCompanyWrittenConsultation, conveningDelay, corporateGovernanceReport, equityBelowHalfPublicity, filingWorthApproval, managementReport, paymentDelaysReport, priorDividendsRecall, saMeetingTellers, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed, sasDecisionFormAllowed, writtenConsultationLatestReceipt, type ApprovalDeadlineForm } from '@kledg/law'
+import { accountsConfidentiality, accountsFilingSanction, civilCompanyWrittenConsultation, conveningDelay, corporateGovernanceReport, equityBelowHalfPublicity, filingWorthApproval, managementReport, paymentDelaysReport, saMeetingTellers, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed, sasDecisionFormAllowed, writtenConsultationLatestReceipt, type ApprovalDeadlineForm } from '@kledg/law'
 import * as Cgi_158 from '@kledg/law/Cgi_158'
-import { date, textInForce, UNIT } from '@kledg/law/valeurs'
+import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import { date, int, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { bpOf } from '@/lib/law/numbers'
 import * as Cgi206 from '@kledg/law/Cgi_206'
 import { addMonthsEom, approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
@@ -657,13 +659,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const soleHolder = regime?.sole ? holders[0] : undefined
   const missingSole = soleHolder?.kind === 'LEGAL' && !soleHolder.proxy ? ['Représentant de l’associé unique (personne morale)'] : []
 
-  // The exercices recalled and the allowance of CGI art. 243 bis (priorDividendsRecall of @kledg/law, at the closing)
-  const recall = priorDividendsRecall({ asOf: end, distributedCents: 0, eligibleCents: 0 })
-  if (regime && !recall.applicable) {
+  // The exercices recalled and the allowance of CGI art. 243 bis (Cgi_243_bis.rappelDividendes of @kledg/law, at the closing)
+  const rappel = textInForce(Cgi243Bis, end) ? Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(end), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) }) : null
+  const recall = rappel && { exercices: int(rappel.exercicesARappeler), allowanceBp: bpOf(rappel.tauxAbattement) }
+  if (regime && !recall) {
     warnings.push(`Kledg ne connaît pas la rédaction de l’article 243 bis du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez le rappel des dividendes des exercices précédents.`)
   }
-  const recalledExercices = recall.applicable ? `${countWord(recall.exercices)} exercices précédents` : 'exercices précédents'
-  const allowanceRate = recall.applicable ? `${(recall.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%` : null
+  const recalledExercices = recall ? `${countWord(recall.exercices)} exercices précédents` : 'exercices précédents'
+  const allowanceRate = recall ? `${(recall.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%` : null
   // CGI art. 243 bis sets no condition on the tax regime. A company not subject to corporate tax whose minutes
   // are already approved keeps them as adopted (Kledg asked the recall of the companies under corporate tax only)
   const corporateTaxKnown = regime ? isSubjectToCorporateTax(context, regime) : false
@@ -674,7 +677,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   // Unknown: treated as subject, so the split of CGI art. 243 bis is asked rather than skipped
   const subjectToCorporateTax = corporateTaxKnown ?? true
-  const priorDividendsRequired = Boolean(regime) && recall.applicable && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
+  const priorDividendsRequired = Boolean(regime) && recall !== null && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
   const priorDividendsByCategory = priorDividendsRequired && details.shareCategories.length > 1
   const missingDecision: string[] = [...missingCommon, ...missingOfficers, ...missingHolders, ...missingSole]
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")

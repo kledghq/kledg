@@ -43,7 +43,7 @@ import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
-import { microCeilings } from '@kledg/law'
+import * as Cgi500 from '@kledg/law/Cgi_50_0'
 import * as Cgi261 from '@kledg/law/Cgi_261'
 import * as Cgi261C from '@kledg/law/Cgi_261_c'
 import * as Cgi261D from '@kledg/law/Cgi_261_d'
@@ -52,7 +52,7 @@ import * as CibsL213137 from '@kledg/law/Cibs_l213_137'
 import * as CibsL213140 from '@kledg/law/Cibs_l213_140'
 import * as CibsL21393 from '@kledg/law/Cibs_l213_93'
 import * as CibsL23128 from '@kledg/law/Cibs_l231_28'
-import { date, type CDate } from '@kledg/law/valeurs'
+import { date, textInForce, type CDate } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
 
@@ -440,10 +440,11 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
 
   // Loi n° 2025-127, art. 38, VI: no réel simplifié of VAT for a period starting after its end
   const simplifiedVat = formData.regimeType === 'vat' && formData.startDate ? simplifiedVatRegimeAvailability({ start: localDateToIso(formData.startDate) }) : null
-  // CGI art. 50-0, 1: the 1° bis (unclassified tourist lettings) exists only in the versions whose ceilings carry it (microCeilings)
+  // CGI art. 50-0, 1: the 1° bis (unclassified tourist lettings) exists only in the versions whose ceilings carry it (Cgi_50_0.plafondsMicro)
   const microStart = formData.startDate ? localDateToIso(formData.startDate) : null
-  const micro = microStart ? microCeilings({ asOf: `${microStart.slice(0, 4)}-12-31` }) : null
-  const turnoverFields = micro?.applicable && micro.touristLettingsCeilingCents === null ? TURNOVER_FIELDS.filter((f) => f.key !== 'touristLettings') : TURNOVER_FIELDS
+  const microDay = microStart ? `${microStart.slice(0, 4)}-12-31` : null
+  const micro = microDay && textInForce(Cgi500, microDay) ? Cgi500.plafondsMicro({ dateAppreciationIn: date(microDay) }) : null
+  const turnoverFields = micro && !micro.categorieMeublesDeTourisme ? TURNOVER_FIELDS.filter((f) => f.key !== 'touristLettings') : TURNOVER_FIELDS
   const currentRegimes =
     formData.regimeType === 'vat'
       ? vatRegimes.filter((r) => r.value !== 'simplified' || simplifiedVat === null || simplifiedVat.offered || formData.regime === 'simplified')

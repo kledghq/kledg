@@ -507,7 +507,7 @@
         "note": "Simple case: priorDividendsRecall for the three exercices, prefilled from the distributions recorded in Kledg (eligible part: natural persons resident in France) when Kledg holds the three years and there is one share category (simple-sasu.db.test.ts)."
       },
       "law": [
-        "priorDividendsRecall"
+        "Cgi_243_bis.rappelDividendes"
       ]
     },
     {

@@ -19,7 +19,6 @@ import {
   distributionLimit,
   equityBelowHalfCapital,
   legalReserve,
-  priorDividendsRecall,
   sarlOrdinaryVote,
   sarlStatutesAmendment,
   sarlWrittenConsultationAllowed,
@@ -28,6 +27,8 @@ import {
   type Dated,
 } from '@kledg/law'
 import { RULES } from '@/lib/deadlines/rules'
+import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import { textSource } from '@/lib/law/text-source'
 import { buildApprovalPack } from '../pack'
 import { ApprovalDetailsSchema } from '../schemas'
 import { DATED_VERSIONS, SOURCES, sourceOn, sourcesOn, type DatedSourceKey, type SourceKey } from '../sources'
@@ -80,11 +81,11 @@ describe('citations of company law (GAPS 58)', () => {
       [['L232_25'], accountsConfidentiality({ asOf, category: 'micro', excludedEntity: false, holdsSecurities: false, groupMember: false })],
       [['L233_6'], stakeTaken({ asOf, openingBasisPoints: 0, closingBasisPoints: 600, seatInFrance: true })],
       [['L233_16'], control({ asOf, votingRightsBasisPoints: 6000, largestOtherHolderBasisPoints: 100, heldTwoSuccessiveYears: true })],
-      [['CGI_243_BIS'], priorDividendsRecall({ asOf, distributedCents: 100, eligibleCents: 40 })],
     ]
     for (const [keys, result] of cases) {
       expect(keys.map((k) => idOf(SOURCES[k].url)), keys.join(', ')).toEqual(lawIds(result))
     }
+    expect([idOf(SOURCES.CGI_243_BIS.url)], 'CGI_243_BIS').toEqual([textSource('CGI, art. 243 bis', Cgi243Bis, asOf)?.url].map((u) => idOf(u ?? '')))
   })
 
   it('cites the same versions in the deadline calendar', () => {

@@ -24,9 +24,11 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
-import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments } from '@kledg/law'
+import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, sarlMeetingDocuments } from '@kledg/law'
 import { approbation as sumptuaryApproval } from '@kledg/law/Cgi_223_quater'
-import { date, money } from '@kledg/law/valeurs'
+import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
+import { bpOf } from '@/lib/law/numbers'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -109,17 +111,17 @@ function subjectOf(regime: ApprovalRegime, mode: ApprovalPack['decisionMode']): 
  * CGI art. 243 bis (LEGIARTI000006304154): next to the dividends of each of the three previous exercices, the
  * income eligible to the 40 % allowance of art. 158, 3, 2° and the income that is not. Empty for an exercice
  * without dividends, or whose split was not entered (minutes approved before Kledg asked for it). The rate of
- * the allowance and the part not eligible are priorDividendsRecall of @kledg/law on the day of the decision.
+ * the allowance and the part not eligible are Cgi_243_bis.rappelDividendes of @kledg/law on the day of the decision.
  */
 function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }, asOf: string, subjectToCorporateTax = true): string {
   // A company not subject to corporate tax: none of its distributions is eligible (CGI art. 158, 3, 2°)
   const given = d.eligibleCents ?? (subjectToCorporateTax ? null : 0)
   if (d.amountCents <= 0 || given == null) return ''
   const eligible = Math.min(given, d.amountCents)
-  const law = priorDividendsRecall({ asOf, distributedCents: d.amountCents, eligibleCents: eligible })
-  if (!law.applicable) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
-  const rate = `${(law.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%`
-  return `, dont ${eur(eligible)} éligibles à l'abattement de ${rate} mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(law.notEligibleCents)} non éligibles`
+  if (!textInForce(Cgi243Bis, asOf)) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+  const law = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(d.amountCents, 'amountCents'), revenusEligiblesIn: money(eligible, 'eligibleCents') })
+  const rate = `${(bpOf(law.tauxAbattement) / 100).toLocaleString('fr-FR')}\u00a0%`
+  return `, dont ${eur(eligible)} éligibles à l'abattement de ${rate} mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(cents(law.revenusNonEligibles))} non éligibles`
 }
 
 /**
@@ -137,11 +139,11 @@ function categorySplit(
     if (c.amountCents <= 0) return `${c.category}\u00a0: aucun dividende`
     const given = c.eligibleCents ?? (subjectToCorporateTax ? null : 0)
     if (given == null) return `${c.category}\u00a0: ${eur(c.amountCents)}`
-    // The part not eligible is the law's (priorDividendsRecall, CGI art. 243 bis)
+    // The part not eligible is the law's (Cgi_243_bis.rappelDividendes, CGI art. 243 bis)
     const eligible = Math.min(given, c.amountCents)
-    const law = priorDividendsRecall({ asOf, distributedCents: c.amountCents, eligibleCents: eligible })
-    if (!law.applicable) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
-    const split = `, dont ${eur(eligible)} éligibles et ${eur(law.notEligibleCents)} non éligibles`
+    if (!textInForce(Cgi243Bis, asOf)) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+    const law = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(asOf), dividendesDistribuesIn: money(c.amountCents, 'amountCents'), revenusEligiblesIn: money(eligible, 'eligibleCents') })
+    const split = `, dont ${eur(eligible)} éligibles et ${eur(cents(law.revenusNonEligibles))} non éligibles`
     return `${c.category}\u00a0: ${eur(c.amountCents)}${split}`
   })
   return `\u00a0; par catégorie de titres, ${parts.join('\u00a0; ')}`

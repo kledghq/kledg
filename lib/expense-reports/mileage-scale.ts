@@ -1,7 +1,7 @@
 /**
  * Mileage allowances (indemnités kilométriques) by the official scale.
  * The line editor and the server share this module; the scale is
- * `mileageAllowance` of @kledg/law (named import, tree-shaken).
+ * `Cgian4_6_b.fraisKilometriques` of @kledg/law.
  *
  * The scale ("barème forfaitaire" of CGI art. 83, 3°) is CGI annexe IV,
  * art. 6 B, set by a yearly arrêté that amends the article; the scale of
@@ -20,7 +20,9 @@
  * distance, whatever their order.
  */
 
-import { mileageAllowance as lawMileageAllowance, type MileageVehicle } from '@kledg/law'
+import * as Cgian46B from '@kledg/law/Cgian4_6_b'
+import { UNIT, cents, date, decimal, integer, textInForce } from '@kledg/law/valeurs'
+import { textSource } from '@/lib/law/text-source'
 
 export type VehicleType = 'CAR' | 'MOTORCYCLE' | 'MOPED'
 
@@ -30,9 +32,22 @@ export const VEHICLE_LABELS: Record<VehicleType, string> = {
   MOPED: 'Cyclomoteur (50 cm³ au plus)',
 }
 
-const LAW_VEHICLE: Record<VehicleType, MileageVehicle> = { CAR: 'car', MOTORCYCLE: 'motorcycle', MOPED: 'moped' }
+const LAW_VEHICLE: Record<VehicleType, keyof typeof Cgian46B.Categorie> = { CAR: 'Automobile', MOTORCYCLE: 'Motocyclette', MOPED: 'Cyclomoteur' }
 
-/** Label of the power column of the scale, shown on the line: the heading of @kledg/law (`powerLabel`), "Toutes puissances" for the one row of a moped. */
+/** The headings of the power columns of the scale (CGI ann. IV art. 6 B), null for the one row of a moped. */
+const POWER_LABELS: Record<Cgian46B.Puissance['tag'], string | null> = {
+  TroisCVEtMoins: '3 CV et moins',
+  QuatreCV: '4 CV',
+  CinqCV: '5 CV',
+  SixCV: '6 CV',
+  SeptCVEtPlus: '7 CV et plus',
+  UnOuDeuxCV: '1 ou 2 CV',
+  TroisQuatreOuCinqCV: '3, 4 ou 5 CV',
+  PlusDeCinqCV: 'plus de 5 CV',
+  ToutesPuissances: null,
+}
+
+/** Label of the power column of the scale, shown on the line: the heading of the row of @kledg/law (`puissanceDeLaLigne`), "Toutes puissances" for the one row of a moped. */
 function powerClassOf(powerLabel: string | null): string {
   return powerLabel === null ? 'Toutes puissances' : powerLabel.charAt(0).toUpperCase() + powerLabel.slice(1)
 }
@@ -45,9 +60,13 @@ export interface MileageScaleRef {
 
 /** Amount of the scale for a year's distance with the vehicle, electric increase included, in cents; null when the law holds no scale for the year. */
 export function annualAllowanceCents(input: { year: number; vehicle: VehicleType; fiscalPower: number; electric: boolean; distanceKm: number }): { cents: number; source: string; powerClass: string } | null {
-  const law = lawMileageAllowance({ year: input.year, vehicle: LAW_VEHICLE[input.vehicle], fiscalPower: input.fiscalPower, distanceKm: input.distanceKm, electric: input.electric })
-  if (!law.applicable) return null
-  return { cents: law.amountCents, source: law.sources.map((s) => s.label).join(', '), powerClass: powerClassOf(law.powerLabel) }
+  // The scale applied to the income of a year is the one in force on 31 December of the next year
+  const asOf = `${String(input.year + 1).padStart(4, '0')}-12-31`
+  const source = textSource('CGI, annexe IV, art. 6 B', Cgian46B, asOf)
+  if (!source || !textInForce(Cgian46B, asOf)) return null
+  if (!Number.isFinite(input.distanceKm) || input.distanceKm < 0) throw new RangeError(`distanceKm must be a distance at least 0, got ${input.distanceKm}`)
+  const law = Cgian46B.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian46B.Categorie[LAW_VEHICLE[input.vehicle]](UNIT), puissanceIn: integer(input.vehicle === 'MOPED' ? 0 : input.fiscalPower, 'fiscalPower'), distanceIn: decimal(String(input.distanceKm)), electriqueIn: input.electric })
+  return { cents: cents(law.montant), source: source.label, powerClass: powerClassOf(POWER_LABELS[law.puissanceDeLaLigne.tag]) }
 }
 
 export interface MileageInput {
