@@ -7,18 +7,18 @@
  * client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
+import type { TextSource } from '@/lib/law/text-source'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP_LOANS = 'https://bofip.impots.gouv.fr/bofip/8665-PGP.html/identifiant=BOI-RPPM-PVBMI-40-30-65-20130715'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
+const source = (label: string, id: string): TextSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 export const CGI_242_TER = source('CGI, art. 242 ter, 3', 'LEGIARTI000047622843')
 export const CGI_ANN3_49B = source('CGI, annexe III, art. 49 B', 'LEGIARTI000025624877')
 export const CGI_ANN4_23L = source('CGI, annexe IV, art. 23 L', 'LEGIARTI000042369846')
-export const BOI_LOANS = (paragraphs: string): LawSource => ({ label: `BOI-RPPM-PVBMI-40-30-65, ${paragraphs}`, url: BOFIP_LOANS })
+export const BOI_LOANS = (paragraphs: string): TextSource => ({ label: `BOI-RPPM-PVBMI-40-30-65, ${paragraphs}`, url: BOFIP_LOANS })
 
 /** Who lent: a credit institution, the associé (current account or loan), another lender. */
 export const LOAN_KINDS = ['bank', 'associate-current-account', 'associate-loan', 'other-loan'] as const
@@ -65,7 +65,7 @@ export const REPAYMENT_LABELS: Record<Repayment, string> = {
  * (5°) are not the simple case.
  */
 // LAW-MISSING: the threshold of the declaration of loan contracts (CGI ann. IV art. 23 L, 1°, 5 000 € since the arrêté of 2020-09-27; not in @kledg/law): provisional 500 000 cents, a principal above it is declared
-export function loanContractThreshold(input: { concludedOn: string }): { thresholdCents: number; sources: LawSource[] } {
+export function loanContractThreshold(input: { concludedOn: string }): { thresholdCents: number; sources: TextSource[] } {
   void input.concludedOn
   return { thresholdCents: 500_000, sources: [CGI_ANN4_23L, CGI_ANN3_49B] }
 }

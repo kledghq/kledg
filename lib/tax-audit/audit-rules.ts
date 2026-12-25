@@ -11,7 +11,6 @@
  * computer system, so every company has them. Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi1729d from '@kledg/law/Cgi_1729_d'
 import * as Cgi1734 from '@kledg/law/Cgi_1734'
 import * as LpfL102bBis from '@kledg/law/Lpf_l102_b_bis'
@@ -20,6 +19,7 @@ import * as LpfL47a from '@kledg/law/Lpf_l47_a'
 import * as LpfL47aa from '@kledg/law/Lpf_l47_aa'
 import { UNIT, cents, date, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { isoDaysBetween } from '@/lib/utils/date'
+import type { TextSource } from '@/lib/law/text-source'
 
 export interface AuditRules {
   asOf: string
@@ -35,7 +35,7 @@ export interface AuditRules {
   processingDocumentationRequired: boolean
   /** CGI 1734: per request of the right of communication left unanswered, or documents not kept. */
   communicationFineCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const notHeld = (what: string, asOf: string) => new Error(`Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
@@ -46,7 +46,7 @@ const monthsBetween = (from: string, to: string) => Number(to.slice(0, 4)) * 12 
 const PROBE_DUTIES_CENTS = 10_000_000_000
 
 /** The article `label` in the version of `module` in force on `day`, with its page on Légifrance; none before its first version. */
-function cite<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+function cite<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
   const url = textInForce(module, day)?.text?.url
   return url ? [{ label, url }] : []
 }
@@ -103,7 +103,7 @@ export function auditRules(asOf: string): AuditRules {
  * `required: false` before the article is in force; `requiredFrom` is its
  * first day (`premierJour`), with its source before it.
  */
-export function invoiceIntegrityRule(input: { asOf: string; unsealed: number; alteredInvoices: number; alteredFiles: number }): { required: boolean; requiredFrom: string; compliant: boolean | null; sources: LawSource[] } {
+export function invoiceIntegrityRule(input: { asOf: string; unsealed: number; alteredInvoices: number; alteredFiles: number }): { required: boolean; requiredFrom: string; compliant: boolean | null; sources: TextSource[] } {
   const first = isoDate(LpfL102bBis.premierJour({}).premierJour)
   if (!textInForce(LpfL102bBis, input.asOf)) return { required: false, requiredFrom: first, compliant: null, sources: cite('LPF, art. L102 B bis', LpfL102bBis, first) }
   const law = LpfL102bBis.conservationDesFactures({

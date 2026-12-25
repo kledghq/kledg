@@ -24,13 +24,12 @@
  *   is shown as such, never filled with another year's.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi_182_a from '@kledg/law/Cgi_182_a'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
 import * as Ras2494_2026 from '@kledg/law/Ras2494_2026_declaration'
 import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/valeurs'
 import { percentOf4 } from '@/lib/law/numbers'
-import { textSource } from '@/lib/law/text-source'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 import type { PurchaseWithholding, WithholdingPart } from './non-resident-withholding'
 
 export type Quarter = 1 | 2 | 3 | 4
@@ -94,13 +93,13 @@ export interface Form2494Quarter {
   start: string
   end: string
   /** Ras2494_2026_declaration of @kledg/law; null when nothing was withheld in the quarter. */
-  form: (Form2494 & { millesime: number; sources: LawSource[] }) | null
+  form: (Form2494 & { millesime: number; sources: TextSource[] }) | null
   /** The millésime of the year is not held: the return is not filled. */
   notHeld: { millesime: number } | null
   rows: Form2494Row[]
   /** What to check: withholding due and not booked, booked amount differing from the law, a rule not held. */
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** A page 3 line of the 2494-SD: a salary of CGI art. 182 A, its base split by the tariff. */
@@ -155,7 +154,7 @@ export interface Form2494 {
 }
 
 // LAW-IN-KLEDG: the millésimes of the 2494-SD held (2026, Ras2494_2026_declaration), with the form
-const FORM_2494_SOURCES: Record<number, LawSource[]> = {
+const FORM_2494_SOURCES: Record<number, TextSource[]> = {
   2026: [{ label: 'Formulaire 2494-SD (cerfa n° 10325*31), 03-2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2494-sd/2026/2494-sd_5450.pdf' }],
 }
 
@@ -178,7 +177,7 @@ const page4Of = (c: Ras2494_2026.ColonnesDeLaPage4): Form2494Page4Line => ({
 })
 
 /** The 2494-SD of a quarter of `year` (millésime 2026, the one held), null when the millésime is not held. */
-function form2494Of(input: { year: number; quarter: Quarter; lines: Form2494Line[]; salaryLines: Form2494SalaryLine[]; paidByCheque?: boolean }): (Form2494 & { millesime: number; sources: LawSource[] }) | null {
+function form2494Of(input: { year: number; quarter: Quarter; lines: Form2494Line[]; salaryLines: Form2494SalaryLine[]; paidByCheque?: boolean }): (Form2494 & { millesime: number; sources: TextSource[] }) | null {
   const sources = FORM_2494_SOURCES[input.year]
   if (!sources) return null
   const r = Ras2494_2026.declaration({
@@ -233,7 +232,7 @@ export function purchaseLines(purchase: Form2494Purchase): Array<{ line: Form249
  * the deduction of CGI art. 83, 3°) split by the monthly tariff of
  * Cgi_182_a.retenue; null when a rule is not held on the day.
  */
-export function salaryLineOf(payslip: Form2494Payslip): { line: Form2494SalaryLine; sources: LawSource[] } | null {
+export function salaryLineOf(payslip: Form2494Payslip): { line: Form2494SalaryLine; sources: TextSource[] } | null {
   const asOf = monthEnd(payslip.month)
   const deductionSource = textSource('CGI, art. 83, 3°', Cgi_83, asOf)
   if (!deductionSource) return null
@@ -271,7 +270,7 @@ function monthEnd(firstDay: string): string {
 
 const euros = (cents: number) => `${(cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0€`
 
-function addSources(into: LawSource[], more: readonly LawSource[]) {
+function addSources(into: TextSource[], more: readonly TextSource[]) {
   for (const s of more) if (!into.some((o) => o.label === s.label)) into.push(s)
 }
 
@@ -282,7 +281,7 @@ export function form2494Quarter(input: { year: number; quarter: Quarter; purchas
   const lines: Form2494Line[] = []
   const salaryLines: Form2494SalaryLine[] = []
   const warnings: string[] = []
-  const sources: LawSource[] = []
+  const sources: TextSource[] = []
 
   for (const p of input.purchases) {
     const reference = p.number ?? p.invoiceId

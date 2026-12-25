@@ -4,7 +4,7 @@
  * carries on and the quantities it recorded (companies.tgapFacts), computed
  * by @kledg/law:
  *
- * - tgapLiability: whether the company owes each component (C. douanes art.
+ * - Cgi_299.redevable, Douanes_266_sexies.redevable: whether the company owes each component (C. douanes art.
  *   266 sexies until 30 March 2026, CGI art. 299 from 31 March 2026);
  * - tgap: the rate and the amount of each operation (C. douanes art. 266
  *   nonies, CGI art. 299 quater). An indexed rate the text does not give
@@ -36,7 +36,6 @@
  */
 
 import { z } from 'zod'
-import type { LawSource } from '@kledg/law'
 import { tgapCalendarOf, tgapInstalmentOf, tgapLiabilityOf, tgapOf, tgapOperationComponentsOf, wasteTaxCalendarOf, wasteTaxOf, type CibsWasteRegime, type TgapComponent, type TgapReturn } from './tgap-law'
 import { vatCessationLaw } from '@/lib/registration-duties/law'
 import * as Cgi1727 from '@kledg/law/Cgi_1727'
@@ -46,6 +45,7 @@ import { calendarDay, centsField } from '@/lib/api/zod-fields'
 import { formatCentsFr } from '@/lib/utils/money'
 import { addIsoDays } from '@/lib/utils/date'
 import { TGAP_COMPONENTS, TGAP_OPERATIONS } from './tgap-kinds'
+import type { TextSource } from '@/lib/law/text-source'
 
 export { TGAP_COMPONENTS, TGAP_OPERATIONS }
 
@@ -206,7 +206,7 @@ export interface TgapYear {
   /** By when the taxes on waste of each period are declared and paid (wasteTaxCalendar), by kind and period. */
   wasteCalendar: WasteDeclarationView[]
   notices: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface TgapInstalmentView {
@@ -290,7 +290,7 @@ const RETURN_LABELS: Record<TgapReturn, (year: number) => string> = {
   'collection-office': () => 'Au service de recouvrement du siège',
 }
 
-const addSources = (into: LawSource[], list: LawSource[]) => {
+const addSources = (into: TextSource[], list: TextSource[]) => {
   for (const s of list) if (!into.some((o) => o.url === s.url && o.label === s.label)) into.push(s)
 }
 
@@ -313,7 +313,7 @@ export function tgapYear(input: {
     if (!input.previous?.active || input.previous.facts.cessationOn) return empty
     const cal = tgapCalendarOf({ asOf: `${year}-12-31`, vatRegime: input.vatRegime, waste: false })
     if (!cal || !cal.instalmentsByRegulation) return empty
-    const sources: LawSource[] = []
+    const sources: TextSource[] = []
     const settled = instalmentOf(year, facts, input.vatRegime, input.previous, null, input.instalmentDue, sources)
     if (!settled) return empty
     const { instalment, cessation } = settled
@@ -328,7 +328,7 @@ export function tgapYear(input: {
   const first = `${year}-01-01`
   const last = `${year}-12-31`
   const notices: string[] = []
-  const sources: LawSource[] = []
+  const sources: TextSource[] = []
 
   const components = facts.components.map((c): TgapComponentView => {
     const at = (asOf: string) => tgapLiabilityOf({ asOf, component: c.component, active: true, aboveThresholds: c.aboveThresholds, ownWasteOnly: c.ownWasteOnly })
@@ -477,7 +477,7 @@ function cessationNotices(year: number, c: TgapCessationView): string[] {
  * reduced instalment (décret n° 2020-442, art. 6, III), counted from its day
  * to the day the balance of the year is paid.
  */
-function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | null, sources: LawSource[]): void {
+function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | null, sources: TextSource[]): void {
   const r = instalment.reduction
   if (!r) return
   r.balanceDueOn = balanceDueOn
@@ -572,7 +572,7 @@ function instalmentOf(
   previous: TgapYear | null,
   current: { lines: TgapLineView[]; components: TgapComponentView[]; complete: boolean } | null,
   instalmentDue: TgapInstalmentDue | undefined,
-  sources: LawSource[],
+  sources: TextSource[],
 ): { instalment: TgapInstalmentView; cessation: TgapCessationView | null } | null {
   const { amounts, partial } = previous?.active ? componentAmounts(previous) : { amounts: new Map<TgapComponent, number>(), partial: false }
   const indexation = facts.instalmentIndexationPercent ?? null

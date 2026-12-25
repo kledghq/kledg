@@ -8,7 +8,6 @@
  */
 
 import { Prisma } from '@prisma/client'
-import type { LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -21,6 +20,7 @@ import { CGI_ANN4_121_DC, DECLOYER_FILING, OCCUPANCY_LABELS, decloyerFields, ren
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import { decloyerStatus, realEstateYear, rentOf, type DecloyerStatus, type PremisesFacts, type RealEstateCompany, type RealEstateDeadline, type RealEstatePenalty, type RealEstateYear } from './rules'
 import { PROPERTY_RIGHTS, areaByUseOf, realEstateOf, type AreaByUse, type RealEstate } from './schemas'
+import type { TextSource } from '@/lib/law/text-source'
 
 const day = (value: Date) => calendarDayOf(value) as string
 export const MAX_PREMISES = 200
@@ -94,7 +94,7 @@ export interface PremisesView {
   occupancies: Array<{ occupancy: Occupancy; label: string }>
   fields: string[]
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
   /** The real-estate taxes of the year (lib/premises/rules.ts realEstateYear). */
   realEstate: RealEstateYear
   rights: Array<(typeof PROPERTY_RIGHTS)[number]>

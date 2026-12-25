@@ -22,12 +22,12 @@
  * currency.
  */
 
-import { type LawSource } from '@kledg/law'
 import * as Ccom_l123_20 from '@kledg/law/Ccom_l123_20'
 import { date, textInForce } from '@kledg/law/valeurs'
 import { listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import type { ClosingLine } from './foreign-currency'
 import { incomeRealisedAtClosing } from './law-missing'
+import type { TextSource } from '@/lib/law/text-source'
 
 export type AccrualSide = 'purchase' | 'sale'
 
@@ -73,7 +73,7 @@ export interface AccrualsPlan {
   skipped: AccrualSkip[]
   /** Lines of the entry of each side (empty when nothing to book). */
   lines: Record<AccrualSide, ClosingLine[]>
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export const ACCRUAL_REFERENCE_PREFIX = { purchase: 'FNP-', sale: 'FAE-' } as const
@@ -119,7 +119,7 @@ export function planAccruals(
 ): AccrualsPlan {
   const items: AccrualItem[] = []
   const skipped: AccrualSkip[] = []
-  const sources = new Map<string, LawSource>()
+  const sources = new Map<string, TextSource>()
   // Amount per account of each side, signed as the entry books it (debit positive)
   const totals: Record<AccrualSide, Map<string, { label: string; cents: number }>> = { purchase: new Map(), sale: new Map() }
   const add = (side: AccrualSide, account: ChartAccountRef, cents: number) => {

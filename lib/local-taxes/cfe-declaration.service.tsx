@@ -36,7 +36,7 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi1477 from '@kledg/law/Cgi_1477'
 import * as Cfe1447c2025 from '@kledg/law/Cfe1447c_2025_declaration'
 import * as Cfe1447c2026 from '@kledg/law/Cfe1447c_2026_declaration'
@@ -120,7 +120,7 @@ export interface CfeDeclarationWorksheet {
   } | null
   fields: string[]
   missing: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** A3 of the 1447-C: the creation of the company, or the start of an establishment by an existing company. */
@@ -190,7 +190,7 @@ const CFE_1447 = {
   },
 } as const
 
-function form1447Source(label: string, path: string): LawSource {
+function form1447Source(label: string, path: string): TextSource {
   return { label, url: `https://www.impots.gouv.fr/sites/default/files/formulaires/${path}` }
 }
 

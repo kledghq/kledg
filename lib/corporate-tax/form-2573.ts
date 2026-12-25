@@ -31,7 +31,7 @@
  * form 2573-SD https://www.impots.gouv.fr/formulaire/2573-sd/demande-de-remboursement-de-creances-sur-letat-et-dimputation-de-ces-creances-sur.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Remb2573_2026 from '@kledg/law/Remb2573_2026_demande'
@@ -52,7 +52,7 @@ const CASES: Record<Remb2573_2026.CasDeRemboursement['tag'], Form2573Case> = {
 }
 
 // LAW-IN-KLEDG: the millésimes of the 2573-SD held (2026), each to its module, with the form
-const DEMANDE_2573: Record<number, { demande: typeof Remb2573_2026.demande; NatureDeLaCreance: typeof Remb2573_2026.NatureDeLaCreance; Motif: typeof Remb2573_2026.Motif; Procedure: typeof Remb2573_2026.Procedure; sources: LawSource[] }> = {
+const DEMANDE_2573: Record<number, { demande: typeof Remb2573_2026.demande; NatureDeLaCreance: typeof Remb2573_2026.NatureDeLaCreance; Motif: typeof Remb2573_2026.Motif; Procedure: typeof Remb2573_2026.Procedure; sources: TextSource[] }> = {
   2026: {
     demande: Remb2573_2026.demande,
     NatureDeLaCreance: Remb2573_2026.NatureDeLaCreance,
@@ -82,7 +82,7 @@ export interface RefundClaim {
    * (`demande` of the Remb2573 module, whole euros; lib/forms/millesime.ts); null for the
    * excess, or when no millésime is held.
    */
-  form: { millesime: number; requestedMillesime: number; case: Form2573Case; refundable: boolean; refund: number; legalInterest: number; sources: LawSource[] } | null
+  form: { millesime: number; requestedMillesime: number; case: Form2573Case; refundable: boolean; refund: number; legalInterest: number; sources: TextSource[] } | null
 }
 
 export interface RefundClaimsInput {

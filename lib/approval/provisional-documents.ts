@@ -28,8 +28,6 @@ import { quantity } from '@/lib/law/numbers'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { addIsoDays } from '@/lib/utils/date'
 
-type LawSource = TextSource
-
 /** The documents of L232-2 and R232-3. */
 export type ProvisionalDocumentKind =
   | 'liquidity-statement-first-half'
@@ -73,7 +71,7 @@ function provisionalDocumentsLaw(input: { asOf: string; nextFiscalYearEnd?: stri
     dejaAssujettieIn: input.previouslySubject,
   })
   const docs = Ccom_l232_2.documents({ dateAppreciationIn: asOf, critereRempliIn: a.assujettie })
-  const sources: LawSource[] = []
+  const sources: TextSource[] = []
   const cite = (label: string, module: Parameters<typeof textSource>[1], day: string) => {
     const s = textSource(label, module, day)
     if (s) sources.push(s)
@@ -156,7 +154,7 @@ export interface ProvisionalDocumentsView {
   /** Last day to send a document drawn up today (R232-6), null when the library holds no rule for today. */
   communicateIfDrawnUpToday: string | null
   summary: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const HIGH_EMPLOYEES = 1e6

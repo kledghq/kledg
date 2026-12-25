@@ -30,7 +30,6 @@
  * art. 1671 A): Kledg shows no deadline for it. Pure, client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi_182_a_ter from '@kledg/law/Cgi_182_a_ter'
 import * as Cgian3_38_septdecies from '@kledg/law/Cgian3_38_septdecies'
 import * as Cgian3_41_v_bis from '@kledg/law/Cgian3_41_v_bis'
@@ -104,7 +103,7 @@ export interface EquityStatementResult {
   duplicateToTaxOffice: boolean
   copyToAccountKeeper: boolean
   copyDueDate: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface EquityWithholdingResult {
@@ -118,7 +117,7 @@ export interface EquityWithholdingResult {
   withheld: boolean
   dueDate: string | null
   form: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface EquityGainObligations {
@@ -147,7 +146,7 @@ function statementOf(gain: EquityGainFacts): EquityStatementResult | null {
     compteTenuParUnAutreEtablissementIn: gain.accountKeptElsewhere,
     dateCessionIn: date(gain.soldOn ?? '9999-12-31'),
   }
-  const resultOf = (r: Cgian3_41_v_bis.EtatIndividuel, sources: LawSource[]): EquityStatementResult => ({
+  const resultOf = (r: Cgian3_41_v_bis.EtatIndividuel, sources: TextSource[]): EquityStatementResult => ({
     due: r.etatADelivrer,
     dueDate: isoDate(r.dateLimite),
     duplicateToTaxOffice: r.duplicataAuServiceDesImpots,
