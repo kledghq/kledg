@@ -1,12 +1,16 @@
 /**
  * The legal reserve rule as the copy states it (C. com. L232-10), read from
- * `legalReserve` and `legalReserveRequired` of @kledg/law: the share of the
+ * `Ccom_l232_10.reserveLegale` and `Ccom_l232_10.societeSoumise` of @kledg/law: the share of the
  * profit levied, the share of the capital it stops at, and the legal forms
  * subject. Null when @kledg/law holds no version on `asOf`.
  */
 
-import { COMPANY_LEGAL_FORMS, legalReserve, legalReserveRequired } from '@kledg/law'
+import * as CcomL23210 from '@kledg/law/Ccom_l232_10'
+import { date, money, textInForce } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
+import { bpOf } from '@/lib/law/numbers'
+import { LEGAL_TYPES } from '@/lib/companies/legal-forms'
+import { legalReserveApplies } from '@/lib/accounting/result-allocation/compute'
 
 export interface LegalReserveRule {
   /** "5 %": the levy on the profit less prior losses. */
@@ -19,21 +23,13 @@ export interface LegalReserveRule {
   source: string
 }
 
-const BASE = 1_000_000_00
-
 export function legalReserveRule(asOf: string): LegalReserveRule | null {
-  // A profit far above the capital shows the cap; a capital far above the profit shows the levy
-  const levy = legalReserve({ asOf, subject: true, profitCents: BASE, priorLossesCents: 0, legalReserveCents: 0, shareCapitalCents: BASE * 1000 })
-  const cap = legalReserve({ asOf, subject: true, profitCents: BASE * 1000, priorLossesCents: 0, legalReserveCents: 0, shareCapitalCents: BASE })
-  if (!levy.applicable || !cap.applicable) return null
-  const forms = COMPANY_LEGAL_FORMS.filter((legalForm) => {
-    const required = legalReserveRequired({ asOf, legalForm })
-    return required.applicable && required.required
-  })
+  if (!textInForce(CcomL23210, asOf)) return null
+  const r = CcomL23210.reserveLegale({ dateAppreciationIn: date(asOf), societeSoumiseIn: true, beneficeIn: money(0), pertesAnterieuresIn: money(0), reserveLegaleIn: money(0), capitalSocialIn: money(0) })
   return {
-    levy: formatBp(Math.round((levy.twentiethCents * 10000) / levy.baseCents)),
-    cap: formatBp(Math.round((cap.missingToTenthCents * 10000) / BASE)),
-    forms: forms.join(', '),
-    source: levy.sources[0]?.label ?? '',
+    levy: formatBp(bpOf(r.fractionDuBenefice)),
+    cap: formatBp(bpOf(r.fractionDuCapital)),
+    forms: LEGAL_TYPES.filter((legalType) => legalReserveApplies(legalType, asOf)).join(', '),
+    source: 'Code de commerce, art. L232-10',
   }
 }
