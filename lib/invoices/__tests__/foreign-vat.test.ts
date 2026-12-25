@@ -1,6 +1,8 @@
 /**
  * VAT of another member state paid on a purchase, claimed back from that
- * state (CGI art. 289 D; CGI ann. II art. 242-0 R, T and U): the claim of a
+ * state (CGI art. 289 D; Directive 2008/9/CE art. 10, 15, 16 and 17, the
+ * rules of the state of refund; CGI ann. II art. 242-0 R, T and U only
+ * govern the claims made to France): the claim of a
  * year per state of refund and the note of an invoice, from
  * the modules of @kledg/law.
  */
@@ -36,6 +38,8 @@ describe('foreign VAT', () => {
     expect(claim!.countries[1]).toMatchObject({ vatCents: 2_200, minimumReached: false, minimumCents: law ? law.minimumCents : 0 })
     expect(claim!.countries[1].invoices[0].copyRequired).toBe(false)
     expect(claim!.sources.map((s) => s.label)).toContain('CGI, art. 289 D')
+    // The state of refund applies the directive (art. 15: 30 September of the next year), not CGI ann. II art. 242-0 R
+    expect(claim!.sources.map((s) => s.label)).toContain('Directive 2008/9/CE, art. 10, 15, 16 et 17')
   })
 
   it('says nothing of a year the law has no rules for', () => {

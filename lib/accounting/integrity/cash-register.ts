@@ -20,7 +20,8 @@
 import * as Cgi1770 from '@kledg/law/Cgi_1770_duodecies'
 import * as Cgi286 from '@kledg/law/Cgi_286'
 import * as CibsL21640 from '@kledg/law/Cibs_l216_40'
-import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import { cents, date, integer, int, textInForce, type CDate } from '@kledg/law/valeurs'
 
 /** An article cited, with its page on Légifrance or BOFiP. */
 export interface LawSource {
@@ -107,40 +108,39 @@ interface CashSystemRule {
  */
 function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
   const day = date(asOf)
-  // LAW-IN-KLEDG: CIBS art. L216-40 (with the proof of CGI art. 1770 duodecies) replaces CGI art. 286, I, 3° bis on 2027-01-01, whose last wording LEGI gives no end.
-  if (asOf >= '2027-01-01') {
-    const text = textInForce(CibsL21640, day)
-    if (!text) return null
-    const r = CibsL21640.procedes({ dateAppreciationIn: day, operationsSansFacturationIn: true, discothequeOuSpectacleSurBilletIn: false })
-    const fine = Cgi1770.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(0), pointDeDepartIn: day, misEnConformiteIn: true })
-    return {
-      exempt: false,
-      conditions: r.conditions.map((c) => CONDITION_IDS[c.tag]!),
-      certificateAccepted: r.obligation,
-      publisherAttestationAccepted: r.obligation && fine.attestationAdmise,
-      archivedDataInAdministrationFormat: false,
-      sources: [...sourceOf('CIBS, art. L216-40', text.text), ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi1770, day)?.text)],
-    }
-  }
-  const text = textInForce(Cgi286, day)
-  if (!text) return null
-  const r = Cgi286.logicielDeCaisse({
+  const r = Tva.logicielDeCaisse({
     dateAppreciationIn: day,
     operationsSansFactureIn: true,
-    enregistreesParLogicielOuCaisseIn: true,
     franchise293BIn: franchise,
     franchise293BBisIn: false,
     remboursementForfaitaireIn: false,
     exclusivementExonereesIn: false,
+    discothequeOuSpectacleSurBilletIn: false,
   })
+  if (r.code.tag === 'AucunCode') return null
+  // The format of the archived data of CGI art. 286, I, 3° bis, whose wording stays in force after 2026 (not an output of the scope)
+  const cgi = textInForce(Cgi286, day)
+  const archived = cgi
+    ? Cgi286.logicielDeCaisse({ dateAppreciationIn: day, operationsSansFactureIn: true, enregistreesParLogicielOuCaisseIn: true, franchise293BIn: franchise, franchise293BBisIn: false, remboursementForfaitaireIn: false, exclusivementExonereesIn: false }).restitutionAuFormatDeLAdministration
+    : false
+  const cgiSources = sourceOf('CGI, art. 286, I, 3° bis et II, 2', cgi?.text)
   return {
     exempt: r.dispense,
     conditions: r.conditions.map((c) => CONDITION_IDS[c.tag]!),
     certificateAccepted: r.certificatAdmis,
-    publisherAttestationAccepted: r.attestationDeLEditeurAdmise,
-    archivedDataInAdministrationFormat: r.restitutionAuFormatDeLAdministration,
-    sources: sourceOf('CGI, art. 286, I, 3° bis et II, 2', text.text),
+    publisherAttestationAccepted: r.attestationDeLEditeurAdmise && (r.code.tag !== 'CodeDesImpositionsSurLesBiensEtServices' || attestationAgainstTheFine(day)),
+    archivedDataInAdministrationFormat: archived,
+    sources:
+      r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+        ? [...sourceOf('CIBS, art. L216-40', textInForce(CibsL21640, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi1770, day)?.text)]
+        : cgiSources,
   }
+}
+
+// LAW-IN-KLEDG: from 2027 Ordonnance_2025_1247_49.logicielDeCaisse admits the publisher's attestation of CGI art. 286, while CGI art. 1770 duodecies (wording of 2027) spares the fine on the certificate of CIBS art. L216-40 only: Kledg takes the cautious reading and requires the certificate
+/** The publisher's attestation spares the fine of CGI art. 1770 duodecies on `day`. */
+function attestationAgainstTheFine(day: CDate): boolean {
+  return textInForce(Cgi1770, day) !== null && Cgi1770.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(0), pointDeDepartIn: day, misEnConformiteIn: true }).attestationAdmise
 }
 
 /** The fine of CGI art. 1770 duodecies for one cash system without the proof, from `asOf`; null when no version is held. */

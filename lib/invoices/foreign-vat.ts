@@ -7,11 +7,15 @@
  * lines at that state's rates); posting debits it to a receivable instead
  * of 44566 or the cost, and the refund claim lists it by state of refund.
  *
- * - The claim: CGI art. 289 D and CGI ann. II art. 242-0 R, T and U
- *   (euVatRefundClaimOn): last day (30 September of the next year), least VAT of a
- *   claim (50 € for a year), copy of the invoice to attach (base of 1 000 €
- *   or more, 250 € for fuel). Called per state of refund: each state takes
- *   its own claim.
+ * - The claim: CGI art. 289 D sends it through the French portal; its
+ *   conditions are those of the member state of refund under Directive
+ *   2008/9/CE (euVatRefundClaimOn): last day (30 September of the next
+ *   year, art. 15), period (art. 16), least VAT of a claim (50 € for a year,
+ *   art. 17), copy of the invoice the state of refund may ask for (base of
+ *   1 000 € or more, 250 € for fuel, art. 10). CGI ann. II art. 242-0 R, T
+ *   and U govern the claims made to France; Kledg reads the figures from
+ *   them, as they transpose the same articles. Called per state of refund:
+ *   each state takes its own claim.
  * - A company under the franchise en base, or that deducts nothing, claims
  *   nothing (Directive 2008/9/CE art. 3 and 6): the VAT is a cost, as the
  *   posting plan books it with its deduction percent.
@@ -31,24 +35,27 @@ import { formatCentsFr } from '@/lib/utils/money'
 // LAW-MISSING: the account of the VAT of another member state to be refunded: the PCG list (art. 1121-1, 1214-44) names none (pcgAccount, vatAccountsFor); Kledg opens 4671 under 467 "Autres comptes débiteurs ou créditeurs" (PCG art. 1131-1), not a 445 account the VAT return reads
 export const FOREIGN_VAT_ACCOUNT = { root: '4671', label: 'TVA payée dans un autre État membre à rembourser' } as const
 
+/** Directive 2008/9/CE of 12 February 2008 on EUR-Lex. */
+const DIRECTIVE_2008_9_URL = 'https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=CELEX:32008L0009'
+
 /** An article and its page on Légifrance. */
 export interface LawSource {
   label: string
   url: string
 }
 
-/** The claim for a refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R, T and U). */
+/** The claim for a refund of VAT paid in another member state (CGI art. 289 D; Directive 2008/9/CE art. 10, 15, 16 and 17). */
 export interface EuVatRefundClaim {
   /** A company established in France claims through the French portal (289 D). */
   canClaim: boolean
-  /** Last day to file the claim (242-0 R, I). */
+  /** Last day to file the claim (Directive 2008/9/CE art. 15). */
   lastDay: string
-  /** The period is allowed (242-0 T). */
+  /** The period is allowed (Directive 2008/9/CE art. 16). */
   periodAllowed: boolean
-  /** Least VAT of a claim and whether `vatCents` reaches it (242-0 U). */
+  /** Least VAT of a claim and whether `vatCents` reaches it (Directive 2008/9/CE art. 17). */
   minimumCents: number
   minimumReached: boolean
-  /** The copy of the invoice is attached (242-0 R, II); null without `invoiceBaseCents`. */
+  /** The state of refund may ask for the copy of the invoice (Directive 2008/9/CE art. 10); null without `invoiceBaseCents`. */
   copyRequired: boolean | null
   sources: LawSource[]
 }
@@ -58,7 +65,7 @@ export interface EuVatRefundClaim {
  * the French portal, for a period ending on `asOf`; null before 2018-10-10.
  */
 export function euVatRefundClaimOn(input: { asOf: string; periodStart: string; vatCents: number; establishedInFrance?: boolean; invoiceBaseCents?: number; fuel?: boolean }): EuVatRefundClaim | null {
-  // LAW-IN-KLEDG: the claim of a refund of foreign VAT, CGI art. 289 D with CGI ann. II art. 242-0 R (deadline, copy), 242-0 T (period) and 242-0 U (minimum), all four in force.
+  // LAW-IN-KLEDG: the claim of a refund of foreign VAT through the French portal, CGI art. 289 D with the conditions of the state of refund (Directive 2008/9/CE art. 10, 15, 16 and 17): no Catala module holds the directive; the figures are those of CGI ann. II art. 242-0 R, T and U, which transpose the same articles for the claims made to France
   const asOf = date(input.asOf)
   const tD = textInForce(Cgi289D, asOf)
   const tR = textInForce(Cgian22420R, asOf)
@@ -78,9 +85,10 @@ export function euVatRefundClaimOn(input: { asOf: string; periodStart: string; v
     copyRequired: input.invoiceBaseCents === undefined ? null : r.copieJointe,
     sources: [
       { label: 'CGI, art. 289 D', url: tD.text?.url ?? '' },
-      { label: 'CGI, annexe II, art. 242-0 R', url: tR.text?.url ?? '' },
-      { label: 'CGI, annexe II, art. 242-0 T', url: tT.text?.url ?? '' },
-      { label: 'CGI, annexe II, art. 242-0 U', url: tU.text?.url ?? '' },
+      { label: 'Directive 2008/9/CE, art. 10, 15, 16 et 17', url: DIRECTIVE_2008_9_URL },
+      { label: 'CGI, annexe II, art. 242-0 R (demandes adressées à la France, mêmes règles)', url: tR.text?.url ?? '' },
+      { label: 'CGI, annexe II, art. 242-0 T (demandes adressées à la France, mêmes règles)', url: tT.text?.url ?? '' },
+      { label: 'CGI, annexe II, art. 242-0 U (demandes adressées à la France, mêmes règles)', url: tU.text?.url ?? '' },
     ],
   }
 }

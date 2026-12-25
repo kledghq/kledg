@@ -96,11 +96,11 @@ describe('LedgerArchivesCard', () => {
     expect(screen.queryByRole('link', { name: /^Télécharger$/ })).not.toBeInTheDocument()
   })
 
-  it('says a franchise company is exempt until 2026, and that only a certificate proves it from 2027', async () => {
+  it('says a franchise company is exempt, before and after 2027 (CGI art. 286, I, 3° bis kept next to CIBS art. L216-40, GAPS 275)', async () => {
     fetchMock.mockImplementation(async () => Response.json({ ...VIEW, cashRegister: cashRegisterStatus({ asOf: '2026-12-19', franchise: true }) }))
     renderAs('viewer')
     expect(await screen.findByTestId('cash-register-obligation')).toHaveTextContent(/franchise en base\s: elle est dispensée/)
-    expect(screen.getByTestId('cash-register-obligation')).toHaveTextContent(/À partir du 1er janvier 2027, la dispense ne vaudra plus et seul le certificat/)
+    expect(screen.getByTestId('cash-register-obligation')).not.toHaveTextContent(/la dispense ne vaudra plus/)
     expect(screen.queryByTestId('attestation-check')).not.toBeInTheDocument()
   })
 
