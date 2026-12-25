@@ -16,7 +16,15 @@
  * (4,72 % and 12,95 % for the employer, APEC 0,036 % and 0,024 %, 1,50 %).
  */
 
-import { deductibleCsg, fnalContribution, forfaitSocialLiability, highIncomeContribution as lawHighIncomeContribution, incomeTaxByScale, mobilityPaymentLiability, periodCeiling, selfEmployedBasicPension, selfEmployedTrainingContribution, type Dated } from '@kledg/law'
+import { deductibleCsg, highIncomeContribution as lawHighIncomeContribution, type Dated } from '@kledg/law'
+import * as Cgi_197 from '@kledg/law/Cgi_197'
+import * as Construction_et_de_l_habitation_l813_5 from '@kledg/law/Construction_et_de_l_habitation_l813_5'
+import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
+import * as Securite_sociale_d633_2 from '@kledg/law/Securite_sociale_d633_2'
+import * as Securite_sociale_l137_15 from '@kledg/law/Securite_sociale_l137_15'
+import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
+import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
+import { textInForce, type Versioned } from '@kledg/law/valeurs'
 import { describe, expect, it } from 'vitest'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { differentialContribution, highIncomeContribution, householdOf, incomeTax, rate, taxDay } from '../income-tax'
@@ -205,15 +213,16 @@ describe('rates and rounding (GAPS 49, GAPS 137)', () => {
 describe('article links (GAPS 50)', () => {
   it('links each article to the version the law cites', () => {
     const urls = (dated: Dated<unknown>) => ok(dated).sources.map((s) => s.url)
-    expect(urls(incomeTaxByScale({ asOf: AS_OF, taxableIncomeCents: k(30_000), parts: 1, jointTaxation: false }))).toContain(REMUNERATION_SOURCES.cgi197.url)
+    const url = (module: Versioned<string>) => [textInForce(module, AS_OF)?.text?.url]
+    expect(url(Cgi_197)).toContain(REMUNERATION_SOURCES.cgi197.url)
     expect(urls(deductibleCsg({ asOf: AS_OF, income: 'capital_on_scale', baseCents: k(1_000) }))).toContain(REMUNERATION_SOURCES.cgi154quinquies.url)
     expect(urls(lawHighIncomeContribution({ asOf: AS_OF, referenceIncomeCents: k(300_000), jointTaxation: false }))).toContain(REMUNERATION_SOURCES.cgi223sexies.url)
-    expect(urls(selfEmployedTrainingContribution({ asOf: AS_OF, craft: false, ceilingCents: PASS_2026 }))).toContain(REMUNERATION_SOURCES.ctravL6331_48.url)
-    expect(urls(selfEmployedBasicPension({ asOf: AS_OF, baseCents: 0, ceilingCents: PASS_2026, hourlyMinimumWageCents: 1_202 }))).toContain(REMUNERATION_SOURCES.cssD633_2.url)
-    expect(urls(fnalContribution({ asOf: AS_OF, headcount: 10, cappedBaseCents: k(1_000), totalBaseCents: k(1_000) }))).toContain(REMUNERATION_SOURCES.cchL813_5.url)
-    expect(urls(forfaitSocialLiability({ asOf: AS_OF, sum: 'supplementary_benefits', headcount: 11, participationRequired: false }))).toContain(REMUNERATION_SOURCES.cssL137_15.url)
-    expect(urls(mobilityPaymentLiability({ asOf: AS_OF, headcount: 11 }))).toContain(REMUNERATION_SOURCES.cgctL2333_64.url)
-    expect(urls(periodCeiling({ asOf: AS_OF, monthlyCeilingCents: 400_500, daysInPeriod: 30, daysEmployed: 30 }))).toContain(REMUNERATION_SOURCES.cssR242_2.url)
+    expect(url(Travail_l6331_48)).toContain(REMUNERATION_SOURCES.ctravL6331_48.url)
+    expect(url(Securite_sociale_d633_2)).toContain(REMUNERATION_SOURCES.cssD633_2.url)
+    expect(url(Construction_et_de_l_habitation_l813_5)).toContain(REMUNERATION_SOURCES.cchL813_5.url)
+    expect(url(Securite_sociale_l137_15)).toContain(REMUNERATION_SOURCES.cssL137_15.url)
+    expect(url(General_des_collectivites_territoriales_l2333_64)).toContain(REMUNERATION_SOURCES.cgctL2333_64.url)
+    expect(url(Securite_sociale_r242_2)).toContain(REMUNERATION_SOURCES.cssR242_2.url)
   })
 
   it('links every article of a code to its own page, none to a whole code', () => {

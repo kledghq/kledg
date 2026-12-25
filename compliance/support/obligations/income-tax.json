@@ -345,7 +345,7 @@
         "note": "Kledg's income tax computations (lib/remuneration/income-tax.ts) serve the remuneration simulator of IS companies only. Supporting it: the boxes of the 2042-C-PRO from the 2031/2035 result (professional or not, with or without a CGA) for the exploitant, or each associé's share from IR-PARTNERS; incomeTaxByScale can then estimate the tax."
       },
       "law": [
-        "incomeTaxByScale",
+        "Cgi_197.impotBareme",
         "deductibleCsg",
         "optionalContributionCaps"
       ]

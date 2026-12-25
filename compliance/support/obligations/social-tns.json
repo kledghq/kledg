@@ -26,9 +26,10 @@
         "note": "Kledg computes TNS contributions only in the remuneration simulator, which covers SARL, EURL and SELARL at IS (lib/remuneration/load-remuneration.service.ts, social-contributions.ts). For the IR profiles it needs the revenu brut social of the year (IR-2033D-RBS) split by associé and the boxes of the volet social; the law package has the base functions. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
       },
       "law": [
-        "selfEmployedContributionBase",
-        "selfEmployedCsgBase",
-        "F2033_2026_2033_d.revenuBrutSocial"
+        "F2033_2026_2033_d.revenuBrutSocial",
+        "Securite_sociale_l131_6.assietteCotisations",
+        "Securite_sociale_l136_3.assietteContribution",
+        "Securite_sociale_d136_5.bornesAbattement"
       ]
     },
     {
@@ -58,16 +59,20 @@
         "note": "For the IR profiles Kledg neither estimates the contributions nor books the schedules: the simulator's TNS computation (lib/remuneration/social-contributions.ts) is tied to a company at IS. Applying the same law functions to the result of an EI or of each associé, and proposing the entries of the monthly debits (account 108 for an EI, the associé's current account otherwise), would cover it. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
       },
       "law": [
-        "selfEmployedContributionBase",
-        "selfEmployedCsgBase",
-        "selfEmployedHealthContribution",
-        "selfEmployedDailyAllowanceContribution",
-        "selfEmployedBasicPension",
-        "selfEmployedSupplementaryPension",
-        "selfEmployedDisabilityDeath",
-        "selfEmployedFamilyAllowance",
-        "csgRate",
-        "crdsContribution",
+        "Securite_sociale_l131_6.assietteCotisations",
+        "Securite_sociale_l136_3.assietteContribution",
+        "Securite_sociale_d136_5.bornesAbattement",
+        "Securite_sociale_d621_1.cotisationMaladie",
+        "Securite_sociale_d621_2.tauxReduitMaladie",
+        "Securite_sociale_d621_3.cotisationIndemnitesJournalieres",
+        "Securite_sociale_d633_2.assietteRetraiteBase",
+        "Securite_sociale_d633_3.cotisationRetraiteBase",
+        "Securite_sociale_d635_7.cotisationRetraiteComplementaire",
+        "Securite_sociale_d632_1.assietteInvaliditeDeces",
+        "Securite_sociale_d632_2.cotisationInvaliditeDeces",
+        "Securite_sociale_d613_1.tauxAllocationsFamiliales",
+        "Securite_sociale_l136_8.tauxContribution",
+        "Ordonnance_96_50_19.contributionRemboursementDetteSociale",
         "deductibleCsg"
       ]
     },
@@ -91,7 +96,7 @@
         "note": "Kledg uses selfEmployedTrainingContribution only in the remuneration simulator of IS companies; the same call on the IR profiles' contributions worksheet would add it. Binds a self-employed director whatever the tax on the profit: the exploitant of an EI, the majority gérant of a SARL or the gérant of an EURL, at IR or at IS."
       },
       "law": [
-        "selfEmployedTrainingContribution"
+        "Travail_l6331_48.contributionFormation"
       ]
     },
     {

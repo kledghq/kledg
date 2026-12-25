@@ -48,25 +48,31 @@
  */
 
 import { rate } from './income-tax'
-import {
-  complementaryPension,
-  crdsContribution,
-  csgRate,
-  deductibleCsg,
-  employeeCsgBase,
-  selfEmployedBasicPension,
-  selfEmployedContributionBase,
-  cappedBase,
-  selfEmployedCsgBase,
-  selfEmployedDailyAllowanceContribution,
-  selfEmployedDisabilityDeath,
-  selfEmployedFamilyAllowance,
-  selfEmployedHealthContribution,
-  selfEmployedSupplementaryPension,
-  type ComplementaryPensionShare,
-} from '@kledg/law'
-import { held } from '@/lib/corporate-tax/rules'
+import * as Ordonnance_96_50_19 from '@kledg/law/Ordonnance_96_50_19'
+import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
+import * as Securite_sociale_d613_1 from '@kledg/law/Securite_sociale_d613_1'
+import * as Securite_sociale_d621_1 from '@kledg/law/Securite_sociale_d621_1'
+import * as Securite_sociale_d621_2 from '@kledg/law/Securite_sociale_d621_2'
+import * as Securite_sociale_d621_3 from '@kledg/law/Securite_sociale_d621_3'
+import * as Securite_sociale_d632_1 from '@kledg/law/Securite_sociale_d632_1'
+import * as Securite_sociale_d632_2 from '@kledg/law/Securite_sociale_d632_2'
+import * as Securite_sociale_d633_2 from '@kledg/law/Securite_sociale_d633_2'
+import * as Securite_sociale_d633_3 from '@kledg/law/Securite_sociale_d633_3'
+import * as Securite_sociale_d635_7 from '@kledg/law/Securite_sociale_d635_7'
+import * as Securite_sociale_l131_6 from '@kledg/law/Securite_sociale_l131_6'
+import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
+import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
+import * as Securite_sociale_l136_8 from '@kledg/law/Securite_sociale_l136_8'
+import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
+import { cents, date, decimal, integer, money, UNIT, type Versioned } from '@kledg/law/valeurs'
+import { deductibleCsg } from '@kledg/law'
+import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { heldScope } from '@/lib/law/held'
+import { bpOf } from '@/lib/law/numbers'
+import { complementaryPension as payrollComplementaryPension, type ComplementaryPensionShare } from '@/lib/payroll/complementary-pension'
 import { contributionContext, RULES, type ComplementaryLine, type ContributionBase, type ContributionContext } from './rules'
+
+const ZERO = money(0)
 
 let defaultContext: ContributionContext | null = null
 /** The context of the rules year for a small company, read once from @kledg/law when first needed. */
@@ -187,15 +193,35 @@ function contextRules(context: ContributionContext) {
   return rules
 }
 
+/** The answer of a scope of `module` on `asOf`, or LawNotHeldError when the text is not in force or the scope says it does not apply. */
+function rule<T extends { applicable?: boolean }>(module: Versioned<string>, what: string, asOf: string, run: () => T): T {
+  return heldScope(module, what, asOf, () => {
+    const r = run()
+    if (r.applicable === false) throw new LawNotHeldError(what, asOf)
+    return r
+  })
+}
+
+/** The AGIRC-ARRCO contributions of a cadre on a gross pay (lib/payroll/complementary-pension.ts), or LawNotHeldError. */
+function complementaryPension(asOf: string, grossCents: number, ceilingCents: number) {
+  const r = payrollComplementaryPension(asOf, grossCents, ceilingCents, true)
+  if (!r) throw new LawNotHeldError('la retraite complémentaire AGIRC-ARRCO', asOf)
+  return r
+}
+
 /** Contributions of an assimilé salarié on a gross pay. */
 export function employeePay(grossCents: number, context: ContributionContext = DEFAULT_CONTEXT()): EmployeePay {
   const gross = Math.max(grossCents, 0)
   // The ceiling of the months paid (CSS art. R242-2): T1, T2, the 4 and 8 ceilings follow it.
   const pass = context.periodCeilingCents
   // AGIRC-ARRCO, CEG, CET and APEC of a cadre on the ceiling of the months paid.
-  const complementary = held(complementaryPension({ asOf: context.asOf, grossCents: gross, executive: true, ceilingCents: pass }), 'la retraite complémentaire AGIRC-ARRCO', context.asOf)
+  const complementary = complementaryPension(context.asOf, gross, pass)
   // The capped base: the pay of the year within the sum of the ceilings of its months, nothing retained before (CSS art. R242-2, II).
-  const capped = held(cappedBase({ asOf: context.asOf, cumulativePayCents: gross, cumulativeCeilingsCents: pass, previousCappedBaseCents: 0 }), 'l’assiette plafonnée (CSS, art. R242-2)', context.asOf).cumulativeCappedBaseCents
+  const capped = cents(
+    rule(Securite_sociale_r242_2, 'l’assiette plafonnée (CSS, art. R242-2)', context.asOf, () =>
+      Securite_sociale_r242_2.regularisationProgressive({ dateAppreciationIn: date(context.asOf), remunerationsCumuleesIn: money(gross), plafondsCumulesIn: money(pass), assiettePlafonneeAnterieureIn: ZERO }),
+    ).assiettePlafonneeCumulee,
+  )
   const bases: PayBases = { gross, capped, t1: complementary.tranche1BaseCents, t2: complementary.tranche2BaseCents, csg: 0, aboveCeiling: gross > pass, pass }
   const line = (c: ContributionRule, base: number, side: 'employer' | 'employee'): ContributionLine => ({
     id: c.id,
@@ -213,7 +239,11 @@ export function employeePay(grossCents: number, context: ContributionContext = D
   // Versement mobilité at the rate voted where the company is set up, once its threshold applies (CGCT art. L2333-64, L2333-67).
   if (context.mobilityRateBp > 0) employer.push({ id: 'versement-mobilite', label: 'Versement mobilité (taux local saisi)', baseCents: gross, cents: rate(gross, context.mobilityRateBp) })
   // CSG and CRDS: the gross pay after the reduction for professional expenses, plus the employer's prévoyance contribution without it (CSS art. L136-2, I).
-  bases.csg = held(employeeCsgBase({ asOf: context.asOf, grossCents: gross, withoutReductionCents: prevoyance, ceilingCents: pass }), 'l’assiette de la CSG sur les salaires (CSS, art. L136-2)', context.asOf).baseCents
+  bases.csg = cents(
+    heldScope(Securite_sociale_l136_2, 'l’assiette de la CSG sur les salaires (CSS, art. L136-2)', context.asOf, () =>
+      Securite_sociale_l136_2.assietteContributionActivite({ dateAppreciationIn: date(context.asOf), revenuBrutIn: money(gross), revenuSansReductionIn: money(prevoyance), plafondIn: money(pass) }),
+    ).assiette,
+  )
   const employee = rules.employee.map((rule) => line(rule, baseOf(rule.base, bases), 'employee'))
   const employerCents = employer.reduce((s, l) => s + l.cents, 0)
   const employeeCents = employee.reduce((s, l) => s + l.cents, 0)
@@ -267,39 +297,74 @@ export function tnsContributions(incomeCents: number, context: ContributionConte
 
 function computeTnsContributions(incomeCents: number, context: ContributionContext): TnsContributions {
   const asOf = context.tnsAsOf
-  const pass = context.passCents
+  const day = date(asOf)
+  const pass = money(context.passCents)
   const income = Math.max(incomeCents, 0)
-  const rule = <T extends { applicable: boolean }>(answer: T, what: string) => held(answer, what, asOf)
-  // Assiette unique (CSS art. L136-3 and L131-6): the income less 26 %, within 1,76 % and 130 % of the ceiling.
-  const csgBase = rule(selfEmployedCsgBase({ asOf, amountCents: income, ceilingCents: pass }), 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)')
-  const base = rule(selfEmployedContributionBase({ asOf, amountCents: csgBase.baseCents }), 'l’assiette des cotisations d’un non salarié (CSS, art. L131-6)').baseCents
-  const self = { asOf, baseCents: base, ceilingCents: pass }
   const lines: ContributionLine[] = []
-  const add = (id: string, label: string, baseCents: number, cents: number) => lines.push({ id, label, baseCents, cents })
+  const add = (id: string, label: string, baseCents: number, amount: number) => lines.push({ id, label, baseCents, cents: amount })
 
-  const health = rule(selfEmployedHealthContribution(self), 'la cotisation maladie d’un non salarié (CSS, art. D621-1)')
-  add('maladie', 'Maladie-maternité', health.baseKeptCents, health.contributionCents)
-  const daily = rule(selfEmployedDailyAllowanceContribution({ ...self, category: 'craft_trade' }), 'la cotisation d’indemnités journalières (CSS, art. D621-3)')
-  add('indemnites-journalieres', 'Indemnités journalières', daily.baseKeptCents, daily.contributionCents)
-  const pension = rule(selfEmployedBasicPension({ ...self, hourlyMinimumWageCents: context.hourlyMinimumWageCents }), 'la retraite de base d’un non salarié (CSS, art. D633-2 et D633-3)')
-  add('retraite-base', 'Retraite de base', pension.totalBaseCents, pension.contributionCents)
-  const supplementary = rule(selfEmployedSupplementaryPension(self), 'la retraite complémentaire d’un non salarié (CSS, art. D635-7)')
-  add('retraite-complementaire', 'Retraite complémentaire', supplementary.firstBracketCents + supplementary.secondBracketCents, supplementary.contributionCents)
-  const disability = rule(selfEmployedDisabilityDeath(self), 'la cotisation invalidité-décès (CSS, art. D632-1 et D632-2)')
-  add('invalidite-deces', 'Invalidité-décès', disability.baseKeptCents, disability.contributionCents)
-  const family = rule(selfEmployedFamilyAllowance(self), 'la cotisation d’allocations familiales d’un non salarié (CSS, art. D613-1)')
-  add('allocations-familiales', 'Allocations familiales', base, family.contributionCents)
+  // Assiette unique (CSS art. L136-3 and L131-6): the income less 26 %, within 1,76 % and 130 % of the ceiling.
+  // LAW-IN-KLEDG: the bounds of CSS D136-5 fed into the abatement of L136-3, III, whose base is that of L131-6.
+  const csgBase = heldScope(Securite_sociale_l136_3, 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)', asOf, () => {
+    const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: day, plafondIn: pass })
+    return Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: day, montantIn: money(income), plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement })
+  })
+  const csgBaseCents = cents(csgBase.assiette)
+  const baseMoney = heldScope(Securite_sociale_l131_6, 'l’assiette des cotisations d’un non salarié (CSS, art. L131-6)', asOf, () =>
+    Securite_sociale_l131_6.assietteCotisations({ dateAppreciationIn: day, montantIn: csgBase.assiette, sommeTauxIn: decimal(0), epargneSalarialeIn: ZERO, revenusRemplacementIn: ZERO }),
+  ).assiette
+  const base = cents(baseMoney)
+  const self = { dateAppreciationIn: day, assietteIn: baseMoney, plafondIn: pass }
+
+  // LAW-IN-KLEDG: the rate under the threshold of CSS D621-1 is the reduced rate of D621-2, computed from the base rate of D621-1.
+  const health = heldScope(Securite_sociale_d621_1, 'la cotisation maladie d’un non salarié (CSS, art. D621-1)', asOf, () => {
+    const first = Securite_sociale_d621_1.cotisationMaladie({ ...self, tauxSousLeSeuilIn: decimal(0) })
+    const reduced = Securite_sociale_d621_2.tauxReduitMaladie({ ...self, tauxBaseIn: first.tauxBase })
+    return Securite_sociale_d621_1.cotisationMaladie({ ...self, tauxSousLeSeuilIn: reduced.taux })
+  })
+  add('maladie', 'Maladie-maternité', cents(health.assietteRetenue), cents(health.cotisation))
+  const daily = heldScope(Securite_sociale_d621_3, 'la cotisation d’indemnités journalières (CSS, art. D621-3)', asOf, () =>
+    Securite_sociale_d621_3.cotisationIndemnitesJournalieres({ ...self, categorieIn: Securite_sociale_d621_3.Categorie.ArtisanCommercant(UNIT) }),
+  )
+  add('indemnites-journalieres', 'Indemnités journalières', cents(daily.assietteRetenue), cents(daily.cotisation))
+  // LAW-IN-KLEDG: the bases of the basic pension of CSS D633-2 (minimum of 450 hourly SMIC, a full year of affiliation) taxed at the rates of D633-3.
+  const pensionWhat = 'la retraite de base d’un non salarié (CSS, art. D633-2 et D633-3)'
+  const pension = heldScope(Securite_sociale_d633_3, pensionWhat, asOf, () =>
+    heldScope(Securite_sociale_d633_2, pensionWhat, asOf, () => {
+      const b = Securite_sociale_d633_2.assietteRetraiteBase({ dateAppreciationIn: day, revenuIn: baseMoney, plafondIn: pass, smicHoraireIn: money(context.hourlyMinimumWageCents), joursAffiliationIn: integer(365) })
+      return { totalBase: b.assietteTotale, ...Securite_sociale_d633_3.cotisationRetraiteBase({ dateAppreciationIn: day, assiettePlafonneeIn: b.assiettePlafonnee, assietteTotaleIn: b.assietteTotale }) }
+    }),
+  )
+  add('retraite-base', 'Retraite de base', cents(pension.totalBase), cents(pension.cotisation))
+  // From 2025 the first bracket of the supplementary pension stops at the annual ceiling (CSS art. D635-7).
+  const supplementary = heldScope(Securite_sociale_d635_7, 'la retraite complémentaire d’un non salarié (CSS, art. D635-7)', asOf, () =>
+    Securite_sociale_d635_7.cotisationRetraiteComplementaire({ dateAppreciationIn: day, assietteIn: baseMoney, plafondPremiereTrancheIn: pass, plafondIn: pass }),
+  )
+  add('retraite-complementaire', 'Retraite complémentaire', cents(supplementary.premiereTranche) + cents(supplementary.secondeTranche), cents(supplementary.cotisation))
+  // LAW-IN-KLEDG: the base of CSS D632-1 (at least 11,5 % of the ceiling) taxed at the rate of D632-2.
+  const disabilityWhat = 'la cotisation invalidité-décès (CSS, art. D632-1 et D632-2)'
+  const disability = heldScope(Securite_sociale_d632_2, disabilityWhat, asOf, () =>
+    heldScope(Securite_sociale_d632_1, disabilityWhat, asOf, () => {
+      const b = Securite_sociale_d632_1.assietteInvaliditeDeces({ dateAppreciationIn: day, revenuIn: baseMoney, plafondIn: pass })
+      return { base: b.assiette, ...Securite_sociale_d632_2.cotisationInvaliditeDeces({ dateAppreciationIn: day, assietteIn: b.assiette }) }
+    }),
+  )
+  add('invalidite-deces', 'Invalidité-décès', cents(disability.base), cents(disability.cotisation))
+  const family = heldScope(Securite_sociale_d613_1, 'la cotisation d’allocations familiales d’un non salarié (CSS, art. D613-1)', asOf, () =>
+    Securite_sociale_d613_1.tauxAllocationsFamiliales({ dateAppreciationIn: day, revenuIn: baseMoney, plafondIn: pass }),
+  )
+  add('allocations-familiales', 'Allocations familiales', base, cents(family.cotisation))
   // CSG (CSS art. L136-8, I, 1°) and CRDS on the CSG base; the CSG deductible from the taxable income (CGI art. 154 quinquies, I).
-  const csgRateBp = Math.round(rule(csgRate({ asOf, kind: 'activity' }), 'le taux de la CSG (CSS, art. L136-8)').rate * 10_000)
-  const csg = rate(csgBase.baseCents, csgRateBp)
-  const crds = rule(crdsContribution({ asOf, baseCents: csgBase.baseCents }), 'la CRDS').contributionCents
-  const deductible = rule(deductibleCsg({ asOf, income: 'activity', baseCents: csgBase.baseCents }), 'la CSG déductible (CGI, art. 154 quinquies)').deductibleCents
-  add('csg-crds', 'CSG et CRDS', csgBase.baseCents, csg + crds)
-  add('formation', `Contribution à la formation professionnelle (${(context.tnsTrainingPassBp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} % du plafond${TRAINING_KIND_LABELS[context.tnsTraining]})`, pass, context.tnsTrainingCents)
+  const csgRateBp = bpOf(heldScope(Securite_sociale_l136_8, 'le taux de la CSG (CSS, art. L136-8)', asOf, () => Securite_sociale_l136_8.tauxContribution({ dateAppreciationIn: day, natureIn: Securite_sociale_l136_8.NatureRevenu.RevenuActivite(UNIT) })).taux)
+  const csg = rate(csgBaseCents, csgRateBp)
+  const crds = cents(rule(Ordonnance_96_50_19, 'la CRDS', asOf, () => Ordonnance_96_50_19.contributionRemboursementDetteSociale({ dateAppreciationIn: day, assietteIn: csgBase.assiette })).contribution)
+  const deductible = held(deductibleCsg({ asOf, income: 'activity', baseCents: csgBaseCents }), 'la CSG déductible (CGI, art. 154 quinquies)', asOf).deductibleCents
+  add('csg-crds', 'CSG et CRDS', csgBaseCents, csg + crds)
+  add('formation', `Contribution à la formation professionnelle (${(context.tnsTrainingPassBp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} % du plafond${TRAINING_KIND_LABELS[context.tnsTraining]})`, context.passCents, context.tnsTrainingCents)
 
   return {
     incomeCents: income,
-    abatementCents: csgBase.abatementCents,
+    abatementCents: cents(csgBase.abattement),
     baseCents: base,
     lines,
     totalCents: lines.reduce((s, l) => s + l.cents, 0),

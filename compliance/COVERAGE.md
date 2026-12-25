@@ -11,14 +11,14 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**175 of 208 rule modules covered (84 %).** 66 constants named like legal values remain in modules that call `@kledg/law`.
+**175 of 209 rule modules covered (83 %).** 66 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
 | Calls @kledg/law | 131 |
 | Not suited | 8 |
 | No rule | 36 |
-| Local, parity-tested (should call @kledg/law) | 18 |
+| Local, parity-tested (should call @kledg/law) | 19 |
 | Local | 15 |
 
 ## Local
@@ -52,6 +52,7 @@ constants: they are listed under it, and counted below.
 - `lib/late-payments/documents.ts`
 - `lib/loans/rules.ts`
 - `lib/payroll/annual/annual.service.ts`: `DEADLINE_YEARS`
+- `lib/payroll/dsn/codes.ts`: `MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE`
 - `lib/payroll/dsn/write-dsn.ts`
 - `lib/payroll/headcount.service.ts`
 - `lib/payroll/pay-period.service.ts`
@@ -145,10 +146,10 @@ constants: they are listed under it, and counted below.
 - `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`
 - `lib/payroll-tax/sources.ts`
 - `lib/payroll/annual/obligations.ts`: `CSA_DSN_MONTH`
-- `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
+- `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `OETH_RATE_BP`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
 - `lib/payroll/collective-agreement.ts`
+- `lib/payroll/complementary-pension.ts`
 - `lib/payroll/compute-payslip.ts`: `FIRST_PAYROLL_MONTH`, `MONTH`
-- `lib/payroll/dsn/codes.ts`: `MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE`
 - `lib/payroll/dsn/dsn.service.ts`
 - `lib/payroll/end-of-contract-documents.service.ts`
 - `lib/payroll/end-of-contract.ts`: `WORKING_DAYS_OF_A_MONTH`
