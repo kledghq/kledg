@@ -103,12 +103,7 @@ import { lastSimplifiedReturn } from './regime'
 import { reconstitutedImportBaseCents } from './imports'
 import * as Ca3A from '@kledg/law/Ca3_2026_cadre_a'
 import * as Ca3B from '@kledg/law/Ca3_2026_cadre_b'
-import * as Ca12Arrondis from '@kledg/law/Ca12_2026_arrondis'
-import * as Ca12I from '@kledg/law/Ca12_2026_cadre_i'
-import * as Ca12II from '@kledg/law/Ca12_2026_cadre_ii'
-import * as Ca12III from '@kledg/law/Ca12_2026_cadre_iii'
 import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
-import * as Ca12VII from '@kledg/law/Ca12_2026_cadre_vii'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Cgi296 from '@kledg/law/Cgi_296'
@@ -976,45 +971,31 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   // The totals as the form adds them: 16, 19, 22, 26, 28 or 29, 33 or 34, 35, cadre VI (49 to 56, X5 within line
   // 33), line 57 = 16 - (11 + 12 + 22) and cadre VII. Lines 17, AD, 21 and AE are not in the books; line 52 is typed
   // with the instalments.
-  // LAW-IN-KLEDG: the cadres of the 3517-S-SD chained as the form carries them (I and II into III, III into VII,
-  // VII box d into VI as line 50), form 3517-S-SD and its notice 3517-S-NOT-SD
+  // Cadres I, II, III, VII and VI chained as the form carries them (`cadresDeLaDeclaration` of the cadre VI module)
   const totalsOf = (refundRequestedCents: number, transferDeathOrGroupEntry: boolean) => {
-    const i = Ca12I.tvaBrute({
+    const r = Ca12VI.cadresDeLaDeclaration({
       taxesLignes5aA13In: [...rateRows, ...special].map((l, n) => money(l?.amountCents ?? 0, `taxesLignes5aA13[${n}]`)),
       remboursementsProvisionnelsIn: money(0),
       tvaAReverserIn: money(l18.amountCents ?? 0, '18'),
       sommesAAjouterIn: money(0),
-    })
-    const ii = Ca12II.tvaDeductible({
       deductionsSurFacturesIn: money(l20.amountCents ?? 0, '20'),
       deductionsForfaitairesIn: money(0),
       tvaSurImmobilisationsIn: money(l23.amountCents ?? 0, '23'),
       creditAnterieurIn: money(l24.amountCents ?? 0, '24'),
       complementsDeDeductionsIn: money(l25.amountCents ?? 0, '25'),
       sommesAImputerIn: money(0),
-    })
-    const iii = Ca12III.tvaNette({ ligne19In: i.ligne19, ligne26In: ii.ligne26, acomptesPayesIn: money(l30Line.amountCents ?? 0, '30'), acomptesRestantAPayerIn: money(0) })
-    const vii = Ca12VII.demandeDeRemboursement({
-      ligne29In: iii.ligne29,
-      ligne34In: iii.ligne34,
+      acomptesPayesIn: money(l30Line.amountCents ?? 0, '30'),
+      acomptesRestantAPayerIn: money(0),
       remboursementDemandeIn: money(refundRequestedCents, 'refundRequestedCents'),
       cessionDecesOuEntreeDansUnGroupeIn: transferDeathOrGroupEntry,
-    })
-    const rounded = (c: number | null | undefined, name: string) => Ca12Arrondis.arrondiFiscal({ montantIn: formMoney(c ?? undefined, name) }).montantArrondi
-    const vi = Ca12VI.recapitulation({
-      ligne11In: rounded(l11?.amountCents, '11'),
-      ligne12In: rounded(l12?.amountCents, '12'),
-      ligne16In: i.ligne16,
-      ligne22In: ii.ligne22,
-      ligne33In: iii.ligne33,
-      ligne35In: iii.ligne35,
-      remboursementDemandeIn: vii.caseD,
+      ligne11In: formMoney(l11?.amountCents ?? undefined, '11'),
+      ligne12In: formMoney(l12?.amountCents ?? undefined, '12'),
       creditAImputerSurAcomptesIn: formMoney(l52Cents, 'creditOnNextInstalmentsCents'),
       creditAcciseConstateIn: formMoney(positive(adjustments.exciseCreditCents), 'exciseCreditCents'),
       acciseDueIn: formMoney(positive(adjustments.exciseDueCents), 'exciseDueCents'),
       taxesAssimileesIn: formMoney(annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents), 'assimilatedTaxesCents'),
     })
-    return { i, ii, iii, vi, vii }
+    return { i: r.cadreI, ii: r.cadreIi, iii: r.cadreIii, vi: r.cadreVi, vii: r.cadreVii }
   }
   // Cadre VII: a credit of line 29 under 150 € is not refundable, "uniquement en cas de cession, décès, entrée dans
   // un groupe TVA" (it is carried); the overpayment of line 34 is. Kledg does not know whether one of these cases
