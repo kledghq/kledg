@@ -508,12 +508,12 @@
         "note": "lib/payroll/headcount.ts calls headcountThresholds and employerThresholds on the headcount computed from the payslips (lib/annexe/headcount.ts calls annualHeadcount and monthlyHeadcountShare): the annual payroll card shows the headcount and each threshold, and it feeds the pay period defaults, the five-year rule and the accounts-approval size. The decimal headcount is rounded down for the payslip functions (GAPS)."
       },
       "law": [
-        "annualHeadcount",
-        "monthlyHeadcountShare",
+        "Securite_sociale_r130_1.effectifAnnuel",
+        "Securite_sociale_r130_1.partDuSalarie",
         "headcountThreshold",
         "headcountThresholds",
         "employerThresholds",
-        "yearHeadcount"
+        "Securite_sociale_l130_1.effectifDeLAnnee"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -644,8 +644,8 @@
       "law": [
         "healthCoverEmployerShare",
         "healthCoverPortability",
-        "healthCoverWaiver",
-        "healthCoverDispense"
+        "Securite_sociale_r242_1_6.dispenseAdhesion",
+        "Securite_sociale_d911_2.dispense"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -948,7 +948,7 @@
       "law": [
         "mobilityPaymentLiability",
         "mobilityPayment",
-        "mobilityPaymentMaxRate"
+        "General_des_collectivites_territoriales_l2333_67.versementMobilite"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
