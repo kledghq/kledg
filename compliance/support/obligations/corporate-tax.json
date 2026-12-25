@@ -378,7 +378,7 @@
         "evidence": "lib/general-expenses/rules.ts calls returnStatements (2067 due when the thresholds are met) and form2067Lines; the 238 A relevé of expenses paid in a non-cooperative State is never shown because Kledg holds no expense paid abroad. Tests: lib/general-expenses/__tests__"
       },
       "law": [
-        "generalExpensesStatement",
+        "Cgian4_4_j.releveDesFraisGeneraux",
         "Cgi_39.personnesLesMieuxRemunerees",
         "Cgi_54_quater.relevesAFournir",
         "Cgi_238_a.deductibiliteDepense"
