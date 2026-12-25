@@ -7,29 +7,24 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { ca3Periodicity, franchiseEligibility, maxPaymentDueDate, type Applicable, type Dated } from '@kledg/law'
+import { ca3Periodicity, franchiseEligibility } from '@kledg/law'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
 import * as Cgi219 from '@kledg/law/Cgi_219'
-import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
+import { cents, date, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { reducedRateCeiling, taxAtRates } from '@/lib/corporate-tax/rules'
-
-function applied<T>(r: Dated<T>): Applicable & T {
-  if (!r.applicable) throw new Error(`no rule on ${r.asOf}`)
-  return r
-}
 
 describe('@kledg/law as Kledg calls it', () => {
   it('reads each rule on its date and answers "no rule" before the first version', () => {
     expect(franchiseEligibility({ asOf: '2027-01-01', activity: 'general', previousYear: { allCents: 8_500_001, servicesCents: 0 }, currentYear: { allCents: 0, servicesCents: 0 } })).toMatchObject({ version: 'Cibs', eligible: false })
     expect(ca3Periodicity({ asOf: '2026-12-01', previousYearCents: 0, currentYearCents: 0, annualVatCents: 399_999 })).toMatchObject({ version: 'Cgi287_2026', periodicity: 'quarterly' })
-    expect(maxPaymentDueDate({ asOf: '2026-01-10' })).toMatchObject({ version: 'Ccom2019', maxDueDate: '2026-03-17' })
+    expect(textInForce(Ccom_l441_10, '2026-01-10')?.version).toBe('Ccom2019')
+    expect(isoDate(Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date('2026-01-10'), facturePeriodiqueIn: false }).echeanceMaximale)).toBe('2026-03-17')
     expect(textInForce(Cgi219, '2022-12-31')).toBeNull()
     expect(textInForce(Cgi219, '2026-12-31')).toMatchObject({ version: 'Cgi219_2026', text: { url: expect.stringMatching(/^https:\/\/www\.legifrance\.gouv\.fr\//) } })
   })
 
   it('cites the articles it applies', () => {
-    const r = applied(maxPaymentDueDate({ asOf: '2026-01-10' }))
-    expect(r.sources.length).toBeGreaterThan(0)
-    for (const s of r.sources) expect(s.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\//)
+    expect(textInForce(Ccom_l441_10, '2026-01-10')?.text?.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\//)
   })
 
   it('taxAtRates of lib/corporate-tax taxes at the rates of Cgi_219.impotSurLesSocietes, on both sides of 2027', () => {

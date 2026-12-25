@@ -33,7 +33,10 @@
  *   its Qonto id and completes its number and document.
  */
 
-import { franchiseConsequences, franchiseOperationExemption, invoiceVatTotals, latePaymentMentions, reverseChargeMention } from '@kledg/law'
+import { franchiseConsequences, franchiseOperationExemption, invoiceVatTotals, reverseChargeMention } from '@kledg/law'
+import * as Ccom_d441_5 from '@kledg/law/Ccom_d441_5'
+import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
+import { cents as centsOf, date } from '@kledg/law/valeurs'
 import { Prisma, type Tiers } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -274,15 +277,18 @@ export function franchiseMention(day: string): string {
 
 /**
  * The fixed indemnity for recovery costs an invoice to a professional
- * customer mentions (latePaymentMentions of @kledg/law, C. com. L441-9, I and
+ * customer mentions (Ccom_l441_9.mentionsDeReglement and
+ * Ccom_d441_5.indemniteForfaitaire of @kledg/law, C. com. L441-9, I and
  * D441-5). The penalty rate is the one of the Qonto organization's settings,
  * which Qonto prints: Kledg does not hold it. Null when not required.
  */
 export function recoveryIndemnityMention(day: string): string | null {
-  const law = latePaymentMentions({ asOf: day, professionalPurchase: true })
+  const asOf = date(day)
+  const law = Ccom_l441_9.mentionsDeReglement({ dateAppreciationIn: asOf, activiteProfessionnelleIn: true, bonDeCommandeEtabliIn: false, personneMoraleIn: true, reiterationIn: false })
   if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l’article L. 441-9 du Code de commerce en vigueur le ${day}.`)
-  if (!law.paymentMentionsRequired) return null
-  const euros = law.recoveryIndemnityCents % 100 === 0 ? String(law.recoveryIndemnityCents / 100) : (law.recoveryIndemnityCents / 100).toFixed(2).replace('.', ',')
+  if (!(law.dateDeReglement && law.tauxDesPenalites && law.indemniteForfaitaire && law.conditionsDEscompte)) return null
+  const indemnityCents = centsOf(Ccom_d441_5.indemniteForfaitaire({ dateAppreciationIn: asOf }).montant)
+  const euros = indemnityCents % 100 === 0 ? String(indemnityCents / 100) : (indemnityCents / 100).toFixed(2).replace('.', ',')
   return `Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: ${euros}\u00a0€ (C. com. art. L. 441-10 et D. 441-5).`
 }
 

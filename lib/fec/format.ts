@@ -20,9 +20,9 @@
  *   fiscal year.
  */
 
-import { sireneNumberForm } from '@kledg/law'
+import * as Ccom_r123_221 from '@kledg/law/Ccom_r123_221'
 import * as Fec from '@kledg/law/Lpf_a47_a_1'
-import { date, textInForce } from '@kledg/law/valeurs'
+import { date, integer, textInForce } from '@kledg/law/valeurs'
 import { fecFileNameOf, fecJeu, type FecCharacterSet } from './law'
 
 /** The character set Kledg writes the FEC in: UTF-8, without BOM. */
@@ -95,14 +95,15 @@ export function sanitizeFecField(value: string | null | undefined): string {
 
 /**
  * "123 456 789" -> "123456789"; null unless it has the form of a SIREN
- * (C. com. art. R123-221, @kledg/law sireneNumberForm: nine digits) on
+ * (C. com. art. R123-221, Ccom_r123_221.formeDuNumero of @kledg/law: nine digits) on
  * `asOf` (today by default).
  */
 export function normalizeSiren(siren: string | null | undefined, asOf: string = new Date().toISOString().slice(0, 10)): string | null {
   const digits = (siren ?? '').replace(/\s/g, '')
   if (digits === '') return null
-  const law = sireneNumberForm({ asOf, siren: digits })
-  return law.applicable && law.sirenConforming ? digits : null
+  if (!textInForce(Ccom_r123_221, asOf)) return null
+  const law = Ccom_r123_221.formeDuNumero({ dateAppreciationIn: date(asOf), seulementDesChiffresIn: /^\d+$/.test(digits), nombreDeChiffresIn: integer(digits.length), complementSeulementDesChiffresIn: true, chiffresDuComplementIn: integer(0) })
+  return law.sirenConforme ? digits : null
 }
 
 /**

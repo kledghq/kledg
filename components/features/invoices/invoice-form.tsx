@@ -24,7 +24,9 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -157,10 +159,10 @@ function normalRateOn(day: string): string {
   return rates.applicable ? String(rates.normalBp) : ''
 }
 
-/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, maxPaymentDueDate). */
+/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, Ccom_l441_10.delaiMaximalPaiement). */
 function dueDateHint(day: string): string {
-  const max = day ? maxPaymentDueDate({ asOf: day }) : null
-  const limit = max?.applicable ? ` Au plus tard le ${formatLawDay(max.maxDueDate)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
+  const max = day && textInForce(Ccom_l441_10, day) ? isoDate(Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date(day), facturePeriodiqueIn: false }).echeanceMaximale) : null
+  const limit = max ? ` Au plus tard le ${formatLawDay(max)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
   return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
 }
 
