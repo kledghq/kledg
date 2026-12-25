@@ -310,6 +310,8 @@
       },
       "law": [
         "servicePlace",
+        "Cgi_259.lieuPrestation",
+        "Cibs_l211_92.lieuPrestation",
         "euRecapitulativeStatement",
         "Cgi_289_b.etatRecapitulatif",
         "Cgian3_96_k.delaiDeTransmission",
@@ -499,8 +501,13 @@
       },
       "law": [
         "vatLiablePerson",
+        "Cgi_283.redevable",
+        "Cibs_l215_5.redevable",
         "servicePlace",
+        "Cgi_259.lieuPrestation",
+        "Cibs_l211_92.lieuPrestation",
         "serviceCustomerTreatedAsTaxable",
+        "Cgi_259_0.preneurAssujetti",
         "ca3OperationLine",
         "ca3ReverseChargeFine",
         "Cgi_1788_a.amende"
@@ -650,7 +657,9 @@
         ],
         "note": "Invoice.reverseCharge DOMESTIC books the VAT due and deductible, citing the article in force on the day."
       },
-      "law": [],
+      "law": [
+
+      ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
     {

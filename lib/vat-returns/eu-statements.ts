@@ -21,8 +21,8 @@
  *   adjustment (a credit note, 381) for the month it was notified (its issue
  *   date). Chargeable: goods on the 15th of the month after the delivery, or
  *   on the invoice when it comes first (Directive 2006/112/CE art. 69, the
- *   rule France applies to its acquisitions, `intraEuVatDueDate`); services
- *   when performed (Directive art. 63 and 196, `vatDueRule` for
+ *   rule France applies to its acquisitions, CGI art. 269, 2, d); services
+ *   when performed (Directive art. 63 and 196, CGI art. 269, 2, b bis for
  *   reverse-charged services), the delivery date of the invoice, else its
  *   issue date.
  * - Due date, paper filing and the six years the goods documents are kept
