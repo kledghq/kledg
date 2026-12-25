@@ -21,9 +21,11 @@
  *
  * The test, the four months, the version read on the approval day, the
  * threshold and the application of L225-248 to the SAS (L227-1) are the
- * Catala rules of @kledg/law (`equityBelowHalfCapital`); the minimum capital
- * of an SA (L224-2) is `minimumShareCapital`. A day before the first version
- * the law holds throws.
+ * Catala rules of @kledg/law (`Ccom_l223_42.capitauxPropres`,
+ * `Ccom_l225_248.capitauxPropres`, their `parametresCapitauxPropres` and
+ * `reductionDuCapital`, `Ccom_l227_1.regleDesSocietesAnonymes`); the minimum
+ * capital of an SA (L224-2) is `Ccom_l224_2.capitalMinimal`. A day before the
+ * first version the law holds throws.
  * The closes come from the fiscal years Kledg holds: the exercice in which
  * the losses are noted is the one the approval falls in, and the exercices
  * Kledg does not hold yet are assumed to last twelve months.
@@ -35,7 +37,11 @@
  * Pure: no database, no clock. Server side only (it imports @kledg/law).
  */
 
-import { equityBelowHalfCapital as equityRule, equityBelowHalfCapitalRules, minimumShareCapital } from '@kledg/law'
+import * as Ccom_l223_42 from '@kledg/law/Ccom_l223_42'
+import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
+import { capitalMinimal, texteApplicable as minimumCapitalText } from '@kledg/law/Ccom_l224_2'
+import { regleDesSocietesAnonymes, RegleSocieteAnonyme, texteApplicable as sasRulesText } from '@kledg/law/Ccom_l227_1'
+import { cents, date, isoDate, money, percentOf, UNIT } from '@kledg/law/valeurs'
 
 import { addMonthsEom } from '@/lib/deadlines/engine'
 import { addIsoDays } from '@/lib/utils/date'
@@ -161,33 +167,72 @@ const MONTH_COUNT_WORDS: Record<number, string> = { 2: 'deux', 3: 'trois', 4: 'q
 /** "deuxième exercice": the rank of an exercice after another, in words. */
 const ordinal = (n: number) => ({ 1: 'premier', 2: 'deuxième', 3: 'troisième', 4: 'quatrième' } as Record<number, string>)[n] ?? `${n}e`
 
+type RuleForm = 'SARL' | 'SA' | 'SAS'
+
+/**
+ * The article of the form read on `readOn`: L223-42 for a SARL, L225-248 for
+ * an SA, and for an SAS L225-248 when L227-1, al. 3 applies it (it does not
+ * set it aside); null when no version holds.
+ */
+function equityArticle(ruleForm: RuleForm, readOn: string) {
+  const asOf = date(readOn)
+  if (ruleForm === 'SARL') {
+    const { texte } = Ccom_l223_42.texteApplicable({ dateAppreciationIn: asOf })
+    return texte.tag === 'AucunTexte' ? null : { module: Ccom_l223_42, reductionVersion: texte.tag === 'Ccoml22342_2023_03_11' }
+  }
+  const { texte } = Ccom_l225_248.texteApplicable({ dateAppreciationIn: asOf })
+  if (texte.tag === 'AucunTexte') return null
+  if (ruleForm === 'SAS' && sasRulesText({ dateAppreciationIn: asOf }).texte.tag === 'AucunTexte') return null
+  if (ruleForm === 'SAS' && !regleDesSocietesAnonymes({ dateAppreciationIn: asOf, dispositionIn: RegleSocieteAnonyme.ArticleL225_248(UNIT) }).applicable) return null
+  return { module: Ccom_l225_248, reductionVersion: texte.tag === 'Ccoml225248_2023_03_11' }
+}
+
 /** The alert when the equity is below half the share capital; null otherwise, or when the rule does not apply or the capital is unknown. */
 export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   const ruleForm = input.form ? RULE_FORM[input.form] : undefined
   if (!input.form || !ruleForm || input.capitalCents === null || input.capitalCents <= 0) return null
   const readOn = input.approvedOn ?? input.expectedApprovalOn ?? addIsoDays(input.fiscalYear.endDate, 1)
   const { closeAt, known } = closesFromApproval(input.fiscalYear, input.followingYears ?? [], input.approvedOn)
+  const article = equityArticle(ruleForm, readOn)
+  if (!article) throw new RangeError(`No version of Code de commerce art. ${ruleForm === 'SARL' ? 'L223-42' : 'L225-248'} on ${readOn}`)
+  const asOf = date(readOn)
+  const capital = money(input.capitalCents, 'capitalCents')
   // How many exercices after the noted one the equity is restored by and the capital reduced by, the delay to decide and
-  // the threshold as a share of the balance sheet total (equityBelowHalfCapitalRules, read on the approval day)
-  const figures = equityBelowHalfCapitalRules({ asOf: readOn, form: ruleForm })
-  if (!figures.applicable) throw new RangeError(`No version of Code de commerce art. ${ruleForm === 'SARL' ? 'L223-42' : 'L225-248'} on ${readOn}`)
+  // the threshold as a share of the balance sheet total (parametresCapitauxPropres, read on the approval day)
+  const params = article.module.parametresCapitauxPropres({ dateAppreciationIn: asOf })
+  const figures = {
+    decisionMonths: Number(params.delaiDecisionMois),
+    restoreByExercice: Number(params.exercicesRegularisation),
+    capitalReduction: article.reductionVersion ? { totalAssetsSharePercent: percentOf(params.partTotalBilan), reduceByExercice: Number(params.exercicesReduction) } : null,
+  }
   const restoreIndex = figures.restoreByExercice
   const reduceIndex = restoreIndex + (figures.capitalReduction?.reduceByExercice ?? 0)
   // Minimum capital of an SA (L224-2), the floor of its capital threshold (R225-166-1, b); none for an SAS (L227-1)
-  const minimum = input.form === 'SA' ? minimumShareCapital({ asOf: readOn, form: 'SA', shareCapitalCents: input.capitalCents }) : null
-  if (minimum && !minimum.applicable) throw new RangeError(`No version of Code de commerce art. L224-2 on ${readOn}`)
-  const minimumCents = minimum?.applicable ? minimum.minimumCents : null
-  const rule = equityRule({
-    asOf: readOn,
-    form: ruleForm,
-    equityCents: input.equityCents,
-    shareCapitalCents: input.capitalCents,
-    lossesNotedYearEnd: closeAt(0),
-    inSafeguardOrReceivership: input.inSafeguardOrReceivership ?? false,
-    ...(input.totalAssetsCents != null && { totalAssetsCents: input.totalAssetsCents }),
-    ...(minimumCents !== null && { minimumCapitalCents: minimumCents }),
+  let minimumCents: number | null = null
+  if (input.form === 'SA') {
+    if (minimumCapitalText({ dateAppreciationIn: asOf }).texte.tag === 'AucunTexte') throw new RangeError(`No version of Code de commerce art. L224-2 on ${readOn}`)
+    minimumCents = cents(capitalMinimal({ dateAppreciationIn: asOf, societeDeRedacteursDePresseIn: false, capitalSocialIn: capital }).capitalMinimal)
+  }
+  const equity = article.module.capitauxPropres({
+    dateAppreciationIn: asOf,
+    capitauxPropresIn: money(input.equityCents, 'equityCents'),
+    capitalSocialIn: capital,
+    clotureExerciceConstatationIn: date(closeAt(0)),
+    enSauvegardeOuRedressementIn: input.inSafeguardOrReceivership ?? false,
   })
-  if (!rule.applicable) throw new RangeError(`No version of Code de commerce art. ${ruleForm === 'SARL' ? 'L223-42' : 'L225-248'} on ${readOn}`)
+  const reductionIn = { dateAppreciationIn: asOf, capitalSocialIn: capital, echeanceRegularisationIn: equity.dateLimiteRegularisation }
+  const reductionLaw =
+    !article.reductionVersion || input.totalAssetsCents == null
+      ? null
+      : ruleForm === 'SARL'
+        ? Ccom_l223_42.reductionDuCapital({ ...reductionIn, totalBilanIn: money(input.totalAssetsCents, 'totalAssetsCents') })
+        : Ccom_l225_248.reductionDuCapital({ ...reductionIn, totalBilanIn: money(input.totalAssetsCents, 'totalAssetsCents'), capitalMinimalIn: money(minimumCents ?? 0, 'minimumCapitalCents') })
+  const rule = {
+    applies: equity.articleApplicable,
+    decisionDeadline: isoDate(equity.dateLimiteDecision),
+    restoreBy: isoDate(equity.dateLimiteRegularisation),
+    capitalReduction: reductionLaw && { thresholdCents: cents(reductionLaw.seuilDeCapital), capitalAboveThreshold: reductionLaw.capitalSuperieurAuSeuil, reduceBy: isoDate(reductionLaw.dateLimiteReduction) },
+  }
   // Half the capital, exact: the rule compares twice the equity with the capital
   if (!rule.applies) return null
   const halfCapitalCents = Math.ceil(input.capitalCents / 2)
