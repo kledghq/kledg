@@ -32,12 +32,12 @@ import { ExpenseTotals } from './expense-totals'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import type { MealRuleView } from '@/lib/expense-reports/meal-rule.service'
 import { MealTreatmentNote } from './meal-split-note'
-import { mileageAllowance } from '@kledg/law'
 import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as Cgian46B from '@kledg/law/Cgian4_6_b'
 import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
 import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
-import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, integer, money, textInForce } from '@kledg/law/valeurs'
 import { formatEuros, lawToday } from '@/lib/utils/law-format'
 
 /** The normal VAT rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151 from 2027), in basis points, empty when no rule is held: the user picks one. */
@@ -67,10 +67,13 @@ function giftCeiling(day: string): string {
   return `${formatEuros(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
 }
 
-/** The increase of the mileage scale for an electric vehicle in the year of `day`, in whole percent (mileageAllowance, CGI ann. IV art. 6 B). */
+/** The increase of the mileage scale for an electric vehicle in the year of `day`, in whole percent (Cgian4_6_b.fraisKilometriques, CGI ann. IV art. 6 B, the scale in force on 31 December of the next year). */
 function electricIncrease(day: string): string | null {
-  const rule = mileageAllowance({ year: Number((day || lawToday()).slice(0, 4)), vehicle: 'car', fiscalPower: 4, distanceKm: 1000, electric: true })
-  return rule.applicable && rule.scaleCents > 0 ? `${Math.round((rule.electricIncreaseCents * 100) / rule.scaleCents)}\u00a0%` : null
+  const asOf = `${Number((day || lawToday()).slice(0, 4)) + 1}-12-31`
+  if (!textInForce(Cgian46B, asOf)) return null
+  const rule = Cgian46B.fraisKilometriques({ dateAppreciationIn: date(asOf), categorieIn: Cgian46B.Categorie.Automobile(UNIT), puissanceIn: integer(4), distanceIn: decimal(1000), electriqueIn: true })
+  const scale = cents(rule.montantBareme)
+  return scale > 0 ? `${Math.round((cents(rule.majoration) * 100) / scale)}\u00a0%` : null
 }
 
 const lineSchema = z.object({

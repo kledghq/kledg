@@ -36,7 +36,7 @@ vi.mock('@/lib/rate-limit', () => ({ enforceRateLimit: vi.fn(async () => {}) }))
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { pdfTextLines } from '@/lib/receipts/read/pdf-text'
 import type { CapitalPayUpView, CompanyChangesView } from '../load-company-changes.service'
-import { corporateActRegistration } from '@kledg/law'
+import { corporateActRegistrationOf } from '@/lib/registration-duties/law'
 import { loadRegistrationDeadlines } from '@/lib/registration-duties/load-registration-deadlines.service'
 
 const available = await testDatabaseAvailable()
@@ -246,7 +246,7 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
     expect(increase.status).toBe(201)
     expect(increase.body).toMatchObject({ decisionNumber: 3, applied: true })
     expect(increase.body.warnings.join(' ')).toContain('registre des mouvements de titres est ouvert')
-    // A cash increase is not an act to register, and is registered free when presented (corporateActRegistration: CGI art. 635, 810)
+    // A cash increase is not an act to register, and is registered free when presented (corporateActRegistrationOf: CGI art. 635, 810)
     expect(increase.body.warnings.some((w) => w.includes('n’est pas soumis à l’enregistrement obligatoire') && w.includes('gratuitement') && w.includes('art. 810'))).toBe(true)
     const shown = (await changes()).changes.find((x) => x.id === increase.body.id)
     expect(shown?.registration).toMatchObject({ required: false, deadline: null })
@@ -404,11 +404,11 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
     const renamed = view.changes.find((c) => c.kind === 'name')!
     const cancelApplied = await call('owner', routes.change.DELETE, 'DELETE', `${base()}/company-changes/${renamed.id}`, undefined, { changeId: renamed.id })
     expect(cancelApplied.status).toBe(409)
-    // A transformation recorded with the statutes: its registration (corporateActRegistration) on the change and in the calendar
+    // A transformation recorded with the statutes: its registration (corporateActRegistrationOf) on the change and in the calendar
     const statutes = await record({ kind: 'statutes', decidedOn: '2026-10-05', articles: 'Article 1', description: 'Transformation en société anonyme.', registrableAct: 'transformation' })
     expect(statutes.status).toBe(201)
-    const law = corporateActRegistration({ asOf: '2026-10-05', act: 'transformation', byAct: true })
-    if (!law.applicable) throw new Error('not held')
+    const law = corporateActRegistrationOf({ asOf: '2026-10-05', act: 'transformation', byAct: true })
+    if (!law) throw new Error('not held')
     expect((await changes()).changes.find((c) => c.id === statutes.body.id)?.registration).toMatchObject({ required: law.filing.required, deadline: law.filing.required ? law.filing.deadline : null })
     if (law.filing.required) expect((await loadRegistrationDeadlines(ids.company)).find((d) => d.key === statutes.body.id)?.legalDate).toBe(law.filing.deadline)
     expect((await record({ kind: 'statutes', decidedOn: '2026-10-05', articles: 'Article 1', description: 'x', registrableAct: 'merger' })).status).toBe(400)

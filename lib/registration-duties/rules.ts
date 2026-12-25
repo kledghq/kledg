@@ -1,21 +1,22 @@
 /**
  * Registration duties (droits d'enregistrement) on the events of a company
- * and the VAT on a sale or cessation of its activity, from @kledg/law
- * (enregistrement.ts): a transfer of shares inscribed in the share register
- * (shareTransferDuty, registrationDutyPayer: CGI art. 726, 635, 639, 674,
+ * and the VAT on a sale or cessation of its activity, from the compiled
+ * modules of @kledg/law (law.ts): a transfer of shares inscribed in the share register
+ * (shareTransferDutyOf, registrationDutyPayerOf: CGI art. 726, 635, 639, 674,
  * 675, 1705, 1712), a change of the company recorded in Kledg
- * (corporateActRegistration: CGI art. 635, 638 A, 810 to 816), the purchase
+ * (corporateActRegistrationOf: CGI art. 635, 638 A, 810 to 816), the purchase
  * of a fonds de commerce or a lease right recorded as a fixed asset
- * (businessPurchaseDuty: CGI art. 719, 722 bis, 1584, 1595, 1595 bis, 638)
- * and the last VAT return after a cessation (vatCessation: CGI art. 286, I,
+ * (businessPurchaseDutyOf: CGI art. 719, 722 bis, 1584, 1595, 1595 bis, 638)
+ * and the last VAT return after a cessation (vatCessationLaw: CGI art. 286, I,
  * 1° and 287, 4). Pure, client-safe: every rate, minimum, delay and form
  * comes from the law; this file builds the French text and the deadlines.
  * Kledg never files: it says what is due, by when and by whom.
  */
 
-import { businessPurchaseDuty, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, type BusinessPurchaseDuty, type CorporateAct, type LawSource, type ShareTransferDuty } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
 import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
+import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw, type BusinessPurchaseDuty, type CorporateAct, type ShareTransferDuty } from './law'
 import { listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { SHARE_TRANSFER_CASE_LABELS, type Article809, type BusinessRegistrationFacts, type RegistrableAct, type ShareRegistrationFacts } from './schemas'
@@ -79,14 +80,14 @@ export function shareTransferRegistration(facts: ShareTransferFacts): ShareTrans
   const recorded = facts.registration ?? null
   const shares = recorded?.realEstateCompany ? { kind: 'real-estate-company' as const } : parts ? { kind: 'parts' as const, transferred: facts.shares, total: Math.max(facts.totalShares, facts.shares) } : { kind: 'shares' as const }
   const transferCase = recorded?.case ?? 'taxable'
-  const ask = (priceCents: number, byAct: boolean) => shareTransferDuty({ asOf: facts.date, shares, case: transferCase, priceCents, byAct })
+  const ask = (priceCents: number, byAct: boolean) => shareTransferDutyOf({ asOf: facts.date, shares, case: transferCase, priceCents, byAct })
   const declaration = ask(facts.priceCents ?? 0, false)
-  const payer = registrationDutyPayer({ asOf: facts.date, form: 'private' })
-  if (!declaration.applicable || !payer.applicable) return { status: 'no-rule', message: noRule('des droits sur les cessions de titres (CGI, art. 726)', facts.date) }
+  const payer = registrationDutyPayerOf(facts.date, 'private')
+  if (!declaration || !payer) return { status: 'no-rule', message: noRule('des droits sur les cessions de titres (CGI, art. 726)', facts.date) }
   const deed = ask(facts.priceCents ?? 0, true)
   const deadline = declaration.filing.deadline
   const form = declaration.filing.form
-  const filing = `Sans acte, la cession se déclare${form ? ` sur le formulaire ${form}` : ''} au plus tard le ${formatIsoDateFr(deadline)} (CGI, art. 639)${deed.applicable && deed.filing.required ? ` ; constatée par un acte, celui-ci s’enregistre au plus tard le ${formatIsoDateFr(deed.filing.deadline)} (CGI, art. 635)` : ''}.`
+  const filing = `Sans acte, la cession se déclare${form ? ` sur le formulaire ${form}` : ''} au plus tard le ${formatIsoDateFr(deadline)} (CGI, art. 639)${deed && deed.filing.required ? ` ; constatée par un acte, celui-ci s’enregistre au plus tard le ${formatIsoDateFr(deed.filing.deadline)} (CGI, art. 635)` : ''}.`
   const paidBy = payer.payer === 'parties' ? ' Les parties paient les droits d’un acte sous signature privée (CGI, art. 1705).' : ''
   const exemptions = recorded
     ? ` Cas retenu : ${SHARE_TRANSFER_CASE_LABELS[transferCase].toLowerCase()}${recorded.realEstateCompany ? ', société à prépondérance immobilière (CGI, art. 726, I, 2°)' : ''}. Kledg ne dépose rien.`
@@ -123,7 +124,7 @@ export interface CorporateActView {
 }
 
 /**
- * The act of corporateActRegistration a change of kind « statutes » records
+ * The act of corporateActRegistrationOf a change of kind « statutes » records
  * (details.registrableAct: a transformation, an increase by contribution in
  * kind with its contribution of CGI art. 809, an increase by incorporation of
  * reserves); null for any other change or when none is recorded.
@@ -137,7 +138,7 @@ function registrableActOf(change: { kind: string; details?: unknown }): { act: R
 }
 
 /**
- * The registration of a change of the company (corporateActRegistration):
+ * The registration of a change of the company (corporateActRegistrationOf):
  * whether its act (the decision inscribed in the register, an act under
  * private signature) must be registered within one month, and its duty
  * (free in most cases since 2019). Null for a change that is not a corporate
@@ -148,8 +149,8 @@ export function corporateActOf(change: { kind: string; decidedOn: string; detail
   const recorded = registrableActOf(change)
   const act = recorded?.act ?? ACTS[change.kind]
   if (!act) return null
-  const law = corporateActRegistration({ asOf: change.decidedOn, act, byAct: true, ...(recorded?.article809 ? { article809: recorded.article809 } : {}) })
-  if (!law.applicable) return { required: false, deadline: null, message: noRule('de l’enregistrement des actes de société (CGI, art. 635)', change.decidedOn), sources: [] }
+  const law = corporateActRegistrationOf({ asOf: change.decidedOn, act, byAct: true, ...(recorded?.article809 ? { article809: recorded.article809 } : {}) })
+  if (!law) return { required: false, deadline: null, message: noRule('de l’enregistrement des actes de société (CGI, art. 635)', change.decidedOn), sources: [] }
   const duty = law.duty
   const dutyText =
     duty.kind === 'free'
@@ -187,7 +188,7 @@ export type BusinessPurchaseView =
 
 /**
  * The duties on the purchase of a fonds de commerce or a lease right
- * (businessPurchaseDuty) on the price recorded as the fixed asset: state
+ * (businessPurchaseDutyOf) on the price recorded as the fixed asset: state
  * duty, departmental and communal taxes, the 25 € minimum, the registration
  * of the deed within one month or, without one, the declaration 2672 within
  * the month of the entry into possession, borne by the buyer; and the entry
@@ -200,12 +201,12 @@ export type BusinessPurchaseView =
 export function businessPurchaseOf(facts: { date: string; valueCents: number; assetAccountCode: string; registration?: BusinessRegistrationFacts | null }): BusinessPurchaseView {
   const recorded = facts.registration ?? null
   const zone = recorded?.zone ? { zone: recorded.zone, fiveYearUndertaking: recorded.fiveYearUndertaking, deMinimisRespected: recorded.deMinimisRespected } : {}
-  const ask = (byAct: boolean, communeOver5000: boolean) => businessPurchaseDuty({ asOf: facts.date, taxableValueCents: facts.valueCents, communeOver5000, byAct, ...zone })
+  const ask = (byAct: boolean, communeOver5000: boolean) => businessPurchaseDutyOf({ asOf: facts.date, taxableValueCents: facts.valueCents, communeOver5000, byAct, ...zone })
   const over5000 = recorded?.communeOver5000 ?? true
   const declaration = ask(false, over5000)
   const deed = ask(true, over5000)
   const small = ask(false, false)
-  if (!declaration.applicable || !deed.applicable || !small.applicable) return { status: 'no-rule', message: noRule('des droits sur les cessions de fonds de commerce (CGI, art. 719)', facts.date) }
+  if (!declaration || !deed || !small) return { status: 'no-rule', message: noRule('des droits sur les cessions de fonds de commerce (CGI, art. 719)', facts.date) }
   const d = declaration
   const duties = autresImpots({ impotIn: AutreImpot.DroitsDEnregistrementEtDeTimbre(UNIT) })
   const accounts = { charge: listed(duties.compteDeCharge), credit: listed(duties.compteCredite), sources: [pcgCitation('1214-44', 167), pcgCitation('1121-1', 133)] }
@@ -238,14 +239,14 @@ export type VatCessationView =
   | { status: 'computed'; returnDays: number; returnDeadline: string; cessationDeclarationRequired: boolean; message: string; sources: LawSource[] }
 
 /**
- * The VAT on a sale or cessation of the activity (vatCessation): the
+ * The VAT on a sale or cessation of the activity (vatCessationLaw): the
  * cessation declared, and the last return filed within thirty days, sixty
  * at the simplified regime (CGI art. 287, 4), the day of the cessation not
  * counted.
  */
 export function vatCessationOf(facts: { ceasedOn: string; simplifiedRegime: boolean }): VatCessationView {
-  const law = vatCessation({ asOf: facts.ceasedOn, simplifiedRegime: facts.simplifiedRegime })
-  if (!law.applicable) return { status: 'no-rule', message: noRule('de la TVA en cas de cessation (CGI, art. 287, 4)', facts.ceasedOn) }
+  const law = vatCessationLaw(facts.ceasedOn, facts.simplifiedRegime)
+  if (!law) return { status: 'no-rule', message: noRule('de la TVA en cas de cessation (CGI, art. 287, 4)', facts.ceasedOn) }
   const message = `Cessation de l’activité le ${formatIsoDateFr(facts.ceasedOn)} : ${law.cessationDeclarationRequired ? 'déclarez la cessation au service des impôts (CGI, art. 286, I, 1°) et ' : ''}déposez la dernière déclaration de TVA dans les ${law.returnDays} jours, au plus tard le ${formatIsoDateFr(law.returnDeadline)} (CGI, art. 287, 4${facts.simplifiedRegime ? ', régime simplifié' : ''}), avec les régularisations de la TVA déduite sur les biens détenus.`
   return { status: 'computed', returnDays: law.returnDays, returnDeadline: law.returnDeadline, cessationDeclarationRequired: law.cessationDeclarationRequired, message, sources: law.sources }
 }

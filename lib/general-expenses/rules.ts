@@ -9,7 +9,7 @@
  * figures of the exercice and those of the previous one (ann. II art. 36).
  * Whether a category exceeds its threshold (strictly), the thresholds of
  * the version in force at the closing and the number of best-paid persons
- * come from @kledg/law (generalExpensesStatement); Kledg reads the amounts
+ * come from @kledg/law (Cgian4_4_j.releveDesFraisGeneraux); Kledg reads the amounts
  * and says how sure they are. Which relevés go with the return is
  * Cgi_54_quater.relevesAFournir (CGI art. 54 quater): the 2067 when a category is
  * certainly above its threshold, and the second relevé of the expenses of
@@ -40,7 +40,9 @@
  * those columns stay at zero.
  */
 
-import { generalExpensesStatement as generalExpensesLaw, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgian44J from '@kledg/law/Cgian4_4_j'
+import { textSources } from '@/lib/law/text-source'
 import * as Releve2067_2026 from '@kledg/law/Releve2067_2026_releve'
 import { cents, date, int, integer, money, textInForce } from '@kledg/law/valeurs'
 import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
@@ -60,7 +62,7 @@ const RELEVE_2067: Record<number, { releveDeFraisGeneraux: typeof Releve2067_202
 }
 import { CGI_ANN4_4K, generalExpensesFrames, type GeneralExpensesCategory } from './law-missing'
 
-/** The thresholds of CGI ann. IV art. 4 J in force at the closing, as @kledg/law gives them (generalExpensesStatement). */
+/** The thresholds of CGI ann. IV art. 4 J in force at the closing, as @kledg/law gives them (Cgian4_4_j.releveDesFraisGeneraux). */
 export interface GeneralExpensesThresholds {
   /** Number of best-paid persons: 5, or 10 above 200 employees. */
   persons: number
@@ -216,31 +218,37 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
   const reception = pick(facts.inputs.receptionCents, facts.books.receptionCents)
   const vehicles = facts.inputs.vehiclesAndPropertyCents
   const totals = facts.persons.map((p) => p.directPayCents + p.benefitsInKindCents).filter((cents) => cents > 0)
-  const law = generalExpensesLaw({
-    asOf: facts.closing,
-    employees: Math.max(0, Math.trunc(facts.employees)),
-    payCents: totals,
-    travelCents: travel.cents,
-    vehiclesAndPremisesCents: vehicles ?? 0,
-    giftsCents: gifts.cents,
-    receptionCents: reception.cents,
+  const notHeld: GeneralExpensesStatement = { status: 'not-held', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [], reasons: [], returnStatements: null }
+  if (!textInForce(Cgian44J, facts.closing)) return notHeld
+  const r = Cgian44J.releveDesFraisGeneraux({
+    dateAppreciationIn: date(facts.closing),
+    entrepriseConcerneeIn: true,
+    effectifIn: integer(Math.max(0, Math.trunc(facts.employees)), 'employees'),
+    remunerationsIn: totals.map((c, i) => ({ rang: integer(i), montant: money(c, `payCents[${i}]`) })),
+    fraisDeVoyageIn: money(travel.cents, 'travelCents'),
+    vehiculesEtImmeublesIn: money(vehicles ?? 0, 'vehiclesAndPremisesCents'),
+    cadeauxIn: money(gifts.cents, 'giftsCents'),
+    fraisDeReceptionIn: money(reception.cents, 'receptionCents'),
   })
-  if (!law.applicable) return { status: 'not-held', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [], reasons: [], returnStatements: null }
+  if (!r.applicable) return notHeld
+  const law = {
+    exceeded: { bestPaidTotal: r.depassementEnsemble, individualPay: r.depassementIndividuel, travel: r.depassementVoyage, vehiclesAndPremises: r.depassementVehiculesEtImmeubles, gifts: r.depassementCadeaux, reception: r.depassementReception },
+  }
   const thresholds: GeneralExpensesThresholds = {
-    persons: law.persons,
-    totalPayCents: law.bestPaidTotalThresholdCents,
-    individualPayCents: law.individualPayThresholdCents,
-    travelCents: law.travelThresholdCents,
-    vehiclesAndPropertyCents: law.vehiclesAndPremisesThresholdCents,
-    giftsCents: law.giftsThresholdCents,
-    advertisingObjectUnitCents: law.advertisingObjectUnitValueCents,
-    receptionCents: law.receptionThresholdCents,
-    sources: [...law.sources, CGI_ANN4_4K],
+    persons: int(r.nombreDePersonnes),
+    totalPayCents: cents(r.seuilEnsemble),
+    individualPayCents: cents(r.seuilIndividuel),
+    travelCents: cents(r.seuilVoyage),
+    vehiclesAndPropertyCents: cents(r.seuilVehiculesEtImmeubles),
+    giftsCents: cents(r.seuilCadeaux),
+    advertisingObjectUnitCents: cents(r.valeurUnitaireObjetsPublicitaires),
+    receptionCents: cents(r.seuilReception),
+    sources: [...textSources(facts.closing, [['CGI, ann. IV, art. 4 J', Cgian44J], ['CGI, art. 54 quater', Cgi54quater]]), CGI_ANN4_4K],
   }
 
   const form = form2067Of(facts, gifts.cents, reception.cents)
   const bestPaid = form ? bestPaidOfForm(facts.persons, form) : bestPaidPersons(facts.persons, thresholds.persons)
-  const totalPay = law.bestPaidTotalCents
+  const totalPay = cents(r.totalMieuxRemunerees)
   const highest = bestPaid[0]?.totalCents ?? 0
   const payslipDirect = facts.persons.reduce((sum, p) => sum + p.directPayCents, 0)
   const unattributedPayCents = Math.max(0, facts.booksPayCents - payslipDirect)

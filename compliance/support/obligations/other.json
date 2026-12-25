@@ -25,10 +25,10 @@
         "note": "Simple case: amounts paid to freelancers on 6226, 625 and others, threshold, due date, fines and the kinds of sum of CGI 240, 1 from feesReturnAmounts and the fees-return functions; filed online from the CSV (lib/fees-return; fees-return.test.ts, fees-return.db.test.ts). Left provisional: form-only columns (jetons de présence, droits d'auteur and d'inventeur) and the TD-bilatéral file, outside the simple case."
       },
       "law": [
-        "feesReturnDue",
-        "feesReturnThreshold",
-        "undeclaredSumsFine",
-        "thirdPartyReturnPaperFine"
+        "Cgi_240.declarationHonoraires",
+        "Cgi_240.seuilDoctrinal",
+        "Cgi_1736.amendeSommesNonDeclarees",
+        "Cgi_1738.amendeDeclarationDeTiers"
       ]
     },
     {
@@ -49,16 +49,20 @@
         "where": [
           "lib/dividends/rules.ts"
         ],
-        "note": "Simple case: ifuObligation says when the IFU is due, its deadline, online filing and the copy to each beneficiary; ifuBoxes computes the zones; Kledg produces the worksheet and each beneficiary's copy (dividends.test.ts). Limit: the IFU of 2026 payments uses the 2026 form with a notice until the law holds the 2027 millésime; zone wording is LAW-MISSING."
+        "note": "Simple case: ifuObligationOf (lib/dividends/law.ts) says when the IFU is due, its deadline, online filing and the copy to each beneficiary; Ifu2561_2026_feuillet computes the zones; Kledg produces the worksheet and each beneficiary's copy (dividends.test.ts). Limit: the IFU of 2026 payments uses the 2026 form with a notice until the law holds the 2027 millésime; zone wording is LAW-MISSING."
       },
       "law": [
-        "ifuObligation",
-        "ifuBoxes",
+        "Cgi_242_ter.declarationIFU",
+        "Cgian3_49_d.depot",
+        "Cgian3_49_i.remiseAuClient",
+        "Ifu2561_2026_feuillet.zonesDuBeneficiaire",
+        "Ifu2561_2026_feuillet.zonesDuNonResident",
         "Cgi_158.eligibiliteAbattement",
-        "dividendWithholding",
+        "Cgi_117_quater.prelevementRevenusDistribues",
+        "Cgi_1671_c.versement",
         "interestWithholding",
         "Cgi_200_a.impositionForfaitaire",
-        "undeclaredSumsFine",
+        "Cgi_1736.amendeSommesNonDeclarees",
         "individualisationFine",
         "interestQualificationFine"
       ]
@@ -83,18 +87,20 @@
           "lib/dividends/rules.ts",
           "lib/dividends/load-dividends.service.ts"
         ],
-        "note": "Simple case: Kledg knows when a month needs a 2777 (any withholding that month), decides the 12,8 % withholding and its exemption with dividendWithholding and withholdingExemptionDeadline, computes the social levies with investmentIncomeSocialLevies (17,2 % to 2025, 18,6 % from 2026), the lines and total QR with form2777Lines and the due date with form2777DueDate, produces the PDF worksheet and the payment entry (dividends.test.ts, 19 tests on the law's figures). LAW-MISSING: line wording, the non-resident line (CGI 119 bis, 187), the 442 posting scheme."
+        "note": "Simple case: Kledg knows when a month needs a 2777 (any withholding that month), decides the 12,8 % withholding and its exemption with Cgi_117_quater and Cgi_242_quater, computes the social levies with Securite_sociale_l136_7, l136_8, Ordonnance_96_50_19 and Cgi_235_ter (17,2 % to 2025, 18,6 % from 2026), the lines and total QR with Rcm2777_2026_declaration and the due date with Cgi_1671_c, produces the PDF worksheet and the payment entry (dividends.test.ts, 19 tests on the law's figures). LAW-MISSING: line wording, the non-resident line (CGI 119 bis, 187), the 442 posting scheme."
       },
       "law": [
-        "dividendWithholding",
+        "Cgi_117_quater.prelevementRevenusDistribues",
+        "Cgi_1671_c.versement",
         "interestWithholding",
-        "withholdingExemptionDeadline",
-        "investmentIncomeSocialLevies",
-        "form2777Lines",
-        "form2777DueDate",
+        "Cgi_242_quater.demandeDeDispense",
+        "Securite_sociale_l136_7.contributionALaSource",
+        "Securite_sociale_l136_8.tauxContribution",
+        "Ordonnance_96_50_19.contributionRemboursementDetteSociale",
+        "Cgi_235_ter.prelevementDeSolidarite",
+        "Rcm2777_2026_declaration.declaration",
         "Cgi_200_a.impositionForfaitaire",
         "solidarityLevy",
-        "Securite_sociale_l136_8.tauxContribution",
         "Lpf_l169.droitDeReprise",
         "Lpf_l169_a.droitDeReprise",
         "Lpf_l174.droitDeReprise",
@@ -124,13 +130,13 @@
           "lib/dividends/rules.ts",
           "lib/late-obligations/law.ts"
         ],
-        "note": "lib/dividends/rules.ts calls nonResidentDividendWithholding (also for a resident paid in a non-cooperative State, 75 %), fills the 2777 cadre 7 (form2777Lines) and the IFU zones BN and BP (ifuBoxes with nonResidentPayments); lib/late-obligations gives the reassessment limit of the 2494 and 2777 withholdings (reassessmentLimit, non-resident-182). A treaty rate applies once the company says it holds the beneficiary's forms 5000/5001, otherwise the art. 187 rate with a notice. Forms 5000 and 5001 are filled and signed by the beneficiary and kept by the payer: Kledg records that they are held, it does not fill them.",
-        "evidence": "withholdingOn in lib/dividends/rules.ts calls nonResidentDividendWithholding (scope, rate, amount); treaty rate typed by the user overrides it; 2777 cadre 7 via form2777Lines. Missing: separate beneficial owner, foreign funds, 111 a advances, forms 5000/5001, non-resident IFU boxes."
+        "note": "lib/dividends/rules.ts calls Cgi_119_bis.retenueSurLesProduitsDistribues (also for a resident paid in a non-cooperative State, 75 %), fills the 2777 cadre 7 (Rcm2777_2026_declaration) and the IFU zones BN and BP (Ifu2561_2026_feuillet.zonesDuNonResident); lib/late-obligations gives the reassessment limit of the 2494 and 2777 withholdings (reassessmentLimit, non-resident-182). A treaty rate applies once the company says it holds the beneficiary's forms 5000/5001, otherwise the art. 187 rate with a notice. Forms 5000 and 5001 are filled and signed by the beneficiary and kept by the payer: Kledg records that they are held, it does not fill them.",
+        "evidence": "withholdingOn in lib/dividends/rules.ts calls Cgi_119_bis.retenueSurLesProduitsDistribues (scope, rate, amount); treaty rate typed by the user overrides it; 2777 cadre 7 via Rcm2777_2026_declaration. Missing: separate beneficial owner, foreign funds, 111 a advances, forms 5000/5001, non-resident IFU boxes."
       },
       "law": [
-        "nonResidentDividendWithholding",
-        "nonResidentWithholdingRate",
-        "form2494",
+        "Cgi_119_bis.retenueSurLesProduitsDistribues",
+        "Cgi_187.tauxDeLaRetenue",
+        "Ras2494_2026_declaration.declaration",
         "Lpf_l169.droitDeReprise",
         "Lpf_l169_a.droitDeReprise",
         "Lpf_l174.droitDeReprise",
@@ -372,8 +378,10 @@
         "note": "lib/other-taxes/rules.ts calls c3sLiableForm and passes c3sForm to c3sContribution (an SCS is liable); a notice when the legal form is not set."
       },
       "law": [
-        "c3sContribution",
-        "c3sLiableForm"
+        "Securite_sociale_l137_32.contribution",
+        "Securite_sociale_l137_35.declarationEtPaiement",
+        "Securite_sociale_l137_30.formeVisee",
+        "Securite_sociale_l137_30.redevable"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -519,8 +527,11 @@
         "note": "shareTransferDuty in lib/registration-duties/rules.ts on each transfer of the share register, with the CGI 726, II case and the real-estate company box (migration 20270329090000): the warning, the ordre de mouvement, the deadline enregistrement-cession-titres and record_share_movement. The facts can only be set when the transfer is inscribed (gap)."
       },
       "law": [
-        "shareTransferDuty",
-        "registrationDutyPayer"
+        "Cgi_726.droitDeCession",
+        "Cgi_639.declarationDeCession",
+        "Cgi_635.enregistrement",
+        "Cgi_1712.chargeDesDroits",
+        "Cgi_1705.paiement"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -547,7 +558,11 @@
         "note": "corporateActRegistration in lib/registration-duties/rules.ts on the capital and statute changes Kledg records: cash increase, reduction, transformation (within one month), contribution in kind (2.2 % or 809 regime) and increase by reserves; shown on the change and as a warning with the deadline enregistrement-acte."
       },
       "law": [
-        "corporateActRegistration"
+        "Cgi_635.enregistrement",
+        "Cgi_638_a.declarationDOperation",
+        "Cgi_810.apport",
+        "Cgi_812.enregistrementGratuit",
+        "Cgi_814_c.enregistrementGratuit"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -571,14 +586,13 @@
           "lib/invoices/form-2494.ts",
           "lib/invoices/non-resident-withholding.ts"
         ],
-        "note": "lib/invoices/form-2494.ts fills the 2494-SD of a quarter with form2494 and form2494LineOf from the purchases withheld (lib/invoices/non-resident-withholding.ts): page Retenues des non-résidents (2494) with the quarter, the due date, warnings and a PDF/CSV export, MCP get_form_2494 and export_report form_2494. Never filed.",
-        "evidence": "lib/invoices/non-resident-withholding.ts calls nonResidentFeeWithholding: warning on purchase invoices from suppliers established abroad, booking on 4425 with the supplier owed the net when the tiers record says withhold (Tiers.nonResidentWithholding, migration 20270318090000), 2494-SD deadline per quarter (lib/deadlines). Missing: the 2494-SD form, the non-cooperative States list (75 %), the supplier legal form, the actual payment date."
+        "note": "lib/invoices/form-2494.ts fills the 2494-SD of a quarter with Ras2494_2026_declaration from the purchases withheld (lib/invoices/non-resident-withholding.ts): page Retenues des non-résidents (2494) with the quarter, the due date, warnings and a PDF/CSV export, MCP get_form_2494 and export_report form_2494. Never filed.",
+        "evidence": "lib/invoices/non-resident-withholding.ts calls Cgi_182_b.retenue: warning on purchase invoices from suppliers established abroad, booking on 4425 with the supplier owed the net when the tiers record says withhold (Tiers.nonResidentWithholding, migration 20270318090000), 2494-SD deadline per quarter (lib/deadlines). Missing: the 2494-SD form, the non-cooperative States list (75 %), the supplier legal form, the actual payment date."
       },
       "law": [
-        "nonResidentFeeWithholding",
-        "nonResidentWithholdingPayment",
-        "form2494",
-        "form2494LineOf"
+        "Cgi_182_b.retenue",
+        "Cgi_1671_a.versement",
+        "Ras2494_2026_declaration.declaration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -631,9 +645,11 @@
         "note": "lib/vat-returns/annexes.ts calls annex3310A with the printed advertising base, printedAdvertisingTaxLine (line 47, code 4213 on the 3310-A and the CA12) and printedAdvertisingReturn; lib/other-taxes/rules.ts shows the return carrying the tax and its due date on the Taxes diverses page; deadline imprimes-publicitaires in lib/deadlines/rules.ts. The 2025 CA12 carries only one year of expenses (GAPS)."
       },
       "law": [
-        "printedAdvertisingTax",
+        "Cgi_302_bis_ma.taxe",
+        "Cibs_l454_37.taxe",
         "A3310_2026_taxes.totalDeLAnnexe",
-        "printedAdvertisingReturn",
+        "Cibs_d454_9.declaration",
+        "Cibs_a161_28.echeanceDeclarative",
         "A3310_2026_taxes.ligneDeTaxeSurLaPubliciteImprimee",
         "Ca12_2026_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee"
       ],
@@ -666,10 +682,10 @@
         "note": "lib/other-taxes/rules.ts calls fleetIncentiveTaxLiability and fleetIncentiveTax from the vehicle register: a « Flotte » card with each car's low-carbon footprint and lease under a year, the vans, the renewal fleet of CIBS L421-132-4 (vehicles joined from year−3), saved in companies.otherTaxFacts and through save_other_tax_facts; declared with the January vehicle taxes."
       },
       "law": [
-        "fleetIncentiveTax",
-        "lowEmissionVehicle",
         "A3310_2026_taxes.totalDeLAnnexe",
-        "Cibs_l421_94.taxeFlotte"
+        "Cibs_l421_94.taxeFlotte",
+        "Cibs_l421_132_2.taxe",
+        "Cibs_l421_3_1.vehiculeLeger"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -717,13 +733,19 @@
         "note": "lib/other-taxes/tgap.ts calls tgapInstalment (with the reduced values declared per component and the final amount once every line is known), the cessation rule (cessationBeforeInstalment, vatCessation, fallbackDays), lateInterest and latePaymentSurcharge for the amounts at risk; components/features/other-taxes/tgap-section.tsx lets the user declare a reduced instalment and a cessation date and shows the admitted / not admitted state, the new deadline and the risk; MCP get_tgap / save_tgap_facts (lib/mcp/small-returns-tools.ts). The indexation rate stays typed: no held text gives it (an arrêté records the inflation)."
       },
       "law": [
-        "tgapLiability",
-        "tgap",
-        "tgapCalendar",
-        "wasteTax",
-        "tgapOperationComponents",
-        "tgapInstalment",
-        "wasteTaxCalendar"
+        "Cgi_299.redevable",
+        "Douanes_266_sexies.redevable",
+        "Cgi_299_quater.tarifTgap",
+        "Douanes_266_nonies.tarifTgap",
+        "Cgi_299_septies.declaration",
+        "Douanes_266_undecies.declaration",
+        "Cibs_l433_57.tarifStockage",
+        "Cibs_l433_86.tarifTraitementThermique",
+        "Cgi_299_quater.composanteDeLOperation",
+        "Decret_2020_442_5.nombreDAcomptes",
+        "Decret_2020_442_6.acompte",
+        "Decret_2020_442_7.versementDeLAcompte",
+        "Cibs_d161_27.periodeDeclarative"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
@@ -755,7 +777,9 @@
         "note": "insurancePremiumTax in lib/other-taxes/rules.ts on the 616 premiums paid to an insurer abroad, with the contract class and the place of the risk recorded on the insurer; suppliers on 616 with no address or VAT number listed to be marked; the 2787 due the 15th of the next month (deadline tsca-2787)."
       },
       "law": [
-        "insurancePremiumTax"
+        "Cgi_1000.exoneration",
+        "Cgi_1001.tarif",
+        "Cgian3_390.versementParLAssure"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -1097,8 +1121,8 @@
         "note": "Taxes diverses page: a question per exercice; with accounts abroad, a 3916-bis item due with the return of results (cryptoAssetAccountsDeclaration) and the fine once that date passes (cryptoAssetAccountsFine); deadline 3916-bis; MCP get_other_taxes and save_other_tax_facts."
       },
       "law": [
-        "cryptoAssetAccountsDeclaration",
-        "cryptoAssetAccountsFine"
+        "Cgi_1649_bis_c.obligationDeclarative",
+        "Cgi_1736.amendeActifsNumeriques"
       ]
     },
     {
@@ -1121,14 +1145,13 @@
         "where": [
           "lib/invoices/form-2494.ts"
         ],
-        "note": "lib/invoices/form-2494.ts adds the salary lines (salaryLineOf with nonResidentSalaryWithholding and flatRateExpenseDeductionRules) to the 2494-SD of the quarter from the payslips of non-resident employees and the artistic pay withheld; PDF/CSV export and MCP get_form_2494.",
-        "evidence": "nonResidentArtistWithholding in lib/invoices/non-resident-withholding.ts when the supplier record says artist or sports; same booking and 2494 deadline. Missing: as OTH-182B."
+        "note": "lib/invoices/form-2494.ts adds the salary lines (salaryLineOf with Cgi_182_a.retenue and flatRateExpenseDeductionRules) to the 2494-SD of the quarter from the payslips of non-resident employees and the artistic pay withheld; PDF/CSV export and MCP get_form_2494.",
+        "evidence": "Cgi_182_a_bis.retenue in lib/invoices/non-resident-withholding.ts when the supplier record says artist or sports; same booking and 2494 deadline. Missing: as OTH-182B."
       },
       "law": [
-        "nonResidentArtistWithholding",
-        "nonResidentWithholdingPayment",
-        "form2494",
-        "form2494LineOf"
+        "Cgi_182_a_bis.retenue",
+        "Cgi_1671_a.versement",
+        "Ras2494_2026_declaration.declaration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -1158,7 +1181,12 @@
         "note": "businessPurchaseDuty in lib/registration-duties/rules.ts on a 206/207 purchase, with the commune size, the CGI 722 bis zone and the five-year and de minimis conditions asked on the fixed asset form; entry lines 6354/447, 2672 without a deed, deadline enregistrement-fonds."
       },
       "law": [
-        "businessPurchaseDuty"
+        "Cgi_719.droitDeMutation",
+        "Cgi_1595.taxeAdditionnelle",
+        "Cgi_1584.taxeAdditionnelle",
+        "Cgi_1595_bis.taxeAdditionnelle",
+        "Cgi_674.minimumDePerception",
+        "Cgi_638.declarationDeMutation"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },

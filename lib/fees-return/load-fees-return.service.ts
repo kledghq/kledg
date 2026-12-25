@@ -5,13 +5,18 @@
  * what the user entered (profession, left out), the columns of the form of
  * the year (colonnesDeLEtat), the amount of each zone (montantADeclarer),
  * whether each beneficiary is listed (sommesAIndiquer, else
- * feesReturnThreshold) and the due day (feesReturnDue: with the return of
+ * Cgi_240.seuilDoctrinal) and the due day (Cgi_240.declarationHonoraires: with the return of
  * results for a company at IS). Kledg prepares; it never files. Every
  * query is scoped by the company the route resolved, and bounded.
  */
 
-import { feesReturnDue, feesReturnThreshold, thirdPartyReturnPaperFine, undeclaredSumsFine, type LawSource } from '@kledg/law'
-import { cents as centsOf, money } from '@kledg/law/valeurs'
+import type { LawSource } from '@kledg/law'
+import * as Cgi240 from '@kledg/law/Cgi_240'
+import * as Cgi1736 from '@kledg/law/Cgi_1736'
+import * as Cgi1738 from '@kledg/law/Cgi_1738'
+import { cents as centsOf, date, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { bpOf } from '@/lib/law/numbers'
+import { textSources } from '@/lib/law/text-source'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -89,7 +94,7 @@ function windowStartOf(year: number, fiscalYears: Array<{ startDate: string; end
   return fiscalYears.find((fy) => fy.startDate > anchor)?.startDate ?? anchor
 }
 
-/** The due day of the DAS2 of `year` (CGI art. 240, 1, feesReturnDue): with the results return of the exercice that covers it at IS. */
+/** The due day of the DAS2 of `year` (CGI art. 240, 1, Cgi_240.declarationHonoraires): with the results return of the exercice that covers it at IS. */
 function dueOf(year: number, corporateTax: boolean, fiscalYears: Array<{ endDate: string }>): FeesReturnView['due'] {
   let resultsReturnDue = secondBusinessDayAfterMayFirst(year + 1)
   let withResultsReturn = false
@@ -105,9 +110,10 @@ function dueOf(year: number, corporateTax: boolean, fiscalYears: Array<{ endDate
       }
     }
   }
-  const law = feesReturnDue({ asOf: resultsReturnDue, paymentYear: year, resultsReturnDue })
-  if (!law.applicable) return null
-  return { date: law.dueWithResultsReturn, extendedDate: addIsoDays(law.dueWithResultsReturn, 15), withResultsReturn, sources: law.sources }
+  if (!textInForce(Cgi240, resultsReturnDue)) return null
+  const law = Cgi240.declarationHonoraires({ dateAppreciationIn: date(resultsReturnDue), millesimeIn: integer(year, 'year'), dateLimiteDeclarationDeResultatsIn: date(resultsReturnDue) })
+  const due = isoDate(law.dateLimiteParDerogation)
+  return { date: due, extendedDate: addIsoDays(due, 15), withResultsReturn, sources: textSources(resultsReturnDue, [['CGI, art. 240, 1', Cgi240]]) }
 }
 
 async function loadEntries(companyId: string, windowStart: string, year: number, roots: string[]): Promise<{ entries: FeesEntry[]; truncated: boolean }> {
@@ -220,15 +226,15 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
     }),
   )
 
-  // Listed on the form of the year (sommesAIndiquer); for a year whose form @kledg/law does not hold, the doctrine by year of payment (feesReturnThreshold)
+  // Listed on the form of the year (sommesAIndiquer); for a year whose form @kledg/law does not hold, the doctrine by year of payment (Cgi_240.seuilDoctrinal, BOI-BIC-DECLA-30-70-20, § 140)
   const das2 = das2Form(year)
   const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: LawSource[] } => {
     if (das2) {
       const r = das2.sommesAIndiquer({ sommesDeLAnneeIn: money(cents, 'yearCents') })
       return { applicable: true, listed: r.aIndiquer, thresholdCents: centsOf(r.seuil), sources: [das2.source] }
     }
-    const doctrine = feesReturnThreshold({ paymentYear: year, paidCents: cents })
-    return doctrine.applicable ? { applicable: true, listed: doctrine.toDeclare, thresholdCents: doctrine.thresholdCents, sources: doctrine.sources } : { applicable: false, listed: cents > 0, thresholdCents: 0, sources: [] }
+    const doctrine = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year, 'year'), sommesVerseesIn: money(cents, 'paidCents') })
+    return { applicable: true, listed: doctrine.aDeclarer, thresholdCents: centsOf(doctrine.seuil), sources: [BOI_DAS2('§ 140 (doctrine)')] }
   }
   // The amount of each zone: paid in the year, VAT included, less a withholding Kledg does not read (montantADeclarer)
   const zoneOf = (cents: number) => (das2 ? centsOf(das2.montantADeclarer({ sommesToutesTaxesComprisesIn: money(cents, 'taxIncludedCents'), retenueALaSourceIn: money(0) }).montant) : cents)
@@ -244,8 +250,8 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
   const totals = Object.fromEntries(FEE_NATURES.map((n) => [n, declared.reduce((s, b) => s + b.amounts[n], 0)])) as NatureAmounts
   const due = dueOf(year, corporateTax, fiscalYears)
   const finesAsOf = due?.date ?? `${year + 1}-05-01`
-  const paper = thirdPartyReturnPaperFine({ asOf: finesAsOf, beneficiaries: Math.max(1, declared.length) })
-  const undeclared = undeclaredSumsFine({ asOf: finesAsOf, undeclaredCents: 0, firstBreach: false, madeGoodWithinYear: false })
+  const paper = textInForce(Cgi1738, finesAsOf) ? Cgi1738.amendeDeclarationDeTiers({ dateAppreciationIn: date(finesAsOf), beneficiairesIn: integer(Math.max(1, declared.length), 'beneficiaries') }) : null
+  const undeclared = textInForce(Cgi1736, finesAsOf) ? Cgi1736.amendeSommesNonDeclarees({ dateAppreciationIn: date(finesAsOf), sommesNonDeclareesIn: money(0), premiereInfractionIn: false, omissionRepareeDansLAnneeIn: false, regularisationAdmiseIn: false }) : null
   const limit = onlineFormLimit()
 
   const warnings: string[] = []
@@ -280,9 +286,9 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
     allowanceAccounts,
     onlineFormLimit: limit.beneficiaries,
     fines: {
-      paperPerBeneficiaryCents: paper.applicable ? paper.perBeneficiaryCents : null,
-      undeclaredRateBp: undeclared.applicable ? undeclared.rateBp : null,
-      sources: [...(paper.applicable ? paper.sources : []), ...(undeclared.applicable ? undeclared.sources : [])],
+      paperPerBeneficiaryCents: paper ? centsOf(paper.amendeParBeneficiaire) : null,
+      undeclaredRateBp: undeclared ? bpOf(undeclared.taux) : null,
+      sources: textSources(finesAsOf, [['CGI, art. 1738, 2', Cgi1738], ['CGI, art. 1736, I, 1', Cgi1736]]),
     },
     truncated,
     warnings,

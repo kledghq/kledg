@@ -4,7 +4,6 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { ArrowUpRight, Download, FilePlus2, Info, Plus, Trash2 } from 'lucide-react'
-import { dividendWithholding, nonResidentWithholdingRate, withholdingExemptionDeadline } from '@kledg/law'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -23,8 +22,9 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { DistributionView, DividendsView } from '@/lib/dividends/load-dividends.service'
 import type { Form2777EntryResult } from '@/lib/dividends/prepare-2777-entry.service'
 import type { RecordedPaymentResult } from '@/lib/dividends/record-dividend-payment.service'
-import type { DividendBeneficiary } from '@/lib/dividends/rules'
+import { nonResidentRateBp, type DividendBeneficiary } from '@/lib/dividends/rules'
 import { TREATY_FORMS } from '@/lib/dividends/law-missing'
+import { dividendWithholdingOf, exemptionDeadlineOf } from '@/lib/dividends/law'
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { formatBp, formatEuros, formatLawDay } from '@/lib/utils/law-format'
 
@@ -71,25 +71,25 @@ const blankRow = (over: Partial<Draft> = {}): Draft => ({
 
 /**
  * The rate of the retenue à la source of CGI art. 187 on a dividend paid on
- * `paidOn` to the non-resident of `row` (nonResidentWithholdingRate of
+ * `paidOn` to the non-resident of `row` (nonResidentRateBp, Cgi_187 of
  * @kledg/law: 12,8 % for a natural person, the normal rate of art. 219 for
  * a legal person, 75 % in a non-cooperative State), for the hint of the
  * treaty rate; null when the law holds no rule that day.
  */
 function statutoryRateText(row: Draft, paidOn: string): string | null {
-  const law = nonResidentWithholdingRate({ asOf: paidOn, beneficiary: row.kind === 'natural' ? 'natural_person' : 'legal_person', income: 'other', nonCooperativeState: row.nonCooperativeState ?? false })
-  return law.applicable ? `${formatBp(Math.round(law.ratePercent * 100))} au ${formatLawDay(paidOn)}` : null
+  const law = nonResidentRateBp({ asOf: paidOn, kind: row.kind, nonCooperativeState: row.nonCooperativeState ?? false })
+  return law ? `${formatBp(law.rateBp)} au ${formatLawDay(paidOn)}` : null
 }
 
 /**
  * What @kledg/law says of the exemption asked by an associé for a payment
- * on `paidOn` (dividendWithholding: CGI art. 117 quater, I, 1; art. 242
+ * on `paidOn` (dividendWithholdingOf: CGI art. 117 quater, I, 1; art. 242
  * quater): granted, or why not. Null until the figures are entered.
  */
 function exemptionVerdict(row: Draft, paidOn: string): { granted: boolean; text: string } | null {
   if (row.referenceIncomeCents === null || !row.exemptionRequestedOn) return null
-  const law = dividendWithholding({ asOf: paidOn, residentInFrance: true, referenceIncomeCents: row.referenceIncomeCents, jointTaxation: row.jointTaxation, exemptionRequestedOn: row.exemptionRequestedOn, grossCents: 0 })
-  if (!law.applicable) return null
+  const law = dividendWithholdingOf({ asOf: paidOn, referenceIncomeCents: row.referenceIncomeCents, jointTaxation: row.jointTaxation, exemptionRequestedOn: row.exemptionRequestedOn, grossCents: 0 })
+  if (!law) return null
   const year = paidOn.slice(0, 4)
   if (law.exempted) return { granted: true, text: `Dispense accordée pour les paiements de ${year}\u00a0: seuls les prélèvements sociaux sont retenus.` }
   if (!law.exemptionAllowed) return { granted: false, text: `Revenu fiscal de référence au-dessus de ${formatEuros(law.exemptionThresholdCents)}\u00a0: le prélèvement forfaitaire est retenu sur les paiements de ${year}.` }
@@ -255,8 +255,8 @@ function DistributionForm({ companyId, view, initial, onDone }: { companyId: str
 
 function ExemptionFields({ row, paidOn, update }: { row: Draft; paidOn: string; update: (patch: Partial<Draft>) => void }) {
   const verdict = exemptionVerdict(row, paidOn)
-  const deadline = withholdingExemptionDeadline({ asOf: paidOn })
-  const hint = deadline.applicable ? `Celui de ${deadline.referenceIncomeYear}, sur l’attestation remise par l’associé au plus tard le ${formatLawDay(deadline.deadline)}.` : 'Sur l’attestation remise par l’associé.'
+  const deadline = exemptionDeadlineOf(paidOn)
+  const hint = deadline ? `Celui de ${deadline.referenceIncomeYear}, sur l’attestation remise par l’associé au plus tard le ${formatLawDay(deadline.deadline)}.` : 'Sur l’attestation remise par l’associé.'
   return (
     <div className="space-y-2">
       <div className="grid gap-3 sm:grid-cols-[12rem_12rem_auto] sm:items-end">

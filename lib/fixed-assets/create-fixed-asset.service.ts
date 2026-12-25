@@ -61,7 +61,7 @@ export interface CreateFixedAssetInput {
   openingDepreciationDate?: string | Date | null
   /** Already used when the company acquired it: no declining depreciation (CGI ann. II art. 22). */
   acquiredUsed?: boolean | null
-  /** A fonds commercial or a droit au bail bought: the commune and the zone of CGI art. 722 bis (businessPurchaseDuty). */
+  /** A fonds commercial or a droit au bail bought: the commune and the zone of CGI art. 722 bis (businessPurchaseDutyOf). */
   registrationFacts?: BusinessRegistrationFacts | null
   /** VAT borne on the acquisition and the reference coefficients of its deduction, whole percents (CGI ann. II art. 207, V). */
   initialVat?: AmountInput
@@ -233,7 +233,7 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   const category = decliningCategoryWarning(method, assetAccountCode)
   if (category) warnings = [...warnings, ruleWarning('CGI-ann-II-22', category)]
   warnings = [...warnings, ...usefulLifeWarnings({ assetAccountCode, method, durationYears: planYears }).map((message) => ruleWarning('214-3', message))]
-  // A fonds commercial or a droit au bail bought: its registration duties, deadline and entry (businessPurchaseDuty of @kledg/law, CGI art. 719, 635, 638)
+  // A fonds commercial or a droit au bail bought: its registration duties, deadline and entry (businessPurchaseDutyOf, compiled modules of @kledg/law, CGI art. 719, 635, 638)
   const businessPurchase = acquisitionType === 'purchase' && isBusinessAccount(assetAccountCode)
   const registrationFacts = businessPurchase ? (input.registrationFacts ?? null) : null
   if (businessPurchase) {

@@ -28,13 +28,15 @@
  * (lib/vat-returns/periods.ts).
  */
 
-import { feesReturnDue, feesReturnThreshold, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
 import * as Cgi117 from '@kledg/law/Cgi_117'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi201 from '@kledg/law/Cgi_201'
 import * as Cgi221 from '@kledg/law/Cgi_221'
 import * as Cgi223 from '@kledg/law/Cgi_223'
 import * as Cgi286 from '@kledg/law/Cgi_286'
+import * as Cgi240 from '@kledg/law/Cgi_240'
+import * as Cgi1671A from '@kledg/law/Cgi_1671_a'
 import * as Cgian3359 from '@kledg/law/Cgian3_359'
 import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
 import { cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, textInForce, UNIT, date, integer, isoDate, optional, absent, cents, money, present, type CDate, type Option } from '@kledg/law/valeurs'
@@ -383,7 +385,7 @@ export interface DeadlineInput {
   /**
    * Withholdings at source booked on purchases from suppliers with no
    * establishment in France (lib/invoices/non-resident-withholding.ts): one
-   * 2494-SD per calendar quarter, by the day nonResidentWithholdingPayment
+   * 2494-SD per calendar quarter, by the day Cgi_1671_a.versement
    * of @kledg/law gives (CGI art. 1671 A).
    */
   nonResidentWithholdings?: DeadlineNonResidentWithholding[]
@@ -1092,15 +1094,20 @@ function toDeadline(c: Candidate): Deadline {
   return deadline
 }
 
+/** The due day of the DAS2 of the payments of `paymentYear` with the results return due on `resultsReturnDue` (CGI art. 240, 1, Cgi_240.declarationHonoraires), on `asOf`. */
+function feesReturnDueOf(asOf: string, paymentYear: number, resultsReturnDue: string): { dueWithResultsReturn: string } {
+  const r = Cgi240.declarationHonoraires({ dateAppreciationIn: date(asOf), millesimeIn: integer(paymentYear, 'paymentYear'), dateLimiteDeclarationDeResultatsIn: date(resultsReturnDue) })
+  return { dueWithResultsReturn: isoDate(r.dateLimiteParDerogation) }
+}
+
 /**
  * The DAS2 condition for the payments of `year`: more than the threshold of
- * feesReturnThreshold (@kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140,
+ * Cgi_240.seuilDoctrinal (@kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140,
  * 2 400 € from the 2024 income, 1 200 € before) to one beneficiary.
  */
 function das2Condition(year: number): string {
-  const law = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
-  if (!law.applicable) return "Si des honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année (Kledg ne connaît pas le seuil de cette année)."
-  return `Si plus de ${wholeEuros(law.thresholdCents)} d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année.`
+  const law = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year, 'year'), sommesVerseesIn: money(0) })
+  return `Si plus de ${wholeEuros(cents(law.seuil))} d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année.`
 }
 
 const ONLINE_EXTENSION_NOTE =
@@ -1599,7 +1606,7 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       })
     }
 
-    // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `feesReturnDue`)
+    // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `Cgi_240.declarationHonoraires`)
     const coveredYear = december ? closingYear : closingYear - 1
 
     // The 2062 of the loan contracts of that year, by the borrower with its return of results (CGI ann. III art. 49 B, 3;
@@ -1635,8 +1642,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         projected,
       })
     }
-    const fees = settings.das2 || input.feesReturnYears?.includes(coveredYear) ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
-    if (fees?.applicable) {
+    const fees = (settings.das2 || input.feesReturnYears?.includes(coveredYear)) && textInForce(Cgi240, liasseDate) ? feesReturnDueOf(liasseDate, coveredYear, liasseDate) : null
+    if (fees) {
       out.push({
         key: `${coveredYear}`,
         ruleId: 'das2',
@@ -1692,8 +1699,8 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
     // DAS2 of a company not subject to IS: no results return to file it with,
     // so the second business day after 1 May (DGFiP specifications, revenus
     // 2026). A company under IS files it with its liasse (corporateTaxDeadlines).
-    const fees = (settings.das2 || input.feesReturnYears?.includes(y)) && !corporateTaxRegimeAt(company, `${y}-12-31`) ? feesReturnDue({ asOf: `${y + 1}-01-01`, paymentYear: y, resultsReturnDue: secondBusinessDayAfterMayFirst(y + 1) }) : null
-    if (fees?.applicable) {
+    const fees = (settings.das2 || input.feesReturnYears?.includes(y)) && !corporateTaxRegimeAt(company, `${y}-12-31`) && textInForce(Cgi240, `${y + 1}-01-01`) ? feesReturnDueOf(`${y + 1}-01-01`, y, secondBusinessDayAfterMayFirst(y + 1)) : null
+    if (fees) {
       const date = fees.dueWithResultsReturn
       out.push({
         key: `${y}`,
@@ -2081,7 +2088,7 @@ const QUARTER_NAMES = ['premier', 'deuxième', 'troisième', 'quatrième']
 /**
  * The 2494-SD of each calendar quarter with withholdings at source booked
  * on payments to non-residents (CGI art. 182 B, 182 A bis): the due date and
- * the threshold from nonResidentWithholdingPayment of @kledg/law (CGI art.
+ * the threshold from Cgi_1671_a.versement of @kledg/law (CGI art.
  * 1671 A: the 15th of the month after the quarter; nothing when the month's
  * withholding for a beneficiary does not exceed 8 €). A month on a day the
  * law holds no rule for gives no deadline. Kept as written, like the 2777.
@@ -2095,12 +2102,13 @@ function nonResidentWithholdingDeadlines(input: DeadlineInput): Candidate[] {
   }
   const quarters = new Map<string, { dueDate: string; quarter: number; year: number; cents: number }>()
   for (const month of months.values()) {
-    const law = nonResidentWithholdingPayment({ asOf: month.day, monthWithholdingCents: month.cents })
-    if (!law.applicable || !law.withheld || month.cents <= 0) continue
+    if (!textInForce(Cgi1671A, month.day)) continue
+    const law = Cgi1671A.versement({ dateAppreciationIn: date(month.day), retenuesDuMoisIn: money(month.cents, 'monthWithholdingCents'), retenueDeLArticle182BIn: false })
+    if (!law.applicable || !law.operee || month.cents <= 0) continue
     const year = Number(month.day.slice(0, 4))
     const quarter = Math.floor((Number(month.day.slice(5, 7)) - 1) / 3) + 1
     const key = `${year}-T${quarter}`
-    const entry = quarters.get(key) ?? { dueDate: law.dueDate, quarter, year, cents: 0 }
+    const entry = quarters.get(key) ?? { dueDate: isoDate(law.dateLimite), quarter, year, cents: 0 }
     entry.cents += month.cents
     quarters.set(key, entry)
   }

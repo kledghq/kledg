@@ -16,9 +16,8 @@
  * | Paying up of the cash capital (liberation-capital) | Calls and payments (lib/company-changes) | paid on the last payment once nothing is left unpaid | paid |
  */
 
-import { vatPaymentDay } from '@kledg/law'
 import type { Deadline } from '@/lib/deadlines/types'
-import type { SourceFacts } from './status'
+import { vatPaidOnFiling, type SourceFacts } from './status'
 
 export interface VatFilingFact {
   filedOn: string
@@ -73,12 +72,12 @@ export function sourceFactsOf(deadline: Pick<Deadline, 'id' | 'ruleId'>, data: S
     case 'tva-ca3':
     case 'tva-ca12': {
       const filing = data.vatFilings.get(key)
-      // The VAT due is paid with the return (vatPaymentDay of @kledg/law: CGI art. 1692, CIBS art. L171-2 from 2027); unknown before the text Kledg holds
-      const payment = filing && filing.amountDueCents > 0 ? vatPaymentDay({ asOf: filing.filedOn, filedOn: filing.filedOn }) : null
+      // The VAT due is paid with the return (vatPaidOnFiling, Cgi_1692 and Cibs_l171_2 of @kledg/law: CGI art. 1692, CIBS art. L171-2 from 2027); unknown before the text Kledg holds
+      const payment = filing && filing.amountDueCents > 0 ? vatPaidOnFiling(filing.filedOn, filing.filedOn) : null
       return {
         source: 'vat-return',
         filedOn: filing?.filedOn ?? null,
-        paidOn: payment?.applicable && payment.payOnFiling ? payment.payOn : null,
+        paidOn: payment ?? null,
         amountCents: filing ? filing.amountDueCents : null,
         locked: ['filedOn', 'paidOn'],
         page: `declarations-tva?periode=${key}`,

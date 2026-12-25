@@ -53,6 +53,7 @@ import { checkAgreementPay, conventionalDismissalIndemnity, NO_CLASSIFICATION, t
 import * as Ags_taux from '@kledg/law/Ags_taux'
 import * as Arrete_2016_02_25_106923_1 from '@kledg/law/Arrete_2016_02_25_106923_1'
 import * as Cgi_154_quinquies from '@kledg/law/Cgi_154_quinquies'
+import * as Cgi_182_a from '@kledg/law/Cgi_182_a'
 import * as Cgi_204_h from '@kledg/law/Cgi_204_h'
 import * as Cgi_80_duodecies from '@kledg/law/Cgi_80_duodecies'
 import * as Cgi_81_quater from '@kledg/law/Cgi_81_quater'
@@ -119,7 +120,6 @@ import * as Unedic_2024_convention_11 from '@kledg/law/Unedic_2024_convention_11
 import * as Unedic_2024_reglement_49 from '@kledg/law/Unedic_2024_reglement_49'
 import * as Unedic_2024_reglement_50_1 from '@kledg/law/Unedic_2024_reglement_50_1'
 import { Decimal, UNIT, absent, cents, date, decimal, integer, int, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
-import { nonResidentSalaryWithholding } from '@kledg/law'
 import { bpOf as bpOfRate, bpRate, percentOf4, quantity } from '@/lib/law/numbers'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { complementaryPension, type ComplementaryPension, type ComplementaryPensionRateShare, type ComplementaryPensionShare } from './complementary-pension'
@@ -130,7 +130,7 @@ import { socialSecurityCeiling } from './social-security-ceiling'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { addIsoDays, isoDaysBetween, lastDayOfMonth } from '@/lib/utils/date'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
-import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
+import { NON_RESIDENT_THRESHOLD_WORDING, withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 
 /** First month Kledg computes: the reductions of the maladie and allocations familiales rates of CSS art. L241-2-1 and L241-6-1 are repealed from that day. */
 export const FIRST_PAYROLL_MONTH = '2026-01'
@@ -491,7 +491,7 @@ const euroFr = (cents: number) => `${frNumber(cents / 100)}\u00a0€`
  * The withholding of CGI art. 182 A on the pay of the month of an employee not domiciled in France, paid on `paymentDay`:
  * its base is the net taxable pay after the deduction for professional expenses (182 A, II excludes only the real
  * expenses), at the rate of CGI art. 83, 3° (Cgi_83.deductionForfaitaire); the monthly tariff, the 8 € threshold and
- * the due date of the 2494-SD come from nonResidentSalaryWithholding. Kledg applies the rate of the deduction to the
+ * the due date of the 2494-SD come from Cgi_182_a.retenue and withholdingPaymentOf (CGI art. 1671 A). Kledg applies the rate of the deduction to the
  * month: its yearly floor and cap are not applied month by month. A treaty that sets the withholding aside is the
  * employer's to apply.
  */
@@ -499,9 +499,25 @@ function nonResidentWithholdingOf(taxableCents: number, paymentDay: string): { w
   rule(Cgi_83, 'CGI, art. 83, 3°', 'de la déduction forfaitaire pour frais professionnels (CGI, art. 83, 3°)', paymentDay)
   const deductionPercent = percentOf4(Cgi_83.deductionForfaitaire({ dateAppreciationIn: date(paymentDay), revenuBrutIn: money(0) }).taux)
   const baseCents = Math.max(taxableCents - Math.round((taxableCents * deductionPercent) / 100), 0)
-  const r = nonResidentSalaryWithholding({ asOf: paymentDay, netCents: baseCents, period: 'month' })
-  if (!r.applicable) throw unknownRule('de la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)', paymentDay)
-  const withholdingCents = r.withheld ? r.withholdingCents : 0
+  const what = 'de la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)'
+  rule(Cgi_182_a, 'CGI, art. 182 A', what, paymentDay)
+  const t = held(
+    Cgi_182_a.retenue({
+      dateAppreciationIn: date(paymentDay),
+      baseIn: money(baseCents, 'baseCents'),
+      periodeIn: Cgi_182_a.Periode.Mois(UNIT),
+      nombreDePeriodesIn: integer(1),
+      sommesDeSourceFrancaiseIn: true,
+      beneficiaireNonDomicilieIn: true,
+      salairesDeLArticle182ABisIn: false,
+      gainDuIvDeLArticle163BisHIn: false,
+      outreMerIn: false,
+    }),
+    what,
+    paymentDay,
+  )
+  const r = { ...withholdingPaymentOf(paymentDay, t.dansLeChamp, cents(t.retenue)), lowerLimitCents: cents(t.limiteBasse), upperLimitCents: cents(t.limiteHaute) }
+  const withholdingCents = r.withheld ? cents(t.retenue) : 0
   const tariff = `0\u00a0% jusqu’à ${euroFr(r.lowerLimitCents)}, puis le taux moyen jusqu’à ${euroFr(r.upperLimitCents)} et le taux supérieur au-delà, pour le mois`
   const note = r.withheld
     ? `Salarié domicilié fiscalement hors de France : retenue à la source de l’article 182 A du CGI de ${euroFr(withholdingCents)} au lieu du prélèvement à la source, sur ${euroFr(baseCents)} (net imposable après la déduction de ${frNumber(deductionPercent)}\u00a0% pour frais professionnels, appliquée au mois sans son plancher ni son plafond annuels\u00a0; tarif ${tariff}). Elle se déclare sur la 2494-SD et se verse au plus tard le ${r.dueDate ? formatLawDay(r.dueDate) : 'jour que fixe l’article 1671 A'}${r.byTransfer ? ' par virement au Trésor' : ''}, et s’impute sur l’impôt du salarié (CGI, art. 197 A). Une convention fiscale peut l’écarter\u00a0: Kledg ne l’applique pas.`

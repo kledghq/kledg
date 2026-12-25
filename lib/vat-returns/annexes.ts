@@ -37,7 +37,7 @@
  *   instalments declared on the notices before it.
  */
 
-import { printedAdvertisingReturn, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
 import * as A3310 from '@kledg/law/A3310_2026_taxes'
 import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
 import * as Ca12IV from '@kledg/law/Ca12_2026_cadre_iv'
@@ -46,6 +46,7 @@ import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
 import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
 import { UNIT, cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import * as CibsL1713 from '@kledg/law/Cibs_l171_3'
+import { printedAdvertisingReturnOf } from '@/lib/other-taxes/printed-advertising'
 import { FORM_SOURCES, VAT_RETURN_LINES, printedLine } from './forms'
 import { formatCentsFr } from '@/lib/utils/money'
 import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A161_28, CIBS_A421_49, CIBS_D421_48, CIBS_D454_9, refund3519Timing } from './law-missing'
@@ -53,8 +54,7 @@ import type { VatForm } from './periods'
 import { roundEuros } from './round'
 
 /**
- * The tax on printed advertising of the expenses of a calendar year (lib/other-taxes, printedAdvertisingTax of
- * @kledg/law): the expenses of 6236, the base of line 47 of the annex 3310-A, and the tax.
+ * The tax on printed advertising of the expenses of a calendar year (lib/other-taxes, printedAdvertisingTaxOf): the expenses of 6236, the base of line 47 of the annex 3310-A, and the tax.
  */
 export interface PrintedAdvertisingOfYear {
   expensesYear: number
@@ -223,7 +223,7 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
 
 /**
  * The year of the expenses whose tax on printed advertising a return
- * carries, null for none, as @kledg/law `printedAdvertisingReturn` reads
+ * carries, null for none, as `printedAdvertisingReturnOf` (lib/other-taxes) reads
  * CIBS art. L454-34, D454-9, D161-27 and A161-28 (CGI art. 302 bis MA, V up
  * to the 2024 expenses): the CA3 of March (monthly) or of the first quarter
  * of the next year, filed in April; at the simplified regime, the CA12 whose
@@ -235,13 +235,13 @@ export function printedAdvertisingYearOf(period: { form: VatForm; start: string;
     if (period.end.slice(5) !== '03-31') return null
     const vatRegime = period.start.slice(0, 7) === period.end.slice(0, 7) ? 'monthly' : 'quarterly'
     const expensesYear = Number(period.end.slice(0, 4)) - 1
-    const law = printedAdvertisingReturn({ expensesYear, vatRegime })
-    return law.applicable && law.returnPeriodEnd === period.end ? expensesYear : null
+    const law = printedAdvertisingReturnOf({ expensesYear, vatRegime })
+    return law !== null && law.returnPeriodEnd === period.end ? expensesYear : null
   }
   // The latest year first: the CA12 of 2025 holds both March 2025 (2024 expenses) and 31 December 2025; Kledg carries the 2025 expenses
   for (let y = Number(period.end.slice(0, 4)); y >= Number(period.start.slice(0, 4)) - 1; y--) {
-    const law = printedAdvertisingReturn({ expensesYear: y, vatRegime: 'simplified', exerciceEnd: period.end })
-    if (law.applicable && law.exerciceHolding !== null && law.exerciceHolding >= period.start && law.exerciceHolding <= period.end) return y
+    const law = printedAdvertisingReturnOf({ expensesYear: y, vatRegime: 'simplified', exerciceEnd: period.end })
+    if (law !== null && law.exerciceHolding !== null && law.exerciceHolding >= period.start && law.exerciceHolding <= period.end) return y
   }
   return null
 }

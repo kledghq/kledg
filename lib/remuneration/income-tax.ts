@@ -16,18 +16,18 @@
  *   professional expenses, within its minimum and maximum.
  * - CGI art. 1657, 1 (Cgi_1657.arrondiCotisation): the base rounded to the nearest
  *   euro, 0,50 € counted as 1.
- * - CGI art. 223 sexies (highIncomeContribution): the contribution
+ * - CGI art. 223 sexies (Cgi_223_sexies.contributionHautsRevenus): the contribution
  *   exceptionnelle sur les hauts revenus on the revenu fiscal de référence,
  *   with the smoothing of an exceptional income (II, 1) when the reference
  *   incomes of the two previous years are given.
- * - CGI art. 224 (highIncomeDifferentialContribution): the contribution
+ * - CGI art. 224 (Cgi_224.contributionDifferentielle): the contribution
  *   différentielle sur les hauts revenus, from the incomes of 2025.
  *
- * - CGI art. 197 A, a (nonResidentMinimumTax): a director not domiciled in
+ * - CGI art. 197 A, a (Cgi_197_a.impotMinimum): a director not domiciled in
  *   France pays the higher of the scale and the minimum tax of 20 % (30 %
  *   above the second bracket) on the income of French source; the
- *   withholding of CGI art. 182 A on the pay (nonResidentSalaryWithholding,
- *   yearly tariff) is set off against it (182 A, V).
+ *   withholding of CGI art. 182 A on the pay (Cgi_182_a.retenue, yearly
+ *   tariff, with the threshold of CGI art. 1671 A) is set off against it (182 A, V).
  *
  * Not modelled: reductions and credits, the half parts of CGI art. 195, the
  * special caps of art. 197, I, 2, the change of family situation of 223
@@ -35,14 +35,18 @@
  * (counted for a quarter).
  */
 
-import { highIncomeContribution as lawHighIncomeContribution, highIncomeDifferentialContribution, nonResidentMinimumTax, nonResidentSalaryWithholding } from '@kledg/law'
+import * as Cgi_182_a from '@kledg/law/Cgi_182_a'
+import * as Cgi_197_a from '@kledg/law/Cgi_197_a'
+import * as Cgi_223_sexies from '@kledg/law/Cgi_223_sexies'
+import * as Cgi_224 from '@kledg/law/Cgi_224'
 import * as Cgi_194 from '@kledg/law/Cgi_194'
 import * as Cgi_197 from '@kledg/law/Cgi_197'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
-import { UNIT, Decimal, cents, date, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, Decimal, cents, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'
 import type { FamilySituation } from './schemas'
-import { held, roundTaxToEuro } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError, roundTaxToEuro } from '@/lib/corporate-tax/rules'
+import { withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 import { RULES_YEAR } from './rules'
 
 /** a x b / c rounded half away from zero (BigInt, exact for any amount). */
@@ -140,18 +144,41 @@ export interface NonResidentTaxResult {
  */
 export function nonResidentPayWithholding(payAfterDeductionCents: number, incomeYear: number): number {
   const asOf = `${incomeYear}-12-31`
-  const r = held(nonResidentSalaryWithholding({ asOf, netCents: Math.max(payAfterDeductionCents, 0), period: 'year' }), 'la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)', asOf)
-  return r.withheld ? r.withholdingCents : 0
+  const what = 'la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)'
+  const r = heldScope(Cgi_182_a, what, asOf, () =>
+    Cgi_182_a.retenue({
+      dateAppreciationIn: date(asOf),
+      baseIn: money(Math.max(payAfterDeductionCents, 0), 'payAfterDeductionCents'),
+      periodeIn: Cgi_182_a.Periode.Annee(UNIT),
+      nombreDePeriodesIn: integer(1),
+      sommesDeSourceFrancaiseIn: true,
+      beneficiaireNonDomicilieIn: true,
+      salairesDeLArticle182ABisIn: false,
+      gainDuIvDeLArticle163BisHIn: false,
+      outreMerIn: false,
+    }),
+  )
+  if (!r.applicable) throw new LawNotHeldError(what, asOf)
+  return withholdingPaymentOf(asOf, r.dansLeChamp, cents(r.retenue)).withheld ? cents(r.retenue) : 0
 }
 
 /** The income tax of a director not domiciled in France on `scale` (incomeTax of the income of French source): the minimum tax of CGI art. 197 A, a, less the withholdings. */
 export function nonResidentIncomeTax(scale: IncomeTaxResult, withholdingCents: number, asOf: string): NonResidentTaxResult {
-  const r = held(
-    nonResidentMinimumTax({ asOf, netTaxableIncomeCents: scale.taxableIncomeCents, scaleTaxCents: scale.taxCents, withholdingsCents: withholdingCents }),
-    'l’impôt minimum des non-résidents (CGI, art. 197 A)',
-    asOf,
+  const what = 'l’impôt minimum des non-résidents (CGI, art. 197 A)'
+  const r = heldScope(Cgi_197_a, what, asOf, () =>
+    Cgi_197_a.impotMinimum({
+      dateAppreciationIn: date(asOf),
+      revenuNetImposableIn: money(scale.taxableIncomeCents, 'taxableIncomeCents'),
+      outreMerIn: false,
+      tauxMondialJustifieIn: false,
+      tauxMondialIn: decimal(0),
+      impotBaremeIn: money(scale.taxCents, 'scaleTaxCents'),
+      retenuesIn: money(withholdingCents, 'withholdingCents'),
+    }),
   )
-  return { withholdingCents, minimumTaxCents: r.minimumTaxCents, taxCents: r.taxCents, dueCents: r.dueCents, minimumApplied: r.taxCents > scale.taxCents }
+  if (!r.applicable) throw new LawNotHeldError(what, asOf)
+  const taxCents = cents(r.impot)
+  return { withholdingCents, minimumTaxCents: cents(r.impotMinimum), taxCents, dueCents: cents(r.resteDu), minimumApplied: taxCents > scale.taxCents }
 }
 
 /** Family of the household as the simulator takes it (CGI art. 6 and 194 to 196 B). */
@@ -211,17 +238,17 @@ export function householdOf(inputs: HouseholdInputs, asOf: string): Household {
  * référence, smoothed (II, 1) when the two previous years are given. To the cent.
  */
 export function highIncomeContribution(referenceIncomeCents: number, joint: boolean, asOf: string, smoothing?: HighIncomeSmoothing) {
-  const r = held(
-    lawHighIncomeContribution({
-      asOf,
-      referenceIncomeCents: Math.max(referenceIncomeCents, 0),
-      jointTaxation: joint,
-      ...(smoothing && { previousYearIncomeCents: smoothing.previousYearCents, yearBeforeIncomeCents: smoothing.yearBeforeCents, liableBothPreviousYears: smoothing.liableBothYears }),
+  const r = heldScope(Cgi_223_sexies, 'la contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies)', asOf, () =>
+    Cgi_223_sexies.contributionHautsRevenus({
+      dateAppreciationIn: date(asOf),
+      revenuFiscalDeReferenceIn: money(Math.max(referenceIncomeCents, 0), 'referenceIncomeCents'),
+      impositionCommuneIn: joint,
+      revenuAnneePrecedenteIn: money(smoothing?.previousYearCents ?? 0, 'previousYearCents'),
+      revenuPenultiemeAnneeIn: money(smoothing?.yearBeforeCents ?? 0, 'yearBeforeCents'),
+      passibleDeuxAnneesPrecedentesIn: smoothing?.liableBothYears ?? false,
     }),
-    'la contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies)',
-    asOf,
   )
-  return { contributionCents: r.contributionCents, withoutSmoothingCents: r.withoutSmoothingCents, smoothed: r.smoothingApplies }
+  return { contributionCents: cents(r.contribution), withoutSmoothingCents: cents(r.contributionSansLissage), smoothed: r.lissageApplicable }
 }
 
 /** Revenus fiscaux de référence of the two previous years (CGI art. 223 sexies, II). */
@@ -252,22 +279,24 @@ export interface DifferentialContributionInput {
 }
 
 /**
- * Contribution différentielle sur les hauts revenus (CGI art. 224, @kledg/law highIncomeDifferentialContribution):
+ * Contribution différentielle sur les hauts revenus (CGI art. 224, @kledg/law Cgi_224.contributionDifferentielle):
  * 20 % of the revenu de référence above its threshold, within the décote of V, less the income tax, the
  * contribution of art. 223 sexies (without its smoothing), 1 500 € per dependant and 12 500 € for a couple. Nil
  * for the incomes before 2025, which it does not cover. To the cent.
  */
 export function differentialContribution(input: DifferentialContributionInput): number {
-  const r = highIncomeDifferentialContribution({
-    incomeYear: input.incomeYear,
-    referenceIncomeCents: Math.max(input.referenceIncomeCents, 0),
-    excludedCents: Math.max(input.excludedCents, 0),
-    jointTaxation: input.joint,
-    dependants: input.dependents,
-    incomeTaxCents: input.incomeTaxCents,
-    addedBackCents: 0,
-    takenOffCents: 0,
-    withholdingCents: 0,
+  const asOf = `${input.incomeYear}-12-31`
+  if (!textInForce(Cgi_224, asOf)) return 0
+  const r = Cgi_224.contributionDifferentielle({
+    dateAppreciationIn: date(asOf),
+    revenuFiscalDeReferenceIn: money(Math.max(input.referenceIncomeCents, 0), 'referenceIncomeCents'),
+    elementsExclusIn: money(Math.max(input.excludedCents, 0), 'excludedCents'),
+    impositionCommuneIn: input.joint,
+    personnesAChargeIn: integer(input.dependents, 'dependents'),
+    impotSurLeRevenuIn: money(input.incomeTaxCents, 'incomeTaxCents'),
+    avantagesReintegresIn: money(0),
+    impositionsRetrancheesIn: money(0),
+    prelevementsLiberatoiresIn: money(0),
   })
-  return r.applicable ? r.contributionCents : 0
+  return cents(r.contribution)
 }

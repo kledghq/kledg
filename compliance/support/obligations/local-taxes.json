@@ -335,7 +335,8 @@
         "note": "A retail shop option on a premises (sales area, retail turnover); tascom gives the tax and the 3350-SD before 15 June (deadline tascom). Without a typed turnover, the 707 sales of the previous year are used for a single shop and marked estimated."
       },
       "law": [
-        "tascom"
+        "Loi_72_657_3.taxe",
+        "Loi_72_657_4.echeance"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/256"
     },
@@ -515,8 +516,13 @@
         "note": "lib/premises/rules.ts calls developmentTaxAmount on each building permit: communal (1 % by right without a deliberation), departmental and regional parts, total, rate bounds with the raised sector and an out-of-bounds warning on the Locaux page; MCP get_premises and save_premises."
       },
       "law": [
-        "developmentTax",
-        "developmentTaxAmount"
+        "Cgi_1635_quater_h.valeurForfaitaire",
+        "Cgi_1635_quater_i.assietteConstruction",
+        "Cgi_1635_quater_m.limitesDesTaux",
+        "Cgi_235_ter_zg.taxe",
+        "Cgi_1635_quater_g.exigibilite",
+        "Cgi_1635_quater_p.declaration",
+        "Cgi_1635_quater_l.montantDeLaTaxe"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -549,7 +555,7 @@
         "note": "A commercial premises without activity option on an owned premises; commercialWastelandTax gives the rate and the amount from the rental value (deadline taxe-friches)."
       },
       "law": [
-        "commercialWastelandTax"
+        "Cgi_1530.taxeFriches"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     }

@@ -22,16 +22,17 @@ import { saveApproval } from '@/lib/approval/save-approval.service'
 import { ApprovalDetailsSchema, CONFIDENTIALITY_OPTIONS, DECISION_MODES, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { priorDividendsRecall } from '@kledg/law'
 import * as Ccom_l223_29 from '@kledg/law/Ccom_l223_29'
 import * as Ccom_l223_30 from '@kledg/law/Ccom_l223_30'
 import * as Ccom_l223_42 from '@kledg/law/Ccom_l223_42'
 import * as Ccom_l225_96 from '@kledg/law/Ccom_l225_96'
 import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
 import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
-import { textInForce, type Versioned } from '@kledg/law/valeurs'
 import { saMeetingIn, saMeetingVote } from '@/lib/approval/meeting-law'
-import { formatBp, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+import { formatBp, formatPercent, lawToday } from '@/lib/utils/law-format'
+import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import { date, int, money, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { bpOf } from '@/lib/law/numbers'
 
 /** Figures of the descriptions, from @kledg/law on the day the server starts. */
 const LAW_DAY = lawToday()
@@ -47,8 +48,10 @@ held(Ccom_l225_96, 'C. com. L225-96')
 const SA_ORDINARY_QUORUM = formatPercent(saMeetingVote(Ccom_l225_98.assembleeOrdinaire(meeting(false))).legalQuorumPercent)
 const SA_EXTRAORDINARY_QUORUM_FIRST = formatPercent(saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(meeting(false))).legalQuorumPercent)
 const SA_EXTRAORDINARY_QUORUM_SECOND = formatPercent(saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(meeting(true))).legalQuorumPercent)
-const PRIOR_DIVIDENDS = inForce(priorDividendsRecall({ asOf: LAW_DAY, distributedCents: 0, eligibleCents: 0 }), 'CGI art. 243 bis')
-const DIVIDEND_ALLOWANCE = formatBp(PRIOR_DIVIDENDS.allowanceBp)
+if (!textInForce(Cgi243Bis, LAW_DAY)) throw new Error(`CGI art. 243 bis: aucune règle de @kledg/law au ${LAW_DAY}`)
+const PRIOR_DIVIDENDS = Cgi243Bis.rappelDividendes({ dateAppreciationIn: date(LAW_DAY), dividendesDistribuesIn: money(0), revenusEligiblesIn: money(0) })
+const DIVIDEND_ALLOWANCE = formatBp(bpOf(PRIOR_DIVIDENDS.tauxAbattement))
+const PRIOR_DIVIDEND_YEARS = int(PRIOR_DIVIDENDS.exercicesARappeler)
 /** The articles @kledg/law applies to the votes and to equity below half the capital. */
 held(Ccom_l223_29, 'C. com. L223-29')
 const SARL_ORDINARY_VOTE = 'C. com. L223-29'
@@ -150,10 +153,10 @@ const input = {
           .describe('The same amounts per category of shares or parts, for a company with several (shareCategories): the amount and the eligible part of the year are then their sums.'),
       }),
     )
-    .max(PRIOR_DIVIDENDS.exercices)
+    .max(PRIOR_DIVIDEND_YEARS)
     .nullable()
     .optional()
-    .describe(`Dividends of the ${PRIOR_DIVIDENDS.exercices} previous fiscal years and, for each, the part eligible to the ${DIVIDEND_ALLOWANCE} allowance (CGI art. 243 bis), in euros. Recalled by every company whose associés decide on the result; the eligible part is asked of the companies subject to corporate tax.`),
+    .describe(`Dividends of the ${PRIOR_DIVIDEND_YEARS} previous fiscal years and, for each, the part eligible to the ${DIVIDEND_ALLOWANCE} allowance (CGI art. 243 bis), in euros. Recalled by every company whose associés decide on the result; the eligible part is asked of the companies subject to corporate tax.`),
   shareCategories: z
     .array(z.string().min(1).max(80))
     .max(8)

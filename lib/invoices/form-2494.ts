@@ -5,11 +5,10 @@
  * (artistic performances) and 182 B (fees, royalties, services used in
  * France, sports performances), page 1 the recapitulation, the due date
  * and the surcharge of a payment by cheque. The arithmetic of the form comes
- * from form2494 of @kledg/law, each page 4 line from form2494LineOf on the
- * result of nonResidentFeeWithholding or nonResidentArtistWithholding
- * (purchaseWithholdingOf, non-resident-withholding.ts), each page 3 line
- * from the tariff of nonResidentSalaryWithholding on the base of the
- * payslip. Pure: form-2494.service.ts loads the quarter.
+ * from Ras2494_2026_declaration of @kledg/law, each page 4 line from the
+ * withholding of Cgi_182_b or Cgi_182_a_bis (purchaseWithholdingOf,
+ * non-resident-withholding.ts), each page 3 line from the tariff of
+ * Cgi_182_a on the base of the payslip. Pure: form-2494.service.ts loads the quarter.
  *
  * What Kledg decides:
  * - a purchase is on the return when its withholding is booked (the
@@ -25,17 +24,11 @@
  *   is shown as such, never filled with another year's.
  */
 
-import {
-  form2494,
-  form2494LineOf,
-  nonResidentSalaryWithholding,
-  type Form2494,
-  type Form2494Line,
-  type Form2494SalaryLine,
-  type LawSource,
-} from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgi_182_a from '@kledg/law/Cgi_182_a'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
-import { date, money } from '@kledg/law/valeurs'
+import * as Ras2494_2026 from '@kledg/law/Ras2494_2026_declaration'
+import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/valeurs'
 import { percentOf4 } from '@/lib/law/numbers'
 import { textSource } from '@/lib/law/text-source'
 import type { PurchaseWithholding, WithholdingPart } from './non-resident-withholding'
@@ -100,7 +93,7 @@ export interface Form2494Quarter {
   quarter: Quarter
   start: string
   end: string
-  /** form2494 of @kledg/law; null when nothing was withheld in the quarter. */
+  /** Ras2494_2026_declaration of @kledg/law; null when nothing was withheld in the quarter. */
   form: (Form2494 & { millesime: number; sources: LawSource[] }) | null
   /** The millésime of the year is not held: the return is not filled. */
   notHeld: { millesime: number } | null
@@ -110,21 +103,135 @@ export interface Form2494Quarter {
   sources: LawSource[]
 }
 
-const kindOf = (kind: WithholdingPart['kind']) => (kind === 'artist' ? 'artistic' : kind)
+/** A page 3 line of the 2494-SD: a salary of CGI art. 182 A, its base split by the tariff. */
+export interface Form2494SalaryLine {
+  amountCents: number
+  basisCents: number
+  at0Cents: number
+  at12Cents: number
+  at20Cents: number
+}
 
-/** The page 4 lines of a purchase, from form2494LineOf on each part. */
+/** A page 4 line of the 2494-SD: a payment of CGI art. 182 A bis or 182 B. */
+export interface Form2494Line {
+  grossCents: number
+  basisCents: number
+  ratePercent: number
+  withholdingCents: number
+  column: 'artisticOrSports' | 'other'
+}
+
+export interface Form2494Page3Line {
+  column3Cents: number
+  column4Cents: number
+  column6Cents: number
+  column7Cents: number
+  column8Cents: number
+  column9Cents: number
+  column10Cents: number
+  column11Cents: number
+}
+
+export interface Form2494Page4Line {
+  column3Cents: number
+  column4Cents: number
+  column5Percent: number
+  column6Cents: number
+  column7Cents: number
+}
+
+/** The 2494-SD as Ras2494_2026_declaration computes it. */
+export interface Form2494 {
+  page3: Form2494Page3Line[]
+  page4: Form2494Page4Line[]
+  page3Totals: Form2494Page3Line
+  page4Totals: Form2494Page4Line
+  salariesCents: number
+  artisticOrSportsCents: number
+  otherIncomeCents: number
+  totalCents: number
+  dueDate: string
+  chequeSurchargeCents: number
+}
+
+// LAW-IN-KLEDG: the millésimes of the 2494-SD held (2026, Ras2494_2026_declaration), with the form
+const FORM_2494_SOURCES: Record<number, LawSource[]> = {
+  2026: [{ label: 'Formulaire 2494-SD (cerfa n° 10325*31), 03-2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2494-sd/2026/2494-sd_5450.pdf' }],
+}
+
+const page3Of = (c: Ras2494_2026.ColonnesDeLaPage3): Form2494Page3Line => ({
+  column3Cents: cents(c.colonne3),
+  column4Cents: cents(c.colonne4),
+  column6Cents: cents(c.colonne6),
+  column7Cents: cents(c.colonne7),
+  column8Cents: cents(c.colonne8),
+  column9Cents: cents(c.colonne9),
+  column10Cents: cents(c.colonne10),
+  column11Cents: cents(c.colonne11),
+})
+const page4Of = (c: Ras2494_2026.ColonnesDeLaPage4): Form2494Page4Line => ({
+  column3Cents: cents(c.colonne3),
+  column4Cents: cents(c.colonne4),
+  column5Percent: percentOf4(c.colonne5),
+  column6Cents: cents(c.colonne6),
+  column7Cents: cents(c.colonne7),
+})
+
+/** The 2494-SD of a quarter of `year` (millésime 2026, the one held), null when the millésime is not held. */
+function form2494Of(input: { year: number; quarter: Quarter; lines: Form2494Line[]; salaryLines: Form2494SalaryLine[]; paidByCheque?: boolean }): (Form2494 & { millesime: number; sources: LawSource[] }) | null {
+  const sources = FORM_2494_SOURCES[input.year]
+  if (!sources) return null
+  const r = Ras2494_2026.declaration({
+    anneeIn: integer(input.year, 'year'),
+    trimestreIn: integer(input.quarter, 'quarter'),
+    lignesPage3In: input.salaryLines.map((l, i) => ({
+      montant: money(l.amountCents, `salaryLines[${i}].amountCents`),
+      base: money(l.basisCents, `salaryLines[${i}].basisCents`),
+      fractionA0: money(l.at0Cents, `salaryLines[${i}].at0Cents`),
+      fractionA12: money(l.at12Cents, `salaryLines[${i}].at12Cents`),
+      fractionA20: money(l.at20Cents, `salaryLines[${i}].at20Cents`),
+      outreMer: false,
+    })),
+    lignesPage4In: input.lines.map((l, i) => ({
+      montantBrut: money(l.grossCents, `lines[${i}].grossCents`),
+      base: money(l.basisCents, `lines[${i}].basisCents`),
+      taux: decimal(`${Math.round(l.ratePercent * 1_000_000)}/100000000`),
+      retenue: money(l.withholdingCents, `lines[${i}].withholdingCents`),
+      colonne: (l.column === 'artisticOrSports' ? Ras2494_2026.ColonneDeLaRetenue.PrestationsArtistiquesOuSportives : Ras2494_2026.ColonneDeLaRetenue.AutresRevenus)(UNIT),
+    })),
+    payeParChequeIn: input.paidByCheque ?? false,
+  })
+  return {
+    millesime: input.year,
+    sources,
+    page3: r.page3.map(page3Of),
+    page4: r.page4.map(page4Of),
+    page3Totals: page3Of(r.totauxPage3),
+    page4Totals: page4Of(r.totauxPage4),
+    salariesCents: cents(r.totalColonne11Page3),
+    artisticOrSportsCents: cents(r.totalColonne6Page4),
+    otherIncomeCents: cents(r.totalColonne7Page4),
+    totalCents: cents(r.totalAPayer),
+    dueDate: isoDate(r.dateLimite),
+    chequeSurchargeCents: cents(r.majorationCheque),
+  }
+}
+
+/** The page 4 lines of a purchase: each part in scope with a withholding, in the column of its kind. */
 export function purchaseLines(purchase: Form2494Purchase): Array<{ line: Form2494Line; part: WithholdingPart }> {
   if (!purchase.withholding.withheld) return []
   return purchase.withholding.parts.flatMap((part) => {
-    const line = form2494LineOf({ kind: kindOf(part.kind), grossCents: part.grossCents, result: part.law })
-    return line ? [{ line, part }] : []
+    const r = part.law
+    if (!r.inScope || r.withholdingCents === 0) return []
+    const column = part.kind === 'artist' || part.kind === 'sports' ? 'artisticOrSports' : 'other'
+    return [{ line: { grossCents: part.grossCents, basisCents: r.basisCents, ratePercent: r.ratePercent, withholdingCents: r.withholdingCents, column }, part }]
   })
 }
 
 /**
  * The page 3 line of a payslip: the base of the payslip (net taxable less
  * the deduction of CGI art. 83, 3°) split by the monthly tariff of
- * nonResidentSalaryWithholding; null when a rule is not held on the day.
+ * Cgi_182_a.retenue; null when a rule is not held on the day.
  */
 export function salaryLineOf(payslip: Form2494Payslip): { line: Form2494SalaryLine; sources: LawSource[] } | null {
   const asOf = monthEnd(payslip.month)
@@ -132,14 +239,28 @@ export function salaryLineOf(payslip: Form2494Payslip): { line: Form2494SalaryLi
   if (!deductionSource) return null
   const ratePercent = percentOf4(Cgi_83.deductionForfaitaire({ dateAppreciationIn: date(asOf), revenuBrutIn: money(0) }).taux)
   const basisCents = Math.max(payslip.taxableCents - Math.round((payslip.taxableCents * ratePercent) / 100), 0)
-  const tariff = nonResidentSalaryWithholding({ asOf, netCents: basisCents, period: 'month' })
+  const tariffSource = textSource('CGI, art. 182 A', Cgi_182_a, asOf)
+  if (!tariffSource) return null
+  const tariff = Cgi_182_a.retenue({
+    dateAppreciationIn: date(asOf),
+    baseIn: money(basisCents, 'basisCents'),
+    periodeIn: Cgi_182_a.Periode.Mois(UNIT),
+    nombreDePeriodesIn: integer(1),
+    sommesDeSourceFrancaiseIn: true,
+    beneficiaireNonDomicilieIn: true,
+    salairesDeLArticle182ABisIn: false,
+    gainDuIvDeLArticle163BisHIn: false,
+    outreMerIn: false,
+  })
   if (!tariff.applicable) return null
-  const at0Cents = Math.min(basisCents, tariff.lowerLimitCents)
-  const at12Cents = Math.min(Math.max(basisCents - tariff.lowerLimitCents, 0), tariff.upperLimitCents - tariff.lowerLimitCents)
-  const at20Cents = Math.max(basisCents - tariff.upperLimitCents, 0)
+  const lower = cents(tariff.limiteBasse)
+  const upper = cents(tariff.limiteHaute)
+  const at0Cents = Math.min(basisCents, lower)
+  const at12Cents = Math.min(Math.max(basisCents - lower, 0), upper - lower)
+  const at20Cents = Math.max(basisCents - upper, 0)
   return {
     line: { amountCents: payslip.netPayCents + payslip.withholdingCents, basisCents, at0Cents, at12Cents, at20Cents },
-    sources: [deductionSource, ...tariff.sources],
+    sources: [deductionSource, tariffSource],
   }
 }
 
@@ -194,10 +315,10 @@ export function form2494Quarter(input: { year: number; quarter: Quarter; purchas
 
   const key = `${input.year}-T${input.quarter}`
   if (lines.length === 0 && salaryLines.length === 0) return { key, year: input.year, quarter: input.quarter, start, end, form: null, notHeld: null, rows, warnings, sources }
-  const law = form2494({ millesime: input.year, year: input.year, quarter: input.quarter, lines, salaryLines, paidByCheque: input.paidByCheque })
-  if (!law.available) {
+  const law = form2494Of({ year: input.year, quarter: input.quarter, lines, salaryLines, paidByCheque: input.paidByCheque })
+  if (!law) {
     warnings.push(`Kledg ne connaît pas le formulaire 2494-SD de ${input.year}\u00a0: reportez les lignes ci-dessous sur le formulaire de l’année.`)
-    return { key, year: input.year, quarter: input.quarter, start, end, form: null, notHeld: { millesime: law.millesime }, rows, warnings, sources }
+    return { key, year: input.year, quarter: input.quarter, start, end, form: null, notHeld: { millesime: input.year }, rows, warnings, sources }
   }
   addSources(sources, law.sources)
   // The page 3 total of the form against the payslips: each line rounded to the euro by the form, the payslip to the cent

@@ -7,7 +7,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { priorDividendsRecall, type Dated } from '@kledg/law'
 import * as CcomD123200 from '@kledg/law/Ccom_d123_200'
 import * as CcomL12316 from '@kledg/law/Ccom_l123_16'
 import * as CcomL123161 from '@kledg/law/Ccom_l123_16_1'
@@ -35,6 +34,8 @@ import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
 import * as Civil_1852 from '@kledg/law/Civil_1852'
 import * as Civil_1853 from '@kledg/law/Civil_1853'
 import { RULES } from '@/lib/deadlines/rules'
+import * as Cgi243Bis from '@kledg/law/Cgi_243_bis'
+import { textSource } from '@/lib/law/text-source'
 import { buildApprovalPack } from '../pack'
 import { ApprovalDetailsSchema } from '../schemas'
 import { DATED_VERSIONS, SOURCES, sourceOn, sourcesOn, type DatedSourceKey, type SourceKey } from '../sources'
@@ -44,10 +45,6 @@ import { COMPLETE, contextFor } from './fixtures'
 const asOf = '2026-12-13'
 
 const idOf = (url: string) => /LEGIARTI\d{12}/.exec(url)?.[0]
-function lawIds(result: Dated<unknown>): string[] {
-  if (!result.applicable) throw new Error('no rule')
-  return result.sources.map((s) => idOf(s.url)).filter((id): id is string => Boolean(id))
-}
 /** The LEGIARTI ids of the versions the modules apply on `day` (their `versions`). */
 function moduleIds(day: string, ...modules: Versioned<string>[]): string[] {
   return modules.map((m) => {
@@ -97,7 +94,6 @@ describe('citations of company law (GAPS 58)', () => {
       [['L232_25'], moduleIds(asOf, Ccom_l232_25)],
       [['L233_6'], moduleIds(asOf, Ccom_l233_6)],
       [['L233_16'], moduleIds(asOf, Ccom_l233_16)],
-      [['CGI_243_BIS'], lawIds(priorDividendsRecall({ asOf, distributedCents: 100, eligibleCents: 40 }))],
     ]
     for (const [keys, ids] of cases) {
       expect(keys.map((k) => idOf(SOURCES[k].url)), keys.join(', ')).toEqual(ids)
@@ -108,6 +104,7 @@ describe('citations of company law (GAPS 58)', () => {
     expect([idOf(SOURCES.D123_200_2020.url)]).toEqual(inForceIds('2023-12-31', [CcomD123200]))
     // D123-200 in force since 2024 (LEGIARTI000049216681): the version Ccom2024 of the module carries the link of the 2020 version
     expect(textInForce(CcomD123200, asOf)?.version).toBe('Ccom2024')
+    expect([idOf(SOURCES.CGI_243_BIS.url)], 'CGI_243_BIS').toEqual([textSource('CGI, art. 243 bis', Cgi243Bis, asOf)?.url].map((u) => idOf(u ?? '')))
   })
 
   it('cites the same versions in the deadline calendar', () => {

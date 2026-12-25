@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod'
-import { dividendWithholding, withholdingExemptionDeadline, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
 import { dividendesAPayer, Origine } from '@kledg/law/Pcg_1214_45'
 import { UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
@@ -22,6 +22,7 @@ import type { TrackedDeadline } from '@/lib/declarations/status'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { withholdingAccounts } from './law-missing'
+import { dividendWithholdingOf, exemptionDeadlineOf } from './law'
 import { form2777Months, ifuOf, paymentDeadlineOf, remainingByBeneficiary, socialLeviesOn, type DividendBeneficiary, type Form2777, type Ifu, type RecordedPayment } from './rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from './rows'
 import { parseBeneficiaries } from './schemas'
@@ -87,19 +88,16 @@ const bpOf = (rate: number) => Math.round(rate * 10_000)
 
 /**
  * The exemption from the prélèvement forfaitaire for the first payment year
- * whose request is still in time (dividendWithholding,
- * withholdingExemptionDeadline: CGI art. 117 quater, I, 1; art. 242 quater).
+ * whose request is still in time (dividendWithholdingOf,
+ * exemptionDeadlineOf: CGI art. 117 quater, I, 1; art. 242 quater).
  */
 function exemptionFigures(today: string): DividendsView['law']['dispense'] {
   const year = Number(today.slice(0, 4))
   for (const paymentYear of [year + 1, year + 2]) {
     const asOf = `${paymentYear}-01-01`
-    const deadline = withholdingExemptionDeadline({ asOf })
-    if (!deadline.applicable || deadline.deadline < today) continue
-    const threshold = (jointTaxation: boolean) => {
-      const law = dividendWithholding({ asOf, residentInFrance: true, referenceIncomeCents: 0, jointTaxation, grossCents: 0 })
-      return law.applicable ? law.exemptionThresholdCents : null
-    }
+    const deadline = exemptionDeadlineOf(asOf)
+    if (!deadline || deadline.deadline < today) continue
+    const threshold = (jointTaxation: boolean) => dividendWithholdingOf({ asOf, referenceIncomeCents: 0, jointTaxation, grossCents: 0 })?.exemptionThresholdCents ?? null
     const single = threshold(false)
     const joint = threshold(true)
     if (single === null || joint === null) return null
@@ -109,7 +107,7 @@ function exemptionFigures(today: string): DividendsView['law']['dispense'] {
 }
 
 function lawFigures(today: string): DividendsView['law'] {
-  const flat = dividendWithholding({ asOf: today, residentInFrance: true, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
+  const flat = dividendWithholdingOf({ asOf: today, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
   let socialBp: DividendsView['law']['socialBp'] = null
   try {
     const social = socialLeviesOn(today, 0)
@@ -118,7 +116,7 @@ function lawFigures(today: string): DividendsView['law'] {
     // Not held on this day: the page says so
   }
   return {
-    flatTaxRateBp: flat.applicable ? bpOf(flat.rate) : null,
+    flatTaxRateBp: flat ? bpOf(flat.rate) : null,
     socialBp,
     dispense: exemptionFigures(today),
   }
@@ -239,8 +237,7 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
 }
 
 function flatWithholdingSources(today: string): LawSource[] {
-  const flat = dividendWithholding({ asOf: today, residentInFrance: true, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })
-  return flat.applicable ? flat.sources : []
+  return dividendWithholdingOf({ asOf: today, referenceIncomeCents: 0, jointTaxation: false, grossCents: 0 })?.sources ?? []
 }
 
 /** The beneficiaries of a distribution by `<distributionId>:<beneficiaryId>`, for the IFU of an export. */

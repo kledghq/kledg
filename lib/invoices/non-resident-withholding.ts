@@ -5,8 +5,8 @@
  * with the return n° 2494-SD by the 15th of the month after the quarter,
  * none when the month's withholding for the supplier does not exceed 8 €
  * (CGI art. 1671 A). Scope, base, rate, amount, threshold and due date
- * come from @kledg/law (nonResidentFeeWithholding,
- * nonResidentArtistWithholding, nonResidentWithholdingPayment). Pure.
+ * come from @kledg/law (Cgi_182_b.retenue, Cgi_182_a_bis.retenue,
+ * Cgi_1671_a.versement through withholdingPaymentOf). Pure.
  *
  * What Kledg decides, and the user may correct on the supplier's record
  * (Tiers.nonResidentWithholding):
@@ -39,9 +39,15 @@
  * the supplier is paid the net.
  */
 
-import { nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, type Dated, type LawSource, type NonResidentFeeKind, type NonResidentWithholding } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgi_1671_a from '@kledg/law/Cgi_1671_a'
+import * as Cgi_182_a_bis from '@kledg/law/Cgi_182_a_bis'
+import * as Cgi_182_b from '@kledg/law/Cgi_182_b'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { UNIT, cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { pcgCitation, subdivisionIn } from '@/lib/accounting/pcg-labels'
+import { percentOf4 } from '@/lib/law/numbers'
+import { textSources } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { openedSubdivision } from './law-accounts'
@@ -52,8 +58,86 @@ import type { NonResidentWithholdingChoice } from '@/lib/tiers/rules'
 // LAW-MISSING: the account of the withholding of CGI 182 B and 182 A bis (no posting scheme in @kledg/law): provisional 4425, a subdivision of 442 the PCG list does not name
 export const NON_RESIDENT_WITHHOLDING_ACCOUNT = openedSubdivision('4425', '442', 'Retenues à la source sur les sommes versées à des non-résidents')
 
-// LAW-MISSING: the amount of the monthly threshold of CGI art. 1671 A (8 €), nonResidentWithholdingPayment says only whether it is exceeded: for the wording of the warning
+// LAW-MISSING: the amount of the monthly threshold of CGI art. 1671 A (8 €), Cgi_1671_a.versement says only whether it is exceeded: for the wording of the warning
 export const NON_RESIDENT_THRESHOLD_WORDING = '8 €'
+
+export interface WithholdingPayment {
+  /** Withheld and paid: false out of scope, and when the month's withholding for the beneficiary does not exceed 8 €. */
+  withheld: boolean
+  /** Last day to pay it and file the 2494-SD; null when nothing is withheld or 1671 A is not held that day. */
+  dueDate: string | null
+  /** From 2026-02-21, paid by transfer to the Treasury account. */
+  byTransfer: boolean
+  sources: LawSource[]
+}
+
+/**
+ * Whether a withholding of CGI art. 182 A, 182 A bis, 182 A ter or 182 B
+ * in its scope (`inScope`) on a payment of `asOf` is operated, and by when
+ * it is paid with its return, `monthWithholdingCents` being the month's
+ * withholding for the beneficiary, this one included. Withheld when
+ * 1671 A is not held that day (no threshold known).
+ */
+export function withholdingPaymentOf(asOf: string, inScope: boolean, monthWithholdingCents: number, feeWithholding = false): WithholdingPayment {
+  // LAW-IN-KLEDG: the operation and payment of the withholdings on non-residents, CGI art. 182 A, 182 A bis, 182 A ter and 182 B with the 8 € threshold, due date and transfer of art. 1671 A
+  if (!textInForce(Cgi_1671_a, asOf)) return { withheld: inScope, dueDate: null, byTransfer: false, sources: [] }
+  const r = Cgi_1671_a.versement({ dateAppreciationIn: date(asOf), retenuesDuMoisIn: money(monthWithholdingCents, 'monthWithholdingCents'), retenueDeLArticle182BIn: feeWithholding })
+  if (!r.applicable) return { withheld: inScope, dueDate: null, byTransfer: false, sources: [] }
+  const withheld = inScope && r.operee
+  return { withheld, dueDate: withheld ? isoDate(r.dateLimite) : null, byTransfer: r.parVirement, sources: textSources(asOf, [['CGI, art. 1671 A', Cgi_1671_a]]) }
+}
+
+/**
+ * The sum paid, as CGI art. 182 B, I sorts it: `nonCommercialProfession`
+ * (a), `royalties` (b), `services` (c), `sports` (d, 15 %), `other` (no
+ * withholding).
+ */
+export type NonResidentFeeKind = 'nonCommercialProfession' | 'royalties' | 'services' | 'sports' | 'other'
+
+/** One withholding of CGI art. 182 B or 182 A bis, as Kledg reads it from @kledg/law. */
+export interface NonResidentWithholding {
+  inScope: boolean
+  /** The gross amount, less the 10 % allowance where it applies, cents. */
+  basisCents: number
+  ratePercent: number
+  withholdingCents: number
+  /** At 75 %: final and not refundable. */
+  final: boolean
+  sources: LawSource[]
+}
+
+const FEE_KINDS: Record<NonResidentFeeKind, () => Cgi_182_b.Nature> = {
+  nonCommercialProfession: () => Cgi_182_b.Nature.ActiviteNonCommerciale(UNIT),
+  royalties: () => Cgi_182_b.Nature.ProduitsDeLaPropriete(UNIT),
+  services: () => Cgi_182_b.Nature.Prestations(UNIT),
+  sports: () => Cgi_182_b.Nature.PrestationsSportives(UNIT),
+  other: () => Cgi_182_b.Nature.AutreSomme(UNIT),
+}
+
+/**
+ * The withholding of CGI art. 182 B on `grossCents` of fees, royalties or
+ * services paid on `asOf` by a company active in France to a beneficiary
+ * with no permanent establishment in France; null when the article holds
+ * no rule that day.
+ */
+function feeWithholdingOf(input: { asOf: string; kind: NonResidentFeeKind; grossCents: number; euEeaCompany?: boolean; nonCooperativeState?: boolean }): NonResidentWithholding | null {
+  if (!textInForce(Cgi_182_b, input.asOf)) return null
+  const euEeaCompany = input.euEeaCompany ?? false
+  const r = Cgi_182_b.retenue({
+    dateAppreciationIn: date(input.asOf),
+    natureIn: FEE_KINDS[input.kind](),
+    debiteurExercantEnFranceIn: true,
+    sansInstallationPermanenteEnFranceIn: true,
+    montantBrutIn: money(input.grossCents, 'grossCents'),
+    salaireIn: false,
+    personneMoraleNonTransparenteIn: euEeaCompany,
+    siegeDansLUnionAvecConventionIn: euEeaCompany,
+    territoireIn: (input.nonCooperativeState ? Cgi_182_b.Territoire.NonCooperatif : Cgi_182_b.Territoire.Cooperatif)(UNIT),
+    preuveDuDebiteurIn: false,
+  })
+  if (!r.applicable) return null
+  return { inScope: r.dansLeChamp, basisCents: cents(r.base), ratePercent: percentOf4(r.taux), withholdingCents: cents(r.retenue), final: r.liberatoire, sources: textSources(input.asOf, [['CGI, art. 182 B', Cgi_182_b]]) }
+}
 
 /** Departments of France with their own ISO code (taxed as France): Guadeloupe, Martinique, Guyane, La Réunion, Mayotte. */
 const FRANCE = new Set(['FR', 'GP', 'MQ', 'GF', 'RE', 'YT'])
@@ -100,8 +184,8 @@ export interface WithholdingPart {
   withholdingCents: number
   /** At 75 %: final, not refundable. */
   final: boolean
-  /** The result of nonResidentFeeWithholding or nonResidentArtistWithholding, for its line of the 2494-SD (form-2494.ts, form2494LineOf). */
-  law: Dated<NonResidentWithholding>
+  /** The withholding read from Cgi_182_b or Cgi_182_a_bis, for its line of the 2494-SD (form-2494.ts). */
+  law: NonResidentWithholding
 }
 
 export type PurchaseWithholding =
@@ -151,6 +235,23 @@ export interface PurchaseWithholdingInput {
 const percentFr = (rate: number) => `${rate.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
 const ARTICLE = { artist: 'CGI, art. 182 A bis', fee: 'CGI, art. 182 B' }
 
+/** The withholding of CGI art. 182 A bis on `grossCents` paid on `asOf` for artistic performances in France; null when the article holds no rule that day. */
+function artistWithholdingOf(asOf: string, grossCents: number, nonCooperativeState: boolean): NonResidentWithholding | null {
+  if (!textInForce(Cgi_182_a_bis, asOf)) return null
+  const r = Cgi_182_a_bis.retenue({
+    dateAppreciationIn: date(asOf),
+    prestationArtistiqueEnFranceIn: true,
+    debiteurExercantEnFranceIn: true,
+    sansInstallationPermanenteEnFranceIn: true,
+    montantBrutIn: money(grossCents, 'grossCents'),
+    salaireIn: false,
+    etatNonCooperatifIn: nonCooperativeState,
+    preuveDuDebiteurIn: false,
+  })
+  if (!r.applicable) return null
+  return { inScope: r.dansLeChamp, basisCents: cents(r.base), ratePercent: percentOf4(r.taux), withholdingCents: cents(r.retenue), final: r.liberatoire, sources: textSources(asOf, [[ARTICLE.artist, Cgi_182_a_bis]]) }
+}
+
 /**
  * The withholding on a purchase invoice, null when none can be due: a sale,
  * a credit note, a supplier in France or of unknown country, a purchase
@@ -178,11 +279,8 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
   const sources: LawSource[] = []
   for (const [kind, grossCents] of byKind) {
     if (grossCents <= 0) continue
-    const law =
-      kind === 'artist'
-        ? nonResidentArtistWithholding({ asOf: input.day, grossCents, nonCooperativeState })
-        : nonResidentFeeWithholding({ asOf: input.day, kind, grossCents, euEeaCompany, territory: nonCooperativeState ? 'nonCooperative' : 'cooperative' })
-    if (!law.applicable) {
+    const law = kind === 'artist' ? artistWithholdingOf(input.day, grossCents, nonCooperativeState) : feeWithholdingOf({ asOf: input.day, kind, grossCents, euEeaCompany, nonCooperativeState })
+    if (!law) {
       const article = kind === 'artist' ? ARTICLE.artist : ARTICLE.fee
       return {
         status: 'not-held',
@@ -199,9 +297,9 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
   const withholdingCents = parts.reduce((s, p) => s + p.withholdingCents, 0)
   const grossCents = parts.reduce((s, p) => s + p.grossCents, 0)
   // The threshold and the due date on the month's withholding for the supplier (CGI art. 1671 A)
-  const payment = nonResidentWithholdingPayment({ asOf: input.day, monthWithholdingCents: withholdingCents + (input.otherMonthWithholdingCents ?? 0) })
-  const withheld = !payment.applicable || payment.withheld
-  if (payment.applicable) for (const s of payment.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
+  const payment = withholdingPaymentOf(input.day, true, withholdingCents + (input.otherMonthWithholdingCents ?? 0))
+  const withheld = payment.withheld
+  for (const s of payment.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
   // 442 under the list of PCG art. 1121-1 and its subdivisions (art. 1131-1), on the day of the invoice
   const account = compteDivisionnaire(subdivisionIn('442', input.day))
   if (account.applicable) for (const s of [pcgCitation('1121-1', 133), pcgCitation('1131-1', 149)]) if (!sources.some((o) => o.label === s.label)) sources.push(s)
@@ -216,8 +314,8 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
     withholdingCents,
     withheld,
     dueCents: withheld ? withholdingCents : 0,
-    dueDate: withheld && payment.applicable ? payment.dueDate : null,
-    byTransfer: payment.applicable && payment.byTransfer,
+    dueDate: payment.dueDate,
+    byTransfer: payment.byTransfer,
     account: NON_RESIDENT_WITHHOLDING_ACCOUNT,
     sources,
   }

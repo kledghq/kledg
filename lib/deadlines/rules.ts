@@ -18,10 +18,24 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { businessPurchaseDuty, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, feesReturnThreshold, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, tgapCalendar, tgapInstalment, otherTaxAccounts } from '@kledg/law'
+import { otherTaxAccounts, type LawSource } from '@kledg/law'
+import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from '@/lib/other-taxes/law'
+import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
+import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
+import { developmentTaxOf, tascomOf, wastelandTaxOf } from '@/lib/premises/law'
+import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw } from '@/lib/registration-duties/law'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
 import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf, decimal as lawDecimal, decimalOf, int } from '@kledg/law/valeurs'
+import * as Cgi240 from '@kledg/law/Cgi_240'
+import * as Cgi1736 from '@kledg/law/Cgi_1736'
+import * as Cgi1671A from '@kledg/law/Cgi_1671_a'
+import * as Cgi182A from '@kledg/law/Cgi_182_a'
+import * as Cgi182ABis from '@kledg/law/Cgi_182_a_bis'
+import * as Cgi182ATer from '@kledg/law/Cgi_182_a_ter'
+import * as Cgi182B from '@kledg/law/Cgi_182_b'
+import * as Cgian338Septdecies from '@kledg/law/Cgian3_38_septdecies'
+import * as Cgi1738 from '@kledg/law/Cgi_1738'
 import * as Arrete_2013_07_02_683422_1 from '@kledg/law/Arrete_2013_07_02_683422_1'
 import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
 import * as Securite_sociale_r243_6 from '@kledg/law/Securite_sociale_r243_6'
@@ -191,10 +205,10 @@ function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day
   const url = textInForce(module, day)?.text?.url
   return url ? [{ label, url }] : []
 }
-/** A law amount the summaries quote for a fixed year or day; throws when @kledg/law holds no rule for it. */
-function heldValue<T extends { applicable: boolean }>(law: T, what: string): Extract<T, { applicable: true }> {
-  if (!law.applicable) throw new Error(`No version of ${what} held by @kledg/law`)
-  return law as Extract<T, { applicable: true }>
+/** A result of the compiled modules the summaries quote; throws when @kledg/law holds no version for it. */
+function heldOf<T>(law: T | null, what: string): T {
+  if (law === null) throw new Error(`No version of ${what} held by @kledg/law`)
+  return law
 }
 /**
  * A source the summaries cite: `label`, the article as Kledg names it, and
@@ -416,8 +430,17 @@ const PAYROLL_RETURN = (() => {
   return { januaryDay: Number(p.jourJanvier), daysAfterTransferOrCessation: Number(p.joursCession), monthsAfterDeath: Number(p.moisDeces) }
 })()
 /** DAS2 fines: per beneficiary on paper (CGI art. 1738, 2) and on the sums not declared (art. 1736, I, 1). */
-const DAS2_PAPER_FINE_CENTS = heldValue(thirdPartyReturnPaperFineRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1738, 2').perBeneficiaryCents
-const UNDECLARED_FINE = percent(heldValue(undeclaredSumsFineRate({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1736, I, 1').ratePercent)
+const DAS2_FINES = (() => {
+  const asOf = `${summaryYear}-01-01`
+  heldText(Cgi1738, asOf, 'CGI art. 1738, 2')
+  heldText(Cgi1736, asOf, 'CGI art. 1736, I, 1')
+  return {
+    paperPerBeneficiaryCents: cents(Cgi1738.parametresDeclarationDeTiers({ dateAppreciationIn: date(asOf) }).amendeParBeneficiaire),
+    undeclaredRate: percent(percentOf(Cgi1736.parametresAmende({ dateAppreciationIn: date(asOf) }).taux)),
+  }
+})()
+const DAS2_PAPER_FINE_CENTS = DAS2_FINES.paperPerBeneficiaryCents
+const UNDECLARED_FINE = DAS2_FINES.undeclaredRate
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
@@ -482,11 +505,9 @@ const BPF_BEFORE = (() => {
 })()
 const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
 
-/** The DAS2 threshold for the payments of `year` (feesReturnThreshold of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
+/** The DAS2 threshold for the payments of `year` (Cgi_240.seuilDoctrinal of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
 function das2Threshold(year: number): number {
-  const law = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
-  if (!law.applicable) throw new RangeError(`No DAS2 threshold for the payments of ${year}`)
-  return law.thresholdCents
+  return cents(Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year, 'year'), sommesVerseesIn: money(0) }).seuil)
 }
 const BOI_DAS2 = {
   label: `BOI-BIC-DECLA-30-70-20, §\u00a0140 (DAS2\u00a0: seuil de ${euros(das2Threshold(2024))} par an et par bénéficiaire depuis les revenus de 2024, ${euros(das2Threshold(2023))} avant)`,
@@ -572,34 +593,67 @@ const uniqueSources = (list: DeadlineSource[]) => list.filter((s, i, all) => all
 /** The articles of the documents de gestion prévisionnelle (C. com. L232-2, R232-2, R232-3, R232-6, R232-7), for a company subject. */
 const PROVISIONAL_SOURCES = textSources('2025-12-31', [['C. com., art. L232-2', Ccom_l232_2], ['C. com., art. R232-2', Ccom_r232_2], ['C. com., art. R232-3', Ccom_r232_3], ['C. com., art. R232-6', Ccom_r232_6], ['C. com., art. R232-7', Ccom_r232_7]])
 /** The registration rules the summaries quote, on the day of the summaries (CGI art. 726, 635, 639, 674, 719, 1595, 1584, 638, 1705, 1712; 286, 287, 4): a rule without a version that day throws. */
-const SHARE_TRANSFER = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726')
-const SHARE_TRANSFER_PARTS = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726')
-const DUTY_PAYER = heldValue(registrationDutyPayer({ asOf: SUMMARY_DAY, form: 'private' }), 'CGI art. 1705')
-const ACT_IN_KIND = heldValue(corporateActRegistration({ asOf: SUMMARY_DAY, act: 'capital-increase-in-kind', byAct: true }), 'CGI art. 635')
-const ACT_CASH = heldValue(corporateActRegistration({ asOf: SUMMARY_DAY, act: 'capital-increase-cash', byAct: true }), 'CGI art. 635')
-const ACT_REDUCTION = heldValue(corporateActRegistration({ asOf: SUMMARY_DAY, act: 'capital-reduction', byAct: true }), 'CGI art. 635')
-const BUSINESS_DEED = heldValue(businessPurchaseDuty({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: true }), 'CGI art. 719')
-const BUSINESS_DECLARATION = heldValue(businessPurchaseDuty({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: false }), 'CGI art. 719')
-const VAT_CESSATION = heldValue(vatCessation({ asOf: SUMMARY_DAY, simplifiedRegime: false }), 'CGI art. 287, 4')
-const VAT_CESSATION_SIMPLIFIED = heldValue(vatCessation({ asOf: SUMMARY_DAY, simplifiedRegime: true }), 'CGI art. 287, 4')
+const SHARE_TRANSFER = heldOf(shareTransferDutyOf({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726')
+const SHARE_TRANSFER_PARTS = heldOf(shareTransferDutyOf({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726')
+const DUTY_PAYER = heldOf(registrationDutyPayerOf(SUMMARY_DAY, 'private'), 'CGI art. 1705')
+const ACT_IN_KIND = heldOf(corporateActRegistrationOf({ asOf: SUMMARY_DAY, act: 'capital-increase-in-kind', byAct: true }), 'CGI art. 635')
+const ACT_CASH = heldOf(corporateActRegistrationOf({ asOf: SUMMARY_DAY, act: 'capital-increase-cash', byAct: true }), 'CGI art. 635')
+const ACT_REDUCTION = heldOf(corporateActRegistrationOf({ asOf: SUMMARY_DAY, act: 'capital-reduction', byAct: true }), 'CGI art. 635')
+const BUSINESS_DEED = heldOf(businessPurchaseDutyOf({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: true }), 'CGI art. 719')
+const BUSINESS_DECLARATION = heldOf(businessPurchaseDutyOf({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: false }), 'CGI art. 719')
+const VAT_CESSATION = heldOf(vatCessationLaw(SUMMARY_DAY, false), 'CGI art. 287, 4')
+const VAT_CESSATION_SIMPLIFIED = heldOf(vatCessationLaw(SUMMARY_DAY, true), 'CGI art. 287, 4')
 const BENEFICIAL_OWNER_SOURCES = textSources('2026-01-01', [['CMF, art. R561-55', Monetaire_et_financier_r561_55]])
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
-/** The 2494-SD (CGI art. 1671 A): due day and sources from nonResidentWithholdingPayment, the articles of the withholdings from their functions. */
-const WITHHOLDING_2494 = heldValue(nonResidentWithholdingPayment({ asOf: '2026-05-12', monthWithholdingCents: 100_000 }), 'CGI art. 1671 A (2026)')
-const WITHHOLDING_2494_SOURCES = [
-  ...heldValue(nonResidentFeeWithholding({ asOf: '2026-05-12', kind: 'services', grossCents: 100_000 }), 'CGI art. 182 B (2026)').sources,
-  ...heldValue(nonResidentArtistWithholding({ asOf: '2026-05-12', grossCents: 100_000 }), 'CGI art. 182 A bis (2026)').sources,
-  ...heldValue(nonResidentSalaryWithholding({ asOf: '2026-05-12', netCents: 300_000, period: 'month' }), 'CGI art. 182 A (2026)').sources,
-]
-  .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
-  .map((s) => ({ label: s.label, url: s.url }))
+/** The 2494-SD (CGI art. 1671 A): due day and transfer from Cgi_1671_a.versement, the articles of the withholdings it returns. */
+const WITHHOLDING_DAY = '2026-05-12'
+const WITHHOLDING_2494 = (() => {
+  heldText(Cgi1671A, WITHHOLDING_DAY, 'CGI art. 1671 A (2026)')
+  const r = Cgi1671A.versement({ dateAppreciationIn: date(WITHHOLDING_DAY), retenuesDuMoisIn: money(100_000), retenueDeLArticle182BIn: false })
+  return { dueDate: isoDate(r.dateLimite), byTransfer: r.parVirement, sources: sourceOf('CGI, art. 1671 A', Cgi1671A, WITHHOLDING_DAY) }
+})()
+const WITHHOLDING_2494_SOURCES = uniqueSources([
+  lawText(Cgi182B, WITHHOLDING_DAY, 'CGI, art. 182 B'),
+  ...WITHHOLDING_2494.sources,
+  lawText(Cgi182ABis, WITHHOLDING_DAY, 'CGI, art. 182 A bis'),
+  lawText(Cgi182A, WITHHOLDING_DAY, 'CGI, art. 182 A'),
+])
 /** The 2494-BIS-SD of the gains of stock options, free shares and BSPCE (CGI art. 182 A ter), and the individual statements of these gains (CGI ann. III art. 38 septdecies, 41 V bis). */
-const EQUITY_WITHHOLDING = heldValue(nonResidentEquityWithholding({ asOf: '2026-05-12', kind: 'bspce', amountCents: 100_000 }), 'CGI art. 182 A ter (2026)')
-const EQUITY_WITHHOLDING_SHORT = heldValue(nonResidentEquityWithholding({ asOf: '2026-05-12', kind: 'bspce', amountCents: 100_000, threeYearsInCompany: false }), 'CGI art. 182 A ter (2026)')
-const EQUITY_WITHHOLDING_SOURCES = uniqueSources([...lawSources(EQUITY_WITHHOLDING), ...lawSources(WITHHOLDING_2494)])
-const EQUITY_STATEMENT = heldValue(equityGainStatement({ asOf: '2026-05-12', kind: 'freeShares', grantDate: '2024-05-12', inDsn: false }), 'CGI ann. III art. 38 septdecies (2026)')
+const bspceWithholdingPercent = (threeYearsInCompany: boolean) => {
+  heldText(Cgi182ATer, WITHHOLDING_DAY, 'CGI art. 182 A ter (2026)')
+  const r = Cgi182ATer.retenue({
+    dateAppreciationIn: date(WITHHOLDING_DAY),
+    avantageIn: Cgi182ATer.Avantage.GainDeBspce(UNIT),
+    deSourceFrancaiseIn: true,
+    beneficiaireNonDomicilieIn: true,
+    montantIn: money(100_000),
+    gainsAnterieursDeLAnneeIn: money(0),
+    activiteDepuisTroisAnsIn: threeYearsInCompany,
+    optionTraitementsEtSalairesIn: false,
+    outreMerIn: false,
+    territoireIn: Cgi182ATer.Territoire.Cooperatif(UNIT),
+    preuveDuDebiteurIn: false,
+  })
+  return percentOf(r.taux)
+}
+// LAW-MISSING: the return of the withholding of CGI art. 182 A ter, the 2494-BIS-SD
+const EQUITY_WITHHOLDING = { form: '2494-BIS-SD', ratePercent: bspceWithholdingPercent(true) }
+const EQUITY_WITHHOLDING_SHORT = { ratePercent: bspceWithholdingPercent(false) }
+const EQUITY_WITHHOLDING_SOURCES = uniqueSources([lawText(Cgi182ATer, WITHHOLDING_DAY, 'CGI, art. 182 A ter'), ...WITHHOLDING_2494.sources])
+const EQUITY_STATEMENT = (() => {
+  heldText(Cgian338Septdecies, WITHHOLDING_DAY, 'CGI ann. III art. 38 septdecies (2026)')
+  const r = Cgian338Septdecies.etatIndividuel({
+    dateAppreciationIn: date(WITHHOLDING_DAY),
+    objetIn: Cgian338Septdecies.Objet.ActionsGratuites(UNIT),
+    dateAttributionIn: date('2024-05-12'),
+    transmisDansLaDeclaration87In: false,
+    compteTenuParUnAutreEtablissementIn: false,
+    dateCessionIn: date('9999-12-31'),
+  })
+  return { dueDate: isoDate(r.dateLimite), sources: [lawText(Cgian338Septdecies, WITHHOLDING_DAY, 'CGI, ann. III, art. 38 septdecies')] }
+})()
 /** The 2257-SD (CGI art. 223 quinquies B) and the 2083-SD (CGI art. 242 sexies), on an exercice closed on 31 December. */
 // LAW-IN-KLEDG: the numbers of the forms 2257-SD (CGI art. 223 quinquies B) and 2083-SD (CGI art. 242 sexies, model of CGI ann. III art. 46 quaterdecies Y), not in the Catala
 const TRANSFER_PRICING_RETURN = { form: '2257-SD', applicable: true as const, sources: [lawText(Cgi223quinquiesb, '2026-12-31', 'CGI, art. 223 quinquies B')] }
@@ -658,7 +712,7 @@ const EU_REFUND = (() => {
 /**
  * The figures and texts of the real-estate rules on the day of the
  * summaries, from @kledg/law (CGI art. 1730, 1418, 1770 terdecies, 1406,
- * 1729 C, 990 D): a rule without a version that day throws (heldValue).
+ * 1729 C, 990 D): a rule without a version that day throws.
  */
 const SUMMARY_YEAR = Number(SUMMARY_DAY.slice(0, 4))
 /** A rule the summaries quote, or the error that @kledg/law holds no version of `what` that day. */
@@ -730,17 +784,17 @@ const IDF = idfTerms()
  * @kledg/law (CSS art. L137-30, loi n° 72-657, CGI art. 1530, 1635 quater,
  * 1000, 1649 bis C, 1736): a rule without a version that day throws.
  */
-const C3S = heldValue(c3sContribution({ year: SUMMARY_YEAR, legalForm: 'SAS', turnoverCents: 0 }), 'CSS art. L137-30')
-const TASCOM = heldValue(tascom({ year: SUMMARY_YEAR, salesAreaM2: 1_000, openedFrom1960: true, turnoverCents: 100_000_000 }), 'loi n° 72-657 art. 3')
-const WASTELAND = heldValue(commercialWastelandTax({ asOf: `${SUMMARY_YEAR}-01-01`, instituted: true, valuedUnder1498: true, yearsWithoutActivity: 2, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 1, baseCents: 0 }), 'CGI art. 1530')
-const WASTELAND_LAST = heldValue(commercialWastelandTax({ asOf: `${SUMMARY_YEAR}-01-01`, instituted: true, valuedUnder1498: true, yearsWithoutActivity: 4, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 3, baseCents: 0 }), 'CGI art. 1530')
-const DEVELOPMENT = heldValue(developmentTax({ permitDate: SUMMARY_DAY, completionDate: SUMMARY_DAY, ileDeFrance: false, areaM2: 1, premises: 'other', communalRatePercent: 1, departmentalRatePercent: 1, affectsSubsoil: true }), 'CGI art. 1635 quater A')
-const INSURANCE = heldValue(insurancePremiumTax({ premiumDueDate: SUMMARY_DAY, category: 'other', premiumsCents: 0, riskLocation: 'france', subscriberEstablishedInFrance: true, insurerPays: false }), 'CGI art. 1000')
-const CRYPTO = heldValue(cryptoAssetAccountsDeclaration({ asOf: SUMMARY_DAY, holder: 'commercialCompany', establishedInFrance: true, foreignAccounts: true }), 'CGI art. 1649 bis C')
+const C3S = heldOf(c3sOf(SUMMARY_YEAR, 'SAS', 0), 'CSS art. L137-30')
+const TASCOM = heldOf(tascomOf({ year: SUMMARY_YEAR, salesAreaM2: 1_000, openedFrom1960: true, turnoverCents: 100_000_000 }), 'loi n° 72-657 art. 3')
+const WASTELAND = heldOf(wastelandTaxOf({ asOf: `${SUMMARY_YEAR}-01-01`, instituted: true, valuedUnder1498: true, yearsWithoutActivity: 2, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 1, baseCents: 0 }), 'CGI art. 1530')
+const WASTELAND_LAST = heldOf(wastelandTaxOf({ asOf: `${SUMMARY_YEAR}-01-01`, instituted: true, valuedUnder1498: true, yearsWithoutActivity: 4, unoccupied: true, vacancyBeyondControl: false, taxYearRank: 3, baseCents: 0 }), 'CGI art. 1530')
+const DEVELOPMENT = heldOf(developmentTaxOf({ permitDate: SUMMARY_DAY, completionDate: SUMMARY_DAY, ileDeFrance: false, areaM2: 1, premises: 'other', communalRatePercent: 1, departmentalRatePercent: 1, affectsSubsoil: true }), 'CGI art. 1635 quater A')
+const INSURANCE = heldOf(insurancePremiumTaxOf({ premiumDueDate: SUMMARY_DAY, category: 'other', premiumsCents: 0, riskLocation: 'france', insurerPays: false }), 'CGI art. 1000')
+const CRYPTO = heldOf(cryptoDeclarationOf(SUMMARY_DAY), 'CGI art. 1649 bis C')
 /** The tax on printed advertising of the expenses of the year before the summaries (CIBS art. L454-37, D454-9): its rate and the line of the 3310-A. */
-const PRINTED_TAX = heldValue(printedAdvertisingTax({ expensesYear: SUMMARY_YEAR - 1, expensesCents: 1_000_000, turnoverExpensesYearCents: 100_000_000_000, turnoverYearBeforeCents: 100_000_000_000 }), 'CIBS art. L454-37')
-const PRINTED_RETURN = heldValue(printedAdvertisingReturn({ expensesYear: SUMMARY_YEAR - 1, vatRegime: 'monthly' }), 'CIBS art. D454-9')
-const CRYPTO_FINE = heldValue(cryptoAssetAccountsFine({ asOf: SUMMARY_DAY, undeclared: 1, omissions: 0, highestValueCents: 0 }), 'CGI art. 1736, X')
+const PRINTED_TAX = heldOf(printedAdvertisingTaxOf({ expensesYear: SUMMARY_YEAR - 1, expensesCents: 1_000_000, turnoverExpensesYearCents: 100_000_000_000, turnoverYearBeforeCents: 100_000_000_000 }), 'CIBS art. L454-37')
+const PRINTED_RETURN = heldOf(printedAdvertisingReturnOf({ expensesYear: SUMMARY_YEAR - 1, vatRegime: 'monthly' }), 'CIBS art. D454-9')
+const CRYPTO_FINE = heldOf(cryptoFineOf({ asOf: SUMMARY_DAY, undeclared: 1, omissions: 0, highestValueCents: 0 }), 'CGI art. 1736, X')
 /**
  * The IFER and the TGAP the summaries quote, from @kledg/law (CGI art. 1519 D
  * to 1519 H, 1635-0 quinquies; CGI art. 299 septies): the 1447-M day and the
@@ -758,14 +812,14 @@ const IFER_SUMMARY = (() => {
     sources: textSources(yearEnd, [['CGI, art. 1635-0 quinquies', Cgi16350quinquies], ['CGI, art. 1519 D', Cgi1519d]]),
   }
 })()
-const TGAP_CALENDAR = heldValue(tgapCalendar({ asOf: SUMMARY_DAY, vatRegime: 'normal' }), 'CGI art. 299 septies')
-const TGAP_COLLECTION = heldValue(tgapCalendar({ asOf: SUMMARY_DAY, vatRegime: 'none' }), 'CGI art. 299 septies')
+const TGAP_CALENDAR = heldOf(tgapCalendarOf({ asOf: SUMMARY_DAY, vatRegime: 'normal' }), 'CGI art. 299 septies')
+const TGAP_COLLECTION = heldOf(tgapCalendarOf({ asOf: SUMMARY_DAY, vatRegime: 'none' }), 'CGI art. 299 septies')
 const TGAP_COLLECTION_DAY = TGAP_COLLECTION.dueOn ?? (() => { throw new Error('No day of the TGAP return to the collection office held by @kledg/law') })()
 /** The instalments of the annual return of the TGAP, as the version of 2017 dates them (C. douanes art. 266 undecies). */
-const TGAP_2018 = heldValue(tgapCalendar({ asOf: '2018-06-01', vatRegime: 'normal' }), 'C. douanes art. 266 undecies (2018)')
+const TGAP_2018 = heldOf(tgapCalendarOf({ asOf: '2018-06-01', vatRegime: 'normal' }), 'C. douanes art. 266 undecies (2018)')
 /** The single instalment of the TGAP from 2020 (décret n° 2020-442, art. 5 to 7): its day at the simplified regime and without VAT. */
-const TGAP_INSTALMENT_SIMPLIFIED = heldValue(tgapInstalment({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'simplified', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
-const TGAP_INSTALMENT_NONE = heldValue(tgapInstalment({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'none', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
+const TGAP_INSTALMENT_SIMPLIFIED = heldOf(tgapInstalmentOf({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'simplified', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
+const TGAP_INSTALMENT_NONE = heldOf(tgapInstalmentOf({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'none', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
 const dayMonthOf = (iso: string) => formatLawDay(iso).replace(/\s\d{4}$/, '')
 const m2 = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0m²`
 const plain = (list: LawSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
@@ -1022,7 +1076,7 @@ export const RULES = {
     category: 'paie',
     form: 'État individuel des gains',
     summary: `Chaque levée de stock-options ou de BSPCE et chaque acquisition définitive d'actions gratuites appelle un état individuel que la société remet au bénéficiaire au plus tard le ${formatLawDay(EQUITY_STATEMENT.dueDate).replace(/ \d{4}$/, '')} de l'année suivante, avec un duplicata au service des impôts quand la DSN ne transmet pas l'information, et une copie à l'établissement qui tient le compte titres (CGI, ann. III, art. 38 septdecies et 41 V bis). Kledg date les états de chaque levée ou acquisition saisie sur la page Salariés de la paie et n'envoie rien.`,
-    sources: lawSources(EQUITY_STATEMENT),
+    sources: EQUITY_STATEMENT.sources,
   },
   'prix-transfert-2257': {
     id: 'prix-transfert-2257',
@@ -1158,28 +1212,28 @@ export const RULES = {
     category: 'juridique',
     form: `Déclaration ${SHARE_TRANSFER.filing.form ?? ''}`.trim(),
     summary: `Une cession d'actions est soumise à un droit d'enregistrement de ${percent(SHARE_TRANSFER.ratePercent)} du prix (${percent(SHARE_TRANSFER_PARTS.ratePercent)} pour des parts sociales, après un abattement), d'au moins ${euros(SHARE_TRANSFER.amountDueCents)}, à la charge du cessionnaire sauf stipulation contraire. Sans acte, la cession se déclare dans le mois sur le formulaire ${SHARE_TRANSFER.filing.form ?? ''}\u00a0; constatée par un acte, celui-ci s'enregistre dans le même délai, les parties payant les droits d'un acte sous signature privée. Kledg calcule le droit et l'échéance de chaque cession inscrite au registre des mouvements de titres et ne dépose rien.`,
-    sources: uniqueSources([...lawSources(SHARE_TRANSFER), ...lawSources(DUTY_PAYER)]),
+    sources: uniqueSources([...SHARE_TRANSFER.sources, ...DUTY_PAYER.sources]),
   },
   'enregistrement-acte': {
     id: 'enregistrement-acte',
     category: 'juridique',
     form: "Enregistrement d'un acte de société",
     summary: `La transformation de la société et l'augmentation du capital autrement qu'en numéraire, par incorporation de réserves ou de capital variable sont des actes à enregistrer dans le mois de leur date${ACT_IN_KIND.duty.kind === 'free' ? ', gratuitement dans la plupart des cas depuis 2019' : ''}. ${ACT_CASH.filing.required ? '' : "L'augmentation de capital en numéraire n'y est pas soumise"}${ACT_REDUCTION.filing.required ? '' : ', ni la réduction du capital'}. Kledg l'indique pour chaque modification du capital inscrite sur la page Modifications de la société et ne dépose rien.`,
-    sources: uniqueSources([...lawSources(ACT_IN_KIND), ...lawSources(ACT_CASH), ...lawSources(ACT_REDUCTION)]),
+    sources: uniqueSources([...ACT_IN_KIND.sources, ...ACT_CASH.sources, ...ACT_REDUCTION.sources]),
   },
   'enregistrement-fonds': {
     id: 'enregistrement-fonds',
     category: 'juridique',
     form: `Enregistrement de l'acquisition d'un fonds (${BUSINESS_DECLARATION.filing.form ?? 'acte'})`,
     summary: `L'achat d'un fonds de commerce, d'une clientèle ou d'un droit au bail est soumis aux droits d'enregistrement, à la charge de l'acquéreur, sur le prix du fonds et des objets mobiliers qui en dépendent\u00a0: droit de l'État, taxe départementale et taxe communale par tranches du prix, d'au moins ${euros(BUSINESS_DECLARATION.amountDueCents)}. L'acte s'enregistre dans le mois de sa date\u00a0; sans acte, la mutation se déclare dans le mois de l'entrée en possession sur le formulaire ${BUSINESS_DECLARATION.filing.form ?? ''}. Kledg calcule les droits et l'écriture pour chaque fonds commercial ou droit au bail acquis inscrit aux immobilisations et ne dépose rien.`,
-    sources: uniqueSources([...lawSources(BUSINESS_DEED), ...lawSources(BUSINESS_DECLARATION)]),
+    sources: uniqueSources([...BUSINESS_DEED.sources, ...BUSINESS_DECLARATION.sources]),
   },
   'tva-cessation': {
     id: 'tva-cessation',
     category: 'tva',
     form: 'Dernière déclaration de TVA',
     summary: `En cas de cession ou de cessation de l'activité, la société déclare la cessation au service des impôts et dépose sa dernière déclaration de TVA dans les ${countWord(VAT_CESSATION.returnDays)} jours, ${countWord(VAT_CESSATION_SIMPLIFIED.returnDays)} au régime simplifié, avec les régularisations de la TVA déduite sur les biens qu'elle détient. Sur une transmission d'universalité (le fonds entier ou une branche autonome, que l'acquéreur poursuit), aucune livraison n'a lieu et l'acquéreur continue la société, régularisations comprises. Kledg affiche l'échéance à partir de la date de cessation de l'activité renseignée sur la société (à défaut, de l'entrée en liquidation) et ne dépose rien.`,
-    sources: uniqueSources(lawSources(VAT_CESSATION)),
+    sources: uniqueSources(VAT_CESSATION.sources),
   },
   'tva-etat-biens': {
     id: 'tva-etat-biens',

@@ -11,7 +11,6 @@
  */
 
 import { Prisma } from '@prisma/client'
-import { printedAdvertisingReturn } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -29,6 +28,7 @@ import { legalVatFilingDay } from '@/lib/deadlines/vat-filing-day'
 import { supplierCountryOf } from '@/lib/invoices/non-resident-withholding'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import type { PrintedAdvertisingOfYear } from '@/lib/vat-returns/annexes'
+import { printedAdvertisingReturnOf } from './printed-advertising'
 import { otherTaxesYear, printedAdvertisingOfYear, type InsurancePremium, type OtherTaxDeadline, type OtherTaxesYear, type PrintedAdvertisingFiling } from './rules'
 import { otherTaxFactsOf, type OtherTaxFactsBody, type StoredOtherTaxFacts } from './schemas'
 
@@ -102,16 +102,16 @@ async function loadForeignInsurancePremiums(companyId: string, year: number): Pr
 }
 
 /**
- * The VAT return that declares the tax on printed advertising of an expenses year (rules.ts, printedAdvertisingReturn
- * of @kledg/law): the CA12 of the exercice that holds the day the law names when the company is then at the
+ * The VAT return that declares the tax on printed advertising of an expenses year (rules.ts, printedAdvertisingReturnOf
+ * of printed-advertising.ts): the CA12 of the exercice that holds the day the law names when the company is then at the
  * simplified regime, else the CA3 of March or of the first quarter of the next year (the return of the calendar,
  * vatFilingAt), filed on the company's CA3 day (the deadline settings, else the grid of CIBS art. A161-29, else the
  * earliest day of its legal form, indicative). Null when it files no VAT return or its regime is not set.
  */
 function printedAdvertisingFilingOf(context: VatCalendar): (expensesYear: number) => PrintedAdvertisingFiling | null {
   return (expensesYear) => {
-    const probe = printedAdvertisingReturn({ expensesYear, vatRegime: 'simplified' })
-    const holding = probe.applicable ? probe.exerciceHolding : null
+    const probe = printedAdvertisingReturnOf({ expensesYear, vatRegime: 'simplified' })
+    const holding = probe ? probe.exerciceHolding : null
     if (holding !== null) {
       const atHolding = vatFilingAt(context.company, context.settings, `${holding.slice(0, 7)}-01`)
       if (atHolding?.form === 'CA12') return { vatRegime: 'simplified', exerciceEnd: atHolding.exerciceEnd }
@@ -182,7 +182,7 @@ async function computeYear(companyId: string, year: number, today: string, vat?:
 
 /**
  * The tax on printed advertising of the expenses of `expensesYear`, for the VAT return that carries it
- * (lib/vat-returns/load-vat-return.service.ts, annexes.ts printedAdvertisingYearOf, from printedAdvertisingReturn); null when none is due or
+ * (lib/vat-returns/load-vat-return.service.ts, annexes.ts printedAdvertisingYearOf, from printedAdvertisingReturnOf); null when none is due or
  * @kledg/law holds no version for that year (the Taxes diverses page says so).
  */
 export async function loadPrintedAdvertisingOfYear(companyId: string, expensesYear: number): Promise<PrintedAdvertisingOfYear | null> {

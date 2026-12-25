@@ -11,11 +11,11 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 209 rule modules covered (83 %).** 62 constants named like legal values remain in modules that call `@kledg/law`.
+**179 of 214 rule modules covered (83 %).** 62 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 130 |
+| Calls @kledg/law | 135 |
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 19 |
@@ -95,8 +95,9 @@ constants: they are listed under it, and counted below.
 - `lib/corporate-tax/rules.ts`: `INSTALMENT_THRESHOLDS`
 - `lib/corporate-tax/vehicle-depreciation.ts`
 - `lib/deadlines/engine.ts`: `INSTALMENT_SCHEDULE_PROBE_CENTS`
-- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `DAS2_PAPER_FINE_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH`, `SHARE_TRANSFER`, `SHARE_TRANSFER_PARTS`, `COEFFICIENT_SOURCES`, `ROLL_DAYS`
+- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH`, `SHARE_TRANSFER`, `SHARE_TRANSFER_PARTS`, `WITHHOLDING_DAY`, `COEFFICIENT_SOURCES`, `ROLL_DAYS`
 - `lib/declarations/electronic-means.ts`: `RATE_PROBE_CENTS`
+- `lib/dividends/law.ts`
 - `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/dividends/rules.ts`
 - `lib/expense-reports/amounts.ts`
@@ -142,7 +143,9 @@ constants: they are listed under it, and counted below.
 - `lib/mcp/expense-report-tools.ts`: `TICKET_CEILING`
 - `lib/mcp/full-control/settings.ts`
 - `lib/mcp/tools.ts`
+- `lib/other-taxes/law.ts`
 - `lib/other-taxes/rules.ts`
+- `lib/other-taxes/tgap-law.ts`
 - `lib/other-taxes/tgap.ts`
 - `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`
 - `lib/payroll-tax/sources.ts`
@@ -157,6 +160,7 @@ constants: they are listed under it, and counted below.
 - `lib/payroll/headcount.ts`
 - `lib/pcg/assets/depreciation.ts`
 - `lib/pdf/templates/corporate-tax-pdf.tsx`
+- `lib/premises/law.ts`
 - `lib/premises/load-premises.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/premises/rules.ts`
 - `lib/provisions/rules.ts`: `DEFAULT_ALLOWANCE_ACCOUNTS`
@@ -166,6 +170,7 @@ constants: they are listed under it, and counted below.
 - `lib/registers/beneficial-owners.ts`
 - `lib/registers/decision-text.ts`
 - `lib/registers/sme-statement.ts`
+- `lib/registration-duties/law.ts`
 - `lib/registration-duties/rules.ts`
 - `lib/remuneration/breakdown.ts`
 - `lib/remuneration/income-tax.ts`

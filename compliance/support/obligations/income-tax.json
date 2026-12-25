@@ -60,7 +60,7 @@
       },
       "law": [
         "balanceSheetWaiver",
-        "simplifiedRegime",
+        "Cgi_302_septies_a_bis.regimeSimplifie",
         "F2033_2025_2033_b.resultatFiscal",
         "F2033_2026_2033_b.resultatFiscal",
         "Cgian3_38.documentsJoints",
@@ -346,7 +346,7 @@
       },
       "law": [
         "Cgi_197.impotBareme",
-        "deductibleCsg",
+        "Cgi_154_quinquies.csgDeductibleParRevenu",
         "optionalContributionCaps"
       ]
     },
@@ -557,9 +557,9 @@
         "note": "Kledg checks the ceilings with microRegime when the micro regime is recorded, from turnover the user types; it does not recheck each year from the books nor warn that the real regime (2031/2035) starts. A yearly check of accounts 70 by category with microRegime in the deadline engine would cover it."
       },
       "law": [
-        "microRegime",
-        "microCeilings",
-        "microExclusion"
+        "Cgi_50_0.regimeMicro",
+        "Cgi_50_0.plafondsMicro",
+        "Cgi_50_0.exclusionMicro"
       ]
     },
     {
@@ -697,12 +697,12 @@
           "lib/remuneration/income-tax.ts",
           "lib/deadlines/engine.ts"
         ],
-        "note": "An employee or the président can be marked as domiciled abroad (Employee.taxCountry): the payslip applies the 182 A withholding (nonResidentSalaryWithholding) instead of the PAS, the entry credits 4425, the DSN leaves it out of the PAS, and the 2494-SD deadline is dated (nonResidentWithholdingPayment). The Rémunération simulator applies the 197 A minimum (nonResidentMinimumTax). Treaties are not applied (« sauf convention fiscale »); the yearly floor and cap of the 10 % deduction are not applied month by month."
+        "note": "An employee or the président can be marked as domiciled abroad (Employee.taxCountry): the payslip applies the 182 A withholding (Cgi_182_a.retenue) instead of the PAS, the entry credits 4425, the DSN leaves it out of the PAS, and the 2494-SD deadline is dated (Cgi_1671_a.versement). The Rémunération simulator applies the 197 A minimum (nonResidentMinimumTax). Treaties are not applied (« sauf convention fiscale »); the yearly floor and cap of the 10 % deduction are not applied month by month."
       },
       "law": [
-        "nonResidentSalaryWithholding",
-        "nonResidentMinimumTax",
-        "nonResidentWithholdingPayment"
+        "Cgi_182_a.retenue",
+        "Cgi_197_a.impotMinimum",
+        "Cgi_1671_a.versement"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -731,11 +731,11 @@
         "where": [
           "lib/payroll/equity-gains.ts"
         ],
-        "note": "Stock options, free shares and BSPCE gains are recorded on the Salariés page (equity_gains); nonResidentEquityWithholding gives the withholding of a non-resident beneficiary and the retenue-2494-bis deadline, nothing due when another institution keeps the account. The territory of the beneficiary (75 % rate) is not asked."
+        "note": "Stock options, free shares and BSPCE gains are recorded on the Salariés page (equity_gains); Cgi_182_a_ter.retenue gives the withholding of a non-resident beneficiary and the retenue-2494-bis deadline, nothing due when another institution keeps the account. The territory of the beneficiary (75 % rate) is not asked."
       },
       "law": [
-        "nonResidentEquityWithholding",
-        "nonResidentWithholdingPayment"
+        "Cgi_182_a_ter.retenue",
+        "Cgi_1671_a.versement"
       ]
     },
     {
@@ -766,10 +766,11 @@
         "where": [
           "lib/payroll/equity-gains.ts"
         ],
-        "note": "equityGainStatement: statement to the beneficiary by 1 March, duplicate to the tax office and copy to the account keeper, with the etats-gains-actions deadline."
+        "note": "Cgian3_38_septdecies and Cgian3_41_v_bis (etatIndividuel): statement to the beneficiary by 1 March, duplicate to the tax office and copy to the account keeper, with the etats-gains-actions deadline."
       },
       "law": [
-        "equityGainStatement",
+        "Cgian3_38_septdecies.etatIndividuel",
+        "Cgian3_41_v_bis.etatIndividuel",
         "Cgi_1729_b.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"

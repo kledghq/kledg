@@ -43,8 +43,8 @@
  * 3. no legal form: unknown.
  */
 
-import { microExclusion } from '@kledg/law'
 import * as Cgi206 from '@kledg/law/Cgi_206'
+import * as Cgi500 from '@kledg/law/Cgi_50_0'
 import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
@@ -189,7 +189,7 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
 
 /**
  * Why the micro regime (CGI art. 50-0 for the BIC, 102 ter for the BNC) is
- * refused for a company, null when it may apply: @kledg/law `microExclusion`
+ * refused for a company, null when it may apply: @kledg/law `Cgi_50_0.exclusionMicro`
  * (art. 50-0, 2, c and d) with the company's facts. Its liability to IS by
  * law, and whether it is a société de personnes of art. 8, come from
  * `Cgi_206.assujettissementImpotSocietes` (art. 206) on the legal form and the associés
@@ -208,16 +208,16 @@ export function microRegimeRefusal(input: Pick<ProfitTaxationInput, 'legalType' 
   const soleNaturalPerson = singleMemberSarl && others.length === 0 && (!only || only.type === 'PHYSICAL')
   const liability = liabilityOf(asOf, taxForm, soleNaturalPerson)
   const law =
-    liability !== null
-      ? microExclusion({
-          asOf,
-          partnership: liability !== 'DePleinDroit',
-          singleMemberSarlRunByItsOwner: soleNaturalPerson,
-          subjectToCorporateTax: liability === 'DePleinDroit' || liability === 'PartDesCommanditaires',
+    liability !== null && textInForce(Cgi500, asOf)
+      ? Cgi500.exclusionMicro({
+          dateAppreciationIn: date(asOf),
+          societeDePersonnesIn: liability !== 'DePleinDroit',
+          sarlAssocieUniqueDirigeantIn: soleNaturalPerson,
+          passibleImpotSurLesSocietesIn: liability === 'DePleinDroit' || liability === 'PartDesCommanditaires',
         })
       : null
-  if (!law || !law.applicable) return `Kledg ne connaît pas la rédaction de l’article 50-0 du CGI en vigueur le ${asOf} : il ne peut pas dire si le régime micro-entreprise est ouvert à cette société.`
-  if (!law.excluded) return null
+  if (!law) return `Kledg ne connaît pas la rédaction de l’article 50-0 du CGI en vigueur le ${asOf} : il ne peut pas dire si le régime micro-entreprise est ouvert à cette société.`
+  if (!law.exclue) return null
   if (singleMemberSarl) {
     return `Le régime micro-entreprise n’est ouvert à une ${form} que si son associé unique est une personne physique qui la dirige (CGI, art. 50-0, 2, c) : les associés enregistrés ne le permettent pas.`
   }

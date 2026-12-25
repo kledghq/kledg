@@ -48,6 +48,7 @@
  */
 
 import { rate } from './income-tax'
+import * as Cgi_154_quinquies from '@kledg/law/Cgi_154_quinquies'
 import * as Ordonnance_96_50_19 from '@kledg/law/Ordonnance_96_50_19'
 import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_d613_1 from '@kledg/law/Securite_sociale_d613_1'
@@ -65,8 +66,7 @@ import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Securite_sociale_l136_8 from '@kledg/law/Securite_sociale_l136_8'
 import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
 import { cents, date, decimal, integer, money, UNIT, type Versioned } from '@kledg/law/valeurs'
-import { deductibleCsg } from '@kledg/law'
-import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { heldScope } from '@/lib/law/held'
 import { bpOf } from '@/lib/law/numbers'
 import { complementaryPension as payrollComplementaryPension, type ComplementaryPensionShare } from '@/lib/payroll/complementary-pension'
@@ -358,7 +358,7 @@ function computeTnsContributions(incomeCents: number, context: ContributionConte
   const csgRateBp = bpOf(heldScope(Securite_sociale_l136_8, 'le taux de la CSG (CSS, art. L136-8)', asOf, () => Securite_sociale_l136_8.tauxContribution({ dateAppreciationIn: day, natureIn: Securite_sociale_l136_8.NatureRevenu.RevenuActivite(UNIT) })).taux)
   const csg = rate(csgBaseCents, csgRateBp)
   const crds = cents(rule(Ordonnance_96_50_19, 'la CRDS', asOf, () => Ordonnance_96_50_19.contributionRemboursementDetteSociale({ dateAppreciationIn: day, assietteIn: csgBase.assiette })).contribution)
-  const deductible = held(deductibleCsg({ asOf, income: 'activity', baseCents: csgBaseCents }), 'la CSG déductible (CGI, art. 154 quinquies)', asOf).deductibleCents
+  const deductible = cents(heldScope(Cgi_154_quinquies, 'la CSG déductible (CGI, art. 154 quinquies)', asOf, () => Cgi_154_quinquies.csgDeductibleParRevenu({ dateAppreciationIn: day, revenuIn: Cgi_154_quinquies.RevenuSoumisACsg.Activite(UNIT), assietteIn: money(csgBaseCents, 'csgBaseCents') })).montantDeductible)
   add('csg-crds', 'CSG et CRDS', csgBaseCents, csg + crds)
   add('formation', `Contribution à la formation professionnelle (${(context.tnsTrainingPassBp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} % du plafond${TRAINING_KIND_LABELS[context.tnsTraining]})`, context.passCents, context.tnsTrainingCents)
 

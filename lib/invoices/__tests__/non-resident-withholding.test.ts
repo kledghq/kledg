@@ -28,7 +28,7 @@ describe('purchaseWithholdingOf', () => {
   it('withholds 25 % on a service used in France, due with the 2494-SD by the 15th of the month after the quarter', () => {
     const w = due(purchaseWithholdingOf(input()))
     expect(w).toMatchObject({ booked: false, withholdingCents: 25_000, dueCents: 25_000, withheld: true, dueDate: '2026-07-15', byTransfer: true })
-    expect(w.parts).toEqual([{ kind: 'services', grossCents: 100_000, basisCents: 100_000, ratePercent: 25, withholdingCents: 25_000, final: false, law: expect.objectContaining({ applicable: true, withholdingCents: 25_000 }) }])
+    expect(w.parts).toEqual([{ kind: 'services', grossCents: 100_000, basisCents: 100_000, ratePercent: 25, withholdingCents: 25_000, final: false, law: expect.objectContaining({ inScope: true, withholdingCents: 25_000 }) }])
     expect(w.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 182 B', 'CGI, art. 1671 A', 'PCG, art. 1121-1']))
     expect(w.account).toEqual(NON_RESIDENT_WITHHOLDING_ACCOUNT)
     expect(w.account.root).toBe('4425')
@@ -47,7 +47,7 @@ describe('purchaseWithholdingOf', () => {
 
   it('withholds 15 % after a 10 % allowance on an artist (CGI art. 182 A bis), 15 % on a sportsman (182 B, d)', () => {
     const artist = due(purchaseWithholdingOf(input({ supplier: { country: 'GB', choice: 'artist' } })))
-    expect(artist.parts).toEqual([{ kind: 'artist', grossCents: 100_000, basisCents: 90_000, ratePercent: 15, withholdingCents: 13_500, final: false, law: expect.objectContaining({ applicable: true }) }])
+    expect(artist.parts).toEqual([{ kind: 'artist', grossCents: 100_000, basisCents: 90_000, ratePercent: 15, withholdingCents: 13_500, final: false, law: expect.objectContaining({ inScope: true }) }])
     expect(artist.note).toMatch(/CGI, art. 182 A bis/)
     const sports = due(purchaseWithholdingOf(input({ supplier: { country: 'US', choice: 'sports' } })))
     expect(sports.parts[0]).toMatchObject({ kind: 'sports', ratePercent: 15, withholdingCents: 15_000 })
@@ -56,7 +56,7 @@ describe('purchaseWithholdingOf', () => {
   it('withholds 75 %, final, from a supplier the record puts in a non-cooperative State (CGI art. 182 B, III; 182 A bis, VI), above 2^31 cents', () => {
     // No 10 % allowance there, even for a company of the Union
     const fee = due(purchaseWithholdingOf(input({ supplier: { country: 'IE', choice: 'withhold', nonCooperativeState: true }, lines: [services(3_000_000_001)] })))
-    expect(fee.parts).toEqual([{ kind: 'services', grossCents: 3_000_000_001, basisCents: 3_000_000_001, ratePercent: 75, withholdingCents: 2_250_000_001, final: true, law: expect.objectContaining({ applicable: true, final: true }) }])
+    expect(fee.parts).toEqual([{ kind: 'services', grossCents: 3_000_000_001, basisCents: 3_000_000_001, ratePercent: 75, withholdingCents: 2_250_000_001, final: true, law: expect.objectContaining({ inScope: true, final: true }) }])
     expect(fee.note).toMatch(/Taux de 75\u00a0%\u00a0: la fiche du fournisseur/)
     expect(fee.note).not.toMatch(/abattement/)
     const artist = due(purchaseWithholdingOf(input({ supplier: { country: 'US', choice: 'artist', nonCooperativeState: true } })))

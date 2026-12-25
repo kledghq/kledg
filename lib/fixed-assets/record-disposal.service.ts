@@ -50,10 +50,12 @@ import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.servi
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
-import { businessRealEstateGainAllowance, smallBusinessGainExemption, vatBusinessTransfer } from '@kledg/law'
+import { vatBusinessTransferOf } from '@/lib/registration-duties/law'
 import * as Cgi145 from '@kledg/law/Cgi_145'
+import * as Cgi151Septies from '@kledg/law/Cgi_151_septies'
+import * as Cgi151SeptiesB from '@kledg/law/Cgi_151_septies_b'
 import * as Cgi219 from '@kledg/law/Cgi_219'
-import { UNIT, cents as centsOf, date, percentOf, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents as centsOf, date, decimalOf, integer, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatBp, formatEuros, formatFraction, formatPercent } from '@/lib/utils/law-format'
 import { cumulativeDepreciationCents } from './cumulative-depreciation'
 import { buildDepreciationPlan, closingMonthOf, sumPlanCentsForPeriod } from './depreciation-plan'
@@ -119,25 +121,26 @@ function completedYears(from: string, to: string): number {
 
 /**
  * The exemptions of a gain at the impôt sur le revenu Kledg does not apply,
- * with their figures from @kledg/law: 151 septies (smallBusinessGainExemption,
- * the receipts thresholds of II), 151 septies B (businessRealEstateGainAllowance,
+ * with their figures from @kledg/law: 151 septies (Cgi_151_septies.exonerationPlusValue,
+ * the receipts thresholds of II), 151 septies B (Cgi_151_septies_b.abattement,
  * the allowance for the years held, when the asset is operating real estate)
  * and 238 quindecies (a transmission of the whole business or of a branch
  * of activity, valued on all that is transmitted, which a disposal does not
  * know).
  */
 function incomeTaxExemptionsText(asOf: string, acquiredOn: string, longTermCents: number | null): string {
-  const ceilings = (['sales_or_accommodation', 'other'] as const).map((activity) => smallBusinessGainExemption({ asOf, activity, yearlyReceiptsCents: 0, netGainCents: 0, activityHeldFiveYears: true }))
-  const [sales, other] = ceilings
+  const exemption = (activity: 'VenteOuLogement' | 'AutreActivite') =>
+    Cgi151Septies.exonerationPlusValue({ dateAppreciationIn: date(asOf), activiteIn: Cgi151Septies.Activite[activity](UNIT), recettesAnnuellesIn: money(0), plusValueNetteIn: money(0), activiteExerceeCinqAnsIn: true, expropriationOuIndemniteDAssuranceIn: false })
+  const [sales, other] = textInForce(Cgi151Septies, asOf) ? [exemption('VenteOuLogement'), exemption('AutreActivite')] : []
   const smallBusiness =
-    sales?.applicable && other?.applicable
-      ? `CGI art. 151 septies, totale si les recettes annuelles moyennes ne dépassent pas ${formatEuros(sales.fullExemptionCeilingCents)} (ventes, hébergement) ou ${formatEuros(other.fullExemptionCeilingCents)} (autres activités), partielle en deçà de ${formatEuros(sales.noExemptionFloorCents)} ou ${formatEuros(other.noExemptionFloorCents)}, sous condition de durée d'activité`
+    sales && other
+      ? `CGI art. 151 septies, totale si les recettes annuelles moyennes ne dépassent pas ${formatEuros(centsOf(sales.seuilExonerationTotale))} (ventes, hébergement) ou ${formatEuros(centsOf(other.seuilExonerationTotale))} (autres activités), partielle en deçà de ${formatEuros(centsOf(sales.seuilExonerationNulle))} ou ${formatEuros(centsOf(other.seuilExonerationNulle))}, sous condition de durée d'activité`
       : 'CGI art. 151 septies selon les recettes'
   const yearsHeld = completedYears(acquiredOn, asOf)
-  const allowance = longTermCents !== null && longTermCents > 0 ? businessRealEstateGainAllowance({ asOf, longTermGainCents: longTermCents, operatingRealEstate: true, yearsHeld }) : null
+  const allowance = longTermCents !== null && longTermCents > 0 && textInForce(Cgi151SeptiesB, asOf) ? decimalOf(Cgi151SeptiesB.abattement({ dateAppreciationIn: date(asOf), plusValueLongTermeIn: money(longTermCents, 'longTermCents'), bienImmobilierDExploitationIn: true, anneesDetentionIn: integer(yearsHeld, 'yearsHeld') }).tauxAbattement) : null
   const realEstate =
-    allowance?.applicable && allowance.allowanceRate > 0
-      ? `CGI art. 151 septies B, abattement de ${formatFraction(allowance.allowanceRate)} sur la plus-value à long terme après ${yearsHeld} ans de détention si l'immobilisation est un immeuble affecté à l'exploitation`
+    allowance !== null && allowance > 0
+      ? `CGI art. 151 septies B, abattement de ${formatFraction(allowance)} sur la plus-value à long terme après ${yearsHeld} ans de détention si l'immobilisation est un immeuble affecté à l'exploitation`
       : "CGI art. 151 septies B pour un immeuble d'exploitation, selon la durée de détention"
   return `Exonérations possibles (${smallBusiness} ; ${realEstate} ; CGI art. 238 quindecies pour la transmission de l'entreprise ou d'une branche complète d'activité, selon la valeur de l'ensemble transmis) : Kledg ne les applique pas, vérifiez-les avec votre conseil.`
 }
@@ -247,14 +250,14 @@ function vatFollowedOf(asset: DisposalAsset, acquisitionDate: string): VatFollow
 }
 
 /**
- * A sale that is part of the transfer of a universality (vatBusinessTransfer
- * of @kledg/law: CGI art. 257 bis until 2026, CIBS art. L211-107 and
+ * A sale that is part of the transfer of a universality (vatBusinessTransferOf,
+ * compiled modules of @kledg/law: CGI art. 257 bis until 2026, CIBS art. L211-107 and
  * L211-108 from 2027): whether the buyer continues the seller, with the
  * French sentence of the preview.
  */
 function universalityOf(disposalDate: string, buyerLiableToVat: boolean): { continues: boolean; message: string } {
-  const law = vatBusinessTransfer({ asOf: disposalDate, continuesActivity: true, sufficientForAutonomousActivity: true, betweenTaxablePersons: buyerLiableToVat })
-  if (!law.applicable) return { continues: false, message: `TVA : Kledg ne connaît pas la règle de la transmission d'universalité en vigueur le ${formatIsoDateFr(disposalDate)} : la régularisation est calculée comme pour une cession isolée.` }
+  const law = vatBusinessTransferOf({ asOf: disposalDate, continuesActivity: true, sufficientForAutonomousActivity: true, betweenTaxablePersons: buyerLiableToVat })
+  if (!law) return { continues: false, message: `TVA : Kledg ne connaît pas la règle de la transmission d'universalité en vigueur le ${formatIsoDateFr(disposalDate)} : la régularisation est calculée comme pour une cession isolée.` }
   const article = law.sources.map((s) => s.label).join(' et ')
   const cessation = " Si la société cesse son activité, renseignez la date de cessation sur la page Informations : Kledg affiche la dernière déclaration de TVA dans le calendrier des échéances."
   if (law.noSupply && law.beneficiaryContinues) {
@@ -572,7 +575,7 @@ export async function recordDisposal(companyId: string, fixedAssetId: string, in
           disposalKind: preview.kind,
           disposalPrice: centsToDecimal(preview.priceCents),
           disposalEntryId: created.id,
-          // The transfer of a universality, kept for the cessation deadline (vatBusinessTransfer, lib/deadlines)
+          // The transfer of a universality, kept for the cessation deadline (vatBusinessTransferOf, lib/deadlines)
           ...universalityColumns(preview.kind, input),
         },
       })
