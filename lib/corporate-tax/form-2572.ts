@@ -48,10 +48,13 @@
  * notice https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5286.pdf.
  */
 
-import { isBalance2572, isBalance2572LineCode, rentalIncomeContribution, socialContributionBalance, type IsBalance2572Line } from '@kledg/law'
+import { isBalance2572, isBalance2572LineCode, type IsBalance2572Line } from '@kledg/law'
+import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
+import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
+import { cents, date, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
 import { readNearestMillesime } from '@/lib/forms/millesime'
-import { corporateTaxRates, held, socialContributionRateBp } from './rules'
+import { corporateTaxRates, LawNotHeldError, socialContributionRateBp } from './rules'
 
 
 export interface Balance2572Input {
@@ -113,7 +116,10 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   // The versements anticipés of the contribution sociale come out of the payments recorded, which pay the IS and them together
   const socialPaidCents = Math.min(Math.max(input.socialContributionInstalmentsPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0))
   const rentalInstalmentCents = Math.min(Math.max(input.rentalContributionInstalmentPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0) - socialPaidCents)
-  const social = socialContributionBalance({ asOf: input.closingDate, contributionCents: Math.max(input.socialContributionCents ?? 0, 0), instalmentsPaidCents: socialPaidCents })
+  const social =
+    textInForce(Cgi1668d, input.closingDate) === null
+      ? null
+      : Cgi1668d.soldeDeLaContribution({ dateAppreciationIn: date(input.closingDate), contributionIn: money(Math.max(input.socialContributionCents ?? 0, 0)), versementsAnticipesPayesIn: money(socialPaidCents) })
   const exceptional = input.exceptional ?? null
   const feed = (millesime: number) =>
     isBalance2572({
@@ -139,7 +145,9 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   // The rates the lines cite, those of the closing day (CGI art. 219, I; 235 ter ZC; 234 quindecies)
   const rates = corporateTaxRates(input.closingDate)
   const socialBp = socialContributionRateBp(input.closingDate)
-  const rentalPercent = held(rentalIncomeContribution({ asOf: input.closingDate, baseCents: Math.max(input.rentalIncomeCents ?? 0, 0) }), 'la contribution sur les revenus locatifs (CGI, art. 234 quindecies)', input.closingDate).ratePercent
+  const rental = Cgi234quindecies.contribution({ dateAppreciationIn: date(input.closingDate), baseIn: money(Math.max(input.rentalIncomeCents ?? 0, 0)) })
+  if (!rental.applicable) throw new LawNotHeldError('la contribution sur les revenus locatifs (CGI, art. 234 quindecies)', input.closingDate)
+  const rentalPercent = percentOf(rental.taux)
   // The code the millésime prints for a line (`isBalance2572LineCode`): the 2572-SD 2025 has one more line in II-A and in II-C
   const millesime = form.millesime
   const code = (line: IsBalance2572Line) => {
@@ -192,6 +200,6 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     toPayEuros: form.box11,
     excessEuros: form.box12,
     taxAfterCreditsEuros: form.lineIIC25,
-    socialContribution: social.applicable ? { dueDate: social.dueDate, balanceCents: social.balanceCents, excessCents: social.excessCents, instalmentsPaidCents: socialPaidCents } : null,
+    socialContribution: social ? { dueDate: isoDate(social.dateLimite), balanceCents: cents(social.solde), excessCents: cents(social.excedent), instalmentsPaidCents: socialPaidCents } : null,
   }
 }

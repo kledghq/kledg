@@ -21,8 +21,11 @@ import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
 import { PRODUCT_DEFAULTS, TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
-import { corporateTaxRates, dividendAbatementRate, dividendFlatTaxRate, selfEmployedContributionRules, selfEmployedDividendThreshold, socialSecurityCeiling } from '@kledg/law'
+import { dividendAbatementRate, dividendFlatTaxRate, selfEmployedContributionRules, selfEmployedDividendThreshold, socialSecurityCeiling } from '@kledg/law'
 import { formatBp, formatEuros, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { percentOf, textInForce } from '@kledg/law/valeurs'
+import { corporateTaxRatesQuery } from '@/lib/corporate-tax/rules'
 
 /** Two decimals at most: 12,345 % is refused, never rounded to 1 235 basis points. */
 const percent = percentInput
@@ -32,15 +35,16 @@ const percent = percentInput
  * itself applies those of its fiscal year, and its result gives the rates it applied).
  */
 function remunerationFigures(asOf: string) {
-  const is = inForce(corporateTaxRates({ asOf }), 'CGI art. 219')
+  if (textInForce(Cgi219, asOf) === null) throw new Error(`CGI art. 219: aucune règle de @kledg/law au ${asOf}`)
+  const is = Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(asOf))
   const tns = inForce(selfEmployedDividendThreshold({ asOf }), 'CSS L136-3')
   const ceiling = inForce(socialSecurityCeiling({ asOf }), 'PASS')
   const training = inForce(selfEmployedContributionRules({ asOf }), 'C. trav. L6331-48').training
   if (!training) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
   const flatTax = inForce(dividendFlatTaxRate({ asOf }), 'CGI art. 200 A')
   return {
-    reducedRate: formatPercent(is.reducedRatePercent),
-    normalRate: formatPercent(is.normalRatePercent),
+    reducedRate: formatPercent(percentOf(is.tauxReduit)),
+    normalRate: formatPercent(percentOf(is.tauxNormal)),
     tnsThreshold: formatPercent(tns.thresholdPercent),
     trainingTrade: formatPercent(training.otherPercent),
     trainingSpouse: formatPercent(training.collaboratingSpousePercent),

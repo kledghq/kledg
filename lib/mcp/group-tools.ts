@@ -55,7 +55,11 @@ import {
 } from "@/lib/group/labels";
 import { participationThresholds } from "@/lib/group/periods";
 import { fromCents, toCents } from "@/lib/utils/money";
-import { bankBalances, dividendCostShareRates, groupDividendDeductionRate, groupRules, pcgAccount } from "@kledg/law";
+import { bankBalances, pcgAccount } from "@kledg/law";
+import * as Cgi216 from "@kledg/law/Cgi_216";
+import * as Cgi223a from "@kledg/law/Cgi_223_a";
+import * as Cgi223b from "@kledg/law/Cgi_223_b";
+import { date, integer, money, percentOf, textInForce, type Versioned } from "@kledg/law/valeurs";
 import { formatBp, formatPercent, inForce, lawToday } from "@/lib/utils/law-format";
 
 const input = z.object({
@@ -81,12 +85,19 @@ function account(number: string): string {
 /** Bank accounts (512, PCG art. 1215-51, bankBalances) and other financial bodies read as the books' cash. */
 const CASH_ACCOUNTS = () => `${bankBalances([]).account.number} and ${account("517")}`;
 
-/** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (groupRules of @kledg/law). */
-function groupHoldingThresholdBp(asOf: string): number {
-  return Math.round(inForce(groupRules({ asOf }), "CGI art. 223 A").holdingThresholdPercent * 100);
+/** `module` holds a version on `asOf`, else the copy cannot be written. */
+function held<Tag extends string>(module: Versioned<Tag>, rule: string, asOf: string): void {
+  if (textInForce(module, asOf) === null) throw new Error(`${rule}: aucune règle de @kledg/law au ${asOf}`);
 }
 
-/** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (groupDividendDeduction, CGI art. 223 B). */
+/** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (Cgi_223_a.detentionGroupe). */
+function groupHoldingThresholdBp(asOf: string): number {
+  held(Cgi223a, "CGI art. 223 A", asOf);
+  const holding = Cgi223a.detentionGroupe({ dateAppreciationIn: date(asOf), titresDuCapitalIn: integer(1), titresDetenusIn: integer(0), titresDesSalariesIn: integer(0) });
+  return Math.round(percentOf(holding.seuil) * 100);
+}
+
+/** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (Cgi_223_b.produitsDeParticipationDuGroupe, CGI art. 223 B). */
 /** The bounds of a filiale and a participation (C. com. L233-1 and L233-2, @kledg/law participationKind) on `asOf`, in English copy. */
 function participationBounds(asOf: string): { above: string; from: string } {
   const t = participationThresholds(asOf);
@@ -95,9 +106,11 @@ function participationBounds(asOf: string): { above: string; from: string } {
 }
 
 function groupDividendFigures(asOf: string) {
-  const rates = inForce(dividendCostShareRates({ asOf }), "CGI art. 216");
-  const deduction = inForce(groupDividendDeductionRate({ asOf }), "CGI art. 223 B");
-  return { ordinary: formatPercent(rates.ratePercent), group: formatPercent(rates.reducedRatePercent), deducted: formatPercent(deduction.deductedPercent) };
+  held(Cgi216, "CGI art. 216", asOf);
+  const rates = Cgi216.quotePartFraisEtCharges({ dateAppreciationIn: date(asOf), produitsDesParticipationsIn: money(0), societesDuMemeGroupeIn: false, membresDepuisPlusDUnExerciceIn: false, filialeEuropeenneEligibleIn: false });
+  held(Cgi223b, "CGI art. 223 B", asOf);
+  const deduction = Cgi223b.produitsDeParticipationDuGroupe({ dateAppreciationIn: date(asOf), produitsIn: money(0), regimeDesSocietesMeresIn: false, versanteMembreDepuisPlusDUnExerciceIn: true });
+  return { ordinary: formatPercent(percentOf(rates.tauxNormal)), group: formatPercent(percentOf(rates.tauxReduit)), deducted: formatPercent(percentOf(deduction.tauxHorsRegimeDesSocietesMeres)) };
 }
 const pct = (bp: number | null) => (bp === null ? null : bp / 100);
 
