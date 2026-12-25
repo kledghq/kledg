@@ -58,7 +58,8 @@ describe('who owes the VAT (CGI art. 283; GAPS 45)', () => {
     expect(reverseChargeCitation('FOREIGN_SERVICES', '2027-01-01')).toBe('CIBS art. L215-5')
     // The articles of vatLiablePerson for each domestic case, grouped
     expect(reverseChargeCitation('DOMESTIC', '2026-06-01')).toBe('CGI art. 283, 2 quinquies, 2 sexies, 2 septies, 2 octies, 2 nonies, 2 decies')
-    expect(reverseChargeCitation('DOMESTIC', '2027-06-01')).toContain('CIBS art. L231-38')
+    // From 2027 (Ordonnance_2025_1247_49.autoliquidationInterne): CIBS art. L251-24 (gas and electricity), L215-8 (waste), L215-10 (electronic communications), L231-38 (subcontracted works), L215-12 (anti-fraud arrêté); 283, 2 septies stays in the CGI
+    expect(reverseChargeCitation('DOMESTIC', '2027-06-01')).toBe('CIBS art. L251-24\u00a0; CIBS art. L215-8\u00a0; CGI art. 283, 2 septies\u00a0; CIBS art. L215-10\u00a0; CIBS art. L231-38\u00a0; CIBS art. L215-12')
   })
 })
 
