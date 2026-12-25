@@ -5,16 +5,17 @@
  * rule on that day.
  */
 
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
+import * as Cgi_83 from '@kledg/law/Cgi_83'
+import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
+import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
+import { date, int, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import {
-  dividendAbatementRate,
-  dividendFlatTaxRate,
-  flatRateExpenseDeductionRules,
-  headcountThresholds,
   highIncomeContributionScale,
   highIncomeDifferentialRules,
   legalReserveRates,
   selfEmployedCsgBase,
-  selfEmployedDividendThreshold,
   selfEmployedContributionRules,
 } from '@kledg/law'
 
@@ -22,29 +23,31 @@ const BP = 10_000
 
 /** Income tax part of the flat tax (CGI art. 200 A, 1, B, 1°) and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
 export function dividendFigures(asOf: string): { flatTaxBp: number; abatementBp: number } | null {
-  const flat = dividendFlatTaxRate({ asOf })
-  const abatement = dividendAbatementRate({ asOf })
-  if (!flat.applicable || !abatement.applicable) return null
-  return { flatTaxBp: Math.round(flat.ratePercent * 100), abatementBp: Math.round(abatement.ratePercent * 100) }
+  if (!textInForce(Cgi_200_a, asOf) || !textInForce(Cgi_158, asOf)) return null
+  const flat = Cgi_200_a.impositionForfaitaire({ dateAppreciationIn: date(asOf), revenusBrutsIn: money(0) })
+  const abatement = Cgi_158.abattementDividendes({ dateAppreciationIn: date(asOf), dividendesIn: money(0) })
+  return { flatTaxBp: Math.round(percentOf(flat.taux) * 100), abatementBp: Math.round(percentOf(abatement.tauxAbattement) * 100) }
 }
 
 /** Deduction for professional expenses on pay (CGI art. 83, 3°), in basis points. */
 export function expenseDeductionBp(asOf: string): number | null {
-  const r = flatRateExpenseDeductionRules({ asOf })
-  return r.applicable ? Math.round(r.ratePercent * 100) : null
+  if (!textInForce(Cgi_83, asOf)) return null
+  return Math.round(percentOf(Cgi_83.deductionForfaitaire({ dateAppreciationIn: date(asOf), revenuBrutIn: money(0) }).taux) * 100)
 }
 
 /** Share of capital, premiums and current accounts above which the dividends of a self-employed manager bear contributions (CSS L136-3, II, 2°), in basis points. */
 export function selfEmployedDividendShareBp(asOf: string): number | null {
-  const r = selfEmployedDividendThreshold({ asOf })
-  return r.applicable ? Math.round(r.thresholdPercent * 100) : null
+  // The threshold as a share is in CSS art. L136-3 from 28 December 2023 only (before, L131-6 gave the threshold in cents)
+  if (asOf < '2023-12-28' || !textInForce(Securite_sociale_l136_3, asOf)) return null
+  const r = Securite_sociale_l136_3.partDividendesAssujettie({ dateAppreciationIn: date(asOf), dividendesIn: money(0), capitalEtPrimesIn: money(0), comptesCourantsIn: money(0) })
+  return Math.round(percentOf(r.fractionSeuil) * 100)
 }
 
-/** Headcount from which the versement mobilité can be owed (CGCT L2333-64), from `headcountThresholds`. */
+/** Headcount from which the versement mobilité can be owed (CGCT L2333-64, `seuilEffectif`). */
 export function mobilityHeadcount(asOf: string): number | null {
-  const r = headcountThresholds({ asOf })
-  if (!r.applicable) return null
-  return r.thresholds.find((t) => t.measure === 'mobility_payment')?.threshold ?? null
+  if (!textInForce(General_des_collectivites_territoriales_l2333_64, asOf)) return null
+  const r = General_des_collectivites_territoriales_l2333_64.seuilEffectif({ dateAppreciationIn: date(asOf) })
+  return r.applicable ? int(r.seuil) : null
 }
 
 /**

@@ -122,7 +122,7 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
       for (const line of item.releve ? releveRows(item.releve) : []) rows.push([`  ${line.code}`, line.label, amount(line.cents)])
     }
     const form = view.acomptes.form
-    // The rates of the relevé of the first due day (`isInstalment2571`)
+    // The rates of the relevé of the first due day (`releveDAcompte` of the 2571 modules)
     const formRates = acompteFormRates(view.acomptes.items[0]?.legalDate ?? fy?.endDate ?? view.acomptes.exercice.startDate)
     rows.push([`Ligne A01 (${percentFr(formRates.a01Percent)})`, amount(form.normalBaseCents), amount(form.a01Cents)], [`Ligne A02 (${percentFr(formRates.a02Percent)})`, amount(form.reducedBaseCents), amount(form.a02Cents)], ['Ligne A04', '', amount(form.a04Cents)])
     if (!view.acomptes.socialContribution.exempt) rows.push([`Ligne B03, contribution sociale (${percentFr(formRates.b03Percent)} par échéance)`, amount(view.acomptes.socialContribution.baseCents), amount(view.acomptes.socialContribution.instalmentCents)])

@@ -10,7 +10,9 @@
  * (articles 231, 231 A and 1679 linked to the version the law cites).
  */
 
-import { otherTaxAccounts, payrollTaxVatGroupExemption } from '@kledg/law'
+import { otherTaxAccounts } from '@kledg/law'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
+import { textInForce } from '@kledg/law/valeurs'
 import { chartLabel } from '@/lib/accounting/pcg-labels'
 import { firstDayInForce, formatLawDay } from '@/lib/utils/law-format'
 import { payrollTaxRates, payrollTaxYearRules, reliefAmounts } from './rules'
@@ -49,11 +51,11 @@ export const PAYROLL_TAX_SOURCES = {
 } as const satisfies Record<string, PayrollTaxSource>
 
 /**
- * The first day CGI art. 231 A applies (loi de finances pour 2025): the first day payrollTaxVatGroupExemption of
- * @kledg/law answers, up to `asOf`; null when it does not apply on that day.
+ * The first day CGI art. 231 A applies (loi de finances pour 2025): the first day Cgi_231_a of
+ * @kledg/law holds a version, up to `asOf`; null when it does not apply on that day.
  */
 export function vatGroupExemptionStart(asOf: string): string | null {
-  const answers = (day: string) => payrollTaxVatGroupExemption({ asOf: day, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 }).applicable
+  const answers = (day: string) => textInForce(Cgi_231_a, day) !== null
   return firstDayInForce(answers, '2000-01-01', asOf)
 }
 
@@ -75,16 +77,16 @@ export function payrollTaxSources(year: number): PayrollTaxSource[] {
   const antilles = payrollTaxRates(year, 'guadeloupe_martinique_reunion')
   const guyane = payrollTaxRates(year, 'guyane_mayotte')
   const relief = reliefAmounts(asOf)
-  const vatGroup = payrollTaxVatGroupExemption({ asOf, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 })
+  const vatGroupUrl = textInForce(Cgi_231_a, asOf)?.text?.url ?? null
   return Object.entries(PAYROLL_TAX_SOURCES).map(([key, source]) => {
     if (key === 'cgi231' && rules && article231 && mainland && antilles && guyane) {
       const rates = `taux de ${percent(mainland.base)}, ${percent(mainland.base + mainland.first)} et ${percent(mainland.base + mainland.second)} ; ${percent(antilles.base)} et ${percent(guyane.base)} outre-mer, sans taux majorés`
       return { label: `CGI, art. 231 (redevables, assiette, ${rates}) ; seuils de ${year} : ${euros(rules.lowerCents)} et ${euros(rules.upperCents)}`, url: article231.url }
     }
     if (key === 'cgi231' && article231) return { label: 'CGI, art. 231 (redevables, assiette, taux)', url: article231.url }
-    if (key === 'cgi231A' && vatGroup.applicable) {
+    if (key === 'cgi231A' && vatGroupUrl) {
       const start = vatGroupExemptionStart(asOf)
-      return { label: start ? source.label.replace(/\)$/, `, depuis le ${formatLawDay(start)})`) : source.label, url: vatGroup.sources[0].url }
+      return { label: start ? source.label.replace(/\)$/, `, depuis le ${formatLawDay(start)})`) : source.label, url: vatGroupUrl }
     }
     if (key === 'cgi1679' && relief) return { label: `CGI, art. 1679 (franchise de ${euros(relief.franchiseCents)}, décote jusqu’à ${euros(relief.decoteLimitCents)})`, url: relief.url }
     if (key === 'cgi1679A' && rules && article1679A) return { label: `CGI, art. 1679 A (abattement des associations, ${euros(rules.associationAbatementCents)} en ${year})`, url: article1679A.url }

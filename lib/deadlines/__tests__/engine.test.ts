@@ -1,6 +1,7 @@
 import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate } from '../engine'
 import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
-import { delayExpiry } from '@kledg/law'
+import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
+import { date, integer, isoDate } from '@kledg/law/valeurs'
 /**
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
  * source, verified on 4 October 2026:
@@ -116,11 +117,11 @@ describe('date helpers', () => {
     expect(addMonthsEom('2026-01-30', 1)).toBe('2026-02-28')
   })
 
-  it('counts from another day as Code de procédure civile art. 641 does (delayExpiry of @kledg/law)', () => {
+  it('counts from another day as Code de procédure civile art. 641 does (Procedure_civile_641.expirationDuDelai of @kledg/law)', () => {
     for (const [from, months] of [['2026-01-15', 1], ['2026-01-30', 1], ['2024-01-29', 1], ['2026-08-30', 6], ['2026-05-10', 0]] as const) {
-      const law = delayExpiry({ from, months })
+      const law = expirationDuDelai({ dateAppreciationIn: date(from), nombreAnneesIn: integer(0), nombreMoisIn: integer(months), nombreJoursIn: integer(0) })
       expect(law.applicable).toBe(true)
-      if (law.applicable) expect(addMonthsEom(from, months)).toBe(law.expiresOn)
+      expect(addMonthsEom(from, months)).toBe(isoDate(law.dateExpiration))
     }
     expect(addMonthsEom('2024-01-29', 1)).toBe('2024-02-29')
     expect(addMonthsEom('2026-03-15', -2)).toBe('2026-01-15')

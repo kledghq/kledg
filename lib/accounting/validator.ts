@@ -79,7 +79,7 @@ export function validateEntryBalance(
     credits.push(credit)
   }
 
-  // Double entry: two lines at least, debits equal credits (entryIsBalanced of @kledg/law, PCG art. 1031-1, entry-balance.ts).
+  // Double entry: two lines at least, debits equal credits (Pcg_1031_1.ecriture of @kledg/law, PCG art. 1031-1, entry-balance.ts).
   // Positive amounts and one side per line are Kledg's rules (FEC, non-compensation), checked above.
   // Every line counts for the two lines; an unreadable one carries no amount.
   const check = entryBalance(lines.map((_, i) => ({ debitCents: debits[i] ?? 0, creditCents: credits[i] ?? 0 })))

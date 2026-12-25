@@ -23,7 +23,8 @@ import {
   type VatType,
 } from './rule-form'
 import { RuleSection } from './rule-section'
-import { bankBalances, vatAccountsFor, vatRates, type VatAccountKind } from '@kledg/law'
+import { vatAccountsFor, vatRates, type VatAccountKind } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { lawToday } from '@/lib/utils/law-format'
 
@@ -38,7 +39,7 @@ const DEDUCTIBLE = vatAccount('deductibleGoodsAndServices')
 const DEDUCTIBLE_ROOT = vatAccountsFor('deductibleGoodsAndServices').account.number
 const INTRA_EU_DUE = vatAccount('intraCommunityDue')
 const IMPORT_DUE = SELF_ASSESSED_DUE_ACCOUNTS.imports.code
-const BANK = bankBalances([]).account.number
+const BANK = String(soldesBancaires({ soldesIn: [] }).compte)
 /** Kledg's first bank sub-account. */
 const FIRST_BANK = `${BANK}101`
 

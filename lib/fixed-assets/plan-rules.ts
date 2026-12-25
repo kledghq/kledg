@@ -29,7 +29,9 @@
  *   value.
  */
 
-import { decliningDepreciationAllowed, depreciableAmount, depreciationPeriod } from '@kledg/law'
+import { depreciableAmount, depreciationPeriod } from '@kledg/law'
+import * as Cgian222 from '@kledg/law/Cgian2_22'
+import { date, decimal, textInForce } from '@kledg/law/valeurs'
 import { decliningDurationRefusal } from './depreciation-plan'
 
 /** Development costs (203). */
@@ -48,14 +50,16 @@ function neverDecliningAccount(code: string): boolean {
  * equipment. `asOf` is the acquisition day (yyyy-mm-dd).
  */
 export function decliningRefusal(input: { asOf: string; durationYears: number | null; acquiredUsed: boolean; assetAccountCode?: string | null }): string | null {
-  const rule = decliningDepreciationAllowed({
-    asOf: input.asOf,
-    listedCategory: true,
-    usedWhenAcquired: input.acquiredUsed,
-    normalDurationYears: input.durationYears ?? Number.MAX_SAFE_INTEGER,
-  })
+  const rule = textInForce(Cgian222, input.asOf)
+    ? Cgian222.amortissementDegressifOuvert({
+        dateAppreciationIn: date(input.asOf),
+        categorieEnumereeIn: true,
+        bienUsageALAcquisitionIn: input.acquiredUsed,
+        dureeNormaleIn: decimal(input.durationYears ?? Number.MAX_SAFE_INTEGER),
+      })
+    : null
   // Before 1996-07-18 @kledg/law holds no version of the article: the same checks, read from the current text
-  const excludedAsUsed = rule.applicable ? rule.excludedAsUsed : input.acquiredUsed
+  const excludedAsUsed = rule ? rule.excluBienUsage : input.acquiredUsed
   if (excludedAsUsed) {
     return "L'amortissement dégressif est exclu pour un bien déjà usagé au moment de son acquisition (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire."
   }

@@ -9,7 +9,7 @@
  * transfer of the seat (seatTransferByPresident, seatTransferRegistration),
  * the paying up of the cash shares (cashSharesPayUp, cashIncreaseAllowed),
  * the creditors' opposition to a reduction (capitalReductionOpposition), the
- * associé unique (soleAssociate) and the accounts (pcgAccount, bankBalances).
+ * associé unique (soleAssociate) and the accounts (pcgAccount, Pcg_1215_51.soldesBancaires).
  */
 
 import type { LawSource } from '@kledg/law'

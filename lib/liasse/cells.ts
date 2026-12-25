@@ -7,7 +7,8 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
-import { taxBaseRounding } from '@kledg/law'
+import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
+import { cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 
 /**
  * What a cell holds: an amount in whole euros, a count, a percentage in
@@ -111,14 +112,14 @@ export function lawForm<T extends { available: boolean; millesime: number }>(res
 /**
  * Cents to the nearest euro, half a euro counting for one; a negative amount
  * rounds like its absolute value (-2,50 gives -3): CGI art. 1649 undecies,
- * `taxBaseRounding` of @kledg/law; notice 2032-NOT-SD 2026, "Les arrondis
+ * `Cgi_1649_undecies.arrondiDeLaBase` of @kledg/law; notice 2032-NOT-SD 2026, "Les arrondis
  * fiscaux". `asOf`: the closing day (`liasseDay` for a builder that knows
  * the millésime only). Throws when the law holds no text for the day.
  */
 export function wholeEuros(cents: number, asOf: string): number {
-  const rule = taxBaseRounding({ asOf, amountCents: cents })
-  if (!rule.applicable) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
-  return rule.euros === 0 ? 0 : rule.euros
+  if (textInForce(Cgi1649undecies, asOf) === null) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
+  const euros = centsOf(Cgi1649undecies.arrondiDeLaBase({ dateAppreciationIn: date(asOf), montantIn: money(cents) }).montantArrondi) / 100
+  return euros === 0 ? 0 : euros
 }
 
 /** The first closing day a liasse of `millesime` covers (31 December of the year before, as `liasseMillesimeOf`): the day its amounts are rounded at. */

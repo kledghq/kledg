@@ -349,7 +349,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const line = (code: string) => view.frameC?.lines.find((l) => l.code === code)?.euros
       expect([line('c1'), line('c2e'), view.frameC?.opcoTotalEuros, view.frameC?.totalEuros, view.frameC?.sharePercent, view.frameC?.unassignedCents]).toEqual([60_000, 40_000, 40_000, 100_000, 100, 0])
       expect(view.frameD?.total).toEqual({ euros: 1_100, source: 'books' })
-      // The accounts of the « dont » lines come from trainingReportFrameDAccounts: 6411, then 604 and 6226 (6064 is not 604)
+      // The accounts of the « dont » lines come from comptesDuCadreD: 6411, then 604 and 6226 (6064 is not 604)
       expect([view.frameD?.trainerSalaries, view.frameD?.trainingPurchases]).toEqual([{ euros: 0, source: 'books' }, { euros: 0, source: 'books' }])
       const acc = a.accounts[2026]
       await svc.createEntry({

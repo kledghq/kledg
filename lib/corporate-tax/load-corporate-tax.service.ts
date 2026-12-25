@@ -53,7 +53,12 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { formatPercent } from '@/lib/utils/law-format'
-import { corporateTaxAccounts, currentAccountAccounts, corporateTaxLiability, depreciationAllowanceAccounts, listedAccountFor, reversalAccounts, type ListedAccountRole, deficitRollForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
+import { corporateTaxAccounts, currentAccountAccounts, depreciationAllowanceAccounts, listedAccountFor, reversalAccounts, type ListedAccountRole } from '@kledg/law'
+import * as Cgi1655sexies from '@kledg/law/Cgi_1655_sexies'
+import * as Cgi206 from '@kledg/law/Cgi_206'
+import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { cents as lawCents, date, decimal, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { contributionsPaid, exceptionalContributionSchedule, firstAcompteOnPrevious, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type ContributionsPaid, type AcompteReference, type AcompteSchedule, paidOnline } from './acomptes'
 import { averageHeadcount } from '@/lib/annexe/headcount'
 import { CONTRIBUTION_GAIN_ROWS, answered, centsAt, parseStoredLiasseAnswers } from '@/lib/liasse/answers'
@@ -99,17 +104,30 @@ export const CorporateTaxQuerySchema = z.object({
 export type CorporateTaxQuery = z.infer<typeof CorporateTaxQuerySchema>
 
 /**
- * The form of CGI art. 206 of each legal type (@kledg/law
- * `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are
- * SAS, an SCI a société civile. Null for an EI: an entrepreneur, not a
- * company, outside art. 206.
+ * The form of CGI art. 206 of each legal type (Cgi_206.Forme): EURL and
+ * SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. Null for
+ * an EI: an entrepreneur, not a company, outside art. 206.
  */
-const TAX_FORM: Record<string, CompanyForm | null> = { SASU: 'SAS', SAS: 'SAS', SELAS: 'SAS', SARL: 'SARL', EURL: 'SARL', SELARL: 'SARL', SA: 'SA', SCA: 'SCA', SNC: 'SNC', SCS: 'SCS', SCI: 'civil', EI: null }
+const F = Cgi206.Forme
+const TAX_FORM: Record<string, Cgi206.Forme | null> = {
+  SASU: F.SocieteParActionsSimplifiee(UNIT),
+  SAS: F.SocieteParActionsSimplifiee(UNIT),
+  SELAS: F.SocieteParActionsSimplifiee(UNIT),
+  SARL: F.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: F.SocieteAResponsabiliteLimitee(UNIT),
+  SELARL: F.SocieteAResponsabiliteLimitee(UNIT),
+  SA: F.SocieteAnonyme(UNIT),
+  SCA: F.SocieteEnCommanditeParActions(UNIT),
+  SNC: F.SocieteEnNomCollectif(UNIT),
+  SCS: F.SocieteEnCommanditeSimple(UNIT),
+  SCI: F.SocieteCivile(UNIT),
+  EI: null,
+}
 
 /**
  * Whether the legal form is taxed at the impôt sur le revenu unless it
- * opted for the IS (then its IS regime is set): `corporateTaxLiability` on
- * the closing day says 'none' (an SNC, a société civile). Not the SCS: the
+ * opted for the IS (then its IS regime is set): `Cgi_206.assujettissementImpotSocietes` on
+ * the closing day says NonPassible (an SNC, a société civile). Not the SCS: the
  * commanditaires' share of its profit is at IS by law (CGI art. 206, 4), so
  * its regime is asked. An EURL is read as by law: Kledg does not know here
  * whether its associé unique is a natural person (art. 8, 4°).
@@ -118,8 +136,16 @@ function incomeTaxForm(legalType: string | null | undefined, closing: string): b
   if (!legalType) return false
   const form = TAX_FORM[legalType]
   if (!form) return false
-  const law = corporateTaxLiability({ asOf: closing, form })
-  return law.applicable && law.liability === 'none'
+  if (textInForce(Cgi206, closing) === null) return false
+  const law = Cgi206.assujettissementImpotSocietes({
+    dateAppreciationIn: date(closing),
+    formeIn: form,
+    optionImpotSurLesSocietesIn: false,
+    optionSocietesDePersonnesIn: false,
+    associeUniquePersonnePhysiqueIn: false,
+    activiteDesArticles34Et35In: false,
+  })
+  return law.assujettissement.tag === 'NonPassible'
 }
 const MAX_RETURNS = 100
 const MAX_SHAREHOLDERS = 200
@@ -387,8 +413,10 @@ export function corporateTaxStatusOf(company: CompanyContext['company'], fy: Pic
   const value = corporateTaxRegimeValueAt(company, fy.endDate)
   // An entrepreneur individuel is at the IS only by the option for the assimilation to an EURL, open outside the micro regimes (CGI art. 1655 sexies): the IS regime recorded is that option
   if (company.legalType === 'EI') {
-    const law = soleTraderCorporateTax({ asOf: fy.endDate, kind: 'soleTrader', microRegime: value === 'micro', opted: regime !== null })
-    return law.applicable && law.corporateTax && regime ? { status: 'ready', regime } : { status: 'not-subject' }
+    const atIs =
+      textInForce(Cgi1655sexies, fy.endDate) !== null &&
+      Cgi1655sexies.impositionDeLEntrepreneur({ dateAppreciationIn: date(fy.endDate), entrepriseIn: Cgi1655sexies.Entreprise.EntrepreneurIndividuel(UNIT), microIn: value === 'micro', optionExerceeIn: regime !== null, renonciationIn: false }).impotSurLesSocietes
+    return atIs && regime ? { status: 'ready', regime } : { status: 'not-subject' }
   }
   if (regime) return { status: 'ready', regime }
   // Micro regime, or the impôt sur le revenu recorded (lib/companies/profit-taxation.ts), or a form at IR by default
@@ -903,7 +931,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const sig = computeSig(accounts)
 
   // Answers of the reduced rate: the user's, else what the books or the shareholders say for sure (capital conditions
-  // of CGI art. 219, I, b, @kledg/law reducedRateCapitalConditions). The books prove an unpaid capital, never a paid one;
+  // of CGI art. 219, I, b, Cgi_219.detentionCapital). The books prove an unpaid capital, never a paid one;
   // Kledg holds the shares of today, not their lowest over the exercice, and nothing on the companies among the
   // shareholders (their turnover, capital and holders): their part counts as not held by natural persons, so a
   // shortfall stays a question.
@@ -916,15 +944,20 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   }
   const complete = totalBp === 10_000
   const unpaid = unpaidCapitalInBooks(accounts)
-  const capitalLaw = reducedRateCapitalConditions({
-    asOf: fy.endDate,
-    uncalledCapitalCents: unpaid.uncalledCents,
-    calledUnpaidCapitalCents: unpaid.calledUnpaidCents,
-    naturalPersonsShare: complete ? naturalBp / 10_000 : 0,
-  })
-  const capitalFromBooks = capitalLaw.applicable && !capitalLaw.capitalFullyPaidUp ? false : null
+  const capitalLaw =
+    textInForce(Cgi219, fy.endDate) === null
+      ? null
+      : Cgi219.detentionCapital({
+          dateAppreciationIn: date(fy.endDate),
+          capitalSouscritNonAppeleIn: money(unpaid.uncalledCents),
+          capitalAppeleNonVerseIn: money(unpaid.calledUnpaidCents),
+          partPersonnesPhysiquesIn: decimal(complete ? `${naturalBp}/10000` : 0),
+          societesIn: [],
+          partCapitalRisqueSansDependanceIn: decimal(0),
+        })
+  const capitalFromBooks = capitalLaw && !capitalLaw.capitalEntierementLibere ? false : null
   const capitalPaidUp = row?.capitalPaidUp ?? capitalFromBooks
-  const fromShareholders = complete && capitalLaw.applicable && capitalLaw.heldByNaturalPersons75 ? true : null
+  const fromShareholders = complete && capitalLaw?.detentionPersonnesPhysiques ? true : null
   const naturalPersons75 = row?.naturalPersons75 ?? fromShareholders
 
   // Deficits: the years before, from their filings, then this year's opening.
@@ -951,25 +984,27 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       carried = null
       return
     }
-    // The roll-forward of art. 209, I and II (@kledg/law deficitRollForward) on the imputation as filed: the deficits left after
+    // The roll-forward of art. 209, I and II (Cgi_209.suiviDesDeficits) on the imputation as filed: the deficits left after
     // it (opening plus transferred less imputed, never below zero), plus the loss of the year less the part carried back; unknown
     // on a year @kledg/law holds no rule for. The deficit of the year does not depend on the opening, known or not.
-    const rollForward = (openingDeficitsCents: number) => deficitRollForward({
-      asOf: y.endDate,
-      openingDeficitsCents,
-      transferredDeficitsCents: typedLines.transferredDeficitsCents,
-      imputedDeficitsCents: filing.deficitsImputedCents,
-      taxResultCents: filing.resultBeforeDeficitsCents,
-      carriedBackCents: carriedBack,
-    })
-    const rolled = rollForward(opening ?? 0)
-    if (!rolled.applicable) {
+    const rolled =
+      textInForce(Cgi209, y.endDate) === null
+        ? null
+        : Cgi209.suiviDesDeficits({
+            dateAppreciationIn: date(y.endDate),
+            deficitsALOuvertureIn: money(opening ?? 0),
+            deficitsTransferesIn: money(typedLines.transferredDeficitsCents),
+            deficitsImputesIn: money(filing.deficitsImputedCents),
+            resultatFiscalIn: money(filing.resultBeforeDeficitsCents),
+            deficitReporteEnArriereIn: money(carriedBack),
+          })
+    if (!rolled) {
       history.push({ fiscalYearId: y.id, year: y.year, openingCents: opening, imputedCents: filing.deficitsImputedCents, createdCents: null, closingCents: null, basis: 'unknown', openingTyped: typed !== null })
       carried = null
       return
     }
-    const created = rolled.deficitOfExerciceCents
-    const closing = opening === null ? null : rolled.closingDeficitsCents
+    const created = lawCents(rolled.deficitDeLExercice)
+    const closing = opening === null ? null : lawCents(rolled.deficitsALaCloture)
     history.push({ fiscalYearId: y.id, year: y.year, openingCents: opening, imputedCents: filing.deficitsImputedCents, createdCents: created, closingCents: closing, basis: 'filed', openingTyped: typed !== null })
     carried = closing
   })

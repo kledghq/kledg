@@ -23,7 +23,9 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
-import { resultAllocationAccount, resultAllocationAccounts } from '@kledg/law'
+import { resultAllocationAccounts } from '@kledg/law'
+import { affectation, FormeDeLEntite } from '@kledg/law/Pcg_1211_12'
+import { money, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { legalReserveRule } from './legal-reserve-copy'
 
@@ -55,7 +57,10 @@ interface Props {
 /** Accounts of the allocation of the result (PCG art. 1211-10 to 1211-12, 1214-45), through @kledg/law. */
 const ACCOUNTS = resultAllocationAccounts({ form: 'company', profit: true })
 const LOSS_ACCOUNTS = resultAllocationAccounts({ form: 'company', profit: false })
-const LOSS_CARRIED_FORWARD = resultAllocationAccount({ entity: 'company', remainderCents: -1 }).account
+/** Where the remainder of a company goes (PCG art. 1211-12, Pcg_1211_12.affectation): 110 or 119. */
+const remainderAccount = (remainderCents: number) =>
+  String(affectation({ entiteIn: FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
+const LOSS_CARRIED_FORWARD = remainderAccount(-1)
 
 const euros = (amount: number) =>
   new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount)
@@ -211,7 +216,7 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
                 </div>
               )}
               <div className="flex justify-between font-medium border-t pt-1">
-                <span>Report à nouveau ({resultAllocationAccount({ entity: 'company', remainderCents: Math.round(plan.retainedEarnings * 100) }).account})</span>
+                <span>Report à nouveau ({remainderAccount(Math.round(plan.retainedEarnings * 100))})</span>
                 <span className="font-mono">{euros(plan.retainedEarnings)}</span>
               </div>
               {plan.result > 0 && (

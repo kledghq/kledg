@@ -20,7 +20,9 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, corporateTaxAccounts } from '@kledg/law'
+import { corporateTaxAccounts } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ClosedFiscalYearError, ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
@@ -55,9 +57,9 @@ export interface CorporateTaxEntryResult {
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const BANK_JOURNAL = { code: 'BQ', label: 'Banque' }
-// PCG art. 1214-44: the IS is charged to 695 by the credit of 444, paid through a cash account (512, bankBalances).
+// PCG art. 1214-44: the IS is charged to 695 by the credit of 444, paid through a cash account (512, Pcg_1215_51.soldesBancaires).
 const IS_LAW = corporateTaxAccounts()
-const BANK = bankBalances([]).account
+const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
 export const IS_ACCOUNTS = {
   charge: { code: IS_LAW.charge.number, label: IS_LAW.charge.label },
   state: { code: IS_LAW.state.number, label: IS_LAW.state.label },

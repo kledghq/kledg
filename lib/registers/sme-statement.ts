@@ -10,25 +10,28 @@
  *   each call paid, shared between the subscribers of the same operation
  *   by their shares; without such a record the whole amount is paid on the
  *   day of the movement.
- * - When the état is due and what it mentions: smeSubscriptionStatement of
+ * - When the état is due and what it mentions: Cgian3_46_ai_bis.etatIndividuel of
  *   @kledg/law, for the shares of an SAS, on no market.
  * - The conditions of the A and C of art. 199 terdecies-0 A in force on the
- *   day of the payment are listed by smeSubscriptionConditions of
+ *   day of the payment are listed by Cgi_199_terdecies_0_a.conditionsCertifiees of
  *   @kledg/law; the statement says for each one whether it is met, so the
  *   company answers every one. Kledg pre-fills what its records tell, as
- *   smeSubscriptionEligibility of @kledg/law answers it from those facts:
+ *   Cgi_199_terdecies_0_a.conditionsDeLaSouscription answers it from those facts:
  *   capital initial or increase, the subscriber already associé before an
  *   increase (A, 1°, b not met: only a follow-on investment, A, 1°, c,
  *   opens the reduction), an SAS whose shares are not offered on a market
  *   (C, 7°), a company at the impôt sur les sociétés (C, 8°).
- * - The texts set no day to deliver it (deliveryDaySetByLaw of
- *   smeSubscriptionConditions): the day shown is Kledg's own proposal,
+ * - The texts set no day to deliver it (delaiFixeParLeTexte of
+ *   Cgian3_46_ai_bis.etatIndividuel): the day shown is Kledg's own proposal,
  *   smeStatementProposedDay, before the subscriber's income tax return.
  */
 
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { smeSubscriptionConditions, smeSubscriptionEligibility, smeSubscriptionStatement } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgi199terdecies0a from '@kledg/law/Cgi_199_terdecies_0_a'
+import * as Cgian346aiBis from '@kledg/law/Cgian3_46_ai_bis'
+import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 
 export interface SmePayment {
   date: string
@@ -71,36 +74,74 @@ export interface SmeStatementView {
   sharesHeldBefore: number
   conditions: SmeConditionAnswer[]
   deliverBy: string
-  /** Whether a text sets deliverBy (smeSubscriptionStatement): none does, the day is Kledg's proposal. */
+  /** Whether a text sets deliverBy (Cgian3_46_ai_bis.etatIndividuel): none does, the day is Kledg's proposal. */
   deliverByIsLegal: boolean
   warnings: string[]
 }
 
+/** A condition of CGI 199 terdecies-0 A, I, A, 1° (a to c) and C (1° to 10°), as the état individuel lists them. */
+export type SmeSubscriptionCondition = Cgi199terdecies0a.Condition['tag']
+
+// LAW-IN-KLEDG: the short labels of the conditions of CGI art. 199 terdecies-0 A, I, A and C, after the text (not in the Catala).
+const CONDITION_LABELS: Record<SmeSubscriptionCondition, string> = {
+  A1a: 'Souscription en numéraire au capital initial de la société (A, 1°, a)',
+  A1b: 'Souscription à une augmentation de capital d’une société dont le souscripteur n’est ni associé ni actionnaire (A, 1°, b)',
+  A1c: 'Investissement de suivi d’un associé ou actionnaire, dans les conditions cumulatives du A, 1°, c',
+  C1: 'Petite ou moyenne entreprise au sens de l’annexe I du règlement (UE) n° 651/2014 (C, 1°)',
+  C2: 'Pas qualifiable d’entreprise en difficulté (C, 2°)',
+  C3: 'Activité industrielle, commerciale, artisanale, agricole ou libérale, hors activités exclues (C, 3°)',
+  C4: 'Au moment de l’investissement initial : aucun marché, ou moins de dix ans depuis l’enregistrement ou sept ans depuis la première vente commerciale, ou investissement initial supérieur à 50 % du chiffre d’affaires annuel moyen (C, 4°)',
+  C5: 'Actifs non constitués de façon prépondérante de métaux précieux, œuvres d’art, objets de collection, antiquités, chevaux de course ou de concours, vins ou alcools (C, 5°)',
+  C6: 'Siège de direction effective dans l’Union européenne ou l’Espace économique européen (C, 6°)',
+  C7: 'Titres non admis aux négociations sur un marché réglementé ou un système multilatéral de négociation, sauf système multilatéral de PME (C, 7°)',
+  C8: 'Soumise à l’impôt sur les bénéfices dans les conditions de droit commun (C, 8°)',
+  C9: 'Au moins deux salariés à la clôture de l’exercice qui suit la souscription, un si inscrite à la chambre des métiers et de l’artisanat (C, 9°)',
+  C10: 'Versements reçus au titre des souscriptions et aides au financement des risques n’excédant pas le plafond du C, 10°',
+}
+
+/** The état individuel of CGI ann. III 46 AI bis, I for shares on no market and an eligible subscription (`etatIndividuel`). */
+const statementOf = (paidOn: string) =>
+  Cgian346aiBis.etatIndividuel({ dateAppreciationIn: date(paidOn), admissionIn: Cgian346aiBis.Admission.AucuneAdmission(UNIT), souscriptionEligibleIn: true, societeDuDIn: false, prospectusAvecEngagementIn: false, souscripteurAInformeIn: false })
+
+/** The article `label` at its page on Légifrance, when the module gives one. */
+const cite = (label: string, url: string | null | undefined): LawSource[] => (url ? [{ label, url }] : [])
+
 /**
- * smeSubscriptionStatement of @kledg/law for a cash subscription paid on
- * `paidOn`: the shares of an SAS are on no market (C. com. L227-2), and the
- * état is the one due when the subscription meets the A and C, which its
- * conditions answer. null when @kledg/law holds no version that day.
+ * The état individuel of CGI ann. III 46 AI bis, I (`Cgian3_46_ai_bis.etatIndividuel`)
+ * for a cash subscription paid on `paidOn`: the shares of an SAS are on no
+ * market (C. com. L227-2), and the état is the one due when the subscription
+ * meets the A and C, which its conditions answer. null when @kledg/law holds
+ * no version that day.
  */
-export function smeStatementRule(paidOn: string) {
-  const law = smeSubscriptionStatement({ asOf: paidOn, listing: 'unlisted', eligibleSubscription: true })
-  return law.applicable ? law : null
+export function smeStatementRule(paidOn: string): { required: boolean; sources: LawSource[] } | null {
+  const text = textInForce(Cgian346aiBis, paidOn)
+  if (!text) return null
+  return { required: statementOf(paidOn).etatRequis, sources: cite('CGI, annexe III, art. 46 AI bis, I', text.text?.url) }
 }
 
 /**
  * The conditions of CGI art. 199 terdecies-0 A, I, A and C in force on the
- * day of the payment (smeSubscriptionConditions of @kledg/law), the
- * ceiling of C, 10° and whether a text sets the day to deliver the état.
- * null when @kledg/law holds no version that day.
+ * day of the payment (`Cgi_199_terdecies_0_a.conditionsCertifiees`), the
+ * ceiling of C, 10° and whether a text sets the day to deliver the état
+ * (`Cgian3_46_ai_bis.etatIndividuel`). null when @kledg/law holds no
+ * version of art. 199 terdecies-0 A that day.
  */
-export function smeConditionsRule(paidOn: string) {
-  const law = smeSubscriptionConditions({ asOf: paidOn })
-  return law.applicable ? law : null
+export function smeConditionsRule(paidOn: string): { conditions: { id: SmeSubscriptionCondition; label: string }[]; paymentsCeilingCents: number; deliveryDaySetByLaw: boolean; sources: LawSource[] } | null {
+  const text = textInForce(Cgi199terdecies0a, paidOn)
+  if (!text) return null
+  const r = Cgi199terdecies0a.conditionsCertifiees({ dateAppreciationIn: date(paidOn) })
+  const statement = textInForce(Cgian346aiBis, paidOn)
+  return {
+    conditions: r.conditions.map((c) => ({ id: c.tag, label: CONDITION_LABELS[c.tag] })),
+    paymentsCeilingCents: cents(r.plafondDesVersements),
+    deliveryDaySetByLaw: statement ? statementOf(paidOn).delaiFixeParLeTexte : false,
+    sources: [...cite('CGI, art. 199 terdecies-0 A', text.text?.url), ...cite('CGI, annexe III, art. 46 AI bis, I', statement?.text?.url)],
+  }
 }
 
 /**
  * Kledg's own proposal for the day to deliver the état, not a legal date
- * (smeSubscriptionConditions: deliveryDaySetByLaw false): 15 April of the
+ * (Cgian3_46_ai_bis.etatIndividuel: delaiFixeParLeTexte false): 15 April of the
  * year after the payment, before the subscriber's income tax return of the
  * year of the payment.
  */
@@ -140,9 +181,9 @@ export function subscriberPayments(input: { amountCents: number | null; date: st
 const SAS_FORMS = new Set(['SAS', 'SASU', 'SELAS'])
 
 /**
- * The conditions of smeSubscriptionConditions in force on the day of the
- * payment, pre-filled from what Kledg knows: smeSubscriptionEligibility of
- * @kledg/law answers A, 1°, a and b from the origin and the shares held
+ * The conditions of smeConditionsRule in force on the day of the payment,
+ * pre-filled from what Kledg knows: Cgi_199_terdecies_0_a.conditionsDeLaSouscription
+ * answers A, 1°, a and b from the origin and the shares held
  * before, C, 7° from the shares of an SAS on no market, C, 8° from the
  * impôt sur les sociétés; Kledg keeps only those answers, the facts of the
  * other conditions being the company's. The label of C, 10° carries the
@@ -153,23 +194,29 @@ export function prefilledConditions(input: { origin: SmeOrigin; sharesHeldBefore
   if (!rule) return []
   const sas = input.legalType !== null && SAS_FORMS.has(input.legalType)
   // Facts Kledg does not hold are given as not met: only the answers of KNOWN_FROM_RECORDS are kept
-  const eligibility = smeSubscriptionEligibility({
-    asOf: input.paidOn,
-    origin: input.origin,
-    subscriberAlreadyAssociate: input.sharesHeldBefore > 0,
-    sme: false,
-    notInDifficulty: false,
-    eligibleActivity: false,
-    market: { noMarket: false, lessThanTenOrSevenYears: false, initialInvestmentOverHalfTurnover: false },
-    assetsNotMainlyExcluded: false,
-    seatInEuOrEea: false,
-    sharesNotListed: sas,
-    ordinaryProfitTax: input.corporateTax,
-    employeesAtClosing: 0,
-    craftsChamberRegistered: false,
-    paymentsAndAidReceivedCents: 0,
+  const S = Cgi199terdecies0a.Souscription
+  const eligibility = Cgi199terdecies0a.conditionsDeLaSouscription({
+    dateAppreciationIn: date(input.paidOn),
+    souscriptionIn: input.origin === 'incorporation' ? S.CapitalInitial(UNIT) : S.AugmentationDeCapital(UNIT),
+    souscripteurDejaAssocieIn: input.sharesHeldBefore > 0,
+    premierInvestissementAvecReductionIn: false,
+    suiviPrevuAuPlanDEntrepriseIn: false,
+    societeNonDevenueLieeIn: false,
+    petiteOuMoyenneEntrepriseIn: false,
+    pasEnDifficulteIn: false,
+    activiteEligibleIn: false,
+    aucunMarcheIn: false,
+    marcheDepuisMoinsDeDixOuSeptAnsIn: false,
+    investissementInitialSuperieurALaMoitieDuChiffreDAffairesIn: false,
+    actifsNonPreponderantsIn: false,
+    siegeDansLUnionOuLEeeIn: false,
+    titresNonAdmisIn: sas,
+    impotSurLesBeneficesDeDroitCommunIn: input.corporateTax,
+    salariesALaClotureIn: integer(0),
+    inscriteALaChambreDesMetiersIn: false,
+    versementsEtAidesRecusIn: money(0),
   })
-  const metByLaw = new Map(eligibility.applicable ? eligibility.conditions.map((c) => [c.id as string, c.met]) : [])
+  const metByLaw = new Map<string, boolean>(eligibility.conditions.map((c) => [c.conditionDuTexte.tag, c.remplie]))
   const known: Record<string, { met: boolean; reason: string }> = {}
   const answer = (id: string, reason: (met: boolean) => string) => {
     const met = metByLaw.get(id)

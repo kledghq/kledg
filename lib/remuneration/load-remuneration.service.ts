@@ -19,7 +19,10 @@
  */
 
 import { z } from 'zod'
-import { corporateTaxRates, currentAccountAccounts, managerTreatedAsEmployee, type ManagerOffice } from '@kledg/law'
+import { currentAccountAccounts } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { percentOf, textInForce } from '@kledg/law/valeurs'
+import { managerStatus, type ManagerOffice } from '@/lib/payroll/officer'
 import { prisma } from '@/lib/prisma'
 import { taxDomicileAbroad } from '@/lib/payroll/tax-domicile'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -27,7 +30,7 @@ import { allocationBalances } from '@/lib/accounting/result-allocation/allocate-
 import { legalReserveApplies } from '@/lib/accounting/result-allocation/compute'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { durationOf, LawNotHeldError, reducedRateCeiling } from '@/lib/corporate-tax/rules'
+import { corporateTaxRatesQuery, durationOf, LawNotHeldError, reducedRateCeiling } from '@/lib/corporate-tax/rules'
 import { percentToBp } from '@/lib/group/periods'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
@@ -58,7 +61,7 @@ export const RemunerationQuerySchema = z.object({
 })
 export type RemunerationQuery = z.infer<typeof RemunerationQuerySchema>
 
-/** The office of the director by legal form, as CSS art. L311-3 names it (@kledg/law managerTreatedAsEmployee): the forms the simulator covers. */
+/** The office of the director by legal form, as CSS art. L311-3 names it (@kledg/law Securite_sociale_l311_3): the forms the simulator covers. */
 const OFFICES: Record<string, ManagerOffice> = { SAS: 'sas_officer', SASU: 'sas_officer', SELAS: 'sas_officer', SA: 'sa_officer', SARL: 'sarl_manager', EURL: 'sarl_manager', SELARL: 'sarl_manager' }
 const MAX_SHAREHOLDERS = 200
 const MAX_SCENARIOS = 50
@@ -163,8 +166,8 @@ export function directorStatusOf(legalType: string | null, shareBp: number, asOf
   const office = legalType ? OFFICES[legalType] : undefined
   if (!legalType || !office) return { status: null, reason: 'Le simulateur couvre les SAS, SASU, SA, SARL, EURL, SELARL et SELAS à l’impôt sur les sociétés.' }
   const sarl = office === 'sarl_manager'
-  const rule = managerTreatedAsEmployee({ asOf, office, ...(sarl && { capitalCents: 10_000, managersSharesCents: shareBp }) })
-  if (!rule.applicable) throw new ValidationError(new LawNotHeldError('le régime social des dirigeants (CSS, art. L311-3)', asOf).message)
+  const rule = managerStatus({ asOf, office, ...(sarl && { capitalCents: 10_000, managersSharesCents: shareBp }) })
+  if (!rule) throw new ValidationError(new LawNotHeldError('le régime social des dirigeants (CSS, art. L311-3)', asOf).message)
   if (!rule.treatedAsEmployee) {
     return { status: 'tns', reason: `${legalType}\u00a0: un gérant qui détient plus de la moitié des parts (avec son conjoint, ses enfants mineurs et les autres gérants) est travailleur non salarié.` }
   }
@@ -343,10 +346,10 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   const checks: string[] = []
   if (eligible !== true) {
     // The IS rates of the exercice (CGI art. 219, I), from @kledg/law; a closing it holds no rates for is said, not simulated
-    const rates = corporateTaxRates({ asOf: fy.endDate })
-    if (!rates.applicable) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
-    const reduced = formatPercent(rates.reducedRatePercent)
-    const normal = formatPercent(rates.normalRatePercent)
+    if (textInForce(Cgi219, fy.endDate) === null) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
+    const rates = Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(fy.endDate))
+    const reduced = formatPercent(percentOf(rates.tauxReduit))
+    const normal = formatPercent(percentOf(rates.tauxNormal))
     if (eligible === null) checks.push(`Les conditions du taux réduit de ${reduced} ne sont pas confirmées sur la page Impôt sur les sociétés\u00a0: la simulation applique ${normal} tant que vous ne les avez pas confirmées.`)
     else checks.push(`La société ne remplit pas les conditions du taux réduit de ${reduced}\u00a0: tout le bénéfice est imposé à ${normal}.`)
   }

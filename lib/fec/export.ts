@@ -21,7 +21,7 @@
  * - One record per entry line; amounts from Decimal(15, 2) as exact cents.
  * - PieceRef falls back to the entry number and EcritureLib to the entry
  *   description, then the account label, so no mandatory field is blank.
- *   The entry number is not a piece reference (R123-174, al. 2, entryMentions
+ *   The entry number is not a piece reference (R123-174, al. 2, Ccom_r123_174.mentions
  *   of @kledg/law): the export counts the entries without one and the
  *   compliance report warns about them, so the fallback hides nothing.
  * - Drafts left in the year are counted: the export report warns that the
@@ -34,7 +34,11 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { fecDateOf, parisDayOf } from '@/lib/accounting/entry-date'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
-import { entryCanChange, entryMentions, fecEntryOrder, fecFieldSpec, fecSeparators, isFecNumber } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { FEC_DEBIT_CREDIT, fecEcritures, fecFields, isFecNumber } from './law'
+import { mentions, texteApplicable } from '@kledg/law/Ccom_r123_174'
+import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { centsToDecimal, parseCents, unsignedSides } from '@/lib/utils/money'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -97,7 +101,7 @@ function validDateOf(entry: Pick<FecLedgerEntry, 'validatedAt' | 'date'>): strin
  * a validation day only), and journal and raw number after it for imported
  * per-journal numbering. Never the last digits of the number alone: a
  * reference such as "TEST-T2" validated last would land next to entry 2
- * (#270). fecEntryOrder of @kledg/law checks the order
+ * (#270). Lpf_a47_a_1.ecritures of @kledg/law checks the order
  * (validator.ts, VII 1° and 3°).
  */
 export function sortFecEntries<T extends Pick<FecLedgerEntry, 'journalCode' | 'entryNumber' | 'validatedAt' | 'date'>>(entries: T[]): T[] {
@@ -122,7 +126,7 @@ export function sortFecEntries<T extends Pick<FecLedgerEntry, 'journalCode' | 'e
 }
 
 /**
- * The entries a FEC holds (fecEntryOrder of @kledg/law, LPF art. A47 A-1,
+ * The entries a FEC holds (Lpf_a47_a_1.ecritures of @kledg/law, LPF art. A47 A-1,
  * VII, 1°: "hors écritures de centralisation et hors écritures de solde des
  * comptes de charges et de produits"): all of them but the closing entry
  * that brings the accounts of classes 6 and 7 to the result (journal CL).
@@ -133,37 +137,40 @@ export function fecEntriesOfYear<T extends Pick<FecLedgerEntry, 'journalCode' | 
   entries: T[],
   closingDay: string,
 ): T[] {
-  const order = fecEntryOrder({
-    asOf: closingDay,
-    entries: entries.map((entry) => ({
-      number: sequentialPartOf(entry.entryNumber) ?? 0,
-      validatedOn: entry.validatedAt ? parisDayOf(entry.validatedAt) : (calendarDayOf(entry.date) ?? closingDay),
-      opening: isOpeningJournal(entry.journalCode),
-      incomeExpenseClosing: entry.journalCode.trim().toUpperCase() === CLOSING_JOURNAL.code,
-    })),
-  })
-  if (!order.applicable) {
+  if (!textInForce(Fec, closingDay)) {
     throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
   }
-  const excluded = new Set(order.excluded)
+  const order = Fec.ecritures({
+    dateAppreciationIn: date(closingDay),
+    ecrituresIn: fecEcritures(
+      entries.map((entry) => ({
+        number: sequentialPartOf(entry.entryNumber) ?? 0,
+        validatedOn: entry.validatedAt ? parisDayOf(entry.validatedAt) : (calendarDayOf(entry.date) ?? closingDay),
+        opening: isOpeningJournal(entry.journalCode),
+        incomeExpenseClosing: entry.journalCode.trim().toUpperCase() === CLOSING_JOURNAL.code,
+      })),
+    ),
+  })
+  const excluded = new Set(order.exclues.map((rank) => Number(rank) - 1))
   return entries.filter((_, index) => !excluded.has(index))
 }
 
 /**
  * Entries without the reference of their supporting document (R123-174,
- * al. 2, entryMentions of @kledg/law): the FEC writes their number in
+ * al. 2, Ccom_r123_174.mentions of @kledg/law): the FEC writes their number in
  * PieceRef, which is not a piece reference.
  */
 export function entriesWithoutPieceReference(entries: Pick<FecLedgerEntry, 'reference'>[], closingDay: string): number {
   return entries.filter((entry) => {
-    const mentions = entryMentions({
-      asOf: closingDay,
-      origin: true,
-      content: true,
-      imputation: true,
-      pieceReference: sanitizeFecField(entry.reference) !== '',
+    if (texteApplicable({ dateAppreciationIn: date(closingDay) }).texte.tag === 'AucunTexte') return false
+    const r = mentions({
+      dateAppreciationIn: date(closingDay),
+      origineIn: true,
+      libelleIn: true,
+      imputationIn: true,
+      referenceDeLaPieceIn: sanitizeFecField(entry.reference) !== '',
     })
-    return mentions.applicable && mentions.missing.includes('pieceReference')
+    return r.manquantes.some((m) => m.tag === 'ReferenceDeLaPiece')
   }).length
 }
 
@@ -177,8 +184,8 @@ function latestDayOf(entries: FecLedgerEntry[]): string | null {
 
 /**
  * Cents as XII 2° of LPF art. A47 A-1 writes a number: the decimal separator
- * of fecFieldSpec, no thousands separator; checked with isFecNumber of
- * @kledg/law.
+ * (a comma), no thousands separator; checked with isFecNumber
+ * (lib/fec/law.ts).
  */
 function fecAmount(cents: number | bigint, decimalSeparator: string): string {
   const value = centsToDecimal(cents).replace('.', decimalSeparator)
@@ -230,26 +237,32 @@ export function fecRecords(entries: FecLedgerEntry[], decimalSeparator: string =
 
 /**
  * The fields of the file, in order, and the separators, as LPF art.
- * A47 A-1 sets them at the closing date (fecFieldSpec of @kledg/law,
+ * A47 A-1 sets them at the closing date (Lpf_a47_a_1.champs of @kledg/law,
  * accounts kept under commercial law, "Debit" and "Credit"). Kledg writes
  * the first zone separator the article allows, the tabulation, and ends each
- * record with CR/LF (FEC_LINE_END), both checked with fecSeparators (VI 1°).
+ * record with CR/LF (FEC_LINE_END), both checked with Lpf_a47_a_1.separateurs (VI 1°).
+ * The decimal separator is the comma (XII 2°).
  */
 export function fecLayout(closingDay: string): { fields: FecField[]; separator: string; recordSeparator: string; decimalSeparator: string } {
-  const spec = fecFieldSpec({ asOf: closingDay })
-  if (!spec.applicable) {
+  if (!textInForce(Fec, closingDay)) {
     throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
   }
-  const fields = spec.fields.map((f) => {
+  const lawDay = date(closingDay)
+  const fields = fecFields(Fec.champs({ dateAppreciationIn: lawDay, ...FEC_DEBIT_CREDIT })).map((f) => {
     if (!(FEC_FIELDS as readonly string[]).includes(f.name)) throw new ValidationError(`Zone ${f.name} du FEC inconnue de Kledg.`)
     return f.name as FecField
   })
-  const separator = spec.separators[0]
-  const allowed = fecSeparators({ asOf: closingDay, recordSeparator: FEC_LINE_END, fieldSeparator: separator })
-  if (!allowed.applicable || !allowed.recordSeparatorAllowed || !allowed.fieldSeparatorAllowed) {
+  // A tab between zones, CR/LF between records (FEC_LINE_END)
+  const separator = '\t'
+  const allowed = Fec.separateurs({
+    dateAppreciationIn: lawDay,
+    separateurDEnregistrementIn: Fec.SeparateurDEnregistrement.RetourChariotEtFinDeLigne(UNIT),
+    separateurDeZoneIn: Fec.SeparateurDeZone.Tabulation(UNIT),
+  })
+  if (!allowed.enregistrementAdmis || !allowed.zoneAdmise) {
     throw new ValidationError(`Les séparateurs du FEC de Kledg ne sont pas ceux de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
   }
-  return { fields, separator, recordSeparator: FEC_LINE_END, decimalSeparator: spec.decimalSeparator }
+  return { fields, separator, recordSeparator: FEC_LINE_END, decimalSeparator: ',' }
 }
 
 /** The fields of the file, in order, at the closing date (fecLayout). */
@@ -300,7 +313,7 @@ interface FecLineRow {
 
 /**
  * Final entries of a fiscal year, as the FEC needs them: a validated entry
- * is final (PCG art. 1031-3, entryCanChange of @kledg/law), a draft is not
+ * is final (PCG art. 1031-3, Pcg_1031_3.caractereDefinitif of @kledg/law), a draft is not
  * an entry yet and is only counted. One flat query
  * (no nested relation loading, whose IN lists exceed the bind parameter limit
  * on a year of tens of thousands of lines). Amounts are read as text: the
@@ -330,7 +343,7 @@ export async function loadFecLedger(
   const draftIds = new Set<string>()
   let current: { id: string; entry: FecLedgerEntry } | null = null
   for (const row of rows) {
-    if (!entryCanChange({ validated: row.status === 'validated' }).final) {
+    if (!caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: row.status === 'validated' }).definitif) {
       draftIds.add(row.entryId)
       continue
     }

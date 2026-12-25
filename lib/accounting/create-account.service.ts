@@ -1,13 +1,13 @@
 /**
  * Creates an account in the chart of a fiscal year (accounts are per fiscal
  * year). A new account is a subdivision of an existing one (PCG art. 1131-1,
- * isSubdivisionOf of @kledg/law): the parent has two digits or more and the
+ * Pcg_1131_1.subdivision of @kledg/law): the parent has two digits or more and the
  * longer code starts with the parent's code, it belongs to the same fiscal year and keeps the parent's nomenclature
  * (PCG or not).
  */
 
-import { isSubdivisionOf } from '@kledg/law'
-import { isListedOn } from '@/lib/accounting/pcg-labels'
+import { subdivision } from '@kledg/law/Pcg_1131_1'
+import { isListedOn, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { validateAccountCode } from '@/lib/accounting/validator'
@@ -52,13 +52,13 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   if (parent.fiscalYearId !== fiscalYearId) {
     throw new ValidationError('Le compte parent doit appartenir au même exercice fiscal')
   }
-  const subdivision = isSubdivisionOf(code, parent.code)
+  const rule = subdivision(subdivisionOfIn(code, parent.code))
   // A class is not subdivided (PCG art. 1131-1), but an account of the list itself (58 under class 5) may be added
   const listedUnderClass = code.startsWith(parent.code) && isListedOn(code, fiscalYearStart.toISOString().slice(0, 10))
-  if (!subdivision.parentSubdivisible && !listedUnderClass) {
+  if (!rule.subdivisable && !listedUnderClass) {
     throw new ValidationError(`Le compte ${parent.code} est une classe : choisissez comme parent un compte d'au moins deux chiffres (PCG, art. 1131-1)`)
   }
-  if (!subdivision.subdivision && !listedUnderClass) {
+  if (!rule.subdivision && !listedUnderClass) {
     throw new ValidationError(`Le code du compte enfant doit commencer par le code du parent (${parent.code})`)
   }
 

@@ -6,15 +6,15 @@
  * gives the day whose versions are read (each version of CGI art. 197
  * holds the scale of the incomes of the year before).
  *
- * - CGI art. 194 (familyQuotientParts): the parts of quotient familial from
+ * - CGI art. 194 (Cgi_194.quotientFamilial): the parts of quotient familial from
  *   the family situation and the children, joint taxation for a married or
  *   PACS couple.
- * - CGI art. 197, I (incomeTaxByScale): scale per part, cap of the quotient
+ * - CGI art. 197, I (Cgi_197.impotBareme): scale per part, cap of the quotient
  *   familial, décote.
- * - CGI art. 83, 3° (flatRateExpenseDeduction): salaries (and, through art.
+ * - CGI art. 83, 3° (Cgi_83.deductionForfaitaire): salaries (and, through art.
  *   62, the pay of a majority gérant) after the 10 % deduction for
  *   professional expenses, within its minimum and maximum.
- * - CGI art. 1657, 1 (directTaxRounding): the base rounded to the nearest
+ * - CGI art. 1657, 1 (Cgi_1657.arrondiCotisation): the base rounded to the nearest
  *   euro, 0,50 € counted as 1.
  * - CGI art. 223 sexies (highIncomeContribution): the contribution
  *   exceptionnelle sur les hauts revenus on the revenu fiscal de référence,
@@ -35,7 +35,13 @@
  * (counted for a quarter).
  */
 
-import { familyQuotientParts, flatRateExpenseDeduction, highIncomeContribution as lawHighIncomeContribution, highIncomeDifferentialContribution, incomeTaxByScale, nonResidentMinimumTax, nonResidentSalaryWithholding, type FamilySituation } from '@kledg/law'
+import { highIncomeContribution as lawHighIncomeContribution, highIncomeDifferentialContribution, nonResidentMinimumTax, nonResidentSalaryWithholding } from '@kledg/law'
+import * as Cgi_194 from '@kledg/law/Cgi_194'
+import * as Cgi_197 from '@kledg/law/Cgi_197'
+import * as Cgi_83 from '@kledg/law/Cgi_83'
+import { UNIT, Decimal, cents, date, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import type { FamilySituation } from './schemas'
 import { held, roundTaxToEuro } from '@/lib/corporate-tax/rules'
 import { RULES_YEAR } from './rules'
 
@@ -58,15 +64,15 @@ export const taxDay = (incomeYear: number) => `${incomeYear + 1}-12-31`
 
 /** The year of the incomes whose scale the version of CGI art. 197 in force on `asOf` holds: the year before the version took effect. */
 export function scaleIncomeYear(asOf: string): number | null {
-  const scale = incomeTaxByScale({ asOf, taxableIncomeCents: 0, parts: 1, jointTaxation: false })
-  const from = scale.applicable ? /(\d{4})_\d{2}_\d{2}$/.exec(scale.version) : null
+  const version = textInForce(Cgi_197, asOf)?.version
+  const from = version ? /(\d{4})_\d{2}_\d{2}$/.exec(version) : null
   return from ? Number(from[1]) - 1 : null
 }
 
 /**
  * The year of the incomes whose scale the simulator applies for the incomes
  * of `incomeYear` (RULES_YEAR by default): the last scale voted
- * (incomeTaxByScale), null when none is held. Pure, client-safe.
+ * (Cgi_197), null when none is held. Pure, client-safe.
  */
 export function appliedScaleIncomeYear(incomeYear: number = RULES_YEAR): number | null {
   const year = scaleIncomeYear(taxDay(incomeYear))
@@ -76,7 +82,7 @@ export function appliedScaleIncomeYear(incomeYear: number = RULES_YEAR): number 
 /** Taxable salary after the 10 % deduction for professional expenses (CGI art. 83, 3°), within its minimum and maximum. */
 export function salaryAfterDeduction(taxableSalaryCents: number, asOf: string): number {
   if (taxableSalaryCents <= 0) return 0
-  return held(flatRateExpenseDeduction({ asOf, payCents: taxableSalaryCents }), 'la déduction forfaitaire pour frais professionnels (CGI, art. 83, 3°)', asOf).netCents
+  return heldScope(Cgi_83, 'la déduction forfaitaire pour frais professionnels (CGI, art. 83, 3°)', asOf, () => cents(Cgi_83.deductionForfaitaire({ dateAppreciationIn: date(asOf), revenuBrutIn: money(taxableSalaryCents, 'payCents') }).revenuNet))
 }
 
 export interface IncomeTaxResult {
@@ -96,14 +102,20 @@ export interface IncomeTaxResult {
 export function incomeTax(netTaxableIncomeCents: number, household: Household, asOf: string): IncomeTaxResult {
   // CGI art. 1657, 1: rounded to the nearest euro, the half counted as 1.
   const income = Math.max(roundTaxToEuro(netTaxableIncomeCents, asOf), 0)
-  const r = held(incomeTaxByScale({ asOf, taxableIncomeCents: income, parts: household.parts, jointTaxation: household.joint }), 'le barème de l’impôt sur le revenu (CGI, art. 197)', asOf)
+  const quarters = household.parts * 4
+  if (!Number.isSafeInteger(quarters) || quarters < (household.joint ? 8 : 4)) {
+    throw new RangeError(`parts must be a multiple of 0.25, at least ${household.joint ? 2 : 1}, got ${household.parts}`)
+  }
+  const r = heldScope(Cgi_197, 'le barème de l’impôt sur le revenu (CGI, art. 197)', asOf, () =>
+    Cgi_197.impotBareme({ dateAppreciationIn: date(asOf), revenuImposableIn: money(income, 'taxableIncomeCents'), nombrePartsIn: new Decimal(BigInt(quarters), BigInt(4)), impositionCommuneIn: household.joint }),
+  )
   return {
     taxableIncomeCents: income,
-    grossTaxCents: r.grossTaxCents,
-    decoteCents: r.discountCents,
-    taxCents: r.taxCents,
-    marginalRateBp: Math.round(r.marginalRate * 10_000),
-    capped: r.quotientCapApplied,
+    grossTaxCents: cents(r.impotBrut),
+    decoteCents: cents(r.decote),
+    taxCents: cents(r.impot),
+    marginalRateBp: Math.round(decimalOf(r.tauxMarginal) * 10_000),
+    capped: r.plafonnementApplique,
   }
 }
 
@@ -168,6 +180,9 @@ export interface Household {
   fromSavedParts: boolean
 }
 
+/** Kledg's family situations as CGI art. 194 names them. */
+const FAMILY_SITUATION: Record<FamilySituation, (v: typeof UNIT) => Cgi_194.SituationFamille> = { single: Cgi_194.SituationFamille.Celibataire, married: Cgi_194.SituationFamille.Marie, widowed: Cgi_194.SituationFamille.Veuf }
+
 /**
  * The household of a simulation: its parts by CGI art. 194 on `asOf`. A scenario saved with parts only (before the
  * family situation was asked) is read as a couple from two parts and its extra parts as children; the simulation
@@ -179,8 +194,16 @@ export function householdOf(inputs: HouseholdInputs, asOf: string): Household {
   const mainChildren = inputs.children ?? (fromSavedParts ? childrenFromSavedParts(inputs.householdParts ?? 1) : 0)
   const alternatingChildren = inputs.alternatingChildren ?? 0
   const livesAlone = situation !== 'married' && (inputs.livesAlone ?? false)
-  const q = held(familyQuotientParts({ asOf, situation, mainChildren, alternatingChildren, livesAlone }), 'le quotient familial (CGI, art. 194)', asOf)
-  return { situation, mainChildren, alternatingChildren, livesAlone, parts: q.parts, joint: situation === 'married', dependents: inputs.dependents ?? mainChildren + alternatingChildren, fromSavedParts }
+  const q = heldScope(Cgi_194, 'le quotient familial (CGI, art. 194)', asOf, () =>
+    Cgi_194.quotientFamilial({
+      dateAppreciationIn: date(asOf),
+      situationIn: FAMILY_SITUATION[situation](UNIT),
+      enfantsChargePrincipaleIn: integer(mainChildren, 'mainChildren'),
+      enfantsResidenceAlterneeIn: integer(alternatingChildren, 'alternatingChildren'),
+      vitSeulIn: livesAlone,
+    }),
+  )
+  return { situation, mainChildren, alternatingChildren, livesAlone, parts: decimalOf(q.parts), joint: situation === 'married', dependents: inputs.dependents ?? mainChildren + alternatingChildren, fromSavedParts }
 }
 
 /**

@@ -10,7 +10,7 @@
  *   else the balance of its income account over the exercice (credit less
  *   debit); an account several premises share cannot tell their rents
  *   apart: the rent is then unknown until it is typed;
- * - whether the rent is liable is `rentalIncomeScope` of @kledg/law (CGI
+ * - whether the rent is liable is `Cgi_234_nonies.location` of @kledg/law (CGI
  *   art. 234 nonies, I and II): a building completed fifteen years at least
  *   before 1 January of the year, a rent above 1 830 € a year for the
  *   premises, outside VAT, no other exemption of II;
@@ -20,10 +20,52 @@
  * for the net income of CGI art. 29 the text names.
  */
 
-import { rentalIncomeScope, type RentalIncomeScope } from '@kledg/law'
+import * as Cgi234nonies from '@kledg/law/Cgi_234_nonies'
+import { cents, date, money, UNIT } from '@kledg/law/valeurs'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
+import type { RentalIncomeExemption } from '@/lib/premises/real-estate-kinds'
 import type { Letting } from '@/lib/premises/schemas'
-import { held } from './rules'
+import { LawNotHeldError } from './rules'
+
+/** Whether the rent of one premises is liable to the contribution (CGI art. 234 nonies, I and II). */
+export interface RentalIncomeScope {
+  /** Completed for fifteen years at least on 1 January of the year (I). */
+  buildingOfFifteenYears: boolean
+  /** 1 830 € per premises (II, 1°). */
+  thresholdPerPremisesCents: number
+  /** The ground that exempts the rental, or null. */
+  exemption: 'rent-at-most-threshold' | 'subject-to-vat' | RentalIncomeExemption | null
+  /** The income is liable to the contribution. */
+  liable: boolean
+}
+
+const OTHER_EXEMPTIONS: Record<RentalIncomeExemption, Cgi234nonies.AutreExoneration> = {
+  'lease-to-state': Cgi234nonies.AutreExoneration.LocationALEtat(UNIT),
+  'social-aid': Cgi234nonies.AutreExoneration.AideSociale(UNIT),
+  'life-or-unlimited-lease': Cgi234nonies.AutreExoneration.AVieOuDureeIllimitee(UNIT),
+  'public-or-hlm-building': Cgi234nonies.AutreExoneration.ImmeublePublicOuHlm(UNIT),
+  'agricultural-or-buyback': Cgi234nonies.AutreExoneration.ExploitationAgricoleOuRachat(UNIT),
+  'mixed-economy-or-mines': Cgi234nonies.AutreExoneration.SocieteEconomieMixteOuHouilleres(UNIT),
+  'holiday-village': Cgi234nonies.AutreExoneration.VillageDeVacances(UNIT),
+  'non-profit': Cgi234nonies.AutreExoneration.OrganismeSansButLucratif(UNIT),
+  'anah-rehabilitation': Cgi234nonies.AutreExoneration.RehabilitationAnah(UNIT),
+  'vacancy-and-agreement': Cgi234nonies.AutreExoneration.VacanceEtConvention(UNIT),
+}
+
+/** Cgi_234_nonies.location on the closing day, or LawNotHeldError before the text. */
+function scopeOf(closingDate: string, letting: Letting, rentCents: number): RentalIncomeScope {
+  const r = Cgi234nonies.location({
+    dateAppreciationIn: date(closingDate),
+    achevementImmeubleIn: date(letting.buildingCompletedOn),
+    loyerAnnuelDuLocalIn: money(rentCents, 'yearlyRentCents'),
+    soumiseALaTvaIn: letting.subjectToVat,
+    autreExonerationIn: letting.exemption ? OTHER_EXEMPTIONS[letting.exemption] : Cgi234nonies.AutreExoneration.Aucune(UNIT),
+  })
+  if (!r.applicable) throw new LawNotHeldError('le champ de la contribution sur les revenus locatifs (CGI, art. 234 nonies)', closingDate)
+  const e = r.exoneration
+  const exemption = e.tag === 'PasExoneree' ? null : e.tag === 'LoyerAuPlusSeuil' ? 'rent-at-most-threshold' : e.tag === 'SoumiseALaTva' ? 'subject-to-vat' : (letting.exemption ?? null)
+  return { buildingOfFifteenYears: r.immeubleDeQuinzeAns, thresholdPerPremisesCents: cents(r.seuilParLocal), exemption, liable: r.dansLeChamp }
+}
 
 export interface LetPremises {
   id: string
@@ -52,7 +94,7 @@ export interface RentalIncome {
   unknown: number
 }
 
-/** The rents of the premises let during the exercice from `startDate` to `closingDate` and whether each is liable (`rentalIncomeScope`); null when no premises is let. */
+/** The rents of the premises let during the exercice from `startDate` to `closingDate` and whether each is liable (`Cgi_234_nonies.location`); null when no premises is let. */
 export function rentalIncomeOfPremises(premises: readonly LetPremises[], accounts: readonly AccountTotals[], startDate: string, closingDate: string): RentalIncome | null {
   const let_ = premises.filter((p) => p.startOn <= closingDate && (p.endOn === null || p.endOn >= startDate))
   if (let_.length === 0) return null
@@ -66,11 +108,7 @@ export function rentalIncomeOfPremises(premises: readonly LetPremises[], account
       : null
     const rentCents = typed ?? fromBooks
     if (rentCents === null) return { premisesId: p.id, label: p.label, rentCents: null, from: null, scope: null }
-    const scope = held(
-      rentalIncomeScope({ asOf: closingDate, completedOn: p.letting.buildingCompletedOn, yearlyRentCents: rentCents, subjectToVat: p.letting.subjectToVat, ...(p.letting.exemption ? { otherExemption: p.letting.exemption } : {}) }),
-      'le champ de la contribution sur les revenus locatifs (CGI, art. 234 nonies)',
-      closingDate,
-    )
+    const scope = scopeOf(closingDate, p.letting, rentCents)
     return { premisesId: p.id, label: p.label, rentCents, from: typed !== null ? 'typed' : 'books', scope }
   })
   return {

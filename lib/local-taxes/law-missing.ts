@@ -128,7 +128,7 @@ export function cfeChangeForm(input: { sameCommuneBefore: boolean; sameCommuneAf
  * order of the forms (notice 1447-C-NOT-SD): the identity, the
  * establishment, the premises and how they are occupied, the turnover.
  */
-// LAW-MISSING: the fields of the 1447-C-SD and 1447-M-SD (cerfa 14187 and 14031; @kledg/law cfeDeclaration1447 gives the receipts and thresholds, not the layout): provisional list
+// LAW-MISSING: the fields of the 1447-C-SD and 1447-M-SD (cerfa 14187 and 14031; recettesDeReference of the Cfe1447 modules gives the receipts and thresholds, not the layout): provisional list
 export function cfeDeclarationFields(form: 'C' | 'M'): string[] {
   const common = [
     'Dénomination, SIREN et adresse du siège',

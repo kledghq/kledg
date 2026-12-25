@@ -25,7 +25,8 @@ import {
 } from '@/lib/reconciliation/validation'
 import type { ReconciliationContext } from '@/lib/reconciliation/types'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
-import { bankBalances, salesInvoiceAccounts, vatAccountsFor, vatRates } from '@kledg/law'
+import { salesInvoiceAccounts, vatAccountsFor, vatRates } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 
 /** VAT and customer accounts of the PCG (art. 1214-44, 1214-41), through @kledg/law. */
 const DEDUCTIBLE_VAT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number ?? vatAccountsFor('deductibleGoodsAndServices').account.number
@@ -281,7 +282,7 @@ export function EntryFormReconciliation({
   if (!context.bankAccount) {
     globalErrors.unshift({
       path: 'bank',
-      message: `Aucun compte bancaire ${bankBalances([]).account.number} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
+      message: `Aucun compte bancaire ${String(soldesBancaires({ soldesIn: [] }).compte)} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
     })
   }
   const dateError = inputErrors.date ?? errorsAt('date')[0]

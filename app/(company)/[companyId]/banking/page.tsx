@@ -37,9 +37,9 @@ import { bankAccountName, bankAccountSubtitle, isTechnicalName, plural } from '@
 import { consentStatus } from '@/lib/banking/consent'
 import { ConnectBankButton } from '@/components/features/banking/connect-bank-button'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
-import { bankBalances } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 /** The bank account of the PCG (art. 1215-51), through @kledg/law. */
-const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 
 function syncStatus(account: BankAccountRow): { tone: 'success' | 'neutral' | 'warning' | 'danger'; label: string; title?: string } {
   if (account.bankConnection.provider === 'MANUAL') return { tone: 'neutral', label: 'Import de relevés' }

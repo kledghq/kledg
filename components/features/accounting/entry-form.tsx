@@ -35,7 +35,9 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
 import { centsToDecimal, parseCents, sumCents } from '@/lib/utils/money'
-import { entryIsBalanced, fecPairedFields } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { ecriture } from '@kledg/law/Pcg_1031_1'
+import { date as lawDate, money, textInForce } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { isoDateToLocal, localDateToIso } from '@/lib/utils/date'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
@@ -80,19 +82,19 @@ const entryLineSchema = z.object({
 })
 
 /**
- * Double entry (PCG art. 1031-1, `entryIsBalanced` of @kledg/law): two lines
+ * Double entry (PCG art. 1031-1, `Pcg_1031_1.ecriture` of @kledg/law): two lines
  * at least, debits equal to credits to the cent, and some amount.
  */
 function checkEntryBalance(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
-  const balance = entryIsBalanced(lines.map((line) => ({ debitCents: parseCents(line.debit || 0) ?? 0, creditCents: parseCents(line.credit || 0) ?? 0 })))
-  if (!balance.atLeastTwoLines) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Au moins 2 lignes requises' })
-  else if (balance.totalDebitCents !== balance.totalCreditCents) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Le total débit doit être égal au total crédit' })
-  else if (balance.noAmount) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Saisissez au moins un montant au débit et au crédit' })
+  const balance = ecriture({ lignesIn: lines.map((line) => ({ debit: money(parseCents(line.debit || 0) ?? 0), credit: money(parseCents(line.credit || 0) ?? 0) })) })
+  if (!balance.auMoinsDeuxLignes) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Au moins 2 lignes requises' })
+  else if (balance.totalDebit !== balance.totalCredit) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Le total débit doit être égal au total crédit' })
+  else if (balance.sansMontant) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Saisissez au moins un montant au débit et au crédit' })
 }
 
 /**
  * Checks the foreign amount and currency of each line: Montantdevise and
- * Idevise go together (`fecPairedFields` of @kledg/law, LPF art. A47 A-1, VII
+ * Idevise go together (`Lpf_a47_a_1.zonesLiees` of @kledg/law, LPF art. A47 A-1, VII
  * 1°, on the day of the entry), and the code is a foreign ISO code. No pairing
  * check on a day the FEC text does not cover.
  */
@@ -104,12 +106,16 @@ function checkLineCurrencies(date: string, lines: Array<z.infer<typeof entryLine
       ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Devise invalide\u00a0: le code à trois lettres de la devise étrangère, par exemple USD' })
       return
     }
-    const paired = fecPairedFields({ asOf, fields: { montantdevise: line.currencyAmountCents != null, idevise: code !== '' } })
-    if (!paired.applicable) return
-    // `unpaired` names the field filled alone
-    if (paired.unpaired.includes('Montantdevise')) {
+    if (!textInForce(Fec, asOf)) return
+    const paired = Fec.zonesLiees({
+      dateAppreciationIn: lawDate(asOf),
+      zonesIn: { compAuxNum: false, compAuxLib: false, ecritureLet: false, dateLet: false, montantdevise: line.currencyAmountCents != null, idevise: code !== '' },
+    })
+    // `zonesSeules` names the field filled alone
+    const alone = new Set(paired.zonesSeules.map((champ) => champ.tag))
+    if (alone.has('Montantdevise')) {
       ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Indiquez la devise du montant, par exemple USD' })
-    } else if (paired.unpaired.includes('Idevise')) {
+    } else if (alone.has('Idevise')) {
       ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyAmountCents'], message: 'Indiquez le montant en devise' })
     }
   })

@@ -30,7 +30,10 @@ import { loadForeignCurrencyClosing, type ConversionReversalDue, type CurrencyCl
 import { linesSignature, type ClosingLine } from './foreign-currency'
 import { accrualReference, accrualSideOf, planAccruals, type AccrualItem, type AccrualSide, type AccrualSkip } from './accruals'
 import { todayParis } from '@/lib/accounting/entry-date'
-import { closingInventory, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import * as Ccom_r123_177 from '@kledg/law/Ccom_r123_177'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 
 type Client = Prisma.TransactionClient | typeof prisma
 
@@ -146,7 +149,7 @@ export interface YearEndInventory {
   accruals: AccrualsView
   /**
    * The inventory of this page is taken at the closing date and its data are kept until `keepUntil`
-   * (closingInventory of @kledg/law, C. com. R123-177, L123-22); null when the law holds no rule for that day.
+   * (Ccom_r123_177.inventaire of @kledg/law, C. com. R123-177, L123-22); null when the law holds no rule for that day.
    */
   record: { atClosingDate: boolean; keepUntil: string; sources: LawSource[] } | null
   totals: {
@@ -173,8 +176,15 @@ const MAX_ACCRUAL_INVOICES = 500
 
 /** Every amount of the page is read at the last day of the year: the inventory is taken at the closing date. */
 function inventoryRecord(closingDate: string): YearEndInventory['record'] {
-  const rule = closingInventory({ closingDate, inventoryDate: closingDate })
-  return rule.applicable ? { atClosingDate: rule.atClosingDate, keepUntil: rule.keepUntil, sources: rule.sources } : null
+  const inForce = textInForce(Ccom_r123_177, closingDate)
+  if (!inForce) return null
+  const rule = Ccom_r123_177.inventaire({ dateAppreciationIn: date(closingDate), dateDInventaireIn: date(closingDate) })
+  // The articles: R123-177 (Ccom_r123_177) and the ten years of L123-22 it refers to (Ccom_l123_22)
+  const sources = [
+    { label: 'Code de commerce, art. R123-177', url: inForce.text?.url ?? '' },
+    { label: 'Code de commerce, art. L123-22', url: textInForce(Ccom_l123_22, closingDate)?.text?.url ?? 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006219327' },
+  ]
+  return { atClosingDate: rule.aLaDateDeCloture, keepUntil: isoDate(rule.finDeConservation), sources }
 }
 
 /** The accruals of the closing of `year`, with the entries already prepared and those of earlier closings to reverse. */

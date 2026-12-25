@@ -24,7 +24,7 @@ export type TrainingReportExportQuery = z.infer<typeof TrainingReportExportQuery
 type Row = Array<string | number | null>
 const pair = (label: string, value: CountHours, code = ''): Row => [code, label, value.count, value.hours]
 
-/** Lines of F-3 in the order of `trainingReportFrameF` of @kledg/law (line a, its six « dont » lines, then b to f). */
+/** Lines of F-3 in the order of `cadreF` of Bpf_2026_cadre_f (line a, its six « dont » lines, then b to f). */
 const F3_LABELS: ReadonlyArray<readonly [string, string]> = [
   ['Formations visant un diplôme, un titre ou un CQP enregistré au RNCP', 'a'],
   ['dont de niveau 6 à 8', ''],

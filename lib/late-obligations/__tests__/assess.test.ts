@@ -414,7 +414,7 @@ describe('procedure and actions', () => {
     const cvae = deadline({ id: 'cvae-solde:2025', ruleId: 'cvae-solde', form: '1329-DEF', label: 'CVAE 2025', category: 'cvae', date: '2026-05-20', legalDate: '2026-05-20' })
     const item = assessLateObligation(lateFactsOf([tracked(cvae, record({ amountCents: 10_000 }))], TODAY)[0], TODAY, COMPANY)
     const step = item.steps.find((s) => s.code === 'official-assessment')
-    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2028-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L174 (version June-December 2026)' } })
+    expect(step).toMatchObject({ title: 'Pas de taxation d’office', date: '2028-12-31', law: { available: true, rule: 'reassessmentLimit', text: 'LPF, art. L174' } })
     expect(step?.detail).toContain('LPF, art. L55')
     expect(step?.detail).toContain('LPF, art. L73')
     expect(step?.detail).toContain('10\u00a0%')
@@ -439,7 +439,7 @@ describe('procedure and actions', () => {
     const v = deadline({ id: 'taxes-vehicules:2025', ruleId: 'taxes-vehicules', form: '3310-A', label: 'Taxes sur les véhicules 2025', category: 'tva', date: '2026-01-26', legalDate: '2026-01-26', period: { start: '2025-01-01', end: '2025-12-31' } })
     const item = assessLateObligation(lateFactsOf([tracked(v, record({ amountCents: BIG }))], TODAY)[0], TODAY, COMPANY)
     expect(item.steps.find((s) => s.code === 'official-assessment')).toMatchObject({ title: 'Taxation d’office possible', law: { available: true, rule: 'officialAssessment' } })
-    expect(item.steps.find((s) => s.code === 'reassessment')).toMatchObject({ date: '2028-12-31', law: { available: true, text: 'CIBS, art. L180-1 (version 2022-2026), LPF, art. L176' } })
+    expect(item.steps.find((s) => s.code === 'reassessment')).toMatchObject({ date: '2028-12-31', law: { available: true, text: 'CIBS, art. L180-1, LPF, art. L176' } })
   })
 
   it('a return filed: correcting it, with the rates of CGI 1729 and the droit à l’erreur', () => {

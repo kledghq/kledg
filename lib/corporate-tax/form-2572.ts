@@ -5,7 +5,7 @@
  * forward, then the refundable ones, each "dans la limite de l'impôt dû"),
  * the payments, then the contribution sociale and the contribution sur les
  * revenus locatifs, and the summary boxes. The arithmetic is the form's
- * (`isBalance2572` of @kledg/law, notice n° 2572-NOT-SD): each base and
+ * (`releveDeSolde` of the Solde2572 modules, notice n° 2572-NOT-SD): each base and
  * each amount rounded to the nearest euro. Server side only (the law
  * package is not bundled for the browser); the page reads the result.
  *
@@ -17,7 +17,7 @@
  * - II-D01: the acomptes paid: those recorded on the worksheet, else the
  *   payments the books show on 444 (load-corporate-tax.service.ts); II-D02
  *   the balance of the IS after them, from the complementary lines of
- *   `isBalance2572`;
+ *   `releveDeSolde`;
  * - II-E01: the IS on the net long-term gains, excluded from the next
  *   acomptes (CGI art. 1668, 1): the separate tax of the titres de
  *   participation typed on the worksheet (0 at the rate of 0 %);
@@ -48,10 +48,14 @@
  * notice https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5286.pdf.
  */
 
-import { isBalance2572, isBalance2572LineCode, rentalIncomeContribution, socialContributionBalance, type IsBalance2572Line } from '@kledg/law'
+import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
+import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
+import * as Solde2572_2025 from '@kledg/law/Solde2572_2025_releve'
+import * as Solde2572_2026 from '@kledg/law/Solde2572_2026_releve'
+import { UNIT, cents, date, decimal, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
-import { readNearestMillesime } from '@/lib/forms/millesime'
-import { corporateTaxRates, held, socialContributionRateBp } from './rules'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { corporateTaxRates, LawNotHeldError, socialContributionRateBp } from './rules'
 
 
 export interface Balance2572Input {
@@ -95,7 +99,7 @@ export interface Balance2572Line {
 }
 
 export interface Balance2572 {
-  /** Millésime of the form used: that of the filing year (`requestedMillesime`), else the nearest one @kledg/law holds (`published` false; lib/forms/millesime.ts). */
+  /** Millésime of the form used: that of the filing year (`requestedMillesime`), else the nearest one held (`published` false; lib/forms/millesime.ts). */
   millesime: number
   requestedMillesime: number
   published: boolean
@@ -113,85 +117,124 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   // The versements anticipés of the contribution sociale come out of the payments recorded, which pay the IS and them together
   const socialPaidCents = Math.min(Math.max(input.socialContributionInstalmentsPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0))
   const rentalInstalmentCents = Math.min(Math.max(input.rentalContributionInstalmentPaidCents ?? 0, 0), Math.max(input.acomptesPaidCents, 0) - socialPaidCents)
-  const social = socialContributionBalance({ asOf: input.closingDate, contributionCents: Math.max(input.socialContributionCents ?? 0, 0), instalmentsPaidCents: socialPaidCents })
+  const social =
+    textInForce(Cgi1668d, input.closingDate) === null
+      ? null
+      : Cgi1668d.soldeDeLaContribution({ dateAppreciationIn: date(input.closingDate), contributionIn: money(Math.max(input.socialContributionCents ?? 0, 0)), versementsAnticipesPayesIn: money(socialPaidCents) })
   const exceptional = input.exceptional ?? null
-  const feed = (millesime: number) =>
-    isBalance2572({
-      millesime,
-      normalRateBaseCents: Math.max(input.normalRateBaseCents, 0),
-      reducedRateBaseCents: Math.max(input.reducedRateBaseCents, 0),
-      carriedCreditsCents: input.carriedCreditsCents.map((c) => Math.max(c, 0)),
-      refundableCreditsCents: input.refundableCreditsCents.map((c) => Math.max(c, 0)),
-      isPaidCents: Math.max(input.acomptesPaidCents, 0) - socialPaidCents - rentalInstalmentCents,
-      socialContributionBaseCents: Math.max(input.socialContributionBaseCents, 0),
-      socialContributionPaidCents: socialPaidCents,
-      // Cadre V is on the form of 2026 and after only
-      ...(exceptional && millesime >= 2026 ? { exceptionalTurnoverCents: Math.max(exceptional.turnoverCents, 0), exceptionalBaseCents: Math.max(exceptional.baseCents, 0), exceptionalRatePercent: exceptional.ratePercent, exceptionalPaidCents: Math.max(exceptional.paidCents ?? 0, 0) } : {}),
-      rentalIncomeCents: Math.max(input.rentalIncomeCents ?? 0, 0),
-      rentalContributionPaidCents: Math.max(input.rentalContributionPaidCents ?? 0, 0) + rentalInstalmentCents,
-      socialContributionForeignCreditsCents: Math.max(input.socialContributionForeignCreditsCents ?? 0, 0),
-      excludedFromInstalmentsCents: Math.max(input.excludedFromInstalmentsCents ?? 0, 0),
-    })
-  // The form of the filing year, else the nearest millésime @kledg/law holds (`published` false): its relevé comes out during that year
-  const form = readNearestMillesime(input.filingYear, feed)
-  if (!form) return null
-  const published = form.millesime === form.requestedMillesime
+  // The form of the filing year, else the nearest millésime held (`published` false): its relevé comes out during that year
+  const choice = nearestHeldMillesime(input.filingYear, (millesime) => millesime in SOLDE_2572)
+  if (!choice) return null
+  const pos = (c: number | undefined, name: string) => money(Math.max(c ?? 0, 0), name)
+  const common = {
+    baseTauxNormalIn: pos(input.normalRateBaseCents, 'normalRateBaseCents'),
+    baseTauxReduitIn: pos(input.reducedRateBaseCents, 'reducedRateBaseCents'),
+    impotPlusValuesIn: money(0),
+    impotTauxParticulierIn: money(0),
+    creancesNonReportablesIn: [],
+    creancesReportablesIn: input.carriedCreditsCents.map((c) => pos(c, 'carriedCreditsCents')),
+    creancesRestituablesIn: input.refundableCreditsCents.map((c) => pos(c, 'refundableCreditsCents')),
+    versementsIsIn: money(Math.max(input.acomptesPaidCents, 0) - socialPaidCents - rentalInstalmentCents, 'isPaidCents'),
+    baseContributionSocialeIn: pos(input.socialContributionBaseCents, 'socialContributionBaseCents'),
+    creditsEtrangersContributionSocialeIn: pos(input.socialContributionForeignCreditsCents, 'socialContributionForeignCreditsCents'),
+    versementsContributionSocialeIn: money(socialPaidCents, 'socialContributionPaidCents'),
+    recettesRevenusLocatifsIn: pos(input.rentalIncomeCents, 'rentalIncomeCents'),
+    versementsRevenusLocatifsIn: money(Math.max(input.rentalContributionPaidCents ?? 0, 0) + rentalInstalmentCents, 'rentalContributionPaidCents'),
+    excedentAImputerSurPremierAcompteIn: money(0),
+    imputationSurEcheanceFutureIn: money(0),
+  }
+  const extra = { nouvelleCreanceReportableIn: money(0), nouvelleCreanceRestituableIn: money(0), montantExcluDesAcomptesIn: pos(input.excludedFromInstalmentsCents, 'excludedFromInstalmentsCents') }
+  const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+  let form: ReturnType<typeof solde2025> | ReturnType<typeof solde2026>
+  if (choice.millesime === 2025) form = solde2025(common, extra)
+  else {
+    // Cadre V is on the form of 2026 and after only
+    const cadreV = {
+      assietteCesIn: pos(exceptional?.baseCents, 'exceptionalBaseCents'),
+      // The rate in percent with four decimals at most, as a share (20,6 % gives 0,206)
+      tauxCesIn: decimal((Math.round((exceptional?.ratePercent ?? 0) * 10_000) / 1_000_000).toFixed(6)),
+      creditsEtrangersCesIn: money(0),
+      versementAnticipeCesIn: pos(exceptional?.paidCents, 'exceptionalPaidCents'),
+      assietteCtmIn: money(0),
+      versementAnticipeCtmIn: money(0),
+    }
+    form = solde2026({ ...common, ...cadreV }, { ...extra, chiffreDAffairesCesIn: pos(exceptional?.turnoverCents, 'exceptionalTurnoverCents'), chiffreDAffairesCtmIn: money(0) })
+  }
+  const { r, l } = form
+  const v = 'vA04' in r ? r : null
+  const lv = 'vA01' in l ? l : null
+  const published = choice.millesime === choice.requestedMillesime
   // The rates the lines cite, those of the closing day (CGI art. 219, I; 235 ter ZC; 234 quindecies)
   const rates = corporateTaxRates(input.closingDate)
   const socialBp = socialContributionRateBp(input.closingDate)
-  const rentalPercent = held(rentalIncomeContribution({ asOf: input.closingDate, baseCents: Math.max(input.rentalIncomeCents ?? 0, 0) }), 'la contribution sur les revenus locatifs (CGI, art. 234 quindecies)', input.closingDate).ratePercent
-  // The code the millésime prints for a line (`isBalance2572LineCode`): the 2572-SD 2025 has one more line in II-A and in II-C
-  const millesime = form.millesime
-  const code = (line: IsBalance2572Line) => {
-    const printed = isBalance2572LineCode({ millesime, line })
-    if (!printed.available) throw new RangeError(`No code of line ${line} on the 2572-SD ${millesime}`)
-    return printed.code
-  }
-  // A line of `lines` of isBalance2572 as printed (lineIID02: II-D02), the millésimes 2025 and 2026 numbering it alike
-  const printedLine = (key: `line${string}`) => key.slice(4).replace(/^([IV]+)([A-Z])/, '$1-$2')
+  const rental = Cgi234quindecies.contribution({ dateAppreciationIn: date(input.closingDate), baseIn: money(Math.max(input.rentalIncomeCents ?? 0, 0)) })
+  if (!rental.applicable) throw new LawNotHeldError('la contribution sur les revenus locatifs (CGI, art. 234 quindecies)', input.closingDate)
+  const rentalPercent = percentOf(rental.taux)
+  // The code the millésime prints for a line (`codeDeLaLigne`): the 2572-SD 2025 has one more line in II-A and in II-C
+  const millesime = choice.millesime
+  const code = (line: Line2572) => SOLDE_2572[millesime].codeDeLaLigne(line).replace(/^(IV|III|II|I)([A-D])(\d\d)$/, '$1-$2$3')
   const lines: Balance2572Line[] = [
-    { code: code('IA01'), label: `Impôt au taux normal de ${formatBp(rates.normalBp)}`, euros: form.lineIA01 },
-    { code: code('IA02'), label: `Impôt au taux réduit de ${formatBp(rates.reducedBp)}`, euros: form.lineIA02 },
-    { code: code('IA05'), label: 'Impôt sur les sociétés brut', euros: form.lineIA05 },
-    { code: code('IIB22'), label: 'Créances reportables (dont réduction mécénat)', euros: form.lineIIB22 },
-    { code: code('IIB23'), label: 'Impôt après créances reportables', euros: form.lineIIB23 },
-    { code: code('IIC24'), label: 'Créances restituables', euros: form.lineIIC24 },
-    { code: code('IIC25'), label: 'Impôt après créances restituables', euros: form.lineIIC25 },
-    { code: code('IID01'), label: 'Acomptes versés', euros: form.lineIID01 },
-    { code: printedLine('lineIID02'), label: 'Solde d’impôt sur les sociétés (positif à payer, négatif en excédent)', euros: form.lines.lineIID02 },
-    { code: printedLine('lineIIE01'), label: 'Impôt exclu du calcul des acomptes (plus-values nettes à long terme)', euros: form.lines.lineIIE01 },
-    { code: '01', label: 'Impôt sur les sociétés à payer', euros: form.box01 },
-    { code: '06', label: 'Excédent d’impôt sur les sociétés', euros: form.box06 },
-    { code: code('IIIA01'), label: `Contribution sociale de ${formatBp(socialBp)}`, euros: form.lineIIIA01 },
-    { code: 'III-A02', label: 'Crédits d’impôt étrangers imputés sur la contribution sociale', euros: form.lines.line19 },
-    { code: code('IIIA03'), label: 'Contribution sociale nette des crédits d’impôt étrangers', euros: form.lineIIIA03 },
+    { code: code('IA01'), label: `Impôt au taux normal de ${formatBp(rates.normalBp)}`, euros: euros(r.iA01) },
+    { code: code('IA02'), label: `Impôt au taux réduit de ${formatBp(rates.reducedBp)}`, euros: euros(r.iA02) },
+    { code: code('IA05'), label: 'Impôt sur les sociétés brut', euros: euros(r.iA05) },
+    { code: code('IIB22'), label: 'Créances reportables (dont réduction mécénat)', euros: euros(r.iiB22) },
+    { code: code('IIB23'), label: 'Impôt après créances reportables', euros: euros(r.iiB23) },
+    { code: code('IIC24'), label: 'Créances restituables', euros: euros(r.iiC24) },
+    { code: code('IIC25'), label: 'Impôt après créances restituables', euros: euros(r.iiC25) },
+    { code: code('IID01'), label: 'Acomptes versés', euros: euros(r.iiD01) },
+    { code: 'II-D02', label: 'Solde d’impôt sur les sociétés (positif à payer, négatif en excédent)', euros: euros(l.iiD02) },
+    { code: 'II-E01', label: 'Impôt exclu du calcul des acomptes (plus-values nettes à long terme)', euros: euros(l.iiE01) },
+    { code: '01', label: 'Impôt sur les sociétés à payer', euros: euros(r.case01) },
+    { code: '06', label: 'Excédent d’impôt sur les sociétés', euros: euros(r.case06) },
+    { code: code('IIIA01'), label: `Contribution sociale de ${formatBp(socialBp)}`, euros: euros(r.iiiA01) },
+    { code: 'III-A02', label: 'Crédits d’impôt étrangers imputés sur la contribution sociale', euros: euros(l.ligne19) },
+    { code: code('IIIA03'), label: 'Contribution sociale nette des crédits d’impôt étrangers', euros: euros(r.iiiA03) },
     ...(socialPaidCents > 0 ? [{ code: 'III-A04', label: 'Versements anticipés de contribution sociale', euros: Math.round(socialPaidCents / 100) }] : []),
-    { code: '03', label: 'Contribution sociale à payer', euros: form.box03 },
-    ...(form.box08 > 0 ? [{ code: '08', label: 'Excédent de contribution sociale', euros: form.box08 }] : []),
-    { code: code('IVA02'), label: `Contribution sur les revenus locatifs de ${formatBp(Math.round(rentalPercent * 100))}`, euros: form.lineIVA02 },
-    { code: printedLine('lineIVA03'), label: 'Contribution sur les revenus locatifs versée (acompte, moins les remboursements obtenus)', euros: form.lines.lineIVA03 },
-    { code: '04', label: 'Contribution sur les revenus locatifs à payer', euros: form.box04 },
-    { code: '09', label: 'Excédent de contribution sur les revenus locatifs', euros: form.box09 },
-    ...(exceptional && form.lineVA04 !== undefined
+    { code: '03', label: 'Contribution sociale à payer', euros: euros(r.case03) },
+    ...(euros(r.case08) > 0 ? [{ code: '08', label: 'Excédent de contribution sociale', euros: euros(r.case08) }] : []),
+    { code: code('IVA02'), label: `Contribution sur les revenus locatifs de ${formatBp(Math.round(rentalPercent * 100))}`, euros: euros(r.ivA02) },
+    { code: 'IV-A03', label: 'Contribution sur les revenus locatifs versée (acompte, moins les remboursements obtenus)', euros: euros(l.ivA03) },
+    { code: '04', label: 'Contribution sur les revenus locatifs à payer', euros: euros(r.case04) },
+    { code: '09', label: 'Excédent de contribution sur les revenus locatifs', euros: euros(r.case09) },
+    ...(exceptional && v && lv
       ? [
-          { code: 'V-A01', label: 'Chiffre d’affaires de la contribution exceptionnelle', euros: form.lines.lineVA01 ?? 0 },
-          { code: 'V-A04', label: `Contribution exceptionnelle sur les bénéfices des grandes entreprises (${String(exceptional.ratePercent).replace('.', ',')}\u00a0%)`, euros: form.lineVA04 },
-          ...(exceptional.paidCents !== undefined ? [{ code: 'V-A07', label: 'Versement anticipé de la contribution exceptionnelle', euros: form.lines.lineVA07 ?? 0 }] : []),
-          { code: 'A0', label: 'Contribution exceptionnelle à payer', euros: form.boxA0 ?? 0 },
-          { code: 'A3', label: 'Excédent de contribution exceptionnelle', euros: form.boxA3 ?? 0 },
+          { code: 'V-A01', label: 'Chiffre d’affaires de la contribution exceptionnelle', euros: euros(lv.vA01) },
+          { code: 'V-A04', label: `Contribution exceptionnelle sur les bénéfices des grandes entreprises (${String(exceptional.ratePercent).replace('.', ',')}\u00a0%)`, euros: euros(v.vA04) },
+          ...(exceptional.paidCents !== undefined ? [{ code: 'V-A07', label: 'Versement anticipé de la contribution exceptionnelle', euros: euros(lv.vA07) }] : []),
+          { code: 'A0', label: 'Contribution exceptionnelle à payer', euros: euros(v.caseA0) },
+          { code: 'A3', label: 'Excédent de contribution exceptionnelle', euros: euros(v.caseA3) },
         ]
       : []),
-    { code: '11', label: 'Montant total à payer', euros: form.box11 },
-    { code: '12', label: 'Excédent total', euros: form.box12 },
+    { code: '11', label: 'Montant total à payer', euros: euros(r.case11) },
+    { code: '12', label: 'Excédent total', euros: euros(r.case12) },
   ]
   return {
-    millesime: form.millesime,
-    requestedMillesime: form.requestedMillesime,
+    millesime: choice.millesime,
+    requestedMillesime: choice.requestedMillesime,
     published,
     lines,
-    toPayEuros: form.box11,
-    excessEuros: form.box12,
-    taxAfterCreditsEuros: form.lineIIC25,
-    socialContribution: social.applicable ? { dueDate: social.dueDate, balanceCents: social.balanceCents, excessCents: social.excessCents, instalmentsPaidCents: socialPaidCents } : null,
+    toPayEuros: euros(r.case11),
+    excessEuros: euros(r.case12),
+    taxAfterCreditsEuros: euros(r.iiC25),
+    socialContribution: social ? { dueDate: isoDate(social.dateLimite), balanceCents: cents(social.solde), excessCents: cents(social.excedent), instalmentsPaidCents: socialPaidCents } : null,
   }
+}
+
+// LAW-IN-KLEDG: the millésimes of the relevé de solde 2572-SD held (2025 and 2026), each to its module
+const SOLDE_2572: Record<number, { codeDeLaLigne: (line: Line2572) => string }> = {
+  2025: { codeDeLaLigne: (line) => Solde2572_2025.codeDeLaLigne({ ligneIn: Solde2572_2025.LigneDuReleve[`R${line}`](UNIT) }).code.tag },
+  2026: { codeDeLaLigne: (line) => Solde2572_2026.codeDeLaLigne({ ligneIn: Solde2572_2026.LigneDuReleve[`R${line}`](UNIT) }).code.tag },
+}
+
+/** A line of the relevé whose code moves from one millésime to the next. */
+type Line2572 = 'IA01' | 'IA02' | 'IA05' | 'IIB22' | 'IIB23' | 'IIC24' | 'IIC25' | 'IID01' | 'IIIA01' | 'IIIA03' | 'IVA02'
+
+/** The 2572-SD 2025 (`releveDeSolde`, `lignesComplementaires`): no cadre V or VI. */
+function solde2025(common: Solde2572_2025.ReleveDeSoldeIn, extra: Omit<Solde2572_2025.LignesComplementairesIn, keyof Solde2572_2025.ReleveDeSoldeIn>) {
+  return { r: Solde2572_2025.releveDeSolde(common), l: Solde2572_2025.lignesComplementaires({ ...common, ...extra }) }
+}
+
+/** The 2572-SD 2026 (`releveDeSolde`, `lignesComplementaires`). */
+function solde2026(args: Solde2572_2026.ReleveDeSoldeIn, extra: Omit<Solde2572_2026.LignesComplementairesIn, keyof Solde2572_2026.ReleveDeSoldeIn>) {
+  return { r: Solde2572_2026.releveDeSolde(args), l: Solde2572_2026.lignesComplementaires({ ...args, ...extra }) }
 }
