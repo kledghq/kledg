@@ -47,17 +47,20 @@ import { loadVatInstalments } from '@/lib/vat-returns/instalments.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
-import { ossCorrectionDeadline, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
 import { lineOf } from '@/lib/mcp/law-copy'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import { lawToday } from '@/lib/utils/law-format'
+import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
-/** Years after its due date an OSS quarter can be corrected (CGI art. 298 sexdecies G, VI, ossCorrectionDeadline of @kledg/law). */
+/** Years after its due date an OSS quarter can be corrected (CGI art. 298 sexdecies G, VI, modificationDeclaration of @kledg/law). */
 function ossCorrectionYears(asOf: string): number {
   const initialDueDate = `${asOf.slice(0, 4)}-01-31`
-  const deadline = inForce(ossCorrectionDeadline({ asOf, initialDueDate }), 'CGI art. 298 sexdecies G')
-  return Number(deadline.lastDay.slice(0, 4)) - Number(initialDueDate.slice(0, 4))
+  if (!textInForce(Cgi298SexdeciesG, asOf)) throw new Error(`CGI art. 298 sexdecies G: aucune règle de @kledg/law au ${asOf}`)
+  const deadline = Cgi298SexdeciesG.modificationDeclaration({ dateAppreciationIn: date(asOf), dateLimiteInitialeIn: date(initialDueDate) })
+  return Number(isoDate(deadline.dateLimiteModification).slice(0, 4)) - Number(initialDueDate.slice(0, 4))
 }
 
 /** The lines of the CA3 and CA12 named from the keys ca3Totals and ca12Totals give them. */
@@ -119,7 +122,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Remboursement de la TVA payée dans un autre État membre',
       description: describeTool({
         summary:
-          'Prepares the refund claim of the VAT paid in another member state (directive 2008/9/CE, CGI art. 242-0 M to 242-0 R of annexe II, euVatRefundClaim of @kledg/law) for a calendar year: the validated purchase invoices flagged with that state\'s VAT (booked to the receivable account returned, not deducted in France), per member state with the VAT, the minimum of the claim, whether it is reached and, per invoice, whether its copy goes with the claim; the last day to claim (30 September of the next year) and whether the company claims through the French portal. Kledg never files: the user files on impots.gouv.fr.',
+          'Prepares the refund claim of the VAT paid in another member state (directive 2008/9/CE, CGI art. 242-0 M to 242-0 R of annexe II, CGI art. 289 D with the modules of @kledg/law) for a calendar year: the validated purchase invoices flagged with that state\'s VAT (booked to the receivable account returned, not deducted in France), per member state with the VAT, the minimum of the claim, whether it is reached and, per invoice, whether its copy goes with the claim; the last day to claim (30 September of the next year) and whether the company claims through the French portal. Kledg never files: the user files on impots.gouv.fr.',
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',
@@ -164,7 +167,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Registre des biens déplacés entre États membres',
       description: describeTool({
         summary:
-          'Lists the register of the company\'s own goods moved with another member state without a sale (CGI art. 286 quater until 2026; CIBS art. L216-42 and L216-43 from 2027): each movement the user recorded (situation, member state, day, goods, quantity, value, counterparty, day it ends) with whether the register is due on its day (euGoodsRegister of @kledg/law, null on a day the law holds no rule for), and the fines of a register not kept and of each omission (CGI art. 1788 A, vatFormalityFine). Record movements with manage_eu_goods_register.',
+          'Lists the register of the company\'s own goods moved with another member state without a sale (CGI art. 286 quater until 2026; CIBS art. L216-42 and L216-43 from 2027): each movement the user recorded (situation, member state, day, goods, quantity, value, counterparty, day it ends) with whether the register is due on its day (@kledg/law, null on a day the law holds no rule for), and the fines of a register not kept and of each omission (CGI art. 1788 A). Record movements with manage_eu_goods_register.',
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',

@@ -6,9 +6,9 @@
  * the figures; the user files them on impots.gouv.fr (espace professionnel,
  * "Guichet unique OSS").
  *
- * - Period: the calendar quarter (CGI art. 298 sexdecies G, V, `ossScheme`
+ * - Period: the calendar quarter (CGI art. 298 sexdecies G, V, `regimeParticulier`
  *   of @kledg/law), the return and its payment due by the last day of the
- *   month after it (`ossReturnDueDate` of @kledg/law; Directive art. 369f
+ *   month after it (CGI ann. IV art. 41 nonies, `delaiDeDepot` of @kledg/law; Directive art. 369f
  *   and 369i).
  * - What it lists: per member state of consumption, per rate, goods
  *   (distance sales) and services apart, the taxable amount and the VAT,
@@ -22,7 +22,7 @@
  *   question 12: "a correction to the One Stop Shop VAT return for the
  *   period in which the supply was declared"), within three years of the
  *   day the corrected return was due (CGI art. 298 sexdecies G, VI,
- *   `ossCorrectionDeadline` of @kledg/law). A credit note whose supply Kledg does not know is a
+ *   `modificationDeclaration` of @kledg/law). A credit note whose supply Kledg does not know is a
  *   correction of a period to name by hand. The balance of a member state
  *   (supplies plus corrections) may be negative: that state refunds it, it
  *   never comes off what is due to the others.
@@ -32,7 +32,10 @@
  *   bases (allocateCents), as the posting plan splits it.
  */
 
-import { nonUnionOssScheme, ossCorrectionDeadline, ossReturnDueDate, ossScheme } from '@kledg/law'
+import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
+import * as Cgi298SexdeciesF from '@kledg/law/Cgi_298_sexdecies_f'
+import * as Cgian441Nonies from '@kledg/law/Cgian4_41_nonies'
+import { UNIT, date, isoDate, optional, textInForce } from '@kledg/law/valeurs'
 import { allocateCents } from '@/lib/invoices/amounts'
 
 export interface OssInvoice {
@@ -87,13 +90,13 @@ export interface OssQuarter {
   quarter: number
   start: string
   end: string
-  /** Last day to file and pay (`ossReturnDueDate` of @kledg/law): the last day of the month after the quarter. */
+  /** Last day to file and pay (CGI ann. IV art. 41 nonies): the last day of the month after the quarter. */
   dueDate: string
   /**
    * The scheme of the return: the Union one (CGI art. 298 sexdecies G). The
    * non-Union scheme of CGI art. 298 sexdecies F is for a supplier
    * established neither by its seat nor by an establishment in the EU
-   * (`nonUnionOssScheme` of @kledg/law): never a company Kledg keeps the
+   * (CGI art. 298 sexdecies F): never a company Kledg keeps the
    * books of, established in France.
    */
   scheme: 'union' | 'nonUnion'
@@ -101,11 +104,19 @@ export interface OssQuarter {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** The quarter of the Union scheme return of a service supplied on `day` (CGI art. 298 sexdecies G, V); null before the first version held. */
+function ossPeriodOf(day: string): { start: string; end: string } | null {
+  const d = date(day)
+  if (!textInForce(Cgi298SexdeciesG, d)) return null
+  const r = Cgi298SexdeciesG.regimeParticulier({ dateAppreciationIn: d, operationIn: Cgi298SexdeciesG.Operation.PrestationDeServices(UNIT), etabliEnFranceIn: true, destinataireNonAssujettiIn: true, imposableDansUnAutreEtatMembreIn: true, etabliDansLEtatDeConsommationIn: false, serviceDeLArticle259DIn: false, departEtArriveeDansLeMemeEtatIn: false })
+  return { start: isoDate(r.debutPeriode), end: isoDate(r.finPeriode) }
+}
+
 /**
  * The quarter of a key "2026-T3", null when it is not one or when no
  * version of CGI art. 298 sexdecies G held by @kledg/law applies to it. Its
- * days are the period of the return of `ossScheme`, its due date that of
- * `ossReturnDueDate` (CGI ann. IV art. 41 nonies; payment the same day, CGI
+ * days are the period of the return of CGI art. 298 sexdecies G, V, its due
+ * date that of CGI ann. IV art. 41 nonies ( payment the same day, CGI
  * art. 298 sexdecies G, VIII).
  */
 export function ossQuarterOf(key: string): OssQuarter | null {
@@ -113,21 +124,23 @@ export function ossQuarterOf(key: string): OssQuarter | null {
   if (!match) return null
   const year = Number(match[1])
   const quarter = Number(match[2])
-  const scheme = ossScheme({ asOf: `${year}-${pad((quarter - 1) * 3 + 1)}-01`, operation: 'services' })
-  if (!scheme.applicable) return null
-  const due = ossReturnDueDate({ asOf: scheme.periodEnd })
-  if (!due.applicable) return null
+  const scheme = ossPeriodOf(`${year}-${pad((quarter - 1) * 3 + 1)}-01`)
+  if (!scheme) return null
+  // The VAT is paid by the same day (CGI art. 298 sexdecies G, VIII)
+  const end = date(scheme.end)
+  const dueDate = textInForce(Cgian441Nonies, end) ? optional(Cgian441Nonies.delaiDeDepot({ dateAppreciationIn: end }).dernierJour) : null
+  if (dueDate === null) return null
   // A company established in France (Kledg's) is never eligible to the non-Union scheme
-  const nonUnion = nonUnionOssScheme({ asOf: scheme.periodStart, establishedInEu: true })
+  const start = date(scheme.start)
+  const nonUnion = textInForce(Cgi298SexdeciesF, start) !== null && Cgi298SexdeciesF.regimeParticulier({ dateAppreciationIn: start, etabliDansLUnionIn: true, destinataireNonAssujettiDansLUnionIn: true }).peutSePrevaloir
   return {
     period: key,
     year,
     quarter,
-    start: scheme.periodStart,
-    end: scheme.periodEnd,
-    // The VAT is paid by the same day (paymentLastDay)
-    dueDate: due.paymentLastDay < due.lastDay ? due.paymentLastDay : due.lastDay,
-    scheme: nonUnion.applicable && nonUnion.eligible ? 'nonUnion' : 'union',
+    start: scheme.start,
+    end: scheme.end,
+    dueDate: isoDate(dueDate),
+    scheme: nonUnion ? 'nonUnion' : 'union',
   }
 }
 
@@ -139,9 +152,10 @@ export function ossQuarterOf(key: string): OssQuarter | null {
 export function ossCorrectionWindow(period: string, asOf: string): { lastDay: string; inTime: boolean } | null {
   const corrected = ossQuarterOf(period)
   if (!corrected) return null
-  const law = ossCorrectionDeadline({ asOf, initialDueDate: corrected.dueDate })
-  if (!law.applicable) throw new RangeError(`No rule on the correction of a one-stop shop return on ${asOf}`)
-  return { lastDay: law.lastDay, inTime: law.inTime }
+  const day = date(asOf)
+  if (!textInForce(Cgi298SexdeciesG, day)) throw new RangeError(`No rule on the correction of a one-stop shop return on ${asOf}`)
+  const law = Cgi298SexdeciesG.modificationDeclaration({ dateAppreciationIn: day, dateLimiteInitialeIn: date(corrected.dueDate) })
+  return { lastDay: isoDate(law.dateLimiteModification), inTime: law.dansLeDelai }
 }
 
 /** The quarter whose return is due next on `today` (ISO day): the last quarter ended. */
@@ -152,10 +166,9 @@ export function ossQuarterDue(today: string): string {
   return current === 1 ? `${year - 1}-T4` : `${year}-T${current - 1}`
 }
 
-/** The quarter key ("2026-T1") of an ISO day: the quarter of its return (`ossScheme`), the calendar quarter before the law applies. */
+/** The quarter key ("2026-T1") of an ISO day: the quarter of its return (CGI art. 298 sexdecies G, V), the calendar quarter before the law applies. */
 export function ossQuarterKeyOf(day: string): string {
-  const scheme = ossScheme({ asOf: day, operation: 'services' })
-  const start = scheme.applicable ? scheme.periodStart : day
+  const start = ossPeriodOf(day)?.start ?? day
   return `${start.slice(0, 4)}-T${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1}`
 }
 

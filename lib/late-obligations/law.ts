@@ -37,9 +37,10 @@ import {
   socialSurchargeRemission as lawSocialSurchargeRemission,
   taxFraudOffence as lawTaxFraudOffence,
   undeclaredSumsFine as lawUndeclaredSumsFine,
-  vatFormalityFine as lawVatFormalityFine,
 } from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
+import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 
 /** The rule exists in @kledg/law but gives nothing for the case asked (`applicable: false`). */
 export interface NoRuleForCase {
@@ -152,8 +153,43 @@ export const lateDocumentFine = (input: In<typeof lawLateDocumentFine>) => fromD
 /** A statement of CGI 1763, I (relevé des frais généraux...) not filed. */
 export const missingStatementFine = (input: In<typeof lawMissingStatementFine>) => fromDated('missingStatementFine', 'CGI, art. 1763', lawMissingStatementFine(input))
 
-/** A VAT statement of intra-EU trade filed late (CGI 1788 A). */
-export const vatFormalityFine = (input: In<typeof lawVatFormalityFine>) => fromDated('vatFormalityFine', 'CGI, art. 1788 A', lawVatFormalityFine(input))
+/** A breach of the VAT formalities of intra-EU trade, or VAT due and deductible left off the return (CGI 1788 A). */
+export interface VatFineInput {
+  asOf: string
+  breach: 'statementLate' | 'registersNotKept' | 'statementErrors' | 'registerErrors' | 'informationBreach' | 'shortagesOrSurpluses' | 'undeclaredVat'
+  formalNoticeIgnored?: boolean
+  count?: number
+  computedVatCents?: number
+  deductibleCents?: number
+  selfSupply?: boolean
+  untaxedCostsCents?: number
+  baseCents?: number
+}
+
+const M = Cgi1788A.Manquement
+const BREACHES = { statementLate: M.EtatNonProduit, registersNotKept: M.RegistresNonTenus, statementErrors: M.OmissionDansLesEtats, registerErrors: M.OmissionDansLesRegistres, informationBreach: M.ManquementALInformation, shortagesOrSurpluses: M.ManquantsOuExcedents, undeclaredVat: M.TaxeNonMentionnee }
+
+/** A VAT statement of intra-EU trade filed late (CGI 1788 A): the fine, `provided: false` when the version of the day has none. */
+export function vatFormalityFine(input: VatFineInput): LawResult<{ provided: boolean; fineCents: number }> {
+  const rule = 'Cgi_1788_a.amende'
+  const day = date(input.asOf)
+  const text = textInForce(Cgi1788A, day)
+  if (!text) return { available: false, reason: 'no-rule', rule, text: 'CGI, art. 1788 A', asOf: input.asOf }
+  const count = input.count ?? 0
+  if (!Number.isSafeInteger(count) || count < 0) throw new RangeError(`count must be a whole number, got ${count}`)
+  const r = Cgi1788A.amende({
+    dateAppreciationIn: day,
+    manquementIn: BREACHES[input.breach](UNIT),
+    miseEnDemeureSansEffetIn: input.formalNoticeIgnored ?? false,
+    nombreDeManquementsIn: BigInt(count),
+    taxeCalculeeIn: money(input.computedVatCents ?? 0, 'computedVatCents'),
+    sommeDeductibleIn: money(input.deductibleCents ?? 0, 'deductibleCents'),
+    livraisonASoiMemeIn: input.selfSupply ?? false,
+    coutsNonGrevesIn: money(input.untaxedCostsCents ?? 0, 'untaxedCostsCents'),
+    baseDImpositionIn: money(input.baseCents ?? 0, 'baseCents'),
+  })
+  return { available: true, rule, sources: [{ label: 'CGI, art. 1788 A', url: text.text?.url ?? '' }], value: { provided: r.prevue, fineCents: cents(r.amende) } }
+}
 
 /** Sums not declared on the DAS2 or the IFU (CGI 1736, I, 1): 50 %, waived for a first breach made good within the year; capped at 750 € per return for distributed income wrongly declared not eligible to the 40 % allowance (I, 2). */
 export const undeclaredSumsFine = (input: In<typeof lawUndeclaredSumsFine>) => fromDated('undeclaredSumsFine', 'CGI, art. 1736, I', lawUndeclaredSumsFine(input))

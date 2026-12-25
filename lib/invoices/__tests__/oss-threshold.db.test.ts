@@ -14,7 +14,8 @@ await vi.hoisted(async () => {
   useTestDatabase('oss_threshold')
 })
 
-import { distanceSalesThreshold } from '@kledg/law'
+import { seuil } from '@kledg/law/Cgi_259_d'
+import { date, money } from '@kledg/law/valeurs'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedBooks, type Books } from './helpers/books'
 
@@ -24,12 +25,12 @@ describe('threshold judged on sums (pure)', () => {
   it('is the threshold of the law: 10 000 EUR, exceeded by either year', async () => {
     const { judgeOssThreshold } = await import('../oss-threshold.service')
     for (const [previousYearCents, currentYearCents] of [[0, 0], [1_000_000, 1_000_000], [1_000_001, 0], [0, 1_000_001], [0, 5_000_000_000]]) {
-      const law = distanceSalesThreshold({ asOf: '2026-06-01', previousYearCents, currentYearCents })
-      if (!law.applicable) throw new Error('259 D applies in 2026')
+      const law = seuil({ dateAppreciationIn: date('2026-06-01'), valeurAnneePrecedenteIn: money(previousYearCents), valeurAnneeEnCoursIn: money(currentYearCents) })
+      if (!law.prevu) throw new Error('259 D applies in 2026')
       const judged = judgeOssThreshold({ asOf: '2026-06-01', previousYearCents, currentYearCents })!
       expect(judged.thresholdCents).toBe(1_000_000)
-      expect(judged.exceeded).toBe(law.exceeded)
-      expect(judged.warning === null).toBe(law.exceeded)
+      expect(judged.exceeded).toBe(law.depasse)
+      expect(judged.warning === null).toBe(law.depasse)
     }
     // Exactly 10 000,00: not exceeded ("n'a pas excédé")
     expect(judgeOssThreshold({ asOf: '2026-06-01', previousYearCents: 1_000_000, currentYearCents: 0 })!.exceeded).toBe(false)
@@ -117,7 +118,7 @@ describe.skipIf(!available)('threshold on the books (PostgreSQL)', () => {
 })
 
 describe('place of the sale from @kledg/law (pure)', () => {
-  it('places goods by distanceSalePlace and services by digitalServicePlace, the threshold of distanceSalesThreshold from 2027 for services', async () => {
+  it('places goods by CGI art. 258 A (CIBS L232-18) and services by CGI art. 259 D, the threshold of CIBS L232-16 from 2027 for services', async () => {
     const { judgeOssThreshold } = await import('../oss-threshold.service')
     for (const nature of [{ goods: true, services: false }, { goods: false, services: true }, { goods: true, services: true }]) {
       expect(judgeOssThreshold({ asOf: '2026-06-01', previousYearCents: 0, currentYearCents: 500_000, nature })).toMatchObject({ exceeded: false })

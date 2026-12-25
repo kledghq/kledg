@@ -220,9 +220,10 @@
         "note": "importVatOptionEligibility from the conditions entered in the deadline settings, importVatOptionPeriod and importVatCollection; lines I3/I6 from the books, imports without a base flagged by a check and put on the normal rate, the CA12 split. The CA12 has no import line in the law package (imports go on the rate lines, LAW-MISSING)."
       },
       "law": [
-        "importVatCollection",
+        "Cgi_1695.perceptionImportation",
         "importVatOptionEligibility",
-        "importVatOptionPeriod",
+        "Cgi_1695.eligibiliteOption",
+        "Cgi_1695.periodeOption",
         "ca3OperationLine",
         "ca12ImportLine"
       ],
@@ -265,13 +266,19 @@
       },
       "law": [
         "ossScheme",
+        "Cgi_298_sexdecies_g.regimeParticulier",
         "ossReturnDueDate",
+        "Cgian4_41_nonies.delaiDeDepot",
         "ossCorrectionDeadline",
+        "Cgi_298_sexdecies_g.modificationDeclaration",
         "distanceSalesThreshold",
+        "Cibs_l232_16.petitVendeurADistance",
+        "Cgi_259_d.seuil",
         "distanceSalePlace",
-        "digitalServicePlace",
-        "nonUnionOssScheme",
-        "nonUnionOssCorrectionDeadline"
+        "Cibs_l232_18.lieuOperation",
+        "Cgi_258_a.lieuVenteADistance",
+        "Cgi_259_d.lieuServiceNumerique",
+        "Cgi_298_sexdecies_f.regimeParticulier"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -304,7 +311,10 @@
       "law": [
         "servicePlace",
         "euRecapitulativeStatement",
-        "vatFormalityFine"
+        "Cgi_289_b.etatRecapitulatif",
+        "Cgian3_96_k.delaiDeTransmission",
+        "Cgian3_96_n.etatDesServices",
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -454,7 +464,10 @@
       },
       "law": [
         "euRecapitulativeStatement",
-        "vatFormalityFine"
+        "Cgi_289_b.etatRecapitulatif",
+        "Cgian3_96_k.delaiDeTransmission",
+        "Cgian3_96_n.etatDesServices",
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -490,7 +503,7 @@
         "serviceCustomerTreatedAsTaxable",
         "ca3OperationLine",
         "ca3ReverseChargeFine",
-        "vatFormalityFine"
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -607,8 +620,10 @@
         "evidence": "euGoodsRegister check lists the registers due and the fine (lib/vat-returns/checks.ts). Kledg holds no goods movements without a sale, so it cannot keep them."
       },
       "law": [
-        "euGoodsRegister",
-        "vatFormalityFine"
+        "Cgi_286_quater.registre",
+        "Cibs_l216_42.registre",
+        "Cibs_l216_43.registre",
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -664,7 +679,11 @@
         "evidence": "EU supplier VAT not reverse charged summed per year: deadline tva-remboursement-ue (30 September, minimum shown) and a warning that it is not deductible in France (lib/deadlines, lib/vat-returns/checks.ts). Kledg does not move it out of 44566."
       },
       "law": [
-        "euVatRefundClaim"
+        "euVatRefundClaim",
+        "Cgi_289_d.demande",
+        "Cgian2_242_0_r.demande",
+        "Cgian2_242_0_t.periode",
+        "Cgian2_242_0_u.montant"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     }
