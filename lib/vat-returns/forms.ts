@@ -226,6 +226,7 @@ const ca3Line = lineOf(CA3_BOX_CODES)
 const ca12Line = lineOf(CA12_BOX_CODES)
 
 /** CA3 lines Kledg fills or lists, in the order of the form. */
+// LAW-IN-KLEDG: the labels and columns of the lines of the 3310-CA3-SD 2026 (cerfa n° 10963*31), as printed: the modules Ca3_2026_cadre_a and Ca3_2026_cadre_b give the lines and their codes, not their labels
 export const CA3_LINES = {
   A1: ca3Line('A1', 'Ventes, prestations de services', 'base'),
   A2: ca3Line('A2', 'Autres opérations imposables', 'base'),
@@ -290,6 +291,7 @@ export const CA3_LINES = {
 } as const
 
 /** CA12 lines Kledg fills or lists, in the order of the form. */
+// LAW-IN-KLEDG: the labels and columns of the lines of the 3517-S-SD 2026 (cerfa n° 11417*27), as printed: the modules Ca12_2026_cadre_* give the lines and their codes, not their labels
 export const CA12_LINES = {
   L01: ca12Line('01', 'Achats en franchise', 'base'),
   L02: ca12Line('02', 'Exportations hors UE', 'base'),
