@@ -282,7 +282,8 @@ function form1447(year: number, form: 'C' | 'M', receiptsCents: number, cadres?:
   if (!held) return null
   const millesime = held.millesime as 2025 | 2026
   const { sources } = CFE_1447[form][millesime]
-  const r = dispatch.recettesDeReference({ millesimeIn: millesimeIn(dispatch, millesime, `1447-${form}-SD`), recettesIn: money(Math.max(receiptsCents, 0), 'receiptsCents'), dureeEnMoisIn: integer(12) })
+  const receipts = { millesimeIn: millesimeIn(dispatch, millesime, `1447-${form}-SD`), recettesIn: money(Math.max(receiptsCents, 0), 'receiptsCents'), dureeEnMoisIn: integer(12) }
+  const r = form === 'C' ? Cfe1447c.recettesDeReference(receipts) : Cfe1447m.recettesDeReference(receipts)
   return {
     ...held,
     sources: [...sources],
