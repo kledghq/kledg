@@ -5,7 +5,7 @@
  * page imports it without the law).
  */
 
-import type { TaxConduct } from '@kledg/law'
+import type { TaxConduct } from './law'
 
 /** The returns Kledg prepares that can be corrected once filed. */
 export type CorrectableKind = 'vat' | 'is' | 'cfe-1447' | 'das2' | 'withholding-2777'

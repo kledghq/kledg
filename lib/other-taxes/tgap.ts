@@ -20,8 +20,8 @@
  *   user types (décret n° 2020-442, art. 5 to 7), and its day; the
  *   reduction of a component the user declares (art. 6, III), checked
  *   against the amount of the year recorded, with the late interest
- *   (lateInterest, CGI art. 1727) and the surcharge (latePaymentSurcharge,
- *   art. 1731) on the gap when it is not admitted; no instalment on a
+ *   (CGI art. 1727, Cgi_1727.interetDeRetard) and the surcharge (CGI
+ *   art. 1731, Cgi_1731.majoration) on the gap when it is not admitted; no instalment on a
  *   cessation before its day (art. 5), the tax of the year then declared
  *   with the VAT return of the cessation (vatCessation, CGI art. 287, 4) or,
  *   without VAT, within the days the decree gives;
@@ -36,7 +36,10 @@
  */
 
 import { z } from 'zod'
-import { lateInterest, latePaymentSurcharge, tgap, tgapCalendar, tgapInstalment, tgapLiability, tgapOperationComponents, vatCessation, wasteTax, wasteTaxCalendar, type CibsWasteRegime, type LawSource, type TgapComponent, type TgapReturn } from '@kledg/law'
+import { tgap, tgapCalendar, tgapInstalment, tgapLiability, tgapOperationComponents, vatCessation, wasteTax, wasteTaxCalendar, type CibsWasteRegime, type LawSource, type TgapComponent, type TgapReturn } from '@kledg/law'
+import * as Cgi1727 from '@kledg/law/Cgi_1727'
+import * as Cgi1731 from '@kledg/law/Cgi_1731'
+import { UNIT, cents, date, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
 import { formatCentsFr } from '@/lib/utils/money'
 import { addIsoDays } from '@/lib/utils/date'
@@ -467,8 +470,8 @@ function cessationNotices(year: number, c: TgapCessationView): string[] {
 }
 
 /**
- * The late interest (CGI art. 1727, `lateInterest`) and the surcharge (CGI
- * art. 1731, `latePaymentSurcharge`) on the base of the penalties of a
+ * The late interest (CGI art. 1727, `Cgi_1727.interetDeRetard`) and the
+ * surcharge (CGI art. 1731, `Cgi_1731.majoration`) on the base of the penalties of a
  * reduced instalment (décret n° 2020-442, art. 6, III), counted from its day
  * to the day the balance of the year is paid.
  */
@@ -477,17 +480,44 @@ function withPenalties(instalment: TgapInstalmentView, balanceDueOn: string | nu
   if (!r) return
   r.balanceDueOn = balanceDueOn
   if (!balanceDueOn || r.penaltyBaseCents <= 0) return
-  const interest = lateInterest({ asOf: balanceDueOn, dueDate: instalment.dueOn, paidOn: balanceDueOn, baseCents: r.penaltyBaseCents, correction: 'none' })
-  if (interest.applicable) {
-    r.interestCents = interest.interestCents
-    r.monthlyInterestRateBp = interest.monthlyRateBp
-    addSources(sources, interest.sources)
+  const day = date(balanceDueOn)
+  const base = money(r.penaltyBaseCents)
+  const law1727 = textInForce(Cgi1727, balanceDueOn)
+  if (law1727) {
+    const interest = Cgi1727.interetDeRetard({
+      dateAppreciationIn: day,
+      dateExigibiliteIn: date(instalment.dueOn),
+      dateArretIn: day,
+      montantIn: base,
+      indicationExpresseIn: false,
+      impotSurLeRevenuOuLesSocietesIn: true,
+      manquementDelibereIn: false,
+      insuffisanceIn: money(0),
+      baseImpositionIn: money(0),
+      declarationRectificativeSpontaneeIn: false,
+      avantExpirationDuDroitDeRepriseIn: true,
+      droitsPayesOuPlanAccepteIn: true,
+    })
+    if (!interest.horsVersions) {
+      r.interestCents = cents(interest.interet)
+      r.monthlyInterestRateBp = Math.round(percentOf(interest.tauxMensuel) * 100)
+      if (law1727.text?.url) addSources(sources, [{ label: 'CGI, art. 1727', url: law1727.text.url }])
+    }
   }
-  const surcharge = latePaymentSurcharge({ asOf: balanceDueOn, tax: 'other', dueDate: instalment.dueOn, paidOn: balanceDueOn, unpaidCents: r.penaltyBaseCents })
-  if (surcharge.applicable) {
-    r.surchargeCents = surcharge.surchargeCents
-    r.surchargeRatePercent = surcharge.ratePercent
-    addSources(sources, surcharge.sources)
+  const law1731 = textInForce(Cgi1731, balanceDueOn)
+  if (law1731) {
+    const surcharge = Cgi1731.majoration({
+      dateAppreciationIn: day,
+      versementIn: Cgi1731.Versement.ImpositionAutreQueLArticle1730(UNIT),
+      dateLimiteIn: date(instalment.dueOn),
+      datePaiementIn: day,
+      montantIn: base,
+      depotTardifAvecPaiementIntegralIn: false,
+      inexactsDePlusDuDixiemeIn: false,
+    })
+    r.surchargeCents = cents(surcharge.majoration)
+    r.surchargeRatePercent = percentOf(surcharge.taux)
+    if (law1731.text?.url) addSources(sources, [{ label: 'CGI, art. 1731', url: law1731.text.url }])
   }
 }
 

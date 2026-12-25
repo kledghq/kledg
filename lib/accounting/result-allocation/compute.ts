@@ -36,9 +36,9 @@
  *
  * - Code de commerce art. L. 232-12 (LEGIARTI000006229027): al. 1, the
  *   dividend voted after the approval of the accounts stays within the
- *   distributable sums (`dividendAllowed`); al. 2, an interim dividend
+ *   distributable sums (`Ccom_l232_12.dividende`); al. 2, an interim dividend
  *   (1209) needs a balance sheet certified by a commissaire aux comptes
- *   showing a profit and stays within it (`interimDividendAllowed`),
+ *   showing a profit and stays within it (`Ccom_l232_12.acompteSurDividendes`),
  *   otherwise it is a fictitious dividend (L. 242-6, 1°, applied to the SAS
  *   by L. 244-1). Kledg books no interim dividend itself: it finds them on
  *   1209 and warns when no commissaire aux comptes is recorded for the
@@ -47,8 +47,8 @@
  * The forms subject to the legal reserve, the legal reserve, the
  * distributable profit, the limit of al. 3 and the dividend checks are the
  * Catala rules of @kledg/law (`legalReserveRequired`, `legalReserve`,
- * `distributableProfit`, `distributionLimit`, `dividendAllowed`,
- * `interimDividendAllowed`), read on the day of the allocation decision (`asOf`,
+ * `distributableProfit`, `distributionLimit`, `Ccom_l232_12.dividende`,
+ * `Ccom_l232_12.acompteSurDividendes`), read on the day of the allocation decision (`asOf`,
  * yyyy-mm-dd); a day before the first version they hold throws. The
  * remuneration simulator, a client component, imports this module by named
  * imports only.
@@ -58,15 +58,15 @@ import {
   COMPANY_LEGAL_FORMS,
   distributableProfit,
   distributionLimit,
-  dividendAllowed,
   dividendsPayableAccounts,
-  interimDividendAllowed,
   legalReserve,
   legalReserveRequired,
   resultAllocationAccount,
   resultAllocationAccounts,
   type CompanyLegalForm,
 } from '@kledg/law'
+import * as CcomL23212 from '@kledg/law/Ccom_l232_12'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 
 export interface AllocationBalances {
   /** Result to allocate: credit balance of 120 minus debit balance of 129. */
@@ -244,10 +244,11 @@ const euros = (cents: number) =>
 
 /** L. 232-12, al. 1: the dividend voted with the approved accounts stays within the distributable sums. */
 function dividendWithin(distributableCents: number, dividendCents: number, asOf: string): boolean {
-  const law = dividendAllowed({ asOf, accountsApproved: true, distributableCents, dividendCents })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  if (!textInForce(CcomL23212, asOf)) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  if (dividendCents < 0) throw new RangeError(`dividendCents must be zero or more, got ${dividendCents}`)
+  const law = CcomL23212.dividende({ dateAppreciationIn: date(asOf), comptesApprouvesIn: true, sommesDistribuablesIn: money(distributableCents), dividendeIn: money(dividendCents) })
   // A dividend of zero is not "allowed" (nothing distributed) but not fictitious either
-  return !law.fictitious
+  return !law.dividendeFictif
 }
 
 /**
@@ -259,13 +260,19 @@ function dividendWithin(distributableCents: number, dividendCents: number, asOf:
  */
 function interimDividendWarning(balances: AllocationBalances, interimCents: number, profitCents: number, asOf: string): string | null {
   if (interimCents <= 0) return null
-  const law = interimDividendAllowed({ asOf, certifiedBalanceSheet: balances.interimCertifiedBalanceSheet === true, profitCents: Math.max(profitCents, 0), alreadyPaidCents: 0, interimCents })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
-  if (!law.fictitious) return null
+  if (!textInForce(CcomL23212, asOf)) throw new RangeError(`No version of Code de commerce art. L232-12 on ${asOf}`)
+  const law = CcomL23212.acompteSurDividendes({
+    dateAppreciationIn: date(asOf),
+    bilanCertifieIn: balances.interimCertifiedBalanceSheet === true,
+    beneficeIn: money(Math.max(profitCents, 0)),
+    acomptesDejaDistribuesIn: money(0),
+    acompteIn: money(interimCents),
+  })
+  if (!law.dividendeFictif) return null
   if (balances.interimCertifiedBalanceSheet !== true) {
     return `Des acomptes sur dividendes de ${euros(interimCents)} ont été versés (compte 1209) sans commissaire aux comptes indiqué pour l'exercice\u00a0: un acompte n'est permis que sur un bilan certifié par un commissaire aux comptes faisant apparaître un bénéfice, et dans la limite de ce bénéfice. Sinon, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
   }
-  return `Les acomptes sur dividendes (${euros(interimCents)}, compte 1209) dépassent le bénéfice distribuable (${euros(law.ceilingCents)})\u00a0: au-delà, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
+  return `Les acomptes sur dividendes (${euros(interimCents)}, compte 1209) dépassent le bénéfice distribuable (${euros(cents(law.plafond))})\u00a0: au-delà, c'est un dividende fictif (Code de commerce art. L. 232-12, al. 2, et L. 242-6, 1°).`
 }
 
 export function planAllocation(
