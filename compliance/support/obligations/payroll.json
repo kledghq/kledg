@@ -174,7 +174,7 @@
         "note": "Kledg records the work stoppages of a contract and the end of a contract (notice, notification, last day paid), and writes each signalement as its own file per the models of the cahier technique DSN 2026.1.2: arrêt de travail (nature 04, block S21.G00.60 with subrogation and accident date), reprise anticipée (05) and fin du contrat de travail unique (07, the attestation employeur data: the blocks of the employee in the monthly DSN of the month of the end, without the rubrics the usage table forbids, with blocks 62 and 63). Exported again, a signalement replaces the last one sent (type 03, no time limit, CT §1.4.3.4); the one of an end of contract can be cancelled (type 04). The deadline of each signalement comes from workStoppageReportDeadline, earlyReturnReportDeadline and endOfContractReportDeadline (CSS art. R133-14, II): five working days, or with the monthly DSN of the month when the employer is subrogated, withholds nothing in the month of the start, or pays in the same month; the headcount and payment date are those of the month's pay period. The date is shown on each stoppage and end of contract until it is sent, and each unsent signalement is a dated item of the deadlines calendar (rule dsn-signalement) (tests dsn-signal.test.ts, payroll.db.test.ts, lib/deadlines/__tests__/engine.test.ts). Outside the simple case (docs/paie.md): temporary workers and AGS cases of the end of contract, the employer IBAN of a subrogation, several contracts ending in one month. Reviewed against the code on 2026-12-15 (Kledg branch claude/payroll-sasu-duties)."
       },
       "law": [
-        "workStoppageReportDeadline",
+        "Securite_sociale_r133_14.signalementArret",
         "earlyReturnReportDeadline",
         "endOfContractReportDeadline"
       ]
@@ -1921,10 +1921,10 @@
         "note": "lib/payroll/salary-payment.ts calls salaryPaymentMethod, salaryCashAdvances, salaryCashLimit and monthlySalaryPayment per employee (from the previous recorded payment; a corporate officer excluded, Kledg's contract kinds hold no homeworker, seasonal, intermittent or temporary worker); the employee form records the cash request and the fortnight advance request (migration 20270407093000_employee_salary_payment_requests), a cash advance without request and a refused cash request are flagged, the advance the law gives is shown with the checks on the payroll month (lib/payroll/pay-period.service.ts) and in MCP. Not held: the account-holder condition (Kledg holds no employee bank account data)."
       },
       "law": [
-        "salaryCashLimit",
-        "salaryPaymentMethod",
-        "salaryCashAdvances",
-        "monthlySalaryPayment"
+        "Decret_85_1073_1.montant",
+        "Travail_l3241_1.modeDePaiement",
+        "Decret_85_1073_2.acomptes",
+        "Travail_l3242_1.paiementMensuel"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },

@@ -208,7 +208,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     const payslip = view.payslips.find((p) => p.employeeName === 'Alice Martin')!
     const half = Math.round((payslip.netPayCents + payslip.advanceCents) / 2)
     const advance = view.paymentChecks.find((c) => c.kind === 'fortnight_advance')!
-    // Half the pay of the month (monthlySalaryPayment), more than the 300 € advance paid: a fault to fix
+    // Half the pay of the month (Travail_l3242_1.paiementMensuel), more than the 300 € advance paid: a fault to fix
     expect(advance.message).toBe(`Alice Martin\u00a0: acompte de quinzaine demandé, ${formatEuros(half)}, la moitié de la rémunération mensuelle (C. trav., art. L3242-1, alinéa 3)\u00a0; acompte versé ${formatEuros(30_000)} ce mois.`)
     expect(advance.level).toBeUndefined()
     await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: alice.id, fortnightAdvanceRequested: false })

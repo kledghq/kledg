@@ -5,12 +5,16 @@
  * in cash up to the monthly limit, in cash when the employee asks for it under
  * the limit, the advances in cash only at its request; once a month, with the
  * advance of the fortnight on request. The rules are those of @kledg/law
- * (salaryPaymentMethod, salaryCashAdvances, monthlySalaryPayment); this file
+ * (Travail_l3241_1.modeDePaiement, Decret_85_1073_2.acomptes, Travail_l3242_1.paiementMensuel); this file
  * maps Kledg's settings and the employee's requests to them and words the checks. Pure, client-safe: the checks are shown on the payroll page and
  * returned to the MCP payroll tools; Kledg pays nothing.
  */
 
-import { monthlySalaryPayment, salaryCashAdvances, salaryCashLimit, salaryPaymentMethod } from '@kledg/law'
+import * as Decret_85_1073_1 from '@kledg/law/Decret_85_1073_1'
+import * as Decret_85_1073_2 from '@kledg/law/Decret_85_1073_2'
+import * as Travail_l3241_1 from '@kledg/law/Travail_l3241_1'
+import * as Travail_l3242_1 from '@kledg/law/Travail_l3242_1'
+import { UNIT, cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 
@@ -27,8 +31,8 @@ export const salaryPaymentMethodOf = (value: string | null | undefined): SalaryP
 
 /** The hint of the payment method field: the cash limit of the day, or none when @kledg/law holds no rule then. */
 export function salaryPaymentHint(asOf: string): string {
-  const limit = salaryCashLimit({ asOf })
-  return limit.applicable ? `Au-delà de ${formatEuros(limit.limitCents)} par mois, par chèque barré ou virement (C. trav., art. L3241-1).` : 'Par chèque barré ou virement au-delà du plafond mensuel des paiements en espèces (C. trav., art. L3241-1).'
+  const limit = textInForce(Decret_85_1073_1, asOf) ? cents(Decret_85_1073_1.montant({ dateAppreciationIn: date(asOf) }).montant) : null
+  return limit !== null ? `Au-delà de ${formatEuros(limit)} par mois, par chèque barré ou virement (C. trav., art. L3241-1).` : 'Par chèque barré ou virement au-delà du plafond mensuel des paiements en espèces (C. trav., art. L3241-1).'
 }
 
 export interface SalaryPaymentCheck {
@@ -38,12 +42,18 @@ export interface SalaryPaymentCheck {
   level?: 'info'
 }
 
-/** Kledg's payment methods as @kledg/law salaryPaymentMethod names them. */
-const LAW_METHOD = { transfer: 'transfer', cheque: 'crossed_cheque', cash: 'cash' } as const
+/** Kledg's payment methods as the Mode of Travail_l3241_1 names them. */
+const LAW_METHOD = { transfer: Travail_l3241_1.Mode.Virement, cheque: Travail_l3241_1.Mode.ChequeBarre, cash: Travail_l3241_1.Mode.Especes } as const
+
+/** A pay of the month, cents: never negative for the rules of L3241-1 and L3242-1. */
+const pay = (c: number, name: string) => {
+  if (c < 0) throw new RangeError(`${name} must not be negative, got ${c}`)
+  return money(c, name)
+}
 
 /**
  * Whether L3242-1 covers the employee of a contract of `kind`. Its third alinéa leaves out homeworkers, seasonal,
- * intermittent and temporary workers (@kledg/law monthlySalaryPayment `excluded`): Kledg's kinds (permanent, fixed_term,
+ * intermittent and temporary workers (@kledg/law Travail_l3242_1.paiementMensuel `salarieExcluIn`): Kledg's kinds (permanent, fixed_term,
  * corporate_officer) hold none of them, a CDD being none of those by its kind alone. A corporate officer holds a
  * mandat social, not a contract of employment: the Code du travail, and so the monthly payment, does not govern it.
  */
@@ -51,12 +61,12 @@ export const monthlyPaymentExcluded = (kind: string | null | undefined): boolean
 
 /**
  * What the employer should fix in the payment of the month `month` (yyyy-mm), and what it owes:
- * - a pay paid in cash above the limit of L3241-1 (salaryPaymentMethod of @kledg/law, on the payment date or the month
- *   end), the pay of the month, all payments together; with an advance paid during the month, salaryCashAdvances
+ * - a pay paid in cash above the limit of L3241-1 (Travail_l3241_1.modeDePaiement of @kledg/law, on the payment date or the month
+ *   end), the pay of the month, all payments together; with an advance paid during the month, Decret_85_1073_2.acomptes
  *   (décret n° 85-1073, art. 2) decides on the net and the advance, and the advance in cash needs the employee's request;
  * - a pay under the limit paid by cheque or transfer to an employee who asked for cash (L3241-1, alinéa 3). A pay in
  *   cash under the limit without a request is not a fault: cash is one of the three methods of alinéa 1;
- * - a payment more than one month after the previous one (monthlySalaryPayment of @kledg/law, L3242-1), for the
+ * - a payment more than one month after the previous one (Travail_l3242_1.paiementMensuel of @kledg/law), for the
  *   employees it covers (monthlyPaymentExcluded): after the payment date of the month before when it is recorded
  *   (`previousPaymentDate`), else after the end of the month of the pay, so a pay of March is late after 30 April;
  * - the advance of the fortnight, half the monthly pay, of an employee who asked for it (L3242-1, alinéa 3): said as
@@ -80,16 +90,15 @@ export function salaryPaymentChecks(input: {
     const totalCents = p.netPayCents + advanceCents
     const requested = p.cashRequested ?? false
     if (input.method !== 'cash' && !requested) continue
-    const rule =
-      input.method === 'cash' && advanceCents > 0
-        ? salaryCashAdvances({ asOf, totalPayCents: totalCents, requestedByEmployee: requested })
-        : salaryPaymentMethod({ asOf, monthlyPayCents: totalCents, method: LAW_METHOD[input.method], cashRequestedByEmployee: requested })
-    if (!rule.applicable) {
+    const withAdvance = input.method === 'cash' && advanceCents > 0
+    if (!textInForce(withAdvance ? Decret_85_1073_2 : Travail_l3241_1, asOf)) {
       checks.push({ kind: 'no_rule', message: `Paiement en espèces non vérifié au ${formatLawDay(asOf)}\u00a0: Kledg ne connaît pas la règle de l’article L3241-1 du Code du travail à cette date.` })
       break
     }
-    if ('cashAdvancesAllowed' in rule) {
-      if (rule.cashAdvancesAllowed) continue
+    if (withAdvance) {
+      const advances = Decret_85_1073_2.acomptes({ dateAppreciationIn: date(asOf), salaireTotalIn: pay(totalCents, 'totalPayCents'), demandeDuSalarieIn: requested })
+      if (advances.acomptesEnEspeces) continue
+      const rule = { cashLimitCents: cents(advances.limite) }
       checks.push(
         totalCents > rule.cashLimitCents
           ? {
@@ -103,7 +112,9 @@ export function salaryPaymentChecks(input: {
       )
       continue
     }
-    if (rule.compliant) continue
+    const method = Travail_l3241_1.modeDePaiement({ dateAppreciationIn: date(asOf), salaireMensuelIn: pay(totalCents, 'monthlyPayCents'), modeIn: LAW_METHOD[input.method](UNIT), demandeEspecesIn: requested, compteDuSalarieIn: true })
+    if (method.conforme) continue
+    const rule = { cashLimitCents: cents(method.limite) }
     checks.push(
       input.method === 'cash'
         ? {
@@ -124,13 +135,14 @@ export function salaryPaymentChecks(input: {
   const covered = input.payslips.length > 0 ? input.payslips : [{ employeeName: '', netPayCents: 0 } as (typeof input.payslips)[number]]
   for (const p of covered) {
     const advanceCents = p.advanceCents ?? 0
-    const monthly = monthlySalaryPayment({ asOf: paymentOn, excluded: monthlyPaymentExcluded(p.contractKind), monthlyPayCents: Math.max(p.netPayCents + advanceCents, 0), advanceRequested: p.advanceRequested ?? false, previousPaymentOn, paymentOn })
-    if (!monthly.applicable) {
+    if (!textInForce(Travail_l3242_1, paymentOn)) {
       if (input.paymentDate !== null) checks.push({ kind: 'no_rule', message: `Date de paiement non vérifiée au ${formatLawDay(paymentOn)}\u00a0: Kledg ne connaît pas la règle de l’article L3242-1 du Code du travail à cette date.` })
       break
     }
-    if (!monthly.applies) continue
-    if (input.paymentDate !== null && !monthly.compliant) late = { latestPaymentOn: monthly.latestPaymentOn }
+    const law = Travail_l3242_1.paiementMensuel({ dateAppreciationIn: date(paymentOn), salarieExcluIn: monthlyPaymentExcluded(p.contractKind), remunerationMensuelleIn: pay(Math.max(p.netPayCents + advanceCents, 0), 'monthlyPayCents'), acompteDemandeIn: p.advanceRequested ?? false, datePaiementPrecedentIn: date(previousPaymentOn), datePaiementIn: date(paymentOn) })
+    const monthly = { latestPaymentOn: isoDate(law.dernierJourAdmis), advanceCents: cents(law.acompte) }
+    if (!law.sApplique) continue
+    if (input.paymentDate !== null && !law.conforme) late = { latestPaymentOn: monthly.latestPaymentOn }
     if (p.advanceRequested && monthly.advanceCents > 0) {
       const short = advanceCents < monthly.advanceCents
       checks.push({

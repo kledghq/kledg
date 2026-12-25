@@ -26,8 +26,10 @@ import { bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
 import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
+import { date, integer, isoDate, textInForce } from '@kledg/law/valeurs'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
 
@@ -71,9 +73,11 @@ function payrollTaxFigures(asOf: string) {
 /** Next day before which the bilan pédagogique et financier is sent (C. trav. R6352-23). */
 function trainingReportBefore(asOf: string): string {
   const year = Number(asOf.slice(0, 4))
-  const thisYear = inForce(trainingReportDeadline({ asOf, filingYear: year }), 'C. trav. R6352-23')
-  const next = thisYear.lastDay >= asOf ? thisYear : inForce(trainingReportDeadline({ asOf, filingYear: year + 1 }), 'C. trav. R6352-23')
-  return formatLawDay(next.before)
+  if (!textInForce(Travail_r6352_23, asOf)) throw new Error(`C. trav. R6352-23: aucune règle de @kledg/law au ${asOf}`)
+  const deadline = (filingYear: number) => Travail_r6352_23.echeanceBilan({ dateAppreciationIn: date(asOf), anneeDepotIn: integer(filingYear, 'filingYear') })
+  const thisYear = deadline(year)
+  const next = isoDate(thisYear.dernierJour) >= asOf ? thisYear : deadline(year + 1)
+  return formatLawDay(isoDate(next.avantLe))
 }
 /**
  * The form and the lines of frames C and D of the BPF Kledg fills, from @kledg/law (`trainingReportFrameC`,
