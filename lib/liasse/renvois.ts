@@ -45,32 +45,21 @@
  */
 
 import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import * as F2033A2025 from '@kledg/law/F2033_2025_2033_a'
-import * as F2033A2026 from '@kledg/law/F2033_2026_2033_a'
-import * as F2050_2025 from '@kledg/law/F2050_2025_2050'
-import * as F2050_2026 from '@kledg/law/F2050_2026_2050'
-import * as F2051_2025 from '@kledg/law/F2050_2025_2051'
-import * as F2051_2026 from '@kledg/law/F2050_2026_2051'
-import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
-import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
 import * as F2033AForm from '@kledg/law/F2033_2033_a'
 import * as F2033BForm from '@kledg/law/F2033_2033_b'
+import * as F2050Form from '@kledg/law/F2050_2050'
 import * as F2051Form from '@kledg/law/F2050_2051'
-import { millesimeIn } from '@/lib/law/millesime'
-import { money, type Money } from '@kledg/law/valeurs'
+import * as F2053Form from '@kledg/law/F2050_2053'
+import * as F2057Form from '@kledg/law/F2050_2057'
+import { heldMillesimes, millesimeIn, type MillesimeDispatch } from '@/lib/law/millesime'
+import { integer, money, type Integer, type Money } from '@kledg/law/valeurs'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import type { ComputedMaturities } from '@/lib/annexe/maturities'
 import { formatCentsFr } from '@/lib/utils/money'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
-import { amount, cell, check, eurosAmount, field, flag, lawEuros, lawModule, liasseDay, manual, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
-import { F2053, renvoi2053Label, renvois2053Accounts } from './renvois-2053'
+import { amount, cell, check, eurosAmount, field, flag, lawEuros, liasseDay, manual, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { renvoi2053Label, renvois2053Accounts } from './renvois-2053'
 import { liasseLineOf } from './table-lines'
-
-// LAW-IN-KLEDG: the millésimes of the 2033-A-SD, 2050-SD, 2051-SD and 2057-SD held (2025 and 2026), each to its module, for the scopes whose boxes and lines differ by millésime (renvois, their boxes, the boxes and lines of the table); F2033_2033_a, F2033_2033_b and F2050_2051 dispatch the others
-const F2033A = { 2025: { casesDesRenvois: F2033A2025.casesDesRenvois, renvois: F2033A2025.renvois }, 2026: { casesDesRenvois: F2033A2026.casesDesRenvois, renvois: F2033A2026.renvois } }
-const F2050 = { 2025: { casesDesRenvois: F2050_2025.casesDesRenvois, renvois: F2050_2025.renvois }, 2026: { casesDesRenvois: F2050_2026.casesDesRenvois, renvois: F2050_2026.renvois } }
-const F2051 = { 2025: { casesDesRenvois: F2051_2025.casesDesRenvois, casesDuTableau: F2051_2025.casesDuTableau, renvois: F2051_2025.renvois }, 2026: { casesDesRenvois: F2051_2026.casesDesRenvois, casesDuTableau: F2051_2026.casesDuTableau, renvois: F2051_2026.renvois } }
-const F2057 = { 2025: { lignesDuTableau: F2057_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2057_2026.lignesDuTableau } }
 
 /** The boxes a "dont" box is part of, in the order of the form ('-042': less box 042). */
 type PartsSpec = Readonly<Record<string, readonly string[]>>
@@ -103,17 +92,27 @@ const specBoxes = (spec: PartsSpec) => [...new Set([...Object.keys(spec), ...Obj
 /** The input the `renvois` scopes give a box: 'HO' to 'ligneHoIn', '1G' to 'ligne1gIn', 'A10' to 'ligneA10In'. */
 const scopeInput = (box: string) => `ligne${box.charAt(0).toUpperCase()}${box.slice(1).toLowerCase()}In`
 
+/** A form-level module with renvois: the boxes of its renvois on each millésime it holds. */
+type RenvoisModule = MillesimeDispatch & { casesDesRenvois: (input: { millesimeIn: Integer }) => Parameters<typeof partsSpecOf>[0] }
+
+/** The boxes the `renvois` scope of a form-level module takes on every millésime it holds (its inputs). */
+const heldBoxes = (module: RenvoisModule): string[] => [...new Set(heldMillesimes(module).flatMap((m) => specBoxes(partsSpecOf(module.casesDesRenvois({ millesimeIn: integer(m) })))))]
+
 /**
- * Runs the `renvois` scope of a form on the boxes of `spec`: `value` gives
- * each box (the parts and the boxes they are part of), zero when absent;
- * each part comes back rounded, with the amount of its boxes and whether it fits.
+ * Runs the `renvois` scope of a form-level module on the boxes of `spec`
+ * (the millésime of the form): `value` gives each box (the parts and the
+ * boxes they are part of), zero when absent; a box only another millésime
+ * has is zero, as the dispatch takes it. Each part comes back rounded, with
+ * the amount of its boxes and whether it fits.
  */
 function partsOfBoxes(
+  module: RenvoisModule,
   spec: PartsSpec,
   value: (box: string) => Money,
   run: (input: never) => { renvois: readonly { caseDuRenvoi: { tag: string }; montant: Money; montantDeLaCase: Money; comprise: boolean }[] },
 ): PartsOfBoxes {
-  const input = Object.fromEntries(specBoxes(spec).map((box) => [scopeInput(box), value(box)]))
+  const own = new Set(specBoxes(spec))
+  const input = Object.fromEntries(heldBoxes(module).concat([...own]).map((box) => [scopeInput(box), own.has(box) ? value(box) : money(0)]))
   const parts = run(input as never).renvois.map((p): PartOfBox => {
     const box = p.caseDuRenvoi.tag.replace(/^Ligne/, '')
     return { box, amount: lawEuros(p.montant), partOf: spec[box] ?? [], partOfAmount: lawEuros(p.montantDeLaCase), within: p.comprise }
@@ -158,9 +157,8 @@ function partChecks(form: string, parts: PartsOfBoxes | undefined, computed: Rea
  * as the renvoi EG is checked against it.
  */
 function totalIV(millesime: number, sheetBoxes: Readonly<Record<string, number>>): Money {
-  const m = lawModule(F2051, millesime, '2051-SD')
   const groups: string[][] = [[]]
-  for (const c of m.casesDuTableau({}).cases) {
+  for (const c of F2051Form.casesDuTableau({ millesimeIn: millesimeIn(F2051Form, millesime, '2051-SD') }).cases) {
     if (c.role.tag === 'Total') groups.push([])
     else if (c.role.tag !== 'Dont') groups.at(-1)!.push(c.caseDuTableau.tag.replace(/^Case/, ''))
   }
@@ -188,10 +186,10 @@ export function buildRenvois2033A(input: RenvoisInput, millesime: number): Liass
   const renvois: Record<string, number> = { '197': 0, '199': partnerDebitCents }
   if (financial.cents !== null) renvois['193'] = financial.cents
   if (input.debtsOverOneYearCents !== null) renvois['195'] = input.debtsOverOneYearCents
-  const m2033A = lawModule(F2033A, millesime, '2033-A-SD')
-  const spec = partsSpecOf(m2033A.casesDesRenvois({}))
+  const m2033A = millesimeIn(F2033AForm, millesime, '2033-A-SD')
+  const spec = partsSpecOf(F2033AForm.casesDesRenvois({ millesimeIn: m2033A }))
   const sheetValue = (box: string) => money((box in spec ? renvois[box] : input.sheetBoxes[box]) ?? 0, `2033-A-SD ${box}`)
-  const renvoisLaw = partsOfBoxes(spec, sheetValue, (i) => m2033A.renvois(i))
+  const renvoisLaw = partsOfBoxes(F2033AForm, spec, sheetValue, (i) => F2033AForm.renvois({ ...(i as object), millesimeIn: m2033A } as never))
   const fixedLaw = input.fixedAssets
     ? F2033AForm.immobilisationsAcquisesEtCedees({ millesimeIn: millesimeIn(F2033AForm, millesime, '2033-A-SD'), coutDeRevientDesAcquisitionsIn: money(input.fixedAssets.acquisitionsCents), ligne584In: money(input.fixedAssets.disposalsSalePriceCents) })
     : null
@@ -250,16 +248,15 @@ export function buildRenvois2050(input: RenvoisInput, millesime: number): Liasse
   const financial = financialWithinYear('CP', "Dont part à moins d'un an des immobilisations financières nettes", input.receivables)
   const assetRenvois: Record<string, number> = { CR: 0 }
   if (financial.cents !== null) assetRenvois.CP = financial.cents
-  const m2050 = lawModule(F2050, millesime, '2050-SD')
-  const assetSpec = partsSpecOf(m2050.casesDesRenvois({}))
-  const assetLaw = { renvois: partsOfBoxes(assetSpec, (box) => money((box in assetSpec ? assetRenvois[box] : input.sheetBoxes[box]) ?? 0, `2050-SD ${box}`), (i) => m2050.renvois(i)) }
+  const m2050 = millesimeIn(F2050Form, millesime, '2050-SD')
+  const assetSpec = partsSpecOf(F2050Form.casesDesRenvois({ millesimeIn: m2050 }))
+  const assetLaw = { renvois: partsOfBoxes(F2050Form, assetSpec, (box) => money((box in assetSpec ? assetRenvois[box] : input.sheetBoxes[box]) ?? 0, `2050-SD ${box}`), (i) => F2050Form.renvois({ ...(i as object), millesimeIn: m2050 } as never)) }
   const assetParts = assetLaw.renvois.lines
 
   // EG: the debts and deferred income due within one year, the total EC less the part due in more than one year
   const ecCents = input.sheetBoxes.EC ?? null
   // EH: the overdrafts, the accounts the law puts on the line VG of the 2057-SD and not on VH (51)
-  const lines2057 = lawModule(F2057, millesime, '2057-SD')
-    .lignesDuTableau({})
+  const lines2057 = F2057Form.lignesDuTableau({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD') })
     .lignes.map((l) => liasseLineOf('2057', l))
   const vg = lines2057.find((l) => l.boxes[0] === 'VG')
   const vh = lines2057.find((l) => l.boxes[0] === 'VH')
@@ -269,11 +266,11 @@ export function buildRenvois2050(input: RenvoisInput, millesime: number): Liasse
   const overdraftCents = overdrafts.reduce((s, a) => s - balanceOf(a), 0)
   const liabilityRenvois: Record<string, number> = { EH: overdraftCents }
   if (ecCents !== null && input.debtsOverOneYearCents !== null) liabilityRenvois.EG = ecCents - input.debtsOverOneYearCents
-  const m2051 = lawModule(F2051, millesime, '2051-SD')
-  const liabilitySpec = partsSpecOf(m2051.casesDesRenvois({}))
+  const m2051 = millesimeIn(F2051Form, millesime, '2051-SD')
+  const liabilitySpec = partsSpecOf(F2051Form.casesDesRenvois({ millesimeIn: m2051 }))
   const ec = totalIV(millesime, input.sheetBoxes)
   const liabilityValue = (box: string) => (box === 'EC' ? ec : money((box in liabilitySpec ? liabilityRenvois[box] : input.sheetBoxes[box]) ?? 0, `2051-SD ${box}`))
-  const liabilityLaw = { renvois: partsOfBoxes(liabilitySpec, liabilityValue, (i) => m2051.renvois(i)) }
+  const liabilityLaw = { renvois: partsOfBoxes(F2051Form, liabilitySpec, liabilityValue, (i) => F2051Form.renvois({ ...(i as object), millesimeIn: m2051 } as never)) }
   const liabilityParts = liabilityLaw.renvois.lines
 
   const assetCells: LiasseCell[] = [
@@ -349,12 +346,12 @@ export function buildRenvois2053(input: Renvois2053Input, millesime: number): Li
     })
   })
   // The postes the renvois are part of, when the layout holds them (a box the table does not take is left out)
-  const m2053 = lawModule(F2053, millesime, '2053-SD')
-  const spec = partsSpecOf(m2053.casesDesRenvois({}))
+  const m2053 = millesimeIn(F2053Form, millesime, '2053-SD')
+  const spec = partsSpecOf(F2053Form.casesDesRenvois({ millesimeIn: m2053 }))
   const specKnown = new Set(specBoxes(spec))
   const partOf = Object.fromEntries(Object.entries(input.incomeBoxes).filter(([box]) => specKnown.has(box) && !(box in renvois) && !law.renvois.some((r) => r.box === box)))
   const values: Record<string, number> = { ...partOf, ...renvois }
-  const result = { renvois: partsOfBoxes(spec, (box) => money(values[box] ?? 0, `2053-SD ${box}`), (i) => m2053.renvois(i)) }
+  const result = { renvois: partsOfBoxes(F2053Form, spec, (box) => money(values[box] ?? 0, `2053-SD ${box}`), (i) => F2053Form.renvois({ ...(i as object), millesimeIn: m2053 } as never)) }
   const parts = result.renvois.lines
   const shown = cells.map((c) => (c.box && c.box in renvois ? { ...c, value: eurosAmount(parts[c.box as keyof typeof parts] ?? 0) } : c))
   // A check only when every poste the renvoi is part of is known: a box of the layout, or a renvoi Kledg computed

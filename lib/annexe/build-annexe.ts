@@ -32,8 +32,8 @@ import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pc
 import type { ArticleAnnexe } from '@kledg/law/Pcg_811_8'
 import { transactionsPartiesLiees } from '@kledg/law/Pcg_834_2'
 import { DEPRECIATION_COLUMN, placements as modelPlacements } from '@/lib/reports/statements/law-placement'
-import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
-import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
+import * as F2057 from '@kledg/law/F2050_2057'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
 import * as Ccom_l233_2 from '@kledg/law/Ccom_l233_2'
 import { date as lawDate, textInForce } from '@kledg/law/valeurs'
@@ -315,9 +315,6 @@ const EQUITY_GROUPS: PlacedGroup[] = [
   { label: 'Provisions réglementées', lines: ['ProvisionsReglementees'], column: 'Passif' },
 ]
 
-// LAW-IN-KLEDG: the millésimes of the 2057-SD held (2025 and 2026), each to its module
-const F2057 = { 2025: { lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTableau: F2057_2025.lignesDuTableau }, 2026: { lignesDuCompte: F2057_2026.lignesDuCompte, lignesDuTableau: F2057_2026.lignesDuTableau } }
-
 /**
  * The lines of the état des créances (PCG art. 832-9) and of the état des
  * dettes (832-15): those of the état des échéances of the liasse (2057-SD,
@@ -329,15 +326,15 @@ const F2057 = { 2025: { lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTable
  */
 function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit', closing: string): { lines: Array<{ label: string; cents: number }>; held: boolean; unplaced: string[] } {
   const wanted = liasseMillesimeOf(closing)
-  const choice = nearestHeldMillesime(wanted, (m) => m in F2057)
+  const choice = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2057, m))
   if (!choice) return { lines: [], held: false, unplaced: [] }
-  const m2057 = F2057[choice.millesime as keyof typeof F2057]
+  const m2057 = millesimeIn(F2057, choice.millesime, '2057-SD')
   const byLabel = new Map<string, number>()
   const unplaced: string[] = []
   for (const a of accounts) {
     const cents = side === 'debit' ? balanceOf(a) : -balanceOf(a)
     if (cents <= 0 || !/^[1-9]\d*$/.test(a.code)) continue
-    const candidates: LiasseLine[] = m2057.lignesDuCompte({ debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' }).lignes.map((l) => liasseLineOf('2057', l))
+    const candidates: LiasseLine[] = F2057.lignesDuCompte({ millesimeIn: m2057, debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' }).lignes.map((l) => liasseLineOf('2057', l))
     if (candidates.length === 0) {
       unplaced.push(a.code)
       continue
@@ -346,7 +343,7 @@ function maturityLines(accounts: readonly AccountYear[], side: 'debit' | 'credit
     byLabel.set(label, (byLabel.get(label) ?? 0) + cents)
   }
   // In the order of the form
-  const order = m2057.lignesDuTableau({}).lignes.map((l) => liasseLineOf('2057', l).label)
+  const order = F2057.lignesDuTableau({ millesimeIn: m2057 }).lignes.map((l) => liasseLineOf('2057', l).label)
   const rank = (label: string) => {
     const i = order.findIndex((l) => l.startsWith(label))
     return i < 0 ? order.length : i

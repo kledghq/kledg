@@ -48,19 +48,15 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import * as F2058C2025 from '@kledg/law/F2050_2025_2058_c'
-import * as F2058C2026 from '@kledg/law/F2050_2026_2058_c'
 import * as F2058CForm from '@kledg/law/F2050_2058_c'
+import { QualiteDansLeGroupe } from '@kledg/law/F2050_2058_c_types'
 import { millesimeIn } from '@/lib/law/millesime'
 import { decimal, decimalOf, int, money, UNIT } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
-import { amount, cell, check, count, eurosAmount, eurosOf, field, lawEuros, lawModule, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
+import { amount, cell, check, count, eurosAmount, eurosOf, field, lawEuros, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
-
-// LAW-IN-KLEDG: the millésimes of the 2058-C-SD held (2025 and 2026), each to its module, for the scopes whose types differ by millésime (lines of the table, QualiteDansLeGroupe, renseignements divers, rate served to partners); F2050_2058_c dispatches the others
-const F2058C = { 2025: { QualiteDansLeGroupe: F2058C2025.QualiteDansLeGroupe, lignesDuTableau: F2058C2025.lignesDuTableau, renseignementsDivers: F2058C2025.renseignementsDivers, tauxServiAuxAssocies: F2058C2025.tauxServiAuxAssocies }, 2026: { QualiteDansLeGroupe: F2058C2026.QualiteDansLeGroupe, lignesDuTableau: F2058C2026.lignesDuTableau, renseignementsDivers: F2058C2026.renseignementsDivers, tauxServiAuxAssocies: F2058C2026.tauxServiAuxAssocies } }
 
 export interface Form2058CInput {
   accounts: readonly AccountYear[]
@@ -111,7 +107,6 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const otherAllocations = manual('ZF', 'Autres répartitions', 'Tantièmes, parts de bénéfices des associés en industrie... : ne se lisent pas dans les comptes.')
   const retainedClosingCents = pick([RETAINED_EARNINGS_ACCOUNT]).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
   const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, [RETAINED_EARNINGS_ACCOUNT])
-  const m2058C = lawModule(F2058C, millesime, '2058-C-SD')
   const year = millesimeIn(F2058CForm, millesime, '2058-C-SD')
   // Totals I and II: `affectationDuResultat`, the origins 0C, 0D, 0E and the allocations ZB, ZD, ZE, ZF (not typed: zero), ZG
   const allocationLaw = F2058CForm.affectationDuResultat({
@@ -124,7 +119,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const totalII = { ...sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing]), value: eurosAmount(allocation.lines.ZH) }
 
   // Renseignements divers: the lines of the 2058-SD, their boxes and accounts (`lignesDuTableau`)
-  const lawLines = m2058C.lignesDuTableau({}).lignes.map((l) => liasseLineOf('2058-C', l))
+  const lawLines = F2058CForm.lignesDuTableau({ millesimeIn: year }).lignes.map((l) => liasseLineOf('2058-C', l))
   const line = (name: string): LiasseLine => {
     const found = lawLines.find((l) => l.line === name)
     if (!found) throw new Error(`The 2058-C module gives no line ${name} of the 2058-C-SD ${millesime}`)
@@ -201,17 +196,18 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   // nor RG and RH, nor whether the company is in an integrated group (JA to JH): they stay to fill by hand and are not given to the law.
   const partnerRates = input.partnerLoanRatesBp && input.partnerLoanRatesBp.length > 0 ? input.partnerLoanRatesBp : null
   const zkLaw = partnerRates
-    ? m2058C.tauxServiAuxAssocies({ sommesIn: partnerRates.map((bp) => ({ tauxDeRemuneration: decimal(`${bp ?? 0}/100`), tauxDIndexation: decimal(0) })) }).ligneZk
+    ? F2058CForm.tauxServiAuxAssocies({ millesimeIn: year, sommesIn: partnerRates.map((bp) => ({ tauxDeRemuneration: decimal(`${bp ?? 0}/100`), tauxDIndexation: decimal(0) })) }).ligneZk
     : decimal(0)
   const zero = money(0)
-  const diversLaw = m2058C.renseignementsDivers({
+  const diversLaw = F2058CForm.renseignementsDivers({
+    millesimeIn: year,
     ligneZkIn: zkLaw,
     filialesEtParticipationsIn: input.subsidiaries.listed > 0,
     aidesPercuesIn: zero,
     investissementRecuIn: zero,
     societeJaIn: zero, societeJkIn: zero, societeJlIn: zero, societeJmIn: zero, societeJcIn: zero,
     groupeJdIn: zero, groupeJnIn: zero, groupeJoIn: zero, groupeJpIn: zero, groupeJfIn: zero,
-    qualiteDansLeGroupeIn: m2058C.QualiteDansLeGroupe.HorsDuRegimeDeGroupe(UNIT),
+    qualiteDansLeGroupeIn: QualiteDansLeGroupe.HorsDuRegimeDeGroupe(UNIT),
   })
   const misc = { ZK: decimalOf(zkLaw), ZR: int(diversLaw.ligneZr) }
   const zr = misc.ZR

@@ -41,11 +41,11 @@
  * account of their own.
  */
 
-import * as F2056_2025 from '@kledg/law/F2050_2025_2056'
-import * as F2056_2026 from '@kledg/law/F2050_2026_2056'
+import * as F2056Form from '@kledg/law/F2050_2056'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
-import { amount, cell, lawEuros, lawModule, manual, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import { amount, cell, lawEuros, manual, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import {
   derogatoryLineOf,
   derogatoryPartRow,
@@ -62,9 +62,6 @@ import {
   type ProvisionsInput,
 } from './provisions'
 
-// LAW-IN-KLEDG: the millésimes of the 2056-SD held (2025 and 2026), each to its module
-const F2056 = { 2025: { lignesDuTableau: F2056_2025.lignesDuTableau, provisionsInscritesAuBilan: F2056_2025.provisionsInscritesAuBilan }, 2026: { lignesDuTableau: F2056_2026.lignesDuTableau, provisionsInscritesAuBilan: F2056_2026.provisionsInscritesAuBilan } }
-
 /**
  * The "Dont dotations et reprises" lines of the 2056-SD (UE to UK): the "dont"
  * lines of TOTAL GÉNÉRAL whose two boxes are the allowances and the reversals
@@ -73,8 +70,7 @@ const F2056 = { 2025: { lignesDuTableau: F2056_2025.lignesDuTableau, provisionsI
 const isSplitLine = (l: LiasseLine) => l.role === 'of' && l.boxes.length === 2
 
 function lines2056(millesime: number): LiasseLine[] {
-  return lawModule(F2056, millesime, '2056-SD')
-    .lignesDuTableau({})
+  return F2056Form.lignesDuTableau({ millesimeIn: millesimeIn(F2056Form, millesime, '2056-SD') })
     .lignes.map((l) => liasseLineOf('2056', l))
 }
 
@@ -99,7 +95,7 @@ function provisionsBoxes(defs: readonly ProvisionDef[], boxes: Readonly<Record<s
   const [regulated, risks, impairment] = ['TotalI', 'TotalII', 'TotalIII'].map(groupOf)
   const column = (g: typeof regulated, col: 'opening' | 'increase' | 'decrease') => g.lines.map((l) => money(boxes[l.codes[col]] ?? 0, `2056-SD ${l.codes[col]}`))
   const zero = money(0)
-  const r = lawModule(F2056, millesime, '2056-SD').provisionsInscritesAuBilan({
+  const r = F2056Form.provisionsInscritesAuBilan({ millesimeIn: millesimeIn(F2056Form, millesime, '2056-SD'), 
     reglementeesDebutIn: column(regulated, 'opening'),
     reglementeesDotationsIn: column(regulated, 'increase'),
     reglementeesReprisesIn: column(regulated, 'decrease'),

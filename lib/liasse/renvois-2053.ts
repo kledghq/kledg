@@ -6,11 +6,8 @@
  * conditional2053 of answers.ts). Pure and client-safe.
  */
 
-import * as F2053_2025 from '@kledg/law/F2050_2025_2053'
-import * as F2053_2026 from '@kledg/law/F2050_2026_2053'
-
-// LAW-IN-KLEDG: the millésimes of the 2053-SD held (2025 and 2026), each to its module (their renvois and BeneficeOuPerte differ by millésime)
-export const F2053 = { 2025: { casesDesRenvois: F2053_2025.casesDesRenvois, comptesDesRenvois: F2053_2025.comptesDesRenvois, renvois: F2053_2025.renvois }, 2026: { casesDesRenvois: F2053_2026.casesDesRenvois, comptesDesRenvois: F2053_2026.comptesDesRenvois, renvois: F2053_2026.renvois } }
+import * as F2050_2053 from '@kledg/law/F2050_2053'
+import { heldMillesimes, millesimeIn } from '@/lib/law/millesime'
 
 /** A renvoi of the 2053-SD with its accounts (`comptesDesRenvois`, `renvoisDuCompte`). */
 export interface Form2053RenvoiAccounts {
@@ -31,9 +28,7 @@ export const renvoiAccountsOf = (r: { caseDuRenvoi: { tag: string }; comptes: re
 
 /** The renvois of the 2053-SD of a millésime and their accounts, in the order of the form (`comptesDesRenvois` of the 2053 module). */
 export function renvois2053Accounts(millesime: number): Form2053RenvoiAccounts[] {
-  const m = F2053[millesime as keyof typeof F2053]
-  if (!m) throw new Error(`Kledg ne connaît pas les règles du formulaire 2053-SD (millésime ${millesime}).`)
-  return m.comptesDesRenvois({}).renvois.map(renvoiAccountsOf)
+  return F2050_2053.comptesDesRenvois({ millesimeIn: millesimeIn(F2050_2053, millesime, '2053-SD') }).renvois.map(renvoiAccountsOf)
 }
 
 // LAW-MISSING: labels of the renvois of the 2053-SD (formBoxLabels covers the body boxes of the 2050-SD to 2053-SD, not the renvois), liasse 2050 cerfa n° 15949*08
@@ -76,7 +71,7 @@ export function renvoi2053Label(box: string, millesime: number): string {
 /** The conditional renvois with accounts of every millésime held, the latest first (one per box, its label of the latest millésime). */
 export const CONDITIONAL_2053_RENVOIS: ReadonlyArray<Form2053RenvoiAccounts & { label: string }> = (() => {
   const byBox = new Map<string, Form2053RenvoiAccounts & { label: string }>()
-  for (const millesime of Object.keys(F2053).map(Number).sort((a, b) => b - a)) {
+  for (const millesime of heldMillesimes(F2050_2053).sort((a, b) => b - a)) {
     for (const r of renvois2053Accounts(millesime)) if (r.conditional && r.accounts.length > 0 && !byBox.has(r.box)) byBox.set(r.box, { ...r, label: renvoi2053Label(r.box, millesime) })
   }
   return [...byBox.values()]

@@ -27,20 +27,15 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
-import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
 import * as F2058B from '@kledg/law/F2050_2058_b'
+import { NatureDuCadreIII } from '@kledg/law/F2050_2058_b_types'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money, UNIT } from '@kledg/law/valeurs'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
-import { amount, cell, eurosAmount, field, lawEuros, lawModule, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import { amount, cell, eurosAmount, field, lawEuros, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 import { centsAt, rowAnswered, type LiasseAnswers } from './answers'
-
-// LAW-IN-KLEDG: the millésimes of the 2058-B-SD held (2025 and 2026), each to its module, for `casesDuCadreIII`, whose NatureDuCadreIII and CasesDuCadreIII differ by millésime (F2050_2058_b dispatches the others)
-const CASES_2058B = { 2025: { NatureDuCadreIII: F2058B2025.NatureDuCadreIII, casesDuCadreIII: F2058B2025.casesDuCadreIII }, 2026: { NatureDuCadreIII: F2058B2026.NatureDuCadreIII, casesDuCadreIII: F2058B2026.casesDuCadreIII } }
-const module2058B = (millesime: number) => lawModule(CASES_2058B, millesime, '2058-B-SD')
 
 /** A kind of non-deductible provision or accrued charge of cadre III, as `NatureDuCadreIII` of the module names it. */
 type ProvisionKind = 'CongesAPayer' | 'ProvisionsPourRisquesEtCharges' | 'ProvisionsPourDepreciation' | 'ChargesAPayer'
@@ -48,9 +43,8 @@ const KINDS: readonly ProvisionKind[] = ['CongesAPayer', 'ProvisionsPourRisquesE
 
 /** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `casesDuCadreIII` of the 2058-B module. */
 function slotsOf(kind: ProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
-  const m = module2058B(millesime)
   const box = (c: { tag: string }) => c.tag.replace(/^Case/, '')
-  return m.casesDuCadreIII({ natureIn: m.NatureDuCadreIII[kind](UNIT) }).lignes.map((l) => [box(l.dotation), box(l.reprise)] as [string, string])
+  return F2058B.casesDuCadreIII({ millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'), natureIn: NatureDuCadreIII[kind](UNIT) }).lignes.map((l) => [box(l.dotation), box(l.reprise)] as [string, string])
 }
 
 export interface Form2058BInput {

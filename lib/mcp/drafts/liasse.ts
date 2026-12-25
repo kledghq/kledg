@@ -16,8 +16,8 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { saveLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
-import * as F2055_2025 from '@kledg/law/F2050_2025_2055'
-import * as F2055_2026 from '@kledg/law/F2050_2026_2055'
+import * as F2055 from '@kledg/law/F2050_2055'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { integer, optional, UNIT } from '@kledg/law/valeurs'
 import { Rubrique } from '@kledg/law/Pcg_1212_28'
 import { dotation, Element } from '@kledg/law/Pcg_1221_68'
@@ -59,9 +59,6 @@ const GRID_HELP = LIASSE_GRID_IDS.map((id) => {
 /** Account of the derogatory depreciation (PCG art. 1221-68, 1212-28): 145. */
 const DEROGATORY_ACCOUNT = optional(dotation({ elementIn: Element.AmortissementDerogatoire(UNIT), rubriqueIn: Rubrique.Exceptionnelle(UNIT) }).compteCredite)?.toString() ?? ''
 
-// LAW-IN-KLEDG: the millésimes of the 2055-SD held (2025 and 2026), each to its module
-const F2055: Record<number, { colonnesDuCadreB: typeof F2055_2026.colonnesDuCadreB }> = { 2025: { colonnesDuCadreB: F2055_2025.colonnesDuCadreB }, 2026: { colonnesDuCadreB: F2055_2026.colonnesDuCadreB } }
-
 /**
  * What the columns of cadre B of the 2055-SD carry (`colonnesDuCadreB` of
  * the 2055 module): a dotation or a reprise for each of columns 1 to 6, and
@@ -73,11 +70,11 @@ const F2055: Record<number, { colonnesDuCadreB: typeof F2055_2026.colonnesDuCadr
  */
 function derogatoryColumnSenses(): { dotations: string[]; reprises: string[]; acquisitionCosts: { allowance: string; reversal: string } } {
   const wanted = liasseMillesimeOf(todayParis())
-  const held = nearestHeldMillesime(wanted, (m) => m in F2055)
+  const held = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2055, m))
   if (!held) throw new Error(`Kledg holds no 2055-SD near the millésime ${wanted}`)
-  const m = F2055[held.millesime]!
-  const senses = DEROGATORY_COLUMNS.map((column, i) => ({ id: column.id, movement: m.colonnesDuCadreB({ colonneIn: integer(i + 1) }).mouvement.tag }))
-  const first = m.colonnesDuCadreB({ colonneIn: integer(1) })
+  const m = millesimeIn(F2055, held.millesime, '2055-SD')
+  const senses = DEROGATORY_COLUMNS.map((column, i) => ({ id: column.id, movement: F2055.colonnesDuCadreB({ millesimeIn: m, colonneIn: integer(i + 1) }).mouvement.tag }))
+  const first = F2055.colonnesDuCadreB({ millesimeIn: m, colonneIn: integer(1) })
   return {
     dotations: senses.filter((s) => s.movement === 'Dotation').map((s) => s.id),
     reprises: senses.filter((s) => s.movement !== 'Dotation').map((s) => s.id),

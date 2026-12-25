@@ -19,12 +19,13 @@
 
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Cgi219 from '@kledg/law/Cgi_219'
-import { date, integer, money, percentOf, textInForce, UNIT, absent } from '@kledg/law/valeurs'
+import { date, integer, money, percentOf, textInForce, UNIT, absent, present } from '@kledg/law/valeurs'
 import { DureeExercice } from '@kledg/law/Cgi_219'
-import * as F2065_2025 from '@kledg/law/F2065_2025_2065'
 import * as F2065_2026 from '@kledg/law/F2065_2026_2065'
-import * as F2065Bis2025 from '@kledg/law/F2065_2025_2065_bis'
-import * as F2065Bis2026 from '@kledg/law/F2065_2026_2065_bis'
+import * as F2065 from '@kledg/law/F2065_2065'
+import * as F2065Bis from '@kledg/law/F2065_2065_bis'
+import { RegimeDImposition, Visa } from '@kledg/law/F2065_2065_types'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { percentOf4 } from '@/lib/law/numbers'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
@@ -33,9 +34,7 @@ import { formatBp } from '@/lib/utils/law-format'
 import { addressLine, type CompanyIdentity } from './capital'
 import { amount, cell, check, field, flag, lawEuros, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
 
-// LAW-IN-KLEDG: the millésimes of the 2065-SD and 2065 bis-SD held (2025 and 2026), each to its module; cadre F (CES) is printed from the millésime 2026 only
-const F2065 = { 2025: { RegimeDImposition: F2065_2025.RegimeDImposition, Visa: F2065_2025.Visa, declaration: F2065_2025.declaration }, 2026: { RegimeDImposition: F2065_2026.RegimeDImposition, contributionExceptionnelleGrandesEntreprises: F2065_2026.contributionExceptionnelleGrandesEntreprises, declaration: F2065_2026.declaration } } as const
-const F2065Bis: Record<number, { annexe: typeof F2065Bis2026.annexe }> = { 2025: { annexe: F2065Bis2025.annexe }, 2026: { annexe: F2065Bis2026.annexe } }
+// LAW-IN-KLEDG: cadre F (CES) of the 2065-SD, printed from the millésime 2026 only: `contributionExceptionnelleGrandesEntreprises` of the 2065-SD 2026, which F2065_2065 does not dispatch
 const F2065_CES: Record<number, { contributionExceptionnelleGrandesEntreprises: typeof F2065_2026.contributionExceptionnelleGrandesEntreprises }> = { 2026: { contributionExceptionnelleGrandesEntreprises: F2065_2026.contributionExceptionnelleGrandesEntreprises } }
 
 export interface CoverInput {
@@ -151,7 +150,8 @@ function labelRates(closing: string) {
 function bisDistributions(millesime: number, paid: { grossCents: number; eligibleCents: number } | null, loansCents: number | undefined) {
   const zero = money(0)
   const noLoss = { aLOuverture: zero, imputee: zero, realisee: zero }
-  const r = F2065Bis[millesime]!.annexe({
+  const r = F2065Bis.annexe({
+    millesimeIn: millesimeIn(F2065Bis, millesime, '2065 bis-SD'),
     ligneAIn: money(paid?.grossCents ?? 0, 'distributions.a'),
     ligneBIn: zero,
     ligneCIn: zero,
@@ -179,7 +179,7 @@ function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
   const paid = input.distributions ?? null
   const loansCents = input.partnerLoansCents !== undefined ? Math.max(input.partnerLoansCents, 0) : undefined
   // The millésime of the closing, else the nearest one held until the form of the year is published (said in the note)
-  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (m) => m in F2065Bis)
+  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (m) => holdsMillesime(F2065Bis, m))
   const law = held ? { ...held, ...bisDistributions(held.millesime, paid, loansCents) } : null
   const other = law ? millesimeWarning('2065 bis-SD', law) : null
   const otherNote = other ? ` ${other}` : ''
@@ -216,7 +216,7 @@ function resultBoxes(input: CoverInput) {
   if (!is) return null
   const { startDate, endDate } = input.fiscalYear
   const duration = durationOf(startDate, endDate)
-  const held = nearestHeldMillesime(liasseMillesimeOf(endDate), (m) => m in F2065)
+  const held = nearestHeldMillesime(liasseMillesimeOf(endDate), (m) => holdsMillesime(F2065, m))
   if (!held) return null
   const zero = money(0)
   const months = duration.months
@@ -251,23 +251,19 @@ function resultBoxes(input: CoverInput) {
     recettesNettesLocativesIn: zero,
     comptabiliteInformatiseeIn: true,
   }
-  const r =
-    held.millesime === 2025
-      ? F2065[2025].declaration({
-          ...common,
-          regimeIn: input.regime === 'simplified' ? F2065[2025].RegimeDImposition.RegimeSimplifieDImposition(UNIT) : F2065[2025].RegimeDImposition.RegimeReelNormal(UNIT),
-          visaIn: F2065[2025].Visa.AucunVisa(UNIT),
-        })
-      : F2065[2026].declaration({
-          ...common,
-          regimeIn: input.regime === 'simplified' ? F2065[2026].RegimeDImposition.RegimeSimplifieDImposition(UNIT) : F2065[2026].RegimeDImposition.RegimeReelNormal(UNIT),
-          cesChiffreDAffairesExercicePrecedentIn: zero,
-          cesImpotExerciceIn: zero,
-          cesImpotExercicePrecedentIn: zero,
-          ctmResultatExploitationExerciceIn: zero,
-          ctmResultatExploitationExercicePrecedentIn: zero,
-          dateDeLExamenDeConformiteIn: absent,
-        })
+  const r = F2065.declaration({
+    ...common,
+    millesimeIn: millesimeIn(F2065, held.millesime, '2065-SD'),
+    regimeIn: input.regime === 'simplified' ? RegimeDImposition.RegimeSimplifieDImposition(UNIT) : RegimeDImposition.RegimeReelNormal(UNIT),
+    // The millésime 2025 alone prints the visa (none: Kledg does not hold a viseur); the CES and CTM boxes of the 2026 cadre F are computed apart
+    visaIn: held.millesime === 2025 ? present(Visa.AucunVisa(UNIT)) : absent,
+    cesChiffreDAffairesExercicePrecedentIn: zero,
+    cesImpotExerciceIn: zero,
+    cesImpotExercicePrecedentIn: zero,
+    ctmResultatExploitationExerciceIn: zero,
+    ctmResultatExploitationExercicePrecedentIn: zero,
+    dateDeLExamenDeConformiteIn: absent,
+  })
   const law = { ...held, profitNormalRate: lawEuros(r.beneficeImposableAuTauxNormal), profit15: lawEuros(r.beneficeImposableA15), loss: lawEuros(r.deficit) }
   return law ? { profitNormalRate: law.profitNormalRate, profit15: law.profit15, loss: law.loss, other: millesimeWarning('2065-SD', law) } : null
 }
