@@ -23,17 +23,18 @@ const WORKS_ACCOUNTS = ['704', '7094'] as const
 
 /**
  * The default layouts are those of the forms of the millésime 2026.
- * LAW-IN-KLEDG: the boxes of each heading of the works sold, production vendue de biens FD/FE (2052-SD) and 214 (2033-B-SD), de services FG/FH and 218 (notice 2032-NOT-SD 2026)
+ * LAW-IN-KLEDG: the line of the 2033-B-SD of each heading of the works sold, production vendue de biens 214, de services 218 (notice 2033-NOT-SD 2026); the boxes of the 2052-SD come from `classementDesTravaux`
  */
-const WORKS_BOXES = { goods: ['FD', 'FE', '214'], services: ['FG', 'FH', '218'] } as const
+const WORKS_LINES_2033B = { goods: '214', services: '218' } as const
 
 /** Sectors whose works supply the materials (construction, building trades): Kledg's reading of the declared activity. */
 const WORKS_AS_GOODS_SECTORS = new Set(['construction'])
 
 /** The heading of the works sold (`classementDesTravaux`, millésime 2026): the boxes of the 2052-SD and the line of the 2033-B-SD. */
 function worksHeading(suppliesLabourAndMaterials: boolean): { heading: 'goods' | 'services'; codes: ReadonlySet<string> } {
-  const heading = classementDesTravaux({ fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials }).rubrique.tag === 'ProductionVendueDeBiens' ? 'goods' : 'services'
-  return { heading, codes: new Set(WORKS_BOXES[heading]) }
+  const r = classementDesTravaux({ fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials })
+  const heading = r.rubrique.tag === 'ProductionVendueDeBiens' ? 'goods' : 'services'
+  return { heading, codes: new Set([...r.cases.map((c) => c.tag.replace(/^Case/, '')), WORKS_LINES_2033B[heading]]) }
 }
 
 /** The works of a company of the sector go with the goods sold (the company supplies labour and materials). */

@@ -26,6 +26,11 @@ import * as Ca12II2025 from '@kledg/law/Ca12_2025_cadre_ii'
 import * as Ca12III from '@kledg/law/Ca12_2026_cadre_iii'
 import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
 import { UNIT, decimal, integer, money, option, optional } from '@kledg/law/valeurs'
+import { formulaire as ca3Formulaire } from '@kledg/law/Ca3_2026_cadre_a'
+import { formulaire as ca12Formulaire } from '@kledg/law/Ca12_2026_cadre_i'
+import { formulaire as a3310Formulaire } from '@kledg/law/A3310_2026_taxes'
+import { formulaire as avis3514Formulaire } from '@kledg/law/Avis3514_2015_avis'
+import { formulaire as demande3519Formulaire } from '@kledg/law/Demande3519_2017_demande'
 import type { VatForm } from './periods'
 
 /**
@@ -52,22 +57,10 @@ export interface VatSource {
 }
 
 export const VAT_SOURCES = {
-  ca3Form: {
-    label: 'Formulaire 3310-CA3-SD (cerfa n° 10963*31)',
-    url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/3310-ca3-sd/2026/3310-ca3-sd_5377.pdf',
-  },
-  ca3Notice: {
-    label: 'Notice 3310-NOT-CA3-SD (n° 50449#29)',
-    url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/3310-ca3-sd/2026/3310-ca3-sd_5426.pdf',
-  },
-  ca12Form: {
-    label: 'Formulaire 3517-S-SD CA12 (cerfa n° 11417*27)',
-    url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/3517-s-sd/2026/3517-s-sd_5291.pdf',
-  },
-  ca12Notice: {
-    label: 'Notice 3517-S-NOT-SD (n° 51306#18)',
-    url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/3517-s-sd/2026/3517-s-sd_5424.pdf',
-  },
+  ca3Form: { label: `Formulaire ${ca3Formulaire.form} (cerfa n° ${ca3Formulaire.cerfa})`, url: ca3Formulaire.url },
+  ca3Notice: { label: `Notice 3310-NOT-CA3-SD (n° ${ca3Formulaire.notice})`, url: ca3Formulaire.noticeUrl },
+  ca12Form: { label: `Formulaire ${ca12Formulaire.form} CA12 (cerfa n° ${ca12Formulaire.cerfa})`, url: ca12Formulaire.url },
+  ca12Notice: { label: `Notice 3517-S-NOT-SD (n° ${ca12Formulaire.notice})`, url: ca12Formulaire.noticeUrl },
   bofipDecla: {
     label: 'BOI-TVA-DECLA-20-20 (déclaration des opérations et paiement de la taxe)',
     url: 'https://bofip.impots.gouv.fr/bofip/911-PGP.html/identifiant=BOI-TVA-DECLA-20-20-20220216',
@@ -93,24 +86,22 @@ export const VAT_SOURCES = {
   pcg944: { label: 'PCG, art. 1214-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
 } as const satisfies Record<string, VatSource>
 
-const PDF = 'https://www.impots.gouv.fr/sites/default/files/formulaires/'
-
 /**
  * The forms of the documents that go with a return (annexes.ts, imports.ts),
- * as the worksheets cite them.
+ * as the worksheets cite them: cerfa, notice and PDF from the `formulaire` of
+ * each form module; the wording of the label stays here.
  */
-// LAW-IN-KLEDG: the PDFs of the forms Kledg fills (3310-A-SD 2026, 3517-S-SD 2026, 3514-SD 2015, 3519-SD 2017, impots.gouv.fr): the form modules of @kledg/law hold no `versions`
 export const FORM_SOURCES = {
   a3310: [
-    { label: 'Formulaire 3310-A-SD (cerfa n° 10960*36)', url: `${PDF}3310-a-sd/2026/3310-a-sd_5392.pdf` },
-    { label: 'Notice 3310-NOT-CA3-SD (n° 50449#29), VI', url: `${PDF}3310-ca3-sd/2026/3310-ca3-sd_5426.pdf` },
+    { label: `Formulaire ${a3310Formulaire.form} (cerfa n° ${a3310Formulaire.cerfa})`, url: a3310Formulaire.url },
+    { label: `Notice 3310-NOT-CA3-SD (n° ${a3310Formulaire.notice}), VI`, url: a3310Formulaire.noticeUrl },
   ],
   ca12: [
-    { label: 'Formulaire 3517-S-SD CA12 / CA12E (cerfa n° 11417*27)', url: `${PDF}3517-s-sd/2026/3517-s-sd_5291.pdf` },
-    { label: 'Notice 3517-S-NOT-SD (n° 51306#18)', url: `${PDF}3517-s-sd/2026/3517-s-sd_5424.pdf` },
+    { label: `Formulaire ${ca12Formulaire.form} CA12 / CA12E (cerfa n° ${ca12Formulaire.cerfa})`, url: ca12Formulaire.url },
+    { label: `Notice 3517-S-NOT-SD (n° ${ca12Formulaire.notice})`, url: ca12Formulaire.noticeUrl },
   ],
-  avis3514: [{ label: 'Formulaire 3514-SD (cerfa n° 11744*10)', url: `${PDF}3514-sd/2015/3514-sd_741.pdf` }],
-  demande3519: [{ label: 'Formulaire 3519-SD (cerfa n° 11255*16)', url: `${PDF}3519-sd/2017/3519-sd_1854.pdf` }],
+  avis3514: [{ label: `Formulaire ${avis3514Formulaire.form} (cerfa n° ${avis3514Formulaire.cerfa})`, url: avis3514Formulaire.url }],
+  demande3519: [{ label: `Formulaire ${demande3519Formulaire.form} (cerfa n° ${demande3519Formulaire.cerfa})`, url: demande3519Formulaire.url }],
 } as const satisfies Record<string, readonly VatSource[]>
 
 export interface FormLineDef {

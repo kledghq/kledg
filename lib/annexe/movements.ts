@@ -32,6 +32,8 @@ import * as F2054_2025 from '@kledg/law/F2050_2025_2054'
 import * as F2054_2026 from '@kledg/law/F2050_2026_2054'
 import * as F2055_2025 from '@kledg/law/F2050_2025_2055'
 import * as F2055_2026 from '@kledg/law/F2050_2026_2055'
+import * as F2033CForm from '@kledg/law/F2033_2033_c'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { money, UNIT, type Money } from '@kledg/law/valeurs'
 import { lawEuros, wholeEuros } from '@/lib/liasse/cells'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
@@ -152,10 +154,10 @@ export interface FormRow<C extends string> {
   accounts: string[]
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2054-SD, 2055-SD and 2033-C-SD held (2025 and 2026), each to its module
-const F2054 = { 2025: { ColonneDuTableau: F2054_2025.ColonneDuTableau, PosteDuTableau: F2054_2025.PosteDuTableau, caseDuPoste: F2054_2025.caseDuPoste, dontComposants: F2054_2025.dontComposants, immobilisations: F2054_2025.immobilisations }, 2026: { ColonneDuTableau: F2054_2026.ColonneDuTableau, PosteDuTableau: F2054_2026.PosteDuTableau, caseDuPoste: F2054_2026.caseDuPoste, dontComposants: F2054_2026.dontComposants, immobilisations: F2054_2026.immobilisations } }
+// LAW-IN-KLEDG: the millésimes of the 2054-SD, 2055-SD and 2033-C-SD held (2025 and 2026), each to its module, for the scopes whose postes, columns and boxes differ by millésime; F2033_2033_c dispatches the totals of the 2033-C-SD
+const F2054 = { 2025: { ColonneDuTableau: F2054_2025.ColonneDuTableau, PosteDuTableau: F2054_2025.PosteDuTableau, casesDesComposants: F2054_2025.casesDesComposants, caseDuPoste: F2054_2025.caseDuPoste, dontComposants: F2054_2025.dontComposants, immobilisations: F2054_2025.immobilisations }, 2026: { ColonneDuTableau: F2054_2026.ColonneDuTableau, PosteDuTableau: F2054_2026.PosteDuTableau, casesDesComposants: F2054_2026.casesDesComposants, caseDuPoste: F2054_2026.caseDuPoste, dontComposants: F2054_2026.dontComposants, immobilisations: F2054_2026.immobilisations } }
 const F2055 = { 2025: { ColonneDuCadreA: F2055_2025.ColonneDuCadreA, PosteDuCadreA: F2055_2025.PosteDuCadreA, amortissementsTechniques: F2055_2025.amortissementsTechniques, caseDuPoste: F2055_2025.caseDuPoste }, 2026: { ColonneDuCadreA: F2055_2026.ColonneDuCadreA, PosteDuCadreA: F2055_2026.PosteDuCadreA, amortissementsTechniques: F2055_2026.amortissementsTechniques, caseDuPoste: F2055_2026.caseDuPoste } }
-const F2033C = { 2025: { ColonneDuCadre: F2033C2025.ColonneDuCadre, PosteDesAmortissements: F2033C2025.PosteDesAmortissements, PosteDesImmobilisations: F2033C2025.PosteDesImmobilisations, amortissements: F2033C2025.amortissements, caseDesAmortissements: F2033C2025.caseDesAmortissements, caseDesImmobilisations: F2033C2025.caseDesImmobilisations, immobilisations: F2033C2025.immobilisations }, 2026: { ColonneDuCadre: F2033C2026.ColonneDuCadre, PosteDesAmortissements: F2033C2026.PosteDesAmortissements, PosteDesImmobilisations: F2033C2026.PosteDesImmobilisations, amortissements: F2033C2026.amortissements, caseDesAmortissements: F2033C2026.caseDesAmortissements, caseDesImmobilisations: F2033C2026.caseDesImmobilisations, immobilisations: F2033C2026.immobilisations } }
+const F2033C = { 2025: { ColonneDuCadre: F2033C2025.ColonneDuCadre, PosteDesAmortissements: F2033C2025.PosteDesAmortissements, PosteDesImmobilisations: F2033C2025.PosteDesImmobilisations, caseDesAmortissements: F2033C2025.caseDesAmortissements, caseDesImmobilisations: F2033C2025.caseDesImmobilisations }, 2026: { ColonneDuCadre: F2033C2026.ColonneDuCadre, PosteDesAmortissements: F2033C2026.PosteDesAmortissements, PosteDesImmobilisations: F2033C2026.PosteDesImmobilisations, caseDesAmortissements: F2033C2026.caseDesAmortissements, caseDesImmobilisations: F2033C2026.caseDesImmobilisations } }
 
 /** A table of fixed assets or depreciation whose boxes the modules give by line. */
 type FixedAssetForm = '2054' | '2055' | '2033C-assets' | '2033C-depreciation'
@@ -387,12 +389,9 @@ function law2054(form: readonly FormEntryDef<AssetColumn>[], built: readonly For
   return out
 }
 
-// LAW-IN-KLEDG: the « dont composants » boxes of cadre A of the 2054-SD and the line each is part of (L9 in KJ, M1 in KM, M2 in KP, M3 in KS), millésimes 2025 and 2026; `dontComposants` takes them but does not list them
-const COMPONENTS_2054 = { L9: 'KJ', M1: 'KM', M2: 'KP', M3: 'KS' } as const
-
 /** A « dont composants » box, rounded to the euro, and whether it fits in the gross value at the opening of its line. */
 export interface ComponentParts {
-  lines: Partial<Record<keyof typeof COMPONENTS_2054, number>>
+  lines: Partial<Record<string, number>>
   parts: Array<{ box: string; amount: number; partOf: string[]; partOfAmount: number; within: boolean }>
   allWithin: boolean
 }
@@ -401,31 +400,33 @@ export interface ComponentParts {
  * The « dont composants » boxes of 2054-SD cadre A (L9, M1, M2, M3, typed by
  * the user, in cents): each rounded to the euro and checked against the
  * gross value at the opening of its line (`dontComposants` of the 2054
- * module, COMPONENTS_2054).
+ * module, on the boxes of `casesDesComposants`).
  */
 export function form2054Components(rows2054: readonly FormRow<AssetColumn>[], asOf: string, componentsCents: Readonly<Record<string, number>>): ComponentParts {
   const millesime = formMillesime(asOf, held2054).millesime
   const m = F2054[millesime as keyof typeof F2054]
   if (!m) throw new Error(`Kledg ne connaît pas les règles du formulaire 2054-SD (millésime ${millesime}).`)
-  for (const box of Object.keys(componentsCents)) if (!(box in COMPONENTS_2054)) throw new RangeError(`2054-SD (composants): unknown box ${box}`)
+  // Each « dont composants » box and the box of the line it is part of (L9 in KJ, M1 in KM...): `casesDesComposants` of the module
+  const lineOf: Record<string, string> = Object.fromEntries(m.casesDesComposants({}).composants.map((c) => [c.caseDuRenvoi.tag.replace(/^Ligne/, ''), c.caseDuTableau.tag.replace(/^Case/, '')]))
+  for (const box of Object.keys(componentsCents)) if (!(box in lineOf)) throw new RangeError(`2054-SD (composants): unknown box ${box}`)
   const opening = (box: string) => {
     const row = rows2054.find((r) => !r.isTotal && r.codes.opening === box)
     return money((row?.boxes.opening ?? 0) * 100)
   }
-  const part = (box: keyof typeof COMPONENTS_2054) => money(componentsCents[box] ?? 0, `2054-SD ${box}`)
-  const r = m.dontComposants({
-    ligneL9In: part('L9'), ligneM1In: part('M1'), ligneM2In: part('M2'), ligneM3In: part('M3'),
-    ligneKjIn: opening('KJ'), ligneKmIn: opening('KM'), ligneKpIn: opening('KP'), ligneKsIn: opening('KS'),
-  })
+  const part = (box: string) => money(componentsCents[box] ?? 0, `2054-SD ${box}`)
+  // The input of a box: 'L9' to 'ligneL9In', 'KJ' to 'ligneKjIn'
+  const inputOf = (box: string) => `ligne${box.charAt(0).toUpperCase()}${box.slice(1).toLowerCase()}In`
+  const input = Object.fromEntries(Object.entries(lineOf).flatMap(([box, line]) => [[inputOf(box), part(box)], [inputOf(line), opening(line)]]))
+  const r = m.dontComposants(input as never)
   const parts = r.renvois.map((p) => {
-    const box = p.caseDuRenvoi.tag.replace(/^Ligne/, '') as keyof typeof COMPONENTS_2054
-    return { box, amount: lawEuros(p.montant), partOf: [COMPONENTS_2054[box]], partOfAmount: lawEuros(p.montantDeLaCase), within: p.comprise }
+    const box = p.caseDuRenvoi.tag.replace(/^Ligne/, '')
+    return { box, amount: lawEuros(p.montant), partOf: [lineOf[box] ?? ''], partOfAmount: lawEuros(p.montantDeLaCase), within: p.comprise }
   })
   return { lines: Object.fromEntries(parts.map((p) => [p.box, p.amount])), parts, allWithin: r.renvoisCompris }
 }
 
 const held2054 = (millesime: number) => millesime in F2054
-const held2033C = (millesime: number) => millesime in F2033C
+const held2033C = (millesime: number) => holdsMillesime(F2033CForm, millesime)
 
 /**
  * The millésime of the forms of a closing (liasseMillesimeOf) when
@@ -485,9 +486,7 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
     Object.assign(lines, totalBoxes(totalRow('grandTotal'), { opening: r.ligne0n, allowance: r.ligne0p, decrease: r.ligne0q, closing: r.ligne0r }))
   } else {
     const millesime = formMillesime(asOf, held2033CDepreciation).millesime
-    const m = F2033C[millesime as keyof typeof F2033C]
-    if (!m) throw new Error(`Kledg ne connaît pas les règles du formulaire 2033-C-SD (millésime ${millesime}).`)
-    const r = m.amortissements({ debutIn: col(lineRows, 'opening'), augmentationsIn: col(lineRows, 'allowance'), diminutionsIn: col(lineRows, 'decrease') })
+    const r = F2033CForm.amortissements({ millesimeIn: millesimeIn(F2033CForm, millesime, '2033-C-SD'), debutIn: col(lineRows, 'opening'), augmentationsIn: col(lineRows, 'allowance'), diminutionsIn: col(lineRows, 'decrease') })
     lines = totalBoxes(totalRow('grandTotal'), { opening: r.totalDebut, allowance: r.totalAugmentations, decrease: r.totalDiminutions, closing: r.totalFin })
   }
   for (const row of built) {
@@ -502,7 +501,7 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
 }
 
 const held2055 = (millesime: number) => millesime in F2055
-const held2033CDepreciation = (millesime: number) => millesime in F2033C
+const held2033CDepreciation = (millesime: number) => holdsMillesime(F2033CForm, millesime)
 
 /** Rows of 2033-C-SD cadre I: one increase column (revaluations included) and one decrease column (transfers included). */
 export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string): FormRow<SimplifiedAssetColumn>[] {
@@ -521,9 +520,7 @@ export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>
   const lines = built.filter((r) => !r.isTotal)
   const col = (c: SimplifiedAssetColumn) => lines.map((r) => boxMoney(r, c))
   const millesime = formMillesime(asOf, held2033C).millesime
-  const m = F2033C[millesime as keyof typeof F2033C]
-  if (!m) throw new Error(`Kledg ne connaît pas les règles du formulaire 2033-C-SD (millésime ${millesime}).`)
-  const r = m.immobilisations({ debutIn: col('opening'), augmentationsIn: col('increase'), diminutionsIn: col('decrease') })
+  const r = F2033CForm.immobilisations({ millesimeIn: millesimeIn(F2033CForm, millesime, '2033-C-SD'), debutIn: col('opening'), augmentationsIn: col('increase'), diminutionsIn: col('decrease') })
   const totals = totalBoxes(built.find((x) => x.isTotal), { opening: r.totalDebut, increase: r.totalAugmentations, decrease: r.totalDiminutions, closing: r.totalFin }) as Record<string, number>
   for (const row of built) {
     if (!row.isTotal) continue

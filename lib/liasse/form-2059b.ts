@@ -23,13 +23,10 @@
  */
 
 import { CONTRIBUTION_GAIN_ROWS, EARLIER_GAIN_ROWS, YEAR_GAIN_ROWS, answered, centsAt, rowAnswered, textAt, type GridRow, type LiasseAnswers, type LiasseGridId } from './answers'
-import * as F2059B2025 from '@kledg/law/F2050_2025_2059_b'
-import * as F2059B2026 from '@kledg/law/F2050_2026_2059_b'
+import * as F2059B from '@kledg/law/F2050_2059_b'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
-import { cell, check, eurosAmount, lawEuros, lawModule, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection, liasseDay } from './cells'
-
-// LAW-IN-KLEDG: the millésimes of the 2059-B-SD held (2025 and 2026), each to its module
-const F2059B = { 2025: { suiviDesPlusValues: F2059B2025.suiviDesPlusValues }, 2026: { suiviDesPlusValues: F2059B2026.suiviDesPlusValues } }
+import { cell, check, eurosAmount, lawEuros, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 const COLUMNS = ["Montant net des plus-values réalisées à l'origine", 'Montant antérieurement réintégré', "Montant rapporté au résultat de l'exercice", 'Montant restant à réintégrer'] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
@@ -49,7 +46,8 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
       cents: { netGainCents: centsAt(answers, grid, r.id, 'netGain'), previouslyReintegratedCents: centsAt(answers, grid, r.id, 'previously'), reintegratedThisYearCents: centsAt(answers, grid, r.id, 'reintegrated') },
     }))
   // The amount left on each line and the four totals: `suiviDesPlusValues` of the 2059-B module
-  const r = lawModule(F2059B, millesime, '2059-B-SD').suiviDesPlusValues({
+  const r = F2059B.suiviDesPlusValues({
+    millesimeIn: millesimeIn(F2059B, millesime, '2059-B-SD'),
     montantsNetsIn: lines.map((l) => money(l.cents.netGainCents)),
     anterieurementReintegresIn: lines.map((l) => money(l.cents.previouslyReintegratedCents)),
     rapportesAuResultatIn: lines.map((l) => money(l.cents.reintegratedThisYearCents)),

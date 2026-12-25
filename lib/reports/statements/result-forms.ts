@@ -26,33 +26,46 @@ import * as F2052_2025 from '@kledg/law/F2050_2025_2052'
 import * as F2052_2026 from '@kledg/law/F2050_2026_2052'
 import * as F2053_2025 from '@kledg/law/F2050_2025_2053'
 import * as F2053_2026 from '@kledg/law/F2050_2026_2053'
+import * as F2033BForm from '@kledg/law/F2033_2033_b'
+import * as F2052Form from '@kledg/law/F2050_2052'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, money, type Money } from '@kledg/law/valeurs'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { FORM_2033B, FORM_2052_2053 } from './official-boxes'
 
-// LAW-IN-KLEDG: the millésimes of the 2052-SD, 2053-SD and 2033-B-SD held (2025 and 2026), each to its module
-const F2052 = { 2025: { compteDeResultat: F2052_2025.compteDeResultat }, 2026: { compteDeResultat: F2052_2026.compteDeResultat } }
+// LAW-IN-KLEDG: the millésimes of the 2052-SD, 2053-SD and 2033-B-SD held (2025 and 2026), each to its module, for the scopes whose boxes differ by millésime (`casesDesListes` of the 2052-SD and 2033-B-SD, `beneficeOuPerte` of the 2053-SD); F2050_2052 and F2033_2033_b dispatch `compteDeResultat` and `resultatComptable`
+const LISTS_2052 = { 2025: F2052_2025.casesDesListes, 2026: F2052_2026.casesDesListes }
+const LISTS_2033B = { 2025: F2033B2025.casesDesListes, 2026: F2033B2026.casesDesListes }
 const F2053 = { 2025: { beneficeOuPerte: F2053_2025.beneficeOuPerte }, 2026: { beneficeOuPerte: F2053_2026.beneficeOuPerte } }
-const F2033B = { 2025: { resultatComptable: F2033B2025.resultatComptable }, 2026: { resultatComptable: F2033B2026.resultatComptable } }
 
-// LAW-IN-KLEDG: the boxes the scopes `compteDeResultat` (2052-SD), `beneficeOuPerte` (2053-SD) and `resultatComptable` (2033-B-SD, cadre A) take, in the order of their lists, millésimes 2025 (no F1, G1, G2, G3 on the 2052-SD; HA to HC and HE to HG on the 2053-SD) and 2026 (liasse 2050 cerfa 15949, liasse 2033 cerfa 15948); the modules do not list them
-const T2052 = {
-  salesFrance: ['FA', 'FD', 'FG'],
-  salesExport: ['FB', 'FE', 'FH'],
-  otherIncome: ['FM', 'FN', 'FO', 'FP', 'F1', 'FQ'],
-  charges: ['FS', 'FT', 'FU', 'FV', 'FW', 'FX', 'FY', 'FZ', 'GA', 'GB', 'GC', 'GD', 'G1', 'GE'],
-  financialIncome: ['GJ', 'GK', 'GL', 'GM', 'GN', 'GO', 'G2'],
-  financialCharges: ['GQ', 'GR', 'GS', 'G3', 'GT'],
-} as const
-const T2052_ONLY_2026 = ['F1', 'G1', 'G2', 'G3']
+// LAW-IN-KLEDG: the boxes `beneficeOuPerte` (2053-SD) takes, millésimes 2025 (HA to HC and HE to HG) and 2026 (liasse 2050 cerfa 15949): its inputs differ by millésime and the module does not list them
 const T2053_COMMON = ['FR', 'GH', 'GP', 'GF', 'GI', 'GU', 'HJ', 'HK'] as const
 const T2053_2025 = ['HA', 'HB', 'HC', 'HE', 'HF', 'HG'] as const
 const T2053_2026 = ['HD', 'HH'] as const
-const B33 = {
-  operatingIncome: ['210', '214', '218', '222', '224', '226', '230'],
-  operatingCharges: ['234', '236', '238', '240', '242', '244', '250', '252', '254', '256', '262'],
-  other: ['280', '290', '294', '300', '306'],
-} as const
+/** The boxes of the 2033-B-SD, cadre A, `resultatComptable` takes one by one (its inputs ligne280In to ligne306In). */
+const B33_OTHER = ['280', '290', '294', '300', '306'] as const
+
+/** A box as the modules name it: 'Case210' gives 210, 'FA' gives FA. */
+const boxOf = (c: { tag: string }) => c.tag.replace(/^Case/, '')
+
+/** The lists of boxes of the 2052-SD `compteDeResultat` takes, in their order (`casesDesListes` of the 2052 module). */
+const lists2052 = (millesime: number) => {
+  const l = LISTS_2052[millesime as keyof typeof LISTS_2052]({})
+  return {
+    salesFrance: l.ventesFrance.map(boxOf),
+    salesExport: l.ventesExport.map(boxOf),
+    otherIncome: l.autresProduitsDExploitation.map(boxOf),
+    charges: l.chargesDExploitation.map(boxOf),
+    financialIncome: l.produitsFinanciers.map(boxOf),
+    financialCharges: l.chargesFinancieres.map(boxOf),
+  }
+}
+
+/** The lists of boxes of the 2033-B-SD, cadre A, `resultatComptable` takes, in their order (`casesDesListes` of the 2033-B module). */
+const lists2033B = (millesime: number) => {
+  const l = LISTS_2033B[millesime as keyof typeof LISTS_2033B]({})
+  return { operatingIncome: l.produitsDExploitation.map(boxOf), operatingCharges: l.chargesDExploitation.map(boxOf) }
+}
 
 /** A table: the boxes its scope takes on a millésime, and the boxes it computes from them, in whole euros. */
 interface Table {
@@ -66,21 +79,17 @@ const reader = (boxes: Readonly<Record<string, number>>) => ({
   one: (box: string) => money(boxes[box] ?? 0, box),
   list: (codes: readonly string[]) => codes.map((box) => money(boxes[box] ?? 0, box)),
 })
-const lists2052 = (millesime: number) => {
-  const keep = (codes: readonly string[]) => (millesime === 2025 ? codes.filter((c) => !T2052_ONLY_2026.includes(c)) : codes)
-  return { ...T2052, otherIncome: keep(T2052.otherIncome), charges: keep(T2052.charges), financialIncome: keep(T2052.financialIncome), financialCharges: keep(T2052.financialCharges) }
-}
-
 /** The three tables, in the order their results feed each other (2053-SD takes FR, GF, GP and GU of 2052-SD). */
 const TABLES: ReadonlyArray<{ name: string } & Table> = [
   {
     name: '2052-SD',
-    held: (m) => m in F2052,
+    held: (m) => holdsMillesime(F2052Form, m) && m in LISTS_2052,
     takes: (m) => new Set([...Object.values(lists2052(m)).flat(), 'GH', 'GI']),
     read: (m, boxes) => {
       const l = lists2052(m)
       const b = reader(boxes)
-      const r = F2052[m as keyof typeof F2052].compteDeResultat({
+      const r = F2052Form.compteDeResultat({
+        millesimeIn: millesimeIn(F2052Form, m, '2052-SD'),
         ventesFranceIn: b.list(l.salesFrance),
         ventesExportIn: b.list(l.salesExport),
         autresProduitsDExploitationIn: b.list(l.otherIncome),
@@ -114,13 +123,15 @@ const TABLES: ReadonlyArray<{ name: string } & Table> = [
   },
   {
     name: '2033-B-SD',
-    held: (m) => m in F2033B,
-    takes: () => new Set(Object.values(B33).flat()),
+    held: (m) => holdsMillesime(F2033BForm, m) && m in LISTS_2033B,
+    takes: (m) => new Set([...Object.values(lists2033B(m)).flat(), ...B33_OTHER]),
     read: (m, boxes) => {
       const b = reader(boxes)
-      const r = F2033B[m as keyof typeof F2033B].resultatComptable({
-        produitsDExploitationIn: b.list(B33.operatingIncome),
-        chargesDExploitationIn: b.list(B33.operatingCharges),
+      const l = lists2033B(m)
+      const r = F2033BForm.resultatComptable({
+        millesimeIn: millesimeIn(F2033BForm, m, '2033-B-SD'),
+        produitsDExploitationIn: b.list(l.operatingIncome),
+        chargesDExploitationIn: b.list(l.operatingCharges),
         ligne280In: b.one('280'),
         ligne290In: b.one('290'),
         ligne294In: b.one('294'),

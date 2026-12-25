@@ -35,10 +35,9 @@ import { tableauDesAmortissements, tableauDesImmobilisations, type Ligne, type M
 import { augmentationsDesImmobilisations, diminutionsDesAmortissements, diminutionsDesImmobilisations, dotationsAuxAmortissements } from '@kledg/law/Pcg_832_2'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import { UNIT, cents, date, percentOf, textInForce, money } from '@kledg/law/valeurs'
-import * as F2033C2025 from '@kledg/law/F2033_2025_2033_c'
-import * as F2033C2026 from '@kledg/law/F2033_2026_2033_c'
-import * as F2059A2025 from '@kledg/law/F2050_2025_2059_a'
-import * as F2059A2026 from '@kledg/law/F2050_2026_2059_a'
+import * as F2033C from '@kledg/law/F2033_2033_c'
+import * as F2059A from '@kledg/law/F2050_2059_a'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
 import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Components, form2054Rows, type FormRow, type LedgerLine } from './movements'
@@ -269,17 +268,13 @@ function isLongTermColumn(asOf: string): '0' | '19' {
   throw new Error(`Le taux des plus-values à long terme des titres de participation (${rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2033-C-SD and 2059-A-SD held (2025 and 2026), each to its module
-const F2033C = { 2025: { plusValues: F2033C2025.plusValues }, 2026: { plusValues: F2033C2026.plusValues } }
-const F2059A = { 2025: { plusEtMoinsValues: F2059A2025.plusEtMoinsValues }, 2026: { plusEtMoinsValues: F2059A2026.plusEtMoinsValues } }
-
 /**
  * The millésime of the forms of a closing (liasseMillesimeOf) when Kledg
  * holds the 2059-A-SD, else the nearest one it holds; `notice` says so.
  */
 function gainsMillesime(asOf: string): { millesime: number; notice: string | null } {
   const wanted = liasseMillesimeOf(asOf)
-  const choice = nearestHeldMillesime(wanted, (m) => m in F2059A && m in F2033C)
+  const choice = nearestHeldMillesime(wanted, (m) => holdsMillesime(F2059A, m) && holdsMillesime(F2033C, m))
   if (!choice) throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${wanted}).`)
   return { millesime: choice.millesime, notice: isOtherMillesime(choice) ? `${formHeading('2059-A-SD et 2033-C-SD', choice, 'Formulaires')}\u00a0: les totaux des cessions suivent ceux du millésime ${choice.millesime}.` : null }
 }
@@ -347,7 +342,8 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
   const inEuros = (value: number | null) => money((value ?? 0) * 100)
   const column = (pick: (r: DisposalRow) => number | null) => rows.map((r) => inEuros(pick(r)))
   const longTermAt = (rate: DisposalRow['longTermRate']) => column((r) => (r.longTermRate === rate ? r.euros.longTerm : 0))
-  const g33 = F2033C[millesime as keyof typeof F2033C].plusValues({
+  const g33 = F2033C.plusValues({
+    millesimeIn: millesimeIn(F2033C, millesime, '2033-C-SD'),
     valeursDActifIn: column((r) => r.euros.gross),
     amortissementsIn: column((r) => r.euros.depreciation),
     prixDeCessionIn: column((r) => r.euros.price),
@@ -384,7 +380,8 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
   })
   // Cadres A, B and C of 2059-A-SD: `plusEtMoinsValues` of the 2059-A module, on the lines in whole euros
   const other = (pick: (i: OtherGainItem) => number) => otherItems.map((i) => inEuros(pick(i)))
-  const g59 = F2059A[millesime as keyof typeof F2059A].plusEtMoinsValues({
+  const g59 = F2059A.plusEtMoinsValues({
+    millesimeIn: millesimeIn(F2059A, millesime, '2059-A-SD'),
     valeursDOrigineIn: column((r) => r.euros.gross),
     valeursNettesReevalueesIn: column((r) => r.euros.revaluedNet),
     amortissementsEnFranchiseIn: column((r) => r.euros.depreciation),

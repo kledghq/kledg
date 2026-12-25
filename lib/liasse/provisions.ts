@@ -48,6 +48,8 @@ import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
 import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import * as F2033DForm from '@kledg/law/F2033_2033_d'
+import { millesimeIn } from '@/lib/law/millesime'
 import { date, money, UNIT } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
@@ -58,8 +60,8 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { DEROGATORY_ACCOUNT, DEROGATORY_ALLOWANCE_ACCOUNT, DEROGATORY_REVERSAL_ACCOUNT, provisionAccountOf, provisionAllowanceOf } from './law-accounts'
 import { amount, cell, check, eurosAmount, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module
-const F2033D = { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau, provisions: F2033D2025.provisions }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau, provisions: F2033D2026.provisions } }
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module, for `lignesDuTableau`, whose lines differ by millésime (F2033_2033_d dispatches `provisions`)
+const F2033D = { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau } }
 
 /** The lines of cadre I of the 2033-D-SD of a millésime (`lignesDuTableau` of the 2033-D module). */
 function lines2033D(millesime: number): LiasseLine[] {
@@ -413,7 +415,8 @@ export function provisions2033D(input: ProvisionsInput, millesime: number, answe
   const totals = provisionTotals(defs, input.movements)
   // The totals of the relevé (680 to 686): `provisions` of the 2033-D module, on the boxes of its TOTAL line
   const columns = provisionColumnsCents(defs, totals)
-  const r = lawModule(F2033D, millesime, '2033-D-SD').provisions({
+  const r = F2033DForm.provisions({
+    millesimeIn: millesimeIn(F2033DForm, millesime, '2033-D-SD'),
     debutIn: columns.openingCents.map((c) => money(c)),
     augmentationsIn: columns.increasesCents.map((c) => money(c)),
     diminutionsIn: columns.decreasesCents.map((c) => money(c)),

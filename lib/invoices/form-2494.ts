@@ -153,9 +153,9 @@ export interface Form2494 {
   chequeSurchargeCents: number
 }
 
-// LAW-IN-KLEDG: the millésimes of the 2494-SD held (2026, Ras2494_2026_declaration), with the form
+// LAW-IN-KLEDG: the millésimes of the 2494-SD held (2026, Ras2494_2026_declaration), with the form (from its `formulaire`)
 const FORM_2494_SOURCES: Record<number, TextSource[]> = {
-  2026: [{ label: 'Formulaire 2494-SD (cerfa n° 10325*31), 03-2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2494-sd/2026/2494-sd_5450.pdf' }],
+  2026: [{ label: `Formulaire ${Ras2494_2026.formulaire.form} (cerfa n° ${Ras2494_2026.formulaire.cerfa}), 03-2026`, url: Ras2494_2026.formulaire.url }],
 }
 
 const page3Of = (c: Ras2494_2026.ColonnesDeLaPage3): Form2494Page3Line => ({

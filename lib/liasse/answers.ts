@@ -28,21 +28,20 @@ import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
 import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
 import * as F2058C2025 from '@kledg/law/F2050_2025_2058_c'
 import * as F2058C2026 from '@kledg/law/F2050_2026_2058_c'
-import * as F2059D2025 from '@kledg/law/F2050_2025_2059_d'
-import * as F2059D2026 from '@kledg/law/F2050_2026_2059_d'
-import { percentOf } from '@kledg/law/valeurs'
+import * as F2059D from '@kledg/law/F2050_2059_d'
+import { integer, percentOf } from '@kledg/law/valeurs'
+import { heldMillesimes } from '@/lib/law/millesime'
 import { z } from 'zod'
 import { FORM_2054 } from '@/lib/annexe/fixed-asset-forms'
 import { CONDITIONAL_2053_RENVOIS } from './renvois-2053'
 import { liasseLineOf, type LiasseLine, type LinesTable, type ModuleLine } from './table-lines'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD, 2057-SD, 2058-C-SD and 2059-D-SD held (2025 and 2026), each to its module
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD, 2057-SD and 2058-C-SD held (2025 and 2026), each to its module, for `lignesDuTableau`, whose lines differ by millésime
 const LINES_MODULES: Partial<Record<LinesTable, Readonly<Record<number, { lignesDuTableau: (input: Record<string, never>) => { lignes: readonly ModuleLine[] } }>>>> = {
   '2033-D': { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau } },
   '2057': { 2025: { lignesDuTableau: F2057_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2057_2026.lignesDuTableau } },
   '2058-C': { 2025: { lignesDuTableau: F2058C2025.lignesDuTableau }, 2026: { lignesDuTableau: F2058C2026.lignesDuTableau } },
 }
-const F2059D = { 2025: { sousComptesDeLaReserve: F2059D2025.sousComptesDeLaReserve }, 2026: { sousComptesDeLaReserve: F2059D2026.sousComptesDeLaReserve } }
 
 export const LIASSE_GRID_IDS = [
   'origin2054',
@@ -189,7 +188,7 @@ export const RESERVE_RATES: readonly string[] = heldReserveRates()
 
 function heldReserveRates(): string[] {
   const rates = new Set<number>()
-  for (const m of Object.values(F2059D)) m.sousComptesDeLaReserve({}).taux.forEach((t) => rates.add(percentOf(t)))
+  for (const y of heldMillesimes(F2059D)) F2059D.sousComptesDeLaReserve({ millesimeIn: integer(y) }).taux.forEach((t) => rates.add(percentOf(t)))
   return [...rates].sort((a, b) => a - b).map(String)
 }
 

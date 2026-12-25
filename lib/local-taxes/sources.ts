@@ -6,6 +6,10 @@
  * 13 December 2026 (ids checked against @kledg/law in the tests). Pure data, usable on both sides.
  */
 
+import { formulaire as form1330 } from '@kledg/law/Cvae1330_2026_declaration'
+import { formulaire as form1329AC } from '@kledg/law/Cvae1329ac_2026_releve'
+import { formulaire as form1329DEF } from '@kledg/law/Cvae1329def_2025_declaration'
+
 export interface LocalTaxSource {
   label: string
   url: string
@@ -40,9 +44,9 @@ export const LOCAL_TAX_SOURCES = {
   bofipCfeMinimum: { label: 'BOI-IF-CFE-20-20-40-10 (cotisation minimum)', url: `${BOFIP}9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20230628` },
   bofipPlafonnement: { label: 'BOI-IF-CFE-40-30-20-30 (plafonnement en fonction de la valeur ajoutée, taux par année)', url: `${BOFIP}2594-PGP.html/identifiant=BOI-IF-CFE-40-30-20-30-20260429` },
   form1447C: { label: 'Formulaire 1447-C-SD (déclaration initiale de CFE)', url: 'https://www.impots.gouv.fr/formulaire/1447-c-sd/declaration-initiale-de-cotisation-fonciere-des-entreprises' },
-  form1330: { label: 'Formulaire 1330-CVAE-SD 2026 et sa notice', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/1330-cvae-sd/2026/1330-cvae-sd_5410.pdf' },
-  form1329AC: { label: 'Formulaire 1329-AC-SD 2026 (relevé d’acompte de CVAE, taxe additionnelle, dispense de paiement jusqu’à 750 €)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/1329-ac-sd/2026/1329-ac-sd_5492.pdf' },
-  form1329DEF: { label: 'Formulaire 1329-DEF de la CVAE 2025 (liquidation, taxe additionnelle, contribution complémentaire)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/1329-def/2026/1329-def_5225.pdf' },
+  form1330: { label: `Formulaire ${form1330.form} ${form1330.millesime} et sa notice`, url: form1330.noticeUrl },
+  form1329AC: { label: 'Formulaire 1329-AC-SD 2026 (relevé d’acompte de CVAE, taxe additionnelle, dispense de paiement jusqu’à 750 €)', url: form1329AC.noticeUrl },
+  form1329DEF: { label: 'Formulaire 1329-DEF de la CVAE 2025 (liquidation, taxe additionnelle, contribution complémentaire)', url: form1329DEF.url },
   cetPage: { label: 'impots.gouv.fr\u00a0: CET, CFE et CVAE', url: 'https://www.impots.gouv.fr/professionnel/cet-cfe-et-cvae' },
 } as const satisfies Record<string, LocalTaxSource>
 

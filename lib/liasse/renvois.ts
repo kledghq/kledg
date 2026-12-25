@@ -4,7 +4,7 @@
  * the tables of @kledg/law round it and check that it fits in its poste.
  *
  * Régime simplifié, 2033-A-SD (`renvois` and
- * `immobilisationsAcquisesEtCedees` of the 2033-A module; A33_RENVOIS): 193, the financial fixed assets due
+ * `immobilisationsAcquisesEtCedees` of the 2033-A module; `casesDesRenvois`): 193, the financial fixed assets due
  * within one year; 197, the receivables due in more than one year; 199, the
  * associés' current accounts in debit; 195, the debts due in more than one
  * year; 182, the cost of the fixed assets acquired or created in the
@@ -15,7 +15,7 @@
  * which are at the impôt sur les sociétés.
  *
  * Régime réel normal, 2050-SD and 2051-SD (`renvois` of the 2050 and 2051
- * modules; T2050_RENVOIS, T2051_RENVOIS): CP,
+ * modules; `casesDesRenvois`): CP,
  * the net financial fixed assets due within one year; CR, the receivables
  * due in more than one year; 1B to 1E and EF, revaluation and special
  * reserves; EG, the debts and deferred income due within one year; EH, the
@@ -33,7 +33,7 @@
  * followed: to fill by hand.
  *
  * Régime réel normal, 2053-SD (`renvois` and `comptesDesRenvois` of the
- * 2053 module; T2053_RENVOIS): the accounts of each renvoi come from the law.
+ * 2053 module; `casesDesRenvois`): the accounts of each renvoi come from the law.
  * An unconditional renvoi (HP 6122, HQ 6125, A2 646) takes the balance of
  * its accounts; a conditional one (only part of the balance goes there, by
  * a fact the account does not tell: HY, HX, RC, RD, A3, A4, A5, A8 to A11,
@@ -47,14 +47,16 @@
 import { comptesCourants } from '@kledg/law/Pcg_1214_45'
 import * as F2033A2025 from '@kledg/law/F2033_2025_2033_a'
 import * as F2033A2026 from '@kledg/law/F2033_2026_2033_a'
-import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
-import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
 import * as F2050_2025 from '@kledg/law/F2050_2025_2050'
 import * as F2050_2026 from '@kledg/law/F2050_2026_2050'
 import * as F2051_2025 from '@kledg/law/F2050_2025_2051'
 import * as F2051_2026 from '@kledg/law/F2050_2026_2051'
 import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
 import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
+import * as F2033AForm from '@kledg/law/F2033_2033_a'
+import * as F2033BForm from '@kledg/law/F2033_2033_b'
+import * as F2051Form from '@kledg/law/F2050_2051'
+import { millesimeIn } from '@/lib/law/millesime'
 import { money, type Money } from '@kledg/law/valeurs'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import type { ComputedMaturities } from '@/lib/annexe/maturities'
@@ -64,37 +66,22 @@ import { amount, cell, check, eurosAmount, field, flag, lawEuros, lawModule, lia
 import { F2053, renvoi2053Label, renvois2053Accounts } from './renvois-2053'
 import { liasseLineOf } from './table-lines'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-A-SD, 2033-B-SD, 2050-SD, 2051-SD and 2057-SD held (2025 and 2026), each to its module
-const F2033A = { 2025: { immobilisationsAcquisesEtCedees: F2033A2025.immobilisationsAcquisesEtCedees, renvois: F2033A2025.renvois }, 2026: { immobilisationsAcquisesEtCedees: F2033A2026.immobilisationsAcquisesEtCedees, renvois: F2033A2026.renvois } }
-const F2033B = { 2025: { formulaireDeposeAuTitreDeLIR: F2033B2025.formulaireDeposeAuTitreDeLIR }, 2026: { formulaireDeposeAuTitreDeLIR: F2033B2026.formulaireDeposeAuTitreDeLIR } }
-const F2050 = { 2025: { renvois: F2050_2025.renvois }, 2026: { renvois: F2050_2026.renvois } }
-const F2051 = { 2025: { bilanPassif: F2051_2025.bilanPassif, casesDuTableau: F2051_2025.casesDuTableau, renvois: F2051_2025.renvois }, 2026: { bilanPassif: F2051_2026.bilanPassif, casesDuTableau: F2051_2026.casesDuTableau, renvois: F2051_2026.renvois } }
+// LAW-IN-KLEDG: the millésimes of the 2033-A-SD, 2050-SD, 2051-SD and 2057-SD held (2025 and 2026), each to its module, for the scopes whose boxes and lines differ by millésime (renvois, their boxes, the boxes and lines of the table); F2033_2033_a, F2033_2033_b and F2050_2051 dispatch the others
+const F2033A = { 2025: { casesDesRenvois: F2033A2025.casesDesRenvois, renvois: F2033A2025.renvois }, 2026: { casesDesRenvois: F2033A2026.casesDesRenvois, renvois: F2033A2026.renvois } }
+const F2050 = { 2025: { casesDesRenvois: F2050_2025.casesDesRenvois, renvois: F2050_2025.renvois }, 2026: { casesDesRenvois: F2050_2026.casesDesRenvois, renvois: F2050_2026.renvois } }
+const F2051 = { 2025: { casesDesRenvois: F2051_2025.casesDesRenvois, casesDuTableau: F2051_2025.casesDuTableau, renvois: F2051_2025.renvois }, 2026: { casesDesRenvois: F2051_2026.casesDesRenvois, casesDuTableau: F2051_2026.casesDuTableau, renvois: F2051_2026.renvois } }
 const F2057 = { 2025: { lignesDuTableau: F2057_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2057_2026.lignesDuTableau } }
 
 /** The boxes a "dont" box is part of, in the order of the form ('-042': less box 042). */
 type PartsSpec = Readonly<Record<string, readonly string[]>>
 
-// LAW-IN-KLEDG: the boxes each renvoi of the 2033-A-SD, 2050-SD, 2051-SD and 2053-SD is part of, as the forms of 2025 and 2026 print them (liasse 2033 cerfa 15948, liasse 2050 cerfa 15949); the `renvois` scopes take those boxes but do not list them
-/** 2033-A-SD: 193 in the net financial fixed assets (040 − 042), 197 in the net receivables (068 − 070 + 072 − 074), 199 in the net other receivables (072 − 074), 195 in the debts (156 to 175, without the deferred income 174). */
-const A33_RENVOIS: PartsSpec = {
-  '193': ['040', '-042'], '197': ['068', '-070', '072', '-074'], '199': ['072', '-074'], '195': ['156', '164', '166', '172', '173', '175'],
-}
-/** 2050-SD: CP in the net financial fixed assets (CS to BI), CR in the net receivables (BX, BZ, CH). */
-const T2050_RENVOIS: PartsSpec = {
-  CP: ['CS', '-CT', 'CU', '-CV', 'BB', '-BC', 'BD', '-BE', 'BF', '-BG', 'BH', '-BI'],
-  CR: ['BX', '-BY', 'BZ', '-CA', 'CH', '-CI'],
-}
-/** 2051-SD: 1B in DA; 1C, 1D, 1E in DC; EF in DD and DF; EG in EC (total IV); EH in DU. */
-const T2051_RENVOIS: PartsSpec = { '1B': ['DA'], '1C': ['DC'], '1D': ['DC'], '1E': ['DC'], EF: ['DD', 'DF'], EG: ['EC'], EH: ['DU'] }
-/** 2053-SD, millésime 2026: the boxes of the 2052-SD (or HH, or another renvoi) each renvoi is part of. */
-const T2053_RENVOIS: PartsSpec = {
-  HO: ['FQ'], HY: ['FR'], '1G': ['FR'], HP: ['FW'], HQ: ['FW'], '1H': ['GF'], '1J': ['GJ', 'GK', 'GL'], '1K': ['GR'],
-  HX: ['FW', 'HH'], RC: ['HH'], RD: ['HH'], A2: ['FZ'], A5: ['A2'], A3: ['FQ'], A4: ['GE'], A8: ['A2'], A10: ['A8'], A11: ['A8'], HS: ['GA'],
-}
-/** 2053-SD, millésime 2025: HG instead of HH; A1 in FP; A6 and A9 in A2, A7 and A8 in A6. */
-const T2053_RENVOIS_2025: PartsSpec = {
-  HO: ['FQ'], HY: ['FR'], '1G': ['FR'], HP: ['FW'], HQ: ['FW'], '1H': ['GF'], '1J': ['GJ', 'GK', 'GL'], '1K': ['GR'],
-  HX: ['FW', 'HG'], RC: ['HG'], RD: ['HG'], A1: ['FP'], A2: ['FZ'], A5: ['A2'], A3: ['FQ'], A4: ['GE'], A6: ['A2'], A9: ['A2'], HS: ['GA'], A7: ['A6'], A8: ['A6'],
+/** A box as the modules name it: 'Case040' gives 040, 'Ligne1G' gives 1G; a box of another table or of a renvoi (2053-SD: Du2052 FQ, DuTableau HH, DUnRenvoi A2) gives the box it holds. */
+const boxOf = (c: { tag: string; value?: unknown }): string =>
+  c.value !== null && typeof c.value === 'object' && typeof (c.value as { tag?: unknown }).tag === 'string' ? boxOf(c.value as { tag: string; value?: unknown }) : c.tag.replace(/^(Case|Ligne)/, '')
+
+/** The boxes each renvoi is part of, as `casesDesRenvois` of the module gives them, in the order of the form. */
+export function partsSpecOf(cases: { renvois: readonly { caseDuRenvoi: { tag: string }; termes: readonly { caseDuTableau: { tag: string; value?: unknown }; retranche: boolean }[] }[] }): PartsSpec {
+  return Object.fromEntries(cases.renvois.map((r) => [boxOf(r.caseDuRenvoi), r.termes.map((t) => `${t.retranche ? '-' : ''}${boxOf(t.caseDuTableau)}`)]))
 }
 
 /** A "dont" box, rounded to the euro, and whether it fits in the boxes it is part of. */
@@ -179,7 +166,7 @@ function totalIV(millesime: number, sheetBoxes: Readonly<Record<string, number>>
   }
   const [equity, otherEquity, provisions, debts, [ed]] = groups.map((g) => g.map((box) => money(sheetBoxes[box] ?? 0, `2051-SD ${box}`)))
   if (!equity || !otherEquity || !provisions || !debts || ed === undefined) throw new Error(`The 2051 module gives no total IV of the 2051-SD ${millesime}`)
-  return m.bilanPassif({ capitauxPropresIn: equity, autresFondsPropresIn: otherEquity, provisionsIn: provisions, dettesIn: debts, ligneEdIn: ed, totalNetActifIn: money(0) }).ligneEc
+  return F2051Form.bilanPassif({ millesimeIn: millesimeIn(F2051Form, millesime, '2051-SD'), capitauxPropresIn: equity, autresFondsPropresIn: otherEquity, provisionsIn: provisions, dettesIn: debts, ligneEdIn: ed, totalNetActifIn: money(0) }).ligneEc
 }
 
 const MATURITY_NOTE = 'Échéances lues comme dans l’annexe : les dépôts et cautionnements versés (275) sont à plus d’un an, les autres créances (clients, État, associés, charges constatées d’avance) à un an au plus.'
@@ -202,10 +189,11 @@ export function buildRenvois2033A(input: RenvoisInput, millesime: number): Liass
   if (financial.cents !== null) renvois['193'] = financial.cents
   if (input.debtsOverOneYearCents !== null) renvois['195'] = input.debtsOverOneYearCents
   const m2033A = lawModule(F2033A, millesime, '2033-A-SD')
-  const sheetValue = (box: string) => money((box in A33_RENVOIS ? renvois[box] : input.sheetBoxes[box]) ?? 0, `2033-A-SD ${box}`)
-  const renvoisLaw = partsOfBoxes(A33_RENVOIS, sheetValue, (i) => m2033A.renvois(i))
+  const spec = partsSpecOf(m2033A.casesDesRenvois({}))
+  const sheetValue = (box: string) => money((box in spec ? renvois[box] : input.sheetBoxes[box]) ?? 0, `2033-A-SD ${box}`)
+  const renvoisLaw = partsOfBoxes(spec, sheetValue, (i) => m2033A.renvois(i))
   const fixedLaw = input.fixedAssets
-    ? m2033A.immobilisationsAcquisesEtCedees({ coutDeRevientDesAcquisitionsIn: money(input.fixedAssets.acquisitionsCents), ligne584In: money(input.fixedAssets.disposalsSalePriceCents) })
+    ? F2033AForm.immobilisationsAcquisesEtCedees({ millesimeIn: millesimeIn(F2033AForm, millesime, '2033-A-SD'), coutDeRevientDesAcquisitionsIn: money(input.fixedAssets.acquisitionsCents), ligne584In: money(input.fixedAssets.disposalsSalePriceCents) })
     : null
   const law = { renvois: renvoisLaw, fixedAssets: fixedLaw ? { '182': lawEuros(fixedLaw.ligne182), '184': lawEuros(fixedLaw.ligne184) } : null }
   const parts = law.renvois.lines
@@ -232,7 +220,7 @@ export function buildRenvois2033A(input: RenvoisInput, millesime: number): Liass
         manual('184', "Prix de vente hors TVA des immobilisations cédées au cours de l'exercice", 'Case 584 du tableau 2033-C-SD.'),
       ]
   // Box 018: the companies Kledg prepares a liasse for are at the impôt sur les sociétés
-  const result = { box018: lawModule(F2033B, millesime, '2033-B-SD').formulaireDeposeAuTitreDeLIR({ impotSurLeRevenuIn: false }).ligne018 }
+  const result = { box018: F2033BForm.formulaireDeposeAuTitreDeLIR({ millesimeIn: millesimeIn(F2033BForm, millesime, '2033-B-SD'), impotSurLeRevenuIn: false }).ligne018 }
   const computed = new Set(Object.keys(renvois))
   return {
     id: '2033-A-renvois',
@@ -263,7 +251,8 @@ export function buildRenvois2050(input: RenvoisInput, millesime: number): Liasse
   const assetRenvois: Record<string, number> = { CR: 0 }
   if (financial.cents !== null) assetRenvois.CP = financial.cents
   const m2050 = lawModule(F2050, millesime, '2050-SD')
-  const assetLaw = { renvois: partsOfBoxes(T2050_RENVOIS, (box) => money((box in T2050_RENVOIS ? assetRenvois[box] : input.sheetBoxes[box]) ?? 0, `2050-SD ${box}`), (i) => m2050.renvois(i)) }
+  const assetSpec = partsSpecOf(m2050.casesDesRenvois({}))
+  const assetLaw = { renvois: partsOfBoxes(assetSpec, (box) => money((box in assetSpec ? assetRenvois[box] : input.sheetBoxes[box]) ?? 0, `2050-SD ${box}`), (i) => m2050.renvois(i)) }
   const assetParts = assetLaw.renvois.lines
 
   // EG: the debts and deferred income due within one year, the total EC less the part due in more than one year
@@ -281,9 +270,10 @@ export function buildRenvois2050(input: RenvoisInput, millesime: number): Liasse
   const liabilityRenvois: Record<string, number> = { EH: overdraftCents }
   if (ecCents !== null && input.debtsOverOneYearCents !== null) liabilityRenvois.EG = ecCents - input.debtsOverOneYearCents
   const m2051 = lawModule(F2051, millesime, '2051-SD')
+  const liabilitySpec = partsSpecOf(m2051.casesDesRenvois({}))
   const ec = totalIV(millesime, input.sheetBoxes)
-  const liabilityValue = (box: string) => (box === 'EC' ? ec : money((box in T2051_RENVOIS ? liabilityRenvois[box] : input.sheetBoxes[box]) ?? 0, `2051-SD ${box}`))
-  const liabilityLaw = { renvois: partsOfBoxes(T2051_RENVOIS, liabilityValue, (i) => m2051.renvois(i)) }
+  const liabilityValue = (box: string) => (box === 'EC' ? ec : money((box in liabilitySpec ? liabilityRenvois[box] : input.sheetBoxes[box]) ?? 0, `2051-SD ${box}`))
+  const liabilityLaw = { renvois: partsOfBoxes(liabilitySpec, liabilityValue, (i) => m2051.renvois(i)) }
   const liabilityParts = liabilityLaw.renvois.lines
 
   const assetCells: LiasseCell[] = [
@@ -359,10 +349,10 @@ export function buildRenvois2053(input: Renvois2053Input, millesime: number): Li
     })
   })
   // The postes the renvois are part of, when the layout holds them (a box the table does not take is left out)
-  const spec = millesime === 2025 ? T2053_RENVOIS_2025 : T2053_RENVOIS
+  const m2053 = lawModule(F2053, millesime, '2053-SD')
+  const spec = partsSpecOf(m2053.casesDesRenvois({}))
   const specKnown = new Set(specBoxes(spec))
   const partOf = Object.fromEntries(Object.entries(input.incomeBoxes).filter(([box]) => specKnown.has(box) && !(box in renvois) && !law.renvois.some((r) => r.box === box)))
-  const m2053 = lawModule(F2053, millesime, '2053-SD')
   const values: Record<string, number> = { ...partOf, ...renvois }
   const result = { renvois: partsOfBoxes(spec, (box) => money(values[box] ?? 0, `2053-SD ${box}`), (i) => m2053.renvois(i)) }
   const parts = result.renvois.lines

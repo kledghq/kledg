@@ -10,6 +10,8 @@ import { largestWhere } from '@/lib/utils/largest-where'
 import { partnerInterestLimitRate } from '@/lib/corporate-tax/partner-interest-rate'
 import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
 import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
+import * as Acompte2571 from '@kledg/law/Acompte2571_releve'
+import { holdsMillesime } from '@/lib/law/millesime'
 import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
 import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
@@ -21,10 +23,10 @@ import * as Cgi219 from '@kledg/law/Cgi_219'
 import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
 import * as Cgian3359 from '@kledg/law/Cgian3_359'
 
-// LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module
-const RELEVE_2571: Record<number, { releveDAcompte: typeof Acompte2571_2026.releveDAcompte; ligneDImputation: typeof Acompte2571_2026.ligneDImputation; Imputation: typeof Acompte2571_2026.Imputation }> = {
-  2025: { releveDAcompte: Acompte2571_2025.releveDAcompte, ligneDImputation: Acompte2571_2025.ligneDImputation, Imputation: Acompte2571_2025.Imputation },
-  2026: { releveDAcompte: Acompte2571_2026.releveDAcompte, ligneDImputation: Acompte2571_2026.ligneDImputation, Imputation: Acompte2571_2026.Imputation },
+// LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module, for `ligneDImputation`, whose Imputation differs by millésime (Acompte2571_releve dispatches the relevé)
+const RELEVE_2571: Record<number, { ligneDImputation: typeof Acompte2571_2026.ligneDImputation; Imputation: typeof Acompte2571_2026.Imputation }> = {
+  2025: { ligneDImputation: Acompte2571_2025.ligneDImputation, Imputation: Acompte2571_2025.Imputation },
+  2026: { ligneDImputation: Acompte2571_2026.ligneDImputation, Imputation: Acompte2571_2026.Imputation },
 }
 
 // LAW-IN-KLEDG: the millésimes of the deficits tables held (2033-D-SD cadre II, 2058-B-SD cadre I; 2025 and 2026), each to its module
@@ -166,10 +168,11 @@ export const instalmentFigures = memo((asOf: string): { shareBp: number; exemptU
 
 /** Rates of the calculation aid of the relevé 2571-SD of a millésime (`releveDAcompte` of the 2571 modules, its taux): lines A01, A02, B01, and the B01 amount up to which nothing is paid. */
 export const instalmentFormFigures = memo((key: string): { a01Bp: number; a02Bp: number; b01Bp: number; b01FreeUpToCents: number | null } | null => {
-  const form = RELEVE_2571[Number(key)]
-  if (!form) return null
+  const millesime = Number(key)
+  if (!Number.isSafeInteger(millesime) || !holdsMillesime(Acompte2571, millesime)) return null
   const zero = money(0)
-  const r = form.releveDAcompte({
+  const r = Acompte2571.releveDAcompte({
+    millesimeIn: integer(millesime),
     beneficeTauxNormalIn: zero, beneficeTauxReduitIn: zero, resultatBrevetsIn: zero, regularisationPremierAcompteIn: zero, imputationsIn: [],
     recettesRevenusLocatifsIn: zero, impotDeReferenceContributionSocialeIn: zero, regularisationContributionSocialeIn: zero,
     contributionExceptionnelleEstimeeIn: zero, assietteTransportMaritimeIn: zero, plusValueSiicIn: zero,

@@ -29,20 +29,26 @@ import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
 import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
 import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
+import * as F2033D from '@kledg/law/F2033_2033_d'
+import * as F2058B from '@kledg/law/F2050_2058_b'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { amount, cell, eurosAmount, lawEuros, lawModule, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD and 2058-B-SD held (2025 and 2026), each to its module
-export const DEFICITS_TABLES = {
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD and 2058-B-SD held (2025 and 2026), each to its module, for `casesDesDeficits`, whose CasesDesDeficits differ by millésime (F2033_2033_d and F2050_2058_b dispatch the totals)
+const DEFICITS_BOXES = {
   simplified: {
-    2025: { casesDesDeficits: F2033D2025.casesDesDeficits, deficitsReportables: F2033D2025.deficitsReportables },
-    2026: { casesDesDeficits: F2033D2026.casesDesDeficits, deficitsReportables: F2033D2026.deficitsReportables },
+    2025: { casesDesDeficits: F2033D2025.casesDesDeficits },
+    2026: { casesDesDeficits: F2033D2026.casesDesDeficits },
   },
   normal: {
-    2025: { casesDesDeficits: F2058B2025.casesDesDeficits, suiviDesDeficits: F2058B2025.suiviDesDeficits },
-    2026: { casesDesDeficits: F2058B2026.casesDesDeficits, suiviDesDeficits: F2058B2026.suiviDesDeficits },
+    2025: { casesDesDeficits: F2058B2025.casesDesDeficits },
+    2026: { casesDesDeficits: F2058B2026.casesDesDeficits },
   },
 } as const
+
+/** Whether Kledg holds the deficits table of the regime for the millésime (`millesimesDisponibles` of the form module). */
+export const holdsDeficitsTable = (regime: DeficitsRegime, millesime: number): boolean => holdsMillesime(regime === 'normal' ? F2058B : F2033D, millesime)
 
 export interface DeficitCodes {
   opening: string
@@ -65,7 +71,7 @@ const formOf = (regime: DeficitsRegime) => (regime === 'normal' ? '2058-B-SD' : 
  * number of transfers, imputed, reportable, deficit of the exercice, total.
  */
 export function deficitCodes(regime: DeficitsRegime, millesime: number): DeficitCodes {
-  const m = lawModule<{ casesDesDeficits: (i: Record<string, never>) => { cases: readonly { tag: string }[] } }>(DEFICITS_TABLES[regime], millesime, formOf(regime))
+  const m = lawModule<{ casesDesDeficits: (i: Record<string, never>) => { cases: readonly { tag: string }[] } }>(DEFICITS_BOXES[regime], millesime, formOf(regime))
   const [opening, transferred, operations, imputed, reportable, created, total] = m
     .casesDesDeficits({})
     .cases.map((c) => c.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter'))
@@ -92,7 +98,8 @@ const FROM_WORKSHEET = 'Calcul de la page Impôt sur les sociétés.'
 /** Déficits reportables (984 / K6) and total left to carry (870 / YK), from the scope of the module. */
 function deficitTotals(regime: DeficitsRegime, openingCents: number, transferredCents: number, imputedCents: number, createdCents: number, millesime: number): { reportable: number; total: number } {
   if (regime === 'normal') {
-    const r = lawModule(DEFICITS_TABLES.normal, millesime, '2058-B-SD').suiviDesDeficits({
+    const r = F2058B.suiviDesDeficits({
+      millesimeIn: millesimeIn(F2058B, millesime, '2058-B-SD'),
       ligneK4In: money(openingCents),
       ligneK4BisIn: money(transferredCents),
       ligneXbIn: money(0),
@@ -101,7 +108,8 @@ function deficitTotals(regime: DeficitsRegime, openingCents: number, transferred
     })
     return { reportable: lawEuros(r.ligneK6), total: lawEuros(r.ligneYk) }
   }
-  const r = lawModule(DEFICITS_TABLES.simplified, millesime, '2033-D-SD').deficitsReportables({
+  const r = F2033D.deficitsReportables({
+    millesimeIn: millesimeIn(F2033D, millesime, '2033-D-SD'),
     ligne982In: money(openingCents),
     ligne982BisIn: money(transferredCents),
     ligne983In: money(imputedCents),
