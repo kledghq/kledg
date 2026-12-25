@@ -8,8 +8,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { das2AmountToDeclare, das2BeneficiaryListed, feesReturnThreshold } from '@kledg/law'
-import { feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
+import { feesReturnThreshold } from '@kledg/law'
+import { cents, money } from '@kledg/law/valeurs'
+import { das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
 import { feesPaid, natureOf, type FeesEntry, type FeesLine } from '../rules'
 
 const accounts = feesAccounts('2026-12-31')
@@ -44,7 +45,7 @@ describe('law-missing of the DAS2', () => {
     expect(onlineFormLimit().beneficiaries).toBe(50)
   })
 
-  it('lays the columns out as the form of the year of payment, from @kledg/law das2Columns', () => {
+  it('lays the columns out as the form of the year of payment, from colonnesDeLEtat of the Das2 module', () => {
     const form = feeColumns(2026)
     expect(form.heldMillesime).toBe(2026)
     expect(form.columns.map((c) => c.nature)).toEqual([...FEE_NATURES])
@@ -65,11 +66,14 @@ describe('law-missing of the DAS2', () => {
     expect(feeColumns(2027).heldMillesime).toBe(2026)
   })
 
-  it('lists a beneficiary above 2 400 € on the form, and declares the sums VAT included (das2BeneficiaryListed, das2AmountToDeclare)', () => {
-    expect(das2BeneficiaryListed({ millesime: 2026, yearCents: 240_000 })).toMatchObject({ available: true, thresholdCents: 240_000, listed: false })
-    expect(das2BeneficiaryListed({ millesime: 2026, yearCents: 240_001 })).toMatchObject({ listed: true })
+  it('lists a beneficiary above 2 400 € on the form, and declares the sums VAT included (sommesAIndiquer, montantADeclarer)', () => {
+    const form = das2Form(2026)!
+    const listed = (yearCents: number) => form.sommesAIndiquer({ sommesDeLAnneeIn: money(yearCents) })
+    expect([cents(listed(240_000).seuil), listed(240_000).aIndiquer]).toEqual([240_000, false])
+    expect(listed(240_001).aIndiquer).toBe(true)
     // Above 2^31 cents
-    expect(das2AmountToDeclare({ millesime: 2026, taxIncludedCents: 3_000_000_000 })).toMatchObject({ available: true, amountCents: 3_000_000_000 })
+    expect(cents(form.montantADeclarer({ sommesToutesTaxesComprisesIn: money(3_000_000_000), retenueALaSourceIn: money(0) }).montant)).toBe(3_000_000_000)
+    expect(das2Form(2024)).toBeNull()
   })
 
   it('reads the threshold from @kledg/law: more than 2 400 € from 2024, 1 200 € before', () => {

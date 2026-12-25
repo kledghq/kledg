@@ -101,7 +101,7 @@ describe('read tools', () => {
     expect(data.reviewUrl).toMatch(/coefficient-tva\?annee=2025$/)
   })
 
-  it('get_training_report names the cerfa and the lines of frame C as trainingReportFrameC gives them', () => {
+  it('get_training_report names the cerfa and the lines of frame C as the form prints them', () => {
     tools(false)
     // Cerfa n° 10443*17, cadre C: lines 1 to 11, line 2 detailed in a to h (notice 50199#17)
     expect(descriptions.get('get_training_report')).toContain('The bilan pédagogique et financier (cerfa n° 10443*17)')
