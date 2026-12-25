@@ -28,7 +28,6 @@ import * as Cgi_154_quinquies from '@kledg/law/Cgi_154_quinquies'
 import * as Construction_et_de_l_habitation_l813_5 from '@kledg/law/Construction_et_de_l_habitation_l813_5'
 import * as Ordonnance_96_50_19 from '@kledg/law/Ordonnance_96_50_19'
 import * as Prevoyance_cadres_1er from '@kledg/law/Prevoyance_cadres_1er'
-import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_d241_3_1 from '@kledg/law/Securite_sociale_d241_3_1'
 import * as Securite_sociale_d242_3 from '@kledg/law/Securite_sociale_d242_3'
 import * as Securite_sociale_d242_4 from '@kledg/law/Securite_sociale_d242_4'
@@ -40,7 +39,6 @@ import * as Securite_sociale_l137_16 from '@kledg/law/Securite_sociale_l137_16'
 import * as Securite_sociale_l137_40 from '@kledg/law/Securite_sociale_l137_40'
 import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
 import * as Travail_l6241_1_1 from '@kledg/law/Travail_l6241_1_1'
-import * as Travail_l6331_1 from '@kledg/law/Travail_l6331_1'
 import * as Travail_l6331_3 from '@kledg/law/Travail_l6331_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
 import { cents, date, decimal, int, integer, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
@@ -218,12 +216,10 @@ function readContext(settings: ContributionSettings): ContributionContext {
   )
   const tnsTraining = settings.tnsTraining ?? 'trade'
   // The simulator models the assiette unique of a self-employed: the 26 % abatement of CSS art. L136-3 applies from its first period.
-  // LAW-IN-KLEDG: the bounds of the abatement of CSS D136-5 fed into the base of L136-3, III.
   const assietteUnique = (on: string) =>
-    heldScope(Securite_sociale_l136_3, 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)', on, () => {
-      const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: date(on), plafondIn: pass })
-      return Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: date(on), montantIn: ZERO, plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement }).abattementApplicable
-    })
+    heldScope(Securite_sociale_l136_3, 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)', on, () =>
+      Securite_sociale_l136_3.assietteDuNonSalarie({ dateAppreciationIn: date(on), montantIn: ZERO, plafondIn: pass }).abattementApplicable,
+    )
   const tnsRulesSubstituted = !assietteUnique(january)
   const tnsAsOf = tnsRulesSubstituted ? ASSIETTE_UNIQUE_FIRST_DAY : january
   const tnsTrainingRule = heldScope(Travail_l6331_48, 'la contribution à la formation d’un non salarié (Code du travail, art. L6331-48)', tnsAsOf, () =>
@@ -248,10 +244,9 @@ function readContext(settings: ContributionSettings): ContributionContext {
   )
   const trainingElevenOrMore = applies('training_contribution')
   const trainingWhat = 'la contribution à la formation professionnelle'
-  // LAW-IN-KLEDG: the article by the threshold of eleven employees, C. trav. L6331-1 under it, L6331-3 from it.
-  const trainingRate = trainingElevenOrMore
-    ? heldScope(Travail_l6331_3, trainingWhat, asOf, () => Travail_l6331_3.contribution({ dateAppreciationIn: day, revenuActiviteIn: ZERO, remunerations231BisLIn: ZERO }).taux)
-    : heldScope(Travail_l6331_1, trainingWhat, asOf, () => Travail_l6331_1.contribution({ dateAppreciationIn: day, revenuActiviteIn: ZERO, remunerationsApprentisIn: ZERO, remunerations231BisLIn: ZERO }).taux)
+  const training = Travail_l6331_3.contributionSelonEffectif({ dateAppreciationIn: day, onzeSalariesOuPlusIn: trainingElevenOrMore, revenuActiviteIn: ZERO, remunerationsApprentisIn: ZERO, remunerations231BisLIn: ZERO })
+  if (!training.applicable) throw new LawNotHeldError(trainingWhat, asOf)
+  const trainingRate = training.taux
   const forfait = applies('forfait_social_supplementary_benefits')
     ? bpOf(rule(Securite_sociale_l137_16, 'le forfait social (CSS, art. L137-16)', asOf, () => Securite_sociale_l137_16.forfaitSocial({ dateAppreciationIn: day, categorieIn: Securite_sociale_l137_16.CategorieForfait.PrevoyanceComplementaire(UNIT), assietteIn: ZERO })).taux)
     : null

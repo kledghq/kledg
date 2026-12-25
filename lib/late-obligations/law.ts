@@ -705,7 +705,10 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
     datePaiementIn: date(input.paidOn ?? input.asOf),
     cotisationsIn: nonNegative(input.contributionsCents, 'contributionsCents'),
   }
-  const shape = (r: ReturnType<typeof CssR24316.majorationDeRetard> | ReturnType<typeof CssR24318.majorationDeRetard>) => ({
+  const r = CssR24316.majorationDuJour(args)
+  if (!r.applicable) return noRule(rule, text, input.asOf)
+  const sources = r.article.tag === 'ArticleR243_16' ? cite('CSS, art. R243-16', CssR24316, input.asOf) : [...cite('CSS, art. R243-18', CssR24318, input.asOf), ...cite('CSS, art. R243-16', CssR24316, input.asOf)]
+  return answer(rule, sources, {
     initialRateBp: bp(r.tauxInitial),
     monthlyRateBp: bp(r.tauxMensuel),
     months: Number(r.nombreDeMois),
@@ -713,11 +716,6 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
     complementarySurchargeCents: cents(r.majorationComplementaire),
     surchargeCents: cents(r.majoration),
   })
-  // LAW-IN-KLEDG: R243-16 from its version of 2020, R243-18 before (CSS R243-16, R243-18).
-  const t16 = textInForce(CssR24316, input.asOf)
-  if (t16?.version === 'Securitesocialer24316_2020_01_01') return answer(rule, cite('CSS, art. R243-16', CssR24316, input.asOf), shape(CssR24316.majorationDeRetard(args)))
-  if (!textInForce(CssR24318, input.asOf)) return noRule(rule, text, input.asOf)
-  return answer(rule, [...cite('CSS, art. R243-18', CssR24318, input.asOf), ...cite('CSS, art. R243-16', CssR24316, input.asOf)], shape(CssR24318.majorationDeRetard(args)))
 }
 
 export type SocialSurchargeItem = 'initial' | 'complementary' | 'declaration-penalty' | 'undeclared-work'

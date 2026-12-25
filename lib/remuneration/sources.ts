@@ -10,7 +10,6 @@
  * from @kledg/law with their figures (sourcesFor).
  */
 
-import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_d621_1 from '@kledg/law/Securite_sociale_d621_1'
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Securite_sociale_l136_8 from '@kledg/law/Securite_sociale_l136_8'
@@ -113,9 +112,7 @@ export function selfEmployedFigures(year: number): { healthRateBp: number; thres
   const pass = money(ceiling.yearlyCents)
   // The base rate and the threshold do not depend on the rate under the threshold (D621-2), read here as nil.
   const health = Securite_sociale_d621_1.cotisationMaladie({ dateAppreciationIn: day, assietteIn: money(0), plafondIn: pass, tauxSousLeSeuilIn: decimal(0) })
-  // LAW-IN-KLEDG: the bounds of the abatement of CSS D136-5 fed into the base of L136-3, III.
-  const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: day, plafondIn: pass })
-  const base = Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: day, montantIn: pass, plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement })
+  const base = Securite_sociale_l136_3.assietteDuNonSalarie({ dateAppreciationIn: day, montantIn: pass, plafondIn: pass })
   if (!base.abattementApplicable) return null
   return {
     healthRateBp: bpOf(health.tauxBase),

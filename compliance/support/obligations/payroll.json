@@ -55,8 +55,7 @@
         "Unedic_2024_reglement_50_1.tauxContribution",
         "Unedic_2024_reglement_49.assiette",
         "Ags_taux.tauxCotisation",
-        "Agirc_arrco_32.tranches",
-        "Agirc_arrco_37.contributionTechniqueDue",
+        "Agirc_arrco_circulaire_fiche_4.cotisations",
         "Agirc_arrco_apec.cotisation",
         "Agirc_arrco_circulaire_fiche_4.tauxRepartis",
         "Securite_sociale_d241_7.coefficient",
@@ -103,8 +102,7 @@
         "note": "lib/late-obligations/assess.ts: socialLateSurcharge in riskLinesAt, socialSurchargeRemission in remissionOf; the contributions come from the tracker or the URSSAF lines of the payslips (socialFactsOf in load-late-obligations.service.ts), the payment day is the DSN filing unless recorded, and the page says so."
       },
       "law": [
-        "Securite_sociale_r243_16.majorationDeRetard",
-        "Securite_sociale_r243_18.majorationDeRetard",
+        "Securite_sociale_r243_16.majorationDuJour",
         "Securite_sociale_r243_20.remise"
       ]
     },
@@ -414,12 +412,7 @@
         "Cgi_231_a.exonerationMembre",
         "Cgi_231_a.texteApplicable",
         "Cgian2_143.regularisation",
-        "Cgi_231_bis_d.exoneration",
-        "Cgi_231_bis_n.exoneration",
-        "Cgi_231_bis_r.exoneration",
-        "Cgi_231_bis_s.exoneration",
-        "Cgi_231_bis_u.exoneration",
-        "Cgi_231_bis_v.exoneration",
+        "Cgi_231.exonerationsParNature",
         "Cgi_231.assietteParSecteurs",
         "Cgian3_369.declarationAnnuelle",
         "Cgian3_369.parametresDeclarationAnnuelle",
@@ -462,12 +455,7 @@
       },
       "law": [
         "Cgian2_142.taxeDuMois",
-        "Cgi_231_bis_d.exoneration",
-        "Cgi_231_bis_n.exoneration",
-        "Cgi_231_bis_r.exoneration",
-        "Cgi_231_bis_s.exoneration",
-        "Cgi_231_bis_u.exoneration",
-        "Cgi_231_bis_v.exoneration",
+        "Cgi_231.exonerationsParNature",
         "Cgi_231.assietteParSecteurs",
         "Cgian3_369.periodiciteVersements",
         "Cgian3_369.dateLimiteVersement"
@@ -508,8 +496,7 @@
         "Travail_l6241_2.parts",
         "Travail_l6241_1.exonerationMensuelle",
         "Travail_l6242_1.contribution",
-        "Travail_l6331_1.contribution",
-        "Travail_l6331_3.contribution",
+        "Travail_l6331_3.contributionSelonEffectif",
         "Travail_l6331_6.contribution"
       ]
     },
@@ -586,11 +573,7 @@
         "Travail_l5212_1.assujettissement",
         "Travail_l5212_2.taux",
         "Travail_d5212_2.nombreObligatoire",
-        "Travail_d5212_3.effectifBeneficiaires",
-        "Travail_d5212_20.contribution",
-        "Travail_d5212_22.deductionContrats",
-        "Travail_d5212_23.deductionDepenses",
-        "Travail_d5212_24.deductionEmplois",
+        "Travail_d5212_20.contributionDue",
         "Travail_l5212_1.seuilEffectif",
         "Travail_d5212_8.periodeDeDeclaration"
       ],
@@ -926,17 +909,14 @@
       },
       "law": [
         "Securite_sociale_l131_6.assietteCotisations",
-        "Securite_sociale_l136_3.assietteContribution",
-        "Securite_sociale_d136_5.bornesAbattement",
+        "Securite_sociale_l136_3.assietteDuNonSalarie",
         "Securite_sociale_d633_2.assietteRetraiteBase",
-        "Securite_sociale_d633_3.cotisationRetraiteBase",
+        "Securite_sociale_d633_3.cotisationRetraiteDeBase",
         "Securite_sociale_d635_7.cotisationRetraiteComplementaire",
-        "Securite_sociale_d621_1.cotisationMaladie",
-        "Securite_sociale_d621_2.tauxReduitMaladie",
+        "Securite_sociale_d621_2.cotisationMaladieDuNonSalarie",
         "Securite_sociale_d613_1.tauxAllocationsFamiliales",
         "Securite_sociale_d621_3.cotisationIndemnitesJournalieres",
-        "Securite_sociale_d632_1.assietteInvaliditeDeces",
-        "Securite_sociale_d632_2.cotisationInvaliditeDeces",
+        "Securite_sociale_d632_2.cotisationInvaliditeDecesDuRevenu",
         "Travail_l6331_48.contributionFormation",
         "Cgi_154_bis.plafondsCotisations"
       ]
@@ -970,8 +950,7 @@
         "note": "The remuneration simulator splits the dividends above the 10 % threshold and charges them to contributions; the actual distribution voted is not followed to the declaration. Supporting it would take the dividends paid per beneficiary (see OTH-2777)."
       },
       "law": [
-        "Securite_sociale_l136_3.partDividendesAssujettie",
-        "Securite_sociale_l131_6.partDividendesAssujettie"
+        "Securite_sociale_l136_3.partDividendesDuJour"
       ]
     },
     {
@@ -1128,7 +1107,7 @@
       },
       "law": [
         "Travail_l6242_1.contribution",
-        "Travail_l6242_1.seuilTauxMajore"
+        "Travail_l6242_1.tauxMajorePrisEnCompte"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -1673,18 +1652,15 @@
         "Idcc1486_ccn_4_5.versions",
         "Idcc1486_duree_travail_3_1.versions",
         "Idcc1486_duree_travail_4_4.versions",
-        "Idcc1486_salaires_etam.salaireMinimal",
-        "Idcc1486_salaires_ingenieurs_et_cadres.salaireMinimal",
+        "Idcc1486_salaires_ingenieurs_et_cadres.salaireMinimalDeLaCategorie",
         "Idcc1979_salaires_grille.salaireMinimal",
         "Idcc2216_salaires_grille.salaireMinimal",
-        "Idcc1486_ccn_4_2.dureeDuPreavis",
-        "Idcc1486_ccn_1987_15.dureeDuPreavis",
-        "Idcc1486_ccn_4_5.indemniteDeLicenciement",
-        "Idcc1486_ccn_1987_19.indemniteDeLicenciement",
+        "Idcc1486_ccn_4_2.dureeDuPreavisDuJour",
+        "Idcc1486_ccn_4_5.indemniteDuJour",
         "Travail_l1234_9.droitIndemnite",
         "Travail_r1234_2.indemniteMinimale",
         "Travail_r1234_4.salaireDeReference",
-        "Idcc1486_duree_travail_3_1.plancherRealisationDeMissions",
+        "Idcc1486_duree_travail_3_1.plancherDuJour",
         "Idcc1486_duree_travail_4_4.plancherForfaitJours"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
@@ -1932,8 +1908,7 @@
       },
       "law": [
         "Travail_l1226_1.droit",
-        "Travail_d1226_1.indemnite",
-        "Travail_d1226_5.complement"
+        "Travail_d1226_5.maintienDeSalaire"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },

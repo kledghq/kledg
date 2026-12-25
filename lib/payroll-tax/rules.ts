@@ -62,17 +62,11 @@ import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
 import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
 import * as Ts2502 from '@kledg/law/Ts2502_declaration'
 import { millesimeIn } from '@/lib/law/millesime'
-import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
+import { cents, decimal, money, UNIT, date, integer, textInForce, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
-import * as Cgi_231_bis_d from '@kledg/law/Cgi_231_bis_d'
-import * as Cgi_231_bis_n from '@kledg/law/Cgi_231_bis_n'
-import * as Cgi_231_bis_r from '@kledg/law/Cgi_231_bis_r'
-import * as Cgi_231_bis_s from '@kledg/law/Cgi_231_bis_s'
-import * as Cgi_231_bis_u from '@kledg/law/Cgi_231_bis_u'
-import * as Cgi_231_bis_v from '@kledg/law/Cgi_231_bis_v'
 import * as Cgian2_142 from '@kledg/law/Cgian2_142'
 import * as Cgian2_143 from '@kledg/law/Cgian2_143'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
@@ -572,32 +566,33 @@ export function sectorRatios(input: {
   }
 }
 
-/**
- * The part of an employee's annual pay `payCents` of `year` that is exempt (CGI art. 231 bis D, N, R, S, U, V, from
- * the modules of @kledg/law Cgi_231_bis_d, n, r, s, u and v, read on 31 December): the sums the employer qualified, each kind for the whole
- * sum, never more than the pay. Throws a French error when the law holds no version of an article for the year.
- */
-/** The article that exempts each kind of pay as a whole (CGI art. 231 bis D, N, R, S, U, V). */
-// LAW-IN-KLEDG: the kind of exempt pay picks its article (CGI art. 231 bis D, N, R, S, U, V); each article is its own module
-const EXEMPTION: Record<PayrollTaxExemptKind, { module: Versioned<string>; exoneration: typeof Cgi_231_bis_d.exoneration }> = {
-  partial_activity_or_unemployment: { module: Cgi_231_bis_d, exoneration: Cgi_231_bis_d.exoneration },
-  cae_or_contrat_avenir: { module: Cgi_231_bis_n, exoneration: Cgi_231_bis_n.exoneration },
-  cfa_teacher: { module: Cgi_231_bis_r, exoneration: Cgi_231_bis_r.exoneration },
-  reserved_capital_increase: { module: Cgi_231_bis_s, exoneration: Cgi_231_bis_s.exoneration },
-  technical_industrial_centre: { module: Cgi_231_bis_u, exoneration: Cgi_231_bis_u.exoneration },
-  consular_school_staff: { module: Cgi_231_bis_v, exoneration: Cgi_231_bis_v.exoneration },
+/** The kind of pay of Cgi_231.ExonérationsParNature for each kind Kledg records. */
+const EXEMPT_NATURE: Record<PayrollTaxExemptKind, () => Cgi_231.NatureExoneree> = {
+  partial_activity_or_unemployment: () => Cgi_231.NatureExoneree.ActivitePartielleOuChomage(UNIT),
+  cae_or_contrat_avenir: () => Cgi_231.NatureExoneree.ContratAide(UNIT),
+  cfa_teacher: () => Cgi_231.NatureExoneree.EnseignantCfa(UNIT),
+  reserved_capital_increase: () => Cgi_231.NatureExoneree.AugmentationDeCapitalReservee(UNIT),
+  technical_industrial_centre: () => Cgi_231.NatureExoneree.CentreTechniqueIndustriel(UNIT),
+  consular_school_staff: () => Cgi_231.NatureExoneree.PersonnelEtablissementConsulaire(UNIT),
 }
 
+/**
+ * The part of an employee's annual pay `payCents` of `year` that is exempt (CGI art. 231 bis D, N, R, S, U, V, through
+ * Cgi_231.ExonérationsParNature, read on 31 December): the sums the employer qualified, each kind for the whole sum,
+ * never more than the pay. Throws a French error when the law holds no version of an article for the year.
+ */
 export function exemptPayOf(year: number, payCents: number, exemptions: ReadonlyArray<{ kind: PayrollTaxExemptKind; payCents: number }>): number {
-  let exempt = 0
-  for (const e of exemptions) {
-    if (e.payCents <= 0) continue
-    const rule = EXEMPTION[e.kind]
-    const asOf = `${year}-12-31`
-    if (!textInForce(rule.module, asOf)) throw new ValidationError(`Exonération de taxe sur les salaires non connue de Kledg pour ${year}\u00a0: ${PAYROLL_TAX_EXEMPT_LABELS[e.kind]}.`)
-    exempt += cents(rule.exoneration({ dateAppreciationIn: date(asOf), remunerationIn: amount(e.payCents, 'payCents') }).partExoneree)
+  if (!exemptions.some((e) => e.payCents > 0)) return 0
+  const r = Cgi_231.exonerationsParNature({
+    dateAppreciationIn: date(`${year}-12-31`),
+    remunerationIn: money(payCents, 'payCents'),
+    sommesIn: exemptions.map((e) => ({ nature: EXEMPT_NATURE[e.kind](), montant: money(e.payCents, 'payCents') })),
+  })
+  if (!r.applicable) {
+    const kinds = [...new Set(exemptions.filter((e) => e.payCents > 0).map((e) => PAYROLL_TAX_EXEMPT_LABELS[e.kind]))].join(', ')
+    throw new ValidationError(`Exonération de taxe sur les salaires non connue de Kledg pour ${year}\u00a0: ${kinds}.`)
   }
-  return Math.min(exempt, Math.max(payCents, 0))
+  return cents(r.partExoneree)
 }
 
 export type PayrollTaxFrequency = 'monthly' | 'quarterly' | 'annual'
