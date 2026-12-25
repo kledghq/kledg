@@ -9,7 +9,7 @@
  *   (lib/corporate-tax/vehicle-taxes.ts), on lines 117 (CO2, code 4323) and
  *   118 (air pollutants, code 4313) of the annex, 70B and 70C of the CA12
  *   (@kledg/law `touristVehicleTaxLine`), each tax rounded to the euro
- *   (CIBS art. L. 171-3, `cibsTaxRoundedToEuro`), plus the other taxes of
+ *   (CIBS art. L. 171-3, `Cibs_l171_3.arrondiMontantAcquitte`), plus the other taxes of
  *   the annex the user typed; the total (`annex3310A`) goes to line 29 of
  *   the CA3, line 55 of the CA12. The taxes of a calendar year are declared
  *   in January of the next year at the monthly or quarterly regime (CIBS
@@ -37,10 +37,11 @@
  *   instalments declared on the notices before it.
  */
 
-import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, printedAdvertisingReturn, printedAdvertisingTaxLine, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatInstalment3514, vatRefund3519, type LawSource } from '@kledg/law'
+import { annex3310A, ca3BoxCodes, printedAdvertisingReturn, printedAdvertisingTaxLine, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatInstalment3514, vatRefund3519, type LawSource } from '@kledg/law'
 import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
 import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
 import { UNIT, cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
+import * as CibsL1713 from '@kledg/law/Cibs_l171_3'
 import { VAT_FORMS_MILLESIME } from './forms'
 import { formatCentsFr } from '@/lib/utils/money'
 import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A161_28, CIBS_A421_49, CIBS_D421_48, CIBS_D454_9, refund3519Timing } from './law-missing'
@@ -108,9 +109,9 @@ const TAX_LABELS = {
 
 /** Rounded as CIBS art. L. 171-3 says (to the euro, 0,50 € counting for one), on 31 December of the year. */
 function cibsEuros(cents: number, year: number): number {
-  const law = cibsTaxRoundedToEuro({ asOf: `${year}-12-31`, amountCents: cents })
-  if (!law.applicable) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
-  return law.amountCents / 100
+  const asOf = `${year}-12-31`
+  if (!textInForce(CibsL1713, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
+  return centsOf(CibsL1713.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
 }
 
 /**

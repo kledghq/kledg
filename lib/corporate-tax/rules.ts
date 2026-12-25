@@ -25,7 +25,7 @@
 
 import * as Cgi_1657 from '@kledg/law/Cgi_1657'
 import { cents as centsOf, date, money, textInForce, CatalaError, cents, decimal, integer, percentOf, type Versioned } from '@kledg/law/valeurs'
-import { taxRoundedToEuro } from '@kledg/law'
+import * as Cgi1724 from '@kledg/law/Cgi_1724'
 import * as Cgi145 from '@kledg/law/Cgi_145'
 import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
@@ -79,11 +79,11 @@ export function roundToEuro(amountCents: number, asOf: string): number {
  * euro, 0,50 € counting for one (CGI art. 1657, 1, fourth paragraph,
  * `Cgi_1657.arrondiCotisation`). Before the versions of art. 1657 @kledg/law holds
  * (2023), the same rounding of art. 1724, "toutes sommes à recevoir"
- * (`taxRoundedToEuro`, from 31 March 2002). `asOf`: the closing day.
+ * (`Cgi_1724.arrondiEuro`, from 31 March 2002). `asOf`: the closing day.
  */
 export function roundTaxToEuro(cents: number, asOf: string): number {
   if (textInForce(Cgi_1657, asOf)) return centsOf(Cgi_1657.arrondiCotisation({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi)
-  return held(taxRoundedToEuro({ asOf, amountCents: cents }), 'l’arrondi des impositions à l’euro (CGI, art. 1657 et 1724)', asOf).amountCents
+  return inForce(Cgi1724, 'l’arrondi des impositions à l’euro (CGI, art. 1657 et 1724)', asOf, () => centsOf(Cgi1724.arrondiEuro({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi))
 }
 
 /** A rate in basis points applied to an amount, rounded to the cent. */

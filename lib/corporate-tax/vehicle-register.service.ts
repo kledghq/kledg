@@ -38,7 +38,8 @@
  */
 
 import { z } from 'zod'
-import { cibsTaxRoundedToEuro } from '@kledg/law'
+import * as CibsL1713 from '@kledg/law/Cibs_l171_3'
+import { cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
@@ -191,12 +192,12 @@ const day = (value: Date) => calendarDayOf(value) as string
 /**
  * The sum to declare for one tax of a calendar year, in whole euros: the
  * total of the tax over the vehicles, rounded as CIBS art. L171-3 says
- * (@kledg/law cibsTaxRoundedToEuro, read on 31 December of the year).
+ * (@kledg/law Cibs_l171_3.arrondiMontantAcquitte, read on 31 December of the year).
  */
 function declaredEuros(cents: number, year: number): number {
-  const law = cibsTaxRoundedToEuro({ asOf: `${year}-12-31`, amountCents: cents })
-  if (!law.applicable) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
-  return law.amountCents / 100
+  const asOf = `${year}-12-31`
+  if (!textInForce(CibsL1713, asOf)) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
+  return centsOf(CibsL1713.arrondiMontantAcquitte({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi) / 100
 }
 
 const SELECT = {

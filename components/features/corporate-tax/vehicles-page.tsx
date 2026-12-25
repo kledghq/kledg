@@ -19,7 +19,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, ConfirmDialog, EmptyState, Field, PageHeader, formatDisplayDate } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
-import { vehicleE85AllowanceRules, vehicleTaxExemption } from '@kledg/law'
+import * as CibsL421125 from '@kledg/law/Cibs_l421_125'
+import * as CibsL421127 from '@kledg/law/Cibs_l421_127'
+import * as CibsL421139 from '@kledg/law/Cibs_l421_139'
+import { date, decimal, decimalOf, int, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatPercent, lawToday } from '@/lib/utils/law-format'
 import type { VehicleBody, VehicleRegisterView, VehicleRow, VehicleTaxYear, VehicleYearLine } from '@/lib/corporate-tax/vehicle-register.service'
 import type { AllocationStatementView } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
@@ -47,7 +50,7 @@ const EXEMPTION_LABELS: Record<NonNullable<VehicleRow['exemption']>, string> = {
   wheelchair: 'Véhicule accessible en fauteuil roulant',
   'vat-exempt-activity': 'Affecté à une activité exonérée de TVA d’un organisme sans but lucratif',
   rental: 'Affecté exclusivement à la location, ou prêté aux clients pour remplacer leur véhicule immobilisé',
-  // The exemption is vehicleTaxExemption 'short-rental' of @kledg/law (CIBS art. L421-129 and L421-141), applied by lib/corporate-tax/vehicle-taxes.ts
+  // The exemption is the `exoneration` of @kledg/law Cibs_l421_129 and Cibs_l421_141 (CIBS art. L421-129 and L421-141), applied by lib/corporate-tax/vehicle-taxes.ts
   'short-rental': 'Pris en location pour un mois civil ou trente jours consécutifs au plus',
   'public-transport': 'Transport public de personnes (taxi, VTC)',
   agricultural: 'Activité agricole ou forestière',
@@ -63,15 +66,18 @@ const EXEMPTION_NOTES: Record<NonNullable<VehicleYearLine['co2Exemption']>, stri
 /**
  * What the page says of the vehicles of a sole trader on `asOf`: exempt from
  * the tax on CO2 emissions and from the tax on pollutant emissions (CIBS art.
- * L421-127 and L421-139, @kledg/law `vehicleTaxExemption`), with the articles
+ * L421-127 and L421-139, @kledg/law `exoneration` of Cibs_l421_127 and Cibs_l421_139), with the articles
  * the law gives.
  */
 function soleProprietorNote(asOf: string): string {
   const articles: string[] = []
-  for (const tax of ['co2', 'pollutants'] as const) {
-    const rule = vehicleTaxExemption({ asOf, tax, ground: 'sole-proprietor' })
-    if (!rule.applicable || !rule.exempt) return 'Les taxes annuelles des véhicules d’un entrepreneur individuel suivent les exonérations en vigueur chaque année, calculées ci-dessous.'
-    articles.push(rule.sources.map((source) => source.label).join(', '))
+  const rules = [
+    ['CIBS, art. L421-127', CibsL421127, () => CibsL421127.exoneration({ dateAppreciationIn: date(asOf), personnePhysiqueEnNomPropreIn: true }).exonere],
+    ['CIBS, art. L421-139', CibsL421139, () => CibsL421139.exoneration({ dateAppreciationIn: date(asOf), personnePhysiqueEnNomPropreIn: true }).exonere],
+  ] as const
+  for (const [label, module, exempt] of rules) {
+    if (!textInForce(module, asOf) || !exempt()) return 'Les taxes annuelles des véhicules d’un entrepreneur individuel suivent les exonérations en vigueur chaque année, calculées ci-dessous.'
+    articles.push(label)
   }
   return `Les véhicules d’un entrepreneur individuel sont exonérés des deux taxes annuelles (${articles.join(' et ')}).`
 }
@@ -409,13 +415,13 @@ function exemptionNote(line: VehicleYearLine): string | null {
 
 /**
  * Allowance of a vehicle running on E85 (CIBS art. L421-125) on `asOf`, from
- * vehicleE85AllowanceRules: share taken off the emissions, CV taken off the
+ * Cibs_l421_125.abattementE85: share taken off the emissions, CV taken off the
  * power, and the largest emissions and power it still applies to.
  */
 function e85AllowanceHint(asOf: string): string {
-  const rules = vehicleE85AllowanceRules({ asOf })
-  if (!rules.applicable || !rules.allowanceProvided) return 'Abattement pour le superéthanol E85 (CIBS, art. L. 421-125)\u00a0: règle non disponible pour cette date dans @kledg/law.'
-  return `Abattement de ${formatPercent(rules.emissionsAllowancePercent)} sur les émissions de CO2 ou de ${rules.horsepowerAllowance} CV sur la puissance, sauf au-delà de ${rules.maxEmissions} g/km ou de ${rules.maxHorsepower} CV (CIBS, art. L. 421-125).`
+  const rules = textInForce(CibsL421125, asOf) ? CibsL421125.abattementE85({ dateAppreciationIn: date(asOf), superethanolE85In: true, emissionsIn: decimal(0), puissanceIn: BigInt(0) }) : null
+  if (!rules || !rules.abattementPrevu) return 'Abattement pour le superéthanol E85 (CIBS, art. L. 421-125)\u00a0: règle non disponible pour cette date dans @kledg/law.'
+  return `Abattement de ${formatPercent(percentOf(rules.tauxAbattementEmissions))} sur les émissions de CO2 ou de ${int(rules.abattementPuissance)} CV sur la puissance, sauf au-delà de ${decimalOf(rules.emissionsMaximales)} g/km ou de ${int(rules.puissanceMaximale)} CV (CIBS, art. L. 421-125).`
 }
 
 function YearCard({ year, statementUrl }: { year: VehicleTaxYear; statementUrl: string | null }) {
