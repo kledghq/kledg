@@ -293,11 +293,10 @@
         "vehicleTaxExemption",
         "vehicleTaxFilingPeriod",
         "vehicleE85Allowance",
-        "touristVehicleTaxLine",
-        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
         "A3310_2026_taxes.ligneDeTaxeSurLesVehicules",
-        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
         "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules",
+        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
+        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
         "companyBorneVehicleShare",
         "companyBorneVehicleMinoration",
         "Lpf_l169.droitDeReprise",
@@ -628,9 +627,10 @@
       },
       "law": [
         "printedAdvertisingTax",
-        "annex3310A",
+        "A3310_2026_taxes.totalDeLAnnexe",
         "printedAdvertisingReturn",
-        "printedAdvertisingTaxLine"
+        "A3310_2026_taxes.ligneDeTaxeSurLaPubliciteImprimee",
+        "Ca12_2026_cadre_iv.ligneDeTaxeSurLaPubliciteImprimee"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -663,7 +663,7 @@
       "law": [
         "fleetIncentiveTax",
         "fleetIncentiveTaxLiability",
-        "annex3310A",
+        "A3310_2026_taxes.totalDeLAnnexe",
         "lowEmissionVehicle"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
