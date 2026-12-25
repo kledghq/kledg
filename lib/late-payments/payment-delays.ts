@@ -5,7 +5,8 @@
  * by band of delay, with their number, their amount and its share of the
  * purchases or of the turnover of the exercice. Whether the report gives
  * them, the presentation (I), the bands, the tax basis and the reference
- * of the delays come from paymentDelaysReport of @kledg/law; the bands
+ * of the delays come from Ccom_l441_14.informations and Ccom_d441_6.rapport
+ * of @kledg/law (paymentDelaysLaw); the bands
  * themselves are those of the model of the arrêté (A441-2, annexes 4-1
  * and 4-2), which the law does not hold yet.
  *
@@ -15,7 +16,54 @@
  * on a day Kledg does not know: it is counted apart (B of the model). Pure.
  */
 
-import type { PaymentDelaysReport } from '@kledg/law'
+import * as Ccom_d441_6 from '@kledg/law/Ccom_d441_6'
+import * as Ccom_l441_14 from '@kledg/law/Ccom_l441_14'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { textSource, type TextSource } from '@/lib/law/text-source'
+
+/** What the law asks of the management report on the payment delays, on the closing day. */
+export interface PaymentDelaysLaw {
+  /** L441-14: the management report gives the payment delays of suppliers and customers. */
+  required: boolean
+  /** L441-14: the statutory auditor attests their sincerity. */
+  auditorAttestation: boolean
+  /** D441-6: invoices due and unpaid at closing (I), or invoices paid late during the exercice (II, by choice); none before D441-6. */
+  presentation: 'none' | 'unpaid-at-closing' | 'late-during-exercice'
+  delayBands: boolean
+  shareOfPurchasesOrTurnover: boolean
+  /** Reference of the delays: contractual (when specific) or legal. */
+  delaysReference: 'contractual' | 'legal'
+  sources: TextSource[]
+}
+
+// LAW-IN-KLEDG: L441-14 (whether the report gives the delays, from 2019-04-26) read with D441-6 (how, from 2021-02-27), C. com. L441-14 and D441-6
+/**
+ * The payment delays of the management report of a company whose accounts
+ * are certified (`certifiedAccounts`) or not, on the closing day
+ * `closingDay`; null before L441-14 (2019-04-26).
+ */
+export function paymentDelaysLaw(closingDay: string, certifiedAccounts: boolean, options: { derogatoryPresentation?: boolean; specificContractualDelays?: boolean } = {}): PaymentDelaysLaw | null {
+  if (!textInForce(Ccom_l441_14, closingDay)) return null
+  const asOf = date(closingDay)
+  const info = Ccom_l441_14.informations({ dateAppreciationIn: asOf, comptesCertifiesIn: certifiedAccounts })
+  if (!info.applicable) return null
+  const l441_14 = textSource('Code de commerce, art. L441-14', Ccom_l441_14, closingDay)
+  const base = { required: info.informationsRequises, auditorAttestation: info.attestationDuCommissaire }
+  const r = textInForce(Ccom_d441_6, closingDay)
+    ? Ccom_d441_6.rapport({ dateAppreciationIn: asOf, comptesCertifiesIn: certifiedAccounts, choixDerogationIn: options.derogatoryPresentation ?? false, delaisContractuelsSpecifiquesIn: options.specificContractualDelays ?? false })
+    : null
+  if (!r?.applicable) return { ...base, presentation: 'none', delayBands: false, shareOfPurchasesOrTurnover: false, delaysReference: 'legal', sources: l441_14 ? [l441_14] : [] }
+  const d441_6 = textSource('Code de commerce, art. D441-6', Ccom_d441_6, closingDay)
+  const tag = r.presentation.tag
+  return {
+    ...base,
+    presentation: tag === 'AucuneInformation' ? 'none' : tag === 'FacturesEchuesNonRegleesALaCloture' ? 'unpaid-at-closing' : 'late-during-exercice',
+    delayBands: r.tranchesDeRetard,
+    shareOfPurchasesOrTurnover: r.rapportAuxAchatsEtAuChiffreDAffaires,
+    delaysReference: r.referenceDesRetards.tag === 'DelaisContractuels' ? 'contractual' : 'legal',
+    sources: [l441_14, d441_6].filter((x): x is TextSource => x !== null),
+  }
+}
 
 /**
  * LAW-MISSING: bands of delay of the model tables, C. com. A441-2, annexes 4-1 and 4-2 (arrêté du 20 mars 2017):
@@ -67,8 +115,8 @@ export interface PaymentDelays {
   closingDate: string
   received: PaymentDelaysTable
   issued: PaymentDelaysTable
-  /** C of the model: the reference of the delays (paymentDelaysReport delaysReference). */
-  delaysReference: PaymentDelaysReport['delaysReference']
+  /** C of the model: the reference of the delays (Ccom_d441_6.rapport referenceDesRetards). */
+  delaysReference: PaymentDelaysLaw['delaysReference']
   /** The amounts are said including tax (statesTaxBasis of the law). */
   taxBasis: 'TTC'
   /** Invoices Kledg read, all directions: 0 when Kledg holds none, the tables are then empty. */
@@ -117,10 +165,10 @@ function tableOf(direction: 'received' | 'issued', invoices: DelayInvoice[], sta
 /**
  * The tables of D441-6, I at `closingDate` for the exercice opened on
  * `startDate`, as the law describes them on that day (`law`, from
- * paymentDelaysReport). Throws when the law asks for another presentation
+ * paymentDelaysLaw). Throws when the law asks for another presentation
  * than the invoices unpaid at the closing: Kledg does not draw it.
  */
-export function paymentDelaysTables(input: { startDate: string; closingDate: string; invoices: DelayInvoice[]; law: PaymentDelaysReport }): PaymentDelays {
+export function paymentDelaysTables(input: { startDate: string; closingDate: string; invoices: DelayInvoice[]; law: PaymentDelaysLaw }): PaymentDelays {
   if (input.law.presentation !== 'unpaid-at-closing') throw new Error(`No table of the payment delays for the presentation ${input.law.presentation} (C. com. D441-6)`)
   if (!input.law.delayBands || !input.law.shareOfPurchasesOrTurnover) throw new Error('The tables of C. com. D441-6, I are by band of delay and share of the purchases or turnover')
   return {

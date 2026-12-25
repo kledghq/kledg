@@ -6,8 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { paymentDelaysReport } from '@kledg/law'
-import { paymentDelaysTables, type DelayInvoice } from '../payment-delays'
+import { paymentDelaysLaw, paymentDelaysTables, type DelayInvoice } from '../payment-delays'
 import { buildApprovalPack } from '@/lib/approval/pack'
 import { buildDocument } from '@/lib/approval/documents/build'
 import { renderMarkdown } from '@/lib/approval/documents/markdown'
@@ -17,8 +16,8 @@ import { complete, contextFor } from '@/lib/approval/__tests__/fixtures'
 const invoice = (over: Partial<DelayInvoice>): DelayInvoice => ({ direction: 'SALE', creditNote: false, issueDate: '2025-10-01', dueDate: '2025-10-31', totalInclTaxCents: 120_000, paidAtClosingCents: 0, paymentDayUnknown: false, ...over })
 
 const law = () => {
-  const report = paymentDelaysReport({ asOf: '2025-12-31', certifiedAccounts: true })
-  if (!report.applicable) throw new Error('paymentDelaysReport holds no version on 2025-12-31')
+  const report = paymentDelaysLaw('2025-12-31', true)
+  if (!report) throw new Error('paymentDelaysLaw holds no version on 2025-12-31')
   return report
 }
 
@@ -69,8 +68,8 @@ describe('payment delays of the management report (C. com. D441-6, I)', () => {
   })
 
   it('refuses a presentation it does not draw', () => {
-    const derogatory = paymentDelaysReport({ asOf: '2025-12-31', certifiedAccounts: true, derogatoryPresentation: true })
-    if (!derogatory.applicable) throw new Error('no version')
+    const derogatory = paymentDelaysLaw('2025-12-31', true, { derogatoryPresentation: true })
+    if (!derogatory) throw new Error('no version')
     if (derogatory.presentation === 'unpaid-at-closing') return
     expect(() => paymentDelaysTables({ startDate: '2025-01-01', closingDate: '2025-12-31', invoices: INVOICES, law: derogatory })).toThrow()
   })
