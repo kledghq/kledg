@@ -11,11 +11,11 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 206 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
+**175 of 207 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 130 |
+| Calls @kledg/law | 131 |
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 17 |
@@ -157,6 +157,7 @@ constants: they are listed under it, and counted below.
 - `lib/premises/rules.ts`
 - `lib/provisions/rules.ts`: `DEFAULT_ALLOWANCE_ACCOUNTS`
 - `lib/provisions/tax.ts`
+- `lib/reconciliation/prefill.ts`
 - `lib/reconciliation/validation.ts`
 - `lib/registers/beneficial-owners.ts`
 - `lib/registers/decision-text.ts`

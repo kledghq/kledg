@@ -23,7 +23,10 @@ import {
   type VatType,
 } from './rule-form'
 import { RuleSection } from './rule-section'
-import { bankBalances, vatAccountsFor, vatRates, type VatAccountKind } from '@kledg/law'
+import { bankBalances, vatAccountsFor, type VatAccountKind } from '@kledg/law'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { lawToday } from '@/lib/utils/law-format'
 
@@ -42,10 +45,18 @@ const BANK = bankBalances([]).account.number
 /** Kledg's first bank sub-account. */
 const FIRST_BANK = `${BANK}101`
 
-/** The normal VAT rate of mainland France today, in percent (vatRates of @kledg/law); undefined when no rule is held. */
+/** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
+function normalRateBp(day: string): number | null {
+  const d = date(day)
+  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
+  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
+}
+
+/** The normal VAT rate of mainland France today, in percent (CGI art. 278; CIBS art. L213-151 from 2027); undefined when no rule is held. */
 function normalRatePercent(): number | undefined {
-  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
-  return rates.applicable ? rates.normalBp / 100 : undefined
+  const bp = normalRateBp(lawToday())
+  return bp === null ? undefined : bp / 100
 }
 
 /** Balance of the entry the preview computed for its example transaction. */

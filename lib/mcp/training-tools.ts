@@ -26,7 +26,10 @@ import { bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import { payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import * as Cgian2205 from '@kledg/law/Cgian2_205'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import { date, decimal, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
@@ -37,9 +40,19 @@ const lastYear = (asOf: string) => Number(asOf.slice(0, 4)) - 1
 /** Coefficient de déduction: its articles and the day the regularisation is due, from @kledg/law. */
 function coefficientFigures(asOf: string) {
   const year = lastYear(asOf)
-  const coefficient = inForce(deductionCoefficient({ asOf: `${year}-12-31`, use: 'mixed', deductibleTurnoverCents: 1, taxableTurnoverCents: 3 }), 'CGI ann. II art. 206')
-  const deductible = inForce(deductibleVat({ asOf: `${year}-12-31`, vatCents: 100, deductionPercent: 50 }), 'CGI ann. II art. 205')
-  return { year, coefficientSource: coefficient.sources.map((s) => s.label).join(', '), deductibleSource: deductible.sources.map((s) => s.label).join(', '), settleBy: formatLawDay(coefficient.settleBy) }
+  const d = date(`${year}-12-31`)
+  if (!textInForce(Cgian2206, d)) throw new Error(`CGI ann. II art. 206: aucune règle de @kledg/law au ${year}-12-31`)
+  if (!textInForce(Cgian2205, d)) throw new Error(`CGI ann. II art. 205: aucune règle de @kledg/law au ${year}-12-31`)
+  const coefficient = Cgian2206.coefficientDeduction({
+    dateAppreciationIn: d,
+    coefficientAssujettissementIn: decimal(1),
+    usageIn: Cgian2206.UsageOperations.Mixte(UNIT),
+    chiffreAffairesOuvrantDroitIn: money(1),
+    chiffreAffairesImposableIn: money(3),
+    coefficientAdmissionIn: decimal(1),
+    redevableEnCoursDAnneeIn: false,
+  })
+  return { year, coefficientSource: 'CGI, ann. II, art. 206', deductibleSource: 'CGI, ann. II, art. 205', settleBy: formatLawDay(isoDate(coefficient.dateLimiteArrete)) }
 }
 
 /**

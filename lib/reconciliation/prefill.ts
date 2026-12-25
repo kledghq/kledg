@@ -13,7 +13,10 @@ import { findMatchingRules } from '@/lib/transactions/rule-service'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import type { EnrichedTransaction } from '@/lib/transactions/types'
 import { toCents } from '@/lib/utils/money'
-import { pressVatRate, vatRates } from '@kledg/law'
+import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
+import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
+import { vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { transactionOfCompany } from '@/lib/api/resources'
 import { normalizeBankSide } from '@/lib/banking/side'
@@ -52,22 +55,34 @@ export function enrichTransaction(transaction: Transaction): EnrichedTransaction
   }
 }
 
+/** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
+function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
+  const d = date(asOf)
+  const mainland = territory === 'mainland'
+  // LAW-IN-KLEDG: the rate of the press, CIBS art. L213-212 from 2027, CGI art. 298 septies until 2026.
+  const r = textInForce(CibsL213212, d)
+    ? CibsL213212.tauxPresse({ dateAppreciationIn: d, operationIn: CibsL213212.Operation.PublicationDePresse(UNIT), territoireIn: (mainland ? CibsL213212.Territoire.Metropole : CibsL213212.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+    : textInForce(Cgi298Septies, d)
+      ? Cgi298Septies.tauxPresse({ dateAppreciationIn: d, supportIn: Cgi298Septies.Support.PublicationImprimee(UNIT), territoireIn: (mainland ? Cgi298Septies.Territoire.FranceMetropolitaine : Cgi298Septies.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+      : null
+  return r?.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+}
+
 /**
  * French VAT rates in percent on `asOf`, Corsica and the overseas
  * departments included, the 2,1 % and 1,05 % of the press too, without the
- * zero rate, highest first: from @kledg/law (`vatRates`, `pressVatRate`).
+ * zero rate, highest first: from @kledg/law (vatRatesOfTerritory, and the
+ * press rate of CGI art. 298 septies, CIBS art. L213-212 from 2027).
  * Empty on a day the law holds no rates for.
  */
 function knownVatRates(asOf: string): number[] {
   const bps = new Set<number>()
   for (const territory of ['mainland', 'corsica', 'overseas'] as const) {
-    const law = vatRates({ asOf, territory })
-    if (!law.applicable) continue
-    for (const bp of [law.normalBp, law.intermediateBp, law.reducedBp, law.superReducedBp ?? 0, ...(law.particularBp ?? [])]) bps.add(bp)
+    for (const bp of vatRatesOfTerritory(territory, asOf) ?? []) bps.add(bp)
   }
   for (const territory of ['mainland', 'overseas'] as const) {
-    const press = pressVatRate({ asOf, territory, conditionsMet: true })
-    if (press.applicable && press.eligible) bps.add(press.rateBasisPoints)
+    const press = pressRateBp(asOf, territory)
+    if (press !== null) bps.add(press)
   }
   return [...bps].filter((bp) => bp > 0).sort((a, b) => b - a).map((bp) => bp / 100)
 }

@@ -20,19 +20,20 @@
  * 1 000 € paid.
  */
 
-import { deductibleVat } from '@kledg/law'
+import * as Cgian2205 from '@kledg/law/Cgian2_205'
+import { cents, date, Decimal, money, textInForce } from '@kledg/law/valeurs'
 
 /**
  * The VAT deducted out of `vatCents` (>= 0) at `share` (0 to 1, a whole
  * percent over 100: the coefficient of coefficient.ts) on `asOf`, by the
- * rule of ann. II art. 205 (@kledg/law `deductibleVat`); null share: all of it.
+ * rule of ann. II art. 205 (@kledg/law `Cgian2_205.taxeDeductible`); null share: all of it.
  */
 export function deductibleVatCents(vatCents: number, share: number | null, asOf: string): number {
   if (share === null || vatCents <= 0) return Math.max(vatCents, 0)
   const percent = Math.round(Math.min(Math.max(share, 0), 1) * 100)
-  const law = deductibleVat({ asOf, vatCents, deductionPercent: percent })
-  if (!law.applicable) throw new Error(`No rule of CGI ann. II art. 205 on ${asOf}`)
-  return law.deductibleCents
+  const d = date(asOf)
+  if (!textInForce(Cgian2205, d)) throw new Error(`No rule of CGI ann. II art. 205 on ${asOf}`)
+  return cents(Cgian2205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(percent), BigInt(100)) }).taxeDeductible)
 }
 
 export interface SelfAssessedSplit {
