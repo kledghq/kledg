@@ -25,8 +25,10 @@ import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as Cgi293E from '@kledg/law/Cgi_293_e'
+import { Activite } from '@kledg/law/Cibs_l233_3'
 import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
-import { UNIT, date, textInForce } from '@kledg/law/valeurs'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, absent, date, money, textInForce } from '@kledg/law/valeurs'
 import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
@@ -215,12 +217,11 @@ export async function getConvention(holdingId: string, id: string, access: Group
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
   const on = date(day)
-  // LAW-IN-KLEDG: no VAT on the invoices of the franchise, CGI art. 293 B, I and 293 E, II until 2026-12-31, CIBS art. L233-21 from 2027-01-01
-  if (textInForce(CibsL23321, day)) return CibsL23321.operationFranchisee({ dateAppreciationIn: on, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
-  const consequences = textInForce(Cgi293E, day) ? Cgi293E.consequencesFranchise({ dateAppreciationIn: on, baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) }) : null
-  const dispense = textInForce(Cgi293B, day) ? Cgi293B.dispensePaiement({ dateAppreciationIn: on, franchiseIn: true }) : null
-  if (consequences && dispense) return consequences.taxeSurFactureInterdite && dispense.dispenseDuPaiement
-  if (consequences) return consequences.taxeSurFactureInterdite
+  const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+  const dispense = Tva.franchise({ dateAppreciationIn: on, activiteIn: Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent })
+  const mention = Tva.mentionFranchise({ dateAppreciationIn: on, baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) })
+  if (dispense.code.tag !== 'AucunCode' && mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite && dispense.dispenseDuPaiement
+  if (mention.code.tag !== 'AucunCode') return mention.taxeSurFactureInterdite
   // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: Cgi_293_b and Cgi_293_e start on 2025-03-01
   return true
 }

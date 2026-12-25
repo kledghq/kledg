@@ -3,8 +3,8 @@
  * of guessed: the grid of CIBS art. A161-29 (CGI, annexe IV, art. 39 before
  * 2025-01-01) gives it by place of filing, legal form and SIREN, and
  * art. A161-30 moves it to the 24th for a period in which import VAT
- * became due. All three are Catala modules of @kledg/law (Cibs_a161_29,
- * Cibs_a161_30, Cgian4_39), called by module subpath.
+ * became due. Cgian4_39.jourLimite of @kledg/law reads the grid of the day:
+ * its 2025 wording sends to A161-29 and A161-30.
  *
  * Pure; settings.ts reads its range and earliest day from here.
  *
@@ -20,8 +20,6 @@
  * - CIBS art. A161-30: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803722
  */
 
-import * as CibsA16129 from '@kledg/law/Cibs_a161_29'
-import * as CibsA16130 from '@kledg/law/Cibs_a161_30'
 import * as Cgian439 from '@kledg/law/Cgian4_39'
 import { date, int, UNIT } from '@kledg/law/valeurs'
 
@@ -44,17 +42,6 @@ function vatFilingDay(input: { asOf: string; place: VatFilingPlace; legalForm: V
   const nameAToH = needsName && initial <= 'H'
   const sirenStart = BigInt(needsSiren ? Number(input.siren!.slice(0, 2)) : 0)
   const importVat = input.importVat ?? false
-  // LAW-IN-KLEDG: the day of the CA3, CIBS art. A161-29 and A161-30 from 2025, CGI ann. IV art. 39 (versions that set the day themselves) before.
-  if (CibsA16129.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte') {
-    const L = CibsA16129.LieuDepot
-    const F = CibsA16129.FormeJuridique
-    const lieu = { paris_inner_ring: L.ParisPetiteCouronne, other: L.AutresDepartements, non_residents: L.NonResidents }[input.place]
-    const forme = { sole_trader: F.EntrepriseIndividuelle, company: F.SocieteAutreQueSA, sa: F.SocieteAnonyme, other: F.Autre }[input.legalForm]
-    const base = CibsA16129.jourLimite({ dateAppreciationIn: d, lieuIn: lieu(UNIT), formeIn: forme(UNIT), nomDeAAHIn: nameAToH, sirenDeuxPremiersChiffresIn: sirenStart })
-    return int(CibsA16130.jour({ dateAppreciationIn: d, jourA161_29In: base.jourLimite, tvaImportationOuSortieDeSuspensionIn: importVat }).jourLimite)
-  }
-  const cgi = Cgian439.texteApplicable({ dateAppreciationIn: d }).texte.tag
-  if (cgi === 'AucunTexte' || cgi === 'Cgian439_2025_01_01') return null
   const L = Cgian439.LieuImposition
   const F = Cgian439.FormeJuridique
   const lieu = { paris_inner_ring: L.ParisPetiteCouronne, other: L.AutresDepartements, non_residents: L.NonEtablis }[input.place]

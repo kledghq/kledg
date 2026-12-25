@@ -36,16 +36,14 @@ import {
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
-import { date, isoDate, textInForce, UNIT, cents, integer, money, optional, present } from '@kledg/law/valeurs'
+import { absent, date, isoDate, textInForce, UNIT, cents, integer, money, optional, present } from '@kledg/law/valeurs'
 import * as Cgi209 from '@kledg/law/Cgi_209'
 import * as Cgian338 from '@kledg/law/Cgian3_38'
 import * as Cgi287 from '@kledg/law/Cgi_287'
-import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as Cgi302SeptiesA from '@kledg/law/Cgi_302_septies_a'
 import * as CibsL1621 from '@kledg/law/Cibs_l162_1'
-import * as CibsL1624 from '@kledg/law/Cibs_l162_4'
-import * as CibsL1625 from '@kledg/law/Cibs_l162_5'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import { franchise } from '@kledg/law/Ordonnance_2025_1247_49'
 import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
@@ -95,12 +93,10 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
     label: VAT_LABELS.normal,
     help: simplified.offered ? `${ca3} Obligatoire ${simplifiedThresholdsText(day)}${onOption}.` : ca3,
   })
-  // LAW-IN-KLEDG: the franchise text in force, CIBS art. L233-3, L233-9, L233-10 and L233-21 from 2027, CGI art. 293 B before.
-  const article = CibsL2333.texteApplicable({ dateAppreciationIn: date(day) }).texte.tag !== 'AucunTexte'
-    ? 'CIBS, art. L233-3, CIBS, art. L233-9, CIBS, art. L233-10, CIBS, art. L233-21'
-    : Cgi293B.texteApplicable({ dateAppreciationIn: date(day) }).texte.tag !== 'AucunTexte'
-      ? 'CGI, art. 293 B, I, I bis et II'
-      : null
+  const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+  const { code } = franchise({ dateAppreciationIn: date(day), activiteIn: CibsL2333.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent })
+  const article =
+    code.tag === 'AucunCode' ? null : code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L233-3, CIBS, art. L233-9, CIBS, art. L233-10, CIBS, art. L233-21' : 'CGI, art. 293 B, I, I bis et II'
   options.push({
     value: 'franchise',
     label: VAT_LABELS.franchise,
@@ -118,17 +114,12 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
  */
 function simplifiedThresholdsText(day: string): string {
   const d = date(day)
-  // LAW-IN-KLEDG: the thresholds in force, CGI art. 302 septies A while it fixes them, CIBS art. L162-4 and L162-5 after.
   const threshold = (sales: boolean): { cents: number; article: string } | null => {
-    if (textInForce(Cgi302SeptiesA, day)) {
-      const r = Cgi302SeptiesA.seuils({ dateAppreciationIn: d, activiteIn: (sales ? Cgi302SeptiesA.Activite.VenteOuLogement : Cgi302SeptiesA.Activite.Autres)(UNIT) })
-      if (r.fixes) return { cents: cents(r.seuil), article: 'CGI, art. 302 septies A, I et II' }
-    }
-    if (!textInForce(CibsL1624, day) || !textInForce(CibsL1625, day)) return null
-    const at = { dateAppreciationIn: d, anneeIn: integer(Number(day.slice(0, 4))) }
-    const previous = CibsL1624.conditionAnneePrecedente({ ...at, activiteIn: (sales ? CibsL1624.Activite.VenteRestaurationLogement : CibsL1624.Activite.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(0) })
-    const current = CibsL1625.conditionAnneeEnCours({ ...at, activiteIn: (sales ? CibsL1625.Activite.VenteRestaurationLogement : CibsL1625.Activite.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(0) })
-    return previous.seuilConnu && current.seuilConnu ? { cents: cents(previous.seuil), article: 'CIBS, art. L162-4, CIBS, art. L162-5' } : null
+    const r = Cgi302SeptiesA.seuilsDuRegime({ dateAppreciationIn: d, anneeIn: integer(Number(day.slice(0, 4))), activiteIn: (sales ? Cgi302SeptiesA.Activite.VenteOuLogement : Cgi302SeptiesA.Activite.Autres)(UNIT) })
+    if (!r.seuilConnu) return null
+    // The 2022 wording of the article sends to CIBS art. L162-4 and L162-5, whose ceilings the scope reads
+    const cibs = textInForce(Cgi302SeptiesA, day)?.version === 'Cgi302septiesa2022_01_01'
+    return { cents: cents(r.seuil), article: cibs ? 'CIBS, art. L162-4, CIBS, art. L162-5' : 'CGI, art. 302 septies A, I et II' }
   }
   const sales = threshold(true)
   const other = threshold(false)

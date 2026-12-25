@@ -25,11 +25,9 @@ import {
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
 import * as Cgi287 from '@kledg/law/Cgi_287'
-import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as Cgian439 from '@kledg/law/Cgian4_39'
-import * as CibsA16129 from '@kledg/law/Cibs_a161_29'
-import * as CibsA16130 from '@kledg/law/Cibs_a161_30'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import { franchise } from '@kledg/law/Ordonnance_2025_1247_49'
 import { absent, cents, date, integer, money, optional, textInForce, UNIT, type Money, type Option, isoDate } from '@kledg/law/valeurs'
 import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
 import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
@@ -165,13 +163,8 @@ function franchiseOptions(today: string): Array<{ value: VatFranchiseActivity; l
     const general = activity === 'general'
     const nothing = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
     const at = { dateAppreciationIn: date(today), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: nothing, chiffreAffairesAnneeEnCoursIn: nothing, debutActiviteIn: absent }
-    // LAW-IN-KLEDG: the franchise text in force, CIBS art. L233-3 from 2027, CGI art. 293 B before.
-    const r = textInForce(CibsL2333, today)
-      ? CibsL2333.entrepriseFranchisee({ ...at, activiteIn: (general ? CibsL2333.Activite.Generale : CibsL2333.Activite.AvocatAuteurArtisteInterprete)(UNIT) })
-      : textInForce(Cgi293B, today)
-        ? Cgi293B.entrepriseFranchisee({ ...at, activiteIn: (general ? Cgi293B.Activite.Generale : Cgi293B.Activite.AvocatAuteurArtisteInterprete)(UNIT) })
-        : null
-    return r ? { main: formatEuros(cents(r.plafondPrincipal.anneeCivilePrecedente)), secondary: formatEuros(cents(r.plafondSecondaire.anneeCivilePrecedente)) } : null
+    const r = franchise({ ...at, activiteIn: (general ? CibsL2333.Activite.Generale : CibsL2333.Activite.AvocatAuteurArtisteInterprete)(UNIT) })
+    return r.code.tag !== 'AucunCode' ? { main: formatEuros(cents(r.plafondPrincipal.anneeCivilePrecedente)), secondary: formatEuros(cents(r.plafondSecondaire.anneeCivilePrecedente)) } : null
   }
   const general = ceilings('general')
   const lawyer = ceilings('lawyer_author_performer')
@@ -184,13 +177,6 @@ function franchiseOptions(today: string): Array<{ value: VatFranchiseActivity; l
 /** The day of a CA3 with import VAT of a company outside Paris and its inner ring on `today`; null when no text holds. */
 function importVatFilingDay(today: string): number | null {
   const d = date(today)
-  // LAW-IN-KLEDG: the day of the CA3, CIBS art. A161-29 and A161-30 from 2025, CGI ann. IV art. 39 before.
-  if (textInForce(CibsA16129, today)) {
-    const base = CibsA16129.jourLimite({ dateAppreciationIn: d, lieuIn: CibsA16129.LieuDepot.AutresDepartements(UNIT), formeIn: CibsA16129.FormeJuridique.SocieteAutreQueSA(UNIT), nomDeAAHIn: false, sirenDeuxPremiersChiffresIn: integer(0) })
-    return Number(CibsA16130.jour({ dateAppreciationIn: d, jourA161_29In: base.jourLimite, tvaImportationOuSortieDeSuspensionIn: true }).jourLimite)
-  }
-  const cgi = textInForce(Cgian439, today)
-  if (!cgi || cgi.version === 'Cgian439_2025_01_01') return null
   const day = optional(Cgian439.jourLimite({ dateAppreciationIn: d, lieuIn: Cgian439.LieuImposition.AutresDepartements(UNIT), formeIn: Cgian439.FormeJuridique.SocieteAutreQueSA(UNIT), nomDeAAHIn: false, sirenDeuxPremiersChiffresIn: integer(0), declarationRecapitulativeGroupeIn: false, tvaProduitsPetroliersIn: false, importationsDeclareesIn: true }).jourLimite)
   return day === null ? null : Number(day)
 }

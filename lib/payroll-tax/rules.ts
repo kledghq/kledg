@@ -76,8 +76,8 @@ import * as Cgian2_142 from '@kledg/law/Cgian2_142'
 import * as Cgian2_143 from '@kledg/law/Cgian2_143'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
 import * as Cgian369 from '@kledg/law/Cgian3_369'
-import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { natureDesVentes } from '@kledg/law/Pcg_1121_1'
 import { percentOf4, quantity } from '@/lib/law/numbers'
@@ -776,13 +776,8 @@ export function franchiseCeilingsForPay(year: number): { totalCents: number; ser
   const asOf = `${year}-12-31`
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
   const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
-  // LAW-IN-KLEDG: the franchise ceilings, CGI art. 293 B until 2026-12-31, CIBS art. L233-3 (L233-9) from 2027-01-01
-  const law = textInForce(CibsL2333, asOf)
-    ? CibsL2333.entrepriseFranchisee({ ...facts, activiteIn: CibsL2333.Activite.Generale(UNIT) })
-    : textInForce(Cgi293B, asOf)
-      ? Cgi293B.entrepriseFranchisee({ ...facts, activiteIn: Cgi293B.Activite.Generale(UNIT) })
-      : null
-  return law ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null
+  const law = Tva.franchise({ ...facts, activiteIn: CibsL2333.Activite.Generale(UNIT) })
+  return law.code.tag !== 'AucunCode' ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null
 }
 
 /**
