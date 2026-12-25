@@ -3,8 +3,8 @@
  * (0.26.0), each with a LAW-MISSING note. Pure and client-safe.
  *
  * What comes from @kledg/law is not restated: the 12,8 % withholding and
- * its exemption (dividendWithholding, withholdingExemptionDeadline), the
- * prélèvements sociaux (investmentIncomeSocialLevies), the retenue à la
+ * its exemption (Cgi_1671_c.versement, Cgi_117_quater.prelevementRevenusDistribues, Cgi_242_quater.demandeDeDispense), the
+ * prélèvements sociaux (Securite_sociale_l136_7.contributionALaSource, Cgi_1671_c.versement, Cgi_1678_quater.versement), the retenue à la
  * source of non-residents (nonResidentWithholdingRate), the 2777-SD and its
  * due date (form2777Lines, form2777DueDate), the IFU and its deadline
  * (ifuObligation, ifuBoxes), the
@@ -15,12 +15,12 @@
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
-/** A line of the 2777-SD Kledg prints: the code @kledg/law gives (form2777Lines), or `conventional` for a line of cadre 7 at a conventional rate, which has no code on the form. */
+/** A line of the 2777-SD Kledg prints: the code @kledg/law gives (Rcm2777_2026_declaration.declaration), or `conventional` for a line of cadre 7 at a conventional rate, which has no code on the form. */
 export type Form2777LineCode = 'EA' | 'AB' | 'QG' | 'QI' | 'QH' | 'AAC' | 'AAI' | 'HE' | 'HF' | 'HK' | 'HA' | 'conventional'
 
 /**
  * The wording of the lines of the 2777-SD that Kledg prints next to the
- * amounts @kledg/law computes (form2777Lines gives the codes and the
+ * amounts @kledg/law computes (Rcm2777_2026_declaration.declaration gives the codes and the
  * amounts, not the wording).
  */
 // LAW-MISSING: wording of the lines of the 2777-SD (millésime 2026), form2777Lines gives the codes and amounts only: provisional, the wording of the form
@@ -41,12 +41,12 @@ export function form2777LineLabels(): Record<Form2777LineCode, string> {
   }
 }
 
-/** A zone of the IFU (2561) @kledg/law computes (ifuBoxes). */
+/** A zone of the IFU (2561) @kledg/law computes (Ifu2561_2026_feuillet.feuillet). */
 export type IfuZone = 'AY' | 'AZ' | 'AR' | 'AD' | 'DQ' | 'BX' | 'BN' | 'BP'
 
 /**
  * The wording of the zones of the IFU (2561) and the boxes of the 2042
- * they prefill: ifuBoxes of @kledg/law gives the amount of each zone, the
+ * they prefill: Ifu2561_2026_feuillet.feuillet of @kledg/law gives the amount of each zone, the
  * boxes only in its documentation.
  */
 // LAW-MISSING: wording of the zones of the IFU 2561 (millésime 2026) and the 2042 boxes they feed (ifuBoxes gives the amounts only): provisional, AY 2DC, AZ 2TS, AR 2TR, AD 2CK, DQ 2BH, BX 2DG; BN and BP (non-residents) feed no box of the 2042

@@ -20,7 +20,7 @@ import { sireneFormMessages } from '@/lib/tiers/identifiers'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { ValidationError } from '@/lib/accounting/errors'
 
-/** C. com. R123-221: the digits of a SIREN (sireneNumberLengths of @kledg/law). */
+/** C. com. R123-221: the digits of a SIREN (Ccom_r123_221.parametresNumero of @kledg/law). */
 const SIREN_MESSAGE = sireneFormMessages().siren
 
 export function registerCompanyLookupTools(server: McpServer, access: McpAccess) {

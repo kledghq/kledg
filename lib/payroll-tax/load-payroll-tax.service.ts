@@ -91,7 +91,7 @@ export interface PayrollTaxView {
   vatGroup: { deductibleSharePercent: number | null; applies: boolean; exempt: boolean } | null
   computation: PayrollTaxComputation | null
   /**
-   * Distinct sectors (BOI-TPS-TS-20-30 § 190, @kledg/law payrollTaxSectorBase): the rapport of each sector from its
+   * Distinct sectors (BOI-TPS-TS-20-30 § 190, @kledg/law Cgi_231.assietteParSecteurs): the rapport of each sector from its
    * receipts (exact and truncated), the pay of its staff and its base; `applied` false when the doctrine is not held
    * for the year (the general rapport then applies to all the pay). Null: one sector.
    */
@@ -224,7 +224,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData, emp
   let liability: Liability
   if (receipts ? withinFranchiseCeilings(year, receipts) : mode === 'franchise') {
     // Art. 231, 1, second alinéa: the turnover of the year before within the VAT franchise ceilings (art. 293 B,
-    // CIBS L233-9 from 2027, @kledg/law franchiseEligibility), whether or not the company applies the franchise:
+    // CIBS L233-9 from 2027, @kledg/law Cibs_l233_3.entrepriseFranchisee, Cibs_l233_21.operationFranchisee, Cgi_293_b.entrepriseFranchisee), whether or not the company applies the franchise:
     // not liable. The books of that year decide; without them, a company that records the franchise regime at
     // its end is taken as within the ceilings (Kledg's assumption: the franchise goes on up to the higher
     // ceilings of 293 B, so it does not prove the turnover under the ceilings of art. 231).

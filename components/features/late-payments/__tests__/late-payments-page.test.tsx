@@ -1,7 +1,7 @@
 /**
  * The page of the late payments: the penalty rate of the day, the check of
  * a typed rate against the floor of C. com. L441-10, II
- * (latePaymentPenaltyRate of @kledg/law, run in the browser), the customer
+ * (Ccom_l441_10.tauxPenalitesRetard of @kledg/law, run in the browser), the customer
  * invoices with their penalties and reminder links, the supplier invoices.
  * API mocked, fictitious data.
  */

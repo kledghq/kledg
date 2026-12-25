@@ -14,7 +14,7 @@
  * - Dates "au format AAAAMMJJ sans séparateur".
  * - Amounts in decimal mode with a comma as decimal separator and no
  *   thousands separator.
- * - Character set: those of XII 1° (fecCharacterSet of @kledg/law: ASCII,
+ * - Character set: those of XII 1° (Lpf_a47_a_1.codageDesCaracteres of @kledg/law: ASCII,
  *   ISO 8859-15 or UTF-8). Kledg writes UTF-8 (no BOM).
  * - File name "SirenFECAAAAMMJJ", AAAAMMJJ being the closing date of the
  *   fiscal year.

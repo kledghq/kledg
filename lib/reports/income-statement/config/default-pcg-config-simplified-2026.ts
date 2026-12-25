@@ -9,7 +9,7 @@
  * Charges (601-629, 61, 62, 63, 641, 648, 649, 645, 647, 6811, 6816, 6817, 6815, 65 sauf 655).
  *
  * Account mapping: the accounts of each line come from @kledg/law
- * (abridgedIncomeStatementPlacement: PCG art. 822-2, the système abrégé,
+ * (Pcg_822_2.posteDuCompte: PCG art. 822-2, the système abrégé,
  * with the table of the ANC commentary IR4, "à titre indicatif"), through
  * `law: { postes }`. The lines follow form 2033-B, not the abridged model:
  * where the form splits a poste (chiffre d'affaires, autres produits,

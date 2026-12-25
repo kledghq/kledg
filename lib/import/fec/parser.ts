@@ -52,7 +52,7 @@ const DECODERS: ReadonlyArray<{ characterSet: 'utf8' | 'iso8859-15'; encoding: F
 
 /**
  * Decodes FEC bytes in the first character set a FEC may use on `asOf`
- * (LPF art. A47 A-1, XII 1°, @kledg/law fecCharacterSet; today by
+ * (LPF art. A47 A-1, XII 1°, @kledg/law Lpf_a47_a_1.codageDesCaracteres; today by
  * default) that reads them: UTF-8 when valid (BOM removed), ISO 8859-15
  * otherwise.
  */

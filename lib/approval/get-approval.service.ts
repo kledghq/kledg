@@ -296,7 +296,7 @@ async function annexeDocumentOf(companyId: string, fiscalYearId: string, pack: A
     employees: details.size.employees,
     access,
   })
-  // A micro company may skip the annex, C. com. L123-16-1 (annexRequirements of @kledg/law, in loadAnnexe)
+  // A micro company may skip the annex, C. com. L123-16-1 (Pcg_811_7.annexeMicroEntreprise, Pcg_811_8.annexeRegimeSimplifie, Pcg_811_9.annexePetiteEntreprise of @kledg/law, in loadAnnexe)
   const micro = !view.annexe.required
   return {
     id: 'annexe',

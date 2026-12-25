@@ -171,7 +171,7 @@ describe('declining method limits (CGI art. 39 A, 1; CGI ann. II art. 22)', () =
 })
 
 describe('the days @kledg/law holds the declining method for', () => {
-  it('finds the first version of CGI ann. II art. 22 from decliningDepreciationAllowed, not a copied date', () => {
+  it('finds the first version of CGI ann. II art. 22 from Cgian2_22.amortissementDegressifOuvert, not a copied date', () => {
     expect(decliningAllowedFirstKnownDay()).toBe('1996-07-18')
   })
 

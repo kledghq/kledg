@@ -1,5 +1,5 @@
 /**
- * The page of the 2494-SD: the recapitulation of page 1 (form2494 of
+ * The page of the 2494-SD: the recapitulation of page 1 (Ras2494_2026_declaration.declaration of
  * @kledg/law, through form2494Quarter with real law results), the lines by
  * beneficiary, what to check, the PDF and CSV links, the quarter selector.
  * API mocked, fictitious data.

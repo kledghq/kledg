@@ -40,7 +40,7 @@ export const PAYROLL_TAX_SOURCES = {
   /** Version in force from 1 July 2026 (abattement of 2026: 24 256 €). */
   cgi1679A: { label: 'CGI, art. 1679 A (abattement des associations)', url: `${LEGIFRANCE}LEGIARTI000054373070` },
   cgiAnn3_369: { label: 'CGI, annexe III, art. 369 (relevés, déclaration annuelle, délais après une cession, une cessation ou un décès)', url: `${LEGIFRANCE}LEGIARTI000026848794` },
-  // LAW-MISSING (doctrine): the rapport rounded down to the unit and the table of 10 to 20 %, BOI-TPS-TS-20-30; @kledg/law payrollTaxAdmittedRatio holds it, to be called by appliedRatio of rules.ts (another agent's file)
+  // LAW-MISSING (doctrine): the rapport rounded down to the unit and the table of 10 to 20 %, BOI-TPS-TS-20-30; @kledg/law Cgi_231.assujettissement, Cgi_231.rapportAdmis holds it, to be called by appliedRatio of rules.ts (another agent's file)
   bofipRatio: { label: 'BOI-TPS-TS-20-30 (rapport d’assujettissement, arrondi à l’unité inférieure, tableau de 10 à 20 %)', url: `${BOFIP}6693-PGP.html/identifiant=BOI-TPS-TS-20-30-20220330` },
   bofipLiquidation: { label: 'BOI-TPS-TS-30 (liquidation, abattement après franchise et décote)', url: `${BOFIP}6686-PGP.html/identifiant=BOI-TPS-TS-30-20200624` },
   bofipFiling: { label: 'BOI-TPS-TS-40 (déclaration et paiement)', url: `${BOFIP}6683-PGP.html/identifiant=BOI-TPS-TS-40-20200624` },

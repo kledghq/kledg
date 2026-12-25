@@ -1,6 +1,6 @@
 /**
  * Tax deductibility of provisions (lib/provisions/tax.ts): CGI art. 39, 1,
- * 5° and 2, through provisionDeductibility and provisionReversalTaxable of
+ * 5° and 2, through Cgi_39.provisionDeductible and Cgi_39.repriseDeProvision of
  * @kledg/law. Amounts above 2^31 cents where they matter.
  */
 

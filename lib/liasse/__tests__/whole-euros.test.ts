@@ -34,7 +34,7 @@ describe('wholeEuros: the rounding of the notice', () => {
     expect([wholeEuros(123_449, '2026-12-31'), wholeEuros(123_450, '2026-12-31'), wholeEuros(49, '2026-12-31'), wholeEuros(50, '2026-12-31'), wholeEuros(0, '2026-12-31')]).toEqual([1234, 1235, 0, 1, 0])
     expect([wholeEuros(-250, '2026-12-31'), wholeEuros(-249, '2026-12-31'), wholeEuros(-49, '2026-12-31'), wholeEuros(-50, '2026-12-31')]).toEqual([-3, -2, 0, -1])
     expect(Object.is(wholeEuros(-49, '2026-12-31'), -0)).toBe(false)
-    // CGI art. 1649 undecies through taxBaseRounding of @kledg/law (GAPS 133: the sign of a negative amount checked); no text before 2002-03-31
+    // CGI art. 1649 undecies through Cgi_1649_undecies.arrondiDeLaBase of @kledg/law (GAPS 133: the sign of a negative amount checked); no text before 2002-03-31
     expect(() => wholeEuros(150, '2001-12-31')).toThrow(/1649 undecies/)
     // Above 2^31 cents
     expect(wholeEuros(300_000_000_050, '2026-12-31')).toBe(3_000_000_001)
@@ -108,7 +108,7 @@ describe('2057-SD: maturities in whole euros', () => {
 })
 
 describe('deficits follow-up in whole euros', () => {
-  it('reads the boxes of the table from @kledg/law (deficitTableBoxes), by regime', () => {
+  it('reads the boxes of the table from @kledg/law (F2033_<millésime>_2033_d and F2050_<millésime>_2058_b), by regime', () => {
     expect(deficitCodes('simplified', 2026)).toEqual({ opening: '982', transferred: '982 bis', operations: '982 ter', imputed: '983', reportable: '984', created: '860', total: '870' })
     expect(deficitCodes('normal', 2026)).toEqual({ opening: 'K4', transferred: 'K4 bis', operations: 'K4 ter', imputed: 'K5', reportable: 'K6', created: 'YJ', total: 'YK' })
     const boxes = deficitsSection('deficits', 'I', 'normal', null, 'Pas de calcul.', 2025).rows.flatMap((r) => r.cells.map((c) => c.box))

@@ -648,7 +648,7 @@ function managementReportDocument(input: Input): GeneratedDocument {
       if (mentions.length > 0) blocks.push({ kind: 'paragraph', text: "En application de l'article L. 233-6 du Code de commerce, les prises de participation et de contrôle de l'exercice sont les suivantes\u00a0:" }, { kind: 'list', items: mentions })
       if (text) blocks.push({ kind: 'paragraph', text })
     }
-    // C. com. L233-13: the holders of the capital or of the voting rights above its fractions (participationsDisclosure of @kledg/law)
+    // C. com. L233-13: the holders of the capital or of the voting rights above its fractions (Ccom_l233_15.tableau, Ccom_l233_13.detenteur, Ccom_l233_6.priseDeParticipation of @kledg/law)
     const holders = pack.managementReport.disclosure?.holdersToMention ?? []
     if (holders.length > 0) {
       blocks.push(
@@ -786,7 +786,7 @@ function filingChecklistDocument(input: Input): GeneratedDocument {
  * The legal notice of the decision taken when the equity fell below half the
  * capital (C. com. L225-248 by L227-1 for an SAS, L223-42 for a SARL): the
  * decision is published in a support of legal notices, filed at the greffe
- * and inscribed at the RCS (equityBelowHalfPublicity of @kledg/law, R225-166,
+ * and inscribed at the RCS (Ccom_r223_36.publicite, Ccom_r225_166.publicite of @kledg/law, R225-166,
  * R223-36). Only the continuation is written: a dissolution is not the
  * simple case.
  */

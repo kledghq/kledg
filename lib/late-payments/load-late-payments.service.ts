@@ -5,7 +5,7 @@
  *   (C. com. L441-10, II; D441-5), computed by rules.ts;
  * - its supplier invoices paid late or due and unpaid (L441-10, I; the fine
  *   of L441-16), and those whose due date goes beyond the general cap
- *   (maxPaymentDueDate of @kledg/law, lib/invoices/status.ts);
+ *   (Ccom_l441_10.delaiMaximalPaiement of @kledg/law, lib/invoices/status.ts);
  * - whether the management report must give the payment delays of the
  *   suppliers and customers (paymentDelaysLaw, Ccom_l441_14 and Ccom_d441_6 of @kledg/law, L441-14,
  *   D441-6): only when a statutory auditor certifies the accounts.

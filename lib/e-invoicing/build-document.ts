@@ -16,7 +16,7 @@
  *   AE, "Autoliquidation" (13°);
  * - goods at 0 % to a customer identified in another member state: K
  *   (exempt intra-Community supply), outside the EU: G (export), with the
- *   reference of the exemption (12°, exemptionReference of @kledg/law,
+ *   reference of the exemption (12°, Cgian2_242_nonies_a.referenceDeLExoneration of @kledg/law,
  *   lib/invoices/zero-rated.ts);
  * - a service at 0 % to a customer abroad: O (outside the scope of French
  *   VAT), which the text asks no reference for; EN 16931 asks a reason
@@ -71,9 +71,9 @@ export interface InvoiceRecord {
     franchise: string | null
     /** The customer owes the VAT of the services (customerSelfAssesses). */
     customerSelfAssesses: boolean
-    /** The fixed recovery indemnity (latePaymentMentions of @kledg/law), null for a consumer. */
+    /** The fixed recovery indemnity (Ccom_l441_9.mentionsDeReglement, Ccom_d441_5.indemniteForfaitaire of @kledg/law), null for a consumer. */
     recoveryIndemnity: string | null
-    /** The mention of 11° bis in the words of the article (reformMentions of @kledg/law), null without the option, without services or before the version held. */
+    /** The mention of 11° bis in the words of the article (Cgian2_242_nonies_a.mentionsAjoutees, Decret_2022_1299_3.datesDApplication, Loi_2022_1157_26.calendrierDeLaReforme of @kledg/law), null without the option, without services or before the version held. */
     debitsOption: string | null
   }
 }
@@ -130,7 +130,7 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
   if (record.mentions.debitsOption && record.lines.some((l) => l.nature === 'SERVICES')) notes.push({ subject: 'TXD', text: record.mentions.debitsOption })
   if (record.mentions.recoveryIndemnity) {
     notes.push({ subject: 'PMT', text: record.mentions.recoveryIndemnity })
-    // The default rate of L441-10, II on the day of issue: the ECB rate plus the margin of latePaymentPenaltyRate (@kledg/law)
+    // The default rate of L441-10, II on the day of issue: the ECB rate plus the margin of Ccom_l441_10.tauxPenalitesRetard (@kledg/law)
     notes.push({ subject: 'PMD', text: latePaymentPenaltyMention(defaultPenaltyMargin(record.issueDate).points) })
     notes.push({ subject: 'AAB', text: NO_DISCOUNT_MENTION })
   }
@@ -144,7 +144,7 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
   const typeCode = record.typeCode === '381' || record.typeCode === '386' ? record.typeCode : '380'
   return {
     specificationId: EN16931_SPECIFICATION_ID,
-    // The operation category of 41 septies D on the issue day (eInvoiceOperationCategory of @kledg/law), as BT-23
+    // The operation category of 41 septies D on the issue day (Cgian4_41_septies_d.donneesDeLaFacture of @kledg/law), as BT-23
     billingFramework: billingFrameworkCode({ issueDate: record.issueDate, goods: record.lines.some((l) => l.nature === 'GOODS'), services: record.lines.some((l) => l.nature === 'SERVICES'), deposit: typeCode === '386' }),
     number: record.number ?? '',
     typeCode,

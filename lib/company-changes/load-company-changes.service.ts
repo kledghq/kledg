@@ -140,7 +140,7 @@ export interface ChangeView extends StoredChange {
   /** Why the company data does not follow the change yet; null once applied or when it can be. */
   applyBlocker: string | null
   overdue: boolean
-  /** Whether the act of the change must be registered, by when, and its duty (corporateActRegistration of @kledg/law, CGI art. 635, 810 to 816); null for a change that is not such an act. */
+  /** Whether the act of the change must be registered, by when, and its duty (Cgi_635.enregistrement, Cgi_638_a.declarationDOperation, Cgi_810.apport of @kledg/law, CGI art. 635, 810 to 816); null for a change that is not such an act. */
   registration: { required: boolean; deadline: string | null; message: string } | null
 }
 

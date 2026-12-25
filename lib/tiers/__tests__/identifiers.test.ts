@@ -106,7 +106,7 @@ describe('tiers payment terms', () => {
   })
 })
 
-describe('lengths the messages quote (C. com. R123-221, sireneNumberLengths of @kledg/law)', () => {
+describe('lengths the messages quote (C. com. R123-221, Ccom_r123_221.parametresNumero of @kledg/law)', () => {
   it('quotes nine and fourteen digits since 2023, eleven to fourteen for a SIRET before', () => {
     expect(sireneFormMessages('2026-01-01')).toEqual({ siren: 'Le SIREN compte exactement 9 chiffres.', siret: 'Le SIRET compte exactement 14 chiffres.' })
     expect(sireneFormMessages('2022-06-01').siret).toBe('Le SIRET compte de 11 à 14 chiffres.')

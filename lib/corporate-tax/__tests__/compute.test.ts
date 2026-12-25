@@ -316,7 +316,7 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     // previous: 6 375 + 197 500 x 25 % = 55 750 €, quarter 13 938 €; current 4 000,05 € → quarter 1 000 €
     expect(s.items.map((i) => i.amountCents)).toEqual([k(13_938), 0, 0, 0])
     // A05 of each relevé is the part of the regularisation that acompte takes, within its amount (@kledg/law
-    // instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph; notice 2571-SD)
+    // Cgian3_359.regularisationPremierAcompte, CGI ann. III art. 359, 1, third paragraph; notice 2571-SD)
     expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(1_000), -k(1_000)])
     const second = regularisationOn('2027-06-15', k(1_000), k(13_938), 2)
     expect(second).toMatchObject({ regularisationCents: -k(12_938), rankAdjustmentCents: -k(1_000), dueCents: 0, excessLeftCents: k(11_938) })

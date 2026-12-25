@@ -519,7 +519,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     lastReturn,
     vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
     printedAdvertising,
-    // The events on stock and services of the period the user recorded (vatRegularisationNonFixedAssets through compute.ts)
+    // The events on stock and services of the period the user recorded (Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration through compute.ts)
     stockRegularisations: await stockRegularisationEvents(companyId, { start: period.start, end: period.end }),
   })
 
@@ -577,7 +577,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0),
   })
   if (importCheck) checks.push(importCheck)
-  // Imports on a CA12: no line of the form holds them (ca12ImportLine), an importer files CA3 returns (CGI art. 287, 3 ter)
+  // Imports on a CA12: no line of Ca12_<millésime>_cadre_ii holds them, an importer files CA3 returns (CGI art. 287, 3 ter)
   const ca12Imports = ca12ImportsCheck({ form: period.form, importVatCents: [...movements.autoliquidationImports, ...movements.importsWithoutBase].reduce((t, b) => t + b.vatCents, 0) })
   if (ca12Imports) checks.push(ca12Imports)
   // Regularisations on stock and services left to book, and goods held on cessation to declare as a supply

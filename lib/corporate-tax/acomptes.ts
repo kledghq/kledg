@@ -72,8 +72,8 @@
  * are given for the last acompte of the exercice concerned
  * (`exceptionalReleveLines`).
  * __tests__/law-rules.test.ts and __tests__/compute.test.ts check these
- * rules against @kledg/law (corporateTaxInstalment, releveDAcompte,
- * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
+ * rules against @kledg/law (Cgian3_359.acompte, releveDAcompte,
+ * Cgi_1668_d.versementsAnticipes, Cgi_1668.dernierAcompte, Cgi_1668.dispenseAcomptes).
  */
 
 import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
@@ -524,7 +524,7 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
 
 /**
  * The regularisation of a first acompte computed on the exercice before last, on the acompte of `rank` due on `asOf`
- * (@kledg/law instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph): `regularInstalmentCents` is the
+ * (@kledg/law Cgian3_359.regularisationPremierAcompte, CGI ann. III art. 359, 1, third paragraph): `regularInstalmentCents` is the
  * acompte of the new reference (A04), `firstPaidCents` the first acompte paid.
  */
 export function regularisationOn(asOf: string, regularInstalmentCents: number, firstPaidCents: number, rank: number) {
@@ -536,7 +536,7 @@ export function regularisationOn(asOf: string, regularInstalmentCents: number, f
 
 /**
  * Whether the first acompte due on `firstDueDate` rests on the exercice before the one closed on `lastClosing`, and is
- * then regularised with the second (@kledg/law corporateTaxInstalmentReference, CGI ann. III art. 359, 1): the return of
+ * then regularised with the second (@kledg/law Cgian3_359.exerciceDeReference, CGI ann. III art. 359, 1): the return of
  * that exercice (due on `lastReturnDue`) is not yet due on that day. False when no acompte falls.
  */
 export function firstAcompteOnPrevious(firstDueDate: string | null, lastClosing: string, lastReturnDue: string): boolean {
@@ -615,7 +615,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
         return
       }
       // Line A05: the part of the regularisation of the first acompte the second one takes (@kledg/law
-      // instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph), A06 = A04 + A05 not below zero; what the first
+      // Cgian3_359.regularisationPremierAcompte, CGI ann. III art. 359, 1, third paragraph), A06 = A04 + A05 not below zero; what the first
       // paid beyond the two acomptes is taken off the next ones. B04 does the same for the contribution sociale (CGI art. 1668 D).
       const definitive = 2 * quarter
       const regularisation = regularisationOn(due.legalDate, quarter, firstPaid, 2)
@@ -633,7 +633,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
       return
     }
     // A later acompte takes off, within its amount, what the first paid beyond the two acomptes and the second could not absorb
-    // (@kledg/law instalmentRegularisation; notice 2571-SD « régularisation sur les acomptes suivants »).
+    // (@kledg/law Cgian3_359.regularisationPremierAcompte; notice 2571-SD « régularisation sur les acomptes suivants »).
     const adjustment = regularise && firstPaid !== null && index > 1 ? regularisationOn(due.legalDate, quarter, firstPaid, index + 1).rankAdjustmentCents : 0
     const releve = regular(at, adjustment)
     const amount = exempt ? 0 : releveDue(releve).a06Cents
@@ -753,7 +753,7 @@ export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput
  * reach the IS it expects for it, before credits (CGI art. 1668, 4 bis):
  * whether they cover it is box 04 of the relevé 2571-SD of `asOf`
  * (`releveDAcompte` of the 2571 modules, the estimate and the acomptes already paid), the
- * exemption that follows is instalmentExemption's (@kledg/law) on `asOf`.
+ * exemption that follows is that of Cgi_1668.dispenseAcomptes (@kledg/law) on `asOf`.
  * Nothing paid yet stops nothing. False when the law holds no text that day.
  */
 export function mayStopAcomptes(paidCents: number, expectedTaxCents: number, asOf: string): boolean {
