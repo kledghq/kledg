@@ -19,18 +19,21 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ThirdPartyKind } from '@/lib/reports/third-parties/third-party-balances'
 import type { AuxiliaryBalanceReport } from '@/lib/reports/third-parties/get-third-party-reports.service'
-import { fecFieldSpec, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { FEC_DEBIT_CREDIT, fecFields } from '@/lib/fec/law'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Collective customer and supplier accounts of the PCG (art. 1214-40, 1214-41), through @kledg/law. */
 const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
 const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
 
-/** The FEC zone of the auxiliary account number and its rank (LPF art. A47 A-1, VII), from fecFieldSpec today; null when the law holds none. */
+/** The FEC zone of the auxiliary account number and its rank (LPF art. A47 A-1, VII), from Lpf_a47_a_1.champs today; null when the law holds none. */
 function auxiliaryFecZone(): string | null {
-  const spec = fecFieldSpec({ asOf: lawToday() })
-  if (!spec.applicable) return null
-  const field = spec.fields.find((f) => f.name === 'CompAuxNum')
+  const today = lawToday()
+  if (!textInForce(Fec, today)) return null
+  const field = fecFields(Fec.champs({ dateAppreciationIn: date(today), ...FEC_DEBIT_CREDIT })).find((f) => f.name === 'CompAuxNum')
   return field ? `${field.name}, zone ${field.rank} du FEC` : null
 }
 

@@ -30,19 +30,14 @@ import {
   type DepreciationColumn,
   type SimplifiedAssetColumn,
 } from './fixed-asset-forms'
-import { wholeEuros } from '@/lib/liasse/cells'
-import {
-  depreciationCharges,
-  depreciationDecreases,
-  depreciationTable,
-  fixedAssetDecreases,
-  fixedAssetIncreases,
-  fixedAssetsTable,
-  form2033CGains,
-  form2059AGains,
-  longTermGainRate,
-  type TableRow,
-} from '@kledg/law'
+import { lawEuros, wholeEuros } from '@/lib/liasse/cells'
+import { depreciationCharges, depreciationDecreases, depreciationTable, fixedAssetDecreases, fixedAssetIncreases, fixedAssetsTable, type TableRow } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { UNIT, date, percentOf, textInForce, money } from '@kledg/law/valeurs'
+import * as F2033C2025 from '@kledg/law/F2033_2025_2033_c'
+import * as F2033C2026 from '@kledg/law/F2033_2026_2033_c'
+import * as F2059A2025 from '@kledg/law/F2050_2025_2059_a'
+import * as F2059A2026 from '@kledg/law/F2050_2026_2059_a'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
 import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Components, form2054Rows, type FormRow, type LedgerLine } from './movements'
@@ -85,7 +80,7 @@ export interface DisposalRow {
   /**
    * Column 10 of 2059-A-SD the long term goes to: at the impôt sur les
    * sociétés, the rate of the titres de participation (CGI art. 219, I, a
-   * quinquies, longTermGainRate of @kledg/law: 0 %); "15 % ou 12,80 %" at the
+   * quinquies, Cgi_219.tauxPlusValueLongTerme: 0 %); "15 % ou 12,80 %" at the
    * impôt sur le revenu (CGI art. 39 quindecies, I, 1); null when the
    * taxation is unknown.
    */
@@ -113,7 +108,8 @@ export interface DisposalEuros {
  * The columns of a disposal in whole euros (notice 2032-NOT-SD, "Les
  * arrondis fiscaux"): original value, depreciation and price rounded, the
  * residual value and the gain or loss computed from the rounded columns
- * (form2059AGains and form2033CGains of @kledg/law), the short term taking
+ * (`plusEtMoinsValues` of the 2059-A module and `plusValues` of the 2033-C
+ * module), the short term taking
  * what the rounded long term leaves so the two add up to the gain.
  *
  * Residual value, column 6 of 2059-A-SD: "la valeur nette réévaluée de la
@@ -261,24 +257,28 @@ const NOT_FOLLOWED_REGULARISATION =
 
 /**
  * The column of 2059-A-SD of a long-term gain at the impôt sur les sociétés:
- * the rate of the titres de participation (longTermGainRate of @kledg/law,
+ * the rate of the titres de participation (Cgi_219.tauxPlusValueLongTerme,
  * the only long-term gains Kledg follows at the IS).
  */
 function isLongTermColumn(asOf: string): '0' | '19' {
-  const law = longTermGainRate({ asOf, kind: 'participation_shares' })
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas le taux des plus-values à long terme (CGI art. 219, I, a quinquies) en vigueur le ${asOf}.`)
-  if (law.rateBp === 0) return '0'
-  if (law.rateBp === 1_900) return '19'
-  throw new Error(`Le taux des plus-values à long terme des titres de participation (${law.rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
+  if (!textInForce(Cgi219, asOf)) throw new Error(`Kledg ne connaît pas le taux des plus-values à long terme (CGI art. 219, I, a quinquies) en vigueur le ${asOf}.`)
+  const rateBp = Math.round(percentOf(Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: Cgi219.NatureGain.TitresDeParticipation(UNIT) }).taux) * 100)
+  if (rateBp === 0) return '0'
+  if (rateBp === 1_900) return '19'
+  throw new Error(`Le taux des plus-values à long terme des titres de participation (${rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
 }
 
+// LAW-IN-KLEDG: the millésimes of the 2033-C-SD and 2059-A-SD held (2025 and 2026), each to its module
+const F2033C = { 2025: { plusValues: F2033C2025.plusValues }, 2026: { plusValues: F2033C2026.plusValues } }
+const F2059A = { 2025: { plusEtMoinsValues: F2059A2025.plusEtMoinsValues }, 2026: { plusEtMoinsValues: F2059A2026.plusEtMoinsValues } }
+
 /**
- * The millésime of the forms of a closing (liasseMillesimeOf) when @kledg/law
+ * The millésime of the forms of a closing (liasseMillesimeOf) when Kledg
  * holds the 2059-A-SD, else the nearest one it holds; `notice` says so.
  */
 function gainsMillesime(asOf: string): { millesime: number; notice: string | null } {
   const wanted = liasseMillesimeOf(asOf)
-  const choice = nearestHeldMillesime(wanted, (m) => form2059AGains({ millesime: m, disposals: [] }).available)
+  const choice = nearestHeldMillesime(wanted, (m) => m in F2059A && m in F2033C)
   if (!choice) throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${wanted}).`)
   return { millesime: choice.millesime, notice: isOtherMillesime(choice) ? `${formHeading('2059-A-SD et 2033-C-SD', choice, 'Formulaires')}\u00a0: les totaux des cessions suivent ceux du millésime ${choice.millesime}.` : null }
 }
@@ -341,23 +341,24 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
     euros: null,
     note: income ? "Colonne à ne pas servir à l'impôt sur le revenu (notice 2033-NOT-SD, cadre III)." : NOT_FOLLOWED_LONG_TERM_IS,
   })
-  // Box totals of 2033-C-SD cadre III: form2033CGains of @kledg/law, on the lines in whole euros
+  // Box totals of 2033-C-SD cadre III: `plusValues` of the 2033-C module, on the lines in whole euros
   const { millesime, notice } = gainsMillesime(asOf)
-  const eurosToCents = (euros: number | null) => (euros ?? 0) * 100
-  const gains2033 = form2033CGains({
-    millesime,
-    disposals: rows.map((r) => ({
-      assetValueCents: eurosToCents(r.euros.gross),
-      depreciationCents: eurosToCents(r.euros.depreciation),
-      salePriceCents: eurosToCents(r.euros.price),
-      shortTermCents: eurosToCents(r.euros.shortTerm),
-      ...(r.longTermRate === '15' ? { longTerm15Cents: eurosToCents(r.euros.longTerm) } : {}),
-      ...(r.longTermRate === '19' ? { longTerm19Cents: eurosToCents(r.euros.longTerm) } : {}),
-      ...(r.longTermRate === '0' ? { longTerm0Cents: eurosToCents(r.euros.longTerm) } : {}),
-    })),
+  const inEuros = (value: number | null) => money((value ?? 0) * 100)
+  const column = (pick: (r: DisposalRow) => number | null) => rows.map((r) => inEuros(pick(r)))
+  const longTermAt = (rate: DisposalRow['longTermRate']) => column((r) => (r.longTermRate === rate ? r.euros.longTerm : 0))
+  const g33 = F2033C[millesime as keyof typeof F2033C].plusValues({
+    valeursDActifIn: column((r) => r.euros.gross),
+    amortissementsIn: column((r) => r.euros.depreciation),
+    prixDeCessionIn: column((r) => r.euros.price),
+    courtTermeIn: column((r) => r.euros.shortTerm),
+    longTerme19In: longTermAt('19'),
+    longTerme15In: longTermAt('15'),
+    longTerme0In: longTermAt('0'),
+    ligne590In: money(0),
+    ligne594In: money(0),
+    ligne595In: money(0),
   })
-  if (!gains2033.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2033-C-SD (millésime ${millesime}).`)
-  const box = gains2033.lines
+  const box = { '578': lawEuros(g33.ligne578), '580': lawEuros(g33.ligne580), '582': lawEuros(g33.ligne582), '584': lawEuros(g33.ligne584), '586': lawEuros(g33.ligne586), '587': lawEuros(g33.ligne587), '596': lawEuros(g33.ligne596) }
   const form2033c: DisposalTotal[] = [
     { box: '578', label: "Valeur d'actif", cents: sum((r) => r.grossCents), euros: box['578'] },
     { box: '580', label: 'Amortissements', cents: sum((r) => r.depreciationCents), euros: box['580'] },
@@ -380,24 +381,27 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
     const euros = (column: string) => wholeEuros(centsAt(answers, 'otherItems2059A', r.id, column), asOf)
     return { line: r.id, label: r.label, shortTerm: euros('shortTerm'), longTerm19: euros('longTerm19'), longTerm15: euros('longTerm15'), longTerm0: euros('longTerm0'), taxableAt19: euros('taxableAt19') }
   })
-  // Cadres A, B and C of 2059-A-SD: form2059AGains of @kledg/law, on the lines in whole euros
-  const gains2059 = form2059AGains({
-    millesime,
-    disposals: rows.map((r) => ({
-      originalValueCents: eurosToCents(r.euros.gross),
-      revaluedNetValueCents: eurosToCents(r.euros.revaluedNet),
-      taxFreeDepreciationCents: eurosToCents(r.euros.depreciation),
-      otherDepreciationCents: eurosToCents(r.euros.otherDepreciation),
-      salePriceCents: eurosToCents(r.euros.price),
-      shortTermCents: eurosToCents(r.euros.shortTerm),
-      ...(r.longTermRate === '15' ? { longTerm15Cents: eurosToCents(r.euros.longTerm) } : {}),
-      ...(r.longTermRate === '19' ? { longTerm19Cents: eurosToCents(r.euros.longTerm) } : {}),
-      ...(r.longTermRate === '0' ? { longTerm0Cents: eurosToCents(r.euros.longTerm) } : {}),
-    })),
-    otherItems: otherItems.map((i) => ({ shortTermCents: i.shortTerm * 100, longTerm19Cents: i.longTerm19 * 100, longTerm15Cents: i.longTerm15 * 100, longTerm0Cents: i.longTerm0 * 100, taxableAt19Cents: i.taxableAt19 * 100 })),
+  // Cadres A, B and C of 2059-A-SD: `plusEtMoinsValues` of the 2059-A module, on the lines in whole euros
+  const other = (pick: (i: OtherGainItem) => number) => otherItems.map((i) => inEuros(pick(i)))
+  const g59 = F2059A[millesime as keyof typeof F2059A].plusEtMoinsValues({
+    valeursDOrigineIn: column((r) => r.euros.gross),
+    valeursNettesReevalueesIn: column((r) => r.euros.revaluedNet),
+    amortissementsEnFranchiseIn: column((r) => r.euros.depreciation),
+    autresAmortissementsIn: column((r) => r.euros.otherDepreciation),
+    prixDeVenteIn: column((r) => r.euros.price),
+    courtTermeIn: column((r) => r.euros.shortTerm),
+    longTerme19In: longTermAt('19'),
+    longTerme15In: longTermAt('15'),
+    longTerme0In: longTermAt('0'),
+    taxablesA19In: column(() => 0),
+    autresCourtTermeIn: other((i) => i.shortTerm),
+    autresLongTerme19In: other((i) => i.longTerm19),
+    autresLongTerme15In: other((i) => i.longTerm15),
+    autresLongTerme0In: other((i) => i.longTerm0),
+    autresTaxablesA19In: other((i) => i.taxableAt19),
   })
-  if (!gains2059.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${millesime}).`)
-  const { at19, at15, at0, total } = gains2059.netLongTerm
+  const gains2059 = { netShortTerm: lawEuros(g59.cadreA), otherTaxableAt19: lawEuros(g59.cadreC) }
+  const [at19, at15, at0, total] = [lawEuros(g59.cadreB19), lawEuros(g59.cadreB15), lawEuros(g59.cadreB0), lawEuros(g59.cadreB)]
   const form2059a: Form2059A = {
     otherItems,
     cadreA: shortTermEuros === null ? null : gains2059.netShortTerm,
@@ -423,14 +427,14 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   const asOf = input.fiscalYear.endDate
   const originCents = Object.fromEntries(Object.entries(answers.origin2054 ?? {}).map(([line]) => [line, centsAt(answers, 'origin2054', line, 'origin')]))
   const form2054 = form2054Rows(FORM_2054, assets, asOf, originCents)
-  // The « dont composants » typed, rounded and checked against the opening gross value of their line (form2054FixedAssets, option components)
+  // The « dont composants » typed, rounded and checked against the opening gross value of their line (`dontComposants` of the 2054 module, form2054Components)
   const componentRows = LIASSE_GRIDS.components2054.rows ?? []
   const typedComponents = Object.fromEntries(componentRows.filter((r) => answers.components2054?.[r.id]).map((r) => [r.id, centsAt(answers, 'components2054', r.id, 'components')]))
   const componentParts = Object.keys(typedComponents).length > 0 ? form2054Components(form2054, asOf, typedComponents) : null
   const components2054 = componentRows.map((r) => ({
     box: r.id,
     label: r.label,
-    euros: r.id in typedComponents && componentParts ? componentParts.lines[r.id as keyof typeof componentParts.lines] : null,
+    euros: r.id in typedComponents && componentParts ? (componentParts.lines[r.id as keyof typeof componentParts.lines] ?? null) : null,
   }))
   const form2055 = depreciationRows(FORM_2055, depreciation, asOf, '2055')
   const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf, '2033C') }

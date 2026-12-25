@@ -8,7 +8,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { vatReturnDueDate } from '@kledg/law'
+import * as CibsA16128 from '@kledg/law/Cibs_a161_28'
+import { date, integer, isoDate, optional, textInForce, UNIT } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -51,9 +52,13 @@ const INDICATIVE_CA3 = 'Jour de dépôt de la CA3 indicatif : indiquez le vôtr
 /** The CA3 of the month ending on `periodEnd`, filed the month after. */
 function ca3DueOf(company: CompanyFacts, periodEnd: string, asOf: string): { legalDate: string; estimated: boolean; note?: string } | null {
   const { filingDay, estimated } = ca3FilingDayOf(company, asOf)
-  const law = vatReturnDueDate({ asOf: periodEnd, regime: 'monthly_or_quarterly', period: 'calendar_month', periodEnd, filingDay })
-  if (!law.applicable || law.dueDate === null) return null
-  return { legalDate: law.dueDate, estimated, note: estimated ? INDICATIVE_CA3 : undefined }
+  if (!textInForce(CibsA16128, periodEnd)) return null
+  const end = date(periodEnd)
+  const due = optional(
+    CibsA16128.echeanceDeclarative({ dateAppreciationIn: end, regimeIn: CibsA16128.Regime.MensuelOuTrimestriel(UNIT), periodeIn: CibsA16128.Periode.MoisCivil(UNIT), finPeriodeIn: end, clotureExerciceIn: end, jourA161_29In: integer(filingDay) }).echeance,
+  )
+  if (due === null) return null
+  return { legalDate: isoDate(due), estimated, note: estimated ? INDICATIVE_CA3 : undefined }
 }
 
 /** The VAT return filed in October of `year` (CA3 of September or of the third quarter), with which the instalment is paid at the normal regime. */

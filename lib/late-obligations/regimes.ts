@@ -23,7 +23,7 @@
  * Pure and client-safe.
  */
 
-import type { FinedDocument, OfficialAssessmentReturn, ReassessedWithholding, RecoveredTax, StatementFineDocument } from '@kledg/law'
+import type { FinedDocument, OfficialAssessmentReturn, ReassessedWithholding, RecoveredTax, StatementFineDocument } from './law'
 
 export type PenaltyRegime =
   | 'tax-return'

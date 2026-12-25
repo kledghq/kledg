@@ -1,6 +1,6 @@
 /**
- * The millésime of a DGFiP form Kledg fills, when @kledg/law does not hold
- * the one of the year. The forms of a millésime are published during its
+ * The millésime of a DGFiP form Kledg fills, when Kledg does not hold the
+ * module of the one of the year. The forms of a millésime are published during its
  * year (the 2067-SD 2027 serves the exercices closed from 31 December 2026
  * and comes out in the spring of 2027), so a return being prepared often
  * asks for a millésime the law does not hold yet. Rather than hide the form,
@@ -9,8 +9,8 @@
  * one year to the next, and the user checks them against the form of the
  * year once it is out.
  *
- * @kledg/law exports no list of the millésimes it holds: each form function
- * answers `{ available: false }` for one it does not hold, so the search asks
+ * Each form module of @kledg/law is compiled for one millésime; the caller
+ * holds the map of the millésimes it has a module for, and the search asks
  * the requested millésime, then the one before, the one after, two before...
  * The earlier one wins a tie: the usual gap is a form not published yet.
  *
@@ -20,7 +20,7 @@
 /** How far from the requested millésime the search goes, each way. */
 const SEARCH_YEARS = 10
 
-/** The millésime asked for and the one used, the nearest @kledg/law holds. */
+/** The millésime asked for and the one used, the nearest one held. */
 export interface MillesimeChoice {
   millesime: number
   requestedMillesime: number
@@ -37,22 +37,6 @@ function candidates(wanted: number): number[] {
 export function nearestHeldMillesime(wanted: number, held: (millesime: number) => boolean): MillesimeChoice | null {
   const millesime = candidates(wanted).find(held)
   return millesime === undefined ? null : { millesime, requestedMillesime: wanted }
-}
-
-/**
- * The answer of a form function of @kledg/law (`ForMillesime`) for `wanted`,
- * else for the nearest millésime it holds, with the millésime asked for in
- * `requestedMillesime`; null when it holds none.
- */
-export function readNearestMillesime<T extends { available: boolean; millesime: number }>(
-  wanted: number,
-  read: (millesime: number) => T,
-): (Extract<T, { available: true }> & { requestedMillesime: number }) | null {
-  for (const millesime of candidates(wanted)) {
-    const result = read(millesime)
-    if (result.available) return { ...(result as Extract<T, { available: true }>), requestedMillesime: wanted }
-  }
-  return null
 }
 
 /** Whether the form used is not the one of the year. */

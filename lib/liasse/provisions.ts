@@ -16,19 +16,19 @@
  * movement columns of a line are rounded, its amount at the end is opening
  * + dotations - reprises of the rounded columns, and a total adds the
  * rounded lines: the totals (and the amounts at the end on the 2056-SD)
- * come from form2033DProvisions and form2056Provisions of @kledg/law.
+ * come from `provisions` of the 2033-D module and `provisionsInscritesAuBilan` of the 2056 module.
  * The checks against the register, the balance sheet and the income
  * statement stay on the cents of the books.
  *
  * Lines, boxes and accounts of the relevé (2033-D-SD cadre I A, 600 to 686)
- * and of the 2056-SD: liasseTableLines of @kledg/law (PCG art. 1121-1 as
+ * and of the 2056-SD: `lignesDuTableau` of their modules (PCG art. 1121-1 as
  * amended by règlement ANC 2022-06: 145 amortissements dérogatoires, other
  * 14 provisions réglementées, 15 provisions pour risques et charges, 29
  * dépréciations des immobilisations, 39 des stocks et en-cours, 491 des
  * comptes clients, 495, 496 and 59 the other dépréciations). The most
  * specific account wins.
  *
- * Cadre I B (681 to 775) comes from liasseTableLines too (section B): the
+ * Cadre I B (681 to 775) comes from `lignesDuTableau` too (section B): the
  * account 145 goes to its lines `conditional` on the asset the derogatory
  * depreciation relates to, which the books do not tell: the user splits
  * the movements in the answers of the liasse (grid derogatory2033D), the
@@ -44,14 +44,28 @@
  * its notice n° 2033-NOT-SD.
  */
 
-import { form2033DProvisions, liasseTableLines, listedAccountFor, type LiasseLine, type ListedAccountRole } from '@kledg/law'
+import { listedAccountFor, type ListedAccountRole } from '@kledg/law'
+import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
+import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import { money } from '@kledg/law/valeurs'
+import { liasseLineOf, type LiasseLine } from './table-lines'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { currentChartDay } from '@/lib/accounting/pcg-labels'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 import { DEROGATORY_ACCOUNT, DEROGATORY_ALLOWANCE_ACCOUNT, DEROGATORY_REVERSAL_ACCOUNT, provisionAccountOf, provisionAllowanceOf } from './law-accounts'
-import { amount, cell, check, eurosAmount, lawForm, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
+import { amount, cell, check, eurosAmount, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
+
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module
+const F2033D = { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau, provisions: F2033D2025.provisions }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau, provisions: F2033D2026.provisions } }
+
+/** The lines of cadre I of the 2033-D-SD of a millésime (`lignesDuTableau` of the 2033-D module). */
+function lines2033D(millesime: number): LiasseLine[] {
+  return lawModule(F2033D, millesime, '2033-D-SD')
+    .lignesDuTableau({})
+    .lignes.map((l) => liasseLineOf('2033-D', l))
+}
 
 export type ProvisionColumn = 'opening' | 'increase' | 'decrease' | 'closing'
 export const PROVISION_COLUMNS: readonly ProvisionColumn[] = ['opening', 'increase', 'decrease', 'closing']
@@ -109,7 +123,7 @@ export function provisionMovements(lines: readonly LedgerLine[]): AccountMovemen
 
 export interface ProvisionLineDef {
   kind: 'line'
-  /** The line as @kledg/law names it ('AmortissementsDerogatoires'). */
+  /** The line as the module names it ('AmortissementsDerogatoires'). */
   id: string
   label: string
   prefixes: readonly string[]
@@ -138,7 +152,7 @@ const c = (opening: string, increase: string, decrease: string, closing: string)
 
 /**
  * The lines of a table of provisions (2033-D-SD cadre I A, 2056-SD) as
- * `liasseTableLines` of @kledg/law gives them, in the order of the form:
+ * `lignesDuTableau` of their module gives them, in the order of the form:
  * their label, boxes (opening, dotations, reprises, end) and accounts. A
  * total adds the lines since the total before it; a total right after
  * another (TOTAL GÉNÉRAL) adds every line.
@@ -162,28 +176,28 @@ export function provisionDefs(lines: readonly LiasseLine[]): ProvisionDef[] {
   return defs
 }
 
-/** Form 2033-D-SD, cadre I A, of a millésime (`liasseTableLines`, table '2033-D', section A). */
+/** Form 2033-D-SD, cadre I A, of a millésime (`lignesDuTableau` of the 2033-D module, section A). */
 export function provisions2033DDefs(millesime: number): readonly ProvisionDef[] {
-  return provisionDefs(lawForm(liasseTableLines({ millesime, table: '2033-D' }), '2033-D-SD').lines.filter((l) => l.section === 'A'))
+  return provisionDefs(lines2033D(millesime).filter((l) => l.section === 'A'))
 }
 
 /**
- * Form 2033-D-SD, cadre I B, of a millésime (`liasseTableLines`, table
- * '2033-D', section B): a line per kind of asset, dotations and reprises of
+ * Form 2033-D-SD, cadre I B, of a millésime (`lignesDuTableau` of the
+ * 2033-D module, section B): a line per kind of asset, dotations and reprises of
  * the derogatory depreciation (145, `conditional`: the asset it relates to),
  * and their total.
  */
 export function derogatory2033DLines(millesime: number): { lines: LiasseLine[]; total: LiasseLine } {
-  const section = lawForm(liasseTableLines({ millesime, table: '2033-D' }), '2033-D-SD').lines.filter((l) => l.section === 'B')
+  const section = lines2033D(millesime).filter((l) => l.section === 'B')
   const total = section.find((l) => l.role === 'total')
-  if (!total) throw new Error(`@kledg/law gives no total of cadre I B of the 2033-D-SD ${millesime}`)
+  if (!total) throw new Error(`The 2033-D module gives no total of cadre I B of the 2033-D-SD ${millesime}`)
   return { lines: section.filter((l) => l.role !== 'total'), total }
 }
 
 /** The line of the derogatory depreciation, 145, in `defs`. */
 export function derogatoryLineOf(defs: readonly ProvisionDef[]): ProvisionLineDef {
   const line = defs.find((d): d is ProvisionLineDef => d.kind === 'line' && d.prefixes.includes(DEROGATORY_ACCOUNT))
-  if (!line) throw new Error(`@kledg/law puts account ${DEROGATORY_ACCOUNT} on no line of the table`)
+  if (!line) throw new Error(`The table module puts account ${DEROGATORY_ACCOUNT} on no line of the table`)
   return line
 }
 
@@ -257,7 +271,7 @@ export function provisionEuros(defs: readonly ProvisionDef[], totals: ReadonlyMa
     }
     out.set(def.id, t)
   }
-  // The amounts at the end and the totals the form rule of @kledg/law computes
+  // The amounts at the end and the totals the scope of the module computes
   for (const def of defs) {
     const t = out.get(def.id)
     if (!t) continue
@@ -395,8 +409,22 @@ export interface ProvisionsResult {
 export function provisions2033D(input: ProvisionsInput, millesime: number, answers: LiasseAnswers = {}): ProvisionsResult {
   const defs = provisions2033DDefs(millesime)
   const totals = provisionTotals(defs, input.movements)
-  const law = lawForm(form2033DProvisions({ millesime, ...provisionColumnsCents(defs, totals) }), '2033-D-SD')
-  const euros = provisionEuros(defs, totals, law.lines, millesime)
+  // The totals of the relevé (680 to 686): `provisions` of the 2033-D module, on the boxes of its TOTAL line
+  const columns = provisionColumnsCents(defs, totals)
+  const r = lawModule(F2033D, millesime, '2033-D-SD').provisions({
+    debutIn: columns.openingCents.map((c) => money(c)),
+    augmentationsIn: columns.increasesCents.map((c) => money(c)),
+    diminutionsIn: columns.decreasesCents.map((c) => money(c)),
+  })
+  const releveTotal = defs.find((d) => d.kind === 'total')
+  if (!releveTotal) throw new Error(`The 2033-D module gives no total of cadre I A of the 2033-D-SD ${millesime}`)
+  const law = {
+    [releveTotal.codes.opening]: lawEuros(r.totalDebut),
+    [releveTotal.codes.increase]: lawEuros(r.totalAugmentations),
+    [releveTotal.codes.decrease]: lawEuros(r.totalDiminutions),
+    [releveTotal.codes.closing]: lawEuros(r.totalFin),
+  }
+  const euros = provisionEuros(defs, totals, law, millesime)
   const derogatory = totals.get(derogatoryLineOf(defs).id)!
   const noDerogatory = PROVISION_COLUMNS.every((col) => derogatory[col] === 0)
 
@@ -407,7 +435,7 @@ export function provisions2033D(input: ProvisionsInput, millesime: number, answe
     else rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
   }
 
-  // B. Derogatory depreciation by kind of asset (liasseTableLines, section B): the account 145 does not
+  // B. Derogatory depreciation by kind of asset (`lignesDuTableau`, section B): the account 145 does not
   // tell the asset, so the lines come from the answers (grid derogatory2033D), the totals from the books.
   const cadreB = derogatory2033DLines(millesime)
   const answered = answeredGrid(answers, 'derogatory2033D')
@@ -446,7 +474,7 @@ export function provisions2033D(input: ProvisionsInput, millesime: number, answe
   }
 
   // C. Dotations not deductible: the register's provisions marked so. No text names the accounts of
-  // cadre I C (liasseTableLines gives it no line: no account tells whether a provision is deductible),
+  // cadre I C (`lignesDuTableau` gives it no line: no account tells whether a provision is deductible),
   // so it stays what the user records: the deductibility typed in the provisions register, and by hand.
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents > 0)
   const nonDeductibleCells = nonDeductible.map((p) => cell(null, p.label, amount(p.movementCents, liasseDay(millesime)), 'record', { accounts: [p.accountCode], note: 'Provision marquée non déductible dans le registre des provisions.' }))
@@ -576,7 +604,7 @@ export function provisionChecks(
   }
   if (!sheet.regulated || !sheet.riskCharges) warnings.push("La présentation du bilan n'a pas de ligne de provisions avec sa case officielle : le rapprochement avec le bilan n'est pas complet.")
 
-  // Accounts of provisions that no line of the table takes (liasseTableLines)
+  // Accounts of provisions that no line of the table takes (`lignesDuTableau`)
   const unplaced = input.movements.filter((m) => (m.openingCents !== 0 || m.increaseCents !== 0 || m.decreaseCents !== 0) && !provisionLineOf(defs, m.code)).map((m) => m.code)
   if (unplaced.length > 0) warnings.push(`Aucune ligne du tableau ne reprend ${unplaced.length > 1 ? 'les comptes' : 'le compte'} ${unplaced.join(', ')} : reportez-en les mouvements à la main sur la ligne qui convient.`)
 

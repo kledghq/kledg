@@ -1,0 +1,194 @@
+{
+  "lib/accounting/fiscal-year-closure/close-fiscal-year.service.ts": {
+    "status": "no-rule",
+    "note": "books the closing and opening entries; the result in euros is a display conversion"
+  },
+  "lib/accounting/fiscal-year-duration.ts": {
+    "status": "not-suited",
+    "note": "24 months is the registries' practice; no text held here sets it"
+  },
+  "lib/accounting/services/entry-lifecycle.service.ts": {
+    "status": "no-rule",
+    "note": "entry workflow; cites the texts on records, computes no legal value"
+  },
+  "lib/annexe/get-annexe.service.ts": {
+    "status": "no-rule",
+    "note": "loads the annex; converts a rate for display"
+  },
+  "lib/approval/schemas.ts": {
+    "status": "no-rule",
+    "note": "input schema; MAX_SHARE_CATEGORIES is a form limit, the legal quorums are votes.ts's (@kledg/law)"
+  },
+  "lib/budgets/manage-budgets.service.ts": {
+    "status": "no-rule",
+    "note": "input bound"
+  },
+  "lib/budgets/report.ts": {
+    "status": "no-rule",
+    "note": "budget variance, a management figure"
+  },
+  "lib/cash-forecast/flows.ts": {
+    "status": "no-rule",
+    "note": "cadence of recurring flows"
+  },
+  "lib/companies/company-wizard.ts": {
+    "status": "not-suited",
+    "note": "same 24-month practice for the first fiscal year; shareholder count is a product limit"
+  },
+  "lib/corporate-tax/checks.ts": {
+    "status": "no-rule",
+    "note": "messages on figures computed elsewhere, by @kledg/law"
+  },
+  "lib/corporate-tax/deadline-links.ts": {
+    "status": "no-rule",
+    "note": "links deadlines to the page; a pattern, no value"
+  },
+  "lib/corporate-tax/load-corporate-tax.service.ts": {
+    "status": "no-rule",
+    "note": "loads the worksheet; MAX_SHAREHOLDERS is a query bound, the deadlines come from the calendar"
+  },
+  "lib/corporate-tax/record-corporate-tax.service.ts": {
+    "status": "no-rule",
+    "note": "stores the user's answers within input bounds"
+  },
+  "lib/deadlines/load-deadlines.service.ts": {
+    "status": "no-rule",
+    "note": "loads the facts; the rules are in engine.ts"
+  },
+  "lib/fixed-assets/create-fixed-asset.service.ts": {
+    "status": "no-rule",
+    "note": "stores an asset; the rules are in plan-rules.ts and depreciation-plan.ts"
+  },
+  "lib/fixed-assets/depreciation-entries.ts": {
+    "status": "no-rule",
+    "note": "books the allowances depreciation-plan.ts computes"
+  },
+  "lib/invoices/manage-invoices.service.ts": {
+    "status": "no-rule",
+    "note": "invoice workflow; the rules are in vat-rates.ts, status.ts, reverse-charge.ts and vat-regime-on.ts"
+  },
+  "lib/invoices/oss.ts": {
+    "status": "not-suited",
+    "note": "highest standard rate of the member states (27 %); the other states' laws are not held here"
+  },
+  "lib/invoices/stripe-mapping.ts": {
+    "status": "no-rule",
+    "note": "converts Stripe's tax percentages to basis points"
+  },
+  "lib/invoices/write-off.ts": {
+    "status": "no-rule",
+    "note": "the VAT taken back is lostReceivableVat (provisions/rules.ts, @kledg/law); the rest is the entry's arithmetic"
+  },
+  "lib/lettering/rules.ts": {
+    "status": "not-suited",
+    "note": "which accounts are lettered is bookkeeping practice: PCG 1214-40 and 1214-46 describe the accounts, not lettering"
+  },
+  "lib/liasse/get-liasse.service.ts": {
+    "status": "no-rule",
+    "note": "loads the liasse; converts a share percentage"
+  },
+  "lib/local-taxes/load-local-taxes.service.ts": {
+    "status": "no-rule",
+    "note": "loads the page; the rules are in cfe.ts and cvae.ts"
+  },
+  "lib/management-fees/compute.ts": {
+    "status": "no-rule",
+    "note": "invoice line rounding of a contractual fee"
+  },
+  "lib/management-fees/rules.ts": {
+    "status": "not-suited",
+    "note": "usual markup of 5 to 10 % is administrative practice on intra-group services, not a text"
+  },
+  "lib/mcp/corporate-tax-tools.ts": {
+    "status": "no-rule",
+    "note": "tool output in euros"
+  },
+  "lib/mcp/full-control/chart.ts": {
+    "status": "no-rule",
+    "note": "upload size limit"
+  },
+  "lib/mcp/full-control/invoices.ts": {
+    "status": "no-rule",
+    "note": "upload size limit"
+  },
+  "lib/mcp/full-control/year-end.ts": {
+    "status": "no-rule",
+    "note": "tool descriptions and unit conversions"
+  },
+  "lib/mcp/remuneration-tools.ts": {
+    "status": "no-rule",
+    "note": "tool output in euros"
+  },
+  "lib/mcp/views/builders.ts": {
+    "status": "no-rule",
+    "note": "view formatting"
+  },
+  "lib/payroll-tax/load-payroll-tax.service.ts": {
+    "status": "no-rule",
+    "note": "converts a typed percentage"
+  },
+  "lib/payroll-tax/schemas.ts": {
+    "status": "no-rule",
+    "note": "input validation of typed percentages"
+  },
+  "lib/provisions/doubtful-receivables.service.ts": {
+    "status": "not-suited",
+    "note": "30, 60 and 90 days are review buckets, not a legal rule"
+  },
+  "lib/receipts/match-receipt.ts": {
+    "status": "not-suited",
+    "note": "receipt matching scores, a product heuristic"
+  },
+  "lib/remuneration/load-remuneration.service.ts": {
+    "status": "no-rule",
+    "note": "loads the simulator inputs"
+  },
+  "lib/reports/financial-indicators/indicators.ts": {
+    "status": "not-suited",
+    "note": "management ratios with no text"
+  },
+  "lib/reports/get-monthly-pnl.service.ts": {
+    "status": "no-rule",
+    "note": "report window in months"
+  },
+  "lib/rules-library/catalog/sources.ts": {
+    "status": "no-rule",
+    "note": "labels and links of sources"
+  },
+  "lib/simple/asset-lifetimes.ts": {
+    "status": "not-suited",
+    "note": "usual useful lives are BOFiP (BOI-BIC-AMT-10-40-30), outside the texts held here"
+  },
+  "lib/utils/money.ts": {
+    "status": "no-rule",
+    "note": "generic money arithmetic"
+  },
+  "lib/vat-deduction/coefficient.ts": {
+    "status": "no-rule",
+    "note": "loads the coefficients; the rules are in rules.ts"
+  },
+  "lib/vat-deduction/load-vat-deduction.service.ts": {
+    "status": "no-rule",
+    "note": "loads the coefficients; the rules are in rules.ts and fixed-asset-regularisation.ts"
+  },
+  "lib/vat-deduction/prepare-fixed-asset-regularisation.service.ts": {
+    "status": "no-rule",
+    "note": "drafts the entries fixed-asset-regularisation.ts computes"
+  },
+  "lib/vat-returns/load-vat-return.service.ts": {
+    "status": "no-rule",
+    "note": "loads the return; DEADLINE_HORIZON_DAYS is how far ahead the calendar is read"
+  },
+  "lib/vat-returns/periods.ts": {
+    "status": "no-rule",
+    "note": "months and quarters of the periods vatFilingAt (deadline engine) decides"
+  },
+  "lib/vat-returns/record-vat-filing.service.ts": {
+    "status": "no-rule",
+    "note": "records a filing; the rules are in compute.ts and checks.ts"
+  },
+  "lib/year-end/set-closing-rate.service.ts": {
+    "status": "no-rule",
+    "note": "stores a closing rate; CLOSING_RATE_INVALID is an error message"
+  }
+}

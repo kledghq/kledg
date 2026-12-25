@@ -4,7 +4,8 @@
  * Pure: the service loads, these lay out.
  */
 
-import { parentSubsidiaryThresholds } from '@kledg/law'
+import * as Cgi145 from '@kledg/law/Cgi_145'
+import { date, percentOf, textInForce } from '@kledg/law/valeurs'
 import { DEADLINE_CATEGORY_LABELS } from '@/lib/deadlines/types'
 import { INDICATOR_SECTIONS } from '@/lib/reports/financial-indicators/rows'
 import { withFormBoxLabels } from '@/lib/liasse/box-labels'
@@ -251,10 +252,10 @@ export function structureDoc(report: GroupStructureReport, year: number): Export
   return { title: `Structure du groupe ${report.holding.name}`, holdingName: report.holding.name, year, sections: [nodes, edges] }
 }
 
-/** "Seuil de 5 %": the capital share of the régime mère-fille on the closing day (CGI art. 145, @kledg/law `parentSubsidiaryThresholds`). */
+/** "Seuil de 5 %": the capital share of the régime mère-fille on the closing day (CGI art. 145, Cgi_145.parametresRegimeSocietesMeres). */
 function parentSubsidiaryThresholdHeader(asOf: string): string {
-  const law = parentSubsidiaryThresholds({ asOf })
-  return law.applicable ? `Seuil de ${formatPercent(law.capitalSharePercent)}` : 'Seuil du régime mère-fille'
+  if (!textInForce(Cgi145, asOf)) return 'Seuil du régime mère-fille'
+  return `Seuil de ${formatPercent(percentOf(Cgi145.parametresRegimeSocietesMeres({ dateAppreciationIn: date(asOf) }).seuilCapital))}`
 }
 
 const CHECK_LABELS = { ok: 'Remplie', ko: 'Non remplie', check: 'À vérifier' } as const

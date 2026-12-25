@@ -11,6 +11,8 @@
  * companies). Fictitious figures.
  */
 
+import * as Cgian3359 from '@kledg/law/Cgian3_359'
+import { textInForce } from '@kledg/law/valeurs'
 import { describe, expect, it } from 'vitest'
 import { acomptesNotDue, firstAcompteOnPrevious, paidOnline, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
 import { balance2572 } from '../form-2572'
@@ -318,7 +320,7 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(1_000), -k(1_000)])
     const second = regularisationOn('2027-06-15', k(1_000), k(13_938), 2)
     expect(second).toMatchObject({ regularisationCents: -k(12_938), rankAdjustmentCents: -k(1_000), dueCents: 0, excessLeftCents: k(11_938) })
-    expect(second.sources[0].label).toContain('359')
+    expect(textInForce(Cgian3359, '2027-06-15')?.text?.url).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\//)
   })
 
   it('takes a first acompte paid in excess off the second, then the next ones within their amount', () => {

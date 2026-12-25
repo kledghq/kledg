@@ -21,12 +21,15 @@ import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
 
-/** The first day of CGI art. 231 A (@kledg/law `payrollTaxVatGroupExemption` inForceFrom, read on today's version), formatted. */
+/** The first day of CGI art. 231 A (@kledg/law `Cgi_231_a.exonerationMembre` premierJour, read on today's version), formatted. */
 function vatGroupExemptionFrom(): string {
-  const law = payrollTaxVatGroupExemption({ asOf: lawToday(), liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 })
-  return law.applicable ? formatLawDay(law.inForceFrom) : 'son entrée en vigueur'
+  if (!textInForce(Cgi_231_a, lawToday())) return 'son entrée en vigueur'
+  return formatLawDay(isoDate(Cgi_231_a.exonerationMembre({ dateAppreciationIn: date(lawToday()), redevableHorsAssujettiUniqueIn: false, chiffreAffairesOuvrantDroitADeductionIn: money(0), chiffreAffairesImposableIn: money(0) }).premierJour))
 }
-import { payAccount, payrollTaxVatGroupExemption, payrollTaxVatGroupShare } from '@kledg/law'
+import { payAccount } from '@kledg/law'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
+import { date, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
 import {
@@ -385,9 +388,8 @@ export async function buildPayrollTax(
   }
   if (core.vatGroup) {
     const share = core.vatGroup.deductibleSharePercent === null ? 'non renseignée' : `${core.vatGroup.deductibleSharePercent}\u00a0%`
-    // CGI art. 231 A (@kledg/law `payrollTaxVatGroupShare`): the least deductible share of the group's turnover
-    const groupShareLaw = payrollTaxVatGroupShare({ asOf: `${year}-12-31` })
-    const groupShareMin = groupShareLaw.applicable ? formatPercent(groupShareLaw.deductibleShareMinPercent) : 'la part légale'
+    // CGI art. 231 A (@kledg/law `Cgi_231_a.exonerationMembre` partMinimale): the least deductible share of the group's turnover
+    const groupShareMin = textInForce(Cgi_231_a, `${year}-12-31`) ? formatPercent(percentOf4(Cgi_231_a.exonerationMembre({ dateAppreciationIn: date(`${year}-12-31`), redevableHorsAssujettiUniqueIn: false, chiffreAffairesOuvrantDroitADeductionIn: money(0), chiffreAffairesImposableIn: money(0) }).partMinimale)) : 'la part légale'
     if (core.liability === 'group-exempt') {
       hints.push(`Membre d’un assujetti unique\u00a0: la société ne serait pas redevable seule et ${share} du chiffre d’affaires imposable du groupe en ${year - 1} ouvre droit à déduction (${groupShareMin} au moins). Les rémunérations ${year} sont exonérées (CGI, art. 231 A).`)
     } else if (core.memberOwnRatio) {

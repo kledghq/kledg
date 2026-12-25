@@ -21,8 +21,15 @@ import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
 import { PRODUCT_DEFAULTS, TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
-import { corporateTaxRates, dividendAbatementRate, dividendFlatTaxRate, selfEmployedContributionRules, selfEmployedDividendThreshold, socialSecurityCeiling } from '@kledg/law'
-import { formatBp, formatEuros, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
+import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
+import { UNIT, date, money, percentOf, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
+import { selfEmployedDividendThresholdPercent } from '@/lib/remuneration/dividend-share'
+import { formatBp, formatEuros, formatPercent, lawToday } from '@/lib/utils/law-format'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { corporateTaxRatesQuery } from '@/lib/corporate-tax/rules'
 
 /** Two decimals at most: 12,345 % is refused, never rounded to 1 235 basis points. */
 const percent = percentInput
@@ -32,23 +39,29 @@ const percent = percentInput
  * itself applies those of its fiscal year, and its result gives the rates it applied).
  */
 function remunerationFigures(asOf: string) {
-  const is = inForce(corporateTaxRates({ asOf }), 'CGI art. 219')
-  const tns = inForce(selfEmployedDividendThreshold({ asOf }), 'CSS L136-3')
-  const ceiling = inForce(socialSecurityCeiling({ asOf }), 'PASS')
-  const training = inForce(selfEmployedContributionRules({ asOf }), 'C. trav. L6331-48').training
-  if (!training) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
-  const flatTax = inForce(dividendFlatTaxRate({ asOf }), 'CGI art. 200 A')
+  if (textInForce(Cgi219, asOf) === null) throw new Error(`CGI art. 219: aucune règle de @kledg/law au ${asOf}`)
+  const is = Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(asOf))
+  const held = (module: Versioned<string>, rule: string) => {
+    if (!textInForce(module, asOf)) throw new Error(`${rule}: aucune règle de @kledg/law au ${asOf}`)
+  }
+  const day = date(asOf)
+  const ceiling = socialSecurityCeiling(asOf)
+  if (!ceiling) throw new Error(`PASS: aucune règle de @kledg/law au ${asOf}`)
+  if (!textInForce(Travail_l6331_48, asOf)) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
+  const training = Travail_l6331_48.contributionFormation({ dateAppreciationIn: day, categorieIn: Travail_l6331_48.Categorie.Artisan(UNIT), conjointCollaborateurIn: false, plafondIn: money(0) })
+  held(Cgi_200_a, 'CGI art. 200 A')
+  held(Cgi_158, 'CGI art. 158, 3, 2°')
   return {
-    reducedRate: formatPercent(is.reducedRatePercent),
-    normalRate: formatPercent(is.normalRatePercent),
-    tnsThreshold: formatPercent(tns.thresholdPercent),
-    trainingTrade: formatPercent(training.otherPercent),
-    trainingSpouse: formatPercent(training.collaboratingSpousePercent),
-    trainingCraft: formatPercent(training.craftPercent),
+    reducedRate: formatPercent(percentOf(is.tauxReduit)),
+    normalRate: formatPercent(percentOf(is.tauxNormal)),
+    tnsThreshold: formatPercent(selfEmployedDividendThresholdPercent(asOf)),
+    trainingTrade: formatPercent(percentOf(training.tauxAutres)),
+    trainingSpouse: formatPercent(percentOf(training.tauxConjointCollaborateur)),
+    trainingCraft: formatPercent(percentOf(training.tauxArtisan)),
     ceilingYear: asOf.slice(0, 4),
     ceiling: formatEuros(ceiling.yearlyCents),
-    flatTax: formatPercent(flatTax.ratePercent),
-    abatement: formatPercent(inForce(dividendAbatementRate({ asOf }), 'CGI art. 158, 3, 2°').ratePercent),
+    flatTax: formatPercent(percentOf(Cgi_200_a.impositionForfaitaire({ dateAppreciationIn: day, revenusBrutsIn: money(0) }).taux)),
+    abatement: formatPercent(percentOf(Cgi_158.abattementDividendes({ dateAppreciationIn: day, dividendesIn: money(0) }).tauxAbattement)),
   }
 }
 

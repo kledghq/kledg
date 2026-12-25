@@ -26,9 +26,9 @@ import {
   PONTO_DASHBOARD_URL,
   PONTO_PRICING_URL,
 } from '@/lib/banking/links'
-import { bankBalances } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 /** The bank account of the PCG (art. 1215-51), through @kledg/law. */
-const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 
 const schema = z.object({
   clientId: z.string().trim().min(1, "Collez l'identifiant client (client ID) de l'intégration."),

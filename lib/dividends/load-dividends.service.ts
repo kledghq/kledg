@@ -7,7 +7,8 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, dividendsPayableAccounts, dividendWithholding, withholdingExemptionDeadline, type LawSource } from '@kledg/law'
+import { dividendsPayableAccounts, dividendWithholding, withholdingExemptionDeadline, type LawSource } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -229,7 +230,7 @@ export async function loadDividends(companyId: string, options: { now?: Date } =
       payable: dividendsPayableAccounts({ from: 'result' }).credit.number,
       incomeTax: accounts.incomeTax.number,
       socialLevies: accounts.socialLevies.number,
-      bank: bankBalances([]).account.number,
+      bank: String(soldesBancaires({ soldesIn: [] }).compte),
     },
     sources: [...(paymentDeadlineOf(today)?.sources ?? []), ...flatWithholdingSources(today)],
   }

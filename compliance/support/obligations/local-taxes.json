@@ -1,0 +1,558 @@
+{
+  "obligations": [
+    {
+      "id": "LOC-CFE",
+      "domain": "local-taxes",
+      "label": "Cotisation foncière des entreprises (CFE): payment of the avis, balance by 15 December",
+      "source": [
+        "CGI art. 1447",
+        "CGI art. 1478, II",
+        "CGI art. 1679 quinquies"
+      ],
+      "when": "carries on a professional activity on 1 January; not due the year of creation, base halved the year after",
+      "cases": [
+        "office-or-domiciliation"
+      ],
+      "frequency": "each year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/local-taxes/cfe.ts",
+          "lib/local-taxes/load-local-taxes.service.ts",
+          "lib/local-taxes/prepare-cfe-entry.service.ts",
+          "lib/local-taxes/export-local-taxes.service.tsx",
+          "lib/deadlines/engine.ts",
+          "components/features/local-taxes/local-taxes-page.tsx"
+        ],
+        "note": "Simple case: no CFE the creation year; the next year the base is halved (CGI 1478) with the floor of half the minimum base; the expected base range from the turnover band (cfeMinimumBase) and the premises (domiciliation on the minimum base); the expected amount from last year's rate. The avis total and base stay typed (they depend on the commune's rate) and are checked against the expectation; the entry is drafted; the balance is due 15 December from cfeRollPaymentDeadline (CGI 1731 B), moved to the next working day (simple-case.test.ts, simple-case.db.test.ts). LAW-MISSING: the 31 October roll, the working-day shift (ann. IV 199-0), the domiciliation rule."
+      },
+      "law": [
+        "cfeYearSituation",
+        "cfeMinimumBase",
+        "cfeMinimumBaseTable",
+        "cfeBase",
+        "cfeInstalment",
+        "cfeInstalmentRules"
+      ]
+    },
+    {
+      "id": "LOC-CFE-INSTALMENT",
+      "domain": "local-taxes",
+      "label": "CFE instalment of 50 % of the previous year's CFE, by 15 June",
+      "source": [
+        "CGI art. 1679 quinquies"
+      ],
+      "when": "when the CFE of the previous year reached 3 000 €",
+      "cases": [
+        "office-or-domiciliation"
+      ],
+      "frequency": "each year, by 15 June",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/local-taxes/cfe.ts",
+          "lib/deadlines/engine.ts",
+          "lib/local-taxes/prepare-cfe-entry.service.ts",
+          "lib/local-taxes/load-local-taxes.service.ts"
+        ],
+        "note": "Simple case: cfeInstalment (3 000 € threshold, 50 %, 15 June, moved off weekends); the deadline is dropped when last year's CFE could not reach 3 000 € (minimum base only with a band ceiling below it, or exempt); the instalment is drafted as an entry (simple-case.test.ts)."
+      },
+      "law": [
+        "cfeInstalment",
+        "cfeInstalmentRules"
+      ]
+    },
+    {
+      "id": "LOC-1447-C",
+      "domain": "local-taxes",
+      "label": "Initial CFE declaration 1447-C-SD for a new establishment",
+      "source": [
+        "CGI art. 1477, II"
+      ],
+      "when": "the year an establishment is created or taken over, or the activity changes",
+      "cases": [
+        "office-or-domiciliation"
+      ],
+      "frequency": "event-driven, before 1 January of the following year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/deadlines/engine.ts",
+          "lib/deadlines/rules.ts",
+          "lib/local-taxes/cfe.ts"
+        ],
+        "note": "Simple case: due the year of creation and when premises are taken in a new commune, by 31 December (cfeDeclarationsDue); a PDF worksheet with the company, establishments and premises, the turnover over twelve months (recettesDeReference of the Cfe1447 modules), the band and the missing fields (simple-case.db.test.ts). Field list LAW-MISSING."
+      },
+      "law": [
+        "cfeDeclarationsDue",
+        "Cfe1447c_2025_declaration.salariesDeLAnnee",
+        "Cfe1447c_2026_declaration.salariesDeLAnnee"
+      ]
+    },
+    {
+      "id": "LOC-1447-M",
+      "domain": "local-taxes",
+      "label": "Amending CFE declaration 1447-M-SD (change of surface, activity, exemption claimed)",
+      "source": [
+        "CGI art. 1477, I"
+      ],
+      "when": "if an element of the CFE base changed during the year",
+      "cases": [
+        "office-or-domiciliation"
+      ],
+      "frequency": "event-driven, by the second working day after 1 May of the following year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/deadlines/engine.ts",
+          "lib/deadlines/rules.ts"
+        ],
+        "note": "Simple case: triggered by premises taken or left beside others in the same commune (lib/premises), due the second working day after 1 May (cfeDeclarationsDue), with a worksheet; the old setting only for other changes (activity, exemption)."
+      },
+      "law": [
+        "cfeDeclarationsDue"
+      ]
+    },
+    {
+      "id": "LOC-1330",
+      "domain": "local-taxes",
+      "label": "Declaration of value added and of employees by establishment 1330-CVAE-SD",
+      "source": [
+        "CGI art. 1586 octies, II"
+      ],
+      "when": "turnover above 152 500 €, even when no CVAE is due; until the CVAE of 2029; also within sixty days of a cessation or transfer",
+      "cases": [],
+      "frequency": "each year, by the second working day after 1 May of the following year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/local-taxes/cvae.ts",
+          "lib/local-taxes/value-added.ts",
+          "lib/local-taxes/period.ts",
+          "lib/local-taxes/load-local-taxes.service.ts",
+          "lib/deadlines/engine.ts",
+          "lib/liasse/value-added.ts"
+        ],
+        "note": "Simple case: cvae obligation says what is filed and why: nothing up to 152 500 € of turnover; the CVAE frame of the 2033-E or 2059-E for a single establishment without employees; otherwise the 1330 (cvaeLiability); no CVAE payable up to 500 000 €; the value added and headcount are hinted on the 2033-E (simple-case.test.ts). Several establishments and employees spread over places are not in the simple case."
+      },
+      "law": [
+        "cvaeLiability",
+        "cvaeValueAdded",
+        "cvaeValueAddedCap",
+        "cvaeFullYearTurnover",
+        "cvaeDeclarationDue",
+        "cvaeEventDeclarationDue",
+        "Cvae1330_2025_declaration.chiffreDAffairesDeReference",
+        "Cvae1330_2026_declaration.chiffreDAffairesDeReference"
+      ]
+    },
+    {
+      "id": "LOC-1329-AC",
+      "domain": "local-taxes",
+      "label": "CVAE instalments with the relevé 1329-AC-SD (15 June and 15 September)",
+      "source": [
+        "CGI art. 1679 septies",
+        "CGI art. 1600, III"
+      ],
+      "when": "when the CVAE of the previous year exceeds 1 500 €; until 2029",
+      "cases": [
+        "large-company"
+      ],
+      "issue": "large-companies",
+      "frequency": "two instalments a year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/local-taxes/cvae-deadline-facts.service.ts",
+          "lib/local-taxes/cvae.ts",
+          "lib/local-taxes/prepare-cvae-entry.service.ts"
+        ],
+        "note": "lib/local-taxes/cvae.ts calls releveDAcompte of the Cvae1329ac modules, cvaeInstalmentRules and corporateTaxReturnDue; lib/local-taxes/cvae-deadline-facts.service.ts calls cvaeLiability, cvaeRate and cvaeInstalments: the June and September instalments with boxes J and K on the Impôts locaux page, the deadlines from the liability read in the books, draft entries from lib/local-taxes/prepare-cvae-entry.service.ts, MCP get_local_taxes and prepare_cvae_entry. The box letters are Kledg's (LAW-MISSING)."
+      },
+      "law": [
+        "cvaeInstalments",
+        "cvaeSecondInstalmentAdjustment",
+        "Cvae1329ac_2025_releve.releveDAcompte",
+        "Cvae1329ac_2026_releve.releveDAcompte",
+        "Cvae1329ac_2025_releve.lignesDuReleve",
+        "Cvae1329ac_2026_releve.lignesDuReleve",
+        "cvaeChamberTax"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/260"
+    },
+    {
+      "id": "LOC-1329-DEF",
+      "domain": "local-taxes",
+      "label": "Liquidation of the CVAE with the 1329-DEF-SD",
+      "source": [
+        "CGI art. 1679 septies",
+        "CGI art. 1586 quater",
+        "CGI art. 1586 sexies"
+      ],
+      "when": "when CVAE is due (turnover above 500 000 €); until the CVAE of 2029",
+      "cases": [
+        "large-company"
+      ],
+      "issue": "large-companies",
+      "frequency": "each year, by the second working day after 1 May of the following year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/local-taxes/cvae-form-lines.ts",
+          "lib/local-taxes/cvae.ts"
+        ],
+        "note": "lib/local-taxes/cvae.ts takes the settlement from cvaeSettlement (cap on the period turnover, rate on the twelve-month turnover, boxes rounded as the form) and the first-instalment adjustment from cvaeSecondInstalmentAdjustment; lib/local-taxes/cvae-form-lines.ts takes the 1329-DEF and 1329-AC boxes from the law; shown on the local-taxes page, its CSV/PDF worksheets and MCP. Supported for the published millésimes (2024 and 2025 filings), by the user's decision of 2026-12-19; the 1329-DEF 2026 millésime is added when impots.gouv.fr publishes it (filing due May 2027)."
+      },
+      "law": [
+        "cvae",
+        "cvaeRate",
+        "cvaeRateScale",
+        "cvaeDue",
+        "Cvae1329def_2024_declaration.liquidation",
+        "Cvae1329def_2025_declaration.liquidation",
+        "Cvae1329def_2024_declaration.lignesDeLaDeclaration",
+        "Cvae1329def_2025_declaration.lignesDeLaDeclaration",
+        "cvaeComplementaryContribution",
+        "cvaeChamberTax",
+        "cvaeMinimumRules",
+        "cetCap",
+        "cvaeSettlement"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/260"
+    },
+    {
+      "id": "LOC-TF",
+      "domain": "local-taxes",
+      "label": "Taxe foncière on the buildings the company owns",
+      "source": [
+        "CGI art. 1380",
+        "CGI art. 1400"
+      ],
+      "when": "if the company owns buildings or land on 1 January",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "each year, on the avis",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts",
+          "lib/premises/schemas.ts",
+          "lib/deadlines/rules.ts",
+          "lib/company-checks/rules.ts",
+          "components/features/premises/real-estate-card.tsx"
+        ],
+        "note": "Each owned premises held on 1 January shows its taxe foncière (propertyTaxLiability: debtor, accounts 63512/447) with a 15 October deadline marked estimated until the avis is entered; a late payment shows the 10 % surcharge (rollTaxLatePayment) and a dashboard warning. Tests real-estate.test.ts, premises.db.test.ts. LAW-MISSING: provisional roll date before the avis."
+      },
+      "law": [
+        "propertyTaxLiability",
+        "rollTaxLatePayment"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-GMBI",
+      "domain": "local-taxes",
+      "label": "Declaration of the occupation of residential premises owned (Gérer mes biens immobiliers)",
+      "source": [
+        "CGI art. 1418"
+      ],
+      "when": "if the company owns residential premises and their occupation changed since the last declaration",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "event-driven, before 1 July of each year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts",
+          "lib/premises/schemas.ts",
+          "lib/deadlines/rules.ts",
+          "lib/company-checks/rules.ts",
+          "components/features/premises/real-estate-card.tsx"
+        ],
+        "note": "housingOccupancyDeclaration: deadline 30 June when a dwelling was never declared or its occupation changed; after it, housingOccupancyFine (150 € per local) and a dashboard warning."
+      },
+      "law": [
+        "housingOccupancyDeclaration",
+        "housingOccupancyFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-TSB",
+      "domain": "local-taxes",
+      "label": "Taxe annuelle sur les locaux à usage de bureaux, commerciaux, de stockage et de stationnement in Île-de-France",
+      "source": [
+        "CGI art. 231 ter",
+        "CGI art. 1599 quater C"
+      ],
+      "when": "if the company owns or holds a real right on such premises in the zone of the article on 1 January, above its surface thresholds",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "each year",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts",
+          "lib/premises/schemas.ts",
+          "lib/deadlines/rules.ts",
+          "lib/company-checks/rules.ts",
+          "components/features/premises/real-estate-card.tsx"
+        ],
+        "note": "idfOfficeTax from the tariff district and surfaces per category, deadline 6705-B; under the thresholds exempt. 2027 shows a notice that the tariffs are not set (no amount)."
+      },
+      "law": [
+        "idfOfficeTax"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-TASCOM",
+      "domain": "local-taxes",
+      "label": "Taxe sur les surfaces commerciales (TASCOM): declaration 3350-SD and payment, and its additional tax above 2 500 m²",
+      "source": [
+        "Loi n° 72-657 du 13 juillet 1972, art. 3",
+        "CGI art. 302 bis ZA"
+      ],
+      "applies": {
+        "profitTax": [
+          "IS"
+        ]
+      },
+      "when": "if on 1 January it operates retail premises of more than 400 m² opened from 1960 with a retail turnover of at least 460 000 €, or premises controlled by a network whose total retail surface exceeds 4 000 m²",
+      "cases": [
+        "consumer-sales"
+      ],
+      "issue": "consumer-sales",
+      "frequency": "each year, declaration and payment by 15 June",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/other-taxes/rules.ts",
+          "lib/premises/rules.ts",
+          "lib/deadlines/rules.ts"
+        ],
+        "note": "A retail shop option on a premises (sales area, retail turnover); tascom gives the tax and the 3350-SD before 15 June (deadline tascom). Without a typed turnover, the 707 sales of the previous year are used for a single shop and marked estimated."
+      },
+      "law": [
+        "tascom"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/256"
+    },
+    {
+      "id": "LOC-DECLOYER",
+      "domain": "local-taxes",
+      "label": "Declaration of the rents of the professional premises the company rents (DECLOYER), with the return of results",
+      "source": [
+        "CGI art. 1498 bis"
+      ],
+      "when": "if on 1 January it rents professional premises (commercial, office, workshop or storage premises)",
+      "cases": [
+        "office-or-domiciliation"
+      ],
+      "frequency": "each year, with the return of results of the exercice (2065 for a company at IS), for the premises rented on 1 January of the year of filing",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/"
+        ],
+        "note": "Simple case: a premises record; premises rented on 1 January are declared, a domiciliation is to check; rent entered or read from 6132; the DECLOYER worksheet; deadline with 15 days more online and a yearly 'nothing changed, still due' reminder; DECLOYER liasse row (premises.db.test.ts). Filing is online by the user. Values provisional in lib/premises/law-missing.ts (CGI 1498 bis, ann. IV 121 quinquies-0 DC)."
+      },
+      "law": []
+    },
+    {
+      "id": "LOC-IFER",
+      "domain": "local-taxes",
+      "label": "Imposition forfaitaire sur les entreprises de réseaux (IFER), declared on the 1447-M and paid with the CFE",
+      "source": [
+        "CGI art. 1635-0 quinquies",
+        "CGI art. 1519 D",
+        "CGI art. 1519 F"
+      ],
+      "when": "if on 1 January it operates an installation subject to it: photovoltaic or hydraulic power plant of 100 kW or more, wind turbines, transformers, radio stations, gas or rail equipment",
+      "cases": [
+        "regulated-activity"
+      ],
+      "issue": "regulated-activities",
+      "frequency": "each year, on the 1447-M by the second working day after 1 May; paid with the CFE (instalment by 15 June, balance by 15 December)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/deadlines/rules.ts",
+          "lib/local-taxes/ifer.ts"
+        ],
+        "note": "iferYear in lib/local-taxes/ifer.ts calls ifer and taxRoundedToEuro on the installations held on 1 January recorded on the Impôts locaux page (migration 20270331090000): tariff and amount per installation, total, the IFER part of the CFE avis, the 1447-M deadline (ifer-1447m in lib/deadlines/rules.ts), MCP get_ifer and save_ifer_installations. Gas, rail and telecom installations are not covered."
+      },
+      "law": [
+        "ifer"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/264"
+    },
+    {
+      "id": "LOC-THRS",
+      "domain": "local-taxes",
+      "label": "Taxe d'habitation on furnished residential premises the company has at its disposal (résidence secondaire, flat for its director or its guests)",
+      "source": [
+        "CGI art. 1407",
+        "CGI art. 1408"
+      ],
+      "when": "if on 1 January it has the use of furnished residential premises not occupied as a main residence by an occupant taxed in its name",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "each year, on the avis (15 December)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts",
+          "lib/premises/schemas.ts",
+          "lib/deadlines/rules.ts",
+          "lib/company-checks/rules.ts",
+          "components/features/premises/real-estate-card.tsx"
+        ],
+        "note": "A furnished dwelling not used as main residence shows the taxe d'habitation (secondHomeTaxScope) with a 15 December deadline and the 10 % surcharge if paid late."
+      },
+      "law": [
+        "secondHomeTaxScope",
+        "rollTaxLatePayment"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-VACANCY",
+      "domain": "local-taxes",
+      "label": "Tax on vacant dwellings owned by the company (taxe sur les logements vacants, then taxe sur la vacance des locaux d'habitation)",
+      "source": [
+        "CGI art. 232 (until 2026)",
+        "CGI art. 1406 bis"
+      ],
+      "when": "if it owns dwellings vacant on 1 January for at least one year in a zone where the tax applies (two years for the municipal tax elsewhere)",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "each year, on the avis",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts",
+          "lib/premises/schemas.ts",
+          "lib/deadlines/rules.ts",
+          "lib/company-checks/rules.ts",
+          "components/features/premises/real-estate-card.tsx"
+        ],
+        "note": "vacantDwellingTax: 17 % then 34 % of the rental value, deadline on the avis; from 2027 a visible notice says the law covers 2023 to 2026 only (CGI 1406 bis replacement not held)."
+      },
+      "law": [
+        "vacantDwellingTax",
+        "rollTaxLatePayment"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-1406",
+      "domain": "local-taxes",
+      "label": "Declare to the tax office within ninety days new constructions, changes of consistency, of use or of allocation of its buildings and land (forms H1, H2, IL, 6660-REV), and the update of values on request",
+      "source": [
+        "CGI art. 1406, I and I bis",
+        "CGI art. 1729 C"
+      ],
+      "when": "if it owns buildings or land and builds, enlarges, demolishes or changes their use",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "event-driven, within ninety days of completion",
+      "penalty": "150 € per declaration not filed, 15 € per omission (CGI art. 1729 C); loss of temporary exemptions",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts",
+          "lib/premises/schemas.ts",
+          "lib/deadlines/rules.ts",
+          "lib/company-checks/rules.ts",
+          "components/features/premises/real-estate-card.tsx"
+        ],
+        "note": "propertyChangeDeclaration: deadline 90 days after completion while not filed; late filing shows propertyDeclarationFine and the day the exemption resumes."
+      },
+      "law": [
+        "propertyChangeDeclaration",
+        "propertyDeclarationFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-TAXE-AMENAGEMENT",
+      "domain": "local-taxes",
+      "label": "Declare the elements of the taxe d'aménagement (and of the redevance d'archéologie préventive) within ninety days of the completion of works under a building permit, then pay it",
+      "source": [
+        "CGI art. 1635 quater A",
+        "CGI art. 1635 quater P",
+        "C. patrimoine art. L524-2"
+      ],
+      "applies": {
+        "profitTax": [
+          "IS"
+        ]
+      },
+      "when": "if the company is the holder of a building or development permit (construction, extension, change of use)",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "event-driven",
+      "penalty": "10 % or 40 % for a late declaration, 80 % for works without authorisation (CGI art. 1728, 1)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/premises/rules.ts"
+        ],
+        "note": "lib/premises/rules.ts calls developmentTaxAmount on each building permit: communal (1 % by right without a deliberation), departmental and regional parts, total, rate bounds with the raised sector and an out-of-bounds warning on the Locaux page; MCP get_premises and save_premises."
+      },
+      "law": [
+        "developmentTax",
+        "developmentTaxAmount"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    },
+    {
+      "id": "LOC-FRICHES",
+      "domain": "local-taxes",
+      "label": "Taxe annuelle sur les friches commerciales on commercial premises it owns that have had no CFE activity for two years, where the commune voted it (10 %, 15 %, then 20 % of the rental value)",
+      "source": [
+        "CGI art. 1530"
+      ],
+      "applies": {
+        "profitTax": [
+          "IS"
+        ]
+      },
+      "when": "if it owns commercial premises left unused for at least two years on 1 January in a commune that voted the tax",
+      "cases": [
+        "real-estate-owned"
+      ],
+      "issue": "premises",
+      "frequency": "each year, on the avis",
+      "penalty": "late payment: 10 % (CGI art. 1730)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/other-taxes/rules.ts",
+          "lib/premises/rules.ts",
+          "lib/deadlines/rules.ts"
+        ],
+        "note": "A commercial premises without activity option on an owned premises; commercialWastelandTax gives the rate and the amount from the rental value (deadline taxe-friches)."
+      },
+      "law": [
+        "commercialWastelandTax"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/262"
+    }
+  ]
+}

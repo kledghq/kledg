@@ -27,7 +27,11 @@ import { plural } from '@/lib/utils/plural'
 import type { RuleLibrary, TemplateView } from '@/lib/rules-library/manage-rule-templates.service'
 import type { CopyRulesResult, CopySources } from '@/lib/rules-library/copy-rules.service'
 import { describeCondition } from './rule-form'
-import { fuelVatDeduction, vatRates } from '@kledg/law'
+import * as Cgi298 from '@kledg/law/Cgi_298'
+import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
@@ -66,16 +70,28 @@ function useLoad<T>(url: string, errorMessage: string): [LoadState<T>, () => voi
 const LIBRARY_ERROR = 'La bibliothèque ne s’est pas chargée. Réessayez.'
 const SOURCES_ERROR = 'Les règles de vos autres sociétés ne se sont pas chargées. Réessayez.'
 
-/** The normal VAT rate of mainland France today (vatRates of @kledg/law), "20 %"; empty when no rule is held. */
-function normalRateLabel(): string {
-  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
-  return rates.applicable ? `${String(rates.normalBp / 100).replace('.', ',')} %` : ''
+/** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
+function normalRateBp(day: string): number | null {
+  const d = date(day)
+  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
+  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
 }
 
-/** The share of the VAT on the fuel of a passenger car that is deductible today (fuelVatDeduction of @kledg/law, CGI art. 298, 4). */
+/** The normal VAT rate of mainland France today (CGI art. 278; CIBS art. L213-151 from 2027), "20 %"; empty when no rule is held. */
+function normalRateLabel(): string {
+  const bp = normalRateBp(lawToday())
+  return bp === null ? '' : `${String(bp / 100).replace('.', ',')} %`
+}
+
+/** The share of the VAT on the diesel of a passenger car that is deductible today (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027). */
 function carFuelDeductibleLabel(): string {
-  const fuel = fuelVatDeduction({ asOf: lawToday(), fuel: 'diesel', excludedVehicle: true, vatCents: 0 })
-  return fuel.applicable ? `TVA déductible à ${100 - fuel.nonDeductiblePercent} %` : 'TVA partiellement déductible'
+  const d = date(lawToday())
+  const label = (f: Decimal) => `TVA déductible à ${100 - Number((f.num * BigInt(100)) / f.den)} %`
+  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° until 2026.
+  if (textInForce(CibsL22138, d)) return label(CibsL22138.deductionCarburant({ dateAppreciationIn: d, categorieIn: CibsL22138.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(0) }).fractionNonDeductible)
+  if (textInForce(Cgi298, d)) return label(Cgi298.deductionCarburant({ dateAppreciationIn: d, carburantIn: Cgi298.Carburant.Gazole(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }).fractionNonDeductible)
+  return 'TVA partiellement déductible'
 }
 
 /** VAT treatment of a template, in a few words for the card: the rate of the template, else the rate of the law today. */

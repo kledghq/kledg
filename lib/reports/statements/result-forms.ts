@@ -1,35 +1,135 @@
 /**
  * The intermediate results of the income statement as the official forms
- * compute them, in cents: 2052-SD (`form2052IncomeStatement`: FR, GF, GG,
- * GP, GU, GV, GW...), 2053-SD (`form2053Result`: HI, HL, HM, HN) and
- * 2033-B-SD (`form2033BAccountingResult`: 232, 264, 270, 310) of @kledg/law,
+ * compute them, in cents: 2052-SD (`compteDeResultat` of the 2052 module:
+ * FR, GF, GG, GP, GU, GV, GW...), 2053-SD (`beneficeOuPerte` of the 2053
+ * module: HI, HL, HM, HN) and 2033-B-SD (`resultatComptable` of the 2033-B
+ * module: 232, 264, 270, 310),
  * for the millésime of the closing (`liasseMillesimeOf`), the nearest one
  * held otherwise. Pure.
  *
  * Each box of these tables is a sum of the boxes it takes, with a sign: the
- * table is read once per millésime, one box at a time, to know which boxes
+ * scope is run once per millésime, one box at a time, to know which boxes
  * enter which result and how. A result is then read on the model the
  * company uses: a total the model holds on a line of its own (FR for
  * "Total des produits d'exploitation", 232 on 2033-B...) is taken as it
  * is, in place of the boxes it sums, so a model that does not detail
  * every box still gives its results.
  *
- * The tables take amounts in cents and give whole euros: they are given
+ * The scopes take amounts in cents and give whole euros: they are given
  * the cents as euros (times 100), so that what they give is the result in
  * cents, without rounding.
  */
 
-import { form2033BAccountingResult, form2052IncomeStatement, form2053Result } from '@kledg/law'
+import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
+import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
+import * as F2052_2025 from '@kledg/law/F2050_2025_2052'
+import * as F2052_2026 from '@kledg/law/F2050_2026_2052'
+import * as F2053_2025 from '@kledg/law/F2050_2025_2053'
+import * as F2053_2026 from '@kledg/law/F2050_2026_2053'
+import { cents, money, type Money } from '@kledg/law/valeurs'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { FORM_2033B, FORM_2052_2053 } from './official-boxes'
 
-type Table = (millesime: number, boxes: Record<string, number>) => Record<string, number> | null
+// LAW-IN-KLEDG: the millésimes of the 2052-SD, 2053-SD and 2033-B-SD held (2025 and 2026), each to its module
+const F2052 = { 2025: { compteDeResultat: F2052_2025.compteDeResultat }, 2026: { compteDeResultat: F2052_2026.compteDeResultat } }
+const F2053 = { 2025: { beneficeOuPerte: F2053_2025.beneficeOuPerte }, 2026: { beneficeOuPerte: F2053_2026.beneficeOuPerte } }
+const F2033B = { 2025: { resultatComptable: F2033B2025.resultatComptable }, 2026: { resultatComptable: F2033B2026.resultatComptable } }
+
+// LAW-IN-KLEDG: the boxes the scopes `compteDeResultat` (2052-SD), `beneficeOuPerte` (2053-SD) and `resultatComptable` (2033-B-SD, cadre A) take, in the order of their lists, millésimes 2025 (no F1, G1, G2, G3 on the 2052-SD; HA to HC and HE to HG on the 2053-SD) and 2026 (liasse 2050 cerfa 15949, liasse 2033 cerfa 15948); the modules do not list them
+const T2052 = {
+  salesFrance: ['FA', 'FD', 'FG'],
+  salesExport: ['FB', 'FE', 'FH'],
+  otherIncome: ['FM', 'FN', 'FO', 'FP', 'F1', 'FQ'],
+  charges: ['FS', 'FT', 'FU', 'FV', 'FW', 'FX', 'FY', 'FZ', 'GA', 'GB', 'GC', 'GD', 'G1', 'GE'],
+  financialIncome: ['GJ', 'GK', 'GL', 'GM', 'GN', 'GO', 'G2'],
+  financialCharges: ['GQ', 'GR', 'GS', 'G3', 'GT'],
+} as const
+const T2052_ONLY_2026 = ['F1', 'G1', 'G2', 'G3']
+const T2053_COMMON = ['FR', 'GH', 'GP', 'GF', 'GI', 'GU', 'HJ', 'HK'] as const
+const T2053_2025 = ['HA', 'HB', 'HC', 'HE', 'HF', 'HG'] as const
+const T2053_2026 = ['HD', 'HH'] as const
+const B33 = {
+  operatingIncome: ['210', '214', '218', '222', '224', '226', '230'],
+  operatingCharges: ['234', '236', '238', '240', '242', '244', '250', '252', '254', '256', '262'],
+  other: ['280', '290', '294', '300', '306'],
+} as const
+
+/** A table: the boxes its scope takes on a millésime, and the boxes it computes from them, in whole euros. */
+interface Table {
+  held: (millesime: number) => boolean
+  takes: (millesime: number) => ReadonlySet<string>
+  read: (millesime: number, boxes: Readonly<Record<string, number>>) => Record<string, number>
+}
+
+const euros = (m: Money) => cents(m) / 100
+const reader = (boxes: Readonly<Record<string, number>>) => ({
+  one: (box: string) => money(boxes[box] ?? 0, box),
+  list: (codes: readonly string[]) => codes.map((box) => money(boxes[box] ?? 0, box)),
+})
+const lists2052 = (millesime: number) => {
+  const keep = (codes: readonly string[]) => (millesime === 2025 ? codes.filter((c) => !T2052_ONLY_2026.includes(c)) : codes)
+  return { ...T2052, otherIncome: keep(T2052.otherIncome), charges: keep(T2052.charges), financialIncome: keep(T2052.financialIncome), financialCharges: keep(T2052.financialCharges) }
+}
 
 /** The three tables, in the order their results feed each other (2053-SD takes FR, GF, GP and GU of 2052-SD). */
-const TABLES: ReadonlyArray<{ name: string; read: Table }> = [
-  { name: '2052-SD', read: (millesime, boxes) => { const t = form2052IncomeStatement({ millesime, boxes }); return t.available ? t.lines : null } },
-  { name: '2053-SD', read: (millesime, boxes) => { const t = form2053Result({ millesime, boxes }); return t.available ? (t.lines as Record<string, number>) : null } },
-  { name: '2033-B-SD', read: (millesime, boxes) => { const t = form2033BAccountingResult({ millesime, boxes }); return t.available ? t.lines : null } },
+const TABLES: ReadonlyArray<{ name: string } & Table> = [
+  {
+    name: '2052-SD',
+    held: (m) => m in F2052,
+    takes: (m) => new Set([...Object.values(lists2052(m)).flat(), 'GH', 'GI']),
+    read: (m, boxes) => {
+      const l = lists2052(m)
+      const b = reader(boxes)
+      const r = F2052[m as keyof typeof F2052].compteDeResultat({
+        ventesFranceIn: b.list(l.salesFrance),
+        ventesExportIn: b.list(l.salesExport),
+        autresProduitsDExploitationIn: b.list(l.otherIncome),
+        chargesDExploitationIn: b.list(l.charges),
+        ligneGhIn: b.one('GH'),
+        ligneGiIn: b.one('GI'),
+        produitsFinanciersIn: b.list(l.financialIncome),
+        chargesFinancieresIn: b.list(l.financialCharges),
+      })
+      const [fc, ff, fi] = r.totauxDesVentes.map(euros)
+      return {
+        FC: fc!, FF: ff!, FI: fi!, FJ: euros(r.ligneFj), FK: euros(r.ligneFk), FL: euros(r.ligneFl), FR: euros(r.ligneFr), GF: euros(r.ligneGf),
+        GG: euros(r.ligneGg), GP: euros(r.ligneGp), GU: euros(r.ligneGu), GV: euros(r.ligneGv), GW: euros(r.ligneGw),
+      }
+    },
+  },
+  {
+    name: '2053-SD',
+    held: (m) => m in F2053,
+    takes: (m) => new Set<string>([...T2053_COMMON, ...(m === 2025 ? T2053_2025 : T2053_2026)]),
+    read: (m, boxes): Record<string, number> => {
+      const b = reader(boxes)
+      const common = { ligneFrIn: b.one('FR'), ligneGhIn: b.one('GH'), ligneGpIn: b.one('GP'), ligneGfIn: b.one('GF'), ligneGiIn: b.one('GI'), ligneGuIn: b.one('GU'), ligneHjIn: b.one('HJ'), ligneHkIn: b.one('HK') }
+      if (m !== 2026) {
+        const r = F2053_2025.beneficeOuPerte({ ...common, ligneHaIn: b.one('HA'), ligneHbIn: b.one('HB'), ligneHcIn: b.one('HC'), ligneHeIn: b.one('HE'), ligneHfIn: b.one('HF'), ligneHgIn: b.one('HG') })
+        return { HD: euros(r.ligneHd), HH: euros(r.ligneHh), HI: euros(r.ligneHi), HL: euros(r.ligneHl), HM: euros(r.ligneHm), HN: euros(r.ligneHn) }
+      }
+      const r = F2053_2026.beneficeOuPerte({ ...common, ligneHdIn: b.one('HD'), ligneHhIn: b.one('HH') })
+      return { HI: euros(r.ligneHi), HL: euros(r.ligneHl), HM: euros(r.ligneHm), HN: euros(r.ligneHn) }
+    },
+  },
+  {
+    name: '2033-B-SD',
+    held: (m) => m in F2033B,
+    takes: () => new Set(Object.values(B33).flat()),
+    read: (m, boxes) => {
+      const b = reader(boxes)
+      const r = F2033B[m as keyof typeof F2033B].resultatComptable({
+        produitsDExploitationIn: b.list(B33.operatingIncome),
+        chargesDExploitationIn: b.list(B33.operatingCharges),
+        ligne280In: b.one('280'),
+        ligne290In: b.one('290'),
+        ligne294In: b.one('294'),
+        ligne300In: b.one('300'),
+        ligne306In: b.one('306'),
+      })
+      return { '232': euros(r.ligne232), '264': euros(r.ligne264), '270': euros(r.ligne270), '310': euros(r.ligne310) }
+    },
+  },
 ]
 
 /** A box of a table: the boxes it sums, each with its sign (+1 or -1). */
@@ -40,23 +140,18 @@ const PROBE = 100
 
 /**
  * Which boxes enter which result of `table` for `millesime`: each candidate
- * box is given alone; a box the table does not take is skipped (the
- * reader refuses it with a RangeError). Null when the millésime is not held.
+ * box is given alone; a box the scope does not take is skipped. Null when
+ * the millésime is not held.
  */
 function compositionsOf(table: Table, millesime: number, candidates: readonly string[]): Map<string, Composition> | null {
-  const empty = table(millesime, {})
-  if (!empty) return null
+  if (!table.held(millesime)) return null
+  const empty = table.read(millesime, {})
+  const takes = table.takes(millesime)
   const result = new Map<string, Map<string, number>>(Object.keys(empty).map((box) => [box, new Map()]))
   for (const box of candidates) {
-    if (result.has(box)) continue
-    let lines: Record<string, number> | null
-    try {
-      lines = table(millesime, { [box]: PROBE * 100 })
-    } catch (error) {
-      if (error instanceof RangeError) continue
-      throw error
-    }
-    for (const [out, euros] of Object.entries(lines ?? {})) {
+    if (result.has(box) || !takes.has(box)) continue
+    const lines = table.read(millesime, { [box]: PROBE * 100 })
+    for (const [out, euros] of Object.entries(lines)) {
       const sign = (euros - (empty[out] ?? 0)) / PROBE
       if (sign !== 0) result.get(out)!.set(box, sign)
     }
@@ -75,7 +170,7 @@ function formsOf(closingDate: string, candidates: readonly string[]): { millesim
       const key = `${millesime}:${all.join(',')}`
       let tables = cache.get(key)
       if (!tables) {
-        const read = TABLES.map((t) => compositionsOf(t.read, millesime, all))
+        const read = TABLES.map((t) => compositionsOf(t, millesime, all))
         if (read.some((t) => t === null)) continue
         tables = read as Array<Map<string, Composition>>
         cache.set(key, tables)

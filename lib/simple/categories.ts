@@ -39,7 +39,23 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
-import { fuelVatDeduction, lowValueAsset, lowValueGift, pcgAccount, vatExemption, vatRates, type LowValueAssetKind, type VatExemptOperation } from '@kledg/law'
+import { lowValueAsset, pcgAccount, type LowValueAssetKind } from '@kledg/law'
+import * as Cgi260 from '@kledg/law/Cgi_260'
+import * as Cgi261 from '@kledg/law/Cgi_261'
+import * as Cgi261D from '@kledg/law/Cgi_261_d'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
+import * as Cgi279 from '@kledg/law/Cgi_279'
+import * as Cgi281Quater from '@kledg/law/Cgi_281_quater'
+import * as Cgi281Sexies from '@kledg/law/Cgi_281_sexies'
+import * as Cgi298 from '@kledg/law/Cgi_298'
+import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
+import * as CibsL213121 from '@kledg/law/Cibs_l213_121'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import * as CibsL23127 from '@kledg/law/Cibs_l231_27'
+import * as CibsL23128 from '@kledg/law/Cibs_l231_28'
+import { cents, date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
@@ -160,28 +176,58 @@ export const LOW_VALUE_EXPENSED_ANSWER = 'consumable'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
+/** A Catala rate in basis points (0.2 is 2000). */
+const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
+
 /**
- * The general rates of mainland France today (CGI art. 278, 279, 278-0 bis;
- * @kledg/law vatRates): the default rate of a category, the user's receipt
- * or answer giving the one that applies.
+ * The general rates of mainland France today (CGI art. 278, 279, 278-0 bis,
+ * 281 quater and 281 sexies; CIBS art. L213-151 from 2027): the default rate
+ * of a category, the user's receipt or answer giving the one that applies.
  */
 const RATES = (() => {
-  const rates = vatRates({ asOf: today(), territory: 'mainland' })
-  if (!rates.applicable) throw new RangeError(`No VAT rates on ${today()}`)
-  return rates
+  const d = date(today())
+  const a = { dateAppreciationIn: d }
+  // LAW-IN-KLEDG: the mainland rates, CIBS art. L213-151 from 2027, CGI art. 278, 279, 278-0 bis, 281 quater and 281 sexies until 2026.
+  if (textInForce(CibsL213151, d)) {
+    const r = CibsL213151.niveauxTaux({ ...a, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
+    return { normalBp: bp(r.normal), intermediateBp: bp(r.intermediaire), reducedBp: bp(r.reduit), superReducedBp: bp(r.tresReduit) as number | undefined }
+  }
+  if (!textInForce(Cgi278, d)) throw new RangeError(`No VAT rates on ${today()}`)
+  const superReduced = textInForce(Cgi281Quater, d) ? Cgi281Quater.taux(a).taux : textInForce(Cgi281Sexies, d) ? Cgi281Sexies.taux(a).taux : null
+  return { normalBp: bp(Cgi278.taux(a).taux), intermediateBp: bp(Cgi279.taux(a).taux), reducedBp: bp(Cgi2780Bis.taux(a).taux), superReducedBp: superReduced === null ? undefined : bp(superReduced) }
 })()
 const STANDARD = RATES.normalBp
 
-/** An exemption of today (@kledg/law vatExemption: CGI art. 261 to 261 D until 2026, CIBS from 2027). */
-function exemptionToday(operation: VatExemptOperation) {
-  const law = vatExemption({ asOf: today(), operation })
-  if (!law.applicable) throw new RangeError(`No VAT exemption rule for ${operation.kind} on ${today()}`)
-  return law
+/** An exemption of today: exempt, its provision and the option to tax it. */
+interface Exemption {
+  exempt: boolean
+  provision: string
+  optionPossible: boolean
 }
-/** Stamps and registered letters: the universal postal service supplied by La Poste. */
-const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
-/** Rent of bare business premises (not land, not parking). */
-const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
+
+/** Stamps and registered letters: the universal postal service supplied by La Poste (CGI art. 261, 4, 11° until 2026; CIBS art. L213-121 from 2027). */
+const POSTAL = ((): Exemption => {
+  const d = date(today())
+  // LAW-IN-KLEDG: the exemption of the universal postal service, CIBS art. L213-121 from 2027, CGI art. 261, 4, 11° until 2026.
+  if (textInForce(CibsL213121, d)) return { exempt: CibsL213121.exoneration({ dateAppreciationIn: d, serviceUniverselPostalIn: true, fourniParLePrestataireIn: true }).exoneree, provision: 'article L. 213-121 du CIBS', optionPossible: false }
+  if (!textInForce(Cgi261, d)) throw new RangeError(`No VAT exemption rule for universal_postal_service on ${today()}`)
+  const r = Cgi261.exonerationsDuQuatre({ dateAppreciationIn: d, formationProfessionnelleContinueIn: false, personneMoraleDeDroitPublicIn: false, titulaireDeLAttestationIn: false, serviceUniverselPostalIn: true, prestataireDuServiceUniverselIn: true })
+  return { exempt: r.servicePostalExonere, provision: 'article 261, 4, 11° du CGI', optionPossible: false }
+})()
+/** Rent of bare business premises (not land, not parking), with the lessor's option (CGI art. 261 D, 2° and 260, 2° until 2026; CIBS art. L231-28 and L231-27 from 2027). */
+const BARE_RENTAL = ((): Exemption => {
+  const d = date(today())
+  const a = { dateAppreciationIn: d }
+  // LAW-IN-KLEDG: the exemption of bare rentals and the lessor's option, CIBS art. L231-28 and L231-27 from 2027, CGI art. 261 D, 2° and 260, 2° until 2026.
+  if (textInForce(CibsL23128, d)) {
+    const r = CibsL23128.exoneration({ ...a, terrainNonAmenageIn: false, activiteEtroitementAssocieeIn: false, usageAgricoleIn: false })
+    return { exempt: r.exoneree, provision: 'article L. 231-28 du CIBS', optionPossible: r.optionPossible && CibsL23127.option({ ...a, exonereeParLeParagrapheIn: r.exoneree }).optionPossible }
+  }
+  if (!textInForce(Cgi261D, d)) throw new RangeError(`No VAT exemption rule for bare_rental on ${today()}`)
+  const exempt = Cgi261D.locationNue({ ...a, stationnementIn: false, poursuiteDExploitationIn: false, bailleurParticipeAuxResultatsIn: false }).exoneree
+  const option = Cgi260.locationDeLocauxNus({ ...a, preneurAssujettiIn: true, bailConcluDepuis1991In: true, bailMentionneLOptionIn: false, habitationOuUsageAgricoleIn: false }).optionPossible
+  return { exempt, provision: 'article 261 D, 2° du CGI', optionPossible: exempt && option }
+})()
 const INTERMEDIATE = RATES.intermediateBp
 const REDUCED = RATES.reducedBp
 /** 2,1 %: CGI art. 281 quater and 281 sexies until 2026, the taux très réduit of CIBS art. L213-151 from 2027. */
@@ -193,16 +239,21 @@ const SUPER_REDUCED = (() => {
 /** A rate in basis points in French: 2000 -> "20 %", 550 -> "5,5 %". */
 const ratePercent = (bp: number) => `${String(bp / 100).replace('.', ',')}\u00a0%`
 
-/** Today's deductible share of the VAT on the petrol and diesel of a passenger car (CGI art. 298, 4, 1°, a; @kledg/law fuelVatDeduction). */
+/** Today's deductible share of the VAT on the petrol and diesel of a passenger car (CGI art. 298, 4, 1°, a; CIBS art. L221-38 from 2027). */
 const FUEL_SHARE = (() => {
-  const law = fuelVatDeduction({ asOf: today(), fuel: 'petrol', excludedVehicle: true, vatCents: 10_000 })
-  return law.applicable ? `${100 - law.nonDeductiblePercent}\u00a0%` : 'une partie'
+  const d = date(today())
+  const share = (f: Decimal) => `${100 - Number((f.num * BigInt(100)) / f.den)}\u00a0%`
+  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° until 2026.
+  if (textInForce(CibsL22138, d)) return share(CibsL22138.deductionCarburant({ dateAppreciationIn: d, categorieIn: CibsL22138.CategorieCarburant.Essences(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).fractionNonDeductible)
+  if (textInForce(Cgi298, d)) return share(Cgi298.deductionCarburant({ dateAppreciationIn: d, carburantIn: Cgi298.Carburant.Essence(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).fractionNonDeductible)
+  return 'une partie'
 })()
 
-/** Today's ceiling of gifts of very low value, TTC per beneficiary and per year (CGI ann. IV art. 28-00 A; @kledg/law lowValueGift). */
+/** Today's ceiling of gifts of very low value, TTC per beneficiary and per year (CGI ann. IV art. 28-00 A; @kledg/law Cgian4_28_00_a). */
 const GIFT_CEILING = (() => {
-  const law = lowValueGift({ asOf: today(), valueInclVatCents: 0 })
-  return law.applicable ? `${Math.round(law.ceilingCents / 100)}\u00a0€ TTC` : 'le plafond des biens de très faible valeur'
+  const d = date(today())
+  if (!textInForce(Cgian42800A, d)) return 'le plafond des biens de très faible valeur'
+  return `${Math.round(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: d, valeurToutesTaxesComprisesIn: money(0) }).plafond) / 100)}\u00a0€ TTC`
 })()
 
 /** Today's unit value excluding VAT up to which small equipment may be expensed (BOI-BIC-CHG-20-30-10; @kledg/law lowValueAsset). */

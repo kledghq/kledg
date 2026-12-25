@@ -21,27 +21,39 @@
  *   record).
  */
 
-import { readNearestMillesime } from '@/lib/forms/millesime'
-import { form2059FCapital, isSubsidiary } from '@kledg/law'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { isSubsidiary } from '@kledg/law'
+import * as F2059F2025 from '@kledg/law/F2050_2025_2059_f'
+import * as F2059F2026 from '@kledg/law/F2050_2026_2059_f'
+import { decimal, integer } from '@kledg/law/valeurs'
+
+// LAW-IN-KLEDG: the millésimes of the 2059-F-SD held (2025 and 2026), each to its module
+const F2059F = { 2025: { compositionDuCapital: F2059F2025.compositionDuCapital }, 2026: { compositionDuCapital: F2059F2026.compositionDuCapital } }
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 
 /**
  * Who forms 2033-F and 2059-F list (10 % of the capital at least, held
- * directly) and their totals of associates and shares, as @kledg/law reads
- * the form of `millesime` (`form2059FCapital`; the 2033-F has the same
+ * directly) and their totals of associates and shares, as the 2059-F
+ * module of `millesime` reads them (`compositionDuCapital`; the 2033-F has the same
  * rule). When that millésime is not held, the nearest one held is read and
  * returned, so the page can say so; null when none is.
  */
 function capitalForm(millesime: number, holdings: { kind: 'PHYSICAL' | 'LEGAL'; shares: number; hundredths: number }[]) {
-  const input = (m: number) => ({
-    millesime: m,
-    legalHolders: holdings.filter((h) => h.kind === 'LEGAL').length,
-    legalShares: holdings.filter((h) => h.kind === 'LEGAL').reduce((t, h) => t + h.shares, 0),
-    naturalHolders: holdings.filter((h) => h.kind === 'PHYSICAL').length,
-    naturalShares: holdings.filter((h) => h.kind === 'PHYSICAL').reduce((t, h) => t + h.shares, 0),
-    holdingsHundredths: holdings.map((h) => h.hundredths),
+  const held = nearestHeldMillesime(millesime, (m) => m in F2059F)
+  if (!held) return null
+  const legal = holdings.filter((h) => h.kind === 'LEGAL')
+  const natural = holdings.filter((h) => h.kind === 'PHYSICAL')
+  const r = F2059F[held.millesime as keyof typeof F2059F].compositionDuCapital({
+    ligneP1In: integer(legal.length),
+    ligneP3In: integer(legal.reduce((t, h) => t + h.shares, 0)),
+    ligneP2In: integer(natural.length),
+    ligneP4In: integer(natural.reduce((t, h) => t + h.shares, 0)),
+    detentionsIn: holdings.map((h) => {
+      if (!Number.isSafeInteger(h.hundredths) || h.hundredths < 0) throw new RangeError(`a holding must be a whole number of hundredths of a percent, got ${h.hundredths}`)
+      return decimal(`${h.hundredths}/10000`)
+    }),
   })
-  return readNearestMillesime(millesime, (m) => form2059FCapital(input(m)))
+  return { ...held, totalHolders: Number(r.ligneP5), totalShares: Number(r.ligneP6), listed: [...r.aLister] }
 }
 
 const SHARE_WORDS: Record<string, { singular: string; plural: string }> = {

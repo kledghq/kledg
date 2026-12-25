@@ -8,7 +8,7 @@
  *   credit 4423 Retenues et prélèvements sur les distributions  prélèvements sociaux, retenue à la source
  *   credit 512  Banques                                  net paid
  *
- * (457 and 512 from @kledg/law, dividendsPayableAccounts and bankBalances;
+ * (457 and 512 from @kledg/law, dividendsPayableAccounts and Pcg_1215_51.soldesBancaires;
  * the 442 subdivisions from law-missing.ts), journal BQ, on the day of the
  * payment, in the fiscal year that contains it. The 2777 then declares the
  * amounts on 4422 and 4423 (prepare-2777-entry.service.ts).

@@ -18,13 +18,12 @@ import { Amount, DateDisplay, EmptyState, PageHeader, StatCard, StatusBadge } fr
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { pedagogicalFrames } from '@/lib/training-report/compute'
-import { TRAINING_ORIGINS, type TrainingOrigin } from '@/lib/training-report/origins'
+import { TRAINING_ORIGINS, TRAINING_REPORT_C_LINES, type TrainingOrigin } from '@/lib/training-report/origins'
 import type { CountHours, TrainingReportData } from '@/lib/training-report/schemas'
 import type { TrainingReportView } from '@/lib/training-report/load-training-report.service'
 import { trainingReportBefore } from './report-deadline'
-import { TRAINING_REPORT_C_LINES } from '@kledg/law'
 
-/** Line 10 of cadre C of the BPF (cerfa 10443*17, TRAINING_REPORT_C_LINES of @kledg/law): products of contracts with other training providers. */
+/** Line 10 of cadre C of the BPF (cerfa 10443*17, TRAINING_REPORT_C_LINES): products of contracts with other training providers. */
 const C_LINE_10 = TRAINING_REPORT_C_LINES.find((l) => l.line === '10')!
 
 const LOAD_ERROR = 'Le bilan pédagogique et financier ne s’est pas chargé. Réessayez dans un instant.'

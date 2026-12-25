@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { simplifiedRegimeInstalments, vatInstalment3514 } from '@kledg/law'
+import { vatInstalment3514 } from '@kledg/law'
+import { acomptesRegimeSimplifie } from '@kledg/law/Cgi_287'
+import { absent, cents, date, money } from '@kledg/law/valeurs'
 import { vatInstalmentsOfYear, type VatInstalmentFacts } from '../instalments'
 
 const facts = (previousVatCents: number | null, more: Partial<VatInstalmentFacts> = {}): VatInstalmentFacts => ({ previousVatCents, source: previousVatCents === null ? null : 'entered', creditCents: null, reducedCents: {}, ...more })
 
-describe('VAT instalments of the réel simplifié of a year (CGI art. 287, 3; simplifiedRegimeInstalments, vatInstalment3514)', () => {
+describe('VAT instalments of the réel simplifié of a year (CGI art. 287, 3; Cgi_287.acomptesRegimeSimplifie, vatInstalment3514)', () => {
   it('computes the July and December instalments on line 57 of the previous CA12', () => {
     const year = vatInstalmentsOfYear(2026, facts(500_000))
-    const law = simplifiedRegimeInstalments({ asOf: '2026-01-01', previousExerciceVatCents: 500_000 })
+    const law = acomptesRegimeSimplifie({ dateAppreciationIn: date('2026-01-01'), finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(500_000) })
     expect(year).toMatchObject({ provided: true, exempt: false, previousVatEuros: 5_000, source: 'entered', thresholdEuros: 1_000, warnings: [] })
-    expect(year.notices.map((n) => [n.month, n.percent, n.dueEuros, n.line03])).toEqual(law.applicable ? law.instalments.map((i) => [i.month, i.percent, i.amountCents / 100, i.amountCents / 100]) : [])
+    expect(year.notices.map((n) => [n.month, n.percent, n.dueEuros, n.line03])).toEqual(law.acomptes.map((a) => [Number(a.moisAcompte), Number((a.partTaxe.num * BigInt(100)) / a.partTaxe.den), cents(a.montantAcompte) / 100, cents(a.montantAcompte) / 100]))
     expect(year.notices.map((n) => n.line03)).toEqual([2_750, 2_000])
   })
 

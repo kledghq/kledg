@@ -7,7 +7,8 @@
 
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { coverageOf, type LiasseForm } from './cells'
-import { returnAttachments } from '@kledg/law'
+import * as Cgian338 from '@kledg/law/Cgian3_38'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import type { MillesimeChoice } from '@/lib/forms/millesime'
 import { FILING_NOTE, LIASSE_TABLES, liasseSources, RETURN_DOCUMENT_LABELS, type LiasseSource, type TableStatus } from './tables'
 
@@ -76,14 +77,20 @@ export function assembleLiasse(input: AssembleInput): LiasseView {
 
 /**
  * The documents CGI ann. III art. 38 asks to attach for the regime at the
- * closing (@kledg/law returnAttachments, a company being a legal person;
+ * closing (@kledg/law Cgian3_38.documentsJoints, a company being a legal person;
  * value added and revaluation as the tables 2033-E, 2059-E and 2054 bis
  * already ask) that no table of the liasse carries: a notice to attach them.
  */
 function attachmentWarnings(regime: CorporateTaxRegime, closing: string): string[] {
-  const law = returnAttachments({ asOf: closing, regime, legalPerson: true, valueAddedDeclarant: true, revaluation: true })
-  if (!law.applicable) return [`Kledg ne connaît pas la liste des documents à joindre à la déclaration de résultat en vigueur le ${closing} (CGI, annexe III, art. 38).`]
+  if (textInForce(Cgian338, closing) === null) return [`Kledg ne connaît pas la liste des documents à joindre à la déclaration de résultat en vigueur le ${closing} (CGI, annexe III, art. 38).`]
   const carried = new Set(LIASSE_TABLES[regime].flatMap((t) => t.documents))
-  const missing = law.documents.filter((d) => !carried.has(d))
+  const law = Cgian338.documentsJoints({
+    dateAppreciationIn: date(closing),
+    regimeIn: regime === 'normal' ? Cgian338.Regime.ReelNormal(UNIT) : Cgian338.Regime.ReelSimplifie(UNIT),
+    personneMoraleIn: true,
+    valeurAjouteeADeclarerIn: true,
+    ecartsDeReevaluationIn: true,
+  })
+  const missing = law.documents.map((d) => d.tag).filter((d) => !carried.has(d))
   return missing.length === 0 ? [] : [`À joindre aussi à la déclaration, hors des tableaux de la liasse : ${missing.map((d) => RETURN_DOCUMENT_LABELS[d]).join(' ; ')} (CGI, annexe III, art. 38).`]
 }

@@ -16,7 +16,12 @@
  * - 6234 Cadeaux à la clientèle.
  */
 
-import { fuelVatDeduction, lowValueGift, pcgAccount, restaurantBillTolerance } from '@kledg/law'
+import { pcgAccount } from '@kledg/law'
+import * as Cgi298 from '@kledg/law/Cgi_298'
+import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
+import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
+import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { isAccountCode } from '@/lib/accounting/account-code'
 
 export type ExpenseCategory =
@@ -71,22 +76,31 @@ function listed(code: string): string {
 /** Whole euros in French. */
 const euros = (cents: number) => `${Math.round(cents / 100)}\u00a0€`
 
-/** Today's ceiling of a restaurant bill, HT (@kledg/law restaurantBillTolerance). */
+/** Today's ceiling of a restaurant bill, HT (BOI-TVA-DECLA-30-20-20-20, @kledg/law Cgian2_242_nonies_a.toleranceRestauration). */
 function restaurantCeiling(): string {
-  const law = restaurantBillTolerance({ asOf: today(), amountExclVatCents: 0, customerIdentifiedThemselves: true })
-  return law.applicable ? `${euros(law.ceilingCents)} HT` : 'au plafond'
+  const law = Cgian2242noniesA.toleranceRestauration({ dateAppreciationIn: date(today()), montantHorsTaxeIn: money(0), identificationInscriteParLeClientIn: true })
+  return law.applicable ? `${euros(cents(law.seuil))} HT` : 'au plafond'
 }
 
-/** Today's deductible share of the VAT on a fuel of a passenger car, in percent (@kledg/law fuelVatDeduction). */
+/** Today's deductible share of the VAT on a fuel of a passenger car, in percent (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027). */
 function fuelShare(fuel: 'petrol' | 'lpg'): string {
-  const law = fuelVatDeduction({ asOf: today(), fuel, excludedVehicle: true, vatCents: 10_000 })
-  return law.applicable ? `à ${100 - law.nonDeductiblePercent}\u00a0%` : 'en partie'
+  const asOf = date(today())
+  const share = (d: { num: bigint; den: bigint }) => `à ${100 - Number((d.num * BigInt(100)) / d.den)}\u00a0%`
+  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before (whose last wording LEGI gives no end)
+  if (textInForce(CibsL22138, asOf)) {
+    const C = CibsL22138.CategorieCarburant
+    return share(CibsL22138.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).fractionNonDeductible)
+  }
+  if (!textInForce(Cgi298, asOf)) return 'en partie'
+  const K = Cgi298.Carburant
+  return share(Cgi298.deductionCarburant({ dateAppreciationIn: asOf, carburantIn: (fuel === 'petrol' ? K.Essence : K.GazDePetroleLiquefie)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).fractionNonDeductible)
 }
 
-/** Today's ceiling of gifts of very low value, TTC (@kledg/law lowValueGift). */
+/** Today's ceiling of gifts of very low value, TTC (CGI ann. IV art. 28-00 A, @kledg/law Cgian4_28_00_a). */
 function giftCeiling(): string {
-  const law = lowValueGift({ asOf: today(), valueInclVatCents: 0 })
-  return law.applicable ? `${euros(law.ceilingCents)} TTC` : 'le plafond'
+  const asOf = date(today())
+  if (!textInForce(Cgian42800A, asOf)) return 'le plafond'
+  return `${euros(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: asOf, valeurToutesTaxesComprisesIn: money(0) }).plafond))} TTC`
 }
 
 export const EXPENSE_CATEGORIES: Record<ExpenseCategory, CategoryDefinition> = {

@@ -30,8 +30,12 @@ import { loadVehicleRegister } from '@/lib/corporate-tax/vehicle-register.servic
 import { loadVehicleAllocationStatementView } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { forAssistant } from '@/lib/mcp/euros'
 import { fromCents } from '@/lib/utils/money'
-import { corporateTax, deficitCarryForward, dividendCostShare, longTermGainRate, socialContribution } from '@kledg/law'
-import { formatBp, formatEuros, formatFraction, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi216 from '@kledg/law/Cgi_216'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
+import { cents, date, decimalOf, integer, money, percentOf, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
+import { formatBp, formatEuros, formatFraction, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
@@ -43,24 +47,35 @@ const euros = (cents: number | null) => (cents === null ? null : fromCents(cents
 function corporateTaxFigures(asOf: string) {
   const bp = (part: number, base: number) => formatBp(Math.round((part * 10_000) / base))
   const big = 1_000_000_000_00
-  const is = inForce(corporateTax({ asOf, taxableProfitCents: big, turnoverCents: 0, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true }), 'CGI art. 219')
-  const cs = inForce(socialContribution({ asOf, corporateTaxCents: big, turnoverCents: big, length: { months: 12 }, capitalFullyPaidUp: false, heldByNaturalPersons75: false }), 'CGI art. 235 ter ZC')
-  const limit = inForce(deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0 }), 'CGI art. 209, I').limitCents
+  const held = <Tag extends string>(module: Versioned<Tag>, rule: string) => {
+    if (textInForce(module, asOf) === null) throw new Error(`${rule}: aucune règle de @kledg/law au ${asOf}`)
+  }
+  const d = date(asOf)
+  const twelveMonths = Cgi219.DureeExercice.MoisEntiers(integer(12))
+  held(Cgi219, 'CGI art. 219')
+  const is = Cgi219.impotSurLesSocietes({ dateAppreciationIn: d, beneficeImposableIn: money(big), chiffreAffairesIn: money(0), dureeExerciceIn: twelveMonths, capitalEntierementLibereIn: true, detentionPersonnesPhysiquesIn: true })
+  held(Cgi235terzc, 'CGI art. 235 ter ZC')
+  const cs = Cgi235terzc.contributionSociale({ dateAppreciationIn: d, impotSurLesSocietesIn: money(big), chiffreAffairesIn: money(big), dureeExerciceIn: twelveMonths, capitalEntierementLibereIn: false, detentionPersonnesPhysiquesIn: false })
+  held(Cgi209, 'CGI art. 209, I')
+  const deficitsOf = (taxResultCents: number, openingDeficitsCents: number) =>
+    Cgi209.imputationDeficits({ dateAppreciationIn: d, resultatFiscalIn: money(taxResultCents), deficitsAnterieursIn: money(openingDeficitsCents), abandonsProcedureIn: money(0), abandonsArticle39In: money(0) })
+  const limit = cents(deficitsOf(0, 0).limite)
   const above = 1_000_000_00
-  const deficits = inForce(deficitCarryForward({ asOf, taxResultCents: limit + above, openingDeficitsCents: big }), 'CGI art. 209, I')
-  const costShare = inForce(dividendCostShare({ asOf, dividendsCents: 0 }), 'CGI art. 216')
-  const participations = inForce(longTermGainRate({ asOf, kind: 'participation_shares' }), 'CGI art. 219, I, a quinquies')
+  const deficits = deficitsOf(limit + above, big)
+  held(Cgi216, 'CGI art. 216')
+  const costShare = Cgi216.quotePartFraisEtCharges({ dateAppreciationIn: d, produitsDesParticipationsIn: money(0), societesDuMemeGroupeIn: false, membresDepuisPlusDUnExerciceIn: false, filialeEuropeenneEligibleIn: false })
+  const participations = Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: d, natureIn: Cgi219.NatureGain.TitresDeParticipation(UNIT) })
   return {
-    reducedRate: bp(is.reducedTaxCents, is.reducedBaseCents),
-    reducedCeiling: formatEuros(is.reducedRateCeilingCents),
-    normalRate: bp(is.normalTaxCents, is.normalBaseCents),
-    socialRate: bp(cs.contributionCents, cs.baseCents),
-    socialAllowance: formatEuros(cs.allowanceCents),
+    reducedRate: bp(cents(is.impotTauxReduit), cents(is.baseTauxReduit)),
+    reducedCeiling: formatEuros(cents(is.plafondTauxReduit)),
+    normalRate: bp(cents(is.impotTauxNormal), cents(is.baseTauxNormal)),
+    socialRate: bp(cents(cs.contribution), cents(cs.base)),
+    socialAllowance: formatEuros(cents(cs.abattement)),
     deficitLimit: formatEuros(limit),
-    deficitShare: bp(deficits.imputedCents - limit, above),
-    costShare: formatFraction(costShare.rate),
-    participationRate: formatBp(participations.rateBp),
-    participationCostShare: formatBp(participations.costShareBp),
+    deficitShare: bp(cents(deficits.deficitImpute) - limit, above),
+    costShare: formatFraction(decimalOf(costShare.taux)),
+    participationRate: formatBp(Math.round(percentOf(participations.taux) * 100)),
+    participationCostShare: formatBp(Math.round(percentOf(participations.tauxQuotePart) * 100)),
   }
 }
 

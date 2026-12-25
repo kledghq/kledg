@@ -1,22 +1,26 @@
 /**
  * The label a table 2050-SD to 2053-SD prints for one of its boxes
- * (@kledg/law formBoxLabels), for the surfaces that name a box of those
+ * (box-label-parts.ts), for the surfaces that name a box of those
  * forms as the source of a figure: "2052 FL, Chiffres d'affaires nets".
  * The millésime is the one of the liasse of the closing date, else the
- * nearest one the law holds (lib/forms/millesime.ts). The 2033 tables are not
- * covered by formBoxLabels: their labels stay with the tables.
+ * nearest one held (lib/forms/millesime.ts). The 2033 tables are not
+ * covered: their labels stay with the tables.
  *
  * Pure and client-safe.
  */
 
-import { formBoxLabels, type LabelledTable } from '@kledg/law'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { FORM_BOX_LABEL_PARTS } from './box-label-parts'
 
-/** The label of `box` on the table `table` of `millesime` (or the nearest held); null when the law gives none. */
+/** A table whose box labels are held: 2050-SD to 2053-SD. */
+export type LabelledTable = keyof typeof FORM_BOX_LABEL_PARTS
+
+/** The label of `box` on the table `table` of `millesime` (or the nearest held); null when none is held. The parts of a line are joined by " – ". */
 export function formBoxLabel(table: LabelledTable, box: string, millesime: number): string | null {
-  const read = readNearestMillesime(millesime, (m) => formBoxLabels({ millesime: m, table }))
-  return read?.labels[box] ?? null
+  const parts = FORM_BOX_LABEL_PARTS[table]
+  const held = nearestHeldMillesime(millesime, (m) => m in parts)
+  return held ? (parts[held.millesime]?.[box]?.join(' – ') ?? null) : null
 }
 
 /** "2052 FL, Chiffres d'affaires nets" for an exercice closed on `closingDate`; "2052 FL" when the law gives no label. */

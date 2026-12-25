@@ -26,22 +26,27 @@
  * Cadre C, charges réparties sur plusieurs exercices: frais d'émission
  * d'emprunt à étaler and primes de remboursement des obligations, "col. 1 +
  * col. 2 - col. 3 = col. 4": the lines, their boxes and their accounts (481
- * to Z9 and Z8, 169 to SP and SR) come from liasseTableLines of @kledg/law.
+ * to Z9 and Z8, 169 to SP and SR) come from `lignesDuTableau` of the 2055 module.
  * Only the dotation of the year (Z9, SP) and the net amount at the end (Z8,
  * SR) carry a box code. Both accounts are amortised directly: the debits of
  * the year are the increases, the credits the dotations (PCG art. 1121-1,
  * accounts 481, 169, 6812, 6861).
  *
  * Whole euros: each column is rounded, the amount at the end comes from the
- * rounded columns: both come from form2055DerogatoryDepreciation and
- * form2055DeferredCharges of @kledg/law.
+ * rounded columns: both come from `amortissementsDerogatoires` and
+ * `chargesReparties` of the 2055 module.
  * Source: form n° 2055-SD 2026 (liasse 2050) and notice n° 2032-NOT-SD.
  */
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
-import { form2055DeferredCharges, form2055DerogatoryDepreciation, liasseTableLines, type LiasseLine } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import * as F2055_2025 from '@kledg/law/F2050_2025_2055'
+import * as F2055_2026 from '@kledg/law/F2050_2026_2055'
+import * as F2056_2025 from '@kledg/law/F2050_2025_2056'
+import * as F2056_2026 from '@kledg/law/F2050_2026_2056'
+import { integer, money, type Money } from '@kledg/law/valeurs'
+import { liasseLineOf, type LiasseLine } from './table-lines'
+import { cell, check, eurosAmount, lawEuros, lawModule, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
 import { DEROGATORY_ACCOUNT } from './law-accounts'
@@ -55,17 +60,92 @@ export interface Form2055Input {
   answers?: LiasseAnswers
 }
 
+// LAW-IN-KLEDG: the millésimes of the 2055-SD and 2056-SD held (2025 and 2026), each to its module
+const F2055 = { 2025: { amortissementsDerogatoires: F2055_2025.amortissementsDerogatoires, chargesReparties: F2055_2025.chargesReparties, colonnesDuCadreB: F2055_2025.colonnesDuCadreB, lignesDuTableau: F2055_2025.lignesDuTableau }, 2026: { amortissementsDerogatoires: F2055_2026.amortissementsDerogatoires, chargesReparties: F2055_2026.chargesReparties, colonnesDuCadreB: F2055_2026.colonnesDuCadreB, lignesDuTableau: F2055_2026.lignesDuTableau } }
+const F2056 = { 2025: { lignesDuTableau: F2056_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2056_2026.lignesDuTableau } }
+
+// LAW-IN-KLEDG: the headings of the origins of the columns of cadre B of the 2055-SD, as the form prints them
+const DEROGATORY_ORIGINS = {
+  DifferentielDeDureeEtAutres: 'Différentiel de durée et autres',
+  ModeDegressif: 'Mode dégressif',
+  AmortissementFiscalExceptionnel: 'Amortissement fiscal exceptionnel',
+} as const
+
+/** Columns 1 to 6 of cadre B (`colonnesDuCadreB` of the 2055 module): dotation or reprise, and the heading of its origin. */
+function derogatoryColumns(millesime: number) {
+  const m = lawModule(F2055, millesime, '2055-SD')
+  return [1, 2, 3, 4, 5, 6].map((column) => {
+    const c = m.colonnesDuCadreB({ colonneIn: integer(column) })
+    return { movement: c.mouvement.tag === 'Dotation' ? ('allowance' as const) : ('reversal' as const), label: DEROGATORY_ORIGINS[c.origine.tag] }
+  })
+}
+
+/** The row of the acquisition costs of titres de participations (total III), served in columns 1 and 4 (`colonnesDuCadreB`). */
+function acquisitionCosts(millesime: number) {
+  const f = lawModule(F2055, millesime, '2055-SD').colonnesDuCadreB({ colonneIn: integer(1) })
+  return {
+    allowanceBox: f.caseDeLaDotationDesFrais.tag.slice(4),
+    reversalBox: f.caseDeLaRepriseDesFrais.tag.slice(4),
+    netBox: f.caseDuMouvementNetDesFrais.tag.slice(4),
+    allowanceColumn: Number(f.colonneDeLaDotationDesFrais),
+    reversalColumn: Number(f.colonneDeLaRepriseDesFrais),
+  }
+}
+
+const SEVEN = [0, 1, 2, 3, 4, 5] as const
+/**
+ * Cadre B by `amortissementsDerogatoires` of the 2055 module, from the boxes
+ * in cents (the six typed columns of each line of DEROGATORY_LINES, NL and
+ * NM): the net movement of each line and every total, in whole euros, by box.
+ */
+function derogatoryBoxes(millesime: number, boxes: Readonly<Record<string, number>>): Record<string, number> {
+  const value = (box: string) => money(boxes[box] ?? 0, `2055-SD ${box}`)
+  const group = (g: 'intangible' | 'tangible') => DEROGATORY_LINES.filter((l) => l.group === g)
+  const column = (g: 'intangible' | 'tangible', i: number): Money[] => group(g).map((l) => value(l.boxes[i]))
+  const [d1, d2, d3, r4, r5, r6] = SEVEN.map((i) => ({ intangible: column('intangible', i), tangible: column('tangible', i) }))
+  const r = lawModule(F2055, millesime, '2055-SD').amortissementsDerogatoires({
+    incorporellesDotationsDureeIn: d1.intangible,
+    incorporellesDotationsDegressifIn: d2.intangible,
+    incorporellesDotationsExceptionnelIn: d3.intangible,
+    incorporellesReprisesDureeIn: r4.intangible,
+    incorporellesReprisesDegressifIn: r5.intangible,
+    incorporellesReprisesExceptionnelIn: r6.intangible,
+    corporellesDotationsDureeIn: d1.tangible,
+    corporellesDotationsDegressifIn: d2.tangible,
+    corporellesDotationsExceptionnelIn: d3.tangible,
+    corporellesReprisesDureeIn: r4.tangible,
+    corporellesReprisesDegressifIn: r5.tangible,
+    corporellesReprisesExceptionnelIn: r6.tangible,
+    ligneNlIn: value('NL'),
+    ligneNmIn: value('NM'),
+    ligneTmIn: money(0),
+    ligneTnIn: money(0),
+  })
+  const totals = (codes: Seven, t: typeof r.incorporelles) =>
+    Object.fromEntries(
+      codes.map((code, i) => [code, lawEuros([t.totalDotationsDuree, t.totalDotationsDegressif, t.totalDotationsExceptionnel, t.totalReprisesDuree, t.totalReprisesDegressif, t.totalReprisesExceptionnel, t.totalMouvementNet][i])]),
+    )
+  const nets = (g: 'intangible' | 'tangible', t: typeof r.incorporelles) => Object.fromEntries(group(g).map((l, i) => [l.boxes[6], lawEuros(t.mouvementsNets[i] ?? money(0))]))
+  return {
+    ...nets('intangible', r.incorporelles),
+    ...nets('tangible', r.corporelles),
+    ...totals(TOTAL_I, r.incorporelles),
+    ...totals(TOTAL_II, r.corporelles),
+    NO: lawEuros(r.ligneNo), NP: lawEuros(r.ligneNp), NQ: lawEuros(r.ligneNq), NR: lawEuros(r.ligneNr), NS: lawEuros(r.ligneNs), NT: lawEuros(r.ligneNt),
+    NU: lawEuros(r.ligneNu), NV: lawEuros(r.ligneNv), NW: lawEuros(r.ligneNw), NY: lawEuros(r.ligneNy), NZ: lawEuros(r.ligneNz),
+  }
+}
+
 const DEROGATORY = DEROGATORY_ACCOUNT
 const GRID = 'derogatory2055' as const
 const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : saisissez la ventilation dans les saisies de la liasse."
-/** The headings of columns 1 to 6 (dotations, reprises, by origin) from form2055DerogatoryDepreciation, and the net movement. */
+/** The headings of columns 1 to 6 (dotations, reprises, by origin) from `colonnesDuCadreB`, and the net movement. */
 function columnLabels(millesime: number): string[] {
-  const law = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: {} }), '2055-SD')
-  return [...law.columns.map((c) => `${c.movement === 'allowance' ? 'Dotations' : 'Reprises'} : ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`), "Mouvement net des amortissements à la fin de l'exercice"]
+  return [...derogatoryColumns(millesime).map((c) => `${c.movement === 'allowance' ? 'Dotations' : 'Reprises'} : ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`), "Mouvement net des amortissements à la fin de l'exercice"]
 }
 /** The row of the acquisition costs of titres de participations (total III): its boxes by column and its values, from the law. */
 function acquisitionRow(millesime: number): { boxes: (string | null)[]; values: (nl: number, nm: number, no: number) => number[] } {
-  const a = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: {} }), '2055-SD').acquisitionCosts
+  const a = acquisitionCosts(millesime)
   const at = <T,>(fill: T, allowance: T, reversal: T, net: T) => Array.from({ length: 7 }, (_, i) => (i === a.allowanceColumn - 1 ? allowance : i === a.reversalColumn - 1 ? reversal : i === 6 ? net : fill))
   return { boxes: at<string | null>(null, a.allowanceBox, a.reversalBox, a.netBox), values: (nl, nm, no) => at(0, nl, nm, no) }
 }
@@ -106,13 +186,13 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, mill
     }
   }
   const typedCell = (euros: number, computed: boolean) => (box: string | null, column: string) => cell(box, column, eurosAmount(euros), 'answer', computed ? { note: 'Calculé sur les montants saisis.' } : {})
-  // The six typed columns of each line, in cents; the net movements and every total come from form2055DerogatoryDepreciation
+  // The six typed columns of each line, in cents; the net movements and every total come from `amortissementsDerogatoires`
   const boxes: Record<string, number> = {}
   for (const l of DEROGATORY_LINES) COLUMN_IDS.forEach((c, i) => (boxes[l.boxes[i]] = centsAt(answers, GRID, l.id, c)))
-  const costs = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: {} }), '2055-SD').acquisitionCosts
+  const costs = acquisitionCosts(millesime)
   boxes[costs.allowanceBox] = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, `c${costs.allowanceColumn}`)
   boxes[costs.reversalBox] = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, `c${costs.reversalColumn}`)
-  const law = lawForm(form2055DerogatoryDepreciation({ millesime, boxes }), '2055-SD').lines as Readonly<Record<string, number>>
+  const law = derogatoryBoxes(millesime, boxes)
   const euros = new Map<string, number[]>()
   for (const l of DEROGATORY_LINES) euros.set(l.id, [...COLUMN_IDS.map((_, i) => wholeEuros(boxes[l.boxes[i]], liasseDay(millesime))), law[l.boxes[6]]])
   const totalI = TOTAL_I.map((box) => law[box])
@@ -135,10 +215,10 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, mill
   }
 }
 
-/** A line of cadre C (`liasseTableLines`, table '2055'): its accounts, its boxes (dotation of the year, amount at the end) and its label. */
+/** A line of cadre C (`lignesDuTableau` of the 2055 module): its accounts, its boxes (dotation of the year, amount at the end) and its label. */
 function deferredRow(line: LiasseLine, accounts: readonly AccountYear[], millesime: number): { row: LiasseRow; used: boolean; accounts: readonly string[] } {
   const [dotationBox, closingBox] = line.boxes as [string, string]
-  if (dotationBox !== 'Z9' && dotationBox !== 'SP') throw new Error(`2055-SD cadre C: box ${dotationBox} of line ${line.line} is not one form2055DeferredCharges takes`)
+  if (dotationBox !== 'Z9' && dotationBox !== 'SP') throw new Error(`2055-SD cadre C: box ${dotationBox} of line ${line.line} is not one \`chargesReparties\` takes`)
   const id = line.line
   const label = line.label
   const list = accounts.filter((a) => line.accounts.some((p) => a.code.startsWith(p)) && !line.excluded.some((p) => a.code.startsWith(p)))
@@ -146,11 +226,16 @@ function deferredRow(line: LiasseLine, accounts: readonly AccountYear[], millesi
   const openingCents = list.reduce((s, a) => s + a.openingCents, 0)
   const increasesCents = list.reduce((s, a) => s + a.debitCents, 0)
   const dotationCents = list.reduce((s, a) => s + a.creditCents, 0)
-  const charge = { openingCents, increasesCents }
-  const law = lawForm(
-    form2055DeferredCharges({ millesime, ...(dotationBox === 'Z9' ? { issueCosts: charge } : { redemptionPremiums: charge }), boxes: { [dotationBox]: dotationCents } }),
-    '2055-SD',
-  )
+  const issue = dotationBox === 'Z9'
+  const r = lawModule(F2055, millesime, '2055-SD').chargesReparties({
+    fraisDEmissionDebutIn: money(issue ? openingCents : 0),
+    fraisDEmissionAugmentationsIn: money(issue ? increasesCents : 0),
+    ligneZ9In: money(issue ? dotationCents : 0),
+    primesDebutIn: money(issue ? 0 : openingCents),
+    primesAugmentationsIn: money(issue ? 0 : increasesCents),
+    ligneSpIn: money(issue ? 0 : dotationCents),
+  })
+  const law = { lines: { Z8: lawEuros(r.ligneZ8), SR: lawEuros(r.ligneSr) } }
   const opening = wholeEuros(openingCents, liasseDay(millesime))
   const increase = wholeEuros(increasesCents, liasseDay(millesime))
   const dotation = wholeEuros(dotationCents, liasseDay(millesime))
@@ -178,13 +263,16 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
   const dotationsCents = derogatory.reduce((s, m) => s + m.increaseCents, 0)
   const reprisesCents = derogatory.reduce((s, m) => s + m.decreaseCents, 0)
   // Account 145 does not say the line or the column: its dotations go to column 1 and its reprises to column 4 of one line, which gives NW, NY and NZ
-  const unsplit = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: { Q2: dotationsCents, Q5: reprisesCents } }), '2055-SD').lines
+  const unsplit = derogatoryBoxes(millesime, { Q2: dotationsCents, Q5: reprisesCents })
   const nw = unsplit.NW
   const ny = unsplit.NY
   const moved = nw !== 0 || ny !== 0
-  // NW and NY are the dotations and reprises of account 145 on the 2056-SD: the boxes of its line there (TM, TN), liasseTableLines
-  const line2056 = lawForm(liasseTableLines({ millesime, table: '2056' }), '2056-SD').lines.find((l) => l.role === 'amount' && l.accounts.includes(DEROGATORY))
-  if (!line2056) throw new Error(`@kledg/law puts account ${DEROGATORY} on no line of the 2056-SD ${millesime}`)
+  // NW and NY are the dotations and reprises of account 145 on the 2056-SD: the boxes of its line there (TM, TN), `lignesDuTableau` of the 2056 module
+  const line2056 = lawModule(F2056, millesime, '2056-SD')
+    .lignesDuTableau({})
+    .lignes.map((l) => liasseLineOf('2056', l))
+    .find((l) => l.role === 'amount' && l.accounts.includes(DEROGATORY))
+  if (!line2056) throw new Error(`The 2056 module puts account ${DEROGATORY} on no line of the 2056-SD ${millesime}`)
   const [, tm, tn] = line2056.boxes
 
   const totals: LiasseRow[] = [
@@ -210,9 +298,11 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
       ]
     : []
 
-  // Cadre C: its lines, boxes and accounts (481 to Z9/Z8, 169 to SP/SR) from liasseTableLines
-  const deferred = lawForm(liasseTableLines({ millesime, table: '2055' }), '2055-SD')
-    .lines.filter((l) => l.section === 'C' && l.role === 'amount')
+  // Cadre C: its lines, boxes and accounts (481 to Z9/Z8, 169 to SP/SR) from `lignesDuTableau` of the 2055 module
+  const deferred = lawModule(F2055, millesime, '2055-SD')
+    .lignesDuTableau({})
+    .lignes.map((l) => liasseLineOf('2055', l))
+    .filter((l) => l.section === 'C' && l.role === 'amount')
     .map((l) => deferredRow(l, input.accounts, millesime))
   const used = moved || split.typed !== null || deferred.some((d) => d.used)
   const deferredAccounts = deferred.flatMap((d) => d.accounts).join(' et ')

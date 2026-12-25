@@ -28,7 +28,9 @@ import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
+import { corporateTaxAccounts } from '@kledg/law'
+import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
+import { date, money, percentOf } from '@kledg/law/valeurs'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
 import { formHeading } from '@/lib/forms/millesime'
 import { InternationalCard } from './international-card'
@@ -246,7 +248,7 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
   const rates = rateLabels(fy.endDate)
   const personsBp = naturalPersonsShareBp(fy.endDate)
   const personsShare = personsBp === null ? null : formatBp(personsBp)
-  // The total box of the deficits table of the previous return (@kledg/law deficitTableBoxes)
+  // The total box of the deficits table of the previous return (casesDesDeficits of the 2033-D and 2058-B modules)
   const previousBox = view.regime ? previousDeficitsBox(view.regime, fy.startDate) : null
   const sources = {
     capital: view.answers.capitalPaidUp.from === 'books' ? 'Déduit des comptes : capital souscrit non appelé ou appelé non versé.' : null,
@@ -961,7 +963,7 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
   const instalments = instalmentFigures(dueOn)
   const form = instalmentFormFigures(dueOn.slice(0, 4))
   const contribution = socialContributionInstalmentFigures(dueOn)
-  const rental = schedule.rentalContribution ? rentalIncomeContribution({ asOf: dueOn, baseCents: schedule.rentalContribution.rentsCents }) : null
+  const rental = schedule.rentalContribution ? Cgi234quindecies.contribution({ dateAppreciationIn: date(dueOn), baseIn: money(schedule.rentalContribution.rentsCents) }) : null
   return (
     <Card>
       <CardHeader>
@@ -1041,8 +1043,8 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
         ) : null}
         {schedule.rentalContribution ? (
           <p className="text-muted-foreground mt-2 text-xs">
-            {/* The rate from rentalIncomeContribution (CGI art. 234 quindecies) on the rents; the 100 € threshold from the 2571-SD notice (isInstalment2571Rates: CGI art. 1681 quater A is not in @kledg/law) */}
-            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {rental?.applicable ? formatPercent(rental.ratePercent) : form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
+            {/* The rate from Cgi_234_quindecies.contribution (CGI art. 234 quindecies) on the rents; the 100 € threshold from the 2571-SD notice (isInstalment2571Rates: CGI art. 1681 quater A is not in @kledg/law) */}
+            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {rental?.applicable ? formatPercent(percentOf(rental.taux)) : form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
             {schedule.rentalContribution.payableCents > 0 ? <>, un acompte unique à verser avec le dernier acompte.</> : <>&nbsp;: pas d’acompte, le montant ne dépasse pas {form?.b01FreeUpToCents != null ? formatLawEuros(form.b01FreeUpToCents) : 'le seuil du relevé'}.</>}
           </p>
         ) : null}

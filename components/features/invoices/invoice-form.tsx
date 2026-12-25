@@ -24,7 +24,12 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
+import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -151,10 +156,17 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
   return info?.settings.mode !== 'AUTO'
 }
 
-/** The normal VAT rate of mainland France on `day` (vatRates of @kledg/law), empty when no rule is held: the user picks one. */
+/** The normal VAT rate of mainland France on `day` (@kledg/law Cgi_278.taux, CGI art. 278; Cibs_l213_151.niveauxTaux from 2027), empty when no rule is held: the user picks one. */
 function normalRateOn(day: string): string {
-  const rates = vatRates({ asOf: day, territory: 'mainland' })
-  return rates.applicable ? String(rates.normalBp) : ''
+  const dateAppreciationIn = date(day)
+  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026
+  const rate =
+    CibsL213151.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
+      ? CibsL213151.niveauxTaux({ dateAppreciationIn, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal
+      : Cgi278.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
+        ? Cgi278.taux({ dateAppreciationIn }).taux
+        : null
+  return rate ? String(Number((rate.num * BigInt(10_000)) / rate.den)) : ''
 }
 
 /** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, maxPaymentDueDate). */
@@ -164,16 +176,24 @@ function dueDateHint(day: string): string {
   return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
 }
 
-/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (vatDueRule on `day`). */
+/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (@kledg/law Cgi_269.exigibilite, Cibs_l214_2.exigibiliteLivraison from 2027, on `day`). */
 function depositHint(sale: boolean, day: string): string {
   const account = sale ? salesInvoiceAccounts().advancesReceived.number : purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
-  const rule = day ? vatDueRule({ asOf: day, operation: 'goods' }) : null
-  const vat = !rule?.applicable
-    ? 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
-    : rule.advancePaymentsDue
-      ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${rule.sources.map((s) => s.label).join(', ')}).`
-      : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${rule.sources.map((s) => s.label).join(', ')}).`
-  return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${vat}`
+  return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${day ? goodsAdvanceVat(day) : 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'}`
+}
+
+function goodsAdvanceVat(day: string): string {
+  const dateAppreciationIn = date(day)
+  // LAW-IN-KLEDG: VAT of goods due on advance payments, CIBS art. L214-2 from 2027, CGI art. 269, 2, a until 2026
+  const cibs = CibsL2142.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
+  if (!cibs && Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
+  const advancePaymentsDue = cibs
+    ? CibsL2142.exigibiliteLivraison({ dateAppreciationIn }).exigibleALaPerceptionAnticipee
+    : Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.LivraisonDeBiens(UNIT), optionDebitsIn: false }).acompteExigible
+  const source = cibs ? 'CIBS, art. L214-2' : 'CGI, art. 269, 2, a'
+  return advancePaymentsDue
+    ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${source}).`
+    : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${source}).`
 }
 
 const FIXED_ASSET_VAT = (() => {

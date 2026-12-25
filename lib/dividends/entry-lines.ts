@@ -7,16 +7,18 @@
  * - the payment of a 2777-SD: debit 4422 and 4423, credit 512 with the
  *   total of the form in whole euros, the rounding to 658 or 758.
  * 457 and 512 from @kledg/law (dividendsPayableAccounts, PCG art. 1214-45;
- * bankBalances, art. 1215-51), the 442 subdivisions from law-missing.ts.
+ * Pcg_1215_51.soldesBancaires, art. 1215-51), the 442 subdivisions from law-missing.ts.
  */
 
-import { bankBalances, dividendsPayableAccounts } from '@kledg/law'
+import { dividendsPayableAccounts } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import { listed } from '@/lib/accounting/pcg-labels'
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
 import { withholdingAccounts } from './law-missing'
 import type { Form2777, PaymentWithholding } from './rules'
 
 const PAYABLE = dividendsPayableAccounts({ from: 'result' }).credit
-const BANK = bankBalances([]).account
+const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
 
 /** The lines of the entry of a payment. */
 export function paymentEntryLines(asOf: string, w: Pick<PaymentWithholding, 'regime' | 'incomeTaxCents' | 'socialCents'>, grossCents: number, netCents: number): SettlementLine[] {

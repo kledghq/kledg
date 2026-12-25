@@ -18,7 +18,11 @@
 import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
-import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
+import { currentAccountAccounts } from '@kledg/law'
+import * as Loi202512748 from '@kledg/law/Loi_2025_127_48'
+import { cents as centsOf, date, integer, money, textInForce } from '@kledg/law/valeurs'
+import * as Cgi302SeptiesABis from '@kledg/law/Cgi_302_septies_a_bis'
+import * as CibsL1626 from '@kledg/law/Cibs_l162_6'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
@@ -53,7 +57,7 @@ import { parseCents, toCents } from '@/lib/utils/money'
 import { assembleLiasse, type LiasseView } from './build-liasse'
 import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, listedHoldings, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
 import type { LiasseForm } from './cells'
-import type { DeficitsInput } from './deficits'
+import { DEFICITS_TABLES, type DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
 import { buildCoverForm } from './form-2065'
 import { incomeStatementProvisions, isProvisionAccount, provisionMovements, type ProvisionRegisterItem, type ProvisionsInput } from './provisions'
@@ -352,8 +356,8 @@ async function loadPreviousTurnovers(companyId: string, startDate: Date): Promis
  * with (CGI art. 302 septies A bis, III, b): the turnover is the one of the
  * previous calendar year, taken as is; only in the calendar year the
  * activity started are the ceilings prorated to its days of activity
- * (@kledg/law simplifiedRegimeProratedThreshold: CIBS art. L162-6 until
- * 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30). The fiscal year
+ * (@kledg/law `Cibs_l162_6.seuilCorrige`: CIBS art. L162-6 until 2026;
+ * `Cgi_302_septies_a_bis.seuilAjuste`: III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30). The fiscal year
  * stands for the calendar year of its closing (Kledg's reading); a
  * cessation is not recorded in Kledg. Null when the law holds no rule for
  * a year the activity started in.
@@ -365,8 +369,11 @@ function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, act
   const start = activityStart !== null && Number(activityStart.slice(0, 4)) === calendarYear ? activityStart : undefined
   if (!start) return ceilings
   const prorate = (thresholdCents: number) => {
-    const law = simplifiedRegimeProratedThreshold({ asOf, year: calendarYear, start, thresholdCents })
-    return law.applicable ? law.thresholdCents : null
+    const facts = { dateAppreciationIn: date(asOf), anneeIn: integer(calendarYear), debutExploitationIn: date(start), finExploitationIn: date(`${String(calendarYear).padStart(4, '0')}-12-31`), seuilIn: money(thresholdCents) }
+    // LAW-IN-KLEDG: the threshold of a year of creation, CIBS art. L162-6 until 2026-12-31, CGI art. 302 septies A bis, III, c from 2027-01-01
+    if (textInForce(CibsL1626, asOf)) return centsOf(CibsL1626.seuilCorrige(facts).seuilCorrige)
+    const law = Cgi302SeptiesABis.seuilAjuste(facts)
+    return law.applicable ? centsOf(law.seuilAjuste) : null
   }
   const salesCents = prorate(ceilings.salesCents)
   const otherCents = prorate(ceilings.otherCents)
@@ -377,16 +384,16 @@ function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, act
  * The turnover of the fiscal year before « ramené le cas échéant à douze
  * mois » as the contribution exceptionnelle sur les bénéfices des grandes
  * entreprises reads it (loi n° 2025-127, art. 48, II, second alinéa,
- * @kledg/law `exceptionalContributionTurnover`), the article read at
+ * @kledg/law `Loi_2025_127_48.chiffreDAffaires`), the article read at
  * `closing`, the closing of the exercice whose contribution is computed
  * (2065-SD cadre F). Null when Kledg does not hold the year or the library
  * no rule on that day.
  */
 function contributionTurnover(year: YearTurnover | null, closing: string): number | null {
   if (!year) return null
-  const length = year.duration.months !== null ? { months: year.duration.months } : { days: year.duration.days }
-  const law = exceptionalContributionTurnover({ asOf: closing, turnoverCents: year.cents, length })
-  return law.applicable ? law.turnoverCents : null
+  if (textInForce(Loi202512748, closing) === null) return null
+  const length = year.duration.months !== null ? Loi202512748.DureeExercice.MoisEntiers(integer(year.duration.months)) : Loi202512748.DureeExercice.Jours(integer(year.duration.days))
+  return centsOf(Loi202512748.chiffreDAffaires({ dateAppreciationIn: date(closing), chiffreAffairesIn: money(year.cents), dureeExerciceIn: length }).chiffreAffairesDouzeMois)
 }
 
 /** IS at the rates of art. 219 of the fiscal year before this one, as filed (page Impôt sur les sociétés); null when its return is not recorded. */
@@ -399,12 +406,12 @@ async function loadPreviousCorporateTax(companyId: string, startDate: Date): Pro
 
 /**
  * The millésime of the forms of an exercice closed on `closing`
- * (`liasseMillesimeOf`) when @kledg/law holds them, else the nearest one it
- * holds (lib/forms/millesime.ts; the caller says so); the deficits table
+ * (`liasseMillesimeOf`) when Kledg holds their modules, else the nearest one
+ * held (lib/forms/millesime.ts; the caller says so); the deficits table
  * stands for the liasse of the regime (2033-SD or 2050-LIASSE).
  */
 function heldMillesime(regime: CorporateTaxRegime, wanted: number): MillesimeChoice {
-  const held = (millesime: number) => (regime === 'simplified' ? form2033DDeficits({ millesime, boxes: {} }) : form2058BDeficits({ millesime, boxes: {} })).available
+  const held = (millesime: number) => millesime in DEFICITS_TABLES[regime]
   return nearestHeldMillesime(wanted, held) ?? { millesime: wanted, requestedMillesime: wanted }
 }
 

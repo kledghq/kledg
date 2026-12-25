@@ -1,21 +1,24 @@
 /**
- * The collective health cover of the employees (mutuelle d'entreprise, docs/paie.md), from @kledg/law
- * (paie-obligations.ts, paie-autres.ts):
+ * The collective health cover of the employees (mutuelle d'entreprise, docs/paie.md), from the modules of
+ * @kledg/law:
  *
- * - healthCoverDispense: the cases an employee may decline the cover whatever the act that set it up says (CSS art.
+ * - Securite_sociale_d911_2.dispense: the cases an employee may decline the cover whatever the act that set it up says (CSS art.
  *   D911-2: CSS, ACS until 31 October 2019, an individual insurance, a cover from another job);
- * - healthCoverWaiver: the cases of CSS art. R242-1-6 the act may open (hired before a unilateral decision, CDD,
+ * - Securite_sociale_r242_1_6.dispenseAdhesion: the cases of CSS art. R242-1-6 the act may open (hired before a unilateral decision, CDD,
  *   part-timers and apprentices), on their conditions, without the employer losing the exclusion of its contributions;
- * - healthCoverEmployerShare: the employer pays half of the cover at least (CSS art. L911-7);
- * - healthCoverPortability: the free continuation of the cover after the contract (CSS art. L911-8).
+ * - Securite_sociale_l911_7 (lib/payroll/compute-payslip.ts): the employer pays half of the cover at least (CSS art. L911-7);
+ * - Securite_sociale_l911_8.portabilite (lib/payroll/end-of-contract-documents.service.ts): the free continuation of the cover after the contract (CSS art. L911-8).
  *
  * A waiver is read first against D911-2, then against R242-1-6. Pure, client-safe.
  */
 
-import { healthCoverDispense, healthCoverWaiver, type HealthCoverDispenseReason, type HealthCoverWaiverCase, type LawSource } from '@kledg/law'
+import * as Securite_sociale_d911_2 from '@kledg/law/Securite_sociale_d911_2'
+import * as Securite_sociale_r242_1_6 from '@kledg/law/Securite_sociale_r242_1_6'
+import { UNIT, date, integer, money, textInForce } from '@kledg/law/valeurs'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { periodEnd } from '@/lib/utils/date'
 
-export const HEALTH_COVER_WAIVERS = ['hired_before_unilateral_decision', 'fixed_term_12_months_or_more', 'fixed_term_under_12_months', 'part_time_or_apprentice', 'css', 'acs', 'individual_insurance', 'other_collective_cover'] as const satisfies readonly HealthCoverWaiverCase[]
+export const HEALTH_COVER_WAIVERS = ['hired_before_unilateral_decision', 'fixed_term_12_months_or_more', 'fixed_term_under_12_months', 'part_time_or_apprentice', 'css', 'acs', 'individual_insurance', 'other_collective_cover'] as const
 export type HealthCoverWaiverKind = (typeof HEALTH_COVER_WAIVERS)[number]
 
 export const HEALTH_COVER_WAIVER_LABELS: Record<HealthCoverWaiverKind, string> = {
@@ -33,7 +36,24 @@ export const HEALTH_COVER_ACTS = ['unilateral', 'agreement', 'referendum'] as co
 export type HealthCoverAct = (typeof HEALTH_COVER_ACTS)[number]
 
 /** The reasons of D911-2 a waiver case matches. */
-const DISPENSE: Partial<Record<HealthCoverWaiverKind, HealthCoverDispenseReason>> = { css: 'css', acs: 'acs', individual_insurance: 'individual_insurance', other_collective_cover: 'cover_from_other_job' }
+const DISPENSE: Partial<Record<HealthCoverWaiverKind, Securite_sociale_d911_2.MotifDispense>> = {
+  css: Securite_sociale_d911_2.MotifDispense.ComplementaireSanteSolidaire(UNIT),
+  acs: Securite_sociale_d911_2.MotifDispense.AideAcquisitionComplementaire(UNIT),
+  individual_insurance: Securite_sociale_d911_2.MotifDispense.AssuranceIndividuelle(UNIT),
+  other_collective_cover: Securite_sociale_d911_2.MotifDispense.CouvertureAutreEmploi(UNIT),
+}
+
+/** The cases of R242-1-6 as its module names them. */
+const WAIVER_CASE: Record<HealthCoverWaiverKind, (v: typeof UNIT) => Securite_sociale_r242_1_6.CasDispense> = {
+  hired_before_unilateral_decision: Securite_sociale_r242_1_6.CasDispense.EmbaucheAvantDecisionUnilaterale,
+  fixed_term_12_months_or_more: Securite_sociale_r242_1_6.CasDispense.ContratCourtDouzeMoisOuPlus,
+  fixed_term_under_12_months: Securite_sociale_r242_1_6.CasDispense.ContratCourtMoinsDeDouzeMois,
+  part_time_or_apprentice: Securite_sociale_r242_1_6.CasDispense.TempsPartielOuApprenti,
+  css: Securite_sociale_r242_1_6.CasDispense.ComplementaireSanteSolidaire,
+  acs: Securite_sociale_r242_1_6.CasDispense.AideAcquisitionComplementaire,
+  individual_insurance: Securite_sociale_r242_1_6.CasDispense.AssuranceIndividuelle,
+  other_collective_cover: Securite_sociale_r242_1_6.CasDispense.AutreCouvertureCollective,
+}
 
 /** Months of a contract from its first to its last day, a month begun counting whole. */
 export function monthsOf(start: string, end: string): number {
@@ -56,7 +76,7 @@ export interface HealthCoverWaiverCheck {
   /** The article that admits it, or the one whose conditions failed. */
   rule: 'D911-2' | 'R242-1-6'
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -72,23 +92,25 @@ export function checkHealthCoverWaiver(
   const coverRunning = waiver.until === null || waiver.until >= asOf
   const reason = DISPENSE[waiver.kind]
   if (reason) {
-    const dispense = healthCoverDispense({ asOf, reason, coverRunning })
-    if (dispense.applicable && dispense.allowed) return { allowed: true, rule: 'D911-2', version: dispense.version, sources: [...dispense.sources] }
+    const text = textInForce(Securite_sociale_d911_2, asOf)
+    if (text && Securite_sociale_d911_2.dispense({ dateAppreciationIn: date(asOf), motifIn: reason, couvertureEnCoursIn: coverRunning }).dispensePossible)
+      return { allowed: true, rule: 'D911-2', version: text.version, sources: textSources(asOf, [['CSS, art. D911-2', Securite_sociale_d911_2]]) }
   }
   const contractMonths = employee.contractEnd ? monthsOf(employee.contractStart, employee.contractEnd) : undefined
-  const r = healthCoverWaiver({
-    asOf,
-    case: waiver.kind,
-    providedByAct: waiver.providedByAct,
-    unilateralDecision: employee.act === 'unilateral',
-    ...(contractMonths !== undefined && { contractMonths }),
-    proofGiven: waiver.proofGiven,
-    ...(employee.employeeContributionCents !== undefined && { employeeContributionCents: employee.employeeContributionCents }),
-    ...(employee.grossPayCents !== undefined && { grossPayCents: employee.grossPayCents }),
-    coverRunning,
+  const text = textInForce(Securite_sociale_r242_1_6, asOf)
+  if (!text) return null
+  const r = Securite_sociale_r242_1_6.dispenseAdhesion({
+    dateAppreciationIn: date(asOf),
+    casIn: WAIVER_CASE[waiver.kind](UNIT),
+    actePrevoitLeCasIn: waiver.providedByAct,
+    decisionUnilateraleIn: employee.act === 'unilateral',
+    dureeContratMoisIn: integer(contractMonths ?? 0, 'contractMonths'),
+    justificatifProduitIn: waiver.proofGiven,
+    cotisationSalarialeIn: money(employee.employeeContributionCents ?? 0, 'employeeContributionCents'),
+    remunerationBruteIn: money(employee.grossPayCents ?? 0, 'grossPayCents'),
+    couvertureEnCoursIn: coverRunning,
   })
-  if (!r.applicable) return null
-  return { allowed: r.allowed, rule: 'R242-1-6', version: r.version, sources: [...r.sources] }
+  return { allowed: r.dispenseAdmise, rule: 'R242-1-6', version: text.version, sources: textSources(asOf, [['CSS, art. R242-1-6', Securite_sociale_r242_1_6]]) }
 }
 
 /** The waiver as stored, or null when the employee is covered (an unknown case reads as none). */

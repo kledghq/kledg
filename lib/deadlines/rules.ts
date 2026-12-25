@@ -18,7 +18,50 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, provisionalDocuments, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, nonProfessionalAssetsTaxFiling, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, cvaeDeclarationDue, cfeDeclarationsDue, cvaeLiability, provisionalDocuments, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
+import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
+import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
+import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional } from '@kledg/law/valeurs'
+import * as Arrete_2013_07_02_683422_1 from '@kledg/law/Arrete_2013_07_02_683422_1'
+import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
+import * as Securite_sociale_r243_6 from '@kledg/law/Securite_sociale_r243_6'
+import * as Travail_l3133_1 from '@kledg/law/Travail_l3133_1'
+import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
+import * as Cgi117 from '@kledg/law/Cgi_117'
+import * as Cgi1649quaterbquater from '@kledg/law/Cgi_1649_quater_b_quater'
+import * as Cgi1668 from '@kledg/law/Cgi_1668'
+import * as Cgi1681septies from '@kledg/law/Cgi_1681_septies'
+import * as Cgi1695quater from '@kledg/law/Cgi_1695_quater'
+import * as Cgi1759 from '@kledg/law/Cgi_1759'
+import * as Cgi199terdecies0a from '@kledg/law/Cgi_199_terdecies_0_a'
+import * as Cgi221 from '@kledg/law/Cgi_221'
+import * as Cgi223 from '@kledg/law/Cgi_223'
+import * as Cgi223quinquiesb from '@kledg/law/Cgi_223_quinquies_b'
+import * as Cgi235terc from '@kledg/law/Cgi_235_ter_c'
+import * as Cgi242sexies from '@kledg/law/Cgi_242_sexies'
+import * as Cgi286 from '@kledg/law/Cgi_286'
+import * as Cgian346aibis from '@kledg/law/Cgian3_46_ai_bis'
+import * as Cgian3359 from '@kledg/law/Cgian3_359'
+import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
+import * as Cgian3369 from '@kledg/law/Cgian3_369'
+import * as Loi2026103_7 from '@kledg/law/Loi_2026_103_7'
+import * as Cgi287 from '@kledg/law/Cgi_287'
+import * as Cgi289B from '@kledg/law/Cgi_289_b'
+import * as Cgi289D from '@kledg/law/Cgi_289_d'
+import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import * as Cgian22420R from '@kledg/law/Cgian2_242_0_r'
+import * as Cgian22420T from '@kledg/law/Cgian2_242_0_t'
+import * as Cgian22420U from '@kledg/law/Cgian2_242_0_u'
+import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
+import * as Cgian396K from '@kledg/law/Cgian3_96_k'
+import * as Cgian396N from '@kledg/law/Cgian3_96_n'
+import * as Cgian441Nonies from '@kledg/law/Cgian4_41_nonies'
+import * as CibsA16128 from '@kledg/law/Cibs_a161_28'
+import * as CibsL1624 from '@kledg/law/Cibs_l162_4'
+import * as CibsL1625 from '@kledg/law/Cibs_l162_5'
+import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
+import { textSources } from '@/lib/law/text-source'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -60,52 +103,111 @@ function lawRank(read: (year: number) => number | null, what: string): number {
   throw new Error(`No version of ${what} held by @kledg/law`)
 }
 /** Ranks of the working day after 1 May the CA12 (CIBS art. A161-28), the 1330-CVAE (CGI art. 1586 octies), the 1329-DEF (CGI art. 1679 septies) and the 1447-M (CGI art. 1477) are due on. */
-const CA12_MAY_RANK = lawRank((year) => { const law = simplifiedReturnMayWorkingDayRank({ asOf: `${year}-01-01` }); return law.applicable ? law.rank : null }, 'CIBS art. A161-28')
+const CA12_MAY_RANK = lawRank((year) => {
+  const asOf = `${year}-01-01`
+  if (!textInForce(CibsA16128, asOf)) return null
+  const d = date(asOf)
+  return Number(CibsA16128.echeanceDeclarative({ dateAppreciationIn: d, regimeIn: CibsA16128.Regime.Simplifie(UNIT), periodeIn: CibsA16128.Periode.AnneeCivile(UNIT), finPeriodeIn: d, clotureExerciceIn: d, jourA161_29In: integer(15) }).rangJourOuvreDeMai)
+}, 'CIBS art. A161-28')
 const CVAE_1330_MAY_RANK = lawRank((year) => { const law = cvaeDeclarationDue({ year }); return law.applicable ? law.workingDayRank : null }, 'CGI art. 1586 octies')
 const CVAE_1329_DEF_MAY_RANK = lawRank((year) => { const law = cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }); return law.applicable ? law.settlementWorkingDayRank : null }, 'CGI art. 1679 septies')
 const CFE_1447_M_MAY_RANK = lawRank((year) => { const law = cfeDeclarationsDue({ year }); return law.applicable ? law.changesWorkingDayRank : null }, 'CGI art. 1477')
 /** The acomptes of the simplified regime of the last year that has them (CGI art. 287, 3): their shares and the threshold. */
 function vatInstalmentTerms(): { july: number; december: number; thresholdCents: number } {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
-    const law = simplifiedRegimeInstalments({ asOf: `${year}-06-30`, previousExerciceVatCents: 100_000_000 })
-    const july = law.applicable ? law.instalments.find((i) => i.month === 7) : undefined
-    const december = law.applicable ? law.instalments.find((i) => i.month === 12) : undefined
-    if (law.applicable && july && december && law.exemptionThresholdCents !== null) return { july: july.percent, december: december.percent, thresholdCents: law.exemptionThresholdCents }
+    const asOf = date(`${year}-06-30`)
+    if (Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag === 'AucunTexte') continue
+    const law = Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(100_000_000) })
+    const share = (month: number) => law.acomptes.find((a) => Number(a.moisAcompte) === month)
+    const july = share(7)
+    const december = share(12)
+    const threshold = optional(law.seuilDispense)
+    const percentOfShare = (a: { partTaxe: { num: bigint; den: bigint } }) => Number((a.partTaxe.num * BigInt(100)) / a.partTaxe.den)
+    if (july && december && threshold !== null) return { july: percentOfShare(july), december: percentOfShare(december), thresholdCents: cents(threshold) }
   }
   throw new Error('No version of CGI art. 287, 3 with acomptes held by @kledg/law')
 }
 const VAT_INSTALMENTS = vatInstalmentTerms()
 /** Frequency thresholds of the relevés of the taxe sur les salaires (CGI ann. III art. 369, 1) and the franchise of art. 1679, current year. */
 const PAYROLL_FREQUENCY = (() => {
-  const law = payrollTaxPaymentFrequency({ asOf: `${summaryYear}-01-01`, previousYearTaxCents: 0 })
-  if (!law.applicable) throw new Error('No version of CGI ann. III art. 369 held by @kledg/law')
-  return law
+  const asOf = `${summaryYear}-01-01`
+  if (textInForce(Cgian3369, asOf) === null) throw new Error('No version of CGI ann. III art. 369 held by @kledg/law')
+  const law = Cgian3369.periodiciteVersements({ dateAppreciationIn: lawDate(asOf), taxeAnneePrecedenteIn: lawMoney(0) })
+  return { quarterlyFromCents: lawCents(law.seuilTrimestriel), monthlyAboveCents: lawCents(law.seuilMensuel) }
 })()
 const PAYROLL_RELIEF = reliefAmounts(`${summaryYear}-12-31`)
+/** The version of a module in force on `day`; throws when @kledg/law holds none. */
+function heldText<Tag extends string>(module: Versioned<Tag>, day: string, what: string) {
+  const text = textInForce(module, day)
+  if (!text) throw new Error(`No version of ${what} held by @kledg/law`)
+  return text
+}
+/** The article `label` with its link, as the module's version in force on `day` gives it; none when no version holds. */
+function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): DeadlineSource[] {
+  const url = textInForce(module, day)?.text?.url
+  return url ? [{ label, url }] : []
+}
 /** A law amount the summaries quote for a fixed year or day; throws when @kledg/law holds no rule for it. */
 function heldValue<T extends { applicable: boolean }>(law: T, what: string): Extract<T, { applicable: true }> {
   if (!law.applicable) throw new Error(`No version of ${what} held by @kledg/law`)
   return law as Extract<T, { applicable: true }>
 }
+/**
+ * A source the summaries cite: `label`, the article as Kledg names it, and
+ * the Légifrance page of the version of `module` in force on `asOf` (its
+ * `versions`); throws when @kledg/law holds none for the day.
+ */
+function lawText<Tag extends string>(module: Versioned<Tag>, asOf: string, label: string): { label: string; url: string } {
+  const text = textInForce(module, asOf)
+  if (!text?.text?.url) throw new Error(`No version of ${label} held by @kledg/law`)
+  return { label, url: text.text.url }
+}
 /** The déclaration d'existence of the VAT the summary quotes, for operations starting today (CGI art. 286, I, 1°). */
 const SUMMARY_DAY = new Date().toISOString().slice(0, 10)
-const VAT_EXISTENCE = heldValue(vatExistenceDeadline({ asOf: SUMMARY_DAY, startOfOperations: SUMMARY_DAY }), 'CGI art. 286, I, 1°')
+const VAT_EXISTENCE = (() => {
+  if (textInForce(Cgi286, SUMMARY_DAY) === null) throw new Error('No version of CGI art. 286, I, 1° held by @kledg/law')
+  return { deadline: lawIso(Cgi286.declarationDExistence({ dateAppreciationIn: lawDate(SUMMARY_DAY), commencementDesOperationsIn: lawDate(SUMMARY_DAY) }).dateLimite), sources: [lawText(Cgi286, SUMMARY_DAY, 'CGI, art. 286, I, 1°')] }
+})()
 const VAT_EXISTENCE_DAYS = isoDaysBetween(SUMMARY_DAY, VAT_EXISTENCE.deadline)
-/** The days to name the beneficiaries of an excess distribution, for a request received today (CGI art. 117). */
-const EXCESS_DISTRIBUTION = heldValue(excessDistributionBeneficiaries({ asOf: SUMMARY_DAY, requestReceived: SUMMARY_DAY, answeredOn: SUMMARY_DAY, refused: false, unnamedCents: 0, declaredSpontaneously: false }), 'CGI art. 117')
+/** The days to name the beneficiaries of an excess distribution, for a request received today (CGI art. 117), and the fine of CGI art. 1759. */
+const EXCESS_DISTRIBUTION = (() => {
+  const sources = [lawText(Cgi117, SUMMARY_DAY, 'CGI, art. 117'), lawText(Cgi1759, SUMMARY_DAY, 'CGI, art. 1759')]
+  const today = lawDate(SUMMARY_DAY)
+  const law = Cgi117.excedentDeDistribution({ dateAppreciationIn: today, receptionDeLInvitationIn: today, dateDeReponseIn: today, refusIn: false, sommesNonDesigneesIn: lawMoney(0), declareesSpontanementIn: false })
+  return { deadline: lawIso(law.dateLimite), sources }
+})()
 const EXCESS_DISTRIBUTION_DAYS = isoDaysBetween(SUMMARY_DAY, EXCESS_DISTRIBUTION.deadline)
 /** The état individuel IR-PME of a subscription today (CGI ann. III art. 46 AI bis). */
-const SME_STATEMENT = heldValue(smeSubscriptionStatement({ asOf: SUMMARY_DAY, listing: 'unlisted', eligibleSubscription: true }), 'CGI ann. III art. 46 AI bis')
+const SME_STATEMENT = { sources: [lawText(Cgian346aibis, SUMMARY_DAY, 'CGI, annexe III, art. 46 AI bis, I')] }
 /** The conditions of the IR-PME reduction the état certifies, for a payment today (CGI art. 199 terdecies-0 A, I, A and C). */
-const SME_CONDITIONS = heldValue(smeSubscriptionConditions({ asOf: SUMMARY_DAY }), 'CGI art. 199 terdecies-0 A')
+const SME_CONDITIONS = { sources: [lawText(Cgi199terdecies0a, SUMMARY_DAY, 'CGI, art. 199 terdecies-0 A'), ...SME_STATEMENT.sources] }
 /** CA3 periodicity: the annual VAT threshold of the 2011-2026 version, the turnover thresholds from 2027 (CGI art. 287, 2). */
-const CA3_VAT_THRESHOLD_CENTS = heldValue(ca3Periodicity({ asOf: '2026-01-01', previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 }), 'CGI art. 287 (2026)').annualVatThresholdCents
-const CA3_TURNOVER_THRESHOLDS = heldValue(ca3Periodicity({ asOf: '2027-01-01', previousYearCents: 0, currentYearCents: 0 }), 'CGI art. 287 (2027)').turnoverThresholds
-/** Thresholds of the réel simplifié of 2026, the last year it exists (CIBS art. L162-4 and L162-5). */
-const RSI_2026 = {
-  sales: heldValue(simplifiedVatRegimeThresholds({ asOf: '2026-12-31', year: 2026, activity: 'sales_lodging' }), 'CIBS art. L162-4 (2026)'),
-  other: heldValue(simplifiedVatRegimeThresholds({ asOf: '2026-12-31', year: 2026, activity: 'other' }), 'CIBS art. L162-4 (2026)'),
+const ca3PeriodicityOn = (asOf: string, what: string) => {
+  heldText(Cgi287, asOf, what)
+  return Cgi287.periodiciteCA3({ dateAppreciationIn: date(asOf), chiffreAffairesAnneePrecedenteIn: money(0), chiffreAffairesAnneeEnCoursIn: money(0), taxeExigibleAnnuelleIn: money(0), optionMensuelleIn: false })
 }
+const optionalCents = (o: Parameters<typeof optional<bigint>>[0]) => {
+  const v = optional(o)
+  return v === null ? null : cents(v)
+}
+const CA3_VAT_THRESHOLD_CENTS = optionalCents(ca3PeriodicityOn('2026-01-01', 'CGI art. 287 (2026)').seuilTaxeAnnuelle)
+const CA3_TURNOVER_THRESHOLDS = (() => {
+  const law = ca3PeriodicityOn('2027-01-01', 'CGI art. 287 (2027)')
+  const previousYearCents = optionalCents(law.seuilAnneePrecedente)
+  const currentYearCents = optionalCents(law.seuilAnneeEnCours)
+  return previousYearCents !== null && currentYearCents !== null ? { previousYearCents, currentYearCents } : null
+})()
+/** Thresholds of the réel simplifié of 2026, the last year it exists (CIBS art. L162-4 and L162-5). */
+function simplifiedThresholds2026(sales: boolean): { previousYearCents: number; currentYearCents: number } {
+  heldText(CibsL1624, '2026-12-31', 'CIBS art. L162-4 (2026)')
+  heldText(CibsL1625, '2026-12-31', 'CIBS art. L162-5 (2026)')
+  const at = { dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2026) }
+  const previous = CibsL1624.conditionAnneePrecedente({ ...at, activiteIn: (sales ? CibsL1624.Activite.VenteRestaurationLogement : CibsL1624.Activite.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(0) })
+  const current = CibsL1625.conditionAnneeEnCours({ ...at, activiteIn: (sales ? CibsL1625.Activite.VenteRestaurationLogement : CibsL1625.Activite.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(0) })
+  if (!previous.seuilConnu || !current.seuilConnu) throw new Error('No version of CIBS art. L162-4 (2026) held by @kledg/law')
+  return { previousYearCents: cents(previous.seuil), currentYearCents: cents(current.seuil) }
+}
+const RSI_2026 = { sales: simplifiedThresholds2026(true), other: simplifiedThresholds2026(false) }
 /** CVAE figures the summaries quote: no CVAE under the turnover of the zero rate (art. 1586 quater), none due at or under the franchise of art. 1586 septies, the share of each instalment (art. 1679 septies). */
 const CVAE_ZERO_RATE_BELOW_CENTS = lawAmount((year) => {
   const law = cvaeRate({ year, turnoverCents: 0 })
@@ -125,18 +227,25 @@ const CVAE_FRANCHISE_CENTS = lawAmount((year) => {
   const law = cvaeMinimumRules({ year })
   return law.applicable && law.franchiseProvided ? { applicable: true, thresholdCents: law.franchiseUpToCents } : { applicable: false }
 }, 'CGI art. 1586 septies')
-/** No payment when the total of a relevé 1329-AC does not exceed this (cvaeInstalment1329AcRates, the last millésime held). */
+/** No payment when the total of a relevé 1329-AC does not exceed this (seuilDispense of the Cvae1329ac modules, the last millésime held). */
 const CVAE_RELEVE_EXEMPT_CENTS = lawAmount((year) => {
-  const form = cvaeInstalment1329AcRates({ millesime: year })
-  return form.available ? { applicable: true, thresholdCents: form.exemptUpToCents } : { applicable: false }
+  // LAW-IN-KLEDG: the millésimes of the relevé 1329-AC-SD held (2025 and 2026), each to its module
+  const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
+  const form = year === 2025 ? Cvae1329ac2025.releveDAcompte({ ...empty, acompteDeSeptembreIn: false }) : year === 2026 ? Cvae1329ac2026.releveDAcompte(empty) : null
+  return form ? { applicable: true, thresholdCents: centsOf(form.seuilDispense) } : { applicable: false }
 }, 'relevé 1329-AC-SD')
-/** No IS instalment when the reference IS does not exceed this (CGI art. 1668, 1, corporateTaxInstalmentRates). */
-const IS_INSTALMENT_EXEMPT_CENTS = heldValue(corporateTaxInstalmentRates({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1668, 1').exemptUpToCents
-/** Days after a dissolution within which the return of the profit is due (CGI art. 221, 2 and 201, 3, cessationTaxation). */
+/** No IS instalment when the reference IS does not exceed this (CGI ann. III art. 359, 3, Cgian3_359.parametresAcompte). */
+const IS_INSTALMENT_EXEMPT_CENTS = (() => {
+  const asOf = `${summaryYear}-01-01`
+  if (textInForce(Cgian3359, asOf) === null) throw new Error('No version of CGI art. 1668, 1 held by @kledg/law')
+  return lawCents(Cgian3359.parametresAcompte({ dateAppreciationIn: lawDate(asOf) }).seuilDispense)
+})()
+/** Days after a dissolution within which the return of the profit is due (CGI art. 221, 2 and 201, 3, Cgi_221.impositionImmediate). */
 const CESSATION_RETURN_DAYS = (() => {
   const asOf = `${summaryYear}-01-01`
-  const law = heldValue(cessationTaxation({ asOf, event: 'dissolution' }), 'CGI art. 221')
-  return Math.round((Date.parse(`${law.returnBy}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86_400_000)
+  if (textInForce(Cgi221, asOf) === null) throw new Error('No version of CGI art. 221 held by @kledg/law')
+  const law = Cgi221.impositionImmediate({ dateAppreciationIn: lawDate(asOf), evenementIn: Cgi221.Evenement.Dissolution(UNIT), impotSurLesPlusValuesIn: lawMoney(0), paiementFractionneIn: false })
+  return Math.round((Date.parse(`${lawIso(law.dateLimiteDeclaration)}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86_400_000)
 })()
 /** Minimum capital of an SA (Code de commerce, art. L224-2, minimumShareCapital): the floor of the capital reduction of L225-248. */
 const SA_MINIMUM_CAPITAL_CENTS = heldValue(minimumShareCapital({ asOf: `${summaryYear}-01-01`, form: 'SA', shareCapitalCents: 0 }), 'Code de commerce, art. L224-2').minimumCents
@@ -161,16 +270,21 @@ const dayMonth = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 /** Whole months from `from` to `to` (both ends of months, or the same day of the month). */
 const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7))
 /**
- * The end of the simplified VAT regime and its last CA12 (loi n° 2025-127, art. 38, VI, simplifiedVatRegimeEnd; CIBS
- * art. A161-28, vatReturnDueDate on the exercice closed on its last day), and the delay of the CA12 of an exercice not
- * closed on 31 December (CGI ann. II art. 242 septies A, shiftedExerciceVatReturnDueDate, read on a closing on 31 March).
+ * The end of the simplified VAT regime and its last CA12 (loi n° 2025-127, art. 38, VI, entreeEnVigueur; CIBS
+ * art. A161-28, echeanceDeclarative on the exercice closed on its last day), and the delay of the CA12 of an exercice not
+ * closed on 31 December (CGI ann. II art. 242 septies A, declarationExercice, read on a closing on 31 March).
  */
 const RSI_END = (() => {
-  const end = heldValue(simplifiedVatRegimeEnd({ asOf: '2026-06-30' }), 'loi n° 2025-127, art. 38, VI')
-  const lastCa12 = heldValue(vatReturnDueDate({ asOf: end.lastDay, regime: 'simplified', period: 'calendar_year', periodEnd: end.lastDay, exerciceEnd: end.lastDay }), 'CIBS art. A161-28').dueDate
-  const shifted = heldValue(shiftedExerciceVatReturnDueDate({ asOf: '2026-04-01', exerciceEnd: '2026-03-31' }), 'CGI ann. II art. 242 septies A').dueDate
+  heldText(Loi202512738, '2026-06-30', 'loi n° 2025-127, art. 38, VI')
+  const end = Loi202512738.entreeEnVigueur({ dateAppreciationIn: date('2026-06-30'), exerciceDecaleAuRegimeSimplifieIn: false, finExerciceComprenant31Decembre2026In: date('2026-12-31') })
+  const lastDay = isoDate(end.dernierJourRegimeSimplifie)
+  heldText(CibsA16128, lastDay, 'CIBS art. A161-28')
+  const closing = date(lastDay)
+  const lastCa12 = optional(CibsA16128.echeanceDeclarative({ dateAppreciationIn: closing, regimeIn: CibsA16128.Regime.Simplifie(UNIT), periodeIn: CibsA16128.Periode.AnneeCivile(UNIT), finPeriodeIn: closing, clotureExerciceIn: closing, jourA161_29In: integer(15) }).echeance)
+  heldText(Cgian2242SeptiesA, '2026-04-01', 'CGI ann. II art. 242 septies A')
+  const shifted = optional(Cgian2242SeptiesA.declarationExercice({ dateAppreciationIn: date('2026-04-01'), clotureExerciceIn: date('2026-03-31') }).dateLimite)
   if (!lastCa12 || !shifted) throw new Error('No due day of the CA12 held by @kledg/law')
-  return { lastDay: end.lastDay, firstDayAfter: end.firstDayAfter, lastCa12, shiftedMonths: monthsBetween('2026-03-31', shifted) }
+  return { lastDay, firstDayAfter: isoDate(end.premierJour), lastCa12: isoDate(lastCa12), shiftedMonths: monthsBetween('2026-03-31', isoDate(shifted)) }
 })()
 /** The two CVAE instalment days (CGI art. 1679 septies, cvaeInstalmentRules) and the last year of the CVAE (CGI art. 1586 ter, loi n° 2025-127, art. 62, cvaeLiabilityRules). */
 const CVAE_DAYS = (() => {
@@ -178,18 +292,31 @@ const CVAE_DAYS = (() => {
   const liability = heldValue(cvaeLiabilityRules({ year: 2026 }), 'CGI art. 1586 ter (2026)')
   return { first: dayMonth(law.firstDueOn), second: dayMonth(law.secondDueOn), lastYear: liability.lastYear }
 })()
-/** Days within which the relevé 2501 is paid after its period (payrollTaxPaymentRules), and the quarterly days (CGI ann. III art. 369, payrollTaxPaymentDueDate). */
+/** Days within which the relevé 2501 is paid after its period, and the quarterly days (CGI ann. III art. 369, 1, Cgian3_369.dateLimiteVersement). */
 const PAYROLL_DUE = (() => {
-  const due = (periodEnd: string) => heldValue(payrollTaxPaymentDueDate({ asOf: periodEnd, periodEnd }), 'CGI ann. III art. 369').dueDate
-  const quarters = ['2026-03-31', '2026-06-30', '2026-09-30'].map((end) => dayMonth(due(end)))
-  const day = heldValue(payrollTaxPaymentRules({ asOf: '2026-01-31' }), 'CGI ann. III art. 369, 1').paymentWithinDays
+  const versement = (periodEnd: string) => {
+    if (textInForce(Cgian3369, periodEnd) === null) throw new Error('No version of CGI ann. III art. 369 held by @kledg/law')
+    return Cgian3369.dateLimiteVersement({ dateAppreciationIn: lawDate(periodEnd), finPeriodeIn: lawDate(periodEnd) })
+  }
+  const quarters = ['2026-03-31', '2026-06-30', '2026-09-30'].map((end) => dayMonth(lawIso(versement(end).dateLimite)))
+  const day = Number(versement('2026-01-31').joursDePaiement)
   return { day, quarters: `${quarters.slice(0, -1).join(', ')} et ${quarters[quarters.length - 1]}` }
 })()
-/** Delays of the declaration of results (CGI art. 223, 1, corporateTaxReturnDueRules), current year. */
-const IS_RETURN = heldValue(corporateTaxReturnDueRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 223, 1')
-/** Day of the month and months after the closing of the balance of the IS (corporateTaxBalanceDue, CGI art. 1668, 2), read on a closing on 31 March. */
+/** Delays of the declaration of results (CGI art. 223, 1, Cgi_223.parametresDelai), current year. */
+const IS_RETURN = (() => {
+  const asOf = `${summaryYear}-01-01`
+  if (textInForce(Cgi223, asOf) === null) throw new Error('No version of CGI art. 223, 1 held by @kledg/law')
+  const p = Cgi223.parametresDelai({ dateAppreciationIn: lawDate(asOf) })
+  return { monthsAfterClosing: Number(p.delaiMois), decemberClosingWorkingDayAfterFirstMay: p.regleDu1erMai ? Number(p.rangJourOuvre) : null }
+})()
+/** The day the balance of the IS is due after a closing (Cgi_1668.dateSolde of @kledg/law, CGI art. 1668, 2). */
+function balanceDue(closing: string): string {
+  if (textInForce(Cgi1668, closing) === null) throw new Error(`No version of CGI art. 1668, 2 (${closing}) held by @kledg/law`)
+  return lawIso(Cgi1668.dateSolde({ dateAppreciationIn: lawDate(closing) }).dateLimite)
+}
+/** Day of the month and months after the closing of the balance of the IS (CGI art. 1668, 2), read on a closing on 31 March. */
 const IS_BALANCE_RULE = (() => {
-  const due = heldValue(corporateTaxBalanceDue('2026-03-31'), 'CGI art. 1668, 2').dueDate
+  const due = balanceDue('2026-03-31')
   return { day: Number(due.slice(8, 10)), months: (Number(due.slice(0, 4)) - 2026) * 12 + Number(due.slice(5, 7)) - 3 }
 })()
 /** Months to approve the accounts of a SARL (C. com. L223-26, accountsApprovalRegime), closing of the current year. */
@@ -202,8 +329,13 @@ const EQUITY_REDUCTION = (() => {
   if (!EQUITY_RULES.capitalReduction) throw new Error('No capital reduction in Code de commerce art. L225-248 held by @kledg/law')
   return EQUITY_RULES.capitalReduction
 })()
-/** Delays of the annual return 2502 (CGI ann. III art. 369, 3 and 4, payrollTaxAnnualReturnRules). */
-const PAYROLL_RETURN = heldValue(payrollTaxAnnualReturnRules({ asOf: `${summaryYear}-01-01` }), 'CGI ann. III art. 369')
+/** Delays of the annual return 2502 (CGI ann. III art. 369, 3 and 4, Cgian3_369.parametresDeclarationAnnuelle). */
+const PAYROLL_RETURN = (() => {
+  const asOf = `${summaryYear}-01-01`
+  if (textInForce(Cgian3369, asOf) === null) throw new Error('No version of CGI ann. III art. 369 held by @kledg/law')
+  const p = Cgian3369.parametresDeclarationAnnuelle({ dateAppreciationIn: lawDate(asOf) })
+  return { januaryDay: Number(p.jourJanvier), daysAfterTransferOrCessation: Number(p.joursCession), monthsAfterDeath: Number(p.moisDeces) }
+})()
 /** DAS2 fines: per beneficiary on paper (CGI art. 1738, 2) and on the sums not declared (art. 1736, I, 1). */
 const DAS2_PAPER_FINE_CENTS = heldValue(thirdPartyReturnPaperFineRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1738, 2').perBeneficiaryCents
 const UNDECLARED_FINE = percent(heldValue(undeclaredSumsFineRate({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1736, I, 1').ratePercent)
@@ -249,22 +381,26 @@ const CALENDAR_MAY = { label: 'impots.gouv.fr : calendrier fiscal de mai 2026',
 const CALENDAR_JUNE = { label: 'impots.gouv.fr : calendrier fiscal de juin 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-06' }
 /**
  * The days of the four IS acomptes of a twelve-month exercice closing on
- * `closing` (corporateTaxInstalmentDates of @kledg/law, CGI art. 1668, 1),
+ * `closing` (Cgian3_360_bis.echeancesAcomptes of @kledg/law, CGI art. 1668, 1),
  * in order, as "15 mars, 15 juin, 15 septembre et 15 décembre".
  */
 function isInstalmentDays(previousClosing: string, closing: string): string {
-  const law = corporateTaxInstalmentDates({ previousClosing, closing })
-  if (!law.applicable) throw new RangeError(`No IS instalment dates for a closing on ${closing}`)
+  // The article read on the opening day of the exercice
+  const opening = new Date(Date.parse(`${previousClosing}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  if (textInForce(Cgian3360bis, opening) === null) throw new RangeError(`No IS instalment dates for a closing on ${closing}`)
+  const law = Cgian3360bis.echeancesAcomptes({ dateAppreciationIn: lawDate(opening), clotureExercicePrecedentIn: lawDate(previousClosing), clotureExerciceIn: lawDate(closing) })
   const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
-  const days = law.dueDates.map((d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`)
+  const days = law.echeances.map(lawIso).map((d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`)
   return `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}`
 }
 const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
-/** The day the balance of the IS is due after a closing (corporateTaxBalanceDue of @kledg/law, CGI art. 1668, 2). */
-const balanceDay = (closing: string) => dayMonth(heldValue(corporateTaxBalanceDue(closing), `CGI art. 1668, 2 (${closing})`).dueDate)
+const balanceDay = (closing: string) => dayMonth(balanceDue(closing))
 const IS_BALANCE = { march: balanceDay('2026-03-31'), december: balanceDay('2026-12-31') }
-/** The day the BPF of the current year is sent before (trainingReportDeadline of @kledg/law, Code du travail art. R6352-23). */
-const BPF_BEFORE = dayMonth(heldValue(trainingReportDeadline({ asOf: `${summaryYear}-01-01`, filingYear: summaryYear }), 'Code du travail, art. R6352-23').before)
+/** The day the BPF of the current year is sent before (Travail_r6352_23.echeanceBilan of @kledg/law, Code du travail art. R6352-23). */
+const BPF_BEFORE = (() => {
+  if (!textInForce(Travail_r6352_23, `${summaryYear}-01-01`)) throw new Error('No version of Code du travail, art. R6352-23 held by @kledg/law')
+  return dayMonth(isoDate(Travail_r6352_23.echeanceBilan({ dateAppreciationIn: date(`${summaryYear}-01-01`), anneeDepotIn: integer(summaryYear, 'year') }).avantLe))
+})()
 const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
 
 /** The DAS2 threshold for the payments of `year` (feesReturnThreshold of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
@@ -388,22 +524,59 @@ const EQUITY_WITHHOLDING_SHORT = heldValue(nonResidentEquityWithholding({ asOf: 
 const EQUITY_WITHHOLDING_SOURCES = uniqueSources([...lawSources(EQUITY_WITHHOLDING), ...lawSources(WITHHOLDING_2494)])
 const EQUITY_STATEMENT = heldValue(equityGainStatement({ asOf: '2026-05-12', kind: 'freeShares', grantDate: '2024-05-12', inDsn: false }), 'CGI ann. III art. 38 septdecies (2026)')
 /** The 2257-SD (CGI art. 223 quinquies B) and the 2083-SD (CGI art. 242 sexies), on an exercice closed on 31 December. */
-const TRANSFER_PRICING_RETURN = heldValue(transferPricingReturn({ asOf: '2026-12-31', turnoverCents: 0, grossAssetsCents: 0 }), 'CGI art. 223 quinquies B (2026)')
-const OVERSEAS_DECLARATION = heldValue(overseasInvestmentDeclaration({ asOf: '2026-12-31', scheme: '217 undecies' }), 'CGI art. 242 sexies (2026)')
+// LAW-IN-KLEDG: the numbers of the forms 2257-SD (CGI art. 223 quinquies B) and 2083-SD (CGI art. 242 sexies, model of CGI ann. III art. 46 quaterdecies Y), not in the Catala
+const TRANSFER_PRICING_RETURN = { form: '2257-SD', applicable: true as const, sources: [lawText(Cgi223quinquiesb, '2026-12-31', 'CGI, art. 223 quinquies B')] }
+const OVERSEAS_DECLARATION = { form: '2083-SD', applicable: true as const, sources: [lawText(Cgi242sexies, '2026-12-31', 'CGI, art. 242 sexies')] }
 /** The payment of the taxe sur les actifs non professionnels (CGI art. 235 ter C, V and VII; CGI art. 1668, 2) of the first exercice it concerns, closed on 31 December 2026. */
-const NON_PROFESSIONAL_ASSETS_FILING = heldValue(nonProfessionalAssetsTaxFiling({ asOf: '2026-12-31' }), 'CGI art. 235 ter C (2026)')
+const NON_PROFESSIONAL_ASSETS_FILING = {
+  applicable: true as const,
+  sources: [lawText(Cgi235terc, '2026-12-31', 'CGI, art. 235 ter C'), lawText(Loi2026103_7, '2026-12-31', 'Loi n° 2026-103 du 19 février 2026, art. 7, II'), lawText(Cgi1668, '2026-12-31', 'CGI, art. 1668, 2')],
+  paymentDeadline: lawIso(Cgi235terc.paiement({ dateAppreciationIn: lawDate('2026-12-31') }).dateLimiteDePaiement),
+}
 
 /** Sources of the états récapitulatifs (CGI art. 289 B; CGI ann. III art. 96 K and 96 N) and of the refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R to U), as @kledg/law gives them. */
-const EU_GOODS_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'intraEuSupply', vatIdentified: true }))
-const EU_SERVICES_SOURCES = lawSources(euRecapitulativeStatement({ asOf: '2026-01-15', operation: 'serviceTaxedAtCustomer', vatIdentified: true }))
+const EU_GOODS_SOURCES = [...sourceOf('CGI, art. 289 B', Cgi289B, '2026-01-15'), ...sourceOf('CGI, annexe III, art. 96 K', Cgian396K, '2026-01-01')]
+const EU_SERVICES_SOURCES = [...sourceOf('CGI, art. 289 B', Cgi289B, '2026-01-15'), ...sourceOf('CGI, annexe III, art. 96 N', Cgian396N, '2026-01-01')]
 /** Sources of the definitive deduction coefficient and of its regularisation (CGI ann. II art. 206, V, 2), as @kledg/law gives them. */
-const COEFFICIENT = heldValue(deductionCoefficient({ asOf: '2026-12-31', use: 'mixed' }), 'CGI ann. II art. 206 (2026)')
-const COEFFICIENT_LATE = heldValue(deductionCoefficient({ asOf: '2026-12-31', use: 'mixed', liableDuringYear: true }), 'CGI ann. II art. 206 (2026)')
-const COEFFICIENT_SOURCES = lawSources(COEFFICIENT)
+const coefficientSettleBy = (liableDuringYear: boolean) => {
+  heldText(Cgian2206, '2026-12-31', 'CGI ann. II art. 206 (2026)')
+  const r = Cgian2206.coefficientDeduction({
+    dateAppreciationIn: date('2026-12-31'),
+    coefficientAssujettissementIn: decimal(1),
+    usageIn: Cgian2206.UsageOperations.Mixte(UNIT),
+    chiffreAffairesOuvrantDroitIn: money(0),
+    chiffreAffairesImposableIn: money(0),
+    coefficientAdmissionIn: decimal(1),
+    redevableEnCoursDAnneeIn: liableDuringYear,
+  })
+  return { settleBy: isoDate(r.dateLimiteArrete) }
+}
+const COEFFICIENT = coefficientSettleBy(false)
+const COEFFICIENT_LATE = coefficientSettleBy(true)
+const COEFFICIENT_SOURCES = sourceOf('CGI, ann. II, art. 206', Cgian2206, '2026-12-31')
 /** Sources of the one-stop shop return (CGI art. 298 sexdecies G; CGI ann. IV art. 41 nonies), as @kledg/law gives them. */
-const OSS_DUE = heldValue(ossReturnDueDate({ asOf: '2026-03-31' }), 'CGI ann. IV art. 41 nonies (2026)')
-const OSS_SOURCES = [...lawSources(ossScheme({ asOf: '2026-01-15', operation: 'services' })), ...lawSources(OSS_DUE)].filter((s, i, all) => all.findIndex((o) => o.url === s.url && o.label === s.label) === i)
-const EU_REFUND = heldValue(euVatRefundClaim({ asOf: '2026-12-31', periodStart: '2026-01-01', vatCents: 0 }), 'CGI art. 289 D (2026)')
+heldText(Cgian441Nonies, '2026-03-31', 'CGI ann. IV art. 41 nonies (2026)')
+const OSS_SOURCES = [
+  ...sourceOf('CGI, art. 298 sexdecies G', Cgi298SexdeciesG, '2026-01-15'),
+  ...sourceOf('CGI, annexe IV, art. 41 nonies', Cgian441Nonies, '2026-03-31'),
+  ...sourceOf('CGI, art. 298 sexdecies G, VIII', Cgi298SexdeciesG, '2026-03-31'),
+].filter((s, i, all) => all.findIndex((o) => o.url === s.url && o.label === s.label) === i)
+const EU_REFUND = (() => {
+  const asOf = '2026-12-31'
+  for (const [module, what] of [[Cgi289D, 'CGI art. 289 D (2026)'], [Cgian22420R, 'CGI ann. II art. 242-0 R (2026)'], [Cgian22420T, 'CGI ann. II art. 242-0 T (2026)'], [Cgian22420U, 'CGI ann. II art. 242-0 U (2026)']] as const) heldText(module as Versioned<string>, asOf, what)
+  const claim = Cgian22420R.demande({ dateAppreciationIn: date(asOf), baseDImpositionIn: money(0), carburantIn: false })
+  const minimum = Cgian22420U.montant({ dateAppreciationIn: date(asOf), taxeIn: money(0) })
+  return {
+    lastDay: isoDate(claim.dateLimite),
+    minimumCents: cents(minimum.seuil),
+    sources: [
+      ...sourceOf('CGI, art. 289 D', Cgi289D, asOf),
+      ...sourceOf('CGI, annexe II, art. 242-0 R', Cgian22420R, asOf),
+      ...sourceOf('CGI, annexe II, art. 242-0 T', Cgian22420T, asOf),
+      ...sourceOf('CGI, annexe II, art. 242-0 U', Cgian22420U, asOf),
+    ],
+  }
+})()
 
 /**
  * The figures and texts of the real-estate rules on the day of the
@@ -1103,56 +1276,82 @@ export const RULES = {
   },
 } as const satisfies Record<string, DeadlineRule>
 
-/** Sources of dsnDeadline (CSS art. R133-14, R243-6), as @kledg/law gives them. */
+/** Sources of the DSN deadline (CSS art. R133-14, R243-6; C. trav. L3133-1), as the modules of @kledg/law date them. */
 function dsnSources() {
-  const law = dsnDeadline({ asOf: '2026-03-01', headcount: 1, paidInSameMonth: true })
-  return law.applicable ? law.sources : []
+  return textSources('2026-03-01', [
+    ['CSS, art. R133-14, I', Securite_sociale_r133_14],
+    ['CSS, art. R243-6, II', Securite_sociale_r243_6],
+    ['C. trav., art. L3133-1', Travail_l3133_1],
+  ])
 }
 
-/** Sources of the deadlines of the signalements d'évènement (CSS art. R133-14, II), as @kledg/law gives them. */
+/** Sources of the deadlines of the signalements d'évènement (CSS art. R133-14, II; arrêté du 2 juillet 2013), as the modules of @kledg/law date them. */
 function dsnEventSources() {
-  const law = workStoppageReportDeadline({ knownOn: '2026-03-02', employerSubrogated: false, headcount: 1, paidInSameMonth: true })
-  return law.applicable ? law.sources : []
+  return textSources('2026-03-02', [
+    ['CSS, art. R133-14, I and II', Securite_sociale_r133_14],
+    ['Arrêté du 2 juillet 2013 fixant le délai de transmission des événements dans le cadre de la déclaration sociale nominative, art. 1', Arrete_2013_07_02_683422_1],
+    ['CSS, art. R243-6, II', Securite_sociale_r243_6],
+    ['C. trav., art. L3133-1', Travail_l3133_1],
+  ])
 }
 
 export type RuleId = keyof typeof RULES
 
 /**
- * The returns of a rule filed online only (CGI art. 1649 quater B quater, electronicFilingRequired) and the taxes paid by
- * télérèglement (CGI art. 1681 septies and 1695 quater, electronicPaymentRequired). The CFE is left out: only the large
+ * The returns of a rule filed online only (CGI art. 1649 quater B quater, Cgi_1649_quater_b_quater.declarationElectronique) and the taxes paid by
+ * télérèglement (CGI art. 1681 septies and 1695 quater, Cgi_1681_septies.telereglement, Cgi_1695_quater.telereglement). The CFE is left out: only the large
  * companies of art. 1649 quater B quater, I pay it online, and Kledg does not hold that status.
  */
-const ONLINE: Partial<Record<RuleId, { filing?: ElectronicReturn; payment?: ElectronicPaymentTax }>> = {
-  'tva-ca3': { filing: 'vat', payment: 'vat' },
-  'tva-ca12': { filing: 'vat', payment: 'vat' },
+const DECLARATION = Cgi1649quaterbquater.Declaration
+const IMPOSITION = Cgi1681septies.Imposition
+const ONLINE: Partial<Record<RuleId, { filing?: Cgi1649quaterbquater.Declaration; payment?: Cgi1681septies.Imposition | 'vat' }>> = {
+  'tva-ca3': { filing: DECLARATION.TaxeSurLaValeurAjoutee(UNIT), payment: 'vat' },
+  'tva-ca12': { filing: DECLARATION.TaxeSurLaValeurAjoutee(UNIT), payment: 'vat' },
   'tva-acompte': { payment: 'vat' },
-  'is-acompte': { payment: 'corporate-tax' },
-  'is-solde': { payment: 'corporate-tax' },
-  liasse: { filing: 'corporate-tax' },
-  '2067': { filing: 'corporate-tax' },
-  cvae: { filing: 'cvae' },
-  'cvae-acompte': { payment: 'cvae' },
-  'cvae-solde': { filing: 'cvae', payment: 'cvae' },
-  'ts-releve': { payment: 'payroll-tax' },
-  'ts-2502': { filing: 'payroll-tax', payment: 'payroll-tax' },
-  'dividendes-2777': { filing: 'withholding-2777', payment: 'withholding-2777' },
+  'is-acompte': { payment: IMPOSITION.ImpotSurLesSocietes(UNIT) },
+  'is-solde': { payment: IMPOSITION.ImpotSurLesSocietes(UNIT) },
+  liasse: { filing: DECLARATION.ImpotSurLesSocietes(UNIT) },
+  '2067': { filing: DECLARATION.ImpotSurLesSocietes(UNIT) },
+  cvae: { filing: DECLARATION.CotisationSurLaValeurAjoutee(UNIT) },
+  'cvae-acompte': { payment: IMPOSITION.CotisationSurLaValeurAjoutee(UNIT) },
+  'cvae-solde': { filing: DECLARATION.CotisationSurLaValeurAjoutee(UNIT), payment: IMPOSITION.CotisationSurLaValeurAjoutee(UNIT) },
+  'ts-releve': { payment: IMPOSITION.TaxeSurLesSalaires(UNIT) },
+  'ts-2502': { filing: DECLARATION.TaxeSurLesSalaires(UNIT), payment: IMPOSITION.TaxeSurLesSalaires(UNIT) },
+  'dividendes-2777': { filing: DECLARATION.PrelevementsEtRetenues(UNIT), payment: IMPOSITION.PrelevementsEtRetenues(UNIT) },
+}
+
+/** The text of the online filing of `filing` on `asOf` when it requires it (CGI art. 1649 quater B quater), else null. */
+function onlineFiling(asOf: string, filing: Cgi1649quaterbquater.Declaration): { label: string; url: string } | null {
+  if (textInForce(Cgi1649quaterbquater, asOf) === null) return null
+  const required = Cgi1649quaterbquater.declarationElectronique({ dateAppreciationIn: lawDate(asOf), typeDeDeclarationIn: filing, franchiseIn: false }).obligatoire
+  return required ? lawText(Cgi1649quaterbquater, asOf, 'CGI, art. 1649 quater B quater') : null
+}
+
+/** The text of the télérèglement of `payment` on `asOf` when it requires it (CGI art. 1681 septies; art. 1695 quater for the VAT), else null. */
+function onlinePayment(asOf: string, payment: Cgi1681septies.Imposition | 'vat'): { label: string; url: string } | null {
+  if (payment === 'vat') {
+    if (textInForce(Cgi1695quater, asOf) === null) return null
+    const required = Cgi1695quater.telereglement({ dateAppreciationIn: lawDate(asOf), taxeSurLeChiffreDAffairesIn: true }).obligatoire
+    return required ? lawText(Cgi1695quater, asOf, 'CGI, art. 1695 quater') : null
+  }
+  if (textInForce(Cgi1681septies, asOf) === null) return null
+  const required = Cgi1681septies.telereglement({ dateAppreciationIn: lawDate(asOf), impositionIn: payment, contribuable1649QuaterBQuaterIn: false }).obligatoire
+  return required ? lawText(Cgi1681septies, asOf, 'CGI, art. 1681 septies') : null
 }
 
 /** A rule with the sentence that says its return is filed online and its tax paid by télérèglement, on `asOf`, and the texts of @kledg/law. */
 export function withOnlineObligations(rule: DeadlineRule, asOf: string): DeadlineRule {
   const online = ONLINE[rule.id as RuleId]
   if (!online) return rule
-  const filing = online.filing ? electronicFilingRequired({ asOf, return: online.filing }) : null
-  const payment = online.payment ? electronicPaymentRequired({ asOf, tax: online.payment }) : null
-  const filed = filing?.applicable && filing.required ? filing : null
-  const paid = payment?.applicable && payment.required ? payment : null
+  const filed = online.filing ? onlineFiling(asOf, online.filing) : null
+  const paid = online.payment ? onlinePayment(asOf, online.payment) : null
   if (!filed && !paid) return rule
   const sentence = filed && paid
     ? 'La déclaration se dépose et l’impôt se paie par voie électronique, dans l’espace professionnel (CGI, art. 1649 quater B quater et 1681 septies)\u00a0; un autre moyen est sanctionné (CGI, art. 1738).'
     : filed
       ? 'La déclaration se dépose par voie électronique, dans l’espace professionnel (CGI, art. 1649 quater B quater)\u00a0; un autre moyen est sanctionné (CGI, art. 1738).'
       : 'Le paiement se fait par télérèglement, depuis l’espace professionnel (CGI, art. 1681 septies)\u00a0; un autre moyen est sanctionné (CGI, art. 1738).'
-  const sources = [...rule.sources, ...(filed?.sources ?? []), ...(paid?.sources ?? [])].map((s) => ({ label: s.label, url: s.url })).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  const sources = [...rule.sources, ...(filed ? [filed] : []), ...(paid ? [paid] : [])].map((s) => ({ label: s.label, url: s.url })).filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
   return { ...rule, summary: `${rule.summary} ${sentence}`, sources }
 }
 

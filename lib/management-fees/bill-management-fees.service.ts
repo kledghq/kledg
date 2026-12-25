@@ -33,7 +33,8 @@
  *   (inCompany): the holding's context never writes there.
  */
 
-import { invoiceNumbering } from '@kledg/law'
+import { numerotationDesFactures } from '@kledg/law/Cgian2_242_nonies_a'
+import { date, integer } from '@kledg/law/valeurs'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -103,7 +104,7 @@ async function ensureTiers(
 
 /**
  * Next number of the series <prefix>-<year>- among the company's sales
- * invoices: the number after the highest one. invoiceNumbering of
+ * invoices: the number after the highest one. Cgian2_242_nonies_a.numerotationDesFactures of
  * @kledg/law (CGI ann. II art. 242 nonies A, I, 7°; BOI-TVA-DECLA-30-20-20-10
  * § 90) checks the series in issue order, each invoice against the one
  * before it: it receives the invoice of the highest number and the new one,
@@ -124,14 +125,14 @@ async function nextInvoiceNumber(db: Db, companyId: string, prefix: string, issu
   const sequence = (previous?.sequence ?? 0) + 1
   const number = `${stem}${String(sequence).padStart(3, '0')}`
   if (!previous) return number
-  const law = invoiceNumbering({ asOf: issueDate, numbers: [previous.sequence, sequence], issueDates: [previous.day, issueDate] })
+  const law = numerotationDesFactures({ dateAppreciationIn: date(issueDate), numerosIn: [integer(previous.sequence), integer(sequence)], datesEmissionIn: [date(previous.day), date(issueDate)] })
   if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(issueDate)}.`)
-  if (!law.chronological) {
+  if (!law.chronologique) {
     throw new ConflictError(
       `La facture n° ${previous.number} du ${formatIsoDateFr(previous.day)} est déjà émise : une facture datée du ${formatIsoDateFr(issueDate)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A, I, 7°). Datez-la du ${formatIsoDateFr(previous.day)} au plus tôt.`,
     )
   }
-  if (!law.continuous) {
+  if (!law.sequenceContinue) {
     throw new ConflictError(`La facture n° ${previous.number} est la dernière de la série : le numéro ${number} laisserait un trou dans la numérotation continue (CGI ann. II art. 242 nonies A, I, 7°).`)
   }
   return number
