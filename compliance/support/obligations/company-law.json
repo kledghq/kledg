@@ -893,7 +893,7 @@
         "note": "Besides the check at approval (agreements.ts), the dashboard continuously warns when an associé current account (455) is in debit on the current exercice, drafts included, and when the président is a natural person names the prohibited loan of C. com. L227-12 and L225-43 (presidentLoanProhibited, LAW-MISSING in lib/registers/law-missing.ts); a legal-person président gets only the tax presumption. Tests: rules.test.ts 'flags...' and 'keeps the presumption alone when the président is a company...', tax-audit.db.test.ts, company-checks-card.test.tsx. Guarantees given by the company for a dirigeant are not detected (no data)."
       },
       "law": [
-        "isForbiddenDirectorLoan"
+        "Ccom_l227_12.operationInterdite"
       ]
     },
     {

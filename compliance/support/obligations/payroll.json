@@ -95,8 +95,9 @@
         "note": "lib/late-obligations/assess.ts: socialLateSurcharge in riskLinesAt, socialSurchargeRemission in remissionOf; the contributions come from the tracker or the URSSAF lines of the payslips (socialFactsOf in load-late-obligations.service.ts), the payment day is the DSN filing unless recorded, and the page says so."
       },
       "law": [
-        "socialLateSurcharge",
-        "socialSurchargeRemission"
+        "Securite_sociale_r243_16.majorationDeRetard",
+        "Securite_sociale_r243_18.majorationDeRetard",
+        "Securite_sociale_r243_20.remise"
       ]
     },
     {
@@ -130,8 +131,8 @@
         "note": "lib/late-obligations/assess.ts: dsnLatePenalty (CSS R243-12) in riskLinesAt, headcount from the payslips of the month, else a minimum for one employee shown as « au moins ». An exported DSN is treated as filed (GAPS)."
       },
       "law": [
-        "dsnLatePenalty",
-        "socialSurchargeRemission"
+        "Securite_sociale_r243_12.penalite",
+        "Securite_sociale_r243_20.remise"
       ]
     },
     {
@@ -400,13 +401,20 @@
         "payrollTaxReliefRules",
         "payrollTaxAssociationAbatement",
         "payrollTaxVatGroupExemption",
-        "payrollTaxAnnualReturnDueDate",
-        "payrollTaxStatementRequired",
-        "payrollTaxFilingExemption",
+        "Cgian3_369.declarationAnnuelle",
+        "Cgian3_369.parametresDeclarationAnnuelle",
+        "Cgian3_369.toleranceDeclarationAnnuelle",
+        "Cgian3_369.releveDeVersement",
+        "Cgian3_369.dispenseDepot",
         "payrollTaxRegularisation",
         "payrollTaxExemption",
         "payrollTaxSectorBase",
-        "reassessmentLimit"
+        "Lpf_l169.droitDeReprise",
+        "Lpf_l169_a.droitDeReprise",
+        "Lpf_l174.droitDeReprise",
+        "Lpf_l176.droitDeReprise",
+        "Lpf_l180.droitDeReprise",
+        "Lpf_l186.droitDeReprise"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -436,8 +444,8 @@
         "note": "releveAmounts in lib/payroll-tax/rules.ts calls payrollTaxOnEmployee per relevé period on the payslip bases; each relevé amount and due date is in the schedule and the calendar. Proration of the relevé and the CGI 231 bis exemptions are LAW-MISSING."
       },
       "law": [
-        "payrollTaxPaymentFrequency",
-        "payrollTaxPaymentDueDate",
+        "Cgian3_369.periodiciteVersements",
+        "Cgian3_369.dateLimiteVersement",
         "payrollTaxReleve",
         "payrollTaxExemption",
         "payrollTaxSectorBase"

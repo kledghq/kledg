@@ -11,11 +11,11 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 206 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
+**176 of 208 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 130 |
+| Calls @kledg/law | 132 |
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 17 |
@@ -88,11 +88,11 @@ constants: they are listed under it, and counted below.
 - `lib/corporate-tax/non-professional-assets.ts`
 - `lib/corporate-tax/partner-interest.ts`
 - `lib/corporate-tax/related-loans.ts`
-- `lib/corporate-tax/rules.ts`
+- `lib/corporate-tax/rules.ts`: `INSTALMENT_THRESHOLDS`
 - `lib/corporate-tax/vehicle-depreciation.ts`
 - `lib/corporate-tax/vehicle-register.service.ts`
 - `lib/deadlines/engine.ts`: `INSTALMENT_SCHEDULE_PROBE_CENTS`
-- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `CA3_TURNOVER_THRESHOLDS`, `CVAE_INSTALMENT_SHARE`, `IS_INSTALMENT_EXEMPT_CENTS`, `SA_MINIMUM_CAPITAL_CENTS`, `APPROVAL_MONTHS`, `FILING_MONTHS`, `DAS2_PAPER_FINE_CENTS` and 7 more
+- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `CA3_TURNOVER_THRESHOLDS`, `CVAE_INSTALMENT_SHARE`, `SA_MINIMUM_CAPITAL_CENTS`, `APPROVAL_MONTHS`, `FILING_MONTHS`, `DAS2_PAPER_FINE_CENTS`, `IS_DAYS_DECEMBER` and 6 more
 - `lib/declarations/electronic-means.ts`: `RATE_PROBE_CENTS`
 - `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/dividends/rules.ts`
@@ -104,6 +104,7 @@ constants: they are listed under it, and counted below.
 - `lib/fixed-assets/depreciation-plan.ts`: `ART22_SCAN_DAYS`, `DECLINING_ANNUITY_FIRST_KNOWN_DAY`
 - `lib/fixed-assets/disposal.ts`
 - `lib/fixed-assets/manage-depreciation-records.service.ts`: `ALLOWANCE_DEBITS_FR`
+- `lib/fixed-assets/record-disposal.service.ts`
 - `lib/general-expenses/rules.ts`
 - `lib/group/export-space.ts`
 - `lib/group/tax-integration.ts`
@@ -119,6 +120,7 @@ constants: they are listed under it, and counted below.
 - `lib/invoices/vat-citations.ts`: `LAST_CGI_DAY`
 - `lib/invoices/vat-rates.ts`: `VAT_RATES_HELD_FROM`, `NO_VAT_BP`
 - `lib/late-obligations/assess.ts`: `PROJECTION_DAYS`
+- `lib/late-obligations/law.ts`
 - `lib/late-payments/law-missing.ts`
 - `lib/late-payments/load-late-payments.service.ts`
 - `lib/late-payments/payment-delays.ts`
