@@ -21,7 +21,8 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
-import { simplifiedRegimeProratedThreshold } from '@kledg/law'
+import { seuilCorrige } from '@kledg/law/Cibs_l162_6'
+import { cents, date, integer, money } from '@kledg/law/valeurs'
 
 const state = await vi.hoisted(async () => {
   const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
@@ -182,12 +183,12 @@ describe.skipIf(!available)('liasse fiscale: worksheet and typed answers', () =>
     }
   })
 
-  it('prorates the ceiling of the calendar year the activity started, not the turnover (CIBS L162-6; simplifiedRegimeProratedThreshold)', async () => {
+  it('prorates the ceiling of the calendar year the activity started, not the turnover (CIBS L162-6; Cibs_l162_6.seuilCorrige)', async () => {
     // Created on 1 October 2025: the ceiling of 2025 for sales is 945 000 € x 92 / 365 = 238 191,78 €; 300 000 € exceed it,
     // 2024 (no proration) does not: the regime is kept this year, the first after the excess.
     const company = await prisma.company.findUniqueOrThrow({ where: { id: ids.company }, select: { foundationDate: true } })
-    const prorated = simplifiedRegimeProratedThreshold({ asOf: '2026-12-31', year: 2025, start: '2025-10-01', thresholdCents: 94_500_000 })
-    expect(prorated).toMatchObject({ applicable: true, thresholdCents: 23_819_178 })
+    const prorated = seuilCorrige({ dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2025), debutExploitationIn: date('2025-10-01'), finExploitationIn: date('2025-12-31'), seuilIn: money(94_500_000) })
+    expect(cents(prorated.seuilCorrige)).toBe(23_819_178)
     try {
       await prisma.company.update({ where: { id: ids.company }, data: { foundationDate: day('2025-10-01') } })
       await prisma.taxRegimeHistory.update({ where: { id: ids.regime }, data: { mainActivity: 'sales_lodging' } })

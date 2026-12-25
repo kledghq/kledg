@@ -117,10 +117,10 @@
           "lib/vat-returns/compute.ts",
           "lib/vat-returns/vat-return-for-deadline.service.ts"
         ],
-        "note": "Simple case: the reference (CA12 line 57) is read from a CA12 recorded as filed or typed once; below 1 000 € no instalment deadline is emitted, otherwise the July and December deadlines carry the amounts (simplifiedRegimeInstalments); the 3514 lines 01 to 03 include the line 52 credit; a reduced instalment warns about the 5 % surcharge (instalments.test.ts, instalments.db.test.ts, annexes.test.ts, engine.test.ts). LAW-MISSING: the 10 % reduction margin (CGI 287, 3). Exercices off the calendar year unchanged."
+        "note": "Simple case: the reference (CA12 line 57) is read from a CA12 recorded as filed or typed once; below 1 000 € no instalment deadline is emitted, otherwise the July and December deadlines carry the amounts (Cgi_287.acomptesRegimeSimplifie); the 3514 lines 01 to 03 include the line 52 credit; a reduced instalment warns about the 5 % surcharge (instalments.test.ts, instalments.db.test.ts, annexes.test.ts, engine.test.ts). LAW-MISSING: the 10 % reduction margin (CGI 287, 3). Exercices off the calendar year unchanged."
       },
       "law": [
-        "simplifiedRegimeInstalments",
+        "Cgi_287.acomptesRegimeSimplifie",
         "vatInstalment3514",
         "vatInstalmentsOfShiftedExercice"
       ]
@@ -149,12 +149,13 @@
           "lib/vat-returns/settlement.ts",
           "lib/vat-returns/record-vat-filing.service.ts"
         ],
-        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and vatCreditAfterRefundRequest are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from vatRefundRequestOfReturn (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
+        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and Cgian2_242_0_e.creditApresDemande are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from Cgian2_242_0_c.demandeDeLaDeclaration (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
       },
       "law": [
         "vatRefund3519",
-        "vatCreditRefundMinimum",
-        "vatCreditAfterRefundRequest",
+        "Cgian2_242_0_c.montantMinimal",
+        "Cgian2_242_0_c.demandeDeLaDeclaration",
+        "Cgian2_242_0_e.creditApresDemande",
         "leasingVatCreditRefund"
       ]
     },
@@ -336,10 +337,13 @@
         "note": "Franchise ceilings and the day VAT becomes due on exceeding them from @kledg/law: an invoice bears VAT from that day and the franchise mention leaves Qonto invoices. Limits: the crossing sale counts once booked; the goods/services split of turnover is approximate."
       },
       "law": [
-        "franchiseEligibility",
-        "franchiseReferenceAmounts",
-        "franchiseOperationExemption",
-        "proratedFranchiseCeiling"
+        "Cgi_293_b.entrepriseFranchisee",
+        "Cibs_l233_3.entrepriseFranchisee",
+        "Cgi_293_d.chiffreAffairesDeReference",
+        "Cibs_l233_14.montantsDeReference",
+        "Cibs_l233_21.operationFranchisee",
+        "Cgi_293_d.plafondAjuste",
+        "Cibs_l233_13.plafondAjuste"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -368,7 +372,7 @@
         "where": [
           "lib/vat-returns/compute.ts"
         ],
-        "note": "lib/vat-returns/compute.ts calls vatRegularisationNonFixedAssets in stockRegularisationOf: stock that vanished, was used for untaxed operations or remains at cessation is recorded on the stock regularisations card of the VAT return page, which computes the VAT to repay or deduct, its line and deadline, and prepares a draft entry; the CIBS deemed supply on cessation from 2027 is shown as such; MCP get_vat_stock_regularisations and manage_vat_stock_regularisations (migration 20270403090000). The regularisation of fixed assets was already supported."
+        "note": "lib/vat-returns/compute.ts calls Cgian2_207.regularisationAutresBiens (until 2026) and Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration, Cibs_l211_45.consommationFinale (from 2027) in stockRegularisationOf: stock that vanished, was used for untaxed operations or remains at cessation is recorded on the stock regularisations card of the VAT return page, which computes the VAT to repay or deduct, its line and deadline, and prepares a draft entry; the CIBS deemed supply on cessation from 2027 is shown as such; MCP get_vat_stock_regularisations and manage_vat_stock_regularisations (migration 20270403090000). The regularisation of fixed assets was already supported."
       },
       "law": [
         "deductionCoefficient",
@@ -378,7 +382,10 @@
         "investmentGoodYearlyDeduction",
         "residualTaxOnExit",
         "changeOfUseResidualTax",
-        "vatRegularisationNonFixedAssets"
+        "Cgian2_207.regularisationAutresBiens",
+        "Cibs_l221_17.disparition",
+        "Cibs_l224_8.complementOuMinoration",
+        "Cibs_l211_45.consommationFinale"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },

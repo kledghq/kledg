@@ -8,7 +8,11 @@
 
 import { describe, expect, it } from 'vitest'
 import { classifyEntries as classifyWith, declaredRates, importInferableRates, inferableRates, inferRate as inferRateIn, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
-import { pressVatRate, vatCreditRefundMinimum, vatRefund3519 } from '@kledg/law'
+import { vatRefund3519 } from '@kledg/law'
+import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
+import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
+import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
+import { UNIT, cents, date, money, percentOf } from '@kledg/law/valeurs'
 import { EMPTY_VAT_ADJUSTMENTS, isEmptyAdjustments, parseBaseLines, toComputeAdjustments, typedBaseLineCodes } from '../adjustments'
 import { computeVatReturn, refundMinimumEuros, roundEuros, type VatReturnAdjustments, type VatReturnComputation } from '../compute'
 import { CA12_LINES, CA3_LINES, ca3OperationLines, TYPED_BASE_LINES } from '../forms'
@@ -886,10 +890,12 @@ describe('minimum of a refund request (CGI ann. II art. 242-0 C, LEGIARTI0000300
     expect(refundMinimumEuros('CA12', '2026-12-31')).toBe(150)
     expect(refundMinimumEuros('CA12', '2026-06-30')).toBe(150)
     expect(refundMinimumEuros('CA3', undefined)).toBeNull()
-    const periodic = vatCreditRefundMinimum({ asOf: '2026-09-30', request: 'periodic', creditCents: 75_999 })
-    const annual = vatCreditRefundMinimum({ asOf: '2026-12-31', request: 'annual', creditCents: 15_000 })
-    expect(periodic).toMatchObject({ applicable: true, minimumCents: 76_000, admissible: false })
-    expect(annual).toMatchObject({ applicable: true, minimumCents: 15_000, admissible: true })
+    const minimum = (asOf: string, demande: Cgian22420C.Demande, creditCents: number) => {
+      const r = Cgian22420C.montantMinimal({ dateAppreciationIn: date(asOf), demandeIn: demande, membreDeGroupeIn: false, creditIn: money(creditCents) })
+      return { minimumCents: cents(r.montantMinimal), admissible: r.recevable }
+    }
+    expect(minimum('2026-09-30', Cgian22420C.Demande.RegimeNormal(UNIT), 75_999)).toEqual({ minimumCents: 76_000, admissible: false })
+    expect(minimum('2026-12-31', Cgian22420C.Demande.Annuelle(UNIT), 15_000)).toEqual({ minimumCents: 15_000, admissible: true })
     // The form 3519 prints the same thresholds
     expect(vatRefund3519({ millesime: 2017, filing: 'interim', refundRequestedCents: 60_000, creditCents: 60_000 })).toMatchObject({ threshold: 760, admissible: false })
     expect(vatRefund3519({ millesime: 2017, filing: 'yearEnd', refundRequestedCents: 60_000, creditCents: 60_000 })).toMatchObject({ threshold: 150, admissible: true })
@@ -1125,9 +1131,12 @@ describe('press at 1,05 % in Guadeloupe, Martinique and La Réunion (CGI art. 29
   const press = sale(1_000_000, 10_500, '701000')
 
   it('holds the rate of the law', () => {
-    for (const asOf of ['2026-12-31', '2027-01-01']) {
-      expect(pressVatRate({ asOf, territory: 'overseas', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: 105 })
-      expect(pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })).toMatchObject({ rateBasisPoints: 210 })
+    const cgi = (overseas: boolean) => Cgi298Septies.tauxPresse({ dateAppreciationIn: date('2026-12-31'), supportIn: Cgi298Septies.Support.PublicationImprimee(UNIT), territoireIn: overseas ? Cgi298Septies.Territoire.GuadeloupeMartiniqueReunion(UNIT) : Cgi298Septies.Territoire.FranceMetropolitaine(UNIT), conditionsRempliesIn: true })
+    const cibs = (overseas: boolean) => CibsL213212.tauxPresse({ dateAppreciationIn: date('2027-01-01'), operationIn: CibsL213212.Operation.PublicationDePresse(UNIT), territoireIn: overseas ? CibsL213212.Territoire.GuadeloupeMartiniqueReunion(UNIT) : CibsL213212.Territoire.Metropole(UNIT), conditionsRempliesIn: true })
+    for (const rate of [cgi, cibs]) {
+      expect(rate(true).eligible).toBe(true)
+      expect(percentOf(rate(true).taux)).toBe(1.05)
+      expect(percentOf(rate(false).taux)).toBe(2.1)
     }
     expect(inferableRates('overseas', RATES)).toEqual([2000, 1000, 550, 210, 105])
     for (const territory of ['mainland', 'corsica', null, undefined] as const) expect(inferableRates(territory, RATES)).toEqual([2000, 1000, 550, 210])
