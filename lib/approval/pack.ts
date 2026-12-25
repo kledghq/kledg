@@ -23,7 +23,6 @@ import {
   conveningDelay,
   corporateGovernanceReport,
   corporateTaxLiability,
-  dividendAbatementEligibility,
   equityBelowHalfPublicity,
   filingWorthApproval,
   managementReport,
@@ -37,6 +36,8 @@ import {
   type ApprovalDeadlineForm,
   type CompanyForm,
 } from '@kledg/law'
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import { date, textInForce } from '@kledg/law/valeurs'
 import { addMonthsEom, approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
   legalReserveApplies,
@@ -746,14 +747,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
-  // Asked when the company's distributions may be eligible (dividendAbatementEligibility of @kledg/law, CGI art. 158, 3, 2°
+  // Asked when the company's distributions may be eligible (Cgi_158.eligibiliteAbattement of @kledg/law, CGI art. 158, 3, 2°
   // and 3°): a company not liable to corporate tax distributes no eligible income. Kledg's companies have their seat in
   // France and the dividends recalled were decided by the associés.
-  const allowance = dividendAbatementEligibility({ asOf: end, distributorLiableToCorporateTax: subjectToCorporateTax, seatInEuOrConventionState: true, regularDecision: true })
-  if (priorDividendsRequired && !allowance.applicable) {
+  const allowanceHeld = textInForce(Cgi_158, end) !== null
+  if (priorDividendsRequired && !allowanceHeld) {
     warnings.push(`Kledg ne connaît pas la rédaction de l’article 158 du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez si les dividendes ouvrent droit à l’abattement.`)
   }
-  const allowanceEligible = !allowance.applicable || allowance.eligible
+  const allowanceEligible = !allowanceHeld || Cgi_158.eligibiliteAbattement({ dateAppreciationIn: date(end), distributricePassibleIsIn: subjectToCorporateTax, siegeUeOuConventionIn: true, decisionReguliereIn: true, casExcluIn: false }).eligible
   const allowanceSplitMissing =
     priorDividendsRequired && allowanceEligible && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
       ? `Part des dividendes des exercices précédents éligible à l’abattement de ${allowanceRate} (CGI art. 243 bis)`

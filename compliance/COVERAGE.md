@@ -11,14 +11,14 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 206 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
+**173 of 206 rule modules covered (83 %).** 70 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 130 |
+| Calls @kledg/law | 129 |
 | Not suited | 8 |
 | No rule | 36 |
-| Local, parity-tested (should call @kledg/law) | 17 |
+| Local, parity-tested (should call @kledg/law) | 18 |
 | Local | 15 |
 
 ## Local
@@ -58,6 +58,7 @@ constants: they are listed under it, and counted below.
 - `lib/payroll/payroll-settings.service.ts`
 - `lib/premises/schemas.ts`
 - `lib/registers/share-ledger.ts`
+- `lib/remuneration/schemas.ts`: `MAX_CENTS`
 
 ## Calls @kledg/law
 
@@ -166,7 +167,6 @@ constants: they are listed under it, and counted below.
 - `lib/remuneration/breakdown.ts`
 - `lib/remuneration/income-tax.ts`
 - `lib/remuneration/rules.ts`: `ASSIETTE_UNIQUE_FIRST_DAY`
-- `lib/remuneration/schemas.ts`: `MAX_CENTS`
 - `lib/remuneration/simulate.ts`: `MIN_STEP_CENTS`
 - `lib/remuneration/social-contributions.ts`
 - `lib/remuneration/sources.ts`

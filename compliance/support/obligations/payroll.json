@@ -524,7 +524,15 @@
         "Securite_sociale_r130_1.effectifAnnuel",
         "Securite_sociale_r130_1.partDuSalarie",
         "headcountThreshold",
-        "headcountThresholds",
+        "Travail_l6331_3.seuilEffectif",
+        "Travail_l6241_1_1.seuilEffectif",
+        "Travail_l6242_1.seuilEffectif",
+        "Securite_sociale_l137_15.seuilEffectif",
+        "Construction_et_de_l_habitation_l813_5.seuilEffectif",
+        "General_des_collectivites_territoriales_l2333_64.seuilEffectif",
+        "Travail_l5212_1.seuilEffectif",
+        "Travail_l3322_2.seuilEffectif",
+        "Construction_et_de_l_habitation_l313_1.seuilEffectif",
         "employerThresholds",
         "Securite_sociale_l130_1.effectifDeLAnnee"
       ],
@@ -802,7 +810,15 @@
         "note": "Organising staff elections is not something an accounting app can do; Kledg could at most warn when the headcount crosses 11 (see PAY-HEADCOUNT). Out of scope, accepted by the user on 2026-12-14: Kledg is first an accounting app for small companies."
       },
       "law": [
-        "headcountThresholds"
+        "Travail_l6331_3.seuilEffectif",
+        "Travail_l6241_1_1.seuilEffectif",
+        "Travail_l6242_1.seuilEffectif",
+        "Securite_sociale_l137_15.seuilEffectif",
+        "Construction_et_de_l_habitation_l813_5.seuilEffectif",
+        "General_des_collectivites_territoriales_l2333_64.seuilEffectif",
+        "Travail_l5212_1.seuilEffectif",
+        "Travail_l3322_2.seuilEffectif",
+        "Construction_et_de_l_habitation_l313_1.seuilEffectif"
       ]
     },
     {
@@ -927,8 +943,8 @@
         "note": "The remuneration simulator splits the dividends above the 10 % threshold and charges them to contributions; the actual distribution voted is not followed to the declaration. Supporting it would take the dividends paid per beneficiary (see OTH-2777)."
       },
       "law": [
-        "selfEmployedDividendShare",
-        "selfEmployedDividendThreshold"
+        "Securite_sociale_l136_3.partDividendesAssujettie",
+        "Securite_sociale_l131_6.partDividendesAssujettie"
       ]
     },
     {

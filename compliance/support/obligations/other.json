@@ -54,10 +54,10 @@
       "law": [
         "ifuObligation",
         "ifuBoxes",
-        "dividendAbatementEligibility",
+        "Cgi_158.eligibiliteAbattement",
         "dividendWithholding",
         "interestWithholding",
-        "dividendFlatTax",
+        "Cgi_200_a.impositionForfaitaire",
         "undeclaredSumsFine",
         "individualisationFine",
         "interestQualificationFine"
@@ -92,7 +92,7 @@
         "investmentIncomeSocialLevies",
         "form2777Lines",
         "form2777DueDate",
-        "dividendFlatTax",
+        "Cgi_200_a.impositionForfaitaire",
         "solidarityLevy",
         "csgRate",
         "reassessmentLimit"
