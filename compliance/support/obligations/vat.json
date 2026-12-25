@@ -387,17 +387,19 @@
         "note": "lib/vat-returns/compute.ts calls Cgian2_207.regularisationAutresBiens (until 2026) and Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration, Cibs_l211_45.consommationFinale (from 2027) in stockRegularisationOf: stock that vanished, was used for untaxed operations or remains at cessation is recorded on the stock regularisations card of the VAT return page, which computes the VAT to repay or deduct, its line and deadline, and prepares a draft entry; the CIBS deemed supply on cessation from 2027 is shown as such; MCP get_vat_stock_regularisations and manage_vat_stock_regularisations (migration 20270403090000). The regularisation of fixed assets was already supported."
       },
       "law": [
-        "deductionCoefficient",
-        "annualVatRegularisation",
-        "globalVatRegularisation",
-        "regularisationPeriod",
-        "investmentGoodYearlyDeduction",
-        "residualTaxOnExit",
-        "changeOfUseResidualTax",
         "Cgian2_207.regularisationAutresBiens",
         "Cibs_l221_17.disparition",
         "Cibs_l224_8.complementOuMinoration",
-        "Cibs_l211_45.consommationFinale"
+        "Cibs_l211_45.consommationFinale",
+        "Cgian2_206.coefficientDeduction",
+        "Cgian2_207.regularisationAnnuelle",
+        "Cgian2_207.regularisationGlobale",
+        "Cgian2_207.periodeRegularisation",
+        "Cibs_l223_25.taxeDeductibleAnnee",
+        "Cibs_l223_26.proportionRetenue",
+        "Cibs_l223_29.taxeResiduelle",
+        "Cibs_l223_34.taxeResiduelleDeductible",
+        "Cibs_l223_34.taxeDeductibleAnneeRestante"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -575,7 +577,7 @@
       "law": [
         "vatCessation",
         "vatBusinessTransfer",
-        "globalVatRegularisation",
+        "Cgian2_207.regularisationGlobale",
         "vatRepaymentDeadline"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
@@ -664,9 +666,7 @@
         ],
         "note": "Invoice.reverseCharge DOMESTIC books the VAT due and deductible, citing the article in force on the day."
       },
-      "law": [
-
-      ],
+      "law": [],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
     {

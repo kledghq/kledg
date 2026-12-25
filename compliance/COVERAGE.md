@@ -11,7 +11,7 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 206 rule modules covered (84 %).** 69 constants named like legal values remain in modules that call `@kledg/law`.
+**174 of 206 rule modules covered (84 %).** 67 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
@@ -131,8 +131,8 @@ constants: they are listed under it, and counted below.
 - `lib/local-taxes/cvae.ts`: `CVAE_INSTALMENT_DISPENSE_CENTS`
 - `lib/local-taxes/export-local-taxes.service.tsx`
 - `lib/local-taxes/law-missing.ts`: `BOI_CFE_MINIMUM`, `CFE_MAX_RATE_OF_BASE`
-- `lib/mcp/drafts/expense-reports.ts`: `TICKET_CEILING`, `GIFT_CEILING`, `FUEL_SHARE`
-- `lib/mcp/drafts/simple-mode.ts`: `FUEL_SHARE`, `GIFT_CEILING`
+- `lib/mcp/drafts/expense-reports.ts`: `TICKET_CEILING`, `GIFT_CEILING`
+- `lib/mcp/drafts/simple-mode.ts`: `GIFT_CEILING`
 - `lib/mcp/expense-report-tools.ts`: `TICKET_CEILING`
 - `lib/mcp/full-control/settings.ts`
 - `lib/mcp/simple-mode-tools.ts`: `LOW_VALUE_CEILING`

@@ -14,8 +14,37 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { fuelVatDeduction, lowValueGift } from '@kledg/law'
+import * as Cgi298 from '@kledg/law/Cgi_298'
+import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
+import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, simplifiedReceiptMaxExclTaxCents } from '../vat-recovery'
+
+/** The gift of very low value of CGI ann. IV art. 28-00 A on a day, as the module says it. */
+function lowValueGift(asOf: string, valueInclVatCents: number): { ceilingCents: number; lowValue: boolean } {
+  if (!textInForce(Cgian42800A, asOf)) throw new Error(`no gift rule on ${asOf}`)
+  const r = Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: date(asOf), valeurToutesTaxesComprisesIn: money(valueInclVatCents) })
+  return { ceilingCents: cents(r.plafond), lowValue: r.tresFaibleValeur }
+}
+
+type Fuel = 'petrol' | 'diesel' | 'lpg' | 'natural_gas'
+
+/** The VAT on a fuel of an excluded car on a day: CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before. */
+function fuelVatDeduction(asOf: string, fuel: Fuel, vatCents: number): { nonDeductiblePercent: number; deductibleCents: number } {
+  const day = date(asOf)
+  const pct = (d: { num: bigint; den: bigint }) => Number((d.num * BigInt(100)) / d.den)
+  if (textInForce(CibsL22138, day)) {
+    const C = CibsL22138.CategorieCarburant
+    const category = { petrol: C.Essences, diesel: C.Gazoles, lpg: C.GazDePetrolesLiquefies, natural_gas: C.GazNaturels }[fuel]
+    const r = CibsL22138.deductionCarburant({ dateAppreciationIn: day, categorieIn: category(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(vatCents) })
+    return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
+  }
+  if (!textInForce(Cgi298, day)) throw new Error(`no fuel rule on ${asOf}`)
+  const K = Cgi298.Carburant
+  const carburant = { petrol: K.Essence, diesel: K.Gazole, lpg: K.GazDePetroleLiquefie, natural_gas: K.GazNaturel }[fuel]
+  const r = Cgi298.deductionCarburant({ dateAppreciationIn: day, carburantIn: carburant(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents) })
+  return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
+}
 const FUEL_RECOVERY_PERCENT = 80
 const GAS_FUEL_RECOVERY_PERCENT = 50
 
@@ -45,7 +74,7 @@ describe('recoverable VAT of an expense line', () => {
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, receiptTotalExclTaxCents: 16_000 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-over-150' })
   })
 
-  it('says it does not know the receipt tolerance before the doctrine of 19 January 2022 (@kledg/law restaurantBillTolerance)', () => {
+  it('says it does not know the receipt tolerance before the doctrine of 19 January 2022 (@kledg/law Cgian2_242_nonies_a.toleranceRestauration)', () => {
     expect(simplifiedReceiptMaxExclTaxCents('2021-06-01')).toBeNull()
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2021-06-01' })).toEqual({ recoverableVatCents: 0, reason: 'unknown-rule' })
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2022-01-19' }).recoverableVatCents).toBe(1_000)
@@ -111,18 +140,16 @@ describe('recoverable VAT of an expense line', () => {
     expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 3_000_000_000_000 }).reason).toBe('gift-year-over-ceiling')
     // The Catala rule reads the value of the year to the same beneficiary, at each version
     for (const [asOf, total] of [['2016-06-12', 6_500], ['2016-06-12', 6_501], ['2021-06-11', 6_900], ['2021-06-11', 6_901], ['2026-03-10', 7_300], ['2026-03-10', 7_301]] as const) {
-      const law = lowValueGift({ asOf, valueInclVatCents: total })
-      if (!law.applicable) throw new Error(`no gift rule on ${asOf}`)
+      const law = lowValueGift(asOf, total)
       expect(recoverableVat({ ...gift, amountInclTaxCents: 1_200, vatCents: 200, date: asOf, giftYearTotalInclTaxCents: total }).recoverableVatCents > 0, `${asOf} ${total}`).toBe(law.lowValue)
     }
   })
 
-  it('holds the figures of the Catala rules of @kledg/law (fuelVatDeduction, lowValueGift)', () => {
+  it('holds the figures of the Catala rules of @kledg/law (Cgi_298, Cibs_l221_38, Cgian4_28_00_a)', () => {
     for (const asOf of ['2026-06-01', '2027-06-01']) {
       for (const [fuel, percent] of [['petrol', FUEL_RECOVERY_PERCENT], ['diesel', FUEL_RECOVERY_PERCENT], ['lpg', GAS_FUEL_RECOVERY_PERCENT], ['natural_gas', GAS_FUEL_RECOVERY_PERCENT]] as const) {
         for (const vatCents of [7, 13, 1_000, 1_233, 3_000_000_001]) {
-          const law = fuelVatDeduction({ asOf, fuel, excludedVehicle: true, vatCents })
-          if (!law.applicable) throw new Error(`no fuel rule on ${asOf}`)
+          const law = fuelVatDeduction(asOf, fuel, vatCents)
           expect(100 - law.nonDeductiblePercent, `${fuel} ${asOf}`).toBe(percent)
           const category = percent === FUEL_RECOVERY_PERCENT ? 'FUEL' : 'FUEL_GAS'
           const kledg = recoverableVat({ ...base, category, receiptKind: 'INVOICE', amountInclTaxCents: vatCents * 6, vatCents, date: asOf }).recoverableVatCents
@@ -131,8 +158,7 @@ describe('recoverable VAT of an expense line', () => {
       }
     }
     for (const asOf of ['2012-01-01', '2016-06-12', '2016-06-13', '2021-06-11', '2021-06-12', '2026-12-13', '2027-06-01']) {
-      const law = lowValueGift({ asOf, valueInclVatCents: 7_000 })
-      if (!law.applicable) throw new Error(`no gift rule on ${asOf}`)
+      const law = lowValueGift(asOf, 7_000)
       expect(giftMaxInclTaxCents(asOf), asOf).toBe(law.ceilingCents)
     }
   })
