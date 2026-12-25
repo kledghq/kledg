@@ -18,22 +18,45 @@ import { CATEGORY_IDS } from '@/lib/simple/categories'
 import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
-import { bankBalances, fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDeductionExclusion } from '@kledg/law'
+import { bankBalances, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+import * as Cgi298 from '@kledg/law/Cgi_298'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
+import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
 import { vatDueText } from '@/lib/mcp/law-copy'
-import { formatBp, formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
 
 /** Figures and accounts of the descriptions, from @kledg/law on the day the server starts. */
 const LAW_DAY = lawToday()
+/** The day as a Catala date when `module` holds a version on it, else an error naming the rule (copy never falls back to an old figure). */
+function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: string): CDate {
+  if (!textInForce(module, day)) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return date(day)
+}
+/** The deductible VAT on 10 000 cents of VAT on diesel for an excluded car on `day`. */
+function dieselDeductibleCents(day: string): number {
+  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before (whose last wording LEGI gives no end)
+  if (textInForce(CibsL22138, day)) {
+    return cents(CibsL22138.deductionCarburant({ dateAppreciationIn: date(day), categorieIn: CibsL22138.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).taxeDeductible)
+  }
+  const asOf = held(Cgi298, day, 'CGI art. 298, 4')
+  return cents(Cgi298.deductionCarburant({ dateAppreciationIn: asOf, carburantIn: Cgi298.Carburant.Gazole(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).taxeDeductible)
+}
 const BANK_ACCOUNT = bankBalances([]).account.number
 const COLLECTED_VAT = vatAccountsFor('collected')
 const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
 // The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points
-/** The cases of CGI ann. II art. 206, IV, 2 excluding passenger transport, staff lodging and the services of passenger vehicles today (vatDeductionExclusion). */
+/** The cases of CGI ann. II art. 206, IV, 2 excluding passenger transport, staff lodging and the services of passenger vehicles today (Cgian2_206.admissionNulle). */
 const EXCLUDED_CASES = (
-  [[{ kind: 'passenger_transport' }, false], [{ kind: 'free_lodging' }, false], [{ kind: 'passenger_vehicle' }, true]] as const
-).map(([expense, relatedService]) => `${inForce(vatDeductionExclusion({ asOf: LAW_DAY, expense, relatedService }), 'CGI ann. II art. 206').exclusionCase}°`)
-const FUEL_SHARE = formatBp(inForce(fuelVatDeduction({ asOf: LAW_DAY, fuel: 'diesel', excludedVehicle: true, vatCents: 10_000 }), 'CGI art. 298, 4').deductibleCents)
-const GIFT_CEILING = formatEuros(inForce(lowValueGift({ asOf: LAW_DAY, valueInclVatCents: 0 }), 'CGI ann. IV art. 28-00 A').ceilingCents)
+  [
+    [Cgian2206.Depense.TransportDePersonnes(false), false],
+    [Cgian2206.Depense.LogementGratuitDirigeantsOuPersonnel(false), false],
+    [Cgian2206.Depense.VehiculeTransportDePersonnes(Cgian2206.ExceptionVehicule.AucuneException(UNIT)), true],
+  ] as const
+).map(([expense, relatedService]) => `${int(Cgian2206.admissionNulle({ dateAppreciationIn: held(Cgian2206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: expense, serviceAfferentIn: relatedService }).cas)}°`)
+const FUEL_SHARE = formatBp(dieselDeductibleCents(LAW_DAY))
+const GIFT_CEILING = formatEuros(cents(Cgian42800A.cadeauTresFaibleValeur({ dateAppreciationIn: held(Cgian42800A, LAW_DAY, 'CGI ann. IV art. 28-00 A'), valeurToutesTaxesComprisesIn: money(0) }).plafond))
 const REVERSE_CHARGE_DUE = vatDueText('reverse_charged_services', LAW_DAY)
 
 export function registerSimpleModeDraftTools(register: RegisterDraftTool): void {
