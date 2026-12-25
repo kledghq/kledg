@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { computePayslip, NO_ELEMENTS, type PayslipInput } from '../compute-payslip'
 import { agreementNotice, checkAgreementPay, classificationLabel, conventionalDismissalIndemnity, effectiveIdcc, heldAgreements, NO_CLASSIFICATION } from '../collective-agreement'
 import { addIsoMonths } from '@/lib/utils/date'
+import { minimumWage } from '../minimum-wage'
 
 const EMPLOYER: PayslipInput['employer'] = { headcount: 5, previousHeadcounts: [5, 5, 4, 3, 2], accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
 const CONTRACT: PayslipInput['contract'] = { kind: 'permanent', executive: false, startDate: '2025-09-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
@@ -47,6 +48,15 @@ describe('payslip: minimum wage of the agreement (March 2026)', () => {
     const half = computePayslip({ month: '2026-03', contract: { ...CONTRACT, monthlyGrossCents: 100_000, workingTimeShare: 0.5, idcc: '1486', classification: IC_130 }, employer: EMPLOYER })
     expect(half.agreement?.minimum).toMatchObject({ payCents: 200_000, shortfallCents: 85_000 })
     expect(half.notes.join(' ')).toMatch(/Salaire mensuel en équivalent temps plein de 2\s000\s€/)
+  })
+
+  it('floors a grid minimum under the SMIC at the SMIC of the same period, C. trav. art. D3231-5', () => {
+    // ETAM coefficient 240: 1 815 € a month in 2026, under the monthly SMIC for 35 hours (C. trav. art. D3231-5, L3242-1).
+    const out = checkAgreementPay({ idcc: '1486', asOf: '2026-03-15', classification: ETAM_240, monthlyFullTimeCents: 250_000, hourlyCents: 1_648, partTime: false })
+    const smic = minimumWage('2026-03-15')?.monthlyCents
+    expect(smic).toBeGreaterThan(181_500)
+    expect(out?.minimum).toMatchObject({ minimumCents: 181_500, floorCents: smic })
+    expect(out?.minimum?.sources.map((s) => s.label)).toContain('Code du travail, art. D3231-5')
   })
 
   it('checks the hourly rate of HCR (IDCC 1979)', () => {

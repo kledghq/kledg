@@ -12,7 +12,6 @@ import * as Cgi_224 from '@kledg/law/Cgi_224'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
 import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
 import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
-import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
 import { date, int, money, percentOf, textInForce, UNIT, cents, integer } from '@kledg/law/valeurs'
@@ -75,9 +74,7 @@ export function legalReserveFigures(asOf: string): { profitShareBp: number; capi
 export function selfEmployedAbatementBp(asOf: string, ceilingCents: number): number | null {
   if (ceilingCents <= 0 || !textInForce(Securite_sociale_l136_3, asOf)) return null
   const pass = money(ceilingCents)
-  // LAW-IN-KLEDG: the bounds of the abatement of CSS D136-5 fed into the base of L136-3, III.
-  const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: date(asOf), plafondIn: pass })
-  const r = Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: date(asOf), montantIn: pass, plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement })
+  const r = Securite_sociale_l136_3.assietteDuNonSalarie({ dateAppreciationIn: date(asOf), montantIn: pass, plafondIn: pass })
   return r.abattementApplicable ? bpOf(r.tauxAbattement) : null
 }
 

@@ -24,6 +24,7 @@ import * as Etam from '@kledg/law/Idcc1486_salaires_etam'
 import * as Ic from '@kledg/law/Idcc1486_salaires_ingenieurs_et_cadres'
 import * as Hcr from '@kledg/law/Idcc1979_salaires_grille'
 import * as Alim from '@kledg/law/Idcc2216_salaires_grille'
+import * as Travail_d3231_5 from '@kledg/law/Travail_d3231_5'
 import * as Travail_l1234_9 from '@kledg/law/Travail_l1234_9'
 import * as Travail_r1234_2 from '@kledg/law/Travail_r1234_2'
 import * as Travail_r1234_4 from '@kledg/law/Travail_r1234_4'
@@ -199,14 +200,14 @@ interface GridMinimum {
 function gridMinimum(held: HeldAgreement, c: ContractClassification, asOf: string, payCents: number): GridMinimum | null {
   const day = date(asOf)
   const pay = money(payCents, 'payCents')
-  // LAW-IN-KLEDG: the grid of the agreement and of the category (IDCC 1486: ETAM or ingénieurs et cadres), Syntec
-  // avenant n° 47 and accord du 26 juin 2024, HCR and IDCC 2216 avenants relatifs aux salaires.
+  // The grid of the agreement Kledg holds: IDCC 1486 (Syntec avenant n° 47 and accord du 26 juin 2024), HCR and IDCC
+  // 2216 avenants relatifs aux salaires.
   let r: { applicable: boolean; classificationConnue: boolean; salaireMinimal: Parameters<typeof cents>[0]; insuffisance: Parameters<typeof cents>[0] }
   let text: { version: string; sources: TextSource[] } | null
   if (held.idcc === '1486') {
     const ic = c.category === 'ic'
     const mod = ic ? Ic : Etam
-    r = (ic ? Ic.salaireMinimal : Etam.salaireMinimal)({ dateAppreciationIn: day, coefficientIn: integer(c.coefficient ?? 0, 'coefficient'), remunerationIn: pay })
+    r = Ic.salaireMinimalDeLaCategorie({ dateAppreciationIn: day, categorieIn: ic ? Ic.Categorie.IngenieurOuCadre(UNIT) : Ic.Categorie.Etam(UNIT), coefficientIn: integer(c.coefficient ?? 0, 'coefficient'), remunerationIn: pay })
     text = inForce(mod, `IDCC 1486, salaires minimaux hiérarchiques, grille ${ic ? 'ingénieurs et cadres' : 'ETAM'}`, asOf)
   } else if (held.idcc === '1979') {
     r = Hcr.salaireMinimal({ dateAppreciationIn: day, niveauIn: integer(c.level ?? 0, 'level'), echelonIn: integer(c.echelon ?? 0, 'echelon'), remunerationIn: pay })
@@ -218,16 +219,21 @@ function gridMinimum(held: HeldAgreement, c: ContractClassification, asOf: strin
   }
   if (!r.applicable || !r.classificationConnue || !text) return null
   const minimumCents = cents(r.salaireMinimal)
-  // LAW-IN-KLEDG: the SMIC prevails when higher than the agreement's minimum, C. trav. art. L3231-2.
-  const smic = minimumWage(asOf)
-  const smicCents = smic ? (held.period === 'hour' ? smic.hourlyCents : smic.monthlyCents) : null
+  // The SMIC is the floor of the agreement's minimum, C. trav. art. D3231-5.
+  const floor = Travail_d3231_5.plancherDuSalaireMinimal({
+    dateAppreciationIn: day,
+    mayotteIn: false,
+    periodeIn: held.period === 'hour' ? Travail_d3231_5.PeriodeDuSalaire.Heure(UNIT) : Travail_d3231_5.PeriodeDuSalaire.Mois(UNIT),
+    salaireMinimalIn: r.salaireMinimal,
+  })
+  const smicSources = floor.applicable ? [...(minimumWage(asOf)?.sources ?? []), textSource('Code du travail, art. D3231-5', Travail_d3231_5, asOf)].filter((x) => x !== null) : []
   return {
     period: held.period,
     minimumCents,
-    floorCents: smicCents === null ? minimumCents : Math.max(minimumCents, smicCents),
+    floorCents: floor.applicable ? cents(floor.plancher) : minimumCents,
     shortfallCents: cents(r.insuffisance),
     version: text.version,
-    sources: [...text.sources, ...(smic?.sources ?? [])],
+    sources: [...text.sources, ...smicSources],
   }
 }
 
@@ -274,14 +280,12 @@ function workingTimePayFloor(arrangement: Exclude<WorkingTimeArrangement, 'stand
   const monthly = money(minimum.minimumCents, 'minimum')
   const pay = money(annualPayCents, 'annualPayCents')
   if (arrangement === 'missions') {
-    // LAW-IN-KLEDG: the plafond annuel de la sécurité sociale of the day the floor of "réalisation de missions" must
-    // also reach, accord du 22 juin 1999 chap. II art. 3 with CSS art. L241-3 and D242-17.
-    const ceiling = socialSecurityCeiling(asOf)
+    // The floor of "réalisation de missions" must also reach the plafond annuel de la sécurité sociale of the day.
     const text = inForce(Missions, `${SYNTEC_1999}3`, asOf)
-    if (!ceiling || !text) return null
-    const r = Missions.plancherRealisationDeMissions({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, plafondAnnuelSecuriteSocialeIn: money(ceiling.yearlyCents, 'ceiling'), remunerationAnnuelleIn: pay })
-    if (!r.applicable) return null
-    return { rate: cents(r.plancherConventionnel) / (12 * minimum.minimumCents), ceilingCents: ceiling.yearlyCents, floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1), ...ceiling.sources] }
+    const r = Missions.plancherDuJour({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, remunerationAnnuelleIn: pay })
+    if (!r.applicable || !text) return null
+    const ceilingSources = socialSecurityCeiling(asOf)?.sources ?? []
+    return { rate: cents(r.plancherConventionnel) / (12 * minimum.minimumCents), ceilingCents: cents(r.plafondAnnuelSecuriteSociale), floorCents: cents(r.plancher), compliant: r.conforme, version: text.version, sources: [...text.sources, ...minimum.sources.slice(0, 1), ...ceilingSources] }
   }
   const text = inForce(Forfait, `${SYNTEC_1999}4.4`, asOf)
   const r = Forfait.plancherForfaitJours({ dateAppreciationIn: day, salaireMinimalMensuelIn: monthly, position2_3In: c.category === 'ic' && c.coefficient === 150, remunerationAnnuelleIn: pay })
@@ -462,25 +466,16 @@ export function agreementNotice(input: {
 
 /** IDCC 1486: the notice in months on `asOf`, or null on a day no article holds. */
 function syntecNotice(c: ContractClassification, asOf: string, seniorityMonths: number, noNotice: boolean) {
-  const day = date(asOf)
-  // LAW-IN-KLEDG: the article of the day, IDCC 1486 CCN de 1987 art. 15 until 30 April 2023, then art. 4.2 of the
-  // CCN mise à jour par l'avenant n° 46.
-  const articles = [
-    { mod: Ccn42, run: Ccn42.dureeDuPreavis, category: c.category === 'ic' ? Ccn42.Categorie.IngenieurOuCadre(UNIT) : Ccn42.Categorie.Etam(UNIT), label: `${SYNTEC_2023}4.2` },
-    { mod: Ccn15, run: Ccn15.dureeDuPreavis, category: c.category === 'ic' ? Ccn15.Categorie.IngenieurOuCadre(UNIT) : Ccn15.Categorie.Etam(UNIT), label: `${SYNTEC_1987}15` },
-  ]
-  for (const { mod, run, category, label } of articles) {
-    const r = run({
-      dateAppreciationIn: day,
-      categorieIn: category,
-      coefficientIn: integer(c.coefficient ?? 0, 'coefficient'),
-      ancienneteMoisIn: integer(seniorityMonths, 'seniorityMonths'),
-      sansPreavisIn: noNotice,
-    })
-    const text = r.applicable ? inForce(mod, label, asOf) : null
-    if (text) return { noticeDue: r.preavisDu, months: Number(r.dureeMois), ...text }
-  }
-  return null
+  const r = Ccn42.dureeDuPreavisDuJour({
+    dateAppreciationIn: date(asOf),
+    categorieIn: c.category === 'ic' ? Ccn42.Categorie.IngenieurOuCadre(UNIT) : Ccn42.Categorie.Etam(UNIT),
+    coefficientIn: integer(c.coefficient ?? 0, 'coefficient'),
+    ancienneteMoisIn: integer(seniorityMonths, 'seniorityMonths'),
+    sansPreavisIn: noNotice,
+  })
+  if (!r.applicable) return null
+  const text = r.article.tag === 'Article4_2' ? inForce(Ccn42, `${SYNTEC_2023}4.2`, asOf) : inForce(Ccn15, `${SYNTEC_1987}15`, asOf)
+  return text ? { noticeDue: r.preavisDu, months: Number(r.dureeMois), ...text } : null
 }
 
 /** The day before `day` (yyyy-mm-dd): a notice of one month from 3 March ends on 2 April. */
@@ -512,73 +507,40 @@ export interface ConventionalDismissal {
  * legal indemnity (C. trav. art. R1234-4).
  */
 function syntecDismissal(c: ContractClassification, asOf: string, seniorityMonths: number, last12MonthsCents: number, months: number, last3MonthsCents: number, seriousMisconduct: boolean) {
-  const day = date(asOf)
-  const fullYears = integer(Math.floor(seniorityMonths / 12), 'fullYears')
-  const extraMonths = integer(seniorityMonths % 12, 'extraMonths')
-  const seniority = integer(seniorityMonths, 'seniorityMonths')
-  const last12 = money(last12MonthsCents, 'last12MonthsCents')
-  const ic = c.category === 'ic'
-  const referenceText = inForce(Travail_r1234_4, `${CT}R1234-4`, asOf)
-  const referenceCents = referenceText
-    ? cents(Travail_r1234_4.salaireDeReference({ dateAppreciationIn: day, remunerationDouzeMoisIn: last12, nombreDeMoisIn: integer(months, 'months'), remunerationTroisMoisIn: money(last3MonthsCents, 'last3MonthsCents') }).salaireDeReference)
-    : 0
-  // LAW-IN-KLEDG: the article of the day, IDCC 1486 CCN art. 4.5 of the avenant n° 46 from 1 May 2023, else CCN de
-  // 1987 art. 19 and 18.
-  const r45 = Ccn45.indemniteDeLicenciement({
-    dateAppreciationIn: day,
-    categorieIn: ic ? Ccn45.Categorie.IngenieurOuCadre(UNIT) : Ccn45.Categorie.Etam(UNIT),
-    ancienneteMoisIn: seniority,
-    anneesPleinesIn: fullYears,
-    moisCompletsIn: extraMonths,
-    remunerationDouzeMoisIn: last12,
-    salaireDeReferenceLegalIn: money(referenceCents),
-    fauteGraveOuLourdeIn: seriousMisconduct,
-  })
-  const text45 = r45.applicable ? inForce(Ccn45, `${SYNTEC_2023}4.5`, asOf) : null
-  if (text45) {
-    return {
-      due: r45.due,
-      monthsOfPay: num(r45.moisDeRemuneration),
-      conventionalCents: cents(r45.indemniteConventionnelle),
-      legalCents: cents(r45.indemniteLegale),
-      indemnityCents: cents(r45.indemnite),
-      version: text45.version,
-      sources: [...text45.sources, ...(referenceText?.sources ?? [])],
-    }
-  }
-  const r19 = Ccn19.indemniteDeLicenciement({
-    dateAppreciationIn: day,
-    categorieIn: ic ? Ccn19.Categorie.IngenieurOuCadre(UNIT) : Ccn19.Categorie.Etam(UNIT),
-    ancienneteMoisIn: seniority,
-    anneesPleinesIn: fullYears,
-    moisCompletsIn: extraMonths,
-    remunerationDouzeMoisIn: last12,
+  const r = Ccn45.indemniteDuJour({
+    dateAppreciationIn: date(asOf),
+    categorieIn: c.category === 'ic' ? Ccn45.Categorie.IngenieurOuCadre(UNIT) : Ccn45.Categorie.Etam(UNIT),
+    ancienneteMoisIn: integer(seniorityMonths, 'seniorityMonths'),
+    anneesPleinesIn: integer(Math.floor(seniorityMonths / 12), 'fullYears'),
+    moisCompletsIn: integer(seniorityMonths % 12, 'extraMonths'),
+    remunerationDouzeMoisIn: money(last12MonthsCents, 'last12MonthsCents'),
+    nombreDeMoisIn: integer(months, 'months'),
+    remunerationTroisMoisIn: money(last3MonthsCents, 'last3MonthsCents'),
     fauteGraveOuLourdeIn: seriousMisconduct,
     emploiEquivalentProcureIn: false,
   })
-  const text19 = r19.applicable ? inForce(Ccn19, `${SYNTEC_1987}19`, asOf) : null
-  if (!text19) return null
-  // LAW-IN-KLEDG: the legal indemnity beside the conventional one of 1987, the higher applying, C. trav. art.
-  // L1234-9, R1234-2 on the reference salary of R1234-4.
-  const entitlementText = inForce(Travail_l1234_9, `${CT}L1234-9`, asOf)
-  const entitled = entitlementText !== null && Travail_l1234_9.droitIndemnite({ dateAppreciationIn: day, contratADureeIndetermineeIn: true, moisAncienneteIn: seniority, fauteGraveIn: seriousMisconduct }).droit
-  const legalText = entitled ? inForce(Travail_r1234_2, `${CT}R1234-2`, asOf) : null
-  const legalCents = legalText ? cents(Travail_r1234_2.indemniteMinimale({ dateAppreciationIn: day, salaireDeReferenceIn: money(referenceCents), anneesPleinesIn: fullYears, moisCompletsIn: extraMonths }).indemnite) : 0
-  const conventionalCents = cents(r19.indemnite)
+  if (!r.applicable) return null
+  const referenceText = inForce(Travail_r1234_4, `${CT}R1234-4`, asOf)
+  const article45 = r.article.tag === 'Article4_5'
+  const text = article45 ? inForce(Ccn45, `${SYNTEC_2023}4.5`, asOf) : inForce(Ccn19, `${SYNTEC_1987}19`, asOf)
+  if (!text) return null
+  const legalCents = cents(r.indemniteLegale)
+  const legal = !article45 && legalCents > 0
   return {
-    due: r19.due || legalCents > 0,
-    monthsOfPay: num(r19.moisDeRemuneration),
-    conventionalCents,
+    due: r.due,
+    monthsOfPay: num(r.moisDeRemuneration),
+    conventionalCents: cents(r.indemniteConventionnelle),
     legalCents,
-    indemnityCents: Math.max(conventionalCents, legalCents),
-    version: text19.version,
-    sources: [
-      ...text19.sources,
-      ...[textSource(`${SYNTEC_1987}18`, Ccn18, asOf)].filter((x) => x !== null),
-      ...(entitlementText?.sources ?? []),
-      ...(legalText?.sources ?? []),
-      ...(legalText ? (referenceText?.sources ?? []) : []),
-    ],
+    indemnityCents: cents(r.indemnite),
+    version: text.version,
+    sources: article45
+      ? [...text.sources, ...(referenceText?.sources ?? [])]
+      : [
+          ...text.sources,
+          ...[textSource(`${SYNTEC_1987}18`, Ccn18, asOf)].filter((x) => x !== null),
+          ...(inForce(Travail_l1234_9, `${CT}L1234-9`, asOf)?.sources ?? []),
+          ...(legal ? [...(inForce(Travail_r1234_2, `${CT}R1234-2`, asOf)?.sources ?? []), ...(referenceText?.sources ?? [])] : []),
+        ],
   }
 }
 
