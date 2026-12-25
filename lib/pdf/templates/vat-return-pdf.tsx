@@ -7,18 +7,12 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
-import { ca12BoxCodes } from '@kledg/law'
 import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
-import { VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
+import { CA12_LINES, VAT_RETURN_LINES } from '@/lib/vat-returns/forms'
 import { formatAmount } from '../utils'
 
-/** The line of the 3517-S-SD of the millésime Kledg prepares that the acomptes of the next year are computed on (ca12BoxCodes of @kledg/law, instalmentBaseLine: 57). */
-function nextBaseLine(): string {
-  const law = ca12BoxCodes(VAT_FORMS_MILLESIME)
-  if (!law.available || law.instalmentBaseLine === null) throw new Error(`Kledg ne connaît pas la ligne de la base des acomptes du formulaire 3517-S-SD (millésime ${law.millesime}).`)
-  return law.instalmentBaseLine
-}
-const NEXT_BASE_LINE = nextBaseLine()
+/** The line of the 3517-S-SD of the millésime Kledg prepares that the acomptes of the next year are computed on (forms.ts, `ouSeDeclarent` of the CA12 cadre VI: 57). */
+const NEXT_BASE_LINE = VAT_RETURN_LINES.CA12.instalmentBaseLine ?? CA12_LINES.L57.code
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
