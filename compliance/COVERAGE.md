@@ -11,7 +11,7 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**175 of 208 rule modules covered (84 %).** 66 constants named like legal values remain in modules that call `@kledg/law`.
+**175 of 208 rule modules covered (84 %).** 65 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
@@ -91,9 +91,8 @@ constants: they are listed under it, and counted below.
 - `lib/corporate-tax/related-loans.ts`
 - `lib/corporate-tax/rules.ts`: `INSTALMENT_THRESHOLDS`
 - `lib/corporate-tax/vehicle-depreciation.ts`
-- `lib/corporate-tax/vehicle-register.service.ts`
 - `lib/deadlines/engine.ts`: `INSTALMENT_SCHEDULE_PROBE_CENTS`
-- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `CVAE_INSTALMENT_SHARE`, `SA_MINIMUM_CAPITAL_CENTS`, `APPROVAL_MONTHS`, `FILING_MONTHS`, `DAS2_PAPER_FINE_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH` and 4 more
+- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `SA_MINIMUM_CAPITAL_CENTS`, `APPROVAL_MONTHS`, `FILING_MONTHS`, `DAS2_PAPER_FINE_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH`, `SHARE_TRANSFER` and 3 more
 - `lib/declarations/electronic-means.ts`: `RATE_PROBE_CENTS`
 - `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/dividends/rules.ts`
@@ -133,6 +132,7 @@ constants: they are listed under it, and counted below.
 - `lib/local-taxes/cfe-declaration.service.tsx`
 - `lib/local-taxes/cvae.ts`: `CVAE_INSTALMENT_DISPENSE_CENTS`
 - `lib/local-taxes/export-local-taxes.service.tsx`
+- `lib/local-taxes/ifer.ts`
 - `lib/local-taxes/law-missing.ts`: `BOI_CFE_MINIMUM`, `CFE_MAX_RATE_OF_BASE`
 - `lib/mcp/drafts/expense-reports.ts`: `TICKET_CEILING`, `GIFT_CEILING`
 - `lib/mcp/drafts/simple-mode.ts`: `GIFT_CEILING`

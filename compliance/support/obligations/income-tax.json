@@ -640,8 +640,8 @@
         "note": "A rule of the common CFE obligation specific to the bare letting of an SCI. Kledg shows the CFE deadlines and computes the minimum base for any company but never asks whether an SCI owes the CFE at all; calling cfeBareRental with its rental receipts would answer it."
       },
       "law": [
-        "cfeBareRental",
-        "cfeMinimumBase"
+        "Cgi_1447.locationImmeublesNus",
+        "Cgi_1647_d.baseMinimum"
       ]
     },
     {
