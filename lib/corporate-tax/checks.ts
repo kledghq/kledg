@@ -62,7 +62,9 @@
  *   missing one (`deferredGainsStatements`, `missingStatementFine`).
  */
 
-import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
+import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps } from '@kledg/law'
+import type * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import type * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { FOREIGN_TAX_ACCOUNT, longDayFr, type Form2069RciPatronage } from './adjustments'
@@ -78,15 +80,15 @@ import { formHeading } from '@/lib/forms/millesime'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
 import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTaxResult, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
-type HeldForm<F extends (...args: never[]) => unknown> = Extract<ReturnType<F>, { available: true }>
 /**
  * The lines of the last return that carry the deficits left at the closing:
  * 2033-D-SD, cadre II, line 870 (régime simplifié) and 2058-B-SD, cadre I,
- * line YK (régime normal), as `form2033DDeficits` and `form2058BDeficits`
+ * line YK (régime normal), as `deficitsReportables` and `suiviDesDeficits` of their modules
  * name them (notices 2033-NOT-SD and 2032-NOT-SD).
  */
-const DEFICITS_CARRIED_2033D: keyof HeldForm<typeof form2033DDeficits>['lines'] = '870'
-const DEFICITS_CARRIED_2058B: keyof HeldForm<typeof form2058BDeficits>['lines'] = 'YK'
+type LineOf<K> = K extends `ligne${infer L}` ? L : never
+const DEFICITS_CARRIED_2033D = '870' satisfies LineOf<keyof F2033D2026.DeficitsReportables>
+const DEFICITS_CARRIED_2058B = 'YK' satisfies Uppercase<LineOf<keyof F2058B2026.SuiviDesDeficits>>
 
 /** The lines of the 2033-B-SD and 2058-A-SD where an excess of depreciation is added back (`liasseAdjustmentLine`), "318" and "WE" in 2026. */
 function excessDepreciationLinesFr(closingDate: string): string {

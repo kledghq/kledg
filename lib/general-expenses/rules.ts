@@ -33,16 +33,29 @@
  *
  * The form itself (columns 1 to 10 of the best-paid persons, their totals,
  * cadre C with the previous exercice prorated) is @kledg/law
- * `form2067Lines` of the millésime the relevé is filed with; Kledg gives it
+ * `releveDeFraisGeneraux` of the millésime the relevé is filed with; Kledg gives it
  * the pay and benefits in kind of the payslips, the gifts and reception
  * costs, and the taxable result of the corporate tax worksheet. Per person,
  * Kledg holds no allowances, reimbursements, travel, vehicles or buildings:
  * those columns stay at zero.
  */
 
-import { form2067Lines, generalExpensesStatement as generalExpensesLaw, returnStatements, type ForeignExpense, type Form2067, type LawSource } from '@kledg/law'
+import { generalExpensesStatement as generalExpensesLaw, returnStatements, type ForeignExpense, type LawSource } from '@kledg/law'
+import * as Releve2067_2026 from '@kledg/law/Releve2067_2026_releve'
+import { cents, date, int, integer, money } from '@kledg/law/valeurs'
 import { formatEuros } from '@/lib/utils/law-format'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+
+// LAW-IN-KLEDG: the millésimes of the 2067-SD held (2026), each to its module, with the form and its notice
+const RELEVE_2067: Record<number, { releveDeFraisGeneraux: typeof Releve2067_2026.releveDeFraisGeneraux; sources: LawSource[] }> = {
+  2026: {
+    releveDeFraisGeneraux: Releve2067_2026.releveDeFraisGeneraux,
+    sources: [
+      { label: 'Formulaire 2067-SD (cerfa n° 11093*27)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2067-sd/2026/2067-sd_5360.pdf' },
+      { label: 'Notice 2067-SD (n° 50497#10), page 2 du formulaire', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2067-sd/2026/2067-sd_5360.pdf' },
+    ],
+  },
+}
 import { CGI_ANN4_4K, generalExpensesFrames, type GeneralExpensesCategory } from './law-missing'
 
 /** The thresholds of CGI ann. IV art. 4 J in force at the closing, as @kledg/law gives them (generalExpensesStatement). */
@@ -135,7 +148,7 @@ export interface CategoryLine {
 
 export type StatementStatus = 'required' | 'not-required' | 'to-check' | 'not-held'
 
-/** A line of cadre A of the 2067-SD: columns 1 to 9 in whole euros, as @kledg/law `form2067Lines` gives them, with the person. */
+/** A line of cadre A of the 2067-SD: columns 1 to 9 in whole euros, as `releveDeFraisGeneraux` of the Releve2067 module gives them, with the person. */
 export interface Form2067PersonLine {
   id: string
   name: string
@@ -143,13 +156,13 @@ export interface Form2067PersonLine {
   columns: [number, number, number, number, number, number, number, number, number]
 }
 
-/** The 2067-SD of the millésime, from @kledg/law `form2067Lines` (whole euros). */
+/** The 2067-SD of the millésime, from `releveDeFraisGeneraux` of the Releve2067 module (whole euros). */
 export interface Form2067View {
-  /** The millésime filled: the one of the closing (`requestedMillesime`), else the nearest @kledg/law holds (lib/forms/millesime.ts). */
+  /** The millésime filled: the one of the closing (`requestedMillesime`), else the nearest one held (lib/forms/millesime.ts). */
   millesime: number
   requestedMillesime: number
   lines: Form2067PersonLine[]
-  totals: Form2067['totals']
+  totals: [number, number, number, number, number, number, number, number, number]
   gifts: number
   reception: number
   column10: number
@@ -180,9 +193,9 @@ const euros = (cents: number) => formatEuros(Math.round(cents / 100) * 100)
 
 /**
  * The best-paid persons: highest total first, then by name (ties keep a stable order). Used when @kledg/law holds
- * no 2067-SD of the millésime; otherwise the form ranks them (form2067Lines, by column 5).
+ * no 2067-SD of the millésime; otherwise the form ranks them (`releveDeFraisGeneraux`, by column 5).
  */
-// LAW-MISSING: the ranking of the best-paid persons of CGI ann. IV art. 4 J, 1° for a millésime form2067Lines does not hold (it holds 2026): provisional, by direct pay and benefits in kind, as column 5 of the form when Kledg has no allowances nor reimbursements
+// LAW-MISSING: the ranking of the best-paid persons of CGI ann. IV art. 4 J, 1° for a millésime the Releve2067 modules do not hold (it holds 2026): provisional, by direct pay and benefits in kind, as column 5 of the form when Kledg has no allowances nor reimbursements
 export function bestPaidPersons(persons: PaidPerson[], count: number): BestPaidPerson[] {
   return persons
     .map((p) => ({ ...p, totalCents: p.directPayCents + p.benefitsInKindCents }))
@@ -275,25 +288,48 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
   return { status, thresholds, bestPaid, form: form?.view ?? null, unattributedPayCents, categories, reasons, returnStatements: filed }
 }
 
-/** The 2067-SD of the millésime from @kledg/law `form2067Lines`, with the persons of its lines (indexes into the paid persons). */
+/** The 2067-SD of the millésime from `releveDeFraisGeneraux` of the Releve2067 module, with the persons of its lines (indexes into the paid persons). */
 function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCents: number): { view: Form2067View; order: number[] } | null {
   if (facts.millesime === undefined) return null
   const paid = facts.persons.filter((p) => p.directPayCents + p.benefitsInKindCents > 0)
   // The form of the closing's millésime, else the nearest one held: the 2067-SD of a year comes out in its spring
-  const law = readNearestMillesime(facts.millesime, (millesime) => form2067Lines({
-    millesime,
-    closingDate: facts.closing,
-    employees: Math.max(0, Math.trunc(facts.employees)),
-    persons: paid.map((p) => ({ payCents: p.directPayCents, benefitsInKindCents: p.benefitsInKindCents })),
-    giftsCents,
-    receptionCents,
-    taxableResultCents: facts.taxResult?.resultCents ?? 0,
-    priorDeficitsSetOffCents: facts.taxResult?.priorDeficitsSetOffCents ?? 0,
-    ...(facts.previous ? { previousExpensesCents: facts.previous.expensesCents, previousProfitCents: facts.previous.profitCents } : {}),
-    ...(facts.months ? { months: facts.months } : {}),
-    ...(facts.previous?.months ? { previousMonths: facts.previous.months } : {}),
-  }))
-  if (!law) return null
+  const held = nearestHeldMillesime(facts.millesime, (millesime) => millesime in RELEVE_2067)
+  if (!held) return null
+  const form = RELEVE_2067[held.millesime]
+  const zero = money(0)
+  const r = form.releveDeFraisGeneraux({
+    dateClotureIn: date(facts.closing),
+    entrepriseConcerneeIn: true,
+    effectifIn: integer(Math.max(0, Math.trunc(facts.employees)), 'employees'),
+    personnesIn: paid.map((p, i) => ({
+      ordre: integer(i),
+      remunerations: money(p.directPayCents, 'directPayCents'),
+      indemnites: zero,
+      avantagesEnNature: money(p.benefitsInKindCents, 'benefitsInKindCents'),
+      remboursements: zero,
+      fraisDeVoyage: zero,
+      vehicules: zero,
+      immeubles: zero,
+    })),
+    cadeauxIn: money(giftsCents, 'giftsCents'),
+    fraisDeReceptionIn: money(receptionCents, 'receptionCents'),
+    resultatFiscalIn: money(facts.taxResult?.resultCents ?? 0, 'taxableResultCents'),
+    plusValuesDeCessionIn: zero,
+    moinsValuesDeCessionIn: zero,
+    deficitsAnterieursImputesIn: money(facts.taxResult?.priorDeficitsSetOffCents ?? 0, 'priorDeficitsSetOffCents'),
+    depensesExercicePrecedentIn: money(facts.previous?.expensesCents ?? 0, 'previousExpensesCents'),
+    beneficeExercicePrecedentIn: money(facts.previous?.profitCents ?? 0, 'previousProfitCents'),
+    dureeExerciceIn: integer(facts.months ? facts.months : 12, 'months'),
+    dureeExercicePrecedentIn: integer(facts.previous?.months ? facts.previous.months : 12, 'previousMonths'),
+  })
+  const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+  const law = {
+    lines: r.lignes.map((l) => ({
+      person: int(l.ordre),
+      column1: euros(l.colonne1), column2: euros(l.colonne2), column3: euros(l.colonne3), column4: euros(l.colonne4), column5: euros(l.colonne5),
+      column6: euros(l.colonne6), column7: euros(l.colonne7), column8: euros(l.colonne8), column9: euros(l.colonne9),
+    })),
+  }
   // The persons the form keeps, highest column 5 first (then by name)
   const kept = [...law.lines].sort((a, b) => b.column5 - a.column5 || paid[a.person].name.localeCompare(paid[b.person].name, 'fr'))
   const lines = kept.map((l) => {
@@ -301,18 +337,20 @@ function form2067Of(facts: GeneralExpensesFacts, giftsCents: number, receptionCe
     return { id: p.id, name: p.name, jobTitle: p.jobTitle, columns: [l.column1, l.column2, l.column3, l.column4, l.column5, l.column6, l.column7, l.column8, l.column9] as Form2067PersonLine['columns'] }
   })
   const view: Form2067View = {
-    millesime: law.millesime,
-    requestedMillesime: law.requestedMillesime,
+    ...held,
     lines,
-    totals: law.totals,
-    gifts: law.gifts,
-    reception: law.reception,
-    column10: law.column10,
-    expenses: law.expenses,
-    previousExpenses: facts.previous ? law.previousExpenses : null,
-    taxableProfit: facts.taxResult ? law.taxableProfit : null,
-    previousTaxableProfit: facts.previous ? law.previousTaxableProfit : null,
-    sources: law.sources,
+    totals: [
+      euros(r.totalColonne1), euros(r.totalColonne2), euros(r.totalColonne3), euros(r.totalColonne4), euros(r.totalColonne5),
+      euros(r.totalColonne6), euros(r.totalColonne7), euros(r.totalColonne8), euros(r.totalColonne9),
+    ],
+    gifts: euros(r.cadeauxArrondis),
+    reception: euros(r.fraisDeReceptionArrondis),
+    column10: euros(r.colonne10),
+    expenses: euros(r.totalDesDepensesDeLExercice),
+    previousExpenses: facts.previous ? euros(r.totalDesDepensesDeLExercicePrecedent) : null,
+    taxableProfit: facts.taxResult ? euros(r.beneficesImposablesDeLExercice) : null,
+    previousTaxableProfit: facts.previous ? euros(r.beneficesImposablesDeLExercicePrecedent) : null,
+    sources: form.sources,
   }
   return { view, order: kept.map((l) => facts.persons.indexOf(paid[l.person])) }
 }

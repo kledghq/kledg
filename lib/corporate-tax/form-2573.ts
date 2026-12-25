@@ -10,7 +10,7 @@
  *   demandé"; the 2573-SD takes the tax credits and the carry-back claim
  *   only (form 2572-SD 2026: "Les demandes de remboursement de crédits
  *   d'impôt doivent figurer obligatoirement sur le formulaire 2573"), so
- *   `form2573Lines` has no nature for it and is not called for it;
+ *   `demande` has no nature for it and is not called for it;
  * - the claim born of the carry-back of a deficit (CGI art. 220 quinquies,
  *   I): it pays the IS of the five following years (relevés 2571-SD line
  *   A08 and 2572-SD), and what is left is refunded after the 31 December of
@@ -20,7 +20,7 @@
  *   simple company is in one (Kledg holds no collective procedure).
  * The line of the carry-back claim on the 2573-SD of the millésime of the
  * request (the case of refund, the refund asked, in whole euros) is
- * @kledg/law `form2573Lines`; Kledg holds no reason of an immediate refund
+ * `demande` of the Remb2573 module; Kledg holds no reason of an immediate refund
  * (SME, new or young innovative company) nor any collective procedure, so
  * they are left out.
  * Not covered: the refundable tax credits (research, family, apprenticeship:
@@ -31,9 +31,33 @@
  * form 2573-SD https://www.impots.gouv.fr/formulaire/2573-sd/demande-de-remboursement-de-creances-sur-letat-et-dimputation-de-ces-creances-sur.
  */
 
-import { carryBackClaimRefund, carryBackClaimUse, corporateTaxSettlement, form2573Lines, type Form2573Line, type LawSource } from '@kledg/law'
+import { carryBackClaimRefund, carryBackClaimUse, corporateTaxSettlement, type LawSource } from '@kledg/law'
+import * as Remb2573_2026 from '@kledg/law/Remb2573_2026_demande'
+import { UNIT, cents, date, decimal, integer, money } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+
+/** The case of a claim on the 2573-SD (`CasDeRemboursement`). */
+type Form2573Case = 'notRefundable' | 'nonReportableRefundable' | 'periodExpired' | 'immediateRefund' | 'immediateRefundInDifficulty'
+
+const CASES: Record<Remb2573_2026.CasDeRemboursement['tag'], Form2573Case> = {
+  NonRemboursable: 'notRefundable',
+  NonReportableRestituable: 'nonReportableRefundable',
+  ReportablePeriodeEchue: 'periodExpired',
+  RestitutionImmediateEntreprise: 'immediateRefund',
+  RestitutionImmediateEntrepriseEnDifficulte: 'immediateRefundInDifficulty',
+}
+
+// LAW-IN-KLEDG: the millésimes of the 2573-SD held (2026), each to its module, with the form
+const DEMANDE_2573: Record<number, { demande: typeof Remb2573_2026.demande; NatureDeLaCreance: typeof Remb2573_2026.NatureDeLaCreance; Motif: typeof Remb2573_2026.Motif; Procedure: typeof Remb2573_2026.Procedure; sources: LawSource[] }> = {
+  2026: {
+    demande: Remb2573_2026.demande,
+    NatureDeLaCreance: Remb2573_2026.NatureDeLaCreance,
+    Motif: Remb2573_2026.Motif,
+    Procedure: Remb2573_2026.Procedure,
+    sources: [{ label: 'Formulaire 2573-SD (cerfa n° 12486*18) et ses précisions, page 3', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2573-sd/2026/2573-sd_5287.pdf' }],
+  },
+}
 import { held } from './rules'
 
 export interface RefundClaim {
@@ -52,11 +76,11 @@ export interface RefundClaim {
   note: string
   /**
    * The line of the claim on the 2573-SD of the millésime of the request
-   * (`requestedMillesime`), else of the nearest one @kledg/law holds
-   * (`form2573Lines`, whole euros; lib/forms/millesime.ts); null for the
+   * (`requestedMillesime`), else of the nearest one held
+   * (`demande` of the Remb2573 module, whole euros; lib/forms/millesime.ts); null for the
    * excess, or when no millésime is held.
    */
-  form: { millesime: number; requestedMillesime: number; case: Form2573Line['case']; refundable: boolean; refund: number; legalInterest: number; sources: LawSource[] } | null
+  form: { millesime: number; requestedMillesime: number; case: Form2573Case; refundable: boolean; refund: number; legalInterest: number; sources: LawSource[] } | null
 }
 
 export interface RefundClaimsInput {
@@ -98,20 +122,26 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
     const refund = held(carryBackClaimRefund({ asOf: input.closing, claimCents: carryBack, usedCents: 0, requestOn: input.asOf }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
     const requestYear = Number(input.asOf.slice(0, 4))
     // The form of the year of the request, else the nearest one held: the 2573-SD of a year comes out during it
-    const law = readNearestMillesime(requestYear, (millesime) => form2573Lines({
-      millesime,
-      claims: [
+    const heldMillesime = nearestHeldMillesime(requestYear, (millesime) => millesime in DEMANDE_2573)
+    const form = heldMillesime ? DEMANDE_2573[heldMillesime.millesime] : null
+    const d = form?.demande({
+      creancesIn: [
         {
-          nature: 'ReportEnArriereDesDeficits',
-          originYear: Number(input.closing.slice(0, 4)),
-          periodExpired: input.asOf > refund.term,
-          amountCents: input.asOf > refund.term ? refund.refundableCents : carryBack,
-          requestDate: input.asOf,
-          optionClosingDate: input.closing,
+          nature: form.NatureDeLaCreance.ReportEnArriereDesDeficits(UNIT),
+          anneeDOrigine: integer(Number(input.closing.slice(0, 4))),
+          periodeDImputationEchue: input.asOf > refund.term,
+          motif: form.Motif.AucunMotif(UNIT),
+          procedure: form.Procedure.AucuneProcedure(UNIT),
+          dateDOuvertureDeLaProcedure: date(input.asOf),
+          montant: money(input.asOf > refund.term ? refund.refundableCents : carryBack, 'carryBack'),
+          dateDeLaDemande: date(input.asOf),
+          clotureDeLExerciceDeLOption: date(input.closing),
+          tauxDeLInteretLegal: decimal(0),
         },
       ],
-    }))
-    const line = law ? law.lines[0] : null
+      imputationsIn: [],
+    })
+    const line = d?.lignes[0] ?? null
     const use = held(carryBackClaimUse({ asOf: input.closing, availableCents: carryBack, exerciceClosing: input.closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
     claims.push({
       id: 'carry-back',
@@ -121,7 +151,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       refundableCents: refund.refundableCents,
       refundBy: null,
       refundableAfter: refund.term,
-      form: law && line ? { millesime: law.millesime, requestedMillesime: law.requestedMillesime, case: line.case, refundable: line.refundable, refund: line.refund, legalInterest: line.legalInterest, sources: law.sources } : null,
+      form: heldMillesime && form && line ? { ...heldMillesime, case: CASES[line.cas.tag], refundable: line.remboursable, refund: cents(line.remboursementDemande) / 100, legalInterest: cents(line.interetLegal) / 100, sources: form.sources } : null,
       note: `La créance paie l’impôt sur les sociétés des exercices clos du ${formatLawDay(use.firstClosing)} au ${formatLawDay(use.lastClosing)} (relevés 2571-SD ligne A08 et 2572-SD). Ce qui n’a pas été utilisé est remboursé après le ${formatLawDay(refund.term)}, sur demande au formulaire 2573-SD (CGI, art. 220 quinquies, I).`,
     })
   }
