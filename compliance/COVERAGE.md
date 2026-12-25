@@ -11,7 +11,7 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**175 of 208 rule modules covered (84 %).** 70 constants named like legal values remain in modules that call `@kledg/law`.
+**175 of 208 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
@@ -146,7 +146,7 @@ constants: they are listed under it, and counted below.
 - `lib/payroll-tax/rules.ts`: `HIGHER_RATES_MONTHS`
 - `lib/payroll-tax/sources.ts`
 - `lib/payroll/annual/obligations.ts`: `CSA_DSN_MONTH`
-- `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
+- `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `OETH_RATE_BP`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
 - `lib/payroll/collective-agreement.ts`
 - `lib/payroll/compute-payslip.ts`: `FIRST_PAYROLL_MONTH`, `MONTH`
 - `lib/payroll/dsn/codes.ts`: `MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE`
