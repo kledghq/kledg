@@ -1,11 +1,11 @@
 /**
  * The loans of the register (lib/loans) lent by a related or associée
- * enterprise, as CGI art. 212, I takes them (`RelatedLoan` of @kledg/law,
- * passed to `interestDeductionLimits` in partner-interest.ts), and the
+ * enterprise, as CGI art. 212, I takes them (`Cgi_212.Pret` of @kledg/law,
+ * passed to `Cgi_212.interetsDUnPret` in partner-interest.ts), and the
  * average sums of art. 212 bis, VII (thin capitalisation). Pure, server
  * side.
  *
- * Who the lender is comes from the register (Loan.lenderLink, the `Lender`
+ * Who the lender is comes from the register (Loan.lenderLink, the `Preteur`
  * of the law); a loan not answered is left out, and the worksheet says so.
  * The sums and the interest of each loan over the exercice are read from its
  * terms (Kledg's schedule, lib/loans/rules.ts), not from the books, which
@@ -21,7 +21,8 @@
  * the exercice brought to twelve months.
  */
 
-import type { Lender, RelatedLoan } from '@kledg/law'
+import { Preteur, type Pret } from '@kledg/law/Cgi_212'
+import { decimal, money, UNIT } from '@kledg/law/valeurs'
 import { loanInstalments } from '@/lib/loans/rules'
 import type { LenderLink, LoanKind, Repayment } from '@/lib/loans/law-missing'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
@@ -47,7 +48,7 @@ export interface RegisterLoan {
 export interface RelatedLoanFigures {
   loanId: string
   lenderName: string
-  lender: Extract<Lender, 'related' | 'associate'>
+  lender: Extract<LenderLink, 'related' | 'associate'>
   /** Interest of the exercice by the terms of the register. */
   interestPaidCents: number
   /** Average sums lent over the days the loan ran in the exercice. */
@@ -151,13 +152,19 @@ export function withinBookedInterest(related: readonly RelatedLoanFigures[], boo
   return related.map((l) => (l.onCurrentAccount ? { ...l, interestPaidCents: Math.floor(l.interestPaidCents * scale) } : l))
 }
 
-/** The loans as `RelatedLoan` of @kledg/law (rates between 0 and 1). */
-export function lawRelatedLoans(related: readonly RelatedLoanFigures[]): RelatedLoan[] {
+/** The loans as CGI art. 212, I reads them (`Cgi_212.Pret`; rates between 0 and 1). */
+export function lawRelatedLoans(related: readonly RelatedLoanFigures[]): Pret[] {
   return related.map((l) => ({
-    lender: l.lender,
-    interestPaidCents: l.interestPaidCents,
-    averageSumsCents: l.averageSumsCents,
-    yearFraction: l.yearFraction,
-    ...(l.marketRateBp !== null ? { marketRate: l.marketRateBp / 10_000 } : {}),
+    preteur: l.lender === 'related' ? Preteur.EntrepriseLiee(UNIT) : Preteur.EntrepriseAssociee(UNIT),
+    interetsServis: positiveMoney(l.interestPaidCents, 'interestPaidCents'),
+    sommesMisesADisposition: positiveMoney(l.averageSumsCents, 'averageSumsCents'),
+    fractionAnnee: decimal(l.yearFraction),
+    tauxDeMarche: decimal(l.marketRateBp !== null ? l.marketRateBp / 10_000 : 0),
+    impositionMinimaleDemontree: true,
   }))
+}
+
+const positiveMoney = (cents: number, name: string) => {
+  if (cents < 0) throw new RangeError(`${name} must not be negative, got ${cents}`)
+  return money(cents, name)
 }

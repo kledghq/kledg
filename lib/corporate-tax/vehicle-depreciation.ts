@@ -4,7 +4,7 @@
  * leur prix d'acquisition qui dépasse 18 300 €", an amount carried to
  * 30 000 € or 20 300 € or brought down to 9 900 € by the CO2 emissions, the
  * method that measured them (WLTP or not) and the day the vehicle was
- * acquired (`vehicleDepreciationCap` of @kledg/law). Pure, server side.
+ * acquired (`Cgi_39.plafondAmortissementVehicule` of @kledg/law). Pure, server side.
  *
  * For each vehicle of the register (vehicle-register.service.ts) the
  * company owns and that is linked to an asset of the fixed asset register:
@@ -30,7 +30,8 @@
  * Source: CGI art. 39, 4 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680.
  */
 
-import { vehicleDepreciationCap } from '@kledg/law'
+import * as Cgi39 from '@kledg/law/Cgi_39'
+import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
 import type { Co2Scale } from './vehicle-taxes'
@@ -91,16 +92,17 @@ export function vehicleDepreciationAdjustments(vehicles: readonly DepreciatedVeh
       continue
     }
     const priceCents = v.purchasePriceCents ?? v.asset.acquisitionValueCents
-    const rule = vehicleDepreciationCap({
-      asOf: closing,
-      acquiredOn: v.asset.acquisitionDate,
-      co2GramsPerKm: v.co2GramsPerKm,
-      wltp: v.scale === 'wltp',
-      acquisitionPriceCents: priceCents,
-      depreciationCents: v.asset.yearDepreciationCents,
+    if (textInForce(Cgi39, closing) === null) continue
+    if (v.co2GramsPerKm < 0 || priceCents < 0) throw new RangeError(`co2GramsPerKm and acquisitionPriceCents must not be negative, got ${v.co2GramsPerKm} and ${priceCents}`)
+    const rule = Cgi39.plafondAmortissementVehicule({
+      dateAppreciationIn: date(closing),
+      dateAcquisitionIn: date(v.asset.acquisitionDate),
+      emissionsIn: integer(v.co2GramsPerKm, 'co2GramsPerKm'),
+      methodeWltpIn: v.scale === 'wltp',
+      prixAcquisitionIn: money(priceCents, 'acquisitionPriceCents'),
+      amortissementExerciceIn: money(v.asset.yearDepreciationCents, 'depreciationCents'),
     })
-    if (!rule.applicable) continue
-    rows.push({ registration: v.registration, label: v.label, priceCents, capCents: rule.capCents, depreciationCents: v.asset.yearDepreciationCents, nonDeductibleCents: rule.nonDeductibleCents })
+    rows.push({ registration: v.registration, label: v.label, priceCents, capCents: cents(rule.plafond), depreciationCents: v.asset.yearDepreciationCents, nonDeductibleCents: cents(rule.amortissementNonDeductible) })
   }
   const nonDeductibleCents = rows.reduce((s, r) => s + r.nonDeductibleCents, 0)
   const over = rows.filter((r) => r.nonDeductibleCents > 0)

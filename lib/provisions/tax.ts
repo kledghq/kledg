@@ -19,12 +19,13 @@
  *   deducted when it was allowed.
  * - CGI art. 39, 2: fines and penalties are not deductible, nor their
  *   provision.
- * The rules are `provisionDeductibility` and `provisionReversalTaxable` of
+ * The rules are `Cgi_39.provisionDeductible` and `Cgi_39.repriseDeProvision` of
  * @kledg/law; this module gives them what Kledg knows of each provision
  * and says what it does not know.
  */
 
-import { provisionDeductibility, provisionReversalTaxable, type ProvisionNature as LawProvisionNature } from '@kledg/law'
+import * as Cgi39 from '@kledg/law/Cgi_39'
+import { cents, date, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import type { ProvisionCategory } from './rules'
 import { parisIsoDay } from '@/lib/utils/date'
 
@@ -57,43 +58,68 @@ export const TAX_NATURE_LABELS: Record<ProvisionTaxNature, string> = {
   FINES_AND_PENALTIES: 'Amendes et pénalités (non déductible)',
 }
 
-const LAW_NATURE: Record<ProvisionTaxNature, LawProvisionNature> = {
-  PROBABLE_LOSS_OR_CHARGE: 'probableLossOrCharge',
-  RETIREMENT: 'retirement',
-  LOSS_ON_CONTRACT_IN_PROGRESS: 'lossOnContractInProgress',
-  UNSOLD_STOCK_MARKETING: 'unsoldStockMarketing',
-  ARTWORK: 'artwork',
-  LENT_PLEDGED_OR_REPO_SECURITIES: 'lentPledgedOrRepoSecurities',
-  REAL_ESTATE_COMPANY_SHARES: 'realEstateCompanyShares',
-  ECONOMIC_REDUNDANCY: 'economicRedundancy',
-  EXCHANGE_RISK_ON_OPTED_LOANS: 'exchangeRiskOnOptedLoans',
-  INVESTMENT_PROPERTY_IMPAIRMENT: 'investmentPropertyImpairment',
-  FINES_AND_PENALTIES: 'finesAndPenalties',
+const LAW_NATURE: Record<ProvisionTaxNature, () => Cgi39.NatureProvision> = {
+  PROBABLE_LOSS_OR_CHARGE: () => Cgi39.NatureProvision.PertesOuChargesProbables(UNIT),
+  RETIREMENT: () => Cgi39.NatureProvision.DepartALaRetraite(UNIT),
+  LOSS_ON_CONTRACT_IN_PROGRESS: () => Cgi39.NatureProvision.PertesSurOperationsEnCours(UNIT),
+  UNSOLD_STOCK_MARKETING: () => Cgi39.NatureProvision.CommercialisationDeProduitsEnStock(UNIT),
+  ARTWORK: () => Cgi39.NatureProvision.DepreciationOeuvreDArt(UNIT),
+  LENT_PLEDGED_OR_REPO_SECURITIES: () => Cgi39.NatureProvision.DepreciationTitresPretesEnPensionOuEnGarantie(UNIT),
+  REAL_ESTATE_COMPANY_SHARES: () => Cgi39.NatureProvision.DepreciationTitresDeSocietesAPreponderanceImmobiliere(UNIT),
+  ECONOMIC_REDUNDANCY: () => Cgi39.NatureProvision.LicenciementPourMotifEconomique(UNIT),
+  EXCHANGE_RISK_ON_OPTED_LOANS: () => Cgi39.NatureProvision.RisqueDeChangeDesPretsSurOption(UNIT),
+  INVESTMENT_PROPERTY_IMPAIRMENT: () => Cgi39.NatureProvision.DepreciationImmeublesDePlacement(UNIT),
+  FINES_AND_PENALTIES: () => Cgi39.NatureProvision.SanctionsEtPenalites(UNIT),
+}
+
+/** What Kledg knows of one allowance, as Cgi_39.provisionDeductible takes it (amounts in cents, 0 when not known). */
+interface Allowance {
+  allowanceCents: number
+  preciseAndProbable?: boolean
+  workCostCents?: number
+  workPriceCents?: number
+  artworkCostCents?: number
+  realValueCents?: number
+  correctedCostCents?: number
+  earlierNonDeductibleCents?: number
+}
+
+const positiveMoney = (amountCents: number, name: string) => {
+  if (amountCents < 0) throw new RangeError(`${name} must not be negative, got ${amountCents}`)
+  return money(amountCents, name)
+}
+
+/** Cgi_39.provisionDeductible on `asOf`: the deductible and non-deductible parts of the allowance, in cents. */
+function deductibleOf(asOf: string, nature: ProvisionTaxNature, a: Allowance): { deductibleCents: number; nonDeductibleCents: number } {
+  inForce39(asOf)
+  const r = Cgi39.provisionDeductible({
+    dateAppreciationIn: date(asOf),
+    natureIn: LAW_NATURE[nature](),
+    dotationIn: positiveMoney(a.allowanceCents, 'allowanceCents'),
+    nettementPreciseeEtProbableIn: a.preciseAndProbable ?? true,
+    constateeDansLesEcrituresIn: true,
+    coutDeRevientDesTravauxIn: positiveMoney(a.workCostCents ?? 0, 'workCostCents'),
+    prixDeVenteDesTravauxIn: positiveMoney(a.workPriceCents ?? 0, 'workPriceCents'),
+    coutAcquisitionOeuvreIn: positiveMoney(a.artworkCostCents ?? 0, 'artworkCostCents'),
+    constateeParUnExpertIn: false,
+    valeurReelleEnsembleIn: positiveMoney(a.realValueCents ?? 0, 'realValueCents'),
+    prixDeRevientEnsembleIn: positiveMoney(a.correctedCostCents ?? 0, 'correctedCostCents'),
+    provisionsNonAdmisesAnterieuresIn: positiveMoney(a.earlierNonDeductibleCents ?? 0, 'earlierNonDeductibleCents'),
+  })
+  return { deductibleCents: cents(r.dotationDeductible), nonDeductibleCents: cents(r.dotationNonDeductible) }
 }
 
 /**
  * How much of a provision the text admits: all (when the conditions are
  * met), none, or a part Kledg computes at the closing (operations in
  * progress, works of art, investment property, real-estate shares). The
- * law (provisionDeductibility of @kledg/law, CGI art. 39, 1, 5° and 2) is
+ * law (Cgi_39.provisionDeductible of @kledg/law, CGI art. 39, 1, 5° and 2) is
  * asked about an allowance with amounts under which every admitted nature
  * keeps a deductible part: a nature that keeps none is never deductible.
  */
 export function deductibilityOf(nature: ProvisionTaxNature, conditionsMet: boolean, asOf: string = parisIsoDay(new Date())): 'full' | 'none' | 'partial' {
   if (!conditionsMet) return 'none'
-  const law = applied(
-    provisionDeductibility({
-      asOf,
-      nature: LAW_NATURE[nature],
-      allowanceCents: 100,
-      workCostCents: 200,
-      workPriceCents: 100,
-      artworkCostCents: 0,
-      realValueCents: 0,
-      correctedCostCents: 100,
-    }),
-    asOf,
-  )
+  const law = deductibleOf(asOf, nature, { allowanceCents: 100, workCostCents: 200, workPriceCents: 100, artworkCostCents: 0, realValueCents: 0, correctedCostCents: 100 })
   if (law.deductibleCents === 0) return 'none'
   return nature === 'PROBABLE_LOSS_OR_CHARGE' ? 'full' : 'partial'
 }
@@ -154,9 +180,8 @@ export interface ProvisionTaxYear {
   notices: string[]
 }
 
-function applied<T extends { applicable: boolean }>(r: T, asOf: string): Extract<T, { applicable: true }> {
-  if (!r.applicable) throw new RangeError(`No rule on the deductibility of provisions on ${asOf}`)
-  return r as Extract<T, { applicable: true }>
+function inForce39(asOf: string): void {
+  if (textInForce(Cgi39, asOf) === null) throw new RangeError(`No rule on the deductibility of provisions on ${asOf}`)
 }
 
 /** Non-deductible part of one allowance of a provision whose nature is not judged on a set. */
@@ -164,16 +189,7 @@ function nonDeductibleOf(record: ProvisionTaxRecord, closing: string, allowanceC
   if (allowanceCents <= 0) return 0
   // A work of art whose cost Kledg does not know: the threshold of art. 39, 1, 5° cannot be applied, the allowance is added back (the notice says so)
   if (record.nature === 'ARTWORK' && record.conditionsMet && record.assetCostCents === null) return allowanceCents
-  const law = applied(
-    provisionDeductibility({
-      asOf: closing,
-      nature: LAW_NATURE[record.nature],
-      allowanceCents,
-      preciseAndProbable: record.conditionsMet,
-      ...(record.assetCostCents !== null && { artworkCostCents: record.assetCostCents }),
-    }),
-    closing,
-  )
+  const law = deductibleOf(closing, record.nature, { allowanceCents, preciseAndProbable: record.conditionsMet, ...(record.assetCostCents !== null && { artworkCostCents: record.assetCostCents }) })
   return law.nonDeductibleCents
 }
 
@@ -231,17 +247,12 @@ export function provisionTaxOfYear(records: readonly ProvisionTaxRecord[], closi
       if (set.length === 0) continue
       const allowance = set.reduce((s, { m }) => s + m.dotationCents, 0)
       const assessed = moved.filter(({ r }) => r.nature === nature)
-      const law = applied(
-        provisionDeductibility({
-          asOf: c,
-          nature: LAW_NATURE[nature],
+      const law = deductibleOf(c, nature, {
           allowanceCents: allowance,
           realValueCents: assessed.reduce((s, { m }) => s + Math.max(m.currentValueCents ?? 0, 0), 0),
           correctedCostCents: assessed.reduce((s, { r }) => s + Math.max(r.assetCostCents ?? 0, 0), 0),
           earlierNonDeductibleCents: records.filter((r) => r.nature === nature).reduce((s, r) => s + (outstanding.get(r.id) ?? 0), 0),
-        }),
-        c,
-      )
+        })
       // The non-admitted part is shared out in proportion of the dotations, as art. 39, 1, 5° does for the participations
       prorata(law.nonDeductibleCents, set.map(({ m }) => m.dotationCents)).forEach((share, i) => {
         const id = set[i].r.id
@@ -259,7 +270,8 @@ export function provisionTaxOfYear(records: readonly ProvisionTaxRecord[], closi
       const before = outstanding.get(r.id) ?? 0
       let nonTaxable = 0
       if (m.repriseCents > 0) {
-        nonTaxable = applied(provisionReversalTaxable({ asOf: c, reversalCents: m.repriseCents, nonDeductibleCents: before }), c).nonTaxableCents
+        inForce39(c)
+        nonTaxable = cents(Cgi39.repriseDeProvision({ dateAppreciationIn: date(c), repriseIn: positiveMoney(m.repriseCents, 'reversalCents'), partNonAdmiseIn: positiveMoney(before, 'nonDeductibleCents') }).repriseNonImposable)
       }
       const added = nonDeductible.get(r.id) ?? 0
       outstanding.set(r.id, before - nonTaxable + added)
