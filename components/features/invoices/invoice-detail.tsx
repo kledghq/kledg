@@ -19,7 +19,10 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import { vatAccountsFor, vatDueRule, type VatDueMoment } from '@kledg/law'
+import { vatAccountsFor } from '@kledg/law'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { WriteOffDialog } from './write-off-dialog'
 import { downloadFile } from '@/components/features/reports/download-file'
@@ -110,26 +113,32 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   return response.status === 204 ? null : response.json()
 }
 
-const DUE_MOMENT: Record<VatDueMoment, string> = {
-  supply: 'à la réalisation de la prestation',
-  payment: 'à l’encaissement',
-  invoice: 'à la facturation',
-  invoice_or_15th_of_next_month: 'à la facturation ou le 15 du mois suivant',
+const DUE_MOMENT: Record<Cgi269.Moment['tag'], string> = {
+  FaitGenerateur: 'à la réalisation de la prestation',
+  Encaissement: 'à l’encaissement',
+  Debit: 'à la facturation',
+  QuinzeDuMoisSuivant: 'à la facturation ou le 15 du mois suivant',
 }
 
 /**
- * When the VAT of a service invoiced on `day` is due (vatDueRule of
- * @kledg/law: CGI art. 269, 2, c, CIBS art. L214-6 from 2027) and the
+ * When the VAT of a service invoiced on `day` is due (@kledg/law
+ * Cgi_269.exigibilite: CGI art. 269, 2, c; Cibs_l214_6.exigibilitePrestation:
+ * CIBS art. L214-6 from 2027) and the
  * accounts it waits on: Kledg's sub-account of pending collected VAT, then
  * the collected VAT of the list (PCG art. 1214-44).
  */
 function servicesVatNote(day: string): string {
-  const rule = vatDueRule({ asOf: day, operation: 'services' })
-  if (!rule.applicable) return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
+  const dateAppreciationIn = date(day)
+  // LAW-IN-KLEDG: when the VAT of a service is due, CGI art. 269, 2, c until 2026, CIBS art. L214-6 from 2027
+  const cibs = CibsL2146.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
+  if (!cibs && Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
+  const dueOn: Cgi269.Moment['tag'] = cibs
+    ? CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn: false }).exigibleALEmissionDeLaFacture ? 'Debit' : 'Encaissement'
+    : Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.PrestationDeServices(UNIT), optionDebitsIn: false }).moment.tag
   const collected = vatAccountsFor('collected')
-  const sources = rule.sources.map((s) => s.label).join(', ')
-  const waiting = rule.dueOn === 'payment' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
-  return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[rule.dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
+  const sources = cibs ? 'CIBS, art. L214-6' : 'CGI, art. 269, 2, c'
+  const waiting = dueOn === 'Encaissement' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
+  return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
 }
 
 export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string; invoiceId: string }) {

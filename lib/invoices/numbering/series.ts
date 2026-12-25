@@ -27,7 +27,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { invoiceNumbering } from '@kledg/law'
+import { numerotationDesFactures } from '@kledg/law/Cgian2_242_nonies_a'
+import { date, integer } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate } from '@/lib/accounting/entry-date'
@@ -148,7 +149,7 @@ async function previousInSeries(db: Db, companyId: string, format: NumberFormat,
 
 /**
  * Gives the next number of the series to a sales invoice being posted, in
- * the posting transaction `tx` (see the module header). invoiceNumbering of
+ * the posting transaction `tx` (see the module header). Cgian2_242_nonies_a.numerotationDesFactures of
  * @kledg/law (CGI ann. II art. 242 nonies A, I, 7°) checks the series in
  * issue order, each invoice against the one before it: it receives the
  * invoice numbered right before this one in the series and period (the
@@ -181,14 +182,14 @@ export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId
 
   const previous = await previousInSeries(tx, companyId, format, year, sequence, invoice.id)
   if (previous) {
-    const law = invoiceNumbering({ asOf: invoice.issueDay, numbers: [previous.sequence, sequence], issueDates: [previous.day, invoice.issueDay] })
+    const law = numerotationDesFactures({ dateAppreciationIn: date(invoice.issueDay), numerosIn: [integer(previous.sequence), integer(sequence)], datesEmissionIn: [date(previous.day), date(invoice.issueDay)] })
     if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(invoice.issueDay)}.`)
-    if (!law.chronological) {
+    if (!law.chronologique) {
       throw new ConflictError(
         `La facture n° ${previous.number} du ${formatIsoDateFr(previous.day)} est déjà numérotée : une facture datée du ${formatIsoDateFr(invoice.issueDay)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A, I, 7°). Datez-la du ${formatIsoDateFr(previous.day)} au plus tôt.`,
       )
     }
-    if (!law.continuous) {
+    if (!law.sequenceContinue) {
       const kledgStarted = await tx.invoice.findFirst({
         where: {
           companyId,

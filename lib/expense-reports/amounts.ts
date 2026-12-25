@@ -12,7 +12,7 @@
  *   partly exempt company, its coefficient de déduction on the day of the
  *   expense (CGI ann. II art. 205 and 206; lib/vat-deduction/coefficient.ts,
  *   as purchase invoices, simple mode and rules apply it), the deductible
- *   VAT of @kledg/law (`deductibleVat`); the charge of the line is TTC
+ *   VAT of @kledg/law (`Cgian2_205.taxeDeductible`); the charge of the line is TTC
  *   minus the recoverable VAT: VAT the company cannot recover is part of
  *   what the expense costs it.
  * - A gift line naming its beneficiary is checked against the ceiling on
@@ -22,7 +22,8 @@
  *   and its recoverable VAT add up to that sum to the cent.
  */
 
-import { deductibleVat } from '@kledg/law'
+import * as Cgian2205 from '@kledg/law/Cgian2_205'
+import { cents, date, Decimal, money, textInForce } from '@kledg/law/valeurs'
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -91,10 +92,13 @@ export interface ReportTotals {
 
 const yearOf = (day: string) => Number(day.slice(0, 4))
 
-/** The VAT deductible at a coefficient on a day (CGI ann. II art. 205 and 206, @kledg/law `deductibleVat`); null when the law holds no rule for the day. */
+/** The VAT deductible at a coefficient on a day (CGI ann. II art. 205 and 206, @kledg/law `Cgian2_205.taxeDeductible`); null when the law holds no rule for the day. */
 function deductibleOn(day: string, vatCents: number, percent: number): number | null {
-  const law = deductibleVat({ asOf: day, vatCents, deductionPercent: Math.max(0, Math.min(percent, 100)) })
-  return law.applicable ? law.deductibleCents : null
+  const d = date(day)
+  if (!textInForce(Cgian2205, d)) return null
+  const p = Math.max(0, Math.min(percent, 100))
+  if (!Number.isInteger(p)) throw new RangeError('deductionPercent must be a whole percent')
+  return cents(Cgian2205.taxeDeductible({ dateAppreciationIn: d, taxeIn: money(vatCents, 'vatCents'), coefficientDeductionIn: new Decimal(BigInt(p), BigInt(100)) }).taxeDeductible)
 }
 
 /**

@@ -8,7 +8,7 @@
  *    half away from zero ("arrondi commercial"). Quantities carry three
  *    decimals at most, unit prices two (cents).
  * 2. VAT is computed per rate, on the sum of the line totals at that rate,
- *    rounded to the cent the same way; never line by line (invoiceVatTotals
+ *    rounded to the cent the same way; never line by line (Cgian2_242_nonies_a.mentionsDeLaFacture
  *    of @kledg/law). CGI ann. II
  *    art. 242 nonies A, I, 11° requires "par taux d'imposition, le total
  *    hors taxe et la taxe correspondante": the breakdown per rate is the
@@ -22,7 +22,8 @@
  * touches an amount.
  */
 
-import { invoiceVatTotals } from '@kledg/law'
+import { mentionsDeLaFacture, texteApplicable } from '@kledg/law/Cgian2_242_nonies_a'
+import { cents, date, decimal, money } from '@kledg/law/valeurs'
 import { amountTooLargeMessage, fitsAmountColumn } from '@/lib/utils/money'
 import { frenchVatRatesOn, isFrenchVatRateOn, vatRatesOfTerritory, VAT_RATES_HELD_FROM } from './vat-rates'
 
@@ -150,7 +151,7 @@ export interface InvoiceTotals {
 /**
  * Totals of an invoice issued on `issueDate` (today by default): line totals
  * under the rounding rule of this module, then per rate the total HT and the
- * VAT computed once on it (invoiceVatTotals of @kledg/law, CGI ann. II art.
+ * VAT computed once on it (Cgian2_242_nonies_a.mentionsDeLaFacture of @kledg/law, CGI ann. II art.
  * 242 nonies A, I, 11°). Throws for an issue date before the first wording
  * @kledg/law holds. Throws a RangeError for a line total beyond its column.
  */
@@ -160,10 +161,16 @@ export function computeInvoiceTotals(lines: readonly AmountLine[], issueDate: st
   // takes safe whole cents only (the services check it first: assertLineTotalsFit).
   const lineIndex = lineTotalsCents.findIndex((cents) => !fitsAmountColumn(cents))
   if (lineIndex >= 0) throw new RangeError(`Ligne ${lineIndex + 1}\u00a0: ${amountTooLargeMessage()}.`)
-  const law = invoiceVatTotals({ issueDate, lines: lines.map((line, index) => ({ baseCents: lineTotalsCents[index], rate: line.vatRateBp / 10000 })) })
-  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDate}.`)
-  const breakdown = law.perRate
-    .map((row) => ({ vatRateBp: Math.round(row.rate * 10000), baseCents: row.totalExclVatCents, vatCents: row.vatCents }))
+  const dateAppreciationIn = date(issueDate)
+  if (texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDate}.`)
+  const law = mentionsDeLaFacture({
+    dateAppreciationIn,
+    lignesIn: lines.map((line, index) => ({ base: money(lineTotalsCents[index]), taux: decimal(line.vatRateBp / 10000), exoneree: false })),
+    dateOperationDetermineeIn: false,
+    dateOperationIn: dateAppreciationIn,
+  })
+  const breakdown = law.totauxParTaux
+    .map((row) => ({ vatRateBp: Math.round((Number(row.taux.num) / Number(row.taux.den)) * 10000), baseCents: cents(row.totalHorsTaxe), vatCents: cents(row.taxe) }))
     .sort((a, b) => b.vatRateBp - a.vatRateBp)
   return totalsOfBreakdown(lineTotalsCents, breakdown)
 }

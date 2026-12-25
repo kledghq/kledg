@@ -43,7 +43,16 @@ import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
-import { microCeilings, vatExemption, type VatExemptOperation } from '@kledg/law'
+import { microCeilings } from '@kledg/law'
+import * as Cgi261 from '@kledg/law/Cgi_261'
+import * as Cgi261C from '@kledg/law/Cgi_261_c'
+import * as Cgi261D from '@kledg/law/Cgi_261_d'
+import * as CibsL213129 from '@kledg/law/Cibs_l213_129'
+import * as CibsL213137 from '@kledg/law/Cibs_l213_137'
+import * as CibsL213140 from '@kledg/law/Cibs_l213_140'
+import * as CibsL21393 from '@kledg/law/Cibs_l213_93'
+import * as CibsL23128 from '@kledg/law/Cibs_l231_28'
+import { date, type CDate } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
 
@@ -138,24 +147,43 @@ const vatExemptReasons = [
   { value: 'Autre', label: 'Autre (à préciser)' },
 ]
 
-/** The operations of vatExemption a reason of the picker stands for (the reasons stay the stored text). */
-const EXEMPT_OPERATIONS: Record<string, VatExemptOperation[]> = {
-  'Formation professionnelle continue': [{ kind: 'vocational_training', certifiedPrivateBody: true }],
-  'Organisme de formation (avec attestation)': [{ kind: 'vocational_training', certifiedPrivateBody: true }],
-  'Activités bancaires et financières': [{ kind: 'credit' }, { kind: 'money_transfer' }],
-  "Activités d'assurance": [{ kind: 'insurance' }, { kind: 'insurance_intermediation' }],
-  'Activités immobilières exonérées': [{ kind: 'bare_rental' }],
+type ExemptOperation = 'vocational_training' | 'credit' | 'money_transfer' | 'insurance' | 'insurance_intermediation' | 'bare_rental'
+
+/** The operations a reason of the picker stands for (the reasons stay the stored text). */
+const EXEMPT_OPERATIONS: Record<string, ExemptOperation[]> = {
+  'Formation professionnelle continue': ['vocational_training'],
+  'Organisme de formation (avec attestation)': ['vocational_training'],
+  'Activités bancaires et financières': ['credit', 'money_transfer'],
+  "Activités d'assurance": ['insurance', 'insurance_intermediation'],
+  'Activités immobilières exonérées': ['bare_rental'],
 }
 
-/** The provisions of a reason on `day` and the invoice mention, from vatExemption; null when the law holds none for that reason. */
+/** Whether a text is in force on a day, from its TexteApplicable scope. */
+type InForce = (d: CDate) => boolean
+
+/**
+ * The provision that exempts an operation, CIBS from 2027 and CGI until
+ * 2026, each with the day its text holds (CGI art. 261, 4, 4° a, 261 C and
+ * 261 D, 2°; CIBS art. L213-93, L213-129, L213-137, L213-140, L231-28).
+ */
+// LAW-IN-KLEDG: the provision of an exemption by date, CIBS art. L213-93, L213-129, L213-137, L213-140 and L231-28 from 2027, CGI art. 261, 4, 4° a, 261 C and 261 D, 2° until 2026.
+const PROVISIONS: Record<ExemptOperation, [InForce, string][]> = {
+  vocational_training: [[(d) => CibsL21393.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article L. 213-93 du CIBS'], [(d) => Cgi261.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article 261, 4, 4° a du CGI']],
+  credit: [[(d) => CibsL213137.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article L. 213-137, 1° du CIBS'], [(d) => Cgi261C.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article 261 C, 1°, a du CGI']],
+  money_transfer: [[(d) => CibsL213140.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article L. 213-140 du CIBS'], [(d) => Cgi261C.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article 261 C, 1°, c du CGI']],
+  insurance: [[(d) => CibsL213129.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article L. 213-129, 1° du CIBS'], [(d) => Cgi261C.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article 261 C, 2° du CGI']],
+  insurance_intermediation: [[(d) => CibsL213129.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article L. 213-129, 2° du CIBS'], [(d) => Cgi261C.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article 261 C, 2° du CGI']],
+  bare_rental: [[(d) => CibsL23128.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article L. 231-28 du CIBS'], [(d) => Cgi261D.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte', 'article 261 D, 2° du CGI']],
+}
+
+/** The provisions of a reason on `day` and the invoice mention (CGI ann. II art. 242 nonies A, I, 12°); null when the law holds none for that reason. */
 function exemptionProvisions(reason: string, day: string): { provisions: string | null; mention: string } | null {
   const operations = EXEMPT_OPERATIONS[reason]
   if (!operations) return null
-  const results = operations.map((operation) => vatExemption({ asOf: day, operation }))
-  const held = results.flatMap((r) => (r.applicable ? [r] : []))
+  const d = date(day)
+  const held = operations.flatMap((op) => PROVISIONS[op].find(([inForce]) => inForce(d))?.[1] ?? [])
   if (held.length === 0) return { provisions: null, mention: '' }
-  const provisions = [...new Set(held.map((r) => r.provision))]
-  return { provisions: provisions.join(', '), mention: held[0].invoiceMention }
+  return { provisions: [...new Set(held)].join(', '), mention: `Exonération de TVA, ${held[0]}` }
 }
 
 /** A stored calendar day (midnight UTC), or "En cours" for an open period. */

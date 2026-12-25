@@ -26,7 +26,9 @@
  */
 
 import { z } from 'zod'
-import { ca12BoxCodes, ca3BoxCodes, vatCreditAfterRefundRequest, type VatReturnLines } from '@kledg/law'
+import { ca12BoxCodes, ca3BoxCodes, type VatReturnLines } from '@kledg/law'
+import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
@@ -159,10 +161,10 @@ function refundRule(period: Pick<VatPeriod, 'form' | 'end'>, refundCents: number
   }
   const creditEuros = computation ? computation.result.refundableEuros : 0
   const creditLine = `ligne ${lines.statementLine}`
-  // The part requested is capped at the credit, the rest carried (CGI ann. II art. 242-0 E, @kledg/law): Kledg refuses a request above it
-  const law = vatCreditAfterRefundRequest({ asOf: period.end, creditCents: creditEuros * 100, refundRequestedCents: refundCents })
-  if (!law.applicable) throw new ValidationError('Kledg ne connaît pas la règle du remboursement des crédits de TVA à cette date (CGI, annexe II, art. 242-0 E).')
-  if (refundCents > law.refundCents) {
+  // The part requested is capped at the credit, the rest carried (CGI ann. II art. 242-0 E, Cgian2_242_0_e.creditApresDemande): Kledg refuses a request above it
+  if (!textInForce(Cgian22420E, period.end)) throw new ValidationError('Kledg ne connaît pas la règle du remboursement des crédits de TVA à cette date (CGI, annexe II, art. 242-0 E).')
+  const law = Cgian22420E.creditApresDemande({ dateAppreciationIn: date(period.end), creditIn: money(creditEuros * 100), remboursementDemandeIn: money(refundCents) })
+  if (refundCents > cents(law.remboursementRetenu)) {
     throw new ValidationError(
       creditEuros > 0
         ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (${creditLine} : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ligne ${lines.carriedLine}.`

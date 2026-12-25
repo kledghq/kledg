@@ -29,7 +29,10 @@ import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rat
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories, selfAssessedDueAccountText } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
-import { intraEuVatDueDate, purchaseInvoiceAccounts } from '@kledg/law'
+import { purchaseInvoiceAccounts } from '@kledg/law'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as CibsL2143 from '@kledg/law/Cibs_l214_3'
+import { date } from '@kledg/law/valeurs'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
 
@@ -216,11 +219,18 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
     warnings.push(`Facture d’acompte : Kledg la comptabilise au compte ${advances} (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.`)
   }
   if (depositAcquisition) {
-    // intraEuVatDueDate of @kledg/law: a deposit invoice leaves the VAT due on the 15th of the month after the supply
-    const rule = intraEuVatDueDate({ supplyDate: raw.issueDate, invoiceDate: raw.issueDate, depositInvoice: true })
-    const citation = rule.applicable ? ` (${rule.sources.map((source) => source.label.replace(', art.', ' art.')).join(', ')})` : ''
-    const due = rule.applicable
-      ? `la TVA est due le ${Number(rule.fifteenthOfNextMonth.slice(8, 10))} du mois qui suit la livraison, ou à la facture définitive`
+    // @kledg/law Cgi_269.exigibiliteIntracommunautaire (Cibs_l214_3 from 2027): a deposit invoice leaves the VAT due on the 15th of the month after the supply
+    const supply = date(raw.issueDate)
+    // LAW-IN-KLEDG: when the VAT of an intra-Community acquisition is due, CIBS art. L214-3 from 2027, CGI art. 269, 2, d until 2026
+    const rule =
+      CibsL2143.texteApplicable({ dateAppreciationIn: supply }).texte.tag !== 'AucunTexte'
+        ? { source: 'CIBS art. L214-3', fifteenth: CibsL2143.exigibiliteIntraEuropeenne({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, toutFactureIn: false, dateFactureIn: supply, transfertIn: false }).quinzeDuMoisSuivant }
+        : Cgi269.texteApplicable({ dateAppreciationIn: supply }).texte.tag !== 'AucunTexte'
+          ? { source: 'CGI art. 269, 2, d', fifteenth: Cgi269.exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: true, dateFactureIn: supply, factureAcompteIn: true }).quinzeDuMoisSuivant }
+          : null
+    const citation = rule ? ` (${rule.source})` : ''
+    const due = rule
+      ? `la TVA est due le ${rule.fifteenth.day} du mois qui suit la livraison, ou à la facture définitive`
       : 'Kledg ne connaît pas la règle d’exigibilité de cette TVA à cette date'
     warnings.push(`Acompte sur une acquisition intracommunautaire (catégorie K) : il ne rend pas la TVA exigible${citation}. Kledg n’autoliquide rien sur cet acompte : ${due}.`)
   } else if (reverseCharge) {

@@ -12,7 +12,10 @@
  */
 
 import { vatIncludedInCents, vatOnBaseCents } from '@/lib/invoices/amounts'
-import { vatAccountsFor, vatRates } from '@kledg/law'
+import { vatAccountsFor } from '@kledg/law'
+import * as Cgi278 from '@kledg/law/Cgi_278'
+import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
@@ -75,13 +78,15 @@ export const MESSAGES = {
 
 /**
  * Highest French VAT rate on `asOf` (taux normal, CGI art. 278; CIBS art.
- * L213-1 from 2027), in whole percent, from @kledg/law (`vatRates`): VAT on
+ * L213-151 from 2027), in whole percent, from @kledg/law: VAT on
  * an entry can never exceed it on its tax-free base, whatever the mix of
  * rates. Null on a day the law holds no rates for.
  */
 export function maxVatRatePercent(asOf: string): number | null {
-  const law = vatRates({ asOf, territory: 'mainland' })
-  return law.applicable ? law.normalBp / 100 : null
+  const d = date(asOf)
+  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
+  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den) / 100
 }
 
 /** The subdivision of the list for a VAT movement (vatAccountsFor of @kledg/law, PCG art. 1214-44 and 1121-1). */

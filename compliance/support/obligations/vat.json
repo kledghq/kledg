@@ -36,16 +36,24 @@
         "note": "Simple case: every line a small domestic SASU uses is computed with ca3Totals, ca3CadreA, ca3RateLine, ca3BoxCodes and ca3OperationLine (A1, E2, 08, 9B, 09, 15 to 23, 25 to 28, 32) and line 29 now comes from the 3310-A annex (lib/vat-returns/annexes.ts, annexes.test.ts). Lines 5B and 2C (corrections of earlier returns) are typed by hand, zero in a normal period. Corsica, overseas, imports, intra-EU and excise are kledghq/kledg#257 and #267."
       },
       "law": [
-        "ca3Periodicity",
+        "Cgi_287.acomptesRegimeSimplifie",
+        "Cgi_287.declarationDue",
+        "Cgi_287.declarationRegimeSimplifie",
+        "Cgi_287.periodiciteCA3",
+        "Cgi_287.texteApplicableRegimeSimplifie",
         "ca3Totals",
         "ca3CadreA",
         "ca3BoxCodes",
         "ca3RateLine",
         "ca3OperationLine",
-        "vatReturnDueDate",
-        "vatReturnDue",
-        "vatFilingDay",
-        "vatFilingPlaceOfPostalCode"
+        "Cgian2_242_septies_a.acomptesDetermines",
+        "Cgian2_242_septies_a.declarationExercice",
+        "Cgian2_242_sexies.declarationAnnuelle",
+        "Cibs_a161_28.echeanceDeclarative",
+        "Loi_2025_127_38.entreeEnVigueur",
+        "Cgian4_39.jourLimite",
+        "Cibs_a161_29.jourLimite",
+        "Cibs_a161_30.jour"
       ]
     },
     {
@@ -85,12 +93,18 @@
         "ca12RateLine",
         "ca12RegularisationLine",
         "ca12DisposalLine",
-        "simplifiedRegimeFiling",
-        "simplifiedRegimeFirstPeriod",
-        "simplifiedRegimeLastPeriod",
-        "simplifiedRegimeAdditionalPeriod",
-        "simplifiedVatRegimeEnd",
-        "shiftedExerciceVatReturnDueDate"
+        "Cgi_287.acomptesRegimeSimplifie",
+        "Cgi_287.declarationDue",
+        "Cgi_287.declarationRegimeSimplifie",
+        "Cgi_287.periodiciteCA3",
+        "Cgi_287.texteApplicableRegimeSimplifie",
+        "Cibs_d162_2.dernierePeriode",
+        "Cibs_d162_2.periodeAdditionnelle",
+        "Cibs_d162_2.premierePeriode",
+        "Loi_2025_127_38.entreeEnVigueur",
+        "Cgian2_242_septies_a.acomptesDetermines",
+        "Cgian2_242_septies_a.declarationExercice",
+        "Cibs_a161_28.echeanceDeclarative"
       ]
     },
     {
@@ -117,12 +131,13 @@
           "lib/vat-returns/compute.ts",
           "lib/vat-returns/vat-return-for-deadline.service.ts"
         ],
-        "note": "Simple case: the reference (CA12 line 57) is read from a CA12 recorded as filed or typed once; below 1 000 € no instalment deadline is emitted, otherwise the July and December deadlines carry the amounts (simplifiedRegimeInstalments); the 3514 lines 01 to 03 include the line 52 credit; a reduced instalment warns about the 5 % surcharge (instalments.test.ts, instalments.db.test.ts, annexes.test.ts, engine.test.ts). LAW-MISSING: the 10 % reduction margin (CGI 287, 3). Exercices off the calendar year unchanged."
+        "note": "Simple case: the reference (CA12 line 57) is read from a CA12 recorded as filed or typed once; below 1 000 € no instalment deadline is emitted, otherwise the July and December deadlines carry the amounts (Cgi_287.acomptesRegimeSimplifie); the 3514 lines 01 to 03 include the line 52 credit; a reduced instalment warns about the 5 % surcharge (instalments.test.ts, instalments.db.test.ts, annexes.test.ts, engine.test.ts). LAW-MISSING: the 10 % reduction margin (CGI 287, 3). Exercices off the calendar year unchanged."
       },
       "law": [
-        "simplifiedRegimeInstalments",
+        "Cgi_287.acomptesRegimeSimplifie",
         "vatInstalment3514",
-        "vatInstalmentsOfShiftedExercice"
+        "Cgian2_242_septies_a.acomptesDetermines",
+        "Cgian2_242_septies_a.declarationExercice"
       ]
     },
     {
@@ -149,13 +164,13 @@
           "lib/vat-returns/settlement.ts",
           "lib/vat-returns/record-vat-filing.service.ts"
         ],
-        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and vatCreditAfterRefundRequest are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from vatRefundRequestOfReturn (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
+        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and Cgian2_242_0_e.creditApresDemande are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from Cgian2_242_0_c.demandeDeLaDeclaration (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
       },
       "law": [
         "vatRefund3519",
-        "vatCreditRefundMinimum",
-        "vatCreditAfterRefundRequest",
-        "leasingVatCreditRefund"
+        "Cgian2_242_0_c.montantMinimal",
+        "Cgian2_242_0_c.demandeDeLaDeclaration",
+        "Cgian2_242_0_e.creditApresDemande"
       ]
     },
     {
@@ -224,9 +239,9 @@
         "note": "importVatOptionEligibility from the conditions entered in the deadline settings, importVatOptionPeriod and importVatCollection; lines I3/I6 from the books, imports without a base flagged by a check and put on the normal rate, the CA12 split. The CA12 has no import line in the law package (imports go on the rate lines, LAW-MISSING)."
       },
       "law": [
-        "importVatCollection",
-        "importVatOptionEligibility",
-        "importVatOptionPeriod",
+        "Cgi_1695.perceptionImportation",
+        "Cgi_1695.eligibiliteOption",
+        "Cgi_1695.periodeOption",
         "ca3OperationLine",
         "ca12ImportLine"
       ],
@@ -268,14 +283,15 @@
         "evidence": "nonUnionOssScheme in lib/vat-returns/oss-return.ts. Missing: OSS deadline, export of the return."
       },
       "law": [
-        "ossScheme",
-        "ossReturnDueDate",
-        "ossCorrectionDeadline",
-        "distanceSalesThreshold",
-        "distanceSalePlace",
-        "digitalServicePlace",
-        "nonUnionOssScheme",
-        "nonUnionOssCorrectionDeadline"
+        "Cgi_298_sexdecies_g.modificationDeclaration",
+        "Cgi_298_sexdecies_g.regimeParticulier",
+        "Cgian4_41_nonies.delaiDeDepot",
+        "Cgi_259_d.lieuServiceNumerique",
+        "Cgi_259_d.seuil",
+        "Cibs_l232_16.petitVendeurADistance",
+        "Cgi_258_a.lieuVenteADistance",
+        "Cibs_l232_18.lieuOperation",
+        "Cgi_298_sexdecies_f.regimeParticulier"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -306,9 +322,12 @@
         "evidence": "lib/vat-returns/eu-statements.ts lists per month the services at 0 % to EU customers with a VAT number (euRecapitulativeStatement), shown in eu-statements-card.tsx, route GET vat-returns/eu-statements, MCP get_eu_statements, deadline tva-des and an info check with the fines; the user files with customs. Limit: place-of-service exceptions 259 A to 259 D. Tests eu-statements.test.ts, eu-statements.db.test.ts"
       },
       "law": [
-        "servicePlace",
-        "euRecapitulativeStatement",
-        "vatFormalityFine"
+        "Cgi_259.lieuPrestation",
+        "Cibs_l211_92.lieuPrestation",
+        "Cgi_289_b.etatRecapitulatif",
+        "Cgian3_96_k.delaiDeTransmission",
+        "Cgian3_96_n.etatDesServices",
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -340,10 +359,13 @@
         "note": "Franchise ceilings and the day VAT becomes due on exceeding them from @kledg/law: an invoice bears VAT from that day and the franchise mention leaves Qonto invoices. Limits: the crossing sale counts once booked; the goods/services split of turnover is approximate."
       },
       "law": [
-        "franchiseEligibility",
-        "franchiseReferenceAmounts",
-        "franchiseOperationExemption",
-        "proratedFranchiseCeiling"
+        "Cgi_293_b.entrepriseFranchisee",
+        "Cibs_l233_3.entrepriseFranchisee",
+        "Cgi_293_d.chiffreAffairesDeReference",
+        "Cibs_l233_14.montantsDeReference",
+        "Cibs_l233_21.operationFranchisee",
+        "Cgi_293_d.plafondAjuste",
+        "Cibs_l233_13.plafondAjuste"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -372,17 +394,22 @@
         "where": [
           "lib/vat-returns/compute.ts"
         ],
-        "note": "lib/vat-returns/compute.ts calls vatRegularisationNonFixedAssets in stockRegularisationOf: stock that vanished, was used for untaxed operations or remains at cessation is recorded on the stock regularisations card of the VAT return page, which computes the VAT to repay or deduct, its line and deadline, and prepares a draft entry; the CIBS deemed supply on cessation from 2027 is shown as such; MCP get_vat_stock_regularisations and manage_vat_stock_regularisations (migration 20270403090000). The regularisation of fixed assets was already supported."
+        "note": "lib/vat-returns/compute.ts calls Cgian2_207.regularisationAutresBiens (until 2026) and Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration, Cibs_l211_45.consommationFinale (from 2027) in stockRegularisationOf: stock that vanished, was used for untaxed operations or remains at cessation is recorded on the stock regularisations card of the VAT return page, which computes the VAT to repay or deduct, its line and deadline, and prepares a draft entry; the CIBS deemed supply on cessation from 2027 is shown as such; MCP get_vat_stock_regularisations and manage_vat_stock_regularisations (migration 20270403090000). The regularisation of fixed assets was already supported."
       },
       "law": [
-        "deductionCoefficient",
-        "annualVatRegularisation",
-        "globalVatRegularisation",
-        "regularisationPeriod",
-        "investmentGoodYearlyDeduction",
-        "residualTaxOnExit",
-        "changeOfUseResidualTax",
-        "vatRegularisationNonFixedAssets"
+        "Cgian2_207.regularisationAutresBiens",
+        "Cibs_l221_17.disparition",
+        "Cibs_l224_8.complementOuMinoration",
+        "Cibs_l211_45.consommationFinale",
+        "Cgian2_206.coefficientDeduction",
+        "Cgian2_207.regularisationAnnuelle",
+        "Cgian2_207.regularisationGlobale",
+        "Cgian2_207.periodeRegularisation",
+        "Cibs_l223_25.taxeDeductibleAnnee",
+        "Cibs_l223_26.proportionRetenue",
+        "Cibs_l223_29.taxeResiduelle",
+        "Cibs_l223_34.taxeResiduelleDeductible",
+        "Cibs_l223_34.taxeDeductibleAnneeRestante"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -417,14 +444,13 @@
         "note": "Simple case: continuous numbering (invoiceNumbering of @kledg/law), mentions of 242 nonies A and L441-9 on the Factur-X, company identity, credit notes naming the invoice they correct, Facture PDF. New: an invoice carries the buyer's purchase-order number (BT-13, CII BuyerOrderReferencedDocument, UBL OrderReference), the delivery-note reference (BT-16, CII DespatchAdviceReferencedDocument, UBL DespatchDocumentReference) which is the reliable audit trail between invoice and delivery of CGI 289, VII, 1°, and a billing address distinct from the customer's address (printed as a REG note and on the PDF); all three are in the invoice form, the detail page and the API, and in the invoice seal. Tests: lib/e-invoicing/__tests__/document.test.ts 'carries the purchase order (BT-13), the delivery note (BT-16) and the billing address as a REG note'; tax-audit.db.test.ts 'keeps the purchase order, the delivery note and the billing address of a sale, and writes them in its e-invoice'. Remaining outside software: the buyer asking for the invoice and issuing at delivery; the CIBS L216-30 to L216-38 renumbering from 2027 belongs to @kledg/law."
       },
       "law": [
-        "invoiceNumbering",
-        "invoiceVatTotals",
+        "Cgian2_242_nonies_a.numerotationDesFactures",
+        "Cgian2_242_nonies_a.mentionsDeLaFacture",
         "latePaymentMentions",
-        "simplifiedInvoiceMentions",
         "paymentTerm",
         "maxPaymentDueDate",
-        "exemptionReference",
-        "reverseChargeMention"
+        "Cgian2_242_nonies_a.referenceDeLExoneration",
+        "Cgian2_242_nonies_a.mentionAutoliquidation"
       ]
     },
     {
@@ -457,8 +483,10 @@
         "evidence": "lib/vat-returns/eu-statements.ts lists per month the goods at 0 % to EU customers with a VAT number, month of chargeability from the law, deadline tva-etat-biens, retention period; goods without a VAT number flagged. Missing: call-off stock transfers (no goods movement without a sale). Tests eu-statements.test.ts"
       },
       "law": [
-        "euRecapitulativeStatement",
-        "vatFormalityFine"
+        "Cgi_289_b.etatRecapitulatif",
+        "Cgian3_96_k.delaiDeTransmission",
+        "Cgian3_96_n.etatDesServices",
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -489,12 +517,15 @@
         "evidence": "CA3 lines A3, B2, 17, B4 from ca3OperationLine (lib/vat-returns/compute.ts); EU customer rule via serviceCustomerTreatedAsTaxable (lib/invoices/reverse-charge.ts); warning on EU purchases without VAT nor reverse charge with the 1788 A, 4 fine. Missing: vatLiablePerson for CIBS L215-5 from 2027."
       },
       "law": [
-        "vatLiablePerson",
-        "servicePlace",
-        "serviceCustomerTreatedAsTaxable",
+        "Cgi_283.redevable",
+        "Cibs_l215_5.redevable",
+        "Cibs_l231_38.redevable",
+        "Cgi_259.lieuPrestation",
+        "Cibs_l211_92.lieuPrestation",
+        "Cgi_259_0.preneurAssujetti",
         "ca3OperationLine",
         "ca3ReverseChargeFine",
-        "vatFormalityFine"
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -552,8 +583,7 @@
       "law": [
         "vatCessation",
         "vatBusinessTransfer",
-        "globalVatRegularisation",
-        "vatRepaymentDeadline"
+        "Cgian2_207.regularisationGlobale"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -611,8 +641,10 @@
         "evidence": "euGoodsRegister check lists the registers due and the fine (lib/vat-returns/checks.ts). Kledg holds no goods movements without a sale, so it cannot keep them."
       },
       "law": [
-        "euGoodsRegister",
-        "vatFormalityFine"
+        "Cgi_286_quater.registre",
+        "Cibs_l216_42.registre",
+        "Cibs_l216_43.registre",
+        "Cgi_1788_a.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -668,7 +700,10 @@
         "evidence": "EU supplier VAT not reverse charged summed per year: deadline tva-remboursement-ue (30 September, minimum shown) and a warning that it is not deductible in France (lib/deadlines, lib/vat-returns/checks.ts). Kledg does not move it out of 44566."
       },
       "law": [
-        "euVatRefundClaim"
+        "Cgi_289_d.demande",
+        "Cgian2_242_0_r.demande",
+        "Cgian2_242_0_t.periode",
+        "Cgian2_242_0_u.montant"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     }

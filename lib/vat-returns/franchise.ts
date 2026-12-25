@@ -4,7 +4,8 @@
  * days): the loader (franchise-check.service.ts) feeds it from the books.
  *
  * The ceilings and the prorata are the Catala rules of @kledg/law
- * (`franchiseEligibility`, `proratedFranchiseCeiling`); the texts:
+ * (`Cibs_l233_3.entrepriseFranchisee` and `Cgi_293_b.entrepriseFranchisee`,
+ * `Cibs_l233_13.plafondAjuste` and `Cgi_293_d.plafondAjuste`); the texts:
  * - until 2026-12-31, CGI art. 293 B, I and I bis (LEGIARTI000052488142,
  *   version in force from 2025-03-01): 85 000 € (previous calendar year) and
  *   93 500 € (current year) for all operations, 37 500 € and 41 250 € for
@@ -52,7 +53,15 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { franchiseEligibility, franchiseReferenceAmounts, franchiseTurnover293D, proratedFranchiseCeiling } from '@kledg/law'
+import * as Cgi293B from '@kledg/law/Cgi_293_b'
+import * as Cgi293D from '@kledg/law/Cgi_293_d'
+import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import * as CibsL2339 from '@kledg/law/Cibs_l233_9'
+import * as CibsL23310 from '@kledg/law/Cibs_l233_10'
+import * as CibsL23313 from '@kledg/law/Cibs_l233_13'
+import * as CibsL23314 from '@kledg/law/Cibs_l233_14'
+import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import { UNIT, absent, cents, date, integer, money, present, textInForce, type Version } from '@kledg/law/valeurs'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -71,32 +80,95 @@ export interface FranchiseCeilings {
   sources: Array<{ label: string; url: string }>
 }
 
+type Source = { label: string; url: string }
+
+/** A source shown to the user: the article's name, its Légifrance link from the module's versions. */
+const linked = (label: string, text: Version | null | undefined): Source => ({ label, url: text?.url ?? '' })
+
+/** Turnover of a period, cents: all operations and services (general), or professional and other operations. */
+interface PeriodTurnover {
+  totalCents: number
+  servicesCents: number
+}
+
+/** The franchise on a day, as the text in force decides it. */
+interface FranchiseLaw {
+  exceededPreviousYear: boolean
+  exceededCurrentYear: boolean
+  /** All operations, or professional operations. */
+  main: CeilingPair
+  /** Services, or other operations. */
+  secondary: CeilingPair
+  /** The company collects no VAT (CGI 293 B dispense du paiement; CIBS L233-21 exonération dérogatoire). */
+  vatPaymentWaived: boolean
+  sources: Source[]
+}
+
+/** Turnover in the shape of the franchise rules: for avocats, auteurs and artistes-interprètes `totalCents` is the professional operations, `servicesCents` the others. */
+function turnoverOf(activity: FranchiseActivity, t: PeriodTurnover) {
+  if (activity === 'general') return { toutesOperations: money(t.totalCents), prestationsDeServices: money(t.servicesCents), operationsMetiers: money(0), autresOperations: money(0) }
+  return { toutesOperations: money(t.totalCents + t.servicesCents), prestationsDeServices: money(0), operationsMetiers: money(t.totalCents), autresOperations: money(t.servicesCents) }
+}
+
 /**
- * The ceilings in force on `day`, read from @kledg/law
- * (`franchiseEligibility`: CGI art. 293 B until 2026, CIBS art. L233-9 and
- * L233-10 from 2027); null before the first version it holds (1 March 2025).
+ * Whether the franchise en base holds on `day` for the turnover given; null
+ * before the first version held (1 March 2025).
+ */
+export function franchiseLawOn(day: string, activity: FranchiseActivity, previousYear: PeriodTurnover, currentYear: PeriodTurnover, activityStart?: string): FranchiseLaw | null {
+  const facts = {
+    dateAppreciationIn: date(day),
+    territoireIn: true,
+    renonciationIn: false,
+    chiffreAffairesAnneePrecedenteIn: turnoverOf(activity, previousYear),
+    chiffreAffairesAnneeEnCoursIn: turnoverOf(activity, currentYear),
+    debutActiviteIn: activityStart === undefined ? absent : present(date(activityStart)),
+  }
+  const pair = (p: { anneeCivilePrecedente: bigint; anneeEnCours: bigint }): CeilingPair => ({ previousCents: cents(p.anneeCivilePrecedente), currentCents: cents(p.anneeEnCours) })
+  // LAW-IN-KLEDG: the franchise en base, CGI art. 293 B until 2026-12-31, CIBS art. L233-3 (ceilings of L233-9 and L233-10, exonération dérogatoire of L233-21) from 2027-01-01
+  const cibs = textInForce(CibsL2333, day)
+  if (cibs) {
+    const r = CibsL2333.entrepriseFranchisee({ ...facts, activiteIn: activity === 'general' ? CibsL2333.Activite.Generale(UNIT) : CibsL2333.Activite.AvocatAuteurArtisteInterprete(UNIT) })
+    const waived = CibsL23321.operationFranchisee({ dateAppreciationIn: date(day), soumiseALaFranchiseFrancaiseIn: r.franchisee }).exonerationDerogatoire
+    const sources = [
+      linked('CIBS, art. L233-3', cibs.text),
+      linked('CIBS, art. L233-9', textInForce(CibsL2339, day)?.text),
+      linked('CIBS, art. L233-10', textInForce(CibsL23310, day)?.text),
+      linked('CIBS, art. L233-21', textInForce(CibsL23321, day)?.text),
+    ]
+    return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: waived, sources }
+  }
+  const cgi = textInForce(Cgi293B, day)
+  if (!cgi) return null
+  const r = Cgi293B.entrepriseFranchisee({ ...facts, activiteIn: activity === 'general' ? Cgi293B.Activite.Generale(UNIT) : Cgi293B.Activite.AvocatAuteurArtisteInterprete(UNIT) })
+  return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, sources: [linked('CGI, art. 293 B, I, I bis et II', cgi.text)] }
+}
+
+const ZERO_TURNOVER: PeriodTurnover = { totalCents: 0, servicesCents: 0 }
+
+/**
+ * The ceilings in force on `day` (CGI art. 293 B until 2026, CIBS art.
+ * L233-9 and L233-10 from 2027); null before the first version held (1
+ * March 2025).
  */
 export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): FranchiseCeilings | null {
-  const zero = activity === 'general' ? { allCents: 0, servicesCents: 0 } : { professionalCents: 0, otherCents: 0 }
-  const law = franchiseEligibility({ asOf: day, activity, previousYear: zero, currentYear: zero })
-  if (!law.applicable) return null
-  return {
-    total: { previousCents: law.mainCeiling.previousYearCents, currentCents: law.mainCeiling.currentYearCents },
-    services: { previousCents: law.secondaryCeiling.previousYearCents, currentCents: law.secondaryCeiling.currentYearCents },
-    sources: law.sources,
-  }
+  const law = franchiseLawOn(day, activity, ZERO_TURNOVER, ZERO_TURNOVER)
+  if (!law) return null
+  return { total: law.main, services: law.secondary, sources: law.sources }
 }
 
 /**
  * A ceiling of the year the activity started, in proportion of the part of
  * the year left from the start (CGI art. 293 D, III; CIBS art. L233-13),
- * from @kledg/law (`proratedFranchiseCeiling`, rounded to the nearest cent).
+ * rounded to the nearest cent.
  */
 export function proratedCeiling(ceilingCents: number, year: number, activityStart: string | null): number {
   if (!activityStart || Number(activityStart.slice(0, 4)) !== year) return ceilingCents
-  const law = proratedFranchiseCeiling({ asOf: `${year}-12-31`, year, activityStart, ceilingCents })
-  if (!law.applicable) throw new Error(`No prorata of the franchise ceilings held for ${year}`)
-  return law.ceilingCents
+  const asOf = `${year}-12-31`
+  const facts = { dateAppreciationIn: date(asOf), anneeIn: integer(year), debutActiviteIn: date(activityStart), plafondIn: money(ceilingCents) }
+  // LAW-IN-KLEDG: the ceiling of the first year, CGI art. 293 D, III until 2026-12-31, CIBS art. L233-13 from 2027-01-01
+  if (textInForce(CibsL23313, asOf)) return cents(CibsL23313.plafondAjuste(facts).plafondAjuste)
+  if (!textInForce(Cgi293D, asOf)) throw new Error(`No prorata of the franchise ceilings held for ${year}`)
+  return cents(Cgi293D.plafondAjuste(facts).plafondAjuste)
 }
 
 export interface TurnoverDay {
@@ -114,10 +186,10 @@ export interface TurnoverDay {
  * goes under zero because of them: the invoices only correct what the
  * books hold. `otherMemberStates`: the part of `leftOut` located in
  * another member state. From 2027 the amount compared with the French
- * ceiling is that of `franchiseReferenceAmounts` of @kledg/law (CIBS art.
- * L233-14), from the national operations and those of the other member
- * states of the day; in 2025 and 2026 the turnover realised in France of
- * `franchiseTurnover293D` (CGI art. 293 D, I). Before 2025 (a wording the
+ * ceiling is that of CIBS art. L233-14 (`Cibs_l233_14.montantsDeReference`),
+ * from the national operations and those of the other member states of the
+ * day; in 2025 and 2026 the turnover realised in France of CGI art. 293 D,
+ * I (`Cgi_293_d.chiffreAffairesDeReference`). Before 2025 (a wording the
  * law does not hold) the national operations count as they are.
  */
 export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], otherMemberStates: readonly TurnoverDay[] = []): TurnoverDay[] {
@@ -138,13 +210,25 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], o
     const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
     const nationalCents = cap(d.totalCents, less.totalCents)
     const otherMemberStatesCents = elsewhere.get(d.day)?.totalCents ?? 0
-    const law = franchiseReferenceAmounts({ asOf: d.day, nationalOperationsCents: nationalCents, otherMemberStatesOperationsCents: otherMemberStatesCents })
-    if (law.applicable) return { day: d.day, totalCents: law.frenchCeilingAmountCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
-    // 2025 and 2026: the turnover realised in France of CGI art. 293 D, I (franchiseTurnover293D). The books do not
-    // split the five categories of I, B, which all count alike, so the national operations go in as one amount; the
-    // disposals of capital goods (775) are not in class 70
-    const cgi = franchiseTurnover293D({ asOf: d.day, operations: { taxableCents: nationalCents }, otherMemberStatesCents })
-    return { day: d.day, totalCents: cgi.applicable ? cgi.franceCents : nationalCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
+    const servicesCents = cap(d.servicesCents, less.servicesCents)
+    const on = date(d.day)
+    // LAW-IN-KLEDG: the turnover compared with the French ceiling, CGI art. 293 D, I (versions of 2025) until 2026-12-31, CIBS art. L233-14 from 2027-01-01
+    if (textInForce(CibsL23314, d.day)) {
+      const law = CibsL23314.montantsDeReference({ dateAppreciationIn: on, operationsTerritoiresNationauxIn: money(nationalCents), operationsAutresEtatsMembresIn: money(otherMemberStatesCents) })
+      return { day: d.day, totalCents: cents(law.montantPlafondFrancais), servicesCents }
+    }
+    // 2025 and 2026: the turnover realised in France of CGI art. 293 D, I. The books do not split the five categories
+    // of I, B, which all count alike, so the national operations go in as one amount (taxables); the disposals of
+    // capital goods (775) are not in class 70. The 2008 wording has no such rule
+    const cgi = textInForce(Cgi293D, d.day)?.version
+    if (cgi !== 'Cgi293d2025_01_01' && cgi !== 'Cgi293d2025_03_01') return { day: d.day, totalCents: nationalCents, servicesCents }
+    const zero = money(0)
+    const law = Cgi293D.chiffreAffairesDeReference({
+      dateAppreciationIn: on,
+      operationsIn: { taxables: money(nationalCents), exonereesAvecDeduction: zero, exonerees262_263: zero, exonerees262Ter: zero, immobilieresFinancieres: zero, cessionsBiensInvestissement: zero },
+      chiffreAffairesAutresEtatsMembresIn: money(otherMemberStatesCents),
+    })
+    return { day: d.day, totalCents: cents(law.chiffreAffairesFrance), servicesCents }
   })
 }
 
@@ -226,32 +310,16 @@ export interface FranchiseCheck {
   message: string | null
 }
 
-/** Turnover in the shape franchiseEligibility reads for the activity. */
-function turnoverOf(activity: FranchiseActivity, totalCents: number, servicesCents: number) {
-  return activity === 'general' ? { allCents: totalCents, servicesCents } : { professionalCents: totalCents, otherCents: servicesCents }
-}
-
-const ZERO_TURNOVER = { totalCents: 0, servicesCents: 0 }
-
 export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseCheck | null {
   const year = Number(input.asOf.slice(0, 4))
   const ceilingsNow = franchiseCeilingsOn(input.activity, input.asOf)
   // The previous-year ceiling is the one in force on 1 January of the current year (it decides the franchise of that year)
   const ceilingsPrevious = franchiseCeilingsOn(input.activity, `${year}-01-01`) ?? ceilingsNow
   if (!ceilingsNow || !ceilingsPrevious) return null
-  // Whether a ceiling is passed: franchiseEligibility decides (CGI 293 B, I and II; CIBS L233-3), read on `day`, with the
+  // Whether a ceiling is passed: the franchise rule of the day decides (CGI 293 B, I and II; CIBS L233-3), with the
   // ceilings adjusted in the year the activity started and the year after (CGI art. 293 D, III; CIBS art. L233-13)
   const activityStart = input.activityStart && Number(input.activityStart.slice(0, 4)) >= year - 1 ? input.activityStart : undefined
-  const lawOn = (day: string, previousYear: { totalCents: number; servicesCents: number }, currentYear: { totalCents: number; servicesCents: number }) => {
-    const law = franchiseEligibility({
-      asOf: day,
-      activity: input.activity,
-      previousYear: turnoverOf(input.activity, previousYear.totalCents, previousYear.servicesCents),
-      currentYear: turnoverOf(input.activity, currentYear.totalCents, currentYear.servicesCents),
-      ...(activityStart ? { activityStart } : {}),
-    })
-    return law.applicable ? law : null
-  }
+  const lawOn = (day: string, previousYear: PeriodTurnover, currentYear: PeriodTurnover) => franchiseLawOn(day, input.activity, previousYear, currentYear, activityStart)
 
   const previous: CeilingStatus[] = (['total', 'services'] as const).map((kind) => {
     const ceilingCents = proratedCeiling(ceilingsPrevious[kind].previousCents, year - 1, input.activityStart)
@@ -282,7 +350,7 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   // Exceeded once, the franchise has ended even if credit notes bring the total back under the ceiling
   const currentExceeded = crossedOn !== null
   // The article that ends the franchise, from the version the law reads on the day (CGI 293 B until 2026, CIBS L233-3 from 2027)
-  const endLaw = lawOn(input.asOf, ZERO_TURNOVER, ZERO_TURNOVER)
+  const endLaw = franchiseLawOn(input.asOf, input.activity, ZERO_TURNOVER, ZERO_TURNOVER)
 
   const lawyer = input.activity === 'lawyer_author_performer'
   const label = (kind: 'total' | 'services') => (kind === 'total' ? (lawyer ? 'opérations de la profession' : 'chiffre d’affaires total') : lawyer ? 'autres opérations' : 'prestations de services')

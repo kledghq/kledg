@@ -1,10 +1,11 @@
-import { simplifiedVatRegimeEnd } from '@kledg/law'
+import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 
 /**
  * Whether the régime simplifié of VAT can still be chosen for a period, by
- * the end that loi n° 2025-127 (art. 38, VI) sets to it (`simplifiedVatRegimeEnd`
- * of @kledg/law): 31 December 2026, or the closing of an exercice that is
+ * the end that loi n° 2025-127 (art. 38, VI) sets to it (`entreeEnVigueur`
+ * of module Loi_2025_127_38 of @kledg/law): 31 December 2026, or the closing of an exercice that is
  * not the calendar year and includes that day, for a company that already
  * applies the regime on that day. Before that law (no rule held on the
  * day) the regime has no end.
@@ -25,9 +26,9 @@ export interface SimplifiedVatRegimeAvailability {
  */
 export function simplifiedVatRegimeAvailability(input: { start: string; asOf?: string; exerciceEnd?: string | null }): SimplifiedVatRegimeAvailability {
   const day = input.asOf && input.asOf > input.start ? input.asOf : input.start
-  const plain = simplifiedVatRegimeEnd({ asOf: input.start })
-  if (!plain.applicable) return { offered: true, lastDay: null, note: null }
-  const source = plain.sources.map((s) => s.label).join(', ')
+  if (!textInForce(Loi202512738, input.start)) return { offered: true, lastDay: null, note: null }
+  const plain = regimeEnd(input.start)
+  const source = 'Loi n° 2025-127 du 14 février 2025, art. 38, VI'
   // The regime can only continue past its plain end, never start after it
   if (input.start > plain.lastDay) {
     return {
@@ -36,8 +37,8 @@ export function simplifiedVatRegimeAvailability(input: { start: string; asOf?: s
       note: `Le réel simplifié de TVA n'existe plus à compter du ${formatLawDay(plain.firstDayAfter)} (${source}) : une période qui commence après le ${formatLawDay(plain.lastDay)} relève du régime normal ou de la franchise en base.`,
     }
   }
-  const shifted = input.exerciceEnd ? simplifiedVatRegimeEnd({ asOf: day, shiftedExerciceEnd: input.exerciceEnd }) : plain
-  const lastDay = shifted.applicable ? shifted.lastDay : plain.lastDay
+  const shifted = input.exerciceEnd && textInForce(Loi202512738, day) ? regimeEnd(day, input.exerciceEnd) : plain
+  const lastDay = shifted.lastDay
   if (day > lastDay) {
     return {
       offered: false,
@@ -54,4 +55,14 @@ export function simplifiedVatRegimeAvailability(input: { start: string; asOf?: s
     lastDay,
     note: `Le réel simplifié de TVA prend fin le ${formatLawDay(lastDay)}${shiftedNote} (${source}). Ensuite, la société déclare au régime normal.`,
   }
+}
+
+/** First day without the simplified regime and its last day (loi n° 2025-127, art. 38, VI), for a calendar exercice or one closing on `shiftedExerciceEnd`. */
+function regimeEnd(asOf: string, shiftedExerciceEnd?: string): { firstDayAfter: string; lastDay: string } {
+  const r = Loi202512738.entreeEnVigueur({
+    dateAppreciationIn: date(asOf),
+    exerciceDecaleAuRegimeSimplifieIn: shiftedExerciceEnd !== undefined,
+    finExerciceComprenant31Decembre2026In: date(shiftedExerciceEnd ?? '2026-12-31'),
+  })
+  return { firstDayAfter: isoDate(r.premierJour), lastDay: isoDate(r.dernierJourRegimeSimplifie) }
 }

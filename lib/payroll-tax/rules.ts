@@ -58,10 +58,10 @@
  * imported by server code and the deadline engine only.
  */
 
-import { franchiseEligibility, pcgAccount, pcgAccountBefore2025, type LawSource } from '@kledg/law'
+import { pcgAccount, pcgAccountBefore2025, type LawSource } from '@kledg/law'
 import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
 import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
-import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate } from '@kledg/law/valeurs'
+import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
@@ -76,6 +76,8 @@ import * as Cgian2_142 from '@kledg/law/Cgian2_142'
 import * as Cgian2_143 from '@kledg/law/Cgian2_143'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
 import * as Cgian369 from '@kledg/law/Cgian3_369'
+import * as Cgi293B from '@kledg/law/Cgi_293_b'
+import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
 import { percentOf4, quantity } from '@/lib/law/numbers'
 import { versionSource } from '@/lib/law/text-source'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -753,17 +755,24 @@ export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: n
 /**
  * The VAT franchise ceilings the receipts of the year before are compared
  * with for the pay of `year` (CGI art. 231, 1, second paragraph: art. 293
- * B, I; CIBS art. L233-9 from 2027), from @kledg/law (`franchiseEligibility`,
- * previous-year ceilings): 85 000 € in all and 37 500 € of services
+ * B, I; CIBS art. L233-9 from 2027), from @kledg/law (`entrepriseFranchisee`
+ * of Cgi_293_b and Cibs_l233_3, previous-year ceilings): 85 000 € in all and 37 500 € of services
  * (other than sales to eat on the premises, catering and lodging). The
  * higher ceilings of lawyers, authors and performers (293 B, I bis; CIBS
  * L233-10) are not applied: the cautious reading. Null before the first
  * version held (1 March 2025).
  */
 export function franchiseCeilingsForPay(year: number): { totalCents: number; servicesCents: number } | null {
-  const zero = { allCents: 0, servicesCents: 0 }
-  const law = franchiseEligibility({ asOf: `${year}-12-31`, activity: 'general', previousYear: zero, currentYear: zero })
-  return law.applicable ? { totalCents: law.mainCeiling.previousYearCents, servicesCents: law.secondaryCeiling.previousYearCents } : null
+  const asOf = `${year}-12-31`
+  const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
+  const facts = { dateAppreciationIn: date(asOf), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
+  // LAW-IN-KLEDG: the franchise ceilings, CGI art. 293 B until 2026-12-31, CIBS art. L233-3 (L233-9) from 2027-01-01
+  const law = textInForce(CibsL2333, asOf)
+    ? CibsL2333.entrepriseFranchisee({ ...facts, activiteIn: CibsL2333.Activite.Generale(UNIT) })
+    : textInForce(Cgi293B, asOf)
+      ? Cgi293B.entrepriseFranchisee({ ...facts, activiteIn: Cgi293B.Activite.Generale(UNIT) })
+      : null
+  return law ? { totalCents: centsOf(law.plafondPrincipal.anneeCivilePrecedente), servicesCents: centsOf(law.plafondSecondaire.anneeCivilePrecedente) } : null
 }
 
 /**

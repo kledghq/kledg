@@ -21,13 +21,21 @@ import { listClaimants } from '@/lib/expense-reports/manage-expense-claimants.se
 import { EXPENSE_STATUS_FILTERS } from '@/lib/expense-reports/status'
 import { fromCents } from '@/lib/utils/money'
 import type { MealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
-import { simplifiedInvoiceMentions, vatDeductionExclusion } from '@kledg/law'
-import { formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgian2206 from '@kledg/law/Cgian2_206'
+import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
+import { date, cents, int, money, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
+import { formatEuros, lawToday } from '@/lib/utils/law-format'
+
+/** The day as a Catala date when `module` holds a version on it, else an error naming the rule (copy never falls back to an old figure). */
+function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: string): CDate {
+  if (!textInForce(module, day)) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return date(day)
+}
 
 /** Ceiling of a ticket or simplified invoice for the VAT (CGI ann. II art. 242 nonies A), from @kledg/law on the day the server starts. */
-/** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (vatDeductionExclusion). */
-const EXCLUDED_CASES = (['passenger_transport', 'free_lodging'] as const).map((kind) => `${inForce(vatDeductionExclusion({ asOf: lawToday(), expense: { kind } }), 'CGI ann. II art. 206').exclusionCase}°`).join(' and ')
-const TICKET_CEILING = formatEuros(inForce(simplifiedInvoiceMentions({ asOf: lawToday(), amountExclVatCents: 0 }), 'CGI ann. II art. 242 nonies A').ceilingCents)
+/** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (Cgian2_206.admissionNulle). */
+const EXCLUDED_CASES = [Cgian2206.Depense.TransportDePersonnes(false), Cgian2206.Depense.LogementGratuitDirigeantsOuPersonnel(false)].map((expense) => `${int(Cgian2206.admissionNulle({ dateAppreciationIn: held(Cgian2206, lawToday(), 'CGI ann. II art. 206'), depenseIn: expense, serviceAfferentIn: false }).cas)}°`).join(' and ')
+const TICKET_CEILING = formatEuros(cents(Cgian2242noniesA.mentionsAllegees({ dateAppreciationIn: held(Cgian2242noniesA, lawToday(), 'CGI ann. II art. 242 nonies A'), montantHorsTaxeIn: money(0), facture289I5In: false, emetteurEnFranchiseIn: false, livraison258A258BIn: false, livraisonExoneree262Ter298SexiesIn: false, operation289_0Ii1In: false }).seuil))
 
 /**
  * A meal line under the rule on the meals of the exploitant of a company at

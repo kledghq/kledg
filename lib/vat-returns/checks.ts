@@ -36,8 +36,11 @@
  *   quater; CIBS art. L216-42 and L216-43).
  */
 
-import { FOREIGN_VAT_ACCOUNT } from '@/lib/invoices/foreign-vat'
-import { ca12BoxCodes, ca3BoxCodes, euGoodsRegister, euVatRefundClaim, vatFormalityFine, type EuRegisterSituation, type VatReturnLines } from '@kledg/law'
+import { FOREIGN_VAT_ACCOUNT, euVatRefundClaimOn } from '@/lib/invoices/foreign-vat'
+import { ca12BoxCodes, ca3BoxCodes, type VatReturnLines } from '@kledg/law'
+import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
+import { euGoodsRegisterOn, type EuRegisterSituation } from './eu-goods-register'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
 import { reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
 import { formatIsoDateFr } from '@/lib/utils/date'
@@ -175,13 +178,22 @@ const REGISTER_LABELS: Record<EuRegisterSituation, string> = {
 
 const STATEMENT_LABELS = { goods: 'État récapitulatif des livraisons intracommunautaires de biens', services: 'Déclaration européenne de services' } as const
 
+/** The fine of CGI art. 1788 A on `day`, in cents, and the article; null when the version of the day has none (or before 2022). */
+function formalityFine(day: string, manquement: Cgi1788A.Manquement, over: { count?: number; deductibleCents?: number } = {}): { fineCents: number; sources: Array<{ label: string; url: string }> } | null {
+  const d = date(day)
+  const text = textInForce(Cgi1788A, d)
+  if (!text) return null
+  const r = Cgi1788A.amende({ dateAppreciationIn: d, manquementIn: manquement, miseEnDemeureSansEffetIn: false, nombreDeManquementsIn: BigInt(over.count ?? 0), taxeCalculeeIn: money(0), sommeDeductibleIn: money(over.deductibleCents ?? 0, 'deductibleCents'), livraisonASoiMemeIn: false, coutsNonGrevesIn: money(0), baseDImpositionIn: money(0) })
+  return r.prevue ? { fineCents: cents(r.amende), sources: [{ label: 'CGI, art. 1788 A', url: text.text?.url ?? '' }] } : null
+}
+
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 /**
  * The checks of the trade with other member states (see the header), from
- * @kledg/law: `vatFormalityFine` (CGI art. 1788 A), `euVatRefundClaim`
- * (CGI art. 289 D; CGI ann. II art. 242-0 R to U), `euGoodsRegister` (CGI
- * art. 286 quater; CIBS art. L216-42 and L216-43).
+ * @kledg/law: `amende` of CGI art. 1788 A, the refund claim (CGI art. 289
+ * D; CGI ann. II art. 242-0 R to U, euVatRefundClaimOn), the registers (CGI
+ * art. 286 quater; CIBS art. L216-42 and L216-43, euGoodsRegisterOn).
  */
 export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatCheck[] {
   const checks: VatCheck[] = []
@@ -190,9 +202,9 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
   if (facts.notSelfAssessed.length > 0) {
     // The VAT left off, at the normal rate of the day of each purchase: what the fine of 1788 A, 4 is computed on
     const deductibleCents = facts.notSelfAssessed.reduce((t, p) => t + vatOnBaseCents(p.baseCents, reverseChargeDefaultRateBp(p.day) ?? 0), 0)
-    const fine = vatFormalityFine({ asOf: end, breach: 'undeclaredVat', deductibleCents })
+    const fine = formalityFine(end, Cgi1788A.Manquement.TaxeNonMentionnee(UNIT), { deductibleCents })
     const fineText =
-      fine.applicable && fine.provided
+      fine
         ? ` Si la société en est redevable et ne la déclare pas, la TVA déductible omise est sanctionnée d’une amende de 5 % (${fine.sources.map((s) => s.label).join(', ')}) : ${euros(fine.fineCents)} ici pour ${euros(deductibleCents)} de TVA au taux normal.`
         : ''
     checks.push({
@@ -208,9 +220,9 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
   if (facts.foreignVat.length > 0) {
     const vatCents = facts.foreignVat.reduce((t, p) => t + p.vatCents, 0)
     const year = end.slice(0, 4)
-    const claim = euVatRefundClaim({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents: Math.max(vatCents, 0) })
+    const claim = euVatRefundClaimOn({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents: Math.max(vatCents, 0) })
     const claimText =
-      claim.applicable && claim.canClaim
+      claim?.canClaim
         ? ` Demandez son remboursement à l’État où elle a été payée, sur le portail de l’espace professionnel d’impots.gouv.fr, au plus tard le ${formatIsoDateFr(claim.lastDay)} pour l’année ${year} ; une demande annuelle porte sur au moins ${euros(claim.minimumCents)} de TVA (${claim.sources.map((s) => s.label).join(', ')}).`
         : ''
     checks.push({
@@ -244,21 +256,18 @@ export function euTradeChecks(facts: EuTradeFacts & { periodEnd: string }): VatC
   }
 
   if (facts.goodsTrade || (facts.registerMovements ?? 0) > 0) {
-    const situations = (Object.keys(REGISTER_LABELS) as EuRegisterSituation[]).filter((situation) => {
-      const law = euGoodsRegister({ asOf: end, situation })
-      return law.applicable && law.required
-    })
+    const situations = (Object.keys(REGISTER_LABELS) as EuRegisterSituation[]).filter((situation) => euGoodsRegisterOn(end, situation).required === true)
     if (situations.length > 0) {
-      const fine = vatFormalityFine({ asOf: end, breach: 'registersNotKept' })
-      const omission = vatFormalityFine({ asOf: end, breach: 'registerErrors', count: 1 })
+      const fine = formalityFine(end, Cgi1788A.Manquement.RegistresNonTenus(UNIT))
+      const omission = formalityFine(end, Cgi1788A.Manquement.OmissionDansLesRegistres(UNIT), { count: 1 })
       const fineText =
-        fine.applicable && fine.provided ? ` Des registres non tenus ou non présentés coûtent ${euros(fine.fineCents)}${omission.applicable && omission.provided ? `, chaque omission ${euros(omission.fineCents)}` : ''} (${fine.sources.map((s) => s.label).join(', ')}).` : ''
-      const sources = euGoodsRegister({ asOf: end, situation: situations[0] })
+        fine ? ` Des registres non tenus ou non présentés coûtent ${euros(fine.fineCents)}${omission ? `, chaque omission ${euros(omission.fineCents)}` : ''} (${fine.sources.map((s) => s.label).join(', ')}).` : ''
+      const sources = euGoodsRegisterOn(end, situations[0])
       checks.push({
         id: 'eu-registers',
         severity: 'info',
         title: 'Registres des biens déplacés entre États membres',
-        detail: `${(facts.registerMovements ?? 0) > 0 ? `Le registre des biens déplacés entre États membres compte ${plural(facts.registerMovements ?? 0, 'mouvement', 'mouvements')} sur la période (carte du registre ci-dessous).` : 'La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre'}${sources.applicable ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Ces mouvements ne passent pas par une facture : enregistrez chacun dans la carte du registre ci-dessous, Kledg le tient avec vous.${fineText}`,
+        detail: `${(facts.registerMovements ?? 0) > 0 ? `Le registre des biens déplacés entre États membres compte ${plural(facts.registerMovements ?? 0, 'mouvement', 'mouvements')} sur la période (carte du registre ci-dessous).` : 'La société échange des biens avec d’autres États membres. Si elle déplace ses propres biens sans les vendre, elle tient un registre'}${sources.required !== null ? ` (${sources.sources.map((s) => s.label).join(', ')})` : ''}. Ces mouvements ne passent pas par une facture : enregistrez chacun dans la carte du registre ci-dessous, Kledg le tient avec vous.${fineText}`,
         items: situations.map((situation) => REGISTER_LABELS[situation]),
       })
     }

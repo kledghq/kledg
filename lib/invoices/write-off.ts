@@ -32,7 +32,10 @@
  * never paid gives back its whole VAT.
  */
 
-import { badDebtAccount, vatDueOnPayment } from '@kledg/law'
+import { badDebtAccount } from '@kledg/law'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as CibsL2167 from '@kledg/law/Cibs_l216_7'
+import { cents, date, money } from '@kledg/law/valeurs'
 import { chartAccount } from '@/lib/accounting/pcg-labels'
 import { lostReceivableVat, unpaidInvoiceMention } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -94,15 +97,21 @@ export interface WriteOffPlan {
 /**
  * VAT of the unpaid part: the VAT of the invoice in proportion of what is
  * left in its total, rounded to the nearest cent, as a part payment makes
- * its share due (vatDueOnPayment of @kledg/law, read on the day of the
+ * its share due (@kledg/law Cgi_269.taxeExigibleEncaissement, CGI art. 269,
+ * 2; Cibs_l216_7.taxeGrevantContrepartie from 2027, read on the day of the
  * write-off); the whole VAT when nothing was paid.
  */
 export function unpaidVatCents(day: string, totalVatCents: number, totalInclTaxCents: number, remainingCents: number): number {
   if (totalInclTaxCents <= 0 || remainingCents <= 0 || totalVatCents <= 0) return 0
   if (remainingCents >= totalInclTaxCents) return totalVatCents
-  const share = vatDueOnPayment({ asOf: day, vatCents: totalVatCents, totalInclTaxCents, paymentCents: remainingCents })
-  if (!share.applicable) throw new RangeError(`No rule of CGI art. 269 on ${day}`)
-  return share.dueCents
+  const dateAppreciationIn = date(day)
+  const taxeIn = money(totalVatCents, 'vatCents')
+  const prixIn = money(totalInclTaxCents, 'totalInclTaxCents')
+  const part = money(remainingCents, 'paymentCents')
+  // LAW-IN-KLEDG: VAT of a part of the price, CIBS art. L216-7 from 2027, CGI art. 269, 2 until 2026
+  if (CibsL2167.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') return cents(CibsL2167.taxeGrevantContrepartie({ dateAppreciationIn, taxeIn, prixIn, perceptionIn: part }).taxeConstatee)
+  if (Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new RangeError(`No rule of CGI art. 269 on ${day}`)
+  return cents(Cgi269.taxeExigibleEncaissement({ dateAppreciationIn, taxeIn, prixIn, encaissementIn: part }).taxeExigible)
 }
 
 /** The mention of the duplicate of the invoice sent to the customer (unpaidInvoiceMention, lib/provisions/rules.ts). */

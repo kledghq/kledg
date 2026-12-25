@@ -21,9 +21,11 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { DoubtfulReceivablesQuerySchema, listDoubtfulReceivables } from '@/lib/provisions/doubtful-receivables.service'
 import { parseInput } from '@/lib/api/zod-fields'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts, investmentGrantTransfer, isSubsidiary, pcgAccount, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { depreciationAllowanceAccounts, investmentGrantTransfer, isSubsidiary, pcgAccount, reversalAccounts } from '@kledg/law'
 import * as Cgi39 from '@kledg/law/Cgi_39'
 import { date } from '@kledg/law/valeurs'
+import * as Cgi272 from '@kledg/law/Cgi_272'
+import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
@@ -49,8 +51,12 @@ function yearEndAccounts() {
 function doubtfulReceivableSources(asOf: string) {
   // The provisions of CGI art. 39, 1, 5° (Cgi_39.provisionDeductible), in force on the day
   if (Cgi39.texteApplicable({ dateAppreciationIn: date(asOf) }).texte.tag === 'AucunTexte') throw new Error(`CGI art. 39, 1, 5°: aucune règle de @kledg/law au ${asOf}`)
-  const vat = inForce(vatRecoveryOnUnpaidSale({ asOf, event: 'irrecoverable', invoiceCorrected: true, vatCents: 100 }), 'TVA sur créance irrécouvrable')
-  return { provision: 'CGI, art. 39, 1, 5°', vat: vat.sources.map((s) => s.label).join(', ') }
+  const dateAppreciationIn = date(asOf)
+  // LAW-IN-KLEDG: VAT taken back on an irrecoverable receivable, CIBS art. L214-14 from 2027, CGI art. 272, 1 until 2026
+  const vat =
+    CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' ? 'CIBS, art. L214-14' : Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' ? 'CGI, art. 272, 1' : null
+  if (vat === null) throw new Error(`TVA sur créance irrécouvrable: aucune règle de @kledg/law au ${asOf}`)
+  return { provision: 'CGI, art. 39, 1, 5°', vat }
 }
 
 /** The article that makes a holder of more than half of the capital the parent company (isSubsidiary of @kledg/law). */

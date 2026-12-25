@@ -18,9 +18,11 @@
 import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
-import { currentAccountAccounts, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
+import { currentAccountAccounts, form2033DDeficits, form2058BDeficits } from '@kledg/law'
 import * as Loi202512748 from '@kledg/law/Loi_2025_127_48'
 import { cents as centsOf, date, integer, money, textInForce } from '@kledg/law/valeurs'
+import * as Cgi302SeptiesABis from '@kledg/law/Cgi_302_septies_a_bis'
+import * as CibsL1626 from '@kledg/law/Cibs_l162_6'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
@@ -354,8 +356,8 @@ async function loadPreviousTurnovers(companyId: string, startDate: Date): Promis
  * with (CGI art. 302 septies A bis, III, b): the turnover is the one of the
  * previous calendar year, taken as is; only in the calendar year the
  * activity started are the ceilings prorated to its days of activity
- * (@kledg/law simplifiedRegimeProratedThreshold: CIBS art. L162-6 until
- * 2026, III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30). The fiscal year
+ * (@kledg/law `Cibs_l162_6.seuilCorrige`: CIBS art. L162-6 until 2026;
+ * `Cgi_302_septies_a_bis.seuilAjuste`: III, c from 2027; BOI-BIC-DECLA-10-10-20 § 30). The fiscal year
  * stands for the calendar year of its closing (Kledg's reading); a
  * cessation is not recorded in Kledg. Null when the law holds no rule for
  * a year the activity started in.
@@ -367,8 +369,11 @@ function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, act
   const start = activityStart !== null && Number(activityStart.slice(0, 4)) === calendarYear ? activityStart : undefined
   if (!start) return ceilings
   const prorate = (thresholdCents: number) => {
-    const law = simplifiedRegimeProratedThreshold({ asOf, year: calendarYear, start, thresholdCents })
-    return law.applicable ? law.thresholdCents : null
+    const facts = { dateAppreciationIn: date(asOf), anneeIn: integer(calendarYear), debutExploitationIn: date(start), finExploitationIn: date(`${String(calendarYear).padStart(4, '0')}-12-31`), seuilIn: money(thresholdCents) }
+    // LAW-IN-KLEDG: the threshold of a year of creation, CIBS art. L162-6 until 2026-12-31, CGI art. 302 septies A bis, III, c from 2027-01-01
+    if (textInForce(CibsL1626, asOf)) return centsOf(CibsL1626.seuilCorrige(facts).seuilCorrige)
+    const law = Cgi302SeptiesABis.seuilAjuste(facts)
+    return law.applicable ? centsOf(law.seuilAjuste) : null
   }
   const salesCents = prorate(ceilings.salesCents)
   const otherCents = prorate(ceilings.otherCents)

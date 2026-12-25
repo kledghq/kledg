@@ -9,25 +9,29 @@
  * training: formation professionnelle continue of CGI art. 261, 4, 4° a
  * (CIBS art. L213-93 from 2027), given by a holder of the attestation of the
  * administrative authority; the exemption cannot be waived
- * (BOI-TVA-CHAMP-30-10-20-50 §280). Its provision and mention are
- * vatExemption's of @kledg/law, on the invoice date.
+ * (BOI-TVA-CHAMP-30-10-20-50 §280). Its provision and mention follow the
+ * text in force on the invoice date.
  *
  * The mention goes on an invoice only when one of its lines is exempt, and
  * names the exempt lines when the invoice also has taxed ones: never on a
  * taxed line.
  */
 
-import { vatExemption } from '@kledg/law'
+import * as Cgi261 from '@kledg/law/Cgi_261'
+import * as CibsL21393 from '@kledg/law/Cibs_l213_93'
+import { date } from '@kledg/law/valeurs'
 
 export const VAT_EXEMPTIONS = {
   training: { label: 'Formation professionnelle continue exonérée' },
 } as const
 
-/** The mention of the exemption of a training line on `day` (vatExemption of @kledg/law); throws for a day before the first wording it holds. */
+/** The mention of the exemption of a training line on `day` (CGI art. 261, 4, 4° a; CIBS art. L213-93 from 2027); throws for a day before the first wording held. */
 export function trainingExemptionMention(day: string): string {
-  const law = vatExemption({ asOf: day, operation: { kind: 'vocational_training', certifiedPrivateBody: true } })
-  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas l'exonération de la formation professionnelle continue en vigueur le ${day}.`)
-  return law.invoiceMention
+  const d = date(day)
+  // LAW-IN-KLEDG: the exemption of continuing vocational training, CIBS art. L213-93 from 2027, CGI art. 261, 4, 4° a until 2026.
+  if (CibsL21393.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte') return 'Exonération de TVA, article L. 213-93 du CIBS'
+  if (Cgi261.texteApplicable({ dateAppreciationIn: d }).texte.tag === 'AucunTexte') throw new RangeError(`Kledg ne connaît pas l'exonération de la formation professionnelle continue en vigueur le ${day}.`)
+  return 'Exonération de TVA, article 261, 4, 4° a du CGI'
 }
 
 export type VatExemption = keyof typeof VAT_EXEMPTIONS

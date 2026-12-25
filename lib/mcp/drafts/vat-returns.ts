@@ -44,7 +44,9 @@ import { addEuGoodsMovement, deleteEuGoodsMovement, EuGoodsMovementBodySchema } 
 import { addStockRegularisation, deleteStockRegularisation, prepareStockRegularisationEntry, StockRegularisationBodySchema } from '@/lib/vat-returns/stock-regularisations.service'
 import { DISAPPEARANCE_CAUSES, STOCK_REGULARISATION_KINDS } from '@/lib/vat-returns/stock-regularisations'
 import { draftTool, type RegisterDraftTool } from './define'
-import { simplifiedRegimeInstalments, vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import * as Cgi287 from '@kledg/law/Cgi_287'
+import { absent, cents, date, money, optional } from '@kledg/law/valeurs'
 import { lineOf } from '@/lib/mcp/law-copy'
 import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
 import { instalmentReduction } from '@/lib/vat-returns/law-missing'
@@ -142,10 +144,12 @@ const setVatReturnAdjustmentsTool = draftTool({
   audit: (args) => ({ period: args.period }),
 })
 
-/** The exemption of simplifiedRegimeInstalments and the margin of a reduction (law-missing.ts) on the day the server starts. */
+/** The exemption of the acomptes of the simplified regime (CGI art. 287, 3) and the margin of a reduction (law-missing.ts) on the day the server starts. */
 const INSTALMENT_EXEMPTION = (() => {
-  const law = simplifiedRegimeInstalments({ asOf: lawToday(), previousExerciceVatCents: 0 })
-  return law.applicable && law.exemptionThresholdCents !== null ? `${law.exemptionThresholdCents / 100} euros` : 'the threshold of the law'
+  const asOf = date(lawToday())
+  const inForce = Cgi287.texteApplicableRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent }).texte.tag !== 'AucunTexte'
+  const threshold = inForce ? optional(Cgi287.acomptesRegimeSimplifie({ dateAppreciationIn: asOf, finExerciceTransitoireIn: absent, taxeDueExercicePrecedentIn: money(0) }).seuilDispense) : null
+  return threshold !== null ? `${cents(threshold) / 100} euros` : 'the threshold of the law'
 })()
 const REDUCTION_MARGIN = (() => {
   const reduction = instalmentReduction({ year: Number(lawToday().slice(0, 4)) })

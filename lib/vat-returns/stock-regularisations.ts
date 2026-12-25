@@ -17,7 +17,12 @@
  * line 21, CA12 line 25).
  */
 
-import type { DisappearanceCause, LawSource, NonFixedAssetEvent } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+
+/** The events of CGI ann. II art. 207, III, 1 (CIBS art. L221-17 and L224-8 from 2027) on goods other than fixed assets. */
+type NonFixedAssetEvent = 'disappearance' | 'untaxedUse' | 'taxableUse' | 'cessation'
+/** Why goods disappeared; `breakage` is a destruction. */
+type DisappearanceCause = 'destruction' | 'breakage' | 'theft' | 'loss' | 'unknown'
 
 export const STOCK_REGULARISATION_KINDS = ['disappearance', 'untaxedUse', 'taxableUse', 'cessation'] as const satisfies readonly NonFixedAssetEvent[]
 export type StockRegularisationKind = (typeof STOCK_REGULARISATION_KINDS)[number]

@@ -262,13 +262,13 @@
         "where": [
           "lib/accounting/integrity/cash-register.ts"
         ],
-        "note": "Kledg is accounting software, not a cash system: the certificate duty (CGI 286, I, 3° bis; from 2027-01-01 a certificate from an accredited body) falls on the company's own cash system. lib/accounting/integrity/cash-register.ts calls cashRegisterSoftware and cashRegisterSoftwareFine to tell the company whether its cash system must be certified and the fine it risks. Out of scope for Kledg itself by the user's decision of 2026-12-19: Kledg gives no attestation and seeks no certificate."
+        "note": "Kledg is accounting software, not a cash system: the certificate duty (CGI 286, I, 3° bis; from 2027-01-01 a certificate from an accredited body) falls on the company's own cash system. lib/accounting/integrity/cash-register.ts calls Cgi_286.logicielDeCaisse, Cibs_l216_40.procedes and Cgi_1770_duodecies.amende to tell the company whether its cash system must be certified and the fine it risks. Out of scope for Kledg itself by the user's decision of 2026-12-19: Kledg gives no attestation and seeks no certificate."
       },
       "law": [
         "Pcg_1031_3.caractereDefinitif",
-        "cashRegisterSoftware",
-        "cashRegisterSoftwareFine",
-        "CASH_REGISTER_ATTESTATION_MODEL"
+        "Cgi_286.logicielDeCaisse",
+        "Cibs_l216_40.procedes",
+        "Cgi_1770_duodecies.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/256"
     },

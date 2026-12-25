@@ -184,8 +184,9 @@
         "note": "Kledg imports received Factur-X, CII and UBL files and keeps them unchanged; the reception date (2026-09-01 for every company) from eInvoicingCalendar; statuses from eInvoiceStatuses (parse-e-invoice.test.ts, import-e-invoice.db.test.ts, e-invoicing.db.test.ts). Fetching invoices from an approved platform is out of scope by the user's decision of 2026-12-14 (files only)."
       },
       "law": [
-        "eInvoiceStatuses",
-        "eInvoicingCalendar"
+        "Cgian4_41_septies_g.statutsDeTraitement",
+        "Decret_2022_1299_3.datesDApplication",
+        "Loi_2022_1157_26.calendrierDeLaReforme"
       ]
     },
     {
@@ -212,16 +213,17 @@
         "note": "Kledg builds each sale as Factur-X, CII or UBL at the EN 16931 profile, a format eInvoiceFormats lists for the day; the reform mentions (reformMentions), the operation category (eInvoiceOperationCategory) and the data list (eInvoiceData) come from the law, and so does the issue date from eInvoicingCalendar and the size category (eInvoicingCategory, eInvoicingReferenceFiscalYear); local EN 16931 checks (rules.test.ts, document.test.ts, e-invoicing.db.test.ts). Connecting to an approved platform (plateforme agréée) is out of scope by the user's decision of 2026-12-14 (files only); not included either: veraPDF and the official rule checks."
       },
       "law": [
-        "eInvoiceData",
-        "eInvoiceFormats",
-        "eInvoiceOperationCategory",
-        "eInvoicingCalendar",
-        "eInvoicingCategory",
-        "eInvoicingReferenceFiscalYear",
-        "invoiceNumbering",
-        "invoiceVatTotals",
-        "reformMentions",
-        "exemptionReference"
+        "Cgian2_242_nonies_a.numerotationDesFactures",
+        "Cgian2_242_nonies_a.mentionsDeLaFacture",
+        "Cgian2_242_nonies_a.referenceDeLExoneration",
+        "Cgian4_41_septies_d.listeDesDonnees",
+        "Cgian4_41_septies_c.formatsDeFacture",
+        "Cgian4_41_septies_d.donneesDeLaFacture",
+        "Decret_2022_1299_3.datesDApplication",
+        "Loi_2022_1157_26.calendrierDeLaReforme",
+        "Decret_2008_1354_3.categorieDEntreprise",
+        "Loi_2022_1157_26.exerciceDeReference",
+        "Cgian2_242_nonies_a.mentionsAjoutees"
       ]
     },
     {
@@ -246,9 +248,12 @@
         "note": "Kledg builds the transaction and payment data per period with categories, schedule, periods and first and last sending days from eReportingSchedule, eReportingDueDates and eReportingTransactionData; JSON or CSV exports, deadlines in the calendar (rules.test.ts: simplified January due on the last day of February; e-invoicing.db.test.ts). Sending to an approved platform and the DGFiP XML format are out of scope by the user's decision of 2026-12-14 (files only)."
       },
       "law": [
-        "eReportingDueDates",
-        "eReportingSchedule",
-        "eReportingTransactionData"
+        "Cgian4_41_septies_m.echeanceDeTransmission",
+        "Cgian4_41_septies_p.echeanceDeTransmission",
+        "Cgian2_242_nonies_o.periodicite",
+        "Cgian2_242_nonies_p.periodicite",
+        "Cgian2_242_nonies_m.categoriesDeTransaction",
+        "Cgian2_242_nonies_m.donneesAttendues"
       ]
     },
     {
