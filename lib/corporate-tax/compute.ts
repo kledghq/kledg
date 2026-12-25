@@ -54,6 +54,9 @@ import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
 import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
 import * as F2058A2025 from '@kledg/law/F2050_2025_2058_a'
 import * as F2058A2026 from '@kledg/law/F2050_2026_2058_a'
+import * as F2033BForm from '@kledg/law/F2033_2033_b'
+import * as F2058AForm from '@kledg/law/F2050_2058_a'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, money, date, integer, isoDate, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
 import * as Cgi199terb from '@kledg/law/Cgi_199_ter_b'
 import * as Cgi209 from '@kledg/law/Cgi_209'
@@ -281,20 +284,12 @@ const FORM_LINES = {
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const satisfies Record<string, { simplified: Line2033B | readonly [Line2033B, Line2033B]; normal: Line2058A | readonly [Line2058A, Line2058A] }>
 
-// LAW-IN-KLEDG: the boxes of cadre B of the 2033-B-SD its `resultatFiscal` adds (reintegrations, deductions), as the form prints them
-const B33_REINTEGRATIONS = ['316', '318', '322', '324', '330', '251', '998', '999'] as const
-const B33_DEDUCTIONS = ['997', '342', '350'] as const
-// LAW-IN-KLEDG: the boxes of the 2058-A-SD each list of its `resultatFiscal` takes (sub-totals XE, XW, K7, XF, the other reintegrations and deductions), as the form prints them
-const A58_XE = ['WD', 'WE', 'WF', 'WG', 'RA'] as const
-const A58_XW = ['WI', 'WJ', 'XX', 'XZ'] as const
-const A58_K7 = ['WL', 'L7'] as const
-const A58_REINTEGRATIONS = ['XY', 'I7', 'I8', 'ZN', 'WN', 'WO', 'XR', 'WQ', 'Y1', 'Y3'] as const
-const A58_XF = ['HT', 'L2', 'L5', '0V', 'K3', 'PA', 'PP', '1F', 'XC', 'PC', 'PB'] as const
-const A58_DEDUCTIONS = ['WT', 'WU', 'WV', 'WH', 'WP', 'WW', 'XB', 'I6', 'WZ', 'XA', 'ZX', 'ZY', 'XD', 'XS', 'XG', 'Y2'] as const
+// LAW-IN-KLEDG: the millésimes of the 2033-B-SD and 2058-A-SD held (2025 and 2026), each to its module, for `casesDesListes`, whose boxes differ by millésime (F2033_2033_b and F2050_2058_a dispatch `resultatFiscal`)
+const LISTS_2033B = { 2025: F2033B2025.casesDesListes, 2026: F2033B2026.casesDesListes }
+const LISTS_2058A = { 2025: F2058A2025.casesDesListes, 2026: F2058A2026.casesDesListes }
 
-// LAW-IN-KLEDG: the millésimes of the 2033-B-SD and 2058-A-SD held (2025 and 2026), each to its module
-const TABLE_2033B: Record<number, typeof F2033B2026.resultatFiscal> = { 2025: F2033B2025.resultatFiscal, 2026: F2033B2026.resultatFiscal }
-const TABLE_2058A: Record<number, typeof F2058A2026.resultatFiscal> = { 2025: F2058A2025.resultatFiscal, 2026: F2058A2026.resultatFiscal }
+/** A box as the modules name it: 'Case316' gives 316, 'WD' gives WD. */
+const boxOf = (c: { tag: string }) => c.tag.replace(/^Case/, '')
 
 /** The amount of each box in cents, zero when absent; a box the table does not take throws. */
 function boxReader(table: string, boxes: Record<string, number>, taken: readonly (readonly string[])[]) {
@@ -310,13 +305,18 @@ const wholeEuros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
 
 /** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held (`resultatFiscal`). */
 function form2033B(closingDate: string, resultCents: number, boxes: Record<string, number>): MillesimeChoice & { lines: Record<Line2033B, number> } {
-  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => millesime in TABLE_2033B)
+  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => holdsMillesime(F2033BForm, millesime) && millesime in LISTS_2033B)
   if (!heldMillesime) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
-  const b = boxReader('2033-B-SD (B)', boxes, [B33_REINTEGRATIONS, B33_DEDUCTIONS])
-  const r = TABLE_2033B[heldMillesime.millesime]({
+  // The boxes of cadre B its `resultatFiscal` adds: `casesDesListes` of the 2033-B module
+  const lists = LISTS_2033B[heldMillesime.millesime as keyof typeof LISTS_2033B]({})
+  const reintegrations = lists.reintegrations.map(boxOf)
+  const deductions = lists.deductions.map(boxOf)
+  const b = boxReader('2033-B-SD (B)', boxes, [reintegrations, deductions])
+  const r = F2033BForm.resultatFiscal({
+    millesimeIn: millesimeIn(F2033BForm, heldMillesime.millesime, '2033-B-SD'),
     ligne310In: money(resultCents, 'accountingResultCents'),
-    reintegrationsIn: b.list(B33_REINTEGRATIONS),
-    deductionsIn: b.list(B33_DEDUCTIONS),
+    reintegrationsIn: b.list(reintegrations),
+    deductionsIn: b.list(deductions),
     reportEnArriereDemandeIn: money(0),
     beneficeExercicePrecedentIn: money(0),
     deficitsAnterieursIn: money(0),
@@ -332,18 +332,22 @@ function form2033B(closingDate: string, resultCents: number, boxes: Record<strin
 
 /** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held (`resultatFiscal`). */
 function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>): MillesimeChoice & { lines: Record<Line2058A, number> } {
-  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => millesime in TABLE_2058A)
+  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => holdsMillesime(F2058AForm, millesime) && millesime in LISTS_2058A)
   if (!heldMillesime) throw new LawNotHeldError('le tableau 2058-A-SD', closingDate)
-  const b = boxReader('2058-A-SD', boxes, [A58_XE, A58_XW, A58_K7, A58_REINTEGRATIONS, A58_XF, A58_DEDUCTIONS, ['WB']])
-  const r = TABLE_2058A[heldMillesime.millesime]({
+  // The boxes each list of its `resultatFiscal` takes (sub-totals XE, XW, K7, XF, the other reintegrations and deductions): `casesDesListes` of the 2058-A module
+  const l = LISTS_2058A[heldMillesime.millesime as keyof typeof LISTS_2058A]({})
+  const lists = { xe: l.chargesNonAdmises.map(boxOf), xw: l.provisionsAmendesChargesFinancieres.map(boxOf), k7: l.quotesParts.map(boxOf), reintegrations: l.autresReintegrations.map(boxOf), xf: l.abattementsEtExonerations.map(boxOf), deductions: l.autresDeductions.map(boxOf) }
+  const b = boxReader('2058-A-SD', boxes, [lists.xe, lists.xw, lists.k7, lists.reintegrations, lists.xf, lists.deductions, ['WB']])
+  const r = F2058AForm.resultatFiscal({
+    millesimeIn: millesimeIn(F2058AForm, heldMillesime.millesime, '2058-A-SD'),
     resultatComptableIn: money(resultCents, 'accountingResultCents'),
     ligneWbIn: b.one('WB'),
-    chargesNonAdmisesIn: b.list(A58_XE),
-    provisionsAmendesChargesFinancieresIn: b.list(A58_XW),
-    quotesPartsIn: b.list(A58_K7),
-    autresReintegrationsIn: b.list(A58_REINTEGRATIONS),
-    abattementsEtExonerationsIn: b.list(A58_XF),
-    autresDeductionsIn: b.list(A58_DEDUCTIONS),
+    chargesNonAdmisesIn: b.list(lists.xe),
+    provisionsAmendesChargesFinancieresIn: b.list(lists.xw),
+    quotesPartsIn: b.list(lists.k7),
+    autresReintegrationsIn: b.list(lists.reintegrations),
+    abattementsEtExonerationsIn: b.list(lists.xf),
+    autresDeductionsIn: b.list(lists.deductions),
     reportEnArriereDemandeIn: money(0),
     beneficeExercicePrecedentIn: money(0),
     deficitsAnterieursIn: money(0),
