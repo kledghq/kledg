@@ -34,14 +34,13 @@
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Ccom_l232_13 from '@kledg/law/Ccom_l232_13'
 import { date, isoDate, UNIT, cents, decimal, money, textInForce } from '@kledg/law/valeurs'
-import { type LawSource } from '@kledg/law'
 import * as Cgi119Bis from '@kledg/law/Cgi_119_bis'
 import * as Cgi1671C from '@kledg/law/Cgi_1671_c'
 import * as Cgi187 from '@kledg/law/Cgi_187'
 import * as Ifu2561_2026 from '@kledg/law/Ifu2561_2026_feuillet'
 import * as Rcm2777_2026 from '@kledg/law/Rcm2777_2026_declaration'
 import { percentOf4 } from '@/lib/law/numbers'
-import { textSource, textSources } from '@/lib/law/text-source'
+import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
 import { dividendSocialLeviesOf, dividendWithholdingOf, FORM_2561_SOURCES, FORM_2777_SOURCES, ifuObligationOf } from './law'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
@@ -112,7 +111,7 @@ export interface PaymentWithholding {
   exemptionRefused: string | null
   /** A treaty rate typed without the forms 5000 and 5001 held: the rate of art. 187 applies; why, in French. */
   treatyNotice: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const bpOf = (rate: number) => Math.round(rate * 10_000)
@@ -123,7 +122,7 @@ const bpOf = (rate: number) => Math.round(rate * 10_000)
  * beneficiary taken as the beneficial owner, no foreign fund); null when
  * @kledg/law holds no rule that day.
  */
-function nonResidentDividendOf(asOf: string, grossCents: number, kind: BeneficiaryKind, beneficiaryAbroad: boolean, nonCooperativeState: boolean): { inScope: boolean; ratePercent: number; withholdingCents: number; sources: LawSource[] } | null {
+function nonResidentDividendOf(asOf: string, grossCents: number, kind: BeneficiaryKind, beneficiaryAbroad: boolean, nonCooperativeState: boolean): { inScope: boolean; ratePercent: number; withholdingCents: number; sources: TextSource[] } | null {
   if (!textInForce(Cgi119Bis, asOf)) return null
   const r = Cgi119Bis.retenueSurLesProduitsDistribues({
     dateAppreciationIn: date(asOf),
@@ -151,7 +150,7 @@ function nonResidentDividendOf(asOf: string, grossCents: number, kind: Beneficia
  * normal rate of art. 219 for a legal person), basis points; null when
  * @kledg/law holds no rule that day (Cgi_187.tauxDeLaRetenue).
  */
-export function nonResidentRateBp(input: { asOf: string; kind: BeneficiaryKind; nonCooperativeState?: boolean }): { rateBp: number; sources: LawSource[] } | null {
+export function nonResidentRateBp(input: { asOf: string; kind: BeneficiaryKind; nonCooperativeState?: boolean }): { rateBp: number; sources: TextSource[] } | null {
   if (!textInForce(Cgi187, input.asOf)) return null
   const law = Cgi187.tauxDeLaRetenue({
     dateAppreciationIn: date(input.asOf),
@@ -292,7 +291,7 @@ function formMillesime(wanted: number, held: (millesime: number) => boolean, for
 }
 
 export interface Form2777Line {
-  /** Code of the line on the form (form2777Lines of @kledg/law); `conventional` for a line of cadre 7 at a conventional rate, printed without a code. */
+  /** Code of the line on the form (Rcm2777_2026_declaration.declaration of @kledg/law); `conventional` for a line of cadre 7 at a conventional rate, printed without a code. */
   code: Form2777LineCode
   label: string
   /** Base, whole euros in cents (the form is in euros). */
@@ -313,7 +312,7 @@ export interface Form2777 {
   withheld: { incomeTaxCents: number; socialCents: number; nonResidentCents: number }
   /** Payments the return covers. */
   paymentIds: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** The kind of each beneficiary, by `${distributionId}:${beneficiaryId}`: the line of cadre 7 of a non-resident depends on it. */
@@ -334,10 +333,10 @@ function cadre7Line(p: RecordedPayment, kind: BeneficiaryKind): { line: Form2777
 }
 
 /**
- * The 2777-SD of the payments of `month` (form2777Lines of @kledg/law: the
+ * The 2777-SD of the payments of `month` (Rcm2777_2026_declaration.declaration of @kledg/law: the
  * payments to natural persons domiciled in France, and the bases of the
  * retenue of non-residents on cadre 7, each base and amount rounded to the
- * euro; due the 15th of the next month, form2777DueDate). Lines with
+ * euro; due the 15th of the next month, Cgi_1671_c.versement, Cgi_1678_quater.versement). Lines with
  * nothing are left out. Null when nothing was withheld that month: no
  * return. Throws LawNotHeldError when @kledg/law holds no due date or no
  * millésime of the form, or when a non-resident's kind is not in `kinds`.
@@ -460,7 +459,7 @@ export function form2777Months(payments: readonly RecordedPayment[], kinds: Bene
 }
 
 export interface IfuBox {
-  /** Zone of the IFU (ifuBoxes of @kledg/law). */
+  /** Zone of the IFU (Ifu2561_2026_feuillet.feuillet of @kledg/law). */
   zone: IfuZone
   /** Box of the 2042 it prefills; null for the zones of a non-resident (BN, BP). */
   box: string | null
@@ -494,7 +493,7 @@ export interface Ifu {
   millesime: number | null
   notice: string | null
   beneficiaries: IfuBeneficiary[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -572,20 +571,20 @@ export function ifuOf(year: number, payments: readonly RecordedPayment[], benefi
 }
 
 /** The 2777 and IFU deadlines, for the calendar: due dates from @kledg/law (Cgi_1671_c.versement, ifuObligationOf); null when no rule is held. */
-export function form2777DueDateOf(month: string): { dueDate: string; sources: LawSource[] } | null {
+export function form2777DueDateOf(month: string): { dueDate: string; sources: TextSource[] } | null {
   const asOf = `${month}-01`
   if (!textInForce(Cgi1671C, asOf)) return null
   const law = Cgi1671C.versement({ dateAppreciationIn: date(asOf) })
   return law.applicable ? { dueDate: isoDate(law.dateLimite), sources: textSources(asOf, [['CGI, art. 1671 C', Cgi1671C]]) } : null
 }
 
-export function ifuDueDateOf(year: number): { dueDate: string; sources: LawSource[] } | null {
+export function ifuDueDateOf(year: number): { dueDate: string; sources: TextSource[] } | null {
   const law = ifuObligationOf(year)
   return law ? { dueDate: law.deadline, sources: law.sources } : null
 }
 
 /** Last day to pay the dividends voted on the accounts of an exercice closed on `closing` (C. com. L232-13, Ccom_l232_13.miseEnPaiementDividendes); null before the first version held. */
-export function paymentDeadlineOf(closing: string): { deadline: string; sources: LawSource[] } | null {
+export function paymentDeadlineOf(closing: string): { deadline: string; sources: TextSource[] } | null {
   const source = textSource('Code de commerce, art. L232-13, al. 2', Ccom_l232_13, closing)
   if (!source) return null
   return { deadline: isoDate(Ccom_l232_13.miseEnPaiementDividendes({ dateAppreciationIn: date(closing) }).dateLimite), sources: [source] }

@@ -19,7 +19,7 @@ export const FLOW_CATEGORY_LABELS: Record<FlowCategory, string> = {
 
 /**
  * The label of a participation kind with the bounds of Code de commerce art.
- * L233-1 and L233-2 in force on `asOf` (@kledg/law participationKind):
+ * L233-1 and L233-2 in force on `asOf` (@kledg/law Ccom_l233_1.filiale, Ccom_l233_2.participation):
  * "Filiale (plus de 50 %)", "Participation (10 à 50 %)", "Moins de 10 %".
  */
 export function participationKindLabel(kind: ParticipationKind, asOf: string): string {

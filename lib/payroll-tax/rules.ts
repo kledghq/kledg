@@ -58,7 +58,6 @@
  * imported by server code and the deadline engine only.
  */
 
-import { type LawSource } from '@kledg/law'
 import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
 import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
 import { cents, decimal, money, UNIT, date, integer, textInForce, isoDate, absent, cents as centsOf } from '@kledg/law/valeurs'
@@ -75,7 +74,7 @@ import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { natureDesVentes } from '@kledg/law/Pcg_1121_1'
 import { percentOf4, quantity } from '@/lib/law/numbers'
-import { versionSource } from '@/lib/law/text-source'
+import { versionSource, type TextSource } from '@/lib/law/text-source'
 import { ValidationError } from '@/lib/accounting/errors'
 import { PAYROLL_TAX_EXEMPT_LABELS, type PayrollTaxExemptKind } from './schemas'
 
@@ -95,7 +94,7 @@ export interface PayrollTaxYearRules {
  * articles read; null for a year whose amounts Kledg does not hold (before
  * 2019, or not published yet).
  */
-export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sources: LawSource[] }) | null {
+export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sources: TextSource[] }) | null {
   const thresholds = Cgi_231.seuils({ millesimeIn: millesime(year) })
   const abatement = Cgi_1679_a.abattement({ millesimeIn: millesime(year), taxeIn: money(0) })
   if (!thresholds.seuilsConnus || !abatement.montantConnu) return null
@@ -548,7 +547,7 @@ export function sectorRatios(input: {
   commonPayCents: number
   totalReceiptsCents: number
   nonDeductibleReceiptsCents: number
-}): { sectors: Array<{ ratioPercent: number; exactRatioPercent: number; baseCents: number }>; commonBaseCents: number; sources: LawSource[] } | null {
+}): { sectors: Array<{ ratioPercent: number; exactRatioPercent: number; baseCents: number }>; commonBaseCents: number; sources: TextSource[] } | null {
   const law = Cgi_231.assietteParSecteurs({
     dateAppreciationIn: date(`${input.year}-12-31`),
     secteursIn: input.sectors.map((s) => ({ remunerations: money(Math.max(s.payCents, 0)), recettesTotales: money(Math.max(s.totalReceiptsCents, 0)), recettesSansDroitADeduction: money(Math.min(Math.max(s.nonDeductibleReceiptsCents, 0), Math.max(s.totalReceiptsCents, 0))) })),
@@ -685,7 +684,7 @@ export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | nu
  * before opens a right to deduct. Null when the article does not apply yet
  * (in force from 16 February 2025).
  */
-export function vatGroupExemption(input: { year: number; liableOnItsOwn: boolean; deductibleTurnoverCents: number; taxableTurnoverCents: number }): { exempt: boolean; deductibleSharePercent: number; sources: LawSource[] } | null {
+export function vatGroupExemption(input: { year: number; liableOnItsOwn: boolean; deductibleTurnoverCents: number; taxableTurnoverCents: number }): { exempt: boolean; deductibleSharePercent: number; sources: TextSource[] } | null {
   const result = Cgi_231_a.exonerationMembre({
     dateAppreciationIn: date(`${input.year}-12-31`),
     redevableHorsAssujettiUniqueIn: input.liableOnItsOwn,

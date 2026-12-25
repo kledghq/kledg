@@ -39,7 +39,6 @@
  * the supplier is paid the net.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi_1671_a from '@kledg/law/Cgi_1671_a'
 import * as Cgi_182_a_bis from '@kledg/law/Cgi_182_a_bis'
 import * as Cgi_182_b from '@kledg/law/Cgi_182_b'
@@ -47,7 +46,7 @@ import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { UNIT, cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { pcgCitation, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { percentOf4 } from '@/lib/law/numbers'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { openedSubdivision } from './law-accounts'
@@ -68,7 +67,7 @@ export interface WithholdingPayment {
   dueDate: string | null
   /** From 2026-02-21, paid by transfer to the Treasury account. */
   byTransfer: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -103,7 +102,7 @@ export interface NonResidentWithholding {
   withholdingCents: number
   /** At 75 %: final and not refundable. */
   final: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const FEE_KINDS: Record<NonResidentFeeKind, () => Cgi_182_b.Nature> = {
@@ -209,7 +208,7 @@ export type PurchaseWithholding =
       dueDate: string | null
       byTransfer: boolean
       account: { root: string; label: string }
-      sources: LawSource[]
+      sources: TextSource[]
       note: string
     }
 
@@ -276,7 +275,7 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
     byKind.set(kind, (byKind.get(kind) ?? 0) + line.totalExclTaxCents)
   }
   const parts: WithholdingPart[] = []
-  const sources: LawSource[] = []
+  const sources: TextSource[] = []
   for (const [kind, grossCents] of byKind) {
     if (grossCents <= 0) continue
     const law = kind === 'artist' ? artistWithholdingOf(input.day, grossCents, nonCooperativeState) : feeWithholdingOf({ asOf: input.day, kind, grossCents, euEeaCompany, nonCooperativeState })

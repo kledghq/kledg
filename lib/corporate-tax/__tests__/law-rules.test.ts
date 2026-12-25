@@ -265,7 +265,7 @@ describe('titres de participation and mécénat (manual lines)', () => {
     expect(manualAdjustments([], context)).toMatchObject({ rentalContributionPaidCents: null, socialContributionForeignCreditsCents: 0, longTermGainTaxCents: 0 })
   })
 
-  it('places the mécénat reduction on the 2069-RCI-SD of the millésime of the return (@kledg/law form2069RciLines)', () => {
+  it('places the mécénat reduction on the 2069-RCI-SD of the millésime of the return (@kledg/law Rci2069_2026_credits.recapitulatif, Rci2069_2026_mecenat.listeDesBeneficiaires, Rci2069_2026_credits.classeDeLaLigne)', () => {
     // Closing 2025-12-31, return of 2026; gifts of 30 000 000 € and turnover of 9 000 000 000 € (above 2^31 cents)
     const r = manualAdjustments([line('patronage', 30_000_000)], { ...context, closing: '2025-12-31', turnoverCents: 9_000_000_000 * EUR })
     // 60 % up to 2 000 000 €, 40 % above: 1 200 000 € + 11 200 000 €

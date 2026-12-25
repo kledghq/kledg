@@ -315,8 +315,8 @@ function selfAssessmentMention(day: string): string {
  * "Autoliquidation"): a service line at 0 % that is not an exempt supply,
  * to a customer identified for VAT in another member state, treated as a
  * taxable person there (CGI art. 259-0) where the service is located
- * (euCustomerOwesServiceVat: serviceCustomerTreatedAsTaxable and
- * servicePlace of @kledg/law, CGI art. 259, 1° under the general rule; Kledg
+ * (euCustomerOwesServiceVat: Cgi_259_0.preneurAssujetti and
+ * Cibs_l211_92.lieuPrestation, Cibs_l211_93.lieuPrestation, Cgi_259.lieuPrestation of @kledg/law, CGI art. 259, 1° under the general rule; Kledg
  * does not hold the exceptions of 259 A to 259 D). Goods at 0 % to such a
  * customer are an exempt intra-Community supply, not a reverse charge.
  */
@@ -345,7 +345,7 @@ export interface QontoPayloadFacts {
  * delivery or of the end of the service when it differs from the invoice
  * date (same article, 10°), "Autoliquidation" when the customer owes
  * the VAT (13°, customerSelfAssesses), and the reference of the exemption of
- * an intra-Community supply or an export (12°, exemptionReference of
+ * an intra-Community supply or an export (12°, Cgian2_242_nonies_a.referenceDeLExoneration of
  * @kledg/law through zeroRatedMention).
  */
 export function payloadOf(

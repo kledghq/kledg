@@ -14,14 +14,14 @@
  * Texts read in the local LEGI extract of DILA (in force on 2026-12-14).
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi117 from '@kledg/law/Cgi_117'
 import * as Cgi1759 from '@kledg/law/Cgi_1759'
 import { date, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { isoDaysBetween } from '@/lib/utils/date'
+import type { TextSource } from '@/lib/law/text-source'
 
 const ARTICLE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-const article = (label: string, id: string): LawSource => ({ label, url: `${ARTICLE}${id}` })
+const article = (label: string, id: string): TextSource => ({ label, url: `${ARTICLE}${id}` })
 
 export const TAX_AUDIT_SOURCES = {
   LPF_L102_B_BIS: article('LPF, art. L102 B bis', 'LEGIARTI000054566884'),
@@ -30,7 +30,7 @@ export const TAX_AUDIT_SOURCES = {
   LPF_L81: article('LPF, art. L81', 'LEGIARTI000054337043'),
   LPF_L85: article('LPF, art. L85', 'LEGIARTI000030059624'),
   CGI_111: article('CGI, art. 111', 'LEGIARTI000043662702'),
-} as const satisfies Record<string, LawSource>
+} as const satisfies Record<string, TextSource>
 
 /**
  * CGI 111, a: are considered distributed income "sauf preuve contraire, les
@@ -41,7 +41,7 @@ export const TAX_AUDIT_SOURCES = {
  * pain of the fine of CGI 1759 (`Cgi_1759.amende`).
  */
 // LAW-MISSING: an associé's debit current account presumed distributed (CGI art. 111, a; expected from kledghq/law as "partnerAdvancePresumedDistributed"): provisional, presumed distributed; the answer days and the fine come from Cgi_117.excedentDeDistribution and Cgi_1759.amende.
-export function partnerAdvancePresumedDistributed(input: { asOf: string; debitCents: number }): { presumedDistributed: boolean; answerDays: number; fineRateBp: number; sources: LawSource[] } {
+export function partnerAdvancePresumedDistributed(input: { asOf: string; debitCents: number }): { presumedDistributed: boolean; answerDays: number; fineRateBp: number; sources: TextSource[] } {
   const url117 = textInForce(Cgi117, input.asOf)?.text?.url
   const url1759 = textInForce(Cgi1759, input.asOf)?.text?.url
   if (!url117 || !url1759) throw new Error(`Kledg ne connaît pas les articles 117 et 1759 du CGI en vigueur le ${input.asOf} : @kledg/law n’en tient pas de version à cette date.`)

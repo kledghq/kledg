@@ -13,11 +13,11 @@
  *   receipt, the amount received by day and rate, for e-invoices and
  *   reported operations alike.
  *
- * The periods and their due days come from eReportingDueDates of
+ * The periods and their due days come from Cgian4_41_septies_m.echeanceDeTransmission, Cgian4_41_septies_p.echeanceDeTransmission of
  * @kledg/law (CGI ann. IV art. 41 septies M and P, through law-missing.ts):
  * decades for the réel normal monthly, months for the réel normal quarterly
  * and the simplified regime, bimesters for the franchise. The categories of
- * the transactions come from eReportingTransactionData (242 nonies M), their
+ * the transactions come from Cgian2_242_nonies_m.donneesAttendues (242 nonies M), their
  * codes from the DGFiP's external specifications
  * (TRANSACTION_CATEGORY_CODES).
  */
@@ -54,7 +54,7 @@ export function periodsBetween(from: string, to: string, regime: ReportingRegime
 /** Why a range ending before the texts of the e-reporting has no data. */
 export const E_REPORTING_TEXTS_MESSAGE = 'L’e-reporting n’existe pas avant le 29 juillet 2026 (CGI, annexe II, art. 242 nonies M à P)\u00a0: choisissez une période postérieure.'
 
-/** Whether the texts of the e-reporting are in force on `day` (eReportingSchedule of @kledg/law). */
+/** Whether the texts of the e-reporting are in force on `day` (Cgian2_242_nonies_o.periodicite, Cgian2_242_nonies_p.periodicite of @kledg/law). */
 export const eReportingInForce = (day: string) => eReportingSchedule({ asOf: day, regime: 'simplified' }) !== null
 
 /** The reporting regime of the company from its VAT regime and CA3 frequency. */

@@ -323,7 +323,7 @@ export function refundMinimumEuros(form: VatForm, periodEnd: string | undefined)
   return law ? law.minimumCents / 100 : null
 }
 
-/** The line of a declared rate (forms.ts rateLineOf, @kledg/law ca3RateLine and ca12RateLine): a declared rate with no line is a bug. */
+/** The line of a declared rate (forms.ts rateLineOf, on the Ca3_<millésime>_cadre_b and Ca12_<millésime>_cadre_ii modules of @kledg/law): a declared rate with no line is a bug. */
 function declaredLine(form: VatForm, rateBp: number, place: 'mainland' | 'overseas' | 'import'): FormLineDef {
   const def = rateLineOf(form, rateBp, place)
   if (!def) throw new Error(`Aucune ligne du formulaire ${form} pour le taux de ${rateBp / 100} % (${place}).`)
@@ -738,7 +738,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const intraEuSupplies = ca3OperationLines('intraEuSupply')
   // Disposals and self-supplies of fixed assets: base on line A2, tax on the rate lines with the sales
   const rates = byRate([m.collected, m.assetDisposals, m.selfSupplies, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
-  // Imports (44575, 44527 before, #143): their own rate lines I1 to I6 (ca3RateLine, place import), 8,5 % and 1,05 % (I3, I6)
+  // Imports (44575, 44527 before, #143): their own rate lines I1 to I6 (forms.ts rateLineOf on Ca3_<millésime>_cadre_b, place import), 8,5 % and 1,05 % (I3, I6)
   // of a company seated overseas included; an import entry without a base at the normal rate on a base reconstituted
   const importBuckets = [...m.autoliquidationImports, ...importsWithoutBaseBuckets(m, input.rates)]
   const imports = byRate([importBuckets])

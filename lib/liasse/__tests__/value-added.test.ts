@@ -1,7 +1,7 @@
 /**
  * Form 2033-E-SD 2026, "Détermination des effectifs et de la valeur
  * ajoutée" (lib/liasse/value-added.ts). Sources: form n° 2033-E-SD 2026 and
- * notice 2033-NOT-SD, through valueAddedBoxes of @kledg/law (accounts of
+ * notice 2033-NOT-SD, through F2033_<millésime>_2033_e of @kledg/law (accounts of
  * each line: 701 to 709, 751, 752 to 758 except 755, 741, 603 and 713, 601
  * to 609 except 603, 651 to 658 except 655; 757, 613, 742, 63... under a
  * condition); the form is due above the CVAE threshold of CGI art. 1586 ter

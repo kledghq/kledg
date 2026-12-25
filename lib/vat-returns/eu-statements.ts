@@ -39,12 +39,7 @@ import { UNIT, cents, date, isoDate, money, optional, textInForce } from '@kledg
 import { isVatExemption } from '@/lib/invoices/vat-exemptions'
 import { euCustomerOwesServiceVat, selfAssessedVatDueDay } from '@/lib/invoices/reverse-charge'
 import { supplierInOtherMemberState } from '@/lib/invoices/self-assessed-accounts'
-
-/** An article and its page on Légifrance. */
-export interface LawSource {
-  label: string
-  url: string
-}
+import type { TextSource } from '@/lib/law/text-source'
 
 /**
  * An operation as CGI art. 289 B, I sorts it: an exempt intra-EU supply of
@@ -96,7 +91,7 @@ export interface EuMonthStatement {
   keepDocumentsUntil: string | null
   customers: EuStatementCustomer[]
   totalCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** An invoice line to an EU customer Kledg cannot place on a statement. */
@@ -146,7 +141,7 @@ function statementOf(input: { asOf: string; operation: EuStatementOperation; vat
     montantIn: (input.adjustment ? Cgi289B.Montant.Regularisation : Cgi289B.Montant.MontantDeLOperation)(UNIT),
     dateDuMoisDeclareIn: date(input.monthDay),
   })
-  const sources: LawSource[] = [{ label: 'CGI, art. 289 B', url: text.text?.url ?? '' }]
+  const sources: TextSource[] = [{ label: 'CGI, art. 289 B', url: text.text?.url ?? '' }]
   const statement: EuStatementKind | null = r.etatADeposer.tag === 'EtatDesLivraisonsDeBiens' ? 'goods' : r.etatADeposer.tag === 'EtatDesPrestationsDeServices' ? 'services' : null
   // LAW-IN-KLEDG: the deadline of the statement of CGI art. 289 B, CGI ann. III art. 96 K (goods) and 96 N (services), on the month declared.
   let dueDate: string | null = null
@@ -233,7 +228,7 @@ export interface EuStatementFines {
   /** Each omission or error (2), and the most the omissions of one statement cost. */
   perOmissionCents: number
   omissionsCapCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** Enough omissions to reach any cap of CGI art. 1788 A, 2. */

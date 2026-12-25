@@ -233,7 +233,7 @@ export const DECLARATION_TYPE = { normal: '01', replace: '03', cancel: '04' } as
 /**
  * The window of a DSN mensuelle "annule et remplace intégral" (CT §1.4.2 and 1.4.3.3): until midnight, Paris time, of
  * the day before the due date of the DSN; after it, a correction goes into the pay of a later month. A rule of the
- * cahier technique, not of a legal text: the due date itself is dsnDeadline of @kledg/law. A signalement has no such
+ * cahier technique, not of a legal text: the due date itself is Securite_sociale_r133_14.echeanceDsn of @kledg/law. A signalement has no such
  * limit (CT §1.4.3.4).
  */
 export const MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE = 1

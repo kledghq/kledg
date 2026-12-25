@@ -28,7 +28,6 @@
  * (lib/vat-returns/periods.ts).
  */
 
-import { type LawSource } from '@kledg/law'
 import * as Cgi117 from '@kledg/law/Cgi_117'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi201 from '@kledg/law/Cgi_201'
@@ -67,7 +66,7 @@ import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
 import * as Cgian41990 from '@kledg/law/Cgian4_199_0'
 import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 import { filingDeadlineOf as changeFilingDeadlineOf, payUpLaw } from '@/lib/company-changes/rules'
-import { textSource } from '@/lib/law/text-source'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 
 import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
@@ -1844,7 +1843,7 @@ export function approvalDeadlineOf(endDate: string, form: ApprovalDeadlineForm):
  * (an approval on 30 June gives 30 July or 30 August). Null when Kledg
  * holds no version of the article on the approval day.
  */
-export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false, listed = false): { required: boolean; deadline: string; managementReportFiled: boolean; sources: LawSource[] } | null {
+export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false, listed = false): { required: boolean; deadline: string; managementReportFiled: boolean; sources: TextSource[] } | null {
   const asOf = date(approvalDay)
   // LAW-IN-KLEDG: the filing article of the legal form (C. com. L232-21 SNC, L232-22 SARL, L232-23 sociétés par actions)
   switch (filingFormOf(form)) {
@@ -2032,7 +2031,7 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
 
 /**
  * The dividend deadlines (lib/dividends): the payment of each distribution
- * within nine months of the closing (dividendPaymentDeadline), the 2777-SD
+ * within nine months of the closing (Ccom_l232_13.miseEnPaiementDividendes), the 2777-SD
  * of each month with a withholding and the IFU of each year with payments
  * (their days from lib/dividends/law-missing.ts until @kledg/law gives
  * them). Kept as written, not postponed.
@@ -2128,7 +2127,7 @@ function nonResidentWithholdingDeadlines(input: DeadlineInput): Candidate[] {
  * able to receive e-invoices and the day it issues them (décret n°
  * 2022-1299, art. 3), then, from that day, the transmission of each
  * e-reporting period through its plateforme agréée (CGI ann. II art. 242
- * nonies O and P; periods and due days from eReportingDueDates of
+ * nonies O and P; periods and due days from Cgian4_41_septies_m.echeanceDeTransmission, Cgian4_41_septies_p.echeanceDeTransmission of
  * @kledg/law, CGI ann. IV art. 41 septies M and P, through
  * lib/e-invoicing). Kept as written, not postponed.
  */
@@ -2236,7 +2235,7 @@ function dsnDeadlines(input: DeadlineInput): Candidate[] {
 
 /**
  * Each signalement d'évènement of the DSN recorded, on the day lib/payroll computed with
- * workStoppageReportDeadline, earlyReturnReportDeadline or endOfContractReportDeadline of @kledg/law (already a
+ * Securite_sociale_r133_14.signalementArret, Arrete_2013_07_02_683422_1.delaiEvenements or Securite_sociale_r133_14.signalementFinContrat, Arrete_2013_07_02_683422_1.delaiEvenements of @kledg/law (already a
  * working day: 5 jours ouvrés, or the monthly DSN deadline). It stays in the calendar once exported: the export is
  * a step, the deadline is settled only when its filing on net-entreprises.fr is recorded (lib/declarations,
  * status filed), so a signalement exported but filed late or never filed shows late.
@@ -2422,7 +2421,7 @@ function unknownRegimeCondition(ceasedOn: string): string | undefined {
 }
 
 /**
- * The last VAT return after the cessation of the activity (vatCessation of
+ * The last VAT return after the cessation of the activity (Cgi_287.declarationDeCessation, Cgi_286.declarationDExistence of
  * @kledg/law, CGI art. 287, 4: thirty days, sixty at the simplified regime),
  * from the day recorded on the company, else the day of its liquidation;
  * none for a company that files no VAT return that day. Kept as written.
@@ -2452,7 +2451,7 @@ function vatCessationDeadlines(input: DeadlineInput): Candidate[] {
   ]
 }
 
-/** What a transfer of a universality dispenses at the cessation (CGI ann. II art. 207, III, 4), from vatBusinessTransfer as the loader read it. */
+/** What a transfer of a universality dispenses at the cessation (CGI ann. II art. 207, III, 4), from Cibs_l211_108.transmissionActivite, Cgi_257_bis.transmissionUniversalite as the loader read it. */
 function transferNote(transfer: { beneficiaryContinues: boolean }): string {
   // LAW-MISSING: the regularisation of the VAT deducted on the stocks and other goods than fixed assets held at the cessation (CGI ann. II art. 207, IV, 2; BOI-TVA-DED-60-30): @kledg/law computes none
   return transfer.beneficiaryContinues

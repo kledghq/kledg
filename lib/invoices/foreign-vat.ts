@@ -27,15 +27,10 @@ import { cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { isOssCountry, MAX_EU_VAT_RATE_BP } from './oss'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
+import type { TextSource } from '@/lib/law/text-source'
 
 // LAW-MISSING: the account of the VAT of another member state to be refunded: the PCG list (art. 1121-1, 1214-44) names none (pcgAccount, vatAccountsFor); Kledg opens 4671 under 467 "Autres comptes débiteurs ou créditeurs" (PCG art. 1131-1), not a 445 account the VAT return reads
 export const FOREIGN_VAT_ACCOUNT = { root: '4671', label: 'TVA payée dans un autre État membre à rembourser' } as const
-
-/** An article and its page on Légifrance. */
-export interface LawSource {
-  label: string
-  url: string
-}
 
 /** The claim for a refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R, T and U). */
 export interface EuVatRefundClaim {
@@ -50,7 +45,7 @@ export interface EuVatRefundClaim {
   minimumReached: boolean
   /** The copy of the invoice is attached (242-0 R, II); null without `invoiceBaseCents`. */
   copyRequired: boolean | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -120,7 +115,7 @@ export interface EuVatRefundYear {
   lastDay: string
   vatCents: number
   countries: EuVatRefundCountryClaim[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**

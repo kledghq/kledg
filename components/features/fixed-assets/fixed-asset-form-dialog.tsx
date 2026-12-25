@@ -1454,7 +1454,7 @@ const DEFAULT_BUSINESS_FACTS: BusinessRegistrationFacts = { communeOver5000: tru
 
 /**
  * The facts of the registration duties of a fonds commercial or a droit au
- * bail bought (businessPurchaseDuty of @kledg/law): the commune (CGI art.
+ * bail bought (Cgi_722_bis.tauxReduit, Cgi_719.droitDeMutation, Cgi_1595.taxeAdditionnelle of @kledg/law): the commune (CGI art.
  * 1584, else 1595 bis) and the zone of art. 722 bis with its conditions.
  */
 function BusinessRegistrationFields({ value, onChange }: { value: BusinessRegistrationFacts | null; onChange: (v: BusinessRegistrationFacts) => void }) {

@@ -254,14 +254,14 @@ export interface ApprovalPack {
      */
     paymentDelays: (PaymentDelays & { auditorAttestation: boolean; sources: LegalSource[] }) | null
     /**
-     * C. com. L233-6, L233-13, L233-15 (participationsDisclosure of @kledg/law): the stakes to mention, the holders of
+     * C. com. L233-6, L233-13, L233-15 (Ccom_l233_15.tableau, Ccom_l233_13.detenteur, Ccom_l233_6.priseDeParticipation of @kledg/law): the stakes to mention, the holders of
      * the capital the report names, whether the annexe carries the table of subsidiaries and participations.
      */
     disclosure: ParticipationsDisclosureView | null
   }
-  /** Commissaire aux comptes of a SAS or SASU (auditorRequired of @kledg/law); null for the other forms. */
+  /** Commissaire aux comptes of a SAS or SASU (Ccom_l227_9_1.designation, Ccom_l821_43.designationGroupe, Ccom_l823_2_2.designationGroupe of @kledg/law); null for the other forms. */
   auditor: AuditorView | null
-  /** Documents de gestion prévisionnelle of the next exercice (provisionalDocuments of @kledg/law); null when no rule is held. */
+  /** Documents de gestion prévisionnelle of the next exercice (Ccom_r232_2.assujettissement, Ccom_l232_2.documents, Ccom_r232_3.delais of @kledg/law); null when no rule is held. */
   provisionalDocuments: ProvisionalDocumentsView | null
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
@@ -599,7 +599,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const resultCents = context.balances.resultCents
 
   // Size category (L123-16, L230-1, D123-200): the average headcount of the exercice computed from the contracts of the
-  // payroll (lib/annexe/headcount.ts, annualHeadcount and monthlyHeadcountShare of @kledg/law), else the one entered.
+  // payroll (lib/annexe/headcount.ts, Securite_sociale_r130_1.effectifAnnuel and Securite_sociale_r130_1.partDuSalarie of @kledg/law), else the one entered.
   const employees = context.companyFacts?.averageHeadcount ?? details.size.employees
   const previousEmployees = context.companyFacts?.previousAverageHeadcount ?? employees
   // Thresholds of the opening day of the year, revenue brought to twelve months (L123-16 "sur une base annuelle")

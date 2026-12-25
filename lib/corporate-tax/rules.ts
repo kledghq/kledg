@@ -273,7 +273,7 @@ export function corporateTaxAsFiled(asOf: string, profitCents: number, reducedRa
 /**
  * IS at the rates of art. 219, I with the reduced rate up to a ceiling the
  * caller gives: the remuneration simulator, whose ceiling is an input of
- * the scenario the user may change (@kledg/law corporateTaxAtCeiling: the
+ * the scenario the user may change (@kledg/law Cgi_219.impotAuPlafond: the
  * profit rounded to the euro, each tax rounded by art. 1657). A loss counts
  * as no profit.
  */

@@ -110,7 +110,7 @@ export interface StructureEdge {
   from: string
   to: string
   bp: number | null
-  /** Between two companies: filiale, participation or less than 10 % (@kledg/law participationKind on `asOf`); null for a person or when unknown. */
+  /** Between two companies: filiale, participation or less than 10 % (@kledg/law Ccom_l233_1.filiale, Ccom_l233_2.participation on `asOf`); null for a person or when unknown. */
   kind: ParticipationKind | null
   /** The kind in French with its bounds (participationKindLabel); null with `kind`. */
   kindLabel: string | null

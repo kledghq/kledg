@@ -1,7 +1,7 @@
 /**
  * Conditions of the option or authorisation to self-assess import VAT
  * (CGI art. 1695, II, 2015 to 2021): the fields of the version of the day
- * and what importVatOptionEligibility of @kledg/law says of them.
+ * and what Cgi_1695.eligibiliteOption of @kledg/law says of them.
  */
 
 import { describe, expect, it, vi } from 'vitest'

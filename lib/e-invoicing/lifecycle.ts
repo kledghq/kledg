@@ -15,7 +15,7 @@
 import { allocateCents } from '@/lib/invoices/amounts'
 import { STATUS_SPECS as SPECS, type LifecycleStatus, type LifecycleStatusSpec } from './law-missing'
 
-/** Every status the platforms exchange (the mandatory ones and who sets them: lifecycleStatuses, from eInvoiceStatuses of @kledg/law). */
+/** Every status the platforms exchange (the mandatory ones and who sets them: lifecycleStatuses, from Cgian4_41_septies_g.statutsDeTraitement, Cgian4_41_septies_g.auteurDuStatut of @kledg/law). */
 export const STATUS_SPECS: ReadonlyMap<LifecycleStatus, LifecycleStatusSpec> = new Map(SPECS.map((s) => [s.status, s]))
 
 export function statusLabel(status: string): string {

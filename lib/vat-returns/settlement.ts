@@ -34,9 +34,10 @@
 
 import type { VatPeriod } from './periods'
 import { isCollectedCode, isDeductibleFixedAssetsCode, isDeductibleOtherCode, VAT_RETURN_ACCOUNTS } from './classify'
-import { vatAccountsFor } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
 import { pickRootAccount } from '@/lib/accounting/root-account'
-import { chartAccount, listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { chartAccount, listed, listedAccount, listedOrNull, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import { FORMER_SELF_ASSESSED_ACCOUNTS, isSelfAssessedDueCode, SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
 export interface SettlementLine {
@@ -61,18 +62,20 @@ export interface SettlementInput {
   refundEuros?: number
 }
 
-/** The subdivision of the list `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and art. 1121-1). */
-const vatSubdivision = (kind: 'toPay' | 'creditCarriedForward' | 'refundRequested' | 'simplifiedRegimeInstalments' | 'collected' | 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'transferredByOtherEntities'): ChartAccountRef => {
-  const accounts = vatAccountsFor(kind)
-  return chartAccount(accounts.subdivision ?? accounts.account)
+/** The subdivision of the list `Pcg_1214_44.compteDeTaxe` names (PCG art. 1214-44 and art. 1121-1), else its account. */
+const vatSubdivision = (taxe: Taxe['tag']): ChartAccountRef => {
+  const r = compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) })
+  return chartAccount(listedOrNull(r.subdivision) ?? listed(r.compte))
 }
+/** The account `Pcg_1214_44.compteDeTaxe` names for a VAT movement (4457, 4456). */
+const vatRoot = (taxe: Taxe['tag']): ChartAccountRef => chartAccount(listed(compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) }).compte))
 
 const SETTLEMENT_ACCOUNTS = {
-  toPay: vatSubdivision('toPay'),
-  credit: vatSubdivision('creditCarriedForward'),
-  refund: vatSubdivision('refundRequested'),
-  acomptes: vatSubdivision('simplifiedRegimeInstalments'),
-  transferred: vatSubdivision('transferredByOtherEntities'),
+  toPay: vatSubdivision('ADecaisser'),
+  credit: vatSubdivision('CreditAReporter'),
+  refund: vatSubdivision('RemboursementDemande'),
+  acomptes: vatSubdivision('AcomptesRegimeSimplifie'),
+  transferred: vatSubdivision('TransfereeParDAutresEntites'),
   // The rounding of the return to the euro: Kledg's choice of account, labels from the list of PCG art. 1121-1
   roundingCharge: listedAccount('658'),
   roundingIncome: listedAccount('758'),
@@ -82,17 +85,17 @@ const SETTLEMENT_ACCOUNTS = {
 const LABELS: Array<[string, string]> = [
   [VAT_RETURN_ACCOUNTS.pendingCollected, 'TVA collectée en attente d’encaissement'],
   ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
-  // Kledg's subdivisions of 4452 for the VAT it self-assesses (PCG art. 1131-1): neither list names them, before 2025 (pcgAccountBefore2025) nor after
+  // Kledg's subdivisions of 4452 for the VAT it self-assesses (PCG art. 1131-1): neither list names them, before 2025 (Pcg2019_932_1.compteDuPlan) nor after
   [FORMER_SELF_ASSESSED_ACCOUNTS.domestic, 'TVA due, autoliquidation en France'],
   [FORMER_SELF_ASSESSED_ACCOUNTS.imports, 'TVA autoliquidée, importations'],
   [FORMER_SELF_ASSESSED_ACCOUNTS.art2831, 'TVA autoliquidée, achats auprès d’un assujetti non établi en France'],
   ...[
-    vatSubdivision('collected'),
-    chartAccount(vatAccountsFor('collected').account),
-    vatSubdivision('deductibleFixedAssets'),
+    vatSubdivision('Collectee'),
+    vatRoot('Collectee'),
+    vatSubdivision('DeductibleSurImmobilisations'),
     SETTLEMENT_ACCOUNTS.transferred,
-    vatSubdivision('deductibleGoodsAndServices'),
-    chartAccount(vatAccountsFor('deductibleGoodsAndServices').account),
+    vatSubdivision('DeductibleSurAutresBiensEtServices'),
+    vatRoot('DeductibleSurAutresBiensEtServices'),
   ].map((a): [string, string] => [a.code, a.label]),
 ]
 

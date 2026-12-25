@@ -1,8 +1,8 @@
 /**
  * The 2494-SD of a quarter (form-2494.ts): page 4 lines from form2494LineOf
  * on the withholding of each purchase (purchaseWithholdingOf), page 3 lines
- * from the tariff of nonResidentSalaryWithholding, the totals, due date and
- * millésime from form2494 of @kledg/law. Real law results. Sources: CGI art.
+ * from the tariff of Cgi_182_a.retenue, Cgi_1671_a.versement, the totals, due date and
+ * millésime from Ras2494_2026_declaration.declaration of @kledg/law. Real law results. Sources: CGI art.
  * 182 A, 182 A bis, 182 B, 1671 A; notice of the 2494-SD (millésime 2026).
  */
 

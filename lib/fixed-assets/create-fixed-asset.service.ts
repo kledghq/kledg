@@ -74,7 +74,7 @@ export interface CreateFixedAssetInput {
   isolatedAssets?: boolean | null
   /**
    * The facts of an exchange (PCG art. 213-3), all four or none: with them
-   * the value entered must be the one assetEntryValue of @kledg/law gives
+   * the value entered must be the one Pcg_213_3.actifEchange, Pcg_213_2.apportEnNature, Pcg_213_1.valeurEntree of @kledg/law gives
    * (market value received, or carrying amount given when the exchange has
    * no commercial substance or no reliable market value). Not stored.
    */

@@ -164,7 +164,7 @@ export interface PayItem {
   /** Negative for a deduction. */
   amountCents: number
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** Sums paid with the pay outside the contribution base: they are not in the gross, and are added to the net pay. */
@@ -197,7 +197,7 @@ export interface PayslipLine {
   variant?: string
   /** Version of the rule and its sources, as @kledg/law gives them. */
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export type ContractKind = 'permanent' | 'fixed_term' | 'corporate_officer'
@@ -433,12 +433,10 @@ const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** A text of the law a line cites: its label and its page on Légifrance. */
-export type LawSource = TextSource
-
 /** The version of the text a line applies (a case of the Texte enumeration of its module) and its sources. */
 interface Rule {
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const unknownRule = (what: string, day: string) => new ConflictError(`Kledg ne connaît pas la règle ${what} au ${day} : la paie de ce mois ne peut pas être calculée.`)
@@ -671,7 +669,7 @@ export interface StoppageSickPay {
   /** Pay the employer guarantees over the whole stoppage, before the daily allowances (D1226-5). */
   guaranteeCents: number
   version: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**

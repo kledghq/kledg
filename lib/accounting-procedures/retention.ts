@@ -15,7 +15,7 @@
  * that day.
  */
 
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import { date, int, isoDate, textInForce } from '@kledg/law/valeurs'
 import { taxRetentionWithTransition } from './law-missing'
@@ -35,11 +35,11 @@ export interface RetentionYear {
 
 export interface RetentionSchedule {
   years: RetentionYear[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export function retentionSchedule(fiscalYears: ReadonlyArray<{ id: string; year: number; startDate: string; endDate: string }>, today: string): RetentionSchedule {
-  const sources = new Map<string, LawSource>()
+  const sources = new Map<string, TextSource>()
   const years = fiscalYears.map((fy) => {
     const booksText = textInForce(Ccom_l123_22, fy.endDate)
     const books = booksText ? Ccom_l123_22.conservation({ dateAppreciationIn: date(fy.endDate) }) : null

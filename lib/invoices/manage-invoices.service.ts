@@ -280,7 +280,7 @@ export function depositInvoiceNote(direction: InvoiceDirection, day: string): st
   // PCG art. 1214-40 and 1214-41 (Pcg_1214_40.factureDAchat, Pcg_1214_41.factureDeVente)
   const advances = { number: String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees) }
   const received = { number: String(factureDeVente({}).compteDesAvancesRecues) }
-  const collected = vatAccount('collected').root
+  const collected = vatAccount('Collectee').root
   const tangible = { number: optional(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationCorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
   const intangible = { number: optional(factureDAchat({ natureIn: NatureDeLAchat.ImmobilisationIncorporelle(UNIT) }).compteDesAvancesEnFinDExercice) }
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
@@ -695,7 +695,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     })),
     /** Mentions the invoice carries for its exempt lines (CGI ann. II art. 242 nonies A, I, 12°). */
     vatExemptionMentions: row.direction === 'SALE' ? invoiceExemptionMentions(row.lines, companyMention, day) : [],
-    /** The reference of the exemption of an intra-Community supply or an export the invoice carries (12°, exemptionReference of @kledg/law). */
+    /** The reference of the exemption of an intra-Community supply or an export the invoice carries (12°, Cgian2_242_nonies_a.referenceDeLExoneration of @kledg/law). */
     zeroRatedMentions,
     vatBreakdown: row.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
     payments: row.payments.map((p) => ({

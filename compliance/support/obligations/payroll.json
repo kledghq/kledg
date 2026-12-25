@@ -60,14 +60,14 @@
         "Agirc_arrco_circulaire_fiche_4.tauxRepartis",
         "Securite_sociale_d241_7.coefficient",
         "Securite_sociale_l241_13.reduction",
-        "socialSecurityCeiling",
+        "Securite_sociale_d242_19.valeursPlafond",
         "Securite_sociale_l311_3.dirigeantAssimileSalarie",
         "General_des_collectivites_territoriales_l2333_67.versementMobilite",
         "General_des_collectivites_territoriales_l2333_64.assujettissementVersementMobilite",
         "Travail_l6241_1_1.taxe",
         "Travail_l6241_2.parts",
         "Prevoyance_cadres_1er.cotisation",
-        "dsnDeadline",
+        "Securite_sociale_r133_14.echeanceDsn",
         "Securite_sociale_l136_1_1.indemnitesRupture"
       ]
     },
@@ -182,8 +182,8 @@
       },
       "law": [
         "Securite_sociale_r133_14.signalementArret",
-        "earlyReturnReportDeadline",
-        "endOfContractReportDeadline"
+        "Arrete_2013_07_02_683422_1.delaiEvenements",
+        "Securite_sociale_r133_14.signalementFinContrat"
       ]
     },
     {
@@ -257,17 +257,16 @@
         "note": "computePayslip computes the gross pay and the contributions with the law package (minimumWage, overtimePremium, generalReduction, the contributions of each risk, defaultWithholding) and exportPayslip renders the PDF for employees and the président. The PDF carries the mentions of C. trav. R3243-1: employer, SIRET, APE code, collective agreement (IDCC or none), URSSAF, employee and job (cadre or not), contract and start date, period and hours, gross items, contributions laid out as the simplified model of R3243-2 (arrêté du 25 février 2016, art. 1, payslipLayout: Santé, AT/MP, Retraite, Famille, Assurance chômage, Apec, Autres charges dues par l'employeur, statutory contributions, CSG and CRDS, reductions), the reduction of contributions, net before tax, the PAS with its base, rate and amount, net paid, montant net social, total paid by the employer, the payment date, the year to date and the retention mention of R3243-5. Each payslip has its own page with its computed lines and sources (tests compute-payslip.test.ts, payslip-layout.test.ts, payroll.db.test.ts, payroll-page.test.tsx). Simple case: the président of a SASU and employees in CDI or CDD; outside it (docs/paie.md): sick leave, paid leave accrual (paidLeaveAccrual not called), mutuelle, expense allowances and meal vouchers, benefits in kind other than meals, housing, vehicle and NTIC tools (typed at their value), apprentices, the minimum-wage top-up (minimumWageTopUp not called), the position in the conventional classification. Beta lifted and status reviewed against the code on 2026-12-14 (user decision: supported once the payroll UX is done, with evidence). Benefits in kind are valued under the arrêté du 25 février 2025 with mealBenefit (meals entered with the elements of the month), housingBenefit (rooms, on the scale of the gross before benefits), vehicleBenefit (flat or actual, bought or leased, fuel, electric reduction) and nticBenefit (flat or actual), entered on the contract, each one an item of the gross; the revaluation rate of each year from 2026 (art. 8) is a payroll setting, and a payslip that needs a missing one is refused (tests compute-payslip.test.ts, payroll.db.test.ts). Reviewed against the code on 2026-12-15 (Kledg branch claude/payroll-sasu-duties)."
       },
       "law": [
-        "monthlyPay",
-        "minimumWage",
+        "Travail_l3242_1.mensualisation",
         "Travail_d3231_5.complementSmic",
         "Travail_l3141_3.congeAcquis",
         "Travail_l3141_5_1.congeMaladieNonProfessionnelle",
         "Travail_l3121_36.majorationLegale",
-        "generalReductionMonthly",
-        "mealBenefit",
-        "housingBenefit",
-        "vehicleBenefit",
-        "nticBenefit"
+        "Securite_sociale_d241_8.reductionMensuelle",
+        "Arrete_2025_02_25_254024_1.forfaitNourriture",
+        "Arrete_2025_02_25_254024_2.forfaitLogement",
+        "Arrete_2025_02_25_254024_3.avantageVehicule",
+        "Arrete_2025_02_25_254024_5.avantageOutilsNtic"
       ]
     },
     {
@@ -365,8 +364,8 @@
         "Travail_l1234_9.droitIndemnite",
         "Travail_l1243_8.indemniteFinDeContrat",
         "Travail_l3141_24.indemniteConge",
-        "conventionalTerminationFloor",
-        "conventionalTerminationDates",
+        "Travail_l1237_13.plancherIndemnite",
+        "Travail_l1237_13.datesRupture",
         "Travail_l1237_13.plancherSelonAnciennete",
         "Travail_l1226_14.indemnites",
         "Travail_l1226_16.salaireDeReference",
@@ -495,7 +494,7 @@
       "law": [
         "Travail_l6241_1_1.taxe",
         "Travail_l6241_2.parts",
-        "apprenticeshipTaxMonthlyExemption",
+        "Travail_l6241_1.exonerationMensuelle",
         "Travail_l6242_1.contribution",
         "Travail_l6331_3.contributionSelonEffectif",
         "Travail_l6331_6.contribution"
@@ -530,7 +529,7 @@
       "law": [
         "Securite_sociale_r130_1.effectifAnnuel",
         "Securite_sociale_r130_1.partDuSalarie",
-        "headcountThreshold",
+        "Securite_sociale_l130_1.franchissementSeuil",
         "Travail_l6331_3.seuilEffectif",
         "Travail_l6241_1_1.seuilEffectif",
         "Travail_l6242_1.seuilEffectif",
@@ -540,7 +539,6 @@
         "Travail_l5212_1.seuilEffectif",
         "Travail_l3322_2.seuilEffectif",
         "Construction_et_de_l_habitation_l313_1.seuilEffectif",
-        "employerThresholds",
         "Securite_sociale_l130_1.effectifDeLAnnee"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
@@ -920,7 +918,7 @@
         "Securite_sociale_d621_3.cotisationIndemnitesJournalieres",
         "Securite_sociale_d632_2.cotisationInvaliditeDecesDuRevenu",
         "Travail_l6331_48.contributionFormation",
-        "optionalContributionCaps"
+        "Cgi_154_bis.plafondsCotisations"
       ]
     },
     {

@@ -1183,7 +1183,7 @@ describe('CA12 of a shifted exercice: the last return of the regime is told by t
   })
 })
 
-describe('ca3OperationLines (@kledg/law ca3OperationLine, notice 3310-NOT-CA3-SD)', () => {
+describe('ca3OperationLines (Ca3_<millésime>_cadre_a of @kledg/law, notice 3310-NOT-CA3-SD)', () => {
   it('places each operation with other member states and abroad on the line the notice names', () => {
     const line = (operation: Parameters<typeof ca3OperationLines>[0]) => {
       const r = ca3OperationLines(operation)
