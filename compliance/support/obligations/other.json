@@ -60,11 +60,13 @@
         "Cgi_158.eligibiliteAbattement",
         "Cgi_117_quater.prelevementRevenusDistribues",
         "Cgi_1671_c.versement",
-        "interestWithholding",
+        "Cgi_1678_quater.versement",
+        "Cgi_125_a.prelevementInterets",
+        "Cgi_242_quater.demandeDeDispense",
         "Cgi_200_a.impositionForfaitaire",
         "Cgi_1736.amendeSommesNonDeclarees",
-        "individualisationFine",
-        "interestQualificationFine"
+        "Cgi_1736.amendeIndividualisation",
+        "Cgi_1736.amendeQualificationDesInterets"
       ]
     },
     {
@@ -92,7 +94,8 @@
       "law": [
         "Cgi_117_quater.prelevementRevenusDistribues",
         "Cgi_1671_c.versement",
-        "interestWithholding",
+        "Cgi_1678_quater.versement",
+        "Cgi_125_a.prelevementInterets",
         "Cgi_242_quater.demandeDeDispense",
         "Securite_sociale_l136_7.contributionALaSource",
         "Securite_sociale_l136_8.tauxContribution",
@@ -100,7 +103,6 @@
         "Cgi_235_ter.prelevementDeSolidarite",
         "Rcm2777_2026_declaration.declaration",
         "Cgi_200_a.impositionForfaitaire",
-        "solidarityLevy",
         "Lpf_l169.droitDeReprise",
         "Lpf_l169_a.droitDeReprise",
         "Lpf_l174.droitDeReprise",

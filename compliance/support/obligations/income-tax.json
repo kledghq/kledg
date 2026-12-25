@@ -59,7 +59,7 @@
         "note": "Kledg builds the 2033 tables only for a company at IS (lib/liasse/get-liasse.service.ts returns not-subject for IR and micro). The builders could be opened to IR with its specifics: no 2033-F/G for an entrepreneur individuel (lib/liasse/capital.ts already knows it), the personal contributions of the exploitant (2033-D 380/381, CGI 154 bis), no balance sheet for a small sole trader (CGI 302 septies A bis, VI: balanceSheetWaiver); the law package's 2033 functions are not IS-specific."
       },
       "law": [
-        "balanceSheetWaiver",
+        "Cgi_302_septies_a_bis.dispenseDeBilan",
         "Cgi_302_septies_a_bis.regimeSimplifie",
         "F2033_2025_2033_b.resultatFiscal",
         "F2033_2026_2033_b.resultatFiscal",
@@ -347,7 +347,7 @@
       "law": [
         "Cgi_197.impotBareme",
         "Cgi_154_quinquies.csgDeductibleParRevenu",
-        "optionalContributionCaps"
+        "Cgi_154_bis.plafondsCotisations"
       ]
     },
     {
@@ -489,7 +489,7 @@
         "note": "Kledg records the turnover by category when the micro regime is chosen (lib/companies/regime-turnover.ts) but computes nothing for the year. The turnover of the calendar year by category of CGI 50-0, 1 (from accounts 70) and microProfit would give the boxes and the taxable profit."
       },
       "law": [
-        "microProfit"
+        "Cgi_50_0.beneficeMicro"
       ]
     },
     {
