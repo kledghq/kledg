@@ -206,11 +206,11 @@ export function lateInterest(input: LateInterestInput) {
   if (correction === 'audit-regularisation') {
     if (!input.audit) throw new RangeError('audit is required with correction audit-regularisation')
     const a = input.audit
-    // LAW-IN-KLEDG: the reduction of LPF L62 replaces that of CGI 1727 V on a regularisation in audit (CGI 1727, LPF L62).
     const requested = a.requestedOn ?? input.asOf
     if (!textInForce(LpfL62, requested)) return noRule(rule, text, input.asOf)
-    const g = LpfL62.regularisation({
+    const g = LpfL62.interetDeRetardRegularise({
       dateAppreciationIn: date(requested),
+      interetArticle1727In: r,
       cadreIn: FRAME[a.frame],
       dateReceptionIn: date(a.receivedOn ?? a.requestedOn ?? input.asOf),
       avantToutePropositionIn: a.beforeAnyProposal ?? false,
@@ -219,11 +219,10 @@ export function lateInterest(input: LateInterestInput) {
       dateDeclarationComplementaireIn: date(a.complementaryReturnOn),
       paiementIntegralIn: a.paidInFull,
       planDeReglementAccepteIn: a.paymentPlanAccepted ?? false,
-      interetDeRetardIn: r.interetAvantReduction,
     })
     auditApplies = g.applicable
     interest = g.interetDu
-    reductionPercent = g.applicable ? 30 : 0
+    reductionPercent = percentOf(g.reduction)
     sources.push(...cite('LPF, art. L62', LpfL62, requested))
   }
   return answer(rule, sources, {
@@ -404,14 +403,22 @@ export function officialAssessment(input: { asOf: string; returnKind: OfficialAs
   const rule = 'officialAssessment'
   const text = 'LPF, art. L66, L67 et L68'
   const none = noRule(rule, text, input.asOf)
-  // LAW-IN-KLEDG: the vehicle taxes take the L66 case of the taxes on turnover through CIBS L180-1 (LPF L66, CIBS L180-1).
-  const cibs = input.returnKind === 'vehicle-taxes' ? cibsProcedures(input.asOf) : null
-  const nature = cibs ? LpfL66.Declaration.TaxesSurLeChiffreDAffaires(UNIT) : RETURN_KIND[input.returnKind]
-  if (!textInForce(LpfL66, input.asOf) || !nature) return none
+  if (!textInForce(LpfL66, input.asOf)) return none
   const asOf = date(input.asOf)
   const filed = input.filedOn ?? null
   const inTime = filed != null && filed <= input.dueDate
-  const t = LpfL66.taxationDOffice({ dateAppreciationIn: asOf, natureIn: nature, deposeeDansLeDelaiLegalIn: inTime })
+  // A tax of the CIBS (the vehicle taxes) through CIBS L180-1, the others by their L66 case
+  const cibs = input.returnKind === 'vehicle-taxes' ? cibsProcedures(input.asOf) : null
+  const nature = RETURN_KIND[input.returnKind]
+  let t: { taxeDOffice: boolean; sousReserveDe: LpfL66.Regularisation }
+  if (input.returnKind === 'vehicle-taxes') {
+    const c = CibsL1801.taxationDOffice({ dateAppreciationIn: asOf, deposeeDansLeDelaiLegalIn: inTime })
+    if (!cibs || !c.applicable) return none
+    t = c
+  } else {
+    if (!nature) return none
+    t = LpfL66.taxationDOffice({ dateAppreciationIn: asOf, natureIn: nature, deposeeDansLeDelaiLegalIn: inTime })
+  }
   const sources = [...cite('LPF, art. L66', LpfL66, input.asOf), ...(cibs ?? [])]
   const notice = input.formalNoticeReceivedOn ?? null
   const base = { notFiledInTime: t.taxeDOffice }
@@ -479,82 +486,52 @@ export function reassessmentLimit(input: ReassessmentLimitInput): LawResult<Reas
   const none = noRule(rule, 'LPF, art. L169 à L186', input.asOf)
   const asOf = date(input.asOf)
   const end = date(input.periodEnd)
-  const year = integer(Number(input.periodEnd.slice(0, 4)))
-  const general = (): LawResult<ReassessmentLimit> => {
-    if (!textInForce(LpfL186, input.asOf)) return none
-    const r = LpfL186.droitDeReprise({ dateAppreciationIn: asOf, dateFaitGenerateurIn: end })
-    return answer(rule, cite('LPF, art. L186', LpfL186, input.asOf), { lastDay: isoDate(r.dernierJour), article: 'L186' })
-  }
-  // LAW-IN-KLEDG: which article of the LPF sets the droit de reprise of each tax (LPF L169 to L186, CIBS L180-1, BOI-CF-PGR-10-20 § 290).
-  switch (input.tax) {
-    case 'is':
-    case 'income-tax': {
-      if (!textInForce(LpfL169, input.asOf)) return none
-      const r = LpfL169.droitDeReprise({ dateAppreciationIn: asOf, anneeImpositionIn: year, activiteOcculteIn: input.hiddenActivity ?? false })
-      return answer(rule, cite('LPF, art. L169', LpfL169, input.asOf), { lastDay: isoDate(r.dernierJour), article: 'L169' })
-    }
-    case 'cfe':
-    case 'cvae': {
-      if (!textInForce(LpfL174, input.asOf)) return none
-      const r = LpfL174.droitDeReprise({
-        dateAppreciationIn: asOf,
-        impositionIn: input.tax === 'cfe' ? LpfL174.Imposition.CotisationFonciereDesEntreprises(UNIT) : LpfL174.Imposition.CotisationSurLaValeurAjouteeDesEntreprises(UNIT),
-        anneeImpositionIn: year,
-        activiteOcculteOuFlagranceIn: input.hiddenActivity ?? false,
-      })
-      if (!r.concerne) return none
-      return answer(rule, cite('LPF, art. L174', LpfL174, input.asOf), { lastDay: isoDate(r.dernierJour), article: 'L174' })
-    }
-    case 'vat': {
-      if (!textInForce(LpfL176, input.asOf)) return none
-      const fy = input.fiscalYearEnd ?? null
-      const r = LpfL176.droitDeReprise({
-        dateAppreciationIn: asOf,
-        dateExigibiliteIn: end,
-        exerciceNonCivilIn: fy != null && !fy.endsWith('-12-31'),
-        clotureDeLExerciceIn: date(fy ?? input.periodEnd),
-        activiteOcculteOuFlagranceIn: input.hiddenActivity ?? false,
-      })
-      return answer(rule, cite('LPF, art. L176', LpfL176, input.asOf), { lastDay: isoDate(r.dernierJour), article: 'L176' })
-    }
-    case 'registration': {
-      if (!textInForce(LpfL180, input.asOf)) return none
-      const r = LpfL180.droitDeReprise({ dateAppreciationIn: asOf, dateEnregistrementIn: end, exigibiliteSuffisammentReveleeIn: input.dutiesRevealed ?? true })
-      const l180 = cite('LPF, art. L180', LpfL180, input.asOf)
-      if (!r.delaiOpposable) {
-        const g = general()
-        return g.available ? { ...g, sources: [...l180, ...g.sources] } : g
-      }
-      return answer(rule, l180, { lastDay: isoDate(r.dernierJour), article: 'L180' })
-    }
-    case 'payroll-tax':
-    case 'withholding': {
-      const kind = input.tax === 'payroll-tax' ? 'payroll-tax' : (input.withholding ?? 'levy-117-quater-125-a')
-      if (kind === 'non-resident-182') {
-        if (!textInForce(LpfL169, input.asOf)) return none
-        const r = LpfL169.droitDeReprise({ dateAppreciationIn: asOf, anneeImpositionIn: year, activiteOcculteIn: false })
-        return answer(rule, [...cite('LPF, art. L169', LpfL169, input.asOf), NON_RESIDENT_WITHHOLDING_DOCTRINE], { lastDay: isoDate(r.dernierJour), article: 'L169' })
-      }
-      if (!textInForce(LpfL169a, input.asOf)) return none
-      const imposition =
-        kind === 'payroll-tax' ? LpfL169a.Imposition.TaxeSurLesSalaires(UNIT)
-        : kind === 'withholding-119-bis' ? LpfL169a.Imposition.RetenueALaSource119Bis(UNIT)
-        : LpfL169a.Imposition.Prelevements117QuaterEt125A(UNIT)
-      const r = LpfL169a.droitDeReprise({ dateAppreciationIn: asOf, impositionIn: imposition, anneeImpositionIn: year, activiteOcculteIn: input.hiddenActivity ?? false })
-      if (!r.concerne) return none
-      return answer(rule, [...cite('LPF, art. L169 A', LpfL169a, input.asOf), ...cite('LPF, art. L169', LpfL169, input.asOf)], { lastDay: isoDate(r.dernierJour), article: 'L169 A' })
-    }
-    case 'vehicle-taxes': {
-      const cibs = cibsProcedures(input.asOf)
-      if (!cibs) return none
-      const v = reassessmentLimit({ ...input, tax: 'vat', withholding: undefined })
-      return v.available ? { ...v, sources: [...cibs, ...v.sources] } : v
-    }
-    case 'other':
-      return general()
-    default:
+  const fy = input.fiscalYearEnd ?? null
+  const kind = input.tax === 'withholding' ? (input.withholding ?? 'levy-117-quater-125-a') : null
+  const imposition = REASSESSED[kind ?? (input.tax as Exclude<ReassessedTax, 'withholding'>)]
+  if (!imposition) return none
+  const r = LpfL186.delaiDeReprise({
+    dateAppreciationIn: asOf,
+    impositionIn: imposition(UNIT),
+    finPeriodeIn: end,
+    activiteOcculteIn: input.hiddenActivity ?? false,
+    exerciceNonCivilIn: fy != null && !fy.endsWith('-12-31'),
+    clotureDeLExerciceIn: date(fy ?? input.periodEnd),
+    exigibiliteSuffisammentReveleeIn: input.dutiesRevealed ?? true,
+  })
+  const lastDay = isoDate(r.dernierJour)
+  switch (r.article.tag) {
+    case 'ArticleL169':
+      return answer(rule, [...cite('LPF, art. L169', LpfL169, input.asOf), ...(kind === 'non-resident-182' ? [NON_RESIDENT_WITHHOLDING_DOCTRINE] : [])], { lastDay, article: 'L169' })
+    case 'ArticleL169A':
+      return answer(rule, [...cite('LPF, art. L169 A', LpfL169a, input.asOf), ...cite('LPF, art. L169', LpfL169, input.asOf)], { lastDay, article: 'L169 A' })
+    case 'ArticleL174':
+      return answer(rule, cite('LPF, art. L174', LpfL174, input.asOf), { lastDay, article: 'L174' })
+    case 'ArticleL176':
+      return answer(rule, [...(input.tax === 'vehicle-taxes' ? (cibsProcedures(input.asOf) ?? []) : []), ...cite('LPF, art. L176', LpfL176, input.asOf)], { lastDay, article: 'L176' })
+    case 'ArticleL180':
+      return answer(rule, cite('LPF, art. L180', LpfL180, input.asOf), { lastDay, article: 'L180' })
+    case 'ArticleL186':
+      return answer(rule, [...(input.tax === 'registration' ? cite('LPF, art. L180', LpfL180, input.asOf) : []), ...cite('LPF, art. L186', LpfL186, input.asOf)], { lastDay, article: 'L186' })
+    case 'AucunArticle':
       return none
   }
+}
+
+/** The imposition of LPF L186 (`Lpf_l186.delaiDeReprise`) of each tax and withholding Kledg tracks. */
+const REASSESSED: Partial<Record<Exclude<ReassessedTax, 'withholding'> | ReassessedWithholding, (v: typeof UNIT) => LpfL186.Imposition>> = {
+  is: LpfL186.Imposition.ImpotSurLesSocietes,
+  'income-tax': LpfL186.Imposition.ImpotSurLeRevenu,
+  'payroll-tax': LpfL186.Imposition.TaxeSurLesSalaires,
+  'levy-117-quater-125-a': LpfL186.Imposition.Prelevements117QuaterEt125A,
+  'withholding-119-bis': LpfL186.Imposition.RetenueALaSource119Bis,
+  'non-resident-182': LpfL186.Imposition.RetenuesALaSourceDesNonResidents,
+  cfe: LpfL186.Imposition.CotisationFonciereDesEntreprises,
+  cvae: LpfL186.Imposition.CotisationSurLaValeurAjouteeDesEntreprises,
+  vat: LpfL186.Imposition.TaxesSurLeChiffreDAffaires,
+  'vehicle-taxes': LpfL186.Imposition.ImpositionDuCodeDesImpositionsSurLesBiensEtServices,
+  registration: LpfL186.Imposition.DroitsDEnregistrement,
+  other: LpfL186.Imposition.AutreImposition,
 }
 
 export type RemissionItem = 'interest' | 'surcharge' | 'fine' | 'duty' | 'collection-costs'
@@ -626,40 +603,24 @@ export function claimDeadline(input: { asOf: string; kind: ClaimStart; eventDate
   return answer(rule, cite(text, LpfR1961, input.asOf), { lastDay: r.concerne ? isoDate(r.dernierJour) : null })
 }
 
-/** Droit à l'erreur (CRPA L123-1, `sanction`); for the interest, the reduction of CGI 1727 V (`Cgi_1727.interetDeRetard`). */
+/** Droit à l'erreur (CRPA L123-1, `droitALErreurFiscal`): the sanction set aside, and the reduction of the interest by CGI 1727 V. */
 export function rightToError(input: { asOf: string; firstOffence: boolean; goodFaith: boolean; regularisedSpontaneously: boolean; excludedSanction?: boolean; dutiesPaid?: boolean }) {
   const rule = 'rightToError'
   const text = 'CRPA, art. L123-1'
   if (!textInForce(CrpaL1231, input.asOf)) return noRule(rule, text, input.asOf)
   const asOf = date(input.asOf)
-  const r = CrpaL1231.sanction({
+  const r = CrpaL1231.droitALErreurFiscal({
     dateAppreciationIn: asOf,
     premiereFoisOuErreurMaterielleIn: input.firstOffence,
     regulariseeIn: input.regularisedSpontaneously,
     mauvaiseFoiOuFraudeIn: !input.goodFaith,
     sanctionExclueDuDroitALErreurIn: input.excludedSanction ?? false,
+    avantExpirationDuDroitDeRepriseIn: true,
+    droitsPayesOuPlanAccepteIn: input.dutiesPaid ?? true,
   })
   const sources = cite("Code des relations entre le public et l'administration, art. L123-1", CrpaL1231, input.asOf)
-  let reduction = 0
-  // LAW-IN-KLEDG: the droit à l'erreur on the intérêt de retard is the reduction of CGI 1727 V (CRPA L123-1, CGI 1727).
-  if (textInForce(Cgi1727, input.asOf)) {
-    const i = Cgi1727.interetDeRetard({
-      dateAppreciationIn: asOf,
-      dateExigibiliteIn: asOf,
-      dateArretIn: asOf,
-      montantIn: money(0),
-      indicationExpresseIn: false,
-      impotSurLeRevenuOuLesSocietesIn: true,
-      manquementDelibereIn: !input.goodFaith,
-      insuffisanceIn: money(0),
-      baseImpositionIn: money(0),
-      declarationRectificativeSpontaneeIn: input.regularisedSpontaneously,
-      avantExpirationDuDroitDeRepriseIn: true,
-      droitsPayesOuPlanAccepteIn: input.dutiesPaid ?? true,
-    })
-    reduction = percentOf(i.reduction)
-    sources.push(...cite('CGI, art. 1727', Cgi1727, input.asOf))
-  }
+  if (textInForce(Cgi1727, input.asOf)) sources.push(...cite('CGI, art. 1727', Cgi1727, input.asOf))
+  const reduction = percentOf(r.reductionDeLInteret)
   return answer(rule, sources, { surchargeWaived: r.sanctionEcartee, interestReductionPercent: reduction })
 }
 
