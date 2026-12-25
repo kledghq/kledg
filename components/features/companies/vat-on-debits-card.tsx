@@ -11,13 +11,15 @@ import { Button } from '@/components/ui/button'
 import { Field } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
-import { vatAccountsFor, vatDueRule } from '@kledg/law'
+import { vatDueRule } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** Collected VAT (PCG art. 1214-44, 44571 of the list) and the sub-account of 4457 Kledg opens for the VAT of services waiting for the payment (art. 1131-1). */
-const COLLECTED = vatAccountsFor('collected')
-const COLLECTED_VAT = COLLECTED.subdivision?.number ?? COLLECTED.account.number
-const PENDING_VAT = `${COLLECTED.account.number}4`
+const COLLECTED = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
+const COLLECTED_VAT = String(optional(COLLECTED.subdivision) ?? COLLECTED.compte)
+const PENDING_VAT = `${COLLECTED.compte}4`
 
 const DUE_MOMENTS = { payment: 'à l’encaissement', invoice: 'à la facturation', supply: 'à l’exécution de la prestation', invoice_or_15th_of_next_month: 'à la facture ou au 15 du mois suivant' } as const
 

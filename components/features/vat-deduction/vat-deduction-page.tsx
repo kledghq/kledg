@@ -23,16 +23,18 @@ import type { VatDeductionView } from '@/lib/vat-deduction/load-vat-deduction.se
 import type { VatRegularisationResult } from '@/lib/vat-deduction/prepare-regularisation.service'
 import type { FixedAssetVatRegularisationResult } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import type { VatTreatment } from '@/lib/vat-deduction/revenue'
-import { annualVatRegularisation, deductionCoefficient, investmentGoodYearlyDeduction, regularisationPeriod, vatAccountsFor, type VatAccountKind } from '@kledg/law'
+import { annualVatRegularisation, deductionCoefficient, investmentGoodYearlyDeduction, regularisationPeriod } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { formatPercent } from '@/lib/utils/law-format'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
-const vatAccount = (kind: VatAccountKind) => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+const vatAccount = (taxe: Taxe) => {
+  const accounts = compteDeTaxe({ taxeIn: taxe })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
-const FIXED_ASSET_VAT = vatAccount('deductibleFixedAssets')
-const OTHER_VAT = vatAccount('deductibleGoodsAndServices')
+const FIXED_ASSET_VAT = vatAccount(Taxe.DeductibleSurImmobilisations(UNIT))
+const OTHER_VAT = vatAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
 // LAW-MISSING: accounts of the VAT regularisation postings (758 produits divers de gestion courante, 6352 taxes sur le
 // chiffre d'affaires non récupérables, 658 charges diverses de gestion courante), PCG list art. 1121-1: @kledg/law gives
 // no posting scheme for a deduction regularisation.

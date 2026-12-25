@@ -30,7 +30,8 @@ import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
-import { resultPendingAllocation } from '@kledg/law'
+import { resultatEnInstance } from '@kledg/law/Pcg_1211_12'
+import { cents, money } from '@kledg/law/valeurs'
 import { resultFormCodes } from '@/lib/reports/statements/result-box'
 
 const NET_COLUMNS: StatementColumn[] = [{ key: 'net', label: 'Net' }]
@@ -217,16 +218,18 @@ export default function BalanceSheetPage() {
   // The box of the result of the year on the forms of the closing (resultFormCodes: form2051Liabilities and form2033ABalanceSheet of @kledg/law)
   const closing = fiscalYears.find((fy) => fy.id === balanceSheet?.fiscalYearId)?.endDate ?? null
   const resultLine = balanceSheet && closing ? findByFormCode(balanceSheet.passif.lines, resultFormCodes(closing.slice(0, 10))) : null
-  // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, resultPendingAllocation of
+  // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, Pcg_1211_12.resultatEnInstance of
   // @kledg/law): the balance of the result line less the year's products minus charges (netResult)
   const netResultCents = balanceSheet?.netResult !== undefined ? Math.round(balanceSheet.netResult * 100) : null
   const pendingAllocation =
     resultLine && netResultCents !== null
-      ? resultPendingAllocation({
-          account12BalanceCents: Math.round(resultLine.net * 100),
-          productsCents: Math.max(netResultCents, 0),
-          chargesCents: Math.max(-netResultCents, 0),
-        }).earlierResultCents / 100
+      ? cents(
+          resultatEnInstance({
+            soldeDuCompte12In: money(Math.round(resultLine.net * 100)),
+            totalDesProduitsIn: money(Math.max(netResultCents, 0)),
+            totalDesChargesIn: money(Math.max(-netResultCents, 0)),
+          }).resultatAnterieurEnInstance,
+        ) / 100
       : 0
 
   // Check if any line in the section needs brut/amortissement/net display

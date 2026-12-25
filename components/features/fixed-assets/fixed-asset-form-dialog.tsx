@@ -46,40 +46,61 @@ import {
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { formatAmount, formatPercent } from '@/components/shared'
 import { buildDepreciationPlan, legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
-import { assetEntryValue, type AcquisitionMode } from '@kledg/law'
+import { ModeEntree, valeurEntree } from '@kledg/law/Pcg_213_1'
+import { apportEnNature } from '@kledg/law/Pcg_213_2'
+import { actifEchange } from '@kledg/law/Pcg_213_3'
 import * as Cgi39a from '@kledg/law/Cgi_39_a'
 import * as Cgian222 from '@kledg/law/Cgian2_22'
 import { biensConcernes } from '@kledg/law/Loi_2008_1443_29'
-import { date, decimal, decimalOf, textInForce } from '@kledg/law/valeurs'
+import { date, decimal, decimalOf, money, textInForce, UNIT } from '@kledg/law/valeurs'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { isIsoDate, todayUtc, toIsoDateUtc } from '@/lib/utils/date'
 
 /** A coefficient of the declining method in French (1,25), or a dash when the text gives none. */
 const fr = (coefficient: number | null) => (coefficient === null ? '-' : coefficient.toLocaleString('fr-FR', { minimumFractionDigits: 2 }))
 
 const ENTRY_BASIS_LABELS: Record<string, string> = {
-  acquisitionCost: 'au coût d’acquisition',
-  productionCost: 'au coût de production',
-  marketValue: 'à la valeur vénale',
-  contributionTreatyValues: 'aux valeurs du traité d’apport',
-  carryingAmountOfAssetGiven: 'à la valeur comptable du bien remis',
+  CoutAcquisition: 'au coût d’acquisition',
+  CoutProduction: 'au coût de production',
+  ValeurVenale: 'à la valeur vénale',
+  ValeursDuTraiteDApport: 'aux valeurs du traité d’apport',
+  ValeurComptableDeLActifCede: 'à la valeur comptable du bien remis',
 }
 
-/** "Évaluée au coût d'acquisition (PCG, art. 213-1)." from `assetEntryValue` of @kledg/law. */
-/** The general case of an exchange (art. 213-3): commercial substance and a market value measured reliably. */
-const GENERAL_EXCHANGE = { commercialSubstance: true, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 }
+type AcquisitionMode = 'purchase' | 'production' | 'gift' | 'exchange' | 'contribution'
+const ENTRY_MODES = {
+  purchase: ModeEntree.AcquisTitreOnereux,
+  production: ModeEntree.ProduitParLEntite,
+  gift: ModeEntree.AcquisTitreGratuit,
+  exchange: ModeEntree.AcquisParVoieDEchange,
+} as const
 
+/** The basis of an exchange in its general case (art. 213-3): commercial substance and a market value measured reliably. */
+const exchangeBasis = () => actifEchange({ substanceCommercialeIn: true, valeurVenaleFiableIn: true, valeurVenaleIn: money(0), valeurComptableDeLActifCedeIn: money(0) }).base.tag
+
+/**
+ * "Évaluée au coût d'acquisition (PCG, art. 213-1)." from Pcg_213_1.valeurEntree, Pcg_213_2.apportEnNature and Pcg_213_3.actifEchange of @kledg/law.
+ * LAW-IN-KLEDG: which article values the mode of entry (PCG art. 213-1 for a purchase, a production, a gift; art. 213-2 for a contribution, art. 213-3 for an exchange or isolated assets contributed).
+ */
 function entryValueHint(mode: AcquisitionMode, feminine: boolean): string {
-  const rule = assetEntryValue({ mode, exchange: GENERAL_EXCHANGE })
-  const articles = rule.sources.map((source) => source.label).join(', ')
+  const valued = (): { basis: string; articles: string[] } => {
+    if (mode === 'contribution') {
+      const r = apportEnNature({ actifsIsolesIn: false })
+      return r.evaluation.tag === 'ValeursDuTraiteDApport' ? { basis: r.evaluation.tag, articles: ['213-2'] } : { basis: exchangeBasis(), articles: ['213-2', '213-3'] }
+    }
+    const base = valeurEntree({ modeIn: ENTRY_MODES[mode](UNIT), constammentRenouveleeIn: false })
+    return mode === 'exchange' && base.applicable ? { basis: exchangeBasis(), articles: ['213-1', '213-3'] } : { basis: base.base.tag, articles: ['213-1'] }
+  }
+  const rule = valued()
+  const articles = rule.articles.map((article) => pcgCitation(article, 16).label).join(', ')
   let hint = `${feminine ? 'Évaluée' : 'Évalué'} ${ENTRY_BASIS_LABELS[rule.basis] ?? rule.basis}`
-  if (mode === 'contribution') {
-    const isolated = assetEntryValue({ mode, isolatedAssets: true, exchange: GENERAL_EXCHANGE })
-    if (isolated.basis !== rule.basis) hint += '\u00a0; un actif isolé apporté est évalué comme un échange'
+  if (mode === 'contribution' && apportEnNature({ actifsIsolesIn: true }).evaluation.tag !== apportEnNature({ actifsIsolesIn: false }).evaluation.tag) {
+    hint += '\u00a0; un actif isolé apporté est évalué comme un échange'
   }
   return `${hint} (${articles}).`
 }
 
-/** Entry modes of an asset (PCG art. 213-1 to 213-3 through `assetEntryValue`; values of lib/fixed-assets/inputs.ts, compared in the tests). */
+/** Entry modes of an asset (PCG art. 213-1 to 213-3 through `entryValueHint`; values of lib/fixed-assets/inputs.ts, compared in the tests). */
 export const ACQUISITION_TYPE_OPTIONS = [
   { value: 'purchase', label: 'Acquisition à titre onéreux', hint: entryValueHint('purchase', true) },
   { value: 'production', label: 'Production par la société', hint: entryValueHint('production', true) },

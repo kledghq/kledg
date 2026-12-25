@@ -17,11 +17,13 @@ import { LetteringPanel, type PanelLine } from '@/components/features/lettering/
 import { responseError } from '@/hooks/use-cursor-list'
 import { SUGGESTION_LABELS, type LetteringSuggestion } from '@/lib/lettering/match'
 import { plural } from '@/lib/utils/plural'
-import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { UNIT } from '@kledg/law/valeurs'
 
 /** Customer and supplier accounts of the PCG (art. 1214-40, 1214-41), through @kledg/law. */
-const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
-const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
+const CUSTOMER_ACCOUNT = String(factureDeVente({}).compteClient)
+const SUPPLIER_ACCOUNT = String(factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteFournisseur)
 
 interface LetterableAccount {
   id: string

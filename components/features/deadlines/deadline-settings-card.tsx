@@ -24,7 +24,9 @@ import {
   type PeriodAutoLockMode,
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
-import { accountsFiling, ca3Periodicity, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold, franchiseEligibility, periodClosingDeadline, simplifiedRegimeInstalments, vatFilingDay, type Ca3Periodicity, type FranchiseActivity } from '@kledg/law'
+import { accountsFiling, ca3Periodicity, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold, franchiseEligibility, simplifiedRegimeInstalments, vatFilingDay, type Ca3Periodicity, type FranchiseActivity } from '@kledg/law'
+import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
 import { ImportVatConditionsFields } from './import-vat-conditions'
@@ -148,11 +150,11 @@ function vatDayHint(today: string): string {
   return `Entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} du mois suivant selon la forme juridique, le département et le SIREN (CIBS, art. A161-29). Votre jour figure dans votre espace professionnel sur impots.gouv.fr.${importText}`
 }
 
-/** Hint of the period lock: PCG art. 1031-4, with the last day to close January (periodClosingDeadline). */
+/** Hint of the period lock: PCG art. 1031-4, with the last day to close January (Pcg_1031_4.delaiDeCloture). */
 function periodLockHint(today: string): string {
   const year = Number(today.slice(0, 4))
-  const january = periodClosingDeadline({ nextPeriodEnd: monthEnd(year, 2), closedOn: monthEnd(year, 1) })
-  return `Le plan comptable impose de clôturer chaque période au plus tard avant la fin de la suivante (PCG art. 1031-4)\u00a0: janvier ${year} au plus tard le ${formatLawDay(january.lastDay)}. Une période qui contient encore des brouillons n'est pas clôturée\u00a0: la raison est inscrite au journal d'audit. Une période clôturée ne se rouvre pas.`
+  const january = delaiDeCloture({ finDeLaPeriodeSuivanteIn: date(monthEnd(year, 2)), dateDeClotureEffectiveIn: date(monthEnd(year, 1)) })
+  return `Le plan comptable impose de clôturer chaque période au plus tard avant la fin de la suivante (PCG art. 1031-4)\u00a0: janvier ${year} au plus tard le ${formatLawDay(isoDate(january.dernierJourPourCloturer))}. Une période qui contient encore des brouillons n'est pas clôturée\u00a0: la raison est inscrite au journal d'audit. Une période clôturée ne se rouvre pas.`
 }
 
 /** The switches, their copy read from @kledg/law on `today`. */

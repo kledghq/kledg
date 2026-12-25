@@ -24,7 +24,11 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
+import { maxPaymentDueDate, vatDueRule, vatRates } from '@kledg/law'
+import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -166,7 +170,7 @@ function dueDateHint(day: string): string {
 
 /** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (vatDueRule on `day`). */
 function depositHint(sale: boolean, day: string): string {
-  const account = sale ? salesInvoiceAccounts().advancesReceived.number : purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+  const account = String(sale ? factureDeVente({}).compteDesAvancesRecues : factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
   const rule = day ? vatDueRule({ asOf: day, operation: 'goods' }) : null
   const vat = !rule?.applicable
     ? 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
@@ -177,8 +181,8 @@ function depositHint(sale: boolean, day: string): string {
 }
 
 const FIXED_ASSET_VAT = (() => {
-  const accounts = vatAccountsFor('deductibleFixedAssets')
-  return (accounts.subdivision ?? accounts.account).number
+  const accounts = compteDeTaxe({ taxeIn: Taxe.DeductibleSurImmobilisations(UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 })()
 
 const emptyLine = (day: string, tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({

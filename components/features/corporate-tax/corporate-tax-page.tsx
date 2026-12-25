@@ -28,7 +28,7 @@ import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { corporateTaxAccounts } from '@kledg/law'
+import { impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
 import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
 import { date, money, percentOf } from '@kledg/law/valeurs'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
@@ -101,7 +101,8 @@ function article39WaiverText(): string {
 }
 
 /** The IS charge and the State account it is credited to (PCG art. 1214-44), through @kledg/law. */
-const IS_ACCOUNTS = corporateTaxAccounts()
+const IS_RULE = impotSurLesBenefices({})
+const IS_ACCOUNTS = { state: String(IS_RULE.compteDeLEtat), charge: String(IS_RULE.compteDeCharge) }
 
 const LAW_NOT_HELD = 'règle non disponible pour cette date dans @kledg/law'
 
@@ -803,13 +804,13 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
       <CardContent className="space-y-4">
         <dl className="grid gap-2 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-muted-foreground text-xs">{balance.paidFrom === 'books' ? `Acomptes versés, d’après le compte ${IS_ACCOUNTS.state.number}` : 'Acomptes versés'}</dt>
+            <dt className="text-muted-foreground text-xs">{balance.paidFrom === 'books' ? `Acomptes versés, d’après le compte ${IS_ACCOUNTS.state}` : 'Acomptes versés'}</dt>
             <dd className="num">
               <Amount value={euros(balance.paidCents)} />
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground text-xs">Acomptes d’après le compte {IS_ACCOUNTS.state.number}</dt>
+            <dt className="text-muted-foreground text-xs">Acomptes d’après le compte {IS_ACCOUNTS.state}</dt>
             <dd className="num">
               <Amount value={euros(balance.acomptesBookedCents)} />
             </dd>
@@ -1066,7 +1067,7 @@ function ChargeCard({ companyId, view, canWrite, onDone }: { companyId: string; 
           <h2>Charge d’impôt de l’exercice</h2>
         </CardTitle>
         <CardDescription>
-          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du {IS_ACCOUNTS.charge.number} et au crédit du {IS_ACCOUNTS.state.number}. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
+          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du {IS_ACCOUNTS.charge} et au crédit du {IS_ACCOUNTS.state}. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">

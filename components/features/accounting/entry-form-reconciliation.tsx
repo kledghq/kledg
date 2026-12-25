@@ -25,13 +25,21 @@ import {
 } from '@/lib/reconciliation/validation'
 import type { ReconciliationContext } from '@/lib/reconciliation/types'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
-import { salesInvoiceAccounts, vatAccountsFor, vatRates } from '@kledg/law'
+import { vatRates } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { factureDeVente } from '@kledg/law/Pcg_1214_41'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 
 /** VAT and customer accounts of the PCG (art. 1214-44, 1214-41), through @kledg/law. */
-const DEDUCTIBLE_VAT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number ?? vatAccountsFor('deductibleGoodsAndServices').account.number
-const COLLECTED_VAT = vatAccountsFor('collected').subdivision?.number ?? vatAccountsFor('collected').account.number
-const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+/** The subdivision of the list for a tax (44566, 44571), else its account. */
+const taxAccount = (taxe: Taxe) => {
+  const r = compteDeTaxe({ taxeIn: taxe })
+  return String(optional(r.subdivision) ?? r.compte)
+}
+const DEDUCTIBLE_VAT = taxAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
+const COLLECTED_VAT = taxAccount(Taxe.Collectee(UNIT))
+const CUSTOMER_ACCOUNT = String(factureDeVente({}).compteClient)
 // Sub-accounts of 44566 Kledg opens (art. 1131-1) for the VAT recovered on an intra-Community acquisition and on an import
 const DEDUCTIBLE_INTRA_EU = `${DEDUCTIBLE_VAT}2`
 const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`

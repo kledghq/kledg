@@ -61,15 +61,15 @@ import { logger } from '@/lib/logger'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SECTOR_OPTIONS, type Sector } from '@/lib/companies/sectors'
 import { LEGAL_FORMS, isLegalType } from '@/lib/companies/legal-forms'
-import { pcgAccount } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import { lawToday } from '@/lib/utils/law-format'
+import { accountClassIn, classDigit } from '@/lib/accounting/pcg-labels'
 
-/** The bank account of the PCG (art. 1215-51) and its class (art. 1121-1), through @kledg/law. */
+/** The bank account of the PCG (art. 1215-51) and its class (art. 1111-1), through @kledg/law. */
 const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 const BANK_CLASS = (() => {
-  const account = pcgAccount(BANK_ACCOUNT, lawToday())
-  return String(account.applicable && account.accountClass !== null ? account.accountClass : BANK_ACCOUNT.slice(0, 1))
+  const accountClass = classeDeCompte(accountClassIn(BANK_ACCOUNT))
+  return String(accountClass.dansLeCadreComptable ? classDigit(BANK_ACCOUNT) : BANK_ACCOUNT.slice(0, 1))
 })()
 
 

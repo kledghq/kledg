@@ -19,7 +19,9 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import { vatAccountsFor, vatDueRule, type VatDueMoment } from '@kledg/law'
+import { vatDueRule, type VatDueMoment } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { WriteOffDialog } from './write-off-dialog'
 import { downloadFile } from '@/components/features/reports/download-file'
@@ -126,9 +128,9 @@ const DUE_MOMENT: Record<VatDueMoment, string> = {
 function servicesVatNote(day: string): string {
   const rule = vatDueRule({ asOf: day, operation: 'services' })
   if (!rule.applicable) return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
-  const collected = vatAccountsFor('collected')
+  const collected = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
   const sources = rule.sources.map((s) => s.label).join(', ')
-  const waiting = rule.dueOn === 'payment' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
+  const waiting = rule.dueOn === 'payment' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${optional(collected.subdivision) ?? collected.compte} quand un règlement est enregistré sur la facture.` : ''
   return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[rule.dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
 }
 

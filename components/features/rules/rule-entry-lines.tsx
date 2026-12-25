@@ -23,21 +23,23 @@ import {
   type VatType,
 } from './rule-form'
 import { RuleSection } from './rule-section'
-import { vatAccountsFor, vatRates, type VatAccountKind } from '@kledg/law'
+import { vatRates } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { lawToday } from '@/lib/utils/law-format'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
-const vatAccount = (kind: VatAccountKind) => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+const vatAccount = (taxe: Taxe) => {
+  const accounts = compteDeTaxe({ taxeIn: taxe })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
 /** Accounts of the presets: VAT of the list (PCG art. 1214-44), Kledg's sub-account of imports (self-assessed-accounts.ts), banks (art. 1215-51). */
-const COLLECTED = vatAccount('collected')
-const DEDUCTIBLE = vatAccount('deductibleGoodsAndServices')
-const DEDUCTIBLE_ROOT = vatAccountsFor('deductibleGoodsAndServices').account.number
-const INTRA_EU_DUE = vatAccount('intraCommunityDue')
+const COLLECTED = vatAccount(Taxe.Collectee(UNIT))
+const DEDUCTIBLE = vatAccount(Taxe.DeductibleSurAutresBiensEtServices(UNIT))
+const DEDUCTIBLE_ROOT = String(compteDeTaxe({ taxeIn: Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).compte)
+const INTRA_EU_DUE = vatAccount(Taxe.DueIntracommunautaire(UNIT))
 const IMPORT_DUE = SELF_ASSESSED_DUE_ACCOUNTS.imports.code
 const BANK = String(soldesBancaires({ soldesIn: [] }).compte)
 /** Kledg's first bank sub-account. */

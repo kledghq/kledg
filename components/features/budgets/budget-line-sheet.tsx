@@ -15,7 +15,8 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Amount, Field, HelpTip, formatDisplayDate, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { isMonthKey, type MonthKey } from '@/lib/budgets/months'
-import { accountNumber } from '@kledg/law'
+import { classeDeCompte } from '@kledg/law/Pcg_1111_1'
+import { accountClassIn, classAccounts } from '@/lib/accounting/pcg-labels'
 import { BUDGET_FREQUENCIES, FREQUENCY_LABELS, plannedByMonth, spreadEvenly, type BudgetFrequency } from '@/lib/budgets/recurring'
 import type { BudgetLineView } from '@/lib/budgets/manage-budgets.service'
 
@@ -29,12 +30,12 @@ const itemSchema = z
   })
   .refine((item) => !item.endMonth || item.endMonth >= item.startMonth, { message: 'Le dernier mois précède le premier', path: ['endMonth'] })
 
-/** Classes of the income statement (PCG art. 1111-1, `accountNumber` of @kledg/law): expenses, then income. */
-const [EXPENSE_CLASS, INCOME_CLASS] = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => accountNumber(String(n)).kind === 'incomeStatement')
+/** Classes of the income statement (PCG art. 1111-1, `Pcg_1111_1.classeDeCompte` of @kledg/law): expenses, then income. */
+const [EXPENSE_CLASS, INCOME_CLASS] = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => classAccounts(classeDeCompte({ classeIn: BigInt(n) })) === 'Gestion')
 
 /** A budget line follows an account or the start of one of the income statement: digits only, at most 12. */
 function isIncomeStatementPrefix(prefix: string): boolean {
-  return /^\d{1,12}$/.test(prefix) && accountNumber(prefix).kind === 'incomeStatement'
+  return /^\d{1,12}$/.test(prefix) && classAccounts(classeDeCompte(accountClassIn(prefix))) === 'Gestion'
 }
 
 const PREFIX_MESSAGE = `Un compte ou un début de compte de charges (${EXPENSE_CLASS}) ou de produits (${INCOME_CLASS}), par exemple ${EXPENSE_CLASS}06 ou ${INCOME_CLASS}06`
