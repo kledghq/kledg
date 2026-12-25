@@ -11,22 +11,24 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**179 of 214 rule modules covered (83 %).** 62 constants named like legal values remain in modules that call `@kledg/law`.
+**175 of 215 rule modules covered (81 %).** 59 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 135 |
+| Calls @kledg/law | 131 |
 | Not suited | 8 |
 | No rule | 36 |
-| Local, parity-tested (should call @kledg/law) | 19 |
-| Local | 16 |
+| Local, parity-tested (should call @kledg/law) | 21 |
+| Local | 19 |
 
 ## Local
 
 - `lib/companies/payment-terms.service.ts`
 - `lib/corporate-tax/export-corporate-tax.service.tsx`
+- `lib/corporate-tax/law-missing.ts`
 - `lib/e-invoicing/load-document.service.ts`
 - `lib/late-payments/load-late-payments.service.ts`
+- `lib/loans/load-loans.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/loans/schemas.ts`
 - `lib/mcp/drafts/e-invoicing.ts`
 - `lib/mcp/drafts/small-returns.ts`
@@ -37,6 +39,7 @@ constants: they are listed under it, and counted below.
 - `lib/payroll/schemas.ts`: `MONTH`
 - `lib/pdf/templates/article-117-answer-pdf.tsx`
 - `lib/pdf/templates/payslip-pdf.tsx`
+- `lib/premises/load-premises.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/registers/record-decision.service.ts`
 - `lib/simple/expenses-to-review.service.ts`: `HISTORY_DAYS`
 
@@ -50,7 +53,9 @@ constants: they are listed under it, and counted below.
 - `lib/e-invoicing/validate.ts`
 - `lib/fees-return/rules.ts`
 - `lib/general-expenses/load-general-expenses.service.ts`: `MAX_SHAREHOLDERS`
+- `lib/late-obligations/assess.ts`: `PROJECTION_DAYS`
 - `lib/late-payments/documents.ts`
+- `lib/late-payments/law-missing.ts`
 - `lib/loans/rules.ts`
 - `lib/payroll/annual/annual.service.ts`: `DEADLINE_YEARS`
 - `lib/payroll/dsn/codes.ts`: `MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE`
@@ -87,7 +92,6 @@ constants: they are listed under it, and counted below.
 - `lib/corporate-tax/form-2572.ts`
 - `lib/corporate-tax/forms.ts`
 - `lib/corporate-tax/international.ts`
-- `lib/corporate-tax/law-missing.ts`
 - `lib/corporate-tax/non-professional-assets.ts`
 - `lib/corporate-tax/partner-interest-rate.ts`: `BOFIP_LIMIT_RATE`
 - `lib/corporate-tax/partner-interest.ts`
@@ -123,15 +127,12 @@ constants: they are listed under it, and counted below.
 - `lib/invoices/reverse-charge.ts`
 - `lib/invoices/vat-citations.ts`: `LAST_CGI_DAY`
 - `lib/invoices/vat-rates.ts`: `VAT_RATES_HELD_FROM`, `NO_VAT_BP`
-- `lib/late-obligations/assess.ts`: `PROJECTION_DAYS`
 - `lib/late-obligations/law.ts`
-- `lib/late-payments/law-missing.ts`
 - `lib/late-payments/legal-interest-rate.ts`
 - `lib/late-payments/payment-delays.ts`
 - `lib/late-payments/rules.ts`
 - `lib/liasse/form-2058c.ts`
 - `lib/liasse/form-2065.ts`
-- `lib/loans/load-loans.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/local-taxes/cfe-check.ts`
 - `lib/local-taxes/cfe-declaration.service.tsx`
 - `lib/local-taxes/cvae.ts`: `CVAE_INSTALMENT_DISPENSE_CENTS`
@@ -151,6 +152,7 @@ constants: they are listed under it, and counted below.
 - `lib/payroll-tax/sources.ts`
 - `lib/payroll/annual/obligations.ts`: `CSA_DSN_MONTH`
 - `lib/payroll/annual/rules.ts`: `SAMPLE_DAY`, `OETH_THRESHOLD`, `OETH_RATE_BP`, `PEEC_THRESHOLD`, `PEEC_CONTRIBUTION_BP`
+- `lib/payroll/benefits-in-kind.ts`
 - `lib/payroll/collective-agreement.ts`
 - `lib/payroll/complementary-pension.ts`
 - `lib/payroll/compute-payslip.ts`: `FIRST_PAYROLL_MONTH`, `MONTH`
@@ -161,7 +163,6 @@ constants: they are listed under it, and counted below.
 - `lib/pcg/assets/depreciation.ts`
 - `lib/pdf/templates/corporate-tax-pdf.tsx`
 - `lib/premises/law.ts`
-- `lib/premises/load-premises.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/premises/rules.ts`
 - `lib/provisions/rules.ts`: `DEFAULT_ALLOWANCE_ACCOUNTS`
 - `lib/provisions/tax.ts`

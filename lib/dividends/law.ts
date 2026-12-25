@@ -7,7 +7,6 @@
  * load-dividends.service.ts, the page). Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi117Quater from '@kledg/law/Cgi_117_quater'
 import * as Cgi1671C from '@kledg/law/Cgi_1671_c'
 import * as Cgi235Ter from '@kledg/law/Cgi_235_ter'
@@ -19,12 +18,12 @@ import * as Ordonnance965019 from '@kledg/law/Ordonnance_96_50_19'
 import * as CssL1367 from '@kledg/law/Securite_sociale_l136_7'
 import * as CssL1368 from '@kledg/law/Securite_sociale_l136_8'
 import { UNIT, cents, date, decimalOf, int, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 
 const PDF = 'https://www.impots.gouv.fr/sites/default/files/formulaires/'
 
 // LAW-IN-KLEDG: the millésimes of the 2777-SD held (2026, Rcm2777_2026_declaration), with the form and its notice
-export const FORM_2777_SOURCES: Record<number, LawSource[]> = {
+export const FORM_2777_SOURCES: Record<number, TextSource[]> = {
   2026: [
     { label: 'Formulaire 2777-SD (cerfa n° 10024*35), 01-2026', url: `${PDF}2777-sd/2026/2777-sd_5335.pdf` },
     { label: 'Notice 2777-NOT-SD (n° 50302#26), 01-2024', url: `${PDF}2777-sd/2025/2777-sd_5087.pdf` },
@@ -32,7 +31,7 @@ export const FORM_2777_SOURCES: Record<number, LawSource[]> = {
 }
 
 // LAW-IN-KLEDG: the millésimes of the IFU 2561 held (2026, Ifu2561_2026_feuillet), with the form and its notice
-export const FORM_2561_SOURCES: Record<number, LawSource[]> = {
+export const FORM_2561_SOURCES: Record<number, TextSource[]> = {
   2026: [
     { label: 'Formulaire 2561 (cerfa n° 11428*28), 2026', url: `${PDF}2561/2026/2561_5575.pdf` },
     { label: 'Notice 2561-NOT (n° 50673#28)', url: `${PDF}2561/2026/2561_5578.pdf` },
@@ -40,7 +39,7 @@ export const FORM_2561_SOURCES: Record<number, LawSource[]> = {
 }
 
 /** The last day to ask the exemption from the prélèvement forfaitaire for the payments of the year of `asOf` (CGI art. 242 quater), and whether `requestedOn` is in time; null when the article holds no rule that day. */
-export function exemptionDeadlineOf(asOf: string, requestedOn?: string | null): { deadline: string; referenceIncomeYear: number; inTime: boolean; sources: LawSource[] } | null {
+export function exemptionDeadlineOf(asOf: string, requestedOn?: string | null): { deadline: string; referenceIncomeYear: number; inTime: boolean; sources: TextSource[] } | null {
   if (!textInForce(Cgi242Quater, asOf)) return null
   const r = Cgi242Quater.demandeDeDispense({ dateAppreciationIn: date(asOf), dateDemandeIn: date(requestedOn ?? asOf) })
   if (!r.applicable) return null
@@ -56,7 +55,7 @@ export interface DividendWithholding {
   /** Rate of the prélèvement, a fraction (0,128). */
   rate: number
   withholdingCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -105,7 +104,7 @@ export interface DividendSocialLevies {
   solidarityCents: number
   totalRate: number
   totalCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -155,7 +154,7 @@ export function dividendSocialLeviesOf(asOf: string, grossCents: number): Divide
 }
 
 /** The IFU of the investment income paid in `year`: whether it is due, filed online, a copy to each beneficiary, and its last day. Null when a text is not held. */
-export function ifuObligationOf(year: number): { required: boolean; electronicFiling: boolean; beneficiaryCopy: boolean; deadline: string; sources: LawSource[] } | null {
+export function ifuObligationOf(year: number): { required: boolean; electronicFiling: boolean; beneficiaryCopy: boolean; deadline: string; sources: TextSource[] } | null {
   // LAW-IN-KLEDG: the IFU, CGI art. 242 ter with its filing day (CGI ann. III art. 49 D) and the copy to the beneficiary (art. 49 I), read on 1 January of the next year
   const asOf = `${year}-12-31`
   const filingDay = `${String(year + 1).padStart(4, '0')}-01-01`

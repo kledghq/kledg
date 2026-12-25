@@ -149,7 +149,7 @@ function BestPaid({ statement, title }: { statement: ExerciceStatement; title: s
   )
 }
 
-/** The 2067-SD of the millésime as @kledg/law fills it (form2067Lines): columns of cadre A, totals, column 10 and cadre C, in whole euros. */
+/** The 2067-SD of the millésime as @kledg/law fills it (Releve2067_2026_releve.releveDeFraisGeneraux): columns of cadre A, totals, column 10 and cadre C, in whole euros. */
 function Form2067Table({ statement }: { statement: ExerciceStatement }) {
   const form = statement.form
   if (!form) return <p className="text-muted-foreground text-sm">Kledg ne connaît pas encore le formulaire 2067-SD qui couvre cet exercice&nbsp;: reportez les montants ci-dessus sur le formulaire.</p>

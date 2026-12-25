@@ -15,17 +15,16 @@
  *   the tables mark only 44, 45, 51 and 52 "(D)" / "(C)".
  */
 
-import {
-  abridgedBalanceSheetPlacement,
-  abridgedIncomeStatementPlacement,
-  balanceSheetPlacement,
-  incomeStatementPlacement,
-  pcgAccountNumbers,
-} from '@kledg/law'
+import { planDeComptes } from '@kledg/law/Pcg_1121_1'
+import * as Pcg821_1 from '@kledg/law/Pcg_821_1'
+import * as Pcg821_2 from '@kledg/law/Pcg_821_2'
+import * as Pcg822_1 from '@kledg/law/Pcg_822_1'
+import * as Pcg822_2 from '@kledg/law/Pcg_822_2'
+import { date } from '@kledg/law/valeurs'
 
 export type StatementVariant = 'complete' | 'simplified'
-type Kind = 'balance-sheet' | 'income-statement'
-type Balance = 'debit' | 'credit'
+export type Kind = 'balance-sheet' | 'income-statement'
+export type Balance = 'debit' | 'credit'
 
 /**
  * The first day of the fiscal years the default layouts are drawn up for:
@@ -36,33 +35,46 @@ type Balance = 'debit' | 'credit'
  */
 export const DEFAULT_LAYOUT_AS_OF = '2026-01-01'
 
-interface Placement {
-  /** The poste of the model, as @kledg/law names it ('Disponibilites'). */
+export interface Placement {
+  /** The poste of the model, as the module names it ('Disponibilites'). */
   line: string
+  /** The column of the model ('Brut', 'AmortissementsEtDepreciations', 'Passif'; 'Produits', 'Charges'). */
   column: string
 }
 
+/** The column of the balance sheet for the amortissements et dépréciations. */
+export const DEPRECIATION_COLUMN = 'AmortissementsEtDepreciations' satisfies Pcg821_1.Colonne['tag'] & Pcg822_1.Colonne['tag']
+
+/**
+ * The numbers formed by the first digits of an account number, from the
+ * first digit to the whole number ('512' gives 5, 51, 512), as the
+ * `posteDuCompte` scopes read it (the table's "51" names every account that
+ * starts with 51); null when the code is not an account number (letters,
+ * leading 0).
+ */
+function startsOf(code: string): bigint[] | null {
+  if (!/^[1-9]\d{0,17}$/.test(code)) return null
+  return Array.from({ length: code.length }, (_, k) => BigInt(code.slice(0, k + 1)))
+}
+
 function placementsOf(kind: Kind, variant: StatementVariant, code: string, asOf: string, balance: Balance): Placement[] | null {
-  try {
-    const r =
-      kind === 'balance-sheet'
-        ? variant === 'complete'
-          ? balanceSheetPlacement(code, asOf, balance)
-          : abridgedBalanceSheetPlacement(code, asOf, balance)
-        : variant === 'complete'
-          ? incomeStatementPlacement(code, asOf)
-          : abridgedIncomeStatementPlacement(code, asOf)
-    return r.applicable ? r.placements : null
-  } catch (error) {
-    // Not an account number (letters, leading 0): the tables name no such account.
-    if (error instanceof RangeError) return []
-    throw error
-  }
+  const starts = startsOf(code)
+  // Not an account number: the tables name no such account.
+  if (starts === null) return []
+  const day = date(asOf)
+  const sheet = { dateAppreciationIn: day, debutsDuNumeroIn: starts, soldeDebiteurIn: balance === 'debit' }
+  const income = { dateAppreciationIn: day, debutsDuNumeroIn: starts }
+  const r =
+    kind === 'balance-sheet'
+      ? variant === 'complete' ? Pcg821_1.posteDuCompte(sheet) : Pcg822_1.posteDuCompte(sheet)
+      : variant === 'complete' ? Pcg821_2.posteDuCompte(income) : Pcg822_2.posteDuCompte(income)
+  return r.applicable ? r.affectations.map((a) => ({ line: a.poste.tag, column: a.colonne.tag })) : null
 }
 
 const cache = new Map<string, Placement[] | null>()
 
-function placements(kind: Kind, variant: StatementVariant, code: string, asOf: string, balance: Balance): Placement[] | null {
+/** Where the table of the model puts the balance of an account (PCG art. 821-1, 821-2, 822-1, 822-2, `posteDuCompte`, commentaries IR4): its postes, none when it does not name it, null when no table applies on `asOf`. */
+export function placements(kind: Kind, variant: StatementVariant, code: string, asOf: string, balance: Balance): Placement[] | null {
   const key = `${kind}:${variant}:${asOf}:${balance}:${code}`
   if (!cache.has(key)) cache.set(key, placementsOf(kind, variant, code, asOf, balance))
   return cache.get(key)!
@@ -99,7 +111,7 @@ export function placementTablesApply(asOf: string): boolean {
 
 /** The postes of the model a line of a Kledg layout shows. */
 export interface LawLine {
-  /** Postes of @kledg/law (BalanceSheetPlacement['line'] and the like). */
+  /** Postes of the models (`Pcg_821_1.Poste` tags and the like). */
   postes: readonly string[]
   /**
    * Only the accounts starting with one of these numbers: the form splits a
@@ -117,7 +129,7 @@ function chart(kind: Kind, asOf: string) {
   const k = `${kind}:${asOf}`
   if (!charts.has(k)) {
     const classes = kind === 'balance-sheet' ? /^[1-5]/ : /^[67]/
-    const codes = pcgAccountNumbers(asOf).filter((c) => classes.test(c))
+    const codes = planDeComptes({ dateAppreciationIn: date(asOf) }).comptes.map(String).filter((c) => classes.test(c))
     charts.set(k, { codes, set: new Set(codes) })
   }
   return charts.get(k)!
@@ -147,7 +159,7 @@ export function lawAccountCodes(
     const signs: Balance[] = kind === 'balance-sheet' ? ['debit', 'credit'] : ['debit']
     return signs.some((s) =>
       (placements(kind, variant, code, asOf, s) ?? []).some(
-        (p) => postes.has(p.line) && (column === 'depreciation') === (p.column === 'depreciation')
+        (p) => postes.has(p.line) && (column === 'depreciation') === (p.column === DEPRECIATION_COLUMN)
       )
     )
   }

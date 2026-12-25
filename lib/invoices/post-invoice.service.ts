@@ -85,9 +85,9 @@ const PENDING_ROOT = String(compteDeTaxe({ taxeIn: Taxe.ARegulariserOuEnAttente(
 const DEDUCTIBLE_PENDING = openedSubdivision('44588', PENDING_ROOT, 'TVA déductible en attente de paiement')
 
 export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: string }> = {
-  deductible: vatAccount('deductibleGoodsAndServices'),
-  deductibleFixedAssets: vatAccount('deductibleFixedAssets'),
-  collected: vatAccount('collected'),
+  deductible: vatAccount('DeductibleSurAutresBiensEtServices'),
+  deductibleFixedAssets: vatAccount('DeductibleSurImmobilisations'),
+  collected: vatAccount('Collectee'),
   collectedPending: openedSubdivision('44574', COLLECTED_ROOT, 'TVA collectée en attente d’encaissement'),
   collectedOss: openedSubdivision(OSS_VAT_ACCOUNT, COLLECTED_ROOT, OSS_VAT_ACCOUNT_LABEL),
   deductiblePending: DEDUCTIBLE_PENDING,

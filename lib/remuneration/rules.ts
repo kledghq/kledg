@@ -44,7 +44,6 @@ import * as Travail_l6331_1 from '@kledg/law/Travail_l6331_1'
 import * as Travail_l6331_3 from '@kledg/law/Travail_l6331_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
 import { cents, date, decimal, int, integer, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
-import type { LawSource } from '@kledg/law'
 import { dividendSocialLeviesOf } from '@/lib/dividends/law'
 import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { heldScope } from '@/lib/law/held'
@@ -52,6 +51,7 @@ import { bpOf, quantity } from '@/lib/law/numbers'
 import { employerThresholds, type EmployerThreshold, type HeadcountMeasure } from '@/lib/payroll/headcount'
 import { minimumWage } from '@/lib/payroll/minimum-wage'
 import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
+import type { TextSource } from '@/lib/law/text-source'
 
 /** Year of the pay and dividends the rates apply to; saved with each scenario. */
 export const RULES_YEAR = 2026
@@ -63,7 +63,7 @@ export type TnsTrainingKind = (typeof TNS_TRAINING_KINDS)[number]
 /**
  * First period of the assiette unique of the self-employed (LFSS 2024 art. 18, décret n° 2024-688: CSS art.
  * L131-6 and L136-3 for the periods from 1 January 2025). The simulator models it only: for an earlier year it
- * reads the rules of this day, and the page says so. Checked against @kledg/law (selfEmployedCsgBase) in the tests.
+ * reads the rules of this day, and the page says so. Checked against @kledg/law (Securite_sociale_d136_5.bornesAbattement, Securite_sociale_l136_3.assietteContribution) in the tests.
  */
 const ASSIETTE_UNIQUE_FIRST_DAY = '2025-01-01'
 
@@ -154,7 +154,7 @@ export interface DividendLevies {
   /** What is withheld on these dividends, cents, each levy rounded to the cent. */
   totalCents: number
   /** The texts @kledg/law cites: CSS art. L136-7 and L136-8, ordonnance n° 96-50, CGI art. 235 ter. */
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export type ComplementaryLine = 'agirc-arrco-t1' | 'agirc-arrco-t2' | 'ceg-t1' | 'ceg-t2' | 'cet' | 'apec'
@@ -383,8 +383,8 @@ export const RULES = {
    * insurance nor AGS (a corporate officer without employment contract is
    * not covered), at full rates (no réduction générale for an officer
    * without contract). Bases: T1 up to 1 ceiling, T2 from 1 to 8 ceilings
-   * (CET and APEC as @kledg/law's complementaryPension applies them), CSG
-   * and CRDS on the base of employeeCsgBase.
+   * (CET and APEC as @kledg/law's Agirc_arrco_32.tranches, Agirc_arrco_37.contributionTechniqueDue, Agirc_arrco_circulaire_fiche_4.tauxRepartis applies them), CSG
+   * and CRDS on the base of Securite_sociale_l136_2.assietteContributionActivite.
    *
    * Every rate comes from the contribution context (@kledg/law for the
    * year): maladie, vieillesse, allocations familiales, CSA, prévoyance des

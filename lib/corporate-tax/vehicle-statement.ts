@@ -9,7 +9,7 @@
  * Kledg never sends it.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
 import { vehicleStatementContent } from './law-missing'
@@ -74,7 +74,7 @@ export interface VehicleStatement {
   pollutantsEuros: number
   reimbursed: ReimbursedMinoration | null
   declaration: VehicleTaxYear['declaration']
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const exemptionOf = (row: VehicleStatementRow) => row.co2Exemption ?? row.pollutantsExemption

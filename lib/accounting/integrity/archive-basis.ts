@@ -15,7 +15,6 @@
  * 0.45.0: validation is PCG art. 1031-3 there. Pure and client-safe.
  */
 
-import { type LawSource } from '@kledg/law'
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import * as Cgi1729d from '@kledg/law/Cgi_1729_d'
 import * as Cgi1734 from '@kledg/law/Cgi_1734'
@@ -23,6 +22,7 @@ import * as LpfL47a from '@kledg/law/Lpf_l47_a'
 import { UNIT, cents, date, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 import { taxRetentionOn } from '@/lib/accounting-procedures/law-missing'
+import type { TextSource } from '@/lib/law/text-source'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
@@ -33,16 +33,16 @@ const CITED = {
   fec: { label: 'LPF, art. L47 A, I', url: `${LEGIFRANCE}LEGIARTI000037526053` },
   notKeptFine: { label: 'CGI, art. 1734', url: `${LEGIFRANCE}LEGIARTI000048651374` },
   fecFine: { label: 'CGI, art. 1729 D', url: `${LEGIFRANCE}LEGIARTI000033815103` },
-} satisfies Record<string, LawSource>
+} satisfies Record<string, TextSource>
 
 /** The article `label` in the version of `module` in force on `day` when the rule applies (`holds`), else the citation. */
-function inForce<Tag extends string>(module: Versioned<Tag>, label: string, day: string, holds: () => boolean, cited: LawSource): LawSource[] {
+function inForce<Tag extends string>(module: Versioned<Tag>, label: string, day: string, holds: () => boolean, cited: TextSource): TextSource[] {
   const url = textInForce(module, day)?.text?.url
   return url && holds() ? [{ label, url }] : [cited]
 }
 
 /** The texts an archive of a period ending on `periodEnd` rests on, as @kledg/law gives them that day. */
-export function archiveLegalBasis(periodEnd: string): LawSource[] {
+export function archiveLegalBasis(periodEnd: string): TextSource[] {
   const asOf = periodEnd
   const taxRetention = taxRetentionOn(asOf)?.sources ?? []
   return [

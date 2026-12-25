@@ -33,7 +33,7 @@ import { optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { hasSiretForm, sireneFormMessages } from '@/lib/tiers/identifiers'
 
 export const ESTABLISHMENT_NOT_FOUND_MESSAGE = 'Établissement introuvable'
-/** C. com. R123-221: the digits of a SIRET (sireneNumberLengths of @kledg/law, read today). */
+/** C. com. R123-221: the digits of a SIRET (Ccom_r123_221.parametresNumero of @kledg/law, read today). */
 const SIRET_FORMAT_MESSAGE = sireneFormMessages().siret
 
 /** Address id from a form: '' and null detach the address. */

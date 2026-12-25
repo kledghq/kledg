@@ -14,7 +14,7 @@ import type { EuVatRefundView } from '@/lib/vat-returns/eu-vat-refund.service'
  * The refund claim of the VAT paid in other member states for a calendar
  * year (CGI art. 289 D), one claim per state of refund, from the purchases
  * flagged with that state's VAT (lib/invoices/foreign-vat.ts) and the rules
- * of euVatRefundClaim of @kledg/law. Shown once a purchase is flagged.
+ * of Cgi_289_d.demande, Cgian2_242_0_r.demande, Cgian2_242_0_t.periode of @kledg/law. Shown once a purchase is flagged.
  * Kledg lists; the user files on the portal of impots.gouv.fr.
  */
 export function EuVatRefundCard({ companyId }: { companyId: string }) {

@@ -2,7 +2,7 @@
  * The facts of a registration the books and the registers do not hold
  * (share_movements.registrationFacts, fixed_assets.registrationFacts,
  * company_changes.details.registrableAct): what @kledg/law asks of
- * shareTransferDuty, businessPurchaseDuty and corporateActRegistration.
+ * Cgi_726.droitDeCession, Cgi_635.enregistrement, Cgi_639.declarationDeCession, Cgi_722_bis.tauxReduit, Cgi_719.droitDeMutation, Cgi_1595.taxeAdditionnelle and Cgi_638_a.declarationDOperation, Cgi_810.apport.
  * Client-safe: the forms and the MCP tools read the same lists.
  */
 

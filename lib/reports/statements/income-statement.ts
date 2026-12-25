@@ -26,7 +26,8 @@ import type {
   IncomeStatementLineConfig,
   IncomeStatementSection,
 } from '../income-statement/types'
-import { incomeStatementTotals } from '@kledg/law'
+import { compteDeResultat } from '@kledg/law/Pcg_821_2'
+import { cents, money } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 import { formResults, resultBoxes } from './result-forms'
 import { fromCents } from '@/lib/utils/money'
@@ -51,7 +52,7 @@ export type IncomeStatementRule = StatementLineRule &
  * The results of the simplified model that 2033-B-SD does not print
  * (financial GV, current GW and exceptional HI results, shown "hors
  * formulaire"), and the lines each one reads: computed by
- * incomeStatementTotals when the model has one of them.
+ * `Pcg_821_2.compteDeResultat` when the model has one of them.
  */
 // Not in the texts: 2033-B-SD (`resultatComptable` of the 2033-B module) has no box for these results, it goes from 270 to 310 directly
 const OUTSIDE_2033B: Record<string, readonly string[]> = {
@@ -69,8 +70,8 @@ function firstOf(values: ReadonlyMap<string, number>, ...codes: string[]): numbe
 }
 
 /**
- * The results of the income statement (PCG art. 821-2, @kledg/law
- * `incomeStatementTotals`) from the lines of the model, in cents: operating
+ * The results of the income statement (PCG art. 821-2,
+ * `Pcg_821_2.compteDeResultat`) from the lines of the model, in cents: operating
  * income and charges (FR and GF, or 232 and 264), joint operations (GH, GI),
  * financial income and charges (GP and GU, or 280 and 294), exceptional
  * income and charges (HD and HH, or 290 and 300). A result the model shows
@@ -80,27 +81,28 @@ function resultsOf(values: ReadonlyMap<string, number>, produitsCents: number, c
   const ownOperating = firstOf(values, 'GG', '270')
   const ownFinancial = firstOf(values, 'GV')
   const ownExceptional = firstOf(values, 'HI')
-  const zero = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>
-  const totals = incomeStatementTotals({
-    operatingIncome: { ...zero(['salesOfGoods', 'productionSold', 'productionStored', 'productionCapitalised', 'subsidies', 'reversals', 'disposalProceeds'] as const), otherIncome: ownOperating ?? firstOf(values, 'FR', '232') ?? 0 },
-    operatingCharges: {
-      ...zero(['purchasesOfGoods', 'changeInGoodsStock', 'purchasesOfMaterials', 'changeInMaterialsStock', 'otherPurchasesAndExternalCharges', 'taxes', 'wages', 'socialCharges', 'depreciation', 'fixedAssetImpairment', 'currentAssetImpairment', 'provisions', 'disposedAssetsBookValue'] as const),
-      otherCharges: ownOperating === undefined ? (firstOf(values, 'GF', '264') ?? 0) : 0,
+  const m = (c: number) => money(c)
+  const zero = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, money(0)])) as Record<T, ReturnType<typeof money>>
+  const totals = compteDeResultat({
+    produitsDExploitationIn: { ...zero(['ventesDeMarchandises', 'productionVendue', 'productionStockee', 'productionImmobilisee', 'subventions', 'reprises', 'produitsDesCessions'] as const), autresProduits: m(ownOperating ?? firstOf(values, 'FR', '232') ?? 0) },
+    chargesDExploitationIn: {
+      ...zero(['achatsDeMarchandises', 'variationDeStocksDeMarchandises', 'achatsDeMatieres', 'variationDeStocksDeMatieres', 'autresAchatsEtChargesExternes', 'impotsEtTaxes', 'salaires', 'cotisationsSociales', 'dotationsAuxAmortissements', 'dotationsAuxDepreciationsDesImmobilisations', 'dotationsAuxDepreciationsDeLActifCirculant', 'dotationsAuxProvisions', 'valeursComptablesDesCessions'] as const),
+      autresCharges: m(ownOperating === undefined ? (firstOf(values, 'GF', '264') ?? 0) : 0),
     },
-    jointOperationsProfitCents: values.get('GH') ?? 0,
-    jointOperationsLossCents: values.get('GI') ?? 0,
-    financialIncome: { ...zero(['participations', 'otherSecuritiesAndReceivables', 'reversals', 'exchangeGains', 'disposalProceeds', 'netGainsOnMarketableSecurities'] as const), otherInterest: ownFinancial ?? firstOf(values, 'GP', '280') ?? 0 },
-    financialCharges: { ...zero(['allowances', 'exchangeLosses', 'disposedAssetsBookValue', 'netLossesOnMarketableSecurities'] as const), interest: ownFinancial === undefined ? (firstOf(values, 'GU', '294') ?? 0) : 0 },
-    exceptionalIncomeCents: ownExceptional ?? firstOf(values, 'HD', '290') ?? 0,
-    exceptionalChargesCents: ownExceptional === undefined ? (firstOf(values, 'HH', '300') ?? 0) : 0,
-    employeeProfitSharingCents: 0,
-    incomeTaxCents: 0,
+    beneficeAttribueOuPerteTransfereeIn: m(values.get('GH') ?? 0),
+    perteSupporteeOuBeneficeTransfereIn: m(values.get('GI') ?? 0),
+    produitsFinanciersIn: { ...zero(['deParticipation', 'autresValeursMobilieresEtCreances', 'reprises', 'differencesPositivesDeChange', 'produitsDesCessions', 'produitsNetsSurCessionsDeVmp'] as const), autresInterets: m(ownFinancial ?? firstOf(values, 'GP', '280') ?? 0) },
+    chargesFinancieresIn: { ...zero(['dotations', 'differencesNegativesDeChange', 'valeursComptablesDesCessions', 'chargesNettesSurCessionsDeVmp'] as const), interets: m(ownFinancial === undefined ? (firstOf(values, 'GU', '294') ?? 0) : 0) },
+    produitsExceptionnelsIn: m(ownExceptional ?? firstOf(values, 'HD', '290') ?? 0),
+    chargesExceptionnellesIn: m(ownExceptional === undefined ? (firstOf(values, 'HH', '300') ?? 0) : 0),
+    participationDesSalariesIn: money(0),
+    impotsSurLesBeneficesIn: money(0),
   })
   // HL, HM, HN and 310: the totals of the model's own lines, every product and charge it holds
   return {
-    GV: totals.financialResultCents,
-    GW: totals.currentResultBeforeTaxCents,
-    HI: totals.exceptionalResultCents,
+    GV: cents(totals.resultatFinancier),
+    GW: cents(totals.resultatCourantAvantImpots),
+    HI: cents(totals.resultatExceptionnel),
     HL: produitsCents,
     HM: chargesCents,
     HN: produitsCents - chargesCents,

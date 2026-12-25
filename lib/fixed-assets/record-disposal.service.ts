@@ -20,12 +20,12 @@
  *   exemptions of the gain.
  * - Titres de participation (261, 266) leave through 6671 and 7671; at the
  *   impôt sur les sociétés the preview gives what the tax return takes
- *   (CGI art. 219, I, a quinquies, rates of @kledg/law longTermGainTax).
+ *   (CGI art. 219, I, a quinquies, rates of @kledg/law Cgi_219.tauxPlusValueLongTerme, Cgi_219.impositionPlusValueLongTerme).
  * - VAT deducted on the asset: an exit inside the regularisation period
  *   triggers the global regularisation of CGI ann. II art. 207, III,
  *   computed when the VAT borne is recorded on the asset
  *   (fixed_assets.initialVat), flagged otherwise. From 2027-01-01 the exit
- *   is a "réaffectation" of CIBS art. L223-35 (@kledg/law residualTaxOnExit):
+ *   is a "réaffectation" of CIBS art. L223-35 (@kledg/law Cibs_l223_29.taxeResiduelle, Cibs_l223_37.finAnticipee, Cibs_l223_41.reaffectationOuvrantDroit):
  *   the residual tax of the years left is fully deductible on a sale that
  *   opens a right to deduct, taxed or exempt with deduction (art. L223-41),
  *   not deductible on a sale without that right or when the link with the

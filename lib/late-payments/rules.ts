@@ -33,8 +33,6 @@ import { daysBetween } from '@/lib/reports/third-parties/payment-terms'
 import { DEFAULT_PENALTY_MARGIN_POINTS, LATE_PAYMENT_SOURCES, ecbRefinancingRate, semesterOf } from './law-missing'
 import { bpOfRate, legalInterestRateOn } from './legal-interest-rate'
 
-type LawSource = TextSource
-
 /**
  * Ccom_l441_10.tauxPenalitesRetard on `day` for an agreed rate of
  * `agreedRateBp` (null: none) over an ECB rate `ecbRate` (a fraction), with
@@ -66,7 +64,7 @@ export interface LatePenaltyRate {
   legalInterestRateBp: number | null
   /** The agreed rate is at least the floor; null when none is agreed or the floor is not known. */
   agreedRateValid: boolean | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -101,7 +99,7 @@ export function latePenaltyRate(input: { day: string; agreedRateBp: number | nul
  * semester whose legal interest rate it does not hold yet), the margin of
  * law-missing.ts. Client-safe.
  */
-export function defaultPenaltyMargin(day: string): { points: number; fromLaw: boolean; sources: LawSource[] } {
+export function defaultPenaltyMargin(day: string): { points: number; fromLaw: boolean; sources: TextSource[] } {
   const law = penaltyRateOn(day, null, 0)
   if (!law) return { points: DEFAULT_PENALTY_MARGIN_POINTS, fromLaw: false, sources: [LATE_PAYMENT_SOURCES.L441_10] }
   return { points: bpOfRate(law.r.taux) / 100, fromLaw: true, sources: law.sources }

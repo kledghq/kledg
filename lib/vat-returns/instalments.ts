@@ -29,7 +29,7 @@
  *   the notices before it. The estimate is the company's.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
 import { absent, cents, date, money, optional, present, textInForce } from '@kledg/law/valeurs'
@@ -67,7 +67,7 @@ export interface VatInstalmentsOfYear {
   notices: Instalment3514Worksheet[]
   /** The reductions typed: what the law asks and the surcharge risked. */
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -124,7 +124,7 @@ export function vatInstalmentsOfYear(year: number, facts: VatInstalmentFacts | u
 }
 
 /** CGI art. 287 in the version that governs the simplified regime, and loi n° 2025-127, art. 38, VI (its end) once in force; links from the modules' versions. */
-function instalmentSources(version: Exclude<Cgi287.Texte['tag'], 'AucunTexte'>, asOf: ReturnType<typeof date>): LawSource[] {
+function instalmentSources(version: Exclude<Cgi287.Texte['tag'], 'AucunTexte'>, asOf: ReturnType<typeof date>): TextSource[] {
   const loi = textInForce(Loi202512738, asOf)
   return [
     { label: 'CGI, art. 287', url: Cgi287.versions[version].url },

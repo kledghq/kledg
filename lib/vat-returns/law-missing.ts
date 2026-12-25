@@ -6,25 +6,25 @@
  * Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
-export const CIBS_A421_49: LawSource = { label: 'CIBS, art. A. 421-49', url: `${LEGIFRANCE}LEGIARTI000049804002` }
-export const CIBS_D421_48: LawSource = { label: 'CIBS, art. D. 421-48', url: `${LEGIFRANCE}LEGIARTI000049804000` }
-export const CIBS_D454_9: LawSource = { label: 'CIBS, art. D. 454-9', url: `${LEGIFRANCE}LEGIARTI000049804472` }
+export const CIBS_A421_49: TextSource = { label: 'CIBS, art. A. 421-49', url: `${LEGIFRANCE}LEGIARTI000049804002` }
+export const CIBS_D421_48: TextSource = { label: 'CIBS, art. D. 421-48', url: `${LEGIFRANCE}LEGIARTI000049804000` }
+export const CIBS_D454_9: TextSource = { label: 'CIBS, art. D. 454-9', url: `${LEGIFRANCE}LEGIARTI000049804472` }
 // LAW-MISSING: CIBS art. L454-34 (the tax on printed advertising falls due on 31 December) and the note of L454-29 (ordonnance n° 2023-1210, art. 41, 1°: the 2024 expenses under CGI art. 302 bis MA, V): no module of @kledg/law holds them
-export const CIBS_L454_34: LawSource = { label: 'CIBS, art. L454-34', url: `${LEGIFRANCE}LEGIARTI000048626361` }
-export const CIBS_L454_29_NOTE: LawSource = { label: 'CIBS, art. L454-29 (note : ordonnance n° 2023-1210, art. 41, 1°)', url: `${LEGIFRANCE}LEGIARTI000048626351` }
+export const CIBS_L454_34: TextSource = { label: 'CIBS, art. L454-34', url: `${LEGIFRANCE}LEGIARTI000048626361` }
+export const CIBS_L454_29_NOTE: TextSource = { label: 'CIBS, art. L454-29 (note : ordonnance n° 2023-1210, art. 41, 1°)', url: `${LEGIFRANCE}LEGIARTI000048626351` }
 // LAW-MISSING: CIBS art. L172-3 (instalments of the taxes on waste set by decree): no module of @kledg/law holds it
-export const CIBS_L172_3: LawSource = { label: 'CIBS, art. L172-3', url: `${LEGIFRANCE}LEGIARTI000051214399` }
-export const CIBS_A161_28: LawSource = { label: 'CIBS, art. A. 161-28', url: `${LEGIFRANCE}LEGIARTI000051359502` }
-export const BOI_VEHICLE_TAXES: LawSource = {
+export const CIBS_L172_3: TextSource = { label: 'CIBS, art. L172-3', url: `${LEGIFRANCE}LEGIARTI000051214399` }
+export const CIBS_A161_28: TextSource = { label: 'CIBS, art. A. 161-28', url: `${LEGIFRANCE}LEGIARTI000051359502` }
+export const BOI_VEHICLE_TAXES: TextSource = {
   label: 'BOI-AIS-MOB-10-30-10, § 360 (déclaration et paiement des taxes sur les véhicules)',
   url: 'https://bofip.impots.gouv.fr/bofip/13932-PGP.html/identifiant=BOI-AIS-MOB-10-30-10-20260225',
 }
-export const CGI_ANN2_242_0_A: LawSource = { label: 'CGI, annexe II, art. 242-0 A', url: `${LEGIFRANCE}LEGIARTI000006294431` }
-export const CGI_ANN2_242_0_C: LawSource = { label: 'CGI, annexe II, art. 242-0 C', url: `${LEGIFRANCE}LEGIARTI000030066036` }
+export const CGI_ANN2_242_0_A: TextSource = { label: 'CGI, annexe II, art. 242-0 A', url: `${LEGIFRANCE}LEGIARTI000006294431` }
+export const CGI_ANN2_242_0_C: TextSource = { label: 'CGI, annexe II, art. 242-0 C', url: `${LEGIFRANCE}LEGIARTI000030066036` }
 
 /**
  * The month the annual taxes on passenger vehicles of calendar year `year`
@@ -32,8 +32,8 @@ export const CGI_ANN2_242_0_C: LawSource = { label: 'CGI, annexe II, art. 242-0 
  * régime déclaratif (CIBS art. D. 161-26): January of the next year.
  * `null` before the CIBS rules (taxes of 2024 and earlier were the TVS).
  */
-export function vehicleTaxDueMonth(input: { year: number }): { year: number; month: number; sources: LawSource[] } | null {
-  // LAW-MISSING: CIBS art. A421-49 (LEGIARTI000049804002, in force since 2025-01-01): "Par dérogation à l'article A. 161-28, pour le redevable relevant du régime mensuel, trimestriel ou annuel de déclaration, l'échéance déclarative est fixée au cours du mois de janvier de l'année qui suit l'achèvement de la période déclarative" (BOI-AIS-MOB-10-30-10-20260225 § 360: "au cours du mois de janvier suivant l'expiration de la période"). @kledg/law vehicleTaxFilingPeriod sends to vatReturnDueDate, whose A161-28 gives April: the derogation is not written there
+export function vehicleTaxDueMonth(input: { year: number }): { year: number; month: number; sources: TextSource[] } | null {
+  // LAW-MISSING: CIBS art. A421-49 (LEGIARTI000049804002, in force since 2025-01-01): "Par dérogation à l'article A. 161-28, pour le redevable relevant du régime mensuel, trimestriel ou annuel de déclaration, l'échéance déclarative est fixée au cours du mois de janvier de l'année qui suit l'achèvement de la période déclarative" (BOI-AIS-MOB-10-30-10-20260225 § 360: "au cours du mois de janvier suivant l'expiration de la période"). @kledg/law Cibs_d421_48.periodeDeclarative, Cibs_a421_49.echeanceDeclarative sends to Cibs_a161_28.echeanceDeclarative, Cgian2_242_sexies.declarationAnnuelle, Cgian2_242_septies_a.declarationExercice, whose A161-28 gives April: the derogation is not written there
   if (input.year < 2024) return null
   return { year: input.year + 1, month: 1, sources: [CIBS_D421_48, CIBS_A421_49, BOI_VEHICLE_TAXES] }
 }
@@ -52,8 +52,8 @@ export function refund3519Timing(input: { filing: 'interim' | 'yearEnd' }): stri
     : 'Demande en cours d’année (régime réel normal) : déposée avec la déclaration du mois ou du trimestre qui fait apparaître le crédit (CGI, annexe II, art. 242-0 C, II).'
 }
 
-export const CGI_287: LawSource = { label: 'CGI, art. 287, 3', url: `${LEGIFRANCE}LEGIARTI000048826856` }
-export const CGI_1731: LawSource = { label: 'CGI, art. 1731', url: `${LEGIFRANCE}LEGIARTI000033812315` }
+export const CGI_287: TextSource = { label: 'CGI, art. 287, 3', url: `${LEGIFRANCE}LEGIARTI000048826856` }
+export const CGI_1731: TextSource = { label: 'CGI, art. 1731', url: `${LEGIFRANCE}LEGIARTI000033812315` }
 
 /**
  * The reduction of an instalment of the régime simplifié (modulation): the
@@ -63,8 +63,8 @@ export const CGI_1731: LawSource = { label: 'CGI, art. 1731', url: `${LEGIFRANCE
  * paying when the instalments already paid cover the tax of the year.
  * `null` when the year has no instalment rule Kledg knows (from 2027).
  */
-export function instalmentReduction(input: { year: number }): { marginPercent: number; sources: LawSource[] } | null {
-  // LAW-MISSING: CGI art. 287, 3, fourth and fifth paragraphs (LEGIARTI000048826856): "S'il estime que la taxe due à raison des opérations réalisées au cours d'un semestre [...] est inférieure d'au moins 10 % au montant de l'acompte correspondant [...] le redevable peut diminuer à due concurrence le montant de cet acompte"; simplifiedRegimeInstalments holds the shares and the 1 000 € exemption, not the modulation
+export function instalmentReduction(input: { year: number }): { marginPercent: number; sources: TextSource[] } | null {
+  // LAW-MISSING: CGI art. 287, 3, fourth and fifth paragraphs (LEGIARTI000048826856): "S'il estime que la taxe due à raison des opérations réalisées au cours d'un semestre [...] est inférieure d'au moins 10 % au montant de l'acompte correspondant [...] le redevable peut diminuer à due concurrence le montant de cet acompte"; Cgi_287.acomptesRegimeSimplifie holds the shares and the 1 000 € exemption, not the modulation
   if (input.year > 2026) return null
   return { marginPercent: 10, sources: [CGI_287, CGI_1731] }
 }

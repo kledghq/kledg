@@ -3,7 +3,7 @@
  * read once for the payroll pages, the payslips and the yearly obligations
  * (lib/payroll/annual): the average of the months of a year from the
  * employment contracts of the payroll (lib/annexe/headcount.ts, which calls
- * monthlyHeadcountShare and annualHeadcount of @kledg/law), else the
+ * Securite_sociale_r130_1.partDuSalarie and Securite_sociale_r130_1.effectifAnnuel of @kledg/law), else the
  * headcounts entered in the payroll settings, else 0 before the company
  * existed, else unknown. ./headcount.ts turns them into the headcount of the
  * pay of a year and the thresholds it crosses.

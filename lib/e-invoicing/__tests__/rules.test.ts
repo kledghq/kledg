@@ -1,7 +1,7 @@
 /**
  * Pure rules of the e-invoicing reform: category, reference year and
- * calendar (eInvoicingCategory, eInvoicingReferenceFiscalYear and
- * eInvoicingCalendar of @kledg/law, through law-missing.ts), channel of a
+ * calendar (eInvoicingCategory, Loi_2022_1157_26.exerciceDeReference and
+ * Decret_2022_1299_3.datesDApplication, Loi_2022_1157_26.calendrierDeLaReforme of @kledg/law, through law-missing.ts), channel of a
  * sale, e-reporting periods (CGI ann. II art. 242 nonies O and P), the
  * aggregation of the e-reporting data, the receipts of services (290 A),
  * the statuses and the readiness checks, the deadlines.

@@ -59,7 +59,7 @@
  * CGI art. 212, 212 bis; notice n° 2032-NOT-SD 2026.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi212 from '@kledg/law/Cgi_212'
 import * as Cgi212bis from '@kledg/law/Cgi_212_bis'
 import * as Cgi39 from '@kledg/law/Cgi_39'
@@ -148,7 +148,7 @@ export interface InterestLimits {
   thinlyCapitalised: boolean
   /** Associate loans of the register whose lender is not answered: art. 212, I is not applied to them. */
   unansweredLenders: Array<{ loanId: string; lenderName: string }>
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface PartnerInterest {
@@ -157,10 +157,10 @@ export interface PartnerInterest {
   averageFrom: 'typed' | 'books' | null
   /** Limit rate applied, hundredths of a percent; null when neither the law nor the user gives one. */
   rateBp: number | null
-  /** law: partnerInterestLimitRate (the avis on usury of @kledg/law); typed: the user's, for an exercice the law does not cover. */
+  /** law: partnerInterestLimitRate of partner-interest-rate.ts (the avis on usury of @kledg/law); typed: the user's, for an exercice the law does not cover. */
   rateFrom: 'law' | 'typed' | null
   /** The quarters the law weighs, with their months and rates (hundredths of a percent), and its sources; null when the law gives no rate. */
-  lawRate: { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }>; sources: LawSource[] } | null
+  lawRate: { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }>; sources: TextSource[] } | null
   /** Null when an input is missing: nothing is computed. */
   result: { interestAtLimitRateCents: number; deductibleCents: number; nonDeductibleCents: number; capitalAssumedPaidUp: boolean } | null
   /** Art. 212, I and 212 bis; null before the first version @kledg/law holds (exercices closed before 2019). */
@@ -185,7 +185,7 @@ const NO_CONDITIONAL: ConditionalFinancialBalances = { chargesCents: 0, incomeCe
  * kept apart. `balances`: the signed balance (debit positive) of each
  * account of the year. Null when @kledg/law holds no version that day.
  */
-export function financialChargeBalances(closing: string, balances: ReadonlyArray<{ code: string; balanceCents: number }>): { chargesCents: number; incomeCents: number; conditional: ConditionalFinancialBalances; sources: LawSource[] } | null {
+export function financialChargeBalances(closing: string, balances: ReadonlyArray<{ code: string; balanceCents: number }>): { chargesCents: number; incomeCents: number; conditional: ConditionalFinancialBalances; sources: TextSource[] } | null {
   if (textInForce(Cgi212bis, closing) === null) return null
   const asOf = date(closing)
   const roots = Cgi212bis.comptesFinanciers({ dateAppreciationIn: asOf }).comptes.flatMap((l) => l.comptes.map(String))
@@ -403,14 +403,14 @@ function accountStarts(account: string) {
 }
 
 /** The article in force on `day`, with its Légifrance page from the module's versions. */
-function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
   const url = textInForce(module, day)?.text?.url
   return url ? [{ label, url }] : []
 }
 
 const percent = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-/** The limit rate of CGI art. 39, 1, 3° for the exercice (partnerInterestLimitRate, the avis on usury of @kledg/law); null when the law covers none of it. */
+/** The limit rate of CGI art. 39, 1, 3° for the exercice (partnerInterestLimitRate of partner-interest-rate.ts, the avis on usury of @kledg/law); null when the law covers none of it. */
 export function lawLimitRate(opening: string, closing: string): PartnerInterest['lawRate'] {
   return partnerInterestLimitRate(opening, closing)
 }

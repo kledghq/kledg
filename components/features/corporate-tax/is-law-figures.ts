@@ -233,7 +233,7 @@ export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: 
 
 /**
  * The limit rate of the interest on the partners' current accounts of an
- * exercice (CGI art. 39, 1, 3°; partnerInterestLimitRate, the avis on usury of @kledg/law), in
+ * exercice (CGI art. 39, 1, 3°; partnerInterestLimitRate of lib/corporate-tax/partner-interest-rate.ts, the avis on usury of @kledg/law), in
  * hundredths of a percent, with the quarters it weighs; null when the law
  * covers none of the exercice (before 2019). Key: "opening|closing".
  */

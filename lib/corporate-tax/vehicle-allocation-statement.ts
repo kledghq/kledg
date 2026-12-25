@@ -15,7 +15,7 @@
  * files it.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi1729b from '@kledg/law/Cgi_1729_b'
 import * as Cgi54bis from '@kledg/law/Cgi_54_bis'
 import { cents, date, integer, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
@@ -68,10 +68,10 @@ export interface AllocationStatement {
   totals: { costCents: number; depreciationCents: number; nonDeductibleCents: number; rentCents: number }
   /** CGI art. 1729 B: the fine of a statement not filed, and of its omissions as they stand. */
   fine: { missingCents: number; perOmissionCents: number; omissionsCents: number }
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
-const CGI_39_4: LawSource = { label: 'CGI, art. 39, 4', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680' }
+const CGI_39_4: TextSource = { label: 'CGI, art. 39, 4', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680' }
 
 export const vehicleName = (v: { registration: string; label: string | null }) => (v.label ? `${v.label} (${v.registration})` : v.registration)
 
@@ -146,7 +146,7 @@ export function vehicleAllocationStatement(input: {
 }
 
 /** The article in force on `day`, with its Légifrance page from the module's versions. */
-function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
   const url = textInForce(module, day)?.text?.url
   return url ? [{ label, url }] : []
 }

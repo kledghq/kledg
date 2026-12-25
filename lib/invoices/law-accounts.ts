@@ -19,26 +19,6 @@ import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { accountNumberIn, listedOrNull, listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
-/** A VAT movement, as Kledg names it, and the case of `Pcg_1214_44.Taxe` it is. */
-const VAT_TAXES = {
-  collected: 'Collectee',
-  collectedOtherTaxes: 'AssimileeCollectee',
-  deductibleFixedAssets: 'DeductibleSurImmobilisations',
-  deductibleGoodsAndServices: 'DeductibleSurAutresBiensEtServices',
-  deductibleOtherTaxes: 'AssimileeDeductible',
-  intraCommunityDue: 'DueIntracommunautaire',
-  reverseChargePayable: 'AutoliquideeAPayer',
-  reverseChargeDeductible: 'AutoliquideeARecuperer',
-  transferredByOtherEntities: 'TransfereeParDAutresEntites',
-  toPay: 'ADecaisser',
-  creditCarriedForward: 'CreditAReporter',
-  pending: 'ARegulariserOuEnAttente',
-  simplifiedRegimeInstalments: 'AcomptesRegimeSimplifie',
-  refundRequested: 'RemboursementDemande',
-} as const satisfies Record<string, Taxe['tag']>
-
-export type VatAccountKind = keyof typeof VAT_TAXES
-
 export interface LedgerAccountDef {
   root: string
   label: string
@@ -47,10 +27,10 @@ export interface LedgerAccountDef {
 /** First day of the list of accounts of PCG art. 1121-1 that Kledg reads (ANC 2022-06). */
 const PCG_LIST_DAY = '2025-01-01'
 
-/** The subdivision of the list for a VAT movement (44571, 44562, 44566...). */
-export function vatAccount(kind: VatAccountKind): LedgerAccountDef {
-  const subdivision = listedOrNull(compteDeTaxe({ taxeIn: Taxe[VAT_TAXES[kind]](UNIT) }).subdivision)
-  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
+/** The subdivision of the list for a VAT movement, a case of `Pcg_1214_44.Taxe` (44571, 44562, 44566...). */
+export function vatAccount(taxe: Taxe['tag']): LedgerAccountDef {
+  const subdivision = listedOrNull(compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) }).subdivision)
+  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${taxe}`)
   return { root: subdivision.number, label: subdivision.label }
 }
 

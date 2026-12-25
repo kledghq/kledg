@@ -6,17 +6,17 @@
  * Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
+import type { TextSource } from '@/lib/law/text-source'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
+const source = (label: string, id: string): TextSource => ({ label, url: `${LEGIFRANCE}${id}` })
 
 export const CGI_1498_BIS = source('CGI, art. 1498 bis', 'LEGIARTI000026292383')
 export const CGI_ANN4_121_DC = source('CGI, annexe IV, art. 121 quinquies-0 DC', 'LEGIARTI000030479314')
-export const BOI_TDFC_DECLOYER: LawSource = { label: 'BOI-BIC-DECLA-30-60-30-10, § 235 (dépôt DECLOYER spécifique, en ligne uniquement)', url: 'https://bofip.impots.gouv.fr/bofip/7692-PGP.html/identifiant=BOI-BIC-DECLA-30-60-30-10-20201014' }
-export const BOI_DECLOYER_EXTENSION: LawSource = { label: 'BOI-BIC-DECLA-30-20-10, § 230 (délai supplémentaire de 15 jours applicable à la DECLOYER)', url: 'https://bofip.impots.gouv.fr/bofip/2833-PGP.html/identifiant=BOI-BIC-DECLA-30-20-10-20260819' }
+export const BOI_TDFC_DECLOYER: TextSource = { label: 'BOI-BIC-DECLA-30-60-30-10, § 235 (dépôt DECLOYER spécifique, en ligne uniquement)', url: 'https://bofip.impots.gouv.fr/bofip/7692-PGP.html/identifiant=BOI-BIC-DECLA-30-60-30-10-20201014' }
+export const BOI_DECLOYER_EXTENSION: TextSource = { label: 'BOI-BIC-DECLA-30-20-10, § 230 (délai supplémentaire de 15 jours applicable à la DECLOYER)', url: 'https://bofip.impots.gouv.fr/bofip/2833-PGP.html/identifiant=BOI-BIC-DECLA-30-20-10-20260819' }
 
 /** How the company occupies the premises. */
 export const OCCUPANCIES = ['lease', 'sublease', 'domiciliation', 'owned', 'free'] as const

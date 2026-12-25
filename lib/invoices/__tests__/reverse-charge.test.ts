@@ -1,8 +1,8 @@
 /**
  * Purchases whose VAT the buyer owes (lib/invoices/reverse-charge.ts),
- * which calls @kledg/law: who is liable (vatLiablePerson, CGI art. 283)
+ * which calls @kledg/law: who is liable (Cibs_l215_5.redevable, Cibs_l231_38.redevable, Cgi_283.redevable, CGI art. 283)
  * and when the VAT of an intra-Community acquisition is due
- * (intraEuVatDueDate, CGI art. 269, 2, d; CIBS art. L214-3 from 2027).
+ * (Cibs_l214_3.exigibiliteIntraEuropeenne, Cgi_269.exigibiliteIntracommunautaire, CGI art. 269, 2, d; CIBS art. L214-3 from 2027).
  * GAPS 36 and 45.
  */
 

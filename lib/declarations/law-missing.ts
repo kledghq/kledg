@@ -2,16 +2,16 @@
  * What the declarations tracker needs and @kledg/law (0.24.0) does not
  * give: which returns of the calendar a company at the corporate tax files
  * online and which taxes it pays by télérèglement or direct debit. The
- * surcharge for not doing so is electronicFilingSurcharge of @kledg/law
+ * surcharge for not doing so is Cgi_1738.majorationTeleprocedure of @kledg/law
  * (CGI art. 1738, 1). Article ids in force on 2026-12-14; VAT moves to the
  * CIBS on 2027-01-01. Pure and client-safe.
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
 const ARTICLE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
-export const ELECTRONIC_MEANS_SOURCES: LawSource[] = [
+export const ELECTRONIC_MEANS_SOURCES: TextSource[] = [
   { label: 'CGI, art. 1649 quater B quater', url: `${ARTICLE}LEGIARTI000051764508` },
   { label: 'CGI, art. 1681 septies', url: `${ARTICLE}LEGIARTI000051764486` },
   { label: 'CGI, art. 1695 quater', url: `${ARTICLE}LEGIARTI000025170086` },
