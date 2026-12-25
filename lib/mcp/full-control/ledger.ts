@@ -18,16 +18,19 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER } from './descriptions'
 import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, ownedFiscalYear } from './resolve'
 import { accountCode } from '@/lib/api/zod-fields'
-import { assetEntryValue, decliningDepreciationAllowed, depreciationAllowanceAccounts, type AssetEntryValue } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import { assetEntryValue, depreciationAllowanceAccounts, type AssetEntryValue } from '@kledg/law'
+import * as Cgian222 from '@kledg/law/Cgian2_22'
+import { date } from '@kledg/law/valeurs'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** Depreciation accounts (PCG art. 1221-68, 1212-28) and the article on used assets (CGI ann. II art. 22), from @kledg/law. */
 const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
 const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
 const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
-const USED_ASSET_RULE = inForce(decliningDepreciationAllowed({ asOf: lawToday(), listedCategory: true, usedWhenAcquired: true, normalDurationYears: 5 }), 'CGI ann. II art. 22')
-  .sources.map((source) => source.label)
-  .join(', ')
+const USED_ASSET_RULE = (() => {
+  if (Cgian222.texteApplicable({ dateAppreciationIn: date(lawToday()) }).texte.tag === 'AucunTexte') throw new Error(`CGI ann. II art. 22: aucune règle de @kledg/law au ${lawToday()}`)
+  return 'CGI, annexe II, art. 22'
+})()
 
 async function targetFiscalYear(companyId: string, fiscalYearId?: string) {
   if (fiscalYearId) return ownedFiscalYear(companyId, fiscalYearId)

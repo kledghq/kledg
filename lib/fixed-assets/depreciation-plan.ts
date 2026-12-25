@@ -31,7 +31,12 @@
  * components, so the plan does not depend on the server timezone.
  */
 
-import { decliningAnnuity, decliningBalance, decliningDepreciationAllowed, depreciationForYear } from '@kledg/law'
+import { depreciationForYear } from '@kledg/law'
+import * as Cgi39a from '@kledg/law/Cgi_39_a'
+import * as Cgian222 from '@kledg/law/Cgian2_22'
+import * as Cgian223 from '@kledg/law/Cgian2_23'
+import { biensConcernes } from '@kledg/law/Loi_2008_1443_29'
+import { cents, date, decimal, decimalOf, int, money, textInForce } from '@kledg/law/valeurs'
 import { largestWhere } from '@/lib/utils/largest-where'
 import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
@@ -100,14 +105,14 @@ const ART22_SCAN_DAYS = 200 * 366
 let firstArticle22Day: string | null | undefined
 /**
  * The first day @kledg/law holds a version of CGI ann. II art. 22 for
- * (`decliningDepreciationAllowed`; 1996-07-18 in 0.17.0, LEGI holding no
+ * (Cgian2_22; 1996-07-18 in 0.17.0, LEGI holding no
  * earlier version): found from its answers by a binary search, not copied.
  * Null when it holds none.
  */
 export function decliningAllowedFirstKnownDay(): string | null {
   if (firstArticle22Day !== undefined) return firstArticle22Day
   const dayAt = (n: number) => new Date(ART22_SCAN_FROM + n * DAY_MS).toISOString().slice(0, 10)
-  const held = (n: number) => decliningDepreciationAllowed({ asOf: dayAt(n), listedCategory: true, usedWhenAcquired: false, normalDurationYears: 5 }).applicable
+  const held = (n: number) => textInForce(Cgian222, dayAt(n)) !== null
   if (!held(ART22_SCAN_DAYS)) return (firstArticle22Day = null)
   // The last day before the first version, the versions being in force from then on
   const before = largestWhere(ART22_SCAN_DAYS, (n) => !held(n))
@@ -116,12 +121,12 @@ export function decliningAllowedFirstKnownDay(): string | null {
 
 /** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day (CGI art. 39 A, 1; versions from 2000-12-31 in 0.17.0). */
 export function decliningCoefficientKnownOn(asOf: string): boolean {
-  return decliningBalance({ asOf, usefulLifeYears: 5 }).applicable
+  return textInForce(Cgi39a, asOf) !== null
 }
 
 /**
  * Coefficient of the declining method by normal duration of use, when the
- * asset does not give one (@kledg/law `decliningBalance`, CGI art. 39 A, 1:
+ * asset does not give one (Loi_2008_1443_29.biensConcernes, CGI art. 39 A, 1:
  * 1,25 for 3 or 4 years, 1,75 for 5 or 6 years, 2,25 beyond; raised by 0,5
  * for an asset acquired from 2008-12-04 to 2009-12-31, loi n° 2008-1443,
  * art. 29). Null under three years: the text gives no coefficient there,
@@ -132,9 +137,14 @@ export function decliningCoefficientKnownOn(asOf: string): boolean {
  */
 export function legalDecliningCoefficient(duration: number, asOf: string): number | null {
   if (!Number.isFinite(duration) || duration <= 0) return null
-  const rule = decliningBalance({ asOf, usefulLifeYears: duration })
-  return rule.applicable && rule.coefficientExists ? rule.coefficient : null
+  if (textInForce(Cgi39a, asOf) === null) return null
+  // The coefficient of art. 39 A, 1 on the acquisition day, raised by the loi for the assets it covers
+  const rule = biensConcernes({ dateAppreciationIn: date(asOf), dateAcquisitionIn: date(asOf), dureeNormaleIn: decimal(duration) })
+  return rule.coefficientPrevu ? decliningCoefficientOf(rule) : null
 }
+
+/** A coefficient of art. 39 A, 1 as a number (1,25, 1,75...). */
+const decliningCoefficientOf = (rule: { coefficient: Parameters<typeof decimalOf>[0] }) => decimalOf(rule.coefficient)
 
 /** Duration in years of a plan given by its duration, else by its annual rate in percent (100 / rate). */
 export function planDurationYears(duration: number | null | undefined, ratePercent: number | null | undefined): number | null {
@@ -152,13 +162,11 @@ export function planDurationYears(duration: number | null | undefined, ratePerce
  */
 export function decliningDurationRefusal(duration: number | null, asOf: string): string | null {
   if (duration === null) return null
-  const read = (day: string) => decliningDepreciationAllowed({ asOf: day, listedCategory: true, usedWhenAcquired: false, normalDurationYears: duration })
   // Before the first version @kledg/law holds (1996-07-18): the same check, read from its first text (as plan-rules.ts)
-  const at = read(asOf)
-  const first = at.applicable ? null : decliningAllowedFirstKnownDay()
-  const rule = at.applicable || first === null ? at : read(first)
-  if (!rule.applicable || !rule.excludedByDuration) return null
-  const years = rule.minimumDurationYears
+  const day = textInForce(Cgian222, asOf) ? asOf : decliningAllowedFirstKnownDay()
+  const rule = day === null ? null : Cgian222.amortissementDegressifOuvert({ dateAppreciationIn: date(day), categorieEnumereeIn: true, bienUsageALAcquisitionIn: false, dureeNormaleIn: decimal(duration) })
+  if (!rule || !rule.excluDuree) return null
+  const years = decimalOf(rule.dureeMinimale)
   return `L'amortissement dégressif n'est ouvert qu'aux biens dont la durée normale d'utilisation est d'au moins ${years} ans (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire ou une durée de ${years} ans au moins.`
 }
 
@@ -418,7 +426,7 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   return { byMonth, baseAmount, start, method, duration, ...(start.getUTCDate() > 1 && { end }) }
 }
 
-// LAW-MISSING: the versions of CGI ann. II art. 23 before 2002-03-31, CGI ann. II art. 23 (decliningAnnuity holds none)
+// LAW-MISSING: the versions of CGI ann. II art. 23 before 2002-03-31, CGI ann. II art. 23 (Cgian2_23 holds none)
 const DECLINING_ANNUITY_FIRST_KNOWN_DAY = '2002-03-31'
 
 /** yyyy-mm-dd of the first or last day of a month index (year x 12 + month). */
@@ -426,7 +434,7 @@ const monthDay = (index: number, last: boolean) => new Date(Date.UTC(Math.floor(
 
 /**
  * Declining-balance plan (French tax rule): the annuity of each exercice is
- * @kledg/law `decliningAnnuity` (CGI ann. II art. 23): in the first
+ * Cgian2_23.annuiteDegressive (CGI ann. II art. 23): in the first
  * exercice, the cost times the rate reduced by the months from the month of
  * the start to the closing over the months of the exercice; afterwards, the
  * rate applied to the residual value, or the residual value over the years
@@ -479,23 +487,25 @@ function buildDecliningMonthlyMap(
   for (let y = 0; y < periods.length; y++) {
     if (bookCents <= 0) break
     const { first, months, opening, closing } = periods[y]
-    const annuityOn = (asOf: string) =>
-      decliningAnnuity({
-        asOf,
-        costCents: baseCents,
-        residualCents: bookCents,
-        decliningRate,
-        firstExercice: y === 0,
-        acquiredOn,
-        exerciceOpening: monthDay(opening, false),
-        yearsLeft: Math.max(duration - y, 1),
-      })
-    const at = annuityOn(monthDay(closing, true))
-    const law = at.applicable ? at : annuityOn(DECLINING_ANNUITY_FIRST_KNOWN_DAY)
-    if (!law.applicable) throw new RangeError(`No rule of the declining annuity (CGI ann. II art. 23) for ${monthDay(closing, true)}`)
+    const closingDay = monthDay(closing, true)
+    const readOn = textInForce(Cgian223, closingDay) ? closingDay : DECLINING_ANNUITY_FIRST_KNOWN_DAY
+    if (!textInForce(Cgian223, readOn)) throw new RangeError(`No rule of the declining annuity (CGI ann. II art. 23) for ${closingDay}`)
+    if (!Number.isFinite(decliningRate) || decliningRate < 0) throw new RangeError(`decliningRate must be a non-negative number, got ${decliningRate}`)
+    const law = Cgian223.annuiteDegressive({
+      dateAppreciationIn: date(readOn),
+      prixDeRevientIn: money(baseCents),
+      valeurResiduelleIn: money(bookCents),
+      tauxIn: decimal(decliningRate),
+      premierExerciceIn: y === 0,
+      dateAcquisitionIn: date(acquiredOn),
+      ouvertureExerciceIn: date(monthDay(opening, false)),
+      anneesRestantesIn: decimal(Math.max(duration - y, 1)),
+      optionLineaireIn: true,
+    })
+    const annuityCents = cents(law.annuite)
     // The doctrine's prorata of an exercice that is not twelve months: the first annuity already holds the months of the period over those of the exercice
-    const scaleMonths = y === 0 ? law.exerciceMonths : months
-    let yearCents = scaleMonths === 12 ? law.annuityCents : Math.round((law.annuityCents * scaleMonths) / 12)
+    const scaleMonths = y === 0 ? int(law.moisDeLExercice) : months
+    let yearCents = scaleMonths === 12 ? annuityCents : Math.round((annuityCents * scaleMonths) / 12)
     if (yearCents > bookCents || y === periods.length - 1) yearCents = bookCents // ends exactly on the base
 
     // Rounded on the cumulative amount: the months add up to the allowance
