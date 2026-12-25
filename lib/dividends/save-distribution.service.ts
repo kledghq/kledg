@@ -47,7 +47,7 @@ const totalOf = (body: DistributionBody) => body.beneficiaries.reduce((s, b) => 
  * exercice (entry AFF-<year>, lib/accounting/result-allocation) credited to
  * the dividends payable (Pcg_1214_45.dividendesAPayer of @kledg/law, 457): that
  * allocation is the one checked against the distributable profit
- * (distributableProfit, distributionLimit, C. com. L232-11). Before the
+ * (Ccom_l232_11.beneficeDistribuable, Ccom_l232_11.limiteDeDistribution, C. com. L232-11). Before the
  * allocation is booked, the page asks for it; nothing is refused.
  */
 async function checkAllocated(tx: Tx, companyId: string, year: number, totalCents: number): Promise<void> {

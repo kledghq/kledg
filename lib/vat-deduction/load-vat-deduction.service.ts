@@ -291,7 +291,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   }
 
   const dueRows = assetRows.filter((r) => r.due)
-  // Last day of the yearly regularisation (CGI ann. II art. 207, II, @kledg/law annualVatRegularisation)
+  // Last day of the yearly regularisation (CGI ann. II art. 207, II, @kledg/law Cgian2_207.regularisationAnnuelle)
   const deadline = dueRows.map((r) => r.deadline).find((d): d is string => d !== null) ?? null
   if (dueRows.length > 0) {
     hints.push(

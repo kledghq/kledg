@@ -10,7 +10,9 @@
  * already in Kledg, or followed by one, is refused.
  */
 
-import * as law from '@kledg/law'
+import * as Travail_l6241_1_1 from '@kledg/law/Travail_l6241_1_1'
+import * as Travail_l6241_2 from '@kledg/law/Travail_l6241_2'
+import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
@@ -27,6 +29,7 @@ import { readDsn, type ReadContract, type ReadIndividual, type ReadPayment } fro
 import { writeDsn, type DsnContract, type DsnDeclarationId, type DsnEmployee, type DsnEmployer } from './write-dsn'
 import { DECLARATION_TYPE } from './codes'
 import { monthlyReplaceableUntil } from './deadline'
+import { employerThresholds } from '../headcount'
 
 export interface DsnExport {
   file: GeneratedFile
@@ -56,7 +59,7 @@ export function latin1Bytes(text: string): Uint8Array {
 
 /**
  * Solde of the taxe d'apprentissage of the previous year, declared with the DSN of April (C. trav. art. L6241-2, II):
- * apprenticeshipTax on the pay of that year's payslips, computed or imported, with the headcount of its last month.
+ * the tax of L6241-1-1 on the pay of that year's payslips, computed or imported, with the headcount of its last month.
  * Null outside April, without pay that year, or where the law does not split the tax.
  */
 export async function apprenticeshipBalanceOf(companyId: string, month: string): Promise<{ year: number; baseCents: number; amountCents: number } | null> {
@@ -69,10 +72,15 @@ export async function apprenticeshipBalanceOf(companyId: string, month: string):
   ])
   const payCents = parseCents(pay._sum.gross) ?? 0
   if (!last || payCents <= 0) return null
-  const tax = law.apprenticeshipTax({ asOf: `${year}-12-31`, payCents, headcount: last.headcount })
-  if (!tax.applicable) throw new ConflictError(`Kledg ne connaît pas la taxe d’apprentissage de ${year} : son solde ne peut pas être déclaré.`)
-  if (tax.declaredBalanceCents === null) return null
-  return { year, baseCents: tax.declaredBaseCents, amountCents: tax.declaredBalanceCents }
+  // The taxe d'apprentissage of the year outside Alsace-Moselle (C. trav. art. L6241-1-1), apprentices' pay left out
+  // under the threshold of the article on the headcount of the year, and its solde (L6241-2, II)
+  const asOf = `${year}-12-31`
+  const elevenOrMore = employerThresholds(asOf, last.headcount)?.thresholds.find((t) => t.measure === 'apprenticeship_tax_apprentices')?.applies
+  if (!textInForce(Travail_l6241_1_1, asOf) || elevenOrMore === undefined) throw new ConflictError(`Kledg ne connaît pas la taxe d’apprentissage de ${year} : son solde ne peut pas être déclaré.`)
+  const tax = Travail_l6241_1_1.taxe({ dateAppreciationIn: date(asOf), revenuActiviteIn: money(payCents, 'payCents'), remunerationsApprentisIn: money(0), moinsDeOnzeSalariesIn: !elevenOrMore, mutuelleIn: false, alsaceMoselleIn: false })
+  if (!textInForce(Travail_l6241_2, asOf)) return null
+  const parts = Travail_l6241_2.parts({ dateAppreciationIn: date(asOf), assietteIn: tax.assiette, taxeIn: tax.montant })
+  return { year, baseCents: cents(tax.assietteDeclaree), amountCents: cents(parts.soldeDeclare) }
 }
 
 /** The employer of the DSN: identity, settings, and the accident rate of the month. */

@@ -45,7 +45,7 @@ describe('second relevé 1329-AC: adjustment of the first instalment (boxes I, J
   it('composes the adjustment from the articles for a year whose relevé @kledg/law does not hold', () => {
     const acomptes = cvaeAcomptes(2027, e(20_000), reference(60_000_000, 10_000_000), { secondReference: reference(60_000_000, 20_000_000) })
     expect(acomptes.second).toMatchObject({ adjusted: true, increaseCents: e(14_000), eachCents: e(42_000), form1329Ac: null })
-    // cvaeSecondInstalmentAdjustment of @kledg/law: box I on the newer value added against box L of June; box L of September I + J - K
+    // Cgi_1679_septies.ajustementSecondAcompte of @kledg/law: box I on the newer value added against box L of June; box L of September I + J - K
     expect(firstInstalmentAdjustment(2027, e(20_000), e(14_000), e(28_000))).toEqual({ increaseCents: e(14_000), decreaseCents: 0, secondInstalmentCents: e(42_000) })
     expect(firstInstalmentAdjustment(2027, e(20_000), e(14_000), e(7_000))).toEqual({ increaseCents: 0, decreaseCents: e(7_000), secondInstalmentCents: 0 })
     // Amounts above 2^31 cents

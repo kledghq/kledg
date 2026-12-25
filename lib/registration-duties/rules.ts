@@ -13,7 +13,7 @@
  * Kledg never files: it says what is due, by when and by whom.
  */
 
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
 import { UNIT } from '@kledg/law/valeurs'
 import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw, type BusinessPurchaseDuty, type CorporateAct, type ShareTransferDuty } from './law'
@@ -61,8 +61,8 @@ export interface ShareTransferFacts {
 
 export type ShareTransferRegistration =
   | { status: 'no-rule'; message: string }
-  | { status: 'no-price'; deadline: string; form: string | null; message: string; sources: LawSource[] }
-  | { status: 'computed'; duty: ShareTransferDuty; deadline: string; form: string | null; message: string; sources: LawSource[] }
+  | { status: 'no-price'; deadline: string; form: string | null; message: string; sources: TextSource[] }
+  | { status: 'computed'; duty: ShareTransferDuty; deadline: string; form: string | null; message: string; sources: TextSource[] }
 
 const PARTS_FORMS = new Set(['SARL', 'EURL', 'SNC'])
 
@@ -120,7 +120,7 @@ export interface CorporateActView {
   deadline: string | null
   /** French sentence shown with the change. */
   message: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -184,7 +184,7 @@ export interface BusinessPurchaseLine {
 
 export type BusinessPurchaseView =
   | { status: 'no-rule'; message: string }
-  | { status: 'computed'; duty: BusinessPurchaseDuty; deadline: string; form: string | null; lines: BusinessPurchaseLine[]; message: string; sources: LawSource[] }
+  | { status: 'computed'; duty: BusinessPurchaseDuty; deadline: string; form: string | null; lines: BusinessPurchaseLine[]; message: string; sources: TextSource[] }
 
 /**
  * The duties on the purchase of a fonds de commerce or a lease right
@@ -236,7 +236,7 @@ export function businessPurchaseOf(facts: { date: string; valueCents: number; as
 
 export type VatCessationView =
   | { status: 'no-rule'; message: string }
-  | { status: 'computed'; returnDays: number; returnDeadline: string; cessationDeclarationRequired: boolean; message: string; sources: LawSource[] }
+  | { status: 'computed'; returnDays: number; returnDeadline: string; cessationDeclarationRequired: boolean; message: string; sources: TextSource[] }
 
 /**
  * The VAT on a sale or cessation of the activity (vatCessationLaw): the

@@ -29,7 +29,6 @@
  *   held such accounts, and the fine once the return is due without it.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as CibsL42194 from '@kledg/law/Cibs_l421_94'
 import * as CibsL4211322 from '@kledg/law/Cibs_l421_132_2'
 import * as CibsL4211323 from '@kledg/law/Cibs_l421_132_3'
@@ -40,7 +39,7 @@ import * as CibsL42131 from '@kledg/law/Cibs_l421_3_1'
 import * as EnvL22462 from '@kledg/law/Environnement_l224_6_2'
 import * as EnvL22464 from '@kledg/law/Environnement_l224_6_4'
 import { UNIT, cents, date, decimal, decimalOf, int, integer, textInForce } from '@kledg/law/valeurs'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from './law'
 import { annex3310ALine47, printedAdvertisingReturnOf, printedAdvertisingTaxOf, type PrintedAdvertisingVatRegime } from './printed-advertising'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
@@ -68,7 +67,7 @@ export interface OtherTaxItem {
   detail: string
   /** A fact the amount rests on is Kledg's reading, to confirm. */
   toConfirm: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** A deadline of the other taxes, in the shape of the deadline calendar (lib/deadlines/engine.ts). */
@@ -162,11 +161,11 @@ export interface OtherTaxesYear {
   fleet: { year: number; vehicles: Array<{ id: string; category: 'tourist' | 'van'; registration: string; usedFrom: string; usedTo: string | null; qualification: FleetQualification; shortLease: boolean; readFromRegister: boolean }> }
   /** What Kledg cannot compute for the year, in French. */
   notices: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const euros = (cents: number) => formatCentsFr(cents)
-const unique = (list: LawSource[]) => [...new Map(list.map((s) => [s.url + s.label, s])).values()]
+const unique = (list: TextSource[]) => [...new Map(list.map((s) => [s.url + s.label, s])).values()]
 
 /** A legal type of the company Kledg knows (LEGAL_TYPES); null when not set. */
 const legalFormOf = (legalType: string | null): LegalType | null => (legalType !== null && isLegalType(legalType) ? legalType : null)
@@ -185,7 +184,7 @@ function daysIn(year: number, from: string, to: string | null): number {
  * pollutants are within 80 % of the strictest limit when the company says so (an electric or hydrogen car emits none).
  * Null when @kledg/law holds no version that day.
  */
-function lowEmission(v: FleetVehicle, asOf: string): { lowEmission: boolean; pollutantsUnsaid: boolean; sources: LawSource[] } | null {
+function lowEmission(v: FleetVehicle, asOf: string): { lowEmission: boolean; pollutantsUnsaid: boolean; sources: TextSource[] } | null {
   const electric = v.pollutantCategory === 'E'
   const wltp = v.co2Scale === 'wltp'
   // A WLTP car that is not electric needs its CO2 figure; without it, it is not shown low-emission
@@ -233,8 +232,8 @@ export function printedAdvertisingOfYear(f: { expensesYear: number; salesCentsBy
 export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
   const { year } = f
   const out: OtherTaxesYear = { year, items: [], deadlines: [], cryptoQuestions: [], foreignInsurers: [], fleet: { year: year - 1, vehicles: [] }, notices: [], sources: [] }
-  const sources = new Map<string, LawSource>()
-  const cite = (list: LawSource[]) => list.forEach((s) => sources.set(s.url + s.label, s))
+  const sources = new Map<string, TextSource>()
+  const cite = (list: TextSource[]) => list.forEach((s) => sources.set(s.url + s.label, s))
   const notice = (text: string) => {
     if (!out.notices.includes(text)) out.notices.push(text)
   }
@@ -334,7 +333,7 @@ export function otherTaxesYear(f: OtherTaxesFacts): OtherTaxesYear {
     bySupplier.set(p.tiersId, s)
   }
   out.foreignInsurers = [...bySupplier.entries()].map(([tiersId, s]) => ({ tiersId, name: s.name, country: s.country, premiumsCents: s.cents, recorded: recordedOf.get(tiersId) ?? null }))
-  const byMonth = new Map<string, { taxCents: number; deadline: string; premiums: Array<InsurancePremium & { ratePercent: number; taxCents: number; recorded: boolean }>; sources: LawSource[] }>()
+  const byMonth = new Map<string, { taxCents: number; deadline: string; premiums: Array<InsurancePremium & { ratePercent: number; taxCents: number; recorded: boolean }>; sources: TextSource[] }>()
   for (const p of premiums) {
     const recorded = recordedOf.get(p.tiersId) ?? null
     // A supplier whose country Kledg cannot read counts once the company says it is established abroad

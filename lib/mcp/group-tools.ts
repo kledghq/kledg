@@ -102,7 +102,7 @@ function groupHoldingThresholdBp(asOf: string): number {
 }
 
 /** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (Cgi_223_b.produitsDeParticipationDuGroupe, CGI art. 223 B). */
-/** The bounds of a filiale and a participation (C. com. L233-1 and L233-2, @kledg/law participationKind) on `asOf`, in English copy. */
+/** The bounds of a filiale and a participation (C. com. L233-1 and L233-2, @kledg/law Ccom_l233_1.filiale, Ccom_l233_2.participation) on `asOf`, in English copy. */
 function participationBounds(asOf: string): { above: string; from: string } {
   const t = participationThresholds(asOf);
   if (!t) throw new Error(`C. com. L233-1 and L233-2: no rule of @kledg/law on ${asOf}`);

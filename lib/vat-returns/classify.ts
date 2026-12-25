@@ -106,7 +106,8 @@ import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
 import { listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
-import { disposalEntryAccounts, vatAccountsFor } from '@kledg/law'
+import { cession, ActifCede } from '@kledg/law/Pcg_1214_46'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
 import * as Cgi279 from '@kledg/law/Cgi_279'
@@ -218,7 +219,7 @@ export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | 
  * those of mainland France: the rates of Guadeloupe, Martinique and La
  * Réunion (CGI art. 296 and 296 bis; CIBS art. L213-151 with the particular
  * rates of L213-167, L213-190, L213-212 and L213-230 from 2027), 8,5 % and 1,05 % among them, declared on CA3 lines I3 and I6
- * (ca3RateLine, place import). Imports elsewhere bear the mainland rates.
+ * (forms.ts rateLineOf on Ca3_<millésime>_cadre_b, place import). Imports elsewhere bear the mainland rates.
  */
 export function importInferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined, rates: DeclaredRates, asOf: string): readonly number[] {
   const mainland = inferableRates(territory, rates)
@@ -375,20 +376,23 @@ const starts = (code: string, ...roots: string[]) => roots.some((root) => code.s
  * accruals; 44574 (pending collected VAT) and 44588 (pending deductible
  * VAT) are subdivisions of 4457 and 4458 Kledg opens (art. 1131-1).
  */
+/** The account (not its subdivision) PCG art. 1214-44 names for a VAT movement (`Pcg_1214_44.compteDeTaxe`). */
+const vatRoot = (taxe: Taxe['tag']) => String(compteDeTaxe({ taxeIn: Taxe[taxe](UNIT) }).compte)
+
 export const VAT_RETURN_ACCOUNTS = {
-  collected: vatAccountsFor('collected').account.number,
-  collectedOtherTaxes: vatAccount('collectedOtherTaxes').root,
-  pendingCollected: openedSubdivision('44574', vatAccountsFor('collected').account.number, 'TVA collectée en attente').root,
-  deductibleFixedAssets: vatAccount('deductibleFixedAssets').root,
-  deductibleOther: vatAccount('deductibleGoodsAndServices').root,
-  deductible: vatAccountsFor('deductibleGoodsAndServices').account.number,
-  transferred: vatAccount('transferredByOtherEntities').root,
-  creditCarried: vatAccount('creditCarriedForward').root,
-  acomptes: vatAccount('simplifiedRegimeInstalments').root,
-  toPay: vatAccountsFor('toPay').account.number,
+  collected: vatRoot('Collectee'),
+  collectedOtherTaxes: vatAccount('AssimileeCollectee').root,
+  pendingCollected: openedSubdivision('44574', vatRoot('Collectee'), 'TVA collectée en attente').root,
+  deductibleFixedAssets: vatAccount('DeductibleSurImmobilisations').root,
+  deductibleOther: vatAccount('DeductibleSurAutresBiensEtServices').root,
+  deductible: vatRoot('DeductibleSurAutresBiensEtServices'),
+  transferred: vatAccount('TransfereeParDAutresEntites').root,
+  creditCarried: vatAccount('CreditAReporter').root,
+  acomptes: vatAccount('AcomptesRegimeSimplifie').root,
+  toPay: vatRoot('ADecaisser'),
   accruals: [listedAccount('44586').root, listedAccount('44587').root],
-  pendingDeductible: openedSubdivision('44588', vatAccountsFor('pending').account.number, 'TVA déductible en attente').root,
-  refundRequested: vatAccount('refundRequested').root,
+  pendingDeductible: openedSubdivision('44588', vatRoot('ARegulariserOuEnAttente'), 'TVA déductible en attente').root,
+  refundRequested: vatAccount('RemboursementDemande').root,
 }
 
 export const isCollectedCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.collected) && !starts(code, VAT_RETURN_ACCOUNTS.pendingCollected, VAT_RETURN_ACCOUNTS.collectedOtherTaxes) && !isOssVatCode(code) && !isSelfAssessedDueCode(code)
@@ -421,11 +425,11 @@ export const isRefundRequestedCode = (code: string) => code.startsWith(VAT_RETUR
  * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775
  * "Produits des cessions d'éléments d'actif", its account in the list before
  * (PCG art. 932-1, @kledg/law `pcgAccountBefore2025`). Their lines: CA3 A2
- * and CA12 11, from @kledg/law `ca3OperationLine` and `ca12DisposalLine`
+ * and CA12 11, from the Ca3_<millésime>_cadre_a and Ca12_<millésime>_cadre_vi modules of @kledg/law (forms.ts)
  * (forms.ts).
  */
 const DISPOSAL_PROCEEDS_BEFORE_2025 = listedAccountBefore2025('775', '2024-12-31').code
-export const isAssetDisposalCode = (code: string) => starts(code, disposalEntryAccounts({ asset: 'intangibleOrTangible' }).price.number, DISPOSAL_PROCEEDS_BEFORE_2025)
+export const isAssetDisposalCode = (code: string) => starts(code, String(cession({ actifIn: ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false }).compteDuPrix), DISPOSAL_PROCEEDS_BEFORE_2025)
 /**
  * Self-supply of a fixed asset: "Le compte 72 « Production immobilisée »
  * enregistre le coût des travaux faits par l'entité pour elle-même", by the

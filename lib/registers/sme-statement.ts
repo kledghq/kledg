@@ -28,7 +28,7 @@
 
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as Cgi199terdecies0a from '@kledg/law/Cgi_199_terdecies_0_a'
 import * as Cgian346aiBis from '@kledg/law/Cgian3_46_ai_bis'
 import { UNIT, cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
@@ -104,7 +104,7 @@ const statementOf = (paidOn: string) =>
   Cgian346aiBis.etatIndividuel({ dateAppreciationIn: date(paidOn), admissionIn: Cgian346aiBis.Admission.AucuneAdmission(UNIT), souscriptionEligibleIn: true, societeDuDIn: false, prospectusAvecEngagementIn: false, souscripteurAInformeIn: false })
 
 /** The article `label` at its page on Légifrance, when the module gives one. */
-const cite = (label: string, url: string | null | undefined): LawSource[] => (url ? [{ label, url }] : [])
+const cite = (label: string, url: string | null | undefined): TextSource[] => (url ? [{ label, url }] : [])
 
 /**
  * The état individuel of CGI ann. III 46 AI bis, I (`Cgian3_46_ai_bis.etatIndividuel`)
@@ -113,7 +113,7 @@ const cite = (label: string, url: string | null | undefined): LawSource[] => (ur
  * meets the A and C, which its conditions answer. null when @kledg/law holds
  * no version that day.
  */
-export function smeStatementRule(paidOn: string): { required: boolean; sources: LawSource[] } | null {
+export function smeStatementRule(paidOn: string): { required: boolean; sources: TextSource[] } | null {
   const text = textInForce(Cgian346aiBis, paidOn)
   if (!text) return null
   return { required: statementOf(paidOn).etatRequis, sources: cite('CGI, annexe III, art. 46 AI bis, I', text.text?.url) }
@@ -126,7 +126,7 @@ export function smeStatementRule(paidOn: string): { required: boolean; sources: 
  * (`Cgian3_46_ai_bis.etatIndividuel`). null when @kledg/law holds no
  * version of art. 199 terdecies-0 A that day.
  */
-export function smeConditionsRule(paidOn: string): { conditions: { id: SmeSubscriptionCondition; label: string }[]; paymentsCeilingCents: number; deliveryDaySetByLaw: boolean; sources: LawSource[] } | null {
+export function smeConditionsRule(paidOn: string): { conditions: { id: SmeSubscriptionCondition; label: string }[]; paymentsCeilingCents: number; deliveryDaySetByLaw: boolean; sources: TextSource[] } | null {
   const text = textInForce(Cgi199terdecies0a, paidOn)
   if (!text) return null
   const r = Cgi199terdecies0a.conditionsCertifiees({ dateAppreciationIn: date(paidOn) })

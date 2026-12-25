@@ -1,7 +1,7 @@
 /**
  * The register of goods moved with another member state without a sale
  * (CGI art. 286 quater; CIBS art. L216-42 and L216-43): the movements with
- * what euGoodsRegister of @kledg/law says of each, the fines, adding and
+ * what Cgi_286_quater.registre, Cibs_l216_42.registre, Cibs_l216_43.registre of @kledg/law says of each, the fines, adding and
  * deleting a movement. fetch is mocked.
  */
 

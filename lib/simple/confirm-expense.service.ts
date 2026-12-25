@@ -205,7 +205,7 @@ const SERVICE_DAY_BOUNDS = { before: -3653, after: 366 } as const
  * entry can be written on it (an open fiscal year, a period not locked).
  */
 async function vatDueTarget(companyId: string, serviceDay: string | null, paymentDay: string): Promise<{ day: string; fiscalYearId: string; year: number } | null> {
-  // Due when the service is performed (vatDueRule of @kledg/law, through selfAssessedVatDueDay)
+  // Due when the service is performed (Cgi_269.exigibilite, Cibs_l214_2.exigibiliteLivraison, Cibs_l214_6.exigibilitePrestation of @kledg/law, through selfAssessedVatDueDay)
   const dueDay = earlierVatDueDay(selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: paymentDay, supplyDay: serviceDay }), paymentDay)
   if (!dueDay) return null
   const years = await prisma.fiscalYear.findMany({ where: { companyId }, select: GUARDED_FISCAL_YEAR_SELECT, orderBy: { startDate: 'asc' } })

@@ -13,7 +13,6 @@
  */
 
 import { z } from 'zod'
-import { type LawSource } from '@kledg/law'
 import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
 import * as Cgi1519e from '@kledg/law/Cgi_1519_e'
 import * as Cgi1519f from '@kledg/law/Cgi_1519_f'
@@ -115,7 +114,7 @@ export interface IferYear {
   /** The IFER part of the CFE avis the user entered (the IFER is on the same avis). */
   cfeAvis: { totalCents: number; iferCents: number; otherCents: number } | null
   notices: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const unitOf = (kind: IferKind): IferLineView['tariffUnit'] => (kind === 'thermal' ? 'MW' : kind === 'transformer' || kind === 'radio-station' ? 'unit' : 'kW')

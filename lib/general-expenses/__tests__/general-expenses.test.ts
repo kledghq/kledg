@@ -6,7 +6,7 @@
  * for the five best-paid persons (300 000 € then 540 000 € for ten), 50 000 €
  * for one of them, travel 15 000 €, vehicles and property 30 000 €, gifts
  * 3 000 €, reception 6 100 €; CGI art. 39, 5 (five persons, ten above 200
- * employees, @kledg/law highestPaidHeadcount). Fictitious data.
+ * employees, @kledg/law Cgi_39.personnesLesMieuxRemunerees). Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -158,7 +158,7 @@ describe('generalExpensesStatement', () => {
   })
 })
 
-describe('the 2067-SD of the millésime (@kledg/law form2067Lines)', () => {
+describe('the 2067-SD of the millésime (@kledg/law Releve2067_2026_releve.releveDeFraisGeneraux)', () => {
   it('fills cadre A, the totals, column 10 and cadre C of the 2026 form, in whole euros', () => {
     // Amounts above 2^31 cents: 30 000 000 € of pay
     const big = person('p0', 'Dominique Grand', 30_000_000, 12_345)

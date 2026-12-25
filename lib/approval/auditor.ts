@@ -41,8 +41,6 @@ import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
 
 /** A legal source shown to the user: a label and its Légifrance link. */
-type LawSource = TextSource
-
 /** Balance sheet total, net turnover excluding tax and average headcount of an exercice (computed as D123-200 says). */
 export interface AuditorFigures {
   balanceSheetTotalCents: number
@@ -87,7 +85,7 @@ interface AuditorRequired {
   threeExerciceMandatePossible: boolean
   /** The company and, for a controlled company, its own thresholds stay below two of three this exercice and the one before; null without the previous figures or, for a group head, without the group's previous figures. */
   noLongerRequiredAtMandateExpiry: boolean | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const chiffres = (f: AuditorFigures) => ({ totalBilan: money(f.balanceSheetTotalCents, 'balanceSheetTotalCents'), chiffreAffaires: money(f.turnoverCents, 'turnoverCents'), salaries: quantity(f.averageHeadcount, 'averageHeadcount') })
@@ -262,7 +260,7 @@ export interface AuditorView {
   summary: string
   /** Required and no auditor recorded: what to do, in French; null otherwise. */
   warning: string | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What the rule is read with when a figure is not known: far above every threshold. */
@@ -331,7 +329,7 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
   if (controlledBy.length > 0 && facts.groupHeadRequired === null) unknown.push(`si ${join(controlledBy.map((c) => c.name))}, qui contrôle la société, doit elle-même désigner un commissaire aux comptes comme tête de groupe`)
 
   const results: AuditorRequired[] = []
-  let sources: LawSource[] = []
+  let sources: TextSource[] = []
   for (const averageHeadcount of headcounts)
     for (const previousHeadcount of previousHeadcounts)
       for (const group of groups)

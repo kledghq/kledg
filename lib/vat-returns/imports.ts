@@ -34,15 +34,10 @@ import { formatCentsFr } from '@/lib/utils/money'
 import type { VatCheck } from './checks'
 import { FORM_SOURCES } from './forms'
 import type { VatForm } from './periods'
-
-/** An article and its page on Légifrance. */
-export interface LawSource {
-  label: string
-  url: string
-}
+import type { TextSource } from '@/lib/law/text-source'
 
 /** The article 1695 in force on `day` as a source, null before the first version held. */
-function cgi1695(day: string, label: string): LawSource | null {
+function cgi1695(day: string, label: string): TextSource | null {
   const text = textInForce(Cgi1695, day)
   return text ? { label, url: text.text?.url ?? '' } : null
 }
@@ -52,7 +47,7 @@ export interface ImportVatCollection {
   onVatReturn: boolean
   /** The period the option or authorisation recorded covers, null without one (or from 2022, where the law provides none). */
   option: { from: string; to: string } | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -102,7 +97,7 @@ export interface ImportVatConditions {
 
 export interface ImportVatEligibility {
   eligible: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**

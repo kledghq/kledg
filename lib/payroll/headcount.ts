@@ -3,7 +3,7 @@
  * the thresholds it crosses (CSS art. L130-1, R130-1), from the averages of
  * each calendar year that lib/payroll/headcount.service.ts reads (the
  * contracts of the payroll through lib/annexe/headcount.ts, which calls
- * monthlyHeadcountShare and annualHeadcount of @kledg/law, else the
+ * Securite_sociale_r130_1.partDuSalarie and Securite_sociale_r130_1.effectifAnnuel of @kledg/law, else the
  * headcounts entered in the payroll settings).
  *
  * - The headcount of year Y (L130-1, I, @kledg/law Securite_sociale_l130_1.effectifDeLAnnee) is the

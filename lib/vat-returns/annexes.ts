@@ -37,7 +37,7 @@
  *   instalments declared on the notices before it.
  */
 
-import { type LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 import * as A3310 from '@kledg/law/A3310_2026_taxes'
 import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
 import * as Ca12IV from '@kledg/law/Ca12_2026_cadre_iv'
@@ -60,7 +60,7 @@ export interface PrintedAdvertisingOfYear {
   expensesYear: number
   baseCents: number
   taxCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** The vehicle taxes of a calendar year, from the register (lib/corporate-tax/vehicle-register.service.ts). */
@@ -101,7 +101,7 @@ export interface TaxesAssimileesAnnex {
   totalCents: number
   totalEuros: number
   notComputed: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const PRINTED_ADVERTISING_LABEL = 'Taxe sur la publicité diffusée au moyen de documents imprimés'
@@ -196,7 +196,7 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
     totalEuros = amounts.reduce((s, cents) => s + roundEuros(cents), 0)
   }
   // The annex 3310-A of the CA3, or the CA12 whose cadre holds the taxes served
-  const formSources: LawSource[] = form === 'CA3' ? [...FORM_SOURCES.a3310] : vehicles || printedAdvertising ? [...FORM_SOURCES.ca12] : []
+  const formSources: TextSource[] = form === 'CA3' ? [...FORM_SOURCES.a3310] : vehicles || printedAdvertising ? [...FORM_SOURCES.ca12] : []
   const carriedTo = form === 'CA3' ? '29' : '55'
   lines.push({
     line: form === 'CA3' ? 'Total' : '55',
@@ -277,7 +277,7 @@ export interface Refund3519Worksheet {
   timing: string
   /** The lines of the CA3 the request touches (forms.ts, `ouSeDeclarent` of the CA3 cadre B): the credit (25), the request (26), the credit carried (27) and where it goes on the next return (22). */
   lines: { credit: string; request: string; carried: string; nextReturn: string }
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /**
@@ -350,7 +350,7 @@ export interface Instalment3514Worksheet {
    * whether line 01 settles it so that the box is ticked. Null without an estimate.
    */
   suspension: { estimatedYearVatEuros: number; instalmentsPaidEuros: number; paidFrom: 'books' | 'notices'; remainingVatEuros: number; line04: boolean } | null
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What the company declares on top of line 57: the credit of line 52 of the CA12 (form 3516) and a reduced instalment by month. */

@@ -14,9 +14,9 @@ import { FileText } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Amount, StatusBadge } from '@/components/shared'
 import type { Instalment3514Worksheet, Refund3519Worksheet, TaxesAssimileesAnnex } from '@/lib/vat-returns/annexes'
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
-function Sources({ sources }: { sources: LawSource[] }) {
+function Sources({ sources }: { sources: TextSource[] }) {
   return (
     <ul className="text-muted-foreground space-y-1 text-xs">
       {sources.map((source) => (

@@ -23,7 +23,6 @@
  * the MCP tool call it with what the tracker and the payroll hold.
  */
 
-import type { LawSource } from '@kledg/law'
 import type { ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 import type { DeclarationKind, TrackedDeadline } from '@/lib/declarations/status'
 import { electronicMeansOf } from '@/lib/declarations/electronic-means'
@@ -58,6 +57,7 @@ import {
 } from './law'
 import { IMPOTS_PRO, regimeOf, URSSAF_COUNTER, type Counter, type PenaltyRegime, type RegimeOf } from './regimes'
 import { lettersFor, type CompanyLetterhead, type Letter } from './letters'
+import type { TextSource } from '@/lib/law/text-source'
 
 export type LateState = 'not-filed' | 'filed-late' | 'not-paid' | 'paid-late'
 
@@ -74,7 +74,7 @@ export interface LawStatus {
   /** The function of @kledg/law, null for a sanction it does not hold. */
   rule: string | null
   text: string
-  sources: LawSource[]
+  sources: TextSource[]
   /** no-rule: the library holds no rule for this case; unmapped: no function of the library for this sanction. */
   reason: 'no-rule' | 'unmapped' | null
 }
@@ -154,7 +154,7 @@ export interface RemissionBasis {
   complementaryRemissionPossible: boolean
   /** Social: the text allows a total remission. */
   fullRemission: boolean
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** What Kledg knows of the contributions and headcount of a DSN month (lib/payroll), for the social lines. */

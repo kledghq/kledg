@@ -69,7 +69,7 @@ describe('checkFirstFiscalYear', () => {
     expect(late.warnings.join(' ')).toMatch(/31\/12\/2027.*CGI art\. 209/)
     const ir = checkFirstFiscalYear({ ...first, subjectToCorporateTax: false, startDate: '2026-03-14', endDate: '2028-02-29' })
     expect(ir.warnings.join(' ')).not.toMatch(/CGI art\. 209/)
-    // The year of creation counts, not the start of the exercice (firstCorporateTaxPeriod of @kledg/law)
+    // The year of creation counts, not the start of the exercice (Cgi_209.premierePeriode of @kledg/law)
     const created = checkFirstFiscalYear({ ...first, startDate: '2027-01-01', endDate: '2028-06-30', foundationDate: '2026-12-15' })
     expect(created.warnings.join(' ')).toMatch(/31\/12\/2027.*deux périodes/)
   })

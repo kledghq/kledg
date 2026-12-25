@@ -161,10 +161,8 @@ export interface RegistersView {
     shareRegisterDurableMediumAllowed: boolean
   }
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
-
-type LawSource = TextSource
 
 export type BeneficialOwnerCompanyField = 'name' | 'legalForm' | 'seat' | 'registration'
 export type BeneficialOwnerPersonField = 'surname' | 'usageName' | 'pseudonym' | 'firstNames' | 'birth' | 'nationality' | 'address' | 'control' | 'since'

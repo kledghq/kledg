@@ -10,13 +10,12 @@
  * query is scoped by the company the route resolved, and bounded.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as Cgi240 from '@kledg/law/Cgi_240'
 import * as Cgi1736 from '@kledg/law/Cgi_1736'
 import * as Cgi1738 from '@kledg/law/Cgi_1738'
 import { cents as centsOf, date, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { bpOf } from '@/lib/law/numbers'
-import { textSources } from '@/lib/law/text-source'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -63,9 +62,9 @@ export interface FeesReturnView {
   /** Calendar years the page offers, most recent first. */
   years: number[]
   corporateTax: boolean
-  threshold: { amountCents: number; sources: LawSource[] } | null
+  threshold: { amountCents: number; sources: TextSource[] } | null
   /** Due day: with the return of results for a company at IS, else the second working day after 1 May; 15 more days online. */
-  due: { date: string; extendedDate: string; withResultsReturn: boolean; sources: LawSource[] } | null
+  due: { date: string; extendedDate: string; withResultsReturn: boolean; sources: TextSource[] } | null
   beneficiaries: FeesReturnBeneficiary[]
   /** Totals of the beneficiaries declared, by category. */
   totals: NatureAmounts & { all: number }
@@ -77,10 +76,10 @@ export interface FeesReturnView {
   accounts: FeesAccount[]
   allowanceAccounts: Array<{ number: string; label: string }>
   onlineFormLimit: number
-  fines: { paperPerBeneficiaryCents: number | null; undeclaredRateBp: number | null; sources: LawSource[] }
+  fines: { paperPerBeneficiaryCents: number | null; undeclaredRateBp: number | null; sources: TextSource[] }
   truncated: boolean
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 type AddressRow = { street: string; street2: string | null; postalCode: string; city: string; country: string } | null
@@ -228,7 +227,7 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
 
   // Listed on the form of the year (sommesAIndiquer); for a year whose form @kledg/law does not hold, the doctrine by year of payment (Cgi_240.seuilDoctrinal, BOI-BIC-DECLA-30-70-20, § 140)
   const das2 = das2Form(year)
-  const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: LawSource[] } => {
+  const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: TextSource[] } => {
     if (das2) {
       const r = das2.sommesAIndiquer({ sommesDeLAnneeIn: money(cents, 'yearCents') })
       return { applicable: true, listed: r.aIndiquer, thresholdCents: centsOf(r.seuil), sources: [das2.source] }

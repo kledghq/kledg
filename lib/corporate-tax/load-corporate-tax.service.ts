@@ -265,7 +265,7 @@ export interface CorporateTaxView {
   patronage: ManualResult['patronage']
   /** Form 2069-RCI-SD of the reductions and credits held (mécénat, research, family, overseas); null when none. */
   form2069Rci: Form2069RciView | null
-  /** Form 2069-A-SD of the research and innovation expenses typed (form-2069a.ts, @kledg/law form2069ALines); null when none. */
+  /** Form 2069-A-SD of the research and innovation expenses typed (form-2069a.ts, @kledg/law Cir2069a_2026_credits.creditsRecherche); null when none. */
   form2069A: Form2069AView | null
   /** The crédit d'impôt famille computed from the expenses typed (CGI art. 244 quater F, `familyTaxCredit`); null when none. */
   familyCredit: ManualResult['family']
@@ -1044,7 +1044,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   // The credits of the exercice: the manual ones, and those of the overseas investments of CGI art. 244 quater W (refundable)
   const overseas = overseasCredits(international, fy.endDate)
   const credits: CreditLine[] = [...manual.credits, ...overseas.map((c, i) => ({ id: `overseas-credit-${i + 1}`, label: `Crédit d’impôt outre-mer (CGI, art. 244 quater W)\u00a0: ${c.label}`, amountCents: c.creditCents }))]
-  // Form 2069-RCI-SD of the credits held (@kledg/law form2069RciLines)
+  // Form 2069-RCI-SD of the credits held (@kledg/law Rci2069_2026_credits.recapitulatif, Rci2069_2026_mecenat.listeDesBeneficiaires, Rci2069_2026_credits.classeDeLaLigne)
   const rci = form2069Rci(fy.endDate, {
     giftsCents: manual.patronage?.giftsCents ?? 0,
     turnoverCents: sig.chiffreAffairesCents,

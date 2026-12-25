@@ -80,7 +80,7 @@ import { parseCents, toCents } from '@/lib/utils/money'
 
 /** Sales account of a payout with no rule (706, a subdivision of 70, PCG art. 1214-41) and its collected VAT (44571, vatAccountsFor). */
 const DEFAULT_SALES = listedAccount('706')
-const COLLECTED_VAT = vatAccount('collected')
+const COLLECTED_VAT = vatAccount('Collectee')
 
 /** Operation type of a Stripe charge line (lib/banking/providers/stripe/map.ts). */
 export const STRIPE_CHARGE_OPERATION = 'stripe.charge'

@@ -2,8 +2,8 @@
  * The one door of lib/late-obligations to @kledg/law: every rate, amount,
  * stage, day count and deadline of the risk of a late obligation comes from
  * a rule of @kledg/law called here: the compiled Catala modules of the
- * texts (Cgi_1727, Lpf_l169...), and for company law and the fines of the
- * other domains, the functions of the package that still answer them.
+ * texts (Cgi_1727, Lpf_l169...), and the PASS of the day
+ * (lib/payroll/social-security-ceiling.ts).
  * Kledg writes none of these rules: this file converts the values (cents,
  * days) and says which text answered.
  *
@@ -19,8 +19,6 @@
  * percents (`Percent`). Pure and client-safe.
  */
 
-import { socialSecurityCeiling } from '@kledg/law'
-import type { Dated, LawSource } from '@kledg/law'
 import * as Cgi1727 from '@kledg/law/Cgi_1727'
 import * as Cgi1728 from '@kledg/law/Cgi_1728'
 import * as Cgi1729 from '@kledg/law/Cgi_1729'
@@ -58,6 +56,8 @@ import { UNIT, cents, date, decimal, integer, isoDate, money, percentOf, textInF
 import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
 import { bpOf } from '@/lib/law/numbers'
 import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
+import type { TextSource } from '@/lib/law/text-source'
+import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 
 /** The rule exists in @kledg/law but gives nothing for the case asked. */
 export interface NoRuleForCase {
@@ -73,31 +73,19 @@ export interface NoRuleForCase {
 export interface LawAnswer<T> {
   available: true
   rule: string
-  sources: LawSource[]
+  sources: TextSource[]
   value: T
 }
 
 export type LawResult<T> = LawAnswer<T> | NoRuleForCase
 
 const noRule = (rule: string, text: string, asOf: string): NoRuleForCase => ({ available: false, reason: 'no-rule', rule, text, asOf })
-const answer = <T>(rule: string, sources: LawSource[], value: T): LawAnswer<T> => ({ available: true, rule, sources, value })
+const answer = <T>(rule: string, sources: TextSource[], value: T): LawAnswer<T> => ({ available: true, rule, sources, value })
 
 /** The article `label` in the version of `module` in force on `day`, with its page on Légifrance; none before its first version. */
-function cite<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+function cite<Tag extends string>(label: string, module: Versioned<Tag>, day: string): TextSource[] {
   const url = textInForce(module, day)?.text?.url
   return url ? [{ label, url }] : []
-}
-
-/** What a Dated result of the package holds besides its version and sources. */
-type Value<D> = Omit<Extract<D, { applicable: true }>, 'applicable' | 'asOf' | 'version' | 'sources'>
-
-function fromDated<D extends Dated<object>>(rule: string, text: string, dated: D): LawResult<Value<D>> {
-  if (!dated.applicable) return noRule(rule, text, dated.asOf)
-  const { applicable, asOf, version, sources, ...value } = dated as Extract<D, { applicable: true }>
-  void applicable
-  void asOf
-  void version
-  return { available: true, rule, sources, value: value as unknown as Value<D> }
 }
 
 type In<F extends (input: never) => unknown> = Parameters<F>[0]
@@ -393,7 +381,7 @@ const RETURN_KIND: Partial<Record<OfficialAssessmentReturn, LpfL66.Declaration>>
 }
 
 /** CIBS L180-1: the procedures of the taxes on turnover apply to a tax of the CIBS; null before 2022. */
-const cibsProcedures = (asOf: string): LawSource[] | null => (textInForce(CibsL1801, asOf) ? cite('CIBS, art. L180-1', CibsL1801, asOf) : null)
+const cibsProcedures = (asOf: string): TextSource[] | null => (textInForce(CibsL1801, asOf) ? cite('CIBS, art. L180-1', CibsL1801, asOf) : null)
 
 /**
  * Taxation d'office of a return not filed (LPF L66, `Lpf_l66.taxationDOffice`),
@@ -465,7 +453,7 @@ export interface ReassessmentLimitInput {
 type ReassessmentLimit = { lastDay: string; article: 'L169' | 'L169 A' | 'L174' | 'L176' | 'L180' | 'L186' }
 
 /** BOI-CF-PGR-10-20, § 290: the withholdings of CGI 182 A and 182 B take the limit of LPF L169, first paragraph, « à défaut d'autres précisions ». */
-const NON_RESIDENT_WITHHOLDING_DOCTRINE: LawSource = { label: 'BOI-CF-PGR-10-20, § 290 (doctrine)', url: 'https://bofip.impots.gouv.fr/bofip/1396-PGP.html/identifiant=BOI-CF-PGR-10-20-20160203' }
+const NON_RESIDENT_WITHHOLDING_DOCTRINE: TextSource = { label: 'BOI-CF-PGR-10-20, § 290 (doctrine)', url: 'https://bofip.impots.gouv.fr/bofip/1396-PGP.html/identifiant=BOI-CF-PGR-10-20-20160203' }
 
 /**
  * Last day of the droit de reprise (LPF L169, L169 A, L174, L176, L180, L186,
@@ -781,8 +769,8 @@ export function dsnLatePenalty(input: { asOf: string; employees?: number; dueDat
   if (textInForce(CssR24312, input.asOf)?.version !== 'Securitesocialer24312_2020_01_01') return noRule(rule, text, input.asOf)
   let ceilingCents = input.monthlyCeilingCents
   if (ceilingCents == null) {
-    const pass = socialSecurityCeiling({ asOf: input.dueDate })
-    if (!pass.applicable) return noRule(rule, text, input.asOf)
+    const pass = socialSecurityCeiling(input.dueDate)
+    if (!pass) return noRule(rule, text, input.asOf)
     ceilingCents = pass.monthlyCents
   }
   const r = CssR24312.penalite({
@@ -966,7 +954,7 @@ export function undeclaredSumsFine(input: UndeclaredSumsFineInput): LawResult<{ 
     regularisationAdmiseIn: input.regularisationAccepted ?? false,
   })
   const url = text.text?.url ?? ''
-  const sources: LawSource[] = [{ label: 'CGI, art. 1736, I, 1', url }]
+  const sources: TextSource[] = [{ label: 'CGI, art. 1736, I, 1', url }]
   const value = { rateBp: bpOf(r.taux), waived: r.amendeEcartee, fineCents: cents(r.amende), capCents: null as number | null }
   if (!input.wronglyDeclaredIneligible) return { available: true, rule, sources, value }
   const c = Cgi1736.plafondAbattement({ dateAppreciationIn: day, amendeDu1In: r.amende, declaresATortNonEligiblesIn: true })

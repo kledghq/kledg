@@ -16,7 +16,7 @@
 import { prisma } from '@/lib/prisma'
 import type { McpAccess } from '@/lib/mcp/company-access'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
-import { PCG_CLASSES } from '@kledg/law'
+import { PCG_CLASSES } from '@kledg/law/comptabilite'
 import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
 import { date, int } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'
@@ -284,7 +284,7 @@ export function tiersFlowsChart(companyId: string, report: TiersFlowsReport, kin
   }
 }
 
-/** Subtitle of the organigramme, with the bounds of C. com. L233-1 and L233-2 in force today (@kledg/law participationKind). */
+/** Subtitle of the organigramme, with the bounds of C. com. L233-1 and L233-2 in force today (@kledg/law Ccom_l233_1.filiale, Ccom_l233_2.participation). */
 function organigramSubtitle(): string {
   const t = participationThresholds(lawToday())
   const kinds = t

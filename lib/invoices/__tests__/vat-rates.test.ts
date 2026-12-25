@@ -14,7 +14,7 @@ describe('rates of each territory', () => {
   it.each([
     ['mainland', '2026-06-01', [2000, 1000, 550, 210, 0]],
     ['corsica', '2026-06-01', [2000, 1300, 1000, 550, 210, 90, 0]],
-    // CGI art. 297 applies until 2026-12-31 (@kledg/law vatRates: LEGI's end on 2026-09-01 was moved to 2027-01-01 by ordonnance n° 2025-1247, art. 49).
+    // CGI art. 297 applies until 2026-12-31 (@kledg/law Cibs_l213_151.niveauxTaux, Cibs_l213_167.tauxParticuliers, Cibs_l213_190.tauxParticuliers: LEGI's end on 2026-09-01 was moved to 2027-01-01 by ordonnance n° 2025-1247, art. 49).
     ['corsica', '2026-12-13', [2000, 1300, 1000, 550, 210, 90, 0]],
     ['overseas', '2026-06-01', [850, 210, 175, 105, 0]],
     ['mainland', '2027-01-01', [2000, 1000, 550, 210, 0]],
@@ -61,7 +61,7 @@ describe('territory of a company', () => {
     expect(vatTerritoryOf('97110')).toBe('overseas')
     expect(vatTerritoryOf('97200')).toBe('overseas')
     expect(vatTerritoryOf('97400')).toBe('overseas')
-    // Monaco is within French VAT (vatTerritory of @kledg/law, CGI art. 294 and CIBS art. L112-4-2), at the mainland rates
+    // Monaco is within French VAT (Cibs_l211_7.territoireDeTaxation, Cgi_294.applicabilite of @kledg/law, CGI art. 294 and CIBS art. L112-4-2), at the mainland rates
     expect(vatTerritoryOf('98000', 'FR', '2026-06-01')).toBe('mainland')
     expect(vatTerritoryOf('97110', 'FR', '2027-01-01')).toBe('overseas')
   })

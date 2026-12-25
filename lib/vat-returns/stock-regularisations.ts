@@ -6,7 +6,7 @@
  * operations, or goods remain when the economic activities stop. The VAT to
  * pay back or to deduct, its exemption, its deadline, its line and the
  * regime (CGI until 2026, CIBS from 2027) come from
- * vatRegularisationNonFixedAssets of @kledg/law, called by
+ * Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration of @kledg/law, called by
  * stockRegularisationOf (compute.ts). Pure and client-safe: the kinds, the
  * causes and their French wording.
  *
@@ -17,7 +17,7 @@
  * line 21, CA12 line 25).
  */
 
-import type { LawSource } from '@kledg/law'
+import type { TextSource } from '@/lib/law/text-source'
 
 /** The events of CGI ann. II art. 207, III, 1 (CIBS art. L221-17 and L224-8 from 2027) on goods other than fixed assets. */
 type NonFixedAssetEvent = 'disappearance' | 'untaxedUse' | 'taxableUse' | 'cessation'
@@ -85,7 +85,7 @@ export interface StockRegularisationResult extends StockRegularisationEvent {
   ca12Line: string | null
   /** What the user sees, in French. */
   explanation: string
-  sources: LawSource[]
+  sources: TextSource[]
   /** The draft entry of the event, by its reference; null when none was prepared. */
   entry: { id: string; number: string; status: 'draft' | 'validated' } | null
 }

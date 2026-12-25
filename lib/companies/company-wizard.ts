@@ -153,7 +153,7 @@ const ShareholderInputSchema = z
 
 export type ShareholderInput = z.infer<typeof ShareholderInputSchema>
 
-/** The lengths the messages quote, C. com. R123-221 (sireneNumberLengths of @kledg/law, read today). */
+/** The lengths the messages quote, C. com. R123-221 (Ccom_r123_221.parametresNumero of @kledg/law, read today). */
 const SIRENE_MESSAGES = sireneFormMessages()
 
 export const CreateCompanySchema = z

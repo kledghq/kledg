@@ -390,7 +390,7 @@ describe('yearToDateAfterDeclaredMonth', () => {
   })
 })
 
-describe('writeDsn, the codes @kledg/law gives (dsnContributionCodes): forfait social at 20 % and L137-12 contribution', () => {
+describe('writeDsn, the codes of lib/payroll/dsn/codes.ts: forfait social at 20 % and L137-12 contribution', () => {
   // 300 employees for years: the intéressement and the participation bear the forfait social at 20 % (CSS art. L137-15,
   // L137-16); a rupture conventionnelle the employer contribution of 40 % on its excluded part (L137-12).
   const employer = { ...EMPLOYER, headcount: 300, previousHeadcounts: [300, 300, 300, 300, 300] }

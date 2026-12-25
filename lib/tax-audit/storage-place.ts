@@ -19,10 +19,10 @@
  * Pure: the environment and the day are parameters.
  */
 
-import type { LawSource } from '@kledg/law'
 import * as LpfL102c from '@kledg/law/Lpf_l102_c'
 import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import type { TextSource } from '@/lib/law/text-source'
 
 type Env = Record<string, string | undefined>
 
@@ -53,7 +53,7 @@ export interface InvoiceStoragePlace {
   declarationRequired: boolean | null
   /** In French, what it means for the company. */
   message: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 const value = (env: Env, name: string) => env[name]?.trim() || null

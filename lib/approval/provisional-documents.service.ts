@@ -3,7 +3,7 @@
  * (provisional-documents.ts) for the calendar: for the last two exercices
  * ended, the net turnover of the books (validated entries, closing entry
  * excluded) and the employees at the closing (payroll contracts), then
- * provisionalDocuments of @kledg/law. A deadline is listed only when the
+ * Ccom_r232_2.assujettissement, Ccom_l232_2.documents, Ccom_r232_3.delais of @kledg/law. A deadline is listed only when the
  * documents are due; when Kledg cannot tell (no payroll), none is listed:
  * the approval page says what it misses. Every query is scoped by the
  * company.

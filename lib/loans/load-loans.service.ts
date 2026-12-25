@@ -10,7 +10,6 @@
  */
 
 import { Prisma } from '@prisma/client'
-import type { LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -21,6 +20,7 @@ import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
 import { BOI_LOANS, CGI_242_TER, CURRENT_ACCOUNT_RULE, LENDER_LINK_LABELS, LENDER_LINKS, LOAN_KIND_LABELS, LOAN_RETURN_FILING, REPAYMENT_LABELS, exemptKind, loanAccounts, loanContractThreshold, loanReturnFields, type LenderLink, type LoanKind, type Repayment } from './law-missing'
 import { coveredBy, loanReturnStatus, loanSchedule, type BookLoanMovement, type LoanDeclaration, type LoanReturnStatus, type RegisteredLoan, type ScheduleYear } from './rules'
+import type { TextSource } from '@/lib/law/text-source'
 
 const day = (value: Date) => calendarDayOf(value) as string
 /** Loans of the register read at most (a small company has a handful). */
@@ -84,7 +84,7 @@ export interface LoansView {
   lenderLinks: Array<{ link: LenderLink; label: string }>
   truncated: boolean
   warnings: string[]
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 type AddressRow = { street: string; street2: string | null; postalCode: string; city: string; country: string } | null
