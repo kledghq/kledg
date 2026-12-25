@@ -32,7 +32,13 @@ import { delayExpiry } from '@kledg/law'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { cfeDeclarationsDue, cvaeDeclarationDue, cvaeInstalments, simplifiedReturnMayWorkingDayRank, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
+import { cfeDeclarationsDue, cvaeDeclarationDue, cvaeInstalments } from '@kledg/law'
+import { acomptesDetermines } from '@kledg/law/Cgian2_242_septies_a'
+import { echeanceDeclarative, Periode, Regime } from '@kledg/law/Cibs_a161_28'
+import { dernierePeriode, periodeAdditionnelle, premierePeriode } from '@kledg/law/Cibs_d162_2'
+import { Activite as ActiviteL1624, conditionAnneePrecedente } from '@kledg/law/Cibs_l162_4'
+import { Activite as ActiviteL1625, conditionAnneeEnCours } from '@kledg/law/Cibs_l162_5'
+import { cents, date, integer, isoDate, money, UNIT } from '@kledg/law/valeurs'
 import {
   acompteReferenceNotFollowedNote,
   approvalDeadlineOf,
@@ -414,7 +420,7 @@ describe('TVA, réel simplifié: acomptes of a shifted exercice (CGI ann. II art
     const notes = acompteNotes([6, 30], '2026-01-01', '2026-12-31')
     expect(notes['tva-acompte:2026-07']).toContain("fixé par la déclaration annuelle de l'exercice clos le 30/06/2025, à déposer au plus tard le 30/09/2025 (CGI, annexe II, art. 242 septies A, 2)")
     expect(notes['tva-acompte:2026-12']).toContain("de l'exercice clos le 30/06/2026, à déposer au plus tard le 30/09/2026")
-    expect(vatInstalmentsOfShiftedExercice({ asOf: '2026-09-30', deadlineYear: 2026, deadlineMonth: 9 })).toMatchObject({ applicable: true, instalments: [{ year: 2026, month: 12 }, { year: 2027, month: 7 }] })
+    expect(acomptesDetermines({ dateAppreciationIn: date('2026-09-30'), moisLimiteIn: integer(9), anneeLimiteIn: integer(2026) }).acomptes.map((a) => ({ year: Number(a.anneeAcompte), month: Number(a.moisAcompte) }))).toEqual([{ year: 2026, month: 12 }, { year: 2027, month: 7 }])
   })
 
   it('takes the return of the year before when the deadline falls in June (July acompte) or in November or December (December acompte)', () => {
@@ -442,7 +448,7 @@ describe('TVA, réel simplifié: acomptes of a shifted exercice (CGI ann. II art
     const years = [fy('2012-07-01', '2013-06-30'), fy('2013-07-01', '2014-06-30')]
     const ids = ofRule(run({ company: { ...simplified, foundationDate: '2010-01-04' }, fiscalYears: years, from: '2014-01-01', to: '2014-12-31' }), 'tva-acompte').map((d) => d.id)
     expect(ids).toEqual(['tva-acompte:2014-04', 'tva-acompte:2014-07', 'tva-acompte:2014-10', 'tva-acompte:2014-12'])
-    expect(vatInstalmentsOfShiftedExercice({ asOf: '2014-09-30', deadlineYear: 2014, deadlineMonth: 9 })).toMatchObject({ applicable: true })
+    expect(acomptesDetermines({ dateAppreciationIn: date('2014-09-30'), moisLimiteIn: integer(9), anneeLimiteIn: integer(2014) }).acomptes.length).toBeGreaterThan(0)
   })
 })
 
@@ -461,7 +467,8 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
     const last = byId(deadlines, 'tva-ca12:periode-2025-07-01-2025-12-31')
     expect(last?.note).toContain('CIBS, art. D162-2, 2°')
     expect(last?.period).toEqual({ start: '2025-07-01', end: '2025-12-31' })
-    expect(simplifiedRegimeLastPeriod({ asOf: '2025-12-31', exerciceStart: '2025-07-01' })).toMatchObject({ applicable: true, start: '2025-07-01', end: '2025-12-31' })
+    const lastPeriod = dernierePeriode({ dateAppreciationIn: date('2025-12-31'), ouvertureExerciceIn: date('2025-07-01') })
+    expect([isoDate(lastPeriod.debutPeriode), isoDate(lastPeriod.finPeriode)]).toEqual(['2025-07-01', '2025-12-31'])
     // CA3 from January 2026, no return of the exercice closed on 30 June 2026
     expect(byId(deadlines, 'tva-ca12:exercice-2026-06-30')).toBeUndefined()
     expect(byId(deadlines, 'tva-ca3:2026-01')).toBeDefined()
@@ -478,7 +485,8 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
     const first = byId(deadlines, 'tva-ca12:exercice-2025-06-30')
     expect(first).toMatchObject({ legalDate: '2025-09-30', label: 'Déclaration annuelle de TVA du 01/01/2025 au 30/06/2025' })
     expect(first?.note).toContain('CIBS, art. D162-2, 1°')
-    expect(simplifiedRegimeFirstPeriod({ asOf: '2025-06-30', exerciceEnd: '2025-06-30' })).toMatchObject({ applicable: true, start: '2025-01-01', end: '2025-06-30' })
+    const firstPeriod = premierePeriode({ dateAppreciationIn: date('2025-06-30'), clotureExerciceIn: date('2025-06-30') })
+    expect([isoDate(firstPeriod.debutPeriode), isoDate(firstPeriod.finPeriode)]).toEqual(['2025-01-01', '2025-06-30'])
     expect(byId(deadlines, 'tva-ca12:exercice-2026-06-30')?.label).toBe("Déclaration annuelle de TVA de l'exercice clos le 30/06/2026")
   })
 
@@ -491,7 +499,8 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
       ['tva-ca12:exercice-2026-03-31', '2026-06-30', 'Déclaration annuelle de TVA du 01/01/2026 au 31/03/2026'],
     ])
     expect(byId(deadlines, 'tva-ca12:periode-2025-01-01-2025-12-31')?.note).toContain('CIBS, art. D162-2, 3° et 1°')
-    expect(simplifiedRegimeAdditionalPeriod({ asOf: '2025-12-31', year: 2025, closings: long.map((x) => x.endDate) })).toMatchObject({ applicable: true, additional: true, start: '2025-01-01', end: '2025-12-31' })
+    const additional = periodeAdditionnelle({ dateAppreciationIn: date('2025-12-31'), anneeCivileIn: integer(2025), cloturesIn: long.map((x) => date(x.endDate)) })
+    expect([additional.additionnelle, isoDate(additional.debutPeriode), isoDate(additional.finPeriode)]).toEqual([true, '2025-01-01', '2025-12-31'])
   })
 })
 
@@ -500,10 +509,13 @@ describe('TVA, réel simplifié: turnover thresholds (CIBS art. L162-4 LEGIARTI0
   const ca12Note = (salesCentsByYear: Record<number, number>) => byId(run({ company: { ...simplified, salesCentsByYear }, to: '2027-06-30' }), 'tva-ca12:2026')?.note ?? ''
 
   it('reads the 2026 thresholds from @kledg/law: 945 000 € and 286 000 € the year before, 1 040 000 € and 323 000 € in the year', () => {
-    const sales = simplifiedVatRegimeConditions({ asOf: '2026-12-31', year: 2026, activity: 'sales_lodging', previousYearTurnoverCents: 0, currentYearTurnoverCents: 0 })
-    const other = simplifiedVatRegimeConditions({ asOf: '2026-12-31', year: 2026, activity: 'other', previousYearTurnoverCents: 0, currentYearTurnoverCents: 0 })
-    expect(sales).toMatchObject({ applicable: true, previousYearCents: 94_500_000, currentYearCents: 104_000_000 })
-    expect(other).toMatchObject({ applicable: true, previousYearCents: 28_600_000, currentYearCents: 32_300_000 })
+    const at = { dateAppreciationIn: date('2026-12-31'), anneeIn: integer(2026) }
+    const thresholds = (sales: boolean) => [
+      cents(conditionAnneePrecedente({ ...at, activiteIn: (sales ? ActiviteL1624.VenteRestaurationLogement : ActiviteL1624.Autres)(UNIT), montantOperationsAnneePrecedenteIn: money(0) }).seuil),
+      cents(conditionAnneeEnCours({ ...at, activiteIn: (sales ? ActiviteL1625.VenteRestaurationLogement : ActiviteL1625.Autres)(UNIT), montantOperationsAnneeEnCoursIn: money(0) }).seuil),
+    ]
+    expect(thresholds(true)).toEqual([94_500_000, 104_000_000])
+    expect(thresholds(false)).toEqual([28_600_000, 32_300_000])
   })
 
   it('says nothing at the threshold, warns one cent above it', () => {
@@ -565,7 +577,7 @@ describe('TVA, réel simplifié in 2026: the monthly CA3 cases of CGI art. 287, 
   })
 })
 
-describe('TVA, acomptes of the réel simplifié of a calendar exercice (CGI art. 287, 3; @kledg/law simplifiedRegimeInstalments)', () => {
+describe('TVA, acomptes of the réel simplifié of a calendar exercice (CGI art. 287, 3; @kledg/law Cgi_287.acomptesRegimeSimplifie)', () => {
   it('pays a quarter in April, July and October and a fifth in December before 2015, 55 % and 40 % from 2015', () => {
     // Founded before the years read: no deadline is due before the company existed (existenceStartOf)
     const simplified = { ...SAS, vatRegime: 'simplified', foundationDate: '2010-01-04' }
@@ -582,7 +594,7 @@ describe('TVA, acomptes of the réel simplifié of a calendar exercice (CGI art.
   })
 })
 
-describe('TVA, annual return of a shifted exercice: its due date from @kledg/law (vatReturnDueDate)', () => {
+describe('TVA, annual return of a shifted exercice: its due date from @kledg/law (CIBS art. A161-28, CGI ann. II art. 242 septies A)', () => {
   const simplified = { ...SAS, vatRegime: 'simplified' }
 
   it('is due three months after a closing within a month from 2025 (CIBS art. A161-28), indicative before (242 septies A names a month-end closing)', () => {
@@ -1230,8 +1242,9 @@ describe('figures of the summaries from @kledg/law', () => {
 })
 
 describe('working day of May from the ranks of @kledg/law (CIBS art. A161-28; CGI art. 1586 octies, 1679 septies, 1477)', () => {
-  it('dates the CA12 of a period ending on 31 December on the working day of the rank simplifiedReturnMayWorkingDayRank gives', () => {
-    expect(simplifiedReturnMayWorkingDayRank({ asOf: '2026-01-01' })).toMatchObject({ applicable: true, rank: 2 })
+  it('dates the CA12 of a period ending on 31 December on the working day of the rank CIBS art. A161-28 gives (rangJourOuvreDeMai)', () => {
+    const asOf = date('2026-01-01')
+    expect(Number(echeanceDeclarative({ dateAppreciationIn: asOf, regimeIn: Regime.Simplifie(UNIT), periodeIn: Periode.AnneeCivile(UNIT), finPeriodeIn: asOf, clotureExerciceIn: asOf, jourA161_29In: integer(15) }).rangJourOuvreDeMai)).toBe(2)
     expect(ca12MayDueDate(2025)).toBe('2026-05-05')
     expect(ca12MayDueDate(2026)).toBe('2027-05-04')
     // Before CIBS art. A161-28 (2025): the same second working day, not held (LAW-MISSING)

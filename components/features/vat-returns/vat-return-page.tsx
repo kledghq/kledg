@@ -39,7 +39,11 @@ import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
 import { OSS_VAT_ACCOUNT } from '@/lib/invoices/oss'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
-import { ca12BoxCodes, ca3BoxCodes, ossCorrectionDeadline, ossScheme, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind, type VatReturnLines } from '@kledg/law'
+import { ca12BoxCodes, ca3BoxCodes, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind, type VatReturnLines } from '@kledg/law'
+import * as Cgi298SexdeciesG from '@kledg/law/Cgi_298_sexdecies_g'
+import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
+import * as Loi202512738 from '@kledg/law/Loi_2025_127_38'
+import { date, isoDate, optional, textInForce, UNIT } from '@kledg/law/valeurs'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -89,9 +93,10 @@ const vatAccount = (kind: VatAccountKind) => {
 }
 
 /** End of the simplified regime of VAT (loi n° 2025-127, art. 38, VI) read on `day`, null when @kledg/law holds no rule. */
-function simplifiedRegimeEnd(day: string) {
-  const end = simplifiedVatRegimeEnd({ asOf: day })
-  return end.applicable ? end : null
+function simplifiedRegimeEnd(day: string): { firstDayAfter: string; lastDay: string } | null {
+  if (!textInForce(Loi202512738, day)) return null
+  const end = Loi202512738.entreeEnVigueur({ dateAppreciationIn: date(day), exerciceDecaleAuRegimeSimplifieIn: false, finExerciceComprenant31Decembre2026In: date('2026-12-31') })
+  return { firstDayAfter: isoDate(end.premierJour), lastDay: isoDate(end.dernierJourRegimeSimplifie) }
 }
 
 /** Copy of the last CA12: the end of the simplified regime, from @kledg/law. */
@@ -114,13 +119,15 @@ function noInstalmentHint(thresholdEuros: number | null): string {
 /**
  * Copy for a simplified-regime company whose exercice is not the calendar
  * year and that no exercice covers: the due date of its annual return
- * (shiftedExerciceVatReturnDueDate, shown on an exercice closed on 30 June)
- * and the end of the regime (simplifiedVatRegimeEnd), both read today.
+ * (CGI ann. II art. 242 septies A, declarationExercice, shown on an exercice
+ * closed on 30 June) and the end of the regime (loi n° 2025-127, art. 38,
+ * VI), both read today.
  */
 function notCoveredDescription(today: string): string {
   const exampleEnd = `${today.slice(0, 4)}-06-30`
-  const due = shiftedExerciceVatReturnDueDate({ asOf: today, exerciceEnd: exampleEnd })
-  const dueText = due.applicable && due.dueDate ? `se dépose après la clôture (pour un exercice clos le ${formatLawDay(exampleEnd)}, au plus tard le ${formatLawDay(due.dueDate)})` : 'se dépose après la clôture'
+  const dueDay = textInForce(Cgian2242SeptiesA, today) ? optional(Cgian2242SeptiesA.declarationExercice({ dateAppreciationIn: date(today), clotureExerciceIn: date(exampleEnd) }).dateLimite) : null
+  const due = { dueDate: dueDay === null ? null : isoDate(dueDay) }
+  const dueText = due.dueDate ? `se dépose après la clôture (pour un exercice clos le ${formatLawDay(exampleEnd)}, au plus tard le ${formatLawDay(due.dueDate)})` : 'se dépose après la clôture'
   const end = simplifiedRegimeEnd(today)
   const endText = end ? ` Le régime simplifié s’arrête à la fin de l’exercice qui comprend le ${formatLawDay(end.lastDay)} (loi n° 2025-127, art. 38)\u00a0: les déclarations CA3 suivantes sont préparées ici.` : ''
   return `La société est au régime simplifié avec un exercice qui ne finit pas le 31 décembre\u00a0: sa déclaration annuelle porte sur l’exercice et ${dueText}. Kledg la prépare pour chaque exercice ouvert dans les exercices comptables\u00a0: aucun ne couvre encore la période en cours.${endText}`
@@ -128,16 +135,16 @@ function notCoveredDescription(today: string): string {
 
 /**
  * "dans les 3 ans qui suivent la date limite de sa déclaration": the period of
- * CGI art. 298 sexdecies G, VI (ossCorrectionDeadline of @kledg/law), read on
+ * CGI art. 298 sexdecies G, VI (modificationDeclaration of @kledg/law), read on
  * a return due today.
  */
 function ossCorrectionPeriod(): string {
   const today = lawToday()
   // A due day in mid-year, so a period ending the day before its anniversary still counts in whole years
   const dueDay = `${today.slice(0, 4)}-07-15`
-  const r = ossCorrectionDeadline({ asOf: today, initialDueDate: dueDay })
-  if (!r.applicable) return 'dans le délai que prévoit la loi'
-  const years = Number(r.lastDay.slice(0, 4)) - Number(dueDay.slice(0, 4))
+  if (!textInForce(Cgi298SexdeciesG, today)) return 'dans le délai que prévoit la loi'
+  const lastDay = isoDate(Cgi298SexdeciesG.modificationDeclaration({ dateAppreciationIn: date(today), dateLimiteInitialeIn: date(dueDay) }).dateLimiteModification)
+  const years = Number(lastDay.slice(0, 4)) - Number(dueDay.slice(0, 4))
   return `dans les ${years}\u00a0ans qui suivent la date limite de sa déclaration`
 }
 
@@ -583,13 +590,22 @@ function quarterLabel(period: string): string {
   return `${quarter === '1' ? '1er' : `${quarter}e`} trimestre ${year}`
 }
 
-/** Whether distance sales of a quarter go through the one-stop shop instead of the CA3 (CGI art. 298 sexdecies G), from ossScheme on its first day. */
+/** Whether distance sales of a quarter go through the one-stop shop instead of the CA3 (CGI art. 298 sexdecies G), from regimeParticulier on its first day. */
 function ossSchemeText(firstDay: string): string {
-  const scheme = ossScheme({ asOf: firstDay, operation: 'distanceSale' })
-  if (!scheme.applicable) return 'Régime du guichet unique (CGI, art. 298 sexdecies G)\u00a0: règle non disponible dans @kledg/law à cette date.'
-  const source = scheme.sources.map((s) => s.label).join(', ')
-  return scheme.eligible
-    ? `Cette TVA ne figure pas sur la CA3\u00a0: elle se déclare et se paie au guichet unique, pour le trimestre du ${formatDisplayDate(scheme.periodStart)} au ${formatDisplayDate(scheme.periodEnd)} (${source}).`
+  if (!textInForce(Cgi298SexdeciesG, firstDay)) return 'Régime du guichet unique (CGI, art. 298 sexdecies G)\u00a0: règle non disponible dans @kledg/law à cette date.'
+  const scheme = Cgi298SexdeciesG.regimeParticulier({
+    dateAppreciationIn: date(firstDay),
+    operationIn: Cgi298SexdeciesG.Operation.VenteADistanceIntracommunautaire(UNIT),
+    etabliEnFranceIn: true,
+    destinataireNonAssujettiIn: true,
+    imposableDansUnAutreEtatMembreIn: true,
+    etabliDansLEtatDeConsommationIn: false,
+    serviceDeLArticle259DIn: false,
+    departEtArriveeDansLeMemeEtatIn: false,
+  })
+  const source = 'CGI, art. 298 sexdecies G'
+  return scheme.peutSePrevaloir
+    ? `Cette TVA ne figure pas sur la CA3\u00a0: elle se déclare et se paie au guichet unique, pour le trimestre du ${formatDisplayDate(isoDate(scheme.debutPeriode))} au ${formatDisplayDate(isoDate(scheme.finPeriode))} (${source}).`
     : `Ces ventes ne relèvent pas du guichet unique à cette date (${source})\u00a0: vérifiez leur déclaration.`
 }
 
