@@ -8,10 +8,10 @@
  * decision of the statuts. Pure.
  */
 
-import { seatTransferByPresident } from '@kledg/law'
+import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
-import { inForce } from '@/lib/utils/law-format'
 import { DECISION_LABELS, type WrittenDecision } from './schemas'
 
 export interface DecisionContext {
@@ -32,12 +32,14 @@ const MEANS = { cash: 'par apport en numéraire', 'in-kind': 'par apport en natu
 /**
  * The président transfers the seat by the powers the statuts give: the
  * transfer by the board ratified by the next ordinary meeting (C. com.
- * L225-36) does not reach an SAS (L227-1, al. 3, seatTransferByPresident of
+ * L225-36) does not reach an SAS (L227-1, al. 3, Ccom_l227_1.regleDesSocietesAnonymes of
  * @kledg/law), so a ratification comes from the statuts alone.
  */
 function presidentSeatTransferMention(decidedOn: string): string {
-  const law = inForce(seatTransferByPresident({ asOf: decidedOn }), 'Transfert du siège par le président (C. com., art. L227-1)')
-  return law.ratificationRequiredByLaw
+  if (!textInForce(Ccom_l227_1, decidedOn)) throw new Error(`Transfert du siège par le président (C. com., art. L227-1): aucune règle de @kledg/law au ${decidedOn}`)
+  // The law asks for a ratification only through L225-36, when it reaches the company
+  const ratificationRequiredByLaw = Ccom_l227_1.regleDesSocietesAnonymes({ dateAppreciationIn: date(decidedOn), dispositionIn: Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_36(UNIT) }).applicable
+  return ratificationRequiredByLaw
     ? 'Cette décision, prise en vertu des statuts, sera soumise à la ratification de la prochaine décision des associés.'
     : 'Cette décision est prise en vertu des pouvoirs que les statuts confèrent au président ; elle est soumise à la ratification des associés lorsque les statuts le prévoient.'
 }

@@ -7,7 +7,10 @@
  * beneficial owners are derived the same way everywhere.
  */
 
-import { beneficialOwnerFallback, soleAssociate as lawSoleAssociate, type BeneficialOwnerForm } from '@kledg/law'
+import * as Ccom_l223_1 from '@kledg/law/Ccom_l223_1'
+import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
+import * as Monetaire_et_financier_r561_1 from '@kledg/law/Monetaire_et_financier_r561_1'
+import { date, integer, UNIT } from '@kledg/law/valeurs'
 import type { Db } from '@/lib/approved-state/targets'
 import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
@@ -296,18 +299,41 @@ export async function loadRegisterData(db: Db, companyId: string, today: string)
   }
 }
 
-const BO_FORMS: readonly string[] = ['SNC', 'SCS', 'SARL', 'EURL', 'SELARL', 'SCA', 'SC', 'SCI', 'SA', 'SAS', 'SASU', 'SELAS']
+/** Kledg's legal types by the forms of CMF R561-1, al. 2 (SASU and SELAS: an SAS; EURL and SELARL: a SARL; SCI: a société civile). */
+const BO_FORMS: Record<string, Monetaire_et_financier_r561_1.FormeDeSociete> = {
+  SNC: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteEnNomCollectif(UNIT),
+  SCS: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteEnCommanditeSimple(UNIT),
+  SARL: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteAResponsabiliteLimitee(UNIT),
+  SELARL: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteAResponsabiliteLimitee(UNIT),
+  SCA: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteEnCommanditeParActions(UNIT),
+  SC: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteCivile(UNIT),
+  SCI: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteCivile(UNIT),
+  SA: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteAnonymeAConseilDAdministration(UNIT),
+  SAS: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteParActionsSimplifiee(UNIT),
+  SASU: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteParActionsSimplifiee(UNIT),
+  SELAS: Monetaire_et_financier_r561_1.FormeDeSociete.SocieteParActionsSimplifiee(UNIT),
+}
+
+const TITLES: Record<Monetaire_et_financier_r561_1.Qualite['tag'], string> = {
+  Gerant: 'gérant',
+  DirecteurGeneral: 'directeur général',
+  DirecteurGeneralUnique: 'directeur général unique',
+  PresidentDuDirectoire: 'président du directoire',
+  President: 'président',
+}
 
 /**
  * The title of the legal representative declared when no one passes the
- * threshold (beneficialOwnerFallback of @kledg/law, CMF R561-1, al. 2): the
+ * threshold (Monetaire_et_financier_r561_1.representantsLegaux of @kledg/law, CMF R561-1, al. 2): the
  * président of an SAS, the gérant of a SARL; Kledg follows the président
  * the register appoints (no directeur général in the simple case).
  */
 export function fallbackTitle(legalType: string | null, asOf: string): string {
-  const form = (legalType && BO_FORMS.includes(legalType) ? legalType : 'other') as BeneficialOwnerForm
-  const law = beneficialOwnerFallback({ asOf, form })
-  return (law.applicable ? law.titles[0] : undefined) ?? 'représentant légal'
+  const form = legalType && Object.hasOwn(BO_FORMS, legalType) ? BO_FORMS[legalType] : Monetaire_et_financier_r561_1.FormeDeSociete.AutreForme(UNIT)
+  const law = Monetaire_et_financier_r561_1.representantsLegaux({ dateAppreciationIn: date(asOf), formeIn: form })
+  const first = law.applicable ? law.qualites[0] : undefined
+  return first ? TITLES[first.tag] : 'représentant légal'
 }
 
 /** The periods of the beneficial owners with the declaration recorded for each change (lib/deadlines reads them). */
@@ -316,12 +342,12 @@ export function ownerPeriods(data: RegisterData, today: string): Array<OwnerPeri
   return ownerHistory(data.boInput, today).map((p) => ({ ...p, declaredOn: declared.get(p.effectiveOn)?.declaredOn ?? null, declarationNote: declared.get(p.effectiveOn)?.note ?? null }))
 }
 
-/** Whether the company has a single associé on `asOf` (soleAssociate of @kledg/law), from the register, else the capital table. */
+/** Whether the company has a single associé on `asOf` (Ccom_l223_1.associeUnique or Ccom_l227_1.associeUnique of @kledg/law), from the register, else the capital table. */
 export function isSoleAssociate(data: Pick<RegisterData, 'legalType' | 'movements' | 'holders'>, asOf: string): boolean {
   const holdings = holdingsAt(data.movements, asOf)
   const associates = data.movements.length > 0 ? [...holdings.values()].filter((h) => h.shares > 0).length : data.holders.filter((h) => h.sharePercentHundredths > 0 || (h.numberOfShares ?? 0) > 0).length
-  const form = ['SARL', 'EURL', 'SELARL'].includes(data.legalType ?? '') ? 'SARL' : 'SAS'
-  const law = lawSoleAssociate({ asOf, form, associates: Math.max(associates, 1) })
-  if (law.applicable) return law.soleAssociate
+  const args = { dateAppreciationIn: date(asOf), nombreDAssociesIn: integer(Math.max(associates, 1)) }
+  const law = ['SARL', 'EURL', 'SELARL'].includes(data.legalType ?? '') ? Ccom_l223_1.associeUnique(args) : Ccom_l227_1.associeUnique(args)
+  if (law.applicable) return law.associeUnique
   return data.legalType === 'SASU' || data.legalType === 'EURL'
 }
