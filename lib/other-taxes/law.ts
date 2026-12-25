@@ -7,7 +7,6 @@
  * a text holds no version that day.
  */
 
-import type { CompanyLegalForm } from '@kledg/law'
 import * as Cgi1000 from '@kledg/law/Cgi_1000'
 import * as Cgi1001 from '@kledg/law/Cgi_1001'
 import * as Cgi1649BisC from '@kledg/law/Cgi_1649_bis_c'
@@ -22,15 +21,16 @@ import * as CssL65153 from '@kledg/law/Securite_sociale_l651_5_3'
 import { UNIT, cents, date, integer, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { textSources } from '@/lib/law/text-source'
 import type { InsuranceCategory } from './kinds'
+import type { LegalType } from '@/lib/companies/legal-forms'
 
-const C3S_FORMS: Record<CompanyLegalForm, keyof typeof CssL13730.FormeJuridique> = { SA: 'SA', SAS: 'SAS', SASU: 'SASU', SELAS: 'SELAS', SARL: 'SARL', EURL: 'EURL', SELARL: 'SELARL', SCS: 'SCS', SCA: 'SCA', SNC: 'SNC', SCI: 'SocieteCivile', EI: 'EntrepreneurIndividuel' }
+const C3S_FORMS: Record<LegalType, keyof typeof CssL13730.FormeJuridique> = { SA: 'SA', SAS: 'SAS', SASU: 'SASU', SELAS: 'SELAS', SARL: 'SARL', EURL: 'EURL', SELARL: 'SELARL', SCS: 'SCS', SCA: 'SCA', SNC: 'SNC', SCI: 'SocieteCivile', EI: 'EntrepreneurIndividuel' }
 
 /**
  * The C3S of `year` (its 1 January), on the turnover of the year before, for a legal type (null: not set, counted
  * as another form): the form of CSS art. L137-30 it falls under (formeVisee), whether that form is liable, the
  * contribution (L137-32) and its declaration (L137-35). Null when no version is held that day.
  */
-export function c3sOf(year: number, legalForm: CompanyLegalForm | null, turnoverCents: number) {
+export function c3sOf(year: number, legalForm: LegalType | null, turnoverCents: number) {
   const asOf = `${year}-01-01`
   const d = date(asOf)
   // LAW-IN-KLEDG: the C3S, CSS art. L137-30, L137-32 and L137-35 from 14 June 2018, L651-1, L651-3 and L651-5-3 before

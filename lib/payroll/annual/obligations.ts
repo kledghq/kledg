@@ -63,7 +63,6 @@ import * as Travail_l5212_2 from '@kledg/law/Travail_l5212_2'
 import * as Travail_l6242_1 from '@kledg/law/Travail_l6242_1'
 import * as Travail_r4163_8 from '@kledg/law/Travail_r4163_8'
 import { UNIT, cents, date, int, integer, isoDate, money, optional, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
-import type { VatRegime } from '@kledg/law'
 import { textSources, versionSource, type TextSource } from '@/lib/law/text-source'
 import { bpOf, percentOf4, quantity, quantityOf } from '@/lib/law/numbers'
 import { minimumWage } from '../minimum-wage'
@@ -625,6 +624,9 @@ function foreignWorkers(input: AnnualPayrollInput, deadlines: AnnualPayrollDeadl
   }
   return { ...base, applies: unknown && total === 0 ? null : true, reason: `${workers.length} travailleur${workers.length >= 2 ? 's' : ''} étranger${workers.length >= 2 ? 's' : ''} saisi${workers.length >= 2 ? 's' : ''} pour ${input.year}.`, lines, amountCents: total, deadlines: dated, sources }
 }
+
+/** The VAT regime of the employer, as CESEDA art. D436-2 tells them apart (`RegimeTva`). */
+export type VatRegime = keyof typeof VAT_REGIMES
 
 const VAT_REGIMES = {
   normal: Entree_et_du_sejour_des_etrangers_et_du_droit_d_asile_d436_2.RegimeTva.ReelNormal(UNIT),
