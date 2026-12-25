@@ -32,11 +32,10 @@ import { ExpenseTotals } from './expense-totals'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import type { MealRuleView } from '@/lib/expense-reports/meal-rule.service'
 import { MealTreatmentNote } from './meal-split-note'
-import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as Cgian46B from '@kledg/law/Cgian4_6_b'
 import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, decimal, integer, money, textInForce } from '@kledg/law/valeurs'
 import { formatEuros, lawToday } from '@/lib/utils/law-format'
 
@@ -44,9 +43,8 @@ import { formatEuros, lawToday } from '@/lib/utils/law-format'
 function normalRateOn(day: string): string {
   const asOf = date(day || lawToday())
   const bp = (d: { num: bigint; den: bigint }) => String(Number((d.num * BigInt(10000)) / d.den))
-  // LAW-IN-KLEDG: the normal rate, CIBS art. L213-151 from 2027, CGI art. 278 before
-  if (textInForce(CibsL213151, asOf)) return bp(CibsL213151.niveauxTaux({ dateAppreciationIn: asOf, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal)
-  return textInForce(Cgi278, asOf) ? bp(Cgi278.taux({ dateAppreciationIn: asOf }).taux) : ''
+  const r = niveauxDeTaux({ dateAppreciationIn: asOf, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  return r.code.tag === 'AucunCode' ? '' : bp(r.normal)
 }
 
 /** The lightened mentions of an invoice of no amount (CGI ann. II art. 242 nonies A, II): its ceiling. */

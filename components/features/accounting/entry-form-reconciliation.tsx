@@ -26,11 +26,8 @@ import {
 import type { ReconciliationContext } from '@/lib/reconciliation/types'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import * as Cgi278 from '@kledg/law/Cgi_278'
-import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
-import * as Cgi279 from '@kledg/law/Cgi_279'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
-import { date, textInForce, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
+import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 
@@ -50,15 +47,11 @@ const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`
 /** Mainland VAT rates on the day of the transaction, basis points (CGI art. 278, 279 and 278-0 bis; CIBS art. L213-151 from 2027), null when @kledg/law holds none. */
 function ratesOn(day: string): { normalBp: number; intermediateBp: number; reducedBp: number } | null {
   const d = date(day)
-  const a = { dateAppreciationIn: d }
   const bp = (r: Decimal) => Number((r.num * BigInt(10000)) / r.den)
-  // LAW-IN-KLEDG: the general rates of mainland France, CIBS art. L213-151 from 2027, CGI art. 278, 279 and 278-0 bis until 2026.
-  if (textInForce(CibsL213151, d)) {
-    const r = CibsL213151.niveauxTaux({ ...a, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
-    return { normalBp: bp(r.normal), intermediateBp: bp(r.intermediaire), reducedBp: bp(r.reduit) }
-  }
-  if (!textInForce(Cgi278, d)) return null
-  return { normalBp: bp(Cgi278.taux(a).taux), intermediateBp: bp(Cgi279.taux(a).taux), reducedBp: bp(Cgi2780Bis.taux(a).taux) }
+  const r = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const intermediate = optional(r.intermediaire)
+  if (r.code.tag === 'AucunCode' || intermediate === null) return null
+  return { normalBp: bp(r.normal), intermediateBp: bp(intermediate), reducedBp: bp(r.reduit) }
 }
 
 /** "20", "5,5": a rate in basis points as the label writes it. */
