@@ -41,11 +41,13 @@
         "Cgi_287.declarationRegimeSimplifie",
         "Cgi_287.periodiciteCA3",
         "Cgi_287.texteApplicableRegimeSimplifie",
-        "ca3Totals",
-        "ca3CadreA",
-        "ca3BoxCodes",
-        "ca3RateLine",
-        "ca3OperationLine",
+        "Ca3_2026_cadre_b.decompteTva",
+        "Ca3_2026_cadre_a.operationsRealisees",
+        "Ca3_2026_cadre_a.codeDeCase",
+        "Ca3_2026_cadre_b.codeDeCase",
+        "Ca3_2026_cadre_b.ouSeDeclarent",
+        "Ca3_2026_cadre_b.ligneDuTaux",
+        "Ca3_2026_cadre_a.ligneDeLOperation",
         "Cgian2_242_septies_a.acomptesDetermines",
         "Cgian2_242_septies_a.declarationExercice",
         "Cgian2_242_sexies.declarationAnnuelle",
@@ -88,11 +90,19 @@
         "note": "Simple case: the domestic lines of cadres I to VII with ca12Totals, ca12RateLine and ca12BoxCodes, plus lines 70B/70C/55 from the vehicle register. Non-simple lines unchanged."
       },
       "law": [
-        "ca12Totals",
-        "ca12BoxCodes",
-        "ca12RateLine",
-        "ca12RegularisationLine",
-        "ca12DisposalLine",
+        "Ca12_2026_cadre_i.tvaBrute",
+        "Ca12_2026_cadre_ii.tvaDeductible",
+        "Ca12_2026_cadre_iii.tvaNette",
+        "Ca12_2026_cadre_vi.recapitulation",
+        "Ca12_2026_cadre_vii.demandeDeRemboursement",
+        "Ca12_2026_cadre_i.codeDeCase",
+        "Ca12_2026_cadre_ii.codeDeCase",
+        "Ca12_2026_cadre_iii.codeDeCase",
+        "Ca12_2026_cadre_vi.codeDeCase",
+        "Ca12_2026_cadre_vi.ouSeDeclarent",
+        "Ca12_2026_cadre_i.ligneDuTaux",
+        "Ca12_2026_cadre_ii.ligneDeLaRegularisation",
+        "Ca12_2026_cadre_i.ligneDesCessionsDImmobilisations",
         "Cgi_287.acomptesRegimeSimplifie",
         "Cgi_287.declarationDue",
         "Cgi_287.declarationRegimeSimplifie",
@@ -135,7 +145,9 @@
       },
       "law": [
         "Cgi_287.acomptesRegimeSimplifie",
-        "vatInstalment3514",
+        "Avis3514_2015_avis.avisDAcompte",
+        "Avis3514_2015_avis.majorationDeRetard",
+        "Avis3514_2015_avis.suspensionDeLAcompte",
         "Cgian2_242_septies_a.acomptesDetermines",
         "Cgian2_242_septies_a.declarationExercice"
       ]
@@ -167,7 +179,7 @@
         "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and Cgian2_242_0_e.creditApresDemande are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from Cgian2_242_0_c.demandeDeLaDeclaration (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
       },
       "law": [
-        "vatRefund3519",
+        "Demande3519_2017_demande.demandeDeRemboursement",
         "Cgian2_242_0_c.montantMinimal",
         "Cgian2_242_0_c.demandeDeLaDeclaration",
         "Cgian2_242_0_e.creditApresDemande"
@@ -202,12 +214,11 @@
         "note": "Simple case: lines 117 and 118 from the vehicle register with touristVehicleTaxLine and annex3310A, rounded to the euro, carried to CA3 line 29 on the December or Q4 return (annexes.test.ts). The annex's other levies stay a typed total. Vehicle taxes of year N are declared in January N+1 (CIBS A421-49, overriding A161-28; BOI-AIS-MOB-10-30-10-20260225 § 360)."
       },
       "law": [
-        "annex3310A",
-        "touristVehicleTaxLine",
-        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
+        "A3310_2026_taxes.totalDeLAnnexe",
         "A3310_2026_taxes.ligneDeTaxeSurLesVehicules",
-        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
-        "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules"
+        "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules",
+        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
+        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules"
       ]
     },
     {
@@ -242,8 +253,8 @@
         "Cgi_1695.perceptionImportation",
         "Cgi_1695.eligibiliteOption",
         "Cgi_1695.periodeOption",
-        "ca3OperationLine",
-        "ca12ImportLine"
+        "Ca3_2026_cadre_a.ligneDeLOperation",
+        "Ca12_2026_importations.declarationDesImportations"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
     },
@@ -523,7 +534,7 @@
         "Cgi_259.lieuPrestation",
         "Cibs_l211_92.lieuPrestation",
         "Cgi_259_0.preneurAssujetti",
-        "ca3OperationLine",
+        "Ca3_2026_cadre_a.ligneDeLOperation",
         "ca3ReverseChargeFine",
         "Cgi_1788_a.amende"
       ],

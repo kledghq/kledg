@@ -14,7 +14,9 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   // PDF.js loads its worker module at run time (lib/receipts/read/pdf-text.ts): required as is, not bundled.
-  serverExternalPackages: ["pdfjs-dist", "pdfkit"],
+  // exceljs pulls unzipper, whose optional S3 reader requires @aws-sdk/client-s3: loaded at run time
+  // so the bundler does not try to resolve that optional module.
+  serverExternalPackages: ["pdfjs-dist", "pdfkit", "exceljs"],
   // Former account pages, now in the settings area.
   async redirects() {
     return [

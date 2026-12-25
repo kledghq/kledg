@@ -141,8 +141,3 @@ export function vatRecoveryText(day: string = lawToday()): string {
   })
   return parts.join('; ')
 }
-
-/** The number of a form line from the key a form function of @kledg/law gives it: lineOf<Ca3Totals>('line26') is "26". */
-export function lineOf<T>(key: keyof T & `line${string}`): string {
-  return key.slice(4)
-}

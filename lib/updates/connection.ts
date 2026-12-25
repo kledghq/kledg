@@ -27,7 +27,7 @@ const EXPIRY_WARNING_DAYS = 14
 export type RepoKind = 'fork' | 'copy'
 
 export interface PermissionCheck {
-  key: 'contents' | 'pull_requests' | 'actions' | 'variables' | 'deployments'
+  key: 'contents' | 'pull_requests' | 'actions' | 'variables' | 'deployments' | 'checks' | 'statuses'
   label: string
   required: boolean
   ok: boolean
@@ -129,6 +129,9 @@ export async function validateToken(token: string, target: RepoRef): Promise<Tok
     { key: 'actions', label: 'Actions', required: true, ok: await probe(`${repoPath(target, 'actions', 'workflows')}?per_page=1`) },
     { key: 'variables', label: 'Variables', required: false, ok: await probe(`${repoPath(target, 'actions', 'variables')}?per_page=1`) },
     { key: 'deployments', label: 'Deployments', required: false, ok: await probe(`${repoPath(target, 'deployments')}?per_page=1`) },
+    // Read before installing an update: its CI runs and the statuses the host posts (lib/updates/service.ts, updateChecks).
+    { key: 'checks', label: 'Checks', required: false, ok: await probe(`${repoPath(target, 'commits', repo.default_branch, 'check-runs')}?per_page=1`) },
+    { key: 'statuses', label: 'Commit statuses', required: false, ok: await probe(`${repoPath(target, 'commits', repo.default_branch, 'status')}`) },
   ]
   const missing = checks.filter((c) => c.required && !c.ok)
   if (missing.length) {

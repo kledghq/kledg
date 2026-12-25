@@ -8,9 +8,9 @@
  *   the CA12: the annual taxes on the passenger vehicles of the register
  *   (lib/corporate-tax/vehicle-taxes.ts), on lines 117 (CO2, code 4323) and
  *   118 (air pollutants, code 4313) of the annex, 70B and 70C of the CA12
- *   (@kledg/law `touristVehicleTaxLine`), each tax rounded to the euro
+ *   (`ligneDeTaxeSurLesVehicules` of A3310_2026_taxes and Ca12_2026_cadre_iv), each tax rounded to the euro
  *   (CIBS art. L. 171-3, `cibsTaxRoundedToEuro`), plus the other taxes of
- *   the annex the user typed; the total (`annex3310A`) goes to line 29 of
+ *   the annex the user typed; the total (`totalDeLAnnexe` of A3310_2026_taxes) goes to line 29 of
  *   the CA3, line 55 of the CA12. The taxes of a calendar year are declared
  *   in January of the next year at the monthly or quarterly regime (CIBS
  *   art. D. 421-48 and A. 421-49, law-missing.ts): on the annex of the CA3
@@ -20,14 +20,14 @@
  *   amount requested (line 26, recorded with the filing, else the whole
  *   credit as a simulation), box R, the minimum printed on the form (760 €
  *   in the year, 150 € for the request of December or of the fourth
- *   quarter) and the cap at the credit (`vatRefund3519`), the credit still
+ *   quarter) and the cap at the credit (`demandeDeRemboursement` of Demande3519_2017_demande), the credit still
  *   carried after it (CGI ann. II art. 242-0 E, `Cgian2_242_0_e.creditApresDemande`)
  *   and when to file it (CGI ann. II art. 242-0 A and 242-0 C).
  * - Avis d'acompte 3514-SD of the simplified regime: for each instalment
  *   the CA12 announces (55 % in July, 40 % in December of line 57), line 01
  *   the instalment, 02 the credit to deduct, 03 the amount to pay, the
  *   exemption under 1 000 € of line 57 and the 5 % surcharge of a late
- *   payment (`vatInstalment3514`). Line 02 of the first one takes the
+ *   payment (`avisDAcompte` and `majorationDeRetard` of Avis3514_2015_avis). Line 02 of the first one takes the
  *   credit of line 52 of the CA12 (form 3516), each next one the credit
  *   left by the one before; a reduced instalment (CGI art. 287, 3) goes on
  *   line 01, with the surcharge of the part left unpaid. When the company
@@ -37,11 +37,15 @@
  *   instalments declared on the notices before it.
  */
 
-import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, printedAdvertisingReturn, printedAdvertisingTaxLine, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatInstalment3514, vatRefund3519, type LawSource } from '@kledg/law'
+import { cibsTaxRoundedToEuro, printedAdvertisingReturn, type LawSource } from '@kledg/law'
+import * as A3310 from '@kledg/law/A3310_2026_taxes'
+import * as Avis3514 from '@kledg/law/Avis3514_2015_avis'
+import * as Ca12IV from '@kledg/law/Ca12_2026_cadre_iv'
+import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
 import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
 import * as Cgian22420E from '@kledg/law/Cgian2_242_0_e'
 import { UNIT, cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
-import { VAT_FORMS_MILLESIME } from './forms'
+import { FORM_SOURCES, VAT_RETURN_LINES, printedLine } from './forms'
 import { formatCentsFr } from '@/lib/utils/money'
 import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A161_28, CIBS_A421_49, CIBS_D421_48, CIBS_D454_9, refund3519Timing } from './law-missing'
 import type { VatForm } from './periods'
@@ -126,14 +130,16 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
   const annexForm = form === 'CA3' ? '3310-A' : '3517-S'
   const lines: AnnexLine[] = []
   const subjects: string[] = []
-  let formSources: LawSource[] = []
   const amounts: number[] = []
   let booksCents = 0
   if (vehicles) {
+    // Lines 117 and 118 of the annex 3310-A, 70B and 70C of the CA12 (`ligneDeTaxeSurLesVehicules`)
     const taxLine = (tax: 'co2' | 'pollutants') => {
-      const law = touristVehicleTaxLine({ form: annexForm, millesime: VAT_FORMS_MILLESIME, tax })
-      if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de l’annexe ${annexForm} (millésime ${law.millesime}).`)
-      return law
+      const r =
+        form === 'CA3'
+          ? A3310.ligneDeTaxeSurLesVehicules({ taxeIn: tax === 'co2' ? A3310.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : A3310.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
+          : Ca12IV.ligneDeTaxeSurLesVehicules({ taxeIn: tax === 'co2' ? Ca12IV.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone(UNIT) : Ca12IV.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques(UNIT) })
+      return { line: printedLine(r.ligne), code: Number(r.code) }
     }
     const co2 = taxLine('co2')
     const pollutants = taxLine('pollutants')
@@ -147,16 +153,15 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
     amounts.push(co2Euros * 100, pollutantsEuros * 100)
     booksCents += vehicles.co2Cents + vehicles.pollutantsCents
     subjects.push(`taxes ${vehicles.year} sur les véhicules de tourisme du registre (lignes ${co2.line} et ${pollutants.line})`)
-    formSources = co2.sources
   }
   if (printedAdvertising) {
     const expenses = `Dépenses ${printedAdvertising.expensesYear} de catalogues et imprimés (compte 6236) de ${formatCentsFr(printedAdvertising.baseCents)}, à 1 %`
-    // Line 47, code 4213, on the annex 3310-A and on the CA12 (printedAdvertisingTaxLine)
-    const taxLine = printedAdvertisingTaxLine({ form: annexForm, millesime: VAT_FORMS_MILLESIME })
-    if (!taxLine.available) throw new Error(`Kledg ne connaît pas la ligne de la taxe sur les imprimés publicitaires de l’annexe ${annexForm} (millésime ${taxLine.millesime}).`)
+    // Line 47, code 4213, on the annex 3310-A and on the CA12 (`ligneDeTaxeSurLaPubliciteImprimee`)
+    const r = form === 'CA3' ? A3310.ligneDeTaxeSurLaPubliciteImprimee({}) : Ca12IV.ligneDeTaxeSurLaPubliciteImprimee({})
+    const taxLine = { line: printedLine(r.ligne), code: Number(r.code) }
     const box = String(taxLine.code).padStart(4, '0')
     if (form === 'CA3') {
-      // The annex computes line 47 from its base and counts it in its total (annex3310A, below): not in `amounts`
+      // The annex computes line 47 from its base and counts it in its total (`totalDeLAnnexe`, below): not in `amounts`
       lines.push({ line: taxLine.line, box, label: PRINTED_ADVERTISING_LABEL, amountCents: printedAdvertising.taxCents, amount: 0, status: 'computed', hint: `${expenses} : base de la ligne ${taxLine.line}, taxe arrondie à l’euro. Page Taxes diverses.` })
       subjects.push(`taxe sur les imprimés publicitaires des dépenses ${printedAdvertising.expensesYear} (ligne ${taxLine.line})`)
     } else {
@@ -165,7 +170,6 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
       amounts.push(amount * 100)
       subjects.push(`taxe sur les imprimés publicitaires des dépenses ${printedAdvertising.expensesYear} (ligne ${taxLine.line})`)
     }
-    formSources = [...formSources, ...taxLine.sources]
     booksCents += printedAdvertising.taxCents
   }
   const other = otherTaxesCents === undefined ? 0 : Math.max(otherTaxesCents, 0)
@@ -177,16 +181,21 @@ export function vehicleTaxAnnex(form: VatForm, vehicles: VehicleTaxesOfYear | nu
   }
   let totalEuros: number
   if (form === 'CA3') {
-    // One call: line 47 from its base, the other lines served in `taxesCents` (annex3310A since @kledg/law 0.40)
-    const law = annex3310A({ millesime: VAT_FORMS_MILLESIME, taxesCents: amounts, ...(printedAdvertising ? { printedAdvertisingBaseCents: printedAdvertising.baseCents } : {}) })
-    if (!law.available) throw new Error(`Kledg ne connaît pas l’annexe 3310-A (millésime ${law.millesime}).`)
-    totalEuros = law.totalLines47To133
+    // One call: line 47 from its base, the other lines served in `autresTaxesIn`
+    const law = A3310.totalDeLAnnexe({
+      baseLigne47In: money(printedAdvertising?.baseCents ?? 0, 'printedAdvertisingBaseCents'),
+      baseLigne90aAIn: money(0),
+      baseLigne90aBIn: money(0),
+      autresTaxesIn: amounts.map((c, i) => money(c, `taxesCents[${i}]`)),
+    })
+    totalEuros = centsOf(law.totalLignes47A133) / 100
     const line47 = lines.find((l) => l.label === PRINTED_ADVERTISING_LABEL)
-    if (line47) line47.amount = law.line47
-    formSources = [...law.sources, ...formSources.filter((s) => !law.sources.some((t) => t.url === s.url && t.label === s.label))]
+    if (line47) line47.amount = centsOf(law.ligne47) / 100
   } else {
     totalEuros = amounts.reduce((s, cents) => s + roundEuros(cents), 0)
   }
+  // The annex 3310-A of the CA3, or the CA12 whose cadre holds the taxes served
+  const formSources: LawSource[] = form === 'CA3' ? [...FORM_SOURCES.a3310] : vehicles || printedAdvertising ? [...FORM_SOURCES.ca12] : []
   const carriedTo = form === 'CA3' ? '29' : '55'
   lines.push({
     line: form === 'CA3' ? 'Total' : '55',
@@ -265,7 +274,7 @@ export interface Refund3519Worksheet {
   /** What stays on line 27 after the request (CGI ann. II art. 242-0 E). */
   carriedForwardEuros: number
   timing: string
-  /** The lines of the CA3 the request touches (ca3BoxCodes of @kledg/law, `refund`): the credit (25), the request (26), the credit carried (27) and where it goes on the next return (22). */
+  /** The lines of the CA3 the request touches (forms.ts, `ouSeDeclarent` of the CA3 cadre B): the credit (25), the request (26), the credit carried (27) and where it goes on the next return (22). */
   lines: { credit: string; request: string; carried: string; nextReturn: string }
   sources: LawSource[]
 }
@@ -283,15 +292,17 @@ export function refund3519Worksheet(input: { periodEnd: string; creditEuros: num
   const on = date(input.periodEnd)
   const request = Cgian22420C.demandeDeLaDeclaration({ dateAppreciationIn: on, declarationDeposeeIn: Cgian22420C.Declaration.DeclarationDuRegimeNormal(UNIT), finDePeriodeIn: on }).demande
   const filing = request.tag === 'Annuelle' ? 'yearEnd' : 'interim'
-  const codes = ca3BoxCodes(VAT_FORMS_MILLESIME)
-  if (!codes.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3310-CA3-SD (millésime ${codes.millesime}).`)
-  const { refund } = codes
+  const { refund } = VAT_RETURN_LINES.CA3
   const simulated = input.refundRequestedEuros <= 0
   const requestedEuros = simulated ? input.creditEuros : input.refundRequestedEuros
-  const law = vatRefund3519({ millesime: VAT_REFUND_3519_MILLESIME, filing, refundRequestedCents: requestedEuros * 100, creditCents: input.creditEuros * 100 })
-  if (!law.available) throw new Error(`Kledg ne connaît pas le formulaire 3519-SD (millésime ${law.millesime}).`)
+  const law = Demande3519.demandeDeRemboursement({
+    depotIn: filing === 'yearEnd' ? Demande3519.Depot.FinDAnnee(UNIT) : Demande3519.Depot.EnCoursDAnnee(UNIT),
+    remboursementDemandeIn: money(requestedEuros * 100, 'refundRequestedCents'),
+    creditIn: money(input.creditEuros * 100, 'creditCents'),
+  })
+  const boxR = centsOf(law.caseR) / 100
   const after = textInForce(Cgian22420E, input.periodEnd)
-    ? Cgian22420E.creditApresDemande({ dateAppreciationIn: on, creditIn: money(input.creditEuros * 100), remboursementDemandeIn: money(law.admissible ? law.boxR * 100 : 0) })
+    ? Cgian22420E.creditApresDemande({ dateAppreciationIn: on, creditIn: money(input.creditEuros * 100), remboursementDemandeIn: money(law.recevable ? boxR * 100 : 0) })
     : null
   const carriedForwardEuros = after ? roundEuros(centsOf(after.creditImputable)) : input.creditEuros
   return {
@@ -299,14 +310,14 @@ export function refund3519Worksheet(input: { periodEnd: string; creditEuros: num
     creditEuros: input.creditEuros,
     requestedEuros,
     simulated,
-    boxR: law.boxR,
-    thresholdEuros: law.threshold,
-    admissible: law.admissible,
-    notarisedMandateRequired: law.notarisedMandateRequired,
+    boxR,
+    thresholdEuros: centsOf(law.seuil) / 100,
+    admissible: law.recevable,
+    notarisedMandateRequired: law.acteAuthentiqueExige,
     carriedForwardEuros,
     timing: refund3519Timing({ filing }),
     lines: { credit: refund.statementLine, request: refund.line, carried: refund.carriedLine, nextReturn: refund.nextReturnLine },
-    sources: [...law.sources, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C],
+    sources: [...FORM_SOURCES.demande3519, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C],
   }
 }
 
@@ -356,7 +367,7 @@ export interface Instalment3514Options {
 /**
  * The 3514 of each instalment a CA12 announces (`instalments`, from
  * `simplifiedRegimeInstalments`), on line 57 of that CA12, through
- * `vatInstalment3514` of @kledg/law. Line 02 of the first one takes the
+ * `avisDAcompte` of Avis3514_2015_avis. Line 02 of the first one takes the
  * credit of line 52 of that CA12 set against the instalments (form 3516;
  * notice of the 3514-SD, cadre 1; BOI-TVA-DECLA-20-20-30-20, § 360 to 370),
  * each next one the credit left by the one before (§ 440). A reduced
@@ -379,38 +390,53 @@ export function instalment3514Worksheets(
     const declared = reduced ?? instalment.euros
     const booked = options.paidBeforeEuros?.[instalment.month]
     const paid = booked === undefined ? { euros: declaredBefore, from: 'notices' as const } : { euros: Math.max(booked, 0), from: 'books' as const }
-    const law = vatInstalment3514({
-      millesime: VAT_INSTALMENT_3514_MILLESIME,
-      previousYearVatCents: line57Euros * 100,
-      instalmentCents: declared * 100,
-      creditToDeductCents: credit * 100,
-      ...(estimate === null ? {} : { suspension: { estimatedYearVatCents: Math.max(estimate, 0) * 100, instalmentsPaidCents: paid.euros * 100 } }),
-    })
-    if (!law.available) throw new Error(`Kledg ne connaît pas l’avis d’acompte 3514-SD (millésime ${law.millesime}).`)
-    declaredBefore += law.line01
+    const notice = (instalmentCents: number, creditToDeductCents: number) =>
+      Avis3514.avisDAcompte({
+        tvaDeLExercicePrecedentIn: money(line57Euros * 100, 'previousYearVatCents'),
+        acompteAttenduOuModuleIn: money(instalmentCents, 'instalmentCents'),
+        creditADeduireIn: money(creditToDeductCents, 'creditToDeductCents'),
+        tvaCollecteeDuSemestreIn: money(0),
+        tvaDeductibleDuSemestreIn: money(0),
+        remboursementDemandeIn: money(0),
+      })
+    const law = notice(declared * 100, credit * 100)
+    const euros = (m: Parameters<typeof centsOf>[0]) => centsOf(m) / 100
+    const line01 = euros(law.ligne01)
+    const line03 = euros(law.ligne03)
+    const latePenalty = euros(Avis3514.majorationDeRetard({ acompteIn: law.ligne03 }).majoration)
+    // Line 04 (notice, point D): what is left to pay of the estimate, and whether line 01 settles it
+    const suspension =
+      estimate === null
+        ? null
+        : Avis3514.suspensionDeLAcompte({
+            tvaEstimeeDeLExerciceIn: money(Math.max(estimate, 0) * 100, 'estimatedYearVatCents'),
+            acomptesDejaVersesIn: money(paid.euros * 100, 'instalmentsPaidCents'),
+            acompteMinoreIn: money(declared * 100, 'instalmentCents'),
+          })
+    declaredBefore += line01
     // The surcharge of the part left unpaid: 5 % of it as line 03 of an instalment of that amount paid late
     const shortfall = reduced === null ? 0 : instalment.euros - reduced
-    const surcharge = shortfall > 0 ? vatInstalment3514({ millesime: VAT_INSTALMENT_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: shortfall * 100 }) : null
-    credit = law.creditCarriedForward
+    const surcharge = shortfall > 0 ? euros(Avis3514.majorationDeRetard({ acompteIn: notice(shortfall * 100, 0).ligne03 }).majoration) : 0
+    credit = euros(law.reliquatDeCredit)
     return {
       month: instalment.month,
       monthName: instalment.monthName,
       percent: instalment.percent,
       previousYearVatEuros: line57Euros,
-      exempt: law.exempt,
+      exempt: law.dispenseDePaiement,
       dueEuros: instalment.euros,
       reducedEuros: reduced,
-      line01: law.line01,
-      line02: law.line02,
-      line03: law.line03,
-      creditCarriedForward: law.creditCarriedForward,
-      latePenalty: law.latePenalty,
-      reductionSurchargeEuros: surcharge?.available ? surcharge.latePenalty : 0,
+      line01,
+      line02: euros(law.ligne02),
+      line03,
+      creditCarriedForward: credit,
+      latePenalty,
+      reductionSurchargeEuros: surcharge,
       suspension:
-        estimate !== null && law.suspension
-          ? { estimatedYearVatEuros: Math.max(estimate, 0), instalmentsPaidEuros: paid.euros, paidFrom: paid.from, remainingVatEuros: law.suspension.remainingVat, line04: law.suspension.line04 }
+        estimate !== null && suspension
+          ? { estimatedYearVatEuros: Math.max(estimate, 0), instalmentsPaidEuros: paid.euros, paidFrom: paid.from, remainingVatEuros: euros(suspension.acompteSuffisant), line04: suspension.ligne04 }
           : null,
-      sources: law.sources,
+      sources: [...FORM_SOURCES.avis3514],
     }
   })
 }

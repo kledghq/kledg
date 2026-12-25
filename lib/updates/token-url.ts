@@ -13,6 +13,8 @@ const TOKEN_PERMISSIONS = {
   variables: 'write',
   workflows: 'write',
   deployments: 'read',
+  checks: 'read',
+  statuses: 'read',
   metadata: 'read',
 } as const
 

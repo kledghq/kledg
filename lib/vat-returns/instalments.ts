@@ -14,7 +14,7 @@
  * - The shares and the 1 000 € exemption are those of @kledg/law
  *   (`acomptesRegimeSimplifie` of module Cgi_287): no instalment at all
  *   under it.
- * - Each 3514-SD (`vatInstalment3514` through annexes.ts): line 02 of the
+ * - Each 3514-SD (`avisDAcompte` of Avis3514_2015_avis through annexes.ts): line 02 of the
  *   first one takes the credit of line 52 of that CA12 (form 3516), each
  *   next one the surplus of the one before (BOI-TVA-DECLA-20-20-30-20, § 360
  *   to 370 and 440).

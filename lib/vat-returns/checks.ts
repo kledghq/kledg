@@ -37,7 +37,6 @@
  */
 
 import { FOREIGN_VAT_ACCOUNT, euVatRefundClaimOn } from '@/lib/invoices/foreign-vat'
-import { ca12BoxCodes, ca3BoxCodes, type VatReturnLines } from '@kledg/law'
 import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { euGoodsRegisterOn, type EuRegisterSituation } from './eu-goods-register'
@@ -47,15 +46,11 @@ import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { UnhandledAccount, UnidentifiedEntry } from './classify'
 import { euStatementFines, type EuMonthStatement } from './eu-statements'
-import { VAT_FORMS_MILLESIME } from './forms'
+import { VAT_RETURN_LINES } from './forms'
 
-/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request and the credit carried (ca3BoxCodes, ca12BoxCodes of @kledg/law). */
-function refundLinesOf(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines['refund'] {
-  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
-  return law.refund
-}
-const CA3_REFUND = refundLinesOf(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
-const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
+/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request and the credit carried (forms.ts, `ouSeDeclarent` of the forms). */
+const CA3_REFUND = VAT_RETURN_LINES.CA3.refund
+const CA12_REFUND = VAT_RETURN_LINES.CA12.refund
 
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 

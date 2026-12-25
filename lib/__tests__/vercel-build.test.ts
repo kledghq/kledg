@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { shouldMigrate as migrate } from '../../scripts/vercel-build.mjs'
+import { buildSteps, shouldMigrate as migrate } from '../../scripts/vercel-build.mjs'
 
 describe('vercel-build', () => {
   it('skips the migrations of a preview without a database', () => {
@@ -22,5 +22,13 @@ describe('vercel-build', () => {
   it('always migrates production, so a missing database fails the deployment', () => {
     expect(migrate({ VERCEL_ENV: 'production' })).toBe(true)
     expect(migrate({ VERCEL_ENV: 'production', DATABASE_URL: 'postgres://prod' })).toBe(true)
+  })
+
+  it('builds before migrating, so a version that does not build leaves the database alone', () => {
+    expect(buildSteps({ VERCEL_ENV: 'production', DATABASE_URL: 'postgres://prod' })).toEqual([
+      ['next', ['build']],
+      ['prisma', ['migrate', 'deploy']],
+    ])
+    expect(buildSteps({ VERCEL_ENV: 'preview' })).toEqual([['next', ['build']]])
   })
 })

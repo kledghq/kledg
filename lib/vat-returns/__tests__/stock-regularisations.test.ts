@@ -2,7 +2,7 @@
  * Regularisations on stock and services (stockRegularisationOf in
  * compute.ts, vatRegularisationNonFixedAssets of @kledg/law), their lines on
  * the CA3 and the CA12, the checks of the return, the CA12 with imports
- * (ca12ImportLine) and lines X4 and Z4 (ca3Totals, ca12Totals). Real law
+ * (Ca12_2026_importations) and lines X4 and Z4 (Ca3_2026_cadre_b, Ca12_2026_cadre_vi). Real law
  * results. Sources: CGI ann. II art. 207, IV, 2 and VI; CIBS art. L221-17,
  * L224-8 and L211-45; CGI art. 287, 3 ter; notices 3310-NOT-CA3-SD and
  * 3517-S-NOT-SD.
@@ -78,7 +78,7 @@ describe('the return with the events of its period', () => {
     expect(stockRegularisationChecks('CA3', c.stockRegularisations)).toEqual([])
   })
 
-  it('prints lines X4 and Z4 with the energy excise typed (ca3Totals lineX4, lineZ4)', () => {
+  it('prints lines X4 and Z4 with the energy excise typed (decompteTva ligneX4, ligneZ4)', () => {
     const c = computeVatReturn({ ...base, form: 'CA3', adjustments: { exciseCreditCents: 30_000, exciseDueCents: 5_049 } } as never)
     expect(c.lines.find((l) => l.code === 'X4')).toMatchObject({ amount: 300, status: 'entered' })
     expect(c.lines.find((l) => l.code === 'Z4')).toMatchObject({ amount: 50, status: 'entered' })

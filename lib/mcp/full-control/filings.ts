@@ -47,19 +47,15 @@ import {
 } from '@/lib/corporate-tax/record-corporate-tax.service'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { fromCents, parseCents } from '@/lib/utils/money'
-import { ca12BoxCodes, ca3BoxCodes, vatAccountsFor, type VatReturnLines } from '@kledg/law'
-import { VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
+import { vatAccountsFor } from '@kledg/law'
+import { VAT_RETURN_LINES, type VatReturnLines } from '@/lib/vat-returns/forms'
 
 /** Account of the refund of a VAT credit requested (PCG art. 1214-44, list of art. 1121-1), from @kledg/law. */
 const REFUND_ACCOUNT = vatAccountsFor('refundRequested').account.number
 
-/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request (ca3BoxCodes, ca12BoxCodes of @kledg/law: line, form or cadre, credit line, unit). */
-function refundLinesOf(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines['refund'] {
-  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
-  return law.refund
-}
-const CA3_REFUND = refundLinesOf(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
-const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
+/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request (forms.ts, `ouSeDeclarent` of the forms: line, form or cadre, credit line, unit). */
+const CA3_REFUND = VAT_RETURN_LINES.CA3.refund
+const CA12_REFUND = VAT_RETURN_LINES.CA12.refund
 
 /** How a refund request is declared on a return, from its lines: "on form 3519 (line 26, whole euros, at most the credit of line 25)". */
 function refundCopy(refund: VatReturnLines['refund'], credit: string): string {

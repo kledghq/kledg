@@ -232,7 +232,16 @@ export function UpdateActions({
   const branch = pull ? null : (state?.branch ?? null)
   const ready = pull ?? branch
   const migrations = ready ? ready.migrations : overviewMigrations
-  const canInstall = Boolean(ready) || mergeUpstreamMode
+  // The server refuses too (lib/updates/service.ts, updateChecks): installing a version whose preview failed breaks the deployment.
+  const previewState = ready?.preview?.state ?? null
+  const previewFailed = previewState === 'failure' || previewState === 'error'
+  const previewBuilding = previewState !== null && ['pending', 'queued', 'in_progress'].includes(previewState)
+  const canInstall = (Boolean(ready) && !previewFailed && !previewBuilding) || mergeUpstreamMode
+  // Up to date means "runs the latest release": only the releases channel (the default, null) has
+  // nothing to prepare then. On the main channel a newer commit can carry the same version.
+  const nothingToPrepare = upToDate && (state?.channel ?? 'releases') === 'releases' && !ready
+  const preparedNothing =
+    Boolean(state?.run) && dispatchedAt === null && state?.run?.status === 'completed' && state.run.conclusion === 'success' && !ready && !mergeUpstreamMode
 
   if (deployed) {
     return (
@@ -335,7 +344,7 @@ export function UpdateActions({
               </div>
             )}
 
-            {state?.run && dispatchedAt === null && state.run.status === 'completed' && state.run.conclusion === 'success' && !ready && !mergeUpstreamMode && (
+            {preparedNothing && (
               <p className="text-muted-foreground text-sm" data-slot="prepare-no-pull">
                 {upToDate
                   ? 'Rien à installer\u00a0: votre instance contient déjà la dernière version.'
@@ -423,7 +432,11 @@ export function UpdateActions({
 
             {!mergeUpstreamMode && (
               <div className="flex flex-wrap gap-2">
-                <Button variant={canInstall ? 'outline' : 'default'} onClick={prepare} disabled={busy !== null || state?.channel === 'off'}>
+                <Button
+                  variant={canInstall ? 'outline' : 'default'}
+                  onClick={prepare}
+                  disabled={busy !== null || state?.channel === 'off' || nothingToPrepare}
+                >
                   {busy === 'prepare' ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                   {ready ? 'Préparer de nouveau' : 'Préparer la mise à jour'}
                 </Button>
@@ -431,6 +444,11 @@ export function UpdateActions({
                   Rafraîchir
                 </Button>
               </div>
+            )}
+            {nothingToPrepare && !preparedNothing && (
+              <p className="text-muted-foreground text-xs" data-slot="prepare-up-to-date">
+                Rien à préparer&nbsp;: votre instance contient déjà la dernière version publiée.
+              </p>
             )}
           </li>
 
@@ -445,7 +463,16 @@ export function UpdateActions({
               <Rocket />
               Installer la mise à jour
             </Button>
-            {!canInstall && <p className="text-muted-foreground text-xs">Disponible une fois la version préparée.</p>}
+            {previewFailed ? (
+              <p className="text-destructive text-xs">
+                L&apos;aperçu de cette version n&apos;a pas pu être construit&nbsp;: l&apos;installer casserait le déploiement. Préparez-la de
+                nouveau quand une version corrigée est publiée.
+              </p>
+            ) : previewBuilding ? (
+              <p className="text-muted-foreground text-xs">Disponible quand l&apos;aperçu de cette version est construit.</p>
+            ) : (
+              !canInstall && <p className="text-muted-foreground text-xs">Disponible une fois la version préparée.</p>
+            )}
           </li>
         </ol>
 

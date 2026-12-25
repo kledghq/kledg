@@ -38,12 +38,11 @@
  * (prepare-fixed-asset-regularisation.service.ts).
  */
 
-import { ca12RegularisationLine, ca3RegularisationLine, type VatRegularisation } from '@kledg/law'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
 import * as Cgian2205 from '@kledg/law/Cgian2_205'
 import { cents, date, decimal, isoDate, money, textInForce, Decimal, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
-import { CA12_LINES, CA3_LINES, VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
+import { CA12_LINES, CA3_LINES, regularisationLines, type VatRegularisation } from '@/lib/vat-returns/forms'
 
 /** The facts of a mixed use the coefficients of ann. II art. 206 are computed from. */
 interface CoefficientInput {
@@ -196,16 +195,11 @@ export function becameLiableDuring(
 export const regularisationReference = (year: number) => `COEF-TVA-${year}`
 export const REGULARISATION_REFERENCE_PREFIX = 'COEF-TVA-'
 
-/** Where a regularisation goes on the form of the millésime Kledg's lines follow (@kledg/law ca3RegularisationLine, ca12RegularisationLine). */
+/** Where a regularisation goes on the form of the millésime Kledg's lines follow (forms.ts `regularisationLines`, the regularisation lines of the CA3 cadre B and the CA12 cadre II). */
 function lawRegularisationLine(form: 'CA3' | 'CA12', regularisation: VatRegularisation): { line: string | null; frame: string | null } {
-  if (form === 'CA3') {
-    const law = ca3RegularisationLine({ millesime: VAT_FORMS_MILLESIME, regularisation })
-    if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de régularisation de la CA3 (millésime ${law.millesime}).`)
-    return { line: law.line, frame: law.frame22A ? '22A' : null }
-  }
-  const law = ca12RegularisationLine({ millesime: VAT_FORMS_MILLESIME, regularisation })
-  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de régularisation de la CA12 (millésime ${law.millesime}).`)
-  return law.line === '25A' ? { line: null, frame: '25A' } : { line: law.line, frame: null }
+  const { ca3, ca12 } = regularisationLines(regularisation)
+  if (form === 'CA3') return { line: ca3.line, frame: ca3.frame22A ? '22A' : null }
+  return ca12.line === '25A' ? { line: null, frame: '25A' } : { line: ca12.line, frame: null }
 }
 
 /**

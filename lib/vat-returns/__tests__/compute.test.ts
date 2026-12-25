@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { classifyEntries as classifyWith, declaredRates, importInferableRates, inferableRates, inferRate as inferRateIn, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
-import { vatRefund3519 } from '@kledg/law'
+import * as Demande3519 from '@kledg/law/Demande3519_2017_demande'
 import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
 import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
 import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
@@ -799,7 +799,7 @@ describe('sales taxed in another member state (one-stop shop): E3, E2, 3A and 03
   })
 })
 
-describe('CA3, the whole of cadres A and B as the form adds them (3310-CA3-SD 2026, totals by @kledg/law ca3Totals)', () => {
+describe('CA3, the whole of cadres A and B as the form adds them (3310-CA3-SD 2026, totals by Ca3_2026_cadre_b.decompteTva)', () => {
   const amount = (c: VatReturnComputation, code: string) => line(c, code).amount ?? 0
   const cases: Array<{ name: string; entries: VatEntry[]; creditCarriedCents?: number; refundRequestedCents?: number; periodEnd: string; adjustments?: VatReturnAdjustments; expected: number[] }> = [
     { name: 'VAT due with an excise credit, excise due and taxes assimilées', entries: [sale(500_000, 100_000), purchase(100_000, 20_000)], periodEnd: '2026-09-30', adjustments: { exciseCreditCents: 30_000, exciseDueCents: 5_049, assimilatedTaxesCents: 7_050 }, expected: [1000, 200, 0, 800, 0, 0, 0, 300, 500, 71, 50, 0, 621] },
@@ -897,8 +897,11 @@ describe('minimum of a refund request (CGI ann. II art. 242-0 C, LEGIARTI0000300
     expect(minimum('2026-09-30', Cgian22420C.Demande.RegimeNormal(UNIT), 75_999)).toEqual({ minimumCents: 76_000, admissible: false })
     expect(minimum('2026-12-31', Cgian22420C.Demande.Annuelle(UNIT), 15_000)).toEqual({ minimumCents: 15_000, admissible: true })
     // The form 3519 prints the same thresholds
-    expect(vatRefund3519({ millesime: 2017, filing: 'interim', refundRequestedCents: 60_000, creditCents: 60_000 })).toMatchObject({ threshold: 760, admissible: false })
-    expect(vatRefund3519({ millesime: 2017, filing: 'yearEnd', refundRequestedCents: 60_000, creditCents: 60_000 })).toMatchObject({ threshold: 150, admissible: true })
+    const request = (depotIn: Demande3519.Depot) => Demande3519.demandeDeRemboursement({ depotIn, remboursementDemandeIn: money(60_000), creditIn: money(60_000) })
+    const interim = request(Demande3519.Depot.EnCoursDAnnee(UNIT))
+    const yearEnd = request(Demande3519.Depot.FinDAnnee(UNIT))
+    expect([cents(interim.seuil) / 100, interim.recevable]).toEqual([760, false])
+    expect([cents(yearEnd.seuil) / 100, yearEnd.recevable]).toEqual([150, true])
   })
 
   it('keeps a refund under 760 € on line 26 of a September CA3 and says it is under the minimum', () => {
@@ -923,7 +926,7 @@ describe('minimum of a refund request (CGI ann. II art. 242-0 C, LEGIARTI0000300
   })
 })
 
-describe('CA12, cadres VI and VII as the form adds them (3517-S-SD 2026, totals by @kledg/law ca12Totals)', () => {
+describe('CA12, cadres VI and VII as the form adds them (3517-S-SD 2026, totals by the cadres of Ca12_2026_*)', () => {
   const amount = (c: VatReturnComputation, code: string) => line(c, code).amount ?? 0
   const acompte = (cents: number) => entry([['445810', cents, 0], ['512000', 0, cents]], { journalCode: 'BQ' })
   const disposal = entry([['462000', 120_000, 0], ['757000', 0, 100_000], ['445710', 0, 20_000]], { journalCode: 'OD' })
@@ -1152,7 +1155,7 @@ describe('press at 1,05 % in Guadeloupe, Martinique and La Réunion (CGI art. 29
     expect(movements.collected).toEqual([{ rateBp: 105, baseCents: 1_000_000, vatCents: 10_500 }])
   })
 
-  it('declares it on line T2 of the CA3, in the total of line 16 as ca3Totals adds it, and on line 09 of the CA12', () => {
+  it('declares it on line T2 of the CA3, in the total of line 16 as decompteTva adds it, and on line 09 of the CA12', () => {
     const movements = classifyEntries([press, sale(100_000, 2_100)], { rates: inferableRates('overseas', RATES) })
     const ca3 = computeVatReturn({ form: 'CA3', rates: RATES, movements, creditCarriedCents: 0 })
     expect(line(ca3, 'T2')).toMatchObject({ box: '1110', base: 10_000, amount: 105, status: 'computed' })
