@@ -49,13 +49,13 @@ import { depenseOf, type ForeignExpense } from '@/lib/corporate-tax/facts'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 
-// LAW-IN-KLEDG: the millésimes of the 2067-SD held (2026), each to its module, with the form and its notice
+// LAW-IN-KLEDG: the millésimes of the 2067-SD held (2026), each to its module, with the form and its notice (from its `formulaire`)
 const RELEVE_2067: Record<number, { releveDeFraisGeneraux: typeof Releve2067_2026.releveDeFraisGeneraux; sources: TextSource[] }> = {
   2026: {
     releveDeFraisGeneraux: Releve2067_2026.releveDeFraisGeneraux,
     sources: [
-      { label: 'Formulaire 2067-SD (cerfa n° 11093*27)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2067-sd/2026/2067-sd_5360.pdf' },
-      { label: 'Notice 2067-SD (n° 50497#10), page 2 du formulaire', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2067-sd/2026/2067-sd_5360.pdf' },
+      { label: `Formulaire ${Releve2067_2026.formulaire.form} (cerfa n° ${Releve2067_2026.formulaire.cerfa})`, url: Releve2067_2026.formulaire.url },
+      { label: `Notice ${Releve2067_2026.formulaire.form} (n° ${Releve2067_2026.formulaire.notice}), page 2 du formulaire`, url: Releve2067_2026.formulaire.noticeUrl },
     ],
   },
 }

@@ -83,7 +83,7 @@ const FORM_2069_RCI: Record<number, Form2069RciModule> = {
     LigneDuFormulaire: Rci2069_2026.LigneDuFormulaire,
     Categorie: Rci2069_2026.Categorie,
     listeDesBeneficiaires: Rci2069Mecenat_2026.listeDesBeneficiaires,
-    sources: [{ label: 'Formulaire 2069-RCI-SD (cerfa n° 15252*12) et son annexe III', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2069-rci-sd/2026/2069-rci-sd_5302.pdf' }],
+    sources: [{ label: `Formulaire ${Rci2069_2026.formulaire.form} (cerfa n° ${Rci2069_2026.formulaire.cerfa}) et son annexe III`, url: Rci2069_2026.formulaire.url }],
   },
 }
 

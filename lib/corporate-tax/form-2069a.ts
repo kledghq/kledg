@@ -39,8 +39,8 @@ const FORM_2069A: Record<number, { creditsRecherche: typeof Cir2069a_2026.credit
   2026: {
     creditsRecherche: Cir2069a_2026.creditsRecherche,
     sources: [
-      { label: 'Formulaire 2069-A-SD (cerfa n° 11081*28)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2069-a-sd/2026/2069-a-sd_5266.pdf' },
-      { label: 'Notice 2069-A-NOT-SD (n° 50489#28)', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2069-a-sd/2026/2069-a-sd_5270.pdf' },
+      { label: `Formulaire ${Cir2069a_2026.formulaire.form} (cerfa n° ${Cir2069a_2026.formulaire.cerfa})`, url: Cir2069a_2026.formulaire.url },
+      { label: `Notice 2069-A-NOT-SD (n° ${Cir2069a_2026.formulaire.notice})`, url: Cir2069a_2026.formulaire.noticeUrl },
     ],
   },
 }

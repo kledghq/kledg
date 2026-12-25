@@ -23,6 +23,9 @@
  */
 
 import type { Document } from '@kledg/law/Cgian3_38'
+import { formulaire as form2065 } from '@kledg/law/F2065_2026_2065'
+import { formulaire as form2033 } from '@kledg/law/F2033_2026_2033_a'
+import { formulaire as form2050 } from '@kledg/law/F2050_2026_2050'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 
 /** A document of CGI ann. III art. 38, as the Catala names it (Cgian3_38.Document). */
@@ -138,11 +141,11 @@ export interface LiasseSource {
 
 /** Official forms and notices, 2026 editions, as published on impots.gouv.fr. */
 export const LIASSE_SOURCES = {
-  form2065: { label: 'Formulaire n° 2065-SD 2026 et annexe 2065 bis-SD, avec leur notice', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2065-sd/2026/2065-sd_5381.pdf' },
-  form2033: { label: 'Liasse n° 2033-SD 2026, tableaux 2033-A-SD à 2033-G-SD', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5394.pdf' },
-  notice2033: { label: 'Notice n° 2033-NOT-SD 2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5395.pdf' },
-  form2050: { label: 'Liasse n° 2050 2026, tableaux 2050-SD à 2059-G-SD', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2050-liasse/2026/2050-liasse_5320.pdf' },
-  notice2032: { label: 'Notice n° 2032-NOT-SD 2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2032-not-sd/2026/2032-not-sd_5323.pdf' },
+  form2065: { label: 'Formulaire n° 2065-SD 2026 et annexe 2065 bis-SD, avec leur notice', url: form2065.url },
+  form2033: { label: 'Liasse n° 2033-SD 2026, tableaux 2033-A-SD à 2033-G-SD', url: form2033.url },
+  notice2033: { label: 'Notice n° 2033-NOT-SD 2026', url: form2033.noticeUrl },
+  form2050: { label: 'Liasse n° 2050 2026, tableaux 2050-SD à 2059-G-SD', url: form2050.url },
+  notice2032: { label: 'Notice n° 2032-NOT-SD 2026', url: form2050.noticeUrl },
 } as const satisfies Record<string, LiasseSource>
 
 export function liasseSources(regime: CorporateTaxRegime): LiasseSource[] {

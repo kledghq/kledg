@@ -19,22 +19,22 @@ import * as CssL1367 from '@kledg/law/Securite_sociale_l136_7'
 import * as CssL1368 from '@kledg/law/Securite_sociale_l136_8'
 import { UNIT, cents, date, decimalOf, int, integer, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { textSources, type TextSource } from '@/lib/law/text-source'
+import { formulaire as form2777 } from '@kledg/law/Rcm2777_2026_declaration'
+import { formulaire as form2561 } from '@kledg/law/Ifu2561_2026_feuillet'
 
-const PDF = 'https://www.impots.gouv.fr/sites/default/files/formulaires/'
-
-// LAW-IN-KLEDG: the millésimes of the 2777-SD held (2026, Rcm2777_2026_declaration), with the form and its notice
+// LAW-IN-KLEDG: the millésimes of the 2777-SD held (2026, Rcm2777_2026_declaration), with the form and its notice (from its `formulaire`)
 export const FORM_2777_SOURCES: Record<number, TextSource[]> = {
   2026: [
-    { label: 'Formulaire 2777-SD (cerfa n° 10024*35), 01-2026', url: `${PDF}2777-sd/2026/2777-sd_5335.pdf` },
-    { label: 'Notice 2777-NOT-SD (n° 50302#26), 01-2024', url: `${PDF}2777-sd/2025/2777-sd_5087.pdf` },
+    { label: `Formulaire ${form2777.form} (cerfa n° ${form2777.cerfa}), 01-2026`, url: form2777.url },
+    { label: `Notice 2777-NOT-SD (n° ${form2777.notice}), 01-2024`, url: form2777.noticeUrl },
   ],
 }
 
-// LAW-IN-KLEDG: the millésimes of the IFU 2561 held (2026, Ifu2561_2026_feuillet), with the form and its notice
+// LAW-IN-KLEDG: the millésimes of the IFU 2561 held (2026, Ifu2561_2026_feuillet), with the form and its notice (from its `formulaire`)
 export const FORM_2561_SOURCES: Record<number, TextSource[]> = {
   2026: [
-    { label: 'Formulaire 2561 (cerfa n° 11428*28), 2026', url: `${PDF}2561/2026/2561_5575.pdf` },
-    { label: 'Notice 2561-NOT (n° 50673#28)', url: `${PDF}2561/2026/2561_5578.pdf` },
+    { label: `Formulaire ${form2561.form} (cerfa n° ${form2561.cerfa}), 2026`, url: form2561.url },
+    { label: `Notice 2561-NOT (n° ${form2561.notice})`, url: form2561.noticeUrl },
   ],
 }
 

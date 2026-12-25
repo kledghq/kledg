@@ -545,7 +545,7 @@ const CGI_1586_SEPTIES = { label: `CGI, art. 1586 septies (pas de CVAE de ${euro
 const CGI_1600 = { label: 'CGI, art. 1600, III (taxe additionnelle à la CVAE)', url: `${LEGIFRANCE}LEGIARTI000053562172` }
 const FORM_1329_AC = {
   label: 'impots.gouv.fr : relevé d’acompte 1329-AC-SD 2026',
-  url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/1329-ac-sd/2026/1329-ac-sd_5492.pdf',
+  url: Cvae1329ac2026.formulaire.noticeUrl,
 }
 const BOI_CVAE_DECLA = { label: 'BOI-CVAE-DECLA-10 (déclaration 1330-CVAE)', url: `${BOFIP}1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424` }
 const LF_2025_ART_62 = {

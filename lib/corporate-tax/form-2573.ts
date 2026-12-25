@@ -58,7 +58,7 @@ const DEMANDE_2573: Record<number, { demande: typeof Remb2573_2026.demande; Natu
     NatureDeLaCreance: Remb2573_2026.NatureDeLaCreance,
     Motif: Remb2573_2026.Motif,
     Procedure: Remb2573_2026.Procedure,
-    sources: [{ label: 'Formulaire 2573-SD (cerfa n° 12486*18) et ses précisions, page 3', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2573-sd/2026/2573-sd_5287.pdf' }],
+    sources: [{ label: `Formulaire ${Remb2573_2026.formulaire.form} (cerfa n° ${Remb2573_2026.formulaire.cerfa}) et ses précisions, page 3`, url: Remb2573_2026.formulaire.url }],
   },
 }
 
