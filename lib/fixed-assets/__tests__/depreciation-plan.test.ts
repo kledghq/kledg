@@ -7,7 +7,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { depreciationForYear } from '@kledg/law'
+import { dotationDeLExercice } from '@kledg/law/Pcg_214_12'
+import { cents, date, money } from '@kledg/law/valeurs'
 import { buildDepreciationPlan, sumPlanForPeriod } from '../depreciation-plan'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
@@ -36,7 +37,7 @@ describe('linear depreciation plan', () => {
     expect(yearOf(plan, 2027)).toBe(0)
   })
 
-  it('takes the allowance of each exercice from depreciationForYear, above 2^31 cents, exercices closing in June', () => {
+  it('takes the allowance of each exercice from Pcg_214_12.dotationDeLExercice, above 2^31 cents, exercices closing in June', () => {
     const plan = buildDepreciationPlan({
       acquisitionValue: 30_000_000,
       amortizableAmount: 30_000_000,
@@ -49,9 +50,10 @@ describe('linear depreciation plan', () => {
     })
     const exercice = (start: string, end: string) => sumPlanForPeriod(plan, day(start), day(end))
     // 108 days out of the 365 of the year ending on 30/06/2025
-    const first = depreciationForYear({ startDate: '2025-03-15', fiscalYearStart: '2024-07-01', fiscalYearEnd: '2025-06-30', annualCents: 600_000_000 })
-    expect(first).toMatchObject({ days: 108, yearDays: 365 })
-    expect(exercice('2024-07-01', '2025-06-30')).toBe(first.allowanceCents / 100)
+    const first = dotationDeLExercice({ debutDeLAmortissementIn: date('2025-03-15'), ouvertureDeLExerciceIn: date('2024-07-01'), clotureDeLExerciceIn: date('2025-06-30'), annuiteIn: money(600_000_000) })
+    expect(first.joursDAmortissement).toBe(BigInt(108))
+    expect(first.joursDeLAnnee).toBe(BigInt(365))
+    expect(exercice('2024-07-01', '2025-06-30')).toBe(cents(first.dotation) / 100)
     expect(exercice('2025-07-01', '2026-06-30')).toBe(6_000_000)
     expect(exercice('2024-07-01', '2030-06-30')).toBe(30_000_000)
   })

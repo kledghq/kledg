@@ -6,7 +6,9 @@
  * Pure and client-safe.
  */
 
-import { pcgAccount, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const source = (label: string, id: string): LawSource => ({ label, url: `${LEGIFRANCE}${id}` })
@@ -79,8 +81,8 @@ export function decloyerFields(): string[] {
 /** The account of the rents of premises (PCG art. 932-1: 6132 "Locations immobilières"). */
 // LAW-MISSING: the account of the rent of premises (PCG art. 932-1, 6132; no posting scheme in @kledg/law): provisional 6132
 export function rentAccount(asOf: string): { number: string; label: string } {
-  const account = pcgAccount('6132', asOf)
-  return { number: '6132', label: account.applicable && account.label ? account.label : '6132' }
+  const account = compteDivisionnaire(subdivisionIn('6132', asOf))
+  return { number: '6132', label: (account.applicable && account.dansLaListe && listLabel('6132')) || '6132' }
 }
 
 /**

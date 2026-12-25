@@ -28,7 +28,8 @@
  *   1635 quater L to N: each part, the total and the bounds of the rates).
  */
 
-import { commercialWastelandTax, developmentTax, developmentTaxAmount, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, tascom, vacantDwellingTax, type AccountRef, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import { commercialWastelandTax, developmentTax, developmentTaxAmount, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, tascom, vacantDwellingTax, type LawSource, type RealEstateTaxExemption, type RollTax } from '@kledg/law'
+import type { AccountRef } from '@/lib/accounting/pcg-labels'
 import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { declaredOccupancy, provisionalRollDate, type Occupancy } from './law-missing'

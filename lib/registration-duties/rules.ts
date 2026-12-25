@@ -13,7 +13,10 @@
  * Kledg never files: it says what is due, by when and by whom.
  */
 
-import { businessPurchaseDuty, corporateActRegistration, otherTaxAccounts, registrationDutyPayer, shareTransferDuty, vatCessation, type BusinessPurchaseDuty, type CorporateAct, type LawSource, type ShareTransferDuty } from '@kledg/law'
+import { businessPurchaseDuty, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, type BusinessPurchaseDuty, type CorporateAct, type LawSource, type ShareTransferDuty } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import { listed, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { SHARE_TRANSFER_CASE_LABELS, type Article809, type BusinessRegistrationFacts, type RegistrableAct, type ShareRegistrationFacts } from './schemas'
 import { formatEuros, formatPercent } from '@/lib/utils/law-format'
@@ -188,7 +191,7 @@ export type BusinessPurchaseView =
  * duty, departmental and communal taxes, the 25 € minimum, the registration
  * of the deed within one month or, without one, the declaration 2672 within
  * the month of the entry into possession, borne by the buyer; and the entry
- * of the duty, 6354 Droits d'enregistrement to 447 (otherTaxAccounts), or
+ * of the duty, 6354 Droits d'enregistrement to 447 (Pcg_1214_44.autresImpots), or
  * the asset when the company adds its acquisition costs to the cost (PCG
  * art. 213-8). The commune and the zone of CGI art. 722 bis are the ones
  * recorded on the fixed asset; without them, a commune of more than 5 000
@@ -204,7 +207,8 @@ export function businessPurchaseOf(facts: { date: string; valueCents: number; as
   const small = ask(false, false)
   if (!declaration.applicable || !deed.applicable || !small.applicable) return { status: 'no-rule', message: noRule('des droits sur les cessions de fonds de commerce (CGI, art. 719)', facts.date) }
   const d = declaration
-  const accounts = otherTaxAccounts('registrationDuties')
+  const duties = autresImpots({ impotIn: AutreImpot.DroitsDEnregistrementEtDeTimbre(UNIT) })
+  const accounts = { charge: listed(duties.compteDeCharge), credit: listed(duties.compteCredite), sources: [pcgCitation('1214-44', 167), pcgCitation('1121-1', 133)] }
   const lines: BusinessPurchaseLine[] = d.amountDueCents > 0
     ? [
         { code: accounts.charge.number, label: accounts.charge.label, debitCents: d.amountDueCents, creditCents: 0 },

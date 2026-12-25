@@ -12,11 +12,13 @@
  * (sommesAIndiquer, else feesReturnThreshold: doctrine, 2 400 € from the payments of 2024,
  * 1 200 € before), the due days (feesReturnDue), the fines
  * (undeclaredSumsFine, thirdPartyReturnPaperFine) and the labels of the
- * accounts (pcgAccount).
+ * accounts (Pcg_1131_1.compteDivisionnaire).
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { pcgAccount, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import * as Das2_2025 from '@kledg/law/Das2_2025_etat'
 import * as Das2_2026 from '@kledg/law/Das2_2026_etat'
 
@@ -160,8 +162,8 @@ export interface FeesAccount {
 // LAW-MISSING: the PCG accounts declared on the DAS2 and the column of each (CGI art. 240, 241; PCG art. 932-1; no posting scheme in @kledg/law): provisional 6226 fees, 6221 and 6222 commissions, 6228 other, 6516 author rights, 6511 inventor rights, 653 directors' fees
 export function feesAccounts(asOf: string): FeesAccount[] {
   const label = (number: string) => {
-    const account = pcgAccount(number, asOf)
-    return account.applicable && account.label ? account.label : number
+    const account = compteDivisionnaire(subdivisionIn(number, asOf))
+    return (account.applicable && account.dansLaListe && listLabel(number)) || number
   }
   const account = (number: string, nature: FeeNature): FeesAccount => ({ number, label: label(number), nature })
   return [account('6226', 'fees'), account('6221', 'commissions'), account('6222', 'commissions'), account('6228', 'other'), account('6516', 'authorRights'), account('6511', 'inventorRights'), account('653', 'directorsFees')]
@@ -176,8 +178,8 @@ export function feesAccounts(asOf: string): FeesAccount[] {
  */
 // LAW-MISSING: the accounts of the reimbursed costs of a beneficiary of fees (CGI art. 240, 1 bis; BOI-BIC-DECLA-30-70-20 § 310; no posting scheme in @kledg/law): provisional 625 on an invoice that bills fees
 export function feesAllowanceAccounts(asOf: string): Array<{ number: string; label: string }> {
-  const account = pcgAccount('625', asOf)
-  return [{ number: '625', label: account.applicable && account.label ? account.label : '625' }]
+  const account = compteDivisionnaire(subdivisionIn('625', asOf))
+  return [{ number: '625', label: (account.applicable && account.dansLaListe && listLabel('625')) || '625' }]
 }
 
 /**

@@ -21,7 +21,9 @@
  * asset's acquisition entry (fixed_assets.acquisitionEntryId).
  */
 
-import { depreciationAllowanceAccounts } from '@kledg/law'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -178,9 +180,9 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   const depreciationAccountId = depreciable ? input.depreciationAccountId : input.depreciationAccountId || assetAccountId
   const expenseAccountId = depreciable ? input.expenseAccountId : input.expenseAccountId || assetAccountId
   if (!depreciationAccountId || !expenseAccountId) {
-    // The accounts of a depreciation allowance (PCG art. 1221-68, 1212-28: @kledg/law `depreciationAllowanceAccounts`)
-    const allowance = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
-    throw new ValidationError(`Choisissez le compte d'amortissement (${allowance.credit?.number ?? ''}) et le compte de dotation (${(allowance.debitSubdivision ?? allowance.debit).number}).`)
+    // The accounts of a depreciation allowance (PCG art. 1221-68, 1212-28: @kledg/law `Pcg_1221_68.dotation`)
+    const allowance = dotation({ elementIn: Element.Amortissement(UNIT), rubriqueIn: Rubrique.Exploitation(UNIT) })
+    throw new ValidationError(`Choisissez le compte d'amortissement (${optional(allowance.compteCredite) ?? ''}) et le compte de dotation (${optional(allowance.subdivisionDebitee) ?? allowance.compteDebite}).`)
   }
   const depreciationStartDate = startDate ?? acquisitionDate
   const opening = openingDepreciationOf(input, depreciationStartDate, amortizableCents ?? acquisitionCents)

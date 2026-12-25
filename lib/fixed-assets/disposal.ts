@@ -20,8 +20,8 @@
  *              corporelles", the price excluding VAT;
  * for a destruction or a theft, the insurance indemnity goes to 757 like a
  * price (PCG art. 1222-75).
- * The accounts come from `disposalEntryAccounts`, `disposedAssetBookValue`
- * and `otherOperatingIncomeAccount` of @kledg/law (PCG art. 1214-46,
+ * The accounts come from `Pcg_1214_46.cession`, `Pcg_1221_65.valeurComptableCedee`
+ * and `Pcg_1222_75.produitDeGestion` of @kledg/law (PCG art. 1214-46,
  * 1221-65, 1222-75).
  * Titres de participation (261, 266) leave through 6671 "Valeurs comptables
  * des immobilisations financières cédées" and 7671 "Produits des cessions
@@ -61,11 +61,13 @@
  * Kledg does not hold: they are flagged, never applied.
  */
 
-import { disposalEntryAccounts, disposedAssetBookValue, otherOperatingIncomeAccount } from '@kledg/law'
 import * as Cgi219 from '@kledg/law/Cgi_219'
 import * as Cgi39duodecies from '@kledg/law/Cgi_39_duodecies'
+import { ActifCede, cession } from '@kledg/law/Pcg_1214_46'
+import { valeurComptableCedee } from '@kledg/law/Pcg_1221_65'
+import { Produit, produitDeGestion } from '@kledg/law/Pcg_1222_75'
 import { UNIT, cents, date, money, percentOf, textInForce } from '@kledg/law/valeurs'
-import { chartAccount } from '@/lib/accounting/pcg-labels'
+import { chartAccount, listed } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
 
 export const DISPOSAL_KINDS = ['sale', 'scrap', 'destruction', 'theft'] as const
@@ -82,31 +84,31 @@ export function isDisposalKind(value: unknown): value is DisposalKind {
   return typeof value === 'string' && (DISPOSAL_KINDS as readonly string[]).includes(value)
 }
 
-const intangibleOrTangible = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
-const financial = disposalEntryAccounts({ asset: 'financial' })
+const intangibleOrTangible = cession({ actifIn: ActifCede.ImmobilisationIncorporelleOuCorporelle(UNIT), profitIn: false })
+const financial = cession({ actifIn: ActifCede.ImmobilisationFinanciere(UNIT), profitIn: false })
 
-/** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `disposalEntryAccounts` of @kledg/law). */
+/** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `Pcg_1214_46.cession` of @kledg/law). */
 export const DISPOSAL_ACCOUNTS = {
-  bookValue: chartAccount(intangibleOrTangible.exit),
-  proceeds: chartAccount(intangibleOrTangible.price),
-  receivable: chartAccount(intangibleOrTangible.receivable),
+  bookValue: chartAccount(listed(intangibleOrTangible.compteDeLaSortie)),
+  proceeds: chartAccount(listed(intangibleOrTangible.compteDuPrix)),
+  receivable: chartAccount(listed(intangibleOrTangible.compteDeCreance)),
 } as const
 
 /**
  * Income of an insurance indemnity for the total destruction or theft of a
  * fixed asset: 757, like a disposal price (PCG art. 1222-75,
- * `otherOperatingIncomeAccount` of @kledg/law; GAPS 123 of kledg-law).
+ * `Pcg_1222_75.produitDeGestion` of @kledg/law; GAPS 123 of kledg-law).
  */
-export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(otherOperatingIncomeAccount('insuranceTotalLossOrTheft').account)
+export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(listed(produitDeGestion({ produitIn: Produit.IndemniteDestructionTotaleOuVol(UNIT) }).compte))
 
 // LAW-MISSING: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
 const INSURANCE_RECEIVABLE = DISPOSAL_ACCOUNTS.receivable
 
-/** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `disposalEntryAccounts` of @kledg/law, financial assets). */
+/** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `Pcg_1214_46.cession` of @kledg/law, financial assets). */
 export const SECURITIES_DISPOSAL_ACCOUNTS = {
-  bookValue: chartAccount(financial.exit),
-  proceeds: chartAccount(financial.price),
-  receivable: chartAccount(financial.receivable),
+  bookValue: chartAccount(listed(financial.compteDeLaSortie)),
+  proceeds: chartAccount(listed(financial.compteDuPrix)),
+  receivable: chartAccount(listed(financial.compteDeCreance)),
 } as const
 
 /** Titres de participation (261) and other forms of participation (266): "revêtant ce caractère sur le plan comptable" (CGI art. 219, I, a quinquies). */
@@ -292,10 +294,10 @@ export function disposalEntryLines(input: {
       ? { ...DISPOSAL_ACCOUNTS, proceeds: INSURANCE_TOTAL_LOSS_ACCOUNT, receivable: INSURANCE_RECEIVABLE }
       : DISPOSAL_ACCOUNTS
   const lines: DisposalLine[] = []
-  // Gross value less depreciation (PCG art. 1221-65, `disposedAssetBookValue`); titres de participation have none
+  // Gross value less depreciation (PCG art. 1221-65, `Pcg_1221_65.valeurComptableCedee`); titres de participation have none
   const bookValue = input.participation
     ? input.grossCents - input.depreciationCents
-    : disposedAssetBookValue({ grossCents: input.grossCents, depreciationCents: input.depreciationCents }).bookValueCents
+    : cents(valeurComptableCedee({ valeurBruteIn: money(input.grossCents, 'grossCents'), amortissementsIn: money(input.depreciationCents, 'depreciationCents') }).montant)
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }

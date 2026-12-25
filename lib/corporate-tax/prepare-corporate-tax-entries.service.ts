@@ -20,7 +20,7 @@
  */
 
 import { z } from 'zod'
-import { corporateTaxAccounts } from '@kledg/law'
+import { impotSurLesBenefices } from '@kledg/law/Pcg_1214_44'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
@@ -58,11 +58,13 @@ const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const BANK_JOURNAL = { code: 'BQ', label: 'Banque' }
 // PCG art. 1214-44: the IS is charged to 695 by the credit of 444, paid through a cash account (512, Pcg_1215_51.soldesBancaires).
-const IS_LAW = corporateTaxAccounts()
+const IS_LAW = impotSurLesBenefices({})
+const IS_CHARGE = listed(IS_LAW.compteDeCharge)
+const IS_STATE = listed(IS_LAW.compteDeLEtat)
 const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
 export const IS_ACCOUNTS = {
-  charge: { code: IS_LAW.charge.number, label: IS_LAW.charge.label },
-  state: { code: IS_LAW.state.number, label: IS_LAW.state.label },
+  charge: { code: IS_CHARGE.number, label: IS_CHARGE.label },
+  state: { code: IS_STATE.number, label: IS_STATE.label },
   bank: { code: BANK.number, label: BANK.label },
 } as const
 

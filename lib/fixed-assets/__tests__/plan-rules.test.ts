@@ -12,9 +12,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { depreciableAmount } from '@kledg/law'
 import { amortissementDegressifOuvert } from '@kledg/law/Cgian2_22'
-import { date, decimal } from '@kledg/law/valeurs'
+import { montantAmortissable } from '@kledg/law/Pcg_214_4'
+import { cents, date, decimal, money } from '@kledg/law/valeurs'
 import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, usefulLifeWarnings } from '../plan-rules'
 
 describe('decliningRefusal (CGI ann. II art. 22)', () => {
@@ -87,8 +87,8 @@ describe('depreciableAmountRefusal (PCG art. 214-4)', () => {
 
   it('reads the depreciable amount as @kledg/law: gross value less a significant and measurable residual value', () => {
     // 30 000 € with a residual value of 6 000 €: 24 000 € to depreciate, entered as the depreciable amount
-    const law = depreciableAmount({ grossCents: 3_000_000, residualCents: 600_000, residualSignificantAndMeasurable: true })
-    expect(law.amountCents).toBe(2_400_000)
-    expect(depreciableAmountRefusal(3_000_000, law.amountCents)).toBeNull()
+    const law = cents(montantAmortissable({ valeurBruteIn: money(3_000_000), valeurResiduelleIn: money(600_000), residuelleSignificativeEtMesurableIn: true }).montant)
+    expect(law).toBe(2_400_000)
+    expect(depreciableAmountRefusal(3_000_000, law)).toBeNull()
   })
 })

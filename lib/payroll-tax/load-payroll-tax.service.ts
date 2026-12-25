@@ -15,7 +15,7 @@
  */
 
 import { z } from 'zod'
-import { otherTaxAccounts } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -26,9 +26,9 @@ function vatGroupExemptionFrom(): string {
   if (!textInForce(Cgi_231_a, lawToday())) return 'son entrée en vigueur'
   return formatLawDay(isoDate(Cgi_231_a.exonerationMembre({ dateAppreciationIn: date(lawToday()), redevableHorsAssujettiUniqueIn: false, chiffreAffairesOuvrantDroitADeductionIn: money(0), chiffreAffairesImposableIn: money(0) }).premierJour))
 }
-import { payAccount } from '@kledg/law'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
-import { date, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { remuneration } from '@kledg/law/Pcg_1221_64'
+import { date, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { percentOf4 } from '@/lib/law/numbers'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
@@ -127,9 +127,9 @@ const day = (value: Date) => calendarDayOf(value) as string
 const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 
-/** The pay accounts (PCG art. 1221-64, @kledg/law `payAccount`): 641 for the staff, 644 for the exploitant of a sole trader. */
-const STAFF_PAY_ACCOUNT = payAccount({ soleTrader: false, exploitantWork: false }).account.number
-const EXPLOITANT_PAY_ACCOUNT = payAccount({ soleTrader: true, exploitantWork: true, useAccount644: true }).account.number
+/** The pay accounts (PCG art. 1221-64, @kledg/law `Pcg_1221_64.remuneration`): 641 for the staff, 644 for the exploitant of a sole trader. */
+const STAFF_PAY_ACCOUNT = String(remuneration({ entrepriseIndividuelleIn: false, travailDeLExploitantIn: false, choixDuCompte644In: false }).compte)
+const EXPLOITANT_PAY_ACCOUNT = String(remuneration({ entrepriseIndividuelleIn: true, travailDeLExploitantIn: true, choixDuCompte644In: true }).compte)
 
 async function salariesOf(companyId: string, year: number): Promise<number> {
   const staffPrefix = `${STAFF_PAY_ACCOUNT}%`
@@ -147,7 +147,8 @@ async function salariesOf(companyId: string, year: number): Promise<number> {
 }
 
 // PCG art. 1214-44 and the list of accounts: the taxe sur les salaires is charged to 6311, credited to 447.
-const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+const PAYROLL_TAX = autresImpots({ impotIn: AutreImpot.TaxeSurLesSalaires(UNIT) })
+const PAYROLL_TAX_ACCOUNTS = { charge: String(PAYROLL_TAX.compteDeCharge), credit: String(PAYROLL_TAX.compteCredite) }
 /** A payment that names a relevé of the taxe sur les salaires, and not the annual return and balance (2502). */
 const NAMES_RELEVE = /taxe sur les salaires|\b2501\b|\bTS\b/i
 const NAMES_BALANCE = /2502|solde|annuel/i
@@ -166,7 +167,7 @@ export async function payrollTaxInstalmentsPaidOf(companyId: string, year: numbe
   const lines = await prisma.entryLine.findMany({
     where: {
       debit: { gt: 0 },
-      account: { companyId, OR: [{ code: { startsWith: PAYROLL_TAX_ACCOUNTS.charge.number } }, { code: { startsWith: PAYROLL_TAX_ACCOUNTS.credit.number } }] },
+      account: { companyId, OR: [{ code: { startsWith: PAYROLL_TAX_ACCOUNTS.charge } }, { code: { startsWith: PAYROLL_TAX_ACCOUNTS.credit } }] },
       accountingEntry: {
         companyId,
         status: 'validated',

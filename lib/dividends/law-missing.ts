@@ -9,10 +9,11 @@
  * due date (form2777Lines, form2777DueDate), the IFU and its deadline
  * (ifuObligation, ifuBoxes), the
  * nine months of C. com. L232-13 (dividendPaymentDeadline) and the accounts
- * (pcgAccount, dividendsPayableAccounts, Pcg_1215_51.soldesBancaires).
+ * (Pcg_1131_1.compteDivisionnaire, Pcg_1214_45.dividendesAPayer, Pcg_1215_51.soldesBancaires).
  */
 
-import { pcgAccount } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { listLabel, subdivisionIn } from '@/lib/accounting/pcg-labels'
 
 /** A line of the 2777-SD Kledg prints: the code @kledg/law gives (form2777Lines), or `conventional` for a line of cadre 7 at a conventional rate, which has no code on the form. */
 export type Form2777LineCode = 'EA' | 'AB' | 'QG' | 'QI' | 'QH' | 'AAC' | 'AAI' | 'HE' | 'HF' | 'HK' | 'HA' | 'conventional'
@@ -77,7 +78,7 @@ export const TREATY_FORMS = { forms: '5000 et 5001', source: 'BOI-INT-DG-20-20-2
  * is paid: 4422 "Prélèvements forfaitaires non libératoires" for the
  * prélèvement of art. 117 quater, 4423 "Retenues et prélèvements sur les
  * distributions" for the prélèvements sociaux and the retenue à la source
- * (PCG list of art. 1121-1, labels from pcgAccount). No article of the PCG
+ * (PCG list of art. 1121-1, labels from Pcg_1131_1.compteDivisionnaire). No article of the PCG
  * functioning says which subdivision of 442 each one goes to.
  */
 // LAW-MISSING: the account of each withholding on a distribution under 442, and of the rounding of the 2777 to the euro (PCG art. 1121-1, no posting scheme in @kledg/law): provisional 4422 for the PFNL, 4423 for the prélèvements sociaux and the retenue à la source, 658 / 758 for the rounding
@@ -89,8 +90,8 @@ export function withholdingAccounts(asOf: string): {
   roundingIncome: { number: string; label: string }
 } {
   const label = (number: string) => {
-    const account = pcgAccount(number, asOf)
-    return account.applicable && account.label ? account.label : number
+    const account = compteDivisionnaire(subdivisionIn(number, asOf))
+    return (account.applicable && account.dansLaListe && listLabel(number)) || number
   }
   const pfnl = '4422'
   const distributions = '4423'

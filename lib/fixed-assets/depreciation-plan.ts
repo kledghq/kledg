@@ -7,7 +7,7 @@
  * - PCG art. 214-12 (ANC 2014-03): depreciation starts on the date the asset
  *   starts being used (start of consumption of its economic benefits), so the
  *   first year carries a prorata of the annual allowance (the linear
- *   allowance of each exercice is depreciationForYear's, @kledg/law; Kledg
+ *   allowance of each exercice is Pcg_214_12.dotationDeLExercice's, @kledg/law; Kledg
  *   holds one start date, the user's, so depreciationStart would return it
  *   unchanged). Art. 214-13: the
  *   plan spreads the depreciable amount over the useful life.
@@ -31,11 +31,11 @@
  * components, so the plan does not depend on the server timezone.
  */
 
-import { depreciationForYear } from '@kledg/law'
 import * as Cgi39a from '@kledg/law/Cgi_39_a'
 import * as Cgian222 from '@kledg/law/Cgian2_22'
 import * as Cgian223 from '@kledg/law/Cgian2_23'
 import { biensConcernes } from '@kledg/law/Loi_2008_1443_29'
+import { dotationDeLExercice } from '@kledg/law/Pcg_214_12'
 import { cents, date, decimal, decimalOf, int, money, textInForce } from '@kledg/law/valeurs'
 import { largestWhere } from '@/lib/utils/largest-where'
 import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
@@ -369,7 +369,7 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
     }
   }
 
-  // Linear, prorata temporis in days (depreciationForYear of @kledg/law, PCG
+  // Linear, prorata temporis in days (Pcg_214_12.dotationDeLExercice of @kledg/law, PCG
   // art. 214-12): the allowance of each exercice is the annual allowance
   // (base x rate) times its days in service over the 365 or 366 days of the
   // year ending on its closing day, rounded on the cumulative total and
@@ -384,8 +384,8 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   let postedCents = 0
   for (const period of exercicesFrom(start, (asset.fiscalYearClosingMonth ?? 12) - 1, asset.fiscalYears ?? [], duration + 2)) {
     if (postedCents >= baseCents) break
-    const law = depreciationForYear({ startDate: iso(start), fiscalYearStart: iso(period.start), fiscalYearEnd: iso(period.end), annualCents })
-    exactCumulative += law.allowanceCents
+    const law = dotationDeLExercice({ debutDeLAmortissementIn: date(iso(start)), ouvertureDeLExerciceIn: date(iso(period.start)), clotureDeLExerciceIn: date(iso(period.end)), annuiteIn: money(annualCents, 'annualCents') })
+    exactCumulative += cents(law.dotation)
     const cumulative = Math.min(baseCents, Math.round(exactCumulative))
     const periodCents = cumulative - postedCents
     postedCents = cumulative

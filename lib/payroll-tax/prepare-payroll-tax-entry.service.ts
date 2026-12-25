@@ -13,7 +13,9 @@
  */
 
 import { z } from 'zod'
-import { otherTaxAccounts } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -38,7 +40,8 @@ export interface PayrollTaxEntryResult {
 }
 
 // PCG art. 1214-44 and the list of accounts: the taxe sur les salaires is charged to 6311 by the credit of 447.
-const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+const PAYROLL_TAX = autresImpots({ impotIn: AutreImpot.TaxeSurLesSalaires(UNIT) })
+const PAYROLL_TAX_ACCOUNTS = { charge: listed(PAYROLL_TAX.compteDeCharge), credit: listed(PAYROLL_TAX.compteCredite) }
 const ACCOUNTS = {
   charge: { code: PAYROLL_TAX_ACCOUNTS.charge.number, label: PAYROLL_TAX_ACCOUNTS.charge.label },
   payable: { code: PAYROLL_TAX_ACCOUNTS.credit.number, label: PAYROLL_TAX_ACCOUNTS.credit.label },

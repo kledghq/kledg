@@ -4,9 +4,9 @@
  *
  * - each relevé 1329-AC (15 June, 15 September, CGI art. 1679 septies): the
  *   CVAE of the relevé (box L, and in 2025 box O of September) to 63511
- *   "Contribution économique territoriale" (otherTaxAccounts('cet')), the
+ *   "Contribution économique territoriale" (Pcg_1214_44.autresImpots), the
  *   taxe additionnelle (box M) to 63513 "Autres impôts locaux"
- *   (otherTaxAccounts('otherLocalTax')), credit of the bank, journal BQ, on
+ *   (Pcg_1214_44.autresImpots), credit of the bank, journal BQ, on
  *   the day the tracker says it was paid, else on the day it is due;
  * - the liquidation 1329-DEF of the year (second working day after 1 May
  *   of the next year): the balances of each tax (boxes I3, J3, L3) paid
@@ -23,7 +23,9 @@
  */
 
 import { z } from 'zod'
-import { cvaeInstalmentRules, otherTaxAccounts } from '@kledg/law'
+import { cvaeInstalmentRules } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
+import { UNIT } from '@kledg/law/valeurs'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
@@ -54,9 +56,10 @@ export interface CvaeEntryResult {
 
 // PCG art. 1214-44 and the list of accounts: the CVAE is a part of the CET (63511), the taxe additionnelle of CGI art.
 // 1600, III a local tax of its own (63513), both credited to 447 or paid through the bank (512).
-const CET = otherTaxAccounts('cet')
-// LAW-MISSING: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (otherTaxAccounts('otherLocalTax'))
-const LOCAL = otherTaxAccounts('otherLocalTax')
+const CET_LAW = autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) })
+const CET = { charge: listed(CET_LAW.compteDeCharge), credit: listed(CET_LAW.compteCredite) }
+// LAW-MISSING: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (Pcg_1214_44.autresImpots, AutresImpotsLocaux)
+const LOCAL = { charge: listed(autresImpots({ impotIn: AutreImpot.AutresImpotsLocaux(UNIT) }).compteDeCharge) }
 const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
 const CVAE_ACCOUNT = { code: CET.charge.number, label: CET.charge.label }
 const ADDITIONAL_TAX_ACCOUNT = { code: LOCAL.charge.number, label: LOCAL.charge.label }
