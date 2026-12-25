@@ -346,7 +346,7 @@
       },
       "law": [
         "Cgi_197.impotBareme",
-        "deductibleCsg",
+        "Cgi_154_quinquies.csgDeductibleParRevenu",
         "optionalContributionCaps"
       ]
     },

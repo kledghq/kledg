@@ -16,7 +16,8 @@
  * (4,72 % and 12,95 % for the employer, APEC 0,036 % and 0,024 %, 1,50 %).
  */
 
-import { deductibleCsg, highIncomeContribution as lawHighIncomeContribution, type Dated } from '@kledg/law'
+import * as Cgi_154_quinquies from '@kledg/law/Cgi_154_quinquies'
+import * as Cgi_223_sexies from '@kledg/law/Cgi_223_sexies'
 import * as Cgi_197 from '@kledg/law/Cgi_197'
 import * as Construction_et_de_l_habitation_l813_5 from '@kledg/law/Construction_et_de_l_habitation_l813_5'
 import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
@@ -40,11 +41,6 @@ const AS_OF = '2026-12-01'
 const TAX_DAY = taxDay(2026)
 const SINGLE = householdOf({}, TAX_DAY)
 const PASS_2026 = k(48_060)
-
-function ok<T>(dated: Dated<T>) {
-  if (!dated.applicable) throw new Error('No rule applies on this date')
-  return dated
-}
 
 const line = (lines: ReadonlyArray<{ id: string; cents: number; baseCents: number }>, id: string) => {
   const found = lines.find((l) => l.id === id)
@@ -212,11 +208,10 @@ describe('rates and rounding (GAPS 49, GAPS 137)', () => {
 
 describe('article links (GAPS 50)', () => {
   it('links each article to the version the law cites', () => {
-    const urls = (dated: Dated<unknown>) => ok(dated).sources.map((s) => s.url)
     const url = (module: Versioned<string>) => [textInForce(module, AS_OF)?.text?.url]
     expect(url(Cgi_197)).toContain(REMUNERATION_SOURCES.cgi197.url)
-    expect(urls(deductibleCsg({ asOf: AS_OF, income: 'capital_on_scale', baseCents: k(1_000) }))).toContain(REMUNERATION_SOURCES.cgi154quinquies.url)
-    expect(urls(lawHighIncomeContribution({ asOf: AS_OF, referenceIncomeCents: k(300_000), jointTaxation: false }))).toContain(REMUNERATION_SOURCES.cgi223sexies.url)
+    expect(url(Cgi_154_quinquies)).toContain(REMUNERATION_SOURCES.cgi154quinquies.url)
+    expect(url(Cgi_223_sexies)).toContain(REMUNERATION_SOURCES.cgi223sexies.url)
     expect(url(Travail_l6331_48)).toContain(REMUNERATION_SOURCES.ctravL6331_48.url)
     expect(url(Securite_sociale_d633_2)).toContain(REMUNERATION_SOURCES.cssD633_2.url)
     expect(url(Construction_et_de_l_habitation_l813_5)).toContain(REMUNERATION_SOURCES.cchL813_5.url)

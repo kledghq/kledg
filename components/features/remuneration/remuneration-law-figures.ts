@@ -7,13 +7,15 @@
 
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
+import * as Cgi_223_sexies from '@kledg/law/Cgi_223_sexies'
+import * as Cgi_224 from '@kledg/law/Cgi_224'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
 import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
 import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
-import { date, int, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
-import { highIncomeContributionScale, highIncomeDifferentialRules, legalReserveRates } from '@kledg/law'
+import { cents, date, int, integer, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
+import { legalReserveRates } from '@kledg/law'
 import { bpOf } from '@/lib/law/numbers'
 
 /** Income tax part of the flat tax (CGI art. 200 A, 1, B, 1°) and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
@@ -51,10 +53,11 @@ export function mobilityHeadcount(asOf: string): number | null {
  * incomes of `incomeYear`.
  */
 export function highIncomeFigures(asOf: string, incomeYear: number): { singleCents: number | null; jointCents: number | null; perDependantCents: number | null } | null {
-  const scale = highIncomeContributionScale({ asOf })
-  if (!scale.applicable) return null
-  const differential = highIncomeDifferentialRules({ incomeYear })
-  return { singleCents: scale.single.firstCents, jointCents: scale.joint.firstCents, perDependantCents: differential.applicable ? differential.perDependantCents : null }
+  if (!textInForce(Cgi_223_sexies, asOf)) return null
+  const scale = Cgi_223_sexies.contributionHautsRevenus({ dateAppreciationIn: date(asOf), revenuFiscalDeReferenceIn: money(0), impositionCommuneIn: false, revenuAnneePrecedenteIn: money(0), revenuPenultiemeAnneeIn: money(0), passibleDeuxAnneesPrecedentesIn: false })
+  const incomeDay = `${incomeYear}-12-31`
+  const differential = textInForce(Cgi_224, incomeDay) ? Cgi_224.contributionDifferentielle({ dateAppreciationIn: date(incomeDay), revenuFiscalDeReferenceIn: money(100), elementsExclusIn: money(0), impositionCommuneIn: false, personnesAChargeIn: integer(0), impotSurLeRevenuIn: money(0), avantagesReintegresIn: money(0), impositionsRetrancheesIn: money(0), prelevementsLiberatoiresIn: money(0) }) : null
+  return { singleCents: cents(scale.premierSeuilPersonneSeule), jointCents: cents(scale.premierSeuilImpositionCommune), perDependantCents: differential ? cents(differential.majorationParPersonneACharge) : null }
 }
 
 /** Legal reserve of C. com. L232-10: share of the profit set aside and share of the capital it stops at, in basis points. */
