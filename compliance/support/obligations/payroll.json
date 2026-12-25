@@ -639,8 +639,7 @@
       },
       "law": [
         "forfaitSocial",
-        "forfaitSocialLiability",
-        "dsnContributionCodes"
+        "forfaitSocialLiability"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -1317,11 +1316,13 @@
         "where": [
           "lib/payroll/equity-gains.ts"
         ],
-        "note": "lib/payroll/equity-gains.ts calls equityGrantContribution and equityGainContribution: the employer contribution with its DSN month and the employee 10 % on the equity gains card."
+        "note": "lib/payroll/equity-gains.ts calls the contribution scopes of Securite_sociale_l137_13 and Securite_sociale_l137_14: the employer contribution with its DSN month and the employee 10 % on the equity gains card."
       },
       "law": [
-        "equityGrantContribution",
-        "equityGainContribution"
+        "Securite_sociale_l137_13.contribution",
+        "Securite_sociale_l137_13.texteApplicable",
+        "Securite_sociale_l137_14.contribution",
+        "Securite_sociale_l137_14.texteApplicable"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -1776,8 +1777,7 @@
         "note": "computePayslip calls severancePayBase and terminationContribution on the rupture indemnity of the last month: the excluded part is exempt and the employer contribution of CSS L137-12 is charged except for a dismissal. The non-taxable part (CGI 80 duodecies) is entered."
       },
       "law": [
-        "terminationContribution",
-        "dsnContributionCodes"
+        "terminationContribution"
       ]
     },
     {

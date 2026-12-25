@@ -442,21 +442,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 117,
      "counts": {
-      "calls": 109,
+      "calls": 108,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -871,21 +873,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 117,
      "counts": {
-      "calls": 109,
+      "calls": 108,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -1307,21 +1311,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 131,
      "counts": {
-      "calls": 123,
+      "calls": 122,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -1742,21 +1748,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 131,
      "counts": {
-      "calls": 123,
+      "calls": 122,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -2173,21 +2181,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 128,
      "counts": {
-      "calls": 120,
+      "calls": 119,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -2580,21 +2590,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 117,
      "counts": {
-      "calls": 109,
+      "calls": 108,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -3016,21 +3028,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 131,
      "counts": {
-      "calls": 123,
+      "calls": 122,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -3449,21 +3463,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 117,
      "counts": {
-      "calls": 109,
+      "calls": 108,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -3880,21 +3896,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 128,
      "counts": {
-      "calls": 120,
+      "calls": 119,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -4270,21 +4288,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 131,
      "counts": {
-      "calls": 123,
+      "calls": 122,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -4686,21 +4706,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 128,
      "counts": {
-      "calls": 120,
+      "calls": 119,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -5077,21 +5099,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 128,
      "counts": {
-      "calls": 120,
+      "calls": 119,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -5474,21 +5498,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 131,
      "counts": {
-      "calls": 123,
+      "calls": 122,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
@@ -5905,21 +5931,23 @@
      }
     },
     "payroll": {
-     "state": "supported",
+     "state": "gaps",
      "tagged": true,
      "rules": 128,
      "counts": {
-      "calls": 120,
+      "calls": 119,
       "partial": 0,
       "api-unused": 0,
-      "missing": 0,
+      "missing": 1,
       "not-suited": 5,
       "no-rule": 3
      },
      "open": {
       "partial": [],
       "api-unused": [],
-      "missing": []
+      "missing": [
+       "PAY-106"
+      ]
      }
     },
     "vat": {
