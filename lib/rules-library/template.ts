@@ -17,7 +17,11 @@
  * balances the entry on the bank account of the transaction.
  */
 
-import { pcgAccount, servicePlace, vatAccountsFor, vatExemption, vatLiablePerson, vatRates, type VatExemptOperation } from '@kledg/law'
+import { servicePlace, vatExemption, vatLiablePerson, vatRates, type VatExemptOperation } from '@kledg/law'
+import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
+import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
 import { z } from 'zod'
 import { accountCode } from '@/lib/api/zod-fields'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
@@ -52,11 +56,11 @@ export function frenchPercent(rate: number): string {
   return rate.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
 }
 
-/** The subdivision of the list for a VAT movement (vatAccountsFor of @kledg/law, PCG art. 1214-44 and 1121-1). */
-function vatSubdivision(kind: 'deductibleGoodsAndServices' | 'collected'): string {
-  const { subdivision } = vatAccountsFor(kind)
-  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
-  return subdivision.number
+/** The subdivision of the list for a VAT movement (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44 and 1121-1). */
+function vatSubdivision(kind: 'DeductibleSurAutresBiensEtServices' | 'Collectee'): string {
+  const subdivision = optional(compteDeTaxe({ taxeIn: Taxe[kind](UNIT) }).subdivision)
+  if (subdivision === null) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
+  return String(subdivision)
 }
 
 /**
@@ -67,20 +71,21 @@ function vatSubdivision(kind: 'deductibleGoodsAndServices' | 'collected'): strin
  * asks for (44572, lib/invoices/self-assessed-accounts.ts; GAPS 164).
  */
 export const TEMPLATE_VAT_ACCOUNTS = {
-  deductible: vatSubdivision('deductibleGoodsAndServices'),
-  collected: vatSubdivision('collected'),
-  intraCommunityDue: vatAccountsFor('intraCommunityDue').account.number,
+  deductible: vatSubdivision('DeductibleSurAutresBiensEtServices'),
+  collected: vatSubdivision('Collectee'),
+  intraCommunityDue: String(compteDeTaxe({ taxeIn: Taxe.DueIntracommunautaire(UNIT) }).compte),
   foreignServicesDue: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code,
 } as const
 
 /** First day of the list of accounts of PCG art. 1121-1 that @kledg/law holds (ANC 2022-06). */
 const PCG_LIST_DAY = '2025-01-01'
 
-/** An account of the list of PCG art. 1121-1 and its label there (pcgAccount of @kledg/law); throws when it is not in the list. */
+/** An account of the list of PCG art. 1121-1 and its label there (Pcg_1121_1.compteDuPlan of @kledg/law); throws when it is not in the list. */
 export function pcgListAccount(code: string): { code: string; label: string } {
-  const account = pcgAccount(code, PCG_LIST_DAY)
-  if (!account.applicable || !account.inList || account.label === null) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
-  return { code: account.number, label: account.label }
+  const account = compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
+  const label = listLabel(code)
+  if (!account.applicable || !account.dansLaListe || label === null) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return { code, label }
 }
 
 export const RULE_TEMPLATE_CATEGORIES = [

@@ -16,7 +16,10 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { saveLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts, form2055DerogatoryDepreciation } from '@kledg/law'
+import { form2055DerogatoryDepreciation } from '@kledg/law'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const grid = z.record(z.string().min(1).max(64), z.record(z.string().min(1).max(32), z.union([eurosInput, z.string().max(200)])))
@@ -53,7 +56,7 @@ const GRID_HELP = LIASSE_GRID_IDS.map((id) => {
 }).join('; ')
 
 /** Account of the derogatory depreciation (PCG art. 1221-68, 1212-28): 145. */
-const DEROGATORY_ACCOUNT = depreciationAllowanceAccounts({ element: 'derogatoryDepreciation', level: 'exceptional' }).credit?.number ?? ''
+const DEROGATORY_ACCOUNT = optional(dotation({ elementIn: Element.AmortissementDerogatoire(UNIT), rubriqueIn: Rubrique.Exceptionnelle(UNIT) }).compteCredite)?.toString() ?? ''
 
 type Box2055B = keyof Parameters<typeof form2055DerogatoryDepreciation>[0]['boxes']
 

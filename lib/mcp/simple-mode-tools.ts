@@ -18,11 +18,17 @@ import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { listExpensesToReview, MAX_EXPENSES } from '@/lib/simple/expenses-to-review.service'
 import { findCategory } from '@/lib/simple/categories'
 import { fromCents } from '@/lib/utils/money'
-import { lowValueAsset } from '@kledg/law'
-import { formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+import { bienDeFaibleValeur, NatureDuBien } from '@kledg/law/Pcg_212_6'
+import { cents, date, money, UNIT } from '@kledg/law/valeurs'
+import { formatEuros, lawToday } from '@/lib/utils/law-format'
 
-/** Unit value excluding tax above which small equipment is a fixed asset, from @kledg/law lowValueAsset on the day the server starts. */
-const LOW_VALUE_CEILING = formatEuros(inForce(lowValueAsset({ asOf: lawToday(), kind: 'tools', unitValueExclTaxCents: 0 }), 'BOI-BIC-CHG-20-30-10').thresholdExclTaxCents)
+/** Unit value excluding tax above which small equipment is a fixed asset, from @kledg/law Pcg_212_6.bienDeFaibleValeur on the day the server starts. */
+const LOW_VALUE_CEILING = (() => {
+  const day = lawToday()
+  const law = bienDeFaibleValeur({ dateAppreciationIn: date(day), natureIn: NatureDuBien.MaterielEtOutillage(UNIT), valeurUnitaireHorsTaxesIn: money(0), objetMemeDeLActiviteIn: false, equipementInitialOuRenouvellementCompletIn: false, valeurDeLEnsembleHorsTaxesIn: money(0) })
+  if (!law.applicable) throw new Error(`BOI-BIC-CHG-20-30-10: aucune règle de @kledg/law au ${day}`)
+  return formatEuros(cents(law.plafond))
+})()
 
 export function registerSimpleModeReadTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(

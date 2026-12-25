@@ -53,7 +53,11 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import { accountNumber, lowValueAsset, vatAccountsFor, vatDeductionExclusion, vatRates } from '@kledg/law'
+import { vatDeductionExclusion, vatRates } from '@kledg/law'
+import { bienDeFaibleValeur, NatureDuBien } from '@kledg/law/Pcg_212_6'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { date, money, optional, UNIT } from '@kledg/law/valeurs'
+import { classDigit } from '@/lib/accounting/pcg-labels'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
@@ -73,23 +77,24 @@ export type Resolution =
   | { status: 'invalid'; question: Question; message: string }
   | { status: 'ready'; posting: Posting; answers: Answers; question: Question | null; kind: CategoryKind }
 
-/** The subdivision `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and list of accounts art. 1121-1). */
-const vatSubdivision = (kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'collected'): string => {
-  const accounts = vatAccountsFor(kind)
-  return (accounts.subdivision ?? accounts.account).number
+/** The subdivision `Pcg_1214_44.compteDeTaxe` of @kledg/law names (PCG art. 1214-44 and list of accounts art. 1121-1). */
+const vatSubdivision = (kind: 'DeductibleSurImmobilisations' | 'DeductibleSurAutresBiensEtServices' | 'Collectee'): string => {
+  const accounts = compteDeTaxe({ taxeIn: Taxe[kind](UNIT) })
+  return String(optional(accounts.subdivision) ?? accounts.compte)
 }
 
 /** Deductible VAT on fixed assets (44562) and on other goods and services (44566), collected VAT (44571). */
-export const VAT_ON_ASSETS = vatSubdivision('deductibleFixedAssets')
-export const VAT_DEDUCTIBLE = vatSubdivision('deductibleGoodsAndServices')
-export const VAT_COLLECTED = vatSubdivision('collected')
+export const VAT_ON_ASSETS = vatSubdivision('DeductibleSurImmobilisations')
+export const VAT_DEDUCTIBLE = vatSubdivision('DeductibleSurAutresBiensEtServices')
+export const VAT_COLLECTED = vatSubdivision('Collectee')
 
 /** The VAT of a fixed asset (class 2) goes to 44562, of other goods and services to 44566 (PCG art. 1214-44). */
 function deductibleVatAccountOf(account: string): string {
-  return accountNumber(account).accountClass === 2 ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+  // The class is the first digit (PCG art. 1111-1)
+  return classDigit(account) === 2 ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
 }
 
-/** Amount excluding VAT at a rate: what the low-value threshold compares (@kledg/law lowValueAsset). */
+/** Amount excluding VAT at a rate: what the low-value threshold compares (@kledg/law Pcg_212_6.bienDeFaibleValeur). */
 export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null, asOf?: string): number {
   if (rateBp <= 0) return amountCents
   const vat = plausibleBankVat(amountCents, bankVatCents, asOf) ?? vatIncludedCents(amountCents, rateBp)
@@ -98,7 +103,7 @@ export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?:
 
 /**
  * The answer a question takes when the user gives none. The durable
- * equipment question: expensed when @kledg/law `lowValueAsset` (BOI-BIC-
+ * equipment question: expensed when @kledg/law `Pcg_212_6.bienDeFaibleValeur` (BOI-BIC-
  * CHG-20-30-10) lets the unit value excluding VAT be expensed on `asOf` (the
  * day of the purchase; today when not given), none above (the user
  * answers); none when the doctrine holds no rule that day.
@@ -108,8 +113,15 @@ export function defaultAnswerOf(category: SimpleCategory, amountCents: number, b
   if (!question) return undefined
   if (question.lowValueAsset === undefined) return question.defaultAnswerId
   const day = asOf ?? new Date().toISOString().slice(0, 10)
-  const law = lowValueAsset({ asOf: day, kind: question.lowValueAsset, unitValueExclTaxCents: exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, day) })
-  return law.applicable && law.expensed ? LOW_VALUE_EXPENSED_ANSWER : undefined
+  const law = bienDeFaibleValeur({
+    dateAppreciationIn: date(day),
+    natureIn: NatureDuBien[question.lowValueAsset](UNIT),
+    valeurUnitaireHorsTaxesIn: money(exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, day), 'unitValueExclTaxCents'),
+    objetMemeDeLActiviteIn: false,
+    equipementInitialOuRenouvellementCompletIn: false,
+    valeurDeLEnsembleHorsTaxesIn: money(0),
+  })
+  return law.applicable && law.enCharges ? LOW_VALUE_EXPENSED_ANSWER : undefined
 }
 
 /**

@@ -21,27 +21,35 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { DoubtfulReceivablesQuerySchema, listDoubtfulReceivables } from '@/lib/provisions/doubtful-receivables.service'
 import { parseInput } from '@/lib/api/zod-fields'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts, investmentGrantTransfer, isSubsidiary, pcgAccount, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { isSubsidiary, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import { Rubrique } from '@kledg/law/Pcg_1212_28'
+import { dotation, Element } from '@kledg/law/Pcg_1221_68'
+import { reprise } from '@kledg/law/Pcg_1222_78'
+import { accountNumberIn, pcgCitation } from '@/lib/accounting/pcg-labels'
 import * as Cgi39 from '@kledg/law/Cgi_39'
-import { date } from '@kledg/law/valeurs'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
-const LEVELS = ['operating', 'financial', 'exceptional'] as const
+const LEVELS = ['Exploitation', 'Financiere', 'Exceptionnelle'] as const
 
 /** An account number of the descriptions, checked against the PCG list of @kledg/law. */
 function account(number: string): string {
-  const found = inForce(pcgAccount(number, lawToday()), `PCG ${number}`)
-  if (!found.inList) throw new Error(`Compte ${number} absent de la liste du PCG`)
-  return found.number
+  const day = lawToday()
+  const found = compteDuPlan({ dateAppreciationIn: date(day), numeroIn: accountNumberIn(number) })
+  if (!found.applicable) throw new Error(`PCG ${number}: aucune règle de @kledg/law au ${day}`)
+  if (!found.dansLaListe) throw new Error(`Compte ${number} absent de la liste du PCG`)
+  return number
 }
 
 /** Accounts of the closing movements: allowances and reversals by level (PCG art. 1221-68, 1222-78), grant transfer (PCG art. 312-1). */
 function yearEndAccounts() {
-  const allowances = LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'provision', level }).debit.number).join('/')
-  const reversals = LEVELS.map((level) => reversalAccounts({ element: 'provision', level }).credit.number).join('/')
-  const grant = investmentGrantTransfer({ amountCents: 100, asset: { depreciableBaseCents: 100, depreciationCents: 0 } }).sources.map((source) => source.label).join(', ')
+  const allowances = LEVELS.map((level) => String(dotation({ elementIn: Element.Provision(UNIT), rubriqueIn: Rubrique[level](UNIT) }).compteDebite)).join('/')
+  const reversals = LEVELS.map((level) => String(reprise({ elementIn: Element.Provision(UNIT), rubriqueIn: Rubrique[level](UNIT) }).compteCredite)).join('/')
+  // The article of the transfer of a grant (Pcg_312_1.repriseDeSubvention)
+  const grant = pcgCitation('312-1', 32).label
   return { allowances, reversals, grant }
 }
 

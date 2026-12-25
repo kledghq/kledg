@@ -29,12 +29,13 @@
  * 4. otherwise `missing`.
  */
 
-import { vatAccountsFor } from '@kledg/law'
+import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
+import { optional, UNIT } from '@kledg/law/valeurs'
 import { subdivision } from '@kledg/law/Pcg_1131_1'
 import { subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
-/** 44566, VAT on other goods and services (vatAccountsFor of @kledg/law, PCG art. 1214-44). */
-const DEDUCTIBLE_VAT_ACCOUNT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number
+/** 44566, VAT on other goods and services (Pcg_1214_44.compteDeTaxe of @kledg/law, PCG art. 1214-44). */
+const DEDUCTIBLE_VAT_ACCOUNT = optional(compteDeTaxe({ taxeIn: Taxe.DeductibleSurAutresBiensEtServices(UNIT) }).subdivision)?.toString()
 /** Kledg's subdivision of 44566 for self-assessed deductible VAT, the rule editor's preset (a product choice, PCG art. 1131-1). */
 const SELF_ASSESSED_DEDUCTIBLE_ACCOUNT = `${DEDUCTIBLE_VAT_ACCOUNT}2`
 

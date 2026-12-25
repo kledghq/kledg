@@ -39,7 +39,11 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
-import { fuelVatDeduction, lowValueAsset, lowValueGift, pcgAccount, vatExemption, vatRates, type LowValueAssetKind, type VatExemptOperation } from '@kledg/law'
+import { fuelVatDeduction, lowValueGift, vatExemption, vatRates, type VatExemptOperation } from '@kledg/law'
+import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import { bienDeFaibleValeur, NatureDuBien } from '@kledg/law/Pcg_212_6'
+import { cents, date, money, UNIT } from '@kledg/law/valeurs'
+import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
@@ -110,12 +114,12 @@ export interface Question {
   answers: QuestionAnswer[]
   /**
    * The durable equipment question: the kind of asset of BOI-BIC-CHG-20-30-10
-   * (@kledg/law lowValueAsset). Below the low-value threshold the answer
+   * (@kledg/law Pcg_212_6.bienDeFaibleValeur). Below the low-value threshold the answer
    * defaults to `LOW_VALUE_EXPENSED_ANSWER` (expensed); the user answers that
    * it is an asset when using it is the object of the business (§ 1) or when
    * office furniture is part of a first fit-out or a complete renewal (§ 30).
    */
-  lowValueAsset?: LowValueAssetKind
+  lowValueAsset?: NatureDuBien['tag']
   /** An earlier answer for the same counterparty is reused (a vehicle stays a vehicle; a purchase is new each time). */
   reusable: boolean
   /**
@@ -205,18 +209,18 @@ const GIFT_CEILING = (() => {
   return law.applicable ? `${Math.round(law.ceilingCents / 100)}\u00a0€ TTC` : 'le plafond des biens de très faible valeur'
 })()
 
-/** Today's unit value excluding VAT up to which small equipment may be expensed (BOI-BIC-CHG-20-30-10; @kledg/law lowValueAsset). */
+/** Today's unit value excluding VAT up to which small equipment may be expensed (BOI-BIC-CHG-20-30-10; @kledg/law Pcg_212_6.bienDeFaibleValeur). */
 const LOW_VALUE_CEILING = (() => {
-  const law = lowValueAsset({ asOf: today(), kind: 'tools', unitValueExclTaxCents: 0 })
-  return law.applicable ? `${Math.round(law.thresholdExclTaxCents / 100)} € HT` : 'le seuil des biens de faible valeur'
+  const law = bienDeFaibleValeur({ dateAppreciationIn: date(today()), natureIn: NatureDuBien.MaterielEtOutillage(UNIT), valeurUnitaireHorsTaxesIn: money(0), objetMemeDeLActiviteIn: false, equipementInitialOuRenouvellementCompletIn: false, valeurDeLEnsembleHorsTaxesIn: money(0) })
+  return law.applicable ? `${Math.round(cents(law.plafond) / 100)} € HT` : 'le seuil des biens de faible valeur'
 })()
 
-const durable = (assetAccount: string, yes: string, no: string, kind: LowValueAssetKind): Question => ({
+const durable = (assetAccount: string, yes: string, no: string, kind: NatureDuBien['tag']): Question => ({
   id: 'durable',
   text: "Allez-vous l'utiliser plus d'un an ?",
   help:
     `Au-delà de ${LOW_VALUE_CEILING}, le coût d'un bien durable s'étale sur plusieurs années. Kledg l'ajoute à vos équipements et s'en occupe pour vous. ` +
-    (kind === 'office'
+    (kind === 'MaterielEtMobilierDeBureau'
       ? "En dessous, il passe en charges, sauf si l'utiliser est l'objet même de votre activité ou s'il fait partie du premier équipement ou d'un renouvellement complet du bureau : répondez alors Oui."
       : "En dessous, il passe en charges, sauf si l'utiliser est l'objet même de votre activité : répondez alors Oui."),
   answers: [
@@ -353,11 +357,11 @@ const OWNER_MONEY: Question = {
   source: 'PCG art. 1121-1, comptes 455 Associés, comptes courants, 1013 Capital souscrit, appelé, versé, 706 Prestations de services; C. com. art. L223-32 et L225-127 à L225-129 (augmentation de capital)',
 }
 
-/** An account of the list of PCG art. 1121-1 with its label there (@kledg/law pcgAccount), as a source. */
+/** An account of the list of PCG art. 1121-1 with its label there (@kledg/law Pcg_1121_1.compteDuPlan), as a source. */
 const pcg = (account: string) => {
-  const listed = pcgAccount(account, '2025-01-01')
-  if (!listed.applicable || !listed.inList) throw new Error(`${account} is not in the list of PCG art. 1121-1`)
-  return `PCG art. 1121-1, compte ${listed.number} ${listed.label}`
+  const listed = compteDuPlan({ dateAppreciationIn: date('2025-01-01'), numeroIn: accountNumberIn(account) })
+  if (!listed.applicable || !listed.dansLaListe) throw new Error(`${account} is not in the list of PCG art. 1121-1`)
+  return `PCG art. 1121-1, compte ${account} ${listLabel(account)}`
 }
 
 type Def = Omit<SimpleCategory, 'posting'> & { account: string; vatRateBp: number; vatRule: SimpleVatRule }
@@ -377,14 +381,14 @@ const DEFS: Def[] = [
 
   // Équipement
   { id: 'materiel-informatique', label: 'Matériel informatique', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2183', 'Oui, un ordinateur ou un écran', 'Non, un accessoire', 'office'),
+    question: durable('2183', 'Oui, un ordinateur ou un écran', 'Non, un accessoire', 'MaterielEtMobilierDeBureau'),
     hint: 'Ordinateur, écran, téléphone, accessoires.', keywords: ['ordinateur', 'informatique', 'ecran', 'telephone', 'clavier', 'souris', 'apple', 'imprimante'],
     source: `${pcg('6063')}; ${pcg('2183')}` },
   { id: 'mobilier', label: 'Mobilier de bureau', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2184', 'Oui, un meuble durable', 'Non, un petit accessoire', 'office'),
+    question: durable('2184', 'Oui, un meuble durable', 'Non, un petit accessoire', 'MaterielEtMobilierDeBureau'),
     hint: 'Bureau, chaise, rangement.', keywords: ['mobilier', 'meuble', 'chaise', 'bureau', 'ikea'], source: `${pcg('6063')}; ${pcg('2184')}` },
   { id: 'outillage', label: 'Outils et machines', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2155', 'Oui, une machine ou un outil durable', 'Non, un consommable', 'tools'),
+    question: durable('2155', 'Oui, une machine ou un outil durable', 'Non, un consommable', 'MaterielEtOutillage'),
     hint: 'Outillage, machines, petit équipement d’atelier.', keywords: ['outil', 'outillage', 'machine', 'bricolage'], source: `${pcg('6063')}; ${pcg('2155')}` },
   { id: 'fournitures', label: 'Fournitures de bureau', group: 'Équipement', kind: 'expense', account: '6064', vatRateBp: STANDARD, vatRule: 'standard',
     hint: 'Papier, cartouches, petites fournitures.', keywords: ['fournitures', 'papeterie', 'papier', 'cartouche', 'stylo'], source: pcg('6064') },

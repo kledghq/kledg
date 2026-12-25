@@ -16,7 +16,10 @@
  * - 6234 Cadeaux à la clientèle.
  */
 
-import { fuelVatDeduction, lowValueGift, pcgAccount, restaurantBillTolerance } from '@kledg/law'
+import { fuelVatDeduction, lowValueGift, restaurantBillTolerance } from '@kledg/law'
+import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import { date } from '@kledg/law/valeurs'
+import { accountNumberIn } from '@/lib/accounting/pcg-labels'
 import { isAccountCode } from '@/lib/accounting/account-code'
 
 export type ExpenseCategory =
@@ -61,11 +64,11 @@ const today = () => new Date().toISOString().slice(0, 10)
 /** First day of the list of accounts of PCG art. 1121-1 that Kledg reads. */
 const PCG_LIST_DAY = '2025-01-01'
 
-/** An account of the list of PCG art. 1121-1 (@kledg/law pcgAccount); throws on a number the list does not hold. */
+/** An account of the list of PCG art. 1121-1 (`Pcg_1121_1.compteDuPlan`); throws on a number the list does not hold. */
 function listed(code: string): string {
-  const account = pcgAccount(code, PCG_LIST_DAY)
-  if (!account.applicable || !account.inList) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
-  return account.number
+  const account = compteDuPlan({ dateAppreciationIn: date(PCG_LIST_DAY), numeroIn: accountNumberIn(code) })
+  if (!account.applicable || !account.dansLaListe) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return code
 }
 
 /** Whole euros in French. */

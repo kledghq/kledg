@@ -30,7 +30,7 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, isoDate, journalIdByCode, ownedFiscalYear } from './resolve'
 import { decodeBase64File } from './files'
 import { companyLock, rowTargets } from './fingerprint'
-import { periodClosingDeadline } from '@kledg/law'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
 async function chartFiscalYear(companyId: string, fiscalYearId?: string) {
   if (fiscalYearId) return ownedFiscalYear(companyId, fiscalYearId)
@@ -158,10 +158,8 @@ const manageJournalsTool = fullControlTool({
   audit: ({ action, journalCode }) => ({ action, journalCode: journalCode ?? null }),
 })
 
-/** The article of the closing of periods, from @kledg/law (PCG art. 1031-4). */
-const PERIOD_CLOSING = periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' })
-  .sources.map((source) => source.label)
-  .join(', ')
+/** The article of the closing of periods (PCG art. 1031-4, the article of `Pcg_1031_4.delaiDeCloture`). */
+const PERIOD_CLOSING = pcgCitation('1031-4', 129).label
 
 const manageFiscalYearsTool = fullControlTool({
   name: 'manage_fiscal_years',

@@ -39,7 +39,9 @@
  * the supplier is paid the net.
  */
 
-import { nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, pcgAccount, type Dated, type LawSource, type NonResidentFeeKind, type NonResidentWithholding } from '@kledg/law'
+import { nonResidentArtistWithholding, nonResidentFeeWithholding, nonResidentWithholdingPayment, type Dated, type LawSource, type NonResidentFeeKind, type NonResidentWithholding } from '@kledg/law'
+import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
+import { pcgCitation, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { openedSubdivision } from './law-accounts'
@@ -200,8 +202,9 @@ export function purchaseWithholdingOf(input: PurchaseWithholdingInput): Purchase
   const payment = nonResidentWithholdingPayment({ asOf: input.day, monthWithholdingCents: withholdingCents + (input.otherMonthWithholdingCents ?? 0) })
   const withheld = !payment.applicable || payment.withheld
   if (payment.applicable) for (const s of payment.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
-  const account = pcgAccount('442', input.day)
-  if (account.applicable) for (const s of account.sources) if (!sources.some((o) => o.label === s.label)) sources.push(s)
+  // 442 under the list of PCG art. 1121-1 and its subdivisions (art. 1131-1), on the day of the invoice
+  const account = compteDivisionnaire(subdivisionIn('442', input.day))
+  if (account.applicable) for (const s of [pcgCitation('1121-1', 133), pcgCitation('1131-1', 149)]) if (!sources.some((o) => o.label === s.label)) sources.push(s)
   const booked = invoiceChoice === 'withhold' || choice === 'withhold' || choice === 'artist' || choice === 'sports'
   const base = {
     country,

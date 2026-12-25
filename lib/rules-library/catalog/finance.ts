@@ -3,8 +3,10 @@
  * insurance. See docs/bibliotheque-de-regles.md to add one.
  */
 
-import { corporateTaxAccounts, listedAccountFor, otherTaxAccounts, vatAccountsFor, type ListedAccountRole } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
+import { AutreImpot, autresImpots, compteDeTaxe, impotSurLesBenefices, Taxe } from '@kledg/law/Pcg_1214_44'
+import { date, optional, UNIT } from '@kledg/law/valeurs'
+import { lawToday } from '@/lib/utils/law-format'
 import { CREDIT, DEBIT, detectedVatLine, exemptionToday, labelMatches, noVatLine, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
@@ -36,27 +38,32 @@ function insurer(id: string, name: string, pattern: string, words: string, match
 
 /**
  * Accounts PCG art. 1214-44 names, from @kledg/law: 444 État, impôts sur
- * les bénéfices (corporateTaxAccounts), 44551 TVA à décaisser
- * (vatAccountsFor 'toPay'), 63511 contribution économique territoriale
- * (otherTaxAccounts 'cet'). The accounts of the list named by what they
- * record (listedAccountFor, PCG art. 1121-1, read when the catalogue loads):
+ * les bénéfices (impotSurLesBenefices), 44551 TVA à décaisser
+ * (compteDeTaxe ADecaisser), 63511 contribution économique territoriale
+ * (autresImpots). The accounts of the list named by what they
+ * record (Pcg_1121_1.compteDuRole, PCG art. 1121-1, read when the catalogue loads):
  * 616 primes d'assurances, 627 services bancaires, 6616 intérêts bancaires,
  * 431 sécurité sociale, 437 autres organismes sociaux. Which operation goes
  * to them, and 467 for the payouts of payment providers, is Kledg's choice.
  */
-const listed = (role: ListedAccountRole) => inForce(listedAccountFor(role, lawToday()), 'PCG art. 1121-1').account.number
-const INSURANCE_ACCOUNT = listed('insurancePremiums')
-const BANK_SERVICES_ACCOUNT = listed('bankServices')
-const BANK_INTEREST_ACCOUNT = listed('bankInterest')
-const SOCIAL_SECURITY_ACCOUNT = listed('socialSecurity')
-const OTHER_SOCIAL_BODIES_ACCOUNT = listed('otherSocialBodies')
-const CORPORATE_TAX_ACCOUNT = corporateTaxAccounts().state.number
+const listed = (role: Role['tag']) => {
+  const day = lawToday()
+  const r = compteDuRole({ dateAppreciationIn: date(day), roleIn: Role[role](UNIT) })
+  if (!r.applicable) throw new Error(`PCG art. 1121-1: aucune règle de @kledg/law au ${day}`)
+  return String(r.numero)
+}
+const INSURANCE_ACCOUNT = listed('PrimesDAssurances')
+const BANK_SERVICES_ACCOUNT = listed('ServicesBancaires')
+const BANK_INTEREST_ACCOUNT = listed('InteretsBancaires')
+const SOCIAL_SECURITY_ACCOUNT = listed('SecuriteSociale')
+const OTHER_SOCIAL_BODIES_ACCOUNT = listed('AutresOrganismesSociaux')
+const CORPORATE_TAX_ACCOUNT = String(impotSurLesBenefices({}).compteDeLEtat)
 const VAT_TO_PAY_ACCOUNT = (() => {
-  const { subdivision } = vatAccountsFor('toPay')
-  if (!subdivision) throw new Error('PCG art. 1214-44 names no subdivision of the VAT to pay')
-  return subdivision.number
+  const subdivision = optional(compteDeTaxe({ taxeIn: Taxe.ADecaisser(UNIT) }).subdivision)
+  if (subdivision === null) throw new Error('PCG art. 1214-44 names no subdivision of the VAT to pay')
+  return String(subdivision)
 })()
-const CET_ACCOUNT = otherTaxAccounts('cet').charge.number
+const CET_ACCOUNT = String(autresImpots({ impotIn: AutreImpot.ContributionEconomiqueTerritoriale(UNIT) }).compteDeCharge)
 
 const DGFIP = labelMatches('\\b(dgfip|imp(o|ô)ts?\\.gouv|finances publiques|tr(e|é)sor public)\\b', 'DGFIP ou IMPOTS.GOUV')
 

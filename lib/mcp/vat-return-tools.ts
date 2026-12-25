@@ -47,7 +47,8 @@ import { loadVatInstalments } from '@/lib/vat-returns/instalments.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
-import { ossCorrectionDeadline, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { ossCorrectionDeadline, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { liquidation } from '@kledg/law/Pcg_1214_44'
 import { lineOf } from '@/lib/mcp/law-copy'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 
@@ -63,8 +64,8 @@ function ossCorrectionYears(asOf: string): number {
 /** The lines of the CA3 and CA12 named from the keys ca3Totals and ca12Totals give them. */
 const ca3 = (key: keyof Ca3Totals & `line${string}`) => lineOf<Ca3Totals>(key)
 const ca12 = (key: keyof Ca12Totals & `line${string}`) => lineOf<Ca12Totals>(key)
-/** The account of the VAT to pay (PCG art. 1214-44, vatSettlementAccounts). */
-const VAT_TO_PAY = vatSettlementAccounts().toPay.number
+/** The account of the VAT to pay (PCG art. 1214-44, Pcg_1214_44.liquidation). */
+const VAT_TO_PAY = String(liquidation({}).compteDeLaTaxeAVerser)
 
 
 /** An event on stock or services as the tools return it (stockRegularisationOf of compute.ts, vatRegularisationNonFixedAssets of @kledg/law). */

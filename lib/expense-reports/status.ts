@@ -11,7 +11,10 @@
  *   invoice.
  */
 
-import { currentAccountAccounts, pcgAccount } from '@kledg/law'
+import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
+import { comptesCourants } from '@kledg/law/Pcg_1214_45'
+import { date } from '@kledg/law/valeurs'
+import { accountNumberIn, listed, listLabel } from '@/lib/accounting/pcg-labels'
 
 export type StoredExpenseStatus = 'DRAFT' | 'SUBMITTED' | 'VALIDATED'
 export type ExpenseReportStatus = 'draft' | 'submitted' | 'validated' | 'posted' | 'reimbursed'
@@ -60,18 +63,22 @@ export const CLAIMANT_KIND_LABELS: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', 
  * A dirigeant assimilé salarié is set to 421, an associé dirigeant to 455:
  * the account is chosen per claimant (accountCode).
  */
-/** An account of the list of PCG art. 1121-1 with its label there (@kledg/law pcgAccount). */
+/** An account of the list of PCG art. 1121-1 with its label there (`Pcg_1121_1.compteDuPlan` of @kledg/law). */
 function listedAccount(code: string): { root: string; label: string } {
-  const account = pcgAccount(code, '2025-01-01')
-  if (!account.applicable || !account.inList || !account.label) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
-  return { root: account.number, label: account.label }
+  const account = compteDuPlan({ dateAppreciationIn: date('2025-01-01'), numeroIn: accountNumberIn(code) })
+  const label = listLabel(code)
+  if (!account.applicable || !account.dansLaListe || !label) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return { root: code, label }
 }
 
 export const DEFAULT_CLAIMANT_ACCOUNT: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', { root: string; label: string }> = {
   EMPLOYEE: listedAccount('421'),
   DIRIGEANT: listedAccount('467'),
   // Partners' current account (PCG art. 1214-45)
-  ASSOCIE: { root: currentAccountAccounts().partners.number, label: currentAccountAccounts().partners.label },
+  ASSOCIE: (() => {
+    const partners = listed(comptesCourants({}).compteDesAssocies)
+    return { root: partners.number, label: partners.label }
+  })(),
 }
 
 /** Prefix of the auxiliary numbers given to claimants (S00001 for salariés...). */
