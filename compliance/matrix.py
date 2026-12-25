@@ -511,7 +511,9 @@ INV_STATUSES = [
 
 def law_exports():
     """Names the installed @kledg/law exports (what Kledg can import): the
-    declarations of its dist/*.d.ts, so the version Kledg pins."""
+    declarations of its dist/*.d.ts, so the version Kledg pins; and each rule
+    of a compiled Catala module, qualified by its module (Cgi_219.impotSurLesSocietes),
+    from the re-exports of dist/modules/<Module>.d.ts."""
     names = set()
     dist = os.path.join(KLEDG, "node_modules", "@kledg", "law", "dist")
     if not os.path.isdir(dist):
@@ -521,19 +523,53 @@ def law_exports():
             if f.endswith(".d.ts"):
                 with open(os.path.join(d, f), encoding="utf-8") as h:
                     names.update(re.findall(r"^export\s+declare\s+(?:async\s+)?(?:function|const|class)\s+(\w+)", h.read(), re.M))
+    modules = os.path.join(dist, "modules")
+    if os.path.isdir(modules):
+        for f in os.listdir(modules):
+            if not f.endswith(".d.ts"):
+                continue
+            m = f[: -len(".d.ts")]
+            with open(os.path.join(modules, f), encoding="utf-8") as h:
+                src = h.read()
+            for block in re.findall(r"^export\s+\{([^}]*)\}\s+from", src, re.M):
+                names.update(f"{m}.{n.strip()}" for n in block.split(",") if n.strip())
+            names.update(f"{m}.{n}" for n in re.findall(r"^export\s+declare\s+const\s+(\w+)", src, re.M))
     return names
 
 
+# A compiled Catala module is a subpath named as its module, capitalised
+# (@kledg/law/Cgi_219); the domains of the older API and valeurs are not.
+LAW_MODULE = r"[A-Z][A-Za-z0-9_]*"
+
+
 def law_imports(src):
-    """Names a Kledg source imports (as values) from @kledg/law."""
+    """Names a Kledg source imports (as values) from @kledg/law. A rule of a
+    compiled Catala module is named with its module, Cgi_219.impotSurLesSocietes,
+    whether the file imports it by name from the module's subpath
+    (import { impotSurLesSocietes } from '@kledg/law/Cgi_219'), or uses it from
+    the module imported as a namespace (import * as Is from '@kledg/law/Cgi_219',
+    then Is.impotSurLesSocietes; or import { Cgi_219 } from '@kledg/law')."""
     names = set()
-    for m in re.finditer(r"import\s+(type\s+)?\{([^}]*)\}\s*from\s*['\"]@kledg/law(?:/[^'\"]*)?['\"]", src):
+    for m in re.finditer(r"import\s+(type\s+)?\{([^}]*)\}\s*from\s*['\"]@kledg/law(?:/([^'\"]*))?['\"]", src):
         if m.group(1):
             continue
+        sub = m.group(3)
+        module = sub if sub and re.fullmatch(LAW_MODULE, sub) else None
         for n in m.group(2).split(","):
             n = n.strip()
             if n and not n.startswith("type "):
-                names.add(re.split(r"\s+as\s+", n)[0].strip())
+                parts = re.split(r"\s+as\s+", n)
+                name, local = parts[0].strip(), parts[-1].strip()
+                if module:
+                    names.add(f"{module}.{name}")
+                    continue
+                names.add(name)
+                # A module imported by name from the root: its rules as used.
+                if not sub and re.fullmatch(LAW_MODULE, name) and "_" in name:
+                    names.update(f"{name}.{u}" for u in re.findall(rf"\b{re.escape(local)}\.(\w+)", src))
+    for m in re.finditer(rf"import\s+\*\s+as\s+(\w+)\s+from\s*['\"]@kledg/law/({LAW_MODULE})['\"]", src):
+        local, module = m.group(1), m.group(2)
+        names.update(f"{module}.{u}" for u in re.findall(rf"\b{re.escape(local)}\.(\w+)", src))
     return names
 
 
