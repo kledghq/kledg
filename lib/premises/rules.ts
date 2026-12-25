@@ -381,16 +381,16 @@ export function idfOfficeLaw(year: number, category: IdfPremisesCategory, facts:
 
 /**
  * The taxe de 3 % of `year` on the buildings in France of a company with its seat in France (CGI art. 990 D to 990 G,
- * version of 1 January); null when one of the articles has no version that day.
+ * version of 1 January, `Cgi_990_d.taxeDeTroisPourCent`); null when one of the articles has no version that day.
  */
-// LAW-IN-KLEDG: the taxe de 3 % as the articles combine (990 E gives the exemption and the taxable share, 990 F who owes and files, 990 D the rate and the tax on the market value, times the taxable share), CGI art. 990 D to 990 G
 export function realEstateTax3PercentLaw(year: number, facts: { marketValueCents: number; frenchRealEstateAssetsCents: number; frenchAssetsCents: number; filesAnnualReturn: boolean }) {
   const jan1 = `${year}-01-01`
-  if (!textInForce(Cgi990d, jan1) || !textInForce(Cgi990e, jan1) || !textInForce(Cgi990f, jan1) || !textInForce(Cgi990g, jan1)) return null
-  const d = date(jan1)
   const value = money(facts.marketValueCents, 'marketValueCents')
-  const e = Cgi990e.exoneration({
-    dateAppreciationIn: d,
+  const t = Cgi990d.taxeDeTroisPourCent({
+    dateAppreciationIn: date(jan1),
+    valeurVenaleIn: value,
+    possedeAuPremierJanvierIn: true,
+    stockDeMarchandDeBiensIn: false,
     etatOuOrganisationInternationaleIn: false,
     actifsImmobiliersEnFranceIn: money(facts.frenchRealEstateAssetsCents, 'frenchRealEstateAssetsCents'),
     actifsFrancaisIn: money(facts.frenchAssetsCents, 'frenchAssetsCents'),
@@ -405,18 +405,16 @@ export function realEstateTax3PercentLaw(year: number, facts: { marketValueCents
     declareAuProrataIn: false,
     partDesDroitsDeclaresIn: decimal(0),
   })
-  const f = Cgi990f.declaration({ dateAppreciationIn: d, possedeAuPremierJanvierIn: true, stockDeMarchandDeBiensIn: false, exonereeIn: e.exoneree, exonereeParDOuEIn: e.exonereeParDOuE })
-  const t = Cgi990d.taxe({ dateAppreciationIn: d, possedeDesImmeublesEnFranceIn: f.redevable, valeurVenaleIn: value })
-  const share = f.redevable ? decimalOf(e.partImposable) : 0
+  if (!t.applicable) return null
   return {
-    exemption: EXEMPTIONS[e.motif.tag],
-    exempt: e.exoneree,
-    liable: f.redevable,
+    exemption: EXEMPTIONS[t.motif.tag],
+    exempt: t.exoneree,
+    liable: t.redevable,
     ratePercent: percentOf(t.taux),
-    taxCents: Math.round(cents(t.montant) * share),
-    returnDue: f.declarationDue,
-    returnDueDate: isoDate(f.dateLimite),
-    deductible: Cgi990g.deductibilite({ dateAppreciationIn: d }).deductible,
+    taxCents: cents(t.montant),
+    returnDue: t.declarationDue,
+    returnDueDate: isoDate(t.dateLimite),
+    deductible: t.deductible,
     sources: textSources(jan1, [['CGI, art. 990 D', Cgi990d], ['CGI, art. 990 E', Cgi990e], ['CGI, art. 990 F', Cgi990f], ['CGI, art. 990 G', Cgi990g]]),
   }
 }
@@ -556,14 +554,12 @@ export function realEstateYear(year: number, premises: RealEstatePremises[], com
       notice(`Kledg ne dit pas qui doit la taxe foncière ${year} : @kledg/law ne tient pas de version de l’article 1400 du CGI à cette date.`)
       continue
     }
-    // LAW-IN-KLEDG: the debtor of the taxe foncière of the whole year, the holder on 1 January (CGI art. 1415) whose right makes it the debtor (CGI art. 1400)
     const until = heldUntilOf(p)
-    const facts = Cgi1415.faitsAuPremierJanvier({ dateAppreciationIn: date(jan1), debutDetentionIn: date(p.startOn), detentionTermineeIn: until !== null, finDetentionIn: date(until ?? p.startOn) })
-    const debtor = Cgi1400.redevable({ dateAppreciationIn: date(jan1), situationIn: SITUATIONS[p.realEstate?.right ?? 'owner'] })
+    const debtor = Cgi1415.redevableDeLAnnee({ dateAppreciationIn: date(jan1), debutDetentionIn: date(p.startOn), detentionTermineeIn: until !== null, finDetentionIn: date(until ?? p.startOn), situationIn: SITUATIONS[p.realEstate?.right ?? 'owner'] })
     const taxAccounts = autresImpots({ impotIn: AutreImpot.TaxesFoncieres(UNIT) })
     const accounts = { charge: listed(taxAccounts.compteDeCharge), credit: listed(taxAccounts.compteCredite) }
     cite([...textSources(jan1, [['CGI, art. 1400', Cgi1400], ['CGI, art. 1415', Cgi1415]]), pcgCitation('1214-44', 167), pcgCitation('1121-1', 133)])
-    if (!(facts.imposePourLAnneeEntiere && debtor.redevable)) continue
+    if (!(debtor.imposePourLAnneeEntiere && debtor.redevable)) continue
     out.propertyTax.push({ premisesId: p.id, label: p.label, forItsShare: debtor.pourSaPart, chargeAccount: accounts.charge, creditAccount: accounts.credit, payment: payment(p, 'propertyTax') })
   }
 

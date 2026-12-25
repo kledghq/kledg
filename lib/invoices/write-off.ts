@@ -35,8 +35,7 @@
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as CibsL2167 from '@kledg/law/Cibs_l216_7'
 import { cents, date, money } from '@kledg/law/valeurs'
-import { perteSurCreance } from '@kledg/law/Pcg_1221_65'
-import { chargeExceptionnelle } from '@kledg/law/Pcg_1221_67'
+import { compteDeLaPerte } from '@kledg/law/Pcg_1221_67'
 import { chartAccount, listedOrNull } from '@/lib/accounting/pcg-labels'
 import { lostReceivableVat, unpaidInvoiceMention } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -50,15 +49,13 @@ export const WRITE_OFF_EVENT_LABELS: Record<WriteOffEvent, string> = {
 }
 
 /**
- * Account of the loss (`Pcg_1221_65.perteSurCreance`, `Pcg_1221_67.chargeExceptionnelle` of @kledg/law, PCG art. 1221-65 and
+ * Account of the loss (`Pcg_1221_67.compteDeLaPerte` of @kledg/law, PCG art. 1221-65 and
  * 1221-67): a habitual loss given the activity on 6541 (receivable of the
  * fiscal year of the write-off) or 6544 (earlier one); a loss that is not
  * habitual and is exceptional by its nature, on 678.
  */
 export function lossAccountOf(input: { currentYear: boolean; exceptional: boolean }): { code: string; label: string } {
-  const loss = perteSurCreance({ caractereHabituelIn: !input.exceptional, creanceDeLExerciceIn: input.currentYear })
-  // LAW-IN-KLEDG: a loss that is not habitual goes to 678 when it is exceptional, PCG art. 1221-65 and 1221-67
-  const account = loss.auCompte654 ? listedOrNull(loss.subdivision) : listedOrNull(chargeExceptionnelle({ exceptionnelleIn: input.exceptional, distingueeALEcritureIn: true }).compte)
+  const account = listedOrNull(compteDeLaPerte({ caractereHabituelIn: !input.exceptional, exceptionnelleIn: input.exceptional, creanceDeLExerciceIn: input.currentYear }).compte)
   if (!account) throw new Error('No account for an irrecoverable receivable in PCG art. 1221-65 and 1221-67')
   return chartAccount(account)
 }

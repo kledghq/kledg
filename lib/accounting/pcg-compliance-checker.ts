@@ -11,8 +11,7 @@
 
 import { PCG_CLASSES } from '@kledg/law/comptabilite'
 import { planDeComptes, texteApplicable } from '@kledg/law/Pcg_1121_1'
-import { terminaisonUnAHuit } from '@kledg/law/Pcg_1131_3'
-import { terminaisonNeuf } from '@kledg/law/Pcg_1131_4'
+import { terminaisonLue } from '@kledg/law/Pcg_1131_4'
 import { date } from '@kledg/law/valeurs'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
 import { classDigit, currentChartDay, pcgCitation } from './pcg-labels'
@@ -115,13 +114,11 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   // Class 2 (PCG art. 1111-1) as Pcg_1111_1.classeDeCompte of @kledg/law reads it
   const isClass2 = (code: string) => /^[1-9]\d*$/.test(code) && classDigit(code) === 2
   const class2Accounts = PCG_ACCOUNTS.filter(acc => isClass2(acc.code) && acc.code.length >= 3)
-  // 28: depreciation of class 2 (PCG art. 1131-3, I, Pcg_1131_3.terminaisonUnAHuit); 29: its impairments (art. 1131-4, I, Pcg_1131_4.terminaisonNeuf)
-  // LAW-IN-KLEDG: the meaning of the ending of a two-digit account of class 2, read in the two articles in turn, PCG art. 1131-3, 1131-4
+  // 28: depreciation of class 2 (PCG art. 1131-3, I); 29: its impairments (art. 1131-4, I), as Pcg_1131_4.terminaisonLue reads the two articles in turn
   const ending = (group: string): 'depreciation' | 'impairment' | null => {
     const last = BigInt(Number(group[1]))
-    if (terminaisonUnAHuit({ classeIn: BigInt(2), deuxiemeChiffreIn: last, nombreDeChiffresIn: BigInt(2), terminaisonIn: last }).signification.tag === 'SensContraire') return 'depreciation'
-    if (terminaisonNeuf({ classeIn: BigInt(2), nombreDeChiffresIn: BigInt(2), terminaisonIn: last }).signification.tag === 'Depreciations') return 'impairment'
-    return null
+    const r = terminaisonLue({ classeIn: BigInt(2), deuxiemeChiffreIn: last, nombreDeChiffresIn: BigInt(2), terminaisonIn: last })
+    return r.sensContraire1131_3 ? 'depreciation' : r.depreciations ? 'impairment' : null
   }
   const groupOf = (code: string) => (code.length >= 2 && isClass2(code) ? ending(code.slice(0, 2)) : null)
   const has28XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'depreciation')

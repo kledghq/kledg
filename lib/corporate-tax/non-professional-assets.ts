@@ -247,8 +247,7 @@ function taxOf(endDate: string, f: { assetsCents: number; naturalPersonShare: nu
   })
 }
 
-// LAW-IN-KLEDG: the first exercice of the tax read beside CGI art. 235 ter C, loi n° 2026-103, art. 7, II (Loi_2026_103_7.exercicesConcernes)
-/** First closing day the tax concerns (loi n° 2026-103 du 19 février 2026, art. 7, II). */
+/** First closing day the tax concerns (loi n° 2026-103 du 19 février 2026, art. 7, II), shown to the user. */
 const firstClosingOf = (endDate: string) => isoDate(exercicesConcernes({ dateAppreciationIn: date(endDate) }).premiereCloture)
 
 const positiveMoney = (amountCents: number, name: string) => {
@@ -274,13 +273,13 @@ export interface NonProfessionalAssetsDeadline {
  */
 export function nonProfessionalAssetsDeadline(endDate: string, facts: NonProfessionalAssetsFacts): NonProfessionalAssetsDeadline | null {
   if (!facts.baseCents || facts.baseCents <= 0) return null
-  if (textInForce(Cgi235terc, endDate) === null || endDate < firstClosingOf(endDate)) return null
-  const filing = filingOf(endDate)
-  if (!filing) return null
+  if (textInForce(Cgi235terc, endDate) === null) return null
+  const law = Cgi235terc.paiement({ dateAppreciationIn: date(endDate) })
+  if (!law.exerciceConcerne) return null
   return {
     key: endDate,
     ruleId: 'taxe-actifs-non-professionnels',
-    legalDate: filing.paymentDeadline,
+    legalDate: isoDate(law.dateLimiteDePaiement),
     label: `Taxe sur les actifs non professionnels de l’exercice clos le ${formatLawDay(endDate)}`,
     form: 'Annexe à la déclaration de résultat',
     note: `Payée spontanément au plus tard à la date du solde de l’impôt sur les sociétés, déclarée sur une annexe à la déclaration de résultat qui détaille son calcul (CGI, art. 235 ter C, V et VII). Base saisie\u00a0: Kledg calcule la taxe sur la page Impôt sur les sociétés.`,
