@@ -15,8 +15,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { franchiseEligibility } from '@kledg/law'
-import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseTurnover, proratedCeiling, withoutExcludedAccounts, type FranchiseCheckInput } from '../franchise'
+import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseLawOn, franchiseTurnover, proratedCeiling, withoutExcludedAccounts, type FranchiseCheckInput } from '../franchise'
 
 const input = (over: Partial<FranchiseCheckInput> = {}): FranchiseCheckInput => ({
   asOf: '2026-12-10',
@@ -100,10 +99,10 @@ describe('franchise check', () => {
     // Created 1 July 2026: 93 500 x 184 / 365 = 47 134,25 €
     const check = checkFranchiseCeilings(input({ activityStart: '2026-07-01', currentYear: [{ day: '2026-11-02', totalCents: 4_800_000, servicesCents: 0 }] }))
     expect(check).toMatchObject({ status: 'current', endsOn: '2026-11-02' })
-    // franchiseEligibility compares with the adjusted ceiling itself when given activityStart
-    const law = (cents: number) => franchiseEligibility({ asOf: '2026-11-02', activity: 'general', previousYear: { allCents: 0, servicesCents: 0 }, currentYear: { allCents: cents, servicesCents: 0 }, activityStart: '2026-07-01' })
-    expect(law(4_713_425)).toMatchObject({ applicable: true, exceededCurrentYear: false })
-    expect(law(4_713_426)).toMatchObject({ applicable: true, exceededCurrentYear: true })
+    // Cgi_293_b.entrepriseFranchisee compares with the adjusted ceiling itself when given the start of the activity
+    const law = (cents: number) => franchiseLawOn('2026-11-02', 'general', { totalCents: 0, servicesCents: 0 }, { totalCents: cents, servicesCents: 0 }, '2026-07-01')
+    expect(law(4_713_425)).toMatchObject({ exceededCurrentYear: false })
+    expect(law(4_713_426)).toMatchObject({ exceededCurrentYear: true })
     expect(checkFranchiseCeilings(input({ activityStart: '2026-07-01', currentYear: [{ day: '2026-11-02', totalCents: 4_713_425, servicesCents: 0 }] }))?.status).toBe('ok')
   })
 

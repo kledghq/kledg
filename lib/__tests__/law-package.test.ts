@@ -7,7 +7,10 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { ca3Periodicity, corporateTax, franchiseEligibility, maxPaymentDueDate, type Applicable, type Dated } from '@kledg/law'
+import { corporateTax, maxPaymentDueDate, type Applicable, type Dated } from '@kledg/law'
+import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import * as Cgi287 from '@kledg/law/Cgi_287'
+import { UNIT, absent, date, money, textInForce } from '@kledg/law/valeurs'
 import { reducedRateCeiling, taxAtRates } from '@/lib/corporate-tax/rules'
 
 function applied<T>(r: Dated<T>): Applicable & T {
@@ -17,8 +20,12 @@ function applied<T>(r: Dated<T>): Applicable & T {
 
 describe('@kledg/law as Kledg calls it', () => {
   it('reads each rule on its date and answers "no rule" before the first version', () => {
-    expect(franchiseEligibility({ asOf: '2027-01-01', activity: 'general', previousYear: { allCents: 8_500_001, servicesCents: 0 }, currentYear: { allCents: 0, servicesCents: 0 } })).toMatchObject({ version: 'Cibs', eligible: false })
-    expect(ca3Periodicity({ asOf: '2026-12-01', previousYearCents: 0, currentYearCents: 0, annualVatCents: 399_999 })).toMatchObject({ version: 'Cgi287_2026', periodicity: 'quarterly' })
+    const turnover = (all: number) => ({ toutesOperations: money(all), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) })
+    expect(textInForce(CibsL2333, '2027-01-01')?.version).toBe('Cibs')
+    expect(textInForce(CibsL2333, '2026-12-31')).toBeNull()
+    expect(CibsL2333.entrepriseFranchisee({ dateAppreciationIn: date('2027-01-01'), activiteIn: CibsL2333.Activite.Generale(UNIT), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: turnover(8_500_001), chiffreAffairesAnneeEnCoursIn: turnover(0), debutActiviteIn: absent }).franchisee).toBe(false)
+    expect(textInForce(Cgi287, '2026-12-01')?.version).toBe('Cgi287_2026')
+    expect(Cgi287.periodiciteCA3({ dateAppreciationIn: date('2026-12-01'), chiffreAffairesAnneePrecedenteIn: money(0), chiffreAffairesAnneeEnCoursIn: money(0), taxeExigibleAnnuelleIn: money(399_999), optionMensuelleIn: false }).periodicite.tag).toBe('Trimestrielle')
     expect(maxPaymentDueDate({ asOf: '2026-01-10' })).toMatchObject({ version: 'Ccom2019', maxDueDate: '2026-03-17' })
     expect(corporateTax({ asOf: '2022-12-31', taxableProfitCents: 1, turnoverCents: 0, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true })).toEqual({ applicable: false, asOf: '2022-12-31' })
   })

@@ -23,7 +23,10 @@ import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
-import { franchiseConsequences, franchiseOperationExemption, franchisePaymentDispense } from '@kledg/law'
+import * as Cgi293B from '@kledg/law/Cgi_293_b'
+import * as Cgi293E from '@kledg/law/Cgi_293_e'
+import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
@@ -205,28 +208,27 @@ export async function getConvention(holdingId: string, id: string, access: Group
 /**
  * Whether the invoices of a company under the franchise carry no VAT on
  * `day`: from 2027 its operations fall under the exonération dérogatoire of
- * CIBS art. L233-21 (@kledg/law `franchiseOperationExemption`); from
- * 2025-03-01 the VAT may not appear on its invoices (CGI art. 293 E, II,
- * `franchiseConsequences`) and it is dispensed from paying it (CGI art.
- * 293 B, I, `franchisePaymentDispense`).
+ * CIBS art. L233-21 (`Cibs_l233_21.operationFranchisee`); from 2025-03-01
+ * the VAT may not appear on its invoices (CGI art. 293 E, II,
+ * `Cgi_293_e.consequencesFranchise`) and it is dispensed from paying it (CGI
+ * art. 293 B, I, `Cgi_293_b.dispensePaiement`).
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
-  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (exemption.applicable) return exemption.derogatoryExemption
-  const consequences = franchiseConsequences({ asOf: day, basis: '293B' })
-  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
-  if (consequences.applicable && dispense.applicable) return consequences.vatOnInvoiceBarred && dispense.dispensed
-  if (consequences.applicable) return consequences.vatOnInvoiceBarred
-  // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: franchiseConsequences and franchisePaymentDispense start on 2025-03-01
+  const on = date(day)
+  // LAW-IN-KLEDG: no VAT on the invoices of the franchise, CGI art. 293 B, I and 293 E, II until 2026-12-31, CIBS art. L233-21 from 2027-01-01
+  if (textInForce(CibsL23321, day)) return CibsL23321.operationFranchisee({ dateAppreciationIn: on, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire
+  const consequences = textInForce(Cgi293E, day) ? Cgi293E.consequencesFranchise({ dateAppreciationIn: on, baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) }) : null
+  const dispense = textInForce(Cgi293B, day) ? Cgi293B.dispensePaiement({ dateAppreciationIn: on, franchiseIn: true }) : null
+  if (consequences && dispense) return consequences.taxeSurFactureInterdite && dispense.dispenseDuPaiement
+  if (consequences) return consequences.taxeSurFactureInterdite
+  // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: Cgi_293_b and Cgi_293_e start on 2025-03-01
   return true
 }
 
-/** The article of the franchise on `day`: CIBS L233-21 from 2027 (`franchiseOperationExemption`), CGI art. 293 B, I from 2025-03-01 (`franchisePaymentDispense`), else the text `franchiseEligibility` reads (CGI art. 293 B). */
+/** The article of the franchise on `day`: CIBS L233-21 from 2027, CGI art. 293 B, I from 2025-03-01, else the text the ceilings are read from (CGI art. 293 B). */
 function franchiseArticle(day: string): string {
-  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (exemption.applicable) return exemption.sources[0].label
-  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
-  if (dispense.applicable) return dispense.sources[0].label
+  if (textInForce(CibsL23321, day)) return 'CIBS, art. L233-21'
+  if (textInForce(Cgi293B, day)) return 'CGI, art. 293 B, I et I bis'
   const ceilings = franchiseCeilingsOn('general', day)
   if (!ceilings) throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
   return ceilings.sources[0].label

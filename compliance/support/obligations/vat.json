@@ -336,10 +336,13 @@
         "note": "Franchise ceilings and the day VAT becomes due on exceeding them from @kledg/law: an invoice bears VAT from that day and the franchise mention leaves Qonto invoices. Limits: the crossing sale counts once booked; the goods/services split of turnover is approximate."
       },
       "law": [
-        "franchiseEligibility",
-        "franchiseReferenceAmounts",
-        "franchiseOperationExemption",
-        "proratedFranchiseCeiling"
+        "Cgi_293_b.entrepriseFranchisee",
+        "Cibs_l233_3.entrepriseFranchisee",
+        "Cgi_293_d.chiffreAffairesDeReference",
+        "Cibs_l233_14.montantsDeReference",
+        "Cibs_l233_21.operationFranchisee",
+        "Cgi_293_d.plafondAjuste",
+        "Cibs_l233_13.plafondAjuste"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
