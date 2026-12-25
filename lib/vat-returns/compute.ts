@@ -9,8 +9,9 @@
  * the form adds them. The books keep cents: the settlement entry
  * (settlement.ts) books the rounding difference. The totals of each form
  * (CA3 cadre B, CA12 cadres III to VII) and the bases of cadre A of the
- * CA3 come from @kledg/law (`ca3Totals`, `ca12Totals`, `ca3CadreA`, for
- * the millésime of forms.ts); each line Kledg fills is rounded here the
+ * CA3 come from the scopes of the forms in @kledg/law (`decompteTva` of
+ * Ca3_2026_cadre_b, the cadres of Ca12_2026_*, `operationsRealisees` of
+ * Ca3_2026_cadre_a, for the millésime of forms.ts); each line Kledg fills is rounded here the
  * same way (`roundEuros`) to print it next to its cents.
  *
  * CA3 (3310-CA3-SD):
@@ -45,7 +46,7 @@
  *   regimes, petroleum products, energy bought or sold across the border,
  *   purchases without VAT under CGI art. 275, the assujetti unique): the
  *   user types their base (`adjustments.baseLines`), else they stay to fill
- *   by hand. The form adds nothing in cadre A (`ca3CadreA` of @kledg/law):
+ *   by hand. The form adds nothing in cadre A (`operationsRealisees`):
  *   a typed base changes no other line;
  * - T2 the press at 1,05 % of Guadeloupe, Martinique and La Réunion
  *   (classify.ts, `overseasPress` of declaredRates), when the period has some;
@@ -96,11 +97,18 @@
 
 import type { VatMovements, RateBucket } from './classify'
 import { mainlandRates, type DeclaredRates } from './classify'
-import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
+import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, regularisationLines as formRegularisationLines, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { reconstitutedImportBaseCents } from './imports'
-import { ca12RegularisationLine, ca12Totals, ca3CadreA, ca3RegularisationLine, ca3Totals } from '@kledg/law'
+import * as Ca3A from '@kledg/law/Ca3_2026_cadre_a'
+import * as Ca3B from '@kledg/law/Ca3_2026_cadre_b'
+import * as Ca12Arrondis from '@kledg/law/Ca12_2026_arrondis'
+import * as Ca12I from '@kledg/law/Ca12_2026_cadre_i'
+import * as Ca12II from '@kledg/law/Ca12_2026_cadre_ii'
+import * as Ca12III from '@kledg/law/Ca12_2026_cadre_iii'
+import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
+import * as Ca12VII from '@kledg/law/Ca12_2026_cadre_vii'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Cgi296 from '@kledg/law/Cgi_296'
@@ -270,7 +278,7 @@ export interface VatReturnAdjustments {
  * Whether a refund of `refundEuros` on this return ending on `periodEnd` is
  * under the minimum of a request (CGI ann. II art. 242-0 C,
  * `Cgian2_242_0_c.montantMinimal`, `recevable` for the amount requested). CA12,
- * cadre VII: what ca12Totals leaves refundable of right (box c) is
+ * cadre VII: what Ca12_2026_cadre_vii leaves refundable of right (box c) is
  * refundable; above it, the credit of line 29 under the minimum is not
  * (only the overpayment of line 34 is). Shown, not enforced.
  */
@@ -280,7 +288,7 @@ export function refundUnderMinimum(
   result: Pick<VatReturnResult, 'refundableOfRightEuros' | 'overpaymentEuros'>,
   refundEuros: number,
 ): boolean {
-  // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what ca12Totals leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, Cgian2_242_0_c.montantMinimal), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
+  // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what Ca12_2026_cadre_vii.demandeDeRemboursement leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, Cgian2_242_0_c.montantMinimal), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
   if (!periodEnd || refundEuros <= 0) return false
   const request = refundRequestOf(form, periodEnd)
   if (request === null) return false
@@ -374,11 +382,10 @@ const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
 /** A typed amount the form takes, never negative; undefined when not answered. */
 const positive = (cents: number | null | undefined) => (cents === undefined || cents === null ? undefined : Math.max(cents, 0))
 
-/** The totals of the form of the millésime Kledg's lines follow (forms.ts); the forms are held by @kledg/law, so a missing one is a bug. */
-function formTotals<T extends { available: boolean; millesime: number }>(result: T, form: string): Extract<T, { available: true }> {
-  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${result.millesime}).`)
-  return result as Extract<T, { available: true }>
-}
+/** An amount of a form scope, already rounded to the euro by the scope, in whole euros. */
+const formEuros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+/** An amount the form takes, in cents (0 when not answered). */
+const formMoney = (c: number | undefined, name: string) => money(c ?? 0, name)
 
 function lineOf(def: FormLineDef, status: LineStatus, values: { baseCents?: number | null; amountCents?: number | null; base?: number | null; amount?: number | null }, hint: string): VatReturnLine {
   const baseCents = def.columns === 'amount' ? null : (values.baseCents ?? 0)
@@ -554,10 +561,8 @@ function nonFixedAssetLaw(event: StockRegularisationEvent): NonFixedAssetLaw | n
 /** The lines of the CA3 and the CA12 of a regularisation, on the latest millésime held up to the year of the event (2025 or 2026). */
 function regularisationLines(day: string, regularisation: NonFixedAssetLaw['regularisation']): { ca3Line: string | null; ca12Line: string | null } {
   if (!regularisation) return { ca3Line: null, ca12Line: null }
-  const millesime = Math.min(2026, Math.max(2025, Number(day.slice(0, 4))))
-  const ca3 = ca3RegularisationLine({ millesime, regularisation })
-  const ca12 = ca12RegularisationLine({ millesime, regularisation })
-  return { ca3Line: ca3.available ? ca3.line : null, ca12Line: ca12.available ? ca12.line : null }
+  const { ca3, ca12 } = formRegularisationLines(regularisation, Number(day.slice(0, 4)))
+  return { ca3Line: ca3.line, ca12Line: ca12.line }
 }
 
 export function stockRegularisationOf(event: StockRegularisationEvent, entry: StockRegularisationResult['entry'] = null): StockRegularisationResult {
@@ -692,25 +697,27 @@ const CADRE_A_TAXED = ['A1', 'A2', 'A3', 'A4', 'A5', 'B1', 'B2', 'B3', 'B4'] as 
 const CADRE_A_UNTAXED = ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F9'] as const
 
 /**
- * The bases of cadre A of the CA3 as the form takes them (@kledg/law
- * ca3CadreA): each rounded to the euro, the form adds nothing there, so a
+ * The bases of cadre A of the CA3 as the form takes them
+ * (`operationsRealisees` of Ca3_2026_cadre_a): each rounded to the euro, the form adds nothing there, so a
  * base typed by the user moves no other line.
  */
 function roundCadreA(lines: VatReturnLine[]): void {
   const byCode = new Map(lines.map((l) => [l.code, l]))
   const cents = (code: string) => byCode.get(code)?.baseCents ?? 0
-  const law = formTotals(
-    ca3CadreA({ millesime: VAT_FORMS_MILLESIME, taxedCents: CADRE_A_TAXED.map(cents), lineB5Cents: cents('B5'), untaxedCents: CADRE_A_UNTAXED.map(cents), lineF8Cents: cents('F8') }),
-    '3310-CA3-SD',
-  )
+  const law = Ca3A.operationsRealisees({
+    operationsTaxeesIn: CADRE_A_TAXED.map((code) => money(cents(code), code)),
+    ligneB5In: money(cents('B5'), 'B5'),
+    operationsNonTaxeesIn: CADRE_A_UNTAXED.map((code) => money(cents(code), code)),
+    ligneF8In: money(cents('F8'), 'F8'),
+  })
   const set = (code: string, euros: number) => {
     const row = byCode.get(code)
     if (row && row.base !== null) row.base = euros
   }
-  CADRE_A_TAXED.forEach((code, i) => set(code, law.taxed[i]))
-  CADRE_A_UNTAXED.forEach((code, i) => set(code, law.untaxed[i]))
-  set('B5', law.lineB5)
-  set('F8', law.lineF8)
+  CADRE_A_TAXED.forEach((code, i) => set(code, formEuros(law.operationsTaxeesArrondies[i])))
+  CADRE_A_UNTAXED.forEach((code, i) => set(code, formEuros(law.operationsNonTaxeesArrondies[i])))
+  set('B5', formEuros(law.ligneB5Arrondie))
+  set('F8', formEuros(law.ligneF8Arrondie))
 }
 
 function computeCA3(input: ComputeInput): VatReturnComputation {
@@ -773,36 +780,32 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const adjustments = input.adjustments ?? {}
   const group = adjustments.groupMember === true
   const annex = input.vehicleTaxes || input.printedAdvertising ? vehicleTaxAnnex('CA3', input.vehicleTaxes ?? null, positive(adjustments.assimilatedTaxesCents), input.printedAdvertising) : null
-  // Cadre B as the form adds it (@kledg/law ca3Totals): every line rounded to the euro, then 16, 23, 25 or TD, 26
+  // Cadre B as the form adds it (`decompteTva` of Ca3_2026_cadre_b): every line rounded to the euro, then 16, 23, 25 or TD, 26
   // (never above 25), AA and 27 (a group member transfers its credit to the head of the group, CGI art. 1693 ter),
   // X5 (excise credit within line TD), 28, 29, Z5, AB and 32
-  const law = formTotals(
-    ca3Totals({
-      millesime: VAT_FORMS_MILLESIME,
-      grossVatCents: [...rateRows, ...importRows, l15].map((r) => r.amountCents ?? 0),
-      deductibleVatCents: [l19, l20, l21, l22].map((l) => l.amountCents ?? 0),
-      refundRequestedCents: Math.max(input.refundRequestedCents ?? 0, 0),
-      yearEnd: input.periodEnd?.slice(5, 7) === '12',
-      groupMember: group,
-      exciseCreditCents: positive(adjustments.exciseCreditCents),
-      exciseDueCents: positive(adjustments.exciseDueCents),
-      assimilatedTaxesCents: annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents),
-    }),
-    '3310-CA3-SD',
-  )
-  const grossEuros = law.line16
-  const deductibleEuros = law.line23
-  const credit = law.line25
-  const due = law.lineTD
-  const refund = law.line26
-  const transferred = law.lineAA
-  const carried = law.line27
-  const x5 = law.lineX5
-  const netDue = law.line28
-  const l29Euros = law.line29
-  const z5 = law.lineZ5
-  const paidByHead = law.lineAB
-  const toPay = law.line32
+  const law = Ca3B.decompteTva({
+    tvaBruteIn: [...rateRows, ...importRows, l15].map((r, i) => money(r.amountCents ?? 0, `tvaBrute[${i}]`)),
+    tvaDeductibleIn: [l19, l20, l21, l22].map((l) => money(l.amountCents ?? 0, l.code)),
+    remboursementDemandeIn: money(Math.max(input.refundRequestedCents ?? 0, 0), 'refundRequestedCents'),
+    finDAnneeIn: input.periodEnd?.slice(5, 7) === '12',
+    membreDUnGroupeIn: group,
+    creditAcciseConstateIn: formMoney(positive(adjustments.exciseCreditCents), 'exciseCreditCents'),
+    acciseDueIn: formMoney(positive(adjustments.exciseDueCents), 'exciseDueCents'),
+    taxesAssimileesIn: formMoney(annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents), 'assimilatedTaxesCents'),
+  })
+  const grossEuros = formEuros(law.ligne16)
+  const deductibleEuros = formEuros(law.ligne23)
+  const credit = formEuros(law.ligne25)
+  const due = formEuros(law.ligneTd)
+  const refund = formEuros(law.ligne26)
+  const transferred = formEuros(law.ligneAa)
+  const carried = formEuros(law.ligne27)
+  const x5 = formEuros(law.ligneX5)
+  const netDue = formEuros(law.ligne28)
+  const l29Euros = formEuros(law.ligne29)
+  const z5 = formEuros(law.ligneZ5)
+  const paidByHead = formEuros(law.ligneAb)
+  const toPay = formEuros(law.ligne32)
   const dueCents = Math.max(grossCents - deductibleCents, 0)
   const minimum = refundMinimumEuros('CA3', input.periodEnd)
   const base = (def: FormLineDef, toFill: string, entered?: string) => typedBase(adjustments, def, toFill, entered)
@@ -863,13 +866,13 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       ? total(L.AA, transferred, creditCents, 'Membre d’un groupe (CGI, art. 1693 ter) : report de la ligne 25, transmis à la société tête de groupe ; rien ne se reporte ligne 27.')
       : manual(L.AA, 'Membres d’un groupe ayant opté pour la consolidation du paiement (CGI, art. 1693 ter) seulement : report de la ligne 25.'),
     total(L.L27, carried, group ? 0 : Math.max(creditCents - refund * 100, 0), 'Ligne 25 moins ligne 26 : à reporter ligne 22 de la prochaine déclaration.'),
-    typedAmount(L.X4, adjustments.exciseCreditCents, law.lineX4, 'entered', 'Total des crédits d’accise sur les énergies constatés, saisi pour la période : reporté ligne X5 dans la limite de la TVA due.', 'Consommateurs d’énergie : total des crédits d’accise constatés. À remplir à la main.'),
+    typedAmount(L.X4, adjustments.exciseCreditCents, formEuros(law.ligneX4), 'entered', 'Total des crédits d’accise sur les énergies constatés, saisi pour la période : reporté ligne X5 dans la limite de la TVA due.', 'Consommateurs d’énergie : total des crédits d’accise constatés. À remplir à la main.'),
     typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne TD ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne TD. À remplir à la main ; il diminue les lignes 28 et 32.'),
     total(L.L28, netDue, Math.max(dueCents - x5 * 100, 0), 'Ligne TD moins le crédit d’accise imputé (X5).'),
     annex
       ? lineOf(L.L29, 'computed', { amountCents: annex.totalCents, amount: l29Euros }, `Total de l’annexe 3310-A : ${annex.subject}${adjustments.assimilatedTaxesCents == null ? '' : ' et autres taxes saisies'}. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.`)
       : typedAmount(L.L29, adjustments.assimilatedTaxesCents, l29Euros, 'entered', 'Total des lignes 47 à 133 de l’annexe 3310 A.', 'Taxes assimilées de l’annexe 3310 A : à remplir à la main. Les taxes sur les véhicules de tourisme se déclarent avec la déclaration de décembre ou du 4e trimestre, déposée en janvier : Kledg les calcule alors depuis le registre des véhicules. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.'),
-    typedAmount(L.Z4, adjustments.exciseDueCents, law.lineZ4, 'entered', 'Total de l’accise sur les énergies due, saisi pour la période : reporté ligne Z5.', 'Consommateurs d’énergie : total de l’accise due. À remplir à la main.'),
+    typedAmount(L.Z4, adjustments.exciseDueCents, formEuros(law.ligneZ4), 'entered', 'Total de l’accise sur les énergies due, saisi pour la période : reporté ligne Z5.', 'Consommateurs d’énergie : total de l’accise due. À remplir à la main.'),
     typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 32, même avec un crédit de TVA.'),
     group
       ? total(L.AB, paidByHead, paidByHead * 100, 'Membre d’un groupe (CGI, art. 1693 ter) : lignes 28 + 29 + Z5, acquittées par la société tête de groupe.')
@@ -908,7 +911,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const L = CA12_LINES
   const overseasRate = (kind: 'normalBp' | 'reducedBp') => overseasRateLabel(input.periodEnd, kind)
   // No line of intra-Community acquisitions on the CA12: they are taxed on the rate lines (notice 3517-S-SD 2026, lines 5A to 13)
-  // No line of the CA12 holds the VAT of an import (ca12ImportLine of @kledg/law, notice 3517-S-NOT-SD): an importer files CA3 returns
+  // No line of the CA12 holds the VAT of an import (`declarationDesImportations` of Ca12_2026_importations, notice 3517-S-NOT-SD): an importer files CA3 returns
   // (CGI art. 287, 3 ter). Kledg keeps the self-assessed imports on the rate lines so the return matches the books, and the check
   // ca12ImportsCheck (imports.ts) says they belong on a CA3
   const rates = byRate([m.collected, m.autoliquidationGoods, m.autoliquidationImports, importsWithoutBaseBuckets(m, input.rates)])
@@ -966,64 +969,82 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   )
   const adjustments = input.adjustments ?? {}
   // Line 52: the credit the company sets against the next instalments (form 3516), typed with the instalments of the
-  // next year; ca12Totals takes it out of line 51 and caps it at the credit left
+  // next year; cadre VI takes it out of line 51 and caps it at the credit left
   const l52Cents = positive(adjustments.instalments?.creditCents)
   const annex = input.vehicleTaxes || input.printedAdvertising ? vehicleTaxAnnex('CA12', input.vehicleTaxes ?? null, positive(adjustments.assimilatedTaxesCents), input.printedAdvertising) : null
 
-  // The totals as the form adds them (@kledg/law ca12Totals): 16, 19, 22, 26, 28 or 29, 33 or 34, 35, cadre VI
-  // (49 to 56, X5 within line 33), line 57 = 16 - (11 + 12 + 22) and cadre VII. Lines 17, AD, 21 and AE are not in
-  // the books; line 52 is typed with the instalments.
-  const totalsOf = (refundRequestedCents: number, transferDeathOrGroupEntry: boolean) =>
-    formTotals(
-      ca12Totals({
-        millesime: VAT_FORMS_MILLESIME,
-        taxDueCents: [...rateRows, ...special].map((l) => l?.amountCents ?? 0),
-        line11Cents: l11?.amountCents ?? 0,
-        line12Cents: l12?.amountCents ?? 0,
-        vatToRepayCents: l18.amountCents ?? 0,
-        invoiceDeductionsCents: l20.amountCents ?? 0,
-        fixedAssetsVatCents: l23.amountCents ?? 0,
-        priorCreditCents: l24.amountCents ?? 0,
-        extraDeductionsCents: l25.amountCents ?? 0,
-        instalmentsPaidCents: l30Line.amountCents ?? 0,
-        refundRequestedCents,
-        transferDeathOrGroupEntry,
-        exciseCreditCents: positive(adjustments.exciseCreditCents),
-        exciseDueCents: positive(adjustments.exciseDueCents),
-        assimilatedTaxesCents: annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents),
-        creditOnNextInstalmentsCents: l52Cents ?? 0,
-      }),
-      '3517-S-SD',
-    )
+  // The totals as the form adds them: 16, 19, 22, 26, 28 or 29, 33 or 34, 35, cadre VI (49 to 56, X5 within line
+  // 33), line 57 = 16 - (11 + 12 + 22) and cadre VII. Lines 17, AD, 21 and AE are not in the books; line 52 is typed
+  // with the instalments.
+  // LAW-IN-KLEDG: the cadres of the 3517-S-SD chained as the form carries them (I and II into III, III into VII,
+  // VII box d into VI as line 50), form 3517-S-SD and its notice 3517-S-NOT-SD
+  const totalsOf = (refundRequestedCents: number, transferDeathOrGroupEntry: boolean) => {
+    const i = Ca12I.tvaBrute({
+      taxesLignes5aA13In: [...rateRows, ...special].map((l, n) => money(l?.amountCents ?? 0, `taxesLignes5aA13[${n}]`)),
+      remboursementsProvisionnelsIn: money(0),
+      tvaAReverserIn: money(l18.amountCents ?? 0, '18'),
+      sommesAAjouterIn: money(0),
+    })
+    const ii = Ca12II.tvaDeductible({
+      deductionsSurFacturesIn: money(l20.amountCents ?? 0, '20'),
+      deductionsForfaitairesIn: money(0),
+      tvaSurImmobilisationsIn: money(l23.amountCents ?? 0, '23'),
+      creditAnterieurIn: money(l24.amountCents ?? 0, '24'),
+      complementsDeDeductionsIn: money(l25.amountCents ?? 0, '25'),
+      sommesAImputerIn: money(0),
+    })
+    const iii = Ca12III.tvaNette({ ligne19In: i.ligne19, ligne26In: ii.ligne26, acomptesPayesIn: money(l30Line.amountCents ?? 0, '30'), acomptesRestantAPayerIn: money(0) })
+    const vii = Ca12VII.demandeDeRemboursement({
+      ligne29In: iii.ligne29,
+      ligne34In: iii.ligne34,
+      remboursementDemandeIn: money(refundRequestedCents, 'refundRequestedCents'),
+      cessionDecesOuEntreeDansUnGroupeIn: transferDeathOrGroupEntry,
+    })
+    const rounded = (c: number | null | undefined, name: string) => Ca12Arrondis.arrondiFiscal({ montantIn: formMoney(c ?? undefined, name) }).montantArrondi
+    const vi = Ca12VI.recapitulation({
+      ligne11In: rounded(l11?.amountCents, '11'),
+      ligne12In: rounded(l12?.amountCents, '12'),
+      ligne16In: i.ligne16,
+      ligne22In: ii.ligne22,
+      ligne33In: iii.ligne33,
+      ligne35In: iii.ligne35,
+      remboursementDemandeIn: vii.caseD,
+      creditAImputerSurAcomptesIn: formMoney(l52Cents, 'creditOnNextInstalmentsCents'),
+      creditAcciseConstateIn: formMoney(positive(adjustments.exciseCreditCents), 'exciseCreditCents'),
+      acciseDueIn: formMoney(positive(adjustments.exciseDueCents), 'exciseDueCents'),
+      taxesAssimileesIn: formMoney(annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents), 'assimilatedTaxesCents'),
+    })
+    return { i, ii, iii, vi, vii }
+  }
   // Cadre VII: a credit of line 29 under 150 € is not refundable, "uniquement en cas de cession, décès, entrée dans
   // un groupe TVA" (it is carried); the overpayment of line 34 is. Kledg does not know whether one of these cases
   // applies: a request above what the minimum leaves is kept as recorded, read as such a case (the credit of line
   // 29 in box a), and the result says it is under the minimum. Shown, not enforced.
   const requestedCents = Math.max(input.refundRequestedCents ?? 0, 0)
   const ofRight = totalsOf(requestedCents, false)
-  const law = roundEuros(requestedCents) > ofRight.boxC ? totalsOf(requestedCents, true) : ofRight
+  const law = roundEuros(requestedCents) > formEuros(ofRight.vii.caseC) ? totalsOf(requestedCents, true) : ofRight
   const minimum = refundMinimumEuros('CA12', input.periodEnd)
-  const taxEuros = law.line16
-  const grossEuros = law.line19
-  const deductibleEuros = law.line26
-  const l28 = law.line28
-  const l29 = law.line29
-  const l33 = law.line33
-  const l34 = law.line34
-  const l35 = law.line35
-  const refund = law.line50
-  const refundableOfRight = ofRight.boxC
+  const taxEuros = formEuros(law.i.ligne16)
+  const grossEuros = formEuros(law.i.ligne19)
+  const deductibleEuros = formEuros(law.ii.ligne26)
+  const l28 = formEuros(law.iii.ligne28)
+  const l29 = formEuros(law.iii.ligne29)
+  const l33 = formEuros(law.iii.ligne33)
+  const l34 = formEuros(law.iii.ligne34)
+  const l35 = formEuros(law.iii.ligne35)
+  const refund = formEuros(law.vi.ligne50)
+  const refundableOfRight = formEuros(ofRight.vii.caseC)
   const underMinimum = refundUnderMinimum('CA12', input.periodEnd, { refundableOfRightEuros: refundableOfRight, overpaymentEuros: l34 }, refund)
-  const boxA = law.boxA
-  const boxC = law.boxC
-  const l51 = law.line51
-  const x5 = law.lineX5
-  const l54 = law.line54
-  const l55 = law.line55
-  const z5 = law.lineZ5
-  const l56 = law.line56
+  const boxA = formEuros(law.vii.caseA)
+  const boxC = formEuros(law.vii.caseC)
+  const l51 = formEuros(law.vi.ligne51)
+  const x5 = formEuros(law.vi.ligneX5)
+  const l54 = formEuros(law.vi.ligne54)
+  const l55 = formEuros(law.vi.ligne55)
+  const z5 = formEuros(law.vi.ligneZ5)
+  const l56 = formEuros(law.vi.ligne56)
   const base = (def: FormLineDef, toFill: string, entered?: string) => typedBase(adjustments, def, toFill, entered)
-  const l57 = law.line57
+  const l57 = formEuros(law.vi.ligne57)
   const regimeEnds = input.lastReturn ?? (input.periodEnd !== undefined && lastSimplifiedReturn(input.periodEnd))
   const next = regimeEnds ? null : nextInstalments(input.periodEnd, l57)
   const nextDue = next?.due ?? false
@@ -1068,7 +1089,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     total(L.L19, grossEuros, grossCents, 'Lignes 16 + 17 + 18 + AD.'),
     l20,
     manual(L.L21, 'Déduction forfaitaire des frais généraux, sur option : à remplir à la main.'),
-    total(L.L22, law.line22, m.deductibleOtherCents, 'Lignes 20 + 21.'),
+    total(L.L22, formEuros(law.ii.ligne22), m.deductibleOtherCents, 'Lignes 20 + 21.'),
     l23,
     l24,
     l25,
@@ -1088,15 +1109,15 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     total(L.L51, l51, l51 * 100, 'Ligne 49 moins les lignes 50 et 52 : à reporter ligne 24 de la prochaine CA12.'),
     l52Cents === undefined
       ? manual(L.L52, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516) : à remplir à la main, ou à saisir avec les acomptes de l’année suivante ; il diminue la ligne 51 et la ligne 02 de l’avis d’acompte 3514 le reprend.')
-      : lineOf(L.L52, 'entered', { amountCents: law.line52 * 100, amount: law.line52 }, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516), saisi avec les acomptes : il diminue la ligne 51 et la ligne 02 du premier avis d’acompte 3514 le reprend.'),
-    typedAmount(L.X4, adjustments.exciseCreditCents, law.lineX4, 'entered', 'Total des crédits d’accise sur les énergies constatés, saisi pour la période : reporté ligne X5 dans la limite de la TVA due.', 'Consommateurs d’énergie : total des crédits d’accise constatés. À remplir à la main.'),
+      : lineOf(L.L52, 'entered', { amountCents: formEuros(law.vi.ligne52) * 100, amount: formEuros(law.vi.ligne52) }, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516), saisi avec les acomptes : il diminue la ligne 51 et la ligne 02 du premier avis d’acompte 3514 le reprend.'),
+    typedAmount(L.X4, adjustments.exciseCreditCents, formEuros(law.vi.ligneX4), 'entered', 'Total des crédits d’accise sur les énergies constatés, saisi pour la période : reporté ligne X5 dans la limite de la TVA due.', 'Consommateurs d’énergie : total des crédits d’accise constatés. À remplir à la main.'),
     typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne 33 ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne 33. À remplir à la main ; il diminue les lignes 54 et 56.'),
     manual(L.Y5, 'Consommateurs d’énergie : reliquat du crédit d’accise à rembourser (report de la ligne Y4).'),
     total(L.L54, l54, Math.max(Math.max(booksNetCents, 0) - x5 * 100, 0), 'Ligne 33 moins le crédit d’accise imputé (X5).'),
     annex
       ? lineOf(L.L55, 'computed', { amountCents: annex.totalCents, amount: l55 }, `Total des lignes 36 à 94 : ${annex.subject}${adjustments.assimilatedTaxesCents == null ? '' : ' et autres taxes saisies'}. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.`)
       : typedAmount(L.L55, adjustments.assimilatedTaxesCents, l55, 'entered', 'Total des lignes 36 à 94.', 'Taxes assimilées (lignes 36 à 94) : à remplir à la main. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.'),
-    typedAmount(L.Z4, adjustments.exciseDueCents, law.lineZ4, 'entered', 'Total de l’accise sur les énergies due, saisi pour la période : reporté ligne Z5.', 'Consommateurs d’énergie : total de l’accise due. À remplir à la main.'),
+    typedAmount(L.Z4, adjustments.exciseDueCents, formEuros(law.vi.ligneZ4), 'entered', 'Total de l’accise sur les énergies due, saisi pour la période : reporté ligne Z5.', 'Consommateurs d’énergie : total de l’accise due. À remplir à la main.'),
     typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 56, même avec un crédit de TVA.'),
     total(L.L56, l56, l56 * 100, 'Lignes 54 + 55 + Z5 : la TVA nette due, plus les taxes assimilées et l’accise sur les énergies.'),
     total(L.L57, l57, Math.max(taxCents - (l11?.amountCents ?? 0) - (l12?.amountCents ?? 0) - m.deductibleOtherCents, 0), regimeEnds ? 'Ligne 16 moins les lignes 11, 12 et 22. Dernière CA12 : le régime simplifié est supprimé au 1er janvier 2027, aucun acompte n’est dû ensuite.' : ruleUnknown ? 'Ligne 16 moins les lignes 11, 12 et 22\u00a0: Kledg ne connaît pas la règle des acomptes de l’année suivante (CGI, art. 287, 3), calculez-les à la main.' : sharesText ? `Ligne 16 moins les lignes 11, 12 et 22\u00a0: ${sharesText} de l’année suivante.` : 'Ligne 16 moins les lignes 11, 12 et 22\u00a0: pas d’acompte l’année suivante.'),
@@ -1137,7 +1158,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       ruleUnknown,
       exemptionThresholdEuros: next?.thresholdEuros ?? null,
       notices3514: instalment3514Worksheets(l57, instalments, {
-        creditEuros: law.line52,
+        creditEuros: formEuros(law.vi.ligne52),
         reducedEuros: Object.fromEntries(
           Object.entries(adjustments.instalments?.reducedCents ?? {}).flatMap(([month, cents]) => (cents === undefined || cents === null ? [] : [[month, roundEuros(cents)]])),
         ),
