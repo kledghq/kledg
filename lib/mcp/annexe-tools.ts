@@ -24,9 +24,8 @@ import { getAccountingRegister } from '@/lib/annexe/methods/manage-accounting-me
 import type { FormRow } from '@/lib/annexe/movements'
 import type { Block } from '@/lib/approval/documents/model'
 import { fromCents } from '@/lib/utils/money'
-import { annexeMicroEntreprise, type Mention } from '@kledg/law/Pcg_811_7'
-import { annexeRegimeSimplifie } from '@kledg/law/Pcg_811_8'
-import { annexePetiteEntreprise } from '@kledg/law/Pcg_811_9'
+import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pcg_811_6'
+import type { Mention } from '@kledg/law/Pcg_811_7'
 import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
@@ -41,19 +40,23 @@ const MENTIONS: Record<Mention['tag'], string> = {
   ActionsPropres: 'ownShares',
 }
 
+/** The texts cited for each annex of `Pcg_811_6.annexeSelonLEntite`. */
+const ANNEX_SOURCES: Record<Pcg811_6Annexe['tag'], { label: string }[]> = {
+  SansAnnexe: [{ label: 'Code de commerce, art. L123-16-1' }, pcgCitation('811-7', 93)],
+  ListeDuRegimeSimplifie: [{ label: 'Code de commerce, art. L123-25' }, pcgCitation('811-8', 93)],
+  ListeDeLaPetiteEntreprise: [{ label: 'Code de commerce, art. L123-16' }, pcgCitation('811-9', 93)],
+  AnnexeComplete: [pcgCitation('811-6', 92)],
+}
+
 /**
- * The annex of a size category: optional for a micro company (Pcg_811_7),
- * else the list of art. 811-8 (régime réel simplifié, Pcg_811_8), of art.
- * 811-9 (small company, Pcg_811_9), or all of chapter III, with the texts
+ * The annex of a size category (`Pcg_811_6.annexeSelonLEntite`): optional
+ * for a micro company, else the list of art. 811-8 (régime réel simplifié),
+ * of art. 811-9 (small company), or all of chapter III, with the texts
  * cited for it.
  */
 function annexOf(category: 'micro' | 'small' | 'medium', simplifiedRegime: boolean, securitiesHolding = false): { optional: boolean; mentions: string[]; sources: { label: string }[] } {
-  // LAW-IN-KLEDG: which annex applies, micro exemption first, then the régime simplifié, then the small company, else the full annex; PCG art. 811-6 to 811-9, C. com. L123-16, L123-16-1, L123-25
-  const micro = annexeMicroEntreprise({ dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding, sansAnnexeIn: true })
-  if (micro.annexeFacultative) return { optional: true, mentions: micro.mentionsALaSuiteDuBilan.map((m) => MENTIONS[m.tag]), sources: [{ label: 'Code de commerce, art. L123-16-1' }, pcgCitation('811-7', 93)] }
-  if (annexeRegimeSimplifie({ regimeReelSimplifieIn: simplifiedRegime }).applicable) return { optional: false, mentions: [], sources: [{ label: 'Code de commerce, art. L123-25' }, pcgCitation('811-8', 93)] }
-  if (annexePetiteEntreprise({ petiteEntrepriseIn: category === 'micro' || category === 'small' }).applicable) return { optional: false, mentions: [], sources: [{ label: 'Code de commerce, art. L123-16' }, pcgCitation('811-9', 93)] }
-  return { optional: false, mentions: [], sources: [pcgCitation('811-6', 92)] }
+  const r = annexeSelonLEntite({ dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding, sansAnnexeIn: true, regimeReelSimplifieIn: simplifiedRegime, petiteEntrepriseIn: category === 'micro' || category === 'small' })
+  return { optional: r.annexeFacultative, mentions: r.mentionsALaSuiteDuBilan.map((m) => MENTIONS[m.tag]), sources: ANNEX_SOURCES[r.annexe.tag] }
 }
 
 /** The articles of a size category's annex, as cited ("PCG art. 811-8"). */
@@ -64,7 +67,7 @@ function annexArticles(category: 'micro' | 'small' | 'medium', simplifiedRegime:
     .join(', ')
 }
 
-/** What the annex of a micro company is (Pcg_811_7.annexeMicroEntreprise of @kledg/law): optional or due (a company managing securities), and what it states after the balance sheet. */
+/** What the annex of a micro company is (Pcg_811_6.annexeSelonLEntite of @kledg/law): optional or due (a company managing securities), and what it states after the balance sheet. */
 function microAnnex(securitiesHolding: boolean): string {
   const annex = annexOf('micro', false, securitiesHolding)
   const after = annex.mentions.length > 0 ? `, the mentions after the balance sheet: ${annex.mentions.join(', ')}` : ''

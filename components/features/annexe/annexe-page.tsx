@@ -22,9 +22,8 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { COMMITMENT_KINDS, COMMITMENT_LABELS, type AnnexeDetails, type CommitmentKind } from '@/lib/annexe/schemas'
 import type { AnnexeView } from '@/lib/annexe/get-annexe.service'
-import { annexeMicroEntreprise, type Mention } from '@kledg/law/Pcg_811_7'
-import { annexeRegimeSimplifie } from '@kledg/law/Pcg_811_8'
-import { annexePetiteEntreprise } from '@kledg/law/Pcg_811_9'
+import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pcg_811_6'
+import type { Mention } from '@kledg/law/Pcg_811_7'
 import type { Block } from '@/lib/approval/documents/model'
 
 type Answer = { none: boolean; text: string | null } | null
@@ -106,18 +105,18 @@ interface Annex {
 
 const articleNum = (a: { chapitre: bigint; numero: bigint; etSuivants: boolean }) => `${a.chapitre}-${a.numero}${a.etSuivants ? ' et suivants' : ''}`
 
-/**
- * Which annex the annual accounts carry.
- * LAW-IN-KLEDG: the order of the lists (PCG art. 811-7, micro exempt unless it manages securities, C. com. L123-16-1; then art. 811-8 under the régime réel simplifié, C. com. L123-25; then art. 811-9 for a small company; else all of chapter III, art. 811-6).
- */
+/** The list of each annex of `Pcg_811_6.annexeSelonLEntite`. */
+const LIST_OF: Record<Pcg811_6Annexe['tag'], Annex['list']> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
+
+/** Which annex the annual accounts carry (`Pcg_811_6.annexeSelonLEntite`). */
 function annexOf(input: { category: string; simplifiedRegime: boolean; securitiesHolding: boolean }): Annex {
-  const micro = annexeMicroEntreprise({ dispenseeDAnnexeIn: input.category === 'micro' && !input.securitiesHolding, sansAnnexeIn: true })
-  if (micro.annexeFacultative) return { list: 'micro', articles: [], mentionsAfterBalanceSheet: micro.mentionsALaSuiteDuBilan.map((m) => m.tag) }
-  const simplified = annexeRegimeSimplifie({ regimeReelSimplifieIn: input.simplifiedRegime })
-  if (simplified.applicable) return { list: 'simplified', articles: simplified.informations.map(articleNum), mentionsAfterBalanceSheet: [] }
-  const small = annexePetiteEntreprise({ petiteEntrepriseIn: input.category === 'micro' || input.category === 'small' })
-  if (small.applicable) return { list: 'small', articles: small.informations.map(articleNum), mentionsAfterBalanceSheet: [] }
-  return { list: 'full', articles: [], mentionsAfterBalanceSheet: [] }
+  const r = annexeSelonLEntite({
+    dispenseeDAnnexeIn: input.category === 'micro' && !input.securitiesHolding,
+    sansAnnexeIn: true,
+    regimeReelSimplifieIn: input.simplifiedRegime,
+    petiteEntrepriseIn: input.category === 'micro' || input.category === 'small',
+  })
+  return { list: LIST_OF[r.annexe.tag], articles: r.informations.map(articleNum), mentionsAfterBalanceSheet: r.mentionsALaSuiteDuBilan.map((m) => m.tag) }
 }
 
 /** Whether the annex of the list holds an article of PCG title VIII chapter III ("838-1 et suivants" covers 838-x). */
@@ -135,7 +134,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
   const [error, setError] = React.useState<string | null>(null)
   const set = <K extends keyof AnnexeDetails>(key: K, value: AnnexeDetails[K]) => setDetails((d) => ({ ...d, [key]: value }))
   const asked = new Set(view.annexe.missing.map((m) => m.id))
-  // The fields asked follow the annex of the list (PCG art. 811-7 to 811-9, C. com. L123-16-1), as Pcg_811_7, Pcg_811_8 and Pcg_811_9 give it
+  // The fields asked follow the annex of the list (PCG art. 811-6 to 811-9, C. com. L123-16-1), as Pcg_811_6 gives it
   const annex = annexOf({ category: view.annexe.category, simplifiedRegime: view.annexe.list === 'simplified', securitiesHolding: details.securitiesHolding === true })
   const holds = (article: string) => annexHolds(annex, article)
   const micro = annex.list === 'micro'

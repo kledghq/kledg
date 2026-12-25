@@ -28,9 +28,8 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { annexeMicroEntreprise } from '@kledg/law/Pcg_811_7'
-import { annexeRegimeSimplifie, type ArticleAnnexe } from '@kledg/law/Pcg_811_8'
-import { annexePetiteEntreprise } from '@kledg/law/Pcg_811_9'
+import { annexeSelonLEntite, type Annexe as Pcg811_6Annexe } from '@kledg/law/Pcg_811_6'
+import type { ArticleAnnexe } from '@kledg/law/Pcg_811_8'
 import { transactionsPartiesLiees } from '@kledg/law/Pcg_834_2'
 import { DEPRECIATION_COLUMN, placements as modelPlacements } from '@/lib/reports/statements/law-placement'
 import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
@@ -183,15 +182,18 @@ interface Annex {
 
 const articleOf = (a: ArticleAnnexe) => `${a.chapitre}-${a.numero}${a.etSuivants ? ' et suivants' : ''}`
 
-/** The annex the accounts carry, with the articles of its list (`Pcg_811_7.annexeMicroEntreprise`, `Pcg_811_8.annexeRegimeSimplifie`, `Pcg_811_9.annexePetiteEntreprise`). */
+/** The list of each annex of `Pcg_811_6.annexeSelonLEntite`. */
+const LIST_OF: Record<Pcg811_6Annexe['tag'], AnnexeList> = { SansAnnexe: 'micro', ListeDuRegimeSimplifie: 'simplified', ListeDeLaPetiteEntreprise: 'small', AnnexeComplete: 'full' }
+
+/** The annex the accounts carry, with the articles of its list (`Pcg_811_6.annexeSelonLEntite`). */
 function annexeOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding: boolean): Annex {
-  // LAW-IN-KLEDG: which list of PCG title VIII applies, in this order: art. 811-7 (micro company not managing securities, C. com. L123-16-1), art. 811-8 (régime réel simplifié, L123-25), art. 811-9 (small company, L123-16), else all of chapter III (art. 811-6)
-  if (annexeMicroEntreprise({ dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding, sansAnnexeIn: true }).annexeFacultative) return { list: 'micro', optional: true, articles: [] }
-  const simplified = annexeRegimeSimplifie({ regimeReelSimplifieIn: corporateTaxRegime === 'simplified' })
-  if (simplified.applicable) return { list: 'simplified', optional: false, articles: simplified.informations.map(articleOf) }
-  const small = annexePetiteEntreprise({ petiteEntrepriseIn: category === 'micro' || category === 'small' })
-  if (small.applicable) return { list: 'small', optional: false, articles: small.informations.map(articleOf) }
-  return { list: 'full', optional: false, articles: [] }
+  const r = annexeSelonLEntite({
+    dispenseeDAnnexeIn: category === 'micro' && !securitiesHolding,
+    sansAnnexeIn: true,
+    regimeReelSimplifieIn: corporateTaxRegime === 'simplified',
+    petiteEntrepriseIn: category === 'micro' || category === 'small',
+  })
+  return { list: LIST_OF[r.annexe.tag], optional: r.annexeFacultative, articles: r.informations.map(articleOf) }
 }
 
 /** Code APE of the holdings and of the funds (NAF rév. 2: 64.20Z, 64.30Z), written with or without the dot. */
