@@ -12,13 +12,15 @@
  * same fact is never entered twice and never disagrees.
  */
 
-import { vatPaymentDay } from '@kledg/law'
+import * as Cgi1692 from '@kledg/law/Cgi_1692'
+import * as CibsL1712 from '@kledg/law/Cibs_l171_2'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import type { Deadline } from '@/lib/deadlines/types'
 
 /** What a deadline asks: a return to file, a payment, or both. */
 export type DeclarationKind = 'file' | 'pay' | 'file-and-pay'
 
-/** The VAT returns, paid when filed when @kledg/law says so (`vatPaymentDay`). */
+/** The VAT returns, paid when filed when @kledg/law says so (`vatPaidOnFiling`). */
 const VAT_RETURNS = new Set(['tva-ca3', 'tva-ca12'])
 
 /**
@@ -70,16 +72,30 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
 }
 
 /**
+ * The day the VAT of a return filed on `filedOn` is paid, when it is paid
+ * on filing; null when it is not or when the law holds no rule on `asOf`.
+ */
+export function vatPaidOnFiling(asOf: string, filedOn: string): string | null {
+  // LAW-IN-KLEDG: the payment of the VAT with the return, CIBS art. L171-2 from 2027, CGI art. 1692 until 2026.
+  if (textInForce(CibsL1712, asOf)) {
+    const r = CibsL1712.paiementDesImpositions({ dateAppreciationIn: date(asOf), dateDepotDeclarationIn: date(filedOn), declarationEnDouaneIn: false })
+    return r.paiementAuDepot ? isoDate(r.datePaiement) : null
+  }
+  if (!textInForce(Cgi1692, asOf)) return null
+  const r = Cgi1692.paiementDesTaxes({ dateAppreciationIn: date(asOf), dateDepotDeclarationIn: date(filedOn) })
+  return r.paiementAuDepot ? isoDate(r.datePaiement) : null
+}
+
+/**
  * What a deadline asks. A CA3 or a CA12 is filed and paid together when the
- * VAT is paid on the day the return is filed (`vatPaymentDay` of @kledg/law,
- * payOnFiling: CGI art. 1692, CIBS art. L171-2 from 2027), read on the day
+ * VAT is paid on the day the return is filed (`vatPaidOnFiling`,
+ * Cgi_1692 and Cibs_l171_2 of @kledg/law: CGI art. 1692, CIBS art. L171-2 from 2027), read on the day
  * of the deadline; a return on a day the law holds no rule for is a return
  * only.
  */
 export function declarationKindOf(deadline: Pick<Deadline, 'ruleId' | 'date'>): DeclarationKind {
   if (VAT_RETURNS.has(deadline.ruleId)) {
-    const law = vatPaymentDay({ asOf: deadline.date, filedOn: deadline.date })
-    return law.applicable && law.payOnFiling ? 'file-and-pay' : 'file'
+    return vatPaidOnFiling(deadline.date, deadline.date) ? 'file-and-pay' : 'file'
   }
   return DECLARATION_KINDS[deadline.ruleId] ?? 'file'
 }

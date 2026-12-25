@@ -19,13 +19,14 @@
  * percents (`Percent`). Pure and client-safe.
  */
 
-import { accountsApprovalDeadline as lawAccountsApprovalDeadline, accountsFilingSanction as lawAccountsFilingSanction, electronicFilingSurcharge as lawElectronicFilingSurcharge, socialSecurityCeiling, undeclaredSumsFine as lawUndeclaredSumsFine } from '@kledg/law'
+import { accountsApprovalDeadline as lawAccountsApprovalDeadline, accountsFilingSanction as lawAccountsFilingSanction, socialSecurityCeiling } from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
 import * as Cgi1727 from '@kledg/law/Cgi_1727'
 import * as Cgi1728 from '@kledg/law/Cgi_1728'
 import * as Cgi1729 from '@kledg/law/Cgi_1729'
 import * as Cgi1729b from '@kledg/law/Cgi_1729_b'
 import * as Cgi1731 from '@kledg/law/Cgi_1731'
+import * as Cgi1736 from '@kledg/law/Cgi_1736'
 import * as Cgi1731b from '@kledg/law/Cgi_1731_b'
 import * as Cgi1741 from '@kledg/law/Cgi_1741'
 import * as Cgi1763 from '@kledg/law/Cgi_1763'
@@ -52,6 +53,7 @@ import * as CssR24318 from '@kledg/law/Securite_sociale_r243_18'
 import * as CssR24320 from '@kledg/law/Securite_sociale_r243_20'
 import { UNIT, cents, date, decimal, integer, isoDate, money, percentOf, textInForce, type Versioned } from '@kledg/law/valeurs'
 import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import { bpOf } from '@/lib/law/numbers'
 
 /** The rule exists in @kledg/law but gives nothing for the case asked. */
 export interface NoRuleForCase {
@@ -923,11 +925,35 @@ export function vatFormalityFine(input: VatFineInput): LawResult<{ provided: boo
   return { available: true, rule, sources: [{ label: 'CGI, art. 1788 A', url: text.text?.url ?? '' }], value: { provided: r.prevue, fineCents: cents(r.amende) } }
 }
 
-/** Sums not declared on the DAS2 or the IFU (CGI 1736, I, 1): 50 %, waived for a first breach made good within the year; capped at 750 € per return for distributed income wrongly declared not eligible to the 40 % allowance (I, 2). */
-export const undeclaredSumsFine = (input: In<typeof lawUndeclaredSumsFine>) => fromDated('undeclaredSumsFine', 'CGI, art. 1736, I', lawUndeclaredSumsFine(input))
+export interface UndeclaredSumsFineInput {
+  asOf: string
+  undeclaredCents: number
+  firstBreach: boolean
+  madeGoodWithinYear: boolean
+  regularisationAccepted?: boolean
+  wronglyDeclaredIneligible?: boolean
+}
 
-/** A return filed or a tax paid otherwise than online when it is due online (CGI 1738, 1). */
-export const electronicFilingSurcharge = (input: In<typeof lawElectronicFilingSurcharge>) => fromDated('electronicFilingSurcharge', 'CGI, art. 1738', lawElectronicFilingSurcharge(input))
+/** Sums not declared on the DAS2 or the IFU (CGI 1736, I, 1): 50 %, waived for a first breach made good within the year; capped at 750 € per return for distributed income wrongly declared not eligible to the 40 % allowance (I, 2). */
+export function undeclaredSumsFine(input: UndeclaredSumsFineInput): LawResult<{ rateBp: number; waived: boolean; fineCents: number; capCents: number | null }> {
+  const rule = 'undeclaredSumsFine'
+  const day = date(input.asOf)
+  const text = textInForce(Cgi1736, day)
+  if (!text) return noRule(rule, 'CGI, art. 1736, I', input.asOf)
+  const r = Cgi1736.amendeSommesNonDeclarees({
+    dateAppreciationIn: day,
+    sommesNonDeclareesIn: money(input.undeclaredCents, 'undeclaredCents'),
+    premiereInfractionIn: input.firstBreach,
+    omissionRepareeDansLAnneeIn: input.madeGoodWithinYear,
+    regularisationAdmiseIn: input.regularisationAccepted ?? false,
+  })
+  const url = text.text?.url ?? ''
+  const sources: LawSource[] = [{ label: 'CGI, art. 1736, I, 1', url }]
+  const value = { rateBp: bpOf(r.taux), waived: r.amendeEcartee, fineCents: cents(r.amende), capCents: null as number | null }
+  if (!input.wronglyDeclaredIneligible) return { available: true, rule, sources, value }
+  const c = Cgi1736.plafondAbattement({ dateAppreciationIn: day, amendeDu1In: r.amende, declaresATortNonEligiblesIn: true })
+  return { available: true, rule, sources: [...sources, { label: 'CGI, art. 1736, I, 2', url }], value: { ...value, fineCents: cents(c.amende), capCents: cents(c.plafond) } }
+}
 
 /** The cases of this adapter answered without a rule, once each, as the page lists them. */
 export function notComputedOf(results: ReadonlyArray<{ rule: string; text: string }>): Array<{ rule: string; text: string }> {

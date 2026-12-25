@@ -1,15 +1,15 @@
 /**
  * The amounts of the declaration of fees (DAS2) per beneficiary (rules.ts),
  * pure. Sources: CGI art. 240, 1 and 1 bis, art. 241;
- * BOI-BIC-DECLA-30-70-20 § 140 (threshold, @kledg/law feesReturnThreshold:
+ * BOI-BIC-DECLA-30-70-20 § 140 (threshold, @kledg/law Cgi_240.seuilDoctrinal:
  * 2 400 € from the payments of 2024, 1 200 € before), § 160 (sums paid in
  * the calendar year), § 170 (gross amount), § 300 and § 310 (allowances
  * and reimbursements shown apart). Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { feesReturnThreshold } from '@kledg/law'
-import { cents, money } from '@kledg/law/valeurs'
+import * as Cgi240 from '@kledg/law/Cgi_240'
+import { cents, integer, money } from '@kledg/law/valeurs'
 import { das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, FEE_NATURES, onlineFormLimit } from '../law-missing'
 import { feesPaid, natureOf, type FeesEntry, type FeesLine } from '../rules'
 
@@ -77,9 +77,13 @@ describe('law-missing of the DAS2', () => {
   })
 
   it('reads the threshold from @kledg/law: more than 2 400 € from 2024, 1 200 € before', () => {
-    expect(feesReturnThreshold({ paymentYear: 2026, paidCents: 240_000 })).toMatchObject({ applicable: true, thresholdCents: 240_000, toDeclare: false })
-    expect(feesReturnThreshold({ paymentYear: 2026, paidCents: 240_001 })).toMatchObject({ toDeclare: true })
-    expect(feesReturnThreshold({ paymentYear: 2023, paidCents: 130_000 })).toMatchObject({ thresholdCents: 120_000, toDeclare: true })
+    const threshold = (year: number, paidCents: number) => {
+      const r = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year), sommesVerseesIn: money(paidCents) })
+      return { thresholdCents: cents(r.seuil), toDeclare: r.aDeclarer }
+    }
+    expect(threshold(2026, 240_000)).toEqual({ thresholdCents: 240_000, toDeclare: false })
+    expect(threshold(2026, 240_001)).toMatchObject({ toDeclare: true })
+    expect(threshold(2023, 130_000)).toEqual({ thresholdCents: 120_000, toDeclare: true })
   })
 })
 

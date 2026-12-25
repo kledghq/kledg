@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, cvaeDeclarationDue, cfeDeclarationsDue, cvaeLiability, provisionalDocuments, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, ifer } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, minimumShareCapital, periodClosingDeadline, cvaeDeclarationDue, cfeDeclarationsDue, cvaeLiability, provisionalDocuments, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, ifer } from '@kledg/law'
 import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from '@/lib/other-taxes/law'
 import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
 import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
@@ -26,7 +26,10 @@ import { developmentTaxOf, tascomOf, wastelandTaxOf } from '@/lib/premises/law'
 import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw } from '@/lib/registration-duties/law'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional } from '@kledg/law/valeurs'
+import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf } from '@kledg/law/valeurs'
+import * as Cgi240 from '@kledg/law/Cgi_240'
+import * as Cgi1736 from '@kledg/law/Cgi_1736'
+import * as Cgi1738 from '@kledg/law/Cgi_1738'
 import * as Arrete_2013_07_02_683422_1 from '@kledg/law/Arrete_2013_07_02_683422_1'
 import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
 import * as Securite_sociale_r243_6 from '@kledg/law/Securite_sociale_r243_6'
@@ -347,8 +350,17 @@ const PAYROLL_RETURN = (() => {
   return { januaryDay: Number(p.jourJanvier), daysAfterTransferOrCessation: Number(p.joursCession), monthsAfterDeath: Number(p.moisDeces) }
 })()
 /** DAS2 fines: per beneficiary on paper (CGI art. 1738, 2) and on the sums not declared (art. 1736, I, 1). */
-const DAS2_PAPER_FINE_CENTS = heldValue(thirdPartyReturnPaperFineRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1738, 2').perBeneficiaryCents
-const UNDECLARED_FINE = percent(heldValue(undeclaredSumsFineRate({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1736, I, 1').ratePercent)
+const DAS2_FINES = (() => {
+  const asOf = `${summaryYear}-01-01`
+  heldText(Cgi1738, asOf, 'CGI art. 1738, 2')
+  heldText(Cgi1736, asOf, 'CGI art. 1736, I, 1')
+  return {
+    paperPerBeneficiaryCents: cents(Cgi1738.parametresDeclarationDeTiers({ dateAppreciationIn: date(asOf) }).amendeParBeneficiaire),
+    undeclaredRate: percent(percentOf(Cgi1736.parametresAmende({ dateAppreciationIn: date(asOf) }).taux)),
+  }
+})()
+const DAS2_PAPER_FINE_CENTS = DAS2_FINES.paperPerBeneficiaryCents
+const UNDECLARED_FINE = DAS2_FINES.undeclaredRate
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
@@ -413,11 +425,9 @@ const BPF_BEFORE = (() => {
 })()
 const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
 
-/** The DAS2 threshold for the payments of `year` (feesReturnThreshold of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
+/** The DAS2 threshold for the payments of `year` (Cgi_240.seuilDoctrinal of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
 function das2Threshold(year: number): number {
-  const law = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
-  if (!law.applicable) throw new RangeError(`No DAS2 threshold for the payments of ${year}`)
-  return law.thresholdCents
+  return cents(Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year, 'year'), sommesVerseesIn: money(0) }).seuil)
 }
 const BOI_DAS2 = {
   label: `BOI-BIC-DECLA-30-70-20, §\u00a0140 (DAS2\u00a0: seuil de ${euros(das2Threshold(2024))} par an et par bénéficiaire depuis les revenus de 2024, ${euros(das2Threshold(2023))} avant)`,

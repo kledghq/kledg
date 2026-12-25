@@ -25,10 +25,10 @@
         "note": "Simple case: amounts paid to freelancers on 6226, 625 and others, threshold, due date, fines and the kinds of sum of CGI 240, 1 from feesReturnAmounts and the fees-return functions; filed online from the CSV (lib/fees-return; fees-return.test.ts, fees-return.db.test.ts). Left provisional: form-only columns (jetons de présence, droits d'auteur and d'inventeur) and the TD-bilatéral file, outside the simple case."
       },
       "law": [
-        "feesReturnDue",
-        "feesReturnThreshold",
-        "undeclaredSumsFine",
-        "thirdPartyReturnPaperFine"
+        "Cgi_240.declarationHonoraires",
+        "Cgi_240.seuilDoctrinal",
+        "Cgi_1736.amendeSommesNonDeclarees",
+        "Cgi_1738.amendeDeclarationDeTiers"
       ]
     },
     {
@@ -58,7 +58,7 @@
         "dividendWithholding",
         "interestWithholding",
         "Cgi_200_a.impositionForfaitaire",
-        "undeclaredSumsFine",
+        "Cgi_1736.amendeSommesNonDeclarees",
         "individualisationFine",
         "interestQualificationFine"
       ]

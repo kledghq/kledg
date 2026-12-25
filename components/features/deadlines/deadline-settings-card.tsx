@@ -24,13 +24,14 @@ import {
   type PeriodAutoLockMode,
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
-import { accountsFiling, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold, periodClosingDeadline } from '@kledg/law'
+import { accountsFiling, cfeBareRental, cfeInstalment, cvaeLiability, periodClosingDeadline } from '@kledg/law'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as Cgian439 from '@kledg/law/Cgian4_39'
 import * as CibsA16129 from '@kledg/law/Cibs_a161_29'
 import * as CibsA16130 from '@kledg/law/Cibs_a161_30'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
+import * as Cgi240 from '@kledg/law/Cgi_240'
 import { absent, cents, date, integer, money, optional, textInForce, UNIT, type Money, type Option } from '@kledg/law/valeurs'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
@@ -62,10 +63,10 @@ function isInstalmentsHint(today: string): string {
   return `Désactivez si l'impôt de l'exercice de référence ne dépasse pas ${formatEuros(figures.exemptUpToCents)}\u00a0: l'impôt se paie alors en une fois, au solde (CGI, art. 1668, 1).`
 }
 
-/** Hint of the DAS2 filed in `year`: the threshold per beneficiary on the sums paid the year before (BOI-BIC-DECLA-30-70-20, § 140), from feesReturnThreshold. */
+/** Hint of the DAS2 filed in `year`: the threshold per beneficiary on the sums paid the year before (BOI-BIC-DECLA-30-70-20, § 140), from Cgi_240.seuilDoctrinal. */
 function das2Hint(year: number): string {
-  const rule = feesReturnThreshold({ paymentYear: year - 1, paidCents: 0 })
-  const threshold = rule.applicable ? `plus de ${formatEuros(rule.thresholdCents)}` : 'plus que le seuil de la doctrine (non disponible dans @kledg/law pour cette année)'
+  const rule = Cgi240.seuilDoctrinal({ anneeDeVersementIn: integer(year - 1, 'year'), sommesVerseesIn: money(0) })
+  const threshold = `plus de ${formatEuros(cents(rule.seuil))}`
   return `Si la société a versé ${threshold} d'honoraires, commissions, courtages, droits d'auteur ou autres rémunérations à un même bénéficiaire en ${year - 1}. Dépôt en ligne uniquement.`
 }
 

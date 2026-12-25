@@ -5,7 +5,7 @@
  * taxes by télérèglement or direct debit (CGI art. 1681 septies, 1695
  * quater); a return filed or a tax paid otherwise costs a surcharge of
  * 0,2 % of the duties, 60 € at least (CGI art. 1738, 1:
- * electronicFilingSurcharge of @kledg/law).
+ * Cgi_1738.majorationTeleprocedure of @kledg/law).
  *
  * The user records how each return was filed and each tax paid in the
  * tracker; this module says which deadlines the duty covers and what a
@@ -13,7 +13,10 @@
  * on the client.
  */
 
-import { electronicFilingSurcharge, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgi1738 from '@kledg/law/Cgi_1738'
+import { cents, date, integer, money, textInForce } from '@kledg/law/valeurs'
+import { textSources } from '@/lib/law/text-source'
 import { declarationKindOf, type TrackerRecord } from './status'
 import { ELECTRONIC_FILING_RULES, ELECTRONIC_MEANS_SOURCES, ELECTRONIC_PAYMENT_RULES } from './law-missing'
 import type { Deadline } from '@/lib/deadlines/types'
@@ -54,17 +57,17 @@ const wholeOrCents = (cents: number) => (cents % 100 === 0 ? `${(cents / 100).to
 const RATE_PROBE_CENTS = 1_000_000_000
 
 /**
- * The terms of the surcharge on `asOf`, as electronicFilingSurcharge of
+ * The terms of the surcharge on `asOf`, as Cgi_1738.majorationTeleprocedure of
  * @kledg/law gives them: its rate (the surcharge on large duties) and its
  * minimum (the surcharge on one cent of duties). Null when the law holds no
  * version for that day.
  */
 function surchargeTerms(asOf: string): { percent: string; minimum: string } | null {
-  const onLarge = electronicFilingSurcharge({ asOf, dutiesCents: RATE_PROBE_CENTS, documents: 1 })
-  const onCent = electronicFilingSurcharge({ asOf, dutiesCents: 1, documents: 1 })
-  if (!onLarge.applicable || !onCent.applicable) return null
-  const percent = ((onLarge.surchargeCents / RATE_PROBE_CENTS) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 4 })
-  return { percent: `${percent} %`, minimum: wholeOrCents(onCent.surchargeCents) }
+  if (!textInForce(Cgi1738, asOf)) return null
+  const onLarge = cents(Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(RATE_PROBE_CENTS), documentsIn: integer(1) }).montant)
+  const onCent = cents(Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date(asOf), droitsIn: money(1), documentsIn: integer(1) }).montant)
+  const percent = ((onLarge / RATE_PROBE_CENTS) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 4 })
+  return { percent: `${percent} %`, minimum: wholeOrCents(onCent) }
 }
 
 export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, record: Pick<TrackerRecord, 'amountCents' | 'filingMethod' | 'paymentMethod'> | null): ElectronicMeans {
@@ -73,8 +76,8 @@ export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, r
   const onlinePayment = kind !== 'file' && ELECTRONIC_PAYMENT_RULES.has(deadline.ruleId)
   if (!onlineFiling && !onlinePayment) return { onlineFiling, onlinePayment, surcharge: null, message: null, sources: [] }
   const reason: 'filing' | 'payment' | null = onlineFiling && record?.filingMethod === 'other' ? 'filing' : onlinePayment && record?.paymentMethod === 'other' ? 'payment' : null
-  const law = reason ? electronicFilingSurcharge({ asOf: deadline.date, dutiesCents: record?.amountCents ?? 0, documents: 1 }) : null
-  const surcharge = reason && law?.applicable ? { surchargeCents: law.surchargeCents, reason } : null
+  const law = reason && textInForce(Cgi1738, deadline.date) ? Cgi1738.majorationTeleprocedure({ dateAppreciationIn: date(deadline.date), droitsIn: money(record?.amountCents ?? 0, 'amountCents'), documentsIn: integer(1) }) : null
+  const surcharge = reason && law ? { surchargeCents: cents(law.montant), reason } : null
   const duty =
     onlineFiling && onlinePayment
       ? 'Cette déclaration se dépose en ligne et l’impôt se paie par télérèglement ou prélèvement.'
@@ -85,5 +88,5 @@ export function electronicMeansOf(deadline: Pick<Deadline, 'ruleId' | 'date'>, r
   const warning = surcharge
     ? ` ${surcharge.reason === 'filing' ? 'Déposée autrement' : 'Payé autrement'}, elle entraîne une majoration${terms ? ` de ${terms.percent} des droits, ${terms.minimum} au moins` : ''} : ${euros(surcharge.surchargeCents)}${record?.amountCents ? '' : ' (montant non indiqué)'}.`
     : ''
-  return { onlineFiling, onlinePayment, surcharge, message: `${duty}${warning}`, sources: [...ELECTRONIC_MEANS_SOURCES, ...(law?.applicable ? law.sources : [])] }
+  return { onlineFiling, onlinePayment, surcharge, message: `${duty}${warning}`, sources: [...ELECTRONIC_MEANS_SOURCES, ...(law ? textSources(deadline.date, [['CGI, art. 1738, 1', Cgi1738]]) : [])] }
 }
