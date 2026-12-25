@@ -22,33 +22,35 @@
  * bases.
  */
 
-import {
-  apprenticeshipTax,
-  complementaryPensionRates,
-  crdsContribution,
-  csgContribution,
-  csgDeductibleSplit,
-  employerThresholds,
-  executiveDeathCover,
-  familyContribution,
-  fnalContribution,
-  forfaitSocial,
-  healthContribution,
-  investmentIncomeSocialLevies,
-  minimumWage,
-  oldAgeContributions,
-  periodCeiling,
-  selfEmployedBasicPension,
-  selfEmployedCsgBase,
-  selfEmployedTrainingContribution,
-  socialSecurityCeiling,
-  solidarityAutonomyContribution,
-  trainingContribution,
-  type EmployerThreshold,
-  type HeadcountMeasure,
-  type LawSource,
-} from '@kledg/law'
-import { held } from '@/lib/corporate-tax/rules'
+import * as Agirc_arrco_apec from '@kledg/law/Agirc_arrco_apec'
+import * as Agirc_arrco_circulaire_fiche_4 from '@kledg/law/Agirc_arrco_circulaire_fiche_4'
+import * as Cgi_154_quinquies from '@kledg/law/Cgi_154_quinquies'
+import * as Construction_et_de_l_habitation_l813_5 from '@kledg/law/Construction_et_de_l_habitation_l813_5'
+import * as Ordonnance_96_50_19 from '@kledg/law/Ordonnance_96_50_19'
+import * as Prevoyance_cadres_1er from '@kledg/law/Prevoyance_cadres_1er'
+import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
+import * as Securite_sociale_d241_3_1 from '@kledg/law/Securite_sociale_d241_3_1'
+import * as Securite_sociale_d242_3 from '@kledg/law/Securite_sociale_d242_3'
+import * as Securite_sociale_d242_4 from '@kledg/law/Securite_sociale_d242_4'
+import * as Securite_sociale_d633_2 from '@kledg/law/Securite_sociale_d633_2'
+import * as Securite_sociale_d633_3 from '@kledg/law/Securite_sociale_d633_3'
+import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
+import * as Securite_sociale_l136_8 from '@kledg/law/Securite_sociale_l136_8'
+import * as Securite_sociale_l137_16 from '@kledg/law/Securite_sociale_l137_16'
+import * as Securite_sociale_l137_40 from '@kledg/law/Securite_sociale_l137_40'
+import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
+import * as Travail_l6241_1_1 from '@kledg/law/Travail_l6241_1_1'
+import * as Travail_l6331_1 from '@kledg/law/Travail_l6331_1'
+import * as Travail_l6331_3 from '@kledg/law/Travail_l6331_3'
+import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
+import { cents, date, decimal, int, integer, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
+import { investmentIncomeSocialLevies, type LawSource } from '@kledg/law'
+import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { heldScope } from '@/lib/law/held'
+import { bpOf, quantity } from '@/lib/law/numbers'
+import { employerThresholds, type EmployerThreshold, type HeadcountMeasure } from '@/lib/payroll/headcount'
+import { minimumWage } from '@/lib/payroll/minimum-wage'
+import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 
 /** Year of the pay and dividends the rates apply to; saved with each scenario. */
 export const RULES_YEAR = 2026
@@ -166,8 +168,19 @@ export interface ContributionSettings {
   payMonths?: number
 }
 
-/** A rate in percent (exact to the millionth) in parts per million. */
-const ppm = (percent: number) => Math.round(percent * 10_000)
+/** A Catala rate in parts per million of the base, cut to the millionth (as the AGIRC-ARRCO rates are set). */
+const ppmOf = (d: Decimal) => Number((d.num * BigInt(1_000_000)) / d.den)
+
+/** The answer of a scope of `module` on `asOf`, or LawNotHeldError when the text is not in force or the scope says it does not apply. */
+function rule<T extends { applicable?: boolean }>(module: Versioned<string>, what: string, asOf: string, run: () => T): T {
+  return heldScope(module, what, asOf, () => {
+    const r = run()
+    if (r.applicable === false) throw new LawNotHeldError(what, asOf)
+    return r
+  })
+}
+
+const ZERO = money(0)
 
 /**
  * The contribution context of a simulation, from its inputs (all optional: the year of the rules, a small
@@ -188,62 +201,115 @@ function readContext(settings: ContributionSettings): ContributionContext {
   const year = settings.ceilingYear ?? RULES_YEAR
   const january = `${year}-01-01`
   const asOf = `${year}-12-31`
-  const ceiling = held(socialSecurityCeiling({ asOf: january }), 'le plafond de la sécurité sociale', january)
+  const day = date(asOf)
+  const ceiling = socialSecurityCeiling(january)
+  if (!ceiling) throw new LawNotHeldError('le plafond de la sécurité sociale', january)
   const passCents = ceiling.yearlyCents
-  const smic = held(minimumWage({ asOf: january }), 'le SMIC', january)
-  // The minimum base of the basic pension of the year: 11,5 % of the ceiling, then 450 hourly SMIC (CSS art. D633-2).
-  const pension = held(selfEmployedBasicPension({ asOf: january, baseCents: 0, ceilingCents: passCents, hourlyMinimumWageCents: smic.hourlyCents }), 'l’assiette minimale de la retraite de base (CSS, art. D633-2)', january)
+  const pass = money(passCents)
+  const smic = minimumWage(january)
+  if (!smic) throw new LawNotHeldError('le SMIC', january)
+  // The minimum base of the basic pension of the year: 11,5 % of the ceiling, then 450 hourly SMIC (CSS art. D633-2), on a full year of affiliation.
+  const pensionWhat = 'l’assiette minimale de la retraite de base (CSS, art. D633-2)'
+  const pensionMinBase = heldScope(Securite_sociale_d633_3, pensionWhat, january, () =>
+    heldScope(Securite_sociale_d633_2, pensionWhat, january, () =>
+      Securite_sociale_d633_2.assietteRetraiteBase({ dateAppreciationIn: date(january), revenuIn: ZERO, plafondIn: pass, smicHoraireIn: money(smic.hourlyCents), joursAffiliationIn: integer(365) }).assietteMinimale,
+    ),
+  )
   const tnsTraining = settings.tnsTraining ?? 'trade'
   // The simulator models the assiette unique of a self-employed: the 26 % abatement of CSS art. L136-3 applies from its first period.
-  const assietteUnique = (day: string) => held(selfEmployedCsgBase({ asOf: day, amountCents: 0, ceilingCents: passCents }), 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)', day).abatementApplies
+  // LAW-IN-KLEDG: the bounds of the abatement of CSS D136-5 fed into the base of L136-3, III.
+  const assietteUnique = (on: string) =>
+    heldScope(Securite_sociale_l136_3, 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)', on, () => {
+      const bounds = Securite_sociale_d136_5.bornesAbattement({ dateAppreciationIn: date(on), plafondIn: pass })
+      return Securite_sociale_l136_3.assietteContribution({ dateAppreciationIn: date(on), montantIn: ZERO, plancherIn: bounds.plancher, plafondAbattementIn: bounds.plafondAbattement }).abattementApplicable
+    })
   const tnsRulesSubstituted = !assietteUnique(january)
   const tnsAsOf = tnsRulesSubstituted ? ASSIETTE_UNIQUE_FIRST_DAY : january
-  const tnsTrainingRule = held(selfEmployedTrainingContribution({ asOf: tnsAsOf, craft: tnsTraining === 'craft', collaboratingSpouse: tnsTraining === 'trade_with_spouse', ceilingCents: passCents }), 'la contribution à la formation d’un non salarié (Code du travail, art. L6331-48)', tnsAsOf)
+  const tnsTrainingRule = heldScope(Travail_l6331_48, 'la contribution à la formation d’un non salarié (Code du travail, art. L6331-48)', tnsAsOf, () =>
+    Travail_l6331_48.contributionFormation({
+      dateAppreciationIn: date(tnsAsOf),
+      categorieIn: tnsTraining === 'craft' ? Travail_l6331_48.Categorie.Artisan(UNIT) : Travail_l6331_48.Categorie.AutreTravailleurIndependant(UNIT),
+      conjointCollaborateurIn: tnsTraining === 'trade_with_spouse',
+      plafondIn: pass,
+    }),
+  )
   const headcount = settings.headcount ?? 0
   const previousHeadcountsAssumed = settings.previousHeadcounts === undefined
   const previousHeadcounts = (settings.previousHeadcounts ?? [headcount, headcount, headcount, headcount, headcount]).slice(0, 5)
-  const employer = held(employerThresholds({ asOf, headcount, previousFiveYears: previousHeadcounts }), 'les seuils d’effectif', asOf)
+  const employer = employerThresholds(asOf, headcount, previousHeadcounts)
+  if (!employer) throw new LawNotHeldError('les seuils d’effectif', asOf)
   const thresholds: ContributionContext['thresholds'] = Object.fromEntries(employer.thresholds.map((t) => [t.measure, t]))
   const applies = (measure: HeadcountMeasure) => thresholds[measure]?.applies ?? false
   // FNAL at the full rate once its threshold applies (five-year rule), at the reduced rate otherwise.
   const fnalFull = applies('fnal_full_rate')
-  const fnal = held(fnalContribution({ asOf, headcount: fnalFull ? (thresholds.fnal_full_rate?.threshold ?? 0) : 0, cappedBaseCents: 0, totalBaseCents: 0 }), 'le taux du FNAL (CCH, art. L813-5)', asOf)
+  const fnal = rule(Construction_et_de_l_habitation_l813_5, 'le taux du FNAL (CCH, art. L813-5)', asOf, () =>
+    Construction_et_de_l_habitation_l813_5.contributionFnal({ dateAppreciationIn: day, effectifIn: quantity(fnalFull ? (thresholds.fnal_full_rate?.threshold ?? 0) : 0), employeurAgricoleIn: false, assiettePlafonneeIn: ZERO, assietteTotaleIn: ZERO }),
+  )
   const trainingElevenOrMore = applies('training_contribution')
-  const training = held(trainingContribution({ asOf, payCents: 0, elevenOrMore: trainingElevenOrMore }), 'la contribution à la formation professionnelle', asOf)
-  const forfait = applies('forfait_social_supplementary_benefits') ? held(forfaitSocial({ asOf, category: 'supplementary_benefits', baseCents: 0 }), 'le forfait social (CSS, art. L137-16)', asOf).rateBp : null
-  const rates = held(complementaryPensionRates({ asOf }), 'les taux de retraite complémentaire AGIRC-ARRCO', asOf)
-  const side = (r: typeof rates.employer): Record<ComplementaryLine, number> => ({
-    'agirc-arrco-t1': ppm(r.tranche1Percent),
-    'agirc-arrco-t2': ppm(r.tranche2Percent),
-    'ceg-t1': ppm(r.cegTranche1Percent),
-    'ceg-t2': ppm(r.cegTranche2Percent),
-    cet: ppm(r.cetPercent),
-    apec: ppm(r.apecPercent),
+  const trainingWhat = 'la contribution à la formation professionnelle'
+  // LAW-IN-KLEDG: the article by the threshold of eleven employees, C. trav. L6331-1 under it, L6331-3 from it.
+  const trainingRate = trainingElevenOrMore
+    ? heldScope(Travail_l6331_3, trainingWhat, asOf, () => Travail_l6331_3.contribution({ dateAppreciationIn: day, revenuActiviteIn: ZERO, remunerations231BisLIn: ZERO }).taux)
+    : heldScope(Travail_l6331_1, trainingWhat, asOf, () => Travail_l6331_1.contribution({ dateAppreciationIn: day, revenuActiviteIn: ZERO, remunerationsApprentisIn: ZERO, remunerations231BisLIn: ZERO }).taux)
+  const forfait = applies('forfait_social_supplementary_benefits')
+    ? bpOf(rule(Securite_sociale_l137_16, 'le forfait social (CSS, art. L137-16)', asOf, () => Securite_sociale_l137_16.forfaitSocial({ dateAppreciationIn: day, categorieIn: Securite_sociale_l137_16.CategorieForfait.PrevoyanceComplementaire(UNIT), assietteIn: ZERO })).taux)
+    : null
+  const rates = rule(Agirc_arrco_circulaire_fiche_4, 'les taux de retraite complémentaire AGIRC-ARRCO', asOf, () => Agirc_arrco_circulaire_fiche_4.tauxRepartis({ dateAppreciationIn: day }))
+  // The APEC rates of the circular of the year (cadres), none before 2021.
+  const apecAnswer = Agirc_arrco_apec.cotisation({ dateAppreciationIn: day, remunerationIn: ZERO, plafondIn: ZERO })
+  const apec = apecAnswer.applicable && Agirc_arrco_apec.texteApplicable({ dateAppreciationIn: day }).texte.tag !== 'AucunTexte' ? apecAnswer : null
+  const side = (s: 'employeur' | 'salarie', apecRate: Decimal | undefined): Record<ComplementaryLine, number> => ({
+    'agirc-arrco-t1': ppmOf(rates.tranche1[s]),
+    'agirc-arrco-t2': ppmOf(rates.tranche2[s]),
+    'ceg-t1': ppmOf(rates.cegTranche1[s]),
+    'ceg-t2': ppmOf(rates.cegTranche2[s]),
+    cet: ppmOf(rates.cet[s]),
+    apec: apecRate ? ppmOf(apecRate) : 0,
   })
   const payMonths = Math.min(Math.max(Math.round(settings.payMonths ?? 12), 1), 24)
   // Ceiling of a whole month of pay (CSS art. R242-2, I), from the monthly value of the year.
-  const monthCeiling = held(periodCeiling({ asOf, monthlyCeilingCents: ceiling.monthlyCents, daysInPeriod: 30, daysEmployed: 30 }), 'le plafond d’une période de paie (CSS, art. R242-2)', asOf).ceilingCents
+  const monthCeiling = cents(
+    rule(Securite_sociale_r242_2, 'le plafond d’une période de paie (CSS, art. R242-2)', asOf, () =>
+      Securite_sociale_r242_2.plafondPeriode({
+        dateAppreciationIn: day,
+        valeurMensuelleIn: money(ceiling.monthlyCents),
+        periodiciteIn: Securite_sociale_r242_2.Periodicite.Mensuelle(UNIT),
+        joursPeriodeIn: integer(30),
+        joursEmployesIn: integer(30),
+        joursAbsenceIn: integer(0),
+        correctionTempsPartielIn: false,
+        dureeContractuelleIn: decimal(1),
+        dureeReferenceIn: decimal(1),
+      }),
+    ).plafond,
+  )
   // Rates of the régime général: the base does not change them, so they are read once with a nil base.
-  const health = held(healthContribution({ asOf, baseCents: 0 }), 'la cotisation d’assurance maladie (CSS, art. D242-3)', asOf)
-  const oldAge = held(oldAgeContributions({ asOf, cappedBaseCents: 0, totalBaseCents: 0 }), 'les cotisations d’assurance vieillesse (CSS, art. D242-4)', asOf)
-  const family = held(familyContribution({ asOf, baseCents: 0 }), 'la cotisation d’allocations familiales (CSS, art. D241-3-1)', asOf)
-  const csa = held(solidarityAutonomyContribution({ asOf, baseCents: 0 }), 'la contribution solidarité autonomie (CSS, art. L137-40)', asOf)
-  const deathCover = held(executiveDeathCover({ asOf, grossCents: 0, ceilingCents: passCents }), 'la prévoyance des cadres', asOf)
-  const apprenticeship = held(apprenticeshipTax({ asOf, payCents: 0, headcount }), 'la taxe d’apprentissage (Code du travail, art. L6241-1-1)', asOf)
-  const csg = held(csgContribution({ asOf, income: 'activity', baseCents: 0 }), 'le taux de la CSG (CSS, art. L136-8)', asOf)
-  const csgSplit = held(csgDeductibleSplit({ asOf, rateBp: csg.rateBp, baseCents: 0 }), 'la CSG déductible (CGI, art. 154 quinquies)', asOf)
-  const crdsBp = held(crdsContribution({ asOf, baseCents: 0 }), 'la CRDS', asOf).rateBp
+  const health = rule(Securite_sociale_d242_3, 'la cotisation d’assurance maladie (CSS, art. D242-3)', asOf, () => Securite_sociale_d242_3.cotisationMaladie({ dateAppreciationIn: day, assietteIn: ZERO, salarieArticleL131_9In: false, reductionTauxEmployeurIn: decimal(0) }))
+  const oldAge = rule(Securite_sociale_d242_4, 'les cotisations d’assurance vieillesse (CSS, art. D242-4)', asOf, () => Securite_sociale_d242_4.cotisationsVieillesse({ dateAppreciationIn: day, assiettePlafonneeIn: ZERO, assietteTotaleIn: ZERO }))
+  const family = rule(Securite_sociale_d241_3_1, 'la cotisation d’allocations familiales (CSS, art. D241-3-1)', asOf, () => Securite_sociale_d241_3_1.cotisationAllocationsFamiliales({ dateAppreciationIn: day, assietteIn: ZERO, reductionTauxIn: decimal(0) }))
+  const csa = rule(Securite_sociale_l137_40, 'la contribution solidarité autonomie (CSS, art. L137-40)', asOf, () => Securite_sociale_l137_40.contributionSolidariteAutonomie({ dateAppreciationIn: day, assietteIn: ZERO }))
+  const deathCover = rule(Prevoyance_cadres_1er, 'la prévoyance des cadres', asOf, () => Prevoyance_cadres_1er.cotisation({ dateAppreciationIn: day, remunerationIn: ZERO, plafondIn: pass }))
+  // The taxe d'apprentissage leaves the apprentices' pay out under its threshold (Code du travail, art. L6241-1-1); its rate does not depend on it.
+  const apprenticeshipWhat = 'la taxe d’apprentissage (Code du travail, art. L6241-1-1)'
+  const apprentices = thresholds.apprenticeship_tax_apprentices
+  if (!apprentices) throw new LawNotHeldError(apprenticeshipWhat, asOf)
+  const apprenticeship = heldScope(Travail_l6241_1_1, apprenticeshipWhat, asOf, () =>
+    Travail_l6241_1_1.taxe({ dateAppreciationIn: day, revenuActiviteIn: ZERO, remunerationsApprentisIn: ZERO, moinsDeOnzeSalariesIn: !apprentices.applies, mutuelleIn: false, alsaceMoselleIn: false }),
+  )
+  const csg = rule(Securite_sociale_l136_8, 'le taux de la CSG (CSS, art. L136-8)', asOf, () => Securite_sociale_l136_8.contributionSocialeGeneralisee({ dateAppreciationIn: day, categorieIn: Securite_sociale_l136_8.CategorieRevenu.RevenusActivite(UNIT), assietteIn: ZERO }))
+  const csgSplit = rule(Cgi_154_quinquies, 'la CSG déductible (CGI, art. 154 quinquies)', asOf, () => Cgi_154_quinquies.csgDeductible({ dateAppreciationIn: day, revenuDeRemplacementIn: false, tauxContributionIn: csg.taux, assietteIn: ZERO }))
+  const crdsBp = bpOf(rule(Ordonnance_96_50_19, 'la CRDS', asOf, () => Ordonnance_96_50_19.contributionRemboursementDetteSociale({ dateAppreciationIn: day, assietteIn: ZERO })).taux)
   return {
     year,
     asOf,
     ceilingProvisional: ceiling.provisional,
     passCents,
-    basicPensionMinBaseCents: pension.minimumBaseCents,
+    basicPensionMinBaseCents: cents(pensionMinBase),
     hourlyMinimumWageCents: smic.hourlyCents,
     tnsAsOf,
     tnsRulesSubstituted,
-    tnsTrainingPassBp: Math.round(tnsTrainingRule.rate * 10_000),
-    tnsTrainingCents: tnsTrainingRule.contributionCents,
+    tnsTrainingPassBp: bpOf(tnsTrainingRule.taux),
+    tnsTrainingCents: cents(tnsTrainingRule.contribution),
     tnsTraining,
     headcount,
     previousHeadcounts,
@@ -252,25 +318,25 @@ function readContext(settings: ContributionSettings): ContributionContext {
     accidentRateBp: settings.accidentRateBp ?? PRODUCT_DEFAULTS.accidentRateBp,
     accidentRateDefault: settings.accidentRateBp === undefined,
     mobilityRateBp: applies('mobility_payment') ? (settings.mobilityRateBp ?? 0) : 0,
-    fnal: { full: !fnal.capped, rateBp: fnal.rateBp, threshold: fnal.headcountThreshold },
-    trainingRateBp: Math.round(training.ratePercent * 100),
+    fnal: { full: !fnal.plafonnee, rateBp: bpOf(fnal.taux), threshold: int(fnal.seuilEffectif) },
+    trainingRateBp: bpOf(trainingRate),
     trainingElevenOrMore,
     forfaitSocialPrevoyanceBp: forfait,
-    complementaryPpm: { employer: side(rates.employer), employee: side(rates.employee) },
+    complementaryPpm: { employer: side('employeur', apec?.tauxEmployeur), employee: side('salarie', apec?.tauxSalarie) },
     employerRatesBp: {
-      maladie: health.employerRateBp,
-      'vieillesse-plafonnee': oldAge.cappedEmployerRateBp,
-      'vieillesse-deplafonnee': oldAge.uncappedEmployerRateBp,
-      'allocations-familiales': family.rateBp,
-      csa: csa.rateBp,
-      prevoyance: Math.round(deathCover.ratePercent * 100),
-      apprentissage: Math.round(apprenticeship.ratePercent * 100),
+      maladie: bpOf(health.tauxEmployeur),
+      'vieillesse-plafonnee': bpOf(oldAge.tauxPlafonneEmployeur),
+      'vieillesse-deplafonnee': bpOf(oldAge.tauxDeplafonneEmployeur),
+      'allocations-familiales': bpOf(family.taux),
+      csa: bpOf(csa.taux),
+      prevoyance: bpOf(deathCover.taux),
+      apprentissage: bpOf(apprenticeship.taux),
     },
     employeeRatesBp: {
-      'vieillesse-plafonnee': oldAge.cappedEmployeeRateBp,
-      'vieillesse-deplafonnee': oldAge.uncappedEmployeeRateBp,
-      'csg-deductible': csgSplit.deductibleBp,
-      'csg-crds': csgSplit.nonDeductibleBp + crdsBp,
+      'vieillesse-plafonnee': bpOf(oldAge.tauxPlafonneSalarie),
+      'vieillesse-deplafonnee': bpOf(oldAge.tauxDeplafonneSalarie),
+      'csg-deductible': bpOf(csgSplit.pointsDeductibles),
+      'csg-crds': bpOf(csgSplit.pointsNonDeductibles) + crdsBp,
     },
     payMonths,
     // The ceilings of the months paid, added up as R242-2, II regularises them over the year (cappedBase takes their sum)
@@ -278,7 +344,7 @@ function readContext(settings: ContributionSettings): ContributionContext {
   }
 }
 
-const bpOf = (rate: number) => Math.round(rate * 10_000)
+const bpOfRate = (rate: number) => Math.round(rate * 10_000)
 
 /**
  * The prélèvements sociaux withheld at source on `grossCents` of dividends paid on `asOf` to an associé domiciled
@@ -292,7 +358,7 @@ export const dividendSocialLeviesOn = (asOf: string, grossCents: number) =>
 /** Prélèvements sociaux on `dividendsCents` received in `year`, read on the last day of the year (dividendSocialLeviesOn). */
 export function dividendLevies(year: number, dividendsCents: number): DividendLevies {
   const law = dividendSocialLeviesOn(`${year}-12-31`, dividendsCents)
-  return { csgBp: bpOf(law.csgRate), crdsBp: bpOf(law.crdsRate), solidarityBp: bpOf(law.solidarityRate), totalBp: bpOf(law.totalRate), totalCents: law.totalCents, sources: law.sources }
+  return { csgBp: bpOfRate(law.csgRate), crdsBp: bpOfRate(law.crdsRate), solidarityBp: bpOfRate(law.solidarityRate), totalBp: bpOfRate(law.totalRate), totalCents: law.totalCents, sources: law.sources }
 }
 
 /**
