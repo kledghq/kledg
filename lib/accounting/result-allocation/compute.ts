@@ -28,7 +28,7 @@
  *   contractuelles), 1068 (autres réserves), 110 / 119 (report à nouveau
  *   créditeur / débiteur), 1209 (acomptes sur dividendes), 457 (dividendes à
  *   payer), given by @kledg/law (`resultAllocationAccounts`,
- *   `dividendsPayableAccounts`, `resultAllocationAccount`).
+ *   `dividendsPayableAccounts`, `Pcg_1211_12.affectation`).
  *
  * A profit goes, in this order, to the legal reserve, the statutory
  * reserves, the dividends, the other reserves, then to clear a debit report
@@ -63,10 +63,11 @@ import {
   interimDividendAllowed,
   legalReserve,
   legalReserveRequired,
-  resultAllocationAccount,
   resultAllocationAccounts,
   type CompanyLegalForm,
 } from '@kledg/law'
+import { affectation, FormeDeLEntite } from '@kledg/law/Pcg_1211_12'
+import { money, UNIT } from '@kledg/law/valeurs'
 
 export interface AllocationBalances {
   /** Result to allocate: credit balance of 120 minus debit balance of 129. */
@@ -159,6 +160,11 @@ export function legalReserveApplies(legalType: string | null | undefined, asOf: 
 }
 
 /** Accounts of the allocation entry (PCG art. 1211-10, 1211-11, 1211-12, 1214-45), from @kledg/law. */
+/** Where the remainder of a company goes (PCG art. 1211-12, Pcg_1211_12.affectation): 110 (positive) or 119 (negative). */
+function remainderAccount(remainderCents: number): string {
+  return String(affectation({ entiteIn: FormeDeLEntite.Societe(UNIT), reliquatIn: money(remainderCents, 'remainderCents'), comptes110Et119OuvertsIn: true }).compte)
+}
+
 function allocationAccounts() {
   const profit = resultAllocationAccounts({ form: 'company', profit: true })
   const loss = resultAllocationAccounts({ form: 'company', profit: false })
@@ -172,8 +178,8 @@ function allocationAccounts() {
     interimDividends: profit.interimDividends,
     dividendsPayable: dividends.credit,
     /** Report à nouveau créditeur (110) and débiteur (119): where a positive or negative remainder goes. */
-    retainedEarnings: resultAllocationAccount({ entity: 'company', remainderCents: 1 }).account,
-    priorLosses: resultAllocationAccount({ entity: 'company', remainderCents: -1 }).account,
+    retainedEarnings: remainderAccount(1),
+    priorLosses: remainderAccount(-1),
   }
 }
 

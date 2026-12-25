@@ -29,7 +29,9 @@
  * 4. otherwise `missing`.
  */
 
-import { isSubdivisionOf, vatAccountsFor } from '@kledg/law'
+import { vatAccountsFor } from '@kledg/law'
+import { subdivision } from '@kledg/law/Pcg_1131_1'
+import { subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 /** 44566, VAT on other goods and services (vatAccountsFor of @kledg/law, PCG art. 1214-44). */
 const DEDUCTIBLE_VAT_ACCOUNT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number
@@ -102,7 +104,7 @@ export function mapAccountCode(code: string, chart: readonly ChartAccount[], opt
   const exact = byCodeMap.get(code) ?? null
   const padded = code.length < 6 ? (byCodeMap.get(code.padEnd(6, '0')) ?? null) : null
   const subdivisions = chart
-    .filter((a) => isSubdivisionOf(a.code, code).subdivision)
+    .filter((a) => subdivision(subdivisionOfIn(a.code, code)).subdivision)
     .filter((a) => nearestPcgCode(a.code, options.pcgLabels) === nearestPcgCode(code, options.pcgLabels))
     .sort(byCode)
 

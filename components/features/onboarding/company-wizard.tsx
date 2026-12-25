@@ -38,7 +38,6 @@ import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-
 import {
   ca3Periodicity,
   firstCorporateTaxPeriod,
-  fiscalYearLength,
   franchiseEligibility,
   returnAttachments,
   simplifiedRegimeFiling,
@@ -47,6 +46,8 @@ import {
   simplifiedVatRegimeThresholds,
   type ReturnDocument,
 } from '@kledg/law'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
@@ -322,9 +323,12 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     if (!simplifiedOffered && getValues('vatRegime') === 'simplified') setValue('vatRegime', undefined as never, { shouldDirty: true })
   }, [simplifiedOffered, getValues, setValue])
   // L123-12 through @kledg/law: its article and the inventory day of an exercice longer than a year
-  const lengthRule = fiscalYear.startDate ? fiscalYearLength({ start: fiscalYear.startDate, end: `${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}` }) : null
-  const lengthSource = lengthRule?.applicable ? lengthRule.sources.map((s) => s.label).join(', ') : null
-  const inventoryDueBy = lengthRule?.applicable ? lengthRule.inventoryDueBy : null
+  const lengthInForce = fiscalYear.startDate ? textInForce(Ccom_l123_12, fiscalYear.startDate) !== null : false
+  const lengthRule = fiscalYear.startDate && lengthInForce
+    ? Ccom_l123_12.dureeDeLExercice({ dateAppreciationIn: date(fiscalYear.startDate), premierJourIn: date(fiscalYear.startDate), dernierJourIn: date(`${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}`) })
+    : null
+  const lengthSource = lengthRule ? 'Code de commerce, art. L123-12' : null
+  const inventoryDueBy = lengthRule ? isoDate(lengthRule.dernierJourDInventaire) : null
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
   const heldShares = (values.shareholders ?? []).reduce((sum, s) => sum + (Number(s.numberOfShares) || 0), 0)
 

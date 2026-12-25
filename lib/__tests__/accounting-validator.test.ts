@@ -133,7 +133,7 @@ describe('Service de Validation Comptable', () => {
 
       const result = validateEntryBalance([...debits, ...credits])
       expect(result.valid).toBe(false)
-      // Past 2^53 cents a side is refused as too large to check (entryIsBalanced of @kledg/law works on safe integers)
+      // Past 2^53 cents a side is refused as too large to check (Pcg_1031_1.ecriture of @kledg/law works on safe integers)
       expect(result.errors.join()).toMatch(/ne peut pas en vérifier l.équilibre, scindez-la/)
 
       // Balanced but too large: refused all the same
