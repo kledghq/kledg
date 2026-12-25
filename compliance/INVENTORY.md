@@ -18,11 +18,11 @@ fails when a `calls` row's file no longer imports the function named.
 - **not-suited**: doctrine that cannot be quoted, or a judgment call.
 - **no-rule**: a product choice or a UI limit that looks like a legal value.
 
-**1171 rules: 995 call `@kledg/law`.**
+**1171 rules: 994 call `@kledg/law`.**
 
 | Domain | Calls @kledg/law | Partly calls | @kledg/law has it, unused | Missing in @kledg/law | Not suited | No rule | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| [Accounting (PCG)](#accounting-pcg) | 152 | 0 | 0 | 0 | 32 | 18 | 202 |
+| [Accounting (PCG)](#accounting-pcg) | 151 | 0 | 0 | 1 | 32 | 18 | 202 |
 | [Bookkeeping and FEC](#bookkeeping-and-fec) | 54 | 0 | 0 | 0 | 8 | 5 | 67 |
 | [VAT](#vat) | 180 | 0 | 0 | 0 | 26 | 11 | 217 |
 | [Corporate tax](#corporate-tax) | 148 | 0 | 0 | 0 | 18 | 3 | 169 |
@@ -31,7 +31,7 @@ fails when a `calls` row's file no longer imports the function named.
 | [Company law](#company-law) | 109 | 3 | 0 | 0 | 5 | 3 | 120 |
 | [Remuneration and payroll](#remuneration-and-payroll) | 123 | 0 | 0 | 0 | 5 | 3 | 131 |
 | [Other](#other) | 60 | 0 | 0 | 0 | 10 | 4 | 74 |
-| **Total** | **995** | **4** | **0** | **0** | **119** | **53** | **1171** |
+| **Total** | **994** | **4** | **0** | **1** | **119** | **53** | **1171** |
 
 ## Differences from the text
 
@@ -257,9 +257,9 @@ Where Kledg's value or logic differs from the text in force ("suspect": not sett
 | ACC-197 | `lib/tax-audit/audit-rules.ts:11` `parseDatabaseGuard` | From 2027, invoices kept with authenticity of origin, integrity of content and legibility | LPF art. L102 B bis (not cited) | calls | `invoiceStorageIntegrity`, `invoiceStorageIntegrityFirstDay` | the first day of LPF L102 B bis (2027-01-01) stays local: the law answers day by day \| law: invoiceStorageIntegrityFirstDay gives the first day of LPF L102 B bis (2027-01-01) with its source: replace the local constant |
 | ACC-198 | `lib/company-checks/rules.ts:11` `parseDatabaseGuard` | Every commerçant opens a bank account | C. com. art. L123-24 (not cited) | calls | `bankAccountRequired` | Kledg's bankAccountRequired |
 | ACC-199 | `lib/accounting/integrity/ledger-archive.service.ts:30` `archiveKeepUntil` | Archive of the data of each closed period, kept for the retention periods | CGI art. 286, I, 3° bis; C. com. L123-22; LPF L102 B | calls | `accountingRecordsRetention`, `taxRecordsRetention` |  |
-| ACC-200 | `lib/accounting/integrity/cash-register.ts:20` `ANTI_FRAUD_CONDITIONS` | Cash register software: the four conditions (inalterability, security, conservation, archiving), the proof by certificate or publisher attestation, the exemptions of CGI art. 286, II, 2; from 2027 CIBS art. L216-40 | CGI art. 286, I, 3° bis and II, 2; CIBS art. L216-40 (not cited) | calls | `cashRegisterSoftware` |  |
-| ACC-201 | `lib/accounting/integrity/cash-register.ts:20` `MISSING_ATTESTATION_FINE_CENTS` | Fine of 7 500 € per cash register software without certificate or attestation, sixty days to comply, new fine after | CGI art. 1770 duodecies (not cited) | calls | `cashRegisterSoftwareFine` |  |
-| ACC-202 | `lib/accounting/integrity/cash-register.ts:20` | Model of the individual attestation of the publisher of a cash register software (parts 1 and 2) | BOI-LETTRE-000242 (not cited) | calls | `CASH_REGISTER_ATTESTATION_MODEL` | The model's volets feed a checklist that helps the company check the attestation its own cash-system publisher gives; Kledg is not a cash system and gives no attestation |
+| ACC-200 | `lib/accounting/integrity/cash-register.ts:20` `ANTI_FRAUD_CONDITIONS` | Cash register software: the four conditions (inalterability, security, conservation, archiving), the proof by certificate or publisher attestation, the exemptions of CGI art. 286, II, 2; from 2027 CIBS art. L216-40 | CGI art. 286, I, 3° bis and II, 2; CIBS art. L216-40 (not cited) | calls | `Cgi_286.logicielDeCaisse`, `Cibs_l216_40.procedes`, `Cgi_1770_duodecies.amende` |  |
+| ACC-201 | `lib/accounting/integrity/cash-register.ts:20` `MISSING_ATTESTATION_FINE_CENTS` | Fine of 7 500 € per cash register software without certificate or attestation, sixty days to comply, new fine after | CGI art. 1770 duodecies (not cited) | calls | `Cgi_1770_duodecies.amende` |  |
+| ACC-202 | `lib/accounting/integrity/cash-register.ts:20` | Model of the individual attestation of the publisher of a cash register software (parts 1 and 2) | BOI-LETTRE-000242 (not cited) | missing |  | The model's volets feed a checklist that helps the company check the attestation its own cash-system publisher gives; Kledg is not a cash system and gives no attestation. The model (BOI-LETTRE-000242, doctrine) is held in Kledg since @kledg/law 0.50.0 removed its API (LAW-IN-KLEDG); no Catala module holds it |
 
 ## Bookkeeping and FEC
 
