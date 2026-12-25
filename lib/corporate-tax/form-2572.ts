@@ -50,11 +50,12 @@
 
 import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
 import * as Cgi234quindecies from '@kledg/law/Cgi_234_quindecies'
-import * as Solde2572_2025 from '@kledg/law/Solde2572_2025_releve'
-import * as Solde2572_2026 from '@kledg/law/Solde2572_2026_releve'
-import { UNIT, cents, date, decimal, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import * as Solde2572 from '@kledg/law/Solde2572_releve'
+import { LigneDuReleve } from '@kledg/law/Solde2572_releve_types'
+import { UNIT, cents, date, decimal, isoDate, money, optional, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { corporateTaxRates, LawNotHeldError, socialContributionRateBp } from './rules'
 
 
@@ -123,7 +124,7 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       : Cgi1668d.soldeDeLaContribution({ dateAppreciationIn: date(input.closingDate), contributionIn: money(Math.max(input.socialContributionCents ?? 0, 0)), versementsAnticipesPayesIn: money(socialPaidCents) })
   const exceptional = input.exceptional ?? null
   // The form of the filing year, else the nearest millésime held (`published` false): its relevé comes out during that year
-  const choice = nearestHeldMillesime(input.filingYear, (millesime) => millesime in SOLDE_2572)
+  const choice = nearestHeldMillesime(input.filingYear, (millesime) => holdsMillesime(Solde2572, millesime))
   if (!choice) return null
   const pos = (c: number | undefined, name: string) => money(Math.max(c ?? 0, 0), name)
   const common = {
@@ -145,24 +146,23 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   }
   const extra = { nouvelleCreanceReportableIn: money(0), nouvelleCreanceRestituableIn: money(0), montantExcluDesAcomptesIn: pos(input.excludedFromInstalmentsCents, 'excludedFromInstalmentsCents') }
   const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
-  let form: ReturnType<typeof solde2025> | ReturnType<typeof solde2026>
-  if (choice.millesime === 2025) form = solde2025(common, extra)
-  else {
-    // Cadre V is on the form of 2026 and after only
-    const cadreV = {
-      assietteCesIn: pos(exceptional?.baseCents, 'exceptionalBaseCents'),
-      // The rate in percent with four decimals at most, as a share (20,6 % gives 0,206)
-      tauxCesIn: decimal((Math.round((exceptional?.ratePercent ?? 0) * 10_000) / 1_000_000).toFixed(6)),
-      creditsEtrangersCesIn: money(0),
-      versementAnticipeCesIn: pos(exceptional?.paidCents, 'exceptionalPaidCents'),
-      assietteCtmIn: money(0),
-      versementAnticipeCtmIn: money(0),
-    }
-    form = solde2026({ ...common, ...cadreV }, { ...extra, chiffreDAffairesCesIn: pos(exceptional?.turnoverCents, 'exceptionalTurnoverCents'), chiffreDAffairesCtmIn: money(0) })
+  // Cadre V is on the form of 2026 and after only: zero on the 2025 one
+  const withCadreV = choice.millesime !== 2025
+  const cadreV = {
+    assietteCesIn: withCadreV ? pos(exceptional?.baseCents, 'exceptionalBaseCents') : money(0),
+    // The rate in percent with four decimals at most, as a share (20,6 % gives 0,206)
+    tauxCesIn: decimal(withCadreV ? (Math.round((exceptional?.ratePercent ?? 0) * 10_000) / 1_000_000).toFixed(6) : 0),
+    creditsEtrangersCesIn: money(0),
+    versementAnticipeCesIn: withCadreV ? pos(exceptional?.paidCents, 'exceptionalPaidCents') : money(0),
+    assietteCtmIn: money(0),
+    versementAnticipeCtmIn: money(0),
   }
-  const { r, l } = form
-  const v = 'vA04' in r ? r : null
-  const lv = 'vA01' in l ? l : null
+  const args = { ...common, ...cadreV, millesimeIn: millesimeIn(Solde2572, choice.millesime, '2572-SD') }
+  const r = Solde2572.releveDeSolde(args)
+  const l = Solde2572.lignesComplementaires({ ...args, ...extra, chiffreDAffairesCesIn: withCadreV ? pos(exceptional?.turnoverCents, 'exceptionalTurnoverCents') : money(0), chiffreDAffairesCtmIn: money(0) })
+  // The lines of cadre V, absent on the 2025 form
+  const cadreVLines = { vA01: optional(l.vA01), vA04: optional(r.vA04), vA07: optional(l.vA07), caseA0: optional(r.caseA0), caseA3: optional(r.caseA3) }
+  const v = cadreVLines.vA01 !== null && cadreVLines.vA04 !== null && cadreVLines.vA07 !== null && cadreVLines.caseA0 !== null && cadreVLines.caseA3 !== null ? { vA01: cadreVLines.vA01, vA04: cadreVLines.vA04, vA07: cadreVLines.vA07, caseA0: cadreVLines.caseA0, caseA3: cadreVLines.caseA3 } : null
   const published = choice.millesime === choice.requestedMillesime
   // The rates the lines cite, those of the closing day (CGI art. 219, I; 235 ter ZC; 234 quindecies)
   const rates = corporateTaxRates(input.closingDate)
@@ -172,7 +172,7 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   const rentalPercent = percentOf(rental.taux)
   // The code the millésime prints for a line (`codeDeLaLigne`): the 2572-SD 2025 has one more line in II-A and in II-C
   const millesime = choice.millesime
-  const code = (line: Line2572) => SOLDE_2572[millesime].codeDeLaLigne(line).replace(/^(IV|III|II|I)([A-D])(\d\d)$/, '$1-$2$3')
+  const code = (line: Line2572) => Solde2572.codeDeLaLigne({ millesimeIn: millesimeIn(Solde2572, millesime, '2572-SD'), ligneIn: LigneDuReleve[`R${line}`](UNIT) }).code.tag.replace(/^(IV|III|II|I)([A-D])(\d\d)$/, '$1-$2$3')
   const lines: Balance2572Line[] = [
     { code: code('IA01'), label: `Impôt au taux normal de ${formatBp(rates.normalBp)}`, euros: euros(r.iA01) },
     { code: code('IA02'), label: `Impôt au taux réduit de ${formatBp(rates.reducedBp)}`, euros: euros(r.iA02) },
@@ -196,11 +196,11 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     { code: 'IV-A03', label: 'Contribution sur les revenus locatifs versée (acompte, moins les remboursements obtenus)', euros: euros(l.ivA03) },
     { code: '04', label: 'Contribution sur les revenus locatifs à payer', euros: euros(r.case04) },
     { code: '09', label: 'Excédent de contribution sur les revenus locatifs', euros: euros(r.case09) },
-    ...(exceptional && v && lv
+    ...(exceptional && v
       ? [
-          { code: 'V-A01', label: 'Chiffre d’affaires de la contribution exceptionnelle', euros: euros(lv.vA01) },
+          { code: 'V-A01', label: 'Chiffre d’affaires de la contribution exceptionnelle', euros: euros(v.vA01) },
           { code: 'V-A04', label: `Contribution exceptionnelle sur les bénéfices des grandes entreprises (${String(exceptional.ratePercent).replace('.', ',')}\u00a0%)`, euros: euros(v.vA04) },
-          ...(exceptional.paidCents !== undefined ? [{ code: 'V-A07', label: 'Versement anticipé de la contribution exceptionnelle', euros: euros(lv.vA07) }] : []),
+          ...(exceptional.paidCents !== undefined ? [{ code: 'V-A07', label: 'Versement anticipé de la contribution exceptionnelle', euros: euros(v.vA07) }] : []),
           { code: 'A0', label: 'Contribution exceptionnelle à payer', euros: euros(v.caseA0) },
           { code: 'A3', label: 'Excédent de contribution exceptionnelle', euros: euros(v.caseA3) },
         ]
@@ -220,21 +220,6 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
   }
 }
 
-// LAW-IN-KLEDG: the millésimes of the relevé de solde 2572-SD held (2025 and 2026), each to its module
-const SOLDE_2572: Record<number, { codeDeLaLigne: (line: Line2572) => string }> = {
-  2025: { codeDeLaLigne: (line) => Solde2572_2025.codeDeLaLigne({ ligneIn: Solde2572_2025.LigneDuReleve[`R${line}`](UNIT) }).code.tag },
-  2026: { codeDeLaLigne: (line) => Solde2572_2026.codeDeLaLigne({ ligneIn: Solde2572_2026.LigneDuReleve[`R${line}`](UNIT) }).code.tag },
-}
-
 /** A line of the relevé whose code moves from one millésime to the next. */
 type Line2572 = 'IA01' | 'IA02' | 'IA05' | 'IIB22' | 'IIB23' | 'IIC24' | 'IIC25' | 'IID01' | 'IIIA01' | 'IIIA03' | 'IVA02'
 
-/** The 2572-SD 2025 (`releveDeSolde`, `lignesComplementaires`): no cadre V or VI. */
-function solde2025(common: Solde2572_2025.ReleveDeSoldeIn, extra: Omit<Solde2572_2025.LignesComplementairesIn, keyof Solde2572_2025.ReleveDeSoldeIn>) {
-  return { r: Solde2572_2025.releveDeSolde(common), l: Solde2572_2025.lignesComplementaires({ ...common, ...extra }) }
-}
-
-/** The 2572-SD 2026 (`releveDeSolde`, `lignesComplementaires`). */
-function solde2026(args: Solde2572_2026.ReleveDeSoldeIn, extra: Omit<Solde2572_2026.LignesComplementairesIn, keyof Solde2572_2026.ReleveDeSoldeIn>) {
-  return { r: Solde2572_2026.releveDeSolde(args), l: Solde2572_2026.lignesComplementaires({ ...args, ...extra }) }
-}

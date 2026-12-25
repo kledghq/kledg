@@ -76,9 +76,8 @@
  * Cgi_1668_d.versementsAnticipes, Cgi_1668.dernierAcompte, Cgi_1668.dispenseAcomptes).
  */
 
-import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
-import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
 import * as Acompte2571 from '@kledg/law/Acompte2571_releve'
+import { Imputation } from '@kledg/law/Acompte2571_releve_types'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
@@ -94,22 +93,11 @@ import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { corporateTaxAsFiled, dureeOf, inForce, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
 
-// LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module, for `ligneDImputation`, whose Imputation differs by millésime (Acompte2571_releve dispatches the relevé, its boxes and line B09)
-const RELEVE_2571: Record<number, Releve2571Module> = {
-  2025: { ligneDImputation: Acompte2571_2025.ligneDImputation, Imputation: Acompte2571_2025.Imputation },
-  2026: { ligneDImputation: Acompte2571_2026.ligneDImputation, Imputation: Acompte2571_2026.Imputation },
-}
-
-interface Releve2571Module {
-  ligneDImputation: typeof Acompte2571_2026.ligneDImputation
-  Imputation: typeof Acompte2571_2026.Imputation
-}
-
-/** The module of the relevé 2571-SD of the year of `asOf`, else of the nearest millésime held (lib/forms/millesime.ts). */
-function releve2571Module(asOf: string): { millesime: number; requestedMillesime: number; form: Releve2571Module } {
-  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571, millesime) && millesime in RELEVE_2571)
+/** The millésime of the relevé 2571-SD of the year of `asOf`, else the nearest one held (lib/forms/millesime.ts). */
+function releve2571Module(asOf: string): { millesime: number; requestedMillesime: number } {
+  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571, millesime))
   if (!held) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
-  return { ...held, form: RELEVE_2571[held.millesime] }
+  return held
 }
 
 /** What Kledg puts on a relevé 2571-SD, in cents; a line not given is zero, boxes 04 and 09 are left blank without their estimate. */
@@ -475,7 +463,7 @@ const IMPUTATIONS = {
   intermediateHousing: 'CreanceLogementLocatifIntermediaire',
   zeroRateMobilityLoan: 'ReductionDImpotPretATauxZeroMobilite',
   previousYearSurplus: 'ExcedentDuPrecedentExercice',
-} as const satisfies Record<InstalmentCredit, keyof typeof Acompte2571_2026.Imputation>
+} as const satisfies Record<InstalmentCredit, keyof typeof Imputation>
 
 /**
  * The lines of the relevé 2571-SD of the year of `asOf` (the nearest
@@ -483,9 +471,9 @@ const IMPUTATIONS = {
  * allows it on the first acompte only (`ligneDImputation`).
  */
 export function instalmentCreditLines(asOf: string): Array<{ credit: InstalmentCredit; line: string; code: number; firstInstalmentOnly: boolean }> {
-  const { form } = releve2571Module(asOf)
+  const year = millesimeIn(Acompte2571, releve2571Module(asOf).millesime, '2571-SD')
   return (Object.keys(IMPUTATIONS) as InstalmentCredit[]).map((credit) => {
-    const r = form.ligneDImputation({ imputationIn: form.Imputation[IMPUTATIONS[credit]](UNIT) })
+    const r = Acompte2571.ligneDImputation({ millesimeIn: year, imputationIn: Imputation[IMPUTATIONS[credit]](UNIT) })
     return { credit, line: r.ligne.tag.replace(/^Ligne/, ''), code: Number(r.code), firstInstalmentOnly: r.premierAcompteSeulement }
   })
 }
@@ -883,7 +871,7 @@ export function exceptionalContributionSchedule(asOf: string, dueCents: number, 
  * company under the tonnage tax brought to twelve months.
  */
 export function exceptionalReleveLines(asOf: string, estimatedCents: number, shippingTurnoverCents?: number): ExceptionalContributionSchedule['releve2571'] {
-  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => millesime in RELEVE_2571)
+  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => holdsMillesime(Acompte2571, millesime))
   if (!held) return null
   const b07Cents = roundTaxToEuro(Math.max(estimatedCents, 0), asOf)
   const form = releve2571(asOf, { exceptionalContributionCents: b07Cents })

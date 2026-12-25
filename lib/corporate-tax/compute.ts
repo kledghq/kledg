@@ -50,10 +50,6 @@
  *    concerns, added to the tax when the company is liable.
  */
 
-import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
-import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
-import * as F2058A2025 from '@kledg/law/F2050_2025_2058_a'
-import * as F2058A2026 from '@kledg/law/F2050_2026_2058_a'
 import * as F2033BForm from '@kledg/law/F2033_2033_b'
 import * as F2058AForm from '@kledg/law/F2050_2058_a'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
@@ -284,10 +280,6 @@ const FORM_LINES = {
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const satisfies Record<string, { simplified: Line2033B | readonly [Line2033B, Line2033B]; normal: Line2058A | readonly [Line2058A, Line2058A] }>
 
-// LAW-IN-KLEDG: the millésimes of the 2033-B-SD and 2058-A-SD held (2025 and 2026), each to its module, for `casesDesListes`, whose boxes differ by millésime (F2033_2033_b and F2050_2058_a dispatch `resultatFiscal`)
-const LISTS_2033B = { 2025: F2033B2025.casesDesListes, 2026: F2033B2026.casesDesListes }
-const LISTS_2058A = { 2025: F2058A2025.casesDesListes, 2026: F2058A2026.casesDesListes }
-
 /** A box as the modules name it: 'Case316' gives 316, 'WD' gives WD. */
 const boxOf = (c: { tag: string }) => c.tag.replace(/^Case/, '')
 
@@ -305,10 +297,10 @@ const wholeEuros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
 
 /** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held (`resultatFiscal`). */
 function form2033B(closingDate: string, resultCents: number, boxes: Record<string, number>): MillesimeChoice & { lines: Record<Line2033B, number> } {
-  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => holdsMillesime(F2033BForm, millesime) && millesime in LISTS_2033B)
+  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => holdsMillesime(F2033BForm, millesime))
   if (!heldMillesime) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
   // The boxes of cadre B its `resultatFiscal` adds: `casesDesListes` of the 2033-B module
-  const lists = LISTS_2033B[heldMillesime.millesime as keyof typeof LISTS_2033B]({})
+  const lists = F2033BForm.casesDesListes({ millesimeIn: millesimeIn(F2033BForm, heldMillesime.millesime, '2033-B-SD') })
   const reintegrations = lists.reintegrations.map(boxOf)
   const deductions = lists.deductions.map(boxOf)
   const b = boxReader('2033-B-SD (B)', boxes, [reintegrations, deductions])
@@ -332,10 +324,10 @@ function form2033B(closingDate: string, resultCents: number, boxes: Record<strin
 
 /** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held (`resultatFiscal`). */
 function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>): MillesimeChoice & { lines: Record<Line2058A, number> } {
-  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => holdsMillesime(F2058AForm, millesime) && millesime in LISTS_2058A)
+  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => holdsMillesime(F2058AForm, millesime))
   if (!heldMillesime) throw new LawNotHeldError('le tableau 2058-A-SD', closingDate)
   // The boxes each list of its `resultatFiscal` takes (sub-totals XE, XW, K7, XF, the other reintegrations and deductions): `casesDesListes` of the 2058-A module
-  const l = LISTS_2058A[heldMillesime.millesime as keyof typeof LISTS_2058A]({})
+  const l = F2058AForm.casesDesListes({ millesimeIn: millesimeIn(F2058AForm, heldMillesime.millesime, '2058-A-SD') })
   const lists = { xe: l.chargesNonAdmises.map(boxOf), xw: l.provisionsAmendesChargesFinancieres.map(boxOf), k7: l.quotesParts.map(boxOf), reintegrations: l.autresReintegrations.map(boxOf), xf: l.abattementsEtExonerations.map(boxOf), deductions: l.autresDeductions.map(boxOf) }
   const b = boxReader('2058-A-SD', boxes, [lists.xe, lists.xw, lists.k7, lists.reintegrations, lists.xf, lists.deductions, ['WB']])
   const r = F2058AForm.resultatFiscal({

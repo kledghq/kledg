@@ -85,24 +85,24 @@ import { LawNotHeldError } from './rules'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { formatEuros } from '@/lib/utils/law-format'
 import { formHeading, isOtherMillesime, nearestHeldMillesime } from '@/lib/forms/millesime'
-import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
-import * as A3310_2026 from '@kledg/law/A3310_2026_taxes'
-import * as Ca12IV_2025 from '@kledg/law/Ca12_2025_cadre_iv'
-import * as Ca12IV_2026 from '@kledg/law/Ca12_2026_cadre_iv'
+import * as A3310 from '@kledg/law/A3310_taxes'
+import { TaxeSurLesVehiculesDeTourisme as TaxeA3310 } from '@kledg/law/A3310_taxes_types'
+import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
+import { TaxeSurLesVehiculesDeTourisme as TaxeCa12 } from '@kledg/law/Ca12_cadre_iv_types'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { UNIT, cents, date, decimal, decimalOf, int, integer, money, textInForce } from '@kledg/law/valeurs'
 
-/** The line a tax on tourist vehicles goes on (`ligneDeTaxeSurLesVehicules`), without its "Ligne" prefix. */
-type VehicleTaxLineOf = (tax: 'co2' | 'pollutants') => string
-
-// LAW-IN-KLEDG: the millésimes of the annexe 3310-A and of the CA12 (3517-S) held (2025 and 2026), each to its module
-const VEHICLE_TAX_LINES: Record<'3310-A' | '3517-S', Record<number, VehicleTaxLineOf>> = {
+/** The line a tax on tourist vehicles goes on (`ligneDeTaxeSurLesVehicules` of A3310_taxes and Ca12_cadre_iv), without its "Ligne" prefix. */
+const VEHICLE_TAX_LINES = {
   '3310-A': {
-    2025: (tax) => A3310_2025.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? A3310_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : A3310_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
-    2026: (tax) => A3310_2026.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? A3310_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : A3310_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
+    module: A3310,
+    lineOf: (millesime: number, tax: 'co2' | 'pollutants') =>
+      A3310.ligneDeTaxeSurLesVehicules({ millesimeIn: millesimeIn(A3310, millesime, '3310-A-SD'), taxeIn: (tax === 'co2' ? TaxeA3310.EmissionsDeDioxydeDeCarbone : TaxeA3310.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
   },
   '3517-S': {
-    2025: (tax) => Ca12IV_2025.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? Ca12IV_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : Ca12IV_2025.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
-    2026: (tax) => Ca12IV_2026.ligneDeTaxeSurLesVehicules({ taxeIn: (tax === 'co2' ? Ca12IV_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDeDioxydeDeCarbone : Ca12IV_2026.TaxeSurLesVehiculesDeTourisme.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
+    module: Ca12IV,
+    lineOf: (millesime: number, tax: 'co2' | 'pollutants') =>
+      Ca12IV.ligneDeTaxeSurLesVehicules({ millesimeIn: millesimeIn(Ca12IV, millesime, '3517-S-SD'), taxeIn: (tax === 'co2' ? TaxeCa12.EmissionsDeDioxydeDeCarbone : TaxeCa12.EmissionsDePolluantsAtmospheriques)(UNIT) }).ligne.tag.replace(/^Ligne/, ''),
   },
 }
 
@@ -293,9 +293,10 @@ export type VehicleTaxVatRegime = 'normal' | 'simplified' | 'none'
  * millésime when it is another one.
  */
 function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
-  const held = nearestHeldMillesime(millesime, (m) => m in VEHICLE_TAX_LINES[form])
+  const table = VEHICLE_TAX_LINES[form]
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(table.module, m))
   if (!held) throw new LawNotHeldError(`les lignes de l’annexe ${form}`, `${millesime}-01-01`)
-  const lineOf = VEHICLE_TAX_LINES[form][held.millesime]
+  const lineOf = (tax: 'co2' | 'pollutants') => table.lineOf(held.millesime, tax)
   const other = isOtherMillesime(held) ? ` (${formHeading(form, held, 'annexe')})` : ''
   return `lignes ${lineOf('co2')} et ${lineOf('pollutants')}${other}`
 }

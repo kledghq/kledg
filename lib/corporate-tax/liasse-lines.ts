@@ -8,12 +8,13 @@
  * `tableMillesime`). Pure, shared by the client (named import).
  */
 
-import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
-import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
-import * as F2058A2025 from '@kledg/law/F2050_2025_2058_a'
-import * as F2058A2026 from '@kledg/law/F2050_2026_2058_a'
+import * as F2033B from '@kledg/law/F2033_2033_b'
+import { Retraitement as Retraitement2033B } from '@kledg/law/F2033_2033_b_types'
+import * as F2058A from '@kledg/law/F2050_2058_a'
+import { Retraitement as Retraitement2058A } from '@kledg/law/F2050_2058_a_types'
 import { UNIT, optional } from '@kledg/law/valeurs'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { LawNotHeldError, liasseMillesimeOf } from './rules'
 
 /** An adjustment of the tax result, as the `Retraitement` of the tables. */
@@ -38,12 +39,9 @@ const RETRAITEMENTS = {
   otherDeduction: 'DeductionDiverse',
   controlledForeignCompanyProfit: 'BeneficesArticle209B',
   sumptuaryExpenses: 'DepensesSomptuaires',
-} as const satisfies Record<string, keyof typeof F2033B2026.Retraitement & keyof typeof F2058A2026.Retraitement>
+} as const satisfies Record<string, keyof typeof Retraitement2033B & keyof typeof Retraitement2058A>
 
 export type LiasseAdjustment = keyof typeof RETRAITEMENTS
-
-/** The line of an adjustment on one table, its « dont » box and whether it is added back. */
-type LineOf = (adjustment: LiasseAdjustment) => { line: string; dont: string | null; addBack: boolean }
 
 /** Line 2033-B: the « dont » box is an option of the line it names. */
 const dont2033B = (r: { ligne: { tag: string }; dont: { tag: string } | null; reintegration: boolean }) => ({
@@ -58,21 +56,18 @@ const dont2058A = (r: { ligne: { tag: string }; dontZi: boolean; case2a: boolean
   addBack: r.reintegration,
 })
 
-// LAW-IN-KLEDG: the millésimes of the 2033-B-SD and 2058-A-SD held (2025 and 2026), each to its module
-const TABLES: Record<'simplified' | 'normal', Record<number, LineOf>> = {
+/** The line of an adjustment on a table of a millésime (`ligneDuRetraitement` of the 2033-B and 2058-A modules). */
+const TABLES = {
   simplified: {
-    2025: (a) => {
-      const r = F2033B2025.ligneDuRetraitement({ retraitementIn: F2033B2025.Retraitement[RETRAITEMENTS[a]](UNIT) })
-      return dont2033B({ ...r, dont: optional(r.dont) })
-    },
-    2026: (a) => {
-      const r = F2033B2026.ligneDuRetraitement({ retraitementIn: F2033B2026.Retraitement[RETRAITEMENTS[a]](UNIT) })
+    module: F2033B,
+    lineOf: (millesime: number, a: LiasseAdjustment) => {
+      const r = F2033B.ligneDuRetraitement({ millesimeIn: millesimeIn(F2033B, millesime, '2033-B-SD'), retraitementIn: Retraitement2033B[RETRAITEMENTS[a]](UNIT) })
       return dont2033B({ ...r, dont: optional(r.dont) })
     },
   },
   normal: {
-    2025: (a) => dont2058A(F2058A2025.ligneDuRetraitement({ retraitementIn: F2058A2025.Retraitement[RETRAITEMENTS[a]](UNIT) })),
-    2026: (a) => dont2058A(F2058A2026.ligneDuRetraitement({ retraitementIn: F2058A2026.Retraitement[RETRAITEMENTS[a]](UNIT) })),
+    module: F2058A,
+    lineOf: (millesime: number, a: LiasseAdjustment) => dont2058A(F2058A.ligneDuRetraitement({ millesimeIn: millesimeIn(F2058A, millesime, '2058-A-SD'), retraitementIn: Retraitement2058A[RETRAITEMENTS[a]](UNIT) })),
   },
 }
 
@@ -86,8 +81,9 @@ export interface LiasseLines {
 }
 
 function lineOn(millesime: number, regime: 'simplified' | 'normal', adjustment: LiasseAdjustment) {
-  const held = nearestHeldMillesime(millesime, (m) => m in TABLES[regime])
-  return held ? TABLES[regime][held.millesime](adjustment) : null
+  const table = TABLES[regime]
+  const held = nearestHeldMillesime(millesime, (m) => holdsMillesime(table.module, m))
+  return held ? table.lineOf(held.millesime, adjustment) : null
 }
 
 /** The lines of an adjustment on both tables for an exercice closed on `closingDate`. Throws LawNotHeldError on a millésime no table is held for. */
