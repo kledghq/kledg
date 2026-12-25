@@ -11,12 +11,13 @@
 
 import type { CorporateTaxComputation, CorporateTaxRegime } from './compute'
 import { CORPORATE_TAX_SOURCES, type CorporateTaxSource } from './sources'
-import { carryBackClaimRefund, carryBackClaimUse, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Rad2039_2027 from '@kledg/law/Rad2039_2027_declaration'
-import { cents, date, money } from '@kledg/law/valeurs'
+import { cents, date, isoDate, money, percentOf, UNIT } from '@kledg/law/valeurs'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { releve2571Rates } from './acomptes'
-import { applyRate, carryBackCap, corporateTaxRates, held, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
+import { applyRate, carryBackCap, corporateTaxRates, inForce, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
 import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
@@ -32,8 +33,13 @@ export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
  * `instalmentExemption`).
  */
 export function notFromTheBooks(asOf: string): string[] {
-  const rate = (kind: LongTermGainKind) => held(longTermGainRate({ asOf, kind }), 'les taux des plus-values à long terme (CGI, art. 219, I, a)', asOf)
-  const participation = rate('participation_shares')
+  inForce(Cgi219, 'les taux des plus-values à long terme (CGI, art. 219, I, a)', asOf)
+  const bp = (d: Parameters<typeof percentOf>[0]) => Math.round(percentOf(d) * 100)
+  const rate = (natureIn: Cgi219.NatureGain) => {
+    const r = Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn })
+    return { rateBp: bp(r.taux), costShareBp: bp(r.tauxQuotePart) }
+  }
+  const participation = rate(Cgi219.NatureGain.TitresDeParticipation(UNIT))
   const nonProfit = parentSubsidiaryNonProfitThresholds(asOf)
   const rentalBp = Math.round(releve2571Rates(asOf).rentalRatePercent * 100)
   return [
@@ -45,7 +51,7 @@ export function notFromTheBooks(asOf: string): string[] {
     'Amortissement d’un fonds commercial acquis auprès d’une entreprise liée ou contrôlée par la même personne physique (CGI, art. 39, 1, 2°).',
     'Taxe sur les actifs non professionnels (CGI, art. 235 ter C) : Kledg la calcule sur la valeur vénale des actifs, la part détenue par une personne physique et la base que vous saisissez (les comptes ne donnent que la valeur nette comptable) ; son annexe à la déclaration de résultat se remplit à la main.',
     'Intérêts excédentaires des comptes courants d’associés (CGI, art. 39, 1, 3°) : calculés quand vous indiquez les sommes moyennes laissées par les associés et le taux limite de l’exercice, publié chaque trimestre. Le plafonnement des charges financières nettes (art. 212 bis) est vérifié sur les comptes 661 et 762 à 768 : au-delà, Kledg le signale sans calculer l’EBITDA fiscal. La limite des intérêts versés à une entreprise liée ou associée (art. 212, I) n’est pas calculée : Kledg ne distingue pas les prêteurs du compte 6615.',
-    `Plus-values à long terme imposées à ${formatBp(rate('patent_income').rateBp)} (brevets, CGI, art. 238), ${formatBp(rate('venture_capital_units').rateBp)} (parts de fonds de capital-risque) ou ${formatBp(rate('listed_real_estate_shares').rateBp)} (titres de sociétés immobilières cotées), et qualification des titres de participation : Kledg applique le taux de ${formatBp(participation.rateBp)} et la quote-part de ${formatBp(participation.costShareBp)} aux plus-values et moins-values que vous saisissez comme telles.`,
+    `Plus-values à long terme imposées à ${formatBp(rate(Cgi219.NatureGain.ResultatNetArticle238(UNIT)).rateBp)} (brevets, CGI, art. 238), ${formatBp(rate(Cgi219.NatureGain.PartsDeCapitalRisque(UNIT)).rateBp)} (parts de fonds de capital-risque) ou ${formatBp(rate(Cgi219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT)).rateBp)} (titres de sociétés immobilières cotées), et qualification des titres de participation : Kledg applique le taux de ${formatBp(participation.rateBp)} et la quote-part de ${formatBp(participation.costShareBp)} aux plus-values et moins-values que vous saisissez comme telles.`,
     `Dividendes d’une participation que les associés enregistrés ne montrent pas${nonProfit ? `, ou détenue entre ${formatBp(nonProfit.capitalBp)} et ${formatBp(parentSubsidiaryThresholdBp(asOf))} du capital avec ${formatBp(nonProfit.votingBp)} des droits de vote` : ''} (CGI, art. 145).`,
     'Réductions et crédits d’impôt : le crédit famille (CGI, art. 244 quater F) se saisit comme montant calculé à part, le crédit outre-mer (art. 244 quater W) se calcule sur la base saisie pour l’investissement, les autres crédits s’ajoutent comme lignes de crédit d’impôt ; Kledg place sur le 2069-RCI-SD la réduction mécénat, les crédits recherche, famille et outre-mer, et ne remplit pas le 2069-A-SD case par case. La réduction mécénat est calculée à partir des dons saisis, le crédit d’impôt recherche et innovation à partir des dépenses saisies par catégorie (les catégories que Kledg ne propose pas se saisissent comme une ligne de crédit d’impôt). Kledg ne suit pas les créances de crédit d’impôt recherche des exercices antérieurs.',
     'État de suivi des plus-values en sursis d’imposition et registre des plus-values sur biens non amortissables (CGI, art. 54 septies), après une fusion, un apport partiel d’actif, une scission ou un apport de titres : Kledg le rappelle quand des plus-values de fusion ou d’apport sont saisies sur le 2059-B-SD ou des déficits transférés sur l’impôt, sans le préparer.',
@@ -215,9 +221,10 @@ export function carryBackForm2039(
         line18: euros(r.ligne18), line19: euros(r.ligne19), line20: euros(r.ligne20),
       }
     : null
-  const claim = held(carryBackClaimRefund({ asOf: closing, claimCents: carryBack.receivableCents, usedCents: 0, requestOn: closing }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
-  const use = held(carryBackClaimUse({ asOf: closing, availableCents: carryBack.receivableCents, exerciceClosing: closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
-  const dates = { useFrom: use.firstClosing, refundAfter: claim.term }
+  inForce(Cgi220quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
+  const claim = Cgi220quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(closing), creanceIn: money(carryBack.receivableCents), creanceUtiliseeIn: money(0), dateDemandeIn: date(closing), procedureOuverteIn: false, procedureDeConciliationIn: false })
+  const use = Cgi220quinquies.utilisationDeLaCreance({ dateAppreciationIn: date(closing), creanceDisponibleIn: money(carryBack.receivableCents), dateClotureExerciceIn: date(closing), impotDuIn: money(0) })
+  const dates = { useFrom: isoDate(use.premiereCloture), refundAfter: isoDate(claim.dateTerme) }
   const splitKind = typed ? ('typed' as const) : ('prorata' as const)
   if (!form) return { lines: [], rates: null, columns: [], boxes: [], split: splitKind, ...dates, millesime: null, notice: new LawNotHeldError(`le formulaire 2039-SD du millésime ${year}`, closing).message }
   const euro = (cents: number) => Math.round(cents / 100)

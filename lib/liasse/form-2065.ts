@@ -17,9 +17,10 @@
  * the total a à h).
  */
 
-import { article219IVRate, corporateTaxRates, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution } from '@kledg/law'
 import * as Cgi_158 from '@kledg/law/Cgi_158'
-import { date, money, textInForce } from '@kledg/law/valeurs'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { date, integer, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
 import { percentOf4 } from '@/lib/law/numbers'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
@@ -96,25 +97,27 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
 
 /**
  * The rates the labels of the form name, in force at the closing (@kledg/law
- * `corporateTaxRates`, `longTermGainRate`, `article219IVRate`, `Cgi_158.abattementDividendes`), as "à
+ * `Cgi_219.impotSurLesSocietes` and `Cgi_219.tauxPlusValueLongTerme`, `Cgi_158.abattementDividendes`), as "à
  * 15 %"; when the law holds no rate for the day, the label says so.
  */
 function labelRates(closing: string) {
   const unknown = 'à un taux que Kledg ne connaît pas pour cette date'
-  const is = corporateTaxRates({ asOf: closing })
-  const longTerm = (kind: LongTermGainKind) => {
-    const law = longTermGainRate({ asOf: closing, kind })
-    return law.applicable ? `à ${formatBp(law.rateBp)}` : unknown
-  }
+  const known = textInForce(Cgi219, closing) !== null
+  const bp = (rate: Parameters<typeof percentOf>[0]) => `à ${formatBp(Math.round(percentOf(rate) * 100))}`
+  const gain = (nature: Cgi219.NatureGain) => Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(closing), natureIn: nature })
+  const longTerm = (nature: Cgi219.NatureGain) => (known ? bp(gain(nature).taux) : unknown)
   const abatementPercent = textInForce(Cgi_158, closing) ? percentOf4(Cgi_158.abattementDividendes({ dateAppreciationIn: date(closing), dividendesIn: money(0) }).tauxAbattement) : null
-  const article219IV = article219IVRate({ asOf: closing })
+  const reduced = known
+    ? Cgi219.impotSurLesSocietes({ dateAppreciationIn: date(closing), beneficeImposableIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: true, detentionPersonnesPhysiquesIn: true }).tauxReduit
+    : null
   return {
-    reduced: is.applicable ? `à ${formatBp(Math.round(is.reducedRatePercent * 100))}` : 'au taux réduit',
-    patent: longTerm('patent_income'),
-    ventureCapital: longTerm('venture_capital_units'),
-    realEstate: longTerm('listed_real_estate_shares'),
-    participations: longTerm('participation_shares'),
-    article219IV: article219IV.applicable ? `à ${formatBp(article219IV.rateBp)}` : unknown,
+    reduced: reduced ? bp(reduced) : 'au taux réduit',
+    patent: longTerm(Cgi219.NatureGain.ResultatNetArticle238(UNIT)),
+    ventureCapital: longTerm(Cgi219.NatureGain.PartsDeCapitalRisque(UNIT)),
+    realEstate: longTerm(Cgi219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT)),
+    participations: longTerm(Cgi219.NatureGain.TitresDeParticipation(UNIT)),
+    // CGI art. 219, IV (19 %), the "autres plus-values imposables à 19 %"
+    article219IV: known ? bp(gain(Cgi219.NatureGain.AutreElementActif(UNIT)).tauxDuIv) : unknown,
     abatement: abatementPercent !== null ? `de ${formatBp(Math.round(abatementPercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
   }
 }

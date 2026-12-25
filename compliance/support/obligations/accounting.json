@@ -200,11 +200,11 @@
         "Lpf_a47_a_1.nomDuFichier",
         "Lpf_a47_a_1.ecritures",
         "Lpf_a47_a_1.codageDesCaracteres",
-        "fecAtAuditStart",
-        "auditCopiesDeadline",
-        "remoteAuditDeadlines",
-        "fecFine",
-        "computerisedAccountsAudit"
+        "Lpf_l47_a.remiseDesFichiers",
+        "Lpf_l47_a.delaiDesCopies",
+        "Lpf_l47_aa.delaiExamen",
+        "Cgi_1729_d.amende",
+        "Lpf_l13.comptabiliteInformatisee"
       ]
     },
     {
@@ -238,7 +238,7 @@
       "law": [
         "accountingRecordsRetention",
         "taxRecordsRetention",
-        "invoiceStorageIntegrity"
+        "Lpf_l102_b_bis.conservationDesFactures"
       ]
     },
     {
@@ -295,7 +295,7 @@
         "evidence": ""
       },
       "law": [
-        "bankAccountRequired"
+        "Ccom_l123_24.compteBancaire"
       ]
     },
     {

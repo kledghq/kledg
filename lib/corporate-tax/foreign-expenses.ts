@@ -20,9 +20,11 @@
  * user says them. Pure, client-safe.
  */
 
-import { foreignExpenseDeductibility, returnStatements } from '@kledg/law'
+import * as Cgi238a from '@kledg/law/Cgi_238_a'
+import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
+import { cents, date, textInForce } from '@kledg/law/valeurs'
 import type { Adjustment } from './compute'
-import { toLawForeignExpense, type ForeignExpenseFact } from './facts'
+import { depenseOf, toLawForeignExpense, type ForeignExpenseFact } from './facts'
 import { liasseLinesOf } from './liasse-lines'
 
 export interface ForeignExpenseRow {
@@ -49,21 +51,22 @@ const NONE: ForeignExpensesResult = { rows: [], adjustments: [], statement: null
 /** The expenses typed for the exercice closed on `closing`, as art. 238 A and 54 quater read them; none when none is typed or @kledg/law holds no rule that day. */
 export function foreignExpensesOf(expenses: readonly ForeignExpenseFact[], closing: string): ForeignExpensesResult {
   if (expenses.length === 0) return NONE
-  const law = expenses.map((e) => foreignExpenseDeductibility({ asOf: closing, expense: toLawForeignExpense(e) }))
-  const held = law.flatMap((r) => (r.applicable ? [r] : []))
-  if (held.length !== law.length) return NONE
-  const statements = returnStatements({ asOf: closing, generalExpensesAboveThreshold: false, foreignExpenses: expenses.map(toLawForeignExpense) })
-  const onStatement = new Set(statements.applicable ? statements.statementExpenseIndices : [])
+  if (textInForce(Cgi238a, closing) === null) return NONE
+  const asOf = date(closing)
+  const depenses = expenses.map((e) => depenseOf(toLawForeignExpense(e)))
+  const held = depenses.map((depense) => Cgi238a.deductibiliteDepense({ dateAppreciationIn: asOf, depenseIn: depense }))
+  const statements = textInForce(Cgi54quater, closing) === null ? null : Cgi54quater.relevesAFournir({ dateAppreciationIn: asOf, fraisGenerauxAuDelaDuSeuilIn: false, depensesIn: depenses })
+  const onStatement = new Set(statements?.depensesAuSecondReleve ?? [])
   const rows = expenses.map((e, i): ForeignExpenseRow => {
     const r = held[i]
     return {
       label: e.label,
       kind: e.kind,
       amountCents: e.amountCents,
-      privilegedRegime: r.privilegedRegime,
-      covered: r.thirdParagraph ? 'non-cooperative-state' : r.firstParagraph ? 'privileged-regime' : null,
+      privilegedRegime: r.regimePrivilegie,
+      covered: r.viseeTroisiemeAlinea ? 'non-cooperative-state' : r.viseePremierAlinea ? 'privileged-regime' : null,
       deductible: r.deductible,
-      onStatement: onStatement.has(i),
+      onStatement: onStatement.has(depenses[i]),
     }
   })
   const adjustments = rows.flatMap((row, i): Adjustment[] => {
@@ -81,5 +84,5 @@ export function foreignExpensesOf(expenses: readonly ForeignExpenseFact[], closi
         : 'Bénéficiaire soumis à un régime fiscal privilégié\u00a0: la dépense n’est déductible qu’avec la preuve d’opérations réelles, ni anormales ni exagérées (CGI, art. 238 A, premier alinéa).',
     }]
   })
-  return { rows, adjustments, statement: statements.applicable ? { due: statements.nonCooperativeStateStatement, totalCents: statements.statementTotalCents } : null }
+  return { rows, adjustments, statement: statements ? { due: statements.secondReleve, totalCents: cents(statements.montantAuSecondReleve) } : null }
 }

@@ -11,7 +11,7 @@
  * the version in force at the closing and the number of best-paid persons
  * come from @kledg/law (generalExpensesStatement); Kledg reads the amounts
  * and says how sure they are. Which relevés go with the return is
- * returnStatements (CGI art. 54 quater): the 2067 when a category is
+ * Cgi_54_quater.relevesAFournir (CGI art. 54 quater): the 2067 when a category is
  * certainly above its threshold, and the second relevé of the expenses of
  * art. 238 A, third paragraph (payees in a non-cooperative State), on the
  * expenses paid abroad the user types on the IS page (facts.foreignExpenses
@@ -40,9 +40,11 @@
  * those columns stay at zero.
  */
 
-import { generalExpensesStatement as generalExpensesLaw, returnStatements, type ForeignExpense, type LawSource } from '@kledg/law'
+import { generalExpensesStatement as generalExpensesLaw, type LawSource } from '@kledg/law'
 import * as Releve2067_2026 from '@kledg/law/Releve2067_2026_releve'
-import { cents, date, int, integer, money } from '@kledg/law/valeurs'
+import { cents, date, int, integer, money, textInForce } from '@kledg/law/valeurs'
+import * as Cgi54quater from '@kledg/law/Cgi_54_quater'
+import { depenseOf, type ForeignExpense } from '@/lib/corporate-tax/facts'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 
@@ -185,11 +187,11 @@ export interface GeneralExpensesStatement {
   categories: CategoryLine[]
   /** Why the relevé is due or to check, in French. */
   reasons: string[]
-  /** The relevés filed with the return of results (returnStatements, CGI art. 54 quater); null when @kledg/law holds no rule. */
+  /** The relevés filed with the return of results (Cgi_54_quater.relevesAFournir); null when @kledg/law holds no rule. */
   returnStatements: { generalExpenses: boolean; nonCooperativeState: boolean; sources: LawSource[] } | null
 }
 
-const euros = (cents: number) => formatEuros(Math.round(cents / 100) * 100)
+const euros = (amountCents: number) => formatEuros(Math.round(amountCents / 100) * 100)
 
 /**
  * The best-paid persons: highest total first, then by name (ties keep a stable order). Used when @kledg/law holds
@@ -278,10 +280,11 @@ export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralEx
     reasons.push(`${euros(unattributedPayCents)} de rémunérations sont comptabilisées au compte 641 sans bulletin de paie dans Kledg : si une personne en a reçu plus de ${euros(thresholds.individualPayCents)}, le relevé est dû.`)
   }
   // The relevés of art. 54 quater: the 2067 when a category is certainly above its threshold, the relevé of the expenses of art. 238 A typed on the IS page
-  const statements = returnStatements({ asOf: facts.closing, generalExpensesAboveThreshold: certain, ...(facts.foreignExpenses?.length ? { foreignExpenses: facts.foreignExpenses } : {}) })
-  const filed = statements.applicable ? { generalExpenses: statements.generalExpensesStatement, nonCooperativeState: statements.nonCooperativeStateStatement, sources: statements.sources } : null
-  if (filed?.nonCooperativeState && statements.applicable) {
-    reasons.push(`Le second relevé de l’article 54 quater est aussi à joindre à la déclaration de résultat : ${euros(statements.statementTotalCents)} de dépenses déduites payées à un bénéficiaire ou sur un compte dans un État ou territoire non coopératif (CGI, art. 238 A, troisième alinéa), indiquées sur la page de l’impôt sur les sociétés.`)
+  const text54 = textInForce(Cgi54quater, facts.closing)
+  const statements = text54 ? Cgi54quater.relevesAFournir({ dateAppreciationIn: date(facts.closing), fraisGenerauxAuDelaDuSeuilIn: certain, depensesIn: (facts.foreignExpenses ?? []).map(depenseOf) }) : null
+  const filed = statements && text54 ? { generalExpenses: statements.releveDesFraisGeneraux, nonCooperativeState: statements.secondReleve, sources: text54.text?.url ? [{ label: 'CGI, art. 54 quater', url: text54.text.url }] : [] } : null
+  if (filed?.nonCooperativeState && statements) {
+    reasons.push(`Le second relevé de l’article 54 quater est aussi à joindre à la déclaration de résultat : ${euros(cents(statements.montantAuSecondReleve))} de dépenses déduites payées à un bénéficiaire ou sur un compte dans un État ou territoire non coopératif (CGI, art. 238 A, troisième alinéa), indiquées sur la page de l’impôt sur les sociétés.`)
   }
   const required = filed ? filed.generalExpenses : certain
   const status: StatementStatus = required ? 'required' : uncertain || unattributedMatters ? 'to-check' : 'not-required'

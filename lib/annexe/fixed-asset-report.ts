@@ -40,9 +40,10 @@ import {
   fixedAssetsTable,
   form2033CGains,
   form2059AGains,
-  longTermGainRate,
   type TableRow,
 } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { UNIT, date, percentOf, textInForce } from '@kledg/law/valeurs'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
 import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Components, form2054Rows, type FormRow, type LedgerLine } from './movements'
@@ -85,7 +86,7 @@ export interface DisposalRow {
   /**
    * Column 10 of 2059-A-SD the long term goes to: at the impôt sur les
    * sociétés, the rate of the titres de participation (CGI art. 219, I, a
-   * quinquies, longTermGainRate of @kledg/law: 0 %); "15 % ou 12,80 %" at the
+   * quinquies, Cgi_219.tauxPlusValueLongTerme: 0 %); "15 % ou 12,80 %" at the
    * impôt sur le revenu (CGI art. 39 quindecies, I, 1); null when the
    * taxation is unknown.
    */
@@ -261,15 +262,15 @@ const NOT_FOLLOWED_REGULARISATION =
 
 /**
  * The column of 2059-A-SD of a long-term gain at the impôt sur les sociétés:
- * the rate of the titres de participation (longTermGainRate of @kledg/law,
+ * the rate of the titres de participation (Cgi_219.tauxPlusValueLongTerme,
  * the only long-term gains Kledg follows at the IS).
  */
 function isLongTermColumn(asOf: string): '0' | '19' {
-  const law = longTermGainRate({ asOf, kind: 'participation_shares' })
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas le taux des plus-values à long terme (CGI art. 219, I, a quinquies) en vigueur le ${asOf}.`)
-  if (law.rateBp === 0) return '0'
-  if (law.rateBp === 1_900) return '19'
-  throw new Error(`Le taux des plus-values à long terme des titres de participation (${law.rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
+  if (!textInForce(Cgi219, asOf)) throw new Error(`Kledg ne connaît pas le taux des plus-values à long terme (CGI art. 219, I, a quinquies) en vigueur le ${asOf}.`)
+  const rateBp = Math.round(percentOf(Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: Cgi219.NatureGain.TitresDeParticipation(UNIT) }).taux) * 100)
+  if (rateBp === 0) return '0'
+  if (rateBp === 1_900) return '19'
+  throw new Error(`Le taux des plus-values à long terme des titres de participation (${rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
 }
 
 /**

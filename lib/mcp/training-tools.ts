@@ -27,14 +27,15 @@ import { TRAINING_REPORT_C_LINES } from '@/lib/training-report/origins'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxPaymentFrequency } from '@kledg/law'
+import { deductibleVat, deductionCoefficient } from '@kledg/law'
+import * as Cgian369 from '@kledg/law/Cgian3_369'
 import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
 import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
 import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
-import { date, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
 
@@ -64,15 +65,16 @@ function payrollTaxFigures(asOf: string) {
     return label
   }
   if (!Cgi_1679_a.abattement({ millesimeIn: integer(year, 'year'), taxeIn: money(0) }).montantConnu) throw new Error(`CGI art. 1679 A: aucune règle de @kledg/law au ${year}-12-31`)
-  const frequency = inForce(payrollTaxPaymentFrequency({ asOf, previousYearTaxCents: 0 }), 'CGI ann. III art. 369')
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`CGI ann. III art. 369: aucune règle de @kledg/law au ${asOf}`)
+  const frequency = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(0) })
   return {
     year,
     liability: cited(Cgi_231.texteApplicable, 'CGI, art. 231, 1', 'CGI art. 231, 1'),
     vatGroup: cited(Cgi_231_a.texteApplicable, 'CGI, art. 231 A', 'CGI art. 231 A'),
     relief: cited(Cgi_1679.texteApplicable, 'CGI, art. 1679', 'CGI art. 1679'),
     abatement: cited(Cgi_1679_a.texteApplicable, 'CGI, art. 1679 A', 'CGI art. 1679 A', `${year}-12-31`),
-    monthlyAbove: formatEuros(frequency.monthlyAboveCents),
-    quarterlyFrom: formatEuros(frequency.quarterlyFromCents),
+    monthlyAbove: formatEuros(cents(frequency.seuilMensuel)),
+    quarterlyFrom: formatEuros(cents(frequency.seuilTrimestriel)),
   }
 }
 

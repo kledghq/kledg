@@ -21,9 +21,10 @@
  */
 
 import { z } from 'zod'
-import { firstCorporateTaxPeriod, minimumShareCapital } from '@kledg/law'
+import { minimumShareCapital } from '@kledg/law'
 import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
-import { textInForce } from '@kledg/law/valeurs'
+import { textInForce, date, isoDate as isoDay } from '@kledg/law/valeurs'
+import * as Cgi209 from '@kledg/law/Cgi_209'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
@@ -101,16 +102,17 @@ export function checkFirstFiscalYear(input: {
   }
   const months = periodMonths(startDate, endDate)
   if (input.isFirst) {
-    // First IS period (CGI art. 209, I, @kledg/law firstCorporateTaxPeriod): from the creation (else the start of the
+    // First IS period (CGI art. 209, I, @kledg/law Cgi_209.premierePeriode): from the creation (else the start of the
     // exercice) to the closing, at the latest 31 December of the next year; a balance sheet drawn up in the year of
     // creation (a closing that year) sets the rule aside
     const created = input.foundationDate && isRealIsoDate(input.foundationDate) ? input.foundationDate : startDate
-    const period = input.subjectToCorporateTax ? firstCorporateTaxPeriod({ created, firstClosing: endDate, balanceSheetInFirstYear: endDate.slice(0, 4) === created.slice(0, 4) }) : null
-    if (period && !period.applicable) {
+    const known = input.subjectToCorporateTax ? textInForce(Cgi209, endDate) !== null : null
+    const period = known ? Cgi209.premierePeriode({ dateAppreciationIn: date(endDate), dateCreationIn: date(created), bilanDressePremiereAnneeIn: endDate.slice(0, 4) === created.slice(0, 4) }) : null
+    if (known === false) {
       warnings.push(`Kledg ne connaît pas la rédaction de l'article 209 du CGI en vigueur le ${formatIsoDateFr(endDate)}\u00a0: vérifiez la première période d'imposition.`)
-    } else if (period?.twoPeriods) {
+    } else if (period?.deuxPeriodes) {
       warnings.push(
-        `Pour une société à l'IS, un premier exercice clos après le ${formatIsoDateFr(period.firstPeriodEnd)} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
+        `Pour une société à l'IS, un premier exercice clos après le ${formatIsoDateFr(isoDay(period.finPremierePeriode))} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
       )
     }
     if (months < 12 && errors.length === 0) {

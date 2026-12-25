@@ -31,11 +31,14 @@
  * form 2573-SD https://www.impots.gouv.fr/formulaire/2573-sd/demande-de-remboursement-de-creances-sur-letat-et-dimputation-de-ces-creances-sur.
  */
 
-import { carryBackClaimRefund, carryBackClaimUse, corporateTaxSettlement, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgi1668 from '@kledg/law/Cgi_1668'
+import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
 import * as Remb2573_2026 from '@kledg/law/Remb2573_2026_demande'
-import { UNIT, cents, date, decimal, integer, money } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, integer, isoDate, money } from '@kledg/law/valeurs'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { inForce } from './rules'
 
 /** The case of a claim on the 2573-SD (`CasDeRemboursement`). */
 type Form2573Case = 'notRefundable' | 'nonReportableRefundable' | 'periodExpired' | 'immediateRefund' | 'immediateRefundInDifficulty'
@@ -58,7 +61,6 @@ const DEMANDE_2573: Record<number, { demande: typeof Remb2573_2026.demande; Natu
     sources: [{ label: 'Formulaire 2573-SD (cerfa n° 12486*18) et ses précisions, page 3', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2573-sd/2026/2573-sd_5287.pdf' }],
   },
 }
-import { held } from './rules'
 
 export interface RefundClaim {
   id: 'overpaid-tax' | 'carry-back'
@@ -99,11 +101,15 @@ export interface RefundClaimsInput {
 
 export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
   const claims: RefundClaim[] = []
-  const settlement = held(
-    corporateTaxSettlement({ closing: input.closing, taxDueCents: Math.max(input.taxDueCents, 0), instalmentsPaidCents: Math.max(input.instalmentsPaidCents, 0), filedOn: input.filedOn }),
-    'la liquidation de l’impôt sur les sociétés (CGI, art. 1668, 2)',
-    input.closing,
-  )
+  inForce(Cgi1668, 'la liquidation de l’impôt sur les sociétés (CGI, art. 1668, 2)', input.closing)
+  const liquidation = Cgi1668.liquidation({
+    dateAppreciationIn: date(input.closing),
+    impotDuIn: money(Math.max(input.taxDueCents, 0)),
+    acomptesVersesIn: money(Math.max(input.instalmentsPaidCents, 0)),
+    autresImpotsDirectsDusIn: money(0),
+    dateDepotIn: date(input.filedOn),
+  })
+  const settlement = { refundCents: cents(liquidation.excedentRestitue), refundBy: isoDate(liquidation.dateLimiteRestitution) }
   if (settlement.refundCents > 0) {
     claims.push({
       id: 'overpaid-tax',
@@ -119,7 +125,9 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
   }
   const carryBack = input.carryBackClaimCents ?? 0
   if (carryBack > 0) {
-    const refund = held(carryBackClaimRefund({ asOf: input.closing, claimCents: carryBack, usedCents: 0, requestOn: input.asOf }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
+    inForce(Cgi220quinquies, 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
+    const refundRule = Cgi220quinquies.remboursementDeLaCreance({ dateAppreciationIn: date(input.closing), creanceIn: money(carryBack), creanceUtiliseeIn: money(0), dateDemandeIn: date(input.asOf), procedureOuverteIn: false, procedureDeConciliationIn: false })
+    const refund = { term: isoDate(refundRule.dateTerme), refundableCents: cents(refundRule.montantRemboursable) }
     const requestYear = Number(input.asOf.slice(0, 4))
     // The form of the year of the request, else the nearest one held: the 2573-SD of a year comes out during it
     const heldMillesime = nearestHeldMillesime(requestYear, (millesime) => millesime in DEMANDE_2573)
@@ -142,7 +150,8 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       imputationsIn: [],
     })
     const line = d?.lignes[0] ?? null
-    const use = held(carryBackClaimUse({ asOf: input.closing, availableCents: carryBack, exerciceClosing: input.closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
+    const useRule = Cgi220quinquies.utilisationDeLaCreance({ dateAppreciationIn: date(input.closing), creanceDisponibleIn: money(carryBack), dateClotureExerciceIn: date(input.closing), impotDuIn: money(0) })
+    const use = { firstClosing: isoDate(useRule.premiereCloture), lastClosing: isoDate(useRule.derniereCloture) }
     claims.push({
       id: 'carry-back',
       label: 'Créance née du report en arrière d’un déficit (CGI, art. 220 quinquies)',

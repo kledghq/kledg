@@ -50,16 +50,21 @@
  *    concerns, added to the tax when the company is liable.
  */
 
-import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, exceptionalContribution, exceptionalContributionTurnover, patronageReductionImputation, researchCreditClaimRefund, researchCreditClaimUse, researchCreditImputation, type ImmediateRefund } from '@kledg/law'
-import { formatBp, formatEuros } from '@/lib/utils/law-format'
-import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, lengthOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
-import type { CorporateTaxSourceKey } from './sources'
-import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
 import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
 import * as F2058A2025 from '@kledg/law/F2050_2025_2058_a'
 import * as F2058A2026 from '@kledg/law/F2050_2026_2058_a'
-import { cents, money } from '@kledg/law/valeurs'
+import { cents, money, date, integer, isoDate, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
+import * as Cgi199terb from '@kledg/law/Cgi_199_ter_b'
+import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi220e from '@kledg/law/Cgi_220_e'
+import * as Cgi220quinquies from '@kledg/law/Cgi_220_quinquies'
+import * as Loi2025127art48 from '@kledg/law/Loi_2025_127_48'
+import { formatBp, formatEuros } from '@/lib/utils/law-format'
+import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, dureeOf, inForce, LawNotHeldError, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
+import type { CorporateTaxSourceKey } from './sources'
+import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
 
@@ -399,14 +404,17 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const availableCents = openingCents + transferredCents
   // The deficits are offset against the profit in whole euros (`deficitCarryForward`), and the taxable profit is rounded to the
   // euro as the IS base is (CGI art. 219, I; 2033-B line 370, 2058-A XN): the imputation is what the rounding leaves.
-  const offset = held(
-    deficitCarryForward({ asOf: input.closingDate, taxResultCents: resultBeforeDeficitsCents, openingDeficitsCents: availableCents, procedureWaiversCents: waiversCents }),
-    'l’imputation des déficits (CGI, art. 209, I)',
-    input.closingDate,
-  )
+  inForce(Cgi209, 'l’imputation des déficits (CGI, art. 209, I)', input.closingDate)
+  const offset = Cgi209.imputationDeficits({
+    dateAppreciationIn: date(input.closingDate),
+    resultatFiscalIn: money(resultBeforeDeficitsCents),
+    deficitsAnterieursIn: money(availableCents),
+    abandonsProcedureIn: money(waiversCents),
+    abandonsArticle39In: money(0),
+  })
   const profitBeforeDeficitsCents = Math.max(resultBeforeDeficitsCents, 0)
-  const capCents = Math.min(roundToEuro(offset.capCents, input.closingDate), profitBeforeDeficitsCents)
-  const taxableAfterDeficitsCents = profitBeforeDeficitsCents === 0 ? 0 : roundToEuro(offset.taxableProfitCents, input.closingDate)
+  const capCents = Math.min(roundToEuro(cents(offset.plafond), input.closingDate), profitBeforeDeficitsCents)
+  const taxableAfterDeficitsCents = profitBeforeDeficitsCents === 0 ? 0 : roundToEuro(cents(offset.beneficeImposable), input.closingDate)
   const imputedCents = profitBeforeDeficitsCents - taxableAfterDeficitsCents
   const deficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   let carryBack: CorporateTaxComputation['carryBack'] = null
@@ -418,28 +426,23 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     const excludedCents = roundToEuro(Math.max(input.carryBack.excludedCents ?? 0, 0), input.closingDate)
     // "dans la limite de la fraction non distribuée de ce bénéfice et à l'exclusion du bénéfice [...] dont l'impôt a été payé au moyen de crédits d'impôt" (I, first paragraph); "dans la limite du montant le plus faible entre le bénéfice déclaré [...] et un montant de 1 000 000 €" (third paragraph): `carryBack` of @kledg/law.
     // The excluded profit typed is the one whose tax was paid with credits or reductions, as on form 2039-SD (lines 5 and 7): only its undistributed share comes off (BOI-IS-DEF-20-10 § 180).
-    const rule = held(lawCarryBack({ asOf: input.closingDate, deficitCents, optionCents: requestedCents, previousProfitCents: previousProfit, distributedCents, creditPaidProfitCents: excludedCents, optionExcluded: input.carryBack.optionExcluded === true }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
-    const ceilingCents = rule.limitCents
-    const carriedBackCents = Math.min(rule.carriedBackCents, deficitCents)
+    inForce(Cgi220quinquies, 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
+    const rule = Cgi220quinquies.reportEnArriere({
+      dateAppreciationIn: date(input.closingDate),
+      deficitIn: money(deficitCents),
+      montantOptionIn: money(requestedCents),
+      beneficePrecedentIn: money(previousProfit),
+      beneficeDistribueIn: money(distributedCents),
+      beneficeExcluIn: money(0),
+      beneficeImpotPayeParCreditsIn: money(excludedCents),
+      optionExclueIn: input.carryBack.optionExcluded === true,
+    })
+    const ceilingCents = cents(rule.limite)
+    const carriedBackCents = Math.min(cents(rule.deficitReporteEnArriere), deficitCents)
     // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph, `carryBackClaim`).
     // The exercice before is read as filed: the reduced rate as it had it, the turnover and capital set to the values that open or close it (`corporateTaxAsFiled`).
     const previousBases = previous ? corporateTaxAsFiled(previous.closingDate, previousProfit, previous.reducedRate, previous.duration) : null
-    const receivableCents = previous
-      ? held(
-          carryBackClaim({
-            asOf: input.closingDate,
-            previousClosing: previous.closingDate,
-            previousTaxedProfitCents: previousProfit,
-            carriedBackCents,
-            previousTurnoverCents: 0,
-            previousLength: lengthOf(previous.duration),
-            capitalFullyPaidUp: previous.reducedRate,
-            heldByNaturalPersons75: previous.reducedRate,
-          }),
-          'la créance de report en arrière (CGI, art. 220 quinquies)',
-          input.closingDate,
-        ).claimCents
-      : 0
+    const receivableCents = previous ? carryBackClaimOf(input.closingDate, previous, previousProfit, carriedBackCents) : 0
     carryBack = {
       requestedCents,
       previousKnown: previous !== null,
@@ -481,12 +484,11 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const refundableCents = input.credits.filter((c) => !c.nonRefundable && !c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const researchCents = input.credits.filter((c) => c.research).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
-  const patronage = held(
-    () => patronageReductionImputation({ asOf: input.closingDate, taxCents: Math.max(tax.taxCents, 0), reductionCents: nonRefundableCents }),
-    'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)',
-    input.closingDate,
+  const patronageRule = inForce(Cgi220e, 'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)', input.closingDate, () =>
+    Cgi220e.imputation({ dateAppreciationIn: date(input.closingDate), impotIn: money(Math.max(tax.taxCents, 0)), reductionDeLExerciceIn: money(nonRefundableCents), excedentsAnterieursIn: [] }),
   )
-  const creditsLostCents = patronage.carriedForwardCents
+  const patronage = { totalImputedCents: cents(patronageRule.totalImpute) }
+  const creditsLostCents = cents(patronageRule.reporte)
   // The research credit on the IS left after the mécénat reduction (2572-SD: II-B before II-C), the excess a claim on the State
   // (CGI art. 199 ter B, I, `researchCreditImputation`), used over the three years after or refunded (`researchCreditClaimUse`,
   // `researchCreditClaimRefund`). Kledg keeps no claim of earlier exercices: none is used here.
@@ -616,52 +618,102 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   }
 }
 
+/**
+ * The créance of the carry-back: the IS of the exercice before at the rates of art. 219, I in force at its closing, less the
+ * same IS on the profit less the deficit carried back (art. 220 quinquies, I, fourth paragraph). None when art. 219 holds no
+ * version at that closing (its versions start in 2023).
+ */
+function carryBackClaimOf(closing: string, previous: { closingDate: string; reducedRate: boolean; duration: FiscalYearDuration }, previousProfitCents: number, carriedBackCents: number): number {
+  const what = 'la créance de report en arrière (CGI, art. 220 quinquies)'
+  inForce(Cgi220quinquies, what, closing)
+  const rule = Cgi220quinquies.montantDeLaCreance({
+    dateAppreciationIn: date(closing),
+    dateCloturePrecedentIn: date(previous.closingDate),
+    beneficeImposePrecedentIn: money(previousProfitCents),
+    deficitReporteEnArriereIn: money(carriedBackCents),
+    chiffreAffairesPrecedentIn: money(0),
+    dureeExercicePrecedentIn: dureeOf(previous.duration),
+    capitalEntierementLibereIn: previous.reducedRate,
+    detentionPersonnesPhysiquesIn: previous.reducedRate,
+  })
+  if (!rule.applicable || textInForce(Cgi219, previous.closingDate) === null) throw new LawNotHeldError(what, closing)
+  return cents(rule.creance)
+}
+
+/** Ground for an immediate refund of the research credit claim (CGI art. 199 ter B, II) Kledg can tell. */
+type ImmediateRefund = { kind: 'new-company'; createdOn: string } | { kind: 'sme' }
+
 function researchUse(input: ComputeInput, creditCents: number, taxDueCents: number): ResearchCreditUse {
   const asOf = input.closingDate
-  const imputation = held(researchCreditImputation({ asOf, creditCents, taxDueCents }), 'l’imputation du crédit d’impôt recherche (CGI, art. 199 ter B)', asOf)
-  const claimCents = imputation.claimCents
-  if (claimCents === 0) return { creditCents, imputedCents: imputation.imputedCents, claimCents: 0, firstClosing: null, lastClosing: null, term: null, refundableNow: false, ground: null }
+  inForce(Cgi199terb, 'l’imputation du crédit d’impôt recherche (CGI, art. 199 ter B)', asOf)
+  const imputation = Cgi199terb.imputationDuCredit({ dateAppreciationIn: date(asOf), creditIn: money(creditCents), impotDuIn: money(taxDueCents) })
+  const imputedCents = cents(imputation.creditImpute)
+  const claimCents = cents(imputation.creance)
+  if (claimCents === 0) return { creditCents, imputedCents, claimCents: 0, firstClosing: null, lastClosing: null, term: null, refundableNow: false, ground: null }
   // The exercices whose IS the claim pays: those closed in the three calendar years after the year of the claim
-  const window = researchCreditClaimUse({ asOf, availableCents: claimCents, exerciceClosing: asOf, taxDueCents: 0 })
+  const window = Cgi199terb.utilisationDeLaCreance({ dateAppreciationIn: date(asOf), creanceDisponibleIn: money(claimCents), dateClotureExerciceIn: date(asOf), impotDuIn: money(0) })
   // A new company (year of creation and the four after) or a small or medium company is refunded at once (II); Kledg knows the
   // creation day, and the size only when innovation expenses are typed (only those companies have them)
   const sme = input.credits.some((c) => c.research?.sme)
   const grounds: ImmediateRefund[] = [...(input.foundationDate ? [{ kind: 'new-company' as const, createdOn: input.foundationDate }] : []), ...(sme ? [{ kind: 'sme' as const }] : [])]
-  const refund = (immediate?: ImmediateRefund) => researchCreditClaimRefund({ asOf, unusedCents: claimCents, requestOn: asOf, immediate })
+  const Motif = Cgi199terb.MotifDeRemboursementImmediat
+  const refund = (immediate?: ImmediateRefund) =>
+    Cgi199terb.remboursementDeLaCreance({
+      dateAppreciationIn: date(asOf),
+      creanceNonUtiliseeIn: money(claimCents),
+      dateDemandeIn: date(asOf),
+      motifIn: !immediate ? Motif.AucunMotif(UNIT) : immediate.kind === 'new-company' ? Motif.EntrepriseNouvelle(date(immediate.createdOn)) : Motif.PetiteOuMoyenneEntreprise(UNIT),
+    })
   const atTerm = refund()
-  const now = grounds.map((g) => ({ g, r: refund(g) })).find(({ r }) => r.applicable && r.refundableNow) ?? null
+  const now = grounds.find((g) => refund(g).remboursableImmediatement) ?? null
   return {
     creditCents,
-    imputedCents: imputation.imputedCents,
+    imputedCents,
     claimCents,
-    firstClosing: window.applicable ? window.firstClosing : null,
-    lastClosing: window.applicable ? window.lastClosing : null,
-    term: atTerm.applicable ? atTerm.term : null,
+    firstClosing: isoDate(window.premiereCloture),
+    lastClosing: isoDate(window.derniereCloture),
+    term: isoDate(atTerm.dateTerme),
     refundableNow: now !== null,
-    ground: now?.g.kind ?? null,
+    ground: now?.kind ?? null,
   }
 }
 
 function exceptionalOf(input: ComputeInput, extra: NonNullable<ComputeInput['exceptional']>, taxCents: number): ExceptionalContributionResult | null {
   const asOf = input.closingDate
   const twelveMonths = (closing: string, turnoverCents: number, duration: FiscalYearDuration) => {
-    const rule = exceptionalContributionTurnover({ asOf: closing, turnoverCents: Math.max(turnoverCents, 0), length: lengthOf(duration) })
-    return rule.applicable ? rule.turnoverCents : Math.max(turnoverCents, 0)
+    if (textInForce(Loi2025127art48, closing) === null) return Math.max(turnoverCents, 0)
+    const length = duration.months !== null ? Loi2025127art48.DureeExercice.MoisEntiers(integer(duration.months)) : Loi2025127art48.DureeExercice.Jours(integer(duration.days))
+    return cents(Loi2025127art48.chiffreDAffaires({ dateAppreciationIn: date(closing), chiffreAffairesIn: money(Math.max(turnoverCents, 0)), dureeExerciceIn: length }).chiffreAffairesDouzeMois)
   }
   const turnoverCents = twelveMonths(asOf, input.turnoverCents, input.duration)
   const previousTurnoverCents = extra.previous ? twelveMonths(extra.previous.closingDate, extra.previous.turnoverCents, extra.previous.duration) : 0
-  const rule = exceptionalContribution({ asOf, earlierClosings: extra.earlierClosings, turnoverCents, previousTurnoverCents, taxCents: Math.max(taxCents, 0), previousTaxCents: Math.max(extra.previousTaxCents ?? 0, 0) })
-  if (!rule.applicable || !rule.concerned) return null
+  const rule = exceptionalContributionOf(asOf, extra.earlierClosings, turnoverCents, previousTurnoverCents, Math.max(taxCents, 0), Math.max(extra.previousTaxCents ?? 0, 0))
+  if (!rule || !rule.exerciceConcerne) return null
   return {
     turnoverCents,
     previousTurnoverCents,
     previousKnown: extra.previous !== null && extra.previousTaxCents !== null,
     secondExercice: rule.secondExercice,
-    liable: rule.liable,
-    ratePercent: rule.ratePercent,
-    baseCents: rule.baseCents,
-    contributionCents: rule.liable ? rule.contributionCents : 0,
+    liable: rule.redevable,
+    ratePercent: percentOf(rule.taux),
+    baseCents: cents(rule.assiette),
+    contributionCents: rule.redevable ? cents(rule.contribution) : 0,
   }
+}
+
+/** Loi n° 2025-127, art. 48 on an exercice closed on `closing`, or null when the text holds no rule for it. */
+function exceptionalContributionOf(closing: string, earlierClosings: number, turnoverCents: number, previousTurnoverCents: number, taxCents: number, previousTaxCents: number) {
+  if (!Number.isSafeInteger(earlierClosings) || earlierClosings < 0) throw new RangeError(`earlierClosings must be a whole number, 0 or more, got ${earlierClosings}`)
+  if (textInForce(Loi2025127art48, closing) === null) return null
+  const rule = Loi2025127art48.contributionExceptionnelle({
+    dateAppreciationIn: date(closing),
+    exercicesClosAuparavantIn: integer(earlierClosings),
+    chiffreAffairesIn: money(turnoverCents),
+    chiffreAffairesPrecedentIn: money(previousTurnoverCents),
+    impotIn: money(taxCents),
+    impotPrecedentIn: money(previousTaxCents),
+  })
+  return rule.applicable ? rule : null
 }
 
 /**
@@ -672,7 +724,6 @@ function exceptionalOf(input: ComputeInput, extra: NonNullable<ComputeInput['exc
  */
 export function exceptionalEarlierClosings(closings: readonly string[], closing: string): number {
   return closings.filter((day) => day < closing).filter((day) => {
-    const rule = exceptionalContribution({ asOf: day, earlierClosings: 0, turnoverCents: 0, previousTurnoverCents: 0, taxCents: 0, previousTaxCents: 0 })
-    return rule.applicable && rule.concerned
+    return exceptionalContributionOf(day, 0, 0, 0, 0, 0)?.exerciceConcerne === true
   }).length
 }

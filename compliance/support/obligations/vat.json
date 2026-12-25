@@ -521,7 +521,7 @@
         "note": "The instance declares where it stores its data with KLEDG_DATA_COUNTRY (otherwise derived from KLEDG_S3_REGION when the country is certain); invoiceStoragePlace says France / other EU state (online access, declare with the 2065) / outside the EU (check the mutual-assistance convention) / unknown, shown on the Contrôle fiscal page and in the procedures document. Tests: lib/tax-audit/__tests__/storage-place.test.ts (4 cases), tax-audit.db.test.ts 'reads the tax audit view: storage place, integrity, retention, fiscal years', tax-audit-page.test.tsx. Rule LAW-MISSING: invoiceStoragePlaceRule in lib/tax-audit/law-missing.ts. Ticking the 2065 box remains the company's act."
       },
       "law": [
-        "invoiceStoragePlace"
+        "Lpf_l102_c.lieuDeStockage"
       ]
     },
     {
@@ -582,7 +582,7 @@
         "note": "Simple case: the creation formality at the guichet unique makes the déclaration d'existence. The company page records the day of the first taxable operation (else the creation date counts); the deadlines calendar shows the declaration fifteen days later (postponed past a weekend) and the Démarrer checklist has a step, done once the VAT number is recorded. Kledg files nothing. Tests: engine.test.ts, checklist.test.ts, onboarding.db.test.ts, companies.db.test.ts. LAW-MISSING: vatExistenceDeadline (lib/vat-returns/law-missing.ts)."
       },
       "law": [
-        "vatExistenceDeadline"
+        "Cgi_286.declarationDExistence"
       ]
     },
     {

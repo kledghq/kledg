@@ -11,7 +11,7 @@
  *   beneficiary the company names within thirty days of a request at an
  *   audit or pays a fine of 100 % (CGI 117, 1759); and when the associé is
  *   the président, a natural person, a loan forbidden on pain of nullity
- *   (C. com. L227-12, L225-43; isForbiddenDirectorLoan of @kledg/law, an
+ *   (C. com. L227-12, L225-43; Ccom_l227_12.operationInterdite of @kledg/law, an
  *   overdraft of the président's current account).
  * - A fine or a surcharge of the real-estate taxes that applies
  *   (lib/premises/rules.ts realEstateYear, from @kledg/law): an avis by
@@ -27,7 +27,11 @@
  * checks out.
  */
 
-import { bankAccountRequired, currentAccountAccounts, isForbiddenDirectorLoan, type LawSource } from '@kledg/law'
+import { currentAccountAccounts, type LawSource } from '@kledg/law'
+import * as CcomL12324 from '@kledg/law/Ccom_l123_24'
+import * as CcomL22543 from '@kledg/law/Ccom_l225_43'
+import * as CcomL22712 from '@kledg/law/Ccom_l227_12'
+import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { formatCentsFr } from '@/lib/utils/money'
 import { partnerAdvancePresumedDistributed } from '@/lib/tax-audit/law-missing'
 
@@ -73,10 +77,26 @@ export interface CompanyCheck {
 const euros = (cents: number) => formatCentsFr(cents)
 const notHeld = (what: string, asOf: string) => `Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`
 
+/** Whether the SAS may let its président's current account go into debit (C. com. L227-12 with L225-43, `Ccom_l227_12.operationInterdite`). */
+function presidentOverdraftForbidden(asOf: string, naturalPerson: boolean): { forbidden: boolean; sources: LawSource[] } {
+  const l22712 = textInForce(CcomL22712, asOf)
+  if (!l22712) throw new Error(notHeld('l’article L227-12 du Code de commerce', asOf))
+  const r = CcomL22712.operationInterdite({ dateAppreciationIn: date(asOf), personneMoraleIn: !naturalPerson, lienIn: CcomL22543.Lien.LuiMeme(UNIT), operationIn: CcomL22543.Operation.Decouvert(UNIT), operationCouranteBancaireIn: false })
+  const l22543 = textInForce(CcomL22543, asOf)?.text?.url
+  return {
+    forbidden: r.interdite,
+    sources: [...(l22712.text?.url ? [{ label: 'Code de commerce, art. L227-12', url: l22712.text.url }] : []), ...(l22543 ? [{ label: 'Code de commerce, art. L225-43', url: l22543 }] : [])],
+  }
+}
+
 export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
   const checks: CompanyCheck[] = []
-  const bank = bankAccountRequired({ asOf: facts.asOf, merchant: facts.commercial })
-  if (!bank.applicable) throw new Error(notHeld('l’article L123-24 du Code de commerce', facts.asOf))
+  const bankText = textInForce(CcomL12324, facts.asOf)
+  if (!bankText) throw new Error(notHeld('l’article L123-24 du Code de commerce', facts.asOf))
+  const bank = {
+    required: CcomL12324.compteBancaire({ dateAppreciationIn: date(facts.asOf), commercantIn: facts.commercial }).compteObligatoire,
+    sources: bankText.text?.url ? [{ label: 'Code de commerce, art. L123-24', url: bankText.text.url }] : [],
+  }
   if (bank.required && facts.bankAccounts === 0 && facts.bankLedgerAccountsUsed === 0) {
     checks.push({
       id: 'bank-account',
@@ -93,11 +113,10 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
   for (const account of facts.currentAccounts) {
     if (!account.code.startsWith(partners) || account.debitBalanceCents <= 0) continue
     const presumption = partnerAdvancePresumedDistributed({ asOf: facts.asOf, debitCents: account.debitBalanceCents })
-    const forbidden = facts.president ? isForbiddenDirectorLoan({ asOf: facts.asOf, legalPersonDirector: !facts.president.naturalPerson, relation: 'self', operation: 'overdraft' }) : null
-    if (forbidden && !forbidden.applicable) throw new Error(notHeld('l’article L227-12 du Code de commerce', facts.asOf))
+    const forbidden = facts.president ? presidentOverdraftForbidden(facts.asOf, facts.president.naturalPerson) : null
     const sentences = [
       `Le compte courant ${account.code} (${account.label}) est débiteur de ${euros(account.debitBalanceCents)}${facts.fiscalYear ? ` sur l’exercice ${facts.fiscalYear.year}` : ''} : la société avance de l’argent à son associé.`,
-      forbidden?.applicable && forbidden.forbidden
+      forbidden?.forbidden
         ? `Si cet associé est le président (${facts.president?.name}), personne physique, c’est un prêt interdit, nul (C. com., art. L227-12 et L225-43), et l’usage personnel des fonds de la société peut constituer un abus de biens sociaux.`
         : null,
       `Pour l’impôt, les sommes mises à la disposition d’un associé sont présumées distribuées (CGI, art. 111, a) : imposables comme des dividendes. En cas de contrôle, la société doit désigner le bénéficiaire dans les ${presumption.answerDays} jours de la demande, sous peine d’une amende égale à ${presumption.fineRateBp / 100} % des sommes (CGI, art. 117 et 1759).`,
@@ -109,7 +128,7 @@ export function companyChecks(facts: CompanyCheckFacts): CompanyCheck[] {
       title: `Compte courant d’associé débiteur (${account.code})`,
       message: sentences.join(' '),
       action: { label: 'Voir le grand livre', path: 'reports/grand-livre' },
-      sources: [...presumption.sources, ...(forbidden?.applicable && forbidden.forbidden ? forbidden.sources : [])],
+      sources: [...presumption.sources, ...(forbidden?.forbidden ? forbidden.sources : [])],
     })
   }
 

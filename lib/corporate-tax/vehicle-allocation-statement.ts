@@ -10,15 +10,18 @@
  * the same figures as the corporate tax worksheet), the rents of a leased
  * car. A missing affectation or rent is an omission (CGI art. 1729 B: 15 €
  * each, 150 € for a statement not filed). Whether the statement is due and
- * the fines are vehicleStatementRequired and lateDocumentFine of
+ * the fines are Cgi_54_bis.obligationsDeclaratives and Cgi_1729_b.amende of
  * @kledg/law, read on the closing day of the exercice. Pure; Kledg never
  * files it.
  */
 
-import { lateDocumentFine, vehicleStatementRequired, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as Cgi1729b from '@kledg/law/Cgi_1729_b'
+import * as Cgi54bis from '@kledg/law/Cgi_54_bis'
+import { cents, date, integer, textInForce, UNIT, type Versioned } from '@kledg/law/valeurs'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { held } from './rules'
+import { inForce } from './rules'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from './vehicle-depreciation'
 import type { VehicleHolding, VehicleRow } from './vehicle-register.service'
 
@@ -126,21 +129,29 @@ export function vehicleAllocationStatement(input: {
   const sum = (key: 'costCents' | 'depreciationCents' | 'nonDeductibleCents' | 'rentCents') => rows.reduce((s, r) => s + (r[key] ?? 0), 0)
   const asOf = fiscalYear.endDate
   // Every company at the corporate tax is taxed on its real profit (CGI art. 53 A by art. 223, 3); benefits in kind belong to payroll
-  const law = held(vehicleStatementRequired({ asOf, realProfitTaxpayer: true, passengerCars: rows.length > 0, benefitsInKind: false }), 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
+  inForce(Cgi54bis, 'l’état des véhicules de tourisme (CGI, art. 54 bis)', asOf)
+  const law = Cgi54bis.obligationsDeclaratives({ dateAppreciationIn: date(asOf), contribuable53AIn: true, vehiculesDeTourismeIn: rows.length > 0, avantagesEnNatureIn: false })
   // The statement of CGI art. 54 bis is an ordinary document of CGI art. 1729 B, 1; no first offence repaired assumed
-  const fine = held(lateDocumentFine({ asOf, document: 'ordinary', notFiled: true, omissions: omissions.length, firstOffenceRepaired: false }), 'l’amende de l’article 1729 B du CGI', asOf)
+  inForce(Cgi1729b, 'l’amende de l’article 1729 B du CGI', asOf)
+  const fine = Cgi1729b.amende({ dateAppreciationIn: date(asOf), documentIn: Cgi1729b.Document.DocumentOrdinaire(UNIT), defautDeProductionIn: true, omissionsIn: integer(omissions.length), premiereInfractionRepareeIn: false })
   return {
     fiscalYear,
-    required: law.statementRequired,
+    required: law.etatDesVehicules,
     rows,
     omissions,
     totals: { costCents: sum('costCents'), depreciationCents: sum('depreciationCents'), nonDeductibleCents: sum('nonDeductibleCents'), rentCents: sum('rentCents') },
-    fine: { missingCents: fine.notFiledCents, perOmissionCents: fine.perOmissionCents, omissionsCents: fine.omissionsCents },
-    sources: [...law.sources, CGI_39_4, ...fine.sources],
+    fine: { missingCents: cents(fine.amendeDefautDeProduction), perOmissionCents: cents(fine.amendeParOmission), omissionsCents: cents(fine.amendeOmissions) },
+    sources: [...sourceOf('CGI, art. 54 bis', Cgi54bis, asOf), CGI_39_4, ...sourceOf('CGI, art. 1729 B', Cgi1729b, asOf)],
   }
 }
 
-const amount = (cents: number | null) => (cents === null ? '' : centsToFecAmount(cents))
+/** The article in force on `day`, with its Légifrance page from the module's versions. */
+function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+  const url = textInForce(module, day)?.text?.url
+  return url ? [{ label, url }] : []
+}
+
+const amount = (amountCents: number | null) => (amountCents === null ? '' : centsToFecAmount(amountCents))
 
 /** The statement as a CSV, one row per vehicle, then the totals (semicolons, decimal commas). */
 export function vehicleAllocationStatementCsv(statement: AllocationStatement): string {

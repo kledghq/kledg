@@ -12,7 +12,8 @@ import { calendarDayOf, isoDaysBetween } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { memberRoles } from '@/lib/account/deletion-guards'
-import { vatExistenceDeadline } from '@kledg/law'
+import * as Cgi286 from '@kledg/law/Cgi_286'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { BANK_PROVIDER_NAMES } from './provider-names'
 import { buildChecklist, suggestRules, type OnboardingChecklist, type OnboardingFacts } from './checklist'
 
@@ -137,14 +138,14 @@ async function loadOnboardingFacts(companyId: string, now: Date = new Date()): P
   }
 }
 
-/** The déclaration d'existence (CGI art. 286, I, 1°): due by the day vatExistenceDeadline gives from the first taxable operation, else from the creation date. */
+/** The déclaration d'existence (CGI art. 286, I, 1°): due by the day Cgi_286.declarationDExistence gives from the first taxable operation, else from the creation date. */
 function vatExistenceFacts(company: { foundationDate: Date | null; vatActivityStartedOn: Date | null; vatNumber: string | null }, today: string): NonNullable<OnboardingFacts['vatExistence']> {
   const startedOn = calendarDayOf(company.vatActivityStartedOn ?? company.foundationDate)
   // The days the step quotes: the rule in force today
-  const current = vatExistenceDeadline({ asOf: today, startOfOperations: today })
-  if (!current.applicable) throw new Error(`Kledg ne connaît pas l’article 286 du CGI en vigueur le ${today} : @kledg/law n’en tient pas de version à cette date.`)
-  const law = startedOn ? vatExistenceDeadline({ asOf: startedOn, startOfOperations: startedOn }) : null
-  return { startedOn, dueOn: law?.applicable ? law.deadline : null, days: isoDaysBetween(today, current.deadline), vatNumberRecorded: Boolean(company.vatNumber?.trim()) }
+  const deadline = (day: string) => isoDate(Cgi286.declarationDExistence({ dateAppreciationIn: date(day), commencementDesOperationsIn: date(day) }).dateLimite)
+  if (textInForce(Cgi286, today) === null) throw new Error(`Kledg ne connaît pas l’article 286 du CGI en vigueur le ${today} : @kledg/law n’en tient pas de version à cette date.`)
+  const dueOn = startedOn && textInForce(Cgi286, startedOn) !== null ? deadline(startedOn) : null
+  return { startedOn, dueOn, days: isoDaysBetween(today, deadline(today)), vatNumberRecorded: Boolean(company.vatNumber?.trim()) }
 }
 
 /**

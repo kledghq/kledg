@@ -9,10 +9,11 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
-import { socialContributionRates } from '@kledg/law'
+import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
+import { date, percentOf } from '@kledg/law/valeurs'
 import type { CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { releveRows } from '@/lib/corporate-tax/releve-rows'
-import { corporateTaxRates, held } from '@/lib/corporate-tax/rules'
+import { corporateTaxRates, inForce } from '@/lib/corporate-tax/rules'
 import { formatAmount } from '../utils'
 import { formHeading } from '@/lib/forms/millesime'
 import { formatLawDay } from '@/lib/utils/law-format'
@@ -40,10 +41,10 @@ const frDay = (iso: string) => iso.split('-').reverse().join('/')
 /** A rate in basis points in French: "3,3 %". */
 const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
 
-/** Rate of the contribution sociale on the IS on `asOf` (CGI art. 235 ter ZC, socialContributionRates of @kledg/law), basis points. */
+/** Rate of the contribution sociale on the IS on `asOf` (CGI art. 235 ter ZC, Cgi_235_ter_zc.parametresContributionSociale), basis points. */
 function socialContributionBp(asOf: string): number {
-  const rates = held(socialContributionRates({ asOf }), 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
-  return Math.round(rates.ratePercent * 100)
+  inForce(Cgi235terzc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
+  return Math.round(percentOf(Cgi235terzc.parametresContributionSociale({ dateAppreciationIn: date(asOf) }).taux) * 100)
 }
 
 function Row({ label, value }: { label: string; value: string }) {

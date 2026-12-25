@@ -7,22 +7,19 @@
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
-import {
-  corporateTaxInstalmentRates,
-  corporateTaxRates as lawCorporateTaxRates,
-  deficitCarryForwardLimits,
-  partnerInterestLimitRate,
-  reducedRateCapitalConditions,
-  socialContributionInstalmentRates,
-  socialContributionRates,
-} from '@kledg/law'
+import { partnerInterestLimitRate } from '@kledg/law'
 import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
 import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
 import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
 import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
 import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
 import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
-import { UNIT, cents, money, percentOf } from '@kledg/law/valeurs'
+import { UNIT, cents, money, percentOf, date, decimal, int, integer, textInForce } from '@kledg/law/valeurs'
+import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
+import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
+import * as Cgian3359 from '@kledg/law/Cgian3_359'
 
 // LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module
 const RELEVE_2571: Record<number, { releveDAcompte: typeof Acompte2571_2026.releveDAcompte; ligneDImputation: typeof Acompte2571_2026.ligneDImputation; Imputation: typeof Acompte2571_2026.Imputation }> = {
@@ -66,32 +63,34 @@ export interface CorporateTaxRates {
   reducedTurnoverMaxCents: number | null
 }
 
-/** Rates of CGI art. 219, I and the ceilings of the reduced rate (b), for an exercice closed on `asOf` (`corporateTaxRates`). */
+/** Rates of CGI art. 219, I and the ceilings of the reduced rate (b), for an exercice closed on `asOf` (Cgi_219.impotSurLesSocietes on twelve months). */
 export const corporateTaxRates = memo((asOf: string): CorporateTaxRates | null => {
-  const rule = lawCorporateTaxRates({ asOf })
-  if (!rule.applicable) return null
+  if (textInForce(Cgi219, asOf) === null) return null
+  const rule = Cgi219.impotSurLesSocietes({
+    dateAppreciationIn: date(asOf),
+    beneficeImposableIn: money(0),
+    chiffreAffairesIn: money(0),
+    dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)),
+    capitalEntierementLibereIn: true,
+    detentionPersonnesPhysiquesIn: true,
+  })
   return {
-    reducedBp: bpOf(rule.reducedRatePercent),
-    normalBp: bpOf(rule.normalRatePercent),
-    reducedCeilingCents: rule.reducedRateCeilingCents,
-    reducedTurnoverMaxCents: rule.reducedRateTurnoverCeilingCents,
+    reducedBp: bpOf(percentOf(rule.tauxReduit)),
+    normalBp: bpOf(percentOf(rule.tauxNormal)),
+    reducedCeilingCents: cents(rule.plafondBeneficeDouzeMois),
+    reducedTurnoverMaxCents: cents(rule.plafondChiffreAffaires),
   }
 })
 
 /**
  * Share of the capital natural persons must hold for the reduced rate (CGI
- * art. 219, I, b), in basis points, read where `reducedRateCapitalConditions`
- * starts to answer yes; null when the law holds no rule on `asOf`.
+ * art. 219, I, b), in basis points (Cgi_219.detentionCapital,
+ * partMinimalePersonnesPhysiques); null when the law holds no rule on `asOf`.
  */
-// LAW-MISSING: a parameter function giving the share of the capital natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %), e.g. reducedRateCapitalShare({ asOf }); read meanwhile from reducedRateCapitalConditions
 export const naturalPersonsShareBp = memo((asOf: string): number | null => {
-  const held = (bp: number) => {
-    const r = reducedRateCapitalConditions({ asOf, uncalledCapitalCents: 0, calledUnpaidCapitalCents: 0, naturalPersonsShare: bp / 10000 })
-    return r.applicable && r.heldByNaturalPersons75
-  }
-  if (!held(10000)) return null
-  const below = largestWhere(10000, (bp) => !held(bp))
-  return below === null ? 0 : below + 1
+  if (textInForce(Cgi219, asOf) === null) return null
+  const r = Cgi219.detentionCapital({ dateAppreciationIn: date(asOf), capitalSouscritNonAppeleIn: money(0), capitalAppeleNonVerseIn: money(0), partPersonnesPhysiquesIn: decimal(0), societesIn: [], partCapitalRisqueSansDependanceIn: decimal(0) })
+  return bpOf(percentOf(r.partMinimalePersonnesPhysiques))
 })
 
 const DAY_MS = 86_400_000
@@ -114,8 +113,8 @@ export function article39WaiverWindow(): { firstClosing: string; lastClosing: st
 
 const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | null => {
   const raises = (n: number) => {
-    const limits = deficitCarryForwardLimits({ asOf: dayOf(n) })
-    return limits.applicable && limits.article39WaiversCount
+    const asOf = dayOf(n)
+    return textInForce(Cgi209, asOf) !== null && Cgi209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) }).majorationAbandonsArticle39
   }
   let inside: number | null = null
   for (let y = 2000; y <= 2040 && inside === null; y++) {
@@ -134,33 +133,35 @@ const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | nu
   return { firstClosing: dayOf(start - before), lastClosing: dayOf(start + after) }
 })
 
-/** Contribution sociale of CGI art. 235 ter ZC: rate and allowance for an exercice closed on `asOf` (`socialContributionRates`). */
+/** Contribution sociale of CGI art. 235 ter ZC: rate and allowance for an exercice closed on `asOf` (Cgi_235_ter_zc.parametresContributionSociale). */
 export const socialContributionFigures = memo((asOf: string): { rateBp: number; allowanceCents: number } | null => {
-  const rule = socialContributionRates({ asOf })
-  if (!rule.applicable) return null
-  return { rateBp: bpOf(rule.ratePercent), allowanceCents: rule.allowanceCents }
+  if (textInForce(Cgi235terzc, asOf) === null) return null
+  const rule = Cgi235terzc.parametresContributionSociale({ dateAppreciationIn: date(asOf) })
+  return { rateBp: bpOf(percentOf(rule.taux)), allowanceCents: cents(rule.abattementDouzeMois) }
 })
 
-/** Instalments of the contribution sociale (CGI art. 1668 D, `socialContributionInstalmentRates`): rate of one instalment on the reference tax above the allowance. */
+/** Instalments of the contribution sociale (CGI art. 1668 D, Cgi_1668_d.parametresVersementsAnticipes): rate of one instalment on the reference tax above the allowance. */
 export const socialContributionInstalmentFigures = memo((asOf: string): { instalmentPercent: number; allowanceCents: number } | null => {
   const contribution = socialContributionFigures(asOf)
-  const rule = socialContributionInstalmentRates({ asOf })
-  if (!contribution || !rule.applicable || rule.instalments === 0) return null
-  return { instalmentPercent: Math.round((rule.ratePercent * 1000) / rule.instalments) / 1000, allowanceCents: contribution.allowanceCents }
+  if (!contribution || textInForce(Cgi1668d, asOf) === null) return null
+  const rule = Cgi1668d.parametresVersementsAnticipes({ dateAppreciationIn: date(asOf) })
+  const instalments = int(rule.nombreDeVersements)
+  if (instalments === 0) return null
+  return { instalmentPercent: Math.round((percentOf(rule.taux) * 1000) / instalments) / 1000, allowanceCents: contribution.allowanceCents }
 })
 
-/** Deficit carry-forward of CGI art. 209, I: the fixed limit and the share of the profit above it, for an exercice closed on `asOf` (`deficitCarryForwardLimits`). */
+/** Deficit carry-forward of CGI art. 209, I: the fixed limit and the share of the profit above it, for an exercice closed on `asOf` (Cgi_209.parametresImputationDeficits). */
 export const deficitFigures = memo((asOf: string): { limitCents: number; shareAboveBp: number } | null => {
-  const rule = deficitCarryForwardLimits({ asOf })
-  if (!rule.applicable) return null
-  return { limitCents: rule.fixedLimitCents, shareAboveBp: bpOf(rule.shareAbovePercent) }
+  if (textInForce(Cgi209, asOf) === null) return null
+  const rule = Cgi209.parametresImputationDeficits({ dateAppreciationIn: date(asOf) })
+  return { limitCents: cents(rule.montantFixe), shareAboveBp: bpOf(percentOf(rule.fractionExcedent)) }
 })
 
-/** Acomptes of the IS (CGI art. 1668, 1; ann. III art. 359) due on `asOf`: share of the reference tax per acompte, and the reference tax up to which none is due (`corporateTaxInstalmentRates`). */
+/** Acomptes of the IS (CGI art. 1668, 1; ann. III art. 359) due on `asOf`: share of the reference tax per acompte, and the reference tax up to which none is due (Cgian3_359.parametresAcompte). */
 export const instalmentFigures = memo((asOf: string): { shareBp: number; exemptUpToCents: number | null } | null => {
-  const rule = corporateTaxInstalmentRates({ asOf })
-  if (!rule.applicable) return null
-  return { shareBp: bpOf(rule.sharePercent), exemptUpToCents: rule.exemptUpToCents }
+  if (textInForce(Cgian3359, asOf) === null) return null
+  const rule = Cgian3359.parametresAcompte({ dateAppreciationIn: date(asOf) })
+  return { shareBp: bpOf(percentOf(rule.fractionDeLImpot)), exemptUpToCents: cents(rule.seuilDispense) }
 })
 
 /** Rates of the calculation aid of the relevé 2571-SD of a millésime (`releveDAcompte` of the 2571 modules, its taux): lines A01, A02, B01, and the B01 amount up to which nothing is paid. */

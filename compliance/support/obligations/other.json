@@ -95,7 +95,12 @@
         "Cgi_200_a.impositionForfaitaire",
         "solidarityLevy",
         "csgRate",
-        "reassessmentLimit"
+        "Lpf_l169.droitDeReprise",
+        "Lpf_l169_a.droitDeReprise",
+        "Lpf_l174.droitDeReprise",
+        "Lpf_l176.droitDeReprise",
+        "Lpf_l180.droitDeReprise",
+        "Lpf_l186.droitDeReprise"
       ]
     },
     {
@@ -126,7 +131,12 @@
         "nonResidentDividendWithholding",
         "nonResidentWithholdingRate",
         "form2494",
-        "reassessmentLimit"
+        "Lpf_l169.droitDeReprise",
+        "Lpf_l169_a.droitDeReprise",
+        "Lpf_l174.droitDeReprise",
+        "Lpf_l176.droitDeReprise",
+        "Lpf_l180.droitDeReprise",
+        "Lpf_l186.droitDeReprise"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/261"
     },
@@ -285,8 +295,15 @@
         "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules",
         "companyBorneVehicleShare",
         "companyBorneVehicleMinoration",
-        "reassessmentLimit",
-        "officialAssessment"
+        "Lpf_l169.droitDeReprise",
+        "Lpf_l169_a.droitDeReprise",
+        "Lpf_l174.droitDeReprise",
+        "Lpf_l176.droitDeReprise",
+        "Lpf_l180.droitDeReprise",
+        "Lpf_l186.droitDeReprise",
+        "Lpf_l66.taxationDOffice",
+        "Lpf_l67.miseEnDemeure",
+        "Lpf_l68.miseEnDemeure"
       ]
     },
     {
@@ -907,7 +924,7 @@
         "note": "États, Contrôle fiscal: one download per exercice of a ZIP with the FEC, balance, grand-livre, invoice list with seals, Factur-X of sales, received invoice files, procedures PDF and a LISEZMOI with SHA-256 of each file and the 10 000 € fine of CGI 1734 for a refusal (GET /api/tax-audit/pack, reports:export, export rate limit). Tests: tax-audit.db.test.ts 'packs the documents of a fiscal year with the SHA-256 of every file' (unzipped, CRC and hashes checked) and 'serves the page, the pack, the sealing and the checks through their routes, by role'; zip.test.ts. Kledg sends nothing to the administration. Rule LAW-MISSING: communicationRefusalFine in lib/tax-audit/law-missing.ts."
       },
       "law": [
-        "communicationRefusalFine"
+        "Cgi_1734.amendeRefusDeCommunication"
       ]
     },
     {
@@ -939,11 +956,14 @@
         "note": "lib/late-obligations/assess.ts: officialAssessment in procedureOf, and for the CVAE, CFE, withholding and vehicle-tax returns that LPF L66 does not name, a Pas de taxation d'office step explaining L73, L74 and the contradictory procedure of L55 until reassessmentLimit, with the CGI 1728 surcharge; page Obligations en retard, MCP list_late_obligations, regularisation letters."
       },
       "law": [
-        "lateFilingSurcharge",
-        "officialAssessment",
-        "lateInterest",
-        "lateDocumentFine",
-        "directorTaxLiability"
+        "Cgi_1728.majoration",
+        "Lpf_l66.taxationDOffice",
+        "Lpf_l67.miseEnDemeure",
+        "Lpf_l68.miseEnDemeure",
+        "Cgi_1727.interetDeRetard",
+        "Lpf_l62.regularisation",
+        "Cgi_1729_b.amende",
+        "Lpf_l267.responsabilite"
       ]
     },
     {
@@ -976,11 +996,14 @@
         "note": "lib/late-obligations/law.ts wraps latePaymentSurcharge (now the CFE of CGI 1731 B from the avis date or an estimated roll date), lateInterest, penaltyRemission and directorTaxLiability, used by assess.ts on the Obligations en retard page, the MCP tool and the letters."
       },
       "law": [
-        "latePaymentSurcharge",
+        "Cgi_1731.majoration",
+        "Cgi_1731_b.majorationCfe",
         "rollTaxLatePayment",
-        "lateInterest",
-        "penaltyRemission",
-        "directorTaxLiability"
+        "Cgi_1727.interetDeRetard",
+        "Lpf_l62.regularisation",
+        "Lpf_l247.remise",
+        "Lpf_l251.transaction",
+        "Lpf_l267.responsabilite"
       ]
     },
     {
@@ -1020,12 +1043,19 @@
         "note": "lib/late-obligations/corrective-return.ts assesses a correction of a filed return (VAT, IS, DAS2, 2777, CFE 1447) with lateInterest (50 % off for a spontaneous return, CGI 1727 V), inaccuracySurcharge, rightToError, lateDocumentFine, reassessmentLimit and claimDeadline through lib/late-obligations/law.ts; lib/late-obligations/corrective-returns.service.ts detects entries validated after the filing day and recomputes the return; the Déclarations rectificatives section of the Obligations en retard page drafts the corrective return (never filed), MCP list_corrective_returns and prepare_corrective_return (migration 20270402090000)."
       },
       "law": [
-        "lateInterest",
-        "inaccuracySurcharge",
-        "rightToError",
-        "reassessmentLimit",
-        "claimDeadline",
-        "taxFraudOffence"
+        "Cgi_1727.interetDeRetard",
+        "Lpf_l62.regularisation",
+        "Cgi_1729.majoration",
+        "Relations_entre_le_public_et_l_administration_l123_1.sanction",
+        "Lpf_l169.droitDeReprise",
+        "Lpf_l169_a.droitDeReprise",
+        "Lpf_l174.droitDeReprise",
+        "Lpf_l176.droitDeReprise",
+        "Lpf_l180.droitDeReprise",
+        "Lpf_l186.droitDeReprise",
+        "Lpf_r_196_1.delai",
+        "Lpf_r_196_2.delai",
+        "Cgi_1741.peines"
       ]
     },
     {

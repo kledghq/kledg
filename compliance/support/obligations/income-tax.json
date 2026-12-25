@@ -70,7 +70,7 @@
         "form2033DDeficits",
         "form2033DMiscellaneous",
         "form2033EValueAdded",
-        "returnAttachments",
+        "Cgian3_38.documentsJoints",
         "balanceSheetWaiver",
         "simplifiedRegime"
       ]
@@ -117,7 +117,7 @@
         "form2058CAllocation",
         "form2059AGains",
         "form2059CIncomeTaxLosses",
-        "returnAttachments"
+        "Cgian3_38.documentsJoints"
       ]
     },
     {
@@ -287,7 +287,7 @@
         "note": "Kledg knows that the associés are taxed (lib/companies/profit-taxation.ts) and records the associés (Shareholder rows) but splits no result. Supporting it: the share of each associé from the shareholdings, adjusted for an associé that is an IS company (CGI 238 bis K), on the 2031 or 2072 and as a statement to each associé; the law package has partnersTaxation."
       },
       "law": [
-        "partnersTaxation"
+        "Cgi_8.impositionDesAssocies"
       ]
     },
     {
@@ -431,7 +431,7 @@
         "note": "Kledg has no SCM legal form (lib/companies/legal-forms.ts): an SCM would be recorded as an SCI. It needs that form and the split of the result (IR-PARTNERS) on the 2036."
       },
       "law": [
-        "partnersTaxation"
+        "Cgi_8.impositionDesAssocies"
       ]
     },
     {
@@ -744,7 +744,7 @@
       },
       "law": [
         "equityGainStatement",
-        "lateDocumentFine"
+        "Cgi_1729_b.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -775,7 +775,7 @@
         "note": "Simple case: the associé subscribes the initial capital, or a capital increase recorded on Modifications de la société (or directly in the share register). For each cash subscription of a natural person, the share register offers the état individuel of CGI ann. III art. 46 AI bis: company, subscriber and address, shares, amount and date, payments (paid at subscription and calls paid), each condition of A and C answered yes or no (pre-filled where Kledg knows: initial capital, already associé before an increase so A 1° b not met, IS, not listed), PDF; deadline proposed on 15 April of the next year in the calendar (the texts set none). Tests: sme-statement.test.ts, sme-statements.db.test.ts, sme-statement-tools.test.ts, engine.test.ts. LAW-MISSING: smeSubscriptionStatement (lib/registers/law-missing.ts)."
       },
       "law": [
-        "smeSubscriptionStatement"
+        "Cgian3_46_ai_bis.etatIndividuel"
       ]
     }
   ]

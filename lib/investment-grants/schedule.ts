@@ -40,7 +40,9 @@
  *   account can be changed per grant.
  */
 
-import { investmentGrantAccounts, investmentGrantShare, investmentGrantTransfer, pcgAccount, type GrantedAsset } from '@kledg/law'
+import { investmentGrantAccounts, investmentGrantTransfer, pcgAccount } from '@kledg/law'
+import * as Cgi42septies from '@kledg/law/Cgi_42_septies'
+import { cents, date, integer, money, textInForce, UNIT } from '@kledg/law/valeurs'
 // Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
 import { buildDepreciationPlan, sumPlanCentsForPeriod } from '@/lib/fixed-assets/depreciation-plan'
 import { isoDateToUtc } from '@/lib/utils/date'
@@ -166,7 +168,7 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
  * - the sale of the asset (fifth paragraph): the part not yet added back is
  *   taxed in the exercice of the sale, as the accounting schedule takes the
  *   balance into the result once the asset has left the books.
- * Every figure is investmentGrantShare of @kledg/law: the share of the
+ * Every figure is Cgi_42_septies.subventionRapportee of @kledg/law: the share of the
  * depreciation accumulated for a depreciable asset (ASSET, LINEAR), the
  * tenths and the balance on a sale added up from the year of the grant
  * under the version in force at this closing; a closing before the first
@@ -176,14 +178,13 @@ export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear
   if (terms.amountCents <= 0 || terms.grantedOn > year.endDate) return 0
   if (terms.spreading === 'ASSET' || terms.spreading === 'LINEAR') return taxDepreciableCumulativeCents(terms, year, context)
   if (terms.spreading === 'INALIENABILITY' && (terms.durationYears ?? 0) <= 0) return 0
-  const asset: GrantedAsset = terms.spreading === 'INALIENABILITY' ? { kind: 'nonDepreciableInalienable', years: terms.durationYears as number } : { kind: 'nonDepreciable' }
+  const asset = terms.spreading === 'INALIENABILITY' ? Cgi42septies.Immobilisation.NonAmortissableInalienable(positiveCount(terms.durationYears as number, 'asset.years')) : Cgi42septies.Immobilisation.NonAmortissableSansClause(UNIT)
   // The year of the sale; a disposal known only by the flag is taken in the year closed
   const disposalYear = context.disposalYear ?? (context.asset?.disposed ? year.year : null)
   let taxed = 0
   for (let exerciceYear = context.grantYear; exerciceYear <= year.year; exerciceYear++) {
     const disposedDuringExercice = disposalYear === exerciceYear
-    const share = investmentGrantShare({
-      asOf: year.endDate,
+    taxed += grantShareOf(year.endDate, {
       grantCents: terms.amountCents,
       asset,
       costCents: 0,
@@ -193,8 +194,6 @@ export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear
       disposedDuringExercice,
       alreadyTaxedCents: taxed,
     })
-    if (!share.applicable) throw new RangeError(`No rule of CGI art. 42 septies on ${year.endDate}`)
-    taxed += share.shareCents
     if (disposedDuringExercice) break
   }
   return taxed
@@ -261,7 +260,7 @@ export function grantAccountLabel(code: string, fiscalYearStart: string): string
 /**
  * The part of a grant financing a depreciable asset added back by the end
  * of the fiscal year (CGI art. 42 septies, 1, first paragraph, and fifth
- * paragraph on a sale), from investmentGrantShare of @kledg/law: the shares
+ * paragraph on a sale), from Cgi_42_septies.subventionRapportee of @kledg/law: the shares
  * are proportional to the depreciation, so the share of the depreciation
  * accumulated is their sum; once the asset has left the books, the whole
  * grant (the share of the year of the sale is what remains).
@@ -270,10 +269,9 @@ function taxDepreciableCumulativeCents(terms: GrantTerms, year: ScheduleYear, co
   const disposed = context.asset?.disposed === true && (context.disposalYear == null || context.disposalYear <= year.year)
   const asset = depreciationOf(terms, year, context)
   if (!disposed && !asset) return 0
-  const share = investmentGrantShare({
-    asOf: year.endDate,
+  return grantShareOf(year.endDate, {
     grantCents: terms.amountCents,
-    asset: { kind: 'depreciable' },
+    asset: Cgi42septies.Immobilisation.Amortissable(UNIT),
     costCents: asset?.baseCents ?? terms.amountCents,
     depreciationCents: disposed ? 0 : (asset?.depreciatedCents ?? 0),
     grantYear: context.grantYear,
@@ -281,6 +279,35 @@ function taxDepreciableCumulativeCents(terms: GrantTerms, year: ScheduleYear, co
     disposedDuringExercice: disposed,
     alreadyTaxedCents: 0,
   })
-  if (!share.applicable) throw new RangeError(`No rule of CGI art. 42 septies on ${year.endDate}`)
-  return share.shareCents
+}
+
+/** What one exercice takes of a grant (Cgi_42_septies.subventionRapportee), in cents; a closing before the text throws. */
+function grantShareOf(
+  asOf: string,
+  g: { grantCents: number; asset: Cgi42septies.Immobilisation; costCents: number; depreciationCents: number; grantYear: number; exerciceYear: number; disposedDuringExercice: boolean; alreadyTaxedCents: number },
+): number {
+  if (textInForce(Cgi42septies, asOf) === null) throw new RangeError(`No rule of CGI art. 42 septies on ${asOf}`)
+  return cents(
+    Cgi42septies.subventionRapportee({
+      dateAppreciationIn: date(asOf),
+      subventionIn: positiveMoney(g.grantCents, 'grantCents'),
+      immobilisationIn: g.asset,
+      prixDeRevientIn: positiveMoney(g.costCents, 'costCents'),
+      dotationExerciceIn: positiveMoney(g.depreciationCents, 'depreciationCents'),
+      millesimeAttributionIn: positiveCount(g.grantYear, 'grantYear'),
+      millesimeExerciceIn: positiveCount(g.exerciceYear, 'exerciceYear'),
+      cedeePendantExerciceIn: g.disposedDuringExercice,
+      dejaRapporteIn: positiveMoney(g.alreadyTaxedCents, 'alreadyTaxedCents'),
+    }).partExercice,
+  )
+}
+
+const positiveMoney = (amountCents: number, name: string) => {
+  if (amountCents < 0) throw new RangeError(`${name} must not be negative, got ${amountCents}`)
+  return money(amountCents, name)
+}
+
+const positiveCount = (n: number, name: string) => {
+  if (!Number.isSafeInteger(n) || n <= 0) throw new RangeError(`${name} must be a positive whole number, got ${n}`)
+  return integer(n, name)
 }

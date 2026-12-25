@@ -41,23 +41,24 @@
         "note": "Simple case: every table is laid out box by box; cadre G is filled from the records (form2065BisDistributions, eligible part, loans to associés from 455), cadre E from the rents of the IS page, the 2033-E CVAE value added and headcount hinted (capital-and-cover.test.ts, simple-sasu.db.test.ts). The facts only the user knows stay typed: activity description, signatory, undisclosed distributions, cadres H, I and the DSN salaries of J, 2033-E exemptions and special headcounts. Also required: the minutes or extracts of the associé's decisions approving the accounts and allocating the result, filed with the return beside the 2065 bis statement of distributions (CGI art. 223, 2, 1° and 2°); Kledg produces those decisions (CO-APPROVAL-SASU) and the 2065 bis."
       },
       "law": [
-        "corporateTaxReturnDue",
-        "returnAttachments",
         "form2033ABalanceSheet",
-        "F2033_2025_2033_b.resultatFiscal",
-        "F2033_2026_2033_b.resultatFiscal",
         "form2050Assets",
         "form2051Liabilities",
         "form2052IncomeStatement",
         "formBoxLabels",
-        "F2050_2025_2058_a.resultatFiscal",
-        "F2050_2026_2058_a.resultatFiscal",
         "form2058BDeficits",
         "form2065BisDistributions",
+        "F2033_2025_2033_b.resultatFiscal",
+        "F2033_2026_2033_b.resultatFiscal",
+        "F2050_2025_2058_a.resultatFiscal",
+        "F2050_2026_2058_a.resultatFiscal",
         "F2033_2025_2033_b.ligneDuRetraitement",
         "F2033_2026_2033_b.ligneDuRetraitement",
         "F2050_2025_2058_a.ligneDuRetraitement",
-        "F2050_2026_2058_a.ligneDuRetraitement"
+        "F2050_2026_2058_a.ligneDuRetraitement",
+        "Cgi_223.delaiDeclaration",
+        "Cgi_223.parametresDelai",
+        "Cgian3_38.documentsJoints"
       ]
     },
     {
@@ -95,20 +96,20 @@
         "note": "Simple case: one 2571-SD relevé per instalment with isInstalment2571: the first on year N-2, the second recomputed on N-1 with the A05 correction, social contribution lines B03 to B05 on the same reference, B01 on the last, A17/A18 after credits; shown on the page, PDF, CSV and MCP (simple-sasu.test.ts, simple-sasu.db.test.ts). Also required: when the company stops paying instalments because those paid already cover the expected tax, it uses the option of CGI art. 1668, 4 bis at its own risk."
       },
       "law": [
-        "corporateTaxInstalment",
-        "corporateTaxInstalmentDates",
-        "corporateTaxInstalmentRates",
-        "corporateTaxInstalmentReference",
         "Acompte2571_2025_releve.releveDAcompte",
         "Acompte2571_2026_releve.releveDAcompte",
         "Acompte2571_2025_releve.casesDuReleve",
         "Acompte2571_2026_releve.casesDuReleve",
         "Acompte2571_2025_releve.ligneB09",
         "Acompte2571_2026_releve.ligneB09",
-        "instalmentExemption",
-        "lastInstalmentMinimum",
-        "socialContributionInstalments",
-        "rentalIncomeContributionInstalment"
+        "Cgian3_359.acompte",
+        "Cgian3_360_bis.echeancesAcomptes",
+        "Cgian3_359.parametresAcompte",
+        "Cgian3_359.exerciceDeReference",
+        "Cgi_1668.dispenseAcomptes",
+        "Cgi_1668.dernierAcompte",
+        "Cgi_1668_d.versementsAnticipes",
+        "Cgi_234_duodecies.acompte"
       ]
     },
     {
@@ -146,11 +147,11 @@
         "Solde2572_2026_releve.lignesComplementaires",
         "Solde2572_2025_releve.codeDeLaLigne",
         "Solde2572_2026_releve.codeDeLaLigne",
-        "corporateTaxBalanceDue",
-        "corporateTaxSettlement",
-        "corporateTax",
-        "corporateTaxRates",
-        "corporateTaxLiability"
+        "Cgi_1668.dateSolde",
+        "Cgi_1668.liquidation",
+        "Cgi_219.impotSurLesSocietes",
+        "Cgi_219.detentionCapital",
+        "Cgi_206.assujettissementImpotSocietes"
       ]
     },
     {
@@ -182,12 +183,12 @@
         "evidence": "socialContributionBalance in lib/corporate-tax/form-2572.ts nets the instalments in box 03 with the law date. Missing: instalments paid recorded on their own (inferred), first-instalment B03 split."
       },
       "law": [
-        "socialContribution",
-        "socialContributionRates",
-        "socialContributionInstalments",
-        "socialContributionInstalmentRates",
-        "socialContributionAdvancePayment",
-        "socialContributionBalance"
+        "Cgi_235_ter_zc.contributionSociale",
+        "Cgi_235_ter_zc.parametresContributionSociale",
+        "Cgi_1668_d.versementsAnticipes",
+        "Cgi_1668_d.parametresVersementsAnticipes",
+        "Cgian3_366_l.versementAnticipe",
+        "Cgi_1668_d.soldeDeLaContribution"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -218,9 +219,9 @@
         "note": "Premises can be marked as let; the rent read from its account in the books (or typed) goes through rentalIncomeScope to 2065 cadre E and the CRL, and the B01 instalment is deducted on 2572 box 04."
       },
       "law": [
-        "rentalIncomeContribution",
-        "rentalIncomeContributionInstalment",
-        "rentalIncomeScope"
+        "Cgi_234_quindecies.contribution",
+        "Cgi_234_duodecies.acompte",
+        "Cgi_234_nonies.location"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
     },
@@ -251,9 +252,9 @@
         "note": "Simple case: lib/corporate-tax/form-2573.ts prepares the claim for instalments paid above the tax after credits (corporateTaxSettlement) and the year's carry-back claim (carryBackClaimRefund, carryBackClaimUse) (simple-sasu.test.ts). Tax credits are kledghq/kledg#266."
       },
       "law": [
-        "carryBackClaimRefund",
-        "carryBackEarlyRefundInterest",
-        "corporateTaxSettlement"
+        "Cgi_220_quinquies.remboursementDeLaCreance",
+        "Cgi_220_quinquies.interetDuRemboursementAnticipe",
+        "Cgi_1668.liquidation"
       ]
     },
     {
@@ -283,11 +284,11 @@
       },
       "law": [
         "Rad2039_2027_declaration.declaration",
-        "carryBack",
-        "carryBackCap",
-        "carryBackClaim",
-        "carryBackClaimUse",
-        "carryBackClaimRefund"
+        "Cgi_220_quinquies.reportEnArriere",
+        "Cgi_220_quinquies.parametresReportEnArriere",
+        "Cgi_220_quinquies.montantDeLaCreance",
+        "Cgi_220_quinquies.utilisationDeLaCreance",
+        "Cgi_220_quinquies.remboursementDeLaCreance"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/266"
     },
@@ -327,14 +328,14 @@
         "evidence": "researchTaxCredit and the 199 ter B claim functions in lib/corporate-tax/adjustments.ts and compute.ts from five research/innovation line types; excess shown as a claim. Missing: 2069-RCI/2069-A for the other categories, earlier claims, overseasInvestmentCredit."
       },
       "law": [
-        "patronageReduction",
-        "overseasInvestmentCredit",
-        "researchTaxCredit",
-        "researchCreditImputation",
-        "researchCreditClaimUse",
-        "researchCreditClaimRefund",
-        "familyTaxCredit",
-        "Cir2069a_2026_credits.creditsRecherche"
+        "Cir2069a_2026_credits.creditsRecherche",
+        "Cgi_238_bis.reductionMecenat",
+        "Cgi_244_quater_w.creditImpotOutreMer",
+        "Cgi_244_quater_b.creditImpotRecherche",
+        "Cgi_199_ter_b.imputationDuCredit",
+        "Cgi_199_ter_b.utilisationDeLaCreance",
+        "Cgi_199_ter_b.remboursementDeLaCreance",
+        "Cgi_244_quater_f.creditImpotFamille"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/266"
     },
@@ -369,9 +370,9 @@
       },
       "law": [
         "generalExpensesStatement",
-        "highestPaidHeadcount",
-        "returnStatements",
-        "foreignExpenseDeductibility"
+        "Cgi_39.personnesLesMieuxRemunerees",
+        "Cgi_54_quater.relevesAFournir",
+        "Cgi_238_a.deductibiliteDepense"
       ]
     },
     {
@@ -401,8 +402,9 @@
         "note": "lib/corporate-tax/non-professional-assets.ts calls nonProfessionalAssetsTaxFiling: the annex to the result return and the payment date on the TANP card and exports, deadline taxe-actifs-non-professionnels in lib/deadlines/rules.ts."
       },
       "law": [
-        "nonProfessionalAssetsTax",
-        "nonProfessionalAssetsTaxFiling"
+        "Cgi_235_ter_c.taxeActifsNonProfessionnels",
+        "Loi_2026_103_7.exercicesConcernes",
+        "Cgi_235_ter_c.paiement"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/258"
     },
@@ -434,10 +436,10 @@
         "evidence": "exceptionalContribution in lib/corporate-tax/compute.ts adds the contribution to the total tax and to cadre V of the 2572 with the 98 % advance and balance date. Missing: turnover made in France and group sum, record of the advance payment, 2571 B07 to B11, form2065ExceptionalContribution."
       },
       "law": [
-        "exceptionalContributionTurnover",
+        "Loi_2025_127_48.chiffreDAffaires",
         "form2065ExceptionalContribution",
-        "exceptionalContribution",
-        "exceptionalContributionPayment"
+        "Loi_2025_127_48.contributionExceptionnelle",
+        "Loi_2025_127_48.versementAnticipe"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -466,7 +468,7 @@
         "note": "Simple case: a manual line kind to box 322 (2033-B) or WF (2058-A); its total plus vehicle depreciation above the cap gives the global amount the approval states (sumptuaryExpensesApproval, CGI 223 quater), prefilled, with a warning when unanswered (simple-sasu.db.test.ts). The add-back line code is LAW-MISSING (liasseAdjustmentLine lacks it)."
       },
       "law": [
-        "sumptuaryExpensesApproval"
+        "Cgi_223_quater.approbation"
       ]
     },
     {
@@ -530,9 +532,9 @@
         "evidence": "cessationDeadlines and cessationTaxation in lib/corporate-tax/checks.ts and an is-cessation deadline (lib/deadlines) for a dissolution (liquidationStartedOn); activityChange as a reminder. Missing: sale, closure, death, EU transfer by fifths."
       },
       "law": [
-        "cessationDeadlines",
-        "cessationTaxation",
-        "activityChange"
+        "Cgi_201.delaisDeCessation",
+        "Cgi_221.impositionImmediate",
+        "Cgi_221.changementDActiviteReelle"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -564,10 +566,10 @@
         "note": "tax-integration.ts simulates the perimeter (groupHolding, groupMemberExercice), the result of the group with groupDividendDeduction and its tax, as an indicative view (tests tax-integration.test.ts). Missing: the option, the group return (result of the group and its neutralisations, 2058-A-SD to 2058-ES), the group box of the 2065, the instalments and balance of the parent for the group; groupIndirectHolding is not called. Out of scope by the user's decision of 2026-12-19, to be implemented later: a single SASU cannot reach the tax integration group, which needs a parent holding at least 95 % of the capital, the option and a group return."
       },
       "law": [
-        "groupHolding",
-        "groupIndirectHolding",
-        "groupMemberExercice",
-        "groupDividendDeduction"
+        "Cgi_223_a.detentionGroupe",
+        "Cgian3_46_quater_0_zf.detentionIndirecte",
+        "Cgi_223_a.exercicesDuGroupe",
+        "Cgi_223_b.produitsDeParticipationDuGroupe"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/258"
     },
@@ -597,7 +599,7 @@
         "note": "Opérations internationales card on the IS page: transferPricingReturn decides the 2257-SD (50 M€ or by link, parent for a tax group) and its deadline prix-transfert-2257. Gross assets are approximated from the books (classes 2 to 5, net of 28, 29, 39, 49, 59)."
       },
       "law": [
-        "transferPricingReturn"
+        "Cgi_223_quinquies_b.declaration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -632,11 +634,11 @@
         "evidence": "lib/corporate-tax/partner-interest.ts applies the CGI 39-1-3° rate cap then interestDeductionLimits (212 and 212 bis) on 661 against 762 to 765 and 768; checks interest-limits (above 3 M€, EBITDA by hand) and related-interest (associé legal person). Tests: lib/corporate-tax/__tests__/simple-sasu.test.ts, forms.test.ts"
       },
       "law": [
-        "partnerInterestLimit",
+        "Cgi_39.interetsComptesAssocies",
         "partnerInterestLimitRate",
-        "relatedLoanInterest",
-        "netFinancialChargesCap",
-        "interestDeductionLimits"
+        "Cgi_212.interetsDUnPret",
+        "Cgi_212.interetsDesPrets",
+        "Cgi_212_bis.chargesFinancieresNettes"
       ]
     },
     {
@@ -665,7 +667,8 @@
         "note": "lib/corporate-tax/international.ts adds the profit of a controlled foreign company back on line L7 of the 2058-A (330 on the 2033-B) through liasseAdjustmentLine 'controlledForeignCompanyProfit', with the 209 B rules already called."
       },
       "law": [
-        "controlledForeignCompany"
+        "Cgi_209_b.beneficesEtrangers",
+        "Cgian2_102_z.declarationJointe"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/258"
     },
@@ -695,8 +698,9 @@
         "evidence": "deferredGainsStatements and missingStatementFine in lib/corporate-tax/checks.ts warn when merger/contribution gains or transferred deficits are known. Missing: the statement and the register themselves."
       },
       "law": [
-        "deferredGainsStatements",
-        "missingStatementFine"
+        "Cgi_54_septies.etatDeSuivi",
+        "Cgi_54_septies.registre",
+        "Cgi_1763.amendeDocument"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/263"
     },
@@ -786,8 +790,8 @@
         "note": "Simple case: the associé's current account (455) in debit is flagged on the dashboard as presumed distributed (CGI 111, a). When the administration asks to name the beneficiaries (CGI 117), the user records the request on the Contrôle fiscal page (date received, reference, period, excess stated); Kledg lists the presumed distributed amounts per beneficiary (455 debit balances at each closing, mapped to the associé, rest 'à attribuer'), the 30-day deadline (also in the deadlines calendar until answered), the fine at stake (CGI 1759, 100 % or 75 %), and a printable answer draft (PDF) signed by the président. Kledg sends nothing. MCP get_distribution_inquiries, record_distribution_inquiry. Tests: distribution-inquiry.test.ts, distribution-inquiries.db.test.ts, distribution-inquiry-tools.test.ts, tax-audit-page.test.tsx, engine.test.ts. LAW-MISSING: excessDistributionBeneficiaries, undisclosedBeneficiaryFine (lib/tax-audit/law-missing.ts), partnerAdvancePresumedDistributed."
       },
       "law": [
-        "excessDistributionBeneficiaries",
-        "undisclosedBeneficiaryFine"
+        "Cgi_117.excedentDeDistribution",
+        "Cgi_1759.amende"
       ]
     },
     {
@@ -824,8 +828,8 @@
         "note": "Simple case: the président's car (owned, leased or reimbursed by mileage allowances) is in the vehicle register. Kledg builds the statement of CGI 54 bis for each exercice: one row per passenger car used, with its affectation (typed on the vehicle), period of use, cost, depreciation of the exercice and its non-deductible part (CGI 39, 4, same figures as the IS worksheet) and the rents of a leased car; PDF and CSV export, MCP get_vehicle_allocation_statement. The liasse lists it among the documents (link to Véhicules de tourisme) and warns when it is due and incomplete (missing affectation or rents, fine of CGI 1729 B: 150 €, 15 € per omission) or when the books show transport equipment (2182) or car mileage allowances while the register is empty. Benefits in kind (al. 2) belong to payroll. Tests: vehicle-allocation-statement.test.ts, corporate-tax.db.test.ts, liasse tests, corporate-tax-tools.test.ts. LAW-MISSING: vehicleStatementRequired, lateDocumentFine in lib/corporate-tax/law-missing.ts."
       },
       "law": [
-        "vehicleStatementRequired",
-        "lateDocumentFine"
+        "Cgi_54_bis.obligationsDeclaratives",
+        "Cgi_1729_b.amende"
       ]
     },
     {
@@ -858,8 +862,9 @@
         "note": "transferPricingDocumentation and transferPricingDocumentationFine: a check with the threshold, the 30 days after a formal notice, the L13 AB extra file and the CGI 1735 ter fine bounds."
       },
       "law": [
-        "transferPricingDocumentation",
-        "transferPricingDocumentationFine"
+        "Lpf_l13_aa.documentation",
+        "Lpf_l13_ab.documentationComplementaire",
+        "Cgi_1735_ter.amende"
       ]
     },
     {
@@ -890,8 +895,8 @@
         "note": "overseasInvestmentDeclaration: check and investissement-outre-mer deadline (2083-SD)."
       },
       "law": [
-        "overseasInvestmentDeclaration",
-        "lateDocumentFine"
+        "Cgi_242_sexies.declaration",
+        "Cgi_1729_b.amende"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/266"
     }

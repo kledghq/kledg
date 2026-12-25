@@ -55,13 +55,16 @@
  * - two years: counted day to day; an asset acquired on 29 February has
  *   been held two years on 28 February two years later (no 29th that year:
  *   the last day of the month).
- * The split and the rates come from `disposalGainRegime` and
- * `longTermGainTax` of @kledg/law.
+ * The split and the rates come from Cgi_39_duodecies.regimePlusOuMoinsValue
+ * and Cgi_219.tauxPlusValueLongTerme and impositionPlusValueLongTerme.
  * Exemptions (CGI art. 151 septies, 238 quindecies...) depend on facts
  * Kledg does not hold: they are flagged, never applied.
  */
 
-import { disposalEntryAccounts, disposalGainRegime, disposedAssetBookValue, longTermGainTax, otherOperatingIncomeAccount } from '@kledg/law'
+import { disposalEntryAccounts, disposedAssetBookValue, otherOperatingIncomeAccount } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi39duodecies from '@kledg/law/Cgi_39_duodecies'
+import { UNIT, cents, date, money, percentOf, textInForce } from '@kledg/law/valeurs'
 import { chartAccount } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
 
@@ -161,21 +164,39 @@ export interface DisposalResult {
   participationLongTerm?: ParticipationLongTerm
 }
 
-const euroWord = (cents: number) => (cents >= 0 ? 'plus-value' : 'moins-value')
+const euroWord = (amountCents: number) => (amountCents >= 0 ? 'plus-value' : 'moins-value')
+
+/** A rate of the Catala in basis points (12 % is 1 200). */
+const bpOf = (rate: Parameters<typeof percentOf>[0]) => Math.round(percentOf(rate) * 100)
+
+/**
+ * The separate taxation of a net long-term gain of `nature` on `asOf`
+ * (Cgi_219.impositionPlusValueLongTerme, the gross gains being the net gain
+ * when positive), or null when @kledg/law holds no version of art. 219.
+ */
+function longTermGainTaxOf(asOf: string, nature: Cgi219.NatureGain, netGainCents: number) {
+  if (!textInForce(Cgi219, asOf)) return null
+  const d = date(asOf)
+  const rate = Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: d, natureIn: nature })
+  const r = Cgi219.impositionPlusValueLongTerme({ dateAppreciationIn: d, natureIn: nature, montantNetIn: money(netGainCents), plusValuesBrutesIn: money(Math.max(netGainCents, 0)) })
+  return { longTermRegime: r.regimeLongTerme, rateBp: bpOf(r.taux), costShareBp: bpOf(rate.tauxQuotePart), costShareCents: cents(r.quotePartFraisEtCharges) }
+}
 
 export function computeDisposal(input: DisposalInput): DisposalResult {
   const netBookValueCents = input.grossCents - input.depreciationCents
   const gainCents = input.priceCents - netBookValueCents
   const day = formatIsoDateFr(input.disposalDate)
   // Two years counted day to day, short and long term (CGI art. 39 duodecies; art. 219, I, a quinquies refers to it)
-  const regime = disposalGainRegime({
-    asOf: input.disposalDate,
-    acquiredOn: input.acquisitionDate,
-    depreciable: input.depreciable,
-    resultCents: gainCents,
-    depreciationDeductedCents: Math.max(0, input.depreciationCents),
-  })
-  const heldTwoYears = regime.applicable ? regime.heldTwoYears : null
+  const regime = textInForce(Cgi39duodecies, input.disposalDate)
+    ? Cgi39duodecies.regimePlusOuMoinsValue({
+        dateAppreciationIn: date(input.disposalDate),
+        dateAcquisitionIn: date(input.acquisitionDate),
+        bienAmortissableIn: input.depreciable,
+        resultatDeCessionIn: money(gainCents),
+        amortissementsDeduitsIn: money(Math.max(0, input.depreciationCents)),
+      })
+    : null
+  const heldTwoYears = regime ? regime.detenuDeuxAns : null
   const base = { netBookValueCents, gainCents, heldTwoYears }
   const unknown = (text: string): DisposalResult => ({
     ...base,
@@ -185,8 +206,8 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
   })
 
   if (input.taxation === 'IS' && input.participation) {
-    if (!regime.applicable) return unknown('du CGI, art. 39 duodecies')
-    if (!regime.heldTwoYears) {
+    if (!regime) return unknown('du CGI, art. 39 duodecies')
+    if (!regime.detenuDeuxAns) {
       return {
         ...base,
         shortTermCents: gainCents,
@@ -194,8 +215,8 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
         explanation: `Titres de participation détenus moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : '4, a'}), dans le résultat imposé au taux normal.`,
       }
     }
-    const tax = longTermGainTax({ asOf: input.disposalDate, kind: 'participation_shares', netGainCents: gainCents })
-    if (!tax.applicable || !tax.longTermRegime) return unknown('du CGI, art. 219, I, a quinquies')
+    const tax = longTermGainTaxOf(input.disposalDate, Cgi219.NatureGain.TitresDeParticipation(UNIT), gainCents)
+    if (!tax || !tax.longTermRegime) return unknown('du CGI, art. 219, I, a quinquies')
     const rate = `${(tax.rateBp / 100).toLocaleString('fr-FR')} %`
     const share = `${(tax.costShareBp / 100).toLocaleString('fr-FR')} %`
     return {
@@ -216,8 +237,8 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
     }
   }
   if (input.taxation === 'IS') {
-    const tax = longTermGainTax({ asOf: input.disposalDate, kind: 'other_asset', netGainCents: gainCents })
-    if (!tax.applicable || tax.longTermRegime) return unknown('du CGI, art. 219, I')
+    const tax = longTermGainTaxOf(input.disposalDate, Cgi219.NatureGain.AutreElementActif(UNIT), gainCents)
+    if (!tax || tax.longTermRegime) return unknown('du CGI, art. 219, I')
     return {
       ...base,
       shortTermCents: gainCents,
@@ -226,9 +247,9 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
     }
   }
   if (input.taxation === 'IR') {
-    if (!regime.applicable) return unknown('du CGI, art. 39 duodecies')
-    const split = { ...base, shortTermCents: regime.shortTermCents, longTermCents: regime.longTermCents }
-    if (!regime.heldTwoYears) return { ...split, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
+    if (!regime) return unknown('du CGI, art. 39 duodecies')
+    const split = { ...base, shortTermCents: cents(regime.courtTerme), longTermCents: cents(regime.longTerme) }
+    if (!regime.detenuDeuxAns) return { ...split, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
     if (!input.depreciable) return { ...split, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '3' : '5'}).` }
     if (gainCents <= 0) return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 4, b).' }
     return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2, b et 3).' }

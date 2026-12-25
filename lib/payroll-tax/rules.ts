@@ -58,20 +58,10 @@
  * imported by server code and the deadline engine only.
  */
 
-import {
-  franchiseEligibility,
-  pcgAccount,
-  pcgAccountBefore2025,
-  payrollTaxAnnualReturnDueDate,
-  payrollTaxPaymentDueDate,
-  payrollTaxPaymentFrequency,
-  payrollTaxStatementRequired,
-  payrollTaxFilingExemption,
-  type LawSource,
-} from '@kledg/law'
+import { franchiseEligibility, pcgAccount, pcgAccountBefore2025, type LawSource } from '@kledg/law'
 import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
 import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
-import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned } from '@kledg/law/valeurs'
+import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate } from '@kledg/law/valeurs'
 import * as Cgi_1679 from '@kledg/law/Cgi_1679'
 import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
 import * as Cgi_231 from '@kledg/law/Cgi_231'
@@ -85,6 +75,7 @@ import * as Cgi_231_bis_v from '@kledg/law/Cgi_231_bis_v'
 import * as Cgian2_142 from '@kledg/law/Cgian2_142'
 import * as Cgian2_143 from '@kledg/law/Cgian2_143'
 import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
+import * as Cgian369 from '@kledg/law/Cgian3_369'
 import { percentOf4, quantity } from '@/lib/law/numbers'
 import { versionSource } from '@/lib/law/text-source'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -606,18 +597,27 @@ export function exemptPayOf(year: number, payCents: number, exemptions: Readonly
 
 export type PayrollTaxFrequency = 'monthly' | 'quarterly' | 'annual'
 
-/** Frequency of the relevés 2501 of `year` from the tax of the year before (ann. III art. 369, 1, @kledg/law `payrollTaxPaymentFrequency`). */
+/** Frequency of the relevés 2501 of `year` from the tax of the year before (ann. III art. 369, 1, @kledg/law `Cgian3_369.periodiciteVersements`). */
 export function frequencyOf(year: number, previousYearTaxCents: number): PayrollTaxFrequency {
-  const law = payrollTaxPaymentFrequency({ asOf: `${year}-01-01`, previousYearTaxCents: Math.max(previousYearTaxCents, 0) })
-  if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
-  return law.frequency
+  const asOf = `${year}-01-01`
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
+  const law = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(Math.max(previousYearTaxCents, 0)) })
+  return FREQUENCIES[law.periodicite.tag]
 }
 
-/** The day a relevé of the period ending on `periodEnd` is due: the 15th day after it (ann. III art. 369, 1, @kledg/law `payrollTaxPaymentDueDate`). */
+const FREQUENCIES: Record<Cgian369.Periodicite['tag'], PayrollTaxFrequency> = { Annuelle: 'annual', Trimestrielle: 'quarterly', Mensuelle: 'monthly' }
+const PERIODICITES: Record<PayrollTaxFrequency, Cgian369.Periodicite> = { annual: Cgian369.Periodicite.Annuelle(UNIT), quarterly: Cgian369.Periodicite.Trimestrielle(UNIT), monthly: Cgian369.Periodicite.Mensuelle(UNIT) }
+
+/** An event of ann. III art. 369, 4, b and c as the Catala reads it. */
+function evenementOf(event: PayrollTaxEvent | null | undefined): Cgian369.Evenement {
+  if (!event) return Cgian369.Evenement.Aucun(UNIT)
+  return event.kind === 'death' ? Cgian369.Evenement.Deces(date(event.date)) : Cgian369.Evenement.CessionOuCessation(date(event.date))
+}
+
+/** The day a relevé of the period ending on `periodEnd` is due: the 15th day after it (ann. III art. 369, 1, @kledg/law `Cgian3_369.dateLimiteVersement`). */
 function releveDueDate(periodEnd: string): string {
-  const law = payrollTaxPaymentDueDate({ asOf: periodEnd, periodEnd })
-  if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held on ${periodEnd}`)
-  return law.dueDate
+  if (textInForce(Cgian369, periodEnd) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${periodEnd}`)
+  return isoDate(Cgian369.dateLimiteVersement({ dateAppreciationIn: date(periodEnd), finPeriodeIn: date(periodEnd) }).dateLimite)
 }
 
 /** A transfer or an end of business (ann. III art. 369, 4, b) or the death of the employer (4, c) during the year, and its day. */
@@ -629,7 +629,7 @@ export interface PayrollTaxEvent {
 /**
  * Days of the relevés 2501 of a year ("dans les quinze premiers jours" of
  * the next month or quarter). Which periods carry a relevé is the law's
- * (ann. III art. 369, 2 and 4, @kledg/law `payrollTaxStatementRequired`, as
+ * (ann. III art. 369, 2 and 4, @kledg/law `Cgian3_369.releveDeVersement`, as
  * the administration admits it, BOI-TPS-TS-40 § 260 and § 270): none for
  * the annual payment, none for December or Q4, none for a period ending on
  * or after a transfer, an end of business or a death in the year (the
@@ -648,9 +648,8 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
         : []
   return periods
     .filter(({ end }) => {
-      const law = payrollTaxStatementRequired({ asOf: end, frequency, periodEnd: end, ...(inYear ? { event: inYear } : {}) })
-      if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
-      return law.admitted
+      if (textInForce(Cgian369, end) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
+      return Cgian369.releveDeVersement({ dateAppreciationIn: date(end), periodiciteIn: PERIODICITES[frequency], finPeriodeIn: date(end), evenementIn: evenementOf(inYear) }).releveSelonLaDoctrine
     })
     .map(({ key, end }) => ({ key, period: key, date: releveDueDate(end) }))
 }
@@ -665,14 +664,19 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
  * of the following year, or the sixty days or six months when they end
  * before; null when it is not later than the legal day, or before the
  * publication of 24 June 2020. Both days are the Catala rules of
- * @kledg/law (`payrollTaxAnnualReturnDueDate`).
+ * @kledg/law (`Cgian3_369.declarationAnnuelle`, `Cgian3_369.toleranceDeclarationAnnuelle`).
  */
 export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | null): { date: string; extendedDate: string | null; early: boolean } {
   const early = event !== null && event !== undefined && event.date.slice(0, 4) === String(year)
-  const due = early ? payrollTaxAnnualReturnDueDate({ asOf: event.date, year, event }) : payrollTaxAnnualReturnDueDate({ asOf: `${year}-12-31`, year })
-  if (!due.applicable) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
-  const extendedDate = due.admittedDueDate !== null && due.admittedDueDate > due.dueDate ? due.admittedDueDate : null
-  return { date: due.dueDate, extendedDate, early }
+  const asOf = early ? event.date : `${year}-12-31`
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
+  if (!Number.isInteger(year) || year < 1 || year > 9998) throw new RangeError(`year must be a calendar year, got ${year}`)
+  const input = { dateAppreciationIn: date(asOf), anneeTaxeIn: integer(year), evenementIn: evenementOf(early ? event : null) }
+  const dueDate = isoDate(Cgian369.declarationAnnuelle(input).dateLimite)
+  const tolerance = Cgian369.toleranceDeclarationAnnuelle(input)
+  const admitted = tolerance.applicable ? isoDate(tolerance.dateAdmise) : null
+  const extendedDate = admitted !== null && admitted > dueDate ? admitted : null
+  return { date: dueDate, extendedDate, early }
 }
 
 /**
@@ -798,7 +802,7 @@ export function csgReductionPercent(year: number): number | null {
 
 /**
  * Nothing to file for a year (CGI ann. III art. 369, 5, @kledg/law
- * `payrollTaxFilingExemption`): no relevé when the tax the employer expects
+ * `Cgian3_369.dispenseDepot`): no relevé when the tax the employer expects
  * does not exceed the franchise of art. 1679 or, for an association, the
  * abattement of art. 1679 A; no annual declaration when the tax of the year
  * does not. `annualTaxCents` is the tax of the year after the rapport, before
@@ -813,13 +817,15 @@ export function nothingToFile(tax: { year: number; liable: boolean; known: boole
   const relief = reliefAmounts(asOf)
   const rules = payrollTaxYearRules(tax.year)
   if (!relief || (tax.association && !rules)) return false
-  const law = payrollTaxFilingExemption({
-    asOf,
-    annualTaxCents: Math.max(tax.annualTaxCents, 0),
-    franchiseCents: relief.franchiseCents,
-    abatementCents: tax.association && rules ? rules.associationAbatementCents : undefined,
-  })
-  return law.applicable && law.exempt
+  if (textInForce(Cgian369, asOf) === null) return false
+  const abatementCents = tax.association && rules ? rules.associationAbatementCents : undefined
+  return Cgian369.dispenseDepot({
+    dateAppreciationIn: date(asOf),
+    taxeAnnuelleIn: money(Math.max(tax.annualTaxCents, 0)),
+    franchiseIn: money(relief.franchiseCents),
+    beneficieAbattementIn: abatementCents !== undefined,
+    abattementIn: money(abatementCents ?? 0),
+  }).dispense
 }
 
 export const payrollTaxReference = (year: number) => `TS-${year}`

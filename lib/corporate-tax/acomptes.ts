@@ -76,13 +76,20 @@
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, corporateTaxInstalmentReference, exceptionalContributionPayment, instalmentExemption, instalmentRegularisation, socialContribution, socialContributionAdvancePayment, socialContributionInstalments, electronicPaymentRequired } from '@kledg/law'
 import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
 import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
-import { UNIT, absent, cents, money, percentOf, present } from '@kledg/law/valeurs'
+import * as Cgi1668 from '@kledg/law/Cgi_1668'
+import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
+import * as Cgi1681septies from '@kledg/law/Cgi_1681_septies'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
+import * as Cgian3359 from '@kledg/law/Cgian3_359'
+import * as Cgian3366l from '@kledg/law/Cgian3_366_l'
+import * as Loi2025127art48 from '@kledg/law/Loi_2025_127_48'
+import { UNIT, absent, cents, date, integer, isoDate, money, percentOf, present, textInForce } from '@kledg/law/valeurs'
 import { formatEuros } from '@/lib/utils/law-format'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
+import { corporateTaxAsFiled, dureeOf, inForce, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
 
 // LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module
@@ -159,8 +166,8 @@ function releve2571(asOf: string, input: Releve2571Input) {
  * `electronicPaymentRequired`); null when @kledg/law holds no rule for that day.
  */
 export function paidOnline(asOf: string): boolean | null {
-  const law = electronicPaymentRequired({ asOf, tax: 'corporate-tax' })
-  return law.applicable ? law.required : null
+  if (textInForce(Cgi1681septies, asOf) === null) return null
+  return Cgi1681septies.telereglement({ dateAppreciationIn: date(asOf), impositionIn: Cgi1681septies.Imposition.ImpotSurLesSocietes(UNIT), contribuable1649QuaterBQuaterIn: false }).obligatoire
 }
 
 /** What an exercice says for the acomptes it is the reference of. */
@@ -191,11 +198,11 @@ function referenceBases(reference: FiledReference, asOf: string) {
 
 /** The acompte of a reference on its due day `asOf` (CGI art. 1668, 1; BOI-IS-DECLA-20-10 § 60, 360 and 370), `corporateTaxInstalment`: the IS of the reference profit brought to twelve months, none when it does not exceed 3 000 €. */
 function instalmentOf(reference: FiledReference, asOf: string) {
-  return held(
-    corporateTaxInstalment({ asOf, referenceProfitCents: Math.max(reference.profitCents, 0), length: lengthOf(reference.duration), reducedRate: reference.reducedRate }),
-    'les acomptes d’impôt sur les sociétés (CGI, art. 1668)',
-    asOf,
-  )
+  const what = 'les acomptes d’impôt sur les sociétés (CGI, art. 1668)'
+  inForce(Cgi219, what, asOf)
+  inForce(Cgian3359, what, asOf)
+  const r = Cgian3359.acompte({ dateAppreciationIn: date(asOf), beneficeReferenceIn: money(Math.max(reference.profitCents, 0)), dureeExerciceIn: dureeOf(reference.duration), tauxReduitIn: reference.reducedRate })
+  return { profitTwelveMonthsCents: cents(r.beneficeDouzeMois), referenceTaxCents: cents(r.impotReference), exempt: r.dispense }
 }
 
 /** IS of a reference profit brought to twelve months (BOI-IS-DECLA-20-10 § 60). */
@@ -357,25 +364,17 @@ export interface SocialContributionAcompte {
  * reference IS is already brought to twelve months.
  */
 export function socialContributionAcompte(asOf: string, referenceTaxCents: number, contributionExempt: boolean): SocialContributionAcompte {
-  const allowance = held(
-    () => socialContribution({ asOf, corporateTaxCents: 0, turnoverCents: 0, length: { months: 12 }, capitalFullyPaidUp: false, heldByNaturalPersons75: false }),
-    'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)',
-    asOf,
-  ).allowanceCents
+  const allowance = inForce(Cgi235terzc, 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf, () =>
+    Cgi235terzc.contributionSociale({ dateAppreciationIn: date(asOf), impotSurLesSocietesIn: money(0), chiffreAffairesIn: money(0), dureeExerciceIn: Cgi219.DureeExercice.MoisEntiers(integer(12)), capitalEntierementLibereIn: false, detentionPersonnesPhysiquesIn: false }).abattement,
+  )
   const referenceCents = contributionExempt ? 0 : Math.max(referenceTaxCents, 0)
-  const rule = held(
-    socialContributionInstalments({ asOf, previousCorporateTaxCents: referenceCents, allowanceCents: allowance }),
-    'les versements anticipés de la contribution sociale (CGI, art. 1668 D)',
-    asOf,
-  )
-  const payment = held(
-    socialContributionAdvancePayment({ asOf, referenceTaxCents: referenceCents, allowanceCents: allowance }),
-    'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)',
-    asOf,
-  )
-  const baseCents = rule.baseCents
-  const annualCents = rule.totalCents
-  const exempt = contributionExempt || payment.exempt
+  inForce(Cgi1668d, 'les versements anticipés de la contribution sociale (CGI, art. 1668 D)', asOf)
+  const rule = Cgi1668d.versementsAnticipes({ dateAppreciationIn: date(asOf), impotSocietesPrecedentIn: money(referenceCents), abattementIn: allowance, versementsDejaPayesIn: money(0), contributionPrevueIn: money(0) })
+  inForce(Cgian3366l, 'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)', asOf)
+  const payment = Cgian3366l.versementAnticipe({ dateAppreciationIn: date(asOf), impotDeReferenceIn: money(referenceCents), dureeExerciceEnMoisIn: integer(12), abattementIn: allowance })
+  const baseCents = cents(rule.base)
+  const annualCents = cents(rule.montantDesVersements)
+  const exempt = contributionExempt || payment.dispense
   return { baseCents, annualCents, instalmentCents: exempt ? 0 : releve2571(asOf, { socialContributionReferenceTaxCents: roundToEuro(baseCents, asOf) }).b03, exempt }
 }
 
@@ -529,7 +528,10 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
  * acompte of the new reference (A04), `firstPaidCents` the first acompte paid.
  */
 export function regularisationOn(asOf: string, regularInstalmentCents: number, firstPaidCents: number, rank: number) {
-  return held(instalmentRegularisation({ asOf, regularInstalmentCents, firstInstalmentPaidCents: firstPaidCents, rank }), 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
+  if (!Number.isSafeInteger(rank) || rank <= 0) throw new RangeError(`rank must be a positive whole number, got ${rank}`)
+  inForce(Cgian3359, 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
+  const r = Cgian3359.regularisationPremierAcompte({ dateAppreciationIn: date(asOf), acompteRegulierIn: money(regularInstalmentCents), premierAcompteVerseIn: money(firstPaidCents), rangIn: integer(rank) })
+  return { regularisationCents: cents(r.regularisation), rankAdjustmentCents: cents(r.partDuRang), dueCents: cents(r.acompteDu), excessLeftCents: cents(r.excedentRestant) }
 }
 
 /**
@@ -539,9 +541,8 @@ export function regularisationOn(asOf: string, regularInstalmentCents: number, f
  */
 export function firstAcompteOnPrevious(firstDueDate: string | null, lastClosing: string, lastReturnDue: string): boolean {
   if (firstDueDate === null) return false
-  const reference = corporateTaxInstalmentReference({ dueDate: firstDueDate, lastClosing, lastReturnDue })
-  if (!reference.applicable) throw new LawNotHeldError('la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
-  return reference.regularisedWithNext
+  inForce(Cgian3359, 'la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
+  return Cgian3359.exerciceDeReference({ dateAppreciationIn: date(firstDueDate), clotureDernierExerciceIn: date(lastClosing), dateLimiteDeclarationIn: date(lastReturnDue) }).regulariseALAcompteSuivant
 }
 
 export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
@@ -735,12 +736,16 @@ export interface AcompteExemptionInput {
 /** Whether a body pays no acompte at all on `asOf` (CGI art. 1668, 1, fourth paragraph, `instalmentExemption`): an organism of art. 206, 1 bis under 84 000 € of chiffre d'affaires, or one taxed at the rate of art. 219 bis. */
 export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput['body']): boolean {
   if (!body) return false
-  return held(
+  inForce(Cgi1668, 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)', asOf)
+  return Cgi1668.dispenseAcomptes({
+    dateAppreciationIn: date(asOf),
+    premierExerciceIn: false,
     // A non-profit body whose chiffre d'affaires is not known is not exempt: the law would read it as nil
-    instalmentExemption({ asOf, nonProfit: body.nonProfit === true && body.lastTurnoverCents != null, lastTurnoverCents: body.lastTurnoverCents, article219bis: body.article219bis === true }),
-    'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)',
-    asOf,
-  ).exempt
+    organismeSansButLucratifIn: body.nonProfit === true && body.lastTurnoverCents != null,
+    chiffreAffairesDernierExerciceIn: money(body.lastTurnoverCents ?? 0),
+    tauxArticle219BisIn: body.article219bis === true,
+    acomptesCouvrentLImpotIn: false,
+  }).dispense
 }
 
 /**
@@ -761,8 +766,8 @@ export function mayStopAcomptes(paidCents: number, expectedTaxCents: number, asO
     if (error instanceof LawNotHeldError) return false
     throw error
   }
-  const law = instalmentExemption({ asOf, paidCoverTax: box04 })
-  return law.applicable && law.exempt
+  if (textInForce(Cgi1668, asOf) === null) return false
+  return Cgi1668.dispenseAcomptes({ dateAppreciationIn: date(asOf), premierExerciceIn: false, organismeSansButLucratifIn: false, chiffreAffairesDernierExerciceIn: money(0), tauxArticle219BisIn: false, acomptesCouvrentLImpotIn: box04 }).dispense
 }
 
 /**
@@ -848,23 +853,24 @@ export interface ExceptionalContributionSchedule {
 export function exceptionalContributionSchedule(asOf: string, dueCents: number, options: { estimate?: { estimatedCents: number; fromForecastAccounts?: boolean } | null; paidCents?: number | null } = {}): ExceptionalContributionSchedule | null {
   const estimatedCents = options.estimate?.estimatedCents ?? dueCents
   const fromForecastAccounts = options.estimate?.fromForecastAccounts ?? false
-  const advance = exceptionalContributionPayment({ asOf, estimatedCents, dueCents, paidCents: 0, fromForecastAccounts })
-  if (!advance.applicable) return null
-  const paidCents = options.paidCents ?? advance.advancePaymentCents
-  const paid = exceptionalContributionPayment({ asOf, estimatedCents, dueCents, paidCents, fromForecastAccounts })
-  if (!paid.applicable) return null
+  if (textInForce(Loi2025127art48, asOf) === null) return null
+  const payment = (paidCents: number) =>
+    Loi2025127art48.versementAnticipe({ dateAppreciationIn: date(asOf), contributionEstimeeIn: money(estimatedCents), contributionDueIn: money(dueCents), versementPayeIn: money(paidCents), estimationParComptePrevisionnelIn: fromForecastAccounts })
+  const advancePaymentCents = cents(payment(0).versementAnticipe)
+  const paidCents = options.paidCents ?? advancePaymentCents
+  const paid = payment(paidCents)
   return {
     estimatedCents,
     estimateFrom: options.estimate ? 'typed' : 'worksheet',
-    advancePaymentCents: advance.advancePaymentCents,
-    balanceDue: paid.balanceDue,
+    advancePaymentCents,
+    balanceDue: isoDate(paid.dateLimiteSolde),
     paidCents,
     paidFrom: options.paidCents == null ? 'due' : 'typed',
-    balanceCents: paid.balanceCents,
-    refundCents: paid.refundCents,
-    refundBy: paid.refundBy,
-    shortfallCents: paid.shortfallCents,
-    lateInterestAndSurcharge: paid.lateInterestAndSurcharge,
+    balanceCents: cents(paid.solde),
+    refundCents: cents(paid.excedentRestitue),
+    refundBy: isoDate(paid.dateLimiteRestitution),
+    shortfallCents: cents(paid.insuffisance),
+    lateInterestAndSurcharge: paid.interetEtMajoration,
     releve2571: exceptionalReleveLines(asOf, estimatedCents),
   }
 }

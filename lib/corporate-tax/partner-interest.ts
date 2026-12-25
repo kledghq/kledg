@@ -6,7 +6,7 @@
  * établissements de crédit et les sociétés de financement pour des prêts à
  * taux variable aux entreprises, d'une durée initiale supérieure à deux
  * ans", and only when the capital is fully paid up (second paragraph).
- * `partnerInterestLimit` of @kledg/law. Pure, server side.
+ * `Cgi_39.interetsComptesAssocies` of @kledg/law. Pure, server side.
  *
  * The average of the sums left with the company over the exercice comes
  * from the books: the credit balance of the partners' current accounts
@@ -26,15 +26,15 @@
  * (art. 39-1-3° et 212 bis du CGI)", notice n° 2032) and on line 330 of the
  * 2033-B-SD, box 247 ("Divers, dont intérêts excédentaires").
  *
- * Then the limits of art. 212, I and 212 bis (`interestDeductionLimits` of
+ * Then the limits of art. 212, I and 212 bis (`Cgi_212.interetsDesPrets` and `Cgi_212_bis.chargesFinancieresNettes` of
  * @kledg/law, which runs `relatedLoanInterest` then `netFinancialChargesCap`)
  * on the financial charges of the books after the add-back above. The
- * accounts are those of art. 212 bis, III, 2 (financialChargeAccounts and
- * financialChargeAccountsOf of @kledg/law): charges 661 but 6612, income
+ * accounts are those of art. 212 bis, III, 2 (Cgi_212_bis.comptesFinanciers and
+ * comptesFinanciersDuCompte of @kledg/law): charges 661 but 6612, income
  * 7617, 7626, 7627 and 763. The conditional accounts (612, 6272, 665, 666,
  * 6861, 6862; 7621, 764, 765, 766, 768), of which only a part goes there by
  * a fact the number does not tell, are left out and listed for the user.
- * The tax EBITDA of art. 212 bis, II (`taxEbitda` of @kledg/law) comes from
+ * The tax EBITDA of art. 212 bis, II (`Cgi_212_bis.resultatCorrige` of @kledg/law) comes from
  * the tax result before deficits and before the article, the depreciation
  * and the impairment provisions deducted net of their taxable reversals
  * (`EbitdaInputs`, read by the worksheet): above 3 M€ of net charges per
@@ -44,7 +44,7 @@
  * enterprise has nothing disallowed: the simple SASU, whose associé is a
  * natural person. The loans of related and associée enterprises come from
  * the loans register, where the user says who the lender is (Loan.lenderLink,
- * related-loans.ts): they are passed to interestDeductionLimits with their
+ * related-loans.ts): they are passed to Cgi_212.interetsDUnPret with their
  * interest, sums and market rate, the excess of art. 212, I goes on the line
  * of the excess interest, and a current account of such an enterprise leaves
  * the 6615 and the 455 average of art. 39, 1, 3°. Their average sums, all the
@@ -59,7 +59,11 @@
  * CGI art. 212, 212 bis; notice n° 2032-NOT-SD 2026.
  */
 
-import { financialChargeAccounts, financialChargeAccountsOf, interestDeductionLimits, partnerInterestLimit, partnerInterestLimitRate, taxEbitda, type LawSource } from '@kledg/law'
+import { partnerInterestLimitRate, type LawSource } from '@kledg/law'
+import * as Cgi212 from '@kledg/law/Cgi_212'
+import * as Cgi212bis from '@kledg/law/Cgi_212_bis'
+import * as Cgi39 from '@kledg/law/Cgi_39'
+import { cents, date, decimal, decimalOf, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
@@ -104,7 +108,7 @@ export interface ThinCapitalisationInput {
   closingEquityCents: number
 }
 
-/** One loan of a related or associée enterprise as art. 212, I reads it (relatedLoanInterest within interestDeductionLimits). */
+/** One loan of a related or associée enterprise as art. 212, I reads it (Cgi_212.interetsDUnPret). */
 export interface RelatedLoanLimit {
   loanId: string
   lenderName: string
@@ -121,14 +125,14 @@ export interface RelatedLoanLimit {
   nonDeductibleCents: number
 }
 
-/** What art. 212, I and 212 bis (interestDeductionLimits) say of the exercice. */
+/** What art. 212, I and 212 bis (Cgi_212, Cgi_212_bis) say of the exercice. */
 export interface InterestLimits {
   /** Nothing excluded: no covered loan, net financial charges within their cap. */
   nothingDisallowed: boolean
   netChargesCents: number
   /** The higher of 3 M€ (per twelve months) and 30 % of the tax EBITDA, as the law reads it from the inputs Kledg gives. */
   capCents: number
-  /** The tax EBITDA of art. 212 bis, II (taxEbitda); null before the worksheet gives its inputs. */
+  /** The tax EBITDA of art. 212 bis, II (Cgi_212_bis.resultatCorrige); null before the worksheet gives its inputs. */
   taxEbitdaCents: number | null
   /** Added back on the return: the excess of the net financial charges over their cap; 0 before the tax EBITDA is known. */
   addBackCents: number
@@ -175,32 +179,32 @@ const NO_CONDITIONAL: ConditionalFinancialBalances = { chargesCents: 0, incomeCe
 /**
  * The financial charges and income of CGI art. 212 bis, III, 2 in the books
  * on `closing`: each account whose number starts with one of
- * financialChargeAccounts goes to the lines financialChargeAccountsOf gives
+ * Cgi_212_bis.comptesFinanciers goes to the lines comptesFinanciersDuCompte gives
  * it (a charge in debit, an income in credit); the conditional ones are
  * kept apart. `balances`: the signed balance (debit positive) of each
  * account of the year. Null when @kledg/law holds no version that day.
  */
 export function financialChargeBalances(closing: string, balances: ReadonlyArray<{ code: string; balanceCents: number }>): { chargesCents: number; incomeCents: number; conditional: ConditionalFinancialBalances; sources: LawSource[] } | null {
-  const law = financialChargeAccounts({ asOf: closing })
-  if (!law.applicable) return null
-  const roots = law.accounts.flatMap((l) => l.accounts)
+  if (textInForce(Cgi212bis, closing) === null) return null
+  const asOf = date(closing)
+  const roots = Cgi212bis.comptesFinanciers({ dateAppreciationIn: asOf }).comptes.flatMap((l) => l.comptes.map(String))
   let chargesCents = 0
   let incomeCents = 0
   const conditional = { chargesCents: 0, incomeCents: 0, accounts: [] as string[] }
   for (const { code, balanceCents } of balances) {
     if (balanceCents === 0 || !roots.some((r) => code.startsWith(r))) continue
-    const lines = financialChargeAccountsOf({ asOf: closing, account: code })
-    const line = lines.applicable ? lines.accounts[0] : undefined
+    const line = Cgi212bis.comptesFinanciersDuCompte({ dateAppreciationIn: asOf, debutsDuNumeroIn: accountStarts(code) }).comptes[0]
     if (!line) continue
-    const cents = line.side === 'charge' ? balanceCents : -balanceCents
-    if (line.conditional) {
-      if (line.side === 'charge') conditional.chargesCents += cents
-      else conditional.incomeCents += cents
+    const charge = line.sens.tag === 'ChargeFinanciere'
+    const amount = charge ? balanceCents : -balanceCents
+    if (line.sousCondition) {
+      if (charge) conditional.chargesCents += amount
+      else conditional.incomeCents += amount
       conditional.accounts.push(code)
-    } else if (line.side === 'charge') chargesCents += cents
-    else incomeCents += cents
+    } else if (charge) chargesCents += amount
+    else incomeCents += amount
   }
-  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: law.sources }
+  return { chargesCents: Math.max(chargesCents, 0), incomeCents: Math.max(incomeCents, 0), conditional, sources: sourceOf('CGI, art. 212 bis', Cgi212bis, closing) }
 }
 
 /** The inputs of the tax EBITDA of art. 212 bis, II, from the worksheet (cents). */
@@ -217,9 +221,9 @@ export interface EbitdaInputs {
 
 /**
  * Art. 212, I and 212 bis on the financial charges left after the add-back
- * of art. 39, 1, 3° (interestDeductionLimits of @kledg/law), with no loan
+ * of art. 39, 1, 3° (Cgi_212 and Cgi_212_bis of @kledg/law), with no loan
  * from a related enterprise; with `ebitda`, the cap of 30 % of the tax
- * EBITDA (taxEbitda) and the add-back of the excess. Null when the law
+ * EBITDA (Cgi_212_bis.resultatCorrige) and the add-back of the excess. Null when the law
  * holds no version that day.
  */
 export type InterestLimitsInput = Pick<PartnerInterestInput, 'closing' | 'duration' | 'financialChargesCents' | 'financialIncomeCents' | 'legalPersonAssociate' | 'conditionalFinancial' | 'relatedLoans' | 'thinCapitalisation' | 'unansweredLenders'>
@@ -230,31 +234,61 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
   const related = input.relatedLoans ?? []
   // The interest of the loans of related enterprises is a financial charge of the books Kledg may have left out (a conditional account): at least theirs
   const chargesCents = Math.max(financialChargesCents, related.reduce((s, l) => s + l.interestPaidCents, 0))
-  const ebitdaLaw = ebitda ? taxEbitda({ asOf: input.closing, financialChargesCents: chargesCents, financialIncomeCents, ...ebitda }) : null
+  if (textInForce(Cgi212, input.closing) === null || textInForce(Cgi212bis, input.closing) === null) return null
+  const asOf = date(input.closing)
+  const ebitdaLaw = ebitda
+    ? Cgi212bis.resultatCorrige({
+        dateAppreciationIn: asOf,
+        chargesFinancieresIn: positiveMoney(chargesCents, 'financialChargesCents'),
+        produitsFinanciersIn: positiveMoney(financialIncomeCents, 'financialIncomeCents'),
+        resultatFiscalIn: money(ebitda.taxResultCents),
+        amortissementsDeduitsIn: positiveMoney(ebitda.depreciationDeductedCents, 'depreciationDeductedCents'),
+        reprisesDAmortissementsIn: positiveMoney(ebitda.depreciationReversalsCents, 'depreciationReversalsCents'),
+        provisionsDeduitesIn: positiveMoney(ebitda.impairmentProvisionsDeductedCents, 'impairmentProvisionsDeductedCents'),
+        reprisesDeProvisionsIn: positiveMoney(ebitda.impairmentProvisionReversalsCents, 'impairmentProvisionReversalsCents'),
+        plusValuesTauxParticuliersIn: money(0),
+      })
+    : null
   const thin = input.thinCapitalisation
-  const law = interestDeductionLimits({
-    asOf: input.closing,
-    financialChargesCents: chargesCents,
-    financialIncomeCents,
-    exerciceMonths: input.duration.months ?? (input.duration.days * 12) / 365,
-    ...(limitRate !== null ? { limitRate } : {}),
-    // Art. 212, I needs the limit rate of art. 39, 1, 3°: without it the loans are not passed and the worksheet says so
-    ...(limitRate !== null && related.length > 0 ? { loans: lawRelatedLoans(related) } : {}),
-    ...(thin && thin.relatedSumsCents > 0 ? { relatedSumsCents: thin.relatedSumsCents, totalSumsCents: thin.totalSumsCents, openingEquityCents: Math.max(thin.openingEquityCents, 0), closingEquityCents: Math.max(thin.closingEquityCents, 0) } : {}),
-    ...(ebitdaLaw?.applicable
-      ? { taxResultCents: ebitda!.taxResultCents, depreciationCents: ebitdaLaw.netDepreciationCents, impairmentProvisionsCents: ebitdaLaw.netImpairmentProvisionsCents }
-      : {}),
+  // Art. 212, I needs the limit rate of art. 39, 1, 3°: without it the loans are not passed and the worksheet says so
+  const loans = limitRate !== null ? lawRelatedLoans(related) : []
+  const rate = decimal(limitRate ?? 0)
+  const lines = loans.map((pret) => Cgi212.interetsDUnPret({ dateAppreciationIn: asOf, pretIn: pret, tauxArticle39In: rate }))
+  const relatedNonDeductible = cents(Cgi212.interetsDesPrets({ dateAppreciationIn: asOf, pretsIn: loans, tauxArticle39In: rate }).interetsNonDeductibles)
+  // LAW-IN-KLEDG: art. 212 bis caps the financial charges left after the add-back of art. 212, I (CGI art. 212, I and 212 bis, III, 1)
+  const afterI = Math.max(chargesCents - relatedNonDeductible, 0)
+  const withThin = thin && thin.relatedSumsCents > 0
+  const net = Cgi212bis.chargesFinancieresNettes({
+    dateAppreciationIn: asOf,
+    membreGroupeFiscalIn: false,
+    chargesFinancieresIn: money(afterI),
+    produitsFinanciersIn: positiveMoney(financialIncomeCents, 'financialIncomeCents'),
+    resultatFiscalIn: money(ebitdaLaw && ebitda ? ebitda.taxResultCents : 0),
+    amortissementsNetsIn: money(ebitdaLaw ? cents(ebitdaLaw.amortissementsNets) : 0),
+    provisionsNettesIn: money(ebitdaLaw ? cents(ebitdaLaw.provisionsNettes) : 0),
+    plusValuesTauxParticuliersIn: money(0),
+    dureeExerciceMoisIn: integer(input.duration.months ?? (input.duration.days * 12) / 365, 'exerciceMonths'),
+    sommesEntreprisesLieesIn: positiveMoney(withThin ? thin.relatedSumsCents : 0, 'relatedSumsCents'),
+    sommesTotalesIn: positiveMoney(withThin ? thin.totalSumsCents : 0, 'totalSumsCents'),
+    fondsPropresOuvertureIn: money(withThin ? Math.max(thin.openingEquityCents, 0) : 0),
+    fondsPropresClotureIn: money(withThin ? Math.max(thin.closingEquityCents, 0) : 0),
+    ratioEndettementGroupeDemontreIn: false,
+    membreGroupeConsolideIn: false,
+    ratioFondsPropresEntrepriseIn: decimal(0),
+    ratioFondsPropresGroupeIn: decimal(0),
+    etablissementHorsDeFranceIn: false,
+    entrepriseAssocieeIn: false,
+    chargesEnReportIn: money(0),
+    capaciteInemployeeDisponibleIn: money(0),
   })
-  if (!law.applicable) return null
-  const lines = limitRate !== null ? law.relatedLoans.loans : []
   const bp = (rate: number) => Math.round(rate * 10_000)
   return {
-    nothingDisallowed: law.nothingDisallowed,
-    netChargesCents: law.netCharges.netChargesCents,
-    capCents: law.netCharges.capCents,
-    taxEbitdaCents: ebitdaLaw?.applicable ? ebitdaLaw.taxEbitdaCents : null,
+    nothingDisallowed: relatedNonDeductible === 0 && net.aucuneLimitation,
+    netChargesCents: cents(net.chargesFinancieresNettes),
+    capCents: cents(net.plafond),
+    taxEbitdaCents: ebitdaLaw ? cents(ebitdaLaw.resultatCorrige) : null,
     // Art. 212 bis only: the excess of art. 212, I is its own line (relatedNonDeductibleCents)
-    addBackCents: ebitdaLaw?.applicable ? law.netCharges.addBackCents : 0,
+    addBackCents: ebitdaLaw ? cents(net.reintegration) : 0,
     conditional: input.conditionalFinancial ?? NO_CONDITIONAL,
     legalPersonAssociate: input.legalPersonAssociate ?? false,
     relatedLoans: related.map((l, i) => ({
@@ -264,16 +298,16 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
       interestPaidCents: l.interestPaidCents,
       averageSumsCents: l.averageSumsCents,
       sumsFrom: l.sumsFrom,
-      covered: lines[i]?.covered ?? false,
-      appliedRateBp: lines[i] ? bp(lines[i].appliedRate) : 0,
-      interestAtAppliedRateCents: lines[i]?.interestAtAppliedRateCents ?? 0,
-      deductibleCents: lines[i]?.deductibleCents ?? l.interestPaidCents,
-      nonDeductibleCents: lines[i]?.nonDeductibleCents ?? 0,
+      covered: lines[i]?.vise ?? false,
+      appliedRateBp: lines[i] ? bp(decimalOf(lines[i].tauxRetenu)) : 0,
+      interestAtAppliedRateCents: lines[i] ? cents(lines[i].interetsAuTauxRetenu) : 0,
+      deductibleCents: lines[i] ? cents(lines[i].interetsDeductibles) : l.interestPaidCents,
+      nonDeductibleCents: lines[i] ? cents(lines[i].interetsNonDeductibles) : 0,
     })),
-    relatedNonDeductibleCents: limitRate !== null ? law.relatedLoans.nonDeductibleCents : 0,
-    thinlyCapitalised: law.netCharges.thinlyCapitalised,
+    relatedNonDeductibleCents: limitRate !== null ? relatedNonDeductible : 0,
+    thinlyCapitalised: net.sousCapitalisee,
     unansweredLenders: [...(input.unansweredLenders ?? [])],
-    sources: law.sources,
+    sources: [...sourceOf('CGI, art. 212', Cgi212, input.closing), ...sourceOf('CGI, art. 212 bis', Cgi212bis, input.closing)],
   }
 }
 
@@ -356,6 +390,23 @@ export function averageSumsLeftCents(input: { startDate: string; endDate: string
   return Number((total * BigInt(2) + n) / (n * BigInt(2)))
 }
 
+const positiveMoney = (amountCents: number, name: string) => {
+  if (amountCents < 0) throw new RangeError(`${name} must not be negative, got ${amountCents}`)
+  return money(amountCents, name)
+}
+
+/** The accounts whose number starts the account's: 6, 66, 661, 6611 for 6611 (the input of Cgi_212_bis.comptesFinanciersDuCompte). */
+function accountStarts(account: string) {
+  if (!/^[1-9]\d{0,17}$/.test(account)) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${account}`)
+  return Array.from({ length: account.length }, (_, k) => BigInt(account.slice(0, k + 1)))
+}
+
+/** The article in force on `day`, with its Légifrance page from the module's versions. */
+function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day: string): LawSource[] {
+  const url = textInForce(module, day)?.text?.url
+  return url ? [{ label, url }] : []
+}
+
 const percent = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** The limit rate of CGI art. 39, 1, 3° for the exercice (partnerInterestLimitRate of @kledg/law); null when the law covers none of it. */
@@ -393,19 +444,20 @@ export function partnerInterest(given: PartnerInterestInput): PartnerInterest {
     return { ...base, result: null, limits, adjustments: related(limits) }
   }
   const yearFraction = input.duration.months !== null ? input.duration.months / 12 : input.duration.days / 365
-  const rule = partnerInterestLimit({
-    asOf: input.closing,
-    interestPaidCents: input.interestPaidCents,
-    sumsLentCents: Math.max(input.averageLoansCents, 0),
-    limitRate: rateBp / 10_000,
-    yearFraction,
-    capitalFullyPaidUp: input.capitalPaidUp !== false,
-  })
-  if (!rule.applicable) {
+  if (textInForce(Cgi39, input.closing) === null) {
     const limits = interestLimitsOf(input, 0, rate)
     return { ...base, result: null, limits, adjustments: related(limits) }
   }
-  const result = { interestAtLimitRateCents: rule.interestAtLimitRateCents, deductibleCents: rule.deductibleCents, nonDeductibleCents: rule.nonDeductibleCents, capitalAssumedPaidUp: input.capitalPaidUp === null }
+  const law = Cgi39.interetsComptesAssocies({
+    dateAppreciationIn: date(input.closing),
+    interetsServisIn: positiveMoney(input.interestPaidCents, 'interestPaidCents'),
+    sommesMisesADispositionIn: money(Math.max(input.averageLoansCents, 0)),
+    tauxLimiteIn: decimal(rateBp / 10_000),
+    fractionAnneeIn: decimal(yearFraction),
+    capitalEntierementLibereIn: input.capitalPaidUp !== false,
+  })
+  const rule = { interestAtLimitRateCents: cents(law.interetsAuTauxLimite), deductibleCents: cents(law.interetsDeductibles), nonDeductibleCents: cents(law.interetsNonDeductibles) }
+  const result = { ...rule, capitalAssumedPaidUp: input.capitalPaidUp === null }
   const limits = interestLimitsOf(input, rule.nonDeductibleCents, rate)
   if (rule.nonDeductibleCents <= 0) return { ...base, result, limits, adjustments: related(limits) }
   // 2033-B 330 with « dont » 247, 2058-A XZ (liasseAdjustmentLine)

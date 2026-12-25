@@ -19,7 +19,9 @@
  */
 
 import { z } from 'zod'
-import { corporateTaxRates, currentAccountAccounts } from '@kledg/law'
+import { currentAccountAccounts } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { percentOf, textInForce } from '@kledg/law/valeurs'
 import { managerStatus, type ManagerOffice } from '@/lib/payroll/officer'
 import { prisma } from '@/lib/prisma'
 import { taxDomicileAbroad } from '@/lib/payroll/tax-domicile'
@@ -28,7 +30,7 @@ import { allocationBalances } from '@/lib/accounting/result-allocation/allocate-
 import { legalReserveApplies } from '@/lib/accounting/result-allocation/compute'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { durationOf, LawNotHeldError, reducedRateCeiling } from '@/lib/corporate-tax/rules'
+import { corporateTaxRatesQuery, durationOf, LawNotHeldError, reducedRateCeiling } from '@/lib/corporate-tax/rules'
 import { percentToBp } from '@/lib/group/periods'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
@@ -344,10 +346,10 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   const checks: string[] = []
   if (eligible !== true) {
     // The IS rates of the exercice (CGI art. 219, I), from @kledg/law; a closing it holds no rates for is said, not simulated
-    const rates = corporateTaxRates({ asOf: fy.endDate })
-    if (!rates.applicable) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
-    const reduced = formatPercent(rates.reducedRatePercent)
-    const normal = formatPercent(rates.normalRatePercent)
+    if (textInForce(Cgi219, fy.endDate) === null) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
+    const rates = Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(fy.endDate))
+    const reduced = formatPercent(percentOf(rates.tauxReduit))
+    const normal = formatPercent(percentOf(rates.tauxNormal))
     if (eligible === null) checks.push(`Les conditions du taux réduit de ${reduced} ne sont pas confirmées sur la page Impôt sur les sociétés\u00a0: la simulation applique ${normal} tant que vous ne les avez pas confirmées.`)
     else checks.push(`La société ne remplit pas les conditions du taux réduit de ${reduced}\u00a0: tout le bénéfice est imposé à ${normal}.`)
   }
