@@ -113,6 +113,7 @@ export interface ApprovalRegime {
  * such company file, so the filing is due on any day one of their versions
  * holds. A société civile is under none of these articles (SCI below).
  */
+// LAW-IN-KLEDG: every SARL and société par actions files its accounts while L232-22 and L232-23 are in force (C. com. L232-22, L232-23)
 function filingRequired(form: 'SARL' | 'SA', asOf: string): boolean {
   if (!textInForce(form === 'SARL' ? Ccom_l232_22 : Ccom_l232_23, asOf)) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
   return true
@@ -302,6 +303,7 @@ const MAJORITY_OF: Record<ApprovalBody, MajorityRule> = {
  * L227-9 (Ccom_l227_9.regimeApprobation). `fallback` before the first
  * version the module holds.
  */
+// LAW-IN-KLEDG: the article of the legal form that sets who approves the accounts (C. com. L223-26, L223-31, L225-100, L227-9)
 function decidingBodyOf(form: 'SARL' | 'EURL' | 'SA' | 'SAS' | 'SASU', closing: string, fallback: ApprovalBody): { decidingBody: string; majority: MajorityRule; decisionsRegister: boolean | null } {
   const d = { dateAppreciationIn: date(closing) }
   let law: { body: ApprovalBody; register: boolean } | null = null

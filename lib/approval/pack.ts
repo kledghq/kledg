@@ -306,6 +306,7 @@ const CONVENING_FORM: Partial<Record<ApprovalRegime['form'], 'sarl' | 'sa' | 'ci
  * (Ccom_r225_69.convocation), décret 78-704 art. 40 for a société civile
  * (Decret_78_704_40.convocation); null before the first version held.
  */
+// LAW-IN-KLEDG: the convening article of the form (C. com. R223-20 SARL, R225-69 SA, décret 78-704 art. 40 société civile)
 function conveningOf(form: 'sarl' | 'sa' | 'civile', meetingDate: string, secondCall: boolean): { lastDay: string; minDays: number } | null {
   const d = date(meetingDate)
   if (form === 'sarl') {
@@ -350,6 +351,7 @@ function managementReportLaw(asOf: string, category: SizeCategory, excludedEntit
 }
 
 /** Publicity of the decision on equity below half the capital: C. com. R223-36 for a SARL (Ccom_r223_36.publicite), R225-166 for an SA or SAS (Ccom_r225_166.publicite); null before the first version held. */
+// LAW-IN-KLEDG: the publicity article of the form (C. com. R223-36 SARL, R225-166 SA and SAS through L227-1)
 function equityPublicity(form: 'SARL' | 'SA' | 'SAS', asOf: string): { legalNotice: boolean; filingAtGreffe: boolean; rcsRegistration: boolean; sources: LegalSource[] } | null {
   const input = { dateAppreciationIn: date(asOf), capitauxPropresInferieursALaMoitieIn: true }
   const r = form === 'SARL' ? Ccom_r223_36.publicite(input) : Ccom_r225_166.publicite(input)
