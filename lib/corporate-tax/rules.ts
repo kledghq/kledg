@@ -23,6 +23,8 @@
  * points of a percent (500 = 5 %), as lib/group reads them.
  */
 
+import * as Cgi_1657 from '@kledg/law/Cgi_1657'
+import { cents as centsOf, date, money, textInForce } from '@kledg/law/valeurs'
 import {
   carryBack,
   carryBackCap as lawCarryBackCap,
@@ -32,7 +34,6 @@ import {
   corporateTaxRates as lawCorporateTaxRates,
   deficitCarryForward,
   deficitCarryForwardLimits,
-  directTaxRounding,
   dividendCostShare,
   dividendCostShareRates,
   lastInstalmentMinimum,
@@ -85,13 +86,12 @@ export function roundToEuro(cents: number, asOf: string): number {
 /**
  * An amount of tax (IS, contribution, credit or reduction) rounded to the
  * euro, 0,50 € counting for one (CGI art. 1657, 1, fourth paragraph,
- * `directTaxRounding`). Before the versions of art. 1657 @kledg/law holds
+ * `Cgi_1657.arrondiCotisation`). Before the versions of art. 1657 @kledg/law holds
  * (2023), the same rounding of art. 1724, "toutes sommes à recevoir"
  * (`taxRoundedToEuro`, from 31 March 2002). `asOf`: the closing day.
  */
 export function roundTaxToEuro(cents: number, asOf: string): number {
-  const rule = directTaxRounding({ asOf, amountCents: cents })
-  if (rule.applicable) return rule.roundedCents
+  if (textInForce(Cgi_1657, asOf)) return centsOf(Cgi_1657.arrondiCotisation({ dateAppreciationIn: date(asOf), montantIn: money(cents, 'amountCents') }).montantArrondi)
   return held(taxRoundedToEuro({ asOf, amountCents: cents }), 'l’arrondi des impositions à l’euro (CGI, art. 1657 et 1724)', asOf).amountCents
 }
 

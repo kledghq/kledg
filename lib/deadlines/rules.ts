@@ -18,10 +18,16 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, dsnDeadline, cvaeLiability, workStoppageReportDeadline, provisionalDocuments, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, nonProfessionalAssetsTaxFiling, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cessationTaxation, cfeInstalment, cfeInstalmentRules, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, payrollTaxPaymentRules, cvaeLiability, provisionalDocuments, vatExistenceDeadline, excessDistributionBeneficiaries, smeSubscriptionStatement, electronicFilingRequired, electronicPaymentRequired, type ElectronicReturn, type ElectronicPaymentTax, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, overseasInvestmentDeclaration, transferPricingReturn, nonProfessionalAssetsTaxFiling, ossReturnDueDate, ossScheme, deductionCoefficient, smeSubscriptionConditions, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import { cents as centsOf, money } from '@kledg/law/valeurs'
+import { cents as centsOf, money, date, integer, isoDate, textInForce } from '@kledg/law/valeurs'
+import * as Arrete_2013_07_02_683422_1 from '@kledg/law/Arrete_2013_07_02_683422_1'
+import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
+import * as Securite_sociale_r243_6 from '@kledg/law/Securite_sociale_r243_6'
+import * as Travail_l3133_1 from '@kledg/law/Travail_l3133_1'
+import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
+import { textSources } from '@/lib/law/text-source'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -268,8 +274,11 @@ const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
 /** The day the balance of the IS is due after a closing (corporateTaxBalanceDue of @kledg/law, CGI art. 1668, 2). */
 const balanceDay = (closing: string) => dayMonth(heldValue(corporateTaxBalanceDue(closing), `CGI art. 1668, 2 (${closing})`).dueDate)
 const IS_BALANCE = { march: balanceDay('2026-03-31'), december: balanceDay('2026-12-31') }
-/** The day the BPF of the current year is sent before (trainingReportDeadline of @kledg/law, Code du travail art. R6352-23). */
-const BPF_BEFORE = dayMonth(heldValue(trainingReportDeadline({ asOf: `${summaryYear}-01-01`, filingYear: summaryYear }), 'Code du travail, art. R6352-23').before)
+/** The day the BPF of the current year is sent before (Travail_r6352_23.echeanceBilan of @kledg/law, Code du travail art. R6352-23). */
+const BPF_BEFORE = (() => {
+  if (!textInForce(Travail_r6352_23, `${summaryYear}-01-01`)) throw new Error('No version of Code du travail, art. R6352-23 held by @kledg/law')
+  return dayMonth(isoDate(Travail_r6352_23.echeanceBilan({ dateAppreciationIn: date(`${summaryYear}-01-01`), anneeDepotIn: integer(summaryYear, 'year') }).avantLe))
+})()
 const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
 
 /** The DAS2 threshold for the payments of `year` (feesReturnThreshold of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
@@ -1108,16 +1117,23 @@ export const RULES = {
   },
 } as const satisfies Record<string, DeadlineRule>
 
-/** Sources of dsnDeadline (CSS art. R133-14, R243-6), as @kledg/law gives them. */
+/** Sources of the DSN deadline (CSS art. R133-14, R243-6; C. trav. L3133-1), as the modules of @kledg/law date them. */
 function dsnSources() {
-  const law = dsnDeadline({ asOf: '2026-03-01', headcount: 1, paidInSameMonth: true })
-  return law.applicable ? law.sources : []
+  return textSources('2026-03-01', [
+    ['CSS, art. R133-14, I', Securite_sociale_r133_14],
+    ['CSS, art. R243-6, II', Securite_sociale_r243_6],
+    ['C. trav., art. L3133-1', Travail_l3133_1],
+  ])
 }
 
-/** Sources of the deadlines of the signalements d'évènement (CSS art. R133-14, II), as @kledg/law gives them. */
+/** Sources of the deadlines of the signalements d'évènement (CSS art. R133-14, II; arrêté du 2 juillet 2013), as the modules of @kledg/law date them. */
 function dsnEventSources() {
-  const law = workStoppageReportDeadline({ knownOn: '2026-03-02', employerSubrogated: false, headcount: 1, paidInSameMonth: true })
-  return law.applicable ? law.sources : []
+  return textSources('2026-03-02', [
+    ['CSS, art. R133-14, I and II', Securite_sociale_r133_14],
+    ['Arrêté du 2 juillet 2013 fixant le délai de transmission des événements dans le cadre de la déclaration sociale nominative, art. 1', Arrete_2013_07_02_683422_1],
+    ['CSS, art. R243-6, II', Securite_sociale_r243_6],
+    ['C. trav., art. L3133-1', Travail_l3133_1],
+  ])
 }
 
 export type RuleId = keyof typeof RULES

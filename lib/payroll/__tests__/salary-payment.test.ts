@@ -46,7 +46,7 @@ describe('salaryPaymentChecks', () => {
     expect(salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'cheque', payslips: [{ employeeName: 'Chloé Petit', netPayCents: 3_000_000_000, cashRequested: true }] })).toEqual([])
   })
 
-  it('gives the advance of the fortnight asked for, half the monthly pay (L3242-1, alinéa 3, monthlySalaryPayment)', () => {
+  it('gives the advance of the fortnight asked for, half the monthly pay (L3242-1, alinéa 3, Travail_l3242_1.paiementMensuel)', () => {
     const [due] = salaryPaymentChecks({ month: '2026-03', paymentDate: '2026-03-31', method: 'transfer', payslips: [{ employeeName: 'Bob Durand', netPayCents: 75_000, advanceCents: 75_000, advanceRequested: true }] })
     expect(due).toEqual({ kind: 'fortnight_advance', level: 'info', message: expect.stringMatching(/^Bob Durand\u00a0: acompte de quinzaine demandé, 750\u00a0€, la moitié de la rémunération mensuelle .*acompte versé 750\u00a0€ ce mois\.$/) })
     expect(due.level).toBe('info')
@@ -82,7 +82,7 @@ describe('salaryPaymentChecks', () => {
     expect(late).toEqual([{ kind: 'late_payment', message: expect.stringMatching(/après la fin du mois suivant/) }])
   })
 
-  it('counts the month from the payment of the month before (L3242-1, monthlySalaryPayment)', () => {
+  it('counts the month from the payment of the month before (L3242-1, Travail_l3242_1.paiementMensuel)', () => {
     // Paid on the last day of each month: 30 April, then 31 May, is monthly.
     expect(salaryPaymentChecks({ month: '2026-05', paymentDate: '2026-05-31', previousPaymentDate: '2026-04-30', method: 'transfer', payslips })).toEqual([])
     expect(salaryPaymentChecks({ month: '2026-04', paymentDate: '2026-05-31', method: 'transfer', payslips })).toEqual([])

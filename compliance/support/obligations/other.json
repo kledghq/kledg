@@ -54,10 +54,10 @@
       "law": [
         "ifuObligation",
         "ifuBoxes",
-        "dividendAbatementEligibility",
+        "Cgi_158.eligibiliteAbattement",
         "dividendWithholding",
         "interestWithholding",
-        "dividendFlatTax",
+        "Cgi_200_a.impositionForfaitaire",
         "undeclaredSumsFine",
         "individualisationFine",
         "interestQualificationFine"
@@ -92,7 +92,7 @@
         "investmentIncomeSocialLevies",
         "form2777Lines",
         "form2777DueDate",
-        "dividendFlatTax",
+        "Cgi_200_a.impositionForfaitaire",
         "solidarityLevy",
         "csgRate",
         "reassessmentLimit"
@@ -374,10 +374,11 @@
         "note": "Threshold, required documents, six-month renewal and certificate age from vigilanceThreshold, vigilanceDocuments, vigilanceNextHandover, vigilanceCertificateCurrent (lib/vigilance/rules.ts, vigilance page; rules.test.ts, vigilance.db.test.ts). Kledg's own reading: a contract is approximated by twelve months of invoices (OTH-028, no text)."
       },
       "law": [
-        "vigilanceThreshold",
-        "vigilanceDocuments",
-        "vigilanceNextHandover",
-        "vigilanceCertificateCurrent"
+        "Travail_l8222_1.verifications",
+        "Travail_r8222_1.seuilVerifications",
+        "Travail_d8222_5.documentsARemettre",
+        "Travail_d8222_5.prochaineRemise",
+        "Travail_d8222_5.attestationAJour"
       ]
     },
     {
@@ -409,10 +410,10 @@
       "law": [
         "Bpf_2026_cadre_c.cadreC",
         "Bpf_2026_cadre_d.cadreD",
-        "trainingReportDeadline",
         "Bpf_2026_cadre_e.cadreE",
         "Bpf_2026_cadre_f.cadreF",
-        "Bpf_2026_cadre_g.cadreG"
+        "Bpf_2026_cadre_g.cadreG",
+        "Travail_r6352_23.echeanceBilan"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },

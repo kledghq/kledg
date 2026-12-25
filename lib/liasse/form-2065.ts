@@ -17,7 +17,10 @@
  * the total a à h).
  */
 
-import { article219IVRate, corporateTaxRates, dividendAbatementRate, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { article219IVRate, corporateTaxRates, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import { date, money, textInForce } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { millesimeWarning, readNearestMillesime } from '@/lib/forms/millesime'
@@ -93,7 +96,7 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
 
 /**
  * The rates the labels of the form name, in force at the closing (@kledg/law
- * `corporateTaxRates`, `longTermGainRate`, `article219IVRate`, `dividendAbatementRate`), as "à
+ * `corporateTaxRates`, `longTermGainRate`, `article219IVRate`, `Cgi_158.abattementDividendes`), as "à
  * 15 %"; when the law holds no rate for the day, the label says so.
  */
 function labelRates(closing: string) {
@@ -103,7 +106,7 @@ function labelRates(closing: string) {
     const law = longTermGainRate({ asOf: closing, kind })
     return law.applicable ? `à ${formatBp(law.rateBp)}` : unknown
   }
-  const abatement = dividendAbatementRate({ asOf: closing })
+  const abatementPercent = textInForce(Cgi_158, closing) ? percentOf4(Cgi_158.abattementDividendes({ dateAppreciationIn: date(closing), dividendesIn: money(0) }).tauxAbattement) : null
   const article219IV = article219IVRate({ asOf: closing })
   return {
     reduced: is.applicable ? `à ${formatBp(Math.round(is.reducedRatePercent * 100))}` : 'au taux réduit',
@@ -112,7 +115,7 @@ function labelRates(closing: string) {
     realEstate: longTerm('listed_real_estate_shares'),
     participations: longTerm('participation_shares'),
     article219IV: article219IV.applicable ? `à ${formatBp(article219IV.rateBp)}` : unknown,
-    abatement: abatement.applicable ? `de ${formatBp(Math.round(abatement.ratePercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
+    abatement: abatementPercent !== null ? `de ${formatBp(Math.round(abatementPercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
   }
 }
 

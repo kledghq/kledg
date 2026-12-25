@@ -30,7 +30,6 @@
 
 import {
   ca3Periodicity,
-  delayExpiry,
   excessDistributionBeneficiaries,
   vatExistenceDeadline,
   simplifiedRegimeAdditionalPeriod,
@@ -67,12 +66,14 @@ import {
   beneficialOwnerUpdateDeadline,
   cashSharesPayUp,
   changeFilingDeadline,
-  dsnDeadline,
   paymentDeadline,
   euVatRefundClaim,
   type LawSource,
 } from '@kledg/law'
 
+import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
+import { echeanceDsn } from '@kledg/law/Securite_sociale_r133_14'
+import { date, integer, isoDate, optional } from '@kledg/law/valeurs'
 import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -569,7 +570,7 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
 /**
  * The day `months` months after `day`. Another day than the last of its
  * month ends on the same day of the target month, else on its last day
- * (Code de procédure civile art. 641, @kledg/law `delayExpiry`). The last
+ * (Code de procédure civile art. 641, @kledg/law `Procedure_civile_641.expirationDuDelai`). The last
  * day of a month gives the last day of the target month (28/02 + 3 months:
  * 31/05, 30/06 + 6: 31/12): how "dans les trois mois" and "dans les six
  * mois" of a month-end closing are read, as the rules of @kledg/law that
@@ -580,8 +581,8 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
 export function addMonthsEom(day: string, months: number): string {
   const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
   if (!endOfMonth && months >= 0) {
-    const law = delayExpiry({ from: day, months })
-    if (law.applicable) return law.expiresOn
+    const law = expirationDuDelai({ dateAppreciationIn: date(day), nombreAnneesIn: integer(0), nombreMoisIn: integer(months, 'months'), nombreJoursIn: integer(0) })
+    if (law.applicable) return isoDate(law.dateExpiration)
   }
   const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
   const last = lastDayOfMonth(y, m)
@@ -2066,7 +2067,7 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
 
 /**
  * The DSN mensuelle of each month of pay not declared yet (lib/payroll):
- * dsnDeadline of @kledg/law gives the 5th (50 employees or more, pay made in
+ * Securite_sociale_r133_14.echeanceDsn of @kledg/law gives the 5th (50 employees or more, pay made in
  * the month) or the 15th of the next month (CSS art. R133-14, R243-6), moved
  * past weekends and public holidays. A month stays in the calendar once its
  * DSN is exported: the export is a step, the deadline is settled only when
@@ -2075,15 +2076,17 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
  */
 function dsnDeadlines(input: DeadlineInput): Candidate[] {
   return (input.dsnMonths ?? []).flatMap((m) => {
-    const law = dsnDeadline({ asOf: `${m.month}-01`, headcount: m.headcount, paidInSameMonth: m.paymentDate === null || m.paymentDate.startsWith(m.month) })
-    if (!law.applicable) return []
+    const law = echeanceDsn({ dateAppreciationIn: date(`${m.month}-01`), effectifIn: integer(m.headcount, 'headcount'), paieMemeMoisIn: m.paymentDate === null || m.paymentDate.startsWith(m.month) })
+    const dueDate = optional(law.echeanceR243_6)
+    const deadline = optional(law.dateLimite)
+    if (!law.applicable || !dueDate || !deadline) return []
     const [y, month] = m.month.split('-').map(Number)
     return [
       {
         key: m.month,
         ruleId: 'dsn' as const,
-        legalDate: law.dueDate,
-        date: law.deadline,
+        legalDate: isoDate(dueDate),
+        date: isoDate(deadline),
         estimated: !m.computed,
         label: `DSN de ${MONTHS[month - 1]} ${y}`,
         note: m.exportedOn

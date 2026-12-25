@@ -19,7 +19,8 @@
  */
 
 import { z } from 'zod'
-import { corporateTaxRates, currentAccountAccounts, managerTreatedAsEmployee, type ManagerOffice } from '@kledg/law'
+import { corporateTaxRates, currentAccountAccounts } from '@kledg/law'
+import { managerStatus, type ManagerOffice } from '@/lib/payroll/officer'
 import { prisma } from '@/lib/prisma'
 import { taxDomicileAbroad } from '@/lib/payroll/tax-domicile'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -58,7 +59,7 @@ export const RemunerationQuerySchema = z.object({
 })
 export type RemunerationQuery = z.infer<typeof RemunerationQuerySchema>
 
-/** The office of the director by legal form, as CSS art. L311-3 names it (@kledg/law managerTreatedAsEmployee): the forms the simulator covers. */
+/** The office of the director by legal form, as CSS art. L311-3 names it (@kledg/law Securite_sociale_l311_3): the forms the simulator covers. */
 const OFFICES: Record<string, ManagerOffice> = { SAS: 'sas_officer', SASU: 'sas_officer', SELAS: 'sas_officer', SA: 'sa_officer', SARL: 'sarl_manager', EURL: 'sarl_manager', SELARL: 'sarl_manager' }
 const MAX_SHAREHOLDERS = 200
 const MAX_SCENARIOS = 50
@@ -163,8 +164,8 @@ export function directorStatusOf(legalType: string | null, shareBp: number, asOf
   const office = legalType ? OFFICES[legalType] : undefined
   if (!legalType || !office) return { status: null, reason: 'Le simulateur couvre les SAS, SASU, SA, SARL, EURL, SELARL et SELAS à l’impôt sur les sociétés.' }
   const sarl = office === 'sarl_manager'
-  const rule = managerTreatedAsEmployee({ asOf, office, ...(sarl && { capitalCents: 10_000, managersSharesCents: shareBp }) })
-  if (!rule.applicable) throw new ValidationError(new LawNotHeldError('le régime social des dirigeants (CSS, art. L311-3)', asOf).message)
+  const rule = managerStatus({ asOf, office, ...(sarl && { capitalCents: 10_000, managersSharesCents: shareBp }) })
+  if (!rule) throw new ValidationError(new LawNotHeldError('le régime social des dirigeants (CSS, art. L311-3)', asOf).message)
   if (!rule.treatedAsEmployee) {
     return { status: 'tns', reason: `${legalType}\u00a0: un gérant qui détient plus de la moitié des parts (avec son conjoint, ses enfants mineurs et les autres gérants) est travailleur non salarié.` }
   }

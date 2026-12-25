@@ -174,7 +174,7 @@
         "note": "Kledg records the work stoppages of a contract and the end of a contract (notice, notification, last day paid), and writes each signalement as its own file per the models of the cahier technique DSN 2026.1.2: arrêt de travail (nature 04, block S21.G00.60 with subrogation and accident date), reprise anticipée (05) and fin du contrat de travail unique (07, the attestation employeur data: the blocks of the employee in the monthly DSN of the month of the end, without the rubrics the usage table forbids, with blocks 62 and 63). Exported again, a signalement replaces the last one sent (type 03, no time limit, CT §1.4.3.4); the one of an end of contract can be cancelled (type 04). The deadline of each signalement comes from workStoppageReportDeadline, earlyReturnReportDeadline and endOfContractReportDeadline (CSS art. R133-14, II): five working days, or with the monthly DSN of the month when the employer is subrogated, withholds nothing in the month of the start, or pays in the same month; the headcount and payment date are those of the month's pay period. The date is shown on each stoppage and end of contract until it is sent, and each unsent signalement is a dated item of the deadlines calendar (rule dsn-signalement) (tests dsn-signal.test.ts, payroll.db.test.ts, lib/deadlines/__tests__/engine.test.ts). Outside the simple case (docs/paie.md): temporary workers and AGS cases of the end of contract, the employer IBAN of a subrogation, several contracts ending in one month. Reviewed against the code on 2026-12-15 (Kledg branch claude/payroll-sasu-duties)."
       },
       "law": [
-        "workStoppageReportDeadline",
+        "Securite_sociale_r133_14.signalementArret",
         "earlyReturnReportDeadline",
         "endOfContractReportDeadline"
       ]
@@ -393,21 +393,29 @@
         "note": "lib/payroll-tax/rules.ts calls payrollTaxOnEmployee on bases read from the payslips (plus months kept outside Kledg); the 2502 data downloads as PDF or CSV; MCP get_payroll_tax."
       },
       "law": [
-        "Ts2502_2025_declaration.liquidation",
-        "Ts2502_2026_declaration.liquidation",
-        "payrollTaxLiability",
-        "payrollTaxRates",
-        "payrollTaxRelief",
-        "payrollTaxReliefRules",
-        "payrollTaxAssociationAbatement",
-        "payrollTaxVatGroupExemption",
         "payrollTaxAnnualReturnDueDate",
         "payrollTaxStatementRequired",
         "payrollTaxFilingExemption",
-        "payrollTaxRegularisation",
-        "payrollTaxExemption",
-        "payrollTaxSectorBase",
-        "reassessmentLimit"
+        "reassessmentLimit",
+        "Ts2502_2025_declaration.liquidation",
+        "Ts2502_2026_declaration.liquidation",
+        "Cgi_231.assujettissement",
+        "Cgi_231.texteApplicable",
+        "Cgi_231.taxeIndividuelle",
+        "Cgi_1679.liquidation",
+        "Cgi_1679.texteApplicable",
+        "Cgi_1679_a.abattement",
+        "Cgi_1679_a.texteApplicable",
+        "Cgi_231_a.exonerationMembre",
+        "Cgi_231_a.texteApplicable",
+        "Cgian2_143.regularisation",
+        "Cgi_231_bis_d.exoneration",
+        "Cgi_231_bis_n.exoneration",
+        "Cgi_231_bis_r.exoneration",
+        "Cgi_231_bis_s.exoneration",
+        "Cgi_231_bis_u.exoneration",
+        "Cgi_231_bis_v.exoneration",
+        "Cgi_231.assietteParSecteurs"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -439,9 +447,14 @@
       "law": [
         "payrollTaxPaymentFrequency",
         "payrollTaxPaymentDueDate",
-        "payrollTaxReleve",
-        "payrollTaxExemption",
-        "payrollTaxSectorBase"
+        "Cgian2_142.taxeDuMois",
+        "Cgi_231_bis_d.exoneration",
+        "Cgi_231_bis_n.exoneration",
+        "Cgi_231_bis_r.exoneration",
+        "Cgi_231_bis_s.exoneration",
+        "Cgi_231_bis_u.exoneration",
+        "Cgi_231_bis_v.exoneration",
+        "Cgi_231.assietteParSecteurs"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -509,12 +522,20 @@
         "note": "lib/payroll/headcount.ts calls headcountThresholds and employerThresholds on the headcount computed from the payslips (lib/annexe/headcount.ts calls annualHeadcount and monthlyHeadcountShare): the annual payroll card shows the headcount and each threshold, and it feeds the pay period defaults, the five-year rule and the accounts-approval size. The decimal headcount is rounded down for the payslip functions (GAPS)."
       },
       "law": [
-        "annualHeadcount",
-        "monthlyHeadcountShare",
+        "Securite_sociale_r130_1.effectifAnnuel",
+        "Securite_sociale_r130_1.partDuSalarie",
         "headcountThreshold",
-        "headcountThresholds",
+        "Travail_l6331_3.seuilEffectif",
+        "Travail_l6241_1_1.seuilEffectif",
+        "Travail_l6242_1.seuilEffectif",
+        "Securite_sociale_l137_15.seuilEffectif",
+        "Construction_et_de_l_habitation_l813_5.seuilEffectif",
+        "General_des_collectivites_territoriales_l2333_64.seuilEffectif",
+        "Travail_l5212_1.seuilEffectif",
+        "Travail_l3322_2.seuilEffectif",
+        "Construction_et_de_l_habitation_l313_1.seuilEffectif",
         "employerThresholds",
-        "yearHeadcount"
+        "Securite_sociale_l130_1.effectifDeLAnnee"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -645,8 +666,8 @@
       "law": [
         "healthCoverEmployerShare",
         "healthCoverPortability",
-        "healthCoverWaiver",
-        "healthCoverDispense"
+        "Securite_sociale_r242_1_6.dispenseAdhesion",
+        "Securite_sociale_d911_2.dispense"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
@@ -790,7 +811,15 @@
         "note": "Organising staff elections is not something an accounting app can do; Kledg could at most warn when the headcount crosses 11 (see PAY-HEADCOUNT). Out of scope, accepted by the user on 2026-12-14: Kledg is first an accounting app for small companies."
       },
       "law": [
-        "headcountThresholds"
+        "Travail_l6331_3.seuilEffectif",
+        "Travail_l6241_1_1.seuilEffectif",
+        "Travail_l6242_1.seuilEffectif",
+        "Securite_sociale_l137_15.seuilEffectif",
+        "Construction_et_de_l_habitation_l813_5.seuilEffectif",
+        "General_des_collectivites_territoriales_l2333_64.seuilEffectif",
+        "Travail_l5212_1.seuilEffectif",
+        "Travail_l3322_2.seuilEffectif",
+        "Construction_et_de_l_habitation_l313_1.seuilEffectif"
       ]
     },
     {
@@ -915,8 +944,8 @@
         "note": "The remuneration simulator splits the dividends above the 10 % threshold and charges them to contributions; the actual distribution voted is not followed to the declaration. Supporting it would take the dividends paid per beneficiary (see OTH-2777)."
       },
       "law": [
-        "selfEmployedDividendShare",
-        "selfEmployedDividendThreshold"
+        "Securite_sociale_l136_3.partDividendesAssujettie",
+        "Securite_sociale_l131_6.partDividendesAssujettie"
       ]
     },
     {
@@ -949,7 +978,7 @@
       "law": [
         "mobilityPaymentLiability",
         "mobilityPayment",
-        "mobilityPaymentMaxRate"
+        "General_des_collectivites_territoriales_l2333_67.versementMobilite"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/259"
     },
@@ -1922,10 +1951,10 @@
         "note": "lib/payroll/salary-payment.ts calls salaryPaymentMethod, salaryCashAdvances, salaryCashLimit and monthlySalaryPayment per employee (from the previous recorded payment; a corporate officer excluded, Kledg's contract kinds hold no homeworker, seasonal, intermittent or temporary worker); the employee form records the cash request and the fortnight advance request (migration 20270407093000_employee_salary_payment_requests), a cash advance without request and a refused cash request are flagged, the advance the law gives is shown with the checks on the payroll month (lib/payroll/pay-period.service.ts) and in MCP. Not held: the account-holder condition (Kledg holds no employee bank account data)."
       },
       "law": [
-        "salaryCashLimit",
-        "salaryPaymentMethod",
-        "salaryCashAdvances",
-        "monthlySalaryPayment"
+        "Decret_85_1073_1.montant",
+        "Travail_l3241_1.modeDePaiement",
+        "Decret_85_1073_2.acomptes",
+        "Travail_l3242_1.paiementMensuel"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
