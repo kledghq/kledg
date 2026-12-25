@@ -29,10 +29,20 @@
         "note": "soleAssociate and sasDecisionFormAllowed decide that the sole associé decides alone, in the register; accountsApprovalDeadline gives the six-month deadline from the closing in the calendar and the pack; the decision (approval, allocation, legal reserve, CGI 223 quater, 243 bis recall) is written as PDF and recorded in the register of decisions (tests pack.test.ts, legal-regime.test.ts, engine.test.ts, approval-routes.db.test.ts, registers.db.test.ts). No electronic signature; the sumptuary amount and the prior dividends are typed (see IS-SUMPTUARY and IS-243-BIS)."
       },
       "law": [
-        "accountsApprovalDeadline",
-        "soleAssociate",
-        "filingWorthApproval",
-        "approvalRecords"
+        "Ccom_l221_7.delaiApprobation",
+        "Ccom_l223_26.delaiApprobation",
+        "Ccom_l223_31.delaiApprobation",
+        "Ccom_l225_100.delaiApprobation",
+        "Ccom_l227_9.delaiApprobation",
+        "Ccom_l223_1.associeUnique",
+        "Ccom_l227_1.associeUnique",
+        "Ccom_l223_31.depotVautApprobation",
+        "Ccom_l227_9.depotVautApprobation",
+        "Ccom_r221_3.registre",
+        "Ccom_r223_24.procesVerbal",
+        "Ccom_r223_26.registre",
+        "Ccom_r225_106.procesVerbal",
+        "Ccom_r225_95.feuilleDePresence"
       ]
     },
     {
@@ -60,8 +70,12 @@
         "note": "The majority and quorum of the statutes are entered."
       },
       "law": [
-        "sasDecisionFormAllowed",
-        "approvalRecords"
+        "Ccom_l227_9.formeDeDecision",
+        "Ccom_r221_3.registre",
+        "Ccom_r223_24.procesVerbal",
+        "Ccom_r223_26.registre",
+        "Ccom_r225_106.procesVerbal",
+        "Ccom_r225_95.feuilleDePresence"
       ]
     },
     {
@@ -91,14 +105,20 @@
         "note": "Convocation or consultation letter, attendance sheet, minutes and votes by the SARL rules."
       },
       "law": [
-        "accountsApprovalDeadline",
-        "sarlOrdinaryVote",
-        "sarlWrittenConsultationAllowed",
-        "sarlRemoteParticipantsCounted",
-        "sarlMeetingDocuments",
-        "conveningDelay",
-        "writtenConsultationEarliestDeadline",
-        "writtenConsultationLatestReceipt"
+        "Ccom_l221_7.delaiApprobation",
+        "Ccom_l223_26.delaiApprobation",
+        "Ccom_l223_31.delaiApprobation",
+        "Ccom_l225_100.delaiApprobation",
+        "Ccom_l227_9.delaiApprobation",
+        "Ccom_l223_29.majoriteOrdinaire",
+        "Ccom_l223_27.consultationEcrite",
+        "Ccom_l223_27.participationADistance",
+        "Ccom_r223_18.documents",
+        "Ccom_r223_20.convocation",
+        "Ccom_r225_69.convocation",
+        "Decret_78_704_40.convocation",
+        "Ccom_r223_22.delaiDeVote",
+        "Ccom_r223_22.receptionAuPlusTard"
       ]
     },
     {
@@ -126,9 +146,15 @@
         "note": ""
       },
       "law": [
-        "accountsApprovalDeadline",
-        "soleAssociate",
-        "filingWorthApproval"
+        "Ccom_l221_7.delaiApprobation",
+        "Ccom_l223_26.delaiApprobation",
+        "Ccom_l223_31.delaiApprobation",
+        "Ccom_l225_100.delaiApprobation",
+        "Ccom_l227_9.delaiApprobation",
+        "Ccom_l223_1.associeUnique",
+        "Ccom_l227_1.associeUnique",
+        "Ccom_l223_31.depotVautApprobation",
+        "Ccom_l227_9.depotVautApprobation"
       ]
     },
     {
@@ -158,10 +184,16 @@
         "note": "SA with a board of directors only: an SA with a directoire is not handled."
       },
       "law": [
-        "accountsApprovalDeadline",
-        "saOrdinaryMeetingVote",
-        "saMeetingTellers",
-        "conveningDelay"
+        "Ccom_l221_7.delaiApprobation",
+        "Ccom_l223_26.delaiApprobation",
+        "Ccom_l223_31.delaiApprobation",
+        "Ccom_l225_100.delaiApprobation",
+        "Ccom_l227_9.delaiApprobation",
+        "Ccom_l225_98.assembleeOrdinaire",
+        "Ccom_r225_101.scrutateurs",
+        "Ccom_r223_20.convocation",
+        "Ccom_r225_69.convocation",
+        "Decret_78_704_40.convocation"
       ]
     },
     {
@@ -186,7 +218,7 @@
         "note": "The approval page says SCA is not handled (docs/approbation-des-comptes.md). Supporting it would take the SA regime with the commandités' agreement and the supervisory board report."
       },
       "law": [
-        "saOrdinaryMeetingVote"
+        "Ccom_l225_98.assembleeOrdinaire"
       ]
     },
     {
@@ -213,10 +245,10 @@
         "note": "Unanimity by head when the statutes say nothing; an SCI files no accounts."
       },
       "law": [
-        "civilCompanyDecision",
-        "civilCompanyWrittenConsultation",
-        "civilCompanyAccountsDocuments",
-        "civilCompanyManagementReport"
+        "Civil_1852.decisionCollective",
+        "Civil_1853.consultationEcrite",
+        "Decret_78_704_41.documents",
+        "Civil_1856.redditionDeCompte"
       ]
     },
     {
@@ -251,7 +283,7 @@
         "note": "managementReport decides the exemption of C. com. L232-1, IV for a micro or small company from the category companySize proposes from the books, and when the report is required managementReportDocument writes it as PDF with the turnover, result, allocation, stakes taken and CGI 39, 4 expenses (tests pack.test.ts, size.test.ts, stakes.test.ts, approval-routes.db.test.ts). The payment-delay tables of D441-6 I are in the report since law/is-partials (lib/late-payments/payment-delays.ts, paymentDelaysReport; CO-PAYMENT-DELAYS)."
       },
       "law": [
-        "managementReport",
+        "Ccom_l232_1.rapportDeGestion",
         "companySize"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
@@ -278,7 +310,7 @@
         "note": "The approval page reminds it but does not write it. Supporting it would take the list of directors' mandates and agreements, entered on the approval page (the law package has corporateGovernanceReport)."
       },
       "law": [
-        "corporateGovernanceReport"
+        "Ccom_l225_37.rapportGouvernement"
       ]
     },
     {
@@ -333,8 +365,11 @@
         "note": "Simple case: a filing pack PDF (checklist, deadline from accountsFiling, approval and allocation decision, confidentiality declaration from accountsConfidentialityDeclaration); a micro company has no annex to file (sasu-filing.test.ts). Kledg does not file."
       },
       "law": [
-        "accountsFiling",
-        "accountsFilingSanction"
+        "Ccom_l232_21.depotDesComptes",
+        "Ccom_l232_22.depotDesComptes",
+        "Ccom_l232_23.depotDesComptes",
+        "Ccom_r247_3.defautDeDepot",
+        "Ccom_l123_5_1.injonction"
       ]
     },
     {
@@ -368,10 +403,18 @@
         "note": "lib/late-obligations/assess.ts: accountsApprovalDeadline and accountsFilingSanction in riskLinesAt and procedureOf: the approval date, no court extension for a SAS or SASU, and the filing sanction; for an SAS with several associates the statutes set the date and the page says so."
       },
       "law": [
-        "accountsApprovalDeadline",
-        "accountsFilingSanction",
-        "accountsFiling",
-        "filingWorthApproval"
+        "Ccom_l221_7.delaiApprobation",
+        "Ccom_l223_26.delaiApprobation",
+        "Ccom_l223_31.delaiApprobation",
+        "Ccom_l225_100.delaiApprobation",
+        "Ccom_l227_9.delaiApprobation",
+        "Ccom_r247_3.defautDeDepot",
+        "Ccom_l123_5_1.injonction",
+        "Ccom_l232_21.depotDesComptes",
+        "Ccom_l232_22.depotDesComptes",
+        "Ccom_l232_23.depotDesComptes",
+        "Ccom_l223_31.depotVautApprobation",
+        "Ccom_l227_9.depotVautApprobation"
       ]
     },
     {
@@ -398,8 +441,8 @@
         "note": "accountsConfidentiality opens each option by size category (and closes it for L123-16-2 entities, holdings and groups, saying why); accountsConfidentialityDeclaration words the declaration on the A123-61-1 model, rendered as PDF and listed in the filing checklist (tests pack.test.ts, approval-routes.db.test.ts)."
       },
       "law": [
-        "accountsConfidentiality",
-        "accountsConfidentialityDeclaration"
+        "Ccom_l232_25.confidentialite",
+        "Ccom_a123_61_1.modeleDeDeclaration"
       ]
     },
     {
@@ -436,7 +479,11 @@
         "note": "Register of decisions kept on paper (default when the statuts are silent): form from sasDecisionRegisterForm, regulated agreements from sasRegulatedAgreements; the PDF says a paper register is signed decision by decision and that an electronic register (R227-1-1) needs an advanced signature and time-stamp, which Kledg does not apply (lib/registers/load-registers.service.ts, documents.ts, agreements.ts; registers.db.test.ts, agreements.test.ts)."
       },
       "law": [
-        "approvalRecords"
+        "Ccom_r221_3.registre",
+        "Ccom_r223_24.procesVerbal",
+        "Ccom_r223_26.registre",
+        "Ccom_r225_106.procesVerbal",
+        "Ccom_r225_95.feuilleDePresence"
       ]
     },
     {
@@ -495,9 +542,8 @@
         "note": "legalReserveRequired and legalReserve give the twentieth of the profit less prior losses, up to a tenth of the capital, at each allocation; the pack proposes it, the decision words it and allocate-result.service.ts books 1061 with resultAllocationAccounts (tests result-allocation compute.test.ts, pack.test.ts, approval-routes.db.test.ts)."
       },
       "law": [
-        "legalReserve",
-        "legalReserveRequired",
-        "legalReserveRates",
+        "Ccom_l232_10.reserveLegale",
+        "Ccom_l232_10.societeSoumise",
         "resultAllocationAccounts"
       ]
     },
@@ -538,9 +584,9 @@
         "evidence": "lib/accounting/result-allocation/compute.ts calls dividendAllowed on the allocation (blocks a dividend above the distributable profit) and interimDividendAllowed on account 1209 (warning in the allocation dialog, route and MCP allocate_result); dividendPaymentDeadline in lib/dividends/rules.ts. Kledg has no flow to pay interim dividends and checks them against the final distributable profit. Test: lib/accounting/result-allocation/__tests__/compute.test.ts"
       },
       "law": [
-        "distributableProfit",
-        "distributionLimit",
-        "dividendPaymentDeadline",
+        "Ccom_l232_11.beneficeDistribuable",
+        "Ccom_l232_11.limiteDeDistribution",
+        "Ccom_l232_13.miseEnPaiementDividendes",
         "dividendsPayableAccounts"
       ]
     },
@@ -574,10 +620,14 @@
         "note": "Simple case: equityBelowHalfCapital detects it with the four-month decision deadline; equityBelowHalfPublicity gives the legal notice text (R225-166); at the restoration deadline equityRestoration gives the minimum capital reduction or says a contribution is needed (sasu-filing.test.ts)."
       },
       "law": [
-        "equityBelowHalfCapital",
-        "equityBelowHalfPublicity",
-        "sarlStatutesAmendment",
-        "saExtraordinaryMeetingVote"
+        "Ccom_l223_42.capitauxPropres",
+        "Ccom_l223_42.reductionDuCapital",
+        "Ccom_l225_248.capitauxPropres",
+        "Ccom_l225_248.reductionDuCapital",
+        "Ccom_r223_36.publicite",
+        "Ccom_r225_166.publicite",
+        "Ccom_l223_30.modificationStatuts",
+        "Ccom_l225_96.assembleeExtraordinaire"
       ]
     },
     {
@@ -610,7 +660,10 @@
       },
       "law": [
         "companySize",
-        "auditorRequired"
+        "Ccom_l227_9_1.designation",
+        "Ccom_r227_1.seuilsCommissaire",
+        "Ccom_r227_1.finDeLObligation",
+        "Ccom_l233_16.controle"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -642,7 +695,8 @@
         "note": "Both D441-6 I tables are built from the posted invoices and printed in the management report; paymentDelaysReport decides whether they are due, the presentation and the auditor attestation. The five delay bands stay local: the A441-2 annex models are not held in the law package."
       },
       "law": [
-        "paymentDelaysReport"
+        "Ccom_l441_14.informations",
+        "Ccom_d441_6.rapport"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -679,7 +733,7 @@
         "note": "Threshold (beneficialOwnerThreshold, strictly above 25 %), fallback owner (beneficialOwnerFallback), 30-day delay (beneficialOwnerUpdateDeadline) and the 2026 declaration fields including the pseudonym (beneficialOwnerDeclarationContents) come from the law (lib/registers/beneficial-owners.ts, register-data.ts, load-registers.service.ts, documents.ts, deadlines/engine.ts; beneficial-owners.test.ts, registers-rules.test.ts, registers.db.test.ts). Also required: obtain and keep accurate beneficial-owner information and give it to the obliged entities (bank, chartered accountant, notary) during their customer due diligence; a discrepancy they report leads to a formal notice of the greffe and a radiation d'office after three months (CMF art. L561-45-1, L561-47-1); the record Kledg keeps and files is what the company gives them."
       },
       "law": [
-        "control"
+        "Ccom_l233_16.controle"
       ]
     },
     {
@@ -866,7 +920,7 @@
         "note": "sustainabilityInformation exists in @kledg/law and Kledg does not call it; lib/approval/pack.ts only names the filing of the report by such companies.non-financial reporting, outside the accounts. Out of scope, accepted by the user on 2026-12-14: Kledg is first an accounting app for small companies."
       },
       "law": [
-        "sustainabilityInformation"
+        "Ccom_l232_6_3.informationsDurabilite"
       ]
     },
     {
@@ -1010,8 +1064,9 @@
         "note": "lib/approval/participations-disclosure.ts calls participationsDisclosure: stakes taken (L233-6) and holders (L233-13) in the management report, the L233-15 table of subsidiaries and participations in the annexe."
       },
       "law": [
-        "stakeTaken",
-        "participationsDisclosure"
+        "Ccom_l233_6.priseDeParticipation",
+        "Ccom_l233_13.detenteur",
+        "Ccom_l233_15.tableau"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/258"
     },
@@ -1114,8 +1169,11 @@
         "note": "lib/approval/provisional-documents.ts calls provisionalDocuments and provisionalDocumentCommunication: the documents due, their dates (due, sent, auditor observations) on the approval page and the previsionnel-* deadlines in the calendar only when due."
       },
       "law": [
-        "provisionalDocuments",
-        "provisionalDocumentCommunication"
+        "Ccom_l232_2.documents",
+        "Ccom_r232_2.assujettissement",
+        "Ccom_r232_3.delais",
+        "Ccom_r232_6.communication",
+        "Ccom_r232_7.rapportDuCommissaire"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },

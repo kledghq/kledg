@@ -458,9 +458,9 @@
         "note": "Simple case: maxPaymentDueDate and paymentDelaysReport from @kledg/law; sales invoices past the cap warned, supplier invoices paid late or past the cap flagged, terms reported by third party (lib/late-payments, database test). The L441-16 fine amounts are LAW-MISSING."
       },
       "law": [
-        "paymentTerm",
-        "maxPaymentDueDate",
-        "sectorPaymentDueDate"
+        "Ccom_l441_10.delaiDeReglement",
+        "Ccom_l441_10.delaiMaximalPaiement",
+        "Ccom_l441_11.delaiSectoriel"
       ]
     },
     {
@@ -483,9 +483,10 @@
         "note": "Penalty rate (floor three times the legal rate; an agreed rate below it is not valid, default ECB + 10 points) and legal interest rate from latePaymentPenaltyRate and legalInterestRate (lib/late-payments/rules.ts, Retards de paiement page; rules.test.ts, late-payments.db.test.ts, late-payments-page.test.tsx). The ECB rate stays a local table: no French text publishes it (OTH-029)."
       },
       "law": [
-        "latePaymentMentions",
-        "latePaymentPenaltyRate",
-        "legalInterestRate"
+        "Ccom_l441_9.mentionsDeReglement",
+        "Ccom_d441_5.indemniteForfaitaire",
+        "Ccom_l441_10.tauxPenalitesRetard",
+        "Arrete_2026_06_26_341315_1.tauxInteretLegal"
       ]
     },
     {

@@ -236,8 +236,8 @@
         "note": "Retention per fiscal year from accountingRecordsRetention and taxRecordsRetention (with the loi 2026-534 transition), shown on the Contrôle fiscal page and the procedures document; a company with validated entries cannot be deleted. LPF L102 B bis: each invoice is sealed when posted (SHA-256 of its canonical legal content, Invoice.contentSha256 and sealedAt), the seal is removed at unposting and recomputed at reposting; the Contrôle fiscal page verifies every posted invoice and the received e-invoice files and lists any altered one; older posted invoices are sealed on request (POST /api/tax-audit/seal-invoices, audit log SEAL_INVOICES). Tests: lib/invoices/__tests__/integrity.test.ts, tax-audit.db.test.ts 'seals an invoice at posting, finds a change made outside Kledg, and seals again after unposting' and 'seals once the invoices posted before the seal existed', tax-audit-page.test.tsx. Paper archiving and backups of a self-hosted instance stay with the company. Rule LAW-MISSING: invoiceIntegrityRequired in lib/tax-audit/law-missing.ts."
       },
       "law": [
-        "accountingRecordsRetention",
-        "taxRecordsRetention",
+        "Ccom_l123_22.conservation",
+        "Lpf_l102_b.conservation",
         "Lpf_l102_b_bis.conservationDesFactures"
       ]
     },

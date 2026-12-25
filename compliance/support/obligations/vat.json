@@ -419,10 +419,11 @@
       "law": [
         "invoiceNumbering",
         "invoiceVatTotals",
-        "latePaymentMentions",
+        "Ccom_l441_9.mentionsDeReglement",
+        "Ccom_d441_5.indemniteForfaitaire",
         "simplifiedInvoiceMentions",
-        "paymentTerm",
-        "maxPaymentDueDate",
+        "Ccom_l441_10.delaiDeReglement",
+        "Ccom_l441_10.delaiMaximalPaiement",
         "exemptionReference",
         "reverseChargeMention"
       ]
