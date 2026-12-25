@@ -21,8 +21,12 @@ import * as Ca3A from '@kledg/law/Ca3_2026_cadre_a'
 import * as Ca3B from '@kledg/law/Ca3_2026_cadre_b'
 import * as Ca12I from '@kledg/law/Ca12_2026_cadre_i'
 import * as Ca12II from '@kledg/law/Ca12_2026_cadre_ii'
-import * as Ca3B2025 from '@kledg/law/Ca3_2025_cadre_b'
-import * as Ca12II2025 from '@kledg/law/Ca12_2025_cadre_ii'
+import * as Ca3BForm from '@kledg/law/Ca3_cadre_b'
+import { Regularisation as Ca3Regularisation } from '@kledg/law/Ca3_cadre_b_types'
+import * as Ca12IIForm from '@kledg/law/Ca12_cadre_ii'
+import { Regularisation as Ca12Regularisation } from '@kledg/law/Ca12_cadre_ii_types'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Ca12III from '@kledg/law/Ca12_2026_cadre_iii'
 import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
 import { UNIT, decimal, integer, money, option, optional } from '@kledg/law/valeurs'
@@ -471,15 +475,13 @@ export interface RegularisationLines {
  * of `millesime`: 2025, or 2026 for any later year.
  */
 export function regularisationLines(regularisation: VatRegularisation, millesime: number = VAT_FORMS_MILLESIME): RegularisationLines {
-  // LAW-IN-KLEDG: the millésimes of the 3310-CA3-SD and the 3517-S-SD held (2025, 2026), each to its modules
   const kind = REGULARISATIONS[regularisation]
-  const before2026 = millesime <= 2025
-  const ca3 = before2026
-    ? Ca3B2025.ligneDeRegularisation({ regularisationIn: Ca3B2025.Regularisation[kind](UNIT) })
-    : Ca3B.ligneDeRegularisation({ regularisationIn: Ca3B.Regularisation[kind](UNIT) })
-  const ca12 = before2026
-    ? Ca12II2025.ligneDeLaRegularisation({ regularisationIn: Ca12II2025.Regularisation[kind](UNIT) })
-    : Ca12II.ligneDeLaRegularisation({ regularisationIn: Ca12II.Regularisation[kind](UNIT) })
+  // The millésime held nearest to `millesime` (a later year takes the last one held)
+  const ca3Millesime = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca3BForm, m))
+  const ca12Millesime = nearestHeldMillesime(millesime, (m) => holdsMillesime(Ca12IIForm, m))
+  if (!ca3Millesime || !ca12Millesime) throw new Error(`Kledg ne connaît pas les formulaires 3310-CA3-SD et 3517-S-SD (millésime ${millesime}).`)
+  const ca3 = Ca3BForm.ligneDeRegularisation({ millesimeIn: millesimeIn(Ca3BForm, ca3Millesime.millesime, '3310-CA3-SD'), regularisationIn: Ca3Regularisation[kind](UNIT) })
+  const ca12 = Ca12IIForm.ligneDeLaRegularisation({ millesimeIn: millesimeIn(Ca12IIForm, ca12Millesime.millesime, '3517-S-SD'), regularisationIn: Ca12Regularisation[kind](UNIT) })
   const ca3Line = optional(ca3.ligne)
   return {
     ca3: { line: ca3Line === null ? null : printedLine(ca3Line), frame22A: ca3.cadre22a, collectedVat: ca3.dontTvaCollectee },
