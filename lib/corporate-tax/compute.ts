@@ -13,7 +13,7 @@
  *    fiscaux"), so the lines always add up to the totals. Régime normal:
  *    the sub-totals XE (WD, WE, WF, WG, RA), XW (WI, WJ, XX, XZ) and K7
  *    (WL, L7), total I (WR: WA and the reintegrations) and total II (XH:
- *    WS and the deductions) of the 2058-A-SD come from form2058ATaxResult
+ *    WS and the deductions) of the 2058-A-SD come from resultatFiscal of the 2058-A modules
  *    of @kledg/law.
  * 2. Deficits (CGI art. 209, I; BOI-IS-DEF-10-30): earlier deficits, and
  *    those transferred to the company (2058-B K4 bis, 2033-D 982 bis), are
@@ -50,11 +50,16 @@
  *    concerns, added to the tax when the company is liable.
  */
 
-import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, exceptionalContribution, exceptionalContributionTurnover, form2033BTaxResult, form2058ATaxResult, patronageReductionImputation, researchCreditClaimRefund, researchCreditClaimUse, researchCreditImputation, type Form2033BTaxResult, type Form2058A, type ImmediateRefund } from '@kledg/law'
+import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, exceptionalContribution, exceptionalContributionTurnover, patronageReductionImputation, researchCreditClaimRefund, researchCreditClaimUse, researchCreditImputation, type ImmediateRefund } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, lengthOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
-import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
+import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
+import * as F2058A2025 from '@kledg/law/F2050_2025_2058_a'
+import * as F2058A2026 from '@kledg/law/F2050_2026_2058_a'
+import { cents, money } from '@kledg/law/valeurs'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
 
@@ -260,9 +265,9 @@ export interface CorporateTaxComputation {
   totalCents: number
 }
 
-/** Lines of the 2033-B-SD and the 2058-A-SD shown on the worksheet: keys of the lines `form2033BTaxResult` and `form2058ATaxResult` return. */
-type Line2033B = keyof Form2033BTaxResult['lines']
-type Line2058A = keyof Form2058A['lines']
+/** Lines of the 2033-B-SD and the 2058-A-SD shown on the worksheet (`resultatFiscal` of their modules). */
+type Line2033B = '312' | '314' | '352' | '354' | '356' | '360' | '370' | '372'
+type Line2058A = 'WA' | 'XE' | 'XW' | 'K7' | 'WR' | 'WS' | 'XF' | 'XH' | 'XI' | 'XJ' | 'ZL' | 'XL' | 'XN' | 'XO'
 const FORM_LINES = {
   result: { simplified: ['312', '314'], normal: ['WA', 'WS'] },
   beforeDeficits: { simplified: ['352', '354'], normal: ['XI', 'XJ'] },
@@ -271,23 +276,83 @@ const FORM_LINES = {
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const satisfies Record<string, { simplified: Line2033B | readonly [Line2033B, Line2033B]; normal: Line2058A | readonly [Line2058A, Line2058A] }>
 
-/** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held, from @kledg/law. */
-function form2033B(closingDate: string, resultCents: number, boxes: Record<string, number>) {
-  const input = { accountingResultCents: resultCents, boxes: boxes as Parameters<typeof form2033BTaxResult>[0]['boxes'] }
-  const form = readNearestMillesime(liasseMillesimeOf(closingDate), (millesime) => form2033BTaxResult({ ...input, millesime }))
-  if (!form) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
-  return form
+// LAW-IN-KLEDG: the boxes of cadre B of the 2033-B-SD its `resultatFiscal` adds (reintegrations, deductions), as the form prints them
+const B33_REINTEGRATIONS = ['316', '318', '322', '324', '330', '251', '998', '999'] as const
+const B33_DEDUCTIONS = ['997', '342', '350'] as const
+// LAW-IN-KLEDG: the boxes of the 2058-A-SD each list of its `resultatFiscal` takes (sub-totals XE, XW, K7, XF, the other reintegrations and deductions), as the form prints them
+const A58_XE = ['WD', 'WE', 'WF', 'WG', 'RA'] as const
+const A58_XW = ['WI', 'WJ', 'XX', 'XZ'] as const
+const A58_K7 = ['WL', 'L7'] as const
+const A58_REINTEGRATIONS = ['XY', 'I7', 'I8', 'ZN', 'WN', 'WO', 'XR', 'WQ', 'Y1', 'Y3'] as const
+const A58_XF = ['HT', 'L2', 'L5', '0V', 'K3', 'PA', 'PP', '1F', 'XC', 'PC', 'PB'] as const
+const A58_DEDUCTIONS = ['WT', 'WU', 'WV', 'WH', 'WP', 'WW', 'XB', 'I6', 'WZ', 'XA', 'ZX', 'ZY', 'XD', 'XS', 'XG', 'Y2'] as const
+
+// LAW-IN-KLEDG: the millésimes of the 2033-B-SD and 2058-A-SD held (2025 and 2026), each to its module
+const TABLE_2033B: Record<number, typeof F2033B2026.resultatFiscal> = { 2025: F2033B2025.resultatFiscal, 2026: F2033B2026.resultatFiscal }
+const TABLE_2058A: Record<number, typeof F2058A2026.resultatFiscal> = { 2025: F2058A2025.resultatFiscal, 2026: F2058A2026.resultatFiscal }
+
+/** The amount of each box in cents, zero when absent; a box the table does not take throws. */
+function boxReader(table: string, boxes: Record<string, number>, taken: readonly (readonly string[])[]) {
+  const all = new Set<string>(taken.flat())
+  for (const code of Object.keys(boxes)) {
+    if (!all.has(code)) throw new RangeError(`${table} takes no box ${code}`)
+  }
+  const one = (code: string) => money(boxes[code] ?? 0, `${table} ${code}`)
+  return { one, list: (codes: readonly string[]) => codes.map(one) }
 }
 
-/** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held, from @kledg/law. */
-function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>) {
-  const input = { accountingResultCents: resultCents, boxes: boxes as Parameters<typeof form2058ATaxResult>[0]['boxes'] }
-  const form = readNearestMillesime(liasseMillesimeOf(closingDate), (millesime) => form2058ATaxResult({ ...input, millesime }))
-  if (!form) throw new LawNotHeldError('le tableau 2058-A-SD', closingDate)
-  return form
+const wholeEuros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+
+/** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held (`resultatFiscal`). */
+function form2033B(closingDate: string, resultCents: number, boxes: Record<string, number>): MillesimeChoice & { lines: Record<Line2033B, number> } {
+  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => millesime in TABLE_2033B)
+  if (!heldMillesime) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
+  const b = boxReader('2033-B-SD (B)', boxes, [B33_REINTEGRATIONS, B33_DEDUCTIONS])
+  const r = TABLE_2033B[heldMillesime.millesime]({
+    ligne310In: money(resultCents, 'accountingResultCents'),
+    reintegrationsIn: b.list(B33_REINTEGRATIONS),
+    deductionsIn: b.list(B33_DEDUCTIONS),
+    reportEnArriereDemandeIn: money(0),
+    beneficeExercicePrecedentIn: money(0),
+    deficitsAnterieursIn: money(0),
+  })
+  return {
+    ...heldMillesime,
+    lines: {
+      '312': wholeEuros(r.ligne312), '314': wholeEuros(r.ligne314), '352': wholeEuros(r.ligne352), '354': wholeEuros(r.ligne354),
+      '356': wholeEuros(r.ligne356), '360': wholeEuros(r.ligne360), '370': wholeEuros(r.ligne370), '372': wholeEuros(r.ligne372),
+    },
+  }
 }
 
-/** Sub-totals of the 2058-A-SD (notice n° 2032), as `form2058ATaxResult` computes them. */
+/** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`), else of the nearest one held (`resultatFiscal`). */
+function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>): MillesimeChoice & { lines: Record<Line2058A, number> } {
+  const heldMillesime = nearestHeldMillesime(liasseMillesimeOf(closingDate), (millesime) => millesime in TABLE_2058A)
+  if (!heldMillesime) throw new LawNotHeldError('le tableau 2058-A-SD', closingDate)
+  const b = boxReader('2058-A-SD', boxes, [A58_XE, A58_XW, A58_K7, A58_REINTEGRATIONS, A58_XF, A58_DEDUCTIONS, ['WB']])
+  const r = TABLE_2058A[heldMillesime.millesime]({
+    resultatComptableIn: money(resultCents, 'accountingResultCents'),
+    ligneWbIn: b.one('WB'),
+    chargesNonAdmisesIn: b.list(A58_XE),
+    provisionsAmendesChargesFinancieresIn: b.list(A58_XW),
+    quotesPartsIn: b.list(A58_K7),
+    autresReintegrationsIn: b.list(A58_REINTEGRATIONS),
+    abattementsEtExonerationsIn: b.list(A58_XF),
+    autresDeductionsIn: b.list(A58_DEDUCTIONS),
+    reportEnArriereDemandeIn: money(0),
+    beneficeExercicePrecedentIn: money(0),
+    deficitsAnterieursIn: money(0),
+  })
+  return {
+    ...heldMillesime,
+    lines: {
+      WA: wholeEuros(r.ligneWa), XE: wholeEuros(r.ligneXe), XW: wholeEuros(r.ligneXw), K7: wholeEuros(r.ligneK7), WR: wholeEuros(r.ligneWr), WS: wholeEuros(r.ligneWs), XF: wholeEuros(r.ligneXf),
+      XH: wholeEuros(r.ligneXh), XI: wholeEuros(r.ligneXi), XJ: wholeEuros(r.ligneXj), ZL: wholeEuros(r.ligneZl), XL: wholeEuros(r.ligneXl), XN: wholeEuros(r.ligneXn), XO: wholeEuros(r.ligneXo),
+    },
+  }
+}
+
+/** Sub-totals of the 2058-A-SD (notice n° 2032), as `resultatFiscal` of the 2058-A modules computes them. */
 const SUBTOTALS_2058A = [
   { id: 'subtotal-xe', formLine: 'XE', label: 'Charges non admises en déduction du résultat fiscal' },
   { id: 'subtotal-xw', formLine: 'XW', label: 'Provisions, charges à payer, amendes et charges financières non déductibles' },
@@ -311,7 +376,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // 1. Tax result: each line in whole euros, the totals add the rounded lines.
   const resultRounded = roundToEuro(input.accountingResultCents, input.closingDate)
   const sum = (list: Adjustment[]) => list.reduce((s, a) => s + roundToEuro(a.amountCents, input.closingDate), 0)
-  // The table of the regime adds its boxes, each rounded to the euro (form2033BTaxResult, form2058ATaxResult of @kledg/law);
+  // The table of the regime adds its boxes, each rounded to the euro (`resultatFiscal` of the 2033-B and 2058-A modules);
   // an adjustment without a box of the table (none today) is added beside it.
   const boxes: Record<string, number> = {}
   for (const a of [...reintegrations, ...deductions]) {
@@ -450,7 +515,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const reintegrationTotals: WorksheetLine[] = []
   const deductionTotals: WorksheetLine[] = []
   if (form2058) {
-    // The totals of the 2058-A-SD of the closing's millésime (`form2058ATaxResult`), on the lines rounded to the euro
+    // The totals of the 2058-A-SD of the closing's millésime (`resultatFiscal`), on the lines rounded to the euro
     const form = form2058
     for (const sub of SUBTOTALS_2058A) {
       if (form.lines[sub.formLine] !== 0) reintegrationTotals.push(total(sub.id, sub.label, sub.formLine, form.lines[sub.formLine] * 100, `Sous-total ${sub.formLine} du tableau 2058-A-SD.`))

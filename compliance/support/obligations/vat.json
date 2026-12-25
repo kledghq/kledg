@@ -188,7 +188,11 @@
       },
       "law": [
         "annex3310A",
-        "touristVehicleTaxLine"
+        "touristVehicleTaxLine",
+        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
+        "A3310_2026_taxes.ligneDeTaxeSurLesVehicules",
+        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
+        "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules"
       ]
     },
     {

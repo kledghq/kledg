@@ -246,7 +246,7 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
   const rates = rateLabels(fy.endDate)
   const personsBp = naturalPersonsShareBp(fy.endDate)
   const personsShare = personsBp === null ? null : formatBp(personsBp)
-  // The total box of the deficits table of the previous return (@kledg/law deficitTableBoxes)
+  // The total box of the deficits table of the previous return (casesDesDeficits of the 2033-D and 2058-B modules)
   const previousBox = view.regime ? previousDeficitsBox(view.regime, fy.startDate) : null
   const sources = {
     capital: view.answers.capitalPaidUp.from === 'books' ? 'Déduit des comptes : capital souscrit non appelé ou appelé non versé.' : null,

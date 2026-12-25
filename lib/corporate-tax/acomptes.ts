@@ -59,7 +59,7 @@
  *   the contribution sociale on the same reference as the IS line (the
  *   first on the exercice before, regularised on the second by B04), B01
  *   on the last acompte, and the total to pay (A18 + B05 + B01, page 1 of
- *   the 2571-SD), all from `isInstalment2571`.
+ *   the 2571-SD), all from `releveDAcompte` of the 2571 modules.
  * - contribution exceptionnelle of large companies (loi n° 2025-127, art.
  *   48, VIII; `exceptionalContributionPayment`): an advance payment of 98 %
  *   of the contribution estimated, with the last acompte of the exercice
@@ -72,21 +72,86 @@
  * are given for the last acompte of the exercice concerned
  * (`exceptionalReleveLines`).
  * __tests__/law-rules.test.ts and __tests__/compute.test.ts check these
- * rules against @kledg/law (corporateTaxInstalment, isInstalment2571,
+ * rules against @kledg/law (corporateTaxInstalment, releveDAcompte,
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, corporateTaxInstalmentReference, exceptionalContributionPayment, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments, electronicPaymentRequired } from '@kledg/law'
+import { corporateTaxInstalment, corporateTaxInstalmentReference, exceptionalContributionPayment, instalmentExemption, instalmentRegularisation, socialContribution, socialContributionAdvancePayment, socialContributionInstalments, electronicPaymentRequired } from '@kledg/law'
+import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
+import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
+import { UNIT, absent, cents, money, percentOf, present } from '@kledg/law/valeurs'
 import { formatEuros } from '@/lib/utils/law-format'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
 
-/** The relevé 2571-SD of the year of `asOf`, else of the nearest millésime held (lib/forms/millesime.ts), from @kledg/law. */
-function releve2571(asOf: string, input: Omit<Parameters<typeof isInstalment2571>[0], 'millesime'>) {
-  const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571({ ...input, millesime }))
-  if (!form) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
-  return form
+// LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module
+const RELEVE_2571: Record<number, Releve2571Module> = {
+  2025: { releveDAcompte: Acompte2571_2025.releveDAcompte, casesDuReleve: Acompte2571_2025.casesDuReleve, ligneB09: Acompte2571_2025.ligneB09, ligneDImputation: Acompte2571_2025.ligneDImputation, Imputation: Acompte2571_2025.Imputation },
+  2026: { releveDAcompte: Acompte2571_2026.releveDAcompte, casesDuReleve: Acompte2571_2026.casesDuReleve, ligneB09: Acompte2571_2026.ligneB09, ligneDImputation: Acompte2571_2026.ligneDImputation, Imputation: Acompte2571_2026.Imputation },
+}
+
+interface Releve2571Module {
+  releveDAcompte: typeof Acompte2571_2026.releveDAcompte
+  casesDuReleve: typeof Acompte2571_2026.casesDuReleve
+  ligneB09: typeof Acompte2571_2026.ligneB09
+  ligneDImputation: typeof Acompte2571_2026.ligneDImputation
+  Imputation: typeof Acompte2571_2026.Imputation
+}
+
+/** The module of the relevé 2571-SD of the year of `asOf`, else of the nearest millésime held (lib/forms/millesime.ts). */
+function releve2571Module(asOf: string): { millesime: number; requestedMillesime: number; form: Releve2571Module } {
+  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => millesime in RELEVE_2571)
+  if (!held) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
+  return { ...held, form: RELEVE_2571[held.millesime] }
+}
+
+/** What Kledg puts on a relevé 2571-SD, in cents; a line not given is zero, boxes 04 and 09 are left blank without their estimate. */
+interface Releve2571Input {
+  normalRateProfitCents?: number
+  reducedRateProfitCents?: number
+  firstInstalmentAdjustmentCents?: number
+  creditsCents?: number[]
+  rentalIncomeCents?: number
+  socialContributionReferenceTaxCents?: number
+  socialContributionAdjustmentCents?: number
+  exceptionalContributionCents?: number
+  estimatedCorporateTaxCents?: number
+  isInstalmentsAlreadyPaidCents?: number
+}
+
+/** The relevé 2571-SD of the year of `asOf` (`releveDAcompte` and `casesDuReleve` of its module), each amount in cents (a whole euro). */
+function releve2571(asOf: string, input: Releve2571Input) {
+  const { millesime, requestedMillesime, form } = releve2571Module(asOf)
+  const m = (v: number | undefined, name: string) => money(v ?? 0, name)
+  const args = {
+    beneficeTauxNormalIn: m(input.normalRateProfitCents, 'normalRateProfitCents'),
+    beneficeTauxReduitIn: m(input.reducedRateProfitCents, 'reducedRateProfitCents'),
+    resultatBrevetsIn: money(0),
+    regularisationPremierAcompteIn: m(input.firstInstalmentAdjustmentCents, 'firstInstalmentAdjustmentCents'),
+    imputationsIn: (input.creditsCents ?? []).map((c) => money(c, 'creditsCents')),
+    recettesRevenusLocatifsIn: m(input.rentalIncomeCents, 'rentalIncomeCents'),
+    impotDeReferenceContributionSocialeIn: m(input.socialContributionReferenceTaxCents, 'socialContributionReferenceTaxCents'),
+    regularisationContributionSocialeIn: m(input.socialContributionAdjustmentCents, 'socialContributionAdjustmentCents'),
+    contributionExceptionnelleEstimeeIn: m(input.exceptionalContributionCents, 'exceptionalContributionCents'),
+    assietteTransportMaritimeIn: money(0),
+    plusValueSiicIn: money(0),
+  }
+  const r = form.releveDAcompte(args)
+  const c = form.casesDuReleve({
+    ...args,
+    impotSurLesSocietesEstimeIn: input.estimatedCorporateTaxCents === undefined ? absent : present(money(input.estimatedCorporateTaxCents, 'estimatedCorporateTaxCents')),
+    acomptesDIsDejaVersesIn: m(input.isInstalmentsAlreadyPaidCents, 'isInstalmentsAlreadyPaidCents'),
+    contributionSocialeEstimeeIn: absent,
+    acomptesDeContributionSocialeDejaVersesIn: money(0),
+  })
+  return {
+    millesime,
+    requestedMillesime,
+    a01: cents(r.a01), a02: cents(r.a02), a04: cents(r.a04), a06: cents(r.a06), a17: cents(r.a17), a18: cents(r.a18),
+    b01: cents(r.b01), b02: cents(r.b02), b03: cents(r.b03), b05: cents(r.b05), b08: cents(r.b08),
+    box04: c.case04, box35: cents(c.ligne35),
+  }
 }
 
 /**
@@ -138,9 +203,9 @@ export function referenceTax(reference: FiledReference, asOf: string): number {
   return instalmentOf(reference, asOf).referenceTaxCents
 }
 
-/** The lines of the relevé 2571-SD an acompte is computed on, as `isInstalment2571` names them (lineA01, lineA02, lineA04). */
-const releveLine = <K extends keyof IsInstalment2571 & `line${string}`>(key: K) => key.slice(4) as K extends `line${infer L}` ? L : never
-export const ACOMPTE_LINES = { a01: releveLine('lineA01'), a02: releveLine('lineA02'), a04: releveLine('lineA04') }
+/** The lines of the relevé 2571-SD an acompte is computed on. */
+// LAW-IN-KLEDG: the names of lines A01, A02 and A04 of the relevé 2571-SD (aide au calcul)
+export const ACOMPTE_LINES = { a01: 'A01', a02: 'A02', a04: 'A04' } as const
 
 /** Lines A01, A02 and A04 of the aide au calcul of the relevé 2571-SD: each base and each amount in whole euros. */
 export interface AcompteFormLines {
@@ -154,11 +219,11 @@ export interface AcompteFormLines {
   a04Cents: number
 }
 
-/** Lines A01, A02 and A04 of the relevé of `asOf` (`isInstalment2571` of @kledg/law: 6,25 % and 3,75 % of the bases). */
+/** Lines A01, A02 and A04 of the relevé of `asOf` (`releveDAcompte` of the 2571 modules of @kledg/law: 6,25 % and 3,75 % of the bases). */
 export function acompteFormLines(reference: FiledReference, asOf: string): AcompteFormLines {
   const bases = referenceBases(reference, asOf)
   const form = releve2571(asOf, { normalRateProfitCents: bases.normalBaseCents, reducedRateProfitCents: bases.reducedBaseCents })
-  return { normalBaseCents: bases.normalBaseCents, reducedBaseCents: bases.reducedBaseCents, a01Cents: form.lineA01 * 100, a02Cents: form.lineA02 * 100, a04Cents: form.lineA04 * 100 }
+  return { normalBaseCents: bases.normalBaseCents, reducedBaseCents: bases.reducedBaseCents, a01Cents: form.a01, a02Cents: form.a02, a04Cents: form.a04 }
 }
 
 /**
@@ -177,7 +242,7 @@ interface AcompteReleve {
   rentalIncomeCents?: number
 }
 
-/** The lines of the relevé 2571-SD of one acompte, in cents (each a whole euro), from `isInstalment2571`. */
+/** The lines of the relevé 2571-SD of one acompte, in cents (each a whole euro), from `releveDAcompte` of the 2571 modules. */
 export interface AcompteReleveLines {
   /** The millésime of the relevé filled: the year of the acompte (`requestedMillesime`), else the nearest one @kledg/law holds. */
   millesime: number
@@ -205,7 +270,7 @@ export interface AcompteReleveLines {
   totalCents: number
 }
 
-/** The relevé of an acompte line by line (`isInstalment2571`), the credits `creditsCents` set off. */
+/** The relevé of an acompte line by line (`releveDAcompte` of the 2571 modules), the credits `creditsCents` set off. */
 function releveLines(releve: AcompteReleve, creditsCents: number[] = []): AcompteReleveLines {
   const bases = releve.reference ? referenceBases(releve.reference, releve.asOf) : { normalBaseCents: 0, reducedBaseCents: 0 }
   const adjustment = releve.reference ? releve.adjustmentCents : 0
@@ -218,41 +283,54 @@ function releveLines(releve: AcompteReleve, creditsCents: number[] = []): Acompt
     socialContributionAdjustmentCents: releve.socialAdjustmentCents ?? 0,
     rentalIncomeCents: roundToEuro(Math.max(releve.rentalIncomeCents ?? 0, 0), releve.asOf),
   })
-  const b04Cents = (form.lineB05 - form.lineB03) * 100
+  const b04Cents = form.b05 - form.b03
   return {
     millesime: form.millesime,
     requestedMillesime: form.requestedMillesime,
     normalBaseCents: bases.normalBaseCents,
     reducedBaseCents: bases.reducedBaseCents,
-    a01Cents: form.lineA01 * 100,
-    a02Cents: form.lineA02 * 100,
-    a04Cents: form.lineA04 * 100,
+    a01Cents: form.a01,
+    a02Cents: form.a02,
+    a04Cents: form.a04,
     a05Cents: adjustment === 0 ? 0 : Math.sign(adjustment) * roundToEuro(Math.abs(adjustment), releve.asOf),
-    a06Cents: form.lineA06 * 100,
-    a17Cents: form.lineA17 * 100,
-    a18Cents: form.lineA18 * 100,
-    b01Cents: form.rentalContributionPayable * 100,
-    b03Cents: form.lineB03 * 100,
+    a06Cents: form.a06,
+    a17Cents: form.a17,
+    a18Cents: form.a18,
+    b01Cents: form.b02,
+    b03Cents: form.b03,
     b04Cents,
-    b05Cents: form.lineB05 * 100,
-    totalCents: (form.lineA18 + form.lineB05 + form.rentalContributionPayable) * 100,
+    b05Cents: form.b05,
+    totalCents: form.a18 + form.b05 + form.b02,
   }
 }
 
-/** Lines A06 (acompte due, A04 ± A05, not below zero) and A18 (to pay, A06 - A17, not below zero) of a relevé, in cents (`isInstalment2571`). */
+/** Lines A06 (acompte due, A04 ± A05, not below zero) and A18 (to pay, A06 - A17, not below zero) of a relevé, in cents (`releveDAcompte` of the 2571 modules). */
 function releveDue(releve: AcompteReleve, creditsCents: number[] = []): { a06Cents: number; a18Cents: number } {
   const lines = releveLines({ ...releve, socialBaseCents: 0, socialAdjustmentCents: 0, rentalIncomeCents: 0 }, creditsCents)
   return { a06Cents: lines.a06Cents, a18Cents: lines.a18Cents }
 }
 
-/** The rates the notice of the relevé 2571-SD of the year of `asOf` gives for its lines (the nearest millésime held otherwise), from `isInstalment2571Rates`. */
+/** The rates the notice of the relevé 2571-SD of the year of `asOf` gives for its lines (the nearest millésime held otherwise), from `releveDAcompte` (its taux). */
 export function releve2571Rates(asOf: string) {
-  const rates = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) => isInstalment2571Rates({ millesime }))
-  if (!rates) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
-  return rates
+  const { millesime, requestedMillesime, form } = releve2571Module(asOf)
+  const zero = money(0)
+  const r = form.releveDAcompte({
+    beneficeTauxNormalIn: zero, beneficeTauxReduitIn: zero, resultatBrevetsIn: zero, regularisationPremierAcompteIn: zero, imputationsIn: [],
+    recettesRevenusLocatifsIn: zero, impotDeReferenceContributionSocialeIn: zero, regularisationContributionSocialeIn: zero,
+    contributionExceptionnelleEstimeeIn: zero, assietteTransportMaritimeIn: zero, plusValueSiicIn: zero,
+  })
+  return {
+    millesime,
+    requestedMillesime,
+    normalRatePercent: percentOf(r.tauxA01),
+    reducedRatePercent: percentOf(r.tauxA02),
+    rentalRatePercent: percentOf(r.tauxB01),
+    rentalExemptUpToCents: cents(r.dispenseB01),
+    socialContributionRatePercent: percentOf(r.tauxB03),
+  }
 }
 
-/** Rates of lines A01 and A02 of the relevé of `asOf` (6,25 % and 3,75 %) and of one versement of the contribution sociale (B03, 0,825 %), in percent, from `isInstalment2571Rates`. */
+/** Rates of lines A01 and A02 of the relevé of `asOf` (6,25 % and 3,75 %) and of one versement of the contribution sociale (B03, 0,825 %), in percent, from `releveDAcompte` (its taux). */
 export function acompteFormRates(asOf: string): { a01Percent: number; a02Percent: number; b03Percent: number } {
   const rates = releve2571Rates(asOf)
   return { a01Percent: rates.normalRatePercent, a02Percent: rates.reducedRatePercent, b03Percent: rates.socialContributionRatePercent }
@@ -274,7 +352,7 @@ export interface SocialContributionAcompte {
  * The versements of `asOf` (`socialContributionInstalments`, and
  * `socialContributionAdvancePayment` for one versement and its dispense
  * when the contribution on the reference IS does not exceed 3 000 €, CGI
- * ann. III art. 366 L; line B03 of `isInstalment2571`): the allowance of
+ * ann. III art. 366 L; line B03 of `releveDAcompte` of the 2571 modules): the allowance of
  * 763 000 € per twelve months is that of `socialContribution`. The
  * reference IS is already brought to twelve months.
  */
@@ -298,13 +376,13 @@ export function socialContributionAcompte(asOf: string, referenceTaxCents: numbe
   const baseCents = rule.baseCents
   const annualCents = rule.totalCents
   const exempt = contributionExempt || payment.exempt
-  return { baseCents, annualCents, instalmentCents: exempt ? 0 : releve2571(asOf, { socialContributionReferenceTaxCents: roundToEuro(baseCents, asOf) }).lineB03 * 100, exempt }
+  return { baseCents, annualCents, instalmentCents: exempt ? 0 : releve2571(asOf, { socialContributionReferenceTaxCents: roundToEuro(baseCents, asOf) }).b03, exempt }
 }
 
-/** Acompte of the contribution sur les revenus locatifs (2571-SD line B01, `isInstalment2571`): 2,5 % of the rents subject to it, nothing at 100 € or less. */
+/** Acompte of the contribution sur les revenus locatifs (2571-SD line B01, `releveDAcompte` of the 2571 modules): 2,5 % of the rents subject to it, nothing at 100 € or less. */
 export function rentalContributionAcompte(asOf: string, rentsCents: number): { grossCents: number; payableCents: number } {
   const form = releve2571(asOf, { rentalIncomeCents: roundToEuro(Math.max(rentsCents, 0), asOf) })
-  return { grossCents: form.lineB01 * 100, payableCents: form.rentalContributionPayable * 100 }
+  return { grossCents: form.b01, payableCents: form.b02 }
 }
 
 export interface AcompteDue {
@@ -379,30 +457,42 @@ export interface ScheduleInput {
   credits?: AcompteCredit[]
 }
 
-/** The credits and surpluses a relevé 2571-SD sets off (lines A07 to A16), as @kledg/law names them. */
-const INSTALMENT_CREDITS: readonly InstalmentCredit[] = [
-  'cice', 'carryBack', 'corsicaInvestment', 'research', 'patronage', 'overseas',
-  'collaborativeResearch', 'intermediateHousing', 'zeroRateMobilityLoan', 'previousYearSurplus',
-]
+/** A credit or surplus a relevé 2571-SD sets off (lines A07 to A16). */
+export type InstalmentCredit =
+  | 'cice' | 'carryBack' | 'corsicaInvestment' | 'research' | 'patronage' | 'overseas'
+  | 'collaborativeResearch' | 'intermediateHousing' | 'zeroRateMobilityLoan' | 'previousYearSurplus'
+
+/** Each credit as the `Imputation` of the relevé 2571-SD. */
+const IMPUTATIONS = {
+  cice: 'CreditDImpotCompetitiviteEmploi',
+  carryBack: 'ReportEnArriereDeDeficit',
+  corsicaInvestment: 'CreditDImpotInvestissementCorse',
+  research: 'CreditDImpotRecherche',
+  patronage: 'ReductionDImpotMecenat',
+  overseas: 'ReductionDImpotOutreMer',
+  collaborativeResearch: 'CreditDImpotRechercheCollaborative',
+  intermediateHousing: 'CreanceLogementLocatifIntermediaire',
+  zeroRateMobilityLoan: 'ReductionDImpotPretATauxZeroMobilite',
+  previousYearSurplus: 'ExcedentDuPrecedentExercice',
+} as const satisfies Record<InstalmentCredit, keyof typeof Acompte2571_2026.Imputation>
 
 /**
  * The lines of the relevé 2571-SD of the year of `asOf` (the nearest
  * millésime held otherwise) on which a credit is set off, with whether the notice
- * allows it on the first acompte only (@kledg/law isInstalmentCreditLine).
+ * allows it on the first acompte only (`ligneDImputation`).
  */
 export function instalmentCreditLines(asOf: string): Array<{ credit: InstalmentCredit; line: string; code: number; firstInstalmentOnly: boolean }> {
-  const year = Number(asOf.slice(0, 4))
-  return INSTALMENT_CREDITS.map((credit) => {
-    const law = readNearestMillesime(year, (millesime) => isInstalmentCreditLine({ millesime, credit }))
-    if (!law) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
-    return { credit, line: law.line, code: law.code, firstInstalmentOnly: law.firstInstalmentOnly }
+  const { form } = releve2571Module(asOf)
+  return (Object.keys(IMPUTATIONS) as InstalmentCredit[]).map((credit) => {
+    const r = form.ligneDImputation({ imputationIn: form.Imputation[IMPUTATIONS[credit]](UNIT) })
+    return { credit, line: r.ligne.tag.replace(/^Ligne/, ''), code: Number(r.code), firstInstalmentOnly: r.premierAcompteSeulement }
   })
 }
 
 /**
  * Sets the credits off on the acomptes in the order of their dates (lines
  * A07 to A16 of each relevé), each credit rounded to the euro; A18 is what
- * stays to pay (`isInstalment2571`: A17 their total, A18 = A06 - A17). An
+ * stays to pay (`releveDAcompte` of the 2571 modules: A17 their total, A18 = A06 - A17). An
  * acompte whose amount is not known absorbs nothing. Which credit goes on
  * which acompte, within its amount, is Kledg's order.
  */
@@ -657,7 +747,7 @@ export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput
  * The company may stop paying acomptes once those paid for the exercice
  * reach the IS it expects for it, before credits (CGI art. 1668, 4 bis):
  * whether they cover it is box 04 of the relevé 2571-SD of `asOf`
- * (`isInstalment2571`, the estimate and the acomptes already paid), the
+ * (`releveDAcompte` of the 2571 modules, the estimate and the acomptes already paid), the
  * exemption that follows is instalmentExemption's (@kledg/law) on `asOf`.
  * Nothing paid yet stops nothing. False when the law holds no text that day.
  */
@@ -665,7 +755,7 @@ export function mayStopAcomptes(paidCents: number, expectedTaxCents: number, asO
   if (paidCents <= 0) return false
   let box04: boolean
   try {
-    box04 = releve2571(asOf, { estimatedCorporateTaxCents: Math.max(expectedTaxCents, 0), isInstalmentsAlreadyPaidCents: paidCents }).boxes['04']
+    box04 = releve2571(asOf, { estimatedCorporateTaxCents: Math.max(expectedTaxCents, 0), isInstalmentsAlreadyPaidCents: paidCents }).box04
   } catch (error) {
     // No relevé of that year: no box to tick, the law decides nothing
     if (error instanceof LawNotHeldError) return false
@@ -739,7 +829,7 @@ export interface ExceptionalContributionSchedule {
   lateInterestAndSurcharge: boolean
   /**
    * The lines of the relevé 2571-SD of the last acompte of the exercice the advance payment is paid with
-   * (`isInstalment2571`): B07 the contribution estimated, B08 its 98 % (box 35 of page 1), B09 the turnover of a
+   * (`releveDAcompte` of the 2571 modules): B07 the contribution estimated, B08 its 98 % (box 35 of page 1), B09 the turnover of a
    * shipping company under the tonnage tax (CGI art. 209-0 B) and whether it exceeds 1 milliard € (null, the line
    * left empty, without it: Kledg holds no tonnage tax, so B09 is empty for its companies). B10 and B11 are the
    * contribution of shipping companies, not this one. Null when @kledg/law holds no relevé.
@@ -781,21 +871,22 @@ export function exceptionalContributionSchedule(asOf: string, dueCents: number, 
 
 /**
  * Lines B07, B08 and B09 of the relevé 2571-SD of `asOf` for a contribution estimated at `estimatedCents`
- * (`isInstalment2571`, rounded to the euro); B09 only with `shippingTurnoverCents`, the turnover of a shipping
+ * (`releveDAcompte` of the 2571 modules, rounded to the euro); B09 only with `shippingTurnoverCents`, the turnover of a shipping
  * company under the tonnage tax brought to twelve months.
  */
 export function exceptionalReleveLines(asOf: string, estimatedCents: number, shippingTurnoverCents?: number): ExceptionalContributionSchedule['releve2571'] {
-  const form = readNearestMillesime(Number(asOf.slice(0, 4)), (millesime) =>
-    isInstalment2571({ millesime, exceptionalContributionCents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf), ...(shippingTurnoverCents === undefined ? {} : { shippingTurnoverCents: Math.max(shippingTurnoverCents, 0) }) }),
-  )
-  if (!form) return null
+  const held = nearestHeldMillesime(Number(asOf.slice(0, 4)), (millesime) => millesime in RELEVE_2571)
+  if (!held) return null
+  const b07Cents = roundTaxToEuro(Math.max(estimatedCents, 0), asOf)
+  const form = releve2571(asOf, { exceptionalContributionCents: b07Cents })
+  const b09 = shippingTurnoverCents === undefined ? null : RELEVE_2571[held.millesime].ligneB09({ chiffreDAffairesIn: money(Math.max(shippingTurnoverCents, 0), 'shippingTurnoverCents') })
   return {
     millesime: form.millesime,
     requestedMillesime: form.requestedMillesime,
-    b07Cents: roundTaxToEuro(Math.max(estimatedCents, 0), asOf),
-    b08Cents: form.lineB08 * 100,
-    box35Cents: form.boxes['35'] * 100,
-    b09Cents: form.lineB09 === null ? null : form.lineB09 * 100,
-    shippingTurnoverConditionMet: form.shippingTurnoverConditionMet,
+    b07Cents,
+    b08Cents: form.b08,
+    box35Cents: form.box35,
+    b09Cents: b09 === null ? null : cents(b09.b09),
+    shippingTurnoverConditionMet: b09 === null ? null : b09.conditionRemplie,
   }
 }

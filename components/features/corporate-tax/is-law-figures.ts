@@ -5,21 +5,39 @@
  * gives null, and the copy says so.
  */
 
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
 import {
   corporateTaxInstalmentRates,
   corporateTaxRates as lawCorporateTaxRates,
   deficitCarryForwardLimits,
-  deficitTableBoxes,
-  isInstalment2571Rates,
-  isInstalmentCreditLine,
   partnerInterestLimitRate,
   reducedRateCapitalConditions,
   socialContributionInstalmentRates,
   socialContributionRates,
-  type InstalmentCredit,
 } from '@kledg/law'
+import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
+import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
+import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
+import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
+import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
+import { UNIT, cents, money, percentOf } from '@kledg/law/valeurs'
+
+// LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module
+const RELEVE_2571: Record<number, { releveDAcompte: typeof Acompte2571_2026.releveDAcompte; ligneDImputation: typeof Acompte2571_2026.ligneDImputation; Imputation: typeof Acompte2571_2026.Imputation }> = {
+  2025: { releveDAcompte: Acompte2571_2025.releveDAcompte, ligneDImputation: Acompte2571_2025.ligneDImputation, Imputation: Acompte2571_2025.Imputation },
+  2026: { releveDAcompte: Acompte2571_2026.releveDAcompte, ligneDImputation: Acompte2571_2026.ligneDImputation, Imputation: Acompte2571_2026.Imputation },
+}
+
+// LAW-IN-KLEDG: the millésimes of the deficits tables held (2033-D-SD cadre II, 2058-B-SD cadre I; 2025 and 2026), each to its module
+const DEFICIT_TABLES: Record<'simplified' | 'normal', Record<number, (input: Record<string, never>) => { cases: ReadonlyArray<{ tag: string }> }>> = {
+  simplified: { 2025: F2033D2025.casesDesDeficits, 2026: F2033D2026.casesDesDeficits },
+  normal: { 2025: F2058B2025.casesDesDeficits, 2026: F2058B2026.casesDesDeficits },
+}
+
+/** A credit or surplus a relevé 2571-SD sets off (lines A07 to A16), as its `Imputation`. */
+type InstalmentCredit = keyof typeof Acompte2571_2026.Imputation
 
 /** A percent with up to three decimals: 0.825 gives "0,825 %". */
 export function formatPrecisePercent(percent: number): string {
@@ -145,30 +163,31 @@ export const instalmentFigures = memo((asOf: string): { shareBp: number; exemptU
   return { shareBp: bpOf(rule.sharePercent), exemptUpToCents: rule.exemptUpToCents }
 })
 
-/** Rates of the calculation aid of the relevé 2571-SD of a millésime (`isInstalment2571Rates`): lines A01, A02, B01, and the B01 amount up to which nothing is paid. */
+/** Rates of the calculation aid of the relevé 2571-SD of a millésime (`releveDAcompte` of the 2571 modules, its taux): lines A01, A02, B01, and the B01 amount up to which nothing is paid. */
 export const instalmentFormFigures = memo((key: string): { a01Bp: number; a02Bp: number; b01Bp: number; b01FreeUpToCents: number | null } | null => {
-  const rates = isInstalment2571Rates({ millesime: Number(key) })
-  if (!rates.available) return null
-  return {
-    a01Bp: bpOf(rates.normalRatePercent),
-    a02Bp: bpOf(rates.reducedRatePercent),
-    b01Bp: bpOf(rates.rentalRatePercent),
-    b01FreeUpToCents: rates.rentalExemptUpToCents,
-  }
+  const form = RELEVE_2571[Number(key)]
+  if (!form) return null
+  const zero = money(0)
+  const r = form.releveDAcompte({
+    beneficeTauxNormalIn: zero, beneficeTauxReduitIn: zero, resultatBrevetsIn: zero, regularisationPremierAcompteIn: zero, imputationsIn: [],
+    recettesRevenusLocatifsIn: zero, impotDeReferenceContributionSocialeIn: zero, regularisationContributionSocialeIn: zero,
+    contributionExceptionnelleEstimeeIn: zero, assietteTransportMaritimeIn: zero, plusValueSiicIn: zero,
+  })
+  return { a01Bp: bpOf(percentOf(r.tauxA01)), a02Bp: bpOf(percentOf(r.tauxA02)), b01Bp: bpOf(percentOf(r.tauxB01)), b01FreeUpToCents: cents(r.dispenseB01) }
 })
 
 /** The manual line kinds of the credits imputed on the acomptes (lib/corporate-tax/adjustments.ts), by credit of the relevé 2571-SD. */
 const INSTALMENT_CREDITS = {
-  'acompte-a07': { credit: 'cice', name: 'crédit d’impôt pour la compétitivité et l’emploi' },
-  'acompte-a08': { credit: 'carryBack', name: 'créance de report en arrière de déficit' },
-  'acompte-a09': { credit: 'corsicaInvestment', name: 'crédit d’impôt pour investissement en Corse' },
-  'acompte-a10': { credit: 'research', name: 'crédit d’impôt recherche' },
-  'acompte-a11': { credit: 'patronage', name: 'réduction d’impôt mécénat' },
-  'acompte-a12': { credit: 'overseas', name: 'réduction d’impôt outre-mer (investissements productifs, logement)' },
-  'acompte-a13': { credit: 'collaborativeResearch', name: 'crédit d’impôt recherche collaborative' },
-  'acompte-a14': { credit: 'intermediateHousing', name: 'créance en faveur du logement locatif intermédiaire' },
-  'acompte-a15': { credit: 'zeroRateMobilityLoan', name: 'réduction d’impôt prêt à taux zéro mobilité' },
-  'acompte-a16': { credit: 'previousYearSurplus', name: 'excédent de l’exercice précédent' },
+  'acompte-a07': { credit: 'CreditDImpotCompetitiviteEmploi', name: 'crédit d’impôt pour la compétitivité et l’emploi' },
+  'acompte-a08': { credit: 'ReportEnArriereDeDeficit', name: 'créance de report en arrière de déficit' },
+  'acompte-a09': { credit: 'CreditDImpotInvestissementCorse', name: 'crédit d’impôt pour investissement en Corse' },
+  'acompte-a10': { credit: 'CreditDImpotRecherche', name: 'crédit d’impôt recherche' },
+  'acompte-a11': { credit: 'ReductionDImpotMecenat', name: 'réduction d’impôt mécénat' },
+  'acompte-a12': { credit: 'ReductionDImpotOutreMer', name: 'réduction d’impôt outre-mer (investissements productifs, logement)' },
+  'acompte-a13': { credit: 'CreditDImpotRechercheCollaborative', name: 'crédit d’impôt recherche collaborative' },
+  'acompte-a14': { credit: 'CreanceLogementLocatifIntermediaire', name: 'créance en faveur du logement locatif intermédiaire' },
+  'acompte-a15': { credit: 'ReductionDImpotPretATauxZeroMobilite', name: 'réduction d’impôt prêt à taux zéro mobilité' },
+  'acompte-a16': { credit: 'ExcedentDuPrecedentExercice', name: 'excédent de l’exercice précédent' },
 } as const satisfies Record<string, { credit: InstalmentCredit; name: string }>
 
 export type InstalmentCreditKind = keyof typeof INSTALMENT_CREDITS
@@ -182,29 +201,33 @@ export function isInstalmentCreditKind(kind: string): kind is InstalmentCreditKi
 /**
  * "Acomptes, ligne A10 : crédit d’impôt recherche": the line of the relevé
  * 2571-SD of `millesime` the credit is imputed on, and whether the notice
- * keeps it to the first acompte (`isInstalmentCreditLine` of @kledg/law).
+ * keeps it to the first acompte (`ligneDImputation` of the 2571 modules).
  */
 export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: number): string {
   const { credit, name } = INSTALMENT_CREDITS[kind]
-  const line = isInstalmentCreditLine({ millesime, credit })
-  if (!line.available) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
-  return `Acomptes, ligne ${line.line}\u00a0: ${name}${line.firstInstalmentOnly ? ' (premier acompte seulement)' : ''}`
+  const form = RELEVE_2571[millesime]
+  if (!form) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
+  const line = form.ligneDImputation({ imputationIn: form.Imputation[credit](UNIT) })
+  return `Acomptes, ligne ${line.ligne.tag.replace(/^Ligne/, '')}\u00a0: ${name}${line.premierAcompteSeulement ? ' (premier acompte seulement)' : ''}`
 }
 
 /**
  * Where the last return put the deficits left to carry (the opening of the
  * exercice that starts on `startDate`): the total box of the deficits table
  * of the previous exercice's liasse, 870 of the 2033-D-SD (régime simplifié)
- * or YK of the 2058-B-SD (régime normal), `deficitTableBoxes` of
- * @kledg/law. The millésime is that of the previous closing (a closing on
+ * or YK of the 2058-B-SD (régime normal), `casesDesDeficits` of the
+ * 2033-D and 2058-B modules. The millésime is that of the previous closing (a closing on
  * 31 December files the next year's forms), else the nearest one held; null
  * when none is.
  */
 export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: string): { form: string; box: string } | null {
   const previousClosing = new Date(Date.parse(`${startDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10)
   const wanted = previousClosing.slice(5, 10) === '12-31' ? Number(previousClosing.slice(0, 4)) + 1 : Number(previousClosing.slice(0, 4))
-  const law = readNearestMillesime(wanted, (millesime) => deficitTableBoxes({ millesime, regime }))
-  return law ? { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: law.total } : null
+  const held = nearestHeldMillesime(wanted, (millesime) => millesime in DEFICIT_TABLES[regime])
+  if (!held) return null
+  // The last box of the table is the total left to carry
+  const total = DEFICIT_TABLES[regime][held.millesime]({}).cases.at(-1)
+  return total ? { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: total.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter') } : null
 }
 
 /**

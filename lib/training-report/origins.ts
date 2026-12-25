@@ -11,7 +11,30 @@
  * frame C and counts only in the global turnover.
  */
 
-import { TRAINING_REPORT_C_LINES, type TrainingReportCLine } from '@kledg/law'
+// LAW-IN-KLEDG: the lines of frame C and their labels as printed on the form (cerfa 10443*17, cadre C)
+export const TRAINING_REPORT_C_LINES = [
+  { line: '1', label: 'des entreprises pour la formation de leurs salariés' },
+  { line: 'a', label: 'des contrats d’apprentissage' },
+  { line: 'b', label: 'des contrats de professionnalisation' },
+  { line: 'c', label: 'de la promotion ou de la reconversion par alternance' },
+  { line: 'd', label: 'des projets de transition professionnelle' },
+  { line: 'e', label: 'du compte personnel de formation' },
+  { line: 'f', label: 'des dispositifs spécifiques pour les personnes en recherche d’emploi' },
+  { line: 'g', label: 'des dispositifs spécifiques pour les travailleurs non-salariés' },
+  { line: 'h', label: 'du plan de développement des compétences ou d’autres dispositifs' },
+  { line: '3', label: 'des pouvoirs publics pour la formation de leurs agents (Etat, collectivités territoriales, établissements publics à caractère administratif)' },
+  { line: '4', label: 'Instances européennes' },
+  { line: '5', label: 'État' },
+  { line: '6', label: 'Conseils régionaux' },
+  { line: '7', label: 'France travail (ex Pôle emploi)' },
+  { line: '8', label: 'Autres ressources publiques' },
+  { line: '9', label: 'de contrats conclus avec des personnes à titre individuel et à leurs frais' },
+  { line: '10', label: 'de contrats conclus avec d’autres organismes de formation (y compris CFA)' },
+  { line: '11', label: 'Autres produits au titre de la formation professionnelle' },
+] as const
+
+/** A line of frame C: 1, a to h (line 2 is their total), 3 to 11. */
+export type TrainingReportCLine = (typeof TRAINING_REPORT_C_LINES)[number]['line']
 
 /** Kledg's code of each line of frame C (stored on customers and accounts), by line of the form. */
 const CODE_OF_LINE = {
@@ -45,7 +68,7 @@ function labelOf(line: TrainingReportCLine, printed: string): string {
   return `Produits provenant ${printed}`
 }
 
-/** The lines of frame C as the form prints them (`TRAINING_REPORT_C_LINES` of @kledg/law), then revenue outside vocational training. */
+/** The lines of frame C as the form prints them (`TRAINING_REPORT_C_LINES`), then revenue outside vocational training. */
 export const TRAINING_ORIGINS: ReadonlyArray<{ code: TrainingOrigin; line: TrainingReportCLine | ''; label: string }> = [
   ...TRAINING_REPORT_C_LINES.map((l) => ({ code: CODE_OF_LINE[l.line], line: l.line, label: labelOf(l.line, l.label) })),
   { code: 'none', line: '', label: 'Hors formation professionnelle (pas dans le cadre C)' },

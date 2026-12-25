@@ -279,6 +279,10 @@
         "vehicleTaxFilingPeriod",
         "vehicleE85Allowance",
         "touristVehicleTaxLine",
+        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
+        "A3310_2026_taxes.ligneDeTaxeSurLesVehicules",
+        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
+        "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules",
         "companyBorneVehicleShare",
         "companyBorneVehicleMinoration",
         "reassessmentLimit",
@@ -400,16 +404,15 @@
           "components/features/training-report/training-report-page.tsx",
           "lib/training-report/compute.ts"
         ],
-        "note": "lib/training-report/compute.ts calls trainingReportFrameC, E, F and G (pedagogicalFrames, F-2 within F-1 with subcontractedWithinTotal1, frame G against line 10 with line10Cents); components/features/training-report/training-report-page.tsx recomputes F-1, F-3 and F-4 with the law as the user types and shows the form lines; the CSV export and MCP get_training_report (formFrames) use the same. The BPF is filed online on Mon Activité Formation from these figures."
+        "note": "lib/training-report/compute.ts calls cadreC, cadreE, cadreF and cadreG of the Bpf modules (pedagogicalFrames, F-2 within F-1 with ligne2IncluseDansTotal1, frame G against line 10 with produitsLigne10In); components/features/training-report/training-report-page.tsx recomputes F-1, F-3 and F-4 with the law as the user types and shows the form lines; the CSV export and MCP get_training_report (formFrames) use the same. The BPF is filed online on Mon Activité Formation from these figures."
       },
       "law": [
-        "trainingReportFrameC",
-        "trainingReportFrameD",
+        "Bpf_2026_cadre_c.cadreC",
+        "Bpf_2026_cadre_d.cadreD",
         "trainingReportDeadline",
-        "TRAINING_REPORT_C_LINES",
-        "trainingReportFrameE",
-        "trainingReportFrameF",
-        "trainingReportFrameG"
+        "Bpf_2026_cadre_e.cadreE",
+        "Bpf_2026_cadre_f.cadreF",
+        "Bpf_2026_cadre_g.cadreG"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },

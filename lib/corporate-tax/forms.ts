@@ -11,11 +11,13 @@
 
 import type { CorporateTaxComputation, CorporateTaxRegime } from './compute'
 import { CORPORATE_TAX_SOURCES, type CorporateTaxSource } from './sources'
-import { carryBackClaimRefund, carryBackClaimUse, form2039, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { carryBackClaimRefund, carryBackClaimUse, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import * as Rad2039_2027 from '@kledg/law/Rad2039_2027_declaration'
+import { cents, date, money } from '@kledg/law/valeurs'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { releve2571Rates } from './acomptes'
 import { applyRate, carryBackCap, corporateTaxRates, held, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
-import { readNearestMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
+import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
@@ -26,7 +28,7 @@ export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
  * What Kledg cannot read in the books: listed with every worksheet (page,
  * PDF, CSV, MCP tool). The rates and thresholds cited are those of `asOf`
  * (the closing day), from @kledg/law (`longTermGainRate`,
- * `parentSubsidiaryRegime`, `isInstalment2571`, `lastInstalmentMinimum`,
+ * `parentSubsidiaryRegime`, `releveDAcompte` of the 2571 modules, `lastInstalmentMinimum`,
  * `instalmentExemption`).
  */
 export function notFromTheBooks(asOf: string): string[] {
@@ -125,7 +127,7 @@ export interface CarryBackForm {
   useFrom: string
   /** End of the five years after the year of the closing: the créance not used by then is refunded (`carryBackClaimRefund`, same paragraph). */
   refundAfter: string
-  /** The millésime of the form filled: the year after the closing, else the nearest one @kledg/law holds (lib/forms/millesime.ts); null when none is held. */
+  /** The millésime of the form filled: the year after the closing, else the nearest one held (lib/forms/millesime.ts); null when none is held. */
   millesime: MillesimeChoice | null
   /** A notice (French): @kledg/law holds no millésime of the form (no lines). */
   notice: string | null
@@ -133,7 +135,7 @@ export interface CarryBackForm {
 
 /**
  * The figures of form 2039-SD (report en arrière de déficit), from
- * `form2039` of @kledg/law: the millésime is the year after the closing
+ * `declaration` of the Rad2039 module: the millésime is the year after the closing
  * (the form is filed with the return), the latest one held for a later
  * closing. The profit of the exercice before goes in its two columns as it
  * was taxed (25 % and 15 %, CGI art. 219, I); what the user took off it as
@@ -151,6 +153,9 @@ export interface CarryBackForm {
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738);
  * BOI-IS-DEF-20-10 § 180.
  */
+// LAW-IN-KLEDG: the millésimes of the 2039-SD held (2027), each to its module
+const DECLARATION_2039: Record<number, typeof Rad2039_2027.declaration> = { 2027: Rad2039_2027.declaration }
+
 export function carryBackForm2039(
   carryBack: CorporateTaxComputation['carryBack'],
   closing: string,
@@ -174,19 +179,42 @@ export function carryBackForm2039(
   const excluded = split(carryBack.excludedCents, reducedColumn.excludedCents)
   // Line 5: the IS paid with credits, the profit of the column at its rate
   const credits = { normal: roundTaxToEuro(applyRate(excluded.normal, rates.normalBp), previous.closingDate), reduced: roundTaxToEuro(applyRate(excluded.reduced, rates.reducedBp), previous.closingDate) }
-  const input = (millesime: number) =>
-    form2039({
-      millesime,
-      closingDate: closing,
-      normal: { profitCents: previous.normalProfitCents, distributionsCents: distributed.normal, otherCreditsCents: credits.normal },
-      reduced: { profitCents: previous.reducedProfitCents, distributionsCents: distributed.reduced, otherCreditsCents: credits.reduced },
-      deficitCents: carryBack.deficitCents,
-      optionCents: carryBack.requestedCents,
-      optionExcluded: carryBack.optionExcluded,
-    })
   // The form of the year after the closing, else the nearest one held (said in `millesime`)
   const year = Number(closing.slice(0, 4)) + 1
-  const form = readNearestMillesime(year, input)
+  const heldMillesime = nearestHeldMillesime(year, (millesime) => millesime in DECLARATION_2039)
+  const r = heldMillesime
+    ? DECLARATION_2039[heldMillesime.millesime]({
+        dateClotureIn: date(closing),
+        beneficeNormalIn: money(previous.normalProfitCents, 'normalProfitCents'),
+        distributionsNormalIn: money(distributed.normal, 'distributed.normal'),
+        creditsRevenusMobiliersNormalIn: money(0),
+        autresCreditsNormalIn: money(credits.normal, 'credits.normal'),
+        creditResNormalIn: money(0),
+        beneficeReduitIn: money(previous.reducedProfitCents, 'reducedProfitCents'),
+        distributionsReduitIn: money(distributed.reduced, 'distributed.reduced'),
+        creditsRevenusMobiliersReduitIn: money(0),
+        autresCreditsReduitIn: money(credits.reduced, 'credits.reduced'),
+        creditResReduitIn: money(0),
+        deficitIn: money(carryBack.deficitCents, 'deficitCents'),
+        montantOptionIn: money(carryBack.requestedCents, 'optionCents'),
+        optionExclueIn: carryBack.optionExcluded,
+        creditResExerciceNIn: money(0),
+      })
+    : null
+  const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+  const columnOf = (c: Rad2039_2027.Colonne, l13: Parameters<typeof cents>[0], l14: Parameters<typeof cents>[0]) => ({
+    line6: euros(c.ligne6), line7: euros(c.ligne7), line9: euros(c.ligne9), line10: euros(c.ligne10),
+    line11: euros(c.ligne11), line12: euros(c.ligne12), line13: euros(l13), line14: euros(l14),
+  })
+  const form = r && heldMillesime
+    ? {
+        ...heldMillesime,
+        normal: columnOf(r.normal, r.ligne13Normal, r.ligne14Normal),
+        reduced: columnOf(r.reduit, r.ligne13Reduit, r.ligne14Reduit),
+        line15: euros(r.ligne15), line16: euros(r.ligne16), line17: euros(r.ligne17),
+        line18: euros(r.ligne18), line19: euros(r.ligne19), line20: euros(r.ligne20),
+      }
+    : null
   const claim = held(carryBackClaimRefund({ asOf: closing, claimCents: carryBack.receivableCents, usedCents: 0, requestOn: closing }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const use = held(carryBackClaimUse({ asOf: closing, availableCents: carryBack.receivableCents, exerciceClosing: closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', closing)
   const dates = { useFrom: use.firstClosing, refundAfter: claim.term }

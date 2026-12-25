@@ -81,11 +81,12 @@
           "lib/deadlines/rules.ts",
           "lib/local-taxes/cfe.ts"
         ],
-        "note": "Simple case: due the year of creation and when premises are taken in a new commune, by 31 December (cfeDeclarationsDue); a PDF worksheet with the company, establishments and premises, the turnover over twelve months (cfeDeclaration1447), the band and the missing fields (simple-case.db.test.ts). Field list LAW-MISSING."
+        "note": "Simple case: due the year of creation and when premises are taken in a new commune, by 31 December (cfeDeclarationsDue); a PDF worksheet with the company, establishments and premises, the turnover over twelve months (recettesDeReference of the Cfe1447 modules), the band and the missing fields (simple-case.db.test.ts). Field list LAW-MISSING."
       },
       "law": [
         "cfeDeclarationsDue",
-        "cfe1447EmployeeCount"
+        "Cfe1447c_2025_declaration.salariesDeLAnnee",
+        "Cfe1447c_2026_declaration.salariesDeLAnnee"
       ]
     },
     {
@@ -141,7 +142,8 @@
         "cvaeFullYearTurnover",
         "cvaeDeclarationDue",
         "cvaeEventDeclarationDue",
-        "cvaeReference1330"
+        "Cvae1330_2025_declaration.chiffreDAffairesDeReference",
+        "Cvae1330_2026_declaration.chiffreDAffairesDeReference"
       ]
     },
     {
@@ -165,15 +167,16 @@
           "lib/local-taxes/cvae.ts",
           "lib/local-taxes/prepare-cvae-entry.service.ts"
         ],
-        "note": "lib/local-taxes/cvae.ts calls cvaeInstalment1329Ac, cvaeInstalmentRules and corporateTaxReturnDue; lib/local-taxes/cvae-deadline-facts.service.ts calls cvaeLiability, cvaeRate and cvaeInstalments: the June and September instalments with boxes J and K on the Impôts locaux page, the deadlines from the liability read in the books, draft entries from lib/local-taxes/prepare-cvae-entry.service.ts, MCP get_local_taxes and prepare_cvae_entry. The box letters are Kledg's (LAW-MISSING)."
+        "note": "lib/local-taxes/cvae.ts calls releveDAcompte of the Cvae1329ac modules, cvaeInstalmentRules and corporateTaxReturnDue; lib/local-taxes/cvae-deadline-facts.service.ts calls cvaeLiability, cvaeRate and cvaeInstalments: the June and September instalments with boxes J and K on the Impôts locaux page, the deadlines from the liability read in the books, draft entries from lib/local-taxes/prepare-cvae-entry.service.ts, MCP get_local_taxes and prepare_cvae_entry. The box letters are Kledg's (LAW-MISSING)."
       },
       "law": [
         "cvaeInstalments",
         "cvaeSecondInstalmentAdjustment",
-        "cvaeInstalment1329Ac",
-        "cvaeInstalment1329AcRates",
-        "cvaeChamberTax",
-        "cvae1329AcBoxes"
+        "Cvae1329ac_2025_releve.releveDAcompte",
+        "Cvae1329ac_2026_releve.releveDAcompte",
+        "Cvae1329ac_2025_releve.lignesDuReleve",
+        "Cvae1329ac_2026_releve.lignesDuReleve",
+        "cvaeChamberTax"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },
@@ -205,13 +208,15 @@
         "cvaeRate",
         "cvaeRateScale",
         "cvaeDue",
-        "cvaeLiquidation1329Def",
+        "Cvae1329def_2024_declaration.liquidation",
+        "Cvae1329def_2025_declaration.liquidation",
+        "Cvae1329def_2024_declaration.lignesDeLaDeclaration",
+        "Cvae1329def_2025_declaration.lignesDeLaDeclaration",
         "cvaeComplementaryContribution",
         "cvaeChamberTax",
         "cvaeMinimumRules",
         "cetCap",
-        "cvaeSettlement",
-        "cvae1329DefBoxes"
+        "cvaeSettlement"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },

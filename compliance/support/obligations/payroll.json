@@ -393,7 +393,8 @@
         "note": "lib/payroll-tax/rules.ts calls payrollTaxOnEmployee on bases read from the payslips (plus months kept outside Kledg); the 2502 data downloads as PDF or CSV; MCP get_payroll_tax."
       },
       "law": [
-        "payrollTax2502",
+        "Ts2502_2025_declaration.liquidation",
+        "Ts2502_2026_declaration.liquidation",
         "payrollTaxLiability",
         "payrollTaxRates",
         "payrollTaxRelief",

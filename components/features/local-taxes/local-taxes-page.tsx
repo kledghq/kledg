@@ -438,7 +438,7 @@ function AdjustmentsEditor({ companyId, view, canWrite, onSaved }: { companyId: 
   )
 }
 
-/** Where a box sits on the form of `year` (@kledg/law cvae1329DefBoxes and cvae1329AcBoxes): "1329-DEF, ligne 09, case G". */
+/** Where a box sits on the form of `year` (cvae-form-lines.ts): "1329-DEF, ligne 09, case G". */
 function boxPlace(form: CvaeForm, year: number, box: string): string {
   const where = cvaeBoxPlace(form, year, box)
   return where ? `${form}, ${where}` : form

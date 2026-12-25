@@ -75,11 +75,11 @@ describe('contribution exceptionnelle of large companies', () => {
 
   it('schedules the advance payment of 98 % with the last acompte and the balance with the IS balance', () => {
     expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))).toMatchObject({ estimatedCents: k(41_200_000), estimateFrom: 'worksheet', advancePaymentCents: k(40_376_000), balanceDue: '2026-05-15', paidFrom: 'due', balanceCents: k(824_000), refundCents: 0, shortfallCents: 0 })
-    // Lines B07 and B08 of the relevé 2571-SD of the last acompte (isInstalment2571): 98 % of the contribution estimated, box 35 of page 1
+    // Lines B07 and B08 of the relevé 2571-SD of the last acompte (releveDAcompte and ligneB09 of the 2571 modules): 98 % of the contribution estimated, box 35 of page 1
     expect(exceptionalContributionSchedule('2025-12-31', k(41_200_000))?.releve2571).toMatchObject({ b07Cents: k(41_200_000), b08Cents: k(40_376_000), box35Cents: k(40_376_000) })
     // Above 2^31 cents, rounded to the euro: 41 200 000,50 € gives B07 41 200 001 € and B08 40 376 001 €
     expect(exceptionalReleveLines('2026-12-31', 4_120_000_050)).toMatchObject({ millesime: 2026, requestedMillesime: 2026, b07Cents: 4_120_000_100, b08Cents: 4_037_600_100, b09Cents: null, shippingTurnoverConditionMet: null })
-    // B09 of a shipping company under the tonnage tax (isInstalment2571): above 1 milliard € the condition is met
+    // B09 of a shipping company under the tonnage tax (releveDAcompte and ligneB09 of the 2571 modules): above 1 milliard € the condition is met
     expect(exceptionalReleveLines('2026-12-31', 4_120_000_050, 150_000_000_049)).toMatchObject({ b09Cents: 150_000_000_000, shippingTurnoverConditionMet: true })
     expect(exceptionalReleveLines('2026-12-31', 4_120_000_050, 90_000_000_000)).toMatchObject({ b09Cents: 90_000_000_000, shippingTurnoverConditionMet: false })
   })

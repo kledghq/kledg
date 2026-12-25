@@ -31,21 +31,21 @@
  * - Contribution complémentaire of 2025 (loi n° 2025-127, art. 62, not
  *   codified): 47,4 % of the CVAE of 2025; neither the taxe additionnelle
  *   nor the plafonnement apply to it (notice of the 1329-DEF 2025). Read
- *   from box L1 of `cvaeLiquidation1329Def` (millésime 2025).
+ *   from box L1 of `liquidation` of the Cvae1329def modules (millésime 2025).
  * - The forms: for the years @kledg/law holds the 1329-DEF (2024 and 2025)
- *   the boxes B to E, I1, J1 and L1 are read from `cvaeLiquidation1329Def`,
+ *   the boxes B to E, I1, J1 and L1 are read from `liquidation` of the Cvae1329def modules,
  *   with its numbered lines 01 to 26 and box K0, and for the years it holds
  *   the relevé 1329-AC (2025 and 2026) the boxes L, M and P from
- *   `cvaeInstalment1329Ac`, with its lines 01 to 18 and box N0; the other
+ *   `releveDAcompte` of the Cvae1329ac modules, with its lines 01 to 18 and box N0; the other
  *   years compose the rules of the articles above the way the forms lay
- *   them out (the 1329-DEF from `cvaeSettlement`). The 1330-CVAE-SD (2025 and 2026) is `cvaeReference1330`:
+ *   them out (the 1329-DEF from `cvaeSettlement`). The 1330-CVAE-SD (2025 and 2026) is `chiffreDAffairesDeReference` of the Cvae1330 modules:
  *   boxes A3 and A2, whether it is due and whether the employees are to be
  *   split by establishment.
  * - Instalments (art. 1679 septies): two of 50 % of the CVAE computed on
  *   the last value added declared, when the CVAE of the year before exceeds
  *   1 500 €. `cvaeInstalments`. No payment for an instalment of 750 € at
  *   most: the rule is written on the forms 1329-AC-SD 2025 and 2026 (line
- *   19) and in no article; `cvaeInstalment1329Ac` applies it to those years,
+ *   19) and in no article; `releveDAcompte` of the Cvae1329ac modules applies it to those years,
  *   and Kledg says so for the other years. In 2025 a single instalment of
  *   the contribution complémentaire was due on 15 September (loi n°
  *   2025-127, art. 62, V, F): box O of the relevé of September.
@@ -71,7 +71,7 @@
  * - Liquidation through the instalments paid (lines 27 and 28 of the
  *   1329-DEF, last paragraph of art. 1679 septies): the balance to pay with
  *   the declaration or the excess the SIE refunds (`CvaeComputation.settlement`,
- *   from `cvaeLiquidation1329Def` or `cvaeSettlement`).
+ *   from `liquidation` of the Cvae1329def modules or `cvaeSettlement`).
  *
  * Not covered: groups (consolidated turnover, art. 1586 quater, I bis), the
  * particular value added of the companies of box D0, the exemptions of box
@@ -79,8 +79,15 @@
  * gives them from the books).
  */
 
-import { cetCap, corporateTaxReturnDue, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeReference1330, cvaeRateScale, cvaeSecondInstalmentAdjustment, cvaeSettlement, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { cetCap, corporateTaxReturnDue, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalmentRules, cvaeInstalments, cvaeLiability, cvaeRate, cvaeRateScale, cvaeSecondInstalmentAdjustment, cvaeSettlement, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
+import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
+import * as Cvae1329def2024 from '@kledg/law/Cvae1329def_2024_declaration'
+import * as Cvae1329def2025 from '@kledg/law/Cvae1329def_2025_declaration'
+import * as Cvae1330_2025 from '@kledg/law/Cvae1330_2025_declaration'
+import * as Cvae1330_2026 from '@kledg/law/Cvae1330_2026_declaration'
+import { absent, cents, decimalOf, integer, money, type Decimal } from '@kledg/law/valeurs'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import type { CvaePeriod } from './period'
 
 // LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
@@ -88,7 +95,7 @@ import type { CvaePeriod } from './period'
  * No payment for an instalment of 750 € at most: "Vous êtes dispensé du
  * paiement de l'acompte si celui-ci est inférieur ou égal à 750 €" (forms
  * 1329-AC-SD 2025 and 2026, line 19). For those years the relevé of
- * @kledg/law (`cvaeInstalment1329Ac`) says so; for the others Kledg only
+ * @kledg/law (`releveDAcompte` of the Cvae1329ac modules) says so; for the others Kledg only
  * flags an instalment under this amount as not checked.
  */
 const CVAE_INSTALMENT_DISPENSE_CENTS = 75_000
@@ -410,19 +417,36 @@ export function cvaeFormNotHeldNotice(form: '1329-DEF' | '1329-AC', year: number
 
 /** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025): no other millésime, see cvaeFormNotHeldNotice. */
 function liquidationForm(input: CvaeInput) {
+  // LAW-IN-KLEDG: the millésimes of the 1329-DEF held, the year of the CVAE to its module (1329-DEF-SD 2024 and 2025)
+  const mod =
+    input.year === 2024
+      ? { liquidation: Cvae1329def2024.liquidation, lignesDeLaDeclaration: Cvae1329def2024.lignesDeLaDeclaration }
+      : input.year === 2025
+        ? { liquidation: Cvae1329def2025.liquidation, lignesDeLaDeclaration: Cvae1329def2025.lignesDeLaDeclaration }
+        : null
+  if (!mod) return null
   const paid = input.instalmentsPaid
-  const form = cvaeLiquidation1329Def({
+  const args = {
+    ...cvaeFormIn(formFigures(input, input.year)),
+    acomptesCvaeIn: money(paid ? Math.max(paid.cvaeCents, 0) : 0, 'cvaeInstalmentsCents'),
+    acomptesTaxeAdditionnelleIn: money(paid ? Math.max(paid.additionalTaxCents, 0) : 0, 'additionalTaxInstalmentsCents'),
+    acompteContributionComplementaireIn: money(paid ? Math.max(paid.complementaryCents, 0) : 0, 'complementaryContributionInstalmentCents'),
+    caseJ0In: input.additionalTaxExempt ?? false,
+  }
+  const r = mod.liquidation(args)
+  const l = mod.lignesDeLaDeclaration(args)
+  const keys = ['01', '02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26'] as const
+  const lines: Record<string, number> = { ...Object.fromEntries(keys.map((k) => [k, euros(l[`ligne${k}`])])), '04': hundredths(l.ligne04) }
+  return {
     millesime: input.year,
-    ...formFigures(input, input.year),
-    ...(paid
-      ? {
-          cvaeInstalmentsCents: Math.max(paid.cvaeCents, 0),
-          additionalTaxInstalmentsCents: Math.max(paid.additionalTaxCents, 0),
-          complementaryContributionInstalmentCents: Math.max(paid.complementaryCents, 0),
-        }
-      : {}),
-  })
-  return form.available ? form : null
+    boxB: hundredths(r.cadreB), boxC: euros(r.cadreC), boxD: euros(r.cadreD), boxE: euros(r.cadreE),
+    boxI1: euros(r.cadreI1), boxI2: euros(r.cadreI2), boxI3: euros(r.cadreI3), boxI4: euros(r.cadreI4),
+    boxJ1: euros(r.cadreJ1), boxJ2: euros(r.cadreJ2), boxJ3: euros(r.cadreJ3), boxJ4: euros(r.cadreJ4),
+    boxL1: euros(r.cadreL1), boxL2: euros(r.cadreL2), boxL3: euros(r.cadreL3), boxL4: euros(r.cadreL4),
+    boxM: euros(r.cadreM), boxN: euros(r.cadreN), boxO: euros(r.cadreO), line27: euros(r.ligne27), line28: euros(r.ligne28),
+    lines,
+    boxK0: l.caseK0,
+  }
 }
 
 /** The threshold of the nil rate of a year (CGI art. 1586 quater, I, a), null when the year is not in force. */
@@ -596,7 +620,7 @@ export interface CvaeAcomptes {
    * L2 of the 1329-DEF), 100 % of the contribution "calculé d'après la
    * cotisation sur la valeur ajoutée retenue pour le paiement du second
    * acompte" (loi n° 2025-127, art. 62, V, F): box O of the relevé 1329-AC-SD
-   * 2025 of September (L x 2 x 47,4 %, @kledg/law `cvaeInstalment1329Ac`).
+   * 2025 of September (L x 2 x 47,4 %, @kledg/law `releveDAcompte` of the Cvae1329ac modules).
    * Null the other years and when the instalments cannot be computed.
    */
   complementaryCents: number | null
@@ -711,10 +735,8 @@ export function cvaeAcomptes(year: number, previousCvaeCents: number | null, ref
   // The relevé of the year, when @kledg/law holds it (1329-AC-SD 2025 and 2026): boxes I to P, line 19 that
   // dispenses an instalment of 750 € at most, and in 2025 box O of the relevé of September, the single
   // instalment of the contribution complémentaire (L x 2 x 47,4 %, loi n° 2025-127, art. 62, V, F).
-  const releveOf = (figures: CvaeReference, period: 'june' | 'september', adjustment?: { increaseCents: number; decreaseCents: number }) => {
-    const form = cvaeInstalment1329Ac({ millesime: year, ...formFigures({ ...figures, ...boxes }, year), period, ...(adjustment ?? {}) })
-    return form.available ? form : null
-  }
+  const releveOf = (figures: CvaeReference, period: 'june' | 'september', adjustment?: { increaseCents: number; decreaseCents: number }) =>
+    releve1329Ac(year, { ...cvaeFormIn(formFigures({ ...figures, ...boxes }, year)), augmentationIn: money(adjustment?.increaseCents ?? 0, 'increaseCents'), diminutionIn: money(adjustment?.decreaseCents ?? 0, 'decreaseCents'), caseM0In: boxes.additionalTaxExempt ?? false }, period)
   const releve = reference ? releveOf(reference, 'june') : null
   const additionalTaxHeld = cvaeAdditionalTaxRateLabel(year) !== null
   if (releve && reference) {
@@ -853,7 +875,7 @@ export interface CvaeDeclaration1330 {
 }
 
 /**
- * The 1330-CVAE-SD of `year` (@kledg/law `cvaeReference1330`, millésime: the
+ * The 1330-CVAE-SD of `year` (@kledg/law `chiffreDAffairesDeReference` of the Cvae1330 modules, millésime: the
  * year of the CVAE): the turnover of the period and its length in months
  * (the turnover brought to twelve months by Kledg when the period is not in
  * whole months), the value added of the period, and the employees of the
@@ -867,29 +889,31 @@ export function cvaeDeclaration1330(
   input: { turnoverCents: number; turnoverAnnualCents: number; months: number | null; valueAddedCents: number; establishments: number; employees: number },
 ): CvaeDeclaration1330 | null {
   const establishments = Math.max(input.establishments, 1)
-  const of = (millesime: number) =>
-    cvaeReference1330({
-      millesime,
-      turnoverCents: Math.max(input.months === null ? input.turnoverAnnualCents : input.turnoverCents, 0),
-      months: input.months ?? 12,
-      boxes: {
-        valueAddedCents: input.valueAddedCents,
-        // The employees counted in the first establishment: the split is not Kledg's to make
-        establishmentEmployees: Array.from({ length: establishments }, (_, i) => (i === 0 ? Math.max(input.employees, 0) : 0)),
-      },
-    })
+  // LAW-IN-KLEDG: the millésimes of the 1330-CVAE-SD held (2025 and 2026), the year to its module
+  const forms = { 2025: Cvae1330_2025.casesDeLaDeclaration, 2026: Cvae1330_2026.casesDeLaDeclaration } as const
   // The form of the year, else the nearest millésime held (a year before the first or after the last): the 1330 only reports the turnover and the value added
-  const law = readNearestMillesime(year, of)
-  if (!law || !law.boxes) return null
+  const held = nearestHeldMillesime(year, (m) => m in forms)
+  if (!held) return null
+  const reference = { chiffreDAffairesIn: money(Math.max(input.months === null ? input.turnoverAnnualCents : input.turnoverCents, 0), 'turnoverCents'), dureeEnMoisIn: integer(input.months ?? 12, 'months') }
+  const boxes = forms[held.millesime as keyof typeof forms]({
+    dateDeCessationIn: absent,
+    valeurAjouteeIn: money(input.valueAddedCents, 'valueAddedCents'),
+    chiffresDAffairesDuGroupeIn: [],
+    // The employees counted in the first establishment: the split is not Kledg's to make
+    etablissementsIn: Array.from({ length: establishments }, (_, i) => ({ nombreDeSalaries: integer(i === 0 ? Math.max(input.employees, 0) : 0, 'employees') })),
+    lieuxHorsDeLEntrepriseIn: [],
+  })
+  const ca2025 = held.millesime === 2025 ? Cvae1330_2025.chiffreDAffairesDeReference(reference) : null
+  const ca = ca2025 ?? Cvae1330_2026.chiffreDAffairesDeReference(reference)
   return {
-    millesime: law.millesime,
-    requestedMillesime: law.requestedMillesime,
-    published: law.millesime === year,
-    boxA3: law.boxA3,
-    boxA2: law.boxes.boxA2,
-    declarationRequired: law.declarationRequired,
-    automaticFullRelief: law.automaticFullRelief ?? null,
-    employeeSplitRequired: law.boxes.employeeSplitRequired,
+    millesime: held.millesime,
+    requestedMillesime: held.requestedMillesime,
+    published: held.millesime === year,
+    boxA3: euros(ca.caseA3),
+    boxA2: euros(boxes.caseA2),
+    declarationRequired: ca.declarationObligatoire,
+    automaticFullRelief: ca2025 ? ca2025.degrevementAutomatiqueTotal : null,
+    employeeSplitRequired: boxes.repartitionDesSalariesDue,
   }
 }
 
@@ -903,6 +927,53 @@ function formFigures(input: Pick<CvaeInput, 'turnoverCents' | 'turnoverAnnualCen
     exemptionsCents: Math.max(roundToEuro(input.exemptionsCents ?? 0, year), 0),
     additionalReductionCents: Math.max(roundToEuro(input.reductionCents ?? 0, year), 0),
     exemptFromAdditionalTax: input.additionalTaxExempt ?? false,
+  }
+}
+
+/** The figures of `formFigures` as the boxes A1 to H the 1329-AC and the 1329-DEF modules take. */
+function cvaeFormIn(f: ReturnType<typeof formFigures>) {
+  return {
+    chiffreDAffairesA1In: money(f.turnoverCents, 'turnoverCents'),
+    periodeDifferenteDeDouzeMoisIn: f.actualTurnoverCents !== undefined,
+    chiffreDAffairesReelA2In: money(f.actualTurnoverCents ?? 0, 'actualTurnoverCents'),
+    membreDUnGroupeIn: false,
+    chiffreDAffairesGroupeA3In: money(0),
+    valeurAjouteeIn: money(f.addedValueCents, 'addedValueCents'),
+    caseD0In: f.noAddedValueCap,
+    exonerationsIn: money(f.exemptionsCents, 'exemptionsCents'),
+    reductionSupplementaireIn: money(f.additionalReductionCents, 'additionalReductionCents'),
+  }
+}
+
+/** A Catala amount of a form in whole euros; a rate of a form (box B, in percent) to the hundredth. */
+const euros = (m: bigint) => cents(m) / 100
+const hundredths = (d: Decimal) => Math.round(decimalOf(d) * 100) / 100
+
+/**
+ * The relevé d'acompte 1329-AC-SD of `year` with Kledg's figures, when
+ * @kledg/law holds it (2025 and 2026): boxes B to P, line 19, the numbered
+ * lines 01 to 18 in whole euros (04 in percent) and box N0; null for another
+ * year. Only the relevé of 2025 has box O, due in September.
+ */
+function releve1329Ac(year: number, common: Cvae1329ac2026.ReleveDAcompteIn, period: 'june' | 'september') {
+  // LAW-IN-KLEDG: the millésimes of the 1329-AC held, the year of the CVAE to its module (1329-AC-SD 2025 and 2026)
+  const pair =
+    year === 2025
+      ? { r: Cvae1329ac2025.releveDAcompte({ ...common, acompteDeSeptembreIn: period === 'september' }), l: Cvae1329ac2025.lignesDuReleve({ ...common, acompteDeSeptembreIn: period === 'september' }) }
+      : year === 2026
+        ? { r: { ...Cvae1329ac2026.releveDAcompte(common), cadreO: money(0) }, l: Cvae1329ac2026.lignesDuReleve(common) }
+        : null
+  if (!pair) return null
+  const { r, l } = pair
+  const keys = ['01', '02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18'] as const
+  return {
+    millesime: year,
+    boxB: hundredths(r.cadreB), boxC: euros(r.cadreC), boxD: euros(r.cadreD), boxE: euros(r.cadreE), boxF: euros(r.cadreF),
+    boxI: euros(r.cadreI), boxL: euros(r.cadreL), boxM: euros(r.cadreM), boxO: euros(r.cadreO), boxP: euros(r.cadreP),
+    exempt: r.dispenseDePaiement,
+    line19: euros(r.ligne19),
+    lines: { ...Object.fromEntries(keys.map((k) => [k, euros(l[`ligne${k}`])])), '04': hundredths(l.ligne04) } as Record<string, number>,
+    boxN0: l.caseN0,
   }
 }
 

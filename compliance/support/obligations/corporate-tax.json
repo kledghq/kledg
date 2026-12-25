@@ -44,15 +44,20 @@
         "corporateTaxReturnDue",
         "returnAttachments",
         "form2033ABalanceSheet",
-        "form2033BTaxResult",
+        "F2033_2025_2033_b.resultatFiscal",
+        "F2033_2026_2033_b.resultatFiscal",
         "form2050Assets",
         "form2051Liabilities",
         "form2052IncomeStatement",
         "formBoxLabels",
-        "form2058ATaxResult",
+        "F2050_2025_2058_a.resultatFiscal",
+        "F2050_2026_2058_a.resultatFiscal",
         "form2058BDeficits",
         "form2065BisDistributions",
-        "liasseAdjustmentLine"
+        "F2033_2025_2033_b.ligneDuRetraitement",
+        "F2033_2026_2033_b.ligneDuRetraitement",
+        "F2050_2025_2058_a.ligneDuRetraitement",
+        "F2050_2026_2058_a.ligneDuRetraitement"
       ]
     },
     {
@@ -94,8 +99,12 @@
         "corporateTaxInstalmentDates",
         "corporateTaxInstalmentRates",
         "corporateTaxInstalmentReference",
-        "isInstalment2571",
-        "isInstalment2571Rates",
+        "Acompte2571_2025_releve.releveDAcompte",
+        "Acompte2571_2026_releve.releveDAcompte",
+        "Acompte2571_2025_releve.casesDuReleve",
+        "Acompte2571_2026_releve.casesDuReleve",
+        "Acompte2571_2025_releve.ligneB09",
+        "Acompte2571_2026_releve.ligneB09",
         "instalmentExemption",
         "lastInstalmentMinimum",
         "socialContributionInstalments",
@@ -131,8 +140,12 @@
         "note": "Simple case: form2572 with the tax after credits; the instalments paid come from the account 444 debits (opening and closing entries excluded, last year's balance and the 699 carry-back subtracted) when none are typed; the view says which source was used (simple-sasu.db.test.ts). Non-simple: social and rental contributions paid on boxes 03/04."
       },
       "law": [
-        "isBalance2572",
-        "isBalance2572LineCode",
+        "Solde2572_2025_releve.releveDeSolde",
+        "Solde2572_2026_releve.releveDeSolde",
+        "Solde2572_2025_releve.lignesComplementaires",
+        "Solde2572_2026_releve.lignesComplementaires",
+        "Solde2572_2025_releve.codeDeLaLigne",
+        "Solde2572_2026_releve.codeDeLaLigne",
         "corporateTaxBalanceDue",
         "corporateTaxSettlement",
         "corporateTax",
@@ -269,7 +282,7 @@
         "note": "form2039 fills lines 2 to 14 in the normal and reduced columns and boxes 15 to 20, on the IS page, in the PDF and the CSV."
       },
       "law": [
-        "form2039",
+        "Rad2039_2027_declaration.declaration",
         "carryBack",
         "carryBackCap",
         "carryBackClaim",
@@ -321,7 +334,7 @@
         "researchCreditClaimUse",
         "researchCreditClaimRefund",
         "familyTaxCredit",
-        "form2069ALines"
+        "Cir2069a_2026_credits.creditsRecherche"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/266"
     },

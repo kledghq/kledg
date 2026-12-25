@@ -9,7 +9,7 @@
  *   the avis of 420 € on a base of 1 200 € checked, a 1447-C for the new
  *   establishment of Lyon by 31 December 2026 (CGI art. 1477, II, a), its
  *   worksheet as a PDF from the premises, with the cadres A3, B1 and C
- *   (areas by use of the office) checked by cfeDeclaration1447;
+ *   (areas by use of the office) checked by casesDeLaDeclaration of the Cfe1447c modules;
  * - CFE 2027: the rental value of the office, an amount from the rate of
  *   the avis 2026;
  * - CVAE: 60 000 €, nothing to file and why (CGI art. 1586 ter).
@@ -158,7 +158,7 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     expect(sheet.turnover).toMatchObject({ referenceYear: 2025, turnoverCents: e(60_000), twelveMonthsEuros: 60_000, exemptFromMinimum: false, band: 3, millesime: { millesime: 2026, requestedMillesime: 2026 } })
     expect(sheet.establishments[0]).toMatchObject({ label: '69002 Lyon', premises: [expect.objectContaining({ label: 'Bureau de Lyon', surface: '22 m²', localId: 'à renseigner' })] })
     expect(sheet.missing.join(' ')).toMatch(/Identifiant du local de Bureau de Lyon/)
-    // Cadres A3, B1 and C as cfeDeclaration1447 checks them: a new establishment of a company created in 2025, no employee
+    // Cadres A3, B1 and C as casesDeLaDeclaration checks them: a new establishment of a company created in 2025, no employee
     expect(sheet.cadres).toMatchObject({ origin: 'start', created: false, creationDate: '2025-01-01', employees: 0 })
     expect(sheet.cadres?.properties).toEqual([{ label: 'Bureau de Lyon', occupation: 'Locataire (bail)', occupiedFrom: '2026-09-01', occupiedUntil: null, totalArea: 22, areaByUseGiven: false }])
     expect(sheet.cadres?.checks).toMatchObject({ b1EmployeesConsistent: true, exemptFromMinimumContribution: false, propertiesConsistent: false })
@@ -227,7 +227,7 @@ describe.skipIf(!available)('local taxes of a simple SASU (PostgreSQL)', () => {
     await prisma.employmentContract.create({ data: { companyId: books.companyId, employeeId: employee.id, startDate: new Date('2026-10-01T00:00:00Z'), monthlyGross: 3_000 } })
     const sheet = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'M' })
     expect(sheet.cadres).toMatchObject({ employees: 1, reasons: [{ kind: 'employeesChange', label: 'Variation des effectifs' }] })
-    // The 1447-C counts the employees of the year (renvois 2 and 6, cfe1447EmployeeCount): 92 days of 365, so 0,25, in B1 and B2
+    // The 1447-C counts the employees of the year (renvois 2 and 6, salariesDeLAnnee): 92 days of 365, so 0,25, in B1 and B2
     const initial = await worksheet.loadCfeDeclaration(books.companyId, { year: 2026, form: 'C' })
     expect(initial.cadres).toMatchObject({ employees: 0.25, b2: { principal: true, employees: 0.25, from: 'single' } })
     expect(await pdfText(await call('owner', routes.declaration.GET, 'GET', `${base()}/cfe-declaration?year=2026&form=C`))).toMatch(/Salariés de l’année, au prorata du temps de travail \(hors mandataire social\) 0,25/)

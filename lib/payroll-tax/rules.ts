@@ -27,7 +27,7 @@
  *   less: nothing due) and décote (up to 2 040 €: 3/4 of the difference,
  *   art. 1679); then the abattement of associations (art. 1679 A), "après
  *   les mesures d'allègement" (notice 2502, C.4), never refunded. For the
- *   years whose form @kledg/law holds (`payrollTax2502`, 2025 and 2026), every
+ *   years whose form @kledg/law holds (`liquidation` of the Ts2502 modules, 2025 and 2026), every
  *   line from the bases is the law's; for the others, the lines are computed
  *   here at the rates, franchise, décote and abattement of the year (also
  *   from @kledg/law).
@@ -80,10 +80,12 @@ import {
   payrollTaxStatementRequired,
   payrollTaxThresholds,
   payrollTaxVatGroupExemption,
-  payrollTax2502,
   payrollTaxFilingExemption,
   type LawSource,
 } from '@kledg/law'
+import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
+import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
+import { cents, decimal, money } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { PAYROLL_TAX_EXEMPT_LABELS, type PayrollTaxExemptKind } from './schemas'
 
@@ -278,6 +280,54 @@ function bracketBases(year: number, territory: PayrollTaxTerritory, employeeBase
 /** Cents x whole percent, half up to the euro (line 13: G x H). */
 const afterRatioOf = (gross: number, ratioPercent: number) => roundEuro(Number((BigInt(gross) * BigInt(Math.round(ratioPercent * 100)) * BigInt(2) + BigInt(10_000)) / BigInt(20_000)))
 
+// LAW-IN-KLEDG: the millésimes of the 2502-SD held (2025 and 2026), each to its module
+const DECLARATION_2502: Record<number, { liquidation: typeof Ts2502_2026.liquidation; excedentDeVersement: typeof Ts2502_2026.excedentDeVersement }> = {
+  2025: { liquidation: Ts2502_2025.liquidation, excedentDeVersement: Ts2502_2025.excedentDeVersement },
+  2026: { liquidation: Ts2502_2026.liquidation, excedentDeVersement: Ts2502_2026.excedentDeVersement },
+}
+
+interface Form2502Input {
+  baseACents?: number
+  baseA1Cents?: number
+  baseA2Cents?: number
+  baseBCents?: number
+  baseCCents?: number
+  taxablePercent: number
+  article1679AEmployer: boolean
+  instalmentsPaidCents: number
+  surplus?: { refundCents: number; imputationCents: number; carryForwardCents: number }
+}
+
+/** The 2502-SD of `year` (`liquidation`, `excedentDeVersement` of its module), whole euros; null for a millésime not held. */
+function payrollTax2502(year: number, input: Form2502Input) {
+  if (!(year in DECLARATION_2502)) return null
+  const form = DECLARATION_2502[year]
+  const zero = money(0)
+  const r = form.liquidation({
+    baseAIn: money(input.baseACents ?? 0, 'baseACents'),
+    baseA1In: money(input.baseA1Cents ?? 0, 'baseA1Cents'),
+    baseA2In: money(input.baseA2Cents ?? 0, 'baseA2Cents'),
+    baseBIn: money(input.baseBCents ?? 0, 'baseBCents'),
+    baseCIn: money(input.baseCCents ?? 0, 'baseCCents'),
+    pourcentageDImpositionIn: decimal(input.taxablePercent),
+    employeurArticle1679AIn: input.article1679AEmployer,
+    acomptesVersesIn: money(input.instalmentsPaidCents, 'instalmentsPaidCents'),
+    soldeDejaVerseIn: zero,
+    remboursementDejaDemandeIn: zero,
+  })
+  const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+  const e = input.surplus
+    ? form.excedentDeVersement({ ligneQIn: r.ligneQ, remboursementIn: money(input.surplus.refundCents, 'refundCents'), imputationIn: money(input.surplus.imputationCents, 'imputationCents'), reportIn: money(input.surplus.carryForwardCents, 'carryForwardCents') })
+    : null
+  return {
+    lineA: euros(r.ligneA), lineA1: euros(r.ligneA1), lineA2: euros(r.ligneA2), lineB: euros(r.ligneB), lineC: euros(r.ligneC),
+    lineD0: euros(r.ligneD0), lineD1: euros(r.ligneD1), lineD2: euros(r.ligneD2), lineE: euros(r.ligneE), lineF: euros(r.ligneF), lineG: euros(r.ligneG),
+    lineI: euros(r.ligneI), lineJ: euros(r.ligneJ), lineK: euros(r.ligneK), lineL: euros(r.ligneL), lineM: euros(r.ligneM),
+    lineN: euros(r.ligneN), lineP: euros(r.ligneP), lineQ: euros(r.ligneQ),
+    surplus: e ? { line22: euros(e.ligne22), line22bis: euros(e.ligne22Bis), line23: euros(e.ligne23), fullyAllocated: e.excedentReparti } : null,
+  }
+}
+
 /** The 2502 bases of a territory as payrollTax2502 takes them: A, A1, A2 in mainland France, B or C overseas. */
 const formBases = (territory: PayrollTaxTerritory, b: { base: number; first: number; second: number }) =>
   territory === 'mainland' ? { baseACents: b.base, baseA1Cents: b.first, baseA2Cents: b.second } : territory === 'guadeloupe_martinique_reunion' ? { baseBCents: b.base } : { baseCCents: b.base }
@@ -287,8 +337,8 @@ const formBases = (territory: PayrollTaxTerritory, b: { base: number; first: num
  * tax after its rapport (line 13), from `payrollTax2502` for the millésimes it holds, else at the rates of the year.
  */
 function columnOf(year: number, territory: PayrollTaxTerritory, rates: { base: number; first: number; second: number }, b: { base: number; first: number; second: number }, ratioPercent: number) {
-  const form = payrollTax2502({ millesime: year, ...formBases(territory, b), taxablePercent: ratioPercent, article1679AEmployer: false, instalmentsPaidCents: 0 })
-  if (form.available) {
+  const form = payrollTax2502(year, { ...formBases(territory, b), taxablePercent: ratioPercent, article1679AEmployer: false, instalmentsPaidCents: 0 })
+  if (form) {
     const euros = (n: number) => n * 100
     const formBase = territory === 'mainland' ? form.lineA : territory === 'guadeloupe_martinique_reunion' ? form.lineB : form.lineC
     return { A: euros(formBase), A1: euros(form.lineA1), A2: euros(form.lineA2), d0: euros(form.lineD0 + form.lineE + form.lineF), d1: euros(form.lineD1), d2: euros(form.lineD2), gross: euros(form.lineG), afterRatio: euros(form.lineI) }
@@ -334,8 +384,7 @@ export function computePayrollTax(input: {
   const bases = bracketBases(year, territory, input.employeeBasesCents)
   const { base, first, second } = bases
   // The 2502 of the year when @kledg/law holds its form: every line from the bases, which it rounds to the euro.
-  const form = payrollTax2502({
-    millesime: year,
+  const form = payrollTax2502(year, {
     ...formBases(territory, bases),
     taxablePercent: input.ratioPercent,
     article1679AEmployer: input.association,
@@ -344,7 +393,7 @@ export function computePayrollTax(input: {
       ? { surplus: { refundCents: Math.max(input.surplus.refundCents ?? 0, 0), imputationCents: Math.max(input.surplus.imputationCents ?? 0, 0), carryForwardCents: Math.max(input.surplus.carryForwardCents ?? 0, 0) } }
       : {}),
   })
-  if (form.available) {
+  if (form) {
     const euros = (n: number) => n * 100
     // Line J (franchise) takes the whole tax of line I; a nil tax is within the franchise too.
     const franchise = form.lineJ > 0 || form.lineI === 0
@@ -443,7 +492,7 @@ function computeBySectors(input: {
   }
   const relief = reliefOf(year, totals.afterRatio, input.association)
   // Lines 18 to 23 on the total column. LAW-MISSING: the columns of several sectors of the 2502-SD (payrollTax2502 takes one column), notice 2502-SD, line H: the balance and the use of the surplus are read here
-  const known = payrollTax2502({ millesime: year, baseACents: 0, baseA1Cents: 0, baseA2Cents: 0, taxablePercent: 100, article1679AEmployer: false, instalmentsPaidCents: 0 }).available
+  const known = year in DECLARATION_2502
   const paid = roundEuro(Math.max(input.instalmentsPaidCents ?? 0, 0))
   const surplusCents = Math.max(paid - relief.dueCents, 0)
   const use = input.surplus

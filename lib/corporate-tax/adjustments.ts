@@ -101,7 +101,7 @@
  *   2572-SD line V-A07.
  */
 
-import { corporateTaxAccounts, deficitCarryForwardLimits, familyTaxCredit, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit, type ResearchCompanySize } from '@kledg/law'
+import { corporateTaxAccounts, deficitCarryForwardLimits, familyTaxCredit, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit, type ResearchCompanySize } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -110,7 +110,7 @@ import { liasseLinesOf } from './liasse-lines'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 import { listedAccount, listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import { liasseMillesimeOf, parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { form2069RciLines } from './form-2069-rci'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -642,13 +642,13 @@ function researchCreditOf(lines: readonly ManualLine[], closing: string, answere
 
 /**
  * The patronage line of the 2069-RCI-SD of the millésime the return is filed
- * with (@kledg/law `form2069RciLines`, whole euros): its line, cadre and
+ * with (`form2069RciLines` of form-2069-rci.ts, whole euros): its line, cadre and
  * category, the total of the form and whether annexe III is due. The other
  * credits are typed as free lines, without their line of the form: Kledg
  * does not place them.
  */
 export interface Form2069RciPatronage {
-  /** The millésime of the return (`requestedMillesime`, liasseMillesimeOf), else the nearest one @kledg/law holds (lib/forms/millesime.ts). */
+  /** The millésime of the return (`requestedMillesime`, liasseMillesimeOf), else the nearest one held (lib/forms/millesime.ts). */
   millesime: number
   requestedMillesime: number
   line: { line: string; amount: number; frame: 1 | 2; category: string } | null
@@ -659,7 +659,7 @@ export interface Form2069RciPatronage {
 
 function form2069RciPatronage(closing: string, giftsCents: number, turnoverCents: number): Form2069RciPatronage | null {
   // The form of the return's millésime, else the nearest one held: the 2069-RCI-SD of a year comes out in its spring
-  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) => form2069RciLines({ millesime, closingDate: closing, donationsCents: giftsCents, turnoverCents }))
+  const law = form2069RciLines(liasseMillesimeOf(closing), { closingDate: closing, donationsCents: giftsCents, turnoverCents })
   if (!law) return null
   const line = law.lines.find((l) => l.line === 'Mecenat') ?? null
   return {

@@ -120,7 +120,7 @@ async function revenueByTiers(companyId: string, fiscalYearId: string): Promise<
   return rows.map((r) => ({ code: r.code, label: r.label, auxiliary: r.aux, cents: Number(r.cents) }))
 }
 
-/** Charges of the fiscal year from the books: class 6 without 69, and the accounts of frame D (`frameDAccounts`: 6411, 604 and 6226 per `trainingReportFrameDAccounts` of @kledg/law). */
+/** Charges of the fiscal year from the books: class 6 without 69, and the accounts of frame D (`frameDAccounts`: 6411, 604 and 6226 per `comptesDuCadreD` of Bpf_2026_cadre_d). */
 async function chargesOf(companyId: string, fiscalYearId: string, millesime: number) {
   const prefixes = (codes: string[]) => codes.map((code) => `${code}%`)
   const accounts = frameDAccounts(millesime)

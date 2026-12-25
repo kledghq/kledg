@@ -3,12 +3,14 @@
  * from the employment contracts of the payroll: those employed full time
  * all the calendar year count one each, the others the days of the year
  * they were under contract, times their working time share, over the days
- * of the year (@kledg/law `cfe1447EmployeeCount`). The mandat social of the
+ * of the year (`salariesDeLAnnee` of the Cfe1447c modules). The mandat social of the
  * président is not a contract of employment. Pure, client-safe.
  */
 
-import { cfe1447EmployeeCount } from '@kledg/law'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import * as Cfe1447c2025 from '@kledg/law/Cfe1447c_2025_declaration'
+import * as Cfe1447c2026 from '@kledg/law/Cfe1447c_2026_declaration'
+import { decimal, decimalOf, integer } from '@kledg/law/valeurs'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { isoDateToUtc } from '@/lib/utils/date'
 
 export interface ContractOfYear {
@@ -42,6 +44,14 @@ export function employeesOfYear1447(year: number, millesime: number, contracts: 
     if (days === daysOfYear && c.workingTimeShare >= 1) fullYearFullTime += 1
     else otherWork += days * Math.min(Math.max(c.workingTimeShare, 0), 1)
   }
-  const law = readNearestMillesime(millesime, (m) => cfe1447EmployeeCount({ millesime: m, fullYearFullTime, otherWork, averageAnnualDuration: daysOfYear }))
-  return law ? Math.round(law.employees * 100) / 100 : null
+  // LAW-IN-KLEDG: the millésimes of the 1447-C-SD held (2025 and 2026), each to its module
+  const forms = { 2025: Cfe1447c2025.salariesDeLAnnee, 2026: Cfe1447c2026.salariesDeLAnnee } as const
+  const held = nearestHeldMillesime(millesime, (m) => m in forms)
+  if (!held) return null
+  const r = forms[held.millesime as keyof typeof forms]({
+    salariesATempsPleinTouteLAnneeIn: integer(fullYearFullTime, 'fullYearFullTime'),
+    travailDesAutresSalariesIn: decimal(otherWork),
+    dureeMoyenneAnnuelleDeTravailIn: decimal(daysOfYear),
+  })
+  return Math.round(decimalOf(r.salaries) * 100) / 100
 }
