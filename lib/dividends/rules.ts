@@ -37,7 +37,8 @@ import * as Cgi1671C from '@kledg/law/Cgi_1671_c'
 import * as Cgi187 from '@kledg/law/Cgi_187'
 import * as Ifu2561_2026 from '@kledg/law/Ifu2561_2026_feuillet'
 import * as Rcm2777_2026 from '@kledg/law/Rcm2777_2026_declaration'
-import { UNIT, cents, date, decimal, decimalOf, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, decimal, isoDate, money, textInForce } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
 import { textSource, textSources } from '@/lib/law/text-source'
 import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import { dividendPaymentDeadline, type LawSource } from '@kledg/law'
@@ -139,7 +140,7 @@ function nonResidentDividendOf(asOf: string, grossCents: number, kind: Beneficia
   })
   if (!r.applicable) return null
   const sources = [...textSources(asOf, [['CGI, art. 119 bis', Cgi119Bis]]), ...(r.dansLeChamp ? textSources(asOf, [['CGI, art. 187', Cgi187]]) : [])]
-  return { inScope: r.dansLeChamp, ratePercent: decimalOf(r.taux) * 100, withholdingCents: cents(r.retenue), sources }
+  return { inScope: r.dansLeChamp, ratePercent: percentOf4(r.taux), withholdingCents: cents(r.retenue), sources }
 }
 
 /**
@@ -158,7 +159,7 @@ export function nonResidentRateBp(input: { asOf: string; kind: BeneficiaryKind; 
     payeDansUnEtatNonCooperatifIn: input.nonCooperativeState ?? false,
     preuveDuDebiteurIn: false,
   })
-  return law.applicable ? { rateBp: bpOf(decimalOf(law.taux)), sources: textSources(input.asOf, [['CGI, art. 187', Cgi187]]) } : null
+  return law.applicable ? { rateBp: Math.round(percentOf4(law.taux) * 100), sources: textSources(input.asOf, [['CGI, art. 187', Cgi187]]) } : null
 }
 
 /** The prélèvements sociaux on `grossCents` of dividends paid on `asOf` to a natural person domiciled in France (dividendSocialLeviesOf: CSS art. L136-7, L136-8; ordonnance n° 96-50; CGI art. 235 ter). */

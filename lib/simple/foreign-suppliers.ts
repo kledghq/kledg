@@ -22,9 +22,11 @@
  * Pure.
  */
 
-import { nonResidentFeeWithholding } from '@kledg/law'
+import * as Cgi_182_b from '@kledg/law/Cgi_182_b'
+import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
 import { RULE_TEMPLATES } from '@/lib/rules-library/catalog'
-import { feeKindOfLine } from '@/lib/invoices/non-resident-withholding'
+import { feeKindOfLine, withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { sampleTransaction, sideOf } from '@/lib/rules-library/duplicates'
@@ -67,8 +69,8 @@ const KIND_WORDING = { royalties: 'redevances de logiciel', services: 'prestatio
 /**
  * The warning on a payment of `amountCents` on `day` to a foreign supplier
  * simple mode knows: the withholding of CGI art. 182 B it would bear
- * without a treaty (nonResidentFeeWithholding of @kledg/law: kind, base,
- * rate, amount, 2494-SD due date), with the treaty caveat. Null for
+ * without a treaty (Cgi_182_b.retenue of @kledg/law: kind, base, rate,
+ * amount; the 2494-SD due date of withholdingPaymentOf), with the treaty caveat. Null for
  * another payee, money in, a payment whose withholding does not exceed the
  * monthly threshold of CGI art. 1671 A (nothing is withheld), or a day
  * @kledg/law holds no rule for.
@@ -80,11 +82,26 @@ export function foreignSupplierWithholding(tx: { label: string | null; counterpa
   const kind = feeKindOfLine({ accountCode: supplier.accountCode, nature: 'SERVICES' })
   if (kind !== 'royalties' && kind !== 'services') return null
   // A company of the Union: 10 % off the base (CGI art. 182 B, I bis)
-  const law = nonResidentFeeWithholding({ asOf: tx.day, kind, grossCents: tx.amountCents, euEeaCompany: supplier.inEu })
-  if (!law.applicable || !law.inScope || !law.withheld) return null
+  if (!textInForce(Cgi_182_b, tx.day)) return null
+  const r = Cgi_182_b.retenue({
+    dateAppreciationIn: date(tx.day),
+    natureIn: (kind === 'royalties' ? Cgi_182_b.Nature.ProduitsDeLaPropriete : Cgi_182_b.Nature.Prestations)(UNIT),
+    debiteurExercantEnFranceIn: true,
+    sansInstallationPermanenteEnFranceIn: true,
+    montantBrutIn: money(tx.amountCents, 'amountCents'),
+    salaireIn: false,
+    personneMoraleNonTransparenteIn: supplier.inEu,
+    siegeDansLUnionAvecConventionIn: supplier.inEu,
+    territoireIn: Cgi_182_b.Territoire.Cooperatif(UNIT),
+    preuveDuDebiteurIn: false,
+  })
+  if (!r.applicable || !r.dansLeChamp) return null
+  const law = { ratePercent: percentOf4(r.taux), basisCents: cents(r.base), withholdingCents: cents(r.retenue) }
+  const payment = withholdingPaymentOf(tx.day, true, law.withholdingCents, true)
+  if (!payment.withheld) return null
   const rate = `${law.ratePercent.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
   const base = law.basisCents < tx.amountCents ? ` (base ${formatCentsFr(law.basisCents)} après l’abattement de 10\u00a0%)` : ''
-  const due = law.dueDate ? `, à verser avec la déclaration 2494-SD au plus tard le ${formatIsoDateFr(law.dueDate)}` : ''
+  const due = payment.dueDate ? `, à verser avec la déclaration 2494-SD au plus tard le ${formatIsoDateFr(payment.dueDate)}` : ''
   return (
     `${supplier.name} n’a pas d’établissement en France\u00a0: sans convention fiscale, la société retiendrait ${rate} de ${formatCentsFr(tx.amountCents)} de ${KIND_WORDING[kind]}${base}, soit ${formatCentsFr(law.withholdingCents)} (CGI, art. 182 B)${due}.` +
     ' La convention fiscale du pays de ce fournisseur supprime en général cette retenue (taux de 0\u00a0%)\u00a0: vérifiez-la avant de payer.'

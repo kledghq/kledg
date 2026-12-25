@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, minimumShareCapital, periodClosingDeadline, cvaeDeclarationDue, cfeDeclarationsDue, cvaeLiability, provisionalDocuments, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, ifer } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, minimumShareCapital, periodClosingDeadline, cvaeDeclarationDue, cfeDeclarationsDue, cvaeLiability, provisionalDocuments, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, ifer } from '@kledg/law'
 import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from '@/lib/other-taxes/law'
 import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
 import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
@@ -29,6 +29,12 @@ import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
 import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf } from '@kledg/law/valeurs'
 import * as Cgi240 from '@kledg/law/Cgi_240'
 import * as Cgi1736 from '@kledg/law/Cgi_1736'
+import * as Cgi1671A from '@kledg/law/Cgi_1671_a'
+import * as Cgi182A from '@kledg/law/Cgi_182_a'
+import * as Cgi182ABis from '@kledg/law/Cgi_182_a_bis'
+import * as Cgi182ATer from '@kledg/law/Cgi_182_a_ter'
+import * as Cgi182B from '@kledg/law/Cgi_182_b'
+import * as Cgian338Septdecies from '@kledg/law/Cgian3_38_septdecies'
 import * as Cgi1738 from '@kledg/law/Cgi_1738'
 import * as Arrete_2013_07_02_683422_1 from '@kledg/law/Arrete_2013_07_02_683422_1'
 import * as Securite_sociale_r133_14 from '@kledg/law/Securite_sociale_r133_14'
@@ -529,20 +535,53 @@ const BENEFICIAL_OWNER_SOURCES = lawSources(beneficialOwnerUpdateDeadline({ chan
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
-/** The 2494-SD (CGI art. 1671 A): due day and sources from nonResidentWithholdingPayment, the articles of the withholdings from their functions. */
-const WITHHOLDING_2494 = heldValue(nonResidentWithholdingPayment({ asOf: '2026-05-12', monthWithholdingCents: 100_000 }), 'CGI art. 1671 A (2026)')
-const WITHHOLDING_2494_SOURCES = [
-  ...heldValue(nonResidentFeeWithholding({ asOf: '2026-05-12', kind: 'services', grossCents: 100_000 }), 'CGI art. 182 B (2026)').sources,
-  ...heldValue(nonResidentArtistWithholding({ asOf: '2026-05-12', grossCents: 100_000 }), 'CGI art. 182 A bis (2026)').sources,
-  ...heldValue(nonResidentSalaryWithholding({ asOf: '2026-05-12', netCents: 300_000, period: 'month' }), 'CGI art. 182 A (2026)').sources,
-]
-  .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
-  .map((s) => ({ label: s.label, url: s.url }))
+/** The 2494-SD (CGI art. 1671 A): due day and transfer from Cgi_1671_a.versement, the articles of the withholdings it returns. */
+const WITHHOLDING_DAY = '2026-05-12'
+const WITHHOLDING_2494 = (() => {
+  heldText(Cgi1671A, WITHHOLDING_DAY, 'CGI art. 1671 A (2026)')
+  const r = Cgi1671A.versement({ dateAppreciationIn: date(WITHHOLDING_DAY), retenuesDuMoisIn: money(100_000), retenueDeLArticle182BIn: false })
+  return { dueDate: isoDate(r.dateLimite), byTransfer: r.parVirement, sources: sourceOf('CGI, art. 1671 A', Cgi1671A, WITHHOLDING_DAY) }
+})()
+const WITHHOLDING_2494_SOURCES = uniqueSources([
+  lawText(Cgi182B, WITHHOLDING_DAY, 'CGI, art. 182 B'),
+  ...WITHHOLDING_2494.sources,
+  lawText(Cgi182ABis, WITHHOLDING_DAY, 'CGI, art. 182 A bis'),
+  lawText(Cgi182A, WITHHOLDING_DAY, 'CGI, art. 182 A'),
+])
 /** The 2494-BIS-SD of the gains of stock options, free shares and BSPCE (CGI art. 182 A ter), and the individual statements of these gains (CGI ann. III art. 38 septdecies, 41 V bis). */
-const EQUITY_WITHHOLDING = heldValue(nonResidentEquityWithholding({ asOf: '2026-05-12', kind: 'bspce', amountCents: 100_000 }), 'CGI art. 182 A ter (2026)')
-const EQUITY_WITHHOLDING_SHORT = heldValue(nonResidentEquityWithholding({ asOf: '2026-05-12', kind: 'bspce', amountCents: 100_000, threeYearsInCompany: false }), 'CGI art. 182 A ter (2026)')
-const EQUITY_WITHHOLDING_SOURCES = uniqueSources([...lawSources(EQUITY_WITHHOLDING), ...lawSources(WITHHOLDING_2494)])
-const EQUITY_STATEMENT = heldValue(equityGainStatement({ asOf: '2026-05-12', kind: 'freeShares', grantDate: '2024-05-12', inDsn: false }), 'CGI ann. III art. 38 septdecies (2026)')
+const bspceWithholdingPercent = (threeYearsInCompany: boolean) => {
+  heldText(Cgi182ATer, WITHHOLDING_DAY, 'CGI art. 182 A ter (2026)')
+  const r = Cgi182ATer.retenue({
+    dateAppreciationIn: date(WITHHOLDING_DAY),
+    avantageIn: Cgi182ATer.Avantage.GainDeBspce(UNIT),
+    deSourceFrancaiseIn: true,
+    beneficiaireNonDomicilieIn: true,
+    montantIn: money(100_000),
+    gainsAnterieursDeLAnneeIn: money(0),
+    activiteDepuisTroisAnsIn: threeYearsInCompany,
+    optionTraitementsEtSalairesIn: false,
+    outreMerIn: false,
+    territoireIn: Cgi182ATer.Territoire.Cooperatif(UNIT),
+    preuveDuDebiteurIn: false,
+  })
+  return percentOf(r.taux)
+}
+// LAW-MISSING: the return of the withholding of CGI art. 182 A ter, the 2494-BIS-SD
+const EQUITY_WITHHOLDING = { form: '2494-BIS-SD', ratePercent: bspceWithholdingPercent(true) }
+const EQUITY_WITHHOLDING_SHORT = { ratePercent: bspceWithholdingPercent(false) }
+const EQUITY_WITHHOLDING_SOURCES = uniqueSources([lawText(Cgi182ATer, WITHHOLDING_DAY, 'CGI, art. 182 A ter'), ...WITHHOLDING_2494.sources])
+const EQUITY_STATEMENT = (() => {
+  heldText(Cgian338Septdecies, WITHHOLDING_DAY, 'CGI ann. III art. 38 septdecies (2026)')
+  const r = Cgian338Septdecies.etatIndividuel({
+    dateAppreciationIn: date(WITHHOLDING_DAY),
+    objetIn: Cgian338Septdecies.Objet.ActionsGratuites(UNIT),
+    dateAttributionIn: date('2024-05-12'),
+    transmisDansLaDeclaration87In: false,
+    compteTenuParUnAutreEtablissementIn: false,
+    dateCessionIn: date('9999-12-31'),
+  })
+  return { dueDate: isoDate(r.dateLimite), sources: [lawText(Cgian338Septdecies, WITHHOLDING_DAY, 'CGI, ann. III, art. 38 septdecies')] }
+})()
 /** The 2257-SD (CGI art. 223 quinquies B) and the 2083-SD (CGI art. 242 sexies), on an exercice closed on 31 December. */
 // LAW-IN-KLEDG: the numbers of the forms 2257-SD (CGI art. 223 quinquies B) and 2083-SD (CGI art. 242 sexies, model of CGI ann. III art. 46 quaterdecies Y), not in the Catala
 const TRANSFER_PRICING_RETURN = { form: '2257-SD', applicable: true as const, sources: [lawText(Cgi223quinquiesb, '2026-12-31', 'CGI, art. 223 quinquies B')] }
@@ -925,7 +964,7 @@ export const RULES = {
     category: 'paie',
     form: 'État individuel des gains',
     summary: `Chaque levée de stock-options ou de BSPCE et chaque acquisition définitive d'actions gratuites appelle un état individuel que la société remet au bénéficiaire au plus tard le ${formatLawDay(EQUITY_STATEMENT.dueDate).replace(/ \d{4}$/, '')} de l'année suivante, avec un duplicata au service des impôts quand la DSN ne transmet pas l'information, et une copie à l'établissement qui tient le compte titres (CGI, ann. III, art. 38 septdecies et 41 V bis). Kledg date les états de chaque levée ou acquisition saisie sur la page Salariés de la paie et n'envoie rien.`,
-    sources: lawSources(EQUITY_STATEMENT),
+    sources: EQUITY_STATEMENT.sources,
   },
   'prix-transfert-2257': {
     id: 'prix-transfert-2257',

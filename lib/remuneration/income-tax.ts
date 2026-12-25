@@ -23,11 +23,11 @@
  * - CGI art. 224 (Cgi_224.contributionDifferentielle): the contribution
  *   différentielle sur les hauts revenus, from the incomes of 2025.
  *
- * - CGI art. 197 A, a (nonResidentMinimumTax): a director not domiciled in
+ * - CGI art. 197 A, a (Cgi_197_a.impotMinimum): a director not domiciled in
  *   France pays the higher of the scale and the minimum tax of 20 % (30 %
  *   above the second bracket) on the income of French source; the
- *   withholding of CGI art. 182 A on the pay (nonResidentSalaryWithholding,
- *   yearly tariff) is set off against it (182 A, V).
+ *   withholding of CGI art. 182 A on the pay (Cgi_182_a.retenue, yearly
+ *   tariff, with the threshold of CGI art. 1671 A) is set off against it (182 A, V).
  *
  * Not modelled: reductions and credits, the half parts of CGI art. 195, the
  * special caps of art. 197, I, 2, the change of family situation of 223
@@ -35,16 +35,18 @@
  * (counted for a quarter).
  */
 
-import { nonResidentMinimumTax, nonResidentSalaryWithholding } from '@kledg/law'
+import * as Cgi_182_a from '@kledg/law/Cgi_182_a'
+import * as Cgi_197_a from '@kledg/law/Cgi_197_a'
 import * as Cgi_223_sexies from '@kledg/law/Cgi_223_sexies'
 import * as Cgi_224 from '@kledg/law/Cgi_224'
 import * as Cgi_194 from '@kledg/law/Cgi_194'
 import * as Cgi_197 from '@kledg/law/Cgi_197'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
-import { UNIT, Decimal, cents, date, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
+import { UNIT, Decimal, cents, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { heldScope } from '@/lib/law/held'
 import type { FamilySituation } from './schemas'
-import { held, roundTaxToEuro } from '@/lib/corporate-tax/rules'
+import { LawNotHeldError, roundTaxToEuro } from '@/lib/corporate-tax/rules'
+import { withholdingPaymentOf } from '@/lib/invoices/non-resident-withholding'
 import { RULES_YEAR } from './rules'
 
 /** a x b / c rounded half away from zero (BigInt, exact for any amount). */
@@ -142,18 +144,41 @@ export interface NonResidentTaxResult {
  */
 export function nonResidentPayWithholding(payAfterDeductionCents: number, incomeYear: number): number {
   const asOf = `${incomeYear}-12-31`
-  const r = held(nonResidentSalaryWithholding({ asOf, netCents: Math.max(payAfterDeductionCents, 0), period: 'year' }), 'la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)', asOf)
-  return r.withheld ? r.withholdingCents : 0
+  const what = 'la retenue à la source sur les salaires des non-résidents (CGI, art. 182 A)'
+  const r = heldScope(Cgi_182_a, what, asOf, () =>
+    Cgi_182_a.retenue({
+      dateAppreciationIn: date(asOf),
+      baseIn: money(Math.max(payAfterDeductionCents, 0), 'payAfterDeductionCents'),
+      periodeIn: Cgi_182_a.Periode.Annee(UNIT),
+      nombreDePeriodesIn: integer(1),
+      sommesDeSourceFrancaiseIn: true,
+      beneficiaireNonDomicilieIn: true,
+      salairesDeLArticle182ABisIn: false,
+      gainDuIvDeLArticle163BisHIn: false,
+      outreMerIn: false,
+    }),
+  )
+  if (!r.applicable) throw new LawNotHeldError(what, asOf)
+  return withholdingPaymentOf(asOf, r.dansLeChamp, cents(r.retenue)).withheld ? cents(r.retenue) : 0
 }
 
 /** The income tax of a director not domiciled in France on `scale` (incomeTax of the income of French source): the minimum tax of CGI art. 197 A, a, less the withholdings. */
 export function nonResidentIncomeTax(scale: IncomeTaxResult, withholdingCents: number, asOf: string): NonResidentTaxResult {
-  const r = held(
-    nonResidentMinimumTax({ asOf, netTaxableIncomeCents: scale.taxableIncomeCents, scaleTaxCents: scale.taxCents, withholdingsCents: withholdingCents }),
-    'l’impôt minimum des non-résidents (CGI, art. 197 A)',
-    asOf,
+  const what = 'l’impôt minimum des non-résidents (CGI, art. 197 A)'
+  const r = heldScope(Cgi_197_a, what, asOf, () =>
+    Cgi_197_a.impotMinimum({
+      dateAppreciationIn: date(asOf),
+      revenuNetImposableIn: money(scale.taxableIncomeCents, 'taxableIncomeCents'),
+      outreMerIn: false,
+      tauxMondialJustifieIn: false,
+      tauxMondialIn: decimal(0),
+      impotBaremeIn: money(scale.taxCents, 'scaleTaxCents'),
+      retenuesIn: money(withholdingCents, 'withholdingCents'),
+    }),
   )
-  return { withholdingCents, minimumTaxCents: r.minimumTaxCents, taxCents: r.taxCents, dueCents: r.dueCents, minimumApplied: r.taxCents > scale.taxCents }
+  if (!r.applicable) throw new LawNotHeldError(what, asOf)
+  const taxCents = cents(r.impot)
+  return { withholdingCents, minimumTaxCents: cents(r.impotMinimum), taxCents, dueCents: cents(r.resteDu), minimumApplied: taxCents > scale.taxCents }
 }
 
 /** Family of the household as the simulator takes it (CGI art. 6 and 194 to 196 B). */
