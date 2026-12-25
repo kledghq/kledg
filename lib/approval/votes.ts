@@ -34,21 +34,20 @@
  * - EURL and SASU: the associé unique decides alone (L223-31, L227-9).
  *
  * The outcomes and the SA quorums are the Catala rules of @kledg/law
- * (`sarlOrdinaryVote`, `saOrdinaryMeetingVote`, `saExtraordinaryMeetingVote`,
- * `civilCompanyDecision`, `sarlStatutesAmendment`) read on the day of the
+ * (`Ccom_l223_29.majoriteOrdinaire`, `Ccom_l225_98.assembleeOrdinaire`,
+ * `Ccom_l225_96.assembleeExtraordinaire`, `Civil_1852.decisionCollective`,
+ * `Ccom_l223_30.modificationStatuts`) read on the day of the
  * decision (today when not given). On a day before the first version they
  * hold, Kledg does not decide (`adopted` and `quorumMet` null). The higher
  * quorum the statuts of a SARL may set is Kledg's.
  */
 
-import {
-  civilCompanyDecision,
-  saExtraordinaryMeetingVote,
-  saOrdinaryMeetingVote,
-  sarlOrdinaryVote,
-  sarlStatutesAmendment,
-  type SaMeetingVote,
-} from '@kledg/law'
+import * as Ccom_l223_29 from '@kledg/law/Ccom_l223_29'
+import * as Ccom_l225_96 from '@kledg/law/Ccom_l225_96'
+import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
+import * as Civil_1852 from '@kledg/law/Civil_1852'
+import { date, integer, textInForce } from '@kledg/law/valeurs'
+import { saMeetingIn, saMeetingVote, sarlOrdinaryAdopted, sarlStatutesAmendment, type SaMeetingVote } from './meeting-law'
 import type { ApprovalRegime } from './legal-regime'
 import type { ApprovalDetails, VoteInput } from './schemas'
 
@@ -56,18 +55,22 @@ const DAY_MS = 86_400_000
 const isoOfDayNumber = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10)
 const dayNumberOf = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY_MS
 
+/** Civil_1852.decisionCollective with the statuts silent; null before its first version. */
+function civilCompanyDecision(asOf: string, totalAssociates: number, associatesFor: number) {
+  if (!textInForce(Civil_1852, asOf)) return null
+  const r = Civil_1852.decisionCollective({ dateAppreciationIn: date(asOf), statutsFixentUneRegleIn: false, associesIn: integer(totalAssociates, 'totalAssociates'), associesPourIn: integer(associatesFor, 'associatesFor') })
+  return { unanimityRequired: r.unanimiteRequise, adopted: r.unanimiteRequise ? r.unanimiteAtteinte : null }
+}
+
 /**
  * The last formation day of a SARL that keeps the former rule of C. com.
  * L223-30 al. 2 (three quarters of the parts, no quorum) unless it opted
- * for the 2005 rule, as `sarlStatutesAmendment` decides it on `asOf`: the
+ * for the 2005 rule, as `Ccom_l223_30.modificationStatuts` decides it on `asOf`: the
  * formation days are searched for the one after which the rule of al. 3
  * applies. Null when @kledg/law holds no rule for `asOf` or no such day.
  */
 export function sarlFormerRuleLastFormationDay(asOf: string): string | null {
-  const rule2005 = (formedOn: string) => {
-    const law = sarlStatutesAmendment({ asOf, decision: 'other', formedOn, totalParts: 1, presentParts: 1, votesFor: 1 })
-    return law.applicable ? law.rule2005 : null
-  }
+  const rule2005 = (formedOn: string) => sarlStatutesAmendment({ asOf, formedOn, totalParts: 1, presentParts: 1, votesFor: 1 })?.regimeDe2005 ?? null
   let low = dayNumberOf('1900-01-01')
   let high = dayNumberOf(asOf)
   if (rule2005(isoOfDayNumber(low)) !== false || rule2005(isoOfDayNumber(high)) !== true) return null
@@ -117,17 +120,16 @@ type SaContext = Pick<VoteContext, 'decisionDay' | 'secondCall' | 'saStatutoryQu
  * version the law holds.
  */
 function saOrdinary(context: SaContext, counts: { voting: number; present: number; for: number; against: number }): (SaMeetingVote & { sources: Array<{ label: string }> }) | null {
-  const law = saOrdinaryMeetingVote({
-    asOf: dayOf(context),
-    votingShares: counts.voting,
-    presentShares: counts.present,
-    votesFor: counts.for,
-    votesAgainst: counts.against,
+  const asOf = dayOf(context)
+  if (!textInForce(Ccom_l225_98, asOf)) return null
+  const r = Ccom_l225_98.assembleeOrdinaire(saMeetingIn({
+    asOf,
+    ...counts,
     secondCall: context.secondCall,
     ...(context.saStatutoryQuorumPercent != null && { statutoryQuorumPercent: context.saStatutoryQuorumPercent }),
     listed: context.saListed ?? false,
-  })
-  return law.applicable ? law : null
+  }))
+  return { ...saMeetingVote(r), sources: [{ label: 'Code de commerce, art. L225-98' }] }
 }
 
 /**
@@ -168,28 +170,23 @@ export function quorumMet(regime: ApprovalRegime, context: VoteContext): boolean
 
 /** Whether the decisions of a société civile whose statuts are silent need unanimity (civilCompanyDecision, C. civ. 1852). */
 function civilUnanimityByDefault(asOf: string): boolean {
-  const law = civilCompanyDecision({ asOf, statutesSetRule: false, totalAssociates: 1, associatesFor: 0 })
-  return law.applicable && law.unanimityRequired
+  return civilCompanyDecision(asOf, 1, 0)?.unanimityRequired ?? false
 }
 
 /**
- * The ordinary majority of a SARL as `sarlOrdinaryVote` decides it on `asOf`
+ * The ordinary majority of a SARL as `Ccom_l223_29.majoriteOrdinaire` decides it on `asOf`
  * (C. com. L223-29), read on 100 parts: more than half of the parts (51 for
  * adopted, 50 not); on a second consultation, the votes cast whatever the
  * number of voters (1 for and none against adopted, 1 and 1 not), unless
  * the statuts set that rule aside. Null when @kledg/law holds no rule.
  */
 function sarlOrdinaryRule(asOf: string): { moreThanHalfOfParts: boolean; votesCastOnSecond: boolean; source: string } | null {
-  const adopted = (votesFor: number, votesAgainst: number, secondConsultation = false) => {
-    const law = sarlOrdinaryVote({ asOf, totalParts: 100, votesFor, votesAgainst, secondConsultation })
-    return law.applicable ? law.adopted : null
-  }
-  const probe = sarlOrdinaryVote({ asOf, totalParts: 100, votesFor: 51, votesAgainst: 0 })
-  if (!probe.applicable) return null
+  const adopted = (votesFor: number, votesAgainst: number, secondConsultation = false) => sarlOrdinaryAdopted({ asOf, totalParts: 100, votesFor, votesAgainst, secondConsultation })
+  if (!textInForce(Ccom_l223_29, asOf)) return null
   return {
     moreThanHalfOfParts: adopted(51, 0) === true && adopted(50, 0) === false,
     votesCastOnSecond: adopted(1, 0, true) === true && adopted(1, 1, true) === false,
-    source: probe.sources[0]?.label ?? 'C. com. art. L. 223-29',
+    source: 'Code de commerce, art. L223-29',
   }
 }
 
@@ -285,17 +282,15 @@ function saExtraordinary(
   counts: { voting: number; present: number; for: number; against: number },
 ): SaMeetingVote | null {
   const statutory = extraordinaryStatutory(context)
-  const law = saExtraordinaryMeetingVote({
-    asOf: dayOf(context),
-    votingShares: counts.voting,
-    presentShares: counts.present,
-    votesFor: counts.for,
-    votesAgainst: counts.against,
+  const asOf = dayOf(context)
+  if (!textInForce(Ccom_l225_96, asOf)) return null
+  return saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(saMeetingIn({
+    asOf,
+    ...counts,
     secondCall: context.secondCall,
     ...(statutory !== null && { statutoryQuorumPercent: statutory }),
     listed: context.saListed ?? false,
-  })
-  return law.applicable ? law : null
+  })))
 }
 
 /** Whether a resolution is adopted, and the sentence that says so. */
@@ -324,7 +319,7 @@ export function voteOutcome(regime: ApprovalRegime, context: VoteContext, vote: 
   switch (regime.majority) {
     case 'sarl': {
       // L223-29 al. 2: the majority of the votes cast on a second consultation, "sauf stipulation contraire des statuts"
-      const law = sarlOrdinaryVote({
+      const law = sarlOrdinaryAdopted({
         asOf,
         totalParts: context.totalVotes,
         votesFor: forVotes,
@@ -332,8 +327,8 @@ export function voteOutcome(regime: ApprovalRegime, context: VoteContext, vote: 
         secondConsultation: context.secondCall,
         statutesExcludeSecondConsultation: context.statutesExcludeSecondConsultation ?? false,
       })
-      if (!law.applicable) return undecided
-      adopted = law.adopted
+      if (law === null) return undecided
+      adopted = law
       break
     }
     case 'sa': {
@@ -355,8 +350,8 @@ export function voteOutcome(regime: ApprovalRegime, context: VoteContext, vote: 
           ? context.presentHolders === context.totalHolders && against === 0 && abstain === 0 && forVotes === context.presentVotes
           : forVotes === context.totalVotes
         const totalAssociates = byHead ? (context.totalHolders as number) : context.totalVotes
-        const law = civilCompanyDecision({ asOf, statutesSetRule: false, totalAssociates, associatesFor: everyoneFor ? totalAssociates : 0 })
-        if (!law.applicable || law.adopted === null) return undecided
+        const law = civilCompanyDecision(asOf, totalAssociates, everyoneFor ? totalAssociates : 0)
+        if (law === null || law.adopted === null) return undecided
         adopted = totalAssociates > 0 && law.adopted
         break
       }
@@ -431,7 +426,6 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
     if (!context.formedOn && lastFormer === null) return { adopted: null, quorumMet: null, wording: '' }
     const law = sarlStatutesAmendment({
       asOf,
-      decision: 'other',
       formedOn: context.formedOn ?? (former ? (lastFormer as string) : isoOfDayNumber(dayNumberOf(lastFormer as string) + 1)),
       optedFor2005Rule: context.formedOn ? !context.sarlBefore2005 : false,
       totalParts: context.totalVotes,
@@ -439,13 +433,13 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
       votesFor: forVotes,
       secondCall: context.secondCall,
     })
-    if (!law.applicable) return { adopted: null, quorumMet: null, wording: '' }
+    if (law === null) return { adopted: null, quorumMet: null, wording: '' }
     // Al. 3: the statuts may set higher quorums (not under the former rule of al. 2, which has none)
-    const statutory = law.rule2005 ? extraordinaryStatutory(context) : null
-    if (!law.quorumMet) return notMet(null)
+    const statutory = law.regimeDe2005 ? extraordinaryStatutory(context) : null
+    if (!law.quorumAtteint) return notMet(null)
     if (statutory !== null && context.presentVotes * 100 < statutory * context.totalVotes) return notMet(statutory)
     quorum = true
-    adopted = law.adopted
+    adopted = law.adoptee
   } else {
     quorum = true
     adopted = forVotes === context.totalVotes ? true : null
