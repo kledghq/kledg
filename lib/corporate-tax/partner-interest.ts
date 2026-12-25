@@ -13,7 +13,7 @@
  * (455, `currentAccountAccounts`, PCG art. 1214-45) day by day, opening
  * included, averaged over the days of the exercice (a debit balance counts
  * as nothing left); the user may type another average. The limit rate of
- * the exercice is partnerInterestLimitRate of @kledg/law (the quarterly
+ * the exercice is partnerInterestLimitRate of ./partner-interest-rate (the quarterly
  * average effective rates of the avis on usury, weighted by the months of
  * the exercice, rounded to the hundredth of a percent as the administration
  * publishes it); the user types it only for an exercice the law does not
@@ -59,13 +59,14 @@
  * CGI art. 212, 212 bis; notice n° 2032-NOT-SD 2026.
  */
 
-import { partnerInterestLimitRate, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
 import * as Cgi212 from '@kledg/law/Cgi_212'
 import * as Cgi212bis from '@kledg/law/Cgi_212_bis'
 import * as Cgi39 from '@kledg/law/Cgi_39'
 import { cents, date, decimal, decimalOf, integer, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
+import { partnerInterestLimitRate } from './partner-interest-rate'
 import { liasseLinesOf } from './liasse-lines'
 import type { FiscalYearDuration } from './rules'
 import { lawRelatedLoans, withinBookedInterest, type RelatedLoanFigures } from './related-loans'
@@ -156,7 +157,7 @@ export interface PartnerInterest {
   averageFrom: 'typed' | 'books' | null
   /** Limit rate applied, hundredths of a percent; null when neither the law nor the user gives one. */
   rateBp: number | null
-  /** law: partnerInterestLimitRate of @kledg/law; typed: the user's, for an exercice the law does not cover. */
+  /** law: partnerInterestLimitRate (the avis on usury of @kledg/law); typed: the user's, for an exercice the law does not cover. */
   rateFrom: 'law' | 'typed' | null
   /** The quarters the law weighs, with their months and rates (hundredths of a percent), and its sources; null when the law gives no rate. */
   lawRate: { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }>; sources: LawSource[] } | null
@@ -409,12 +410,9 @@ function sourceOf<Tag extends string>(label: string, module: Versioned<Tag>, day
 
 const percent = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-/** The limit rate of CGI art. 39, 1, 3° for the exercice (partnerInterestLimitRate of @kledg/law); null when the law covers none of it. */
+/** The limit rate of CGI art. 39, 1, 3° for the exercice (partnerInterestLimitRate, the avis on usury of @kledg/law); null when the law covers none of it. */
 export function lawLimitRate(opening: string, closing: string): PartnerInterest['lawRate'] {
-  const law = partnerInterestLimitRate({ openingDate: opening, closingDate: closing })
-  if (!law.applicable) return null
-  const bp = (rate: number) => Math.round(rate * 10_000)
-  return { rateBp: bp(law.roundedRate), quarters: law.quarters.map((q) => ({ quarter: q.quarter, months: q.months, rateBp: bp(q.rate) })), sources: law.sources }
+  return partnerInterestLimitRate(opening, closing)
 }
 
 export function partnerInterest(given: PartnerInterestInput): PartnerInterest {
