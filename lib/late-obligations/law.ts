@@ -19,7 +19,6 @@
  * percents (`Percent`). Pure and client-safe.
  */
 
-import { socialSecurityCeiling } from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
 import * as Cgi1727 from '@kledg/law/Cgi_1727'
 import * as Cgi1728 from '@kledg/law/Cgi_1728'
@@ -50,6 +49,7 @@ import * as CrpaL1231 from '@kledg/law/Relations_entre_le_public_et_l_administra
 import * as CssR24312 from '@kledg/law/Securite_sociale_r243_12'
 import * as CssR24316 from '@kledg/law/Securite_sociale_r243_16'
 import * as CssR24318 from '@kledg/law/Securite_sociale_r243_18'
+import * as CssD24219 from '@kledg/law/Securite_sociale_d242_19'
 import * as CssR24320 from '@kledg/law/Securite_sociale_r243_20'
 import * as CcomL12351 from '@kledg/law/Ccom_l123_5_1'
 import * as CcomR2473 from '@kledg/law/Ccom_r247_3'
@@ -717,7 +717,10 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
     datePaiementIn: date(input.paidOn ?? input.asOf),
     cotisationsIn: nonNegative(input.contributionsCents, 'contributionsCents'),
   }
-  const shape = (r: ReturnType<typeof CssR24316.majorationDeRetard> | ReturnType<typeof CssR24318.majorationDeRetard>) => ({
+  const r = CssR24316.majorationDuJour(args)
+  if (!r.applicable) return noRule(rule, text, input.asOf)
+  const sources = r.article.tag === 'ArticleR243_16' ? cite('CSS, art. R243-16', CssR24316, input.asOf) : [...cite('CSS, art. R243-18', CssR24318, input.asOf), ...cite('CSS, art. R243-16', CssR24316, input.asOf)]
+  return answer(rule, sources, {
     initialRateBp: bp(r.tauxInitial),
     monthlyRateBp: bp(r.tauxMensuel),
     months: Number(r.nombreDeMois),
@@ -725,11 +728,6 @@ export function socialLateSurcharge(input: { asOf: string; dueDate: string; paid
     complementarySurchargeCents: cents(r.majorationComplementaire),
     surchargeCents: cents(r.majoration),
   })
-  // LAW-IN-KLEDG: R243-16 from its version of 2020, R243-18 before (CSS R243-16, R243-18).
-  const t16 = textInForce(CssR24316, input.asOf)
-  if (t16?.version === 'Securitesocialer24316_2020_01_01') return answer(rule, cite('CSS, art. R243-16', CssR24316, input.asOf), shape(CssR24316.majorationDeRetard(args)))
-  if (!textInForce(CssR24318, input.asOf)) return noRule(rule, text, input.asOf)
-  return answer(rule, [...cite('CSS, art. R243-18', CssR24318, input.asOf), ...cite('CSS, art. R243-16', CssR24316, input.asOf)], shape(CssR24318.majorationDeRetard(args)))
 }
 
 export type SocialSurchargeItem = 'initial' | 'complementary' | 'declaration-penalty' | 'undeclared-work'
@@ -781,9 +779,9 @@ export function dsnLatePenalty(input: { asOf: string; employees?: number; dueDat
   if (textInForce(CssR24312, input.asOf)?.version !== 'Securitesocialer24312_2020_01_01') return noRule(rule, text, input.asOf)
   let ceilingCents = input.monthlyCeilingCents
   if (ceilingCents == null) {
-    const pass = socialSecurityCeiling({ asOf: input.dueDate })
+    const pass = CssD24219.plafondDuJour({ dateAppreciationIn: date(input.dueDate) })
     if (!pass.applicable) return noRule(rule, text, input.asOf)
-    ceilingCents = pass.monthlyCents
+    ceilingCents = cents(pass.valeurMensuelle)
   }
   const r = CssR24312.penalite({
     dateAppreciationIn: date(input.asOf),
