@@ -22,26 +22,19 @@
  * when the tables are built (notice n° 2032-NOT-SD, "Les arrondis fiscaux").
  */
 
-import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
-import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
-import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
-import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
-import * as F2058C2025 from '@kledg/law/F2050_2025_2058_c'
-import * as F2058C2026 from '@kledg/law/F2050_2026_2058_c'
+import * as F2033D from '@kledg/law/F2033_2033_d'
+import * as F2057 from '@kledg/law/F2050_2057'
+import * as F2058C from '@kledg/law/F2050_2058_c'
 import * as F2059D from '@kledg/law/F2050_2059_d'
 import { integer, percentOf } from '@kledg/law/valeurs'
-import { heldMillesimes } from '@/lib/law/millesime'
+import { heldMillesimes, millesimeIn } from '@/lib/law/millesime'
 import { z } from 'zod'
 import { FORM_2054 } from '@/lib/annexe/fixed-asset-forms'
 import { CONDITIONAL_2053_RENVOIS } from './renvois-2053'
-import { liasseLineOf, type LiasseLine, type LinesTable, type ModuleLine } from './table-lines'
+import { liasseLineOf, type LiasseLine, type ModuleLine } from './table-lines'
 
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD, 2057-SD and 2058-C-SD held (2025 and 2026), each to its module, for `lignesDuTableau`, whose lines differ by millésime
-const LINES_MODULES: Partial<Record<LinesTable, Readonly<Record<number, { lignesDuTableau: (input: Record<string, never>) => { lignes: readonly ModuleLine[] } }>>>> = {
-  '2033-D': { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau } },
-  '2057': { 2025: { lignesDuTableau: F2057_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2057_2026.lignesDuTableau } },
-  '2058-C': { 2025: { lignesDuTableau: F2058C2025.lignesDuTableau }, 2026: { lignesDuTableau: F2058C2026.lignesDuTableau } },
-}
+/** The form modules whose lines the grids list (`lignesDuTableau`, every millésime held). */
+const LINES_MODULES = { '2033-D': { module: F2033D, form: '2033-D-SD' }, '2057': { module: F2057, form: '2057-SD' }, '2058-C': { module: F2058C, form: '2058-C-SD' } } as const
 
 export const LIASSE_GRID_IDS = [
   'origin2054',
@@ -200,9 +193,10 @@ function heldReserveRates(): string[] {
  */
 function heldLines(table: '2033-D' | '2057' | '2058-C', pick: (l: LiasseLine) => boolean): LiasseLine[] {
   const byLine = new Map<string, LiasseLine>()
-  const modules = LINES_MODULES[table]!
-  for (const millesime of Object.keys(modules).map(Number).sort((a, b) => b - a)) {
-    for (const l of modules[millesime]!.lignesDuTableau({}).lignes.map((x) => liasseLineOf(table, x))) if (pick(l) && !byLine.has(l.line)) byLine.set(l.line, l)
+  const { module, form } = LINES_MODULES[table]
+  for (const millesime of heldMillesimes(module).sort((a, b) => b - a)) {
+    const lines: readonly ModuleLine[] = module.lignesDuTableau({ millesimeIn: millesimeIn(module, millesime, form) }).lignes
+    for (const l of lines.map((x) => liasseLineOf(table, x))) if (pick(l) && !byLine.has(l.line)) byLine.set(l.line, l)
   }
   return [...byLine.values()]
 }

@@ -97,13 +97,14 @@
 
 import type { VatMovements, RateBucket } from './classify'
 import { mainlandRates, type DeclaredRates } from './classify'
-import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, regularisationLines as formRegularisationLines, type FormLineDef } from './forms'
+import { CA12_LINES, CA3_LINES, VAT_FORMS_MILLESIME, ca12DisposalLineDef, ca12Line58, type Ca12Line58, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, regularisationLines as formRegularisationLines, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { reconstitutedImportBaseCents } from './imports'
 import * as Ca3A from '@kledg/law/Ca3_2026_cadre_a'
 import * as Ca3B from '@kledg/law/Ca3_2026_cadre_b'
-import * as Ca12VI from '@kledg/law/Ca12_2026_cadre_vi'
+import * as Ca12VI from '@kledg/law/Ca12_cadre_vi'
+import { millesimeIn } from '@/lib/law/millesime'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Cgian2207 from '@kledg/law/Cgian2_207'
 import * as Cgian22420C from '@kledg/law/Cgian2_242_0_c'
@@ -950,6 +951,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   // Cadres I, II, III, VII and VI chained as the form carries them (`cadresDeLaDeclaration` of the cadre VI module)
   const totalsOf = (refundRequestedCents: number, transferDeathOrGroupEntry: boolean) => {
     const r = Ca12VI.cadresDeLaDeclaration({
+      millesimeIn: millesimeIn(Ca12VI, VAT_FORMS_MILLESIME, '3517-S-SD'),
       taxesLignes5aA13In: [...rateRows, ...special].map((l, n) => money(l?.amountCents ?? 0, `taxesLignes5aA13[${n}]`)),
       remboursementsProvisionnelsIn: money(0),
       tvaAReverserIn: money(l18.amountCents ?? 0, '18'),

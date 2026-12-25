@@ -25,27 +25,11 @@
  * - 870 / YK: total left to carry, 984 + 860.
  */
 
-import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
-import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
-import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
-import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
 import * as F2033D from '@kledg/law/F2033_2033_d'
 import * as F2058B from '@kledg/law/F2050_2058_b'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
-import { amount, cell, eurosAmount, lawEuros, lawModule, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
-
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD and 2058-B-SD held (2025 and 2026), each to its module, for `casesDesDeficits`, whose CasesDesDeficits differ by millésime (F2033_2033_d and F2050_2058_b dispatch the totals)
-const DEFICITS_BOXES = {
-  simplified: {
-    2025: { casesDesDeficits: F2033D2025.casesDesDeficits },
-    2026: { casesDesDeficits: F2033D2026.casesDesDeficits },
-  },
-  normal: {
-    2025: { casesDesDeficits: F2058B2025.casesDesDeficits },
-    2026: { casesDesDeficits: F2058B2026.casesDesDeficits },
-  },
-} as const
+import { amount, cell, eurosAmount, lawEuros, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 /** Whether Kledg holds the deficits table of the regime for the millésime (`millesimesDisponibles` of the form module). */
 export const holdsDeficitsTable = (regime: DeficitsRegime, millesime: number): boolean => holdsMillesime(regime === 'normal' ? F2058B : F2033D, millesime)
@@ -71,10 +55,8 @@ const formOf = (regime: DeficitsRegime) => (regime === 'normal' ? '2058-B-SD' : 
  * number of transfers, imputed, reportable, deficit of the exercice, total.
  */
 export function deficitCodes(regime: DeficitsRegime, millesime: number): DeficitCodes {
-  const m = lawModule<{ casesDesDeficits: (i: Record<string, never>) => { cases: readonly { tag: string }[] } }>(DEFICITS_BOXES[regime], millesime, formOf(regime))
-  const [opening, transferred, operations, imputed, reportable, created, total] = m
-    .casesDesDeficits({})
-    .cases.map((c) => c.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter'))
+  const boxes = regime === 'normal' ? F2058B.casesDesDeficits({ millesimeIn: millesimeIn(F2058B, millesime, formOf(regime)) }) : F2033D.casesDesDeficits({ millesimeIn: millesimeIn(F2033D, millesime, formOf(regime)) })
+  const [opening, transferred, operations, imputed, reportable, created, total] = boxes.cases.map((c) => c.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter'))
   return { opening, transferred, operations, imputed, reportable, created, total }
 }
 

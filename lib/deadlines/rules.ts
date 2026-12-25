@@ -24,8 +24,9 @@ import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '@/lib/other
 import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
 import { developmentTaxOf, tascomOf, wastelandTaxOf } from '@/lib/premises/law'
 import { businessPurchaseDutyOf, corporateActRegistrationOf, registrationDutyPayerOf, shareTransferDutyOf, vatCessationLaw } from '@/lib/registration-duties/law'
-import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
+import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned, absent, cents, decimal, optional, percentOf, decimal as lawDecimal, decimalOf, int } from '@kledg/law/valeurs'
 import * as Cgi240 from '@kledg/law/Cgi_240'
 import * as Cgi1736 from '@kledg/law/Cgi_1736'
@@ -292,9 +293,8 @@ const CVAE_FRANCHISE_CENTS = lawAmount((year) => {
 }, 'CGI art. 1586 septies')
 /** No payment when the total of a relevé 1329-AC does not exceed this (seuilDispense of the Cvae1329ac modules, the last millésime held). */
 const CVAE_RELEVE_EXEMPT_CENTS = lawAmount((year) => {
-  // LAW-IN-KLEDG: the millésimes of the relevé 1329-AC-SD held (2025 and 2026), each to its module
   const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
-  const form = year === 2025 ? Cvae1329ac2025.releveDAcompte({ ...empty, acompteDeSeptembreIn: false }) : year === 2026 ? Cvae1329ac2026.releveDAcompte(empty) : null
+  const form = holdsMillesime(Cvae1329ac, year) ? Cvae1329ac.releveDAcompte({ ...empty, millesimeIn: millesimeIn(Cvae1329ac, year, '1329-AC-SD'), acompteDeSeptembreIn: false }) : null
   return form ? { applicable: true, thresholdCents: centsOf(form.seuilDispense) } : { applicable: false }
 }, 'relevé 1329-AC-SD')
 /** No IS instalment when the reference IS does not exceed this (CGI ann. III art. 359, 3, Cgian3_359.parametresAcompte). */

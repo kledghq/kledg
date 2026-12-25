@@ -13,9 +13,9 @@ import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
 import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
 import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
 import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
-import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
-import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import { cents, date, int, integer, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
+import { cents, date, int, integer, isoDate, money, optional, percentOf, textInForce } from '@kledg/law/valeurs'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 
 const yearStart = (year: number) => `${year}-01-01`
 
@@ -90,15 +90,15 @@ export const cvaeAbolishedIn = memo((year: number) => {
 export const cvaeInstalmentFigures = memo((year: number) => {
   if (!textInForce(Cgi1679septies, yearStart(year))) return null
   const r = Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) })
-  // LAW-IN-KLEDG: the millésimes of the relevé 1329-AC-SD held (2025 and 2026), each to its module; the relevé of 2025 alone has the contribution complémentaire
   const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
-  const of2025 = year === 2025 ? Cvae1329ac2025.releveDAcompte({ ...empty, acompteDeSeptembreIn: false }) : null
-  const form = of2025 ?? (year === 2026 ? Cvae1329ac2026.releveDAcompte(empty) : null)
+  // The relevé of the year; that of 2025 alone has the contribution complémentaire
+  const form = holdsMillesime(Cvae1329ac, year) ? Cvae1329ac.releveDAcompte({ ...empty, millesimeIn: millesimeIn(Cvae1329ac, year, '1329-AC-SD'), acompteDeSeptembreIn: false }) : null
+  const complementary = form ? optional(form.tauxContributionComplementaire) : null
   return {
     thresholdCents: cents(r.seuil),
     firstDueOn: isoDate(r.datePremierAcompte),
     secondDueOn: isoDate(r.dateSecondAcompte),
     dispenseUpToCents: form ? cents(form.seuilDispense) : null,
-    complementaryPercent: of2025 ? percentOf(of2025.tauxContributionComplementaire) : null,
+    complementaryPercent: complementary ? percentOf(complementary) : null,
   }
 })

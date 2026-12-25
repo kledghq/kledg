@@ -46,8 +46,6 @@
 
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
 import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
-import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
-import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
 import * as F2033DForm from '@kledg/law/F2033_2033_d'
 import { millesimeIn } from '@/lib/law/millesime'
 import { date, money, UNIT } from '@kledg/law/valeurs'
@@ -58,15 +56,11 @@ import { currentChartDay, roleAccount } from '@/lib/accounting/pcg-labels'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 import { DEROGATORY_ACCOUNT, DEROGATORY_ALLOWANCE_ACCOUNT, DEROGATORY_REVERSAL_ACCOUNT, provisionAccountOf, provisionAllowanceOf } from './law-accounts'
-import { amount, cell, check, eurosAmount, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
-
-// LAW-IN-KLEDG: the millésimes of the 2033-D-SD held (2025 and 2026), each to its module, for `lignesDuTableau`, whose lines differ by millésime (F2033_2033_d dispatches `provisions`)
-const F2033D = { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau } }
+import { amount, cell, check, eurosAmount, lawEuros, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 /** The lines of cadre I of the 2033-D-SD of a millésime (`lignesDuTableau` of the 2033-D module). */
 function lines2033D(millesime: number): LiasseLine[] {
-  return lawModule(F2033D, millesime, '2033-D-SD')
-    .lignesDuTableau({})
+  return F2033DForm.lignesDuTableau({ millesimeIn: millesimeIn(F2033DForm, millesime, '2033-D-SD') })
     .lignes.map((l) => liasseLineOf('2033-D', l))
 }
 

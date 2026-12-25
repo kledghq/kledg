@@ -9,8 +9,8 @@
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
 import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
-import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
-import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
+import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
@@ -33,9 +33,8 @@ export type LocalTaxesExportQuery = z.infer<typeof LocalTaxesExportQuerySchema>
 
 /** The dispense printed on the relevé 1329-AC of `year` (line 19, seuilDispense of the Cvae1329ac modules). */
 function dispenseText(year: number): string {
-  // LAW-IN-KLEDG: the millésimes of the relevé 1329-AC-SD held (2025 and 2026), each to its module
   const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
-  const form = year === 2025 ? Cvae1329ac2025.releveDAcompte({ ...empty, acompteDeSeptembreIn: false }) : year === 2026 ? Cvae1329ac2026.releveDAcompte(empty) : null
+  const form = holdsMillesime(Cvae1329ac, year) ? Cvae1329ac.releveDAcompte({ ...empty, millesimeIn: millesimeIn(Cvae1329ac, year, '1329-AC-SD'), acompteDeSeptembreIn: false }) : null
   return form ? `Dispense de paiement : ${formatEuros(cents(form.seuilDispense))} ou moins` : 'Dispense de paiement (relevé 1329-AC, ligne 19)'
 }
 

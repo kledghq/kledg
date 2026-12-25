@@ -11,7 +11,7 @@
  * - Tax on printed advertising (printedAdvertisingTaxOf, CIBS art. L454-36
  *   and L454-37; CGI art. 302 bis MA for expenses up to 2023): 1 % of the
  *   expenses of the year before, the base of line 47 of the annex 3310-A
- *   (`totalDeLAnnexe` of A3310_2025_taxes or A3310_2026_taxes); the expenses are those of 6236, catalogues et imprimés;
+ *   (`taxePubliciteImprimes` of A3310_taxes); the expenses are those of 6236, catalogues et imprimés;
  *   the return that carries it and its due date (printedAdvertisingReturnOf, printed-advertising.ts).
  * - Insurance premium tax paid by the insured (insurancePremiumTaxOf, CGI
  *   art. 1000, 1001; ann. III art. 390): each premium booked on 616 with a

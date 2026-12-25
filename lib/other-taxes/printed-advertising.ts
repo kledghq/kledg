@@ -7,9 +7,9 @@
  */
 
 import * as A3310_2025 from '@kledg/law/A3310_2025_taxes'
-import * as A3310_2026 from '@kledg/law/A3310_2026_taxes'
-import * as Ca12IV_2025 from '@kledg/law/Ca12_2025_cadre_iv'
-import * as Ca12IV_2026 from '@kledg/law/Ca12_2026_cadre_iv'
+import * as A3310 from '@kledg/law/A3310_taxes'
+import * as Ca12IV from '@kledg/law/Ca12_cadre_iv'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cgi302BisMa from '@kledg/law/Cgi_302_bis_ma'
 import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
 import * as Cgian2242Sexies from '@kledg/law/Cgian2_242_sexies'
@@ -86,12 +86,9 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
   if (input.filingDay !== undefined && !(Number.isInteger(input.filingDay) && input.filingDay >= 15 && input.filingDay <= 24)) throw new RangeError(`filingDay must be a day from 15 to 24, got ${input.filingDay}`)
   // Line 47, code 4213, of the annex 3310-A or of the CA12 of the millésime of the next year
   const millesime = year + 1
-  const lineOf =
-    millesime === 2025
-      ? simplified ? Ca12IV_2025.ligneDeTaxeSurLaPubliciteImprimee({}) : A3310_2025.ligneDeTaxeSurLaPubliciteImprimee({})
-      : millesime === 2026
-        ? simplified ? Ca12IV_2026.ligneDeTaxeSurLaPubliciteImprimee({}) : A3310_2026.ligneDeTaxeSurLaPubliciteImprimee({})
-        : null
+  const lineOf = simplified
+    ? holdsMillesime(Ca12IV, millesime) ? Ca12IV.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: millesimeIn(Ca12IV, millesime, '3517-S-SD') }) : null
+    : holdsMillesime(A3310, millesime) ? A3310.ligneDeTaxeSurLaPubliciteImprimee({ millesimeIn: millesimeIn(A3310, millesime, '3310-A-SD') }) : null
   const shape = {
     form: simplified ? ('CA12' as const) : ('CA3' as const),
     return: simplified ? ('CA12' as const) : input.vatRegime === 'monthly' ? ('CA3-march' as const) : ('CA3-first-quarter' as const),
@@ -159,17 +156,15 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
 
 /** Line 47 of the annex 3310-A of a millésime, in whole euros, for the expenses given as its base, with the form it is read from; null for a millésime not held. */
 export function annex3310ALine47(millesime: number, baseCents: number): { line47: number; sources: TextSource[] } | null {
-  // LAW-IN-KLEDG: the millésimes of the annex 3310-A-SD held (2025, 2026), each to its module (TotalDeLAnnexe differs by millésime); the form and notice from the `formulaire` of each
-  const base = { baseLigne47In: money(baseCents, 'printedAdvertisingBaseCents'), baseLigne90aAIn: money(0), baseLigne90aBIn: money(0), autresTaxesIn: [] }
-  if (millesime === 2025) {
-    return {
-      line47: cents(A3310_2025.totalDeLAnnexe({ ...base, baseLigne51In: money(0) }).ligne47) / 100,
-      sources: [
-        { label: `Formulaire ${A3310_2025.formulaire.form} (cerfa n° ${A3310_2025.formulaire.cerfa})`, url: A3310_2025.formulaire.url },
-        { label: `Notice 3310-NOT-CA3-SD (n° ${A3310_2025.formulaire.notice}), VI`, url: A3310_2025.formulaire.noticeUrl },
-      ],
-    }
-  }
-  if (millesime === 2026) return { line47: cents(A3310_2026.totalDeLAnnexe(base).ligne47) / 100, sources: [...FORM_SOURCES.a3310] }
-  return null
+  if (!holdsMillesime(A3310, millesime)) return null
+  const line47 = cents(A3310.taxePubliciteImprimes({ millesimeIn: millesimeIn(A3310, millesime, '3310-A-SD'), baseImposableIn: money(baseCents, 'printedAdvertisingBaseCents') }).ligne47) / 100
+  // LAW-IN-KLEDG: the form and the notice of each millésime of the annex 3310-A-SD held (2025, 2026), as sources: the `formulaire` of the millésime modules, which A3310_taxes does not dispatch
+  const sources: TextSource[] =
+    millesime === 2025
+      ? [
+          { label: `Formulaire ${A3310_2025.formulaire.form} (cerfa n° ${A3310_2025.formulaire.cerfa})`, url: A3310_2025.formulaire.url },
+          { label: `Notice 3310-NOT-CA3-SD (n° ${A3310_2025.formulaire.notice}), VI`, url: A3310_2025.formulaire.noticeUrl },
+        ]
+      : [...FORM_SOURCES.a3310]
+  return { line47, sources }
 }

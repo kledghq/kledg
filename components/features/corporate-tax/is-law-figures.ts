@@ -8,14 +8,11 @@
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
 import { partnerInterestLimitRate } from '@/lib/corporate-tax/partner-interest-rate'
-import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
-import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
 import * as Acompte2571 from '@kledg/law/Acompte2571_releve'
-import { holdsMillesime } from '@/lib/law/millesime'
-import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
-import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
-import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
-import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
+import { Imputation } from '@kledg/law/Acompte2571_releve_types'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
+import * as F2033D from '@kledg/law/F2033_2033_d'
+import * as F2058B from '@kledg/law/F2050_2058_b'
 import { UNIT, cents, money, percentOf, date, decimal, int, integer, textInForce } from '@kledg/law/valeurs'
 import * as Cgi1668d from '@kledg/law/Cgi_1668_d'
 import * as Cgi209 from '@kledg/law/Cgi_209'
@@ -23,20 +20,8 @@ import * as Cgi219 from '@kledg/law/Cgi_219'
 import * as Cgi235terzc from '@kledg/law/Cgi_235_ter_zc'
 import * as Cgian3359 from '@kledg/law/Cgian3_359'
 
-// LAW-IN-KLEDG: the millésimes of the relevé d'acompte 2571-SD held (2025 and 2026), each to its module, for `ligneDImputation`, whose Imputation differs by millésime (Acompte2571_releve dispatches the relevé)
-const RELEVE_2571: Record<number, { ligneDImputation: typeof Acompte2571_2026.ligneDImputation; Imputation: typeof Acompte2571_2026.Imputation }> = {
-  2025: { ligneDImputation: Acompte2571_2025.ligneDImputation, Imputation: Acompte2571_2025.Imputation },
-  2026: { ligneDImputation: Acompte2571_2026.ligneDImputation, Imputation: Acompte2571_2026.Imputation },
-}
-
-// LAW-IN-KLEDG: the millésimes of the deficits tables held (2033-D-SD cadre II, 2058-B-SD cadre I; 2025 and 2026), each to its module
-const DEFICIT_TABLES: Record<'simplified' | 'normal', Record<number, (input: Record<string, never>) => { cases: ReadonlyArray<{ tag: string }> }>> = {
-  simplified: { 2025: F2033D2025.casesDesDeficits, 2026: F2033D2026.casesDesDeficits },
-  normal: { 2025: F2058B2025.casesDesDeficits, 2026: F2058B2026.casesDesDeficits },
-}
-
 /** A credit or surplus a relevé 2571-SD sets off (lines A07 to A16), as its `Imputation`. */
-type InstalmentCredit = keyof typeof Acompte2571_2026.Imputation
+type InstalmentCredit = keyof typeof Imputation
 
 /** A percent with up to three decimals: 0.825 gives "0,825 %". */
 export function formatPrecisePercent(percent: number): string {
@@ -209,9 +194,8 @@ export function isInstalmentCreditKind(kind: string): kind is InstalmentCreditKi
  */
 export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: number): string {
   const { credit, name } = INSTALMENT_CREDITS[kind]
-  const form = RELEVE_2571[millesime]
-  if (!form) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
-  const line = form.ligneDImputation({ imputationIn: form.Imputation[credit](UNIT) })
+  if (!holdsMillesime(Acompte2571, millesime)) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
+  const line = Acompte2571.ligneDImputation({ millesimeIn: millesimeIn(Acompte2571, millesime, '2571-SD'), imputationIn: Imputation[credit](UNIT) })
   return `Acomptes, ligne ${line.ligne.tag.replace(/^Ligne/, '')}\u00a0: ${name}${line.premierAcompteSeulement ? ' (premier acompte seulement)' : ''}`
 }
 
@@ -227,10 +211,11 @@ export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: num
 export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: string): { form: string; box: string } | null {
   const previousClosing = new Date(Date.parse(`${startDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10)
   const wanted = previousClosing.slice(5, 10) === '12-31' ? Number(previousClosing.slice(0, 4)) + 1 : Number(previousClosing.slice(0, 4))
-  const held = nearestHeldMillesime(wanted, (millesime) => millesime in DEFICIT_TABLES[regime])
+  const held = nearestHeldMillesime(wanted, (millesime) => holdsMillesime(regime === 'simplified' ? F2033D : F2058B, millesime))
   if (!held) return null
   // The last box of the table is the total left to carry
-  const total = DEFICIT_TABLES[regime][held.millesime]({}).cases.at(-1)
+  const cases = regime === 'simplified' ? F2033D.casesDesDeficits({ millesimeIn: millesimeIn(F2033D, held.millesime, '2033-D-SD') }).cases : F2058B.casesDesDeficits({ millesimeIn: millesimeIn(F2058B, held.millesime, '2058-B-SD') }).cases
+  const total = cases.at(-1)
   return total ? { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: total.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter') } : null
 }
 

@@ -88,13 +88,11 @@ import * as Cgi1647bsexies from '@kledg/law/Cgi_1647_b_sexies'
 import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
 import * as Cgi1724 from '@kledg/law/Cgi_1724'
 import * as Loi2025127art62 from '@kledg/law/Loi_2025_127_62'
-import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
-import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
+import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
 import * as Cvae1329def from '@kledg/law/Cvae1329def_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
-import * as Cvae1330_2025 from '@kledg/law/Cvae1330_2025_declaration'
-import * as Cvae1330_2026 from '@kledg/law/Cvae1330_2026_declaration'
-import { absent, cents, decimalOf, integer, money, type Decimal, cents as centsOf, date, isoDate, textInForce } from '@kledg/law/valeurs'
+import * as Cvae1330 from '@kledg/law/Cvae1330_declaration'
+import { absent, cents, decimalOf, integer, money, optional, type Decimal, cents as centsOf, date, isoDate, textInForce } from '@kledg/law/valeurs'
 import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
 import * as Cgi223 from '@kledg/law/Cgi_223'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -953,13 +951,13 @@ export function cvaeDeclaration1330(
   input: { turnoverCents: number; turnoverAnnualCents: number; months: number | null; valueAddedCents: number; establishments: number; employees: number },
 ): CvaeDeclaration1330 | null {
   const establishments = Math.max(input.establishments, 1)
-  // LAW-IN-KLEDG: the millésimes of the 1330-CVAE-SD held (2025 and 2026), the year to its module
-  const forms = { 2025: Cvae1330_2025.casesDeLaDeclaration, 2026: Cvae1330_2026.casesDeLaDeclaration } as const
   // The form of the year, else the nearest millésime held (a year before the first or after the last): the 1330 only reports the turnover and the value added
-  const held = nearestHeldMillesime(year, (m) => m in forms)
+  const held = nearestHeldMillesime(year, (m) => holdsMillesime(Cvae1330, m))
   if (!held) return null
-  const reference = { chiffreDAffairesIn: money(Math.max(input.months === null ? input.turnoverAnnualCents : input.turnoverCents, 0), 'turnoverCents'), dureeEnMoisIn: integer(input.months ?? 12, 'months') }
-  const boxes = forms[held.millesime as keyof typeof forms]({
+  const form = millesimeIn(Cvae1330, held.millesime, '1330-CVAE-SD')
+  const reference = { millesimeIn: form, chiffreDAffairesIn: money(Math.max(input.months === null ? input.turnoverAnnualCents : input.turnoverCents, 0), 'turnoverCents'), dureeEnMoisIn: integer(input.months ?? 12, 'months') }
+  const boxes = Cvae1330.casesDeLaDeclaration({
+    millesimeIn: form,
     dateDeCessationIn: absent,
     valeurAjouteeIn: money(input.valueAddedCents, 'valueAddedCents'),
     chiffresDAffairesDuGroupeIn: [],
@@ -967,8 +965,7 @@ export function cvaeDeclaration1330(
     etablissementsIn: Array.from({ length: establishments }, (_, i) => ({ nombreDeSalaries: integer(i === 0 ? Math.max(input.employees, 0) : 0, 'employees') })),
     lieuxHorsDeLEntrepriseIn: [],
   })
-  const ca2025 = held.millesime === 2025 ? Cvae1330_2025.chiffreDAffairesDeReference(reference) : null
-  const ca = ca2025 ?? Cvae1330_2026.chiffreDAffairesDeReference(reference)
+  const ca = Cvae1330.chiffreDAffairesDeReference(reference)
   return {
     millesime: held.millesime,
     requestedMillesime: held.requestedMillesime,
@@ -976,7 +973,7 @@ export function cvaeDeclaration1330(
     boxA3: euros(ca.caseA3),
     boxA2: euros(boxes.caseA2),
     declarationRequired: ca.declarationObligatoire,
-    automaticFullRelief: ca2025 ? ca2025.degrevementAutomatiqueTotal : null,
+    automaticFullRelief: optional(ca.degrevementAutomatiqueTotal),
     employeeSplitRequired: boxes.repartitionDesSalariesDue,
   }
 }
@@ -1019,21 +1016,17 @@ const hundredths = (d: Decimal) => Math.round(decimalOf(d) * 100) / 100
  * lines 01 to 18 in whole euros (04 in percent) and box N0; null for another
  * year. Only the relevé of 2025 has box O, due in September.
  */
-function releve1329Ac(year: number, common: Cvae1329ac2026.ReleveDAcompteIn, period: 'june' | 'september') {
-  // LAW-IN-KLEDG: the millésimes of the 1329-AC held, the year of the CVAE to its module (1329-AC-SD 2025 and 2026)
-  const pair =
-    year === 2025
-      ? { r: Cvae1329ac2025.releveDAcompte({ ...common, acompteDeSeptembreIn: period === 'september' }), l: Cvae1329ac2025.lignesDuReleve({ ...common, acompteDeSeptembreIn: period === 'september' }) }
-      : year === 2026
-        ? { r: { ...Cvae1329ac2026.releveDAcompte(common), cadreO: money(0) }, l: Cvae1329ac2026.lignesDuReleve(common) }
-        : null
-  if (!pair) return null
-  const { r, l } = pair
+function releve1329Ac(year: number, common: Omit<Cvae1329ac.ReleveDAcompteIn, 'millesimeIn' | 'acompteDeSeptembreIn'>, period: 'june' | 'september') {
+  // The relevé of the year of the CVAE (`millesimesDisponibles` of Cvae1329ac_releve); the one of 2026 has no acompte of September (box O)
+  if (!holdsMillesime(Cvae1329ac, year)) return null
+  const args = { ...common, millesimeIn: millesimeIn(Cvae1329ac, year, '1329-AC-SD'), acompteDeSeptembreIn: period === 'september' }
+  const r = Cvae1329ac.releveDAcompte(args)
+  const l = Cvae1329ac.lignesDuReleve(args)
   const keys = ['01', '02', '03', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18'] as const
   return {
     millesime: year,
     boxB: hundredths(r.cadreB), boxC: euros(r.cadreC), boxD: euros(r.cadreD), boxE: euros(r.cadreE), boxF: euros(r.cadreF),
-    boxI: euros(r.cadreI), boxL: euros(r.cadreL), boxM: euros(r.cadreM), boxO: euros(r.cadreO), boxP: euros(r.cadreP),
+    boxI: euros(r.cadreI), boxL: euros(r.cadreL), boxM: euros(r.cadreM), boxO: euros(optional(r.cadreO) ?? money(0)), boxP: euros(r.cadreP),
     exempt: r.dispenseDePaiement,
     line19: euros(r.ligne19),
     lines: { ...Object.fromEntries(keys.map((k) => [k, euros(l[`ligne${k}`])])), '04': hundredths(l.ligne04) } as Record<string, number>,

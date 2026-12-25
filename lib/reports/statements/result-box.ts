@@ -6,24 +6,20 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import * as F2033A2025 from '@kledg/law/F2033_2025_2033_a'
-import * as F2033A2026 from '@kledg/law/F2033_2026_2033_a'
-import * as F2051_2025 from '@kledg/law/F2050_2025_2051'
-import * as F2051_2026 from '@kledg/law/F2050_2026_2051'
+import * as F2033A from '@kledg/law/F2033_2033_a'
+import * as F2051 from '@kledg/law/F2050_2051'
+import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
-
-// LAW-IN-KLEDG: the millésimes of the 2051-SD and 2033-A-SD held (2025 and 2026), each to its module
-const F2051 = { 2025: { casesDuTableau: F2051_2025.casesDuTableau }, 2026: { casesDuTableau: F2051_2026.casesDuTableau } }
-const F2033A = { 2025: { casesDuTableau: F2033A2025.casesDuTableau }, 2026: { casesDuTableau: F2033A2026.casesDuTableau } }
 
 type Cases = ReadonlyArray<{ caseDuTableau: { tag: string }; role: { tag: string } }>
 const resultBoxOf = (cases: Cases) => cases.find((c) => c.role.tag === 'ResultatDeLExercice')?.caseDuTableau.tag.replace(/^Case/, '') ?? null
 
 function heldResultBoxes(millesime: number): string[] | null {
-  const complete = F2051[millesime as keyof typeof F2051]
-  const simplified = F2033A[millesime as keyof typeof F2033A]
-  if (!complete || !simplified) return null
-  const boxes = [resultBoxOf(complete.casesDuTableau({}).cases), resultBoxOf(simplified.casesDuTableau({}).cases)]
+  if (!holdsMillesime(F2051, millesime) || !holdsMillesime(F2033A, millesime)) return null
+  const boxes = [
+    resultBoxOf(F2051.casesDuTableau({ millesimeIn: millesimeIn(F2051, millesime, '2051-SD') }).cases),
+    resultBoxOf(F2033A.casesDuTableau({ millesimeIn: millesimeIn(F2033A, millesime, '2033-A-SD') }).cases),
+  ]
   return boxes.every((b) => b !== null) ? (boxes as string[]) : null
 }
 

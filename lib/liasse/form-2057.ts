@@ -55,21 +55,15 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { comptesCourants } from '@kledg/law/Pcg_1214_45'
-import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
-import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
 import * as F2057Form from '@kledg/law/F2050_2057'
 import { millesimeIn } from '@/lib/law/millesime'
 import { money } from '@kledg/law/valeurs'
 import { liasseLineOf, type LiasseLine } from './table-lines'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
-import { amount, cell, check, eurosAmount, eurosOf, accountStarts, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import { amount, cell, check, eurosAmount, eurosOf, accountStarts, lawEuros, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 /** The partners' current account, 455 (PCG art. 1214-45). */
 const PARTNERS_ACCOUNT = String(comptesCourants({}).compteDesAssocies)
-
-// LAW-IN-KLEDG: the millésimes of the 2057-SD held (2025 and 2026), each to its module, for the scopes whose lines and renvois differ by millésime (F2050_2057 dispatches the états des créances et des dettes)
-const F2057 = { 2025: { lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTableau: F2057_2025.lignesDuTableau, renvoisDuTableau: F2057_2025.renvoisDuTableau }, 2026: { lignesDuCompte: F2057_2026.lignesDuCompte, lignesDuTableau: F2057_2026.lignesDuTableau, renvoisDuTableau: F2057_2026.renvoisDuTableau } }
-const module2057 = (millesime: number) => lawModule(F2057, millesime, '2057-SD')
 
 /** A renvoi at the foot of the 2057-SD (`renvoisDuTableau`): its box, the lines where the form calls it, and what it counts. */
 interface Form2057Footnote {
@@ -138,8 +132,7 @@ function grossByLine(table: readonly LiasseLine[], accounts: readonly AccountYea
     if (balance === 0) continue
     const side = balance > 0 ? 'debit' : 'credit'
     const candidates = /^[1-9]\d*$/.test(a.code)
-      ? module2057(millesime)
-          .lignesDuCompte({ debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' })
+      ? F2057Form.lignesDuCompte({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD'), debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' })
           .lignes.map((l) => liasseLineOf('2057', l))
           .filter((l) => out.has(l.line))
       : []
@@ -211,8 +204,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   const dm = input.debtMaturities
   const answers = input.answers ?? {}
   const day = liasseDay(millesime)
-  const table = module2057(millesime)
-    .lignesDuTableau({})
+  const table = F2057Form.lignesDuTableau({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD') })
     .lignes.map((l) => liasseLineOf('2057', l))
   const cadre = (section: 'A' | 'B') => table.filter((l) => l.section === section)
   const totalOf = (section: 'A' | 'B') => cadre(section).find((l) => l.role === 'total')!
@@ -363,8 +355,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   })
 
   // The renvois (`renvoisDuTableau`): the accounts of the lines each one covers
-  const footnotes: Form2057Footnote[] = module2057(millesime)
-    .renvoisDuTableau({})
+  const footnotes: Form2057Footnote[] = F2057Form.renvoisDuTableau({ millesimeIn: millesimeIn(F2057Form, millesime, '2057-SD') })
     .renvois.map((r) => ({ box: r.caseDuRenvoi.tag, lines: r.lignes.map((l) => l.tag), amount: FOOTNOTE_AMOUNTS[r.montant.tag]! }))
   const footnoteCells = (section: 'A' | 'B') =>
     footnotes.filter((f) => f.lines.every((name) => table.find((l) => l.line === name)?.section === section))

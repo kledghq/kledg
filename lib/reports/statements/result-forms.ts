@@ -20,28 +20,23 @@
  * cents, without rounding.
  */
 
-import * as F2033B2025 from '@kledg/law/F2033_2025_2033_b'
-import * as F2033B2026 from '@kledg/law/F2033_2026_2033_b'
-import * as F2052_2025 from '@kledg/law/F2050_2025_2052'
-import * as F2052_2026 from '@kledg/law/F2050_2026_2052'
 import * as F2053_2025 from '@kledg/law/F2050_2025_2053'
 import * as F2053_2026 from '@kledg/law/F2050_2026_2053'
 import * as F2033BForm from '@kledg/law/F2033_2033_b'
 import * as F2052Form from '@kledg/law/F2050_2052'
+import * as F2053Form from '@kledg/law/F2050_2053'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import { cents, money, type Money } from '@kledg/law/valeurs'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { FORM_2033B, FORM_2052_2053 } from './official-boxes'
 
-// LAW-IN-KLEDG: the millésimes of the 2052-SD, 2053-SD and 2033-B-SD held (2025 and 2026), each to its module, for the scopes whose boxes differ by millésime (`casesDesListes` of the 2052-SD and 2033-B-SD, `beneficeOuPerte` of the 2053-SD); F2050_2052 and F2033_2033_b dispatch `compteDeResultat` and `resultatComptable`
-const LISTS_2052 = { 2025: F2052_2025.casesDesListes, 2026: F2052_2026.casesDesListes }
-const LISTS_2033B = { 2025: F2033B2025.casesDesListes, 2026: F2033B2026.casesDesListes }
-const F2053 = { 2025: { beneficeOuPerte: F2053_2025.beneficeOuPerte }, 2026: { beneficeOuPerte: F2053_2026.beneficeOuPerte } }
-
-// LAW-IN-KLEDG: the boxes `beneficeOuPerte` (2053-SD) takes, millésimes 2025 (HA to HC and HE to HG) and 2026 (liasse 2050 cerfa 15949): its inputs differ by millésime and the module does not list them
-const T2053_COMMON = ['FR', 'GH', 'GP', 'GF', 'GI', 'GU', 'HJ', 'HK'] as const
-const T2053_2025 = ['HA', 'HB', 'HC', 'HE', 'HF', 'HG'] as const
-const T2053_2026 = ['HD', 'HH'] as const
+// LAW-IN-KLEDG: `beneficeOuPerte` of the 2053-SD, each millésime held (2025 and 2026) to its module, and the boxes of the 2052-SD it takes (FR, GF, GH, GI, GP, GU; liasse 2050 cerfa 15949): its inputs differ by millésime (HD and HH are boxes it takes in 2026 and totals it gives in 2025), F2050_2053 does not dispatch it
+const T2053_FROM_2052 = ['FR', 'GH', 'GP', 'GF', 'GI', 'GU'] as const
+/** The boxes of the 2053-SD the table takes on a millésime (`casesDuTableau` of the 2053 module, the amount boxes). */
+const boxes2053 = (millesime: number) =>
+  F2053Form.casesDuTableau({ millesimeIn: millesimeIn(F2053Form, millesime, '2053-SD') })
+    .cases.filter((c) => c.role.tag === 'Montant')
+    .map((c) => c.caseDuTableau.tag)
 /** The boxes of the 2033-B-SD, cadre A, `resultatComptable` takes one by one (its inputs ligne280In to ligne306In). */
 const B33_OTHER = ['280', '290', '294', '300', '306'] as const
 
@@ -50,7 +45,7 @@ const boxOf = (c: { tag: string }) => c.tag.replace(/^Case/, '')
 
 /** The lists of boxes of the 2052-SD `compteDeResultat` takes, in their order (`casesDesListes` of the 2052 module). */
 const lists2052 = (millesime: number) => {
-  const l = LISTS_2052[millesime as keyof typeof LISTS_2052]({})
+  const l = F2052Form.casesDesListes({ millesimeIn: millesimeIn(F2052Form, millesime, '2052-SD') })
   return {
     salesFrance: l.ventesFrance.map(boxOf),
     salesExport: l.ventesExport.map(boxOf),
@@ -63,7 +58,7 @@ const lists2052 = (millesime: number) => {
 
 /** The lists of boxes of the 2033-B-SD, cadre A, `resultatComptable` takes, in their order (`casesDesListes` of the 2033-B module). */
 const lists2033B = (millesime: number) => {
-  const l = LISTS_2033B[millesime as keyof typeof LISTS_2033B]({})
+  const l = F2033BForm.casesDesListes({ millesimeIn: millesimeIn(F2033BForm, millesime, '2033-B-SD') })
   return { operatingIncome: l.produitsDExploitation.map(boxOf), operatingCharges: l.chargesDExploitation.map(boxOf) }
 }
 
@@ -83,7 +78,7 @@ const reader = (boxes: Readonly<Record<string, number>>) => ({
 const TABLES: ReadonlyArray<{ name: string } & Table> = [
   {
     name: '2052-SD',
-    held: (m) => holdsMillesime(F2052Form, m) && m in LISTS_2052,
+    held: (m) => holdsMillesime(F2052Form, m),
     takes: (m) => new Set([...Object.values(lists2052(m)).flat(), 'GH', 'GI']),
     read: (m, boxes) => {
       const l = lists2052(m)
@@ -108,8 +103,8 @@ const TABLES: ReadonlyArray<{ name: string } & Table> = [
   },
   {
     name: '2053-SD',
-    held: (m) => m in F2053,
-    takes: (m) => new Set<string>([...T2053_COMMON, ...(m === 2025 ? T2053_2025 : T2053_2026)]),
+    held: (m) => holdsMillesime(F2053Form, m),
+    takes: (m) => new Set<string>([...T2053_FROM_2052, ...boxes2053(m)]),
     read: (m, boxes): Record<string, number> => {
       const b = reader(boxes)
       const common = { ligneFrIn: b.one('FR'), ligneGhIn: b.one('GH'), ligneGpIn: b.one('GP'), ligneGfIn: b.one('GF'), ligneGiIn: b.one('GI'), ligneGuIn: b.one('GU'), ligneHjIn: b.one('HJ'), ligneHkIn: b.one('HK') }
@@ -123,7 +118,7 @@ const TABLES: ReadonlyArray<{ name: string } & Table> = [
   },
   {
     name: '2033-B-SD',
-    held: (m) => holdsMillesime(F2033BForm, m) && m in LISTS_2033B,
+    held: (m) => holdsMillesime(F2033BForm, m),
     takes: (m) => new Set([...Object.values(lists2033B(m)).flat(), ...B33_OTHER]),
     read: (m, boxes) => {
       const b = reader(boxes)

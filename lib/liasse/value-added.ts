@@ -46,24 +46,16 @@ import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
 import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
-import * as F2033E2025 from '@kledg/law/F2033_2025_2033_e'
-import * as F2033E2026 from '@kledg/law/F2033_2026_2033_e'
-import * as F2059E2025 from '@kledg/law/F2050_2025_2059_e'
-import * as F2059E2026 from '@kledg/law/F2050_2026_2059_e'
 import * as F2033EForm from '@kledg/law/F2033_2033_e'
 import * as F2059EForm from '@kledg/law/F2050_2059_e'
 import { millesimeIn } from '@/lib/law/millesime'
 import { cents as centsOf, date, decimal, decimalOf, integer, money, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
-import { amount, cell, count, accountStarts, eurosAmount, field, lawEuros, lawModule, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
-
-// LAW-IN-KLEDG: the millésimes of the 2033-E-SD and 2059-E-SD held (2025 and 2026), each to its module, for the scopes that give boxes (CaseDuTableau, CaseDeLaValeurAjoutee), whose cases differ by millésime; F2033_2033_e and F2050_2059_e dispatch the totals
-const F2033E = { 2025: { casesDesTotaux: F2033E2025.casesDesTotaux, casesDuCompte: F2033E2025.casesDuCompte }, 2026: { casesDesTotaux: F2033E2026.casesDesTotaux, casesDuCompte: F2033E2026.casesDuCompte } }
-const F2059E = { 2025: { casesDesTotaux: F2059E2025.casesDesTotaux, casesDuCompte: F2059E2025.casesDuCompte }, 2026: { casesDesTotaux: F2059E2026.casesDesTotaux, casesDuCompte: F2059E2026.casesDuCompte } }
+import { amount, cell, count, accountStarts, eurosAmount, field, lawEuros, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
 /** The boxes of the totals 1, 2 and 3 in the order `valeurAjoutee` takes them (`casesDesTotaux` of the module), read from `cents` (zero when absent). */
 function valueAddedInput(form: '2033-E' | '2059-E', millesime: number, cents: Readonly<Record<string, number>>) {
-  const lists = form === '2059-E' ? lawModule(F2059E, millesime, '2059-E-SD').casesDesTotaux({}) : lawModule(F2033E, millesime, '2033-E-SD').casesDesTotaux({})
+  const lists = form === '2059-E' ? F2059EForm.casesDesTotaux({ millesimeIn: millesimeIn(F2059EForm, millesime, '2059-E-SD') }) : F2033EForm.casesDesTotaux({ millesimeIn: millesimeIn(F2033EForm, millesime, '2033-E-SD') })
   const read = (boxes: readonly { tag: string }[]) => boxes.map((c) => c.tag.replace(/^Case/, '')).map((box) => money(cents[box] ?? 0, `${form}-SD ${box}`))
   return { chiffreDAffairesIn: read(lists.chiffreDAffaires), autresProduitsIn: read(lists.autresProduits), chargesIn: read(lists.charges) }
 }
@@ -237,7 +229,7 @@ function readBoxes(accounts: readonly AccountTotals[], form: '2059-E' | '2033-E'
     const net = creditCents - debitCents
     if (net === 0) return
     const args = { debutsDuNumeroIn: accountStarts(account), soldeDebiteurIn: net < 0 }
-    const found = form === '2059-E' ? lawModule(F2059E, millesime, '2059-E-SD').casesDuCompte(args).cases : lawModule(F2033E, millesime, '2033-E-SD').casesDuCompte(args).cases
+    const found = form === '2059-E' ? F2059EForm.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2059EForm, millesime, '2059-E-SD') }).cases : F2033EForm.casesDuCompte({ ...args, millesimeIn: millesimeIn(F2033EForm, millesime, '2033-E-SD') }).cases
     for (const { box, conditional } of found.map((c) => ({ box: c.caseDuTableau.tag.replace(/^Case/, ''), conditional: c.sousCondition }))) {
       const r = boxes.get(box) ?? { cents: 0, accounts: [], conditionalCents: 0, conditionalAccounts: [] }
       const value = incomeBoxes.has(box) ? net : -net
