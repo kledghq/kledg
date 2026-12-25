@@ -16,10 +16,10 @@
  * - 6234 Cadeaux à la clientèle.
  */
 
-import * as Cgi298 from '@kledg/law/Cgi_298'
 import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import { CategorieCarburant } from '@kledg/law/Cibs_l221_38'
+import { deductionCarburant } from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import { accountNumberIn } from '@/lib/accounting/pcg-labels'
@@ -87,14 +87,9 @@ function restaurantCeiling(): string {
 function fuelShare(fuel: 'petrol' | 'lpg'): string {
   const asOf = date(today())
   const share = (d: { num: bigint; den: bigint }) => `à ${100 - Number((d.num * BigInt(100)) / d.den)}\u00a0%`
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before (whose last wording LEGI gives no end)
-  if (textInForce(CibsL22138, asOf)) {
-    const C = CibsL22138.CategorieCarburant
-    return share(CibsL22138.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).fractionNonDeductible)
-  }
-  if (!textInForce(Cgi298, asOf)) return 'en partie'
-  const K = Cgi298.Carburant
-  return share(Cgi298.deductionCarburant({ dateAppreciationIn: asOf, carburantIn: (fuel === 'petrol' ? K.Essence : K.GazDePetroleLiquefie)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).fractionNonDeductible)
+  const C = CategorieCarburant
+  const r = deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  return r.code.tag === 'AucunCode' ? 'en partie' : share(r.fractionNonDeductible)
 }
 
 /** Today's ceiling of gifts of very low value, TTC (CGI ann. IV art. 28-00 A, @kledg/law Cgian4_28_00_a). */

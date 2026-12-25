@@ -27,11 +27,9 @@ import { plural } from '@/lib/utils/plural'
 import type { RuleLibrary, TemplateView } from '@/lib/rules-library/manage-rule-templates.service'
 import type { CopyRulesResult, CopySources } from '@/lib/rules-library/copy-rules.service'
 import { describeCondition } from './rule-form'
-import * as Cgi298 from '@kledg/law/Cgi_298'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
-import * as Cgi278 from '@kledg/law/Cgi_278'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
-import { date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
+import { CategorieCarburant } from '@kledg/law/Cibs_l221_38'
+import { deductionCarburant, niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, money, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { lawToday } from '@/lib/utils/law-format'
 
 type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
@@ -73,8 +71,8 @@ const SOURCES_ERROR = 'Les règles de vos autres sociétés ne se sont pas charg
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
   const d = date(day)
-  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
-  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
   return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
 }
 
@@ -88,10 +86,8 @@ function normalRateLabel(): string {
 function carFuelDeductibleLabel(): string {
   const d = date(lawToday())
   const label = (f: Decimal) => `TVA déductible à ${100 - Number((f.num * BigInt(100)) / f.den)} %`
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° until 2026.
-  if (textInForce(CibsL22138, d)) return label(CibsL22138.deductionCarburant({ dateAppreciationIn: d, categorieIn: CibsL22138.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(0) }).fractionNonDeductible)
-  if (textInForce(Cgi298, d)) return label(Cgi298.deductionCarburant({ dateAppreciationIn: d, carburantIn: Cgi298.Carburant.Gazole(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }).fractionNonDeductible)
-  return 'TVA partiellement déductible'
+  const r = deductionCarburant({ dateAppreciationIn: d, categorieIn: CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) })
+  return r.code.tag === 'AucunCode' ? 'TVA partiellement déductible' : label(r.fractionNonDeductible)
 }
 
 /** VAT treatment of a template, in a few words for the card: the rate of the template, else the rate of the law today. */

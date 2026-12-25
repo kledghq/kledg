@@ -17,28 +17,10 @@
  * balances the entry on the bank account of the transaction.
  */
 
-import * as Cgi259 from '@kledg/law/Cgi_259'
-import * as Cgi260 from '@kledg/law/Cgi_260'
-import * as Cgi260B from '@kledg/law/Cgi_260_b'
-import * as Cgi261 from '@kledg/law/Cgi_261'
-import * as Cgi261C from '@kledg/law/Cgi_261_c'
-import * as Cgi261D from '@kledg/law/Cgi_261_d'
-import * as Cgi278 from '@kledg/law/Cgi_278'
-import * as Cgi279 from '@kledg/law/Cgi_279'
-import * as Cgi283 from '@kledg/law/Cgi_283'
 import * as CibsL21131 from '@kledg/law/Cibs_l211_31'
-import * as CibsL21192 from '@kledg/law/Cibs_l211_92'
-import * as CibsL213121 from '@kledg/law/Cibs_l213_121'
-import * as CibsL213123 from '@kledg/law/Cibs_l213_123'
-import * as CibsL213129 from '@kledg/law/Cibs_l213_129'
-import * as CibsL213134 from '@kledg/law/Cibs_l213_134'
-import * as CibsL213137 from '@kledg/law/Cibs_l213_137'
-import * as CibsL213140 from '@kledg/law/Cibs_l213_140'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
 import * as CibsL2155 from '@kledg/law/Cibs_l215_5'
-import * as CibsL23127 from '@kledg/law/Cibs_l231_27'
-import * as CibsL23128 from '@kledg/law/Cibs_l231_28'
-import { date, textInForce, UNIT, type CDate, type Decimal, optional } from '@kledg/law/valeurs'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT, type Decimal, optional } from '@kledg/law/valeurs'
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
@@ -54,14 +36,10 @@ const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
  * the article of the normal rate, or null on a day no rule is held for.
  */
 function mainlandRates(asOf: string): { normal: number; intermediate: number; normalArticle: string } | null {
-  const d = date(asOf)
-  // LAW-IN-KLEDG: the mainland rates, CIBS art. L213-151 from 2027, CGI art. 278 and 279 until 2026.
-  if (textInForce(CibsL213151, d)) {
-    const r = CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
-    return { normal: bp(r.normal) / 100, intermediate: bp(r.intermediaire) / 100, normalArticle: 'CIBS, art. L213-151' }
-  }
-  if (!textInForce(Cgi278, d)) return null
-  return { normal: bp(Cgi278.taux({ dateAppreciationIn: d }).taux) / 100, intermediate: bp(Cgi279.taux({ dateAppreciationIn: d }).taux) / 100, normalArticle: 'CGI, art. 278' }
+  const r = Tva.niveauxDeTaux({ dateAppreciationIn: date(asOf), territoireIn: Tva.TerritoireDesTaux.Metropole(UNIT) })
+  const intermediate = optional(r.intermediaire)
+  if (r.code.tag === 'AucunCode' || intermediate === null) return null
+  return { normal: bp(r.normal) / 100, intermediate: bp(intermediate) / 100, normalArticle: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L213-151' : 'CGI, art. 278' }
 }
 
 /**
@@ -88,28 +66,16 @@ export function normalRateArticle(asOf: string = new Date().toISOString().slice(
  * null when no rule makes the customer liable that day.
  */
 function serviceReverseChargeArticles(asOf: string): string[] | null {
-  const d = date(asOf)
-  // LAW-IN-KLEDG: who owes the VAT of a service bought from abroad, CIBS art. L215-5 (with L215-4) from 2027, CGI art. 283, 2 until 2026.
-  if (textInForce(CibsL2155, d)) {
-    const r = CibsL2155.redevable({ dateAppreciationIn: d, operationAssimileeIn: false, situeeSurUnTerritoireDeTaxationIn: true, siegeFournisseurSurUnTerritoireDeTaxationIn: false, etablissementFournisseurSurUnTerritoireDeTaxationIn: false, destinataireIn: CibsL2155.Destinataire.Assujetti(UNIT), petitAcquereurNonIdentifieIn: false })
-    return r.destinataireRedevable ? ['CIBS, art. L215-5', 'CIBS, art. L215-4'] : null
-  }
-  if (!textInForce(Cgi283, d)) return null
-  const r = Cgi283.redevable({ dateAppreciationIn: d, operationIn: Cgi283.Operation.PrestationArticle259_1(UNIT), fournisseurEtabliEnFranceIn: false, destinataireAssujettiIn: true, destinataireIdentifieEnFranceIn: true, destinataireEtabliEnFranceIn: true })
-  return r.enVigueur && r.destinataireRedevable ? ['CGI, art. 283, 2'] : null
+  const r = Tva.redevableFournisseurNonEtabli({ dateAppreciationIn: date(asOf), operationIn: Tva.OperationFournieDeLEtranger.PrestationDeServices(UNIT), destinataireIn: CibsL2155.Destinataire.Assujetti(UNIT), destinataireIdentifieEnFranceIn: true })
+  if (r.code.tag === 'AucunCode' || !r.destinataireRedevable) return null
+  return r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? ['CIBS, art. L215-5', 'CIBS, art. L215-4'] : ['CGI, art. 283, 2']
 }
 
 /** A service supplied to a taxable customer whose seat is in France is located in France on `asOf` (CGI art. 259, 1°; CIBS art. L211-92 from 2027); null on a day no rule is held for. */
 function b2bServiceInFrance(asOf: string): boolean | null {
-  const d = date(asOf)
-  // LAW-IN-KLEDG: the place of a service to a taxable person, CIBS art. L211-92 (with L211-31) from 2027, CGI art. 259, 1° until 2026.
-  if (textInForce(CibsL21192, d)) {
-    const I = CibsL21131.Implantation
-    return CibsL21192.lieuPrestation({ dateAppreciationIn: d, siegeIn: I.SurLeTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false }).situeSurLeTerritoireDeTaxation
-  }
-  if (!textInForce(Cgi259, d)) return null
-  const I = Cgi259.Implantation
-  return Cgi259.lieuPrestation({ dateAppreciationIn: d, preneurAssujettiIn: true, siegeIn: I.EnFrance(UNIT), etablissementStableIn: I.Aucune(UNIT), domicileEnFranceIn: false }).situeEnFrance
+  const I = CibsL21131.Implantation
+  const r = Tva.lieuPrestationAUnAssujetti({ dateAppreciationIn: date(asOf), siegeIn: I.SurLeTerritoireDeTaxation(UNIT), etablissementStableIn: I.Aucune(UNIT), residenceSurLeTerritoireIn: false })
+  return r.code.tag === 'AucunCode' ? null : r.situeEnFrance
 }
 
 /** The articles that make the taxable customer liable for a service bought outside France today (CGI art. 283, 2; CIBS art. L215-5 from 2027). */
@@ -356,60 +322,42 @@ interface Exemption {
   optionProvision: string | null
 }
 
-/** The option to tax an exempt bank or financial operation: CIBS art. L213-134 when it applies, else CGI art. 260 B. */
-function financialExemption(d: CDate, exempt: boolean, provision: string): Exemption {
-  const cibs = CibsL213134.option({ dateAppreciationIn: d, exonereeParLeParagrapheIn: exempt })
-  const [possible, optionProvision] = cibs.applicable
-    ? [cibs.optionPossible, 'article L. 213-134 du CIBS']
-    : [Cgi260B.option({ dateAppreciationIn: d, operationBancaireOuFinanciereIn: true, exonereeIn: exempt }).optionPossible, 'article 260 B du CGI']
-  return { exempt, provision, optionPossible: possible, optionProvision: possible ? optionProvision : null }
+/** The provision of each exemption and of its option to tax, until 2026 (CGI) and from 2027 (CIBS): the wording Kledg cites. */
+const EXEMPTION_PROVISIONS: Record<VatExemptOperation['kind'], { cgi: string; cibs: string; optionCgi: string | null; optionCibs: string | null }> = {
+  credit: { cgi: 'article 261 C, 1°, a du CGI', cibs: 'article L. 213-137, 1° du CIBS', optionCgi: 'article 260 B du CGI', optionCibs: 'article L. 213-134 du CIBS' },
+  money_transfer: { cgi: 'article 261 C, 1°, c du CGI', cibs: 'article L. 213-140 du CIBS', optionCgi: 'article 260 B du CGI', optionCibs: 'article L. 213-134 du CIBS' },
+  insurance: { cgi: 'article 261 C, 2° du CGI', cibs: 'article L. 213-129, 1° du CIBS', optionCgi: null, optionCibs: null },
+  stamps: { cgi: 'article 261 C, 3° du CGI', cibs: 'article L. 213-123 du CIBS', optionCgi: null, optionCibs: null },
+  universal_postal_service: { cgi: 'article 261, 4, 11° du CGI', cibs: 'article L. 213-121 du CIBS', optionCgi: null, optionCibs: null },
+  bare_rental: { cgi: 'article 261 D, 2° du CGI', cibs: 'article L. 231-28 du CIBS', optionCgi: 'article 260, 2° du CGI', optionCibs: 'article L. 231-27 du CIBS' },
 }
 
-/** Whether an operation is exempt on `asOf` and under which provision; null on a day no wording is held. */
-function exemptionOn(operation: VatExemptOperation, asOf: string): Exemption | null {
-  const d = date(asOf)
-  const a = { dateAppreciationIn: d }
-  const plain = (exempt: boolean, provision: string): Exemption => ({ exempt, provision, optionPossible: false, optionProvision: null })
-  const E = Cgi261C.OperationExonerable
-  // LAW-IN-KLEDG: VAT exemptions and the options to tax them, CIBS art. L213-121, L213-123, L213-129, L213-134, L213-137, L213-140, L231-27 and L231-28 from 2027; CGI art. 260, 2°, 260 B, 261, 4, 11°, 261 C and 261 D, 2° until 2026.
+/** The operation of Ordonnance_2025_1247_49.exoneration for an exempt operation of the templates. */
+function exemptOperation(operation: VatExemptOperation): Tva.OperationExoneree {
+  const O = Tva.OperationExoneree
   switch (operation.kind) {
     case 'credit':
-      if (textInForce(CibsL213137, d)) return financialExemption(d, CibsL213137.exoneration({ ...a, octroiDUnCreditIn: true, gestionDUnCreditIn: false, parLePreteurIn: false }).exoneree, 'article L. 213-137, 1° du CIBS')
-      return textInForce(Cgi261C, d) ? financialExemption(d, Cgi261C.exoneration({ ...a, operationIn: E.Credit(UNIT) }).exoneree, 'article 261 C, 1°, a du CGI') : null
-    case 'money_transfer': {
-      const collection = operation.debtCollection ?? false
-      if (textInForce(CibsL213140, d)) return financialExemption(d, CibsL213140.exoneration({ ...a, transfertDArgentIn: true, recouvrementDeCreancesIn: collection }).exoneree, 'article L. 213-140 du CIBS')
-      return textInForce(Cgi261C, d) ? financialExemption(d, Cgi261C.exoneration({ ...a, operationIn: E.DepotsEtPaiements(collection) }).exoneree, 'article 261 C, 1°, c du CGI') : null
-    }
+      return O.Credit(UNIT)
+    case 'money_transfer':
+      return O.TransfertDArgent(operation.debtCollection ?? false)
     case 'insurance':
-      if (textInForce(CibsL213129, d)) return plain(CibsL213129.exoneration({ ...a, assuranceOuReassuranceIn: true, intermediationEnAssuranceIn: false, serviceAfferentDeLIntermediaireIn: false, releveDeLArticleL213_25In: false }).exoneree, 'article L. 213-129, 1° du CIBS')
-      return textInForce(Cgi261C, d) ? plain(Cgi261C.exoneration({ ...a, operationIn: E.Assurance(UNIT) }).exoneree, 'article 261 C, 2° du CGI') : null
-    case 'stamps': {
-      const official = operation.atOfficialValue ?? true
-      const cibs = CibsL213123.exoneration({ ...a, timbreIn: true, aSaValeurOfficielleIn: official })
-      if (cibs.applicable) return plain(cibs.exoneree, 'article L. 213-123 du CIBS')
-      return textInForce(Cgi261C, d) ? plain(Cgi261C.exoneration({ ...a, operationIn: official ? E.Timbres(UNIT) : E.AutreOperation(UNIT) }).exoneree, 'article 261 C, 3° du CGI') : null
-    }
+      return O.Assurance(UNIT)
+    case 'stamps':
+      return O.Timbres(operation.atOfficialValue ?? true)
     case 'universal_postal_service':
-      if (textInForce(CibsL213121, d)) return plain(CibsL213121.exoneration({ ...a, serviceUniverselPostalIn: true, fourniParLePrestataireIn: operation.byUniversalProvider }).exoneree, 'article L. 213-121 du CIBS')
-      if (!textInForce(Cgi261, d)) return null
-      return plain(
-        Cgi261.exonerationsDuQuatre({ ...a, formationProfessionnelleContinueIn: false, personneMoraleDeDroitPublicIn: false, titulaireDeLAttestationIn: false, serviceUniverselPostalIn: true, prestataireDuServiceUniverselIn: operation.byUniversalProvider }).servicePostalExonere,
-        'article 261, 4, 11° du CGI',
-      )
-    case 'bare_rental': {
-      if (textInForce(CibsL23128, d)) {
-        const r = CibsL23128.exoneration({ ...a, terrainNonAmenageIn: false, activiteEtroitementAssocieeIn: false, usageAgricoleIn: false })
-        const possible = r.optionPossible && CibsL23127.option({ ...a, exonereeParLeParagrapheIn: r.exoneree }).optionPossible
-        return { exempt: r.exoneree, provision: 'article L. 231-28 du CIBS', optionPossible: possible, optionProvision: possible ? 'article L. 231-27 du CIBS' : null }
-      }
-      if (!textInForce(Cgi261D, d)) return null
-      const exempt = Cgi261D.locationNue({ ...a, stationnementIn: false, poursuiteDExploitationIn: false, bailleurParticipeAuxResultatsIn: false }).exoneree
-      // CGI art. 260, 2°: the option of the lessor of bare premises, to a tenant liable to VAT
-      const possible = exempt && Cgi260.locationDeLocauxNus({ ...a, preneurAssujettiIn: true, bailConcluDepuis1991In: true, bailMentionneLOptionIn: false, habitationOuUsageAgricoleIn: false }).optionPossible
-      return { exempt, provision: 'article 261 D, 2° du CGI', optionPossible: possible, optionProvision: possible ? 'article 260, 2° du CGI' : null }
-    }
+      return O.ServiceUniverselPostal(operation.byUniversalProvider)
+    case 'bare_rental':
+      return O.LocationNue(UNIT)
   }
+}
+
+/** Whether an operation is exempt on `asOf` and under which provision (Ordonnance_2025_1247_49.exoneration); null on a day no wording is held. */
+function exemptionOn(operation: VatExemptOperation, asOf: string): Exemption | null {
+  const r = Tva.exoneration({ dateAppreciationIn: date(asOf), operationIn: exemptOperation(operation) })
+  if (r.code.tag === 'AucunCode') return null
+  const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  const p = EXEMPTION_PROVISIONS[operation.kind]
+  return { exempt: r.exoneree, provision: cibs ? p.cibs : p.cgi, optionPossible: r.optionPossible, optionProvision: r.optionPossible ? (cibs ? p.optionCibs : p.optionCgi) : null }
 }
 
 /**

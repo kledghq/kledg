@@ -19,10 +19,10 @@ import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
-import * as Cgi298 from '@kledg/law/Cgi_298'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import { CategorieCarburant } from '@kledg/law/Cibs_l221_38'
+import { deductionCarburant } from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned, optional } from '@kledg/law/valeurs'
 import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
@@ -38,12 +38,9 @@ function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: str
 }
 /** The deductible VAT on 10 000 cents of VAT on diesel for an excluded car on `day`. */
 function dieselDeductibleCents(day: string): number {
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before (whose last wording LEGI gives no end)
-  if (textInForce(CibsL22138, day)) {
-    return cents(CibsL22138.deductionCarburant({ dateAppreciationIn: date(day), categorieIn: CibsL22138.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).taxeDeductible)
-  }
-  const asOf = held(Cgi298, day, 'CGI art. 298, 4')
-  return cents(Cgi298.deductionCarburant({ dateAppreciationIn: asOf, carburantIn: Cgi298.Carburant.Gazole(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).taxeDeductible)
+  const r = deductionCarburant({ dateAppreciationIn: date(day), categorieIn: CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  if (r.code.tag === 'AucunCode') throw new Error(`CGI art. 298, 4: aucune règle de @kledg/law au ${day}`)
+  return cents(r.taxeDeductible)
 }
 const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 const COLLECTED_VAT = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
