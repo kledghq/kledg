@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { otherTaxAccounts, type LawSource } from '@kledg/law'
+import { AutreImpot, autresImpots } from '@kledg/law/Pcg_1214_44'
 import { c3sOf, cryptoDeclarationOf, cryptoFineOf, insurancePremiumTaxOf } from '@/lib/other-taxes/law'
 import { printedAdvertisingReturnOf, printedAdvertisingTaxOf } from '@/lib/other-taxes/printed-advertising'
 import { tgapCalendarOf, tgapInstalmentOf } from '@/lib/other-taxes/tgap-law'
@@ -108,8 +108,8 @@ import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
 import * as Cgi1729c from '@kledg/law/Cgi_1729_c'
 import * as Cgi1770terdecies from '@kledg/law/Cgi_1770_terdecies'
 import { idfOfficeLaw, realEstateTax3PercentLaw, rollPaymentLaw, vacantDwellingLaw } from '@/lib/premises/rules'
-import { pcgCitation } from '@/lib/accounting/pcg-labels'
-import { textSources } from '@/lib/law/text-source'
+import { listed, pcgCitation } from '@/lib/accounting/pcg-labels'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -582,7 +582,7 @@ const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
 // LAW-MISSING (summaries below): 31 January admitted for the 2502
-// (payrollTaxAnnualReturnDueDate, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
+// (Cgian3_369.declarationAnnuelle, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
 // 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
@@ -745,8 +745,8 @@ const TF_RULE = (() => {
   const jan1 = `${SUMMARY_YEAR}-01-01`
   heldText(Cgi1400, jan1, 'CGI art. 1400')
   heldText(Cgi1415, jan1, 'CGI art. 1415')
-  const accounts = otherTaxAccounts('propertyTax')
-  return { chargeAccount: accounts.charge, creditAccount: accounts.credit, sources: [...textSources(jan1, [['CGI, art. 1400', Cgi1400], ['CGI, art. 1415', Cgi1415]]), ...accounts.sources] }
+  const accounts = autresImpots({ impotIn: AutreImpot.TaxesFoncieres(UNIT) })
+  return { chargeAccount: listed(accounts.compteDeCharge), creditAccount: listed(accounts.compteCredite), sources: [...textSources(jan1, [['CGI, art. 1400', Cgi1400], ['CGI, art. 1415', Cgi1415]]), pcgCitation('1214-44', 167), pcgCitation('1121-1', 133)] }
 })()
 const TH_RULE = (() => {
   const jan1 = `${SUMMARY_YEAR}-01-01`
@@ -757,7 +757,7 @@ const TH_RULE = (() => {
 /** The days between the roll and the last day to pay (CGI art. 1730, 2, a), on a roll of 31 October. */
 const ROLL_DAYS = isoDaysBetween(`${SUMMARY_YEAR}-10-31`, held(rollPaymentLaw('propertyTax', SUMMARY_YEAR, `${SUMMARY_YEAR}-10-31`), 'CGI art. 1730').lastDayWithoutSurcharge)
 /** The tax on vacant dwellings is held for 2023 to 2026 only: its rates and sources from the last year held. */
-function vacancyTerms(): { first: number; next: number; sources: LawSource[] } {
+function vacancyTerms(): { first: number; next: number; sources: TextSource[] } {
   for (let year = SUMMARY_YEAR; year >= 2023; year--) {
     const ask = (first: boolean) => vacantDwellingLaw(year, { instituted: true, vacantSince: `${year - 2}-01-01`, heldSinceVacancyStart: true, firstYearOfImposition: first, rentalValueCents: 0 })
     const first = ask(true)
@@ -768,7 +768,7 @@ function vacancyTerms(): { first: number; next: number; sources: LawSource[] } {
 }
 const VACANCY = vacancyTerms()
 /** The tax on offices in Île-de-France from 2025 (rules held from the version of 2 June 2024): the surface under which each category is exempt, and the sources. */
-function idfTerms(): { thresholds: Record<'offices' | 'shops' | 'storage' | 'parking', number>; sources: LawSource[] } {
+function idfTerms(): { thresholds: Record<'offices' | 'shops' | 'storage' | 'parking', number>; sources: TextSource[] } {
   for (let year = SUMMARY_YEAR; year >= 2025; year--) {
     const ask = (category: 'offices' | 'shops' | 'storage' | 'parking') => idfOfficeLaw(year, category, { district: 1, surfaceSquareMeters: 0 })
     const laws = { offices: ask('offices'), shops: ask('shops'), storage: ask('storage'), parking: ask('parking') }
@@ -822,7 +822,7 @@ const TGAP_INSTALMENT_SIMPLIFIED = heldOf(tgapInstalmentOf({ asOf: `${SUMMARY_YE
 const TGAP_INSTALMENT_NONE = heldOf(tgapInstalmentOf({ asOf: `${SUMMARY_YEAR}-10-01`, year: SUMMARY_YEAR, vatRegime: 'none', inflationRate: 0, components: [] }), 'décret n° 2020-442, art. 7')
 const dayMonthOf = (iso: string) => formatLawDay(iso).replace(/\s\d{4}$/, '')
 const m2 = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')}\u00a0m²`
-const plain = (list: LawSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
+const plain = (list: TextSource[]): DeadlineSource[] => list.map((s) => ({ label: s.label, url: s.url }))
 
 export const RULES = {
   'tva-ca3': {
