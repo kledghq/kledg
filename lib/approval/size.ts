@@ -17,8 +17,8 @@
  * the fiscal year whose accounts are drawn up, the two years compared being
  * judged with the same set: the thresholds, the revenue brought to twelve
  * months and the categories are the Catala rules of @kledg/law
- * (`Ccom_l123_16.categorieEntreprise`, `Ccom_l123_16_1.dansLesSeuils`,
- * `Ccom_d123_200.seuils`), which hold the versions of D123-200 of 2014
+ * (`Ccom_l123_16.tailleDeLEntreprise`, which reads
+ * `Ccom_l123_16_1.dansLesSeuils` and `Ccom_d123_200.seuils`), which hold the versions of D123-200 of 2014
  * (LEGIARTI000028620622, fiscal years opened from 20 February 2014: no
  * medium companies, `thresholds.medium` null, above the small thresholds a
  * company is large), of 2019 (LEGIARTI000038617141, from 31 May 2019), of
@@ -35,10 +35,10 @@
  * previous category.
  */
 
-import { seuils, texteApplicable as thresholdsText, type Seuil } from '@kledg/law/Ccom_d123_200'
-import { Categorie, categorieEntreprise, texteApplicable as categoriesText } from '@kledg/law/Ccom_l123_16'
-import { dansLesSeuils, type Exercice } from '@kledg/law/Ccom_l123_16_1'
-import { absent, cents, date, integer, money, present, UNIT } from '@kledg/law/valeurs'
+import type { Seuil } from '@kledg/law/Ccom_d123_200'
+import { tailleDeLEntreprise, type Categorie } from '@kledg/law/Ccom_l123_16'
+import type { Exercice } from '@kledg/law/Ccom_l123_16_1'
+import { absent, cents, date, integer, money, present } from '@kledg/law/valeurs'
 
 export const SIZE_CATEGORIES = ['micro', 'small', 'medium', 'large'] as const
 export type SizeCategory = (typeof SIZE_CATEGORIES)[number]
@@ -85,29 +85,22 @@ const thresholdsOf = (s: Seuil): Thresholds => ({ totalAssetsCents: cents(s.tota
 
 /**
  * The category of a company (C. com. L123-16, L123-16-1) with the thresholds
- * of D123-200 on `asOf`; null when @kledg/law holds no version of D123-200
+ * of D123-200 on `asOf` (`Ccom_l123_16.tailleDeLEntreprise`); null when @kledg/law holds no version of D123-200
  * or L123-16 that day. Without a previous year, the previous category is
  * micro, as the rule of two consecutive years needs one.
  */
 function companySize(asOf: string, year: YearSize, previousYear: YearSize | null): CompanySize | null {
-  // LAW-IN-KLEDG: the category of the previous year from its own figures, the thresholds of the day and the annual revenue, combined, C. com. L123-16, L123-16-1, D123-200
-  const day = date(asOf)
-  if (thresholdsText({ dateAppreciationIn: day }).texte.tag === 'AucunTexte') return null
-  if (categoriesText({ dateAppreciationIn: day }).texte.tag === 'AucunTexte') return null
-  const current = exercice(year, 'year')
-  const previous = previousYear === null ? null : exercice(previousYear, 'previousYear')
-  const alone = (e: Exercice) => categorieEntreprise({ dateAppreciationIn: day, exerciceIn: e, exercicePrecedentIn: absent, categorieAnterieureIn: Categorie.Micro(UNIT) })
-  const r = categorieEntreprise({
-    dateAppreciationIn: day,
-    exerciceIn: current,
-    exercicePrecedentIn: previous === null ? absent : present(previous),
-    categorieAnterieureIn: previous === null ? Categorie.Micro(UNIT) : alone(previous).categorie,
+  const r = tailleDeLEntreprise({
+    dateAppreciationIn: date(asOf),
+    exerciceIn: exercice(year, 'year'),
+    exercicePrecedentIn: previousYear === null ? absent : present(exercice(previousYear, 'previousYear')),
   })
-  const s = seuils({ dateAppreciationIn: day })
+  if (!r.applicable || r.seuils.tag !== 'Present') return null
+  const s = r.seuils.value
   return {
     category: CATEGORIES[r.categorie.tag],
     categoryOfYear: CATEGORIES[r.categorieDeLExercice.tag],
-    annualRevenueCents: cents(dansLesSeuils({ exerciceIn: current, seuilIn: s.micro }).chiffreAffairesAnnuel),
+    annualRevenueCents: cents(r.chiffreAffairesAnnuel),
     thresholds: { micro: thresholdsOf(s.micro), small: thresholdsOf(s.petite), medium: s.moyenne.tag === 'Present' ? thresholdsOf(s.moyenne.value) : null },
   }
 }

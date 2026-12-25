@@ -65,7 +65,7 @@ import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
 import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
 import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
 import * as Cgian41990 from '@kledg/law/Cgian4_199_0'
-import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
+import { APPROVAL_FORME, approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 import { filingDeadlineOf as changeFilingDeadlineOf, payUpLaw } from '@/lib/company-changes/rules'
 import { textSource } from '@/lib/law/text-source'
 
@@ -569,11 +569,6 @@ const APPROVAL_FORM_OF: Record<string, ApprovalDeadlineForm> = {
 }
 export function approvalDeadlineFormOf(legalType: string | null): ApprovalDeadlineForm | null {
   return legalType === null ? 'SARL' : (APPROVAL_FORM_OF[legalType] ?? null)
-}
-
-/** The form of the filing articles (Ccom_l232_21, Ccom_l232_22, Ccom_l232_23 of @kledg/law): L232-21 (SNC, SCS), L232-22 (SARL), L232-23 (sociétés par actions). */
-function filingFormOf(form: ApprovalDeadlineForm): 'SNC' | 'SARL' | 'SA' {
-  return form === 'SNC' ? 'SNC' : form === 'SARL' || form === 'EURL' ? 'SARL' : 'SA'
 }
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -1839,34 +1834,33 @@ export function approvalDeadlineOf(endDate: string, form: ApprovalDeadlineForm):
 
 /**
  * Filing of the approved accounts with the greffe (C. com. L232-21 to
- * L232-23, Ccom_l232_21, Ccom_l232_22 and Ccom_l232_23 `depotDesComptes`): whether it is due and its last
+ * L232-23, `Ccom_l232_23.depotSelonLaForme`): whether it is due and its last
  * day, one month after the approval, two months online, counted day to day
  * (an approval on 30 June gives 30 July or 30 August). Null when Kledg
  * holds no version of the article on the approval day.
  */
 export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false, listed = false): { required: boolean; deadline: string; managementReportFiled: boolean; sources: LawSource[] } | null {
   const asOf = date(approvalDay)
-  // LAW-IN-KLEDG: the filing article of the legal form (C. com. L232-21 SNC, L232-22 SARL, L232-23 sociétés par actions)
-  switch (filingFormOf(form)) {
-    case 'SNC': {
-      const source = textSource('Code de commerce, art. L232-21', Ccom_l232_21, approvalDay)
-      if (!source) return null
-      const r = Ccom_l232_21.depotDesComptes({ dateAppreciationIn: asOf, associesTousAResponsabiliteLimiteeIn: partnersAllLimitedCompanies, depotElectroniqueIn: online })
-      return { required: r.depotObligatoire, deadline: isoDate(r.dateLimite), managementReportFiled: false, sources: [source] }
-    }
-    case 'SARL': {
-      const source = textSource('Code de commerce, art. L232-22', Ccom_l232_22, approvalDay)
-      if (!source) return null
-      const r = Ccom_l232_22.depotDesComptes({ dateAppreciationIn: asOf, depotElectroniqueIn: online })
-      return { required: true, deadline: isoDate(r.dateLimite), managementReportFiled: false, sources: [source] }
-    }
-    case 'SA': {
-      const source = textSource('Code de commerce, art. L232-23', Ccom_l232_23, approvalDay)
-      if (!source) return null
-      const r = Ccom_l232_23.depotDesComptes({ dateAppreciationIn: asOf, depotElectroniqueIn: online, titresAdmisAuxNegociationsIn: listed, soumiseAuxInformationsDeDurabiliteIn: false })
-      return { required: true, deadline: isoDate(r.dateLimite), managementReportFiled: r.rapportDeGestionDepose, sources: [source] }
-    }
-  }
+  const r = Ccom_l232_23.depotSelonLaForme({
+    dateAppreciationIn: asOf,
+    formeIn: APPROVAL_FORME[form](),
+    associesTousAResponsabiliteLimiteeIn: partnersAllLimitedCompanies,
+    depotElectroniqueIn: online,
+    titresAdmisAuxNegociationsIn: listed,
+    soumiseAuxInformationsDeDurabiliteIn: false,
+  })
+  if (!r.applicable || r.article.tag === 'AucunArticle') return null
+  const [label, module] = FILING_ARTICLE[r.article.tag]
+  const source = textSource(label, module, approvalDay)
+  if (!source) return null
+  return { required: r.depotObligatoire, deadline: isoDate(r.dateLimite), managementReportFiled: r.rapportDeGestionDepose, sources: [source] }
+}
+
+/** The citation of each filing article `Ccom_l232_23.depotSelonLaForme` names. */
+const FILING_ARTICLE: Record<Exclude<Ccom_l232_23.ArticleDuDepot['tag'], 'AucunArticle'>, readonly [string, Parameters<typeof textSource>[1]]> = {
+  ArticleL232_21: ['Code de commerce, art. L232-21', Ccom_l232_21],
+  ArticleL232_22: ['Code de commerce, art. L232-22', Ccom_l232_22],
+  ArticleL232_23: ['Code de commerce, art. L232-23', Ccom_l232_23],
 }
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {

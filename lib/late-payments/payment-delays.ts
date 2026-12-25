@@ -5,7 +5,7 @@
  * by band of delay, with their number, their amount and its share of the
  * purchases or of the turnover of the exercice. Whether the report gives
  * them, the presentation (I), the bands, the tax basis and the reference
- * of the delays come from Ccom_l441_14.informations and Ccom_d441_6.rapport
+ * of the delays come from Ccom_d441_6.rapport
  * of @kledg/law (paymentDelaysLaw); the bands
  * themselves are those of the model of the arrêté (A441-2, annexes 4-1
  * and 4-2), which the law does not hold yet.
@@ -18,7 +18,7 @@
 
 import * as Ccom_d441_6 from '@kledg/law/Ccom_d441_6'
 import * as Ccom_l441_14 from '@kledg/law/Ccom_l441_14'
-import { date, textInForce } from '@kledg/law/valeurs'
+import { date } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 
 /** What the law asks of the management report on the payment delays, on the closing day. */
@@ -36,23 +36,18 @@ export interface PaymentDelaysLaw {
   sources: TextSource[]
 }
 
-// LAW-IN-KLEDG: L441-14 (whether the report gives the delays, from 2019-04-26) read with D441-6 (how, from 2021-02-27), C. com. L441-14 and D441-6
 /**
  * The payment delays of the management report of a company whose accounts
  * are certified (`certifiedAccounts`) or not, on the closing day
- * `closingDay`; null before L441-14 (2019-04-26).
+ * `closingDay` (`Ccom_d441_6.rapport`, which reads L441-14 the same day);
+ * null before L441-14 (2019-04-26).
  */
 export function paymentDelaysLaw(closingDay: string, certifiedAccounts: boolean, options: { derogatoryPresentation?: boolean; specificContractualDelays?: boolean } = {}): PaymentDelaysLaw | null {
-  if (!textInForce(Ccom_l441_14, closingDay)) return null
-  const asOf = date(closingDay)
-  const info = Ccom_l441_14.informations({ dateAppreciationIn: asOf, comptesCertifiesIn: certifiedAccounts })
-  if (!info.applicable) return null
+  const r = Ccom_d441_6.rapport({ dateAppreciationIn: date(closingDay), comptesCertifiesIn: certifiedAccounts, choixDerogationIn: options.derogatoryPresentation ?? false, delaisContractuelsSpecifiquesIn: options.specificContractualDelays ?? false })
+  if (!r.l441_14Applicable) return null
   const l441_14 = textSource('Code de commerce, art. L441-14', Ccom_l441_14, closingDay)
-  const base = { required: info.informationsRequises, auditorAttestation: info.attestationDuCommissaire }
-  const r = textInForce(Ccom_d441_6, closingDay)
-    ? Ccom_d441_6.rapport({ dateAppreciationIn: asOf, comptesCertifiesIn: certifiedAccounts, choixDerogationIn: options.derogatoryPresentation ?? false, delaisContractuelsSpecifiquesIn: options.specificContractualDelays ?? false })
-    : null
-  if (!r?.applicable) return { ...base, presentation: 'none', delayBands: false, shareOfPurchasesOrTurnover: false, delaysReference: 'legal', sources: l441_14 ? [l441_14] : [] }
+  const base = { required: r.informationsRequises, auditorAttestation: r.attestationDuCommissaire }
+  if (!r.applicable) return { ...base, presentation: 'none', delayBands: false, shareOfPurchasesOrTurnover: false, delaysReference: 'legal', sources: l441_14 ? [l441_14] : [] }
   const d441_6 = textSource('Code de commerce, art. D441-6', Ccom_d441_6, closingDay)
   const tag = r.presentation.tag
   return {
