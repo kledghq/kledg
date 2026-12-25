@@ -53,7 +53,7 @@ export type IncomeStatementRule = StatementLineRule &
  * formulaire"), and the lines each one reads: computed by
  * incomeStatementTotals when the model has one of them.
  */
-// Not in the texts: 2033-B-SD (form2033BAccountingResult) has no box for these results, it goes from 270 to 310 directly
+// Not in the texts: 2033-B-SD (`resultatComptable` of the 2033-B module) has no box for these results, it goes from 270 to 310 directly
 const OUTSIDE_2033B: Record<string, readonly string[]> = {
   GV: ['280', '294'],
   GW: ['270', '232', '264', '280', '294'],
@@ -197,8 +197,8 @@ export function buildIncomeStatement(input: BuildIncomeStatementInput): IncomeSt
       byFormCode.set(rule.formCode, valueCents.get(rule.id) ?? 0)
     }
   }
-  // Every result of 2052-SD, 2053-SD and 2033-B-SD that has one of its boxes in this model (form2052IncomeStatement,
-  // form2053Result, form2033BAccountingResult). A line of the model with that form code and children or accounts keeps
+  // Every result of 2052-SD, 2053-SD and 2033-B-SD that has one of its boxes in this model (the scopes of the 2052, 2053
+  // and 2033-B modules, result-forms.ts). A line of the model with that form code and children or accounts keeps
   // its own value.
   const forms = formResults(byFormCode, closingDate).results
   const fallback = resultsOf(byFormCode, produitsCents, chargesCents)

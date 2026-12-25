@@ -214,7 +214,7 @@ export default function BalanceSheetPage() {
     }
     return null
   }
-  // The box of the result of the year on the forms of the closing (resultFormCodes: form2051Liabilities and form2033ABalanceSheet of @kledg/law)
+  // The box of the result of the year on the forms of the closing (resultFormCodes, from the 2051 and 2033-A modules)
   const closing = fiscalYears.find((fy) => fy.id === balanceSheet?.fiscalYearId)?.endDate ?? null
   const resultLine = balanceSheet && closing ? findByFormCode(balanceSheet.passif.lines, resultFormCodes(closing.slice(0, 10))) : null
   // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, resultPendingAllocation of
