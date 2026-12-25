@@ -9,12 +9,13 @@
  * - the 1447-M-SD of a change of premises within a commune (a local taken
  *   or left beside another: the surface changes, CGI art. 1477, I), due by
  *   the second working day after 1 May of the next year.
- * The due days are the law's (@kledg/law `cfeDeclarationsDue`); the reading
+ * The due days are the law's (@kledg/law `Cgi_1477.declarationsCfe`); the reading
  * of a move is provisional (law-missing.ts, cfeChangeForm). Pure, server
  * and client.
  */
 
-import { cfeDeclarationsDue } from '@kledg/law'
+import * as Cgi1477 from '@kledg/law/Cgi_1477'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
 import type { Occupancy } from '@/lib/premises/law-missing'
 import type { AreaByUse } from '@/lib/premises/schemas'
@@ -88,11 +89,13 @@ export interface CfeDeclarationEvent {
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 
-/** Day a 1447-C of a creation in `year` is due, and a 1447-M of a change in `year` (@kledg/law `cfeDeclarationsDue`, CGI art. 1477); null without a version for the year. */
+/** Day a 1447-C of a creation in `year` is due, and a 1447-M of a change in `year` (@kledg/law `Cgi_1477.declarationsCfe`, CGI art. 1477); null without a version for the year. */
 function dueDays(year: number): { creation: string; changes: string } | null {
-  const creation = cfeDeclarationsDue({ year })
-  const changes = cfeDeclarationsDue({ year: year + 1 })
-  return creation.applicable && changes.applicable ? { creation: creation.creationDueOn, changes: changes.changesDueOn } : null
+  const [thisYear, nextYear] = [`${year}-01-01`, `${year + 1}-01-01`]
+  if (!textInForce(Cgi1477, thisYear) || !textInForce(Cgi1477, nextYear)) return null
+  const creation = Cgi1477.declarationsCfe({ dateAppreciationIn: date(thisYear) })
+  const changes = Cgi1477.declarationsCfe({ dateAppreciationIn: date(nextYear) })
+  return { creation: isoDate(creation.dateLimiteDeclarationProvisoire), changes: isoDate(changes.dateLimiteDeclaration) }
 }
 
 /**
