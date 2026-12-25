@@ -255,14 +255,14 @@ export function interestLimitsOf(input: InterestLimitsInput, partnerNonDeductibl
   const loans = limitRate !== null ? lawRelatedLoans(related) : []
   const rate = decimal(limitRate ?? 0)
   const lines = loans.map((pret) => Cgi212.interetsDUnPret({ dateAppreciationIn: asOf, pretIn: pret, tauxArticle39In: rate }))
-  const relatedNonDeductible = cents(Cgi212.interetsDesPrets({ dateAppreciationIn: asOf, pretsIn: loans, tauxArticle39In: rate }).interetsNonDeductibles)
-  // LAW-IN-KLEDG: art. 212 bis caps the financial charges left after the add-back of art. 212, I (CGI art. 212, I and 212 bis, III, 1)
-  const afterI = Math.max(chargesCents - relatedNonDeductible, 0)
+  const article212 = Cgi212.interetsDesPrets({ dateAppreciationIn: asOf, pretsIn: loans, tauxArticle39In: rate })
+  const relatedNonDeductible = cents(article212.interetsNonDeductibles)
+  const afterI = Cgi212bis.chargesApresArticle212({ dateAppreciationIn: asOf, chargesFinancieresDesComptesIn: money(chargesCents), interetsArticle212In: article212 }).chargesFinancieres
   const withThin = thin && thin.relatedSumsCents > 0
   const net = Cgi212bis.chargesFinancieresNettes({
     dateAppreciationIn: asOf,
     membreGroupeFiscalIn: false,
-    chargesFinancieresIn: money(afterI),
+    chargesFinancieresIn: afterI,
     produitsFinanciersIn: positiveMoney(financialIncomeCents, 'financialIncomeCents'),
     resultatFiscalIn: money(ebitdaLaw && ebitda ? ebitda.taxResultCents : 0),
     amortissementsNetsIn: money(ebitdaLaw ? cents(ebitdaLaw.amortissementsNets) : 0),

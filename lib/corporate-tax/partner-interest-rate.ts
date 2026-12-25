@@ -8,7 +8,8 @@
  *
  * The quarterly rates are the "Taux moyen pratiqué (TMP)" paragraph of the
  * avis on usury of the Journal officiel, one module of @kledg/law each
- * (`tauxMoyenPratique`), from the first quarter of 2019. The average weighs
+ * (`tauxMoyenPratique`), from the first quarter of 2019. The average is
+ * `Cgi_39.tauxLimiteComptesAssocies`, which weighs
  * each month of the exercice by the rate of its quarter (BOI-BIC-CHG-50-50-30
  * § 60 to 110, doctrine): the opening month counts whole, the closing month
  * only when the exercice closes on its last day; a month whose quarter rate
@@ -57,8 +58,7 @@ interface TmpModule {
   readonly versions: Readonly<Record<string, { url: string | null } | undefined>>
 }
 
-// LAW-IN-KLEDG: the avis on usury whose TMP the limit rate averages, and the month weighting of the BOFiP (CGI art. 39, 1, 3°; BOI-BIC-CHG-50-50-30 § 60 to 110)
-/** The avis, oldest first, with their module name. */
+/** The avis on usury, oldest first, with their module name: only to cite the avis of each quarter the limit rate retains. */
 const TMP_AVIS: ReadonlyArray<readonly [string, TmpModule]> = [
   ['Avis_2019_03_27_273352_', Avis_2019_03_27_273352_],
   ['Avis_2019_06_27_689989_', Avis_2019_06_27_689989_],
@@ -113,61 +113,28 @@ export interface PartnerInterestLimitRate {
   sources: TextSource[]
 }
 
-const quarterOf = (year: number, month: number): string => `${year}-Q${Math.floor((month - 1) / 3) + 1}`
+const quarterOf = (d: CDate): string => `${d.year}-Q${Math.floor((d.month - 1) / 3) + 1}`
 
-/** The limit rate of CGI art. 39, 1, 3° for the exercice from `openingDate` to `closingDate`; null when the avis held do not cover it. */
+/** The limit rate of CGI art. 39, 1, 3° for the exercice from `openingDate` to `closingDate` (`Cgi_39.tauxLimiteComptesAssocies`); null when the avis held do not cover it. */
 export function partnerInterestLimitRate(openingDate: string, closingDate: string): PartnerInterestLimitRate | null {
   if (closingDate < openingDate) return null
   const closing = date(closingDate)
-  const opening = date(openingDate)
-  const read = TMP_AVIS.map(([name, module]) => {
-    const r = module.tauxMoyenPratique({ dateAppreciationIn: closing })
-    return { name, module, r, quarter: quarterOf(r.debutPeriode.year, r.debutPeriode.month) }
-  })
-  const published = read.filter((x) => x.r.publie)
-  if (published.length === 0) return null
-  const byQuarter = new Map(published.map((x) => [x.quarter, x]))
-  const last = published[published.length - 1]
-  const lastDay = new Date(Date.UTC(closing.year, closing.month, 0)).getUTCDate()
-  const weights = new Map<string, { x: (typeof published)[number]; months: number }>()
-  let months = 0
-  let y = opening.year
-  let m = opening.month
-  while (y < closing.year || (y === closing.year && m <= closing.month)) {
-    if (!(y === closing.year && m === closing.month) || closing.day === lastDay) {
-      const q = quarterOf(y, m)
-      let x = byQuarter.get(q)
-      if (x === undefined) {
-        if (q < read[0].quarter || q < last.quarter) return null
-        x = last
-      }
-      const w = weights.get(x.quarter) ?? { x, months: 0 }
-      w.months += 1
-      weights.set(x.quarter, w)
-      months += 1
-    }
-    m += 1
-    if (m > 12) {
-      m = 1
-      y += 1
-    }
-  }
-  if (months === 0) return null
-  // Quarterly rates are hundredths of a percent: sum in basis points, exactly
-  let sumBp = 0
-  const quarters: PartnerInterestLimitRate['quarters'] = []
-  for (const [quarter, w] of [...weights.entries()].sort()) {
-    const bp = Math.round(percentOf(w.x.r.taux) * 100)
-    sumBp += bp * w.months
-    quarters.push({ quarter, months: w.months, rateBp: bp })
-  }
-  const avisSources = [...weights.values()].flatMap((w) => {
-    const url = Object.values(w.x.module.versions)[0]?.url
-    return url ? [{ label: avisLabel(w.x.name), url }] : []
+  const r = Cgi_39.tauxLimiteComptesAssocies({ dateAppreciationIn: closing, dateOuvertureIn: date(openingDate) })
+  if (!r.couvert) return null
+  const bp = (d: Decimal) => Math.round(percentOf(d) * 100)
+  const retained = r.trimestres.map((t) => ({ quarter: quarterOf(t.debutPeriode), months: Number(t.nombreMois), rateBp: bp(t.taux) }))
+  const quarters = [...retained].sort((a, b) => a.quarter.localeCompare(b.quarter))
+  // The avis cited for each quarter the scope retains: the one whose TMP starts that quarter on the closing day
+  const retainedQuarters = new Set(quarters.map((q) => q.quarter))
+  const avisSources = TMP_AVIS.flatMap(([name, module]) => {
+    const tmp = module.tauxMoyenPratique({ dateAppreciationIn: closing })
+    if (!tmp.publie || !retainedQuarters.has(quarterOf(tmp.debutPeriode))) return []
+    const url = Object.values(module.versions)[0]?.url
+    return url ? [{ label: avisLabel(name), url }] : []
   })
   const article = textSource('CGI, art. 39, 1, 3°', Cgi_39, closingDate)
   return {
-    rateBp: Math.floor((2 * sumBp + months) / (2 * months)),
+    rateBp: bp(r.tauxLimite),
     quarters,
     sources: [...(article ? [article] : []), ...avisSources, BOFIP_LIMIT_RATE],
   }
