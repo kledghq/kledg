@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, businessPurchaseDuty, cashSharesPayUp, changeFilingDeadline, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, cfeInstalmentRules, equityBelowHalfCapitalRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, cvaeLiability, provisionalDocuments, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, ossReturnDueDate, ossScheme, deductionCoefficient, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
+import { businessPurchaseDuty, corporateActRegistration, registrationDutyPayer, shareTransferDuty, vatCessation, ca3Periodicity, cfeInstalment, cfeInstalmentRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, cvaeChamberTax, cvaeInstalmentRules, cvaeInstalments, cvaeLiabilityRules, cvaeMinimumRules, cvaeRate, feesReturnThreshold, periodClosingDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, cvaeLiability, euRecapitulativeStatement, euVatRefundClaim, nonResidentArtistWithholding, nonResidentEquityWithholding, nonResidentFeeWithholding, nonResidentSalaryWithholding, nonResidentWithholdingPayment, equityGainStatement, ossReturnDueDate, ossScheme, deductionCoefficient, housingOccupancyDeclaration, housingOccupancyFine, idfOfficeTax, propertyChangeDeclaration, propertyDeclarationFine, propertyTaxLiability, realEstateTax3Percent, rollTaxLatePayment, secondHomeTaxScope, vacantDwellingTax, type LawSource, c3sContribution, printedAdvertisingReturn, printedAdvertisingTax, commercialWastelandTax, cryptoAssetAccountsDeclaration, cryptoAssetAccountsFine, developmentTax, insurancePremiumTax, tascom, ifer, tgapCalendar, tgapInstalment } from '@kledg/law'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
 import { cents as centsOf, money, date, integer, isoDate, textInForce, cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, UNIT, type Versioned } from '@kledg/law/valeurs'
@@ -46,6 +46,22 @@ import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
 import * as Cgian3369 from '@kledg/law/Cgian3_369'
 import * as Loi2026103_7 from '@kledg/law/Loi_2026_103_7'
 import { textSources } from '@/lib/law/text-source'
+import * as Ccom_l223_26 from '@kledg/law/Ccom_l223_26'
+import * as Ccom_l224_2 from '@kledg/law/Ccom_l224_2'
+import * as Ccom_l225_144 from '@kledg/law/Ccom_l225_144'
+import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
+import * as Ccom_l225_3 from '@kledg/law/Ccom_l225_3'
+import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
+import * as Ccom_l232_2 from '@kledg/law/Ccom_l232_2'
+import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
+import * as Ccom_r123_105 from '@kledg/law/Ccom_r123_105'
+import * as Ccom_r123_66 from '@kledg/law/Ccom_r123_66'
+import * as Ccom_r232_2 from '@kledg/law/Ccom_r232_2'
+import * as Ccom_r232_3 from '@kledg/law/Ccom_r232_3'
+import * as Ccom_r232_6 from '@kledg/law/Ccom_r232_6'
+import * as Ccom_r232_7 from '@kledg/law/Ccom_r232_7'
+import * as Monetaire_et_financier_r561_55 from '@kledg/law/Monetaire_et_financier_r561_55'
+import { percentOf } from '@kledg/law/valeurs'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
@@ -191,8 +207,12 @@ const CESSATION_RETURN_DAYS = (() => {
   const law = Cgi221.impositionImmediate({ dateAppreciationIn: lawDate(asOf), evenementIn: Cgi221.Evenement.Dissolution(UNIT), impotSurLesPlusValuesIn: lawMoney(0), paiementFractionneIn: false })
   return Math.round((Date.parse(`${lawIso(law.dateLimiteDeclaration)}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86_400_000)
 })()
-/** Minimum capital of an SA (Code de commerce, art. L224-2, minimumShareCapital): the floor of the capital reduction of L225-248. */
-const SA_MINIMUM_CAPITAL_CENTS = heldValue(minimumShareCapital({ asOf: `${summaryYear}-01-01`, form: 'SA', shareCapitalCents: 0 }), 'Code de commerce, art. L224-2').minimumCents
+/** Minimum capital of an SA (Code de commerce, art. L224-2, Ccom_l224_2.capitalMinimal): the floor of the capital reduction of L225-248. */
+const SA_MINIMUM_CAPITAL_CENTS = (() => {
+  const asOf = `${summaryYear}-01-01`
+  if (!textInForce(Ccom_l224_2, asOf)) throw new Error('No version of Code de commerce, art. L224-2 held by @kledg/law')
+  return centsOf(Ccom_l224_2.capitalMinimal({ dateAppreciationIn: date(asOf), societeDeRedacteursDePresseIn: false, capitalSocialIn: money(0) }).capitalMinimal)
+})()
 /** Taxe additionnelle of CGI art. 1600, III, 1 of a year, as a French percentage. */
 const chamberRate = (year: number) => percent(heldValue(cvaeChamberTax({ year, cvaeCents: 10_000 }), `CGI art. 1600 (${year})`).ratePercent)
 function percent(value: number | null): string {
@@ -258,15 +278,36 @@ const IS_BALANCE_RULE = (() => {
   const due = balanceDue('2026-03-31')
   return { day: Number(due.slice(8, 10)), months: (Number(due.slice(0, 4)) - 2026) * 12 + Number(due.slice(5, 7)) - 3 }
 })()
-/** Months to approve the accounts of a SARL (C. com. L223-26, accountsApprovalRegime), closing of the current year. */
-const APPROVAL_MONTHS = heldValue(accountsApprovalRegime({ form: 'SARL', closing: `${summaryYear}-12-31` }), 'Code de commerce, art. L223-26').approvalDelayMonths ?? 0
-/** Months to file the approved accounts, on paper and online (C. com. L232-22, L232-23, accountsFilingRules). */
-const FILING_MONTHS = heldValue(accountsFilingRules({ asOf: `${summaryYear}-01-01`, form: 'SARL' }), 'Code de commerce, art. L232-22')
-/** Equity below half the capital (C. com. L223-42, L225-248, equityBelowHalfCapitalRules): months to decide, exercices to restore and to reduce, share of the balance sheet total. */
-const EQUITY_RULES = heldValue(equityBelowHalfCapitalRules({ asOf: `${summaryYear}-01-01`, form: 'SAS' }), 'Code de commerce, art. L225-248')
-const EQUITY_REDUCTION = (() => {
-  if (!EQUITY_RULES.capitalReduction) throw new Error('No capital reduction in Code de commerce art. L225-248 held by @kledg/law')
-  return EQUITY_RULES.capitalReduction
+/** Months to approve the accounts of a SARL (C. com. L223-26, Ccom_l223_26.regimeApprobation), closing of the current year. */
+const APPROVAL_MONTHS = (() => {
+  const closing = `${summaryYear}-12-31`
+  if (!textInForce(Ccom_l223_26, closing)) throw new Error('No version of Code de commerce, art. L223-26 held by @kledg/law')
+  return Number(Ccom_l223_26.regimeApprobation({ dateAppreciationIn: date(closing) }).delaiMois)
+})()
+/** Months to file the approved accounts, on paper and online (C. com. L232-22, Ccom_l232_22.parametresDepot). */
+const FILING_MONTHS = (() => {
+  const asOf = `${summaryYear}-01-01`
+  if (!textInForce(Ccom_l232_22, asOf)) throw new Error('No version of Code de commerce, art. L232-22 held by @kledg/law')
+  const p = Ccom_l232_22.parametresDepot({ dateAppreciationIn: date(asOf) })
+  return { monthsAfterApproval: Number(p.delaiMois), onlineMonthsAfterApproval: Number(p.delaiElectroniqueMois) }
+})()
+/**
+ * Equity below half the capital of an SAS (C. com. L225-248 by L227-1, Ccom_l225_248.parametresCapitauxPropres): months to
+ * decide, exercices to restore and, from the version of 11 March 2023, to reduce, and the share of the balance sheet total.
+ */
+const { EQUITY_RULES, EQUITY_REDUCTION } = (() => {
+  const asOf = `${summaryYear}-01-01`
+  const day = date(asOf)
+  const version = textInForce(Ccom_l225_248, asOf)?.version
+  if (!version || !textInForce(Ccom_l227_1, asOf) || !Ccom_l227_1.regleDesSocietesAnonymes({ dateAppreciationIn: day, dispositionIn: Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_248(UNIT) }).applicable) {
+    throw new Error('No version of Code de commerce, art. L225-248 held by @kledg/law')
+  }
+  if (version !== 'Ccoml225248_2023_03_11') throw new Error('No capital reduction in Code de commerce art. L225-248 held by @kledg/law')
+  const p = Ccom_l225_248.parametresCapitauxPropres({ dateAppreciationIn: day })
+  return {
+    EQUITY_RULES: { decisionMonths: Number(p.delaiDecisionMois), restoreByExercice: Number(p.exercicesRegularisation) },
+    EQUITY_REDUCTION: { totalAssetsSharePercent: percentOf(p.partTotalBilan), reduceByExercice: Number(p.exercicesReduction) },
+  }
 })()
 /** Delays of the annual return 2502 (CGI ann. III art. 369, 3 and 4, Cgian3_369.parametresDeclarationAnnuelle). */
 const PAYROLL_RETURN = (() => {
@@ -426,13 +467,11 @@ const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
 const lawSources = (r: { applicable: false } | { applicable: true; sources: Array<{ label: string; url: string }> }) => (r.applicable ? r.sources.map((s) => ({ label: s.label, url: s.url })) : [])
-const CHANGE_FILING_SOURCES = lawSources(changeFilingDeadline({ decidedOn: '2026-01-01' }))
-const CAPITAL_PAYUP_SOURCES = (['incorporation', 'increase'] as const)
-  .flatMap((origin) => lawSources(cashSharesPayUp({ origin, form: 'SAS', subscribedOn: '2026-01-01', startsOn: '2026-01-01', nominalCents: 100 })))
-  .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+const CHANGE_FILING_SOURCES = textSources('2026-01-01', [['C. com., art. R123-66', Ccom_r123_66], ['C. com., art. R123-105', Ccom_r123_105]])
+const CAPITAL_PAYUP_SOURCES = textSources('2026-01-01', [['C. com., art. L225-3', Ccom_l225_3], ['C. com., art. L227-1, al. 3', Ccom_l227_1], ['C. com., art. L225-144', Ccom_l225_144]])
 const uniqueSources = (list: DeadlineSource[]) => list.filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
-/** The articles of the documents de gestion prévisionnelle (C. com. L232-2, R232-2, R232-3, R232-6, R232-7), as provisionalDocuments gives them for a company subject. */
-const PROVISIONAL_SOURCES = lawSources(provisionalDocuments({ asOf: '2025-12-31', employees: 1e6, turnoverCents: 0 }))
+/** The articles of the documents de gestion prévisionnelle (C. com. L232-2, R232-2, R232-3, R232-6, R232-7), for a company subject. */
+const PROVISIONAL_SOURCES = textSources('2025-12-31', [['C. com., art. L232-2', Ccom_l232_2], ['C. com., art. R232-2', Ccom_r232_2], ['C. com., art. R232-3', Ccom_r232_3], ['C. com., art. R232-6', Ccom_r232_6], ['C. com., art. R232-7', Ccom_r232_7]])
 /** The registration rules the summaries quote, on the day of the summaries (CGI art. 726, 635, 639, 674, 719, 1595, 1584, 638, 1705, 1712; 286, 287, 4): a rule without a version that day throws. */
 const SHARE_TRANSFER = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'shares' }, priceCents: 0, byAct: false }), 'CGI art. 726')
 const SHARE_TRANSFER_PARTS = heldValue(shareTransferDuty({ asOf: SUMMARY_DAY, shares: { kind: 'parts', transferred: 1, total: 1 }, priceCents: 0, byAct: false }), 'CGI art. 726')
@@ -444,7 +483,7 @@ const BUSINESS_DEED = heldValue(businessPurchaseDuty({ asOf: SUMMARY_DAY, taxabl
 const BUSINESS_DECLARATION = heldValue(businessPurchaseDuty({ asOf: SUMMARY_DAY, taxableValueCents: 0, communeOver5000: true, byAct: false }), 'CGI art. 719')
 const VAT_CESSATION = heldValue(vatCessation({ asOf: SUMMARY_DAY, simplifiedRegime: false }), 'CGI art. 287, 4')
 const VAT_CESSATION_SIMPLIFIED = heldValue(vatCessation({ asOf: SUMMARY_DAY, simplifiedRegime: true }), 'CGI art. 287, 4')
-const BENEFICIAL_OWNER_SOURCES = lawSources(beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }))
+const BENEFICIAL_OWNER_SOURCES = textSources('2026-01-01', [['CMF, art. R561-55', Monetaire_et_financier_r561_55]])
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))

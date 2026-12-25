@@ -23,7 +23,8 @@
  * the MCP tool call it with what the tracker and the payroll hold.
  */
 
-import type { ApprovalDeadlineForm, LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import type { ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 import type { DeclarationKind, TrackedDeadline } from '@/lib/declarations/status'
 import { electronicMeansOf } from '@/lib/declarations/electronic-means'
 import { existenceStartOf } from '@/lib/deadlines/engine'

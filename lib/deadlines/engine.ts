@@ -28,7 +28,7 @@
  * (lib/vat-returns/periods.ts).
  */
 
-import { ca3Periodicity, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeFiling, simplifiedRegimeInstalments, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, simplifiedVatRegimeEnd, vatInstalmentsOfShiftedExercice, simplifiedReturnMayWorkingDayRank, accountsApprovalDeadline, accountsFiling, cfeDeclarationsDue, cfeInstalment, feesReturnDue, feesReturnThreshold, type ApprovalDeadlineForm, cvaeDeclarationDue, cvaeInstalments, cvaeLiability, cvaeRate, vatReturnDue, vatReturnDueDate, periodClosingDeadline, beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, paymentDeadline, euVatRefundClaim, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
+import { ca3Periodicity, simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeFiling, simplifiedRegimeInstalments, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, simplifiedVatRegimeEnd, vatInstalmentsOfShiftedExercice, simplifiedReturnMayWorkingDayRank, cfeDeclarationsDue, cfeInstalment, feesReturnDue, feesReturnThreshold, cvaeDeclarationDue, cvaeInstalments, cvaeLiability, cvaeRate, vatReturnDue, vatReturnDueDate, periodClosingDeadline, paymentDeadline, euVatRefundClaim, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
 import * as Cgi117 from '@kledg/law/Cgi_117'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi201 from '@kledg/law/Cgi_201'
@@ -40,6 +40,13 @@ import * as Cgian3360bis from '@kledg/law/Cgian3_360_bis'
 import { cents as lawCents, date as lawDate, isoDate as lawIso, money as lawMoney, textInForce, UNIT, date, integer, isoDate, optional } from '@kledg/law/valeurs'
 import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
 import { echeanceDsn } from '@kledg/law/Securite_sociale_r133_14'
+import * as Ccom_l232_21 from '@kledg/law/Ccom_l232_21'
+import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
+import * as Ccom_l232_23 from '@kledg/law/Ccom_l232_23'
+import * as Monetaire_et_financier_r561_55 from '@kledg/law/Monetaire_et_financier_r561_55'
+import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
+import { filingDeadlineOf as changeFilingDeadlineOf, payUpLaw } from '@/lib/company-changes/rules'
+import { textSource } from '@/lib/law/text-source'
 
 import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
@@ -403,12 +410,12 @@ export interface DeadlineInput {
   /**
    * Changes of the beneficial owners derived from the registers
    * (lib/registers): each period after the first is a change to declare
-   * within the delay of beneficialOwnerUpdateDeadline (CMF R561-55).
+   * within the delay of CMF R561-55 (Monetaire_et_financier_r561_55).
    */
   beneficialOwnerChanges?: Array<{ effectiveOn: string; owners: string }>
-  /** Changes of the company (lib/company-changes): each one is filed on the guichet unique within changeFilingDeadline (C. com. R123-66, R123-105). */
+  /** Changes of the company (lib/company-changes): each one is filed on the guichet unique within the delay of C. com. R123-66 and R123-105 (filingDeadlineOf of lib/company-changes). */
   companyChanges?: Array<{ id: string; title: string; decidedOn: string }>
-  /** Cash capital not fully paid up (lib/company-changes): paid up within the five years of cashSharesPayUp (C. com. L225-3, L225-144). */
+  /** Cash capital not fully paid up (lib/company-changes): paid up within the five years of C. com. L225-3, L225-144 (payUpLaw of lib/company-changes). */
   unpaidCapital?: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
   /** Start of the taxable operations (Company.vatActivityStartedOn, else the creation date) and whether the VAT number is recorded: the déclaration d'existence (CGI art. 286, I, 1°). */
   vatExistence?: { startedOn: string; vatNumberRecorded: boolean } | null
@@ -487,7 +494,7 @@ function cvaeInForce(year: number): boolean {
 
 
 /**
- * The form of the approval deadline (@kledg/law `accountsApprovalDeadline`):
+ * The form of the approval deadline (`approvalDeadlineLaw`, lib/approval/approval-deadline):
  * SELARL reads as SARL, SCA as SA (L226-1), SELAS as SAS, SCS as SNC
  * (L222-2 applies L221-7). An unknown legal form is taken as a SARL, the
  * most common one. Null: no approval deadline of the Code de commerce
@@ -509,7 +516,7 @@ export function approvalDeadlineFormOf(legalType: string | null): ApprovalDeadli
   return legalType === null ? 'SARL' : (APPROVAL_FORM_OF[legalType] ?? null)
 }
 
-/** The form of the filing articles (@kledg/law `accountsFiling`): L232-21 (SNC, SCS), L232-22 (SARL), L232-23 (sociétés par actions). */
+/** The form of the filing articles (Ccom_l232_21, Ccom_l232_22, Ccom_l232_23 of @kledg/law): L232-21 (SNC, SCS), L232-22 (SARL), L232-23 (sociétés par actions). */
 function filingFormOf(form: ApprovalDeadlineForm): 'SNC' | 'SARL' | 'SA' {
   return form === 'SNC' ? 'SNC' : form === 'SARL' || form === 'EURL' ? 'SARL' : 'SA'
 }
@@ -1695,25 +1702,45 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
  * Last day to approve the accounts of the exercice closed on `endDate`:
  * six months after the closing (C. com. L223-26 SARL, L223-31 EURL,
  * L225-100 SA, L227-9 SASU, L221-7 SNC), from @kledg/law
- * (`accountsApprovalDeadline`). `deadline` is null for an SAS with several
+ * (`approvalDeadlineLaw`, lib/approval/approval-deadline). `deadline` is null for an SAS with several
  * associés (L227-9: the statuts set it). Null when Kledg holds no version
  * of the article on the closing day. Shared with the approval pack.
  */
 export function approvalDeadlineOf(endDate: string, form: ApprovalDeadlineForm): { deadline: string | null; extendableByCourt: boolean } | null {
-  const law = accountsApprovalDeadline({ form, closing: endDate })
-  return law.applicable ? { deadline: law.deadline, extendableByCourt: law.extendableByCourt } : null
+  const law = approvalDeadlineLaw(form, endDate)
+  return law ? { deadline: law.deadline, extendableByCourt: law.extendableByCourt } : null
 }
 
 /**
  * Filing of the approved accounts with the greffe (C. com. L232-21 to
- * L232-23, @kledg/law `accountsFiling`): whether it is due and its last
+ * L232-23, Ccom_l232_21, Ccom_l232_22 and Ccom_l232_23 `depotDesComptes`): whether it is due and its last
  * day, one month after the approval, two months online, counted day to day
  * (an approval on 30 June gives 30 July or 30 August). Null when Kledg
  * holds no version of the article on the approval day.
  */
 export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false, listed = false): { required: boolean; deadline: string; managementReportFiled: boolean; sources: LawSource[] } | null {
-  const law = accountsFiling({ asOf: approvalDay, form: filingFormOf(form), online, partnersAllLimitedCompanies, listed })
-  return law.applicable ? { required: law.required, deadline: law.deadline, managementReportFiled: law.managementReportFiled, sources: law.sources } : null
+  const asOf = date(approvalDay)
+  // LAW-IN-KLEDG: the filing article of the legal form (C. com. L232-21 SNC, L232-22 SARL, L232-23 sociétés par actions)
+  switch (filingFormOf(form)) {
+    case 'SNC': {
+      const source = textSource('Code de commerce, art. L232-21', Ccom_l232_21, approvalDay)
+      if (!source) return null
+      const r = Ccom_l232_21.depotDesComptes({ dateAppreciationIn: asOf, associesTousAResponsabiliteLimiteeIn: partnersAllLimitedCompanies, depotElectroniqueIn: online })
+      return { required: r.depotObligatoire, deadline: isoDate(r.dateLimite), managementReportFiled: false, sources: [source] }
+    }
+    case 'SARL': {
+      const source = textSource('Code de commerce, art. L232-22', Ccom_l232_22, approvalDay)
+      if (!source) return null
+      const r = Ccom_l232_22.depotDesComptes({ dateAppreciationIn: asOf, depotElectroniqueIn: online })
+      return { required: true, deadline: isoDate(r.dateLimite), managementReportFiled: false, sources: [source] }
+    }
+    case 'SA': {
+      const source = textSource('Code de commerce, art. L232-23', Ccom_l232_23, approvalDay)
+      if (!source) return null
+      const r = Ccom_l232_23.depotDesComptes({ dateAppreciationIn: asOf, depotElectroniqueIn: online, titresAdmisAuxNegociationsIn: listed, soumiseAuxInformationsDeDurabiliteIn: false })
+      return { required: true, deadline: isoDate(r.dateLimite), managementReportFiled: r.rapportDeGestionDepose, sources: [source] }
+    }
+  }
 }
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
@@ -2013,11 +2040,11 @@ function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ beneficial owners
 
-/** One deadline per change of the beneficial owners (lib/registers), at the day of beneficialOwnerUpdateDeadline of @kledg/law (CMF R561-55); kept as written, none before the versions it holds. */
+/** One deadline per change of the beneficial owners (lib/registers), at the day of Monetaire_et_financier_r561_55.inscriptionModificative of @kledg/law (CMF R561-55); kept as written, none before the versions it holds. */
 function beneficialOwnerDeadlines(input: DeadlineInput): Candidate[] {
   return (input.beneficialOwnerChanges ?? []).flatMap((c) => {
-    const law = beneficialOwnerUpdateDeadline({ changedOn: c.effectiveOn })
-    return law.applicable ? [{ c, dueDate: law.dueDate }] : []
+    const law = Monetaire_et_financier_r561_55.inscriptionModificative({ dateAppreciationIn: date(c.effectiveOn) })
+    return law.applicable ? [{ c, dueDate: isoDate(law.dateLimite) }] : []
   }).map(({ c, dueDate }) => ({
     key: c.effectiveOn,
     ruleId: 'beneficiaires-effectifs' as const,
@@ -2153,11 +2180,12 @@ function addIsoMonthsStart(day: string, months: number): string {
 
 // ------------------------------------------------------------ changes of the company
 
-/** One deadline per change of the company (lib/company-changes): its filing on the guichet unique (changeFilingDeadline of @kledg/law, C. com. R123-66, R123-105), kept as written. */
+/** One deadline per change of the company (lib/company-changes): its filing on the guichet unique (filingDeadlineOf of lib/company-changes: Ccom_r123_66 and Ccom_r123_105 of @kledg/law, C. com. R123-66, R123-105), kept as written. */
 function companyChangeDeadlines(input: DeadlineInput): Candidate[] {
   return (input.companyChanges ?? []).flatMap((c) => {
-    const law = changeFilingDeadline({ decidedOn: c.decidedOn })
-    return law.applicable ? [{ c, dueDate: law.dueDate }] : []
+    // A change of the statuts (any kind but the président): its day does not depend on the kind
+    const dueDate = changeFilingDeadlineOf({ decidedOn: c.decidedOn, kind: 'seat' })
+    return dueDate !== null ? [{ c, dueDate }] : []
   }).map(({ c, dueDate }) => ({
     key: c.id,
     ruleId: 'modification-societe' as const,
@@ -2172,9 +2200,9 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
   return (input.unpaidCapital ?? [])
     .filter((c) => c.unpaidCents > 0)
     .flatMap((c) => {
-      // The five years of cashSharesPayUp of @kledg/law (C. com. L225-3, L225-144 by L227-1); the nominal does not move the day
-      const law = cashSharesPayUp({ origin: c.origin, form: 'SAS', subscribedOn: c.startsOn, startsOn: c.startsOn, nominalCents: c.unpaidCents })
-      return law.applicable ? [{ c, deadline: law.deadline }] : []
+      // The five years of payUpLaw of lib/company-changes (Ccom_l225_3, Ccom_l225_144 by Ccom_l227_1); the nominal does not move the day
+      const law = payUpLaw({ origin: c.origin, subscribedOn: c.startsOn, startsOn: c.startsOn, nominalCents: c.unpaidCents })
+      return law ? [{ c, deadline: law.deadline }] : []
     })
     .map(({ c, deadline }) => ({
       key: c.id,
