@@ -84,7 +84,7 @@ describe('liquidation (C. com. R123-237, 4°)', () => {
   })
 })
 
-describe('businessPapersMentions of @kledg/law, through legalMentions', () => {
+describe('Ccom_r123_237.mentions and Ccom_r123_238.mentionDeLaForme of @kledg/law, through legalMentions', () => {
   it('takes the words of R123-238 for the form, the initials for the line', () => {
     const m = legalMentions(SASU)
     expect(m.legalFormWords).toBe('société par actions simplifiées')

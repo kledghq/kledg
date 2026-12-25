@@ -5,10 +5,12 @@
  * (R210-9), the documents to file and the deadline (R123-66, R123-105), the
  * state of the cash capital not fully paid up (L225-3, L225-144) and the
  * lines of its entries. Pure; the delays, the notice, the paying up and the
- * opposition come from @kledg/law (societes-formalites), as the accounts and
- * their labels; the list of the documents to file from law-missing.ts.
- * The module follows an SAS (a SASU included): the rules of the SA reach it
- * through C. com. L227-1, al. 3, as @kledg/law decides.
+ * opposition come from the modules of @kledg/law (Ccom_r123_66,
+ * Ccom_r123_105, Ccom_r210_9, Ccom_l225_3, Ccom_l225_144, Ccom_l225_131,
+ * Ccom_l225_205, Ccom_r225_152), as the accounts and their labels; the list
+ * of the documents to file from law-missing.ts. The module follows an SAS
+ * (a SASU included): the rules of the SA reach it through C. com. L227-1,
+ * al. 3, as Ccom_l227_1.regleDesSocietesAnonymes decides.
  *
  * Entries of the capital (PCG art. 1121-1 list: 1011 capital souscrit non
  * appelé, 1012 appelé non versé, 1013 appelé versé, 109 actionnaires
@@ -26,14 +28,22 @@
  * reduced corporate tax rate (109 and 4562) carry the unpaid capital.
  */
 
-import { capitalReductionOpposition, cashIncreaseAllowed, cashSharesPayUp, changeFilingDeadline, changeNoticeContents, seatTransferByPresident, type CashSharesPayUp, type Dated } from '@kledg/law'
 import { compteDivisionnaire } from '@kledg/law/Pcg_1131_1'
 import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import * as Ccom_l225_131 from '@kledg/law/Ccom_l225_131'
+import * as Ccom_l225_144 from '@kledg/law/Ccom_l225_144'
+import * as Ccom_l225_205 from '@kledg/law/Ccom_l225_205'
+import * as Ccom_l225_3 from '@kledg/law/Ccom_l225_3'
+import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
+import * as Ccom_r123_105 from '@kledg/law/Ccom_r123_105'
+import * as Ccom_r123_66 from '@kledg/law/Ccom_r123_66'
+import * as Ccom_r210_9 from '@kledg/law/Ccom_r210_9'
+import * as Ccom_r225_152 from '@kledg/law/Ccom_r225_152'
+import { cents, date, int, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import { listLabel, listed, subdivisionIn } from '@/lib/accounting/pcg-labels'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import type { WrittenDecision } from '@/lib/registers/schemas'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { inForce } from '@/lib/utils/law-format'
 import { CHANGE_LABELS, type ChangeKind, type ChangeStep } from './kinds'
 import { changeFilingDocuments } from './law-missing'
 import type { ChangeBody } from './schemas'
@@ -41,18 +51,78 @@ import type { ChangeBody } from './schemas'
 /** Where the cash capital subscribed comes from: the incorporation (C. com. L225-3) or an increase (L225-144). */
 export type SubscriptionOrigin = 'incorporation' | 'increase'
 
+// LAW-IN-KLEDG: whether a rule of the SA reaches an SAS on a day (C. com. L227-1, al. 3), read before the article of the SA itself (L225-3, L225-131, L225-144, L225-205)
+/** The rule of the SA `disposition` reaches an SAS on `day` (Ccom_l227_1.regleDesSocietesAnonymes); false when L227-1 has no version then. */
+function reachesSas(day: string, disposition: Ccom_l227_1.RegleSocieteAnonyme): boolean {
+  return textInForce(Ccom_l227_1, day) !== null && Ccom_l227_1.regleDesSocietesAnonymes({ dateAppreciationIn: date(day), dispositionIn: disposition }).applicable
+}
+
+/** The paying up of shares subscribed in cash. */
+export interface CashSharesPayUp {
+  /** Minimum part of the nominal paid at the subscription: 1/2 at the incorporation, 1/4 at an increase. */
+  minimumNumerator: number
+  minimumDenominator: number
+  /** The whole issue premium is paid at the subscription (increase only). */
+  premiumInFull: boolean
+  /** Minimum paid at the subscription, rounded up to the cent. */
+  minimumCents: number
+  /** Last day to pay the rest: five years after the registration (incorporation) or after the increase became definitive. */
+  deadline: string
+  years: 5
+  /** Who calls the rest: the président of an SAS (L227-1, al. 3). */
+  calledBy: 'president'
+}
+
 /**
- * The paying up of cash shares of an SAS (cashSharesPayUp of @kledg/law,
- * L225-3 or L225-144 by L227-1): the minimum at the subscription, rounded up
- * to the cent, and the last day to pay the rest.
+ * The paying up of cash shares of an SAS (Ccom_l225_3.liberationALaConstitution
+ * or Ccom_l225_144.liberationALAugmentation of @kledg/law, by L227-1): the
+ * minimum at the subscription, rounded up to the cent, and the last day to
+ * pay the rest; null on a day the law holds no version of.
  */
-export function payUpLaw(input: { origin: SubscriptionOrigin; subscribedOn: string; startsOn: string; nominalCents: number; premiumCents?: number }): Dated<CashSharesPayUp> {
-  return cashSharesPayUp({ ...input, form: 'SAS' })
+export function payUpLaw(input: { origin: SubscriptionOrigin; subscribedOn: string; startsOn: string; nominalCents: number; premiumCents?: number }): CashSharesPayUp | null {
+  const day = date(input.subscribedOn)
+  const nominal = money(input.nominalCents, 'nominalCents')
+  if (input.origin === 'incorporation') {
+    if (!reachesSas(input.subscribedOn, Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_3(UNIT))) return null
+    const r = Ccom_l225_3.liberationALaConstitution({ dateAppreciationIn: day, dateDImmatriculationIn: date(input.startsOn), valeurNominaleSouscriteIn: nominal })
+    if (!r.applicable) return null
+    return { minimumNumerator: 1, minimumDenominator: 2, premiumInFull: false, minimumCents: cents(r.liberationMinimale), deadline: isoDate(r.dateLimiteDuSurplus), years: 5, calledBy: 'president' }
+  }
+  if (!reachesSas(input.subscribedOn, Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_144(UNIT))) return null
+  const r = Ccom_l225_144.liberationALAugmentation({ dateAppreciationIn: day, dateAugmentationDefinitiveIn: date(input.startsOn), valeurNominaleSouscriteIn: nominal, primeDEmissionIn: money(input.premiumCents ?? 0, 'premiumCents') })
+  if (!r.applicable) return null
+  return { minimumNumerator: 1, minimumDenominator: 4, premiumInFull: r.primeIntegralementLiberee, minimumCents: cents(r.liberationMinimale), deadline: isoDate(r.dateLimiteDuSurplus), years: 5, calledBy: 'president' }
 }
 
 /** The same once a subscription is recorded: its day was checked against the law then. */
 export function payUpOf(input: Parameters<typeof payUpLaw>[0]): CashSharesPayUp {
-  return inForce(payUpLaw(input), 'Libération des actions de numéraire (C. com., art. L225-3 et L225-144)')
+  const law = payUpLaw(input)
+  if (!law) throw new Error(`Libération des actions de numéraire (C. com., art. L225-3 et L225-144): aucune règle de @kledg/law au ${input.subscribedOn}`)
+  return law
+}
+
+/** The legal notice of a change decided on `decidedOn` (Ccom_r210_9.avisDeModification, the mention lapsed, not notarial); null on a day the law holds no version of. */
+function changeNotice(decidedOn: string): Ccom_r210_9.AvisDeModification | null {
+  const r = Ccom_r210_9.avisDeModification({ dateAppreciationIn: date(decidedOn), mentionCaduqueIn: true, acteNotarieIn: false })
+  return r.applicable ? r : null
+}
+
+/**
+ * The creditors' opposition to a capital reduction of an SAS whose minutes
+ * were filed on `filedOn` (Ccom_l225_205.opposition, Ccom_r225_152.delaiDOpposition,
+ * by L227-1); null on a day the law holds no version of.
+ */
+function reductionOpposition(reason: 'losses' | 'repayment', filedOn: string): { applies: boolean; days: number; lastDay: string; earliestRealisation: string } | null {
+  if (!reachesSas(filedOn, Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_205(UNIT))) return null
+  const day = date(filedOn)
+  const r = Ccom_l225_205.opposition({ dateAppreciationIn: day, motiveeParDesPertesIn: reason === 'losses' })
+  if (!r.applicable) return null
+  return {
+    applies: r.oppositionOuverte,
+    days: r.oppositionOuverte ? int(Ccom_r225_152.delaiDOpposition({ dateAppreciationIn: day }).jours) : 0,
+    lastDay: isoDate(r.dernierJourDOpposition),
+    earliestRealisation: isoDate(r.operationsPossiblesACompterDu),
+  }
 }
 
 /** The French refusal of a day @kledg/law holds no version of the rule for: Kledg does not guess an older text. */
@@ -148,19 +218,21 @@ export function decisionOf(body: ChangeBody, ctx: ChangeContext): WrittenDecisio
 export function changeError(body: ChangeBody, ctx: ChangeContext & { today: string; unpaidCapitalCents: number; soleAssociate: boolean }): string | null {
   const effectiveOn = body.effectiveOn ?? body.decidedOn
   if (effectiveOn < body.decidedOn) return 'La date d’effet ne peut pas précéder la décision.'
-  if (!changeNoticeContents({ asOf: body.decidedOn }).applicable) return noRule('l’annonce légale (C. com., art. R210-9)', body.decidedOn)
+  if (!changeNotice(body.decidedOn)) return noRule('l’annonce légale (C. com., art. R210-9)', body.decidedOn)
   if ((body.kind === 'capital-increase' || body.kind === 'capital-reduction') && ctx.nominalCents === null) {
     return 'Indiquez la valeur nominale des actions sur la page Informations de la société (ou le capital social et le nombre d’actions) : la modification du capital en dépend.'
   }
   if (body.kind === 'capital-increase') {
-    const allowed = cashIncreaseAllowed({ asOf: body.decidedOn, unpaidCapitalCents: ctx.unpaidCapitalCents, form: 'SAS' })
-    if (!allowed.applicable) return noRule('l’augmentation en numéraire (C. com., art. L225-131)', body.decidedOn)
-    if (!allowed.allowed) {
+    const allowed = reachesSas(body.decidedOn, Ccom_l227_1.RegleSocieteAnonyme.ArticleL225_131(UNIT))
+      ? Ccom_l225_131.emissionEnNumeraire({ dateAppreciationIn: date(body.decidedOn), capitalNonLibereIn: money(ctx.unpaidCapitalCents, 'unpaidCapitalCents') })
+      : null
+    if (!allowed?.applicable) return noRule('l’augmentation en numéraire (C. com., art. L225-131)', body.decidedOn)
+    if (!allowed.emissionPermise) {
       return `Le capital n’est pas entièrement libéré (${eur(ctx.unpaidCapitalCents)} restent à verser) : une augmentation en numéraire n’est possible qu’une fois le capital intégralement libéré (C. com., art. L225-131). Appelez et encaissez d’abord le solde.`
     }
     const nominal = ctx.nominalCents as number
     const law = payUpLaw({ origin: 'increase', subscribedOn: body.decidedOn, startsOn: effectiveOn, nominalCents: nominal })
-    if (!law.applicable) return noRule('la libération des actions (C. com., art. L225-144)', body.decidedOn)
+    if (!law) return noRule('la libération des actions (C. com., art. L225-144)', body.decidedOn)
     if (body.paidPerShareCents !== null) {
       if (body.paidPerShareCents > nominal) return 'Le montant libéré par action dépasse la valeur nominale.'
       if (body.paidPerShareCents < law.minimumCents) {
@@ -171,12 +243,13 @@ export function changeError(body: ChangeBody, ctx: ChangeContext & { today: stri
     if (body.subscribers.length === 0 && !ctx.soleAssociate) return 'Indiquez combien d’actions nouvelles chaque associé souscrit.'
   }
   if (body.kind === 'capital-reduction') {
-    if (!capitalReductionOpposition({ reason: body.reason, filedOn: effectiveOn, form: 'SAS' }).applicable) return noRule('l’opposition des créanciers (C. com., art. L225-205)', body.decidedOn)
+    if (!reductionOpposition(body.reason, effectiveOn)) return noRule('l’opposition des créanciers (C. com., art. L225-205)', body.decidedOn)
     if (ctx.previous.shares !== null && ctx.previous.shares !== undefined && body.cancelledShares >= ctx.previous.shares) return 'La réduction ne peut pas annuler toutes les actions de la société.'
     if (body.holders.length > 0 && body.holders.reduce((s, a) => s + a.shares, 0) !== body.cancelledShares) return 'La répartition entre les associés ne correspond pas au nombre d’actions annulées.'
     if (body.holders.length === 0 && !ctx.soleAssociate) return 'Indiquez combien d’actions de chaque associé sont annulées.'
   }
-  if (body.kind === 'seat' && body.decider === 'president' && !seatTransferByPresident({ asOf: body.decidedOn }).applicable) return noRule('la société par actions simplifiée (C. com., art. L227-1)', body.decidedOn)
+  // The président transfers the seat under the statuts: L227-1 holds a version that day (it excludes L225-36, Ccom_l227_1.regleDesSocietesAnonymes)
+  if (body.kind === 'seat' && body.decider === 'president' && !textInForce(Ccom_l227_1, body.decidedOn)) return noRule('la société par actions simplifiée (C. com., art. L227-1)', body.decidedOn)
   if (body.kind === 'seat' && body.decider === 'president' && !ctx.presidentName) return 'Le registre des décisions ne connaît pas le président : inscrivez sa nomination ou faites décider le transfert par l’associé unique.'
   if (body.kind === 'name' && ctx.previous.name && body.newName === ctx.previous.name) return 'La nouvelle dénomination est celle de la société.'
   return null
@@ -241,9 +314,11 @@ export function noticeChanges(change: Pick<StoredChange, 'details' | 'previous' 
 
 const NOTICE_SIGNERS = { 'legal-representatives': 'le représentant légal de la société', notary: 'le notaire' } as const
 
-/** The legal notice of a change decided on `decidedOn` (changeNoticeContents of @kledg/law, C. com. R210-9, R210-3). */
-export function noticeLawOf(decidedOn: string) {
-  return inForce(changeNoticeContents({ asOf: decidedOn }), 'Annonce légale d’une modification (C. com., art. R210-9)')
+/** The legal notice of a change decided on `decidedOn` (Ccom_r210_9.avisDeModification of @kledg/law, C. com. R210-9, R210-3). */
+export function noticeLawOf(decidedOn: string): Ccom_r210_9.AvisDeModification {
+  const law = changeNotice(decidedOn)
+  if (!law) throw new Error(`Annonce légale d’une modification (C. com., art. R210-9): aucune règle de @kledg/law au ${decidedOn}`)
+  return law
 }
 
 /**
@@ -271,7 +346,7 @@ export function noticeText(change: Pick<StoredChange, 'kind' | 'details' | 'prev
   ]
   if (d.kind === 'seat' && d.otherGreffe) lines.push(`La société sera immatriculée au registre du commerce et des sociétés du greffe du nouveau siège et radiée de celui de ${company.rcsCity ?? '[ancienne ville du greffe]'}.`)
   else lines.push(`Mention en sera faite au ${rcs}.`)
-  lines.push(`Pour avis, ${NOTICE_SIGNERS[law.signedBy]}.`)
+  lines.push(`Pour avis, ${NOTICE_SIGNERS[law.signataire.tag === 'Notaire' ? 'notary' : 'legal-representatives']}.`)
   return lines
 }
 
@@ -279,25 +354,30 @@ export function noticeText(change: Pick<StoredChange, 'kind' | 'details' | 'prev
  * The documents to file with a change (law-missing.ts, R123-105, A123-45).
  * A seat moved to another department publishes its notice in the
  * department of the new seat only: no text asks for one in the former
- * (changeNoticeContents, formerSeatDepartment false).
+ * (Ccom_r210_9.avisDeModification names only the department of the seat).
  */
 export function filingChecklist(change: Pick<StoredChange, 'kind' | 'details' | 'decidedOn'>): string[] {
   const d = change.details
   const docs = changeFilingDocuments({ kind: change.kind, repaymentReduction: d.kind === 'capital-reduction' && d.reason === 'repayment' }).documents
-  const notice = changeNoticeContents({ asOf: change.decidedOn })
-  if (d.kind === 'seat' && d.otherGreffe && notice.applicable && notice.seatDepartment) return [...docs, 'Annonce légale dans un support habilité du département du nouveau siège']
+  const notice = changeNotice(change.decidedOn)
+  if (d.kind === 'seat' && d.otherGreffe && notice?.publieDansLeDepartementDuSiege) return [...docs, 'Annonce légale dans un support habilité du département du nouveau siège']
   return docs
 }
 
 /**
- * Last day to register and file the change (changeFilingDeadline of
- * @kledg/law, C. com. R123-66, R123-105): one month, the month end when the
- * day is missing, not postponed; null for a decision before the versions
- * the law holds (R123-66 from 2023-01-01).
+ * Last day to register and file the change (Ccom_r123_66.inscriptionModificative
+ * and Ccom_r123_105.depotDesActesModificatifs of @kledg/law): the earlier of
+ * the two, one month, the month end when the day is missing, not postponed;
+ * null for a decision before the versions the law holds (R123-66 from
+ * 2023-01-01).
  */
 export function filingDeadlineOf(change: Pick<StoredChange, 'decidedOn' | 'kind'>): string | null {
-  const law = changeFilingDeadline({ decidedOn: change.decidedOn, amendsStatutes: change.kind !== 'president' })
-  return law.applicable ? law.dueDate : null
+  const day = date(change.decidedOn)
+  const registration = Ccom_r123_66.inscriptionModificative({ dateAppreciationIn: day })
+  const filing = Ccom_r123_105.depotDesActesModificatifs({ dateAppreciationIn: day, modifieLesStatutsIn: change.kind !== 'president' })
+  if (!registration.applicable || !filing.applicable) return null
+  const [a, b] = [isoDate(registration.dateLimite), isoDate(filing.dateLimite)]
+  return a < b ? a : b
 }
 
 /** The step a change has reached. */
@@ -312,7 +392,7 @@ export function stepOf(change: Pick<StoredChange, 'appliedOn' | 'noticePublished
  * Why the company data cannot follow the change yet, or null: not before
  * its effective day, and a reduction by repayment not during the twenty
  * days of opposition from the filing (L225-205, R225-152): the day after
- * the last day of the delay at the earliest (capitalReductionOpposition).
+ * the last day of the delay at the earliest (reductionOpposition).
  */
 export function applyBlocker(change: Pick<StoredChange, 'details' | 'effectiveOn' | 'filedOn' | 'appliedOn'>, today: string): string | null {
   if (change.appliedOn) return 'Les données de la société suivent déjà cette modification.'
@@ -320,7 +400,8 @@ export function applyBlocker(change: Pick<StoredChange, 'details' | 'effectiveOn
   const d = change.details
   if (d.kind === 'capital-reduction') {
     // Whether the opposition is open does not depend on the day of the filing: before it, asked on the effective day
-    const law = inForce(capitalReductionOpposition({ reason: d.reason, filedOn: change.filedOn ?? change.effectiveOn, form: 'SAS' }), 'Opposition des créanciers à une réduction du capital (C. com., art. L225-205)')
+    const law = reductionOpposition(d.reason, change.filedOn ?? change.effectiveOn)
+    if (!law) throw new Error(`Opposition des créanciers à une réduction du capital (C. com., art. L225-205): aucune règle de @kledg/law au ${change.filedOn ?? change.effectiveOn}`)
     if (law.applies && !change.filedOn) return `Une réduction du capital non motivée par des pertes ne se réalise qu’après le délai d’opposition des créanciers de ${law.days} jours suivant le dépôt de la décision au greffe (C. com., art. L225-205 et R225-152) : notez d’abord la date du dépôt.`
     if (law.applies && today < law.earliestRealisation) return `Le délai d’opposition des créanciers court jusqu’au ${formatIsoDateFr(law.lastDay)} : la réduction se réalise à partir du ${formatIsoDateFr(law.earliestRealisation)}.`
   }

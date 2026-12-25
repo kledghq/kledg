@@ -16,18 +16,15 @@ import type { Block } from '@/lib/approval/documents/model'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { CONTROL_LABELS, type BeneficialOwner } from './beneficial-owners'
-import {
-  beneficialOwnerDeclarationContents,
-  beneficialOwnerThreshold,
-  beneficialOwnerUpdateDeadline,
-  sasDecisionRegisterForm,
-  sasRegulatedAgreements,
-  shareRegister,
-  type BeneficialOwnerCompanyField,
-  type BeneficialOwnerPersonField,
-  type LawSource,
-} from '@kledg/law'
-import { inForce } from '@/lib/utils/law-format'
+import * as Ccom_l227_10 from '@kledg/law/Ccom_l227_10'
+import * as Ccom_r227_1_1 from '@kledg/law/Ccom_r227_1_1'
+import * as Ccom_r228_8 from '@kledg/law/Ccom_r228_8'
+import * as Monetaire_et_financier_l211_3 from '@kledg/law/Monetaire_et_financier_l211_3'
+import * as Monetaire_et_financier_r561_1 from '@kledg/law/Monetaire_et_financier_r561_1'
+import * as Monetaire_et_financier_r561_55 from '@kledg/law/Monetaire_et_financier_r561_55'
+import * as Monetaire_et_financier_r561_56 from '@kledg/law/Monetaire_et_financier_r561_56'
+import { date, decimal, integer, int, isoDate } from '@kledg/law/valeurs'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 import { addressText, isSoleAssociate, loadRegisterData, ownerPeriods, type ControlRow, type HolderRow, type MovementRow } from './register-data'
 import { MOVEMENT_LABELS, holdingsAt, openPledge, percentagesOf, totalShares } from './share-ledger'
 import { DECISION_LABELS, type DecisionKind } from './schemas'
@@ -120,7 +117,7 @@ export interface RegistersView {
   company: RegistersCompany
   today: string
   soleAssociate: boolean
-  /** The company inscribes its shares in account, kept by itself (shareRegister of @kledg/law, CMF L211-3): a société par actions. */
+  /** The company inscribes its shares in account, kept by itself (Monetaire_et_financier_l211_3.inscriptionEnCompte of @kledg/law, CMF L211-3): a société par actions. */
   shareRegisterRequired: boolean
   opened: boolean
   holders: Array<{ id: string; name: string; kind: 'natural' | 'legal'; personId: string | null; numberOfShares: number | null; percentHundredths: number }>
@@ -137,7 +134,7 @@ export interface RegistersView {
     /** Identity of the persons named in the history, by person id. */
     identities: Record<string, OwnerIdentity>
     controls: ControlRow[]
-    /** The fields of the declaration, in the order of CMF R561-56 in force (beneficialOwnerDeclarationContents of @kledg/law). */
+    /** The fields of the declaration, in the order of CMF R561-56 in force (Monetaire_et_financier_r561_56.declaration of @kledg/law). */
     contents: { company: Array<{ id: BeneficialOwnerCompanyField; label: string }>; owner: Array<{ id: BeneficialOwnerPersonField; label: string }> }
   }
   decisions: DecisionView[]
@@ -166,6 +163,42 @@ export interface RegistersView {
   warnings: string[]
   sources: LawSource[]
 }
+
+type LawSource = TextSource
+
+export type BeneficialOwnerCompanyField = 'name' | 'legalForm' | 'seat' | 'registration'
+export type BeneficialOwnerPersonField = 'surname' | 'usageName' | 'pseudonym' | 'firstNames' | 'birth' | 'nationality' | 'address' | 'control' | 'since'
+
+/** Kledg's ids and labels of the fields of the declaration (CMF R561-56), by the enum of Monetaire_et_financier_r561_56. */
+const COMPANY_FIELDS: Record<Monetaire_et_financier_r561_56.InformationSurLaSociete['tag'], { id: BeneficialOwnerCompanyField; label: string }> = {
+  DenominationOuRaisonSociale: { id: 'name', label: 'Dénomination ou raison sociale' },
+  FormeJuridique: { id: 'legalForm', label: 'Forme juridique' },
+  AdresseDuSiegeSocial: { id: 'seat', label: 'Adresse du siège social' },
+  NumeroUniqueDIdentificationRcsEtVilleDuGreffe: { id: 'registration', label: "Numéro unique d'identification complété par la mention RCS suivie du nom de la ville où se trouve le greffe" },
+}
+
+const PERSON_FIELDS: Record<Monetaire_et_financier_r561_56.InformationSurLeBeneficiaire['tag'], { id: BeneficialOwnerPersonField; label: string }> = {
+  Nom: { id: 'surname', label: 'Nom' },
+  NomDUsage: { id: 'usageName', label: "Nom d'usage" },
+  Pseudonyme: { id: 'pseudonym', label: 'Pseudonyme' },
+  Prenoms: { id: 'firstNames', label: 'Prénoms' },
+  DateEtLieuDeNaissance: { id: 'birth', label: 'Date et lieu de naissance' },
+  Nationalite: { id: 'nationality', label: 'Nationalité' },
+  AdressePersonnelle: { id: 'address', label: 'Adresse personnelle' },
+  NatureModalitesEtEtendueDuControle: { id: 'control', label: 'Nature, modalités et étendue du contrôle exercé sur la société' },
+  DateALaquelleLaPersonneEstDevenueBeneficiaireEffectif: { id: 'since', label: 'Date à laquelle la personne est devenue bénéficiaire effectif' },
+}
+
+/** Forms whose capital is made of actions, titres financiers (CMF L211-1). */
+const SHARE_FORMS: readonly string[] = ['SA', 'SAS', 'SASU', 'SELAS', 'SCA']
+
+/** A rule the page needs on `day`: the law holds a version of it, else the page cannot be built. */
+function held<T extends { applicable: boolean }>(r: T, rule: string, day: string): T {
+  if (!r.applicable) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return r
+}
+
+const sourcesOf = (...s: (TextSource | null)[]): TextSource[] => s.filter((x): x is TextSource => x !== null)
 
 const pct = (h: number) => `${(h / 100).toFixed(2).replace('.', ',')} %`
 
@@ -250,13 +283,17 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
   })
 
   // Beneficial owners
-  const threshold = inForce(beneficialOwnerThreshold({ asOf: today }), 'Seuil des bénéficiaires effectifs (CMF, art. R561-1)')
+  const threshold = held(
+    Monetaire_et_financier_r561_1.parDetention({ dateAppreciationIn: date(today), partDuCapitalIn: decimal(0), partDesDroitsDeVoteIn: decimal(0), controleParToutAutreMoyenIn: false }),
+    'Seuil des bénéficiaires effectifs (CMF, art. R561-1)',
+    today,
+  )
   const periods = ownerPeriods(data, today)
   const history: OwnerPeriodView[] = periods.map((p, i) => {
     const initial = i === 0
     // A change before the versions of R561-55 @kledg/law holds (2023) has no day
-    const update = initial ? null : beneficialOwnerUpdateDeadline({ changedOn: p.effectiveOn })
-    const dueDate = update?.applicable ? update.dueDate : null
+    const update = initial ? null : Monetaire_et_financier_r561_55.inscriptionModificative({ dateAppreciationIn: date(p.effectiveOn) })
+    const dueDate = update?.applicable ? isoDate(update.dateLimite) : null
     const state: DeclarationState = initial ? 'initial' : p.declaredOn ? 'declared' : dueDate !== null && dueDate < today ? 'late' : 'due'
     return { effectiveOn: p.effectiveOn, endsOn: p.endsOn, owners: p.owners, fallback: p.fallback, gaps: p.gaps, initial, dueDate, declaredOn: p.declaredOn, declarationNote: p.declarationNote, state }
   })
@@ -297,7 +334,10 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
 
   // Consistency between the capital table, the share register and the decisions
   const sole = isSoleAssociate(data, today)
-  const rules = inForce(shareRegister({ asOf: today, legalType: company.legalType }), 'Registre des titres (CMF, art. L211-3 ; C. com., art. R228-8)')
+  const day = date(today)
+  const registerRule = 'Registre des titres (CMF, art. L211-3 ; C. com., art. R228-8)'
+  const account = held(Monetaire_et_financier_l211_3.inscriptionEnCompte({ dateAppreciationIn: day, emisEnFranceSousLaLoiFrancaiseIn: company.legalType !== null && SHARE_FORMS.includes(company.legalType) }), registerRule, today)
+  const registers = held(Ccom_r228_8.registres({ dateAppreciationIn: day }), registerRule, today)
   const warnings: string[] = []
   const holdings = holdingsAt(movements)
   const associates = [...holdings.values()].filter((h) => h.shares > 0).length
@@ -311,7 +351,7 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     for (const m of movements) {
       if (capitalKinds.has(m.kind) && m.number > 1 && !m.decisionId && movements[0].kind !== 'subscription') warnings.push(`Le mouvement n° ${m.number} (${MOVEMENT_LABELS[m.kind].toLowerCase()}) n’est rattaché à aucune décision de modification du capital.`)
     }
-  } else if (rules.required) {
+  } else if (account.inscriptionEnCompte) {
     const table = holders.filter((h) => h.sharePercentHundredths > 0)
     const sum = table.reduce((s, h) => s + h.sharePercentHundredths, 0)
     if (table.length > 0 && sum !== 10_000) warnings.push(`La répartition du capital totalise ${pct(sum)} : complétez-la avant d’ouvrir le registre.`)
@@ -327,16 +367,28 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
   if (late.length > 0) warnings.push(`Déclaration modificative des bénéficiaires effectifs en retard : changement du ${late.map((p) => formatIsoDateFr(p.effectiveOn)).join(', ')}.`)
 
   // The register of decisions kept electronically under statuts that set no terms (R227-1-1); on paper, no form the law imposes on an SAS
-  const form = inForce(sasDecisionRegisterForm({ asOf: today, electronicPerStatutes: true }), 'Registre des décisions de la SAS (C. com., art. R227-1-1)')
+  const form = held(Ccom_r227_1_1.procesVerbauxElectroniques({ dateAppreciationIn: day, formeElectroniquePrevueParLesStatutsIn: true, modalitesPreciseesParLesStatutsIn: false }), 'Registre des décisions de la SAS (C. com., art. R227-1-1)', today)
   // L227-10 tells one associé from several: past one, the count does not matter
-  const agreements = inForce(sasRegulatedAgreements({ asOf: today, associates: sole ? 1 : Math.max(2, associates) }), 'Conventions réglementées de la SAS (C. com., art. L227-10)')
-  const contents = inForce(beneficialOwnerDeclarationContents({ asOf: today }), 'Déclaration des bénéficiaires effectifs (CMF, art. R561-56)')
-  const delay = inForce(beneficialOwnerUpdateDeadline({ changedOn: today }), 'Délai de la déclaration modificative (CMF, art. R561-55)')
+  const agreements = held(Ccom_l227_10.conventions({ dateAppreciationIn: day, nombreDAssociesIn: integer(sole ? 1 : Math.max(2, associates)) }), 'Conventions réglementées de la SAS (C. com., art. L227-10)', today)
+  const contents = held(Monetaire_et_financier_r561_56.declaration({ dateAppreciationIn: day }), 'Déclaration des bénéficiaires effectifs (CMF, art. R561-56)', today)
+  const delay = held(Monetaire_et_financier_r561_55.inscriptionModificative({ dateAppreciationIn: day }), 'Délai de la déclaration modificative (CMF, art. R561-55)', today)
+  // LAW-IN-KLEDG: the articles the register page cites besides those of its scopes (C. com. L227-9 with R227-1-1, CMF L561-2-2 with R561-1)
+  const sources = sourcesOf(
+    textSource('CMF, art. L211-3', Monetaire_et_financier_l211_3, today),
+    textSource('C. com., art. R228-8', Ccom_r228_8, today),
+    textSource('CMF, art. R561-1', Monetaire_et_financier_r561_1, today),
+    { label: 'CMF, art. L561-2-2', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033517537' },
+    textSource('C. com., art. R227-1-1', Ccom_r227_1_1, today),
+    { label: 'C. com., art. L227-9', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051322706' },
+    textSource('C. com., art. L227-10', Ccom_l227_10, today),
+    textSource('CMF, art. R561-56', Monetaire_et_financier_r561_56, today),
+    textSource('CMF, art. R561-55', Monetaire_et_financier_r561_55, today),
+  )
   return {
     company: registersCompany,
     today,
     soleAssociate: sole,
-    shareRegisterRequired: rules.required,
+    shareRegisterRequired: account.inscriptionEnCompte,
     opened: movements.length > 0,
     holders: holders.map((h) => ({ id: h.id, name: h.name, kind: h.kind, personId: h.personId, numberOfShares: h.numberOfShares, percentHundredths: h.sharePercentHundredths })),
     persons: persons.map((p) => ({ id: p.id, name: `${p.firstName} ${p.usualName || p.name}`.trim() })),
@@ -344,27 +396,28 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     accounts: accountsOf(movements, holders),
     openPledges,
     beneficialOwners: {
-      thresholdBp: Math.round(threshold.thresholdPercent * 100),
-      delayDays: delay.days,
+      thresholdBp: Number((threshold.seuil.num * BigInt(10_000)) / threshold.seuil.den),
+      delayDays: int(delay.jours),
       current: history[history.length - 1] ?? null,
       history,
       identities,
       controls: data.controls,
-      contents: { company: contents.company, owner: contents.owner },
+      contents: { company: contents.societe.map((x) => COMPANY_FIELDS[x.tag]), owner: contents.beneficiaire.map((x) => PERSON_FIELDS[x.tag]) },
     },
     decisions: decisionViews,
     toInscribe,
     register: {
-      numberedAndInitialledRequired: form.numberedAndInitialledRequired,
-      electronicRequiresAdvancedSignature: form.advancedSignatureRequired,
-      electronicRequiresTimestamp: form.timestampRequired,
-      agreementsInRegister: agreements.mentionInRegister,
-      shareRegisterKeptByCompany: rules.keptByCompanyAllowed,
-      shareRegisterChronologicalAllowed: rules.chronologicalAllowed,
-      shareRegisterDurableMediumAllowed: rules.durableMediumAllowed,
+      // No text extends to the SAS the numbered and initialled register of R221-3
+      numberedAndInitialledRequired: false,
+      electronicRequiresAdvancedSignature: form.signatureElectroniqueAvanceeExigee,
+      electronicRequiresTimestamp: form.horodatageExige,
+      agreementsInRegister: agreements.mentionAuRegistreDesDecisions,
+      shareRegisterKeptByCompany: account.compteTenuParLEmetteurPermis && registers.etablisParLaSocieteOuUnePersonneHabilitee,
+      shareRegisterChronologicalAllowed: registers.tenueChronologiquePermise,
+      shareRegisterDurableMediumAllowed: registers.supportPapierOuDurablePermis,
     },
     warnings,
-    sources: [...rules.sources, ...threshold.sources, ...form.sources, ...agreements.sources, ...contents.sources, ...delay.sources].filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i),
+    sources: sources.filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i),
   }
 }
 

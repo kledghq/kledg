@@ -28,9 +28,13 @@
  */
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
-import { annexRequirements, balanceSheetPlacement, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement } from '@kledg/law'
+import { annexRequirements, balanceSheetPlacement, relatedPartyTransactions, type Annex, type BalanceSheetPlacement } from '@kledg/law'
 import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
 import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
+import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
+import * as Ccom_l233_2 from '@kledg/law/Ccom_l233_2'
+import { date as lawDate, textInForce } from '@kledg/law/valeurs'
+import { bpRate } from '@/lib/law/numbers'
 import { accountStarts } from '@/lib/liasse/cells'
 import { liasseLineOf, type LiasseLine } from '@/lib/liasse/table-lines'
 import { participationsDisclosureOf } from '@/lib/approval/participations-disclosure'
@@ -210,11 +214,13 @@ const balanceOf = (a: AccountYear) => a.openingCents + a.debitCents - a.creditCe
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
 const sum = <T>(items: readonly T[], f: (item: T) => number) => items.reduce((s, i) => s + f(i), 0)
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
-/** Subsidiary (L233-1) or participation (L233-2) by the share of the capital held at the closing (participationKind of @kledg/law). */
+/** Subsidiary (L233-1) or participation (L233-2) by the share of the capital held at the closing (Ccom_l233_1.filiale, Ccom_l233_2.participation of @kledg/law). */
 function holdingKindLabel(ownershipBp: number, closing: string): string {
-  const held = participationKind({ asOf: closing.slice(0, 10), capitalBasisPoints: ownershipBp })
-  if (!held.applicable) return 'Règle non disponible à cette date'
-  return held.kind === 'subsidiary' ? 'Filiale' : held.kind === 'participation' ? 'Participation' : 'Ni filiale ni participation'
+  const day = closing.slice(0, 10)
+  if (!textInForce(Ccom_l233_1, day) || !textInForce(Ccom_l233_2, day)) return 'Règle non disponible à cette date'
+  const fraction = bpRate(ownershipBp, 'capitalBasisPoints')
+  if (Ccom_l233_1.filiale({ dateAppreciationIn: lawDate(day), fractionDuCapitalIn: fraction }).filiale) return 'Filiale'
+  return Ccom_l233_2.participation({ dateAppreciationIn: lawDate(day), fractionDuCapitalIn: fraction }).participation ? 'Participation' : 'Ni filiale ni participation'
 }
 
 const pct = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`

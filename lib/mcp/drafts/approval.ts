@@ -22,25 +22,43 @@ import { saveApproval } from '@/lib/approval/save-approval.service'
 import { ApprovalDetailsSchema, CONFIDENTIALITY_OPTIONS, DECISION_MODES, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { equityBelowHalfCapital, priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment } from '@kledg/law'
+import { priorDividendsRecall } from '@kledg/law'
+import * as Ccom_l223_29 from '@kledg/law/Ccom_l223_29'
+import * as Ccom_l223_30 from '@kledg/law/Ccom_l223_30'
+import * as Ccom_l223_42 from '@kledg/law/Ccom_l223_42'
+import * as Ccom_l225_96 from '@kledg/law/Ccom_l225_96'
+import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
+import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
+import { textInForce, type Versioned } from '@kledg/law/valeurs'
+import { saMeetingIn, saMeetingVote } from '@/lib/approval/meeting-law'
 import { formatBp, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Figures of the descriptions, from @kledg/law on the day the server starts. */
 const LAW_DAY = lawToday()
-const saQuorum = (vote: typeof saOrdinaryMeetingVote, secondCall: boolean) =>
-  formatPercent(inForce(vote({ asOf: LAW_DAY, votingShares: 100, presentShares: 100, votesFor: 1, votesAgainst: 0, secondCall }), 'C. com. quorum').legalQuorumPercent)
-const SA_ORDINARY_QUORUM = saQuorum(saOrdinaryMeetingVote, false)
-const SA_EXTRAORDINARY_QUORUM_FIRST = saQuorum(saExtraordinaryMeetingVote, false)
-const SA_EXTRAORDINARY_QUORUM_SECOND = saQuorum(saExtraordinaryMeetingVote, true)
+/** The version of `module` in force on LAW_DAY, or an error naming the rule (copy never falls back to an old figure). */
+const held = <Tag extends string>(module: Versioned<Tag>, rule: string) => {
+  const t = textInForce(module, LAW_DAY)
+  if (!t) throw new Error(`${rule}: aucune règle de @kledg/law au ${LAW_DAY}`)
+  return t.version
+}
+const meeting = (secondCall: boolean) => saMeetingIn({ asOf: LAW_DAY, voting: 100, present: 100, for: 1, against: 0, secondCall, listed: false })
+held(Ccom_l225_98, 'C. com. L225-98')
+held(Ccom_l225_96, 'C. com. L225-96')
+const SA_ORDINARY_QUORUM = formatPercent(saMeetingVote(Ccom_l225_98.assembleeOrdinaire(meeting(false))).legalQuorumPercent)
+const SA_EXTRAORDINARY_QUORUM_FIRST = formatPercent(saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(meeting(false))).legalQuorumPercent)
+const SA_EXTRAORDINARY_QUORUM_SECOND = formatPercent(saMeetingVote(Ccom_l225_96.assembleeExtraordinaire(meeting(true))).legalQuorumPercent)
 const PRIOR_DIVIDENDS = inForce(priorDividendsRecall({ asOf: LAW_DAY, distributedCents: 0, eligibleCents: 0 }), 'CGI art. 243 bis')
 const DIVIDEND_ALLOWANCE = formatBp(PRIOR_DIVIDENDS.allowanceBp)
-/** The articles @kledg/law applies to the votes and to equity below half the capital, as it cites them. */
-const cited = (sources: ReadonlyArray<{ label: string }>) => sources.map((s) => s.label.replace('Code de commerce, art.', 'C. com.')).join(', ')
-const SARL_ORDINARY_VOTE = cited(inForce(sarlOrdinaryVote({ asOf: LAW_DAY, totalParts: 1, votesFor: 0, votesAgainst: 0 }), 'C. com. L223-29').sources)
-const EQUITY_BELOW_HALF = (['SARL', 'SA'] as const)
-  .map((form) => cited(inForce(equityBelowHalfCapital({ asOf: LAW_DAY, form, equityCents: 0, shareCapitalCents: 0, lossesNotedYearEnd: LAW_DAY }), 'C. com. L223-42, L225-248').sources))
-  .join('; ')
-const SARL_AMENDMENT = cited(inForce(sarlStatutesAmendment({ asOf: LAW_DAY, decision: 'other', formedOn: LAW_DAY, totalParts: 1, presentParts: 1, votesFor: 1 }), 'C. com. L223-30').sources)
+/** The articles @kledg/law applies to the votes and to equity below half the capital. */
+held(Ccom_l223_29, 'C. com. L223-29')
+const SARL_ORDINARY_VOTE = 'C. com. L223-29'
+// The 2023 wordings of L223-42 and L225-248 send the capital threshold to R223-37 and R225-166-1 (no module of their own)
+const EQUITY_BELOW_HALF = [
+  held(Ccom_l223_42, 'C. com. L223-42') === 'Ccoml22342_2023_03_11' ? 'C. com. L223-42, C. com. R223-37' : 'C. com. L223-42',
+  held(Ccom_l225_248, 'C. com. L225-248') === 'Ccoml225248_2023_03_11' ? 'C. com. L225-248, C. com. R225-166-1' : 'C. com. L225-248',
+].join('; ')
+held(Ccom_l223_30, 'C. com. L223-30')
+const SARL_AMENDMENT = 'C. com. L223-30'
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
 const text = (max: number) => z.string().max(max).nullable().optional()
@@ -67,11 +85,11 @@ const input = {
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
   statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, which covers the approval of the accounts only in its versions that allow it, applied by date; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
-  statutesExcludeSecondConsultation: z.boolean().optional().describe(`SARL: the statuts set aside the rule of the second consultation (${SARL_ORDINARY_VOTE}): the decision is then counted as on the first consultation (sarlOrdinaryVote).`),
+  statutesExcludeSecondConsultation: z.boolean().optional().describe(`SARL: the statuts set aside the rule of the second consultation (${SARL_ORDINARY_VOTE}): the decision is then counted as on the first consultation (Ccom_l223_29.majoriteOrdinaire).`),
   saStatutoryQuorumPercent: z.number().min(0).max(100).nullable().optional().describe(`SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than the legal quorum (${SA_ORDINARY_QUORUM} today, C. com. L225-98); null: the legal quorum. A figure below the legal quorum is refused.`),
   saListed: z.boolean().optional().describe('SA whose shares are admitted to trading on a regulated market: under the former versions of C. com. L225-96 and L225-98 its statuts could not raise the quorums (applied by the date of the meeting).'),
-  safeguardProceedings: z.boolean().optional().describe(`The company is in sauvegarde or redressement judiciaire, or under such a plan: equityBelowHalfCapital takes it into account (${EQUITY_BELOW_HALF}).`),
-  sarlBefore2005: z.boolean().optional().describe(`SARL formed before the rule of al. 3 of ${SARL_AMENDMENT} came in force that never opted, unanimously, for it: the decision not to dissolve early is counted under the rule sarlStatutesAmendment gives that company.`),
+  safeguardProceedings: z.boolean().optional().describe(`The company is in sauvegarde or redressement judiciaire, or under such a plan: the equity rules (Ccom_l223_42, Ccom_l225_248) take it into account (${EQUITY_BELOW_HALF}).`),
+  sarlBefore2005: z.boolean().optional().describe(`SARL formed before the rule of al. 3 of ${SARL_AMENDMENT} came in force that never opted, unanimously, for it: the decision not to dissolve early is counted under the rule Ccom_l223_30.modificationStatuts gives that company.`),
   extraordinaryStatutoryQuorum: z
     .object({ firstCallPercent: z.number().min(0).max(100).nullable().optional(), secondCallPercent: z.number().min(0).max(100).nullable().optional() })
     .optional()

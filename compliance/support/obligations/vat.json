@@ -457,11 +457,12 @@
       "law": [
         "Cgian2_242_nonies_a.numerotationDesFactures",
         "Cgian2_242_nonies_a.mentionsDeLaFacture",
-        "latePaymentMentions",
-        "paymentTerm",
-        "maxPaymentDueDate",
         "Cgian2_242_nonies_a.referenceDeLExoneration",
-        "Cgian2_242_nonies_a.mentionAutoliquidation"
+        "Cgian2_242_nonies_a.mentionAutoliquidation",
+        "Ccom_l441_9.mentionsDeReglement",
+        "Ccom_d441_5.indemniteForfaitaire",
+        "Ccom_l441_10.delaiDeReglement",
+        "Ccom_l441_10.delaiMaximalPaiement"
       ]
     },
     {

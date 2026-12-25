@@ -24,7 +24,6 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import { maxPaymentDueDate } from '@kledg/law'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as Cgi278 from '@kledg/law/Cgi_278'
 import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
@@ -32,7 +31,8 @@ import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
 import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
 import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
-import { date, optional, UNIT } from '@kledg/law/valeurs'
+import { date, optional, UNIT, isoDate, textInForce } from '@kledg/law/valeurs'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -172,10 +172,10 @@ function normalRateOn(day: string): string {
   return rate ? String(Number((rate.num * BigInt(10_000)) / rate.den)) : ''
 }
 
-/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, maxPaymentDueDate). */
+/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, Ccom_l441_10.delaiMaximalPaiement). */
 function dueDateHint(day: string): string {
-  const max = day ? maxPaymentDueDate({ asOf: day }) : null
-  const limit = max?.applicable ? ` Au plus tard le ${formatLawDay(max.maxDueDate)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
+  const max = day && textInForce(Ccom_l441_10, day) ? isoDate(Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date(day), facturePeriodiqueIn: false }).echeanceMaximale) : null
+  const limit = max ? ` Au plus tard le ${formatLawDay(max)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
   return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
 }
 

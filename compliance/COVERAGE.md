@@ -11,7 +11,7 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 208 rule modules covered (83 %).** 65 constants named like legal values remain in modules that call `@kledg/law`.
+**174 of 209 rule modules covered (83 %).** 63 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
@@ -19,13 +19,14 @@ constants: they are listed under it, and counted below.
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 19 |
-| Local | 15 |
+| Local | 16 |
 
 ## Local
 
 - `lib/companies/payment-terms.service.ts`
 - `lib/corporate-tax/export-corporate-tax.service.tsx`
 - `lib/e-invoicing/load-document.service.ts`
+- `lib/late-payments/load-late-payments.service.ts`
 - `lib/loans/schemas.ts`
 - `lib/mcp/drafts/e-invoicing.ts`
 - `lib/mcp/drafts/small-returns.ts`
@@ -88,13 +89,14 @@ constants: they are listed under it, and counted below.
 - `lib/corporate-tax/international.ts`
 - `lib/corporate-tax/law-missing.ts`
 - `lib/corporate-tax/non-professional-assets.ts`
+- `lib/corporate-tax/partner-interest-rate.ts`: `BOFIP_LIMIT_RATE`
 - `lib/corporate-tax/partner-interest.ts`
 - `lib/corporate-tax/related-loans.ts`
 - `lib/corporate-tax/rules.ts`: `INSTALMENT_THRESHOLDS`
 - `lib/corporate-tax/vehicle-depreciation.ts`
 - `lib/corporate-tax/vehicle-register.service.ts`
 - `lib/deadlines/engine.ts`: `INSTALMENT_SCHEDULE_PROBE_CENTS`
-- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `CVAE_INSTALMENT_SHARE`, `SA_MINIMUM_CAPITAL_CENTS`, `APPROVAL_MONTHS`, `FILING_MONTHS`, `DAS2_PAPER_FINE_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH` and 4 more
+- `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `CVAE_INSTALMENT_SHARE`, `DAS2_PAPER_FINE_CENTS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH`, `SHARE_TRANSFER`, `SHARE_TRANSFER_PARTS`, `COEFFICIENT_SOURCES` and 1 more
 - `lib/declarations/electronic-means.ts`: `RATE_PROBE_CENTS`
 - `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/dividends/rules.ts`
@@ -124,7 +126,7 @@ constants: they are listed under it, and counted below.
 - `lib/late-obligations/assess.ts`: `PROJECTION_DAYS`
 - `lib/late-obligations/law.ts`
 - `lib/late-payments/law-missing.ts`
-- `lib/late-payments/load-late-payments.service.ts`
+- `lib/late-payments/legal-interest-rate.ts`
 - `lib/late-payments/payment-delays.ts`
 - `lib/late-payments/rules.ts`
 - `lib/liasse/form-2058c.ts`
@@ -163,7 +165,6 @@ constants: they are listed under it, and counted below.
 - `lib/reconciliation/validation.ts`
 - `lib/registers/beneficial-owners.ts`
 - `lib/registers/decision-text.ts`
-- `lib/registers/load-registers.service.ts`
 - `lib/registers/sme-statement.ts`
 - `lib/registration-duties/rules.ts`
 - `lib/remuneration/breakdown.ts`

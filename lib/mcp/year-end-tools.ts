@@ -21,15 +21,15 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { DoubtfulReceivablesQuerySchema, listDoubtfulReceivables } from '@/lib/provisions/doubtful-receivables.service'
 import { parseInput } from '@/lib/api/zod-fields'
 import { fromCents } from '@/lib/utils/money'
-import { isSubsidiary } from '@kledg/law'
 import * as Cgi39 from '@kledg/law/Cgi_39'
-import { date, UNIT } from '@kledg/law/valeurs'
+import { date, UNIT, textInForce } from '@kledg/law/valeurs'
 import * as Cgi272 from '@kledg/law/Cgi_272'
 import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import { Rubrique } from '@kledg/law/Pcg_1212_28'
 import { dotation, Element } from '@kledg/law/Pcg_1221_68'
 import { reprise } from '@kledg/law/Pcg_1222_78'
+import * as Ccom_l233_1 from '@kledg/law/Ccom_l233_1'
 import { accountNumberIn, pcgCitation } from '@/lib/accounting/pcg-labels'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 
@@ -67,11 +67,10 @@ function doubtfulReceivableSources(asOf: string) {
   return { provision: 'CGI, art. 39, 1, 5°', vat }
 }
 
-/** The article that makes a holder of more than half of the capital the parent company (isSubsidiary of @kledg/law). */
+/** The article that makes a holder of more than half of the capital the parent company (Ccom_l233_1.filiale of @kledg/law). */
 function subsidiarySource(asOf: string): string {
-  return inForce(isSubsidiary({ asOf, capitalBasisPoints: 0 }), 'Code de commerce art. L233-1')
-    .sources.map((s) => s.label)
-    .join(', ')
+  if (!textInForce(Ccom_l233_1, asOf)) throw new Error(`Code de commerce art. L233-1: aucune règle de @kledg/law au ${asOf}`)
+  return 'Code de commerce, art. L233-1'
 }
 
 export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard) {

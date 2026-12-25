@@ -19,7 +19,7 @@
  * percents (`Percent`). Pure and client-safe.
  */
 
-import { accountsApprovalDeadline as lawAccountsApprovalDeadline, accountsFilingSanction as lawAccountsFilingSanction, electronicFilingSurcharge as lawElectronicFilingSurcharge, socialSecurityCeiling, undeclaredSumsFine as lawUndeclaredSumsFine } from '@kledg/law'
+import { electronicFilingSurcharge as lawElectronicFilingSurcharge, socialSecurityCeiling, undeclaredSumsFine as lawUndeclaredSumsFine } from '@kledg/law'
 import type { Dated, LawSource } from '@kledg/law'
 import * as Cgi1727 from '@kledg/law/Cgi_1727'
 import * as Cgi1728 from '@kledg/law/Cgi_1728'
@@ -50,8 +50,12 @@ import * as CssR24312 from '@kledg/law/Securite_sociale_r243_12'
 import * as CssR24316 from '@kledg/law/Securite_sociale_r243_16'
 import * as CssR24318 from '@kledg/law/Securite_sociale_r243_18'
 import * as CssR24320 from '@kledg/law/Securite_sociale_r243_20'
+import * as CcomL12351 from '@kledg/law/Ccom_l123_5_1'
+import * as CcomR2473 from '@kledg/law/Ccom_r247_3'
+import * as Penal13113 from '@kledg/law/Penal_131_13'
 import { UNIT, cents, date, decimal, integer, isoDate, money, percentOf, textInForce, type Versioned } from '@kledg/law/valeurs'
 import * as Cgi1788A from '@kledg/law/Cgi_1788_a'
+import { approvalDeadlineLaw, type ApprovalDeadlineForm } from '@/lib/approval/approval-deadline'
 
 /** The rule exists in @kledg/law but gives nothing for the case asked. */
 export interface NoRuleForCase {
@@ -798,13 +802,27 @@ export function dsnLatePenalty(input: { asOf: string; employees?: number; dueDat
 
 // ---------------------------------------------------------------- company law (C. com.)
 
-/** Last day to approve the accounts and whether a court may extend it (C. com. L223-26, L225-100, L227-9; L227-1). */
-export const accountsApprovalDeadline = (input: In<typeof lawAccountsApprovalDeadline>) =>
-  fromDated('accountsApprovalDeadline', 'C. com., art. L227-9 et L225-100', lawAccountsApprovalDeadline(input))
+/** Last day to approve the accounts and whether a court may extend it (C. com. L221-7, L223-26, L223-31, L225-100, L227-9: approvalDeadlineLaw). */
+export function accountsApprovalDeadline(input: { form?: ApprovalDeadlineForm; closing: string }) {
+  const rule = 'accountsApprovalDeadline'
+  const law = approvalDeadlineLaw(input.form ?? 'SASU', input.closing)
+  if (!law) return noRule(rule, 'C. com., art. L227-9 et L225-100', input.closing)
+  return answer(rule, law.sources, { deadline: law.deadline, monthsAfterClosing: law.monthsAfterClosing, extendableByCourt: law.extendableByCourt, approvalBy: law.deadline, extensionPossible: law.extendableByCourt })
+}
 
-/** Failure to file the accounts at the greffe (C. com. R247-3, L123-5-1). */
-export const accountsFilingSanction = (input: In<typeof lawAccountsFilingSanction>) =>
-  fromDated('accountsFilingSanction', 'C. com., art. R247-3 et L123-5-1', lawAccountsFilingSanction(input))
+/** Failure to file the accounts at the greffe (C. com. R247-3 with C. pén. 131-13, `Ccom_r247_3.defautDeDepot`; the injunction of L123-5-1, `Ccom_l123_5_1.injonction`). */
+export function accountsFilingSanction(input: { asOf: string; filingMissing: boolean; recidivism?: boolean }) {
+  const rule = 'accountsFilingSanction'
+  const day = date(input.asOf)
+  const r = CcomR2473.defautDeDepot({ dateAppreciationIn: day, depotManquantIn: input.filingMissing, recidiveIn: input.recidivism ?? false })
+  if (!r.applicable) return noRule(rule, 'C. com., art. R247-3 et L123-5-1', input.asOf)
+  const injunction = CcomL12351.injonction({ dateAppreciationIn: day, depotManquantIn: input.filingMissing })
+  return answer(rule, [...cite('Code de commerce, art. R247-3', CcomR2473, input.asOf), ...cite('Code pénal, art. 131-13', Penal13113, input.asOf), ...cite('Code de commerce, art. L123-5-1', CcomL12351, input.asOf)], {
+    fifthClassContravention: r.contraventionDeCinquiemeClasse,
+    maximumFineCents: cents(r.amendeMaximale),
+    injunctionPossible: injunction.injonctionSousAstreintePossible,
+  })
+}
 
 // ---------------------------------------------------------------- fines
 

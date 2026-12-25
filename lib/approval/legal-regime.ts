@@ -1,6 +1,6 @@
 /**
  * Who approves the annual accounts and how, for each legal form Kledg
- * supports; by when is @kledg/law (`accountsApprovalDeadline`, pack.ts). Pure: no database, no clock. Every rule cites its text
+ * supports; by when is @kledg/law (`approvalDeadlineLaw`, pack.ts). Pure: no database, no clock. Every rule cites its text
  * (sources.ts); the docs page docs/approbation-des-comptes.md repeats them.
  *
  * - SARL (and SELARL): ordinary assembly of the associés within six months
@@ -33,21 +33,28 @@
  * of guessing.
  */
 
-import {
-  accountsApprovalRegime,
-  accountsFiling,
-  approvalRecords,
-  civilCompanyAccountsDocuments,
-  civilCompanyManagementReport,
-  civilCompanyWrittenConsultation,
-  conveningDelay,
-  sarlMeetingDocuments,
-  sarlWrittenConsultationAllowed,
-  sasDecisionFormAllowed,
-  soleAssociate,
-  type ApprovalBody,
-  type ApprovalRegimeForm,
-} from '@kledg/law'
+import * as Ccom_l223_1 from '@kledg/law/Ccom_l223_1'
+import * as Ccom_l223_26 from '@kledg/law/Ccom_l223_26'
+import * as Ccom_l223_27 from '@kledg/law/Ccom_l223_27'
+import * as Ccom_l223_31 from '@kledg/law/Ccom_l223_31'
+import * as Ccom_l225_100 from '@kledg/law/Ccom_l225_100'
+import * as Ccom_l227_1 from '@kledg/law/Ccom_l227_1'
+import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
+import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
+import * as Ccom_l232_23 from '@kledg/law/Ccom_l232_23'
+import * as Ccom_r221_3 from '@kledg/law/Ccom_r221_3'
+import * as Ccom_r223_18 from '@kledg/law/Ccom_r223_18'
+import * as Ccom_r223_20 from '@kledg/law/Ccom_r223_20'
+import * as Ccom_r223_24 from '@kledg/law/Ccom_r223_24'
+import * as Ccom_r223_26 from '@kledg/law/Ccom_r223_26'
+import * as Ccom_r225_69 from '@kledg/law/Ccom_r225_69'
+import * as Ccom_r225_95 from '@kledg/law/Ccom_r225_95'
+import * as Ccom_r225_106 from '@kledg/law/Ccom_r225_106'
+import * as Civil_1853 from '@kledg/law/Civil_1853'
+import * as Civil_1856 from '@kledg/law/Civil_1856'
+import * as Decret_78_704_40 from '@kledg/law/Decret_78_704_40'
+import * as Decret_78_704_41 from '@kledg/law/Decret_78_704_41'
+import { date, integer, isoDate, textInForce } from '@kledg/law/valeurs'
 import { SOURCES, type LegalSource } from './sources'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
@@ -84,11 +91,11 @@ export interface ApprovalRegime {
   /**
    * Filed with the greffe after approval (L232-22, L232-23); never for a
    * société civile. The deadline, and whether filing is due on the day,
-   * come from @kledg/law (`accountsFiling`, lib/deadlines/engine.ts); this
+   * come from @kledg/law (Ccom_l232_22, Ccom_l232_23, lib/deadlines/engine.ts); this
    * flag tells the screen which documents to show.
    */
   filing: { required: boolean; sources: LegalSource[] }
-  /** Filing the signed accounts within the deadline is worth approval, under this condition: shown until the dirigeants are written in the approval; then pack.ts asks @kledg/law `filingWorthApproval` with the associé unique of the register and those dirigeants. */
+  /** Filing the signed accounts within the deadline is worth approval, under this condition: shown until the dirigeants are written in the approval; then pack.ts asks @kledg/law (Ccom_l223_31, Ccom_l227_9 `depotVautApprobation`) with the associé unique of the register and those dirigeants. */
   filingWorthApproval: { condition: string; sources: LegalSource[] } | null
   /** Attendance sheet: required (SA), useful in an assembly, none for a sole partner. */
   attendanceSheet: 'required' | 'meeting_only' | 'none'
@@ -99,16 +106,17 @@ export interface ApprovalRegime {
 }
 
 /**
- * Whether the approved accounts are filed with the greffe: accountsFiling of
- * @kledg/law, L232-22 for a SARL or an EURL ('SARL'), L232-23 for a société
- * par actions ('SA'), read on the approval day (the deadline itself is
- * computed from that day, lib/deadlines/engine.ts). A société civile is under
- * none of these articles (SCI below).
+ * Whether the approved accounts are filed with the greffe: L232-22 for a
+ * SARL or an EURL ('SARL', Ccom_l232_22), L232-23 for a société par actions
+ * ('SA', Ccom_l232_23), read on the approval day (the deadline itself is
+ * computed from that day, lib/deadlines/engine.ts). Both articles make every
+ * such company file, so the filing is due on any day one of their versions
+ * holds. A société civile is under none of these articles (SCI below).
  */
+// LAW-IN-KLEDG: every SARL and société par actions files its accounts while L232-22 and L232-23 are in force (C. com. L232-22, L232-23)
 function filingRequired(form: 'SARL' | 'SA', asOf: string): boolean {
-  const law = accountsFiling({ asOf, form, online: false })
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
-  return law.required
+  if (!textInForce(form === 'SARL' ? Ccom_l232_22 : Ccom_l232_23, asOf)) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
+  return true
 }
 
 /** Calendar days from one ISO day to a later one. */
@@ -124,123 +132,143 @@ const unknownDelay = (article: string, asOf: string) =>
 
 /**
  * The convocation of each form with an assembly, on the meeting day (the
- * approval day when no meeting date is set): conveningDelay of @kledg/law
- * (C. com. R223-20, R225-69; décret 78-704 art. 40), the documents sent
- * before it (sarlMeetingDocuments, R223-18; civilCompanyAccountsDocuments,
- * art. 41). Unknown wording: no delay and a notice instead of the copy.
+ * approval day when no meeting date is set): C. com. R223-20
+ * (Ccom_r223_20.convocation), R225-69 (Ccom_r225_69.convocation), décret
+ * 78-704 art. 40 (Decret_78_704_40.convocation); the documents sent before
+ * it (Ccom_r223_18.documents, R223-18; Decret_78_704_41.documents, art. 41).
+ * Unknown wording: no delay and a notice instead of the copy.
  */
 function convocationOf(form: 'SARL' | 'SA' | 'SCI', asOf: string): NonNullable<ApprovalRegime['convocation']> {
+  const d = date(asOf)
   if (form === 'SARL') {
-    const call = conveningDelay({ form: 'sarl', meetingDate: asOf })
-    const docs = sarlMeetingDocuments({ meetingDate: asOf })
+    const call = Ccom_r223_20.convocation({ dateAppreciationIn: d, decesDuGerantUniqueIn: false })
+    const docs = Ccom_r223_18.documents({ dateAppreciationIn: d, rapportDurabiliteIn: false })
     const sources = [SOURCES.R223_20, SOURCES.R223_18, SOURCES.L223_26]
     if (!call.applicable || !docs.applicable) return { minDays: null, how: unknownDelay('des articles R. 223-18 et R. 223-20 du Code de commerce', asOf), sources }
-    const docDays = daysBetween(docs.lastDayToSend, asOf)
+    const minDays = Number(call.delaiJours)
+    const docDays = daysBetween(isoDate(docs.dernierJourDEnvoi), asOf)
     return {
-      minDays: call.minDays,
-      how: `Lettre recommandée au moins ${daysWord(call.minDays)} jours avant l'assemblée, avec l'ordre du jour (ou voie électronique si l'associé l'a accepté). Les comptes, le rapport de gestion et le texte des résolutions sont adressés aux associés ${daysWord(docDays)} jours au moins avant l'assemblée.`,
+      minDays,
+      how: `Lettre recommandée au moins ${daysWord(minDays)} jours avant l'assemblée, avec l'ordre du jour (ou voie électronique si l'associé l'a accepté). Les comptes, le rapport de gestion et le texte des résolutions sont adressés aux associés ${daysWord(docDays)} jours au moins avant l'assemblée.`,
       sources,
     }
   }
   if (form === 'SA') {
-    const first = conveningDelay({ form: 'sa', meetingDate: asOf })
-    const later = conveningDelay({ form: 'sa', meetingDate: asOf, secondCall: true })
+    const first = Ccom_r225_69.convocation({ dateAppreciationIn: d, convocationSuivanteIn: false, offrePubliqueIn: false })
+    const later = Ccom_r225_69.convocation({ dateAppreciationIn: d, convocationSuivanteIn: true, offrePubliqueIn: false })
     const sources = [SOURCES.R225_69]
     if (!first.applicable || !later.applicable) return { minDays: null, how: unknownDelay("de l'article R. 225-69 du Code de commerce", asOf), sources }
+    const minDays = Number(first.delaiJours)
     return {
-      minDays: first.minDays,
-      how: `Avis dans un journal d'annonces légales, ou lettre simple, recommandée ou courrier électronique quand toutes les actions sont nominatives, au moins ${daysWord(first.minDays)} jours avant l'assemblée sur première convocation (${daysWord(later.minDays)} jours sur convocation suivante).`,
+      minDays,
+      how: `Avis dans un journal d'annonces légales, ou lettre simple, recommandée ou courrier électronique quand toutes les actions sont nominatives, au moins ${daysWord(minDays)} jours avant l'assemblée sur première convocation (${daysWord(Number(later.delaiJours))} jours sur convocation suivante).`,
       sources,
     }
   }
-  const call = conveningDelay({ form: 'civile', meetingDate: asOf })
-  const docs = civilCompanyAccountsDocuments({ meetingDate: asOf, managersAccount: true })
+  const call = Decret_78_704_40.convocation({ dateAppreciationIn: d })
+  const docs = Decret_78_704_41.documents({ dateAppreciationIn: d, redditionDeCompteIn: true })
   const sources = [SOURCES.D78_704]
   if (!call.applicable || !docs.applicable) return { minDays: null, how: unknownDelay('des articles 40 et 41 du décret n° 78-704 du 3 juillet 1978', asOf), sources }
-  const docDays = daysBetween(docs.lastDayToSend, asOf)
+  const minDays = Number(call.delaiJours)
+  const docDays = daysBetween(isoDate(docs.dernierJourDEnvoi), asOf)
   return {
-    minDays: call.minDays,
-    how: `Lettre recommandée au moins ${daysWord(call.minDays)} jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés ${docDays === call.minDays ? 'dans le même délai' : `${daysWord(docDays)} jours au moins avant l'assemblée`}.`,
+    minDays,
+    how: `Lettre recommandée au moins ${daysWord(minDays)} jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés ${docDays === minDays ? 'dans le même délai' : `${daysWord(docDays)} jours au moins avant l'assemblée`}.`,
     sources,
   }
 }
 
 /**
  * Société civile: a written overall report whenever the gérants account for
- * their management (C. civ. 1856, civilCompanyManagementReport of
- * @kledg/law). Kledg does not hold the day of the previous account: the call
- * reads only writtenReportRequired, which the text does not tie to that day
- * (the approval day is passed for it). Unknown wording: the size rules apply.
+ * their management (C. civ. 1856, Civil_1856.redditionDeCompte). Kledg
+ * does not hold the day of the previous account: the call reads only
+ * rapportEcritRequis, which the text does not tie to that day (the approval
+ * day is passed for it). Unknown wording: the size rules apply.
  */
 function civilManagementReport(asOf: string): ApprovalRegime['managementReport'] {
-  const law = civilCompanyManagementReport({ asOf, lastAccount: asOf })
-  return law.applicable && law.writtenReportRequired ? 'always' : 'unless_small'
+  const law = Civil_1856.redditionDeCompte({ dateAppreciationIn: date(asOf), derniereRedditionIn: date(asOf) })
+  return law.applicable && law.rapportEcritRequis ? 'always' : 'unless_small'
 }
 
-/** The answer of a rule of @kledg/law on `asOf`, or an error naming the text Kledg does not hold for that day. */
-function inForceOn<T extends { applicable: boolean }>(rule: T, text: string, asOf: string): Extract<T, { applicable: true }> {
-  if (!rule.applicable) throw new Error(`Kledg ne connaît pas la rédaction ${text} en vigueur le ${asOf}.`)
-  return rule as Extract<T, { applicable: true }>
+/** The version of `module` in force on `asOf`, or an error naming the text Kledg does not hold for that day. */
+function heldOn(module: Parameters<typeof textInForce>[0], text: string, asOf: string): void {
+  if (!textInForce(module, asOf)) throw new Error(`Kledg ne connaît pas la rédaction ${text} en vigueur le ${asOf}.`)
 }
 
 /**
- * How the decision is recorded (approvalRecords of @kledg/law): the special
- * register of the minutes of a SARL (R223-24, R221-3) or an SA (R225-106),
- * the register of the associé unique of an EURL (R223-26); whether it is
- * coté et paraphé; the attendance sheet the SA requires (R225-95), useful
+ * How the decision is recorded: the special register of the minutes of a
+ * SARL (Ccom_r223_24.procesVerbal, Ccom_r221_3.registre) or an SA
+ * (Ccom_r225_106.procesVerbal), the register of the associé unique of an
+ * EURL (Ccom_r223_26.registre); whether it is coté et paraphé; the
+ * attendance sheet the SA requires (Ccom_r225_95.feuilleDePresence), useful
  * only in an assembly otherwise.
  */
 function recordsOf(form: 'SARL' | 'EURL' | 'SA', asOf: string): Pick<ApprovalRegime, 'attendanceSheet'> & { registerText: string } {
-  const law = approvalRecords({ asOf, form })
-  if (!law.applicable) {
-    // LAW-MISSING: the register and the attendance sheet before the versions approvalRecords holds (R221-3 and R223-26 from 2020, R225-106 from 2019-11-04, R225-95 from 2018-03-03), C. com. R223-24, R221-3, R223-26, R225-106, R225-95
+  const d = date(asOf)
+  const held =
+    form === 'SARL' ? textInForce(Ccom_r223_24, asOf) && textInForce(Ccom_r221_3, asOf) : form === 'EURL' ? textInForce(Ccom_r223_26, asOf) : textInForce(Ccom_r225_106, asOf) && textInForce(Ccom_r225_95, asOf)
+  if (!held) {
+    // LAW-MISSING: the register and the attendance sheet before the versions @kledg/law holds (R221-3 and R223-26 from 2020, R225-106 from 2019-11-04, R225-95 from 2018-03-03), C. com. R223-24, R221-3, R223-26, R225-106, R225-95
     if (form === 'SARL') return { registerText: 'Registre des procès-verbaux des décisions des associés, coté et paraphé, tenu au siège.', attendanceSheet: 'meeting_only' }
     if (form === 'EURL') return { registerText: "Registre des décisions de l'associé unique, coté et paraphé, tenu au siège.", attendanceSheet: 'none' }
     return { registerText: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', attendanceSheet: 'required' }
   }
-  const numbered = law.numberedAndInitialled ? ', coté et paraphé' : ''
-  const registerText =
-    law.register === 'soleAssociate'
-      ? `Registre des décisions de l'associé unique${numbered}, tenu au siège.`
-      : form === 'SA'
-        ? `Registre spécial des procès-verbaux des assemblées${numbered}, tenu au siège.`
-        : `Registre des procès-verbaux des décisions des associés${numbered}, tenu au siège.`
-  return { registerText, attendanceSheet: law.attendanceSheet ? 'required' : law.register === 'soleAssociate' ? 'none' : 'meeting_only' }
+  if (form === 'EURL') {
+    const numbered = Ccom_r223_26.registre({ dateAppreciationIn: d }).coteEtParaphe ? ', coté et paraphé' : ''
+    return { registerText: `Registre des décisions de l'associé unique${numbered}, tenu au siège.`, attendanceSheet: 'none' }
+  }
+  if (form === 'SARL') {
+    const numbered = Ccom_r223_24.procesVerbal({ dateAppreciationIn: d, consultationEcriteIn: false }).registreDeLArticleR221_3 && Ccom_r221_3.registre({ dateAppreciationIn: d }).registreSpecialCoteEtParaphe
+    return { registerText: `Registre des procès-verbaux des décisions des associés${numbered ? ', coté et paraphé' : ''}, tenu au siège.`, attendanceSheet: 'meeting_only' }
+  }
+  // R225-106 is silent on the numbering: the register of the SA is not said coté et paraphé
+  const sheet = Ccom_r225_95.feuilleDePresence({ dateAppreciationIn: d, exclusivementADistanceIn: false })
+  return { registerText: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', attendanceSheet: sheet.feuilleRequise ? 'required' : 'meeting_only' }
 }
 
 /**
  * The decision modes the law allows a form, the statuts allowing them (they
- * may narrow them): a SARL meets, or consults in writing when
- * sarlWrittenConsultationAllowed allows it for the accounts (L223-27); the
- * associés of an SAS decide in the forms of their statuts
- * (sasDecisionFormAllowed, L227-9, al. 1); a société civile may consult in
- * writing when its statuts provide it (civilCompanyWrittenConsultation, C.
- * civ. 1853).
+ * may narrow them): a SARL meets, or consults in writing when L223-27 allows
+ * it for the accounts (Ccom_l223_27.consultationEcrite); the associés of an
+ * SAS decide in the forms of their statuts (Ccom_l227_9.formeDeDecision,
+ * L227-9, al. 1); a société civile may consult in writing when its statuts
+ * provide it (Civil_1853.consultationEcrite).
  */
 function collectiveModes(form: 'SARL' | 'SAS' | 'SCI', asOf: string): DecisionMode[] {
-  const law =
+  const d = date(asOf)
+  const allowed =
     form === 'SARL'
-      ? sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })
+      ? textInForce(Ccom_l223_27, asOf) ? Ccom_l223_27.consultationEcrite({ dateAppreciationIn: d, statutsLeStipulentIn: true, approbationDesComptesIn: true }).permise : null
       : form === 'SAS'
-        ? sasDecisionFormAllowed({ asOf, soleAssociate: false, statutesProvideForm: true })
-        : civilCompanyWrittenConsultation({ asOf, statutesProvideIt: true })
+        ? textInForce(Ccom_l227_9, asOf) ? Ccom_l227_9.formeDeDecision({ dateAppreciationIn: d, associeUniqueIn: false, formePrevueParLesStatutsIn: true }).formePermise : null
+        : textInForce(Civil_1853, asOf) ? Civil_1853.consultationEcrite({ dateAppreciationIn: d, statutsLaPrevoientIn: true }).permise : null
   // LAW-MISSING: L223-27 before 2017-05-06, L227-9 before 2009, C. civ. 1853 before 1978-07-01 (not held): a SARL never approved its accounts in writing (as pack.ts reads it), the others may when the statuts say so
-  const written = law.applicable ? law.allowed : form !== 'SARL'
+  const written = allowed ?? form !== 'SARL'
   return written ? ['meeting', 'written'] : ['meeting']
 }
 
+/** Whether the company has an associé unique who exercises the powers of the associés: C. com. L223-1 (Ccom_l223_1) or L227-1 (Ccom_l227_1). */
+function soleAssociateOf(form: 'SARL' | 'SAS', asOf: string, associates: number) {
+  if (!Number.isSafeInteger(associates) || associates < 0) throw new RangeError(`associates must be a whole number, got ${associates}`)
+  const args = { dateAppreciationIn: date(asOf), nombreDAssociesIn: integer(associates, 'associates') }
+  const r = form === 'SARL' ? Ccom_l223_1.associeUnique(args) : Ccom_l227_1.associeUnique(args)
+  return r.applicable ? r : null
+}
+
 /**
- * The associé unique of an EURL or a SASU decides alone (soleAssociate of
- * @kledg/law, C. com. L223-1 and L227-1: it exercises the powers of the
- * associés); a SASU's associé records the decision in a register (L227-9,
- * al. 3, sasDecisionFormAllowed).
+ * The associé unique of an EURL or a SASU decides alone (C. com. L223-1 and
+ * L227-1, Ccom_l223_1.associeUnique, Ccom_l227_1.associeUnique: it exercises
+ * the powers of the associés); a SASU's associé records the decision in a
+ * register (L227-9, al. 3, Ccom_l227_9.formeDeDecision).
  */
 function soleDecision(form: 'SARL' | 'SAS', asOf: string): { decisionModes: DecisionMode[]; register: boolean } {
-  const sole = inForceOn(soleAssociate({ asOf, form, associates: 1 }), form === 'SARL' ? "de l'article L. 223-1 du Code de commerce" : "de l'article L. 227-1 du Code de commerce", asOf)
-  if (!sole.exercisesCollectivePowers) throw new Error(`Kledg ne sait pas qui approuve les comptes d'une société à associé unique le ${asOf}.`)
+  const sole = soleAssociateOf(form, asOf, 1)
+  if (sole === null) throw new Error(`Kledg ne connaît pas la rédaction ${form === 'SARL' ? "de l'article L. 223-1 du Code de commerce" : "de l'article L. 227-1 du Code de commerce"} en vigueur le ${asOf}.`)
+  if (!sole.pouvoirsExercesParLAssocieUnique) throw new Error(`Kledg ne sait pas qui approuve les comptes d'une société à associé unique le ${asOf}.`)
   if (form === 'SARL') return { decisionModes: ['sole'], register: true }
-  const sas = inForceOn(sasDecisionFormAllowed({ asOf, soleAssociate: true, statutesProvideForm: false }), "de l'article L. 227-9 du Code de commerce", asOf)
-  return { decisionModes: sas.allowed ? ['sole'] : [], register: sas.soleAssociateRegister }
+  heldOn(Ccom_l227_9, "de l'article L. 227-9 du Code de commerce", asOf)
+  const sas = Ccom_l227_9.formeDeDecision({ dateAppreciationIn: date(asOf), associeUniqueIn: true, formePrevueParLesStatutsIn: false })
+  return { decisionModes: sas.formePermise ? ['sole'] : [], register: sas.registreDeLAssocieUnique }
 }
 
 const SARL_HOLDERS = { singular: 'associé', plural: 'associés' }
@@ -248,7 +276,10 @@ const SARL_HOLDERS = { singular: 'associé', plural: 'associés' }
 const pickBody = (body: ReturnType<typeof decidingBodyOf>): Pick<ApprovalRegime, 'decidingBody' | 'majority'> => ({ decidingBody: body.decidingBody, majority: body.majority })
 const SA_HOLDERS = { singular: 'actionnaire', plural: 'actionnaires' }
 
-/** Who approves, as the documents write it, by the body accountsApprovalRegime of @kledg/law gives. */
+/** sole_associate: the associé unique; associates_collectively: the associés in the forms of the statuts (SAS); associates_meeting: the associés réunis en assemblée (SARL); ordinary_general_meeting: the assemblée générale ordinaire (SA). */
+type ApprovalBody = 'sole_associate' | 'associates_collectively' | 'associates_meeting' | 'ordinary_general_meeting'
+
+/** Who approves, as the documents write it, by the deciding body. */
 const DECIDING_BODY: Record<ApprovalBody, string> = {
   associates_meeting: "l'assemblée générale ordinaire des associés",
   sole_associate: "l'associé unique",
@@ -265,16 +296,33 @@ const MAJORITY_OF: Record<ApprovalBody, MajorityRule> = {
 }
 
 /**
- * Who approves the accounts of a commercial form and how resolutions are
- * adopted: accountsApprovalRegime of @kledg/law, read on the closing day
- * (C. com. L223-26, L223-31, L225-100, L227-9). `fallback` before the first
- * version it holds.
+ * Who approves the accounts of a commercial form, read on the closing day:
+ * the assembly of L223-26 (Ccom_l223_26.regimeApprobation), the associé
+ * unique of L223-31 (Ccom_l223_31.regimeApprobation), the assemblée générale
+ * ordinaire of L225-100 (Ccom_l225_100.regimeApprobation), the organe of
+ * L227-9 (Ccom_l227_9.regimeApprobation). `fallback` before the first
+ * version the module holds.
  */
-function decidingBodyOf(form: ApprovalRegimeForm, closing: string, fallback: ApprovalBody): { decidingBody: string; majority: MajorityRule; decisionsRegister: boolean | null } {
-  const law = accountsApprovalRegime({ form, closing })
-  // LAW-MISSING: the deciding body before the versions accountsApprovalRegime holds, C. com. L223-26, L223-31, L225-100, L227-9
-  const body = law.applicable ? law.decidingBody : fallback
-  return { decidingBody: DECIDING_BODY[body], majority: MAJORITY_OF[body], decisionsRegister: law.applicable ? law.decisionsRegister : null }
+// LAW-IN-KLEDG: the article of the legal form that sets who approves the accounts (C. com. L223-26, L223-31, L225-100, L227-9)
+function decidingBodyOf(form: 'SARL' | 'EURL' | 'SA' | 'SAS' | 'SASU', closing: string, fallback: ApprovalBody): { decidingBody: string; majority: MajorityRule; decisionsRegister: boolean | null } {
+  const d = { dateAppreciationIn: date(closing) }
+  let law: { body: ApprovalBody; register: boolean } | null = null
+  if (form === 'SARL') {
+    const r = Ccom_l223_26.regimeApprobation(d)
+    if (r.applicable && r.enAssemblee) law = { body: 'associates_meeting', register: false }
+  } else if (form === 'EURL') {
+    const r = Ccom_l223_31.regimeApprobation(d)
+    if (r.applicable) law = { body: 'sole_associate', register: r.registreDesDecisions }
+  } else if (form === 'SA') {
+    const r = Ccom_l225_100.regimeApprobation(d)
+    if (r.applicable && r.assembleeGeneraleOrdinaire) law = { body: 'ordinary_general_meeting', register: false }
+  } else if (textInForce(Ccom_l227_9, closing)) {
+    const r = Ccom_l227_9.regimeApprobation({ ...d, associeUniqueIn: form === 'SASU' })
+    law = { body: r.organe.tag === 'AssocieUnique' ? 'sole_associate' : 'associates_collectively', register: r.registreDesDecisions }
+  }
+  // LAW-MISSING: the deciding body before the versions @kledg/law holds, C. com. L223-26, L223-31, L225-100, L227-9
+  const body = law?.body ?? fallback
+  return { decidingBody: DECIDING_BODY[body], majority: MAJORITY_OF[body], decisionsRegister: law?.register ?? null }
 }
 
 const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 'legalType'>> => {
@@ -350,7 +398,7 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
       ...pickBody(decidingBodyOf('SASU', closing, 'sole_associate')),
       decisionModes: soleDecision('SAS', asOf).decisionModes,
       convocation: null,
-      // The associé unique records his decisions in a register (L227-9, al. 3: accountsApprovalRegime, sasDecisionFormAllowed)
+      // The associé unique records his decisions in a register (L227-9, al. 3: Ccom_l227_9.regimeApprobation, formeDeDecision)
       register: {
         text: (decidingBodyOf('SASU', closing, 'sole_associate').decisionsRegister ?? soleDecision('SAS', asOf).register) ? "Registre des décisions de l'associé unique." : 'Registre prévu par les statuts.',
         sources: [SOURCES.L227_9],
@@ -389,7 +437,7 @@ const regimes = (asOf: string, closing: string): Record<ApprovalForm, () => Omit
       sole: false,
       officerTitle: { singular: 'gérant', plural: 'cogérants' },
       holderWord: SARL_HOLDERS,
-      // LAW-MISSING: the deciding body and the majority of a société civile (C. civ. 1852, 1853), accountsApprovalRegime covers the commercial forms only
+      // LAW-MISSING: the deciding body and the majority of a société civile (C. civ. 1852, 1853), no module says it
       decidingBody: "l'assemblée des associés",
       decisionModes: collectiveModes('SCI', asOf),
       majority: 'statutes',
@@ -434,21 +482,21 @@ export function unsupportedReason(legalType: string | null | undefined): string 
  * The approval regime of a company on the approval day (the meeting or
  * decision day, else today): the filing, the convocation delays and the
  * management report of a société civile are read on it. A SARL or SAS
- * whose recorded associés make an associé unique (soleAssociate of
- * @kledg/law, C. com. L223-1 and L227-1) is treated as unipersonnelle (EURL,
+ * whose recorded associés make an associé unique (C. com. L223-1 and
+ * L227-1, Ccom_l223_1.associeUnique, Ccom_l227_1.associeUnique) is treated as unipersonnelle (EURL,
  * SASU): the sole partner rules apply (L223-31, L227-9), whatever the type
  * selected. SELARL reads as SARL and SELAS as SAS (loi n° 90-1258, Kledg's
  * reading: not in @kledg/law). Who decides is read on `closing`, the last
- * day of the fiscal year (accountsApprovalRegime); the approval day when absent.
+ * day of the fiscal year (decidingBodyOf); the approval day when absent.
  */
 export function approvalRegime(legalType: string | null | undefined, asOf: string, holderCount?: number, closing: string = asOf): ApprovalRegime | null {
   const base = legalType ? FORM_OF[legalType] : undefined
   if (!base) return null
   let form = base
   if (holderCount !== undefined && holderCount > 0 && (form === 'SARL' || form === 'SAS')) {
-    const sole = soleAssociate({ asOf, form, associates: holderCount })
-    if (!sole.applicable) throw new Error(`No version of C. com. L223-1 / L227-1 held on ${asOf}`)
-    if (sole.soleAssociate) form = form === 'SARL' ? 'EURL' : 'SASU'
+    const sole = soleAssociateOf(form, asOf, holderCount)
+    if (sole === null) throw new Error(`No version of C. com. L223-1 / L227-1 held on ${asOf}`)
+    if (sole.associeUnique) form = form === 'SARL' ? 'EURL' : 'SASU'
   }
   return { ...regimes(asOf, closing)[form](), legalType: legalType as string }
 }

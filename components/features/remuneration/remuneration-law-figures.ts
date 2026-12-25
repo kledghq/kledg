@@ -8,12 +8,13 @@
 import * as Cgi_158 from '@kledg/law/Cgi_158'
 import * as Cgi_200_a from '@kledg/law/Cgi_200_a'
 import * as Cgi_83 from '@kledg/law/Cgi_83'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
 import * as General_des_collectivites_territoriales_l2333_64 from '@kledg/law/General_des_collectivites_territoriales_l2333_64'
 import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
 import { date, int, money, percentOf, textInForce, UNIT } from '@kledg/law/valeurs'
-import { highIncomeContributionScale, highIncomeDifferentialRules, legalReserveRates } from '@kledg/law'
+import { highIncomeContributionScale, highIncomeDifferentialRules } from '@kledg/law'
 import { bpOf } from '@/lib/law/numbers'
 
 /** Income tax part of the flat tax (CGI art. 200 A, 1, B, 1°) and allowance on dividends at the scale (CGI art. 158, 3, 2°), in basis points. */
@@ -59,8 +60,9 @@ export function highIncomeFigures(asOf: string, incomeYear: number): { singleCen
 
 /** Legal reserve of C. com. L232-10: share of the profit set aside and share of the capital it stops at, in basis points. */
 export function legalReserveFigures(asOf: string): { profitShareBp: number; capitalShareBp: number } | null {
-  const r = legalReserveRates({ asOf })
-  return r.applicable ? { profitShareBp: Math.round(r.profitSharePercent * 100), capitalShareBp: Math.round(r.capitalSharePercent * 100) } : null
+  if (!textInForce(Ccom_l232_10, asOf)) return null
+  const r = Ccom_l232_10.reserveLegale({ dateAppreciationIn: date(asOf), societeSoumiseIn: true, beneficeIn: money(0), pertesAnterieuresIn: money(0), reserveLegaleIn: money(0), capitalSocialIn: money(0) })
+  return { profitShareBp: Math.round(percentOf(r.fractionDuBenefice) * 100), capitalShareBp: Math.round(percentOf(r.fractionDuCapital) * 100) }
 }
 
 /**

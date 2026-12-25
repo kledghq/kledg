@@ -24,7 +24,7 @@ import {
   type PeriodAutoLockMode,
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
-import { accountsFiling, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold } from '@kledg/law'
+import { cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold } from '@kledg/law'
 import * as Cgi287 from '@kledg/law/Cgi_287'
 import * as Cgi293B from '@kledg/law/Cgi_293_b'
 import * as Cgian439 from '@kledg/law/Cgian4_39'
@@ -33,6 +33,7 @@ import * as CibsA16130 from '@kledg/law/Cibs_a161_30'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
 import { absent, cents, date, integer, money, optional, textInForce, UNIT, type Money, type Option, isoDate } from '@kledg/law/valeurs'
 import { delaiDeCloture } from '@kledg/law/Pcg_1031_4'
+import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
 import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
 import { ImportVatConditionsFields } from './import-vat-conditions'
@@ -96,10 +97,9 @@ function cvaeHint(year: number): string {
 /** Hint of the online filing of the accounts: the deadlines of C. com. L232-22, on an approval on 30 June. */
 function accountsFilingHint(year: number): string {
   const approval = `${year}-06-30`
-  const paper = accountsFiling({ asOf: approval, form: 'SARL', online: false })
-  const online = accountsFiling({ asOf: approval, form: 'SARL', online: true })
-  if (!paper.applicable || !online.applicable) return "Le dépôt électronique laisse plus de temps après l'approbation."
-  return `Le dépôt électronique laisse plus de temps après l'approbation\u00a0: pour des comptes approuvés le ${formatLawDay(approval)}, jusqu'au ${formatLawDay(online.deadline)} au lieu du ${formatLawDay(paper.deadline)} (Code de commerce, art. L232-21 à L232-23).`
+  if (!textInForce(Ccom_l232_22, approval)) return "Le dépôt électronique laisse plus de temps après l'approbation."
+  const deadline = (online: boolean) => isoDate(Ccom_l232_22.depotDesComptes({ dateAppreciationIn: date(approval), depotElectroniqueIn: online }).dateLimite)
+  return `Le dépôt électronique laisse plus de temps après l'approbation\u00a0: pour des comptes approuvés le ${formatLawDay(approval)}, jusqu'au ${formatLawDay(deadline(true))} au lieu du ${formatLawDay(deadline(false))} (Code de commerce, art. L232-21 à L232-23).`
 }
 
 /** The CA3 periodicity of CGI art. 287 on `day`, with no turnover nor VAT; null when no version holds. */

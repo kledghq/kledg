@@ -10,25 +10,50 @@
  * without any reminder, on what is left unpaid each day (all taxes
  * included: the price the customer owes), as simple interest at the annual
  * rate of each semester over a year of 365 days, rounded to the cent per
- * period. The rate is latePaymentPenaltyRate of @kledg/law: the rate of the
- * conditions of sale when it is at least three times the legal interest
- * rate of the semester (legalInterestRate), else the ECB rate plus 10
+ * period. The rate is Ccom_l441_10.tauxPenalitesRetard of @kledg/law: the
+ * rate of the conditions of sale when it is at least three times the legal
+ * interest rate of the semester (legal-interest-rate.ts), else the ECB rate plus 10
  * points (an agreed rate below that floor is not valid: the default rate
  * applies); the ECB rate is Kledg's table (law-missing.ts, no French text
- * publishes it). The indemnity is latePaymentMentions of @kledg/law (D441-5,
- * 40 €), due once per invoice paid late. Neither bears VAT (no consideration
+ * publishes it). The indemnity is Ccom_d441_5.indemniteForfaitaire of
+ * @kledg/law (D441-5, 40 €), due once per invoice paid late, when
+ * Ccom_l441_9.mentionsDeReglement applies. Neither bears VAT (no consideration
  * for a service).
  *
  * Pure: no database, no clock.
  */
 
-import { latePaymentMentions, latePaymentPenaltyRate, legalInterestRate, type LawSource } from '@kledg/law'
+import * as Ccom_d441_5 from '@kledg/law/Ccom_d441_5'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
+import { absent, cents, date, decimal, present, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
+import { textSource, type TextSource } from '@/lib/law/text-source'
 import { daysBetween } from '@/lib/reports/third-parties/payment-terms'
 import { DEFAULT_PENALTY_MARGIN_POINTS, LATE_PAYMENT_SOURCES, ecbRefinancingRate, semesterOf } from './law-missing'
+import { bpOfRate, legalInterestRateOn } from './legal-interest-rate'
 
-/** A fraction of @kledg/law (0.1215) in basis points (1215). */
-const bpOf = (rate: number) => Math.round(rate * 10_000)
+type LawSource = TextSource
+
+/**
+ * Ccom_l441_10.tauxPenalitesRetard on `day` for an agreed rate of
+ * `agreedRateBp` (null: none) over an ECB rate `ecbRate` (a fraction), with
+ * the legal interest rate of the semester; null when L441-10 is not in force
+ * or the arrêté of the semester is not held.
+ */
+function penaltyRateOn(day: string, agreedRateBp: number | null, ecbRate: number) {
+  if (!textInForce(Ccom_l441_10, day)) return null
+  const legal = legalInterestRateOn(day)
+  if (!legal) return null
+  const r = Ccom_l441_10.tauxPenalitesRetard({
+    dateAppreciationIn: date(day),
+    tauxConvenuIn: agreedRateBp === null ? absent : present(decimal(`${agreedRateBp}/10000`)),
+    tauxInteretLegalIn: legal.otherCasesRate,
+    tauxBceIn: decimal(ecbRate),
+  })
+  const article = textSource('Code de commerce, art. L441-10, II', Ccom_l441_10, day)
+  return { r, legal, sources: [...(article ? [article] : []), ...legal.sources] }
+}
 
 export interface LatePenaltyRate {
   /** Rate applied on the semester of the day, basis points a year; null when Kledg does not hold the rates of that semester (ECB rate, or the legal interest rate arrêté). */
@@ -46,23 +71,24 @@ export interface LatePenaltyRate {
 
 /**
  * The late payment penalty rate of C. com. L441-10, II on `day`
- * (latePaymentPenaltyRate of @kledg/law), for a rate of the conditions of
+ * (Ccom_l441_10.tauxPenalitesRetard of @kledg/law), for a rate of the conditions of
  * sale of `agreedRateBp` (null: none). Client-safe.
  */
 export function latePenaltyRate(input: { day: string; agreedRateBp: number | null }): LatePenaltyRate {
   const ecb = ecbRefinancingRate(input.day)
   // Without the ECB rate of the semester the default rate is not known; the floor, and so whether an agreed rate holds, does not depend on it
-  const law = latePaymentPenaltyRate({ asOf: input.day, agreedRate: input.agreedRateBp === null ? null : input.agreedRateBp / 10_000, ecbRate: ecb ?? 0 })
-  if (!law.applicable) {
-    const legal = legalInterestRate({ asOf: input.day })
-    return { rateBp: null, basis: input.agreedRateBp === null ? 'default' : 'agreed', floorBp: null, legalInterestRateBp: legal.applicable ? bpOf(legal.otherCasesRate) : null, agreedRateValid: null, sources: legal.applicable ? legal.sources : [] }
+  const law = penaltyRateOn(input.day, input.agreedRateBp, ecb ?? 0)
+  if (!law) {
+    const legal = legalInterestRateOn(input.day)
+    return { rateBp: null, basis: input.agreedRateBp === null ? 'default' : 'agreed', floorBp: null, legalInterestRateBp: legal ? bpOfRate(legal.otherCasesRate) : null, agreedRateValid: null, sources: legal ? legal.sources : [] }
   }
+  const basis = law.r.tauxEstConvenu ? 'agreed' : 'default'
   return {
-    rateBp: law.basis === 'default' && ecb === null ? null : bpOf(law.rate),
-    basis: law.basis,
-    floorBp: bpOf(law.floorRate),
-    legalInterestRateBp: bpOf(law.legalInterestRate),
-    agreedRateValid: law.agreedRateValid,
+    rateBp: basis === 'default' && ecb === null ? null : bpOfRate(law.r.taux),
+    basis,
+    floorBp: bpOfRate(law.r.plancher),
+    legalInterestRateBp: bpOfRate(law.legal.otherCasesRate),
+    agreedRateValid: input.agreedRateBp === null ? null : law.r.tauxConvenuValable,
     sources: law.sources,
   }
 }
@@ -70,15 +96,15 @@ export function latePenaltyRate(input: { day: string; agreedRateBp: number | nul
 /**
  * The default rate of C. com. L441-10, II on `day`, as invoices and
  * reminders state it: the ECB refinancing rate plus `points` points
- * (latePaymentPenaltyRate of @kledg/law, the default rate with no agreed
+ * (Ccom_l441_10.tauxPenalitesRetard of @kledg/law, the default rate with no agreed
  * rate over an ECB rate of zero). On a day the law does not answer (a
  * semester whose legal interest rate it does not hold yet), the margin of
  * law-missing.ts. Client-safe.
  */
 export function defaultPenaltyMargin(day: string): { points: number; fromLaw: boolean; sources: LawSource[] } {
-  const law = latePaymentPenaltyRate({ asOf: day, agreedRate: null, ecbRate: 0 })
-  if (!law.applicable) return { points: DEFAULT_PENALTY_MARGIN_POINTS, fromLaw: false, sources: [LATE_PAYMENT_SOURCES.L441_10] }
-  return { points: Math.round(law.rate * 10_000) / 100, fromLaw: true, sources: law.sources }
+  const law = penaltyRateOn(day, null, 0)
+  if (!law) return { points: DEFAULT_PENALTY_MARGIN_POINTS, fromLaw: false, sources: [LATE_PAYMENT_SOURCES.L441_10] }
+  return { points: bpOfRate(law.r.taux) / 100, fromLaw: true, sources: law.sources }
 }
 
 export interface PaymentOn {
@@ -154,7 +180,9 @@ export function latePenalties(input: { amountCents: number; dueDate: string; pay
   }
   for (const p of periods) p.penaltyCents = p.rateBp === null ? null : Math.round((p.outstandingCents * p.rateBp * p.days) / (10_000 * 365))
   const daysLate = Math.max(0, daysBetween(input.dueDate, lastDay))
-  const mentions = latePaymentMentions({ asOf: input.dueDate, professionalPurchase: true })
+  const dueDay = date(input.dueDate)
+  // L441-9, I asks for the indemnity of D441-5 on an invoice between professionals: due when the article applies
+  const mentions = Ccom_l441_9.mentionsDeReglement({ dateAppreciationIn: dueDay, activiteProfessionnelleIn: true, bonDeCommandeEtabliIn: false, personneMoraleIn: true, reiterationIn: false })
   return {
     daysLate,
     paidOn,
@@ -162,7 +190,7 @@ export function latePenalties(input: { amountCents: number; dueDate: string; pay
     periods,
     penaltyCents: periods.reduce((s, p) => s + (p.penaltyCents ?? 0), 0),
     complete: periods.every((p) => p.penaltyCents !== null),
-    indemnityCents: !mentions.applicable ? null : daysLate > 0 ? mentions.recoveryIndemnityCents : 0,
+    indemnityCents: !mentions.applicable ? null : daysLate > 0 ? cents(Ccom_d441_5.indemniteForfaitaire({ dateAppreciationIn: dueDay }).montant) : 0,
   }
 }
 

@@ -13,7 +13,11 @@
  * (requirements.ts), never filled with a default value.
  */
 
-import { saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlStatutesAmendment } from '@kledg/law'
+import * as Ccom_l225_96 from '@kledg/law/Ccom_l225_96'
+import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
+import { optional, textInForce } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
+import { saMeetingIn, sarlStatutesAmendment } from './meeting-law'
 import { z } from 'zod'
 
 const day = z
@@ -335,19 +339,20 @@ function statutoryQuorumChecks(
   details: { saStatutoryQuorumPercent: number | null; extraordinaryStatutoryQuorum: { firstCallPercent: number | null; secondCallPercent: number | null }; sarlBefore2005: boolean },
   asOf: string,
 ): Array<[path: string[], percent: number | null, legal: number | null]> {
-  const count = { votingShares: 1, presentShares: 0, votesFor: 0, votesAgainst: 0 }
-  const ordinary = saOrdinaryMeetingVote({ asOf, ...count })
+  // One voting share, none present: only the legal quorums are read
+  const meeting = (secondCall: boolean) => saMeetingIn({ asOf, voting: 1, present: 0, for: 0, against: 0, secondCall, listed: false })
+  const ordinary = textInForce(Ccom_l225_98, asOf) ? percentOf4(Ccom_l225_98.assembleeOrdinaire(meeting(false)).quorumLegal) : null
   const extraordinary = (secondCall: boolean) => {
-    const sa = saExtraordinaryMeetingVote({ asOf, ...count, secondCall })
+    const sa = textInForce(Ccom_l225_96, asOf) ? percentOf4(Ccom_l225_96.assembleeExtraordinaire(meeting(secondCall)).quorumLegal) : null
     // A SARL formed on the day of the decision: the 2005 rule of al. 3 applies
-    const sarl = details.sarlBefore2005
-      ? null
-      : sarlStatutesAmendment({ asOf, decision: 'other', formedOn: asOf, totalParts: 1, presentParts: 0, votesFor: 0, secondCall })
-    const floors = [sa.applicable ? sa.legalQuorumPercent : null, sarl?.applicable ? sarl.legalQuorumPercent : null].filter((p): p is number => p !== null)
+    const sarlQuorum = details.sarlBefore2005 ? null : sarlStatutesAmendment({ asOf, formedOn: asOf, totalParts: 1, presentParts: 0, votesFor: 0, secondCall })
+    const legal = sarlQuorum === null ? null : optional(sarlQuorum.quorumLegal)
+    const sarl = legal === null ? null : percentOf4(legal)
+    const floors = [sa, sarl].filter((p): p is number => p !== null)
     return floors.length ? Math.max(...floors) : null
   }
   return [
-    [['saStatutoryQuorumPercent'], details.saStatutoryQuorumPercent, ordinary.applicable ? ordinary.legalQuorumPercent : null],
+    [['saStatutoryQuorumPercent'], details.saStatutoryQuorumPercent, ordinary],
     [['extraordinaryStatutoryQuorum', 'firstCallPercent'], details.extraordinaryStatutoryQuorum.firstCallPercent, extraordinary(false)],
     [['extraordinaryStatutoryQuorum', 'secondCallPercent'], details.extraordinaryStatutoryQuorum.secondCallPercent, extraordinary(true)],
   ]

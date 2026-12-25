@@ -7,7 +7,7 @@
 
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { largestWhere } from '@/lib/utils/largest-where'
-import { partnerInterestLimitRate } from '@kledg/law'
+import { partnerInterestLimitRate } from '@/lib/corporate-tax/partner-interest-rate'
 import * as Acompte2571_2025 from '@kledg/law/Acompte2571_2025_releve'
 import * as Acompte2571_2026 from '@kledg/law/Acompte2571_2026_releve'
 import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
@@ -233,14 +233,12 @@ export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: 
 
 /**
  * The limit rate of the interest on the partners' current accounts of an
- * exercice (CGI art. 39, 1, 3°; partnerInterestLimitRate of @kledg/law), in
+ * exercice (CGI art. 39, 1, 3°; partnerInterestLimitRate, the avis on usury of @kledg/law), in
  * hundredths of a percent, with the quarters it weighs; null when the law
  * covers none of the exercice (before 2019). Key: "opening|closing".
  */
 export const partnerLimitRateFigures = memo((key: string): { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }> } | null => {
   const [openingDate, closingDate] = key.split('|')
-  const law = partnerInterestLimitRate({ openingDate, closingDate })
-  if (!law.applicable) return null
-  const bp = (rate: number) => Math.round(rate * 10_000)
-  return { rateBp: bp(law.roundedRate), quarters: law.quarters.map((q) => ({ quarter: q.quarter, months: q.months, rateBp: bp(q.rate) })) }
+  const law = partnerInterestLimitRate(openingDate, closingDate)
+  return law && { rateBp: law.rateBp, quarters: law.quarters }
 })

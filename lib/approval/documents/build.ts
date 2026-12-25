@@ -24,9 +24,13 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
-import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments } from '@kledg/law'
+import { priorDividendsRecall } from '@kledg/law'
+import * as Ccom_a123_61_1 from '@kledg/law/Ccom_a123_61_1'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
+import * as Ccom_l232_13 from '@kledg/law/Ccom_l232_13'
+import { documents as sarlMeetingDocuments } from '@kledg/law/Ccom_r223_18'
 import { approbation as sumptuaryApproval } from '@kledg/law/Cgi_223_quater'
-import { date, money } from '@kledg/law/valeurs'
+import { cents, date, date as lawDay, isoDate, money, textInForce, UNIT } from '@kledg/law/valeurs'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -149,7 +153,7 @@ function categorySplit(
 
 /**
  * What the minutes say of the legal reserve (C. com. L232-10, @kledg/law
- * `legalReserve` on the day of the decision): the twentieth of the profit
+ * `Ccom_l232_10.reserveLegale` on the day of the decision): the twentieth of the profit
  * less prior losses, or what brings the reserve to one tenth of the capital
  * when that is less, or the minimum when the allocation decided exceeds it;
  * why none is due otherwise.
@@ -158,15 +162,16 @@ function legalReserveText(plan: AllocationPlan, input: Input): string | null {
   const { context, details } = input
   const balances = context.balances
   const asOf = details.meeting.date ?? context.today
-  const law = legalReserve({
-    asOf,
-    subject: true,
-    profitCents: plan.resultCents,
-    priorLossesCents: balances.priorLossesCents,
-    legalReserveCents: balances.legalReserveCents,
-    shareCapitalCents: Math.max(balances.capitalCents, 0),
+  if (!textInForce(Ccom_l232_10, asOf)) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  const r = Ccom_l232_10.reserveLegale({
+    dateAppreciationIn: date(asOf),
+    societeSoumiseIn: true,
+    beneficeIn: money(plan.resultCents, 'profitCents'),
+    pertesAnterieuresIn: money(balances.priorLossesCents, 'priorLossesCents'),
+    reserveLegaleIn: money(balances.legalReserveCents, 'legalReserveCents'),
+    capitalSocialIn: money(Math.max(balances.capitalCents, 0), 'shareCapitalCents'),
   })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  const law = { mandatory: r.prelevementObligatoire, twentiethCents: cents(r.vingtieme), minimumAllocationCents: cents(r.dotationMinimale), missingToTenthCents: cents(r.complementAuDixieme), baseCents: cents(r.base) }
   if (plan.legalReserveCents > 0) {
     if (law.mandatory && plan.legalReserveCents === law.twentiethCents) {
       return 'La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10).'
@@ -184,11 +189,12 @@ function legalReserveText(plan: AllocationPlan, input: Input): string | null {
   return null
 }
 
-/** Dividends paid within nine months of the closing, unless a court extends it (C. com. L232-13, @kledg/law `dividendPaymentDeadline`). */
+/** Dividends paid within nine months of the closing, unless a court extends it (C. com. L232-13, @kledg/law `Ccom_l232_13.miseEnPaiementDividendes`). */
 function dividendPaymentText(context: ApprovalContext): string {
-  const law = dividendPaymentDeadline({ asOf: context.fiscalYear.endDate })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-13 on ${context.fiscalYear.endDate}`)
-  return `Les dividendes sont mis en paiement au plus tard le ${longDate(law.deadline)}, neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice (C. com. art. L. 232-13).`
+  const closing = context.fiscalYear.endDate
+  if (!textInForce(Ccom_l232_13, closing)) throw new RangeError(`No version of Code de commerce art. L232-13 on ${closing}`)
+  const deadline = isoDate(Ccom_l232_13.miseEnPaiementDividendes({ dateAppreciationIn: date(closing) }).dateLimite)
+  return `Les dividendes sont mis en paiement au plus tard le ${longDate(deadline)}, neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice (C. com. art. L. 232-13).`
 }
 
 function allocationParagraphs(plan: AllocationPlan, input: Input, subject: string | null): Block[] {
@@ -524,12 +530,12 @@ function convocationDocument(input: Input): GeneratedDocument {
   }
   blocks.push({ kind: 'paragraph', text: `Vous trouverez joints à la présente ${joinFr(enclosed)}.` })
   if (regime.form === 'SARL') {
-    // The inventory is kept at the head office from the day sarlMeetingDocuments of @kledg/law gives (R223-18)
-    const docs = sarlMeetingDocuments({ meetingDate: date })
+    // The inventory is kept at the head office from the day R223-18 gives (Ccom_r223_18.documents)
+    const docs = sarlMeetingDocuments({ dateAppreciationIn: lawDay(date), rapportDurabiliteIn: false })
     blocks.push({
       kind: 'paragraph',
       text: docs.applicable
-        ? `L'inventaire est tenu à votre disposition au siège social à compter du ${longDate(docs.inventoryAtHeadOfficeFrom)} jusqu'à l'assemblée (C. com. art. R. 223-18).`
+        ? `L'inventaire est tenu à votre disposition au siège social à compter du ${longDate(isoDate(docs.inventaireAuSiegeDes))} jusqu'à l'assemblée (C. com. art. R. 223-18).`
         : "L'inventaire est tenu à votre disposition au siège social avant l'assemblée (C. com. art. R. 223-18).",
     })
   }
@@ -696,7 +702,7 @@ function managementReportDocument(input: Input): GeneratedDocument {
 /**
  * The confidentiality or simplified publication declaration (C. com. L232-25,
  * R123-111-1): its object and what the legal representative attests follow
- * the model of the arrêté (accountsConfidentialityDeclaration of @kledg/law,
+ * the model of the arrêté (Ccom_a123_61_1.modeleDeDeclaration of @kledg/law,
  * A123-61-1 and annexes 1-5, 1-5-1, 1-5-2) on the day it is signed.
  */
 function confidentialityDocument(input: Input): GeneratedDocument {
@@ -705,8 +711,18 @@ function confidentialityDocument(input: Input): GeneratedDocument {
   const officer = officerList(details, regime)[0]
   const option = details.confidentiality
   const signDate = details.filedOn ?? context.today
-  const model = accountsConfidentialityDeclaration({ asOf: signDate, category: option === 'full' ? 'micro' : option === 'income_statement' ? 'small' : 'medium' })
-  if (!model.applicable || model.model === null) throw new Error(`No model of the confidentiality declaration (C. com. A123-61-1) held on ${signDate}`)
+  if (!textInForce(Ccom_a123_61_1, signDate)) throw new Error(`No model of the confidentiality declaration (C. com. A123-61-1) held on ${signDate}`)
+  const categorie = option === 'full' ? Ccom_a123_61_1.CategorieDEntreprise.MicroEntreprise(UNIT) : option === 'income_statement' ? Ccom_a123_61_1.CategorieDEntreprise.PetiteEntreprise(UNIT) : Ccom_a123_61_1.CategorieDEntreprise.MoyenneEntreprise(UNIT)
+  const declaration = Ccom_a123_61_1.modeleDeDeclaration({ dateAppreciationIn: date(signDate), categorieIn: categorie })
+  if (declaration.modele.tag === 'AucunModele') throw new Error(`No model of the confidentiality declaration (C. com. A123-61-1) held on ${signDate}`)
+  const model = {
+    accountsNotPublic: declaration.comptesAnnuelsNonPublies,
+    incomeStatementNotPublic: declaration.compteDeResultatNonPublie,
+    attestsOutsideL123_16_2: declaration.attesteHorsArticleL123_16_2,
+    attestsOutsideGroup: declaration.attesteHorsGroupeL233_16,
+    attestsNotHoldingActivity: declaration.attesteActiviteAutreQueGestionDeTitres,
+    simplifiedBalanceSheetAndNotes: declaration.bilanEtAnnexeSimplifies,
+  }
   const definition =
     option === 'full'
       ? "de micro-entreprise au sens de l'article L. 123-16-1 du Code de commerce"
@@ -730,7 +746,7 @@ function confidentialityDocument(input: Input): GeneratedDocument {
     { kind: 'paragraph', text: `En conséquence, conformément à l'article L. 232-25 du Code de commerce, je demande ${request}.` },
     {
       kind: 'note',
-      text: `Les comptes restent communiqués aux autorités judiciaires, aux autorités administratives et à la Banque de France. Le guichet unique propose le modèle de déclaration fixé par arrêté (C. com. art. R. 123-111-1, ${model.sources.map((source) => source.label.replace(/^Code de commerce, /, '')).join(', ')})\u00a0: ce document en reprend les éléments.`,
+      text: `Les comptes restent communiqués aux autorités judiciaires, aux autorités administratives et à la Banque de France. Le guichet unique propose le modèle de déclaration fixé par arrêté (C. com. art. R. 123-111-1, art. A123-61-1 et ses annexes)\u00a0: ce document en reprend les éléments.`,
     },
     { kind: 'signatures', place: details.signatureCity, date: longDate(signDate), signers: [officer] },
   ]

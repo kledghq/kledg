@@ -16,8 +16,11 @@
 import { prisma } from '@/lib/prisma'
 import type { McpAccess } from '@/lib/mcp/company-access'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
-import { PCG_CLASSES, accountingRecordsRetention } from '@kledg/law'
-import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
+import { PCG_CLASSES } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { id as promptId, QUOTED_DATA_NOTICE, quote } from '@/lib/ai-assist/prompts'
 import { formatCentsFr, fromCents, toCents } from '@/lib/utils/money'
@@ -73,6 +76,9 @@ interface FiscalYearLike {
   startDate: Date | string
   endDate: Date | string
 }
+
+/** Years accounting documents are kept (Code de commerce art. L123-22, Ccom_l123_22.conservation). */
+const retentionYears = (today: string) => heldScope(Ccom_l123_22, 'la conservation des documents comptables (C. com. L123-22)', today, () => int(Ccom_l123_22.conservation({ dateAppreciationIn: date(today) }).dureeAnnees))
 
 const isoDay = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10))
 const periodText = (fy: FiscalYearLike) => `du ${formatIsoDateFr(isoDay(fy.startDate))} au ${formatIsoDateFr(isoDay(fy.endDate))}`
@@ -574,7 +580,7 @@ export function missingReceiptsList(companyId: string, access: Pick<McpAccess, '
       result.period?.startDate && result.period.endDate
         ? `Transactions sans justificatif du ${formatIsoDateFr(result.period.startDate)} au ${formatIsoDateFr(result.period.endDate)}`
         : 'Transactions sans justificatif',
-    notice: `Chaque pièce justificative se conserve ${inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years} ans (Code de commerce, art. L123-22). Les justificatifs se joignent à la banque (Qonto) puis se synchronisent dans Kledg.`,
+    notice: `Chaque pièce justificative se conserve ${retentionYears(lawToday())} ans (Code de commerce, art. L123-22). Les justificatifs se joignent à la banque (Qonto) puis se synchronisent dans Kledg.`,
     ...(result.truncated && { warnings: [`Liste limitée\u00a0: ${result.count} transactions au total, les plus récentes affichées.`] }),
     executionMode: executionModeOf(access),
     columns: [

@@ -17,13 +17,15 @@
  * (three times the share against the whole).
  *
  * The fractions and the outcome are the Catala rule of @kledg/law
- * (`stakeTaken`, named import: the approval form bundles it); this module
- * only names the fractions in French. Pure.
+ * (`Ccom_l233_6.priseDeParticipation`, module subpath: the approval form
+ * bundles it); this module only names the fractions in French. Pure.
  */
 
-import { stakeTaken } from '@kledg/law'
+import { priseDeParticipation, texteApplicable, type Seuil } from '@kledg/law/Ccom_l233_6'
+import { date } from '@kledg/law/valeurs'
+import { bpRate } from '@/lib/law/numbers'
 
-/** The fractions of L233-6, lowest first, as @kledg/law names them (`StakeThreshold`), with their French wording. */
+/** The fractions of L233-6, lowest first, with their French wording. */
 export const STAKE_THRESHOLDS = [
   { id: 'twentieth', label: 'le vingtième', of: 'du vingtième' },
   { id: 'tenth', label: 'le dixième', of: 'du dixième' },
@@ -59,27 +61,36 @@ export interface StakeOutcome {
 /** A share in percent (two decimals at most) as basis points. */
 export const basisPointsOf = (percent: number): number => Math.round(percent * 100)
 
-/** Rank of the highest fraction a share exceeds (-1 below a twentieth), from @kledg/law `stakeTaken`. */
-function exceededRank(basisPoints: number, asOf: string): number {
-  const law = stakeTaken({ asOf, openingBasisPoints: basisPoints, closingBasisPoints: basisPoints, seatInFrance: true })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
-  return STAKE_THRESHOLDS.findIndex((t) => t.id === law.thresholdExceeded)
+/** The cases of the Catala `Seuil` of L233-6, the rank of each fraction in STAKE_THRESHOLDS (-1 below a twentieth). */
+const RANK: Record<Seuil['tag'], number> = { AucunSeuil: -1, Vingtieme: 0, Dixieme: 1, Cinquieme: 2, Tiers: 3, Moitie: 4 }
+
+/** L233-6, al. 1 (`Ccom_l233_6.priseDeParticipation`) read on `asOf`, shares in basis points; throws before its first version. */
+function stakeLaw(asOf: string, openingBasisPoints: number, closingBasisPoints: number, seatInFrance: boolean, controlTaken: boolean) {
+  const day = date(asOf)
+  if (texteApplicable({ dateAppreciationIn: day }).texte.tag === 'AucunTexte') throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
+  return priseDeParticipation({
+    dateAppreciationIn: day,
+    fractionALOuvertureIn: bpRate(openingBasisPoints, 'openingBasisPoints'),
+    fractionALaClotureIn: bpRate(closingBasisPoints, 'closingBasisPoints'),
+    siegeEnFranceIn: seatInFrance,
+    controlePrisIn: controlTaken,
+  })
 }
 
 /**
  * The fractions of L233-6 a stake crossed during the year, and whether the
- * report mentions it (@kledg/law `stakeTaken`, read on `asOf`, the closing
- * day of the fiscal year).
+ * report mentions it (`Ccom_l233_6.priseDeParticipation`, read on `asOf`,
+ * the closing day of the fiscal year).
  */
 export function stakeOutcome(stake: Pick<StakeInput, 'seatInFrance' | 'openingPercent' | 'closingPercent' | 'controlTaken'>, asOf: string): StakeOutcome {
   const openingBasisPoints = basisPointsOf(stake.openingPercent)
   const closingBasisPoints = basisPointsOf(stake.closingPercent)
-  const law = stakeTaken({ asOf, openingBasisPoints, closingBasisPoints, seatInFrance: stake.seatInFrance, controlTaken: stake.controlTaken })
-  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
-  const opening = exceededRank(openingBasisPoints, asOf)
-  const closing = STAKE_THRESHOLDS.findIndex((t) => t.id === law.thresholdExceeded)
+  const law = stakeLaw(asOf, openingBasisPoints, closingBasisPoints, stake.seatInFrance, stake.controlTaken)
+  // Rank of the highest fraction the opening share exceeds: the rule read with that share at both ends
+  const opening = RANK[stakeLaw(asOf, openingBasisPoints, openingBasisPoints, true, false).seuilDepasse.tag]
+  const closing = RANK[law.seuilDepasse.tag]
   const crossed = STAKE_THRESHOLDS.slice(opening + 1, closing + 1).map((t) => t.id)
-  return { crossed, exceeded: closing >= 0 ? STAKE_THRESHOLDS[closing].id : null, mentionRequired: law.mentionRequired }
+  return { crossed, exceeded: closing >= 0 ? STAKE_THRESHOLDS[closing].id : null, mentionRequired: law.mentionRequise }
 }
 
 /** "12,5 %": a share in percent, French decimal comma, no-break space before the sign. */

@@ -1,12 +1,14 @@
 /**
  * The description of the accounting procedures (C. com. art. R123-172) of a
  * simple SASU, written from what Kledg holds, and the retention schedule of
- * its fiscal years from @kledg/law (accountingRecordsRetention, C. com.
- * L123-22; taxRecordsRetention, LPF L102 B). Fictitious data.
+ * its fiscal years from @kledg/law (Ccom_l123_22.conservation, C. com.
+ * L123-22; Lpf_l102_b.conservation, LPF L102 B). Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { accountingRecordsRetention, taxRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import * as Lpf_l102_b from '@kledg/law/Lpf_l102_b'
+import { date, int, isoDate } from '@kledg/law/valeurs'
 import { renderMarkdown } from '@/lib/approval/documents/markdown'
 import { buildProcedures, type ProceduresData } from '../build-procedures'
 import { proceduresDocument, proceduresTopics, taxRetentionWithTransition } from '../law-missing'
@@ -49,18 +51,15 @@ const text = (d: ProceduresData) => renderMarkdown(buildProcedures(d))
 describe('retention schedule of each fiscal year (C. com. L123-22, LPF L102 B)', () => {
   it('counts both periods from the closing day, with the law of that day', () => {
     const schedule = retentionSchedule(YEARS, '2026-12-14')
-    const books = accountingRecordsRetention({ asOf: '2025-12-31' })
-    if (!books.applicable) throw new Error('law not applicable')
-    expect(schedule.years[0].books).toEqual({ years: books.years, keepUntil: books.keepUntil })
+    const books = Ccom_l123_22.conservation({ dateAppreciationIn: date('2025-12-31') })
+    expect(schedule.years[0].books).toEqual({ years: int(books.dureeAnnees), keepUntil: isoDate(books.finDeConservation) })
     expect(schedule.years[0].books?.years).toBe(10)
     expect(schedule.years[0].kept).toBe(true)
     expect(schedule.sources.length).toBeGreaterThanOrEqual(2)
   })
 
   it('gives the ten years of LPF L102 B (2027) to a document whose six years expire after 2027-01-01 (loi n° 2026-534, art. 36, II)', () => {
-    const own = taxRecordsRetention({ asOf: '2025-12-31' })
-    if (!own.applicable) throw new Error('law not applicable')
-    expect(own.years).toBe(6)
+    expect(int(Lpf_l102_b.conservation({ dateAppreciationIn: date('2025-12-31') }).dureeAnnees)).toBe(6)
     const schedule = retentionSchedule(YEARS, '2026-12-14')
     expect(schedule.years[0].tax).toEqual({ years: 10, keepUntil: '2035-12-31', electronicFormUntil: '2035-12-31' })
     expect(schedule.years[1].tax?.keepUntil).toBe('2036-12-31')
@@ -68,18 +67,16 @@ describe('retention schedule of each fiscal year (C. com. L123-22, LPF L102 B)',
   })
 
   it('keeps the period of the version of its day for a document whose period expired before 2027', () => {
-    const own = taxRecordsRetention({ asOf: '2020-12-31' })
-    if (!own.applicable) throw new Error('law not applicable')
-    expect(own.keepUntil <= '2027-01-01').toBe(true)
-    expect(taxRetentionWithTransition({ asOf: '2020-12-31' })).toEqual(own)
+    const own = Lpf_l102_b.conservation({ dateAppreciationIn: date('2020-12-31') })
+    expect(isoDate(own.finDeConservation) <= '2027-01-01').toBe(true)
+    expect(taxRetentionWithTransition({ asOf: '2020-12-31' })).toMatchObject({ version: 'Lpfl102b2017_03_31', years: int(own.dureeAnnees), keepUntil: isoDate(own.finDeConservation), sources: [{ label: 'LPF, art. L102 B, I (version 2017-2021)' }] })
   })
 
   it('reads the version of LPF L102 B in force on the closing day for a year closed from 2027', () => {
     const schedule = retentionSchedule([{ id: 'fy27', year: 2027, startDate: '2027-01-01', endDate: '2027-12-31' }], '2026-12-14')
-    const tax = taxRecordsRetention({ asOf: '2027-12-31' })
-    if (!tax.applicable) throw new Error('law not applicable')
-    expect(schedule.years[0].tax).toEqual({ years: tax.years, keepUntil: tax.keepUntil, electronicFormUntil: tax.electronicFormUntil })
-    expect(tax.years).toBe(10)
+    const tax = Lpf_l102_b.conservation({ dateAppreciationIn: date('2027-12-31') })
+    expect(schedule.years[0].tax).toEqual({ years: int(tax.dureeAnnees), keepUntil: isoDate(tax.finDeConservation), electronicFormUntil: isoDate(tax.finDeFormeInformatique) })
+    expect(int(tax.dureeAnnees)).toBe(10)
   })
 
   it('says a year is no longer kept once both periods are over', () => {
@@ -132,9 +129,8 @@ describe('description of the accounting procedures (C. com. R123-172)', () => {
 
   it('writes the retention of each fiscal year from the law', () => {
     const md = text(data())
-    const books = accountingRecordsRetention({ asOf: '2025-12-31' })
-    if (!books.applicable) throw new Error('law not applicable')
-    expect(md).toContain(`10 ans, jusqu'au ${books.keepUntil.split('-').reverse().join('/')}`)
+    const keepUntil = isoDate(Ccom_l123_22.conservation({ dateAppreciationIn: date('2025-12-31') }).finDeConservation)
+    expect(md).toContain(`10 ans, jusqu'au ${keepUntil.split('-').reverse().join('/')}`)
     expect(md).toContain('C. com., art. R123-172')
   })
 

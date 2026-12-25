@@ -3,7 +3,8 @@
  */
 
 import { Prisma } from '@prisma/client'
-import { accountingRecordsRetention } from '@kledg/law'
+import * as Ccom_l123_22 from '@kledg/law/Ccom_l123_22'
+import { date, int, textInForce } from '@kledg/law/valeurs'
 import { ZodError } from 'zod'
 import { logger } from '@/lib/logger'
 import { parseDatabaseGuard } from './database-guard'
@@ -102,12 +103,11 @@ export class RateLimitError extends AccountingError {
 /**
  * Refusal to delete a company that holds books (service check and trigger
  * KLEDG_COMPANY_HAS_BOOKS, migration 20261011100000), with the retention
- * period of the books on `asOf` (accountingRecordsRetention of @kledg/law,
+ * period of the books on `asOf` (Ccom_l123_22.conservation of @kledg/law,
  * Code de commerce art. L123-22, al. 2).
  */
 export function companyHasBooksMessage(asOf: string = new Date().toISOString().slice(0, 10)): string {
-  const retention = accountingRecordsRetention({ asOf })
-  const kept = retention.applicable ? `conservés ${retention.years} ans` : 'conservés'
+  const kept = textInForce(Ccom_l123_22, asOf) ? `conservés ${int(Ccom_l123_22.conservation({ dateAppreciationIn: date(asOf) }).dureeAnnees)} ans` : 'conservés'
   return `Cette société a des écritures validées ou un exercice clôturé\u00a0: ses livres doivent être ${kept} (Code de commerce, art. L123-22). Archivez-la plutôt\u00a0: elle passera en lecture seule et disparaîtra des listes.`
 }
 

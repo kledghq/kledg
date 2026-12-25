@@ -6,8 +6,8 @@
  * Code de commerce art. L441-10, I (version in force 2027-01-01,
  * LEGIARTI000054567689, caps unchanged):
  * - al. 1: unless agreed otherwise, payment is due on the thirtieth day
- *   after the goods are received or the service performed (`paymentTerm`
- *   of @kledg/law, legalDefaultDueDate). Kledg holds the receipt only as
+ *   after the goods are received or the service performed
+ *   (`Ccom_l441_10.delaiDeReglement` of @kledg/law, legalDefaultDueDate). Kledg holds the receipt only as
  *   the delivery date of an invoice (Invoice.deliveryDate, when given):
  *   without it, and in the aged balance, which reads entries, the default
  *   term is counted from the invoice date and Kledg says so
@@ -59,11 +59,14 @@
  * multi-year grape and must contracts (1°, last alinéa), which Kledg cannot
  * tell from the invoice; the sectors of 6° to 10°, whose terms are longer
  * than the general rule. The caps are the Catala rules of @kledg/law
- * (`maxPaymentDueDate`, `sectorPaymentDueDate`), imported by name: client
- * components import this module.
+ * (`Ccom_l441_10.delaiMaximalPaiement`, `Ccom_l441_11.delaiSectoriel`),
+ * imported from their module: client components import this module.
  */
 
-import { exportPurchasePaymentTerm, maxPaymentDueDate, paymentTerm, sectorPaymentDueDate } from '@kledg/law'
+import * as Ccom_l441_10 from '@kledg/law/Ccom_l441_10'
+import * as Ccom_l441_11 from '@kledg/law/Ccom_l441_11'
+import * as Ccom_l441_12 from '@kledg/law/Ccom_l441_12'
+import { date, isoDate, textInForce, UNIT } from '@kledg/law/valeurs'
 import { addIsoDays, lastDayOfMonth } from '@/lib/utils/date'
 
 export interface PaymentTerms {
@@ -74,7 +77,7 @@ export interface PaymentTerms {
 }
 
 /**
- * Default due date of L441-10, I, al. 1 (`paymentTerm` of @kledg/law, read
+ * Default due date of L441-10, I, al. 1 (`Ccom_l441_10.delaiDeReglement`, read
  * on the invoice day): 30 days after the goods are received or the service
  * performed. Without that day (`receivedOrPerformedOn` null), counted from
  * the invoice day, `fromInvoiceDay` true: an approximation Kledg states
@@ -82,8 +85,17 @@ export interface PaymentTerms {
  * law holds.
  */
 export function legalDefaultDueDate(invoiceDay: string, receivedOrPerformedOn: string | null): { dueDate: string; fromInvoiceDay: boolean } | null {
-  const law = paymentTerm({ asOf: invoiceDay, receivedOrPerformedOn: receivedOrPerformedOn ?? invoiceDay })
-  return law.applicable ? { dueDate: law.defaultDueDate, fromInvoiceDay: receivedOrPerformedOn === null } : null
+  if (!textInForce(Ccom_l441_10, invoiceDay)) return null
+  const asOf = date(invoiceDay)
+  const law = Ccom_l441_10.delaiDeReglement({
+    dateAppreciationIn: asOf,
+    dateReceptionOuExecutionIn: date(receivedOrPerformedOn ?? invoiceDay),
+    delaiConvenuIn: false,
+    echeanceConvenueIn: asOf,
+    facturePeriodiqueIn: false,
+    finDeMoisStipuleeIn: false,
+  })
+  return { dueDate: isoDate(law.echeanceSuppletive), fromInvoiceDay: receivedOrPerformedOn === null }
 }
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
@@ -117,12 +129,12 @@ const LEGAL_SOURCE = 'Code de commerce, art. L441-10'
 /**
  * Why the derogations may apply, in French: said with every warning above
  * the general caps. The term of goods bought free of VAT for export is
- * exportPurchasePaymentTerm's (@kledg/law, C. com. art. L441-12) for an
+ * Ccom_l441_12.delaiExport's (@kledg/law, C. com. art. L441-12) for an
  * invoice of `day`: 90 days, not for a large company.
  */
 export function paymentTermsDerogations(day: string = todayIso()): string {
-  const law = exportPurchasePaymentTerm({ asOf: day, franchiseExportPurchase: true, largeCompany: false, expresslyStipulated: true, exportedAsSuch: true })
-  const exportTerm = law.applicable && law.derogation ? `${daysBetween(day, law.maxDueDate)} jours pour des biens achetés en franchise de TVA en vue de leur exportation, hors grandes entreprises (art. L441-12)` : 'délai propre aux biens achetés en franchise de TVA en vue de leur exportation (art. L441-12)'
+  const law = Ccom_l441_12.delaiExport({ dateAppreciationIn: date(day), achatEnFranchisePourExportIn: true, grandeEntrepriseIn: false, delaiStipuleExpressementIn: true, biensExportesEnLEtatIn: true })
+  const exportTerm = law.applicable && law.derogation ? `${daysBetween(day, isoDate(law.echeanceMaximale))} jours pour des biens achetés en franchise de TVA en vue de leur exportation, hors grandes entreprises (art. L441-12)` : 'délai propre aux biens achetés en franchise de TVA en vue de leur exportation (art. L441-12)'
   return `un délai plus long n’est possible que dans les cas prévus par la loi\u00a0: délais propres à certains secteurs (Code de commerce, art. L441-11), ${exportTerm}, contrat soumis à une loi étrangère`
 }
 
@@ -133,12 +145,12 @@ export function paymentTermsErrors(terms: PaymentTerms): string[] {
   return []
 }
 
-/** maxPaymentDueDate of @kledg/law for an invoice issued on `day`, kept: the sample days are tried over and over. */
+/** Ccom_l441_10.delaiMaximalPaiement for an invoice issued on `day`, kept: the sample days are tried over and over. */
 const generalCaps = new Map<string, { sixtyDays: string; fortyFiveDaysThenEndOfMonth: string } | null>()
 function generalCapOn(day: string): { sixtyDays: string; fortyFiveDaysThenEndOfMonth: string } | null {
   if (!generalCaps.has(day)) {
-    const law = maxPaymentDueDate({ asOf: day })
-    generalCaps.set(day, law.applicable ? { sixtyDays: law.sixtyDays, fortyFiveDaysThenEndOfMonth: law.fortyFiveDaysThenEndOfMonth } : null)
+    const law = textInForce(Ccom_l441_10, day) ? Ccom_l441_10.delaiMaximalPaiement({ dateAppreciationIn: date(day), facturePeriodiqueIn: false }) : null
+    generalCaps.set(day, law ? { sixtyDays: isoDate(law.soixanteJours), fortyFiveDaysThenEndOfMonth: isoDate(law.quaranteCinqJoursPuisFinDeMois) } : null)
   }
   return generalCaps.get(day) ?? null
 }
@@ -155,7 +167,7 @@ export function exceedsGeneralCap(terms: PaymentTerms): boolean {
   })
 }
 
-/** Longest terms within the general caps, in days (60) and in days end of month (45), read from maxPaymentDueDate. */
+/** Longest terms within the general caps, in days (60) and in days end of month (45), read from Ccom_l441_10.delaiMaximalPaiement. */
 let capDays: { days: number; endOfMonthDays: number } | null = null
 export function generalCapDays(): { days: number; endOfMonthDays: number } {
   const longest = (endOfMonth: boolean) => {
@@ -220,13 +232,22 @@ export function daysBetween(from: string, to: string): number {
 /**
  * Sectors of L441-11, II whose cap is shorter than the general rule, the
  * ones a company or a supplier can be given (`paymentSector`; also the
- * database check); names of `PAYMENT_SECTORS` in @kledg/law. 1°, 2°, 3° and
+ * database check), each a case of `Ccom_l441_11.Secteur` (SECTEUR). 1°, 2°, 3° and
  * 5° are shorter than 60 days; 4°, non-perishable farm and food products,
  * keeps 60 days after the invoice but excludes the 45 days end of month of
  * the general rule.
  */
 export const PAYMENT_SECTOR_CHOICES = ['perishableFood', 'livestockAndFreshMeat', 'spirits', 'nonPerishableFarmProducts', 'transport'] as const
 export type ShorterCapSector = (typeof PAYMENT_SECTOR_CHOICES)[number]
+
+/** The case of Ccom_l441_11.Secteur of each sector Kledg offers. */
+export const SECTEUR: Record<ShorterCapSector, Ccom_l441_11.Secteur> = {
+  perishableFood: Ccom_l441_11.Secteur.DenreesPerissables(UNIT),
+  livestockAndFreshMeat: Ccom_l441_11.Secteur.BetailEtViandesFraiches(UNIT),
+  spirits: Ccom_l441_11.Secteur.Alcools(UNIT),
+  nonPerishableFarmProducts: Ccom_l441_11.Secteur.ProduitsAgricolesNonPerissables(UNIT),
+  transport: Ccom_l441_11.Secteur.TransportEtActivitesLiees(UNIT),
+}
 
 export function isPaymentSector(value: unknown): value is ShorterCapSector {
   return typeof value === 'string' && (PAYMENT_SECTOR_CHOICES as readonly string[]).includes(value)
@@ -265,8 +286,8 @@ const sectorCaps = new Map<string, string | null>()
 
 /**
  * Latest due date an invoice may carry in a sector of L441-11, II with a
- * shorter cap, for an invoice dated `invoiceDay` (sectorPaymentDueDate of
- * @kledg/law, in the wording in force that day; null before the first one
+ * shorter cap, for an invoice dated `invoiceDay` (Ccom_l441_11.delaiSectoriel
+ * of @kledg/law, in the wording in force that day; null before the first one
  * it holds). `deliveryDay` defaults to the invoice day; `periodic` is the
  * periodic invoice of 1° b (perishable food only); `issuedByBuyer` the
  * invoice the buyer draws up (4°: the 60 days then run from the delivery).
@@ -280,14 +301,18 @@ export function sectorMaxDueDate(
   const plain = options.deliveryDay === undefined && !options.periodic && !options.issuedByBuyer
   const key = `${sector} ${invoiceDay}`
   if (plain && sectorCaps.has(key)) return sectorCaps.get(key) ?? null
-  const law = sectorPaymentDueDate({
-    asOf: invoiceDay,
-    sector,
-    ...(options.deliveryDay !== undefined && { deliveryDate: options.deliveryDay }),
-    periodic: options.periodic ?? false,
-    issuedByBuyer: options.issuedByBuyer ?? false,
-  })
-  const cap = law.applicable ? law.maxDueDate : null
+  const cap = textInForce(Ccom_l441_11, invoiceDay)
+    ? isoDate(
+        Ccom_l441_11.delaiSectoriel({
+          dateAppreciationIn: date(invoiceDay),
+          secteurIn: SECTEUR[sector],
+          dateLivraisonIn: date(options.deliveryDay ?? invoiceDay),
+          facturePeriodiqueIn: options.periodic ?? false,
+          factureEtablieParLAcheteurIn: options.issuedByBuyer ?? false,
+          stipulationExpresseIn: false,
+        }).echeanceMaximale
+      )
+    : null
   if (plain) sectorCaps.set(key, cap)
   return cap
 }

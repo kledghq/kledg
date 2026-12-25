@@ -2,34 +2,38 @@
  * Citations of the approval pack and of the legal deadlines
  * (lib/approval/sources.ts, lib/deadlines/rules.ts): every article opens a
  * dated version on Légifrance (a LEGIARTI id, not the home page of its
- * code), and the id is the one of the version in force that the Catala
- * rules of @kledg/law return (kledghq/law, DILA LEGI base).
+ * code), and the id is the one of the version in force in the compiled
+ * modules of @kledg/law (their `versions`, kledghq/law, DILA LEGI base).
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  accountsApprovalDeadline,
-  accountsConfidentiality,
-  accountsFiling,
-  civilCompanyDecision,
-  civilCompanyWrittenConsultation,
-  control,
-  managementReport,
-  distributionLimit,
-  equityBelowHalfCapital,
-  legalReserve,
-  priorDividendsRecall,
-  sarlOrdinaryVote,
-  sarlStatutesAmendment,
-  sarlWrittenConsultationAllowed,
-  saOrdinaryMeetingVote,
-  stakeTaken,
-  type Dated,
-} from '@kledg/law'
+import { priorDividendsRecall, type Dated } from '@kledg/law'
 import * as CcomD123200 from '@kledg/law/Ccom_d123_200'
 import * as CcomL12316 from '@kledg/law/Ccom_l123_16'
 import * as CcomL123161 from '@kledg/law/Ccom_l123_16_1'
 import { textInForce, type Versioned } from '@kledg/law/valeurs'
+import * as Ccom_l223_26 from '@kledg/law/Ccom_l223_26'
+import * as Ccom_l223_27 from '@kledg/law/Ccom_l223_27'
+import * as Ccom_l223_29 from '@kledg/law/Ccom_l223_29'
+import * as Ccom_l223_30 from '@kledg/law/Ccom_l223_30'
+import * as Ccom_l223_31 from '@kledg/law/Ccom_l223_31'
+import * as Ccom_l223_42 from '@kledg/law/Ccom_l223_42'
+import * as Ccom_l221_7 from '@kledg/law/Ccom_l221_7'
+import * as Ccom_l225_98 from '@kledg/law/Ccom_l225_98'
+import * as Ccom_l225_100 from '@kledg/law/Ccom_l225_100'
+import * as Ccom_l225_248 from '@kledg/law/Ccom_l225_248'
+import * as Ccom_l227_9 from '@kledg/law/Ccom_l227_9'
+import * as Ccom_l232_1 from '@kledg/law/Ccom_l232_1'
+import * as Ccom_l232_10 from '@kledg/law/Ccom_l232_10'
+import * as Ccom_l232_11 from '@kledg/law/Ccom_l232_11'
+import * as Ccom_l232_21 from '@kledg/law/Ccom_l232_21'
+import * as Ccom_l232_22 from '@kledg/law/Ccom_l232_22'
+import * as Ccom_l232_23 from '@kledg/law/Ccom_l232_23'
+import * as Ccom_l232_25 from '@kledg/law/Ccom_l232_25'
+import * as Ccom_l233_6 from '@kledg/law/Ccom_l233_6'
+import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
+import * as Civil_1852 from '@kledg/law/Civil_1852'
+import * as Civil_1853 from '@kledg/law/Civil_1853'
 import { RULES } from '@/lib/deadlines/rules'
 import { buildApprovalPack } from '../pack'
 import { ApprovalDetailsSchema } from '../schemas'
@@ -44,6 +48,18 @@ function lawIds(result: Dated<unknown>): string[] {
   if (!result.applicable) throw new Error('no rule')
   return result.sources.map((s) => idOf(s.url)).filter((id): id is string => Boolean(id))
 }
+/** The LEGIARTI ids of the versions the modules apply on `day` (their `versions`). */
+function moduleIds(day: string, ...modules: Versioned<string>[]): string[] {
+  return modules.map((m) => {
+    const t = textInForce(m, day)
+    if (!t?.text) throw new Error('no version')
+    return t.text.source
+  })
+}
+/** The modules of the approval deadline by form (approval-deadline.ts) and of the filing (lib/deadlines/engine.ts). */
+const APPROVAL_MODULE = { SNC: Ccom_l221_7, SARL: Ccom_l223_26, EURL: Ccom_l223_31, SA: Ccom_l225_100, SASU: Ccom_l227_9 } as const
+const FILING_MODULE = { SNC: Ccom_l232_21, SARL: Ccom_l232_22, SA: Ccom_l232_23 } as const
+const EQUITY_MODULE = { SARL: Ccom_l223_42, SA: Ccom_l225_248 } as const
 
 describe('citations of company law (GAPS 58)', () => {
   it('cites a dated version of every article, never the home page of a code', () => {
@@ -58,32 +74,33 @@ describe('citations of company law (GAPS 58)', () => {
   })
 
   it('cites the versions in force that the Catala rules of @kledg/law return', () => {
-    const cases: Array<[SourceKey[], Dated<unknown>]> = [
-      [['L223_26'], accountsApprovalDeadline({ form: 'SARL', closing: asOf })],
-      [['L223_31'], accountsApprovalDeadline({ form: 'EURL', closing: asOf })],
-      [['L225_100'], accountsApprovalDeadline({ form: 'SA', closing: asOf })],
-      [['L227_9'], accountsApprovalDeadline({ form: 'SASU', closing: asOf })],
-      [['L223_27'], sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })],
-      [['L223_29'], sarlOrdinaryVote({ asOf, totalParts: 10, votesFor: 6, votesAgainst: 0 })],
-      [['L223_30'], sarlStatutesAmendment({ asOf, decision: 'other', formedOn: '2010-01-01', totalParts: 10, presentParts: 10, votesFor: 10 })],
-      [['L225_98'], saOrdinaryMeetingVote({ asOf, votingShares: 10, presentShares: 10, votesFor: 6, votesAgainst: 1 })],
-      [['CIV_1852'], civilCompanyDecision({ asOf, statutesSetRule: false, totalAssociates: 2, associatesFor: 2 })],
-      [['CIV_1853'], civilCompanyWrittenConsultation({ asOf, statutesProvideIt: true })],
-      [['L223_42', 'R223_37'], equityBelowHalfCapital({ asOf, form: 'SARL', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' })],
-      [['L225_248', 'R225_166_1'], equityBelowHalfCapital({ asOf, form: 'SA', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' })],
-      [['L223_42_2003'], equityBelowHalfCapital({ asOf: '2023-03-10', form: 'SARL', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2023-12-31' })],
-      [['L225_248_2000'], equityBelowHalfCapital({ asOf: '2023-03-10', form: 'SA', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2023-12-31' })],
-      [['L232_10'], legalReserve({ asOf, subject: true, profitCents: 100, priorLossesCents: 0, legalReserveCents: 0, shareCapitalCents: 1000 })],
-      [['L232_11'], distributionLimit({ asOf, equityCents: 1, shareCapitalCents: 1, nonDistributableReservesCents: 0, distributionCents: 0 })],
-      [['L232_22'], accountsFiling({ asOf, form: 'SARL', online: true })],
-      [['L232_23'], accountsFiling({ asOf, form: 'SA', online: true })],
-      [['L232_25'], accountsConfidentiality({ asOf, category: 'micro', excludedEntity: false, holdsSecurities: false, groupMember: false })],
-      [['L233_6'], stakeTaken({ asOf, openingBasisPoints: 0, closingBasisPoints: 600, seatInFrance: true })],
-      [['L233_16'], control({ asOf, votingRightsBasisPoints: 6000, largestOtherHolderBasisPoints: 100, heldTwoSuccessiveYears: true })],
-      [['CGI_243_BIS'], priorDividendsRecall({ asOf, distributedCents: 100, eligibleCents: 40 })],
+    // The 2023 wordings of L223-42 and L225-248 send to R223-37 and R225-166-1, which no module holds: the articles themselves are compared
+    const cases: Array<[SourceKey[], string[]]> = [
+      [['L223_26'], moduleIds(asOf, Ccom_l223_26)],
+      [['L223_31'], moduleIds(asOf, Ccom_l223_31)],
+      [['L225_100'], moduleIds(asOf, Ccom_l225_100)],
+      [['L227_9'], moduleIds(asOf, Ccom_l227_9)],
+      [['L223_27'], moduleIds(asOf, Ccom_l223_27)],
+      [['L223_29'], moduleIds(asOf, Ccom_l223_29)],
+      [['L223_30'], moduleIds(asOf, Ccom_l223_30)],
+      [['L225_98'], moduleIds(asOf, Ccom_l225_98)],
+      [['CIV_1852'], moduleIds(asOf, Civil_1852)],
+      [['CIV_1853'], moduleIds(asOf, Civil_1853)],
+      [['L223_42'], moduleIds(asOf, Ccom_l223_42)],
+      [['L225_248'], moduleIds(asOf, Ccom_l225_248)],
+      [['L223_42_2003'], moduleIds('2023-03-10', Ccom_l223_42)],
+      [['L225_248_2000'], moduleIds('2023-03-10', Ccom_l225_248)],
+      [['L232_10'], moduleIds(asOf, Ccom_l232_10)],
+      [['L232_11'], moduleIds(asOf, Ccom_l232_11)],
+      [['L232_22'], moduleIds(asOf, Ccom_l232_22)],
+      [['L232_23'], moduleIds(asOf, Ccom_l232_23)],
+      [['L232_25'], moduleIds(asOf, Ccom_l232_25)],
+      [['L233_6'], moduleIds(asOf, Ccom_l233_6)],
+      [['L233_16'], moduleIds(asOf, Ccom_l233_16)],
+      [['CGI_243_BIS'], lawIds(priorDividendsRecall({ asOf, distributedCents: 100, eligibleCents: 40 }))],
     ]
-    for (const [keys, result] of cases) {
-      expect(keys.map((k) => idOf(SOURCES[k].url)), keys.join(', ')).toEqual(lawIds(result))
+    for (const [keys, ids] of cases) {
+      expect(keys.map((k) => idOf(SOURCES[k].url)), keys.join(', ')).toEqual(ids)
     }
     // The size categories: the versions of the modules of L123-16, L123-16-1 and D123-200 in force on the day
     const inForceIds = (day: string, modules: Versioned<string>[]) => modules.map((m) => idOf(textInForce(m, day)?.text?.url ?? ''))
@@ -96,13 +113,13 @@ describe('citations of company law (GAPS 58)', () => {
   it('cites the same versions in the deadline calendar', () => {
     const ids = (rule: keyof typeof RULES) => RULES[rule].sources.map((s) => idOf(s.url))
     for (const form of ['SARL', 'EURL', 'SA', 'SASU', 'SNC'] as const) {
-      expect(ids('approbation'), form).toEqual(expect.arrayContaining(lawIds(accountsApprovalDeadline({ form, closing: asOf }))))
+      expect(ids('approbation'), form).toEqual(expect.arrayContaining(moduleIds(asOf, APPROVAL_MODULE[form])))
     }
     for (const form of ['SARL', 'SA', 'SNC'] as const) {
-      expect(ids('depot-comptes'), form).toEqual(expect.arrayContaining(lawIds(accountsFiling({ asOf, form, online: true }))))
+      expect(ids('depot-comptes'), form).toEqual(expect.arrayContaining(moduleIds(asOf, FILING_MODULE[form])))
     }
     for (const form of ['SARL', 'SA'] as const) {
-      const law = lawIds(equityBelowHalfCapital({ asOf, form, equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' }))
+      const law = moduleIds(asOf, EQUITY_MODULE[form])
       expect(ids('capitaux-propres-reduction'), form).toEqual(expect.arrayContaining(law))
       expect(ids('capitaux-propres-decision'), form).toContain(law[0])
       expect(ids('capitaux-propres-reconstitution'), form).toContain(law[0])
@@ -110,15 +127,8 @@ describe('citations of company law (GAPS 58)', () => {
   })
 
   it('cites the version in force on the day read for the articles whose versions differ for the rule applied (GAPS 58)', () => {
-    const report = { category: 'medium' as const, excludedEntity: false, holdsSecurities: false }
-    const confidentiality = { category: 'micro' as const, excludedEntity: false, holdsSecurities: false, groupMember: false }
     // Each version held by @kledg/law, on its first day and on the eve of the next one
-    const law: Record<DatedSourceKey, (day: string) => Dated<unknown>> = {
-      L223_27: (day) => sarlWrittenConsultationAllowed({ asOf: day, statutesAllowIt: true, accountsApproval: true }),
-      L225_98: (day) => saOrdinaryMeetingVote({ asOf: day, votingShares: 10, presentShares: 10, votesFor: 6, votesAgainst: 1 }),
-      L232_1: (day) => managementReport({ asOf: day, ...report }),
-      L232_25: (day) => accountsConfidentiality({ asOf: day, ...confidentiality }),
-    }
+    const law: Record<DatedSourceKey, Versioned<string>> = { L223_27: Ccom_l223_27, L225_98: Ccom_l225_98, L232_1: Ccom_l232_1, L232_25: Ccom_l232_25 }
     const eve = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
     for (const key of Object.keys(DATED_VERSIONS) as DatedSourceKey[]) {
       const versions = DATED_VERSIONS[key].versions
@@ -126,7 +136,7 @@ describe('citations of company law (GAPS 58)', () => {
         const days = [version.from, ...(versions[index + 1] ? [eve(versions[index + 1].from)] : ['2031-06-30'])]
         for (const day of days) {
           expect(sourceOn(key, day), `${key} ${day}`).toBe(version.source)
-          expect(lawIds(law[key](day)), `${key} ${day}`).toContain(idOf(version.source.url))
+          expect(moduleIds(day, law[key]), `${key} ${day}`).toContain(idOf(version.source.url))
         }
       })
       // The current entry of SOURCES is the version in force on the day the citations were checked

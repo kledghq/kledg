@@ -7,7 +7,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { seatTransferRegistration } from '@kledg/law'
+import * as Ccom_r123_72 from '@kledg/law/Ccom_r123_72'
+import { date, isoDate } from '@kledg/law/valeurs'
 import { corporateActOf } from '@/lib/registration-duties/rules'
 import { prisma } from '@/lib/prisma'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -147,7 +148,8 @@ export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssoci
   const change = storedChangeOf(r)
   const filingDeadline = filingDeadlineOf(change)
   const d = change.details
-  const registration = d.kind === 'seat' && d.otherGreffe ? seatTransferRegistration({ transferredOn: change.effectiveOn, otherGreffe: true }) : null
+  // A seat moved to the area of another greffe: a new registration within the month (C. com. R123-72, Ccom_r123_72.transfertDansUnAutreRessort)
+  const registration = d.kind === 'seat' && d.otherGreffe ? Ccom_r123_72.transfertDansUnAutreRessort({ dateAppreciationIn: date(change.effectiveOn), dejaImmatriculeeDansLeRessortIn: false }) : null
   return {
     ...change,
     title: CHANGE_LABELS[change.kind],
@@ -155,7 +157,7 @@ export function changeViewOf(r: ChangeRecord, company: NoticeCompany, soleAssoci
     decisionId: r.decision?.id ?? null,
     note: r.note,
     filingDeadline,
-    newRegistrationDeadline: registration?.applicable && registration.newRegistration ? registration.dueDate : null,
+    newRegistrationDeadline: registration?.applicable && registration.nouvelleImmatriculation ? isoDate(registration.dateLimite) : null,
     notice: noticeText(change, { ...company, rcsCity: company.rcsCity ?? d.rcsCity ?? null }, soleAssociate),
     checklist: filingChecklist(change),
     applyBlocker: change.appliedOn ? null : applyBlocker(change, today),

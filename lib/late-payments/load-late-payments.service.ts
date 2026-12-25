@@ -7,7 +7,7 @@
  *   of L441-16), and those whose due date goes beyond the general cap
  *   (maxPaymentDueDate of @kledg/law, lib/invoices/status.ts);
  * - whether the management report must give the payment delays of the
- *   suppliers and customers (paymentDelaysReport of @kledg/law, L441-14,
+ *   suppliers and customers (paymentDelaysLaw, Ccom_l441_14 and Ccom_d441_6 of @kledg/law, L441-14,
  *   D441-6): only when a statutory auditor certifies the accounts.
  *
  * Only posted invoices count: a draft has no due date the books know. A
@@ -16,7 +16,6 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { paymentDelaysReport } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -25,6 +24,7 @@ import { toCents } from '@/lib/utils/money'
 import { maxDueDate } from '@/lib/invoices/status'
 import { isProfessionalTiers, latePenalties, latePenaltyRate, type LatePenalties, type LatePenaltyRate, type PaymentOn } from './rules'
 import { paymentTermsFine } from './law-missing'
+import { paymentDelaysLaw } from './payment-delays'
 
 /** Most invoices read at once (a bound, not a business rule). */
 export const MAX_INVOICES = 5_000
@@ -73,7 +73,7 @@ export interface LatePaymentsView {
   customerTotals: { penaltyCents: number; indemnityCents: number; outstandingCents: number }
   suppliers: SupplierInvoiceFlag[]
   supplierTotals: { lateCount: number; beyondCapCount: number; outstandingCents: number }
-  /** Payment delays in the management report (paymentDelaysReport of @kledg/law); null when the law holds no version. */
+  /** Payment delays in the management report (paymentDelaysLaw); null when the law holds no version. */
   report: { required: boolean; certifiedAccounts: boolean; presentation: string } | null
   /** Highest administrative fine for terms beyond the caps (L441-16, a). */
   maxFineCents: number
@@ -165,7 +165,7 @@ export async function loadLatePayments(companyId: string, options: { now?: Date 
     })
   }
   const certified = await certifiedAccounts(companyId)
-  const law = paymentDelaysReport({ asOf, certifiedAccounts: certified })
+  const law = paymentDelaysLaw(asOf, certified)
   return {
     asOf,
     agreedRateBp,
@@ -182,7 +182,7 @@ export async function loadLatePayments(companyId: string, options: { now?: Date 
       beyondCapCount: suppliers.filter((s) => s.beyondCap !== null).length,
       outstandingCents: suppliers.reduce((s, c) => s + c.late.outstandingCents, 0),
     },
-    report: law.applicable ? { required: law.required, certifiedAccounts: certified, presentation: law.presentation } : null,
+    report: law ? { required: law.required, certifiedAccounts: certified, presentation: law.presentation } : null,
     maxFineCents: paymentTermsFine({ legalPerson: company.legalType !== 'EI' }).maxFineCents,
   }
 }
