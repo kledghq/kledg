@@ -26,12 +26,16 @@ import { SavePayrollTaxBodySchema, savePayrollTax } from '@/lib/payroll-tax/save
 import { PayrollTaxEntryBodySchema, preparePayrollTaxEntry } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { PAYROLL_TAX_WRITE } from '@/lib/payroll-tax/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
-import { employeeCsgBase, otherTaxAccounts, vatAccountsFor } from '@kledg/law'
+import { otherTaxAccounts, vatAccountsFor } from '@kledg/law'
+import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
+import { date } from '@kledg/law/valeurs'
+import { heldScope } from '@/lib/law/held'
+import { bpOf } from '@/lib/law/numbers'
 import { regularisationLine } from '@/lib/vat-deduction/rules'
-import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { listedAccountNumber } from '@/lib/mcp/law-copy'
 
-/** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-1-2) on the day the server starts. */
+/** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-2) on the day the server starts. */
 const subdivision = (kind: Parameters<typeof vatAccountsFor>[0]) => {
   const accounts = vatAccountsFor(kind)
   return (accounts.subdivision ?? accounts.account).number
@@ -45,9 +49,8 @@ const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
 const OTHER_INCOME = listedAccountNumber('otherOperatingIncome')
 const OTHER_CHARGES = listedAccountNumber('otherOperatingCharges')
 const NON_RECOVERABLE_TAX = listedAccountNumber('nonRecoverableTurnoverTax')
-// LAW-MISSING: a parameter function for the rate of the reduction of the CSG base (CSS L136-1-2, I), read here from employeeCsgBase on a sample pay
-// The reduction on 10 000 cents of gross pay, far under the ceilings, reads as basis points
-const CSG_REDUCTION = formatBp(inForce(employeeCsgBase({ asOf: lawToday(), grossCents: 10_000, ceilingCents: 1_000_000_00 }), 'CSS art. L136-1-2').reductionCents)
+// The rate of the reduction of the CSG base for professional expenses (CSS L136-2, I), from its parameters
+const CSG_REDUCTION = formatBp(bpOf(heldScope(Securite_sociale_l136_2, 'CSS art. L136-2', lawToday(), () => Securite_sociale_l136_2.parametresReduction({ dateAppreciationIn: date(lawToday()) })).taux))
 
 const ORIGIN_LIST = TRAINING_ORIGINS.map((o) => `${o.code} (${o.line ? `ligne ${o.line}` : 'hors formation'})`).join(', ')
 
