@@ -19,7 +19,8 @@ describe('employerHeadcountOf (CSS art. L130-1)', () => {
     // Eleven reached five consecutive years before: the measures under the five-year rule apply
     expect(byMeasure(h, 'mobility_payment')).toMatchObject({ threshold: 11, fiveYearRule: true, reachedThisYear: true, applies: true })
     expect(byMeasure(h, 'training_contribution')).toMatchObject({ threshold: 11, applies: true })
-    expect(byMeasure(h, 'fnal_full_rate')).toMatchObject({ threshold: 50, reachedThisYear: false, applies: false })
+    // CCH art. L813-5 counts the headcount of the year: the five years of CSS art. L130-1, II do not apply to the FNAL
+    expect(byMeasure(h, 'fnal_full_rate')).toMatchObject({ threshold: 50, fiveYearRule: false, reachedThisYear: false, applies: false })
     expect(h.sources.map((s) => s.label)).toContain('CGCT, art. L2333-64')
   })
 

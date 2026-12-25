@@ -63,22 +63,20 @@ export type HeadcountMeasure =
   | 'housing_contribution'
 
 interface ThresholdModule extends Versioned<string> {
-  seuilEffectif(input: { dateAppreciationIn: CDate }): { applicable: boolean; seuil: bigint }
+  seuilEffectif(input: { dateAppreciationIn: CDate }): { applicable: boolean; seuil: bigint; regleDesCinqAns: boolean }
 }
 
-// LAW-IN-KLEDG: which article sets the threshold of each measure, and which crossings follow the five years of
-// CSS L130-1, II (all but L6241-1-1, which counts the headcount of the year); C. trav. L6331-3, L6241-1-1, L6242-1,
-// L5212-1, L3322-2; CSS L137-15, L130-1; CCH L813-5, L313-1; CGCT L2333-64.
-const MEASURES: Record<HeadcountMeasure, { module: ThresholdModule; label: string; fiveYearRule: boolean }> = {
-  training_contribution: { module: Travail_l6331_3, label: 'Code du travail, art. L6331-3', fiveYearRule: true },
-  apprenticeship_tax_apprentices: { module: Travail_l6241_1_1, label: 'Code du travail, art. L6241-1-1', fiveYearRule: false },
-  additional_apprenticeship_contribution: { module: Travail_l6242_1, label: 'Code du travail, art. L6242-1', fiveYearRule: true },
-  forfait_social_supplementary_benefits: { module: Securite_sociale_l137_15, label: 'CSS, art. L137-15', fiveYearRule: true },
-  fnal_full_rate: { module: Construction_et_de_l_habitation_l813_5, label: 'CCH, art. L813-5', fiveYearRule: true },
-  mobility_payment: { module: General_des_collectivites_territoriales_l2333_64, label: 'CGCT, art. L2333-64', fiveYearRule: true },
-  disabled_employment: { module: Travail_l5212_1, label: 'Code du travail, art. L5212-1', fiveYearRule: true },
-  profit_sharing: { module: Travail_l3322_2, label: 'Code du travail, art. L3322-2', fiveYearRule: true },
-  housing_contribution: { module: Construction_et_de_l_habitation_l313_1, label: 'CCH, art. L313-1', fiveYearRule: true },
+/** The article that sets the threshold of each measure; whether its crossing follows the five years of CSS L130-1, II comes from the module (`regleDesCinqAns`). */
+const MEASURES: Record<HeadcountMeasure, { module: ThresholdModule; label: string }> = {
+  training_contribution: { module: Travail_l6331_3, label: 'Code du travail, art. L6331-3' },
+  apprenticeship_tax_apprentices: { module: Travail_l6241_1_1, label: 'Code du travail, art. L6241-1-1' },
+  additional_apprenticeship_contribution: { module: Travail_l6242_1, label: 'Code du travail, art. L6242-1' },
+  forfait_social_supplementary_benefits: { module: Securite_sociale_l137_15, label: 'CSS, art. L137-15' },
+  fnal_full_rate: { module: Construction_et_de_l_habitation_l813_5, label: 'CCH, art. L813-5' },
+  mobility_payment: { module: General_des_collectivites_territoriales_l2333_64, label: 'CGCT, art. L2333-64' },
+  disabled_employment: { module: Travail_l5212_1, label: 'Code du travail, art. L5212-1' },
+  profit_sharing: { module: Travail_l3322_2, label: 'Code du travail, art. L3322-2' },
+  housing_contribution: { module: Construction_et_de_l_habitation_l313_1, label: 'CCH, art. L313-1' },
 }
 
 export interface HeadcountThreshold {
@@ -105,7 +103,7 @@ export function headcountThresholds(asOf: string): { thresholds: HeadcountThresh
     const r = m.module.seuilEffectif({ dateAppreciationIn: date(asOf) })
     const text = textInForce(m.module, asOf)
     if (!r.applicable || !text) return []
-    return [{ measure, threshold: int(r.seuil), fiveYearRule: m.fiveYearRule, version: text.version, source: textSource(m.label, m.module, asOf) }]
+    return [{ measure, threshold: int(r.seuil), fiveYearRule: r.regleDesCinqAns, version: text.version, source: textSource(m.label, m.module, asOf) }]
   })
   if (thresholds.length === 0) return null
   return { thresholds, sources: thresholds.flatMap((t) => t.source ?? []) }

@@ -271,11 +271,13 @@ describe('employer contributions by headcount (GAPS 66, GAPS 135, CSS art. L130-
   })
 
   it('applies a threshold once reached five consecutive years (CSS art. L130-1, II)', () => {
-    // 60 employees this year, 30 for three of the five years before: the FNAL stays at 0,10 %; eleven was reached all five years.
+    // 60 employees this year, 30 for three of the five years before: eleven was reached all five years. The FNAL
+    // follows the headcount of the year: neither CCH art. L813-5 nor its chapter refers to CSS art. L130-1, II
+    // (Construction_et_de_l_habitation_l813_5.seuilEffectif, regleDesCinqAns false), so 0,50 % on the whole pay.
     const context = contributionContext({ headcount: 60, previousHeadcounts: [60, 60, 30, 30, 30] })
     expect(context.previousHeadcountsAssumed).toBe(false)
     const pay = employeePay(gross, context)
-    expect(line(pay.employer, 'fnal').cents).toBe(k(48.06))
+    expect(line(pay.employer, 'fnal').cents).toBe(k(500))
     expect(line(pay.employer, 'formation').cents).toBe(k(1_000))
     // 15 employees after five years at 5: no threshold of eleven applies yet.
     const grown = employeePay(gross, contributionContext({ headcount: 15, previousHeadcounts: [5, 5, 5, 5, 5], mobilityRateBp: 295 }))
