@@ -26,10 +26,14 @@ import { bpfMillesime, frameDAccounts } from '@/lib/training-report/compute'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
+import { deductibleVat, deductionCoefficient, payrollTaxPaymentFrequency, trainingReportFrameC, trainingReportFrameD } from '@kledg/law'
 import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
+import * as Cgi_1679 from '@kledg/law/Cgi_1679'
+import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
+import * as Cgi_231 from '@kledg/law/Cgi_231'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
 import * as Travail_r6352_23 from '@kledg/law/Travail_r6352_23'
-import { date, integer, isoDate, textInForce } from '@kledg/law/valeurs'
+import { date, integer, isoDate, money, textInForce, type Versioned } from '@kledg/law/valeurs'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
 
@@ -49,22 +53,23 @@ function coefficientFigures(asOf: string) {
  * liability, of the VAT group exemption, of the franchise and décote and of
  * the abattement as the law cites them, and the thresholds of the relevés
  * 2501 (CGI ann. III art. 369, 1). The rates and limits of each year are in
- * the result of the tool, from payrollTaxOnEmployee and payrollTaxThresholds.
+ * the result of the tool, from Cgi_231.taxeIndividuelle and Cgi_231.seuils.
  */
 function payrollTaxFigures(asOf: string) {
   const year = lastYear(asOf)
-  const cited = (sources: ReadonlyArray<{ label: string }>) => sources.map((s) => s.label).join(', ')
-  const liability = inForce(payrollTaxLiability({ asOf, totalReceiptsCents: 0, nonDeductibleReceiptsCents: 0, withinVatFranchise: false }), 'CGI art. 231, 1')
-  const vatGroup = inForce(payrollTaxVatGroupExemption({ asOf, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 }), 'CGI art. 231 A')
-  const relief = inForce(payrollTaxRelief({ asOf, annualTaxCents: 0 }), 'CGI art. 1679')
-  const abatement = inForce(payrollTaxAssociationAbatement({ year, taxCents: 0 }), 'CGI art. 1679 A')
+  /** The label of an article the tool cites, when a version of it is in force on `day`. */
+  const cited = (texteApplicable: Versioned<string>['texteApplicable'], label: string, rule: string, day = asOf) => {
+    if (texteApplicable({ dateAppreciationIn: date(day) }).texte.tag === 'AucunTexte') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+    return label
+  }
+  if (!Cgi_1679_a.abattement({ millesimeIn: integer(year, 'year'), taxeIn: money(0) }).montantConnu) throw new Error(`CGI art. 1679 A: aucune règle de @kledg/law au ${year}-12-31`)
   const frequency = inForce(payrollTaxPaymentFrequency({ asOf, previousYearTaxCents: 0 }), 'CGI ann. III art. 369')
   return {
     year,
-    liability: cited(liability.sources),
-    vatGroup: cited(vatGroup.sources),
-    relief: cited(relief.sources),
-    abatement: cited(abatement.sources),
+    liability: cited(Cgi_231.texteApplicable, 'CGI, art. 231, 1', 'CGI art. 231, 1'),
+    vatGroup: cited(Cgi_231_a.texteApplicable, 'CGI, art. 231 A', 'CGI art. 231 A'),
+    relief: cited(Cgi_1679.texteApplicable, 'CGI, art. 1679', 'CGI art. 1679'),
+    abatement: cited(Cgi_1679_a.texteApplicable, 'CGI, art. 1679 A', 'CGI art. 1679 A', `${year}-12-31`),
     monthlyAbove: formatEuros(frequency.monthlyAboveCents),
     quarterlyFrom: formatEuros(frequency.quarterlyFromCents),
   }

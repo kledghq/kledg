@@ -32,3 +32,8 @@ export function quantity(n: number, name = 'value'): Decimal {
 export function quantityOf(d: Decimal): number {
   return Number((d.num * TEN_THOUSAND) / d.den) / 10_000
 }
+
+/** A Catala rate as a percentage cut to four decimals: 0,0425 gives 4.25. */
+export function percentOf4(d: Decimal): number {
+  return Number((d.num * BigInt(1_000_000)) / d.den) / 10_000
+}

@@ -21,3 +21,9 @@ export function textSource<Tag extends string>(label: string, module: Versioned<
 export function textSources(day: string, texts: readonly (readonly [string, Versioned<string>])[]): TextSource[] {
   return texts.flatMap(([label, module]) => textSource(label, module, day) ?? [])
 }
+
+/** The text of the version `tag` a scope answered with (its `texte`), from the `versions` of its module; null for AucunTexte or a version without a link. */
+export function versionSource(label: string, versions: Versioned<string>['versions'], tag: string): TextSource | null {
+  const url = (versions as Readonly<Record<string, { url?: string } | undefined>>)[tag]?.url
+  return url ? { label, url } : null
+}
