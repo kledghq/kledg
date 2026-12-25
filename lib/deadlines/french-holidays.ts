@@ -1,7 +1,7 @@
 /**
  * French public holidays (jours fériés légaux) and business days, on ISO
  * calendar days (yyyy-mm-dd). Pure, usable on both sides. The holidays are the Catala rule of
- * @kledg/law (`publicHolidays`), the list of the Code du travail, art.
+ * @kledg/law (module Travail_l3133_1, scope `joursFeries`), the list of the Code du travail, art.
  * L3133-1 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901):
  * 1er janvier, lundi de Pâques, 1er mai, 8 mai, Ascension, lundi de
  * Pentecôte, 14 juillet, 15 août, 1er novembre, 11 novembre, 25 décembre.
@@ -13,19 +13,21 @@
  * suivant le 1er mai" and for deadlines postponed to the next business day.
  */
 
-import { publicHolidays } from '@kledg/law'
+import * as TravailL3133_1 from '@kledg/law/Travail_l3133_1'
+import { date, isoDate, textInForce } from '@kledg/law/valeurs'
 import { addIsoDays } from '@/lib/utils/date'
 
 const shift = addIsoDays
 
 /** The holidays of a year as the law reads them; throws for a year no version of art. L3133-1 holds (before 2009). */
 function lawHolidays(year: number): { easter: string; holidays: string[] } {
-  const law = publicHolidays(year)
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas les jours fériés de ${year} (C. trav., art. L3133-1).`)
-  return law
+  const asOf = `${String(year).padStart(4, '0')}-01-01`
+  if (!textInForce(TravailL3133_1, asOf)) throw new Error(`Kledg ne connaît pas les jours fériés de ${year} (C. trav., art. L3133-1).`)
+  const r = TravailL3133_1.joursFeries({ dateAppreciationIn: date(asOf) })
+  return { easter: isoDate(r.paques), holidays: r.jours.map(isoDate) }
 }
 
-/** Easter Sunday of a year, as yyyy-mm-dd (@kledg/law `publicHolidays`). */
+/** Easter Sunday of a year, as yyyy-mm-dd (@kledg/law `joursFeries` of Travail_l3133_1). */
 export function easterSunday(year: number): string {
   return lawHolidays(year).easter
 }

@@ -22,7 +22,9 @@
  * Pure: usable on the client.
  */
 
-import { accountNumber, isSubdivisionOf } from '@kledg/law'
+import { accountNumber } from '@kledg/law'
+import { subdivision } from '@kledg/law/Pcg_1131_1'
+import { subdivisionOfIn } from './pcg-labels'
 
 /** Characters and length Kledg stores: 2 to 20 digits or upper case letters (a product limit). */
 const ACCOUNT_CODE_CHARACTERS = /^[0-9A-Z]{2,20}$/
@@ -37,12 +39,12 @@ export function isAccountCode(code: unknown): code is string {
 /**
  * An account being created of class `accountClass` (a digit) or under the
  * root `root` (two digits or more): the root itself or one of its
- * subdivisions (PCG art. 1131-1, isSubdivisionOf).
+ * subdivisions (PCG art. 1131-1, Pcg_1131_1.subdivision).
  */
 export function isAccountCodeUnder(code: unknown, root: string): code is string {
   if (!isAccountCode(code)) return false
   if (root.length === 1) return accountNumber(code).accountClass === Number(root)
-  return code === root || isSubdivisionOf(code, root).subdivision
+  return code === root || subdivision(subdivisionOfIn(code, root)).subdivision
 }
 
 /** An account that already exists in a chart: the same format, class 9 of an imported chart included. */

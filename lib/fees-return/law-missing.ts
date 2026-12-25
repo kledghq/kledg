@@ -6,17 +6,19 @@
  * this file only. Pure and client-safe.
  *
  * What already comes from @kledg/law is not restated: the columns of the
- * form, their words and zones (das2Columns, called by feeColumns), the
- * amount of a zone (das2AmountToDeclare: paid in the year, VAT included,
- * less the withholding), whether a beneficiary is listed (das2BeneficiaryListed,
- * else feesReturnThreshold: doctrine, 2 400 € from the payments of 2024,
+ * form and their zones (colonnesDeLEtat and caseNat of the Das2 modules,
+ * called by feeColumns), the amount of a zone (montantADeclarer: paid in the
+ * year, VAT included, less the withholding), whether a beneficiary is listed
+ * (sommesAIndiquer, else feesReturnThreshold: doctrine, 2 400 € from the payments of 2024,
  * 1 200 € before), the due days (feesReturnDue), the fines
  * (undeclaredSumsFine, thirdPartyReturnPaperFine) and the labels of the
  * accounts (pcgAccount).
  */
 
-import { readNearestMillesime } from '@/lib/forms/millesime'
-import { das2Columns, pcgAccount, type Das2ColumnId, type LawSource } from '@kledg/law'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
+import { pcgAccount, type LawSource } from '@kledg/law'
+import * as Das2_2025 from '@kledg/law/Das2_2025_etat'
+import * as Das2_2026 from '@kledg/law/Das2_2026_etat'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212'
@@ -28,14 +30,74 @@ export const CGI_ANN3_47 = source('CGI, annexe III, art. 47', 'LEGIARTI000021659
 export const BOI_DAS2 = (paragraphs: string): LawSource => ({ label: `BOI-BIC-DECLA-30-70-20, ${paragraphs}`, url: BOFIP })
 
 /**
- * The columns Kledg fills: the natures of the case « Nat. » (zones 4 and 5)
- * and zones 6 and 7 of the form, as @kledg/law das2Columns names them. The
- * net VAT on author rights (zone 8) and the withholding of a beneficiary
- * domiciled outside France (zone 9) are not read from the books.
+ * The état DAS2-T-SD of the sums paid in a year (the millésime is the year
+ * of payment), as the Das2 modules hold it, with the form it fills.
+ * LAW-IN-KLEDG: the millésimes held and their forms, DAS2-T-SD 2025 (cerfa n° 10144*30) and 2026 (cerfa n° 10144*31)
  */
-export type FeeNature = Exclude<Das2ColumnId, 'authorRightsNetVat' | 'withholding'>
-/** The ids of the columns Kledg fills, in the order of the form (das2Columns). */
+export interface Das2Form {
+  colonnesDeLEtat: typeof Das2_2026.colonnesDeLEtat
+  caseNat: typeof Das2_2026.caseNat
+  montantADeclarer: typeof Das2_2026.montantADeclarer
+  sommesAIndiquer: typeof Das2_2026.sommesAIndiquer
+  source: LawSource
+}
+
+const DAS2_FORMS: Record<number, Das2Form> = {
+  2025: {
+    colonnesDeLEtat: Das2_2025.colonnesDeLEtat,
+    caseNat: Das2_2025.caseNat,
+    montantADeclarer: Das2_2025.montantADeclarer,
+    sommesAIndiquer: Das2_2025.sommesAIndiquer,
+    source: { label: 'Formulaire DAS2-T-SD (cerfa n° 10144*30), état et remarques', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/das2/2025/das2_5236.pdf' },
+  },
+  2026: {
+    colonnesDeLEtat: Das2_2026.colonnesDeLEtat,
+    caseNat: Das2_2026.caseNat,
+    montantADeclarer: Das2_2026.montantADeclarer,
+    sommesAIndiquer: Das2_2026.sommesAIndiquer,
+    source: { label: 'Formulaire DAS2-T-SD (cerfa n° 10144*31), état et remarques', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/das2/2026/das2_5607.pdf' },
+  },
+}
+
+/** The état of the sums paid in `millesime`, null when @kledg/law holds none for it. */
+export function das2Form(millesime: number): Das2Form | null {
+  return DAS2_FORMS[millesime] ?? null
+}
+
+type Nature = ReturnType<Das2Form['colonnesDeLEtat']>['natures'][number]
+type Zone = ReturnType<Das2Form['colonnesDeLEtat']>['zones'][number]
+
+/**
+ * The columns Kledg fills: the natures of the case « Nat. » (zones 4 and 5)
+ * and zones 6 and 7 of the form. The net VAT on author rights (zone 8) and
+ * the withholding of a beneficiary domiciled outside France (zone 9) are not
+ * read from the books.
+ */
+export type FeeNature = 'fees' | 'commissions' | 'brokerage' | 'rebates' | 'directorsFees' | 'authorRights' | 'inventorRights' | 'other' | 'benefitsInKind' | 'allowances'
+/** The ids of the columns Kledg fills, in the order of the form (colonnesDeLEtat). */
 export const FEE_NATURES = ['fees', 'commissions', 'brokerage', 'rebates', 'directorsFees', 'authorRights', 'inventorRights', 'other', 'benefitsInKind', 'allowances'] as const satisfies readonly FeeNature[]
+
+// LAW-IN-KLEDG: the words of each column of the état, as printed on the form (DAS2-T-SD, zones 4 to 9)
+const NATURE_COLUMNS: Record<Nature['tag'], { nature: FeeNature; label: string }> = {
+  HonorairesEtVacations: { nature: 'fees', label: 'Honoraires et vacations' },
+  Commissions: { nature: 'commissions', label: 'Commissions' },
+  Courtages: { nature: 'brokerage', label: 'Courtages' },
+  Ristournes: { nature: 'rebates', label: 'Ristournes' },
+  JetonsDePresence: { nature: 'directorsFees', label: 'Jetons de présence' },
+  DroitsDAuteur: { nature: 'authorRights', label: 'Droits d’auteur' },
+  DroitsDInventeur: { nature: 'inventorRights', label: 'Droits d’inventeur' },
+  AutresRemunerations: { nature: 'other', label: 'Autres rémunérations' },
+}
+const ZONE_COLUMNS: Record<Zone['tag'], { zone: number; nature?: FeeNature; label?: string }> = {
+  Zone4Montant: { zone: 4 },
+  Zone5Montant: { zone: 5 },
+  Zone6AvantagesEnNature: { zone: 6, nature: 'benefitsInKind', label: 'Avantages en nature' },
+  Zone7IndemnitesEtRemboursements: { zone: 7, nature: 'allowances', label: 'Indemnités et remboursements' },
+  Zone8TvaNetteSurDroitsDAuteur: { zone: 8 },
+  Zone9RetenueALaSource: { zone: 9 },
+}
+/** The code of the case « Nat. »: the tag of CodeNat without its prefix (CodeH is H). */
+const natureCodeOf = (tag: string) => tag.replace(/^Code/, '')
 
 export interface FeeColumn {
   nature: FeeNature
@@ -49,21 +111,31 @@ export interface FeeColumn {
 
 /**
  * The columns of the DAS2 of the sums paid in `year`, in the order and
- * words of the form (@kledg/law das2Columns, millésime = year of payment).
- * When @kledg/law holds no form for that year, the columns of the closest
- * millésime it holds, and `heldMillesime` says which: the caller shows it.
- * Throws when it holds none.
+ * words of the form (colonnesDeLEtat of the Das2 module, millésime = year
+ * of payment). When @kledg/law holds no form for that year, the columns of
+ * the closest millésime it holds, and `heldMillesime` says which: the
+ * caller shows it. Throws when it holds none.
  */
 export function feeColumns(year: number): { millesime: number; heldMillesime: number; columns: FeeColumn[]; sources: LawSource[] } {
-  const law = readNearestMillesime(year, (millesime) => das2Columns({ millesime }))
-  if (!law) throw new RangeError(`No DAS2 form held near ${year}`)
-  const byId = new Map(law.columns.map((c) => [c.id, c]))
+  const held = nearestHeldMillesime(year, (millesime) => das2Form(millesime) !== null)
+  if (!held) throw new RangeError(`No DAS2 form held near ${year}`)
+  const form = das2Form(held.millesime)!
+  const r = form.colonnesDeLEtat({})
+  const natureZones = r.zones.filter((z) => ZONE_COLUMNS[z.tag].nature === undefined && ZONE_COLUMNS[z.tag].zone <= 5).map((z) => ZONE_COLUMNS[z.tag].zone)
+  const all: FeeColumn[] = [
+    ...r.natures.map((n) => ({ ...NATURE_COLUMNS[n.tag], natureCode: natureCodeOf(form.caseNat({ natureIn: n }).code.tag), zones: natureZones })),
+    ...r.zones.flatMap((z) => {
+      const c = ZONE_COLUMNS[z.tag]
+      return c.nature && c.label ? [{ nature: c.nature, label: c.label, natureCode: null, zones: [c.zone] }] : []
+    }),
+  ]
+  const byId = new Map(all.map((c) => [c.nature, c]))
   const columns = FEE_NATURES.map((nature) => {
     const column = byId.get(nature)
-    if (!column) throw new RangeError(`No DAS2 column ${nature} on the form of ${law.millesime}`)
-    return { nature, label: column.label, natureCode: column.natureCode, zones: column.zones }
+    if (!column) throw new RangeError(`No DAS2 column ${nature} on the form of ${held.millesime}`)
+    return column
   })
-  return { millesime: year, heldMillesime: law.millesime, columns, sources: law.sources }
+  return { millesime: year, heldMillesime: held.millesime, columns, sources: [form.source] }
 }
 
 export interface FeesAccount {

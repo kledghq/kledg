@@ -19,13 +19,13 @@ import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, entryTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, auxiliaryOfLines, entryLineAnalytics, entryLineTiers, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
-import { entryCanChange } from '@kledg/law'
+import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
-/** Whether an entry may still change, and the article that says so (PCG art. 1031-3), from @kledg/law. */
-const finality = (status: string) => entryCanChange({ validated: status === 'validated', computerised: true })
-const ENTRY_FINALITY = finality('validated')
-  .sources.map((source) => source.label)
-  .join(', ')
+/** Whether an entry may still change (PCG art. 1031-3, Pcg_1031_3.caractereDefinitif of @kledg/law). */
+const finality = (status: string) => caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: status === 'validated' })
+/** The article that says so: the PCG modules carry no versions, so a citation. */
+const ENTRY_FINALITY = pcgCitation('1031-3', 129).label
 
 const ENTRY_NOT_FOUND = 'Écriture introuvable'
 const MAX_ENTRIES = 200
@@ -304,7 +304,7 @@ const deleteDraftEntryTool = fullControlTool({
     const entry = await prisma.accountingEntry.findFirst({ where: { id: entryId, companyId }, select: ENTRY_SUMMARY_SELECT })
     if (!entry) throw new NotFoundError(ENTRY_NOT_FOUND)
     const rule = finality(entry.status)
-    const warnings = rule.canDelete ? [] : [`L'écriture n° ${entry.entryNumber} est validée : la suppression sera refusée (${rule.sources.map((source) => source.label).join(', ')}). Utilisez reverse_entry.`]
+    const warnings = rule.suppressionPermise ? [] : [`L'écriture n° ${entry.entryNumber} est validée : la suppression sera refusée (${ENTRY_FINALITY}). Utilisez reverse_entry.`]
     return { entryToDelete: summarize(entry), warnings }
   },
   async execute({ companyId, entryId }) {

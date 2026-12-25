@@ -50,7 +50,10 @@ import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.servi
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
-import { businessRealEstateGainAllowance, highCostSharesThreshold, longTermGainRate, parentSubsidiaryThresholds, smallBusinessGainExemption, vatBusinessTransfer, type LongTermGainKind } from '@kledg/law'
+import { businessRealEstateGainAllowance, smallBusinessGainExemption, vatBusinessTransfer } from '@kledg/law'
+import * as Cgi145 from '@kledg/law/Cgi_145'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { UNIT, cents as centsOf, date, percentOf, textInForce } from '@kledg/law/valeurs'
 import { formatBp, formatEuros, formatFraction, formatPercent } from '@/lib/utils/law-format'
 import { cumulativeDepreciationCents } from './cumulative-depreciation'
 import { buildDepreciationPlan, closingMonthOf, sumPlanCentsForPeriod } from './depreciation-plan'
@@ -83,30 +86,29 @@ import {
 import { deleteVatRegularisationDraftInTx, syncVatRegularisationDraftInTx } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { FIXED_ASSET_NOT_FOUND } from './read-fixed-assets.service'
 
-/** The rate of a long-term gain of `kind` on `asOf` (`longTermGainRate`): "taux normal" outside the regime, "le taux du texte" when @kledg/law holds none. */
-function longTermRateText(asOf: string, kind: LongTermGainKind): string {
-  const rule = longTermGainRate({ asOf, kind })
-  if (!rule.applicable) return 'le taux du texte'
-  return rule.longTermRegime ? formatBp(rule.rateBp) : 'taux normal'
+/** The rate of a long-term gain of nature `nature` on `asOf` (Cgi_219.tauxPlusValueLongTerme): "taux normal" outside the regime, "le taux du texte" when @kledg/law holds none. */
+function longTermRateText(asOf: string, nature: Cgi219.NatureGain): string {
+  if (!textInForce(Cgi219, asOf)) return 'le taux du texte'
+  const rule = Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: nature })
+  return rule.regimeLongTerme ? formatBp(Math.round(percentOf(rule.taux) * 100)) : 'taux normal'
 }
 
-/** The article of the long-term regime of the IS in force on `asOf`, as @kledg/law cites it (`longTermGainRate`). */
+/** The article of the long-term regime of the IS when @kledg/law holds a version of art. 219 on `asOf`. */
 function longTermGainArticle(asOf: string): string {
-  const rule = longTermGainRate({ asOf, kind: 'participation_shares' })
-  return rule.applicable ? rule.sources.map((source) => source.label).join(' ; ') : 'CGI, art. 219, I'
+  return textInForce(Cgi219, asOf) ? 'CGI, art. 219, I, a à a sexies, et IV' : 'CGI, art. 219, I'
 }
 
 /**
  * The shares that leave the long-term regime by their cost price (CGI art.
  * 219, I, a sexies-0): "dont le prix de revient atteint 22 800 000 € sans
- * 5 % du capital", from highCostSharesThreshold and the threshold of the
- * parent-company regime (parentSubsidiaryThresholds, CGI art. 145).
+ * 5 % du capital", from Cgi_219.tauxPlusValueLongTerme and the threshold of
+ * the parent-company regime (Cgi_145.parametresRegimeSocietesMeres).
  */
 function highCostSharesText(asOf: string): string {
-  const threshold = highCostSharesThreshold({ asOf })
-  const parent = parentSubsidiaryThresholds({ asOf })
-  if (!threshold.applicable || !parent.applicable) return 'les titres de participation exclus du régime par leur prix de revient'
-  return `les titres dont le prix de revient atteint ${formatEuros(threshold.costPriceCents)} sans ${formatPercent(parent.capitalSharePercent)} du capital`
+  if (!textInForce(Cgi219, asOf) || !textInForce(Cgi145, asOf)) return 'les titres de participation exclus du régime par leur prix de revient'
+  const threshold = Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: date(asOf), natureIn: Cgi219.NatureGain.TitresPrixDeRevientEleve(UNIT) })
+  const parent = Cgi145.parametresRegimeSocietesMeres({ dateAppreciationIn: date(asOf) })
+  return `les titres dont le prix de revient atteint ${formatEuros(centsOf(threshold.prixDeRevientTitres))} sans ${formatPercent(percentOf(parent.seuilCapital))} du capital`
 }
 
 /** Completed years between two calendar days. */
@@ -370,7 +372,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
           : `Résultat fiscal (2058-A) : réintégrez la moins-value à long terme (${formatCentsFr(lt.addedBackLossCents)}), qui ne s'impute que sur des plus-values à long terme de même taux (CGI art. 219, I, a quinquies).`,
       )
       warnings.push(
-        `Le taux de ${formatBp(lt.rateBp)} ne vaut pas pour les titres de sociétés à prépondérance immobilière (${longTermRateText(disposalDate, 'listed_real_estate_shares')} si cotées, ${longTermRateText(disposalDate, 'unlisted_real_estate_shares')} sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif (${longTermRateText(disposalDate, 'non_cooperative_state_shares')}) ; ${highCostSharesText(disposalDate)} sortent du régime (${longTermGainArticle(disposalDate)}) : vérifiez la qualification des titres.`,
+        `Le taux de ${formatBp(lt.rateBp)} ne vaut pas pour les titres de sociétés à prépondérance immobilière (${longTermRateText(disposalDate, Cgi219.NatureGain.TitresPreponderanceImmobiliereCotes(UNIT))} si cotées, ${longTermRateText(disposalDate, Cgi219.NatureGain.TitresPreponderanceImmobiliereNonCotes(UNIT))} sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif (${longTermRateText(disposalDate, Cgi219.NatureGain.TitresEtatNonCooperatif(UNIT))}) ; ${highCostSharesText(disposalDate)} sortent du régime (${longTermGainArticle(disposalDate)}) : vérifiez la qualification des titres.`,
       )
     }
   }

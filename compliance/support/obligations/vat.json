@@ -1,0 +1,676 @@
+{
+  "obligations": [
+    {
+      "id": "VAT-CA3",
+      "domain": "vat",
+      "label": "VAT return and payment on the 3310-CA3-SD, monthly or quarterly",
+      "source": [
+        "CGI art. 287, 1 and 2 (until 2026)",
+        "CGI art. 287 (version from 1 January 2027)",
+        "CIBS art. L161-1",
+        "CIBS art. A161-28",
+        "CIBS art. A161-29"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "at the normal regime; from 1 January 2027 also a company formerly at the simplified regime, which is abolished",
+      "cases": [],
+      "frequency": "each month, or each quarter (until 2026 when the annual VAT is under 4 000 €; from 2027 when turnover stays within 1 000 000 € the year before and 1 100 000 € the current year), on a day between the 15th and the 24th of the following month",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/compute.ts",
+          "lib/vat-returns/forms.ts",
+          "lib/vat-returns/classify.ts",
+          "lib/vat-returns/adjustments.ts",
+          "lib/vat-returns/export-vat-return.service.tsx",
+          "lib/pdf/templates/vat-return-pdf.tsx",
+          "lib/vat-returns/record-vat-filing.service.ts",
+          "lib/deadlines/engine.ts",
+          "lib/deadlines/vat-filing-day.ts"
+        ],
+        "note": "Simple case: every line a small domestic SASU uses is computed with ca3Totals, ca3CadreA, ca3RateLine, ca3BoxCodes and ca3OperationLine (A1, E2, 08, 9B, 09, 15 to 23, 25 to 28, 32) and line 29 now comes from the 3310-A annex (lib/vat-returns/annexes.ts, annexes.test.ts). Lines 5B and 2C (corrections of earlier returns) are typed by hand, zero in a normal period. Corsica, overseas, imports, intra-EU and excise are kledghq/kledg#257 and #267."
+      },
+      "law": [
+        "ca3Periodicity",
+        "ca3Totals",
+        "ca3CadreA",
+        "ca3BoxCodes",
+        "ca3RateLine",
+        "ca3OperationLine",
+        "vatReturnDueDate",
+        "vatReturnDue",
+        "vatFilingDay",
+        "vatFilingPlaceOfPostalCode"
+      ]
+    },
+    {
+      "id": "VAT-CA12",
+      "domain": "vat",
+      "label": "Annual VAT return 3517-S-SD (CA12) of the simplified regime, abolished from 2027",
+      "source": [
+        "CGI art. 287, 3 (until 2026)",
+        "CIBS art. D162-2",
+        "CGI ann. II art. 242 septies A",
+        "Loi n° 2025-127 du 14 février 2025, art. 38"
+      ],
+      "applies": {
+        "vatRegime": [
+          "simplified"
+        ]
+      },
+      "when": "until the exercice that includes 31 December 2026; the last CA12 is the one of 2026",
+      "cases": [],
+      "frequency": "each year (or exercice), by the second working day after 1 May, or within three months of the closing of an exercice not ending on 31 December",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/compute.ts",
+          "lib/vat-returns/forms.ts",
+          "lib/vat-returns/periods.ts",
+          "lib/vat-returns/regime.ts",
+          "lib/vat-returns/export-vat-return.service.tsx",
+          "lib/pdf/templates/vat-return-pdf.tsx",
+          "lib/deadlines/engine.ts"
+        ],
+        "note": "Simple case: the domestic lines of cadres I to VII with ca12Totals, ca12RateLine and ca12BoxCodes, plus lines 70B/70C/55 from the vehicle register. Non-simple lines unchanged."
+      },
+      "law": [
+        "ca12Totals",
+        "ca12BoxCodes",
+        "ca12RateLine",
+        "ca12RegularisationLine",
+        "ca12DisposalLine",
+        "simplifiedRegimeFiling",
+        "simplifiedRegimeFirstPeriod",
+        "simplifiedRegimeLastPeriod",
+        "simplifiedRegimeAdditionalPeriod",
+        "simplifiedVatRegimeEnd",
+        "shiftedExerciceVatReturnDueDate"
+      ]
+    },
+    {
+      "id": "VAT-CA12-INSTALMENTS",
+      "domain": "vat",
+      "label": "Half-yearly VAT instalments of the simplified regime (55 % in July, 40 % in December)",
+      "source": [
+        "CGI art. 287, 3 (until 2026)",
+        "CGI ann. II art. 242 septies A"
+      ],
+      "applies": {
+        "vatRegime": [
+          "simplified"
+        ]
+      },
+      "when": "when the VAT of the previous exercice reaches the threshold of the article; none after the end of the regime",
+      "cases": [],
+      "frequency": "July and December",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/deadlines/engine.ts",
+          "lib/deadlines/rules.ts",
+          "lib/vat-returns/compute.ts",
+          "lib/vat-returns/vat-return-for-deadline.service.ts"
+        ],
+        "note": "Simple case: the reference (CA12 line 57) is read from a CA12 recorded as filed or typed once; below 1 000 € no instalment deadline is emitted, otherwise the July and December deadlines carry the amounts (simplifiedRegimeInstalments); the 3514 lines 01 to 03 include the line 52 credit; a reduced instalment warns about the 5 % surcharge (instalments.test.ts, instalments.db.test.ts, annexes.test.ts, engine.test.ts). LAW-MISSING: the 10 % reduction margin (CGI 287, 3). Exercices off the calendar year unchanged."
+      },
+      "law": [
+        "simplifiedRegimeInstalments",
+        "vatInstalment3514",
+        "vatInstalmentsOfShiftedExercice"
+      ]
+    },
+    {
+      "id": "VAT-REFUND-3519",
+      "domain": "vat",
+      "label": "Claim for the refund of a VAT credit (3519-SD)",
+      "source": [
+        "CGI ann. II art. 242-0 A",
+        "CGI ann. II art. 242-0 C"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if the company asks for the refund of a VAT credit (annual claim in January of at least 150 €, or monthly or quarterly above the minimum)",
+      "cases": [],
+      "frequency": "event-driven, with the return",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/compute.ts",
+          "lib/vat-returns/settlement.ts",
+          "lib/vat-returns/record-vat-filing.service.ts"
+        ],
+        "note": "Simple case: a 3519 worksheet for any CA3 with a credit on line 25: amount requested, the 760 € or 150 € minimum, admissibility, credit left for line 27, notarised mandate above 5 300 €, timing; vatRefund3519 and vatCreditAfterRefundRequest are called (annexes.test.ts). The kind of request (annual, periodic, simplified) comes from vatRefundRequestOfReturn (CGI ann. II 242-0 C with 242-0 A, lib/vat-returns/annexes.ts). The timing text and the 5 300 € mandate amount are still local (LAW-MISSING)."
+      },
+      "law": [
+        "vatRefund3519",
+        "vatCreditRefundMinimum",
+        "vatCreditAfterRefundRequest",
+        "leasingVatCreditRefund"
+      ]
+    },
+    {
+      "id": "VAT-3310-A",
+      "domain": "vat",
+      "label": "Annex 3310-A of the CA3 (taxes assimilées: vehicle taxes, other excise and levies)",
+      "source": [
+        "CGI art. 287",
+        "CIBS art. D421-48"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if the company owes a tax declared on the annex (annual vehicle taxes, other levies)",
+      "cases": [
+        "vehicles"
+      ],
+      "frequency": "each calendar year, declared in January of the following year: on the annex 3310-A of the December or fourth-quarter CA3 at the normal regime, on the CA12 at the simplified regime (CIBS A421-49)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/adjustments.ts",
+          "lib/vat-returns/compute.ts",
+          "lib/corporate-tax/vehicle-taxes.ts"
+        ],
+        "note": "Simple case: lines 117 and 118 from the vehicle register with touristVehicleTaxLine and annex3310A, rounded to the euro, carried to CA3 line 29 on the December or Q4 return (annexes.test.ts). The annex's other levies stay a typed total. Vehicle taxes of year N are declared in January N+1 (CIBS A421-49, overriding A161-28; BOI-AIS-MOB-10-30-10-20260225 § 360)."
+      },
+      "law": [
+        "annex3310A",
+        "touristVehicleTaxLine",
+        "A3310_2025_taxes.ligneDeTaxeSurLesVehicules",
+        "A3310_2026_taxes.ligneDeTaxeSurLesVehicules",
+        "Ca12_2025_cadre_iv.ligneDeTaxeSurLesVehicules",
+        "Ca12_2026_cadre_iv.ligneDeTaxeSurLesVehicules"
+      ]
+    },
+    {
+      "id": "VAT-IMPORT",
+      "domain": "vat",
+      "label": "Self-assessment of import VAT on the CA3",
+      "source": [
+        "CGI art. 1695"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if the company imports goods from outside the European Union",
+      "cases": [
+        "imports"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "each return of the period of the import",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/imports.ts",
+          "lib/vat-returns/compute.ts",
+          "lib/vat-returns/classify.ts"
+        ],
+        "note": "importVatOptionEligibility from the conditions entered in the deadline settings, importVatOptionPeriod and importVatCollection; lines I3/I6 from the books, imports without a base flagged by a check and put on the normal rate, the CA12 split. The CA12 has no import line in the law package (imports go on the rate lines, LAW-MISSING)."
+      },
+      "law": [
+        "importVatCollection",
+        "importVatOptionEligibility",
+        "importVatOptionPeriod",
+        "ca3OperationLine",
+        "ca12ImportLine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    },
+    {
+      "id": "VAT-OSS",
+      "domain": "vat",
+      "label": "Quarterly return of the EU one-stop shop (OSS) for distance sales and services to consumers of other member states",
+      "source": [
+        "CGI art. 298 sexdecies G",
+        "CGI art. 258 A",
+        "CGI art. 259 D",
+        "CGI ann. IV art. 41 nonies"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if its distance sales and electronic services to consumers in other member states exceed 10 000 € a year, or on option",
+      "cases": [
+        "eu-trade"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "each quarter, by the end of the following month",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/oss-return.ts",
+          "lib/vat-returns/oss-return.service.ts",
+          "lib/invoices/oss-threshold.service.ts",
+          "lib/deadlines/rules.ts",
+          "app/api/companies/[id]/vat-returns/oss/export/route.ts",
+          "lib/mcp/vat-return-tools.ts"
+        ],
+        "note": "Quarterly OSS deadline (tva-oss, nil returns included) from ossReturnDueDate and ossScheme; quarter export as CSV to type on the guichet unique and MCP report oss_return; threshold by place of supply (distanceSalePlace, digitalServicePlace). Kledg never files. Limits: member state and rate come from the invoicing tool; from 2027 services use distanceSalesThreshold until CIBS L211-146 is written; nonUnionOssCorrectionDeadline never applies to a French company.",
+        "evidence": "nonUnionOssScheme in lib/vat-returns/oss-return.ts. Missing: OSS deadline, export of the return."
+      },
+      "law": [
+        "ossScheme",
+        "ossReturnDueDate",
+        "ossCorrectionDeadline",
+        "distanceSalesThreshold",
+        "distanceSalePlace",
+        "digitalServicePlace",
+        "nonUnionOssScheme",
+        "nonUnionOssCorrectionDeadline"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    },
+    {
+      "id": "VAT-DES",
+      "domain": "vat",
+      "label": "Déclaration européenne de services (état récapitulatif of services to EU taxable persons)",
+      "source": [
+        "CGI art. 289 B, III (until 2026)",
+        "CIBS art. L216-46 (from 2027)"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if it supplies services taxed in another member state where the customer, a taxable person, pays the VAT",
+      "cases": [
+        "eu-trade"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "each month in which such services became chargeable",
+      "kledg": {
+        "status": "supported",
+        "where": [],
+        "note": "Not in Kledg. Supporting it would take, for each EU customer with a VAT number (held on the invoice), the total of reverse-charged services of the month and a file for the customs portal; the law package has servicePlace.",
+        "evidence": "lib/vat-returns/eu-statements.ts lists per month the services at 0 % to EU customers with a VAT number (euRecapitulativeStatement), shown in eu-statements-card.tsx, route GET vat-returns/eu-statements, MCP get_eu_statements, deadline tva-des and an info check with the fines; the user files with customs. Limit: place-of-service exceptions 259 A to 259 D. Tests eu-statements.test.ts, eu-statements.db.test.ts"
+      },
+      "law": [
+        "servicePlace",
+        "euRecapitulativeStatement",
+        "vatFormalityFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    },
+    {
+      "id": "VAT-FRANCHISE",
+      "domain": "vat",
+      "label": "Franchise en base: follow the ceilings and charge VAT from the day they are exceeded",
+      "source": [
+        "CGI art. 293 B (until 2026)",
+        "CIBS art. L233-9 (from 2027)"
+      ],
+      "applies": {
+        "vatRegime": [
+          "franchise"
+        ]
+      },
+      "when": null,
+      "cases": [
+        "vat-franchise"
+      ],
+      "issue": "vat-franchise-and-exempt",
+      "frequency": "continuous; event-driven when a ceiling is crossed",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/franchise.ts",
+          "lib/vat-returns/franchise-check.service.ts"
+        ],
+        "note": "Franchise ceilings and the day VAT becomes due on exceeding them from @kledg/law: an invoice bears VAT from that day and the franchise mention leaves Qonto invoices. Limits: the crossing sale counts once booked; the goods/services split of turnover is approximate."
+      },
+      "law": [
+        "franchiseEligibility",
+        "franchiseReferenceAmounts",
+        "franchiseOperationExemption",
+        "proratedFranchiseCeiling"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/267"
+    },
+    {
+      "id": "VAT-REGULARISATION",
+      "domain": "vat",
+      "label": "Annual and global adjustments of deducted VAT (deduction coefficient, investment goods, change of use)",
+      "source": [
+        "CGI ann. II art. 207",
+        "CGI ann. II art. 209"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if the company is partially liable (mixed activities) or an investment good leaves the business or changes use within the adjustment period",
+      "cases": [
+        "vat-exempt-activity"
+      ],
+      "issue": "vat-franchise-and-exempt",
+      "frequency": "each year (with the return of April, or the CA12) and on each event",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/compute.ts"
+        ],
+        "note": "lib/vat-returns/compute.ts calls vatRegularisationNonFixedAssets in stockRegularisationOf: stock that vanished, was used for untaxed operations or remains at cessation is recorded on the stock regularisations card of the VAT return page, which computes the VAT to repay or deduct, its line and deadline, and prepares a draft entry; the CIBS deemed supply on cessation from 2027 is shown as such; MCP get_vat_stock_regularisations and manage_vat_stock_regularisations (migration 20270403090000). The regularisation of fixed assets was already supported."
+      },
+      "law": [
+        "deductionCoefficient",
+        "annualVatRegularisation",
+        "globalVatRegularisation",
+        "regularisationPeriod",
+        "investmentGoodYearlyDeduction",
+        "residualTaxOnExit",
+        "changeOfUseResidualTax",
+        "vatRegularisationNonFixedAssets"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/267"
+    },
+    {
+      "id": "VAT-INVOICES",
+      "domain": "vat",
+      "label": "Invoicing: issue an invoice with the mandatory mentions and a continuous numbering for each sale to a business",
+      "source": [
+        "CGI art. 289",
+        "CGI ann. II art. 242 nonies A",
+        "C. com. art. L441-9",
+        "CGI art. 289, VII",
+        "CIBS art. L216-30 to L216-38 (from 2027)",
+        "CGI art. 1737",
+        "C. com. art. L441-9, I and II",
+        "C. com. art. L441-9 (version from 1 January 2027)"
+      ],
+      "when": null,
+      "cases": [],
+      "frequency": "each sale",
+      "penalty": "15 € per missing or wrong mention, capped at a quarter of the invoice (CGI art. 1737, II); 50 % of the amount, or 5 % when the operation is booked, for an invoice not issued (CGI art. 1737, I, 3); 50 € per invoice not issued electronically when required (CGI art. 1737, III); administrative fine up to 375 000 € for a legal person, 750 000 € on repeat (C. com. art. L441-9)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/invoices/numbering/series.ts",
+          "lib/e-invoicing/build-document.ts",
+          "lib/e-invoicing/cii.ts",
+          "lib/e-invoicing/ubl.ts",
+          "lib/invoices/manage-invoices.service.ts",
+          "components/features/invoices/invoice-form.tsx"
+        ],
+        "note": "Simple case: continuous numbering (invoiceNumbering of @kledg/law), mentions of 242 nonies A and L441-9 on the Factur-X, company identity, credit notes naming the invoice they correct, Facture PDF. New: an invoice carries the buyer's purchase-order number (BT-13, CII BuyerOrderReferencedDocument, UBL OrderReference), the delivery-note reference (BT-16, CII DespatchAdviceReferencedDocument, UBL DespatchDocumentReference) which is the reliable audit trail between invoice and delivery of CGI 289, VII, 1°, and a billing address distinct from the customer's address (printed as a REG note and on the PDF); all three are in the invoice form, the detail page and the API, and in the invoice seal. Tests: lib/e-invoicing/__tests__/document.test.ts 'carries the purchase order (BT-13), the delivery note (BT-16) and the billing address as a REG note'; tax-audit.db.test.ts 'keeps the purchase order, the delivery note and the billing address of a sale, and writes them in its e-invoice'. Remaining outside software: the buyer asking for the invoice and issuing at delivery; the CIBS L216-30 to L216-38 renumbering from 2027 belongs to @kledg/law."
+      },
+      "law": [
+        "invoiceNumbering",
+        "invoiceVatTotals",
+        "latePaymentMentions",
+        "simplifiedInvoiceMentions",
+        "paymentTerm",
+        "maxPaymentDueDate",
+        "exemptionReference",
+        "reverseChargeMention"
+      ]
+    },
+    {
+      "id": "VAT-RECAP-GOODS",
+      "domain": "vat",
+      "label": "État récapitulatif TVA of intra-EU supplies of goods (former fiscal part of the DEB): customers' VAT numbers and amounts, filed on the customs service",
+      "source": [
+        "CGI art. 289 B, I and II (until 2026)",
+        "CIBS art. L216-46 (from 2027)",
+        "CIBS art. L216-8 (from 2027)",
+        "CGI art. 1788 A"
+      ],
+      "applies": {
+        "vatRegime": [
+          "normal",
+          "simplified"
+        ]
+      },
+      "when": "if it makes exempt intra-EU supplies of goods to taxable persons of other member states, or transfers its own goods to another member state (call-off stock included)",
+      "cases": [
+        "eu-trade"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "each month in which such supplies were made, by the tenth working day of the following month",
+      "penalty": "750 € for the statement not filed, 1 500 € after a formal notice; 15 € per omission or inaccuracy, capped at 1 500 € (CGI art. 1788 A, 1 and 2)",
+      "kledg": {
+        "status": "supported",
+        "where": [],
+        "note": "Kledg books intra-EU sales on the CA3 (exempt supplies line) but produces no état récapitulatif per customer and VAT number, and no file for the customs online service (DEBWEB2). Without it the exemption can be refused from 2027 (CIBS L216-8).",
+        "evidence": "lib/vat-returns/eu-statements.ts lists per month the goods at 0 % to EU customers with a VAT number, month of chargeability from the law, deadline tva-etat-biens, retention period; goods without a VAT number flagged. Missing: call-off stock transfers (no goods movement without a sale). Tests eu-statements.test.ts"
+      },
+      "law": [
+        "euRecapitulativeStatement",
+        "vatFormalityFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    },
+    {
+      "id": "VAT-REVERSE-CHARGE",
+      "domain": "vat",
+      "label": "Self-assess (autoliquidation) the VAT on services bought from suppliers established abroad (SaaS, advertising, consulting) and on intra-EU acquisitions of goods, on the CA3 of the period, and deduct it",
+      "source": [
+        "CGI art. 283, 1, second paragraph, 2 and 2 bis (until 2026)",
+        "CGI art. 256 bis",
+        "CGI art. 259, 1°",
+        "CIBS art. L215-4 and L215-5 (from 2027)",
+        "CGI art. 1788 A, 4"
+      ],
+      "when": "each purchase from a supplier not established in France whose operation is taxed in France; from 2027 CIBS L215-5 makes the French customer liable for every operation supplied from abroad",
+      "cases": [
+        "eu-trade"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "each VAT return of the period of the operation",
+      "penalty": "5 % of the deductible VAT not declared (CGI art. 1788 A, 4); the full VAT plus 1727 interest and 1729 surcharges when it is not deductible",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/invoices/reverse-charge.ts"
+        ],
+        "note": "vatLiablePerson and vatDueRule: a reverse-charge kind on purchases for goods located in France sold by a seller not established there (CGI 283-1, 2nd paragraph), VAT self-assessed on 44576 and carried to CA3 line B4, beside the services and intra-EU cases.",
+        "evidence": "CA3 lines A3, B2, 17, B4 from ca3OperationLine (lib/vat-returns/compute.ts); EU customer rule via serviceCustomerTreatedAsTaxable (lib/invoices/reverse-charge.ts); warning on EU purchases without VAT nor reverse charge with the 1788 A, 4 fine. Missing: vatLiablePerson for CIBS L215-5 from 2027."
+      },
+      "law": [
+        "vatLiablePerson",
+        "servicePlace",
+        "serviceCustomerTreatedAsTaxable",
+        "ca3OperationLine",
+        "ca3ReverseChargeFine",
+        "vatFormalityFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    },
+    {
+      "id": "VAT-INVOICE-STORAGE-PLACE",
+      "domain": "vat",
+      "label": "Store invoices issued and received in France, or electronically with immediate online access in a country with mutual assistance, and declare with the return of results the place of storage when it is outside France, and any change of it",
+      "source": [
+        "LPF art. L102 C",
+        "CIBS art. L216-38 (from 2027)"
+      ],
+      "when": "every company storing its invoices; the declaration only when the storage place is outside France (for instance a cloud host abroad)",
+      "cases": [],
+      "frequency": "each exercice, with the return of results, and at each change",
+      "penalty": "no specific fine; the general fine for a document not produced, 150 €, can apply (CGI art. 1729 B, our reading)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/tax-audit/storage-place.ts",
+          "components/features/tax-audit/tax-audit-page.tsx",
+          "lib/accounting-procedures/build-procedures.ts",
+          "docs/configuration.md"
+        ],
+        "note": "The instance declares where it stores its data with KLEDG_DATA_COUNTRY (otherwise derived from KLEDG_S3_REGION when the country is certain); invoiceStoragePlace says France / other EU state (online access, declare with the 2065) / outside the EU (check the mutual-assistance convention) / unknown, shown on the Contrôle fiscal page and in the procedures document. Tests: lib/tax-audit/__tests__/storage-place.test.ts (4 cases), tax-audit.db.test.ts 'reads the tax audit view: storage place, integrity, retention, fiscal years', tax-audit-page.test.tsx. Rule LAW-MISSING: invoiceStoragePlaceRule in lib/tax-audit/law-missing.ts. Ticking the 2065 box remains the company's act."
+      },
+      "law": [
+        "Lpf_l102_c.lieuDeStockage"
+      ]
+    },
+    {
+      "id": "VAT-CESSATION",
+      "domain": "vat",
+      "label": "On a sale or cessation of the activity: declare it, and file the last VAT return within thirty days (sixty at the simplified regime), with the regularisations of deductions",
+      "source": [
+        "CGI art. 286, I, 1°",
+        "CGI art. 287, 4",
+        "CGI ann. II art. 207, III and IV",
+        "CIBS art. L215-26 (from 2027)"
+      ],
+      "when": "on the sale of the business, a cessation or a dissolution",
+      "cases": [
+        "events-rare"
+      ],
+      "issue": "rare-events",
+      "frequency": "once, within thirty days of the cessation",
+      "penalty": "10 % to 80 % for late filing (CGI art. 1728), interest (CGI art. 1727)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/fixed-assets/business-transfers.service.ts",
+          "lib/deadlines/engine.ts"
+        ],
+        "note": "vatCessation gives the tva-cessation deadline (30 days, 60 at the simplified regime); a transfer of a universality is stored on the disposal (migration 20270323090000) and vatBusinessTransfer then exempts the regularisation and says the buyer continues. The regularisation of stocks and other goods on cessation is VAT-REGULARISATION's (LAW-MISSING)."
+      },
+      "law": [
+        "vatCessation",
+        "vatBusinessTransfer",
+        "globalVatRegularisation",
+        "vatRepaymentDeadline"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/263"
+    },
+    {
+      "id": "VAT-EXISTENCE",
+      "domain": "vat",
+      "label": "Declare to the tax office the start of the taxable activity within fifteen days (and its cessation), with the information on the activity, so as to get a VAT number",
+      "source": [
+        "CGI art. 286, I, 1° and 2°",
+        "CGI art. 286 ter",
+        "CIBS art. L215-26 (from 2027)"
+      ],
+      "when": "at the start of operations; done through the creation formality at the guichet unique; again at a cessation",
+      "cases": [],
+      "frequency": "once, then at a cessation",
+      "penalty": "no specific fine; operations before identification are still taxable (CGI art. 1728 for the returns not filed)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/deadlines/engine.ts",
+          "lib/deadlines/load-deadlines.service.ts",
+          "lib/onboarding/checklist.ts",
+          "app/(company)/[companyId]/informations/page.tsx",
+          "lib/companies/manage-company.service.ts"
+        ],
+        "note": "Simple case: the creation formality at the guichet unique makes the déclaration d'existence. The company page records the day of the first taxable operation (else the creation date counts); the deadlines calendar shows the declaration fifteen days later (postponed past a weekend) and the Démarrer checklist has a step, done once the VAT number is recorded. Kledg files nothing. Tests: engine.test.ts, checklist.test.ts, onboarding.db.test.ts, companies.db.test.ts. LAW-MISSING: vatExistenceDeadline (lib/vat-returns/law-missing.ts)."
+      },
+      "law": [
+        "Cgi_286.declarationDExistence"
+      ]
+    },
+    {
+      "id": "VAT-EU-REGISTERS",
+      "domain": "vat",
+      "label": "Keep the registers of goods sent to another member state for temporary use or works, of call-off stock, and of goods received for works (façonnage, expertise)",
+      "source": [
+        "CGI art. 286 quater",
+        "CIBS art. L216-41 to L216-43 and L216-50 (from 2027)",
+        "CGI art. 1788 A, 1, b (from 2027)"
+      ],
+      "when": "if it moves its own goods to or from another member state without a sale (temporary use, works, call-off stock)",
+      "cases": [
+        "eu-trade"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "continuous",
+      "penalty": "750 € for registers not kept or shown, 15 € per omission (CGI art. 1788 A in its version from 2027)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/vat-returns/eu-goods-register.ts",
+          "lib/vat-returns/checks.ts"
+        ],
+        "note": "euGoodsRegister and vatFormalityFine: a register of goods moved with another member State (EuGoodsMovement, with row level security), a card on the VAT return page with the fines, a check counting the period's movements, MCP get_eu_goods_register and manage_eu_goods_register.",
+        "evidence": "euGoodsRegister check lists the registers due and the fine (lib/vat-returns/checks.ts). Kledg holds no goods movements without a sale, so it cannot keep them."
+      },
+      "law": [
+        "euGoodsRegister",
+        "vatFormalityFine"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    },
+    {
+      "id": "VAT-REVERSE-CHARGE-DOMESTIC",
+      "domain": "vat",
+      "label": "Self-assess the VAT as customer on domestic operations the law moves to the buyer: construction works by a subcontractor, waste and recovered materials, gas and electricity for resale, emission allowances",
+      "source": [
+        "CGI art. 283, 2 quinquies to 2 decies (until 2026)",
+        "CIBS art. L231-38 (from 2027)",
+        "CGI art. 1788 A, 4"
+      ],
+      "when": "if it buys construction subcontracting as main contractor or deals in the listed goods",
+      "cases": [
+        "regulated-activity"
+      ],
+      "issue": "regulated-activities",
+      "frequency": "each VAT return",
+      "penalty": "5 % of the deductible VAT not declared (CGI art. 1788 A, 4)",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/invoices/reverse-charge.ts"
+        ],
+        "note": "Invoice.reverseCharge DOMESTIC books the VAT due and deductible, citing the article in force on the day."
+      },
+      "law": [],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/264"
+    },
+    {
+      "id": "VAT-EU-REFUND",
+      "domain": "vat",
+      "label": "Claim the VAT paid in other member states (hotels, fairs, fuel) through the French portal by 30 September of the following year",
+      "source": [
+        "CGI art. 289 D (until 2026)",
+        "CIBS art. L226-14 (from 2027)",
+        "Directive 2008/9/CE, art. 15"
+      ],
+      "when": "if it paid VAT in another member state without being registered there and wants it back",
+      "cases": [
+        "eu-trade"
+      ],
+      "issue": "eu-and-imports",
+      "frequency": "each year, by 30 September of the following year",
+      "penalty": "none; the right lapses",
+      "kledg": {
+        "status": "supported",
+        "where": [
+          "lib/invoices/foreign-vat.ts",
+          "lib/vat-returns/eu-vat-refund.service.ts"
+        ],
+        "note": "A purchase can carry another member State's VAT: it is booked to 4671 instead of a cost, and euVatRefundClaim gives per State the minimum, the 30 September deadline and the copies to join; MCP get_eu_vat_refund. Nothing is filed. The account 4671 is Kledg's choice (the PCG names none).",
+        "evidence": "EU supplier VAT not reverse charged summed per year: deadline tva-remboursement-ue (30 September, minimum shown) and a warning that it is not deductible in France (lib/deadlines, lib/vat-returns/checks.ts). Kledg does not move it out of 44566."
+      },
+      "law": [
+        "euVatRefundClaim"
+      ],
+      "issueUrl": "https://github.com/kledghq/kledg/issues/257"
+    }
+  ]
+}

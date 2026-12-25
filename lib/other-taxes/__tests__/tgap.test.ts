@@ -9,7 +9,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { lateInterest, latePaymentSurcharge, tgap, tgapCalendar, tgapInstalment, vatCessation, wasteTax, wasteTaxCalendar } from '@kledg/law'
+import { tgap, tgapCalendar, tgapInstalment, vatCessation, wasteTax, wasteTaxCalendar } from '@kledg/law'
+import { lateInterest, latePaymentSurcharge } from '@/lib/late-obligations/law'
 import { tgapOperationsOf } from '../tgap-kinds'
 import { TgapBodySchema, tgapDeadlines, tgapFactsOf, tgapYear, type TgapReturnDue, type TgapYearFacts } from '../tgap'
 
@@ -164,17 +165,17 @@ describe('tgapYear: reduction of the instalment and cessation (décret n° 2020-
     expect(balanceDueOn).toBe('2027-04-21')
     const interest = lateInterest({ asOf: '2027-04-21', dueDate: '2026-10-21', paidOn: '2027-04-21', baseCents: 1_200_000_000, correction: 'none' })
     const surcharge = latePaymentSurcharge({ asOf: '2027-04-21', tax: 'other', dueDate: '2026-10-21', paidOn: '2027-04-21', unpaidCents: 1_200_000_000 })
-    if (!interest.applicable || !surcharge.applicable) throw new Error('not held')
+    if (!interest.available || !surcharge.available) throw new Error('not held')
     expect(v.instalment?.reduction).toEqual({
       gapCents: 1_200_000_000,
       finalKnown: false,
       admitted: null,
       penaltyBaseCents: 1_200_000_000,
       balanceDueOn: '2027-04-21',
-      interestCents: interest.interestCents,
-      monthlyInterestRateBp: interest.monthlyRateBp,
-      surchargeCents: surcharge.surchargeCents,
-      surchargeRatePercent: surcharge.ratePercent,
+      interestCents: interest.value.interestCents,
+      monthlyInterestRateBp: interest.value.monthlyRateBp,
+      surchargeCents: surcharge.value.surchargeCents,
+      surchargeRatePercent: surcharge.value.ratePercent,
     })
     // 6 months at 0,20 %, and the 5 % of CGI art. 1731
     expect(v.instalment?.reduction?.interestCents).toBe(14_400_000)

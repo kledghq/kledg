@@ -10,7 +10,9 @@
  * Every query is scoped by the company.
  */
 
-import { healthCoverPortability, type LawSource } from '@kledg/law'
+import * as Securite_sociale_l911_8 from '@kledg/law/Securite_sociale_l911_8'
+import { date, int, isoDate, textInForce } from '@kledg/law/valeurs'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
@@ -45,7 +47,7 @@ export interface EndOfContractView {
   endReason: string | null
   endReasonLabel: string | null
   /** Portabilité of the collective cover (CSS art. L911-8); null without a health cover set up in the settings. */
-  portability: { entitled: boolean; months: number; latestEnd: string; sources: LawSource[] } | null
+  portability: { entitled: boolean; months: number; latestEnd: string; sources: TextSource[] } | null
   /** The sums of the last payslip computed in Kledg (the month of the end); null when it is not computed. */
   lastPayslip: { month: string; items: Array<{ label: string; amountCents: number }>; netPayCents: number } | null
   /** Gross pay of each of the last twelve months, from the payslips (attestation France Travail). */
@@ -83,7 +85,9 @@ export async function loadEndOfContract(companyId: string, contractId: string): 
   const detail = last ? parseDetail(last.detail) : null
   const portabilityLaw =
     settings?.healthCoverMonthly && (parseCents(settings.healthCoverMonthly) ?? 0) > 0
-      ? healthCoverPortability({ asOf: endDate, contractsStart: startDate, grossMisconduct: contract.endReason === '088', unemploymentEntitlement: true, rightsOpenedWithEmployer: true })
+      ? textInForce(Securite_sociale_l911_8, endDate)
+        ? { ...Securite_sociale_l911_8.portabilite({ dateAppreciationIn: date(endDate), debutContratsIn: date(startDate), fauteLourdeIn: contract.endReason === '088', droitAssuranceChomageIn: true, droitsOuvertsChezDernierEmployeurIn: true }), applicable: true as const }
+        : { applicable: false as const }
       : null
   const missing: string[] = []
   if (!contract.employee.jobTitle) missing.push('l’emploi occupé (fiche du salarié), mention obligatoire du certificat de travail (C. trav., art. D1234-6)')
@@ -117,7 +121,7 @@ export async function loadEndOfContract(companyId: string, contractId: string): 
     endDate,
     endReason: reason,
     endReasonLabel: reason ? (END_REASON_LABELS[reason] ?? `motif DSN ${reason}`) : null,
-    portability: portabilityLaw && portabilityLaw.applicable ? { entitled: portabilityLaw.entitled, months: portabilityLaw.months, latestEnd: portabilityLaw.latestEnd, sources: portabilityLaw.sources } : null,
+    portability: portabilityLaw && portabilityLaw.applicable ? { entitled: portabilityLaw.beneficie, months: int(portabilityLaw.moisMaintien), latestEnd: isoDate(portabilityLaw.finMaintienAuPlusTard), sources: textSources(endDate, [['CSS, art. L911-8', Securite_sociale_l911_8]]) } : null,
     lastPayslip:
       last && detail
         ? {

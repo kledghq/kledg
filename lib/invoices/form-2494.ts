@@ -17,7 +17,7 @@
  *   booked is listed to check, not added;
  * - the base of a salary line mirrors the payslip (lib/payroll,
  *   nonResidentWithholdingOf): the net taxable pay less the deduction for
- *   professional expenses of CGI art. 83, 3° (flatRateExpenseDeductionRules)
+ *   professional expenses of CGI art. 83, 3° (Cgi_83.deductionForfaitaire)
  *   at the rate of the month, on the last day of the pay month; column 3 is
  *   the net pay before the withholding;
  * - the millésime is the year of the payments: the form of a year serves
@@ -26,7 +26,6 @@
  */
 
 import {
-  flatRateExpenseDeductionRules,
   form2494,
   form2494LineOf,
   nonResidentSalaryWithholding,
@@ -35,6 +34,10 @@ import {
   type Form2494SalaryLine,
   type LawSource,
 } from '@kledg/law'
+import * as Cgi_83 from '@kledg/law/Cgi_83'
+import { date, money } from '@kledg/law/valeurs'
+import { percentOf4 } from '@/lib/law/numbers'
+import { textSource } from '@/lib/law/text-source'
 import type { PurchaseWithholding, WithholdingPart } from './non-resident-withholding'
 
 export type Quarter = 1 | 2 | 3 | 4
@@ -125,9 +128,10 @@ export function purchaseLines(purchase: Form2494Purchase): Array<{ line: Form249
  */
 export function salaryLineOf(payslip: Form2494Payslip): { line: Form2494SalaryLine; sources: LawSource[] } | null {
   const asOf = monthEnd(payslip.month)
-  const deduction = flatRateExpenseDeductionRules({ asOf })
-  if (!deduction.applicable) return null
-  const basisCents = Math.max(payslip.taxableCents - Math.round((payslip.taxableCents * deduction.ratePercent) / 100), 0)
+  const deductionSource = textSource('CGI, art. 83, 3°', Cgi_83, asOf)
+  if (!deductionSource) return null
+  const ratePercent = percentOf4(Cgi_83.deductionForfaitaire({ dateAppreciationIn: date(asOf), revenuBrutIn: money(0) }).taux)
+  const basisCents = Math.max(payslip.taxableCents - Math.round((payslip.taxableCents * ratePercent) / 100), 0)
   const tariff = nonResidentSalaryWithholding({ asOf, netCents: basisCents, period: 'month' })
   if (!tariff.applicable) return null
   const at0Cents = Math.min(basisCents, tariff.lowerLimitCents)
@@ -135,7 +139,7 @@ export function salaryLineOf(payslip: Form2494Payslip): { line: Form2494SalaryLi
   const at20Cents = Math.max(basisCents - tariff.upperLimitCents, 0)
   return {
     line: { amountCents: payslip.netPayCents + payslip.withholdingCents, basisCents, at0Cents, at12Cents, at20Cents },
-    sources: [...deduction.sources, ...tariff.sources],
+    sources: [deductionSource, ...tariff.sources],
   }
 }
 

@@ -46,8 +46,9 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, isSubdivisionOf, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
-import { currentChartDay, listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
+import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
+import { subdivision } from '@kledg/law/Pcg_1131_1'
+import { currentChartDay, listedAccount, listedSubdivision, subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
@@ -106,7 +107,7 @@ const CATEGORY_PREFIXES = Object.fromEntries(
     const account = provisionAccounts({ item }).account.number
     if (item !== 'riskOrCharge') return [category, [account]]
     const subdivisions = (['risks', 'charges'] as const).map((i) => allowanceCreditAccount(i).account.number)
-    return [category, subdivisions.filter((code) => isSubdivisionOf(code, account).subdivision)]
+    return [category, subdivisions.filter((code) => subdivision(subdivisionOfIn(code, account)).subdivision)]
   }),
 ) as Record<ProvisionCategory, string[]>
 

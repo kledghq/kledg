@@ -36,7 +36,7 @@ describe('invoiceStoragePlace', () => {
       const place = invoiceStoragePlace(DAY, env)
       expect(place).toMatchObject({ country: null, declaredBy: null, status: 'unknown', declarationRequired: null })
       expect(place.message).toContain('KLEDG_DATA_COUNTRY')
-      expect(place.sources.map((s) => s.label)).toEqual(['LPF, art. L102 C (version 2017-2026)'])
+      expect(place.sources.map((s) => s.label)).toEqual(['LPF, art. L102 C'])
     }
   })
 })

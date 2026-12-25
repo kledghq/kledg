@@ -35,18 +35,11 @@ import {
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
-import {
-  ca3Periodicity,
-  firstCorporateTaxPeriod,
-  fiscalYearLength,
-  franchiseEligibility,
-  returnAttachments,
-  simplifiedRegimeFiling,
-  simplifiedRegimeInstalments,
-  simplifiedRegimeOption,
-  simplifiedVatRegimeThresholds,
-  type ReturnDocument,
-} from '@kledg/law'
+import { ca3Periodicity, franchiseEligibility, simplifiedRegimeFiling, simplifiedRegimeInstalments, simplifiedRegimeOption, simplifiedVatRegimeThresholds } from '@kledg/law'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { date, isoDate, textInForce, UNIT } from '@kledg/law/valeurs'
+import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgian338 from '@kledg/law/Cgian3_38'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
@@ -168,32 +161,40 @@ function firstIsPeriodText(created: string | null, firstClosing: string): string
   const fallback = "Pour une société à l'impôt sur les sociétés, la première période d'imposition (CGI, art. 209, I)"
   const isDay = (d: string | null): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d)
   if (!isDay(created) || !isDay(firstClosing) || firstClosing < created) return `${fallback} dépend des dates de création et de clôture du premier exercice.`
-  const rule = firstCorporateTaxPeriod({ created, firstClosing })
-  if (!rule.applicable) return `${fallback}\u00a0: Kledg ne connaît pas la règle à cette date.`
-  const source = rule.sources.map((s) => s.label).join(', ')
-  if (!rule.ruleApplies) return `Pour une société à l'impôt sur les sociétés, la première période d'imposition est le premier exercice (${source}).`
-  return rule.twoPeriods
-    ? `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine le ${formatIsoDateFr(rule.firstPeriodEnd)}, avant la clôture choisie\u00a0: le premier exercice est imposé en deux périodes (${source}).`
-    : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(rule.firstPeriodEnd)} (${source}).`
+  const text = textInForce(Cgi209, firstClosing)
+  if (!text) return `${fallback}\u00a0: Kledg ne connaît pas la règle à cette date.`
+  const rule = Cgi209.premierePeriode({ dateAppreciationIn: date(firstClosing), dateCreationIn: date(created), bilanDressePremiereAnneeIn: false })
+  const firstPeriodEnd = isoDate(rule.finPremierePeriode)
+  const source = text.text?.to ? `CGI, art. 209, I, version du ${formatIsoDateFr(text.text.from ?? '')} au ${formatIsoDateFr(text.text.to)}` : 'CGI, art. 209, I'
+  if (!rule.regleApplicable) return `Pour une société à l'impôt sur les sociétés, la première période d'imposition est le premier exercice (${source}).`
+  return rule.deuxPeriodes
+    ? `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine le ${formatIsoDateFr(firstPeriodEnd)}, avant la clôture choisie\u00a0: le premier exercice est imposé en deux périodes (${source}).`
+    : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(firstPeriodEnd)} (${source}).`
 }
 
 // LAW-MISSING: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
-// 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (returnAttachments lists the documents)
+// 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (Cgian3_38.documentsJoints lists the documents)
 const LIASSE_TABLES = { simplified: '2033', normal: '2050 à 2059' } as const
 
 /** The statements among the documents of the return (the rest are its annexed tables). */
-const STATEMENTS: ReadonlySet<ReturnDocument> = new Set(['balanceSheet', 'incomeStatement', 'simplifiedBalanceSheet', 'simplifiedIncomeStatement'])
+const STATEMENTS: ReadonlySet<Cgian338.Document['tag']> = new Set(['Bilan', 'CompteDeResultat', 'BilanSimplifie', 'CompteDeResultatSimplifie'])
 
 /**
  * The corporate tax regimes, with the documents each attaches to the return
- * of results (CGI ann. III, art. 38, II and III, `returnAttachments` of
+ * of results (CGI ann. III, art. 38, II and III, `Cgian3_38.documentsJoints` of
  * @kledg/law) at the closing of the first fiscal year.
  */
 function isOptions(input: { closing: string; legalPerson: boolean }): Array<{ value: 'simplified' | 'normal' | 'none'; label: string; help: string }> {
   const documents = (regime: 'simplified' | 'normal') => {
-    const r = returnAttachments({ asOf: input.closing, regime, legalPerson: input.legalPerson })
-    if (!r.applicable) return 'documents à joindre non connus de Kledg à cette date'
-    const annexes = r.documents.filter((d) => !STATEMENTS.has(d)).length
+    if (textInForce(Cgian338, input.closing) === null) return 'documents à joindre non connus de Kledg à cette date'
+    const r = Cgian338.documentsJoints({
+      dateAppreciationIn: date(input.closing),
+      regimeIn: regime === 'normal' ? Cgian338.Regime.ReelNormal(UNIT) : Cgian338.Regime.ReelSimplifie(UNIT),
+      personneMoraleIn: input.legalPerson,
+      valeurAjouteeADeclarerIn: false,
+      ecartsDeReevaluationIn: false,
+    })
+    const annexes = r.documents.filter((d) => !STATEMENTS.has(d.tag)).length
     const statements = regime === 'simplified' ? 'bilan et compte de résultat simplifiés' : 'bilan et compte de résultat'
     return `${statements} et ${plural(annexes, 'tableau annexe', 'tableaux annexes')}`
   }
@@ -322,9 +323,12 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     if (!simplifiedOffered && getValues('vatRegime') === 'simplified') setValue('vatRegime', undefined as never, { shouldDirty: true })
   }, [simplifiedOffered, getValues, setValue])
   // L123-12 through @kledg/law: its article and the inventory day of an exercice longer than a year
-  const lengthRule = fiscalYear.startDate ? fiscalYearLength({ start: fiscalYear.startDate, end: `${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}` }) : null
-  const lengthSource = lengthRule?.applicable ? lengthRule.sources.map((s) => s.label).join(', ') : null
-  const inventoryDueBy = lengthRule?.applicable ? lengthRule.inventoryDueBy : null
+  const lengthInForce = fiscalYear.startDate ? textInForce(Ccom_l123_12, fiscalYear.startDate) !== null : false
+  const lengthRule = fiscalYear.startDate && lengthInForce
+    ? Ccom_l123_12.dureeDeLExercice({ dateAppreciationIn: date(fiscalYear.startDate), premierJourIn: date(fiscalYear.startDate), dernierJourIn: date(`${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}`) })
+    : null
+  const lengthSource = lengthRule ? 'Code de commerce, art. L123-12' : null
+  const inventoryDueBy = lengthRule ? isoDate(lengthRule.dernierJourDInventaire) : null
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
   const heldShares = (values.shareholders ?? []).reduce((sum, s) => sum + (Number(s.numberOfShares) || 0), 0)
 

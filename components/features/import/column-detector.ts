@@ -5,9 +5,11 @@
  * from file headers using pattern matching and similarity algorithms.
  */
 
-import { fecFieldSpec } from '@kledg/law'
 import type { FECColumnMapping } from '@/lib/import/types'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date, textInForce } from '@kledg/law/valeurs'
+import { FEC_DEBIT_CREDIT, fecFields } from '@/lib/fec/law'
+import { lawToday } from '@/lib/utils/law-format'
 
 /** French labels of the zones of the FEC, shown in the mapping form. */
 const FIELD_LABELS: Record<keyof FECColumnMapping, string> = {
@@ -44,10 +46,12 @@ interface FecImportField {
   required: boolean
 }
 
-/** The zones of the FEC in their order (LPF art. A47 A-1, VII, `fecFieldSpec` of @kledg/law, debit and credit columns). */
+/** The zones of the FEC in their order (LPF art. A47 A-1, VII, `Lpf_a47_a_1.champs` of @kledg/law, debit and credit columns). */
 function fecImportFields(): FecImportField[] {
-  const spec = inForce(fecFieldSpec({ asOf: lawToday() }), 'fecFieldSpec')
-  return spec.fields.flatMap((field) => {
+  const today = lawToday()
+  if (!textInForce(Fec, today)) throw new Error(`Lpf_a47_a_1.champs: aucune règle de @kledg/law au ${today}`)
+  const fields = fecFields(Fec.champs({ dateAppreciationIn: date(today), ...FEC_DEBIT_CREDIT }))
+  return fields.flatMap((field) => {
     if (!(field.name in FIELD_LABELS)) return []
     const key = field.name as keyof FECColumnMapping
     return [{ key, label: FIELD_LABELS[key], required: !field.optional && !LENIENT_ON_IMPORT.has(field.name) }]

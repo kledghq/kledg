@@ -27,7 +27,8 @@ import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-loca
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
 import type { CvaeEntryResult } from '@/lib/local-taxes/prepare-cvae-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
-import { bankBalances, otherTaxAccounts } from '@kledg/law'
+import { otherTaxAccounts } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { cvaeBoxPlace, type CvaeForm } from '@/lib/local-taxes/cvae-form-lines'
 import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeAbolishedIn, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
 
@@ -36,7 +37,7 @@ const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez
 
 /** The CET charge and the State account it is credited to (PCG art. 1214-44), and the bank account (art. 1215-51), through @kledg/law. */
 const CET_ACCOUNTS = otherTaxAccounts('cet')
-const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 
 const LAW_NOT_HELD = 'règle non disponible pour cette année dans @kledg/law'
 
@@ -438,7 +439,7 @@ function AdjustmentsEditor({ companyId, view, canWrite, onSaved }: { companyId: 
   )
 }
 
-/** Where a box sits on the form of `year` (@kledg/law cvae1329DefBoxes and cvae1329AcBoxes): "1329-DEF, ligne 09, case G". */
+/** Where a box sits on the form of `year` (cvae-form-lines.ts): "1329-DEF, ligne 09, case G". */
 function boxPlace(form: CvaeForm, year: number, box: string): string {
   const where = cvaeBoxPlace(form, year, box)
   return where ? `${form}, ${where}` : form

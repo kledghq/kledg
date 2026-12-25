@@ -38,11 +38,12 @@ import { linkDepreciationRecord, saveDepreciationRecord } from '@/lib/fixed-asse
 import { postOpeningBalances } from '@/lib/accounting/opening-balance/post-opening-balances.service'
 import { ConfirmAllBodySchema, confirmHighConfidenceExpenses } from '@/lib/simple/confirm-expense.service'
 import { draftTool, type RegisterDraftTool } from './define'
-import { bankBalances, otherTaxAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { otherTaxAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-41, 1214-44, 1215-51). */
 const SALES = salesInvoiceAccounts()
-const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 const CET = otherTaxAccounts('cet')
 
 const id = (what: string) => z.string().min(1, `${what} est requis`).max(64)

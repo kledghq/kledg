@@ -16,7 +16,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { entryCanChange } from '@kledg/law'
+import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { validateAccountCode } from '@/lib/accounting/validator'
@@ -142,7 +142,7 @@ export async function updateAccount(companyId: string, id: string, input: Update
     // The number and the label of the account are part of the validated entries it carries (FEC CompteNum,
     // CompteLib): a validated entry is final (PCG art. 1031-3, GAPS 120)
     const validated = await prisma.entryLine.count({ where: { accountId: account.id, accountingEntry: { companyId, status: 'validated' } } })
-    if (validated > 0 && !entryCanChange({ validated: true }).canModify) {
+    if (validated > 0 && !caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: true }).modificationPermise) {
       throw new ConflictError(
         codeChanges
           ? `Le compte ${account.code} porte des écritures validées : son numéro ne peut plus changer (PCG art. 1031-3). Créez un nouveau compte pour les écritures à venir.`

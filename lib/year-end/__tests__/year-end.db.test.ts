@@ -363,7 +363,7 @@ describe.skipIf(!available)('year-end work (PostgreSQL)', () => {
       ['FAE-2026', 'to_post', 360_000],
     ])
     expect(view.totals.accrualsToPost).toBe(2)
-    // The inventory is taken at the closing date, its data kept ten years (closingInventory, C. com. R123-177, L123-22)
+    // The inventory is taken at the closing date, its data kept ten years (Ccom_r123_177.inventaire, C. com. R123-177, L123-22)
     expect(view.record).toMatchObject({ atClosingDate: true, keepUntil: '2036-12-31' })
     let checks = await closure.validateFiscalYearClosure(books.companyId, books.fiscalYearId, prisma, new Date('2027-02-01T00:00:00Z'))
     expect(checks.warnings.join('\n')).toMatch(/Charges à payer et Produits à recevoir à comptabiliser/)

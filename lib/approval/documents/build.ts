@@ -24,7 +24,9 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
-import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments, sumptuaryExpensesApproval } from '@kledg/law'
+import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments } from '@kledg/law'
+import { approbation as sumptuaryApproval } from '@kledg/law/Cgi_223_quater'
+import { date, money } from '@kledg/law/valeurs'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -267,14 +269,14 @@ function resolutionBlocks(id: ResolutionId, input: Input, subject: string): Bloc
         },
       ]
       const nd = details.nonDeductibleExpensesCents
-      // The meeting approves the global amount of the expenses of CGI art. 39, 4 (sumptuaryExpensesApproval of @kledg/law, CGI art. 223 quater)
-      const sumptuary = nd != null ? sumptuaryExpensesApproval({ asOf: context.fiscalYear.endDate, liableToCorporateTax: pack.subjectToCorporateTax, expensesCents: nd }) : null
+      // The meeting approves the global amount of the expenses of CGI art. 39, 4 (Cgi_223_quater.approbation, CGI art. 223 quater)
+      const sumptuary = nd != null ? sumptuaryOf(context.fiscalYear.endDate, pack.subjectToCorporateTax, nd) : null
       if (sumptuary && !sumptuary.applicable) throw new Error(`No version of CGI art. 223 quater held on ${context.fiscalYear.endDate}`)
       if (pack.subjectToCorporateTax && nd != null && sumptuary?.applicable) {
         blocks.push({
           kind: 'paragraph',
           text:
-            sumptuary.meetingApproval
+            sumptuary.approbationParLAssemblee
               ? `En application de l'article 223 quater du Code général des impôts, ${lower(subject)} approuve le montant global des dépenses et charges visées à l'article 39, 4 de ce code, soit ${eur(nd)}.`
               : `${subject} prend acte qu'aucune dépense ni charge visée à l'article 39, 4 du Code général des impôts n'a été engagée au cours de l'exercice.`,
         })
@@ -673,8 +675,8 @@ function managementReportDocument(input: Input): GeneratedDocument {
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })
   blocks.push(...allocationParagraphs(pack.plan, input, null))
   const nd = details.nonDeductibleExpensesCents
-  const sumptuary = nd != null ? sumptuaryExpensesApproval({ asOf: context.fiscalYear.endDate, liableToCorporateTax: pack.subjectToCorporateTax, expensesCents: nd }) : null
-  if (nd != null && sumptuary?.applicable && sumptuary.meetingApproval) {
+  const sumptuary = nd != null ? sumptuaryOf(context.fiscalYear.endDate, pack.subjectToCorporateTax, nd) : null
+  if (nd != null && sumptuary?.applicable && sumptuary.approbationParLAssemblee) {
     blocks.push({ kind: 'heading', text: 'Dépenses non déductibles fiscalement' })
     blocks.push({ kind: 'paragraph', text: `Les dépenses et charges visées à l'article 39, 4 du Code général des impôts s'élèvent à ${eur(nd)} (CGI art. 223 quater).` })
   }
@@ -857,4 +859,9 @@ export function buildDocument(id: DocumentId, input: Input): GeneratedDocument {
       // Built from the books by lib/annexe (export-approval-document.service.tsx routes it there)
       throw new Error('The annexe is built by lib/annexe')
   }
+}
+
+/** CGI art. 223 quater on the closing day: whether the meeting approves the expenses of art. 39, 4 (`applicable` false before the text). */
+function sumptuaryOf(closing: string, liableToCorporateTax: boolean, expensesCents: number) {
+  return sumptuaryApproval({ dateAppreciationIn: date(closing), passibleIsHors206_5In: liableToCorporateTax, depensesArticle39_4In: money(expensesCents) })
 }

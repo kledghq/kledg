@@ -18,7 +18,9 @@
 import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
-import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
+import { currentAccountAccounts, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
+import * as Loi202512748 from '@kledg/law/Loi_2025_127_48'
+import { cents as centsOf, date, integer, money, textInForce } from '@kledg/law/valeurs'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
@@ -377,16 +379,16 @@ function simplifiedRegimeCeilingsOf(year: YearTurnover | null, asOf: string, act
  * The turnover of the fiscal year before « ramené le cas échéant à douze
  * mois » as the contribution exceptionnelle sur les bénéfices des grandes
  * entreprises reads it (loi n° 2025-127, art. 48, II, second alinéa,
- * @kledg/law `exceptionalContributionTurnover`), the article read at
+ * @kledg/law `Loi_2025_127_48.chiffreDAffaires`), the article read at
  * `closing`, the closing of the exercice whose contribution is computed
  * (2065-SD cadre F). Null when Kledg does not hold the year or the library
  * no rule on that day.
  */
 function contributionTurnover(year: YearTurnover | null, closing: string): number | null {
   if (!year) return null
-  const length = year.duration.months !== null ? { months: year.duration.months } : { days: year.duration.days }
-  const law = exceptionalContributionTurnover({ asOf: closing, turnoverCents: year.cents, length })
-  return law.applicable ? law.turnoverCents : null
+  if (textInForce(Loi202512748, closing) === null) return null
+  const length = year.duration.months !== null ? Loi202512748.DureeExercice.MoisEntiers(integer(year.duration.months)) : Loi202512748.DureeExercice.Jours(integer(year.duration.days))
+  return centsOf(Loi202512748.chiffreDAffaires({ dateAppreciationIn: date(closing), chiffreAffairesIn: money(year.cents), dureeExerciceIn: length }).chiffreAffairesDouzeMois)
 }
 
 /** IS at the rates of art. 219 of the fiscal year before this one, as filed (page Impôt sur les sociétés); null when its return is not recorded. */

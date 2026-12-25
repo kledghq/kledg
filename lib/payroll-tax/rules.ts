@@ -27,7 +27,7 @@
  *   less: nothing due) and décote (up to 2 040 €: 3/4 of the difference,
  *   art. 1679); then the abattement of associations (art. 1679 A), "après
  *   les mesures d'allègement" (notice 2502, C.4), never refunded. For the
- *   years whose form @kledg/law holds (`payrollTax2502`, 2025 and 2026), every
+ *   years whose form @kledg/law holds (`liquidation` of the Ts2502 modules, 2025 and 2026), every
  *   line from the bases is the law's; for the others, the lines are computed
  *   here at the rates, franchise, décote and abattement of the year (also
  *   from @kledg/law).
@@ -51,39 +51,33 @@
  *
  * The limits of the higher rates, the abattement of associations, the
  * exemption of art. 231 A and the day of the annual return are the Catala
- * rules of @kledg/law (`payrollTaxThresholds`, `payrollTaxAssociationAbatement`,
- * `payrollTaxVatGroupExemption`, `payrollTaxAnnualReturnDueDate`), each read
+ * rules of @kledg/law (`Cgi_231.seuils`, `Cgi_1679_a.abattement`,
+ * `Cgi_231_a.exonerationMembre`, `payrollTaxAnnualReturnDueDate`), each read
  * in the version of the article that holds the year: the scale is known
  * from 2019 to the last year whose limits are published. This module is
  * imported by server code and the deadline engine only.
  */
 
-import {
-  franchiseEligibility,
-  pcgAccount,
-  pcgAccountBefore2025,
-  payrollTaxAnnualReturnDueDate,
-  payrollTaxAssociationAbatement,
-  payrollTaxAssociationAbatementAmount,
-  payrollTaxLiability,
-  csgBase,
-  payrollTaxOnEmployee,
-  payrollTaxPaymentDueDate,
-  payrollTaxPaymentFrequency,
-  payrollTaxRates as lawPayrollTaxRates,
-  payrollTaxRegularisation,
-  payrollTaxRelief,
-  payrollTaxReleve,
-  payrollTaxSectorBase,
-  payrollTaxExemption,
-  payrollTaxReliefRules,
-  payrollTaxStatementRequired,
-  payrollTaxThresholds,
-  payrollTaxVatGroupExemption,
-  payrollTax2502,
-  payrollTaxFilingExemption,
-  type LawSource,
-} from '@kledg/law'
+import { franchiseEligibility, pcgAccount, pcgAccountBefore2025, type LawSource } from '@kledg/law'
+import * as Ts2502_2025 from '@kledg/law/Ts2502_2025_declaration'
+import * as Ts2502_2026 from '@kledg/law/Ts2502_2026_declaration'
+import { cents, decimal, money, UNIT, date, integer, textInForce, type Versioned, isoDate } from '@kledg/law/valeurs'
+import * as Cgi_1679 from '@kledg/law/Cgi_1679'
+import * as Cgi_1679_a from '@kledg/law/Cgi_1679_a'
+import * as Cgi_231 from '@kledg/law/Cgi_231'
+import * as Cgi_231_a from '@kledg/law/Cgi_231_a'
+import * as Cgi_231_bis_d from '@kledg/law/Cgi_231_bis_d'
+import * as Cgi_231_bis_n from '@kledg/law/Cgi_231_bis_n'
+import * as Cgi_231_bis_r from '@kledg/law/Cgi_231_bis_r'
+import * as Cgi_231_bis_s from '@kledg/law/Cgi_231_bis_s'
+import * as Cgi_231_bis_u from '@kledg/law/Cgi_231_bis_u'
+import * as Cgi_231_bis_v from '@kledg/law/Cgi_231_bis_v'
+import * as Cgian2_142 from '@kledg/law/Cgian2_142'
+import * as Cgian2_143 from '@kledg/law/Cgian2_143'
+import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
+import * as Cgian369 from '@kledg/law/Cgian3_369'
+import { percentOf4, quantity } from '@/lib/law/numbers'
+import { versionSource } from '@/lib/law/text-source'
 import { ValidationError } from '@/lib/accounting/errors'
 import { PAYROLL_TAX_EXEMPT_LABELS, type PayrollTaxExemptKind } from './schemas'
 
@@ -104,15 +98,15 @@ export interface PayrollTaxYearRules {
  * 2019, or not published yet).
  */
 export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sources: LawSource[] }) | null {
-  const thresholds = payrollTaxThresholds({ year })
-  const abatement = payrollTaxAssociationAbatementAmount({ year })
-  if (!thresholds.applicable || !abatement.applicable) return null
+  const thresholds = Cgi_231.seuils({ millesimeIn: millesime(year) })
+  const abatement = Cgi_1679_a.abattement({ millesimeIn: millesime(year), taxeIn: money(0) })
+  if (!thresholds.seuilsConnus || !abatement.montantConnu) return null
   return {
     year,
-    lowerCents: thresholds.lowerCents,
-    upperCents: thresholds.upperCents,
-    associationAbatementCents: abatement.abatementCents,
-    sources: [...thresholds.sources, ...abatement.sources],
+    lowerCents: cents(thresholds.seuilBas),
+    upperCents: cents(thresholds.seuilHaut),
+    associationAbatementCents: cents(abatement.abattement),
+    sources: [versionSource('CGI, art. 231, 2 bis', Cgi_231.versions, thresholds.texte.tag), versionSource('CGI, art. 1679 A', Cgi_1679_a.versions, abatement.texte.tag)].filter((x) => x !== null),
   }
 }
 
@@ -120,23 +114,42 @@ export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sour
 export const PAYROLL_TAX_TERRITORIES = ['mainland', 'guadeloupe_martinique_reunion', 'guyane_mayotte'] as const
 export type PayrollTaxTerritory = (typeof PAYROLL_TAX_TERRITORIES)[number]
 
+/** Kledg's territories as the Territoire of Cgi_231 names them. */
+const TERRITORY: Record<PayrollTaxTerritory, Cgi_231.Territoire> = {
+  mainland: Cgi_231.Territoire.Metropole(UNIT),
+  guadeloupe_martinique_reunion: Cgi_231.Territoire.GuadeloupeMartiniqueReunion(UNIT),
+  guyane_mayotte: Cgi_231.Territoire.GuyaneMayotte(UNIT),
+}
+
+/** A calendar year as the millésime of the scopes of the taxe sur les salaires. */
+function millesime(year: number) {
+  if (!Number.isInteger(year) || year < 1900 || year > 2200) throw new RangeError(`year must be a calendar year, got ${year}`)
+  return integer(year, 'year')
+}
+
+/** Cents never negative, for the amounts of the taxe sur les salaires. */
+function amount(c: number, name: string) {
+  if (c < 0) throw new RangeError(`${name} must not be negative, got ${c}`)
+  return money(c, name)
+}
+
 /**
  * The rates of the lines of the 2502, in hundredths of a percent: on all
  * the pay (A: 4,25 %, or 2,95 % and 2,55 % overseas), more on the pay
  * between the limits (A1: 4,25 % more, the 8,50 % rate) and above the upper
  * limit (A2: 9,35 % more, the 13,60 % rate), from @kledg/law
- * (`payrollTaxRates`). Overseas the bases A1 and A2 are nil (art. 231, 5:
- * `payrollTaxOnEmployee` puts all the pay in the base of the single rate),
+ * (`Cgi_231.taxeIndividuelle`). Overseas the bases A1 and A2 are nil (art. 231, 5:
+ * the scope puts all the pay in the base of the single rate),
  * so their increments are 0. Null for a year whose limits are not held.
  */
 export function payrollTaxRates(year: number, territory: PayrollTaxTerritory): { base: number; first: number; second: number } | null {
-  const law = lawPayrollTaxRates({ year, territory })
-  if (!law.applicable) return null
-  const hundredths = (percent: number) => Math.round(percent * 100)
-  const base = hundredths(law.normalRatePercent)
+  const law = Cgi_231.taxeIndividuelle({ millesimeIn: millesime(year), territoireIn: TERRITORY[territory], remunerationAnnuelleIn: money(0) })
+  if (!law.seuilsConnus) return null
+  const hundredths = (rate: Cgi_231.TaxeIndividuelle['tauxNormal']) => Math.round(percentOf4(rate) * 100)
+  const base = hundredths(law.tauxNormal)
   // No higher rates overseas (art. 231, 2 bis, second alinéa): the law says whether they apply to the territory
-  if (!law.higherRatesApply) return { base, first: 0, second: 0 }
-  return { base, first: hundredths(law.firstHigherRatePercent) - base, second: hundredths(law.secondHigherRatePercent) - base }
+  if (!law.tauxMajoresApplicables) return { base, first: 0, second: 0 }
+  return { base, first: hundredths(law.tauxPremierMajore) - base, second: hundredths(law.tauxSecondMajore) - base }
 }
 
 /** Cents to the nearest euro, in cents (half up; amounts are never negative). */
@@ -160,13 +173,13 @@ export function appliedRatio(nonDeductibleCents: number, totalCents: number): { 
 /**
  * Liable for the pay of `year` when the turnover subject to VAT of the year
  * before is under 90 %, i.e. the share without a right to deduct is above
- * 10 % (CGI art. 231, 1, @kledg/law `payrollTaxLiability`); null when no
+ * 10 % (CGI art. 231, 1, @kledg/law `Cgi_231.assujettissement`); null when no
  * version of the article is held for the year.
  */
 export function isLiable(year: number, nonDeductibleCents: number, totalCents: number): boolean | null {
   if (totalCents <= 0) return false
-  const law = payrollTaxLiability({ asOf: `${year}-12-31`, totalReceiptsCents: totalCents, nonDeductibleReceiptsCents: Math.min(Math.max(nonDeductibleCents, 0), totalCents), withinVatFranchise: false })
-  return law.applicable ? law.liable : null
+  const law = Cgi_231.assujettissement({ dateAppreciationIn: date(`${year}-12-31`), recettesTotalesIn: money(totalCents), recettesSansDroitADeductionIn: money(Math.min(Math.max(nonDeductibleCents, 0), totalCents)), dansLimitesFranchiseIn: false })
+  return law.texte.tag === 'AucunTexte' ? null : law.redevable
 }
 
 /** Lines D0, D1, D2 and G of the 2502 from the bases A, A1 and A2 (rounded to the euro), at the rates of payrollTaxRates. */
@@ -197,7 +210,7 @@ export interface PayrollTaxComputation {
   abatementCents: number
   dueCents: number
   /**
-   * Annual regularisation of the higher rates (CGI ann. II art. 143, @kledg/law `payrollTaxRegularisation`): the
+   * Annual regularisation of the higher rates (CGI ann. II art. 143, @kledg/law `Cgian2_143.regularisation`): the
    * increase of the year of each employee, its pay of the year and the months of the higher rates (12: they apply to
    * the whole year), summed, before the rapport, to the cent. Lines D1 and D2 give it at the euro (each base rounded).
    * Null overseas (no higher rates) or for a year whose version of the article @kledg/law does not hold.
@@ -248,8 +261,8 @@ const HIGHER_RATES_MONTHS = 12
 
 /**
  * The bases A, A1 and A2 of a group of employees and the regularisation of their higher rates: each employee's pay
- * split between the brackets by @kledg/law (`payrollTaxOnEmployee`; no higher brackets overseas, art. 231, 2 bis),
- * and the increase of the year by the annual regularisation (`payrollTaxRegularisation`, CGI ann. II art. 143) on its
+ * split between the brackets by @kledg/law (`Cgi_231.taxeIndividuelle`; no higher brackets overseas, art. 231, 2 bis),
+ * and the increase of the year by the annual regularisation (`Cgian2_143.regularisation`) on its
  * pay of the year over the months of the higher rates.
  */
 function bracketBases(year: number, territory: PayrollTaxTerritory, employeeBasesCents: readonly number[]): { base: number; first: number; second: number; regularisation: { months: number; increaseCents: number } | null } {
@@ -261,22 +274,70 @@ function bracketBases(year: number, territory: PayrollTaxTerritory, employeeBase
   for (const raw of employeeBasesCents) {
     const pay = Math.max(raw, 0)
     if (pay === 0) continue
-    const law = payrollTaxOnEmployee({ year, annualPayCents: pay, territory })
-    if (!law.applicable) throw new Error(`No rule of CGI art. 231 held for ${year}`)
+    const law = Cgi_231.taxeIndividuelle({ millesimeIn: millesime(year), territoireIn: TERRITORY[territory], remunerationAnnuelleIn: amount(pay, 'annualPayCents') })
+    if (!law.seuilsConnus) throw new Error(`No rule of CGI art. 231 held for ${year}`)
     base += pay
-    first += law.firstHigherBaseCents
-    second += law.secondHigherBaseCents
+    first += cents(law.basePremierTauxMajore)
+    second += cents(law.baseSecondTauxMajore)
     if (!regularised) continue
-    // LAW-MISSING: the versions of CGI ann. II art. 143 before 3 June 2023 (millésimes before 2023), and the limits of 2027 (payrollTaxRegularisation answers not applicable): the lines then come from the bases alone
-    const reg = payrollTaxRegularisation({ year, annualPayCents: pay, periodPayCents: pay, months: HIGHER_RATES_MONTHS })
-    if (!reg.applicable) regularised = false
-    else increase += reg.increaseCents
+    // LAW-MISSING: the versions of CGI ann. II art. 143 before 3 June 2023 (millésimes before 2023), and the limits of 2027 (Cgian2_143 holds no version or no limits): the lines then come from the bases alone
+    const reg = textInForce(Cgian2_143, `${year}-12-31`) ? Cgian2_143.regularisation({ millesimeIn: millesime(year), remunerationAnnuelleIn: money(pay), remunerationPeriodeIn: money(pay), moisPeriodeIn: quantity(HIGHER_RATES_MONTHS, 'months') }) : null
+    if (!reg || !reg.seuilsConnus) regularised = false
+    else increase += cents(reg.majoration)
   }
   return { base, first, second, regularisation: regularised ? { months: HIGHER_RATES_MONTHS, increaseCents: increase } : null }
 }
 
 /** Cents x whole percent, half up to the euro (line 13: G x H). */
 const afterRatioOf = (gross: number, ratioPercent: number) => roundEuro(Number((BigInt(gross) * BigInt(Math.round(ratioPercent * 100)) * BigInt(2) + BigInt(10_000)) / BigInt(20_000)))
+
+// LAW-IN-KLEDG: the millésimes of the 2502-SD held (2025 and 2026), each to its module
+const DECLARATION_2502: Record<number, { liquidation: typeof Ts2502_2026.liquidation; excedentDeVersement: typeof Ts2502_2026.excedentDeVersement }> = {
+  2025: { liquidation: Ts2502_2025.liquidation, excedentDeVersement: Ts2502_2025.excedentDeVersement },
+  2026: { liquidation: Ts2502_2026.liquidation, excedentDeVersement: Ts2502_2026.excedentDeVersement },
+}
+
+interface Form2502Input {
+  baseACents?: number
+  baseA1Cents?: number
+  baseA2Cents?: number
+  baseBCents?: number
+  baseCCents?: number
+  taxablePercent: number
+  article1679AEmployer: boolean
+  instalmentsPaidCents: number
+  surplus?: { refundCents: number; imputationCents: number; carryForwardCents: number }
+}
+
+/** The 2502-SD of `year` (`liquidation`, `excedentDeVersement` of its module), whole euros; null for a millésime not held. */
+function payrollTax2502(year: number, input: Form2502Input) {
+  if (!(year in DECLARATION_2502)) return null
+  const form = DECLARATION_2502[year]
+  const zero = money(0)
+  const r = form.liquidation({
+    baseAIn: money(input.baseACents ?? 0, 'baseACents'),
+    baseA1In: money(input.baseA1Cents ?? 0, 'baseA1Cents'),
+    baseA2In: money(input.baseA2Cents ?? 0, 'baseA2Cents'),
+    baseBIn: money(input.baseBCents ?? 0, 'baseBCents'),
+    baseCIn: money(input.baseCCents ?? 0, 'baseCCents'),
+    pourcentageDImpositionIn: decimal(input.taxablePercent),
+    employeurArticle1679AIn: input.article1679AEmployer,
+    acomptesVersesIn: money(input.instalmentsPaidCents, 'instalmentsPaidCents'),
+    soldeDejaVerseIn: zero,
+    remboursementDejaDemandeIn: zero,
+  })
+  const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+  const e = input.surplus
+    ? form.excedentDeVersement({ ligneQIn: r.ligneQ, remboursementIn: money(input.surplus.refundCents, 'refundCents'), imputationIn: money(input.surplus.imputationCents, 'imputationCents'), reportIn: money(input.surplus.carryForwardCents, 'carryForwardCents') })
+    : null
+  return {
+    lineA: euros(r.ligneA), lineA1: euros(r.ligneA1), lineA2: euros(r.ligneA2), lineB: euros(r.ligneB), lineC: euros(r.ligneC),
+    lineD0: euros(r.ligneD0), lineD1: euros(r.ligneD1), lineD2: euros(r.ligneD2), lineE: euros(r.ligneE), lineF: euros(r.ligneF), lineG: euros(r.ligneG),
+    lineI: euros(r.ligneI), lineJ: euros(r.ligneJ), lineK: euros(r.ligneK), lineL: euros(r.ligneL), lineM: euros(r.ligneM),
+    lineN: euros(r.ligneN), lineP: euros(r.ligneP), lineQ: euros(r.ligneQ),
+    surplus: e ? { line22: euros(e.ligne22), line22bis: euros(e.ligne22Bis), line23: euros(e.ligne23), fullyAllocated: e.excedentReparti } : null,
+  }
+}
 
 /** The 2502 bases of a territory as payrollTax2502 takes them: A, A1, A2 in mainland France, B or C overseas. */
 const formBases = (territory: PayrollTaxTerritory, b: { base: number; first: number; second: number }) =>
@@ -287,8 +348,8 @@ const formBases = (territory: PayrollTaxTerritory, b: { base: number; first: num
  * tax after its rapport (line 13), from `payrollTax2502` for the millésimes it holds, else at the rates of the year.
  */
 function columnOf(year: number, territory: PayrollTaxTerritory, rates: { base: number; first: number; second: number }, b: { base: number; first: number; second: number }, ratioPercent: number) {
-  const form = payrollTax2502({ millesime: year, ...formBases(territory, b), taxablePercent: ratioPercent, article1679AEmployer: false, instalmentsPaidCents: 0 })
-  if (form.available) {
+  const form = payrollTax2502(year, { ...formBases(territory, b), taxablePercent: ratioPercent, article1679AEmployer: false, instalmentsPaidCents: 0 })
+  if (form) {
     const euros = (n: number) => n * 100
     const formBase = territory === 'mainland' ? form.lineA : territory === 'guadeloupe_martinique_reunion' ? form.lineB : form.lineC
     return { A: euros(formBase), A1: euros(form.lineA1), A2: euros(form.lineA2), d0: euros(form.lineD0 + form.lineE + form.lineF), d1: euros(form.lineD1), d2: euros(form.lineD2), gross: euros(form.lineG), afterRatio: euros(form.lineI) }
@@ -334,8 +395,7 @@ export function computePayrollTax(input: {
   const bases = bracketBases(year, territory, input.employeeBasesCents)
   const { base, first, second } = bases
   // The 2502 of the year when @kledg/law holds its form: every line from the bases, which it rounds to the euro.
-  const form = payrollTax2502({
-    millesime: year,
+  const form = payrollTax2502(year, {
     ...formBases(territory, bases),
     taxablePercent: input.ratioPercent,
     article1679AEmployer: input.association,
@@ -344,7 +404,7 @@ export function computePayrollTax(input: {
       ? { surplus: { refundCents: Math.max(input.surplus.refundCents ?? 0, 0), imputationCents: Math.max(input.surplus.imputationCents ?? 0, 0), carryForwardCents: Math.max(input.surplus.carryForwardCents ?? 0, 0) } }
       : {}),
   })
-  if (form.available) {
+  if (form) {
     const euros = (n: number) => n * 100
     // Line J (franchise) takes the whole tax of line I; a nil tax is within the franchise too.
     const franchise = form.lineJ > 0 || form.lineI === 0
@@ -399,16 +459,16 @@ export function computePayrollTax(input: {
   }
 }
 
-/** Franchise and décote of art. 1679 (@kledg/law `payrollTaxRelief`, the décote rounded to the euro as the 2502 does), then the abattement of art. 1679 A after them (`payrollTaxAssociationAbatement`). */
+/** Franchise and décote of art. 1679 (@kledg/law `Cgi_1679.liquidation`, the décote rounded to the euro as the 2502 does), then the abattement of art. 1679 A after them (`Cgi_1679_a.abattement`). */
 function reliefOf(year: number, afterRatio: number, association: boolean): { franchise: boolean; decoteCents: number; afterDecoteCents: number; abatementCents: number; dueCents: number } {
-  const relief = payrollTaxRelief({ asOf: `${year}-12-31`, annualTaxCents: afterRatio })
-  if (!relief.applicable) throw new Error(`No rule of CGI art. 1679 held for ${year}`)
+  const relief = Cgi_1679.liquidation({ dateAppreciationIn: date(`${year}-12-31`), montantAnnuelIn: amount(afterRatio, 'annualTaxCents') })
+  if (relief.texte.tag === 'AucunTexte') throw new Error(`No rule of CGI art. 1679 held for ${year}`)
   const franchise = relief.franchise
-  const decote = franchise ? afterRatio : roundEuro(relief.decoteCents)
+  const decote = franchise ? afterRatio : roundEuro(cents(relief.decote))
   const afterDecote = Math.max(afterRatio - decote, 0)
-  const abated = payrollTaxAssociationAbatement({ year, taxCents: afterDecote })
-  if (association && !abated.applicable) throw new Error(`No rule of CGI art. 1679 A held for ${year}`)
-  const abatement = association && abated.applicable ? afterDecote - abated.dueCents : 0
+  const abated = Cgi_1679_a.abattement({ millesimeIn: millesime(year), taxeIn: money(afterDecote) })
+  if (association && !abated.montantConnu) throw new Error(`No rule of CGI art. 1679 A held for ${year}`)
+  const abatement = association && abated.montantConnu ? afterDecote - cents(abated.taxeExigible) : 0
   return { franchise, decoteCents: decote, afterDecoteCents: afterDecote, abatementCents: abatement, dueCents: afterDecote - abatement }
 }
 
@@ -443,7 +503,7 @@ function computeBySectors(input: {
   }
   const relief = reliefOf(year, totals.afterRatio, input.association)
   // Lines 18 to 23 on the total column. LAW-MISSING: the columns of several sectors of the 2502-SD (payrollTax2502 takes one column), notice 2502-SD, line H: the balance and the use of the surplus are read here
-  const known = payrollTax2502({ millesime: year, baseACents: 0, baseA1Cents: 0, baseA2Cents: 0, taxablePercent: 100, article1679AEmployer: false, instalmentsPaidCents: 0 }).available
+  const known = year in DECLARATION_2502
   const paid = roundEuro(Math.max(input.instalmentsPaidCents ?? 0, 0))
   const surplusCents = Math.max(paid - relief.dueCents, 0)
   const use = input.surplus
@@ -477,7 +537,7 @@ function computeBySectors(input: {
 
 /**
  * The rapport of each distinct sector for the pay of `year` (BOI-TPS-TS-20-30 § 190 and § 200, @kledg/law
- * `payrollTaxSectorBase`, read on 31 December): the receipts of the sector of the year before without a right to
+ * `Cgi_231.assietteParSecteurs`, read on 31 December): the receipts of the sector of the year before without a right to
  * deduct over all its receipts, truncated to the whole percent (§ 80, the employer's option, as for the general
  * rapport). The table of § 220 smooths the jump at the threshold of liability of the employer as a whole, which its
  * receipts decide (art. 231, 1): it is not applied to the rapport of a sector, which is the "prorata spécifique" of
@@ -491,51 +551,73 @@ export function sectorRatios(input: {
   totalReceiptsCents: number
   nonDeductibleReceiptsCents: number
 }): { sectors: Array<{ ratioPercent: number; exactRatioPercent: number; baseCents: number }>; commonBaseCents: number; sources: LawSource[] } | null {
-  const law = payrollTaxSectorBase({
-    asOf: `${input.year}-12-31`,
-    sectors: input.sectors.map((s) => ({ payCents: Math.max(s.payCents, 0), totalReceiptsCents: Math.max(s.totalReceiptsCents, 0), nonDeductibleReceiptsCents: Math.min(Math.max(s.nonDeductibleReceiptsCents, 0), Math.max(s.totalReceiptsCents, 0)) })),
-    commonPayCents: Math.max(input.commonPayCents, 0),
-    totalReceiptsCents: Math.max(input.totalReceiptsCents, 0),
-    nonDeductibleReceiptsCents: Math.min(Math.max(input.nonDeductibleReceiptsCents, 0), Math.max(input.totalReceiptsCents, 0)),
+  const law = Cgi_231.assietteParSecteurs({
+    dateAppreciationIn: date(`${input.year}-12-31`),
+    secteursIn: input.sectors.map((s) => ({ remunerations: money(Math.max(s.payCents, 0)), recettesTotales: money(Math.max(s.totalReceiptsCents, 0)), recettesSansDroitADeduction: money(Math.min(Math.max(s.nonDeductibleReceiptsCents, 0), Math.max(s.totalReceiptsCents, 0))) })),
+    remunerationsCommunesIn: money(Math.max(input.commonPayCents, 0)),
+    recettesTotalesIn: money(Math.max(input.totalReceiptsCents, 0)),
+    recettesSansDroitADeductionIn: money(Math.min(Math.max(input.nonDeductibleReceiptsCents, 0), Math.max(input.totalReceiptsCents, 0))),
   })
   if (!law.applicable) return null
   return {
-    sectors: law.sectors.map((s) => ({ ratioPercent: Math.floor(s.ratioPercent + 1e-9), exactRatioPercent: s.ratioPercent, baseCents: s.baseCents })),
-    commonBaseCents: law.commonBaseCents,
-    sources: law.sources,
+    sectors: law.parSecteur.map((s) => ({ ratioPercent: Math.floor(percentOf4(s.rapport) + 1e-9), exactRatioPercent: percentOf4(s.rapport), baseCents: cents(s.assiette) })),
+    commonBaseCents: cents(law.assietteCommune),
+    // LAW-MISSING: the link of the doctrine is not a version of a module (BOI-TPS-TS-20-30, § 190 and § 200, doctrine of 5 February 2025)
+    sources: [{ label: 'BOI-TPS-TS-20-30, § 190 et § 200 (doctrine administrative)', url: 'https://bofip.impots.gouv.fr/bofip/5975-PGP.html/identifiant=BOI-TPS-TS-20-30-20250205' }],
   }
 }
 
 /**
  * The part of an employee's annual pay `payCents` of `year` that is exempt (CGI art. 231 bis D, N, R, S, U, V, from
- * @kledg/law `payrollTaxExemption`, read on 31 December): the sums the employer qualified, each kind for the whole
+ * the modules of @kledg/law Cgi_231_bis_d, n, r, s, u and v, read on 31 December): the sums the employer qualified, each kind for the whole
  * sum, never more than the pay. Throws a French error when the law holds no version of an article for the year.
  */
+/** The article that exempts each kind of pay as a whole (CGI art. 231 bis D, N, R, S, U, V). */
+// LAW-IN-KLEDG: the kind of exempt pay picks its article (CGI art. 231 bis D, N, R, S, U, V); each article is its own module
+const EXEMPTION: Record<PayrollTaxExemptKind, { module: Versioned<string>; exoneration: typeof Cgi_231_bis_d.exoneration }> = {
+  partial_activity_or_unemployment: { module: Cgi_231_bis_d, exoneration: Cgi_231_bis_d.exoneration },
+  cae_or_contrat_avenir: { module: Cgi_231_bis_n, exoneration: Cgi_231_bis_n.exoneration },
+  cfa_teacher: { module: Cgi_231_bis_r, exoneration: Cgi_231_bis_r.exoneration },
+  reserved_capital_increase: { module: Cgi_231_bis_s, exoneration: Cgi_231_bis_s.exoneration },
+  technical_industrial_centre: { module: Cgi_231_bis_u, exoneration: Cgi_231_bis_u.exoneration },
+  consular_school_staff: { module: Cgi_231_bis_v, exoneration: Cgi_231_bis_v.exoneration },
+}
+
 export function exemptPayOf(year: number, payCents: number, exemptions: ReadonlyArray<{ kind: PayrollTaxExemptKind; payCents: number }>): number {
   let exempt = 0
   for (const e of exemptions) {
     if (e.payCents <= 0) continue
-    const law = payrollTaxExemption({ asOf: `${year}-12-31`, payCents: e.payCents, kind: e.kind })
-    if (!law.applicable) throw new ValidationError(`Exonération de taxe sur les salaires non connue de Kledg pour ${year}\u00a0: ${PAYROLL_TAX_EXEMPT_LABELS[e.kind]}.`)
-    exempt += law.exemptCents
+    const rule = EXEMPTION[e.kind]
+    const asOf = `${year}-12-31`
+    if (!textInForce(rule.module, asOf)) throw new ValidationError(`Exonération de taxe sur les salaires non connue de Kledg pour ${year}\u00a0: ${PAYROLL_TAX_EXEMPT_LABELS[e.kind]}.`)
+    exempt += cents(rule.exoneration({ dateAppreciationIn: date(asOf), remunerationIn: amount(e.payCents, 'payCents') }).partExoneree)
   }
   return Math.min(exempt, Math.max(payCents, 0))
 }
 
 export type PayrollTaxFrequency = 'monthly' | 'quarterly' | 'annual'
 
-/** Frequency of the relevés 2501 of `year` from the tax of the year before (ann. III art. 369, 1, @kledg/law `payrollTaxPaymentFrequency`). */
+/** Frequency of the relevés 2501 of `year` from the tax of the year before (ann. III art. 369, 1, @kledg/law `Cgian3_369.periodiciteVersements`). */
 export function frequencyOf(year: number, previousYearTaxCents: number): PayrollTaxFrequency {
-  const law = payrollTaxPaymentFrequency({ asOf: `${year}-01-01`, previousYearTaxCents: Math.max(previousYearTaxCents, 0) })
-  if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
-  return law.frequency
+  const asOf = `${year}-01-01`
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
+  const law = Cgian369.periodiciteVersements({ dateAppreciationIn: date(asOf), taxeAnneePrecedenteIn: money(Math.max(previousYearTaxCents, 0)) })
+  return FREQUENCIES[law.periodicite.tag]
 }
 
-/** The day a relevé of the period ending on `periodEnd` is due: the 15th day after it (ann. III art. 369, 1, @kledg/law `payrollTaxPaymentDueDate`). */
+const FREQUENCIES: Record<Cgian369.Periodicite['tag'], PayrollTaxFrequency> = { Annuelle: 'annual', Trimestrielle: 'quarterly', Mensuelle: 'monthly' }
+const PERIODICITES: Record<PayrollTaxFrequency, Cgian369.Periodicite> = { annual: Cgian369.Periodicite.Annuelle(UNIT), quarterly: Cgian369.Periodicite.Trimestrielle(UNIT), monthly: Cgian369.Periodicite.Mensuelle(UNIT) }
+
+/** An event of ann. III art. 369, 4, b and c as the Catala reads it. */
+function evenementOf(event: PayrollTaxEvent | null | undefined): Cgian369.Evenement {
+  if (!event) return Cgian369.Evenement.Aucun(UNIT)
+  return event.kind === 'death' ? Cgian369.Evenement.Deces(date(event.date)) : Cgian369.Evenement.CessionOuCessation(date(event.date))
+}
+
+/** The day a relevé of the period ending on `periodEnd` is due: the 15th day after it (ann. III art. 369, 1, @kledg/law `Cgian3_369.dateLimiteVersement`). */
 function releveDueDate(periodEnd: string): string {
-  const law = payrollTaxPaymentDueDate({ asOf: periodEnd, periodEnd })
-  if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held on ${periodEnd}`)
-  return law.dueDate
+  if (textInForce(Cgian369, periodEnd) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${periodEnd}`)
+  return isoDate(Cgian369.dateLimiteVersement({ dateAppreciationIn: date(periodEnd), finPeriodeIn: date(periodEnd) }).dateLimite)
 }
 
 /** A transfer or an end of business (ann. III art. 369, 4, b) or the death of the employer (4, c) during the year, and its day. */
@@ -547,7 +629,7 @@ export interface PayrollTaxEvent {
 /**
  * Days of the relevés 2501 of a year ("dans les quinze premiers jours" of
  * the next month or quarter). Which periods carry a relevé is the law's
- * (ann. III art. 369, 2 and 4, @kledg/law `payrollTaxStatementRequired`, as
+ * (ann. III art. 369, 2 and 4, @kledg/law `Cgian3_369.releveDeVersement`, as
  * the administration admits it, BOI-TPS-TS-40 § 260 and § 270): none for
  * the annual payment, none for December or Q4, none for a period ending on
  * or after a transfer, an end of business or a death in the year (the
@@ -566,9 +648,8 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
         : []
   return periods
     .filter(({ end }) => {
-      const law = payrollTaxStatementRequired({ asOf: end, frequency, periodEnd: end, ...(inYear ? { event: inYear } : {}) })
-      if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
-      return law.admitted
+      if (textInForce(Cgian369, end) === null) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
+      return Cgian369.releveDeVersement({ dateAppreciationIn: date(end), periodiciteIn: PERIODICITES[frequency], finPeriodeIn: date(end), evenementIn: evenementOf(inYear) }).releveSelonLaDoctrine
     })
     .map(({ key, end }) => ({ key, period: key, date: releveDueDate(end) }))
 }
@@ -583,14 +664,19 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
  * of the following year, or the sixty days or six months when they end
  * before; null when it is not later than the legal day, or before the
  * publication of 24 June 2020. Both days are the Catala rules of
- * @kledg/law (`payrollTaxAnnualReturnDueDate`).
+ * @kledg/law (`Cgian3_369.declarationAnnuelle`, `Cgian3_369.toleranceDeclarationAnnuelle`).
  */
 export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | null): { date: string; extendedDate: string | null; early: boolean } {
   const early = event !== null && event !== undefined && event.date.slice(0, 4) === String(year)
-  const due = early ? payrollTaxAnnualReturnDueDate({ asOf: event.date, year, event }) : payrollTaxAnnualReturnDueDate({ asOf: `${year}-12-31`, year })
-  if (!due.applicable) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
-  const extendedDate = due.admittedDueDate !== null && due.admittedDueDate > due.dueDate ? due.admittedDueDate : null
-  return { date: due.dueDate, extendedDate, early }
+  const asOf = early ? event.date : `${year}-12-31`
+  if (textInForce(Cgian369, asOf) === null) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
+  if (!Number.isInteger(year) || year < 1 || year > 9998) throw new RangeError(`year must be a calendar year, got ${year}`)
+  const input = { dateAppreciationIn: date(asOf), anneeTaxeIn: integer(year), evenementIn: evenementOf(early ? event : null) }
+  const dueDate = isoDate(Cgian369.declarationAnnuelle(input).dateLimite)
+  const tolerance = Cgian369.toleranceDeclarationAnnuelle(input)
+  const admitted = tolerance.applicable ? isoDate(tolerance.dateAdmise) : null
+  const extendedDate = admitted !== null && admitted > dueDate ? admitted : null
+  return { date: dueDate, extendedDate, early }
 }
 
 /**
@@ -601,13 +687,15 @@ export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | nu
  * (in force from 16 February 2025).
  */
 export function vatGroupExemption(input: { year: number; liableOnItsOwn: boolean; deductibleTurnoverCents: number; taxableTurnoverCents: number }): { exempt: boolean; deductibleSharePercent: number; sources: LawSource[] } | null {
-  const result = payrollTaxVatGroupExemption({
-    asOf: `${input.year}-12-31`,
-    liableOnItsOwn: input.liableOnItsOwn,
-    deductibleTurnoverCents: input.deductibleTurnoverCents,
-    taxableTurnoverCents: input.taxableTurnoverCents,
+  const result = Cgi_231_a.exonerationMembre({
+    dateAppreciationIn: date(`${input.year}-12-31`),
+    redevableHorsAssujettiUniqueIn: input.liableOnItsOwn,
+    chiffreAffairesOuvrantDroitADeductionIn: money(input.deductibleTurnoverCents, 'deductibleTurnoverCents'),
+    chiffreAffairesImposableIn: money(input.taxableTurnoverCents, 'taxableTurnoverCents'),
   })
-  return result.applicable ? { exempt: result.exempt, deductibleSharePercent: result.deductibleSharePercent, sources: result.sources } : null
+  if (result.texte.tag === 'AucunTexte') return null
+  const source = versionSource('CGI, art. 231 A', Cgi_231_a.versions, result.texte.tag)
+  return { exempt: result.exoneration, deductibleSharePercent: percentOf4(result.partOuvrantDroit), sources: source ? [source] : [] }
 }
 
 /**
@@ -690,11 +778,13 @@ export function withinFranchiseCeilings(year: number, receipts: { totalCents: nu
 
 /**
  * Franchise and limit of the décote of art. 1679 on `asOf`, from @kledg/law
- * (`payrollTaxReliefRules`). Null when the law holds no version that day.
+ * (`Cgi_1679.liquidation`). Null when the law holds no version that day.
  */
 export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLimitCents: number; url: string } | null {
-  const law = payrollTaxReliefRules({ asOf })
-  return law.applicable ? { franchiseCents: law.franchiseUpToCents, decoteLimitCents: law.decoteUpToCents, url: law.sources[0].url } : null
+  const url = textInForce(Cgi_1679, asOf)?.text?.url
+  if (!url) return null
+  const law = Cgi_1679.liquidation({ dateAppreciationIn: date(asOf), montantAnnuelIn: money(0) })
+  return { franchiseCents: cents(law.seuilFranchise), decoteLimitCents: cents(law.seuilDecote), url }
 }
 
 /**
@@ -703,15 +793,16 @@ export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLim
  * leaves out. Null when the law holds no version.
  */
 export function csgReductionPercent(year: number): number | null {
-  // LAW-MISSING: a parameter function giving the reduction rate of CSS art. L136-2, I (1,75 %); read here from csgBase on a pay far below the ceiling of the reduced part
+  // LAW-MISSING: a result giving the reduction rate of CSS art. L136-2, I (1,75 %); read here from assietteCsg on a pay far below the ceiling of the reduced part
   const payCents = 1_000_000
-  const law = csgBase({ asOf: `${year}-12-31`, payCents, ceilingCents: payCents * 100 })
-  return law.applicable ? Math.round((law.reductionCents * 10_000) / payCents) / 100 : null
+  if (!textInForce(Securite_sociale_l136_2, `${year}-12-31`)) return null
+  const law = Securite_sociale_l136_2.assietteCsg({ dateAppreciationIn: date(`${year}-12-31`), revenusAvecReductionIn: money(payCents), revenusSansReductionIn: money(0), plafondIn: money(payCents * 100) })
+  return Math.round((cents(law.reduction) * 10_000) / payCents) / 100
 }
 
 /**
  * Nothing to file for a year (CGI ann. III art. 369, 5, @kledg/law
- * `payrollTaxFilingExemption`): no relevé when the tax the employer expects
+ * `Cgian3_369.dispenseDepot`): no relevé when the tax the employer expects
  * does not exceed the franchise of art. 1679 or, for an association, the
  * abattement of art. 1679 A; no annual declaration when the tax of the year
  * does not. `annualTaxCents` is the tax of the year after the rapport, before
@@ -726,13 +817,15 @@ export function nothingToFile(tax: { year: number; liable: boolean; known: boole
   const relief = reliefAmounts(asOf)
   const rules = payrollTaxYearRules(tax.year)
   if (!relief || (tax.association && !rules)) return false
-  const law = payrollTaxFilingExemption({
-    asOf,
-    annualTaxCents: Math.max(tax.annualTaxCents, 0),
-    franchiseCents: relief.franchiseCents,
-    abatementCents: tax.association && rules ? rules.associationAbatementCents : undefined,
-  })
-  return law.applicable && law.exempt
+  if (textInForce(Cgian369, asOf) === null) return false
+  const abatementCents = tax.association && rules ? rules.associationAbatementCents : undefined
+  return Cgian369.dispenseDepot({
+    dateAppreciationIn: date(asOf),
+    taxeAnnuelleIn: money(Math.max(tax.annualTaxCents, 0)),
+    franchiseIn: money(relief.franchiseCents),
+    beneficieAbattementIn: abatementCents !== undefined,
+    abattementIn: money(abatementCents ?? 0),
+  }).dispense
 }
 
 export const payrollTaxReference = (year: number) => `TS-${year}`
@@ -758,7 +851,7 @@ export interface ReleveAmount {
 /**
  * The tax each relevé 2501 of the year pays, from the bases of the payslips of each employee by month: the tax of
  * the period is that of the pay of the period with the limits of the brackets brought to the twelfths of the months
- * of the period (CGI ann. II art. 142, @kledg/law `payrollTaxReleve`, 1 month or 3), each employee apart, times the
+ * of the period (CGI ann. II art. 142, @kledg/law `Cgian2_142.taxeDuMois`, 1 month or 3), each employee apart, times the
  * rapport d'assujettissement, rounded to the euro.
  */
 export function releveAmounts(input: {
@@ -780,10 +873,10 @@ export function releveAmounts(input: {
     for (const bases of input.monthlyBases) {
       const pay = months.reduce((s, m) => s + Math.max(bases[m] ?? 0, 0), 0)
       if (pay === 0) continue
-      const law = payrollTaxReleve({ asOf, year: input.year, payCents: pay, months: months.length, territory: input.territory })
-      if (!law.applicable) throw new Error(`No rule of CGI ann. II art. 142 held for ${input.year}`)
+      const law = textInForce(Cgian2_142, asOf) ? Cgian2_142.taxeDuMois({ dateAppreciationIn: date(asOf), millesimeIn: millesime(input.year), territoireIn: TERRITORY[input.territory], remunerationIn: amount(pay, 'payCents'), periodeEnMoisIn: quantity(months.length, 'months') }) : null
+      if (!law || !law.seuilsConnus) throw new Error(`No rule of CGI ann. II art. 142 held for ${input.year}`)
       baseCents += pay
-      taxCents += law.taxCents
+      taxCents += cents(law.taxe)
     }
     return { key: p.key, period: p.period, date: p.date, baseCents, taxCents: roundEuro(Number((BigInt(taxCents) * BigInt(input.ratioPercent) * BigInt(2) + BigInt(100)) / BigInt(200))) }
   })
