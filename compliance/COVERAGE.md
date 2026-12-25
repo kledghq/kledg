@@ -11,11 +11,11 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**174 of 206 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
+**173 of 205 rule modules covered (84 %).** 71 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 130 |
+| Calls @kledg/law | 129 |
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 17 |
@@ -133,7 +133,6 @@ constants: they are listed under it, and counted below.
 - `lib/local-taxes/law-missing.ts`: `BOI_CFE_MINIMUM`, `CFE_MAX_RATE_OF_BASE`
 - `lib/mcp/drafts/expense-reports.ts`: `TICKET_CEILING`, `GIFT_CEILING`, `FUEL_SHARE`
 - `lib/mcp/drafts/simple-mode.ts`: `FUEL_SHARE`, `GIFT_CEILING`
-- `lib/mcp/drafts/vat-returns.ts`
 - `lib/mcp/expense-report-tools.ts`: `TICKET_CEILING`
 - `lib/mcp/full-control/settings.ts`
 - `lib/mcp/simple-mode-tools.ts`: `LOW_VALUE_CEILING`
