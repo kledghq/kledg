@@ -9,10 +9,10 @@
  * - an exercice runs from one closing date of the statuts to the next, a
  *   year in practice; no text sets its length: Code de commerce art. L123-12
  *   asks for an inventory "au moins une fois tous les douze mois" (GAPS 179,
- *   `fiscalYearLength` of @kledg/law gives the article);
+ *   `Ccom_l123_12` of @kledg/law gives the article);
  * - the first exercice may be shorter or longer. No text sets a maximum
  *   (GAPS 116): an exercice over twelve months gets the notice of the interim
- *   inventory L123-12 asks for (`fiscalYearLength` of @kledg/law);
+ *   inventory L123-12 asks for (`Ccom_l123_12` of @kledg/law);
  * - for a company subject to corporate tax, when no exercice closes in the
  *   year of creation, the first tax period runs from the start of activity
  *   to the closing of the first exercice and at the latest to 31 December of
@@ -21,7 +21,10 @@
  */
 
 import { z } from 'zod'
-import { firstCorporateTaxPeriod, fiscalYearLength, minimumShareCapital } from '@kledg/law'
+import { minimumShareCapital } from '@kledg/law'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { textInForce, date, isoDate as isoDay } from '@kledg/law/valeurs'
+import * as Cgi209 from '@kledg/law/Cgi_209'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
@@ -99,16 +102,17 @@ export function checkFirstFiscalYear(input: {
   }
   const months = periodMonths(startDate, endDate)
   if (input.isFirst) {
-    // First IS period (CGI art. 209, I, @kledg/law firstCorporateTaxPeriod): from the creation (else the start of the
+    // First IS period (CGI art. 209, I, @kledg/law Cgi_209.premierePeriode): from the creation (else the start of the
     // exercice) to the closing, at the latest 31 December of the next year; a balance sheet drawn up in the year of
     // creation (a closing that year) sets the rule aside
     const created = input.foundationDate && isRealIsoDate(input.foundationDate) ? input.foundationDate : startDate
-    const period = input.subjectToCorporateTax ? firstCorporateTaxPeriod({ created, firstClosing: endDate, balanceSheetInFirstYear: endDate.slice(0, 4) === created.slice(0, 4) }) : null
-    if (period && !period.applicable) {
+    const known = input.subjectToCorporateTax ? textInForce(Cgi209, endDate) !== null : null
+    const period = known ? Cgi209.premierePeriode({ dateAppreciationIn: date(endDate), dateCreationIn: date(created), bilanDressePremiereAnneeIn: endDate.slice(0, 4) === created.slice(0, 4) }) : null
+    if (known === false) {
       warnings.push(`Kledg ne connaît pas la rédaction de l'article 209 du CGI en vigueur le ${formatIsoDateFr(endDate)}\u00a0: vérifiez la première période d'imposition.`)
-    } else if (period?.twoPeriods) {
+    } else if (period?.deuxPeriodes) {
       warnings.push(
-        `Pour une société à l'IS, un premier exercice clos après le ${formatIsoDateFr(period.firstPeriodEnd)} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
+        `Pour une société à l'IS, un premier exercice clos après le ${formatIsoDateFr(isoDay(period.finPremierePeriode))} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
       )
     }
     if (months < 12 && errors.length === 0) {
@@ -121,9 +125,8 @@ export function checkFirstFiscalYear(input: {
     }
   } else if (endDate !== periodEnd(startDate, 12)) {
     // Kledg's check: an exercice after the first runs from one closing of the statuts to the next. L123-12 sets no
-    // length, it asks for an inventory at least every twelve months (GAPS 179): its article comes from fiscalYearLength
-    const length = fiscalYearLength({ start: startDate, end: endDate })
-    const article = length.applicable ? ` (${length.sources.map((s) => s.label).join(', ')})` : ''
+    // length, it asks for an inventory at least every twelve months (GAPS 179): its article is cited when @kledg/law holds a version of it (Ccom_l123_12)
+    const article = textInForce(Ccom_l123_12, startDate) ? ' (Code de commerce, art. L123-12)' : ''
     warnings.push(
       `Hors premier exercice, un exercice va d'une date de clôture à la suivante, en principe un an\u00a0: une autre durée suppose un changement de date de clôture. Aucun texte ne fixe cette durée, la loi impose un inventaire au moins une fois tous les douze mois${article}.`,
     )

@@ -8,13 +8,15 @@
  * the expenses typed by base)
  * and the credit for productive investments overseas (art. 244 quater W,
  * `overseasInvestmentCredit` on the base typed for the investment). Each
- * line is placed, classed and totalled by @kledg/law `form2069RciLines` on
+ * line is placed, classed and totalled by `recapitulatif` and `classeDeLaLigne` of the Rci2069 module on
  * the millésime of the return, else the nearest one it holds
  * (lib/forms/millesime.ts). Pure, client-safe.
  */
 
-import { form2069RciLines, type Form2069RciCategory, type Form2069RciLine } from '@kledg/law'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import * as Rci2069_2026 from '@kledg/law/Rci2069_2026_credits'
+import * as Rci2069Mecenat_2026 from '@kledg/law/Rci2069_2026_mecenat'
+import { UNIT, cents, date, int, money } from '@kledg/law/valeurs'
+import { nearestHeldMillesime, type MillesimeChoice } from '@/lib/forms/millesime'
 import { liasseMillesimeOf } from './rules'
 
 /** What the worksheet holds of each line of the form, in cents. */
@@ -54,6 +56,89 @@ export interface Form2069RciView {
   sources: Array<{ label: string; url: string }>
 }
 
+/** A line of the 2069-RCI-SD (`LigneDuFormulaire`). */
+export type Form2069RciLine = keyof typeof Rci2069_2026.LigneDuFormulaire
+export type Form2069RciCategory = 'nonReportableNonRefundable' | 'reportable' | 'reportableNonRefundable' | 'nonReportableRefundable'
+
+const CATEGORIES: Record<Rci2069_2026.Categorie['tag'], Form2069RciCategory> = {
+  NonReportableNonRestituable: 'nonReportableNonRefundable',
+  Reportable: 'reportable',
+  ReportableNonRestituable: 'reportableNonRefundable',
+  NonReportableRestituable: 'nonReportableRefundable',
+}
+
+// LAW-IN-KLEDG: the millésimes of the 2069-RCI-SD held (2026), each to its modules, with the form
+interface Form2069RciModule {
+  recapitulatif: typeof Rci2069_2026.recapitulatif
+  classeDeLaLigne: typeof Rci2069_2026.classeDeLaLigne
+  LigneDuFormulaire: typeof Rci2069_2026.LigneDuFormulaire
+  Categorie: typeof Rci2069_2026.Categorie
+  listeDesBeneficiaires: typeof Rci2069Mecenat_2026.listeDesBeneficiaires
+  sources: Array<{ label: string; url: string }>
+}
+const FORM_2069_RCI: Record<number, Form2069RciModule> = {
+  2026: {
+    recapitulatif: Rci2069_2026.recapitulatif,
+    classeDeLaLigne: Rci2069_2026.classeDeLaLigne,
+    LigneDuFormulaire: Rci2069_2026.LigneDuFormulaire,
+    Categorie: Rci2069_2026.Categorie,
+    listeDesBeneficiaires: Rci2069Mecenat_2026.listeDesBeneficiaires,
+    sources: [{ label: 'Formulaire 2069-RCI-SD (cerfa n° 15252*12) et son annexe III', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2069-rci-sd/2026/2069-rci-sd_5302.pdf' }],
+  },
+}
+
+/** The 2069-RCI-SD Kledg fills, whole euros. */
+export interface Form2069RciLines extends MillesimeChoice {
+  lines: Omit<Form2069RciRow, 'label'>[]
+  totals: Record<Form2069RciCategory, number>
+  total: number
+  annexRequired: boolean
+  sources: Array<{ label: string; url: string }>
+}
+
+/**
+ * The lines of the 2069-RCI-SD of the millésime `wanted`, else of the nearest one held: the amounts of the other credits
+ * and the mécénat gifts with the turnover (CGI art. 238 bis, read on the closing day); null when no millésime is held.
+ */
+export function form2069RciLines(wanted: number, input: { closingDate: string; amounts?: Array<{ line: Form2069RciLine; amountCents: number }>; donationsCents?: number; turnoverCents?: number }): Form2069RciLines | null {
+  const held = nearestHeldMillesime(wanted, (millesime) => millesime in FORM_2069_RCI)
+  if (!held) return null
+  const F = FORM_2069_RCI[held.millesime]
+  const sources = F.sources
+  const euros = (m: Parameters<typeof cents>[0]) => cents(m) / 100
+  const amounts = input.amounts ?? []
+  const zero = money(0)
+  const r = F.recapitulatif({
+    dateClotureIn: date(input.closingDate),
+    montantsIn: amounts.map((a) => ({ ligne: F.LigneDuFormulaire[a.line](UNIT), montant: money(a.amountCents, a.line) })),
+    donsEtVersementsIn: money(input.donationsCents ?? 0, 'donationsCents'),
+    versementsAideAuxPersonnesIn: zero,
+    chiffreDAffairesIn: money(input.turnoverCents ?? 0, 'turnoverCents'),
+    dontUnionEuropeenneIn: zero,
+    dontFederationsIn: zero,
+    ciceLigne1In: zero,
+    ciceLigne2In: zero,
+    ciceLigne3In: zero,
+    dontPrefinanceIn: zero,
+    dontDomIn: zero,
+  })
+  const annex = F.listeDesBeneficiaires({ donsEtVersementsIn: money(input.donationsCents ?? 0, 'donationsCents'), donsIn: [] })
+  const shown = new Set<Form2069RciLine>(amounts.map((a) => a.line))
+  if (cents(r.mecenat) !== 0 || (input.donationsCents ?? 0) > 0) shown.add('Mecenat')
+  if (cents(r.competitiviteEtEmploi) !== 0) shown.add('CompetitiviteEtEmploi')
+  const lines = (Object.keys(F.LigneDuFormulaire) as Form2069RciLine[])
+    .filter((l) => shown.has(l))
+    .map((l) => {
+      const c = F.classeDeLaLigne({ ligneIn: F.LigneDuFormulaire[l](UNIT) })
+      return { line: l, amount: euros(r.montantDe(F.LigneDuFormulaire[l](UNIT))), frame: int(c.cadre) as 1 | 2, category: CATEGORIES[c.categorie.tag], specialReturn: c.declarationSpeciale }
+    })
+  const totals = {} as Record<Form2069RciCategory, number>
+  for (const [tag, key] of Object.entries(CATEGORIES) as [Rci2069_2026.Categorie['tag'], Form2069RciCategory][]) {
+    totals[key] = euros(r.totalDe(F.Categorie[tag](UNIT)))
+  }
+  return { ...held, lines, totals, total: euros(r.total), annexRequired: annex.tableauRequis, sources }
+}
+
 const LABELS: Partial<Record<Form2069RciLine, string>> = {
   Mecenat: 'Réduction d’impôt mécénat (CGI, art. 238 bis)',
   Recherche: 'Crédit d’impôt recherche et innovation (CGI, art. 244 quater B), déclaré sur le 2069-A-SD',
@@ -71,9 +156,7 @@ export function form2069Rci(closing: string, inputs: Form2069RciInputs): Form206
   const giftsCents = Math.max(inputs.giftsCents, 0)
   if (amounts.length === 0 && giftsCents === 0) return null
   // The form of the return's millésime, else the nearest one held: the 2069-RCI-SD of a year comes out in its spring
-  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) =>
-    form2069RciLines({ millesime, closingDate: closing, amounts, ...(giftsCents > 0 ? { donationsCents: giftsCents, turnoverCents: Math.max(inputs.turnoverCents, 0) } : {}) }),
-  )
+  const law = form2069RciLines(liasseMillesimeOf(closing), { closingDate: closing, amounts, ...(giftsCents > 0 ? { donationsCents: giftsCents, turnoverCents: Math.max(inputs.turnoverCents, 0) } : {}) })
   if (!law) return null
   return {
     millesime: law.millesime,

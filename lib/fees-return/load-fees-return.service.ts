@@ -3,14 +3,15 @@
  * amounts paid to each beneficiary from the validated entries (rules.ts),
  * its identity from the tiers record (name, SIRET or SIREN, address) and
  * what the user entered (profession, left out), the columns of the form of
- * the year (das2Columns), the amount of each zone (das2AmountToDeclare),
- * whether each beneficiary is listed (das2BeneficiaryListed, else
+ * the year (colonnesDeLEtat), the amount of each zone (montantADeclarer),
+ * whether each beneficiary is listed (sommesAIndiquer, else
  * feesReturnThreshold) and the due day (feesReturnDue: with the return of
  * results for a company at IS). Kledg prepares; it never files. Every
  * query is scoped by the company the route resolved, and bounded.
  */
 
-import { das2AmountToDeclare, das2BeneficiaryListed, feesReturnDue, feesReturnThreshold, thirdPartyReturnPaperFine, undeclaredSumsFine, type LawSource } from '@kledg/law'
+import { feesReturnDue, feesReturnThreshold, thirdPartyReturnPaperFine, undeclaredSumsFine, type LawSource } from '@kledg/law'
+import { cents as centsOf, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -19,7 +20,7 @@ import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { liasseLegalDate, secondBusinessDayAfterMayFirst } from '@/lib/deadlines/engine'
 import { addIsoDays, calendarDayOf, isoDateToUtc, endOfDay } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, feeColumns, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeColumn, type FeesAccount } from './law-missing'
+import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, das2Form, feeColumns, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeColumn, type FeesAccount } from './law-missing'
 import { feesPaid, type BeneficiaryAmounts, type FeesEntry, type NatureAmounts, type UnidentifiedFee } from './rules'
 
 const day = (value: Date) => calendarDayOf(value) as string
@@ -44,7 +45,7 @@ export interface FeesReturnBeneficiary extends BeneficiaryAmounts {
   name: string
   /** The tiers record of the auxiliary account; null when there is none (the identity is then missing). */
   tiers: FeesTiers | null
-  /** Above the threshold of the year (das2BeneficiaryListed, else feesReturnThreshold). */
+  /** Above the threshold of the year (sommesAIndiquer, else feesReturnThreshold). */
   aboveThreshold: boolean
   /** Above the threshold and not left out: on the declaration. */
   declared: boolean
@@ -65,7 +66,7 @@ export interface FeesReturnView {
   totals: NatureAmounts & { all: number }
   declaredCount: number
   unidentified: UnidentifiedFee[]
-  /** The columns of the form of the year Kledg fills (das2Columns): `heldMillesime` differs from `year` when @kledg/law holds no form for it. */
+  /** The columns of the form of the year Kledg fills (colonnesDeLEtat): `heldMillesime` differs from `year` when @kledg/law holds no form for it. */
   natures: FeeColumn[]
   heldMillesime: number
   accounts: FeesAccount[]
@@ -219,18 +220,18 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
     }),
   )
 
-  // Listed on the form of the year (das2BeneficiaryListed); for a year whose form @kledg/law does not hold, the doctrine by year of payment (feesReturnThreshold)
+  // Listed on the form of the year (sommesAIndiquer); for a year whose form @kledg/law does not hold, the doctrine by year of payment (feesReturnThreshold)
+  const das2 = das2Form(year)
   const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: LawSource[] } => {
-    const form = das2BeneficiaryListed({ millesime: year, yearCents: cents })
-    if (form.available) return { applicable: true, listed: form.listed, thresholdCents: form.thresholdCents, sources: form.sources }
+    if (das2) {
+      const r = das2.sommesAIndiquer({ sommesDeLAnneeIn: money(cents, 'yearCents') })
+      return { applicable: true, listed: r.aIndiquer, thresholdCents: centsOf(r.seuil), sources: [das2.source] }
+    }
     const doctrine = feesReturnThreshold({ paymentYear: year, paidCents: cents })
     return doctrine.applicable ? { applicable: true, listed: doctrine.toDeclare, thresholdCents: doctrine.thresholdCents, sources: doctrine.sources } : { applicable: false, listed: cents > 0, thresholdCents: 0, sources: [] }
   }
-  // The amount of each zone: paid in the year, VAT included, less a withholding Kledg does not read (das2AmountToDeclare)
-  const zoneOf = (cents: number) => {
-    const law = das2AmountToDeclare({ millesime: year, taxIncludedCents: cents })
-    return law.available ? law.amountCents : cents
-  }
+  // The amount of each zone: paid in the year, VAT included, less a withholding Kledg does not read (montantADeclarer)
+  const zoneOf = (cents: number) => (das2 ? centsOf(das2.montantADeclarer({ sommesToutesTaxesComprisesIn: money(cents, 'taxIncludedCents'), retenueALaSourceIn: money(0) }).montant) : cents)
   const thresholdLaw = listedOn(0)
   const beneficiaries: FeesReturnBeneficiary[] = paid.beneficiaries.map((b) => {
     const tiers = tiersByAux.get(b.auxiliary) ?? null

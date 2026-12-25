@@ -7,7 +7,9 @@
 import { readFileSync } from 'fs'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { fecFieldSpec } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date } from '@kledg/law/valeurs'
+import { FEC_DEBIT_CREDIT, fecFields } from '../law'
 import { buildFec, entriesWithoutPieceReference, fecEntriesOfYear, fecRecords, sortFecEntries } from '../export'
 import { fecComplianceReport } from '../export-fec.service'
 import { FEC_FIELDS, fecFileName, isOpeningJournal, normalizeSiren, sanitizeFecField } from '../format'
@@ -52,11 +54,10 @@ describe('FEC export', () => {
     const content = buildFec(GOLDEN_LEDGER)
     const rows = content.split('\r\n')
     expect(rows.pop()).toBe('') // every record ends with CR/LF
-    // The header is the fields of LPF art. A47 A-1 as @kledg/law lists them (fecFieldSpec), Kledg's record type matching them
-    const spec = fecFieldSpec({ asOf: '2025-12-31' })
-    if (!spec.applicable) throw new Error('No version of LPF art. A47 A-1 on 2025-12-31')
-    expect(rows[0]).toBe(spec.fields.map((f) => f.name).join('\t'))
-    expect(spec.fields.map((f) => f.name)).toEqual([...FEC_FIELDS])
+    // The header is the fields of LPF art. A47 A-1 as @kledg/law lists them (Lpf_a47_a_1.champs), Kledg's record type matching them
+    const fields = fecFields(Fec.champs({ dateAppreciationIn: date('2025-12-31'), ...FEC_DEBIT_CREDIT }))
+    expect(rows[0]).toBe(fields.map((f) => f.name).join('\t'))
+    expect(fields.map((f) => f.name)).toEqual([...FEC_FIELDS])
     for (const row of rows) expect(row.split('\t')).toHaveLength(18)
     expect(content).not.toMatch(/[^\r]\n/)
   })
@@ -155,7 +156,7 @@ describe('FEC export', () => {
     ])
   })
 
-  it('leaves the closing of classes 6 and 7 out of the file (fecEntryOrder, A47 A-1 VII 1°)', () => {
+  it('leaves the closing of classes 6 and 7 out of the file (Lpf_a47_a_1.ecritures, A47 A-1 VII 1°)', () => {
     const closing = { ...GOLDEN_LEDGER[1], journalCode: 'CL', entryNumber: '5' }
     const kept = fecEntriesOfYear([...GOLDEN_LEDGER, closing], '2025-12-31')
     expect(kept.map((e) => `${e.journalCode}${e.entryNumber}`)).toEqual(GOLDEN_LEDGER.map((e) => `${e.journalCode}${e.entryNumber}`))

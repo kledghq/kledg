@@ -23,7 +23,9 @@
  */
 
 import { z } from 'zod'
-import { bankBalances, cvaeInstalmentRules, otherTaxAccounts } from '@kledg/law'
+import { cvaeInstalmentRules, otherTaxAccounts } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
+import { listed } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -55,7 +57,7 @@ export interface CvaeEntryResult {
 const CET = otherTaxAccounts('cet')
 // LAW-MISSING: the account of the taxe additionnelle à la CVAE (CGI art. 1600, III), which the list of accounts of the PCG does not name: 63513 « Autres impôts locaux » (otherTaxAccounts('otherLocalTax'))
 const LOCAL = otherTaxAccounts('otherLocalTax')
-const BANK = bankBalances([]).account
+const BANK = listed(soldesBancaires({ soldesIn: [] }).compte)
 const CVAE_ACCOUNT = { code: CET.charge.number, label: CET.charge.label }
 const ADDITIONAL_TAX_ACCOUNT = { code: LOCAL.charge.number, label: LOCAL.charge.label }
 const RECEIVABLE_ACCOUNT = { code: CET.credit.number, label: CET.credit.label }

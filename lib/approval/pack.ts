@@ -16,27 +16,10 @@
  * not generated until the user gives it.
  */
 
-import {
-  accountsConfidentiality,
-  accountsFilingSanction,
-  civilCompanyWrittenConsultation,
-  conveningDelay,
-  corporateGovernanceReport,
-  corporateTaxLiability,
-  dividendAbatementEligibility,
-  equityBelowHalfPublicity,
-  filingWorthApproval,
-  managementReport,
-  paymentDelaysReport,
-  priorDividendsRecall,
-  saMeetingTellers,
-  sarlRemoteParticipantsCounted,
-  sarlWrittenConsultationAllowed,
-  sasDecisionFormAllowed,
-  writtenConsultationLatestReceipt,
-  type ApprovalDeadlineForm,
-  type CompanyForm,
-} from '@kledg/law'
+import { accountsConfidentiality, accountsFilingSanction, civilCompanyWrittenConsultation, conveningDelay, corporateGovernanceReport, equityBelowHalfPublicity, filingWorthApproval, managementReport, paymentDelaysReport, priorDividendsRecall, saMeetingTellers, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed, sasDecisionFormAllowed, writtenConsultationLatestReceipt, type ApprovalDeadlineForm } from '@kledg/law'
+import * as Cgi_158 from '@kledg/law/Cgi_158'
+import { date, textInForce, UNIT } from '@kledg/law/valeurs'
+import * as Cgi206 from '@kledg/law/Cgi_206'
 import { addMonthsEom, approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
   legalReserveApplies,
@@ -372,13 +355,20 @@ function filingWorthApprovalNote(regime: ApprovalRegime, closing: string, contex
   return `D'après les dirigeants indiqués, ${why}\u00a0: le dépôt des comptes ne vaut pas approbation, l'associé unique approuve les comptes par une décision inscrite au registre (${regime.filingWorthApproval?.sources.map((source) => source.label).join(', ') ?? ''}).`
 }
 
-/** The form of CGI art. 206 (@kledg/law `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
-const TAX_FORM: Record<ApprovalRegime['form'], CompanyForm> = { SARL: 'SARL', EURL: 'SARL', SAS: 'SAS', SASU: 'SAS', SA: 'SA', SCI: 'civil' }
+/** The form of CGI art. 206 (@kledg/law `Cgi_206.assujettissementImpotSocietes`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
+const TAX_FORM: Record<ApprovalRegime['form'], Cgi206.Forme> = {
+  SARL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  EURL: Cgi206.Forme.SocieteAResponsabiliteLimitee(UNIT),
+  SAS: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SASU: Cgi206.Forme.SocieteParActionsSimplifiee(UNIT),
+  SA: Cgi206.Forme.SocieteAnonyme(UNIT),
+  SCI: Cgi206.Forme.SocieteCivile(UNIT),
+}
 
 /**
  * Whether the company is at the IS: the regime recorded, else the rule of
  * its legal form on the closing day (CGI art. 206, 1 and 3, art. 8, 4°,
- * @kledg/law `corporateTaxLiability`): an EURL whose associé unique is a
+ * @kledg/law `Cgi_206.assujettissementImpotSocietes`): an EURL whose associé unique is a
  * natural person and a société civile are at the income tax unless they
  * opted. Null when Kledg holds no version of the article on that day.
  */
@@ -387,12 +377,17 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
   if (r === 'normal' || r === 'simplified') return true
   if (r !== null) return false
   const soleHolder = regime.sole && context.holders.length === 1 ? context.holders[0] : null
-  const law = corporateTaxLiability({
-    asOf: context.fiscalYear.endDate,
-    form: TAX_FORM[regime.form],
-    ...(soleHolder && { soleNaturalPersonPartner: soleHolder.kind === 'PHYSICAL' }),
+  const asOf = context.fiscalYear.endDate
+  if (textInForce(Cgi206, asOf) === null) return null
+  const law = Cgi206.assujettissementImpotSocietes({
+    dateAppreciationIn: date(asOf),
+    formeIn: TAX_FORM[regime.form],
+    optionImpotSurLesSocietesIn: false,
+    optionSocietesDePersonnesIn: false,
+    associeUniquePersonnePhysiqueIn: soleHolder?.kind === 'PHYSICAL',
+    activiteDesArticles34Et35In: false,
   })
-  return law.applicable ? law.liability === 'byLaw' : null
+  return law.assujettissement.tag === 'DePleinDroit'
 }
 
 /** The form of the approval and filing articles (@kledg/law `accountsApprovalDeadline`, `accountsFiling`); null for a société civile. */
@@ -746,14 +741,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
-  // Asked when the company's distributions may be eligible (dividendAbatementEligibility of @kledg/law, CGI art. 158, 3, 2°
+  // Asked when the company's distributions may be eligible (Cgi_158.eligibiliteAbattement of @kledg/law, CGI art. 158, 3, 2°
   // and 3°): a company not liable to corporate tax distributes no eligible income. Kledg's companies have their seat in
   // France and the dividends recalled were decided by the associés.
-  const allowance = dividendAbatementEligibility({ asOf: end, distributorLiableToCorporateTax: subjectToCorporateTax, seatInEuOrConventionState: true, regularDecision: true })
-  if (priorDividendsRequired && !allowance.applicable) {
+  const allowanceHeld = textInForce(Cgi_158, end) !== null
+  if (priorDividendsRequired && !allowanceHeld) {
     warnings.push(`Kledg ne connaît pas la rédaction de l’article 158 du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez si les dividendes ouvrent droit à l’abattement.`)
   }
-  const allowanceEligible = !allowance.applicable || allowance.eligible
+  const allowanceEligible = !allowanceHeld || Cgi_158.eligibiliteAbattement({ dateAppreciationIn: date(end), distributricePassibleIsIn: subjectToCorporateTax, siegeUeOuConventionIn: true, decisionReguliereIn: true, casExcluIn: false }).eligible
   const allowanceSplitMissing =
     priorDividendsRequired && allowanceEligible && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
       ? `Part des dividendes des exercices précédents éligible à l’abattement de ${allowanceRate} (CGI art. 243 bis)`

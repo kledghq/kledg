@@ -24,8 +24,34 @@
  */
 
 import { z } from 'zod'
-import type { ForeignExpense, ForeignExpenseKind, ResearchCompanySize } from '@kledg/law'
+import { NatureDepense, type Depense } from '@kledg/law/Cgi_238_a'
+import { money, UNIT } from '@kledg/law/valeurs'
 import { MAX_AMOUNT_CENTS } from '@/lib/utils/money'
+
+/** Size of the company in the sense of regulation (EU) No 651/2014, annex I, for the research and innovation credit (CGI art. 244 quater B). */
+export type ResearchCompanySize = 'small' | 'medium' | 'other'
+
+/** Nature of an expense paid abroad (CGI art. 238 A, first paragraph; the payment on an account, third paragraph). */
+export type ForeignExpenseKind = 'interest' | 'royalties' | 'services' | 'accountPayment' | 'other'
+
+/** An expense paid to a payee established abroad, as CGI art. 238 A and 54 quater read it. */
+export interface ForeignExpense {
+  kind: ForeignExpenseKind
+  amountCents: number
+  /** The payee (or the financial body) is in a non-cooperative State or territory (CGI art. 238-0 A). */
+  nonCooperativeState: boolean
+  /** The payee is not taxable there. */
+  notTaxable: boolean
+  /** Profit or income tax the payee bears there, and what it would have paid in France. Default 0. */
+  taxPaidCents?: number
+  frenchTaxCents?: number
+  /** Interest on a loan concluded before 2010-03-01, or assimilated. Default false. */
+  loanBeforeMarch2010?: boolean
+  /** The payer proves the operations are real and not abnormal or excessive. */
+  realOperationsProven: boolean
+  /** The payer shows the operations' main object and effect are not to locate the expense in the non-cooperative State. */
+  mainPurposeProven: boolean
+}
 
 export const RESEARCH_SIZES = ['small', 'medium', 'other'] as const satisfies readonly ResearchCompanySize[]
 export const ACTIVITY_OPERATIONS = ['none', 'added', 'given-up'] as const
@@ -78,7 +104,7 @@ export function parseCorporateTaxFacts(value: unknown): CorporateTaxFacts {
   return parsed.success ? parsed.data : {}
 }
 
-/** A foreign expense typed, as `foreignExpenseDeductibility` and `returnStatements` take it: an unanswered proof is not held. */
+/** A foreign expense typed, as CGI art. 238 A and 54 quater take it: an unanswered proof is not held. */
 export function toLawForeignExpense(e: ForeignExpenseFact): ForeignExpense {
   return {
     kind: e.kind,
@@ -90,5 +116,33 @@ export function toLawForeignExpense(e: ForeignExpenseFact): ForeignExpense {
     ...(e.loanBeforeMarch2010 !== undefined ? { loanBeforeMarch2010: e.loanBeforeMarch2010 } : {}),
     realOperationsProven: e.realOperationsProven ?? false,
     mainPurposeProven: e.mainPurposeProven ?? false,
+  }
+}
+
+const NATURES: Record<ForeignExpenseKind, () => NatureDepense> = {
+  interest: () => NatureDepense.InteretsEtProduitsDeCreances(UNIT),
+  royalties: () => NatureDepense.Redevances(UNIT),
+  services: () => NatureDepense.RemunerationsDeServices(UNIT),
+  accountPayment: () => NatureDepense.VersementSurUnCompte(UNIT),
+  other: () => NatureDepense.AutreDepense(UNIT),
+}
+
+const positiveMoney = (cts: number, name: string) => {
+  if (cts < 0) throw new RangeError(`${name} must not be negative, got ${cts}`)
+  return money(cts, name)
+}
+
+/** A foreign expense as the Catala of CGI art. 238 A reads it (Cgi_238_a.Depense, also the input of Cgi_54_quater.relevesAFournir). */
+export function depenseOf(e: ForeignExpense): Depense {
+  return {
+    nature: NATURES[e.kind](),
+    montant: positiveMoney(e.amountCents, 'amountCents'),
+    etatNonCooperatif: e.nonCooperativeState,
+    nonImposable: e.notTaxable,
+    impotAcquitte: positiveMoney(e.taxPaidCents ?? 0, 'taxPaidCents'),
+    impotEnFrance: positiveMoney(e.frenchTaxCents ?? 0, 'frenchTaxCents'),
+    empruntAnterieurAu1erMars2010: e.loanBeforeMarch2010 ?? false,
+    preuveOperationsReelles: e.realOperationsProven,
+    preuveObjetPrincipal: e.mainPurposeProven,
   }
 }

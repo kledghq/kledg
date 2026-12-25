@@ -9,12 +9,14 @@ import {
   cfeFirstYearReduction,
   cfeInstalmentRules,
   cfeMinimumBaseTable,
-  cvaeInstalment1329AcRates,
   cvaeInstalmentRules,
   cvaeLiabilityRules,
   cvaeMinimumRules,
   cvaeValueAddedCapRates,
 } from '@kledg/law'
+import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
+import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
+import { cents, money, percentOf } from '@kledg/law/valeurs'
 
 function memo<T>(compute: (year: number) => T): (year: number) => T {
   const cache = new Map<number, T>()
@@ -78,12 +80,15 @@ export const cvaeAbolishedIn = memo((year: number) => {
 export const cvaeInstalmentFigures = memo((year: number) => {
   const r = cvaeInstalmentRules({ year })
   if (!r.applicable) return null
-  const form = cvaeInstalment1329AcRates({ millesime: year })
+  // LAW-IN-KLEDG: the millésimes of the relevé 1329-AC-SD held (2025 and 2026), each to its module; the relevé of 2025 alone has the contribution complémentaire
+  const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
+  const of2025 = year === 2025 ? Cvae1329ac2025.releveDAcompte({ ...empty, acompteDeSeptembreIn: false }) : null
+  const form = of2025 ?? (year === 2026 ? Cvae1329ac2026.releveDAcompte(empty) : null)
   return {
     thresholdCents: r.thresholdCents,
     firstDueOn: r.firstDueOn,
     secondDueOn: r.secondDueOn,
-    dispenseUpToCents: form.available ? form.exemptUpToCents : null,
-    complementaryPercent: form.available ? form.complementaryContributionPercent : null,
+    dispenseUpToCents: form ? cents(form.seuilDispense) : null,
+    complementaryPercent: of2025 ? percentOf(of2025.tauxContributionComplementaire) : null,
   }
 })

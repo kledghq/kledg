@@ -12,7 +12,7 @@
  * 20261107090000_ledger_references_lock).
  */
 
-import { entryCanChange } from '@kledg/law'
+import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { isValidJournalCode, normalizeJournalCode } from '@/lib/shared/helpers'
@@ -80,7 +80,7 @@ export async function updateJournal(companyId: string, id: string, input: Update
     }
     // The label is part of the validated entries of the journal (FEC JournalLib): they are final (PCG art. 1031-3, GAPS 120)
     const validated = await prisma.accountingEntry.count({ where: { companyId, journalId: journal.id, status: 'validated' } })
-    if (validated > 0 && !entryCanChange({ validated: true }).canModify) {
+    if (validated > 0 && !caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: true }).modificationPermise) {
       throw new ConflictError(`Le journal ${journal.code} porte des écritures validées : son libellé ne peut plus changer (PCG art. 1031-3).`)
     }
   }

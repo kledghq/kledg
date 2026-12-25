@@ -3,9 +3,9 @@
  * the employment contracts of the payroll (pure module). C. com. art.
  * D123-200 counts the average number of employees of the exercice as CSS
  * art. L130-1, I does: each month, the share of each employee by working
- * time and days employed (R130-1, II, monthlyHeadcountShare of @kledg/law),
+ * time and days employed (R130-1, II, Securite_sociale_r130_1.partDuSalarie of @kledg/law),
  * then the average of the months, months without anyone left out (R130-1,
- * I, annualHeadcount). The officers (mandat social, contract kind
+ * I, effectifAnnuel). The officers (mandat social, contract kind
  * corporate_officer) hold no employment contract and are not counted.
  *
  * Kledg can tell only when its payroll covers the company: a contract in
@@ -13,7 +13,9 @@
  * contract in Kledg (a payroll run elsewhere) leave the headcount unknown.
  */
 
-import { annualHeadcount, monthlyHeadcountShare } from '@kledg/law'
+import * as Securite_sociale_r130_1 from '@kledg/law/Securite_sociale_r130_1'
+import { date, integer, textInForce } from '@kledg/law/valeurs'
+import { quantity, quantityOf } from '@/lib/law/numbers'
 import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 
 export interface ContractSpan {
@@ -51,14 +53,17 @@ export function averageHeadcount(fiscalYear: { startDate: string; endDate: strin
       const a = c.startDate > from ? c.startDate : from
       const b = c.endDate !== null && c.endDate < to ? c.endDate : to
       if (a > b) return sum
-      const share = monthlyHeadcountShare({ asOf: to, workingTimeFraction: c.workingTimeShare, daysEmployed: daysBetween(a, b), daysInMonth })
-      if (!share.applicable) known = false
-      return sum + (share.applicable ? share.share : 0)
+      if (!textInForce(Securite_sociale_r130_1, to)) {
+        known = false
+        return sum
+      }
+      const share = Securite_sociale_r130_1.partDuSalarie({ dateAppreciationIn: date(to), quotiteIn: quantity(c.workingTimeShare, 'workingTimeShare'), joursEmployesIn: integer(daysBetween(a, b), 'daysEmployed'), joursDuMoisIn: integer(daysInMonth, 'daysInMonth') })
+      return sum + quantityOf(share.part)
     }, 0)
   })
   if (!known) return null
-  const result = annualHeadcount({ asOf: fiscalYear.endDate, monthlyHeadcounts: monthly })
-  return result.applicable ? result.headcount : null
+  if (!textInForce(Securite_sociale_r130_1, fiscalYear.endDate)) return null
+  return quantityOf(Securite_sociale_r130_1.effectifAnnuel({ dateAppreciationIn: date(fiscalYear.endDate), effectifsMensuelsIn: monthly.map((n, i) => quantity(n, `monthlyHeadcounts[${i}]`)) }).effectif)
 }
 
 /**

@@ -12,7 +12,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { decliningDepreciationAllowed, depreciableAmount } from '@kledg/law'
+import { depreciableAmount } from '@kledg/law'
+import { amortissementDegressifOuvert } from '@kledg/law/Cgian2_22'
+import { date, decimal } from '@kledg/law/valeurs'
 import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, usefulLifeWarnings } from '../plan-rules'
 
 describe('decliningRefusal (CGI ann. II art. 22)', () => {
@@ -39,12 +41,11 @@ describe('decliningRefusal (CGI ann. II art. 22)', () => {
     for (const code of ['2131', '2154', '2182', '2183', '2184']) expect(decliningRefusal({ ...ok, assetAccountCode: code })).toBeNull()
   })
 
-  it('agrees with decliningDepreciationAllowed of @kledg/law on the two exclusions of the text', () => {
+  it('agrees with Cgian2_22.amortissementDegressifOuvert on the two exclusions of the text', () => {
     for (const acquiredUsed of [true, false]) {
       for (const durationYears of [1, 2, 3, 4, 10]) {
-        const law = decliningDepreciationAllowed({ asOf: ok.asOf, listedCategory: true, usedWhenAcquired: acquiredUsed, normalDurationYears: durationYears })
-        if (!law.applicable) throw new Error('no version of CGI ann. II art. 22')
-        expect(decliningRefusal({ ...ok, acquiredUsed, durationYears }) === null).toBe(law.allowed)
+        const law = amortissementDegressifOuvert({ dateAppreciationIn: date(ok.asOf), categorieEnumereeIn: true, bienUsageALAcquisitionIn: acquiredUsed, dureeNormaleIn: decimal(durationYears) })
+        expect(decliningRefusal({ ...ok, acquiredUsed, durationYears }) === null).toBe(law.ouvert)
       }
     }
   })

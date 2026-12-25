@@ -207,8 +207,8 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
     expect(c).toMatchObject({ grossCents: e(988), cvaeCents: e(988), additionalTaxCents: e(91), totalWithAdditionalTaxCents: e(1_079) })
   })
 
-  // The boxes of the 1329-DEF of 2024 and 2025 come from cvaeLiquidation1329Def, those of the relevé 1329-AC of 2025
-  // and 2026 from cvaeInstalment1329Ac; the other years from the rules of the articles. Amounts above 2^31 cents too.
+  // The boxes of the 1329-DEF of 2024 and 2025 come from the Cvae1329def modules, those of the relevé 1329-AC of 2025
+  // and 2026 from the Cvae1329ac modules; the other years from the rules of the articles. Amounts above 2^31 cents too.
   it('liquidates 2025 and 2024 as the 1329-DEF of the year (boxes C, D, B, E, I1, J1, L1, line 27)', () => {
     // 60 000 000 € of turnover caps 55 000 000 € of value added at 51 000 000 € (85 %); 0,19 %: 96 900 €;
     // taxe additionnelle 13,84 %: 13 411 €; contribution complémentaire 47,4 %: 45 931 €

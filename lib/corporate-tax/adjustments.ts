@@ -58,7 +58,7 @@
  * - debt waivers of CGI art. 39, 1, 9° (rents waived during the health
  *   crisis): they raised the same limit in the text of art. 209, I in force
  *   from 2020-12-31 to 2023-12-30 (LEGIARTI000042909650), so they count for
- *   an exercice closed in that window only (`deficitCarryForwardLimits`);
+ *   an exercice closed in that window only (`Cgi_209.parametresImputationDeficits`);
  * - deficits transferred on a merger with an agrément or de plein droit
  *   (CGI art. 209, II): 2058-B K4 bis, 2033-D 982 bis;
  * - the deficit of the year carried back, on option (CGI art. 220
@@ -82,35 +82,43 @@
  *   net gain is taxed at 0 % and deducted (2058-A WH), a net loss is not
  *   deductible (ZN), and a quote-part of 12 % of the gross gains is added
  *   back (WQ, box M8), even with a net loss (CGI art. 219, I, a quinquies;
- *   `longTermGainTax` of @kledg/law);
+ *   `Cgi_219.impositionPlusValueLongTerme` of @kledg/law);
  * - gifts giving right to the mécénat reduction (CGI art. 238 bis): added
- *   back, and the reduction (`patronageReduction`) set off against the IS;
+ *   back, and the reduction (`Cgi_238_bis.reductionMecenat`) set off against the IS;
  * - research and innovation expenses by category of CGI art. 244 quater B
  *   (depreciation a, staff b, operations entrusted to non-linked bodies d
- *   bis, innovation k, grants of III): `researchTaxCredit` gives the credit,
+ *   bis, innovation k, grants of III): `Cgi_244_quater_b.creditImpotRecherche` gives the credit,
  *   a refundable credit line. The other categories (young doctors,
  *   inventors, linked bodies, patents, standardisation, collections,
  *   consulting fees, overseas and Corsica) are not typed: a research credit
  *   that needs them stays a plain credit line;
  * - the expenses of the crédit d'impôt famille by base (CGI art. 244 quater
  *   F: childcare, aid for services to persons, training and family leave)
- *   and the grants received for each: `familyTaxCredit` gives the credit, a
+ *   and the grants received for each: `Cgi_244_quater_f.creditImpotFamille` gives the credit, a
  *   refundable credit, line Famille of the 2069-RCI-SD;
  * - the advance payment of the contribution exceptionnelle of large
  *   companies (loi n° 2025-127, art. 48, VIII), made with the last acompte:
  *   2572-SD line V-A07.
  */
 
-import { corporateTaxAccounts, deficitCarryForwardLimits, familyTaxCredit, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction, researchTaxCredit, type ResearchCompanySize } from '@kledg/law'
+import { corporateTaxAccounts, incomeTaxChargeAccounts, otherTaxAccounts } from '@kledg/law'
+import * as Cgi209 from '@kledg/law/Cgi_209'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import * as Cgi238bis from '@kledg/law/Cgi_238_bis'
+import * as Cgi244quaterb from '@kledg/law/Cgi_244_quater_b'
+import * as Cgi244quaterf from '@kledg/law/Cgi_244_quater_f'
+import * as Cgi39 from '@kledg/law/Cgi_39'
+import { cents, date, integer, isoDate, money, percentOf, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
+import type { ResearchCompanySize } from './facts'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 import { liasseLinesOf } from './liasse-lines'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 import { listedAccount, listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import { liasseMillesimeOf, parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { form2069RciLines } from './form-2069-rci'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -238,21 +246,22 @@ export interface GoodwillAsset {
 /**
  * Whether the amortisation of a fonds acquired on that day is deductible
  * for an exercice closed on `closing` (CGI art. 39, 1, 2°, third paragraph,
- * `goodwillAmortisation` of @kledg/law): the window is read in the text in
+ * `Cgi_39.amortissementFondsCommercial` of @kledg/law): the window is read in the text in
  * force at the closing. It ran to 31 December 2025 until the loi de
  * finances pour 2026 (in force 2026-02-21) carried it to 31 December 2029,
  * so an exercice closed from 2026-01-01 to 2026-02-20 does not deduct the
  * amortisation of a fonds acquired after 2025.
  */
 export function isDeductibleGoodwill(acquisitionDate: string, closing: string): boolean {
-  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: acquisitionDate, acquiredFromRelatedCompany: false })
-  return rule.applicable && rule.deductible
+  if (textInForce(Cgi39, closing) === null) return false
+  return Cgi39.amortissementFondsCommercial({ dateAppreciationIn: date(closing), dateAcquisitionIn: date(acquisitionDate), acquisAupresEntrepriseLieeIn: false }).deductible
 }
 
-/** Acquisition window of the deductible fonds in the text in force at the closing (`goodwillAmortisation().windowStart`, `windowEnd`); null before the rule existed. */
+/** Acquisition window of the deductible fonds in the text in force at the closing (`Cgi_39.amortissementFondsCommercial`); null before the rule existed. */
 export function goodwillWindow(closing: string): { start: string; end: string } | null {
-  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: closing, acquiredFromRelatedCompany: false })
-  return rule.applicable && rule.ruleExists ? { start: rule.windowStart, end: rule.windowEnd } : null
+  if (textInForce(Cgi39, closing) === null) return null
+  const rule = Cgi39.amortissementFondsCommercial({ dateAppreciationIn: date(closing), dateAcquisitionIn: date(closing), acquisAupresEntrepriseLieeIn: false })
+  return rule.reglePrevue ? { start: isoDate(rule.debutPeriodeAcquisition), end: isoDate(rule.finPeriodeAcquisition) } : null
 }
 
 /** A day in long French form: "1 janvier 2022". */
@@ -512,7 +521,7 @@ export interface ManualResult {
   socialContributionForeignCreditsCents: number
   /**
    * IS on the net long-term gains of the exercice at their rate (titres de
-   * participation: CGI art. 219, I, a quinquies, `longTermGainTax`): the tax
+   * participation: CGI art. 219, I, a quinquies, `Cgi_219.impositionPlusValueLongTerme`): the tax
    * excluded from the calculation of the next acomptes (2572-SD II-E01, code
    * 38; CGI art. 1668, 1). Whole cents, 0 without such a gain.
    */
@@ -523,9 +532,9 @@ export interface ManualResult {
   participation: { grossGainsCents: number; lossesCents: number; netCents: number; costShareCents: number } | null
   /** Mécénat gifts and their reduction, when typed. */
   patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form: Form2069RciPatronage | null } | null
-  /** Crédit d'impôt recherche and innovation computed from the expenses typed (CGI art. 244 quater B, `researchTaxCredit`); null when none is typed. */
+  /** Crédit d'impôt recherche and innovation computed from the expenses typed (CGI art. 244 quater B, `Cgi_244_quater_b.creditImpotRecherche`); null when none is typed. */
   research: ResearchCredit | null
-  /** Crédit d'impôt famille computed from the expenses typed (CGI art. 244 quater F, `familyTaxCredit`): 2069-RCI-SD line Famille, a refundable credit (II-C of the 2572-SD); 0 without expenses. */
+  /** Crédit d'impôt famille computed from the expenses typed (CGI art. 244 quater F, `Cgi_244_quater_f.creditImpotFamille`): 2069-RCI-SD line Famille, a refundable credit (II-C of the 2572-SD); 0 without expenses. */
   familyCreditCents: number
   /** The family credit computed, its rates and ceiling; null when no family expense is typed or @kledg/law holds no text for the closing. */
   family: FamilyCredit | null
@@ -535,11 +544,11 @@ export interface ManualResult {
   exceptionalAdvancePaidCents: number | null
 }
 
-/** The research and innovation credit of the expenses typed by category (`researchTaxCredit` of @kledg/law). */
+/** The research and innovation credit of the expenses typed by category (`Cgi_244_quater_b.creditImpotRecherche` of @kledg/law). */
 export interface ResearchCredit {
   /** The company is a micro, small or medium company in the sense of the EU regulation: answered, else assumed from innovation expenses typed. */
   sme: boolean
-  /** The size given to `researchTaxCredit`, and whether the user answered it (facts.ts) or Kledg assumed it. */
+  /** The size given to `Cgi_244_quater_b.creditImpotRecherche`, and whether the user answered it (facts.ts) or Kledg assumed it. */
   size: ResearchCompanySize
   sizeFrom: 'answer' | 'assumed'
   researchBaseCents: number
@@ -552,7 +561,7 @@ export interface ResearchCredit {
   doctorsStatement: boolean
 }
 
-/** The crédit d'impôt famille of the expenses typed (`familyTaxCredit` of @kledg/law, CGI art. 244 quater F). */
+/** The crédit d'impôt famille of the expenses typed (`Cgi_244_quater_f.creditImpotFamille` of @kledg/law, CGI art. 244 quater F). */
 export interface FamilyCredit {
   childcareCents: number
   personalServicesCents: number
@@ -570,7 +579,7 @@ export interface FamilyCredit {
 /** The manual kinds that are expenses or grants of the family credit (CGI art. 244 quater F, I and II). */
 export const FAMILY_KINDS = ['family-childcare', 'family-personal-services', 'family-training-leave', 'family-childcare-grants', 'family-personal-services-grants', 'family-training-leave-grants'] as const satisfies readonly ManualKind[]
 
-/** The family credit of the expenses typed by base (`familyTaxCredit`); null when none is typed or @kledg/law holds no text for the closing. */
+/** The family credit of the expenses typed by base (`Cgi_244_quater_f.creditImpotFamille`); null when none is typed or @kledg/law holds no text for the closing. */
 function familyCreditOf(lines: readonly ManualLine[], closing: string): FamilyCredit | null {
   if (!lines.some((l) => (FAMILY_KINDS as readonly string[]).includes(l.kind))) return null
   const input = {
@@ -581,27 +590,45 @@ function familyCreditOf(lines: readonly ManualLine[], closing: string): FamilyCr
     personalServicesGrantsCents: sumOf(lines, 'family-personal-services-grants'),
     trainingAndLeaveGrantsCents: sumOf(lines, 'family-training-leave-grants'),
   }
-  const rule = familyTaxCredit({ asOf: closing, ...input })
-  if (!rule.applicable) return null
+  if (textInForce(Cgi244quaterf, closing) === null) return null
+  const rule = Cgi244quaterf.creditImpotFamille({
+    dateAppreciationIn: date(closing),
+    depensesEtablissementsIn: money(input.childcareCents),
+    depensesAideFinanciereIn: money(input.personalServicesAidCents),
+    depensesFormationEtCongesIn: money(input.trainingAndLeaveCents),
+    subventionsEtablissementsIn: money(input.childcareGrantsCents),
+    subventionsAideFinanciereIn: money(input.personalServicesGrantsCents),
+    subventionsFormationEtCongesIn: money(input.trainingAndLeaveGrantsCents),
+    quotePartSocietesDePersonnesIn: money(0),
+  })
   return {
     childcareCents: input.childcareCents,
     personalServicesCents: input.personalServicesAidCents,
     trainingAndLeaveCents: input.trainingAndLeaveCents,
     grantsCents: input.childcareGrantsCents + input.personalServicesGrantsCents + input.trainingAndLeaveGrantsCents,
-    childcareRatePercent: rule.childcareRatePercent,
-    personalServicesRatePercent: rule.personalServicesRatePercent,
-    trainingAndLeaveRatePercent: rule.trainingAndLeaveRatePercent,
-    ceilingCents: rule.ceilingCents,
-    creditBeforeCeilingCents: rule.creditBeforeCeilingCents,
-    creditCents: rule.creditCents,
+    childcareRatePercent: percentOf(rule.tauxEtablissements),
+    personalServicesRatePercent: percentOf(rule.tauxAideFinanciere),
+    trainingAndLeaveRatePercent: percentOf(rule.tauxFormationEtConges),
+    ceilingCents: cents(rule.plafond),
+    creditBeforeCeilingCents: cents(rule.creditAvantPlafond),
+    creditCents: cents(rule.credit),
   }
 }
+
+const RESEARCH_SIZES: Record<ResearchCompanySize, () => Cgi244quaterb.TailleEntreprise> = {
+  small: () => Cgi244quaterb.TailleEntreprise.PetiteEntreprise(UNIT),
+  medium: () => Cgi244quaterb.TailleEntreprise.MoyenneEntreprise(UNIT),
+  other: () => Cgi244quaterb.TailleEntreprise.AutreEntreprise(UNIT),
+}
+
+/** A Catala rate in basis points, rounded down (0.12 gives 1 200). */
+const basisPoints = (d: Decimal): number => Number((d.num * BigInt(10_000)) / d.den)
 
 /** The manual kinds that are categories of the research and innovation credit (CGI art. 244 quater B, II and III). */
 export const RESEARCH_KINDS = ['research-depreciation', 'research-staff', 'research-entrusted', 'research-grants', 'innovation'] as const satisfies readonly ManualKind[]
 
 /**
- * The research and innovation credit of the expenses typed (`researchTaxCredit`,
+ * The research and innovation credit of the expenses typed (`Cgi_244_quater_b.creditImpotRecherche`,
  * CGI art. 244 quater B, I to III bis). The size of the company in the sense
  * of annex I of regulation (EU) No 651/2014 is the user's answer (facts.ts):
  * the regulation adds up partner and linked enterprises Kledg does not hold.
@@ -616,39 +643,55 @@ function researchCreditOf(lines: readonly ManualLine[], closing: string, answere
   const innovationCents = sumOf(lines, 'innovation')
   const size: ResearchCompanySize = answered ?? (innovationCents > 0 ? 'medium' : 'other')
   const sme = size !== 'other'
-  const rule = researchTaxCredit({
-    asOf: closing,
-    size,
-    depreciationCents: sumOf(lines, 'research-depreciation'),
-    staffCents: sumOf(lines, 'research-staff'),
-    entrustedCents: sumOf(lines, 'research-entrusted'),
-    researchGrantsCents: sumOf(lines, 'research-grants'),
-    innovationCents,
+  if (textInForce(Cgi244quaterb, closing) === null) return null
+  const none = money(0)
+  const rule = Cgi244quaterb.creditImpotRecherche({
+    dateAppreciationIn: date(closing),
+    tailleIn: RESEARCH_SIZES[size](),
+    amortissementsIn: money(sumOf(lines, 'research-depreciation')),
+    depensesDePersonnelIn: money(sumOf(lines, 'research-staff')),
+    depensesJeunesDocteursIn: none,
+    remunerationsInventeursIn: none,
+    operationsConfieesNonLieesIn: money(sumOf(lines, 'research-entrusted')),
+    operationsConfieesLieesIn: none,
+    fraisDeBrevetsIn: none,
+    veilleTechnologiqueIn: none,
+    salairesNormalisationIn: none,
+    joursNormalisationIn: integer(0),
+    depensesCollectionsIn: none,
+    depensesInnovationIn: money(innovationCents),
+    subventionsRechercheIn: money(sumOf(lines, 'research-grants')),
+    subventionsInnovationIn: none,
+    subventionsRembourseesIn: none,
+    honorairesProportionnelsIn: none,
+    honorairesAutresIn: none,
+    rechercheOutreMerIn: none,
+    innovationOutreMerIn: none,
+    innovationCorseIn: none,
   })
-  if (!rule.applicable) return null
   return {
     sme,
     size,
     sizeFrom: answered ? 'answer' : 'assumed',
-    researchBaseCents: rule.researchBaseCents,
-    innovationBaseCents: rule.innovationBaseCents,
-    researchCreditCents: rule.researchCreditCents,
-    innovationCreditCents: rule.innovationCreditCents,
-    creditCents: rule.creditCents,
-    detailedStatement: rule.detailedStatement,
-    doctorsStatement: rule.doctorsStatement,
+    researchBaseCents: cents(rule.baseRecherche),
+    innovationBaseCents: cents(rule.baseInnovation),
+    researchCreditCents: cents(rule.creditRecherche),
+    innovationCreditCents: cents(rule.creditInnovation),
+    creditCents: cents(rule.credit),
+    detailedStatement: rule.etatDetaille,
+    doctorsStatement: rule.etatDocteurs,
   }
 }
 
 /**
  * The patronage line of the 2069-RCI-SD of the millésime the return is filed
- * with (@kledg/law `form2069RciLines`, whole euros): its line, cadre and
+ * with (`form2069RciLines` of form-2069-rci.ts, whole euros): its line, cadre and
  * category, the total of the form and whether annexe III is due. The other
  * credits are typed as free lines, without their line of the form: Kledg
  * does not place them.
  */
 export interface Form2069RciPatronage {
-  /** The millésime of the return (`requestedMillesime`, liasseMillesimeOf), else the nearest one @kledg/law holds (lib/forms/millesime.ts). */
+  /** The millésime of the return (`requestedMillesime`, liasseMillesimeOf), else the nearest one held (lib/forms/millesime.ts). */
   millesime: number
   requestedMillesime: number
   line: { line: string; amount: number; frame: 1 | 2; category: string } | null
@@ -659,7 +702,7 @@ export interface Form2069RciPatronage {
 
 function form2069RciPatronage(closing: string, giftsCents: number, turnoverCents: number): Form2069RciPatronage | null {
   // The form of the return's millésime, else the nearest one held: the 2069-RCI-SD of a year comes out in its spring
-  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) => form2069RciLines({ millesime, closingDate: closing, donationsCents: giftsCents, turnoverCents }))
+  const law = form2069RciLines(liasseMillesimeOf(closing), { closingDate: closing, donationsCents: giftsCents, turnoverCents })
   if (!law) return null
   const line = law.lines.find((l) => l.line === 'Mecenat') ?? null
   return {
@@ -725,15 +768,19 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     const grossGainsCents = sumOf(lines, 'participation-gain')
     const lossesCents = sumOf(lines, 'participation-loss')
     const netCents = grossGainsCents - lossesCents
-    const rule = longTermGainTax({ asOf: context.closing, kind: 'participation_shares', netGainCents: netCents, grossGainsCents })
-    const costShareCents = rule.applicable ? rule.costShareCents : 0
+    if (grossGainsCents < 0) throw new RangeError(`grossGainsCents must be zero or more, got ${grossGainsCents}`)
+    const held = textInForce(Cgi219, context.closing) !== null
+    const asOf = date(context.closing)
+    const nature = Cgi219.NatureGain.TitresDeParticipation(UNIT)
+    const rule = held ? Cgi219.impositionPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature, montantNetIn: money(netCents), plusValuesBrutesIn: money(grossGainsCents) }) : null
+    const costShareCents = rule ? cents(rule.quotePartFraisEtCharges) : 0
     participation = { grossGainsCents, lossesCents, netCents, costShareCents }
-    if (rule.applicable && rule.longTermRegime) {
-      // The separate tax on the net gain at its rate (0 % since 2007, art. 219, I, a quinquies, `longTermGainTax`), left out of the next acomptes
-      longTermGainTaxCents = Math.max(rule.separateTaxCents, 0)
-      // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `longTermGainTax`
-      const rateFr = formatBp(rule.rateBp)
-      const shareFr = formatBp(rule.costShareBp)
+    if (rule && rule.regimeLongTerme) {
+      // The separate tax on the net gain at its rate (0 % since 2007, art. 219, I, a quinquies, `Cgi_219.impositionPlusValueLongTerme`), left out of the next acomptes
+      longTermGainTaxCents = Math.max(cents(rule.impotSepare), 0)
+      // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `Cgi_219.tauxPlusValueLongTerme`
+      const rateFr = formatBp(basisPoints(rule.taux))
+      const shareFr = formatBp(basisPoints(Cgi219.tauxPlusValueLongTerme({ dateAppreciationIn: asOf, natureIn: nature }).tauxQuotePart))
       // The lines of the net gain, the net loss and the share of costs (`liasseAdjustmentLine`, notices 2032-NOT-SD and 2033-NOT-SD)
       const gainLines = liasseLinesOf(context.closing, 'participationNetGain')
       const lossLines = liasseLinesOf(context.closing, 'participationNetLoss')
@@ -780,10 +827,11 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   let patronage: ManualResult['patronage'] = null
   if (context && has('patronage')) {
     const giftsCents = sumOf(lines, 'patronage')
-    const rule = patronageReduction({ asOf: context.closing, giftsCents, turnoverCents: Math.max(context.turnoverCents, 0) })
-    if (rule.applicable) {
+    if (textInForce(Cgi238bis, context.closing) !== null) {
       const turnoverCents = Math.max(context.turnoverCents, 0)
-      patronage = { giftsCents, ceilingCents: rule.ceilingCents, reductionCents: rule.reductionCents, carriedForwardGiftsCents: rule.carriedForwardCents, declarationRequired: rule.declarationRequired, form: form2069RciPatronage(context.closing, giftsCents, turnoverCents) }
+      if (giftsCents < 0) throw new RangeError(`giftsCents must not be negative, got ${giftsCents}`)
+      const rule = Cgi238bis.reductionMecenat({ dateAppreciationIn: date(context.closing), versementsIn: money(giftsCents), versementsAideAuxPersonnesIn: money(0), chiffreAffairesIn: money(turnoverCents) })
+      patronage = { giftsCents, ceilingCents: cents(rule.plafond), reductionCents: cents(rule.reduction), carriedForwardGiftsCents: cents(rule.excedentReportable), declarationRequired: rule.declarationRequise, form: form2069RciPatronage(context.closing, giftsCents, turnoverCents) }
       if (giftsCents > 0) {
         adjustments.push({
           id: 'patronage-gifts',
@@ -796,7 +844,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           source: 'cgi238bis',
           hint: 'Les dons qui ouvrent droit à la réduction d’impôt ne sont pas déductibles du résultat (CGI, art. 238 bis) : ils sont réintégrés, et la réduction vient en moins de l’impôt.',
         })
-        credits.push({ id: 'patronage-reduction', label: 'Réduction d’impôt mécénat (CGI, art. 238 bis)', amountCents: rule.reductionCents, nonRefundable: true })
+        credits.push({ id: 'patronage-reduction', label: 'Réduction d’impôt mécénat (CGI, art. 238 bis)', amountCents: patronage.reductionCents, nonRefundable: true })
       }
     }
   }
@@ -805,17 +853,17 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   const research = context ? researchCreditOf(lines, context.closing, context.researchSize ?? null) : null
   if (research && research.creditCents > 0) credits.push({ id: 'research-credit', label: 'Crédit d’impôt recherche et innovation (CGI, art. 244 quater B)', amountCents: research.creditCents, research: { sme: research.sme } })
 
-  // Family credit (CGI art. 244 quater F): refundable, computed from the expenses and grants typed by base (`familyTaxCredit`)
+  // Family credit (CGI art. 244 quater F): refundable, computed from the expenses and grants typed by base (`Cgi_244_quater_f.creditImpotFamille`)
   const family = context ? familyCreditOf(lines, context.closing) : null
   const familyCreditCents = family?.creditCents ?? 0
   if (familyCreditCents > 0) credits.push({ id: 'family-credit', label: 'Crédit d’impôt famille (CGI, art. 244 quater F)', amountCents: familyCreditCents })
 
-  // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (deficitCarryForwardLimits).
+  // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them (Cgi_209.parametresImputationDeficits).
   let article39Waivers: ManualResult['article39Waivers'] = null
   if (has('debt-waiver-39-1-9')) {
-    const cents = sumOf(lines, 'debt-waiver-39-1-9')
-    const limits = context ? deficitCarryForwardLimits({ asOf: context.closing }) : null
-    article39Waivers = { cents, counted: Boolean(limits?.applicable && limits.article39WaiversCount) }
+    const waiverCents = sumOf(lines, 'debt-waiver-39-1-9')
+    const counted = context !== undefined && context !== null && textInForce(Cgi209, context.closing) !== null && Cgi209.parametresImputationDeficits({ dateAppreciationIn: date(context.closing) }).majorationAbandonsArticle39
+    article39Waivers = { cents: waiverCents, counted }
   }
 
   return {

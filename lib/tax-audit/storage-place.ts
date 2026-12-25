@@ -12,14 +12,16 @@
  * Neon region is not readable from the application). Unknown stays unknown:
  * the page asks the administrator to set the variable.
  *
- * The rule is invoiceStoragePlace of @kledg/law, read on `asOf`. Outside
+ * The rule is LPF L102 C (`Lpf_l102_c.lieuDeStockage` of @kledg/law), read on `asOf`. Outside
  * the EU, whether a convention of mutual assistance binds the country to
  * France is for the company to check: the place is allowed with one.
  *
  * Pure: the environment and the day are parameters.
  */
 
-import { invoiceStoragePlace as storagePlaceRule, type InvoiceStoragePlace as LawStoragePlace, type LawSource } from '@kledg/law'
+import type { LawSource } from '@kledg/law'
+import * as LpfL102c from '@kledg/law/Lpf_l102_c'
+import { UNIT, date, textInForce } from '@kledg/law/valeurs'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 
 type Env = Record<string, string | undefined>
@@ -57,10 +59,12 @@ export interface InvoiceStoragePlace {
 const value = (env: Env, name: string) => env[name]?.trim() || null
 
 /** LPF L102 C on `asOf` for an electronic storage with online access (Kledg's); throws when @kledg/law holds no version that day. */
-function rule(asOf: string, place: LawStoragePlace) {
-  const law = storagePlaceRule({ asOf, place, electronicWithOnlineAccess: true })
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas l’article L102 C du LPF en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
-  return law
+function rule(asOf: string, place: 'france' | 'eu' | 'mutual-assistance-country') {
+  const url = textInForce(LpfL102c, asOf)?.text?.url
+  if (!url) throw new Error(`Kledg ne connaît pas l’article L102 C du LPF en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
+  const lieu = place === 'france' ? LpfL102c.Lieu.France(UNIT) : place === 'eu' ? LpfL102c.Lieu.UnionEuropeenne(UNIT) : LpfL102c.Lieu.PaysConventionne(UNIT)
+  const r = LpfL102c.lieuDeStockage({ dateAppreciationIn: date(asOf), lieuIn: lieu, electroniqueAvecAccesEnLigneIn: true })
+  return { allowed: r.stockagePermis, declarePlace: r.declarationDuLieuRequise, sources: [{ label: 'LPF, art. L102 C', url }] }
 }
 
 export function invoiceStoragePlace(asOf: string, env: Env = process.env): InvoiceStoragePlace {

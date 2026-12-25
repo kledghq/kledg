@@ -23,7 +23,7 @@ export function cashAccountPrefixes(asOf: string = parisToday()): readonly strin
   return [BANK_ACCOUNT_ROOT, otherFinancialBodies.account.number]
 }
 
-/** 512 or one of its subdivisions (bankBalances, PCG art. 1215-51), or a 517 balance, in the fiscal year opened on `asOf`. */
+/** 512 or one of its subdivisions (Pcg_1215_51.soldesBancaires, PCG art. 1215-51), or a 517 balance, in the fiscal year opened on `asOf`. */
 export function isCashAccount(code: string, asOf?: string): boolean {
   return cashAccountPrefixes(asOf).some((prefix) => code.startsWith(prefix))
 }

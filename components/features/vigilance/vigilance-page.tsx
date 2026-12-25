@@ -4,7 +4,8 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { ArrowUpRight, Info } from 'lucide-react'
-import { vigilanceDocuments } from '@kledg/law'
+import * as Travail_d8222_5 from '@kledg/law/Travail_d8222_5'
+import { date, textInForce } from '@kledg/law/valeurs'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -37,17 +38,17 @@ const SUPPLIER_STATE: Record<SupplierState, { tone: 'warning' | 'danger' | 'neut
   'under-threshold': { tone: 'neutral', label: 'Sous le seuil' },
 }
 
-/** The proofs of registration D8222-5, 2° accepts on `today` (vigilanceDocuments of @kledg/law). */
+/** The proofs of registration D8222-5, 2° accepts on `today` (Travail_d8222_5.documentsARemettre of @kledg/law). */
 function acceptedRegistrationProofs(today: string): string[] {
-  const law = vigilanceDocuments({ asOf: today, registrationRequired: true })
-  if (!law.applicable || !law.registrationProof) return []
-  const a = law.accepted
+  if (!textInForce(Travail_d8222_5, today)) return []
+  const a = Travail_d8222_5.documentsARemettre({ dateAppreciationIn: date(today), particulierD8222_4In: false, immatriculationObligatoireOuProfessionReglementeeIn: true })
+  if (!a.justificatifImmatriculation) return []
   return [
-    a.rcsExtract ? 'un extrait K ou K bis' : null,
-    a.tradesRegisterExtract ? 'un extrait du registre des métiers ou du registre national des entreprises' : null,
-    a.quoteOrLetter ? 'un devis, document publicitaire ou courrier professionnel portant le nom, l’adresse et le numéro d’immatriculation' : null,
-    a.cfeReceipt ? 'le récépissé de dépôt de déclaration auprès d’un centre de formalités des entreprises' : null,
-    a.registryAcknowledgement ? 'l’accusé de réception de la demande d’immatriculation délivré par le greffe' : null,
+    a.extraitRcsAdmis ? 'un extrait K ou K bis' : null,
+    a.extraitMetiersAdmis ? 'un extrait du registre des métiers ou du registre national des entreprises' : null,
+    a.devisOuCorrespondanceAdmis ? 'un devis, document publicitaire ou courrier professionnel portant le nom, l’adresse et le numéro d’immatriculation' : null,
+    a.recepisseCfeAdmis ? 'le récépissé de dépôt de déclaration auprès d’un centre de formalités des entreprises' : null,
+    a.accuseReceptionR123_6Admis ? 'l’accusé de réception de la demande d’immatriculation délivré par le greffe' : null,
   ].filter((x): x is string => x !== null)
 }
 

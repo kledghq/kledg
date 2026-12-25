@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { ArrowUpRight, FilePen } from 'lucide-react'
-import type { TaxConduct } from '@kledg/law'
+import type { TaxConduct } from '@/lib/late-obligations/law'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'

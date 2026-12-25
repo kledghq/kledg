@@ -36,7 +36,8 @@ import { getTrialBalanceFor } from '@/lib/reports/trial-balance/get-trial-balanc
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToFecAmount, toCents } from '@/lib/utils/money'
 import { invoiceSeal, INVOICE_SEAL_SELECT } from '@/lib/invoices/integrity'
-import { communicationRefusalFine } from '@kledg/law'
+import * as Cgi1734 from '@kledg/law/Cgi_1734'
+import { cents, date, integer, textInForce } from '@kledg/law/valeurs'
 import { TAX_AUDIT_SOURCES } from './law-missing'
 import { zipStore, type ZipEntry } from './zip'
 
@@ -176,8 +177,8 @@ export async function exportAuditPack(companyId: string, fiscalYearId: string, o
     files: entries.map((e) => ({ name: e.name, bytes: e.data.byteLength, sha256: createHash('sha256').update(e.data).digest('hex') })),
     missing,
   }
-  const fine = communicationRefusalFine({ asOf: today, unansweredRequests: 1, documentsNotKept: false })
-  if (!fine.applicable) throw new Error(`Kledg ne connaît pas l’article 1734 du CGI en vigueur le ${today} : @kledg/law n’en tient pas de version à cette date.`)
+  if (!textInForce(Cgi1734, today)) throw new Error(`Kledg ne connaît pas l’article 1734 du CGI en vigueur le ${today} : @kledg/law n’en tient pas de version à cette date.`)
+  const perRequestCents = cents(Cgi1734.amendeRefusDeCommunication({ dateAppreciationIn: date(today), demandesNonSatisfaitesIn: integer(1), documentsNonTenusOuDetruitsIn: false }).amendeParDemande)
   const readme = [
     `Documents comptables de ${company.name}${company.siren ? ` (SIREN ${company.siren})` : ''}`,
     `Exercice ${fy.year}, du ${day(fy.startDate)} au ${day(fy.endDate)}${fy.isClosed ? ', clôturé' : ', non clôturé'}.`,
@@ -189,7 +190,7 @@ export async function exportAuditPack(companyId: string, fiscalYearId: string, o
     missing.length ? 'Non inclus :' : 'Toutes les pièces de l’exercice sont incluses.',
     ...missing.map((m) => `- ${m}`),
     '',
-    `Le refus de communiquer les documents demandés, ou leur destruction avant la fin du délai de conservation, est passible d’une amende de ${(fine.perRequestCents / 100).toLocaleString('fr-FR')} € par demande (${fine.sources.map((s) => s.label).join(', ')}).`,
+    `Le refus de communiquer les documents demandés, ou leur destruction avant la fin du délai de conservation, est passible d’une amende de ${(perRequestCents / 100).toLocaleString('fr-FR')} € par demande (CGI, art. 1734, premier alinéa).`,
     'Kledg ne transmet rien à l’administration : remettez ce dossier vous-même, par le moyen qu’elle indique.',
   ].join('\r\n')
   add('LISEZMOI.txt', readme)

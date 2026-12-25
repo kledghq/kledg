@@ -30,11 +30,10 @@
  * a figure. Kledg drafts, never files. Pure and client-safe.
  */
 
-import type { TaxConduct } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { statusOf, statusOfAll, type LawStatus } from './assess'
-import { claimDeadline, inaccuracySurcharge, lateDocumentFine, lateInterest, reassessmentLimit, rightToError, undeclaredSumsFine } from './law'
+import { claimDeadline, inaccuracySurcharge, lateDocumentFine, lateInterest, reassessmentLimit, rightToError, undeclaredSumsFine, type TaxConduct } from './law'
 import { IMPOTS_PRO, type Counter } from './regimes'
 import { CONDUCT_LABELS, CORRECTABLE_RULES, type CorrectableKind } from './corrective-return-kinds'
 

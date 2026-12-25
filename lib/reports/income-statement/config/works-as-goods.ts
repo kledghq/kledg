@@ -11,27 +11,29 @@
  * Kledg decides from the activity the company declares (Informations,
  * secteur d'activité): a construction company supplies its materials, its
  * works are goods (FD, 214); any other company's works are services (FG,
- * 218): `worksSalesHeading` of @kledg/law gives the heading and its boxes.
+ * 218): `classementDesTravaux` of the module F2050_2026_2052 gives the heading.
  * The default layout is created that way; the user can still move the
  * accounts in the layout editor.
  */
 
-import { worksSalesHeading } from '@kledg/law'
+import { classementDesTravaux } from '@kledg/law/F2050_2026_2052'
 import type { DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
 
 const WORKS_ACCOUNTS = ['704', '7094'] as const
 
-/** The default layouts are those of the forms of the millésime 2026. */
-const LAYOUT_MILLESIME = 2026
+/**
+ * The default layouts are those of the forms of the millésime 2026.
+ * LAW-IN-KLEDG: the boxes of each heading of the works sold, production vendue de biens FD/FE (2052-SD) and 214 (2033-B-SD), de services FG/FH and 218 (notice 2032-NOT-SD 2026)
+ */
+const WORKS_BOXES = { goods: ['FD', 'FE', '214'], services: ['FG', 'FH', '218'] } as const
 
 /** Sectors whose works supply the materials (construction, building trades): Kledg's reading of the declared activity. */
 const WORKS_AS_GOODS_SECTORS = new Set(['construction'])
 
-/** The heading of the works sold (`worksSalesHeading` of @kledg/law): the boxes of the 2052-SD and the line of the 2033-B-SD. */
+/** The heading of the works sold (`classementDesTravaux`, millésime 2026): the boxes of the 2052-SD and the line of the 2033-B-SD. */
 function worksHeading(suppliesLabourAndMaterials: boolean): { heading: 'goods' | 'services'; codes: ReadonlySet<string> } {
-  const law = worksSalesHeading({ millesime: LAYOUT_MILLESIME, suppliesLabourAndMaterials })
-  if (!law.available) throw new Error(`Kledg ne connaît pas le classement des travaux au compte de résultat (millésime ${LAYOUT_MILLESIME}).`)
-  return { heading: law.heading, codes: new Set([...law.codes2052, law.line2033B]) }
+  const heading = classementDesTravaux({ fournitMainDOeuvreEtMateriauxIn: suppliesLabourAndMaterials }).rubrique.tag === 'ProductionVendueDeBiens' ? 'goods' : 'services'
+  return { heading, codes: new Set(WORKS_BOXES[heading]) }
 }
 
 /** The works of a company of the sector go with the goods sold (the company supplies labour and materials). */

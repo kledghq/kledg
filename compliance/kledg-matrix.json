@@ -1,0 +1,854 @@
+{
+ "Code civil|1852": {
+  "note": "Decisions of a société civile beyond management: unanimity unless the statutes say otherwise",
+  "status": "partial"
+ },
+ "Code civil|1853": {
+  "note": "Majority of a société civile's decisions",
+  "status": "candidate"
+ },
+ "Code civil|1856": {
+  "note": "Approval of the accounts of a société civile: procedure",
+  "status": "not-suited"
+ },
+ "Code de commerce|D123-200": {
+  "note": "Thresholds of micro, small and medium companies (balance sheet, turnover, employees)",
+  "status": "candidate"
+ },
+ "Code de commerce|L123-12": {
+  "note": "Obligation to keep accounts",
+  "status": "not-suited"
+ },
+ "Code de commerce|L123-16": {
+  "note": "Small and medium company categories: two of three thresholds, two consecutive fiscal years",
+  "status": "candidate"
+ },
+ "Code de commerce|L123-16-1": {
+  "note": "Micro company category and annex exemption",
+  "status": "candidate"
+ },
+ "Code de commerce|L123-19": {
+  "note": "Opening balance equals the closing balance: an accounting principle",
+  "status": "not-suited"
+ },
+ "Code de commerce|L123-20": {
+  "note": "Prudence principle",
+  "status": "not-suited"
+ },
+ "Code de commerce|L123-22": {
+  "note": "Retention period of accounting documents (10 years)",
+  "status": "candidate"
+ },
+ "Code de commerce|L123-25": {
+  "note": "Simplified accounts of an EI: eligibility",
+  "status": "candidate"
+ },
+ "Code de commerce|L221-7": {
+  "note": "SNC: approval within six months of the closing",
+  "status": "candidate"
+ },
+ "Code de commerce|L222-2": {
+  "note": "SCS: referral to the SNC rules",
+  "status": "not-suited"
+ },
+ "Code de commerce|L223-2": {
+  "note": "SARL capital set by the statutes",
+  "status": "not-suited"
+ },
+ "Code de commerce|L223-26": {
+  "note": "SARL: approval within six months, documents 15 days before",
+  "status": "candidate"
+ },
+ "Code de commerce|L223-27": {
+  "note": "SARL meetings: convocation and who can ask for one",
+  "status": "partial"
+ },
+ "Code de commerce|L223-29": {
+  "note": "SARL ordinary decisions: majority of the parts, second consultation",
+  "status": "candidate"
+ },
+ "Code de commerce|L223-30": {
+  "note": "SARL statute changes: majorities, the pre-2005 rule",
+  "status": "candidate"
+ },
+ "Code de commerce|L223-31": {
+  "note": "Single-member SARL: approval and filing deadlines",
+  "status": "candidate"
+ },
+ "Code de commerce|L223-32": {
+  "note": "Cited for a category label",
+  "status": "not-suited"
+ },
+ "Code de commerce|L223-42": {
+  "note": "Equity below half the capital: decision within four months, two years to rebuild",
+  "status": "candidate"
+ },
+ "Code de commerce|L225-100": {
+  "note": "SA: approval within six months",
+  "status": "candidate"
+ },
+ "Code de commerce|L225-248": {
+  "note": "SA equity below half the capital: same as L223-42",
+  "status": "candidate"
+ },
+ "Code de commerce|L225-37": {
+  "note": "SA board: procedure",
+  "status": "not-suited"
+ },
+ "Code de commerce|L225-98": {
+  "note": "SA ordinary meeting: quorum and majority",
+  "status": "candidate"
+ },
+ "Code de commerce|L227-9": {
+  "note": "SAS: decisions as the statutes say; the approval duty is fixed",
+  "status": "partial"
+ },
+ "Code de commerce|L232-1": {
+  "note": "Management report: which items are required, by size and date",
+  "status": "partial"
+ },
+ "Code de commerce|L232-10": {
+  "note": "Legal reserve: 5 % of the profit until it reaches 10 % of the capital",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-11": {
+  "note": "Distributable profit",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-13": {
+  "note": "Dividends paid within nine months of the closing",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-21": {
+  "note": "Filing of the accounts of an SNC: deadline and exemption",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-22": {
+  "note": "Filing of the accounts of a SARL: deadline",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-23": {
+  "note": "Filing of the accounts of a société par actions: deadline",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-25": {
+  "note": "Confidentiality of the accounts: by size category",
+  "status": "candidate"
+ },
+ "Code de commerce|L232-6-3": {
+  "note": "Filing of the management report: who must",
+  "status": "partial"
+ },
+ "Code de commerce|L233-1": {
+  "note": "Subsidiary: more than half of the capital",
+  "status": "candidate"
+ },
+ "Code de commerce|L233-15": {
+  "note": "Consolidated annex: contents",
+  "status": "not-suited"
+ },
+ "Code de commerce|L233-16": {
+  "note": "Control: the percentages compute, de facto control is a judgment",
+  "status": "partial"
+ },
+ "Code de commerce|L233-6": {
+  "note": "Stake thresholds to report (5 %, 10 %, 20 %, one third, one half)",
+  "status": "candidate"
+ },
+ "Code de commerce|L441-11": {
+  "note": "Sector payment terms, longer than L441-10",
+  "status": "candidate"
+ },
+ "Code de commerce|L441-14": {
+  "note": "Payment terms in the management report: a table to show",
+  "status": "not-suited"
+ },
+ "Code de commerce|R123-111-1": {
+  "note": "Filing format",
+  "status": "not-suited"
+ },
+ "Code de commerce|R221-3": {
+  "note": "Register entries",
+  "status": "not-suited"
+ },
+ "Code de commerce|R223-18": {
+  "note": "Contents of SARL minutes",
+  "status": "not-suited"
+ },
+ "Code de commerce|R223-22": {
+  "note": "SARL written consultation: 15 days to answer",
+  "status": "candidate"
+ },
+ "Code de commerce|R225-101": {
+  "note": "SA meeting bureau",
+  "status": "not-suited"
+ },
+ "Code de commerce|R247-3": {
+  "note": "Penalty for not filing: a court procedure",
+  "status": "not-suited"
+ },
+ "Code de la sécurité sociale|D613-1": {
+  "note": "Contribution thresholds of the self-employed",
+  "status": "candidate"
+ },
+ "Code de la sécurité sociale|D621-1": {
+  "note": "Contribution rates of the self-employed",
+  "status": "candidate"
+ },
+ "Code de la sécurité sociale|D633-3": {
+  "note": "Contribution rates of the self-employed (pension)",
+  "status": "candidate"
+ },
+ "Code de la sécurité sociale|L131-6": {
+  "note": "Contribution base of a majority manager's pay",
+  "status": "candidate"
+ },
+ "Code de la sécurité sociale|L136-1-2": {
+  "note": "CSG and CRDS base",
+  "status": "candidate"
+ },
+ "Code de la sécurité sociale|L136-8": {
+  "note": "CSG rates",
+  "status": "candidate"
+ },
+ "Code de la sécurité sociale|L311-3": {
+  "note": "Managers treated as employees: the list of cases",
+  "status": "partial"
+ },
+ "Code des impositions sur les biens et services|A161-28": {
+  "note": "Annual VAT return: due date by closing date",
+  "status": "candidate"
+ },
+ "Code des impositions sur les biens et services|D162-2": {
+  "note": "VAT due dates",
+  "status": "candidate"
+ },
+ "Code des impositions sur les biens et services|L213-78": {
+  "note": "States that the exemptions of the section give no right to deduct: a qualification, nothing to compute; applies from 2027-01-01",
+  "status": "not-suited"
+ },
+ "Code des impositions sur les biens et services|L221-38": {
+  "note": "Cited for VAT on fuel and vehicles",
+  "status": "partial"
+ },
+ "Code des impositions sur les biens et services|L233-13": {
+  "note": "Franchise ceilings prorated in the creation year",
+  "status": "candidate"
+ },
+ "Code des impositions sur les biens et services|L233-14": {
+  "note": "Franchise ceilings: activities and sums counted",
+  "status": "candidate"
+ },
+ "Code des impositions sur les biens et services|L233-21": {
+  "note": "No VAT deduction under the franchise",
+  "status": "candidate"
+ },
+ "Code des impositions sur les biens et services|L421-94": {
+  "note": "List of the taxes on vehicles; computes nothing (tariffs are in L421-120 and following)",
+  "status": "not-suited"
+ },
+ "Code du travail|L3133-1": {
+  "note": "Public holidays (deadlines moved to the next working day)",
+  "status": "candidate"
+ },
+ "Code du travail|L6351-6": {
+  "note": "Training organisations: declaration of activity",
+  "status": "not-suited"
+ },
+ "Code du travail|L6352-11": {
+  "note": "Duty to file the training report; the deadline is in R6352-23",
+  "status": "not-suited"
+ },
+ "Code du travail|R6352-22": {
+  "note": "Content of the training report; the deadline is in R6352-23",
+  "status": "not-suited"
+ },
+ "Code du travail|R6352-23": {
+  "note": "BPF contents",
+  "status": "not-suited"
+ },
+ "Code général des impôts, annexe III|369": {
+  "note": "Taxe sur les salaires: no return when nothing is due",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|205": {
+  "note": "VAT deduction: coefficients",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|206": {
+  "note": "VAT deduction: taxation and admission coefficients",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|207": {
+  "note": "VAT deduction: regularisations",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|209": {
+  "note": "VAT deduction: separate sectors",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|22": {
+  "note": "Declining depreciation: coefficients",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|242 nonies A": {
+  "note": "Invoice mentions",
+  "status": "not-suited"
+ },
+ "Code général des impôts, annexe II|242 septies A": {
+  "note": "VAT acomptes of the simplified regime",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe II|242-0 E": {
+  "note": "VAT credit refund: thresholds",
+  "status": "candidate"
+ },
+ "Code général des impôts, annexe IV|28-00 A": {
+  "note": "Gift of very low value: 73 € a year per beneficiary since 2021-06-12",
+  "status": "partial"
+ },
+ "Code général des impôts, annexe IV|39": {
+  "note": "VAT due dates by SIREN and form",
+  "status": "candidate"
+ },
+ "Code général des impôts|1447": {
+  "note": "CFE: who is liable",
+  "status": "partial"
+ },
+ "Code général des impôts|145": {
+  "note": "Parent-subsidiary regime: 5 % held for two years",
+  "status": "candidate"
+ },
+ "Code général des impôts|1467": {
+  "note": "CFE base",
+  "status": "candidate"
+ },
+ "Code général des impôts|1477": {
+  "note": "CFE declaration (1447-C) due date",
+  "status": "candidate"
+ },
+ "Code général des impôts|1478": {
+  "note": "CFE: creation year exemption, half base the next year",
+  "status": "candidate"
+ },
+ "Code général des impôts|151 septies": {
+  "note": "Exemption of small companies' capital gains: turnover thresholds",
+  "status": "candidate"
+ },
+ "Code général des impôts|154 bis": {
+  "note": "Deductible insurance contributions: caps",
+  "status": "candidate"
+ },
+ "Code général des impôts|154 quinquies": {
+  "note": "Deductible CSG: 6,8 points",
+  "status": "candidate"
+ },
+ "Code général des impôts|158": {
+  "note": "Dividends: 40 % allowance",
+  "status": "candidate"
+ },
+ "Code général des impôts|1586 octies": {
+  "note": "CVAE: where the value added is taxed",
+  "status": "candidate"
+ },
+ "Code général des impôts|1586 quater": {
+  "note": "CVAE relief (dégrèvement)",
+  "status": "candidate"
+ },
+ "Code général des impôts|1586 quinquies": {
+  "note": "CVAE: period of reference",
+  "status": "candidate"
+ },
+ "Code général des impôts|1586 sexies": {
+  "note": "CVAE: value added from the accounts",
+  "status": "candidate"
+ },
+ "Code général des impôts|1586 ter": {
+  "note": "CVAE: 500 000 € threshold",
+  "status": "candidate"
+ },
+ "Code général des impôts|1647 B sexies": {
+  "note": "CET cap on value added",
+  "status": "candidate"
+ },
+ "Code général des impôts|1647 D": {
+  "note": "CFE minimum base",
+  "status": "candidate"
+ },
+ "Code général des impôts|1649 quater B quater": {
+  "note": "E-filing obligation",
+  "status": "not-suited"
+ },
+ "Code général des impôts|1668": {
+  "note": "IS acomptes: dates, amounts, exemptions",
+  "status": "candidate"
+ },
+ "Code général des impôts|1668 D": {
+  "note": "IS acomptes: limit on request",
+  "status": "candidate"
+ },
+ "Code général des impôts|1679": {
+  "note": "Taxe sur les salaires: payment periodicity",
+  "status": "candidate"
+ },
+ "Code général des impôts|1679 A": {
+  "note": "Taxe sur les salaires: allowance for associations",
+  "status": "candidate"
+ },
+ "Code général des impôts|1679 quinquies": {
+  "note": "CFE acompte: half the previous year, rounding",
+  "status": "candidate"
+ },
+ "Code général des impôts|1679 septies": {
+  "note": "CFE: payment by direct debit, due dates",
+  "status": "candidate"
+ },
+ "Code général des impôts|1692": {
+  "note": "Cited for declaration dates",
+  "status": "candidate"
+ },
+ "Code général des impôts|1695": {
+  "note": "VAT on imports: self-assessment",
+  "status": "candidate"
+ },
+ "Code général des impôts|1736": {
+  "note": "Fines for undeclared fees (DAS2)",
+  "status": "candidate"
+ },
+ "Code général des impôts|1738": {
+  "note": "Fine for paper filing: 15 € per entry",
+  "status": "candidate"
+ },
+ "Code général des impôts|197": {
+  "note": "Income tax scale",
+  "status": "candidate"
+ },
+ "Code général des impôts|200 A": {
+  "note": "Flat tax on investment income",
+  "status": "candidate"
+ },
+ "Code général des impôts|206": {
+  "note": "Who is liable to IS: forms and options",
+  "status": "partial"
+ },
+ "Code général des impôts|209": {
+  "note": "Deficits carried forward: 1 M€ plus 50 %, raised by debt waivers",
+  "status": "candidate"
+ },
+ "Code général des impôts|213": {
+  "note": "IS not deductible from its own base",
+  "status": "not-suited"
+ },
+ "Code général des impôts|216": {
+  "note": "Parent-subsidiary: 5 % share of costs",
+  "status": "candidate"
+ },
+ "Code général des impôts|217 octies": {
+  "note": "Investment in innovative SMEs: deduction caps",
+  "status": "candidate"
+ },
+ "Code général des impôts|219": {
+  "note": "In Catala: rates, and the long-term gains rates of I, a to a sexies",
+  "status": "candidate"
+ },
+ "Code général des impôts|220 quinquies": {
+  "note": "Carry-back: 1 M€ cap, undistributed profit; the créance amount is not written",
+  "status": "candidate"
+ },
+ "Code général des impôts|222 bis": {
+  "note": "Cited for a form box",
+  "status": "not-suited"
+ },
+ "Code général des impôts|223": {
+  "note": "IS return due date",
+  "status": "candidate"
+ },
+ "Code général des impôts|223 A": {
+  "note": "Tax group: 95 % held, the rest conditions",
+  "status": "partial"
+ },
+ "Code général des impôts|223 quater": {
+  "note": "Approval of non-deductible expenses",
+  "status": "not-suited"
+ },
+ "Code général des impôts|223 sexies": {
+  "note": "Contribution on high incomes: thresholds and rates",
+  "status": "candidate"
+ },
+ "Code général des impôts|231": {
+  "note": "Taxe sur les salaires: base, rates, exemptions",
+  "status": "candidate"
+ },
+ "Code général des impôts|235 ter C": {
+  "note": "Tax on non-professional assets: thresholds",
+  "status": "candidate"
+ },
+ "Code général des impôts|235 ter ZC": {
+  "note": "Social contribution on IS: 3,3 % above 763 000 €",
+  "status": "candidate"
+ },
+ "Code général des impôts|237 septies": {
+  "note": "Transition to the component method, spread over five exercices ended in 2009",
+  "status": "not-suited"
+ },
+ "Code général des impôts|238": {
+  "note": "Cited for a form box",
+  "status": "not-suited"
+ },
+ "Code général des impôts|238 bis": {
+  "note": "Sponsorship reduction: 60 %, caps",
+  "status": "candidate"
+ },
+ "Code général des impôts|239 bis AA": {
+  "note": "SA or SARL choosing income tax: conditions",
+  "status": "candidate"
+ },
+ "Code général des impôts|240": {
+  "note": "Fees to declare (DAS2): 1 200 € per beneficiary",
+  "status": "candidate"
+ },
+ "Code général des impôts|243 bis": {
+  "note": "Dividends eligible to the allowance: what to tell the partners",
+  "status": "partial"
+ },
+ "Code général des impôts|244 quater W": {
+  "note": "Cited for a form box",
+  "status": "partial"
+ },
+ "Code général des impôts|256": {
+  "note": "Scope of VAT",
+  "status": "not-suited"
+ },
+ "Code général des impôts|256 bis": {
+  "note": "Intra-EU acquisitions: definition",
+  "status": "not-suited"
+ },
+ "Code général des impôts|258 A": {
+  "note": "Distance sales: 10 000 € EU threshold",
+  "status": "candidate"
+ },
+ "Code général des impôts|259": {
+  "note": "Place of supply of services: general rules compute, exceptions read",
+  "status": "partial"
+ },
+ "Code général des impôts|260": {
+  "note": "VAT options",
+  "status": "not-suited"
+ },
+ "Code général des impôts|260 B": {
+  "note": "VAT option for financial operations",
+  "status": "not-suited"
+ },
+ "Code général des impôts|261": {
+  "note": "VAT exemptions: a list",
+  "status": "partial"
+ },
+ "Code général des impôts|261 C": {
+  "note": "List of exempt banking, insurance and stamp operations, no threshold or date",
+  "status": "not-suited"
+ },
+ "Code général des impôts|261 D": {
+  "note": "VAT exemptions of lettings",
+  "status": "partial"
+ },
+ "Code général des impôts|262": {
+  "note": "List of export and international exemptions; its figures are not Kledg inputs",
+  "status": "not-suited"
+ },
+ "Code général des impôts|269": {
+  "note": "When VAT is due: delivery, payment or debits option",
+  "status": "candidate"
+ },
+ "Code général des impôts|271": {
+  "note": "VAT deduction: when it arises; conditions on documents",
+  "status": "partial"
+ },
+ "Code général des impôts|272": {
+  "note": "VAT on unpaid sales: when it can be taken back",
+  "status": "partial"
+ },
+ "Code général des impôts|278": {
+  "note": "Standard VAT rate",
+  "status": "candidate"
+ },
+ "Code général des impôts|278-0 bis": {
+  "note": "Reduced VAT rate (5,5 %)",
+  "status": "candidate"
+ },
+ "Code général des impôts|279": {
+  "note": "Intermediate VAT rate (10 %)",
+  "status": "candidate"
+ },
+ "Code général des impôts|283": {
+  "note": "Who pays the VAT: reverse charge cases",
+  "status": "partial"
+ },
+ "Code général des impôts|286 ter": {
+  "note": "VAT number",
+  "status": "not-suited"
+ },
+ "Code général des impôts|289 bis": {
+  "note": "E-invoicing",
+  "status": "not-suited"
+ },
+ "Code général des impôts|293 D": {
+  "note": "Franchise: ceilings prorated, first year",
+  "status": "candidate"
+ },
+ "Code général des impôts|298": {
+  "note": "Fuel VAT deduction: rates by fuel and vehicle",
+  "status": "candidate"
+ },
+ "Code général des impôts|298 septies": {
+  "note": "Press VAT rate",
+  "status": "candidate"
+ },
+ "Code général des impôts|302 septies A": {
+  "note": "Simplified VAT regime: ceilings",
+  "status": "candidate"
+ },
+ "Code général des impôts|302 septies A bis": {
+  "note": "Simplified profit regime: ceilings",
+  "status": "candidate"
+ },
+ "Code général des impôts|38": {
+  "note": "Taxable profit: definition; the variation of net assets computes",
+  "status": "partial"
+ },
+ "Code général des impôts|39": {
+  "note": "Deductible charges: limits computed (rates, caps), the rest a judgment",
+  "status": "partial"
+ },
+ "Code général des impôts|39 A": {
+  "note": "Declining depreciation: coefficients by duration",
+  "status": "candidate"
+ },
+ "Code général des impôts|39 duodecies": {
+  "note": "Short-term and long-term capital gains: two years held",
+  "status": "candidate"
+ },
+ "Code général des impôts|39 quinquies": {
+  "note": "Repealed cross-reference with no computation; Kledg means 39 quinquies H",
+  "status": "not-suited"
+ },
+ "Code général des impôts|42 septies": {
+  "note": "Investment grants spread like the depreciation",
+  "status": "candidate"
+ },
+ "Code général des impôts|50-0": {
+  "note": "Micro regime: turnover ceilings and forms allowed",
+  "status": "candidate"
+ },
+ "Code général des impôts|53 A": {
+  "note": "Tax forms to file",
+  "status": "not-suited"
+ },
+ "Code général des impôts|57": {
+  "note": "Transfer pricing: a judgment on arm's-length terms, no threshold or rate",
+  "status": "not-suited"
+ },
+ "Code général des impôts|62": {
+  "note": "Majority manager's pay taxed as salary: who",
+  "status": "partial"
+ },
+ "Code général des impôts|8": {
+  "note": "Partnerships taxed at the partners' level: which forms",
+  "status": "partial"
+ },
+ "Code général des impôts|83": {
+  "note": "Professional costs: 10 % allowance, floor and cap",
+  "status": "candidate"
+ },
+ "Livre des procédures fiscales|A47 A-1": {
+  "note": "FEC format",
+  "status": "not-suited"
+ },
+ "Livre des procédures fiscales|L102 B": {
+  "note": "Retention of records: 6 years, 10 for documents dated from 2027-01-01",
+  "status": "candidate"
+ },
+ "Livre des procédures fiscales|L47 A": {
+  "note": "FEC handed to the tax office",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|112-2": {
+  "note": "Opening balance: principle",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|121-5": {
+  "note": "Accounting methods: principle",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|122-1": {
+  "note": "Change of method: conditions",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|122-2": {
+  "note": "Change of method: accounting",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|122-3": {
+  "note": "Change of estimate",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|122-5": {
+  "note": "Correction of errors",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|122-6": {
+  "note": "Change of method: annex",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|212-1": {
+  "note": "Asset definition",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|213-1": {
+  "note": "Acquisition cost: what is included",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|214-1": {
+  "note": "Depreciation: definitions",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|214-10": {
+  "note": "Depreciation start: date the asset is ready for use",
+  "status": "candidate"
+ },
+ "PCG (règlement ANC n° 2014-03)|214-13": {
+  "note": "Depreciation plan: straight line, prorata temporis",
+  "status": "candidate"
+ },
+ "PCG (règlement ANC n° 2014-03)|214-14": {
+  "note": "Depreciation plan: residual value, components",
+  "status": "candidate"
+ },
+ "PCG (règlement ANC n° 2014-03)|214-15": {
+  "note": "Impairment: test computes, the value is an estimate",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|214-19": {
+  "note": "Impairment of other assets",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|312-1": {
+  "note": "Investment grants: spread",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|322-1": {
+  "note": "Provisions: recognition is a judgment, the entry computes",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|420-1": {
+  "note": "Cited for a payment account",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|420-5": {
+  "note": "Cited for bank postings",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|811-6": {
+  "note": "Materiality and order of presentation of the annex: no rule with inputs and an output",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|811-7": {
+  "note": "Micro companies: optional annex, statements after the balance sheet",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|811-8": {
+  "note": "Abridged annex under the régime réel simplifié (C. com. L123-25)",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|811-9": {
+  "note": "Annex of small companies (C. com. L123-16)",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|821-1": {
+  "note": "Balance sheet and income statement: accounts to lines",
+  "status": "candidate"
+ },
+ "PCG (règlement ANC n° 2014-03)|831-1": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|831-2": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|831-4": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-1": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-10": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-11": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-12": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-15": {
+  "note": "Annex item: the figures come from the books, the text is written",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-19": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-2": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-21": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-3": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-5": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|832-9": {
+  "note": "Annex item: the figures come from the books, the text is written",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|833-2": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|834-2": {
+  "note": "Annex item: the figures come from the books, the text is written",
+  "status": "partial"
+ },
+ "PCG (règlement ANC n° 2014-03)|835-1": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|835-2": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|836-1": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|836-3": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ },
+ "PCG (règlement ANC n° 2014-03)|837-1": {
+  "note": "List of information or table model of the annex; who must give it is in 811-7 to 811-9",
+  "status": "not-suited"
+ }
+}

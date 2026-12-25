@@ -7,7 +7,9 @@
  */
 
 import { renderToStream } from '@react-pdf/renderer'
-import { corporateTaxRates } from '@kledg/law'
+import * as Cgi219 from '@kledg/law/Cgi_219'
+import { percentOf, textInForce } from '@kledg/law/valeurs'
+import { corporateTaxRatesQuery } from '@/lib/corporate-tax/rules'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError } from '@/lib/accounting/errors'
@@ -29,8 +31,8 @@ const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumF
 
 /** "Taux réduit de 15 %", with the reduced IS rate of the closing (CGI art. 219, I, b) from @kledg/law. */
 function reducedRateLabel(closing: string): string {
-  const rates = corporateTaxRates({ asOf: closing })
-  return rates.applicable ? `Taux réduit de ${percent(rates.reducedRatePercent * 100)}` : 'Taux réduit de l’impôt sur les sociétés'
+  if (textInForce(Cgi219, closing) === null) return 'Taux réduit de l’impôt sur les sociétés'
+  return `Taux réduit de ${percent(percentOf(Cgi219.impotSurLesSocietes(corporateTaxRatesQuery(closing)).tauxReduit) * 100)}`
 }
 
 function remunerationCsv(view: RemunerationView, companyName: string): string {

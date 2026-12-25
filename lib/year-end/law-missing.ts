@@ -1,6 +1,6 @@
 /**
  * What the accruals of the closing need and @kledg/law does not give yet
- * (0.16.0). The charges à payer follow liabilityToRecognise (C. com.
+ * (0.16.0). The charges à payer follow Ccom_l123_20.passifARetenir (C. com.
  * L123-20, al. 3); the side of the income has no law function. Isolated
  * here behind a function shaped like the law function expected from
  * kledghq/law, with a LAW-MISSING note. Pure and client-safe.
