@@ -534,6 +534,7 @@ export function sectorRatios(input: {
  * sum, never more than the pay. Throws a French error when the law holds no version of an article for the year.
  */
 /** The article that exempts each kind of pay as a whole (CGI art. 231 bis D, N, R, S, U, V). */
+// LAW-IN-KLEDG: the kind of exempt pay picks its article (CGI art. 231 bis D, N, R, S, U, V); each article is its own module
 const EXEMPTION: Record<PayrollTaxExemptKind, { module: Versioned<string>; exoneration: typeof Cgi_231_bis_d.exoneration }> = {
   partial_activity_or_unemployment: { module: Cgi_231_bis_d, exoneration: Cgi_231_bis_d.exoneration },
   cae_or_contrat_avenir: { module: Cgi_231_bis_n, exoneration: Cgi_231_bis_n.exoneration },
