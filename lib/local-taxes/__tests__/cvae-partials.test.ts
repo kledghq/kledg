@@ -2,7 +2,7 @@
  * The partial obligations of the CVAE, from the results of @kledg/law:
  * - the second relevé 1329-AC adjusting the first (boxes I, J, K, L; CGI
  *   art. 1679 septies; notice of the 1329-AC-SD 2026), from
- *   cvaeInstalment1329Ac;
+ *   releveDAcompte of the Cvae1329ac modules;
  * - which declaration of results each relevé takes (the one required on the
  *   day of the payment), from corporateTaxReturnDue and cvaeInstalmentRules;
  * - the liquidation through the instalments paid (1329-DEF, boxes I3, J3, M,
@@ -100,7 +100,7 @@ describe('liquidation 1329-DEF through the instalments paid', () => {
     expect(c.settlement).toMatchObject({ toPayCents: e(129), fromForm: false })
   })
 
-  it('reads lines 27 and 28 of the 1329-DEF of 2025 from cvaeLiquidation1329Def', () => {
+  it('reads lines 27 and 28 of the 1329-DEF of 2025 from liquidation of Cvae1329def_2025_declaration', () => {
     const acomptes = cvaeAcomptes(2025, e(20_000), reference(60_000_000, 10_000_000))
     // All the instalments paid, and 1 000 € more: the excess of line 28
     const paid = splitCvaeInstalmentsPaid(e(30_636), acomptes)
@@ -117,7 +117,7 @@ describe('box letters of the forms', () => {
     expect(cvaeFormLine('1329-AC', 2026, '13')).toMatchObject({ box: 'K' })
     expect(cvaeFormLineLabel('1329-AC', 2026, '14')).toMatch(/^Ligne 14, case L\u00a0: /)
     expect(cvaeFormLineLabel('1329-DEF', 2025, '28')).toMatch(/^Ligne 28, case Z\u00a0: /)
-    // The wording is the form's, from cvae1329AcBoxes and cvae1329DefBoxes
+    // The wording is the form's, from the boxes of cvae-form-lines.ts
     expect(cvaeFormLineLabel('1329-AC', 2026, '12')).toBe('Ligne 12, case J\u00a0: Augmentation')
     expect(cvaeFormLine('1329-AC', 2025, '17')).toEqual({ box: 'O', label: 'Acompte de contribution complémentaire (L x 2 x 47,4 %)' })
     expect(cvaeFormLine('1329-AC', 2026, '17')).toMatchObject({ box: 'O', label: 'CADRE RÉSERVÉ' })

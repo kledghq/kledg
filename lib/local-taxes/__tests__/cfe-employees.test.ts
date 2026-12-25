@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { employeesOfYear1447 } from '../cfe-employees'
 
-describe('the employees of the 1447-C (renvois 2 and 6, cfe1447EmployeeCount)', () => {
+describe('the employees of the 1447-C (renvois 2 and 6, salariesDeLAnnee)', () => {
   it('counts one a full-time contract of the whole year, the others their days times their working time over the year', () => {
     expect(employeesOfYear1447(2026, 2026, [])).toBe(0)
     expect(employeesOfYear1447(2026, 2026, [{ startDate: '2024-03-01', endDate: null, workingTimeShare: 1 }])).toBe(1)
