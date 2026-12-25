@@ -18,7 +18,7 @@ import * as CssL13735 from '@kledg/law/Securite_sociale_l137_35'
 import * as CssL6511 from '@kledg/law/Securite_sociale_l651_1'
 import * as CssL6513 from '@kledg/law/Securite_sociale_l651_3'
 import * as CssL65153 from '@kledg/law/Securite_sociale_l651_5_3'
-import { UNIT, cents, date, integer, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+import { UNIT, cents, date, integer, isoDate, money, optional, percentOf, textInForce } from '@kledg/law/valeurs'
 import { textSources } from '@/lib/law/text-source'
 import type { InsuranceCategory } from './kinds'
 import type { LegalType } from '@/lib/companies/legal-forms'
@@ -32,29 +32,19 @@ const C3S_FORMS: Record<LegalType, keyof typeof CssL13730.FormeJuridique> = { SA
  */
 export function c3sOf(year: number, legalForm: LegalType | null, turnoverCents: number) {
   const asOf = `${year}-01-01`
-  const d = date(asOf)
-  // LAW-IN-KLEDG: the C3S, CSS art. L137-30, L137-32 and L137-35 from 14 June 2018, L651-1, L651-3 and L651-5-3 before
-  const recent = textInForce(CssL13730, asOf) !== null
-  if (!textInForce(recent ? CssL13732 : CssL6513, asOf) || !textInForce(recent ? CssL13735 : CssL65153, asOf)) return null
-  if (legalForm !== null && !recent && textInForce(CssL6511, asOf)?.version !== 'Securitesocialel6511_2017_04_08') return null
-  const juridique = legalForm === null ? null : C3S_FORMS[legalForm]
-  const liable = recent
-    ? CssL13730.redevable({ dateAppreciationIn: d, formeIn: juridique === null ? CssL13730.Forme.AutreForme(UNIT) : CssL13730.formeVisee({ dateAppreciationIn: d, formeJuridiqueIn: CssL13730.FormeJuridique[juridique](UNIT) }).forme }).redevable
-    : CssL6511.redevable({ dateAppreciationIn: d, formeIn: juridique === null ? CssL6511.Forme.AutreForme(UNIT) : CssL6511.formeVisee({ dateAppreciationIn: d, formeJuridiqueIn: CssL6511.FormeJuridique[juridique](UNIT) }).forme }).redevable
-  const turnover = money(turnoverCents, 'turnoverCents')
-  const amount = recent ? CssL13732.contribution({ dateAppreciationIn: d, chiffreAffairesIn: turnover }) : CssL6513.contribution({ dateAppreciationIn: d, chiffreAffairesIn: turnover })
-  const filingIn = { dateAppreciationIn: d, chiffreAffairesIn: turnover, contributionIn: amount.contribution, declarationDematerialiseeIn: true, sommesVerseesAutrementIn: money(0) }
-  const filing = recent ? CssL13735.declarationEtPaiement(filingIn) : CssL65153.declarationEtPaiement(filingIn)
-  const label = recent ? ['CSS, art. L137-30', 'CSS, art. L137-32', 'CSS, art. L137-35'] : ['CSS, art. L651-1', 'CSS, art. L651-3', 'CSS, art. L651-5-3']
+  const r = CssL13735.c3SDeLAnnee({ anneeIn: integer(year, 'year'), formeJuridiqueIn: CssL13730.FormeJuridique[legalForm === null ? 'Autre' : C3S_FORMS[legalForm]](UNIT), chiffreAffairesIn: money(turnoverCents, 'turnoverCents') })
+  const deadline = optional(r.dateLimite)
+  if (r.texte.tag === 'AucunTexteDeLaC3S' || !deadline) return null
+  const recent = r.texte.tag === 'ArticlesL137_30L137_32L137_35'
   return {
-    liableForm: liable,
-    rateBp: Math.round(percentOf(amount.taux) * 100),
-    allowanceCents: cents(amount.abattement),
-    baseCents: liable ? cents(amount.assiette) : 0,
-    contributionCents: liable ? cents(amount.contribution) : 0,
-    declarationRequired: liable && filing.tenue,
-    deadline: isoDate(filing.dateLimite),
-    sources: textSources(asOf, recent ? [[label[0]!, CssL13730], [label[1]!, CssL13732], [label[2]!, CssL13735]] : [[label[0]!, CssL6511], [label[1]!, CssL6513], [label[2]!, CssL65153]]),
+    liableForm: r.redevable,
+    rateBp: Math.round(percentOf(r.taux) * 100),
+    allowanceCents: cents(r.abattement),
+    baseCents: cents(r.assiette),
+    contributionCents: cents(r.contribution),
+    declarationRequired: r.declarationRequise,
+    deadline: isoDate(deadline),
+    sources: textSources(asOf, recent ? [['CSS, art. L137-30', CssL13730], ['CSS, art. L137-32', CssL13732], ['CSS, art. L137-35', CssL13735]] : [['CSS, art. L651-1', CssL6511], ['CSS, art. L651-3', CssL6513], ['CSS, art. L651-5-3', CssL65153]]),
   }
 }
 
