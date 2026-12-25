@@ -19,8 +19,8 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
+import type { Moment } from '@kledg/law/Cgi_269'
+import { exigibilite, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { date, optional, UNIT } from '@kledg/law/valeurs'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
@@ -113,7 +113,7 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   return response.status === 204 ? null : response.json()
 }
 
-const DUE_MOMENT: Record<Cgi269.Moment['tag'], string> = {
+const DUE_MOMENT: Record<Moment['tag'], string> = {
   FaitGenerateur: 'à la réalisation de la prestation',
   Encaissement: 'à l’encaissement',
   Debit: 'à la facturation',
@@ -128,13 +128,10 @@ const DUE_MOMENT: Record<Cgi269.Moment['tag'], string> = {
  * the collected VAT of the list (PCG art. 1214-44).
  */
 function servicesVatNote(day: string): string {
-  const dateAppreciationIn = date(day)
-  // LAW-IN-KLEDG: when the VAT of a service is due, CGI art. 269, 2, c until 2026, CIBS art. L214-6 from 2027
-  const cibs = CibsL2146.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-  if (!cibs && Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
-  const dueOn: Cgi269.Moment['tag'] = cibs
-    ? CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn: false }).exigibleALEmissionDeLaFacture ? 'Debit' : 'Encaissement'
-    : Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.PrestationDeServices(UNIT), optionDebitsIn: false }).moment.tag
+  const r = exigibilite({ dateAppreciationIn: date(day), operationIn: OperationExigibilite.Prestation(UNIT), optionDebitsIn: false })
+  const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  if (r.code.tag === 'AucunCode') return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
+  const dueOn = r.moment.tag
   const collected = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
   const sources = cibs ? 'CIBS, art. L214-6' : 'CGI, art. 269, 2, c'
   const waiting = dueOn === 'Encaissement' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${optional(collected.subdivision) ?? collected.compte} quand un règlement est enregistré sur la facture.` : ''

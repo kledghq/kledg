@@ -29,7 +29,7 @@
  *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525181)
  *   and L224-2 with L214-6; the first paragraph of CGI art. 269, 2, c stays
  *   in force (ordonnance 2025-1247, art. 15). The rule is
- *   Cgi_271.naissanceDroitDeduction of @kledg/law (vatWaitsForPayment).
+ *   Ordonnance_2025_1247_49.naissanceDroitDeduction of @kledg/law (vatWaitsForPayment).
  *   A company under the VAT franchise (CGI art. 293 B) deducts nothing: the
  *   VAT is part of the cost of each line. A partly exempt company deducts
  *   the share of its coefficient de déduction (CGI ann. II art. 205), the
@@ -103,10 +103,7 @@
  */
 
 import type { ReverseChargeKind } from './reverse-charge'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as Cgi271 from '@kledg/law/Cgi_271'
-import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
-import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
+import { exigibilite, naissanceDroitDeduction, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { NatureDeLAchat, sensDesLignes as purchaseLineSides } from '@kledg/law/Pcg_1214_40'
 import { sensDesLignes as salesLineSides } from '@kledg/law/Pcg_1214_41'
@@ -271,34 +268,23 @@ export function fixedAssetsPartOfTransfer(input: {
 
 /**
  * Whether the VAT of a line waits for the payment, on the day of the
- * invoice: due on receipt (sale, Cgi_269.exigibilite) or deductible on
- * payment (purchase, Cgi_271.naissanceDroitDeduction), and for a deposit
- * invoice the advance payments rule of CGI art. 269, 2, a and c (from 2027
- * CIBS art. L214-2 and L214-6, with L222-2 for the deduction:
- * Cibs_l214_2.exigibiliteLivraison, Cibs_l214_6.exigibilitePrestation).
+ * invoice: due on receipt (sale, Ordonnance_2025_1247_49.exigibilite) or
+ * deductible on payment (purchase, Ordonnance_2025_1247_49.naissanceDroitDeduction),
+ * and for a deposit invoice the advance payments rule of CGI art. 269, 2, a
+ * and c and 271, I, 2 until 2026, CIBS art. L214-2, L214-6 and L222-2 from 2027.
  */
 export function vatWaitsForPayment(input: { direction: 'SALE' | 'PURCHASE'; issueDate: string; deposit: boolean; servicesVatOnDebits: boolean; supplierVatOnDebits?: boolean }, nature: PlanLine['nature']): boolean {
   const dateAppreciationIn = date(input.issueDate)
-  const services = nature === 'SERVICES'
   const purchase = input.direction === 'PURCHASE'
   const debits = purchase ? input.supplierVatOnDebits === true : input.servicesVatOnDebits
-  // LAW-IN-KLEDG: when VAT is due (sale) or deductible (purchase, the same moment), CIBS art. L214-2, L214-6 and L222-2 from 2027, CGI art. 269, 2, a and c and 271, I, 2 until 2026
-  if (services && CibsL2146.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') {
-    const r = CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn: debits })
-    return !r.exigibleALEmissionDeLaFacture || (input.deposit && r.exigibleALaPerception)
-  }
-  if (!services && CibsL2142.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') {
-    return input.deposit && CibsL2142.exigibiliteLivraison({ dateAppreciationIn }).exigibleALaPerceptionAnticipee
-  }
-  const operationIn = services ? Cgi269.Operation.PrestationDeServices(UNIT) : Cgi269.Operation.LivraisonDeBiens(UNIT)
-  const cgi269 = Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
+  const operationIn = nature === 'SERVICES' ? OperationExigibilite.Prestation(UNIT) : OperationExigibilite.Livraison(UNIT)
   if (purchase) {
-    if (!cgi269 || Cgi271.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA en vigueur le ${input.issueDate}.`)
-    const r = Cgi271.naissanceDroitDeduction({ dateAppreciationIn, operationIn, optionDebitsRedevableIn: debits })
+    const r = naissanceDroitDeduction({ dateAppreciationIn, operationIn, optionDebitsDuFournisseurIn: debits })
+    if (r.code.tag === 'AucunCode') throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA en vigueur le ${input.issueDate}.`)
     return r.moment.tag === 'Encaissement' || (input.deposit && r.acompteOuvreDroit)
   }
-  if (!cgi269) throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA en vigueur le ${input.issueDate}.`)
-  const r = Cgi269.exigibilite({ dateAppreciationIn, operationIn, optionDebitsIn: debits })
+  const r = exigibilite({ dateAppreciationIn, operationIn, optionDebitsIn: debits })
+  if (r.code.tag === 'AucunCode') throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA en vigueur le ${input.issueDate}.`)
   return r.moment.tag === 'Encaissement' || (input.deposit && r.acompteExigible)
 }
 

@@ -11,8 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Field } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
+import type { Moment } from '@kledg/law/Cgi_269'
+import { exigibilite, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, optional } from '@kledg/law/valeurs'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
 import { lawToday } from '@/lib/utils/law-format'
@@ -22,18 +22,16 @@ const COLLECTED = compteDeTaxe({ taxeIn: Taxe.Collectee(UNIT) })
 const COLLECTED_VAT = String(optional(COLLECTED.subdivision) ?? COLLECTED.compte)
 const PENDING_VAT = `${COLLECTED.compte}4`
 
-const DUE_MOMENTS: Record<Cgi269.Moment['tag'], string> = { Encaissement: 'à l’encaissement', Debit: 'à la facturation', FaitGenerateur: 'à l’exécution de la prestation', QuinzeDuMoisSuivant: 'à la facture ou au 15 du mois suivant' }
+const DUE_MOMENTS: Record<Moment['tag'], string> = { Encaissement: 'à l’encaissement', Debit: 'à la facturation', FaitGenerateur: 'à l’exécution de la prestation', QuinzeDuMoisSuivant: 'à la facture ou au 15 du mois suivant' }
 
 /** When the VAT of a service is due, without and with the option for debits (CGI art. 269, 2, c; CIBS L214-6 from 2027), through @kledg/law. */
 function servicesVatRule(): string {
   const dateAppreciationIn = date(lawToday())
-  // LAW-IN-KLEDG: when the VAT of a service is due, CGI art. 269, 2, c until 2026, CIBS art. L214-6 from 2027
-  const cibs = CibsL2146.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-  if (!cibs && Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA des prestations à cette date.'
-  const dueOn = (optionDebitsIn: boolean): Cgi269.Moment['tag'] =>
-    cibs
-      ? CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn }).exigibleALEmissionDeLaFacture ? 'Debit' : 'Encaissement'
-      : Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.PrestationDeServices(UNIT), optionDebitsIn }).moment.tag
+  const rule = (optionDebitsIn: boolean) => exigibilite({ dateAppreciationIn, operationIn: OperationExigibilite.Prestation(UNIT), optionDebitsIn })
+  const code = rule(false).code.tag
+  if (code === 'AucunCode') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA des prestations à cette date.'
+  const cibs = code === 'CodeDesImpositionsSurLesBiensEtServices'
+  const dueOn = (optionDebitsIn: boolean): Moment['tag'] => rule(optionDebitsIn).moment.tag
   const option = dueOn(true) !== dueOn(false) ? ', sauf option pour les débits' : ''
   return `La TVA d’une prestation est exigible ${DUE_MOMENTS[dueOn(false)]}${option} (${cibs ? 'CIBS, art. L214-6' : 'CGI, art. 269, 2, c'}).`
 }

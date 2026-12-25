@@ -24,10 +24,7 @@ import { isForeignVatCountry } from '@/lib/invoices/foreign-vat'
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { localDateToIso } from '@/lib/utils/date'
 import { formatLawDay } from '@/lib/utils/law-format'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as Cgi278 from '@kledg/law/Cgi_278'
-import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { exigibilite, niveauxDeTaux, OperationExigibilite, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
 import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
 import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import { compteDeTaxe, Taxe } from '@kledg/law/Pcg_1214_44'
@@ -159,16 +156,10 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
   return info?.settings.mode !== 'AUTO'
 }
 
-/** The normal VAT rate of mainland France on `day` (@kledg/law Cgi_278.taux, CGI art. 278; Cibs_l213_151.niveauxTaux from 2027), empty when no rule is held: the user picks one. */
+/** The normal VAT rate of mainland France on `day` (@kledg/law Ordonnance_2025_1247_49.niveauxDeTaux: CGI art. 278, CIBS art. L213-151 from 2027), empty when no rule is held: the user picks one. */
 function normalRateOn(day: string): string {
-  const dateAppreciationIn = date(day)
-  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026
-  const rate =
-    CibsL213151.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-      ? CibsL213151.niveauxTaux({ dateAppreciationIn, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal
-      : Cgi278.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-        ? Cgi278.taux({ dateAppreciationIn }).taux
-        : null
+  const levels = niveauxDeTaux({ dateAppreciationIn: date(day), territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
   return rate ? String(Number((rate.num * BigInt(10_000)) / rate.den)) : ''
 }
 
@@ -179,22 +170,17 @@ function dueDateHint(day: string): string {
   return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
 }
 
-/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (@kledg/law Cgi_269.exigibilite, Cibs_l214_2.exigibiliteLivraison from 2027, on `day`). */
+/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (@kledg/law Ordonnance_2025_1247_49.exigibilite: CGI art. 269, 2, a, CIBS art. L214-2 from 2027, on `day`). */
 function depositHint(sale: boolean, day: string): string {
   const account = String(sale ? factureDeVente({}).compteDesAvancesRecues : factureDAchat({ natureIn: NatureDeLAchat.BiensOuServices(UNIT) }).compteDesAvancesVersees)
   return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${day ? goodsAdvanceVat(day) : 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'}`
 }
 
 function goodsAdvanceVat(day: string): string {
-  const dateAppreciationIn = date(day)
-  // LAW-IN-KLEDG: VAT of goods due on advance payments, CIBS art. L214-2 from 2027, CGI art. 269, 2, a until 2026
-  const cibs = CibsL2142.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-  if (!cibs && Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
-  const advancePaymentsDue = cibs
-    ? CibsL2142.exigibiliteLivraison({ dateAppreciationIn }).exigibleALaPerceptionAnticipee
-    : Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.LivraisonDeBiens(UNIT), optionDebitsIn: false }).acompteExigible
-  const source = cibs ? 'CIBS, art. L214-2' : 'CGI, art. 269, 2, a'
-  return advancePaymentsDue
+  const r = exigibilite({ dateAppreciationIn: date(day), operationIn: OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
+  if (r.code.tag === 'AucunCode') return 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
+  const source = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-2' : 'CGI, art. 269, 2, a'
+  return r.acompteExigible
     ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${source}).`
     : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${source}).`
 }
