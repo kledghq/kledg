@@ -11,11 +11,11 @@ calls `@kledg/law` too, with named imports (one rule adds about 15 KB gzipped).
 The goal is no local module. A module that imports `@kledg/law` may still hold local
 constants: they are listed under it, and counted below.
 
-**179 of 213 rule modules covered (84 %).** 65 constants named like legal values remain in modules that call `@kledg/law`.
+**180 of 214 rule modules covered (84 %).** 65 constants named like legal values remain in modules that call `@kledg/law`.
 
 | Status | Modules |
 |---|---|
-| Calls @kledg/law | 135 |
+| Calls @kledg/law | 136 |
 | Not suited | 8 |
 | No rule | 36 |
 | Local, parity-tested (should call @kledg/law) | 19 |
@@ -96,6 +96,7 @@ constants: they are listed under it, and counted below.
 - `lib/deadlines/engine.ts`: `INSTALMENT_SCHEDULE_PROBE_CENTS`
 - `lib/deadlines/rules.ts`: `CVAE_DECLARATION_CENTS`, `CVAE_INSTALMENT_CENTS`, `CFE_INSTALMENT_CENTS`, `SUMMARY_DAY`, `CA3_VAT_THRESHOLD_CENTS`, `CVAE_INSTALMENT_SHARE`, `SA_MINIMUM_CAPITAL_CENTS`, `APPROVAL_MONTHS`, `FILING_MONTHS`, `IS_DAYS_DECEMBER`, `IS_DAYS_MARCH`, `SHARE_TRANSFER` and 3 more
 - `lib/declarations/electronic-means.ts`: `RATE_PROBE_CENTS`
+- `lib/dividends/law.ts`
 - `lib/dividends/load-dividends.service.ts`: `MAX_SHAREHOLDERS`
 - `lib/dividends/rules.ts`
 - `lib/expense-reports/amounts.ts`

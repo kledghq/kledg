@@ -44,8 +44,9 @@ import * as Travail_l6331_1 from '@kledg/law/Travail_l6331_1'
 import * as Travail_l6331_3 from '@kledg/law/Travail_l6331_3'
 import * as Travail_l6331_48 from '@kledg/law/Travail_l6331_48'
 import { cents, date, decimal, int, integer, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
-import { investmentIncomeSocialLevies, type LawSource } from '@kledg/law'
-import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
+import type { LawSource } from '@kledg/law'
+import { dividendSocialLeviesOf } from '@/lib/dividends/law'
+import { LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { heldScope } from '@/lib/law/held'
 import { bpOf, quantity } from '@/lib/law/numbers'
 import { employerThresholds, type EmployerThreshold, type HeadcountMeasure } from '@/lib/payroll/headcount'
@@ -148,7 +149,7 @@ export interface DividendLevies {
   csgBp: number
   crdsBp: number
   solidarityBp: number
-  /** 17,2 % until 2025, 18,6 % from 2026 (investmentIncomeSocialLevies of @kledg/law). */
+  /** 17,2 % until 2025, 18,6 % from 2026 (dividendSocialLeviesOf, lib/dividends/law.ts). */
   totalBp: number
   /** What is withheld on these dividends, cents, each levy rounded to the cent. */
   totalCents: number
@@ -348,12 +349,15 @@ const bpOfRate = (rate: number) => Math.round(rate * 10_000)
 
 /**
  * The prélèvements sociaux withheld at source on `grossCents` of dividends paid on `asOf` to an associé domiciled
- * in France (`investmentIncomeSocialLevies` of @kledg/law: CSS art. L136-7 and L136-8, ordonnance n° 96-50 art. 16
+ * in France (`dividendSocialLeviesOf`, lib/dividends/law.ts: CSS art. L136-7 and L136-8, ordonnance n° 96-50 art. 16
  * and 19, CGI art. 235 ter): CSG, CRDS and prélèvement de solidarité, each rounded to the cent. A SASU's président
  * bears them on all his dividends (no part subject to the CSG on activity income). LawNotHeldError before 2019.
  */
-export const dividendSocialLeviesOn = (asOf: string, grossCents: number) =>
-  held(investmentIncomeSocialLevies({ asOf, income: 'dividends', residentInFrance: true, grossCents }), 'les prélèvements sociaux sur les dividendes (CSS, art. L136-7)', asOf)
+export function dividendSocialLeviesOn(asOf: string, grossCents: number) {
+  const law = dividendSocialLeviesOf(asOf, grossCents)
+  if (!law) throw new LawNotHeldError('les prélèvements sociaux sur les dividendes (CSS, art. L136-7)', asOf)
+  return law
+}
 
 /** Prélèvements sociaux on `dividendsCents` received in `year`, read on the last day of the year (dividendSocialLeviesOn). */
 export function dividendLevies(year: number, dividendsCents: number): DividendLevies {

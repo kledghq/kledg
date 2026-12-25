@@ -49,13 +49,17 @@
         "where": [
           "lib/dividends/rules.ts"
         ],
-        "note": "Simple case: ifuObligation says when the IFU is due, its deadline, online filing and the copy to each beneficiary; ifuBoxes computes the zones; Kledg produces the worksheet and each beneficiary's copy (dividends.test.ts). Limit: the IFU of 2026 payments uses the 2026 form with a notice until the law holds the 2027 millésime; zone wording is LAW-MISSING."
+        "note": "Simple case: ifuObligationOf (lib/dividends/law.ts) says when the IFU is due, its deadline, online filing and the copy to each beneficiary; Ifu2561_2026_feuillet computes the zones; Kledg produces the worksheet and each beneficiary's copy (dividends.test.ts). Limit: the IFU of 2026 payments uses the 2026 form with a notice until the law holds the 2027 millésime; zone wording is LAW-MISSING."
       },
       "law": [
-        "ifuObligation",
-        "ifuBoxes",
+        "Cgi_242_ter.declarationIFU",
+        "Cgian3_49_d.depot",
+        "Cgian3_49_i.remiseAuClient",
+        "Ifu2561_2026_feuillet.zonesDuBeneficiaire",
+        "Ifu2561_2026_feuillet.zonesDuNonResident",
         "Cgi_158.eligibiliteAbattement",
-        "dividendWithholding",
+        "Cgi_117_quater.prelevementRevenusDistribues",
+        "Cgi_1671_c.versement",
         "interestWithholding",
         "Cgi_200_a.impositionForfaitaire",
         "Cgi_1736.amendeSommesNonDeclarees",
@@ -83,18 +87,20 @@
           "lib/dividends/rules.ts",
           "lib/dividends/load-dividends.service.ts"
         ],
-        "note": "Simple case: Kledg knows when a month needs a 2777 (any withholding that month), decides the 12,8 % withholding and its exemption with dividendWithholding and withholdingExemptionDeadline, computes the social levies with investmentIncomeSocialLevies (17,2 % to 2025, 18,6 % from 2026), the lines and total QR with form2777Lines and the due date with form2777DueDate, produces the PDF worksheet and the payment entry (dividends.test.ts, 19 tests on the law's figures). LAW-MISSING: line wording, the non-resident line (CGI 119 bis, 187), the 442 posting scheme."
+        "note": "Simple case: Kledg knows when a month needs a 2777 (any withholding that month), decides the 12,8 % withholding and its exemption with Cgi_117_quater and Cgi_242_quater, computes the social levies with Securite_sociale_l136_7, l136_8, Ordonnance_96_50_19 and Cgi_235_ter (17,2 % to 2025, 18,6 % from 2026), the lines and total QR with Rcm2777_2026_declaration and the due date with Cgi_1671_c, produces the PDF worksheet and the payment entry (dividends.test.ts, 19 tests on the law's figures). LAW-MISSING: line wording, the non-resident line (CGI 119 bis, 187), the 442 posting scheme."
       },
       "law": [
-        "dividendWithholding",
+        "Cgi_117_quater.prelevementRevenusDistribues",
+        "Cgi_1671_c.versement",
         "interestWithholding",
-        "withholdingExemptionDeadline",
-        "investmentIncomeSocialLevies",
-        "form2777Lines",
-        "form2777DueDate",
+        "Cgi_242_quater.demandeDeDispense",
+        "Securite_sociale_l136_7.contributionALaSource",
+        "Securite_sociale_l136_8.tauxContribution",
+        "Ordonnance_96_50_19.contributionRemboursementDetteSociale",
+        "Cgi_235_ter.prelevementDeSolidarite",
+        "Rcm2777_2026_declaration.declaration",
         "Cgi_200_a.impositionForfaitaire",
         "solidarityLevy",
-        "Securite_sociale_l136_8.tauxContribution",
         "Lpf_l169.droitDeReprise",
         "Lpf_l169_a.droitDeReprise",
         "Lpf_l174.droitDeReprise",
@@ -124,12 +130,12 @@
           "lib/dividends/rules.ts",
           "lib/late-obligations/law.ts"
         ],
-        "note": "lib/dividends/rules.ts calls nonResidentDividendWithholding (also for a resident paid in a non-cooperative State, 75 %), fills the 2777 cadre 7 (form2777Lines) and the IFU zones BN and BP (ifuBoxes with nonResidentPayments); lib/late-obligations gives the reassessment limit of the 2494 and 2777 withholdings (reassessmentLimit, non-resident-182). A treaty rate applies once the company says it holds the beneficiary's forms 5000/5001, otherwise the art. 187 rate with a notice. Forms 5000 and 5001 are filled and signed by the beneficiary and kept by the payer: Kledg records that they are held, it does not fill them.",
-        "evidence": "withholdingOn in lib/dividends/rules.ts calls nonResidentDividendWithholding (scope, rate, amount); treaty rate typed by the user overrides it; 2777 cadre 7 via form2777Lines. Missing: separate beneficial owner, foreign funds, 111 a advances, forms 5000/5001, non-resident IFU boxes."
+        "note": "lib/dividends/rules.ts calls Cgi_119_bis.retenueSurLesProduitsDistribues (also for a resident paid in a non-cooperative State, 75 %), fills the 2777 cadre 7 (Rcm2777_2026_declaration) and the IFU zones BN and BP (Ifu2561_2026_feuillet.zonesDuNonResident); lib/late-obligations gives the reassessment limit of the 2494 and 2777 withholdings (reassessmentLimit, non-resident-182). A treaty rate applies once the company says it holds the beneficiary's forms 5000/5001, otherwise the art. 187 rate with a notice. Forms 5000 and 5001 are filled and signed by the beneficiary and kept by the payer: Kledg records that they are held, it does not fill them.",
+        "evidence": "withholdingOn in lib/dividends/rules.ts calls Cgi_119_bis.retenueSurLesProduitsDistribues (scope, rate, amount); treaty rate typed by the user overrides it; 2777 cadre 7 via Rcm2777_2026_declaration. Missing: separate beneficial owner, foreign funds, 111 a advances, forms 5000/5001, non-resident IFU boxes."
       },
       "law": [
-        "nonResidentDividendWithholding",
-        "nonResidentWithholdingRate",
+        "Cgi_119_bis.retenueSurLesProduitsDistribues",
+        "Cgi_187.tauxDeLaRetenue",
         "form2494",
         "Lpf_l169.droitDeReprise",
         "Lpf_l169_a.droitDeReprise",
