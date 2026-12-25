@@ -1,22 +1,23 @@
 /**
- * Figures of the CFE and CVAE rules shown in copy, read from the parameter
- * functions of @kledg/law for the year of imposition. Null when the law
+ * Figures of the CFE and CVAE rules shown in copy, read from the compiled
+ * modules of @kledg/law in the version in force on 1 January of the year of
+ * imposition. Null when the law
  * holds no rule (or no form) for that year.
  */
 
-import {
-  cfeDeclarationsDue,
-  cfeFirstYearReduction,
-  cfeInstalmentRules,
-  cfeMinimumBaseTable,
-  cvaeInstalmentRules,
-  cvaeLiabilityRules,
-  cvaeMinimumRules,
-  cvaeValueAddedCapRates,
-} from '@kledg/law'
+import * as Cgi1477 from '@kledg/law/Cgi_1477'
+import * as Cgi1478 from '@kledg/law/Cgi_1478'
+import * as Cgi1586septies from '@kledg/law/Cgi_1586_septies'
+import * as Cgi1586sexies from '@kledg/law/Cgi_1586_sexies'
+import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi1647d from '@kledg/law/Cgi_1647_d'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
 import * as Cvae1329ac2025 from '@kledg/law/Cvae1329ac_2025_releve'
 import * as Cvae1329ac2026 from '@kledg/law/Cvae1329ac_2026_releve'
-import { cents, money, percentOf } from '@kledg/law/valeurs'
+import { cents, date, int, integer, isoDate, money, percentOf, textInForce } from '@kledg/law/valeurs'
+
+const yearStart = (year: number) => `${year}-01-01`
 
 function memo<T>(compute: (year: number) => T): (year: number) => T {
   const cache = new Map<number, T>()
@@ -26,68 +27,77 @@ function memo<T>(compute: (year: number) => T): (year: number) => T {
   }
 }
 
-/** CFE instalment (CGI art. 1679 quinquies, `cfeInstalmentRules`): threshold and share of last year's CFE, due day and day the balance is payable from. */
+/** CFE instalment (CGI art. 1679 quinquies, `Cgi_1679_quinquies.acompteCfe`): threshold and share of last year's CFE, due day and day the balance is payable from. */
 export const cfeInstalmentFigures = memo((year: number) => {
-  const rules = cfeInstalmentRules({ year })
-  if (!rules.applicable) return null
-  return { thresholdCents: rules.thresholdCents, shareBp: Math.round(rules.sharePercent * 100), dueOn: rules.instalmentDueOn, balancePayableFrom: rules.balancePayableFrom }
+  if (!textInForce(Cgi1679quinquies, yearStart(year))) return null
+  const rules = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(0) })
+  return {
+    thresholdCents: cents(rules.seuil),
+    shareBp: Math.round(percentOf(rules.fractionAcompte) * 100),
+    dueOn: rules.dateLimiteConnue ? isoDate(rules.dateLimiteAcompte) : null,
+    balancePayableFrom: isoDate(rules.dateExigibiliteSolde),
+  }
 })
 
 /** CFE of the creation years (CGI art. 1478, II) and the day the 1447-C is due (art. 1477). */
 export const cfeCreationFigures = memo((year: number) => {
-  const first = cfeFirstYearReduction({ year: year + 1 })
-  const due = cfeDeclarationsDue({ year })
-  if (!first.applicable || !due.applicable) return null
-  return { firstYearReductionBp: Math.round(first.reductionPercent * 100), creationDueOn: due.creationDueOn }
+  // The first year taxed is the year after the creation: art. 1478 in its version of 1 January of that year
+  if (!textInForce(Cgi1478, yearStart(year + 1)) || !textInForce(Cgi1477, yearStart(year))) return null
+  const first = Cgi1478.situationAnnee({ dateAppreciationIn: date(yearStart(year + 1)), anneeCreationIn: integer(year, 'creationYear') })
+  const due = Cgi1477.declarationsCfe({ dateAppreciationIn: date(yearStart(year)) })
+  return { firstYearReductionBp: Math.round(percentOf(first.reductionPremiereAnnee) * 100), creationDueOn: isoDate(due.dateLimiteDeclarationProvisoire) }
 })
 
-/** Turnover up to which no cotisation minimum of CFE is due (CGI art. 1647 D, `cfeMinimumBaseTable`), in the version in force on `asOf`. */
+/** Turnover up to which no cotisation minimum of CFE is due (CGI art. 1647 D, `Cgi_1647_d.baseMinimum`), in the version in force on `asOf`. */
 export function cfeMinimumExemptUpTo(asOf: string): number | null {
-  const table = cfeMinimumBaseTable({ asOf })
-  return table.applicable ? table.exemptUpToCents : null
+  if (!textInForce(Cgi1647d, asOf)) return null
+  const table = Cgi1647d.baseMinimum({ dateAppreciationIn: date(asOf), chiffreAffairesIn: money(0), dureeMoisIn: integer(12) })
+  return table.exonerationPrevue ? cents(table.seuilExoneration) : null
 }
 
 /** CVAE of a year: threshold of liability, cap of the value added, franchise or minimum, the first year without CVAE. */
 export const cvaeFigures = memo((year: number) => {
-  const liability = cvaeLiabilityRules({ year })
-  const cap = cvaeValueAddedCapRates({ year })
-  const minimum = cvaeMinimumRules({ year })
-  if (!liability.applicable || !cap.applicable || !minimum.applicable) return null
+  const asOf = yearStart(year)
+  if (!textInForce(Cgi1586ter, asOf) || !textInForce(Cgi1586sexies, asOf) || !textInForce(Cgi1586septies, asOf)) return null
+  const d = date(asOf)
+  const liability = Cgi1586ter.assujettissement({ dateAppreciationIn: d, chiffreAffairesIn: money(0) })
+  const cap = Cgi1586sexies.plafondValeurAjoutee({ dateAppreciationIn: d, chiffreAffairesIn: money(0), valeurAjouteeIn: money(0) })
+  const minimum = Cgi1586septies.cotisationDue({ dateAppreciationIn: d, chiffreAffairesIn: money(0), cotisationIn: money(0), valeurAjouteeIntegralementExonereeIn: false })
+  const minimumCents = cents(minimum.minimumPrevu)
   return {
-    liabilityThresholdCents: liability.liableAboveTurnoverCents,
-    lowCapPercent: cap.upToPercent,
-    highCapPercent: cap.abovePercent,
-    lowCapUpToCents: cap.thresholdCents,
-    franchiseUpToCents: minimum.franchiseProvided ? minimum.franchiseUpToCents : null,
-    minimumCents: minimum.minimumCents,
-    minimumAboveCents: minimum.minimumCents > 0 ? minimum.minimumAboveTurnoverCents : null,
+    liabilityThresholdCents: cents(liability.seuil),
+    lowCapPercent: percentOf(cap.pourcentageJusquAuSeuil),
+    highCapPercent: percentOf(cap.pourcentageAuDelaDuSeuil),
+    lowCapUpToCents: cents(cap.seuilChiffreAffaires),
+    franchiseUpToCents: minimum.franchisePrevue ? cents(minimum.seuilFranchise) : null,
+    minimumCents,
+    minimumAboveCents: minimumCents > 0 ? cents(minimum.seuilChiffreAffairesMinimum) : null,
     // The first year without CVAE (CGI art. 1586 ter, loi n° 2025-127, art. 62)
-    abolishedFrom: liability.lastYear + 1,
+    abolishedFrom: int(liability.derniereAnnee) + 1,
   }
 })
 
 /** No CVAE in `year`, after years that had one (abolished, loi n° 2025-127, art. 62). */
 export const cvaeAbolishedIn = memo((year: number) => {
-  if (cvaeLiabilityRules({ year }).applicable) return false
+  if (textInForce(Cgi1586ter, yearStart(year))) return false
   for (let y = year - 1; y >= year - 30; y--) {
-    const rules = cvaeLiabilityRules({ year: y })
-    if (rules.applicable) return year > rules.lastYear
+    if (textInForce(Cgi1586ter, yearStart(y))) return year > int(Cgi1586ter.assujettissement({ dateAppreciationIn: date(yearStart(y)), chiffreAffairesIn: money(0) }).derniereAnnee)
   }
   return false
 })
 
 /** CVAE instalments of a year (CGI art. 1679 septies) and the 1329-AC form of that millésime: days, threshold, dispense, complementary contribution of 2025. */
 export const cvaeInstalmentFigures = memo((year: number) => {
-  const r = cvaeInstalmentRules({ year })
-  if (!r.applicable) return null
+  if (!textInForce(Cgi1679septies, yearStart(year))) return null
+  const r = Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yearStart(year)), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) })
   // LAW-IN-KLEDG: the millésimes of the relevé 1329-AC-SD held (2025 and 2026), each to its module; the relevé of 2025 alone has the contribution complémentaire
   const empty = { chiffreDAffairesA1In: money(0), periodeDifferenteDeDouzeMoisIn: false, chiffreDAffairesReelA2In: money(0), membreDUnGroupeIn: false, chiffreDAffairesGroupeA3In: money(0), valeurAjouteeIn: money(0), caseD0In: false, exonerationsIn: money(0), reductionSupplementaireIn: money(0), augmentationIn: money(0), diminutionIn: money(0), caseM0In: false }
   const of2025 = year === 2025 ? Cvae1329ac2025.releveDAcompte({ ...empty, acompteDeSeptembreIn: false }) : null
   const form = of2025 ?? (year === 2026 ? Cvae1329ac2026.releveDAcompte(empty) : null)
   return {
-    thresholdCents: r.thresholdCents,
-    firstDueOn: r.firstDueOn,
-    secondDueOn: r.secondDueOn,
+    thresholdCents: cents(r.seuil),
+    firstDueOn: isoDate(r.datePremierAcompte),
+    secondDueOn: isoDate(r.dateSecondAcompte),
     dispenseUpToCents: form ? cents(form.seuilDispense) : null,
     complementaryPercent: of2025 ? percentOf(of2025.tauxContributionComplementaire) : null,
   }

@@ -28,7 +28,14 @@
  * (lib/vat-returns/periods.ts).
  */
 
-import { accountsApprovalDeadline, accountsFiling, cfeDeclarationsDue, cfeInstalment, feesReturnDue, feesReturnThreshold, type ApprovalDeadlineForm, cvaeDeclarationDue, cvaeInstalments, cvaeLiability, cvaeRate, periodClosingDeadline, beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, paymentDeadline, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
+import { accountsApprovalDeadline, accountsFiling, feesReturnDue, feesReturnThreshold, type ApprovalDeadlineForm, periodClosingDeadline, beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, type LawSource, nonResidentWithholdingPayment } from '@kledg/law'
+import * as Cgi1477 from '@kledg/law/Cgi_1477'
+import * as Cgi1586octies from '@kledg/law/Cgi_1586_octies'
+import * as Cgi1586quater from '@kledg/law/Cgi_1586_quater'
+import * as Cgi1586ter from '@kledg/law/Cgi_1586_ter'
+import * as Cgi1679quinquies from '@kledg/law/Cgi_1679_quinquies'
+import * as Cgi1679septies from '@kledg/law/Cgi_1679_septies'
+import * as Cgian41990 from '@kledg/law/Cgian4_199_0'
 import * as Cgi117 from '@kledg/law/Cgi_117'
 import * as Cgi1668 from '@kledg/law/Cgi_1668'
 import * as Cgi201 from '@kledg/law/Cgi_201'
@@ -506,12 +513,28 @@ export interface DeadlineInput {
 
 /**
  * Whether the CVAE is due for `year`: @kledg/law holds its liability rule
- * (CGI art. 1586 ter, `cvaeLiability`) until its abolition from 2030 (loi
+ * (CGI art. 1586 ter, `Cgi_1586_ter.assujettissement`) until its abolition from 2030 (loi
  * n° 2025-127 du 14 février 2025, art. 62): 2029 is the last year taxed,
  * its 1330-CVAE and 1329-DEF are filed in May 2030.
  */
 function cvaeInForce(year: number): boolean {
-  return cvaeLiability({ year, turnoverCents: 0 }).applicable
+  return textInForce(Cgi1586ter, `${year}-01-01`) !== null
+}
+
+/** The declarations of CFE of `year` (CGI art. 1477, @kledg/law `Cgi_1477.declarationsCfe`, version of 1 January): the 1447-M of the changes and the 1447-C of a creation. */
+function cfeDeclarationDays(year: number): { changesDueOn: string; creationDueOn: string } {
+  const asOf = `${year}-01-01`
+  if (!textInForce(Cgi1477, asOf)) throw new Error(`No rule of CGI art. 1477 held for ${year}`)
+  const r = Cgi1477.declarationsCfe({ dateAppreciationIn: date(asOf) })
+  return { changesDueOn: isoDate(r.dateLimiteDeclaration), creationDueOn: isoDate(r.dateLimiteDeclarationProvisoire) }
+}
+
+/** The acompte of CFE of `year` on the CFE of the year before (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`); null without a version for the year. */
+function cfeInstalmentLaw(year: number, previousYearCfeCents: number) {
+  const asOf = `${year}-01-01`
+  if (!textInForce(Cgi1679quinquies, asOf)) return null
+  const r = Cgi1679quinquies.acompteCfe({ dateAppreciationIn: date(asOf), cotisationAnneePrecedenteIn: money(previousYearCfeCents, 'previousYearCfeCents') })
+  return { due: r.acompteDu, thresholdCents: cents(r.seuil), instalmentCents: cents(r.acompte), dueOn: r.dateLimiteConnue ? isoDate(r.dateLimiteAcompte) : null }
 }
 
 
@@ -590,11 +613,9 @@ function previousBusinessDay(day: string): string {
   return current
 }
 
-/** Day the 1447-M of `year` is due (CGI art. 1477, @kledg/law `cfeDeclarationsDue`). */
+/** Day the 1447-M of `year` is due (CGI art. 1477, @kledg/law `Cgi_1477.declarationsCfe`). */
 function cfeChangesDueOn(year: number): string {
-  const due = cfeDeclarationsDue({ year })
-  if (!due.applicable) throw new Error(`No rule of CGI art. 1477 held for ${year}`)
-  return due.changesDueOn
+  return cfeDeclarationDays(year).changesDueOn
 }
 
 /** "le deuxième jour ouvré suivant le 1er mai" of a year: the results return at the impôt sur le revenu (CGI art. 175) and the DAS2 filed with it. */
@@ -1023,7 +1044,7 @@ interface Candidate {
   key: string
   ruleId: RuleId
   legalDate: string
-  /** A payment day of the CGI, moved past a weekend or public holiday (CGI ann. IV art. 199-0, @kledg/law `paymentDeadline`): VAT, IS, CFE. */
+  /** A payment day of the CGI, moved past a weekend or public holiday (CGI ann. IV art. 199-0, @kledg/law `Cgian4_199_0.prorogation`): VAT, IS, CFE. */
   postpone?: boolean
   /** Bring a weekend back to the previous business day (liasse of a non-December closing). */
   bringForward?: boolean
@@ -1044,7 +1065,7 @@ interface Candidate {
 
 function toDeadline(c: Candidate): Deadline {
   const rule = RULES[c.ruleId]
-  const date = c.date ? c.date : c.postpone ? paymentDeadline({ dueOn: c.legalDate }).dueOn : c.bringForward ? previousBusinessDay(c.legalDate) : c.legalDate
+  const date = c.date ? c.date : c.postpone ? lawIso(Cgian41990.prorogation({ dateLimiteIn: lawDate(c.legalDate) }).dateLimiteProrogee) : c.bringForward ? previousBusinessDay(c.legalDate) : c.legalDate
   const deadline: Deadline = {
     id: `${c.ruleId}:${c.key}`,
     date,
@@ -1635,25 +1656,24 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
 export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>, notDueYears?: number[]): { due: boolean; known: boolean } {
   if (foundationYear !== null && year < foundationYear + 2) return { due: false, known: true }
   const previous = cfeAmounts?.[year - 1]
-  // 3 000 € or more (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`)
-  const law = previous !== undefined ? cfeInstalment({ year, previousYearCfeCents: Math.max(previous, 0) }) : null
-  if (law?.applicable) return { due: law.due, known: true }
+  // 3 000 € or more (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`)
+  const law = previous !== undefined ? cfeInstalmentLaw(year, Math.max(previous, 0)) : null
+  if (law) return { due: law.due, known: true }
   // Without the avis: a CFE on the minimum base alone whose band cannot reach the threshold
   if (notDueYears?.includes(year)) return { due: false, known: true }
   return { due: settings.cfeAcompte, known: false }
 }
 
-/** Threshold and share of the CFE acompte of `year` (cfeInstalment of @kledg/law, CGI art. 1679 quinquies), for the copy. */
+/** Threshold and share of the CFE acompte of `year` (`Cgi_1679_quinquies.acompteCfe` of @kledg/law, CGI art. 1679 quinquies), for the copy. */
 function cfeTerms(year: number): { threshold: string; percent: number } {
-  const law = cfeInstalment({ year, previousYearCfeCents: 1_000_000 })
-  if (!law.applicable) return { threshold: 'le seuil légal', percent: 0 }
+  const law = cfeInstalmentLaw(year, 1_000_000)
+  if (!law) return { threshold: 'le seuil légal', percent: 0 }
   return { threshold: wholeEuros(law.thresholdCents), percent: Math.round((law.instalmentCents / 1_000_000) * 100) }
 }
 
-/** Day the CFE acompte of `year` is due, 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); null when no version gives it. */
+/** Day the CFE acompte of `year` is due, 15 June (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`); null when no version gives it. */
 function cfeInstalmentDayOf(year: number): string | null {
-  const law = cfeInstalment({ year, previousYearCfeCents: 0 })
-  return law.applicable ? law.dueOn : null
+  return cfeInstalmentLaw(year, 0)?.dueOn ?? null
 }
 
 function yearlyDeadlines(input: DeadlineInput): Candidate[] {
@@ -1678,13 +1698,14 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       })
     }
     // CVAE: nothing for the years after its abolition (2030 on).
-    const cvaeDue = cvaeInForce(y) ? cvaeDeclarationDue({ year: y }) : null
-    const cvaeThreshold = cvaeLiability({ year: y, turnoverCents: 0 })
+    const yStart = `${y}-01-01`
+    const cvaeDue = cvaeInForce(y) && textInForce(Cgi1586octies, yStart) ? { dueOn: isoDate(Cgi1586octies.declarationValeurAjoutee({ dateAppreciationIn: date(yStart) }).dateLimite) } : null
+    const cvaeThreshold = cvaeInForce(y) ? { thresholdCents: cents(Cgi1586ter.assujettissement({ dateAppreciationIn: date(yStart), chiffreAffairesIn: money(0) }).seuil) } : null
     // The books decide when they can (turnover and CVAE of the fiscal years closed in the year), else the settings.
     // The 1330 only goes away under the threshold: above it a single establishment without employees working outside
     // files the CVAE frame of its liasse instead (BOI-CVAE-DECLA-10, § 20), which the setting says.
     const facts = input.cvaeFacts?.[y]
-    if ((facts?.declaration === false ? false : settings.cvae) && cvaeDue?.applicable && cvaeThreshold.applicable) {
+    if ((facts?.declaration === false ? false : settings.cvae) && cvaeDue && cvaeThreshold) {
       const date = cvaeDue.dueOn
       out.push({
         key: `${y}`,
@@ -1697,8 +1718,11 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         note: !cvaeInForce(y + 1) ? `Dernière déclaration\u00a0: la CVAE est supprimée à partir de ${y + 1}.` : ONLINE_EXTENSION_NOTE,
       })
     }
-    const cvaeSchedule = cvaeInForce(y) ? cvaeInstalments({ year: y, previousYearCvaeCents: 0, referenceCvaeCents: 0 }) : null
-    if ((facts?.instalments ?? settings.cvaeAcomptes) && cvaeSchedule?.applicable) {
+    const cvaeInstalmentsLaw = cvaeInForce(y) && textInForce(Cgi1679septies, yStart) ? Cgi1679septies.acomptesCvae({ dateAppreciationIn: date(yStart), cotisationAnneePrecedenteIn: money(0), cotisationDeReferenceIn: money(0) }) : null
+    const cvaeSchedule = cvaeInstalmentsLaw
+      ? { thresholdCents: cents(cvaeInstalmentsLaw.seuil), firstDueOn: isoDate(cvaeInstalmentsLaw.datePremierAcompte), secondDueOn: isoDate(cvaeInstalmentsLaw.dateSecondAcompte), settlementDueOn: isoDate(cvaeInstalmentsLaw.dateLiquidation) }
+      : null
+    if ((facts?.instalments ?? settings.cvaeAcomptes) && cvaeSchedule) {
       ;[cvaeSchedule.firstDueOn, cvaeSchedule.secondDueOn].forEach((legalDate, i) =>
         out.push({
           key: `${y}:${i + 1}`,
@@ -1711,25 +1735,24 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         }),
       )
     }
-    if ((facts?.liquidation ?? settings.cvaeDue) && cvaeSchedule?.applicable) {
+    if ((facts?.liquidation ?? settings.cvaeDue) && cvaeSchedule) {
       // The rate is nil under 500 000 € of turnover (CGI art. 1586 quater, I, a)
-      const cvaeZeroRate = cvaeRate({ year: y, turnoverCents: 0 })
+      const cvaeZeroRate = textInForce(Cgi1586quater, yStart) ? { zeroRateBelowCents: cents(Cgi1586quater.tauxCvae({ dateAppreciationIn: date(yStart), chiffreAffairesIn: money(0) }).seuilTauxNul) } : null
       out.push({
         key: `${y}`,
         ruleId: 'cvae-solde',
         legalDate: cvaeSchedule.settlementDueOn,
         periodEnd: `${y}-12-31`,
         label: `Liquidation et solde de la CVAE ${y}`,
-        condition: cvaeZeroRate.applicable ? `Chiffre d'affaires supérieur à ${wholeEuros(cvaeZeroRate.zeroRateBelowCents)} hors taxes.` : undefined,
-        note: cvaeZeroRate.applicable ? undefined : `Kledg ne connaît pas le taux de CVAE de ${y} (CGI, art. 1586 quater)\u00a0: vérifiez si la société la doit.`,
+        condition: cvaeZeroRate ? `Chiffre d'affaires supérieur à ${wholeEuros(cvaeZeroRate.zeroRateBelowCents)} hors taxes.` : undefined,
+        note: cvaeZeroRate ? undefined : `Kledg ne connaît pas le taux de CVAE de ${y} (CGI, art. 1586 quater)\u00a0: vérifiez si la société la doit.`,
       })
     }
     // No CFE deadline for a company that says it owes none (CGI art. 1447, I: bare premises rented out).
     if (!settings.cfe) continue
     // Initial declaration the year an establishment is created (CGI art. 1477, II).
     if (foundationYear !== null && y === foundationYear) {
-      const due = cfeDeclarationsDue({ year: y })
-      if (!due.applicable) throw new Error(`No rule of CGI art. 1477 held for ${y}`)
+      const due = cfeDeclarationDays(y)
       out.push({ key: `${y}`, ruleId: 'cfe-1447c', legalDate: due.creationDueOn, label: `Déclaration initiale de CFE de l'année de création ${y}` })
     }
     // A new establishment in another commune later on (premises of lib/premises, CGI art. 1477, II, a)
@@ -1754,7 +1777,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       })
     }
     const acompte = cfeAcompteDue(y, settings, foundationYear, input.cfeAmounts, input.cfeInstalmentNotDueYears)
-    // 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); no day before the first version it holds
+    // 15 June (CGI art. 1679 quinquies, @kledg/law `Cgi_1679_quinquies.acompteCfe`); no day before the first version it holds
     const instalmentDay = cfeInstalmentDayOf(y)
     if (acompte.due && instalmentDay !== null) {
       out.push({
