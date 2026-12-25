@@ -48,10 +48,6 @@
  */
 
 import { rate } from './income-tax'
-import * as Agirc_arrco_32 from '@kledg/law/Agirc_arrco_32'
-import * as Agirc_arrco_37 from '@kledg/law/Agirc_arrco_37'
-import * as Agirc_arrco_apec from '@kledg/law/Agirc_arrco_apec'
-import * as Agirc_arrco_circulaire_fiche_4 from '@kledg/law/Agirc_arrco_circulaire_fiche_4'
 import * as Ordonnance_96_50_19 from '@kledg/law/Ordonnance_96_50_19'
 import * as Securite_sociale_d136_5 from '@kledg/law/Securite_sociale_d136_5'
 import * as Securite_sociale_d613_1 from '@kledg/law/Securite_sociale_d613_1'
@@ -68,11 +64,12 @@ import * as Securite_sociale_l136_2 from '@kledg/law/Securite_sociale_l136_2'
 import * as Securite_sociale_l136_3 from '@kledg/law/Securite_sociale_l136_3'
 import * as Securite_sociale_l136_8 from '@kledg/law/Securite_sociale_l136_8'
 import * as Securite_sociale_r242_2 from '@kledg/law/Securite_sociale_r242_2'
-import { cents, date, decimal, integer, money, UNIT, type Decimal, type Versioned } from '@kledg/law/valeurs'
+import { cents, date, decimal, integer, money, UNIT, type Versioned } from '@kledg/law/valeurs'
 import { deductibleCsg } from '@kledg/law'
 import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
 import { heldScope } from '@/lib/law/held'
 import { bpOf } from '@/lib/law/numbers'
+import { complementaryPension as payrollComplementaryPension, type ComplementaryPensionShare } from '@/lib/payroll/complementary-pension'
 import { contributionContext, RULES, type ComplementaryLine, type ContributionBase, type ContributionContext } from './rules'
 
 const ZERO = money(0)
@@ -122,16 +119,6 @@ function baseOf(kind: ContributionBase, bases: PayBases): number {
     case 'csg':
       return bases.csg
   }
-}
-
-/** The AGIRC-ARRCO, CEG, CET and APEC amounts of one side of a pay, cents. */
-interface ComplementaryPensionShare {
-  tranche1Cents: number
-  tranche2Cents: number
-  cegTranche1Cents: number
-  cegTranche2Cents: number
-  cetCents: number
-  apecCents: number
 }
 
 const COMPLEMENTARY_FIELDS: Record<ComplementaryLine, keyof ComplementaryPensionShare> = {
@@ -215,38 +202,11 @@ function rule<T extends { applicable?: boolean }>(module: Versioned<string>, wha
   })
 }
 
-/** An amount times a rate, rounded to the nearest cent as Catala rounds a money times a decimal (both zero or more here). */
-const times = (amount: bigint, r: Decimal): number => cents((BigInt(2) * amount * r.num + r.den) / (BigInt(2) * r.den))
-
-/**
- * AGIRC-ARRCO contributions of a cadre on a gross pay, employer and employee: pension and CEG on tranches 1 and 2
- * (agreement of 17 November 2017, art. 32), CET on both when the pay exceeds the ceiling (art. 37), at the rates split
- * by the circular 2019-1-DRJ, fiche 4, and APEC up to its multiple of the ceiling (Agirc-Arrco circulars, from 2021).
- *
- * LAW-IN-KLEDG: the amounts of each line from the tranches of art. 32, the CET due of art. 37, the split rates of the
- * circular and the APEC rates; agreement of 17 November 2017 art. 32, 35 to 38, circular 2019-1-DRJ, Apec circulars.
- */
+/** The AGIRC-ARRCO contributions of a cadre on a gross pay (lib/payroll/complementary-pension.ts), or LawNotHeldError. */
 function complementaryPension(asOf: string, grossCents: number, ceilingCents: number) {
-  const what = 'la retraite complémentaire AGIRC-ARRCO'
-  const day = date(asOf)
-  const gross = money(grossCents)
-  const pass = money(ceilingCents)
-  const rates = rule(Agirc_arrco_circulaire_fiche_4, what, asOf, () => Agirc_arrco_circulaire_fiche_4.tauxRepartis({ dateAppreciationIn: day }))
-  const t = rule(Agirc_arrco_32, what, asOf, () => Agirc_arrco_32.tranches({ dateAppreciationIn: day, assietteIn: gross, plafondIn: pass }))
-  const cetDue = Agirc_arrco_37.contributionTechniqueDue({ dateAppreciationIn: day, remunerationIn: gross, plafondIn: pass }).due
-  const apecAnswer = Agirc_arrco_apec.cotisation({ dateAppreciationIn: day, remunerationIn: ZERO, plafondIn: ZERO })
-  const apec = apecAnswer.applicable && Agirc_arrco_apec.texteApplicable({ dateAppreciationIn: day }).texte.tag !== 'AucunTexte' ? apecAnswer : null
-  const apecCap = apec ? pass * apec.multiplePlafond : BigInt(0)
-  const apecBase = apec ? (gross < apecCap ? gross : apecCap) : BigInt(0)
-  const share = (s: 'employeur' | 'salarie', apecRate: Decimal | undefined): ComplementaryPensionShare => ({
-    tranche1Cents: times(t.tranche1, rates.tranche1[s]),
-    tranche2Cents: times(t.tranche2, rates.tranche2[s]),
-    cegTranche1Cents: times(t.tranche1, rates.cegTranche1[s]),
-    cegTranche2Cents: times(t.tranche2, rates.cegTranche2[s]),
-    cetCents: cetDue ? times(t.tranche1 + t.tranche2, rates.cet[s]) : 0,
-    apecCents: apecRate ? times(apecBase, apecRate) : 0,
-  })
-  return { tranche1BaseCents: cents(t.tranche1), tranche2BaseCents: cents(t.tranche2), employer: share('employeur', apec?.tauxEmployeur), employee: share('salarie', apec?.tauxSalarie) }
+  const r = payrollComplementaryPension(asOf, grossCents, ceilingCents, true)
+  if (!r) throw new LawNotHeldError('la retraite complémentaire AGIRC-ARRCO', asOf)
+  return r
 }
 
 /** Contributions of an assimilé salarié on a gross pay. */
