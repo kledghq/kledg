@@ -3,7 +3,7 @@
  * a cash system (CGI art. 286, I, 3° bis is about the company's till, see
  * cash-register.ts): an archive of a closed period serves the accounting
  * and FEC duties. Validation makes an entry final (PCG art. 1031-3,
- * `entryCanChange`); the books and their documents are kept ten years
+ * `Pcg_1031_3.caractereDefinitif`); the books and their documents are kept ten years
  * (C. com. art. L123-22, `accountingRecordsRetention`) and, for tax, six
  * years on a medium that keeps them unaltered (LPF art. L102 B,
  * `taxRecordsRetention`); the FEC is handed over at an audit (LPF art.
@@ -15,7 +15,8 @@
  * 0.45.0: validation is PCG art. 1031-3 there. Pure and client-safe.
  */
 
-import { accountingRecordsRetention, communicationRefusalFine, entryCanChange, fecAtAuditStart, fecFine, taxRecordsRetention, type LawSource } from '@kledg/law'
+import { accountingRecordsRetention, communicationRefusalFine, fecAtAuditStart, fecFine, taxRecordsRetention, type LawSource } from '@kledg/law'
+import { pcgCitation } from '@/lib/accounting/pcg-labels'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 
@@ -34,7 +35,8 @@ const or = (law: { applicable: boolean; sources?: LawSource[] }, cited: LawSourc
 export function archiveLegalBasis(periodEnd: string): LawSource[] {
   const asOf = periodEnd
   return [
-    ...entryCanChange({ validated: true, computerised: true }).sources,
+    // PCG art. 1031-3 (Pcg_1031_3.caractereDefinitif): the PCG modules carry no versions, so a citation
+    pcgCitation('1031-3', 129),
     ...or(accountingRecordsRetention({ asOf }), CITED.retention),
     ...or(taxRecordsRetention({ asOf }), CITED.taxRetention),
     ...or(fecAtAuditStart({ asOf, computerisedAccounts: true }), CITED.fec),

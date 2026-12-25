@@ -9,7 +9,7 @@
  * due date (form2777Lines, form2777DueDate), the IFU and its deadline
  * (ifuObligation, ifuBoxes), the
  * nine months of C. com. L232-13 (dividendPaymentDeadline) and the accounts
- * (pcgAccount, dividendsPayableAccounts, bankBalances).
+ * (pcgAccount, dividendsPayableAccounts, Pcg_1215_51.soldesBancaires).
  */
 
 import { pcgAccount } from '@kledg/law'

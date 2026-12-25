@@ -253,7 +253,7 @@ describe.skipIf(!available)('storeSyncedTransactions', () => {
       expect([await dayOf(follows), await dayOf(chosen), await dayOf(validated)]).toEqual(['2026-09-03', '2026-08-28', '2026-09-01'])
     })
 
-    it('does not move a draft into a closed period (PCG art. 1031-4, entryRecordingDate)', async () => {
+    it('does not move a draft into a closed period (PCG art. 1031-4, Pcg_1031_4.dateDEnregistrement)', async () => {
       await storeSyncedTransactions(target, [line('p-1', 18, 'debit', '2026-09-10'), line('p-2', 18, 'debit', '2026-09-10')])
       const back = await reconciledEntry('p-1', '2026-09-10')
       const after = await reconciledEntry('p-2', '2026-09-10')

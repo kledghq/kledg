@@ -18,13 +18,14 @@ import { CATEGORY_IDS } from '@/lib/simple/categories'
 import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
-import { bankBalances, fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDeductionExclusion } from '@kledg/law'
+import { fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDeductionExclusion } from '@kledg/law'
+import { soldesBancaires } from '@kledg/law/Pcg_1215_51'
 import { vatDueText } from '@/lib/mcp/law-copy'
 import { formatBp, formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Figures and accounts of the descriptions, from @kledg/law on the day the server starts. */
 const LAW_DAY = lawToday()
-const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_ACCOUNT = String(soldesBancaires({ soldesIn: [] }).compte)
 const COLLECTED_VAT = vatAccountsFor('collected')
 const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
 // The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points

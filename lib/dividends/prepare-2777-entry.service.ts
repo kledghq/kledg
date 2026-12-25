@@ -2,7 +2,7 @@
  * The payment of the 2777-SD of a month as a DRAFT entry, never validated
  * (docs/dividendes.md): debit 4422 with the prélèvement forfaitaire and
  * 4423 with the prélèvements sociaux and the retenue à la source withheld
- * on the payments of the month, credit of the bank (512, bankBalances of
+ * on the payments of the month, credit of the bank (512, Pcg_1215_51.soldesBancaires of
  * @kledg/law), journal BQ, on the due day of the return, reference
  * "2777-2026-07". Filing and paying the return stay the user's acts, on
  * impots.gouv.fr.

@@ -58,7 +58,9 @@ import { AccountCombobox } from '@/components/features/accounting/account-combob
 import { PageHeader, StatusBadge } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { ACCOUNT_CODE_MESSAGE, isAccountCode } from '@/lib/accounting/account-code'
-import { accountNumber, isSubdivisionOf } from '@kledg/law'
+import { accountNumber } from '@kledg/law'
+import { subdivision } from '@kledg/law/Pcg_1131_1'
+import { subdivisionOfIn } from '@/lib/accounting/pcg-labels'
 
 interface Account {
   id: string
@@ -407,8 +409,8 @@ export default function ChartOfAccountsPage() {
       const parentAccount = accounts.find(acc => acc.id === data.parentId)
       // PCG art. 1131-1 through @kledg/law: a subdivision starts with its parent's number and is longer;
       // under a one-digit class (art. 1111-1, not subdivided by 1131-1) the number only starts with it
-      const subdivision = parentAccount ? isSubdivisionOf(data.code, parentAccount.code) : null
-      const fits = subdivision ? (subdivision.parentSubdivisible ? subdivision.subdivision : subdivision.startsWithParent) : true
+      const subdivisionRule = parentAccount ? subdivision(subdivisionOfIn(data.code, parentAccount.code)) : null
+      const fits = subdivisionRule ? (subdivisionRule.subdivisable ? subdivisionRule.subdivision : subdivisionRule.commenceParLeCompteSubdivise) : true
       if (parentAccount && !fits) {
         setError(`Le code du compte enfant doit commencer par le code du parent (${parentAccount.code})`)
         toast.error(`Le code doit commencer par ${parentAccount.code}`)

@@ -251,9 +251,11 @@
         "note": "A rule of the common FEC obligation specific to the BNC (the common one is in the other domain files). Kledg exports the VII format only (fecFieldSpec called without regime); passing regime 'bncOrBaCommercial' or 'bncCash' from the company's profit category would produce the VIII formats."
       },
       "law": [
-        "fecFieldSpec",
-        "fecLineErrors",
-        "fecHeaderErrors"
+        "Lpf_a47_a_1.champs",
+        "Lpf_a47_a_1.separateurs",
+        "Lpf_a47_a_1.texteApplicable",
+        "Lpf_a47_a_1.ligne",
+        "Lpf_a47_a_1.enTete"
       ]
     },
     {

@@ -26,14 +26,16 @@
         "note": "Each entry is recorded with its piece and checked with entryMentions, entryIsBalanced and entryRecordingDate; validated entries are final (entryCanChange, database guards, SHA-256 fingerprints and seals) and the chronology is checked with recordingChronology; the journal and the grand-livre are built from validated entries and exported (tests entry-lifecycle.db.test.ts, validated-insert-guard.db.test.ts, ledger-integrity.db.test.ts, lib/reports/ledger/__tests__/query.test.ts, grand-livre-page.test.tsx). booksKept, ledgerMatchesJournal, centralisationPeriods and summaryPieceAllowed are not called (Kledg writes no centralisation nor summary entries)."
       },
       "law": [
-        "booksKept",
-        "entryMentions",
-        "entryIsBalanced",
-        "entryCanChange",
-        "recordingChronology",
-        "ledgerMatchesJournal",
-        "centralisationPeriods",
-        "summaryPieceAllowed"
+        "Ccom_r123_173.livres",
+        "Ccom_r123_174.mentions",
+        "Ccom_r123_174.texteApplicable",
+        "Pcg_1031_1.ecriture",
+        "Pcg_1031_3.caractereDefinitif",
+        "Ccom_l123_12.chronologie",
+        "Ccom_l123_12.texteApplicable",
+        "Ccom_r123_175.report",
+        "Ccom_r123_176.centralisation",
+        "Ccom_r123_174.pieceRecapitulative"
       ]
     },
     {
@@ -58,7 +60,7 @@
       },
       "law": [
         "periodClosingDeadline",
-        "entryRecordingDate"
+        "Pcg_1031_4.dateDEnregistrement"
       ]
     },
     {
@@ -126,14 +128,17 @@
         "note": "Simple case (no stocks): the year-end inventory records its date and keep-until date (closingInventory); accrued charges and income from invoices straddling the closing (4081/44586, 4181/44587, liabilityToRecognise) drafted in OD and flagged for reversal; provisions, impairments, grants and currencies were already done (lib/year-end, accruals tests). Stocks and prepaid expenses are not in the simple case."
       },
       "law": [
-        "closingInventory",
-        "inventoryValue",
-        "inventoryDeadline",
-        "commercialAcquisitionCost",
-        "commercialProductionCost",
-        "durableImpairment",
-        "provisionRequired",
-        "liabilityToRecognise",
+        "Ccom_r123_177.inventaire",
+        "Ccom_r123_177.texteApplicable",
+        "Ccom_r123_178.valeurDInventaire",
+        "Ccom_l123_12.inventaire",
+        "Ccom_l123_12.texteApplicable",
+        "Ccom_r123_178.coutDAcquisition",
+        "Ccom_r123_178.coutDeProduction",
+        "Ccom_r123_179.depreciation",
+        "Ccom_r123_179.provision",
+        "Ccom_l123_20.passifARetenir",
+        "Ccom_l123_20.texteApplicable",
         "closingLiability",
         "foreignCurrencyClosing"
       ]
@@ -187,13 +192,14 @@
         "note": "Fields and order from fecFieldSpec, separators from fecSeparators, entries and order from fecEntryOrder, characters from fecCharacterSet, file name from fecFileName; validator.ts checks the file (export.test.ts, validator.test.ts, round-trip.db.test.ts). LPF L13, IV: the procedures document now has a section 'Documentation des traitements informatisés' (analysis, programming with the deployed version and public source, execution, storage place, invoice seals), downloadable as PDF or Markdown from a card next to the FEC export (États, FEC) and included in the audit pack (build-procedures.test.ts 'documents the analysis, the programming and the execution of the processing (LPF L13, IV)...'). L47 AA: the FEC exports at any time. L47 A, II: the audit pack (États, Contrôle fiscal) gives the FEC, balance, grand-livre and invoices of an exercice as copies (tax-audit.db.test.ts 'packs the documents of a fiscal year with the SHA-256 of every file'). The choice among the three options of L47 A, II remains the company's. Rules LAW-MISSING: computerisedProcessingDocumentation in lib/tax-audit/law-missing.ts and the 'processing' topic in lib/accounting-procedures/law-missing.ts."
       },
       "law": [
-        "fecFieldSpec",
-        "fecHeaderErrors",
-        "fecLineErrors",
-        "fecFileName",
-        "fecEntryOrder",
-        "fecSeparators",
-        "fecCharacterSet",
+        "Lpf_a47_a_1.champs",
+        "Lpf_a47_a_1.separateurs",
+        "Lpf_a47_a_1.texteApplicable",
+        "Lpf_a47_a_1.enTete",
+        "Lpf_a47_a_1.ligne",
+        "Lpf_a47_a_1.nomDuFichier",
+        "Lpf_a47_a_1.ecritures",
+        "Lpf_a47_a_1.codageDesCaracteres",
         "fecAtAuditStart",
         "auditCopiesDeadline",
         "remoteAuditDeadlines",
@@ -259,7 +265,7 @@
         "note": "Kledg is accounting software, not a cash system: the certificate duty (CGI 286, I, 3° bis; from 2027-01-01 a certificate from an accredited body) falls on the company's own cash system. lib/accounting/integrity/cash-register.ts calls cashRegisterSoftware and cashRegisterSoftwareFine to tell the company whether its cash system must be certified and the fine it risks. Out of scope for Kledg itself by the user's decision of 2026-12-19: Kledg gives no attestation and seeks no certificate."
       },
       "law": [
-        "entryCanChange",
+        "Pcg_1031_3.caractereDefinitif",
         "cashRegisterSoftware",
         "cashRegisterSoftwareFine",
         "CASH_REGISTER_ATTESTATION_MODEL"

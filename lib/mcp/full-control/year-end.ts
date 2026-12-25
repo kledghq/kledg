@@ -23,8 +23,10 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { euros, isoDate, ownedFiscalYear } from './resolve'
 import { companyLock, fiscalYearTargets } from './fingerprint'
-import { depreciationAllowanceAccounts, depreciationForYear, fecFileName, periodClosingDeadline, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
-import { inForce } from '@/lib/utils/law-format'
+import { depreciationAllowanceAccounts, depreciationForYear, periodClosingDeadline, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
+import * as Fec from '@kledg/law/Lpf_a47_a_1'
+import { date as lawDate, textInForce } from '@kledg/law/valeurs'
+import { fecFileNameOf } from '@/lib/fec/law'
 
 /** Accounts, articles and the FEC name the descriptions quote, from @kledg/law. */
 const labels = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
@@ -36,7 +38,10 @@ const PROFIT_ACCOUNT = resultOfTheYear({ incomeCents: 1, expensesCents: 0 }).acc
 const LOSS_ACCOUNT = resultOfTheYear({ incomeCents: 0, expensesCents: 1 }).account ?? ''
 const PERIOD_LOCK = labels(periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' }).sources)
 const RESERVES = resultAllocationAccounts({ form: 'company', profit: true }).reserves
-const FEC_EXAMPLE = inForce(fecFileName({ siren: '123456789', closingDate: '2025-12-31' }), 'LPF art. A47 A-1').fileName
+const FEC_EXAMPLE = (() => {
+  if (!textInForce(Fec, '2025-12-31')) throw new Error('LPF art. A47 A-1: aucune règle de @kledg/law au 2025-12-31')
+  return fecFileNameOf('123456789', Fec.nomDuFichier({ dateAppreciationIn: lawDate('2025-12-31') }))
+})()
 
 const fiscalYearId = z.string().min(1).describe('Fiscal year id, from list_fiscal_years.')
 

@@ -37,7 +37,9 @@ import { isPostableTransaction } from '@/lib/banking/postable'
 import { normalizeBankSide, signedBankCents } from '@/lib/banking/side'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
 import { addIsoDays, calendarDayOf, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
-import { entryCanChange, entryRecordingDate } from '@kledg/law'
+import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import { dateDEnregistrement } from '@kledg/law/Pcg_1031_4'
+import { date } from '@kledg/law/valeurs'
 
 /** Statuses of an accounting entry (AccountingEntry.status). */
 const ENTRY_STATUSES = ['draft', 'validated'] as const
@@ -174,8 +176,8 @@ interface MovedTransaction {
  */
 export async function followMovedTransactions(db: Tx, companyId: string, moved: readonly MovedTransaction[]): Promise<number> {
   if (moved.length === 0) return 0
-  // Statuses whose entry may still change (PCG art. 1031-3, @kledg/law entryCanChange): drafts only.
-  const changeable = ENTRY_STATUSES.filter((status) => entryCanChange({ validated: status === 'validated' }).canModify)
+  // Statuses whose entry may still change (PCG art. 1031-3, @kledg/law Pcg_1031_3.caractereDefinitif): drafts only.
+  const changeable = ENTRY_STATUSES.filter((status) => caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: status === 'validated' }).modificationPermise)
   const candidates = await db.$queryRaw<Array<{ entryId: string; toDate: Date; lockedThrough: Date | null }>>`
     SELECT e."id" AS "entryId", m.to_date AS "toDate", f."periodLockedThrough" AS "lockedThrough"
     FROM unnest(${moved.map((m) => m.id)}::text[], ${moved.map((m) => m.from)}::timestamp[], ${moved.map((m) => m.to)}::timestamp[]) AS m(transaction_id, from_date, to_date),
@@ -190,11 +192,11 @@ export async function followMovedTransactions(db: Tx, companyId: string, moved: 
       AND f."isClosed" = false
       AND m.to_date >= f."startDate" AND m.to_date <= f."endDate"
     FOR UPDATE OF e`
-  // The new date must be the day the operation is recorded on: not in a closed period (PCG art. 1031-4, entryRecordingDate)
+  // The new date must be the day the operation is recorded on: not in a closed period (PCG art. 1031-4, Pcg_1031_4.dateDEnregistrement)
   const follow = candidates.filter((c) => {
     const locked = calendarDayOf(c.lockedThrough)
     if (!locked) return true
-    return !entryRecordingDate({ operationDate: toIsoDateUtc(c.toDate), firstOpenDay: addIsoDays(locked, 1) }).occurrenceDateRequired
+    return !dateDEnregistrement({ dateDeLOperationIn: date(toIsoDateUtc(c.toDate)), premierJourNonClotureIn: date(addIsoDays(locked, 1)) }).mentionDeLaDateDeSurvenance
   })
   if (follow.length === 0) return 0
   return db.$executeRaw`

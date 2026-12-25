@@ -16,7 +16,9 @@
  *    clôture de l'exercice précédent").
  */
 
-import { accountNumber, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
+import { accountNumber, resultAllocationAccounts } from '@kledg/law'
+import { resultat } from '@kledg/law/Pcg_1211_12'
+import { cents, money, optional } from '@kledg/law/valeurs'
 
 export interface ClosingAccountBalance {
   code: string
@@ -126,14 +128,16 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
     )
   }
   if (lines.length === 0) return { lines, resultCents: 0 }
-  // Income minus expenses, to 120 (profit) or 129 (loss) (resultOfTheYear of @kledg/law, PCG art. 1211-12)
-  const result = resultOfTheYear({ incomeCents, expensesCents })
-  if (result.account === PROFIT_ACCOUNT.code) {
-    lines.push({ code: PROFIT_ACCOUNT.code, debitCents: 0, creditCents: result.resultCents })
-  } else if (result.account === LOSS_ACCOUNT.code) {
-    lines.push({ code: LOSS_ACCOUNT.code, debitCents: -result.resultCents, creditCents: 0 })
+  // Income minus expenses, to 120 (profit) or 129 (loss) (Pcg_1211_12.resultat of @kledg/law, PCG art. 1211-12)
+  const result = resultat({ totalDesProduitsIn: money(incomeCents, 'incomeCents'), totalDesChargesIn: money(expensesCents, 'expensesCents') })
+  const account = optional(result.compteSubdivise)
+  const resultCents = cents(result.solde)
+  if (account !== null && String(account) === PROFIT_ACCOUNT.code) {
+    lines.push({ code: PROFIT_ACCOUNT.code, debitCents: 0, creditCents: resultCents })
+  } else if (account !== null && String(account) === LOSS_ACCOUNT.code) {
+    lines.push({ code: LOSS_ACCOUNT.code, debitCents: -resultCents, creditCents: 0 })
   }
-  return { lines, resultCents: result.resultCents }
+  return { lines, resultCents }
 }
 
 /** Balances after applying entry lines (by account code). */

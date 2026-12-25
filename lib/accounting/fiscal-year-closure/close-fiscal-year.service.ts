@@ -159,7 +159,7 @@ export async function closeFiscalYear(
           if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
           if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
         } else if (opening.length > 0) {
-          // The opening balance sheet is the closing one (L123-19, openingMatchesClosing of @kledg/law): the computed lines against the balances after closing
+          // The opening balance sheet is the closing one (L123-19, Ccom_l123_19.bilanDOuverture of @kledg/law): the computed lines against the balances after closing
           const nextStart = calendarDayOf(next.startDate)!
           const closingSheet = applyLines(balances, closing.lines).filter((b) => accountNumber(b.code).kind === 'balanceSheet')
           const openingByAccount = new Map<string, number>()

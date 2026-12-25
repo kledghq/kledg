@@ -5,7 +5,7 @@
  * performed on or before it belongs to the closed year.
  * - Purchase: the debt is taken into the year when it arose on or before
  *   the closing and is known by the day the accounts are drawn up
- *   (liabilityToRecognise of @kledg/law, C. com. L123-20, al. 3): charge
+ *   (Ccom_l123_20.passifARetenir of @kledg/law, C. com. L123-20, al. 3): charge
  *   accounts of the invoice and its VAT (44586) against 4081, factures non
  *   parvenues; a credit note goes to 4098, avoirs non encore reçus.
  * - Sale: income realised at the closing day (law-missing.ts,
@@ -22,7 +22,9 @@
  * currency.
  */
 
-import { liabilityToRecognise, type LawSource } from '@kledg/law'
+import { type LawSource } from '@kledg/law'
+import * as Ccom_l123_20 from '@kledg/law/Ccom_l123_20'
+import { date, textInForce } from '@kledg/law/valeurs'
 import { listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import type { ClosingLine } from './foreign-currency'
 import { incomeRealisedAtClosing } from './law-missing'
@@ -137,9 +139,12 @@ export function planAccruals(
     if (invoice.deliveryDate > year.endDate) continue
     const side = sideOf(invoice)
     if (side === 'purchase') {
-      const rule = liabilityToRecognise({ closingDate: year.endDate, arisenOn: invoice.deliveryDate, knownOn: invoice.knownOn, accountsDrawnUpOn })
-      if (!rule.applicable || !rule.recognise) continue
-      for (const s of rule.sources) sources.set(s.label, s)
+      const inForce = textInForce(Ccom_l123_20, year.endDate)
+      if (!inForce) continue
+      const rule = Ccom_l123_20.passifARetenir({ dateAppreciationIn: date(year.endDate), naissanceDuPassifIn: date(invoice.deliveryDate), connaissanceDuPassifIn: date(invoice.knownOn), etablissementDesComptesIn: date(accountsDrawnUpOn) })
+      if (!rule.aRetenir) continue
+      const source = { label: 'Code de commerce, art. L123-20', url: inForce.text?.url ?? '' }
+      sources.set(source.label, source)
     } else {
       const rule = incomeRealisedAtClosing({ closingDate: year.endDate, deliveredOn: invoice.deliveryDate })
       if (!rule.recognise) continue

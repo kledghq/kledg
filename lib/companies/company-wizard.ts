@@ -9,10 +9,10 @@
  * - an exercice runs from one closing date of the statuts to the next, a
  *   year in practice; no text sets its length: Code de commerce art. L123-12
  *   asks for an inventory "au moins une fois tous les douze mois" (GAPS 179,
- *   `fiscalYearLength` of @kledg/law gives the article);
+ *   `Ccom_l123_12` of @kledg/law gives the article);
  * - the first exercice may be shorter or longer. No text sets a maximum
  *   (GAPS 116): an exercice over twelve months gets the notice of the interim
- *   inventory L123-12 asks for (`fiscalYearLength` of @kledg/law);
+ *   inventory L123-12 asks for (`Ccom_l123_12` of @kledg/law);
  * - for a company subject to corporate tax, when no exercice closes in the
  *   year of creation, the first tax period runs from the start of activity
  *   to the closing of the first exercice and at the latest to 31 December of
@@ -21,7 +21,9 @@
  */
 
 import { z } from 'zod'
-import { firstCorporateTaxPeriod, fiscalYearLength, minimumShareCapital } from '@kledg/law'
+import { firstCorporateTaxPeriod, minimumShareCapital } from '@kledg/law'
+import * as Ccom_l123_12 from '@kledg/law/Ccom_l123_12'
+import { textInForce } from '@kledg/law/valeurs'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
@@ -121,9 +123,8 @@ export function checkFirstFiscalYear(input: {
     }
   } else if (endDate !== periodEnd(startDate, 12)) {
     // Kledg's check: an exercice after the first runs from one closing of the statuts to the next. L123-12 sets no
-    // length, it asks for an inventory at least every twelve months (GAPS 179): its article comes from fiscalYearLength
-    const length = fiscalYearLength({ start: startDate, end: endDate })
-    const article = length.applicable ? ` (${length.sources.map((s) => s.label).join(', ')})` : ''
+    // length, it asks for an inventory at least every twelve months (GAPS 179): its article is cited when @kledg/law holds a version of it (Ccom_l123_12)
+    const article = textInForce(Ccom_l123_12, startDate) ? ' (Code de commerce, art. L123-12)' : ''
     warnings.push(
       `Hors premier exercice, un exercice va d'une date de clôture à la suivante, en principe un an\u00a0: une autre durée suppose un changement de date de clôture. Aucun texte ne fixe cette durée, la loi impose un inventaire au moins une fois tous les douze mois${article}.`,
     )

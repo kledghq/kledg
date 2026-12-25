@@ -15,7 +15,9 @@
  * Every write goes through assertEntryWritableInFiscalYear (closed years).
  */
 
-import { entryCanChange, entryMentions } from '@kledg/law'
+import { mentions, texteApplicable } from '@kledg/law/Ccom_r123_174'
+import { caractereDefinitif } from '@kledg/law/Pcg_1031_3'
+import { date as lawDate } from '@kledg/law/valeurs'
 import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { applyLines, computeClosingEntry, computeOpeningEntry } from '@/lib/accounting/fiscal-year-closure/closing-entries'
@@ -304,20 +306,21 @@ export interface CreateEntryInput {
 
 /**
  * Warnings that do not block the entry: an entry states its content, its
- * label (Code de commerce art. R123-174, al. 2, entryMentions of
+ * label (Code de commerce art. R123-174, al. 2, Ccom_r123_174.mentions of
  * @kledg/law), read on the day of the entry.
  */
 export function entryWarnings(description: string | null | undefined, date: Date | string): PCGWarning[] {
   const day = calendarDayOf(date)
   if (!day) return []
-  const mentions = entryMentions({
-    asOf: day,
-    origin: true,
-    content: !!description && description.trim().length > 0,
-    imputation: true,
-    pieceReference: true,
+  if (texteApplicable({ dateAppreciationIn: lawDate(day) }).texte.tag === 'AucunTexte') return []
+  const r = mentions({
+    dateAppreciationIn: lawDate(day),
+    origineIn: true,
+    libelleIn: !!description && description.trim().length > 0,
+    imputationIn: true,
+    referenceDeLaPieceIn: true,
   })
-  if (!mentions.applicable || !mentions.missing.includes('content')) return []
+  if (!r.manquantes.some((m) => m.tag === 'Contenu')) return []
   return [
     {
       code: 'R123-174',
@@ -328,10 +331,10 @@ export function entryWarnings(description: string | null | undefined, date: Date
   ]
 }
 
-/** Throws unless the entry may still be modified or deleted: a validated entry is final (entryCanChange of @kledg/law, PCG art. 1031-3). */
+/** Throws unless the entry may still be modified or deleted: a validated entry is final (Pcg_1031_3.caractereDefinitif of @kledg/law, PCG art. 1031-3). */
 function assertEntryCanChange(entry: { status: string; entryNumber: string }, change: 'modify' | 'delete'): void {
-  const finality = entryCanChange({ validated: entry.status === 'validated' })
-  if (change === 'modify' ? !finality.canModify : !finality.canDelete) throw new ConflictError(immutableEntryMessage(entry.entryNumber))
+  const finality = caractereDefinitif({ comptabiliteInformatiseeIn: true, valideIn: entry.status === 'validated' })
+  if (change === 'modify' ? !finality.modificationPermise : !finality.suppressionPermise) throw new ConflictError(immutableEntryMessage(entry.entryNumber))
 }
 
 /**
@@ -652,7 +655,7 @@ export interface ReverseEntryOptions {
  * Entries that are never reversed (#126): the closing entry (journal CL),
  * and the à-nouveaux of a year whose previous year is closed when their
  * reversal would leave an opening balance sheet that is not the closing one
- * of that year (Code de commerce art. L123-19, `openingMatchesClosing` of
+ * of that year (Code de commerce art. L123-19, `Ccom_l123_19.bilanDOuverture` of
  * @kledg/law through openingDifferences): reversing a duplicate opening
  * entry is accepted, as it brings the opening back to the closing. Before
  * that closing (balances entered by hand, an imported FEC), they can still
