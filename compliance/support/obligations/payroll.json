@@ -1641,14 +1641,32 @@
           "lib/payroll/end-of-contract-documents.service.ts",
           "lib/pdf/templates/payslip-pdf.tsx"
         ],
-        "note": "lib/payroll/collective-agreement.ts calls collectiveAgreements, agreementMinimumWage, agreementWorkingTimePayFloor, agreementNoticePeriod and agreementDismissalIndemnity: the company's agreement and each contract's classification are set in the payroll settings and the employee dialog; lib/payroll/compute-payslip.ts checks the base pay against the agreement minimum and the Syntec pay floors (missions, forfait jours) and shows the shortfall; lib/payroll/end-of-contract-documents.service.ts pays the higher of the legal and conventional dismissal indemnity and gives the conventional notice; the payslip PDF names the agreement and the classification (lib/pdf/templates/payslip-pdf.tsx, R3243-1); components/features/payroll/payroll-agreement.tsx shows the agreement with its KALI link. Held: IDCC 1486, 1979, 2216 (the most common agreements, by the user's decision of 2026-12-19); any other IDCC is named and its minima marked not checked. Keeping a copy and informing staff stay the employer's acts (hint R2262-1)."
+        "note": "lib/payroll/collective-agreement.ts calls the IDCC 1486, 1979 and 2216 modules (salary grids, notice, dismissal indemnity, working-time pay floors) and the legal dismissal indemnity: the company's agreement and each contract's classification are set in the payroll settings and the employee dialog; lib/payroll/compute-payslip.ts checks the base pay against the agreement minimum and the Syntec pay floors (missions, forfait jours) and shows the shortfall; lib/payroll/end-of-contract-documents.service.ts pays the higher of the legal and conventional dismissal indemnity and gives the conventional notice; the payslip PDF names the agreement and the classification (lib/pdf/templates/payslip-pdf.tsx, R3243-1); components/features/payroll/payroll-agreement.tsx shows the agreement with its KALI link. Held: IDCC 1486, 1979, 2216 (the most common agreements, by the user's decision of 2026-12-19); any other IDCC is named and its minima marked not checked. Keeping a copy and informing staff stay the employer's acts (hint R2262-1)."
       },
       "law": [
-        "collectiveAgreements",
-        "agreementMinimumWage",
-        "agreementNoticePeriod",
-        "agreementDismissalIndemnity",
-        "agreementWorkingTimePayFloor"
+        "Idcc1486_salaires_etam.versions",
+        "Idcc1486_salaires_ingenieurs_et_cadres.versions",
+        "Idcc1979_salaires_grille.versions",
+        "Idcc2216_salaires_grille.versions",
+        "Idcc1486_ccn_1987_15.versions",
+        "Idcc1486_ccn_4_2.versions",
+        "Idcc1486_ccn_1987_19.versions",
+        "Idcc1486_ccn_4_5.versions",
+        "Idcc1486_duree_travail_3_1.versions",
+        "Idcc1486_duree_travail_4_4.versions",
+        "Idcc1486_salaires_etam.salaireMinimal",
+        "Idcc1486_salaires_ingenieurs_et_cadres.salaireMinimal",
+        "Idcc1979_salaires_grille.salaireMinimal",
+        "Idcc2216_salaires_grille.salaireMinimal",
+        "Idcc1486_ccn_4_2.dureeDuPreavis",
+        "Idcc1486_ccn_1987_15.dureeDuPreavis",
+        "Idcc1486_ccn_4_5.indemniteDeLicenciement",
+        "Idcc1486_ccn_1987_19.indemniteDeLicenciement",
+        "Travail_l1234_9.droitIndemnite",
+        "Travail_r1234_2.indemniteMinimale",
+        "Travail_r1234_4.salaireDeReference",
+        "Idcc1486_duree_travail_3_1.plancherRealisationDeMissions",
+        "Idcc1486_duree_travail_4_4.plancherForfaitJours"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/265"
     },
