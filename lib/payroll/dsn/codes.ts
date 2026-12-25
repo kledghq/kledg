@@ -17,11 +17,9 @@
  *
  * A DSN must be checked with DSN-val (net-entreprises) before it is filed.
  *
- * The codes of the forfait social at 20 % and of the employer contribution of CSS art. L137-12 come from @kledg/law
- * (dsnContributionCodes, by DSN period): lawUrssafCodes below.
+ * The codes of the forfait social at 20 % and of the employer contribution of CSS art. L137-12, by DSN period:
+ * lawUrssafCodes below.
  */
-
-import { dsnContributionCodes, type DsnContribution } from '@kledg/law'
 
 /** S10.G00.00.006: the norm of the months of 2026 (CT p. 129). P27V01 applies from January 2027. */
 export const NORM_BY_YEAR: Record<number, string> = { 2026: 'P26V01' }
@@ -141,7 +139,7 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
   chomage: [{ ctp: '772', qualifier: QUALIFIER.other, base: BASE.unemployment, individual: '040' }],
   ags: [{ ctp: '937', qualifier: QUALIFIER.other, base: BASE.unemployment, individual: '048' }],
   // The forfait social at 8 % on the prévoyance and health cover contributions (CTP 479, base 05); the one at 20 % on
-  // the intéressement and participation comes from @kledg/law (lawUrssafCodes).
+  // the intéressement and participation comes from lawUrssafCodes.
   'forfait-social': [{ ctp: '479', qualifier: QUALIFIER.other, base: BASE.forfaitSocial, individual: '071' }],
   'formation-moins-11': [{ ctp: '959', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '128' }],
   'formation-11': [{ ctp: '971', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '128' }],
@@ -154,7 +152,25 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
   'deduction-patronale-hs': [{ ctp: '004', qualifier: QUALIFIER.capped, base: BASE.uncapped, individual: '021', deduction: true }],
 }
 
-/** The payslip lines whose DSN codes @kledg/law gives (dsnContributionCodes). */
+/**
+ * - `forfait_social_20`: forfait social at 20 % (CSS art. L137-15, L137-16);
+ * - `termination_employer_contribution`: employer contribution on the indemnities of mise à la retraite and rupture
+ *   conventionnelle (CSS art. L137-12).
+ */
+type DsnContribution = 'forfait_social_20' | 'termination_employer_contribution'
+
+// LAW-IN-KLEDG: the DSN codes of the forfait social at 20 % and of the employer contribution of CSS art. L137-12, from
+// the data types of the cahier technique of the DSN (net-entreprises.fr, CT2026 and CT2027, the same codes in both;
+// not a law text) and the CTP the URSSAF publishes (forfait social at 20 %, CTP 012; rupture conventionnelle, CTP 719).
+// No compiled module of @kledg/law holds them: a Catala table of the cahier technique by DSN period would replace it.
+// No table before the cahier of 2026.
+const DSN_TABLES_FROM = '2026-01-01'
+const DSN_CODES: Record<DsnContribution, { individual: string; base: string | null; ctp: string }> = {
+  forfait_social_20: { individual: '071', base: '14', ctp: '012' },
+  termination_employer_contribution: { individual: '093', base: null, ctp: '719' },
+}
+
+/** The payslip lines whose DSN codes come from the table above. */
 const LAW_CONTRIBUTIONS: Record<string, DsnContribution> = {
   'forfait-social-interessement': 'forfait_social_20',
   'forfait-social-participation': 'forfait_social_20',
@@ -162,17 +178,17 @@ const LAW_CONTRIBUTIONS: Record<string, DsnContribution> = {
 }
 
 /**
- * The URSSAF codes of a payslip line of the DSN of `month` (yyyy-mm) that @kledg/law gives: the forfait social at 20 %
+ * The URSSAF codes of a payslip line of the DSN of `month` (yyyy-mm) from the cahier technique table: the forfait social at 20 %
  * (individual code 071 on base 14, CTP 012) and the employer contribution of CSS art. L137-12 (individual code 093,
  * CTP 719). The cahier gives no base for the latter: it goes with the uncapped base 03, its own base in
- * S21.G00.81.003. Undefined when the line is not one of them, null when @kledg/law has no table for the period.
+ * S21.G00.81.003. Undefined when the line is not one of them, null before the cahier of 2026.
  */
 export function lawUrssafCodes(key: string, month: string): UrssafCode[] | null | undefined {
   const contribution = LAW_CONTRIBUTIONS[key]
   if (!contribution) return undefined
-  const law = dsnContributionCodes({ asOf: `${month}-01`, contribution })
-  if (!law.applicable) return null
-  return [{ ctp: law.ctp, qualifier: QUALIFIER.other, base: law.baseCode ?? BASE.uncapped, individual: law.individualContributionCode }]
+  if (`${month}-01` < DSN_TABLES_FROM) return null
+  const codes = DSN_CODES[contribution]
+  return [{ ctp: codes.ctp, qualifier: QUALIFIER.other, base: codes.base ?? BASE.uncapped, individual: codes.individual }]
 }
 
 /** The individual codes lawUrssafCodes may give, for reading a DSN back (the cahier of the period of `month`). */

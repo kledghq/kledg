@@ -13,11 +13,11 @@
  *   shares (BSPCE at 12,8 % or 30 %, final; the other gains at the yearly
  *   tariff of 182 A on the year's total with the company), with its return
  *   and due date (CGI art. 1671 A).
- * - equityGrantContribution: the employer contribution on stock options (at
+ * - the contribution scope of Securite_sociale_l137_13: the employer contribution on stock options (at
  *   the grant) and free shares (at the final acquisition, with the exemption
  *   of SMEs that never paid a dividend), and the month whose DSN pays it
  *   (CSS art. L137-13);
- * - equityGainContribution: the employee contribution of 10 % on a gain
+ * - the contribution scope of Securite_sociale_l137_14: the employee contribution of 10 % on a gain
  *   taxed as salary (CSS art. L137-14).
  *
  * What Kledg decides: the gain of options and free shares is taken as the
@@ -30,7 +30,13 @@
  * art. 1671 A): Kledg shows no deadline for it. Pure, client-safe.
  */
 
-import { equityGainContribution, equityGainStatement, equityGrantContribution, nonResidentEquityWithholding, socialSecurityCeiling, type EquityGrantInput, type EquityStatementKind, type LawSource } from '@kledg/law'
+import { equityGainStatement, nonResidentEquityWithholding, type EquityStatementKind, type LawSource } from '@kledg/law'
+import * as Securite_sociale_l137_13 from '@kledg/law/Securite_sociale_l137_13'
+import * as Securite_sociale_l137_14 from '@kledg/law/Securite_sociale_l137_14'
+import { UNIT, cents, date, isoDate, money } from '@kledg/law/valeurs'
+import { bpOf } from '@/lib/law/numbers'
+import { versionSource, type TextSource } from '@/lib/law/text-source'
+import { socialSecurityCeiling } from '@/lib/payroll/social-security-ceiling'
 import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { NON_RESIDENT_THRESHOLD_WORDING } from '@/lib/invoices/non-resident-withholding'
 
@@ -79,14 +85,14 @@ export interface EquityEmployerContribution {
   contributionCents: number
   /** First day of the month whose DSN declares and pays it. */
   dueMonth: string
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 /** The employee contribution of 10 % on a gain taxed as salary (CSS art. L137-14). */
 export interface EquityEmployeeContribution {
   rateBp: number
   contributionCents: number
-  sources: LawSource[]
+  sources: TextSource[]
 }
 
 export interface EquityStatementResult {
@@ -185,9 +191,13 @@ export function equityGainObligations(gain: EquityGainFacts, all: readonly Equit
   let employeeContribution: EquityEmployeeContribution | null = null
   if (gain.plan !== 'bspce' && gain.gainTaxedAsSalary && gain.gainCents !== null) {
     const asOf = gain.soldOn ?? gain.acquiredOn
-    const c = equityGainContribution({ asOf, gainCents: gain.gainCents, taxedAsSalary: true })
-    if (c.applicable) employeeContribution = { rateBp: c.rateBp, contributionCents: c.contributionCents, sources: sourcesOf(c.sources) }
-    else notices.push(`Kledg ne connaît pas la règle de la contribution salariale sur ce gain au ${formatLawDay(asOf)}.`)
+    const day = date(asOf)
+    const { texte } = Securite_sociale_l137_14.texteApplicable({ dateAppreciationIn: day })
+    if (texte.tag !== 'AucunTexte') {
+      const c = Securite_sociale_l137_14.contribution({ dateAppreciationIn: day, avantageIn: money(gain.gainCents, 'gainCents'), imposeCommeSalaireIn: true })
+      const source = versionSource('CSS, art. L137-14', Securite_sociale_l137_14.versions, texte.tag)
+      employeeContribution = { rateBp: bpOf(c.taux), contributionCents: cents(c.contribution), sources: source ? [source] : [] }
+    } else notices.push(`Kledg ne connaît pas la règle de la contribution salariale sur ce gain au ${formatLawDay(asOf)}.`)
   }
   return { statement, withholding, employerContribution, employeeContribution, notices }
 }
@@ -216,34 +226,39 @@ function employerContributionOf(gain: EquityGainFacts, all: readonly EquityGainF
     )
     return null
   }
-  let input: EquityGrantInput
-  if (gain.plan === 'stock_options') {
-    input = { asOf: gain.grantedOn, kind: 'stock_options', optionsBase: gain.optionsBase as 'fair_value' | 'quarter_of_shares', ...(gain.optionsBase === 'fair_value' ? { optionsFairValueCents: value } : { sharesUnderOptionsValueCents: value }) }
-  } else {
-    const ceiling = socialSecurityCeiling({ asOf: gain.acquiredOn })
-    if (!ceiling.applicable) {
+  const grantedOn = date(gain.grantedOn)
+  let ceilingCents = 0
+  if (gain.plan === 'free_shares') {
+    const ceiling = socialSecurityCeiling(gain.acquiredOn)
+    if (!ceiling) {
       notices.push(`Kledg ne connaît pas le plafond de la sécurité sociale au ${formatLawDay(gain.acquiredOn)}.`)
       return null
     }
-    input = {
-      asOf: gain.grantedOn,
-      kind: 'free_shares',
-      acquisitionDate: gain.acquiredOn,
-      acquiredSharesValueCents: value,
-      noDividendSinceCreation: gain.noDividendSinceCreation === true,
-      sme: gain.companySize === 'sme',
-      midCap: gain.companySize === 'mid_cap',
-      deMinimisRespected: gain.deMinimisRespected === true,
-      annualCeilingCents: ceiling.yearlyCents,
-      acquiredLastFourYearsCents: acquiredLastFourYears(gain, all),
-    }
+    ceilingCents = ceiling.yearlyCents
   }
-  const c = equityGrantContribution(input)
-  if (!c.applicable) {
+  const { texte } = Securite_sociale_l137_13.texteApplicable({ dateAppreciationIn: grantedOn })
+  if (texte.tag === 'AucunTexte') {
     notices.push(`Kledg ne connaît pas la règle de la contribution patronale sur cette attribution au ${formatLawDay(gain.grantedOn)}.`)
     return null
   }
-  return { eligibleCompany: c.eligibleCompany, valueCents: c.valueCents, exemptCents: c.exemptCents, baseCents: c.baseCents, rateBp: c.rateBp, contributionCents: c.contributionCents, dueMonth: c.dueMonth, sources: sourcesOf(c.sources) }
+  const options = gain.plan === 'stock_options'
+  const c = Securite_sociale_l137_13.contribution({
+    dateAppreciationIn: grantedOn,
+    natureIn: options ? Securite_sociale_l137_13.NatureAttribution.Options(UNIT) : Securite_sociale_l137_13.NatureAttribution.ActionsGratuites(UNIT),
+    choixAssietteOptionsIn: options && gain.optionsBase === 'quarter_of_shares' ? Securite_sociale_l137_13.AssietteOptions.QuartValeurActions(UNIT) : Securite_sociale_l137_13.AssietteOptions.JusteValeur(UNIT),
+    justeValeurOptionsIn: money(options && gain.optionsBase === 'fair_value' ? value : 0, 'optionsFairValueCents'),
+    valeurActionsSousOptionsIn: money(options && gain.optionsBase === 'quarter_of_shares' ? value : 0, 'sharesUnderOptionsValueCents'),
+    dateAcquisitionIn: options ? grantedOn : date(gain.acquiredOn),
+    valeurActionsAcquisesIn: money(options ? 0 : value, 'acquiredSharesValueCents'),
+    aucunDividendeDepuisCreationIn: !options && gain.noDividendSinceCreation === true,
+    petiteOuMoyenneEntrepriseIn: !options && gain.companySize === 'sme',
+    entrepriseTailleIntermediaireIn: !options && gain.companySize === 'mid_cap',
+    reglementDeMinimisRespecteIn: !options && gain.deMinimisRespected === true,
+    plafondSecuriteSocialeIn: money(ceilingCents, 'annualCeilingCents'),
+    dejaAcquisesQuatreAnsIn: money(options ? 0 : acquiredLastFourYears(gain, all), 'acquiredLastFourYearsCents'),
+  })
+  const source = versionSource('CSS, art. L137-13', Securite_sociale_l137_13.versions, texte.tag)
+  return { eligibleCompany: c.entrepriseEligible, valueCents: cents(c.valeur), exemptCents: cents(c.partExoneree), baseCents: cents(c.assiette), rateBp: bpOf(c.taux), contributionCents: cents(c.contribution), dueMonth: isoDate(c.moisExigibilite), sources: source ? [source] : [] }
 }
 
 /** One line of the obligations of a gain, in French, for the page. */
