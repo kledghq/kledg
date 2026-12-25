@@ -1,7 +1,7 @@
 /**
  * The 0 % sales that are neither an exemption recorded on the line nor the
  * franchise en base, and the reference the invoice carries for them (CGI
- * ann. II art. 242 nonies A, I, 12°; @kledg/law `exemptionReference`): an
+ * ann. II art. 242 nonies A, I, 12°; @kledg/law `Cgian2_242_nonies_a.referenceDeLExoneration`): an
  * exempt intra-Community supply of goods to a customer identified in another
  * member state (CGI art. 262 ter, I until 2026, CIBS art. L213-12, 1° from
  * 2027), an export of goods outside the EU (CGI art. 262, I, then CIBS art.
@@ -12,11 +12,12 @@
  * the invoice sent to Qonto. Pure, client-safe.
  */
 
-import { exemptionReference, type ZeroRatedOperation } from '@kledg/law'
+import { Disposition, OperationAZero, referenceDeLExoneration, texteApplicable } from '@kledg/law/Cgian2_242_nonies_a'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { ValidationError } from '@/lib/accounting/errors'
 import { EU_MEMBER_STATES } from './oss'
 
-export type { ZeroRatedOperation }
+export type ZeroRatedOperation = 'intra-eu-supply' | 'export' | 'service-outside-france'
 
 /** The zero-rated operation of a 0 % line without a recorded exemption, sold to a customer outside France; 'other' for goods to a customer of another member state without a VAT number; null otherwise. */
 export function zeroRatedOperationOf(line: { vatRateBp: number; vatExemption: string | null; nature: string }, buyer: { country: string | null; vatNumber: string | null }): ZeroRatedOperation | 'other' | null {
@@ -48,9 +49,20 @@ const OPERATION_LABELS: Record<Exclude<ZeroRatedOperation, 'service-outside-fran
  * outside France). Throws when @kledg/law holds no version of the 12° for
  * the day.
  */
+/** The provision of the 12° as the invoice names it. */
+const PROVISIONS: Record<Exclude<Disposition['tag'], 'AucuneDisposition'>, string> = {
+  Cgi262TerI: 'CGI, art. 262 ter, I',
+  Cgi262I: 'CGI, art. 262, I',
+  CibsL213_12_1: 'CIBS, art. L. 213-12, 1°',
+  CibsL213_12_2: 'CIBS, art. L. 213-12, 2°',
+}
+
+const OPERATIONS = { 'intra-eu-supply': OperationAZero.LivraisonIntracommunautaireExoneree, export: OperationAZero.ExportationExoneree, 'service-outside-france': OperationAZero.PrestationSitueeHorsDeFrance } as const
+
 export function zeroRatedMention(operation: ZeroRatedOperation, issueDate: string): string | null {
-  const law = exemptionReference({ issueDate, operation })
-  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la mention d’exonération des factures émises le ${issueDate} (CGI, annexe II, art. 242 nonies A, I, 12°).`)
-  if (!law.required || law.provision === null || operation === 'service-outside-france') return null
-  return `Exonération de TVA, ${law.provision} (${OPERATION_LABELS[operation]})`
+  const dateAppreciationIn = date(issueDate)
+  if (texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new ValidationError(`Kledg ne connaît pas la mention d’exonération des factures émises le ${issueDate} (CGI, annexe II, art. 242 nonies A, I, 12°).`)
+  const law = referenceDeLExoneration({ dateAppreciationIn, operationIn: OPERATIONS[operation](UNIT) })
+  if (!law.referenceDue || law.disposition.tag === 'AucuneDisposition' || operation === 'service-outside-france') return null
+  return `Exonération de TVA, ${PROVISIONS[law.disposition.tag]} (${OPERATION_LABELS[operation]})`
 }

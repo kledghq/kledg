@@ -13,7 +13,10 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { localDateToIso } from '@/lib/utils/date'
 import { WRITE_OFF_EVENTS, WRITE_OFF_EVENT_LABELS, type WriteOffEvent } from '@/lib/invoices/write-off'
 import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
-import { badDebtAccount, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { badDebtAccount } from '@kledg/law'
+import * as Cgi272 from '@kledg/law/Cgi_272'
+import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import { date as lawDate } from '@kledg/law/valeurs'
 
 /** Answer of GET /api/invoices/[id]/write-off (lib/invoices/write-off-invoice.service.ts). */
 interface Preview {
@@ -40,8 +43,11 @@ const EXCEPTIONAL_LOSS_ACCOUNT = badDebtAccount({ habitual: false, currentYear: 
 
 /** The article that gives the collected VAT back on `day` (CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
 function vatRecoverySource(day: string): string {
-  const rule = day ? vatRecoveryOnUnpaidSale({ asOf: day, event: 'irrecoverable', invoiceCorrected: true, vatCents: 0 }) : null
-  return rule?.applicable ? rule.sources.map((s) => s.label).join(', ') : 'selon la loi du jour de la perte'
+  if (!day) return 'selon la loi du jour de la perte'
+  const dateAppreciationIn = lawDate(day)
+  // LAW-IN-KLEDG: VAT taken back on an irrecoverable receivable, CIBS art. L214-14 from 2027, CGI art. 272, 1 until 2026
+  if (CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') return 'CIBS, art. L214-14'
+  return Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' ? 'CGI, art. 272, 1' : 'selon la loi du jour de la perte'
 }
 
 export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: string; disabled?: boolean; onDone: () => void }) {

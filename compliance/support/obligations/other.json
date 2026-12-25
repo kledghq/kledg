@@ -208,10 +208,10 @@
         "eInvoicingCalendar",
         "eInvoicingCategory",
         "eInvoicingReferenceFiscalYear",
-        "invoiceNumbering",
-        "invoiceVatTotals",
+        "Cgian2_242_nonies_a.numerotationDesFactures",
+        "Cgian2_242_nonies_a.mentionsDeLaFacture",
         "reformMentions",
-        "exemptionReference"
+        "Cgian2_242_nonies_a.referenceDeLExoneration"
       ]
     },
     {

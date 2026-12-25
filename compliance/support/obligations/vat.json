@@ -420,14 +420,14 @@
         "note": "Simple case: continuous numbering (invoiceNumbering of @kledg/law), mentions of 242 nonies A and L441-9 on the Factur-X, company identity, credit notes naming the invoice they correct, Facture PDF. New: an invoice carries the buyer's purchase-order number (BT-13, CII BuyerOrderReferencedDocument, UBL OrderReference), the delivery-note reference (BT-16, CII DespatchAdviceReferencedDocument, UBL DespatchDocumentReference) which is the reliable audit trail between invoice and delivery of CGI 289, VII, 1°, and a billing address distinct from the customer's address (printed as a REG note and on the PDF); all three are in the invoice form, the detail page and the API, and in the invoice seal. Tests: lib/e-invoicing/__tests__/document.test.ts 'carries the purchase order (BT-13), the delivery note (BT-16) and the billing address as a REG note'; tax-audit.db.test.ts 'keeps the purchase order, the delivery note and the billing address of a sale, and writes them in its e-invoice'. Remaining outside software: the buyer asking for the invoice and issuing at delivery; the CIBS L216-30 to L216-38 renumbering from 2027 belongs to @kledg/law."
       },
       "law": [
-        "invoiceNumbering",
-        "invoiceVatTotals",
+        "Cgian2_242_nonies_a.numerotationDesFactures",
+        "Cgian2_242_nonies_a.mentionsDeLaFacture",
         "latePaymentMentions",
         "simplifiedInvoiceMentions",
         "paymentTerm",
         "maxPaymentDueDate",
-        "exemptionReference",
-        "reverseChargeMention"
+        "Cgian2_242_nonies_a.referenceDeLExoneration",
+        "Cgian2_242_nonies_a.mentionAutoliquidation"
       ]
     },
     {
