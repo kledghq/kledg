@@ -6,7 +6,7 @@
  * by cause (2055-SD cadre B), the revalued value, the other depreciation and
  * the adjustments of the gains (2059-A-SD), the deferred gains (2059-B-SD)
  * and the special reserves (2059-D-SD); and the facts the accounts do not
- * tell where @kledg/law puts an account on a line under a condition: the
+ * tell where the form modules put an account on a line under a condition: the
  * asset each movement of the derogatory depreciation relates to (2033-D-SD
  * cadre I B), the debt 4088 relates to (2057-SD) and the part of 6281 paid
  * to trade unions and professional bodies (2058-C-SD, ES).
@@ -22,10 +22,27 @@
  * when the tables are built (notice n° 2032-NOT-SD, "Les arrondis fiscaux").
  */
 
-import { form2059DReserveRates, liasseTableLines, type LiasseLine } from '@kledg/law'
+import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
+import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
+import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
+import * as F2058C2025 from '@kledg/law/F2050_2025_2058_c'
+import * as F2058C2026 from '@kledg/law/F2050_2026_2058_c'
+import * as F2059D2025 from '@kledg/law/F2050_2025_2059_d'
+import * as F2059D2026 from '@kledg/law/F2050_2026_2059_d'
+import { percentOf } from '@kledg/law/valeurs'
 import { z } from 'zod'
 import { FORM_2054 } from '@/lib/annexe/fixed-asset-forms'
 import { CONDITIONAL_2053_RENVOIS } from './renvois-2053'
+import { liasseLineOf, type LiasseLine, type LinesTable, type ModuleLine } from './table-lines'
+
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD, 2057-SD, 2058-C-SD and 2059-D-SD held (2025 and 2026), each to its module
+const LINES_MODULES: Partial<Record<LinesTable, Readonly<Record<number, { lignesDuTableau: (input: Record<string, never>) => { lignes: readonly ModuleLine[] } }>>>> = {
+  '2033-D': { 2025: { lignesDuTableau: F2033D2025.lignesDuTableau }, 2026: { lignesDuTableau: F2033D2026.lignesDuTableau } },
+  '2057': { 2025: { lignesDuTableau: F2057_2025.lignesDuTableau }, 2026: { lignesDuTableau: F2057_2026.lignesDuTableau } },
+  '2058-C': { 2025: { lignesDuTableau: F2058C2025.lignesDuTableau }, 2026: { lignesDuTableau: F2058C2026.lignesDuTableau } },
+}
+const F2059D = { 2025: { sousComptesDeLaReserve: F2059D2025.sousComptesDeLaReserve }, 2026: { sousComptesDeLaReserve: F2059D2026.sousComptesDeLaReserve } }
 
 export const LIASSE_GRID_IDS = [
   'origin2054',
@@ -164,7 +181,7 @@ export const CONTRIBUTION_GAIN_ROWS: readonly GridRow[] = [1, 2, 3, 4, 5, 6].map
 /**
  * Sub-accounts of the réserve spéciale des plus-values à long terme, by the
  * rate their gains were taxed at: the columns of the 2059-D-SD
- * (form2059DReserveRates of @kledg/law), over every millésime it holds, so
+ * (`sousComptesDeLaReserve` of the 2059-D modules), over every millésime held, so
  * that the answers of any year fit (the form of a year shows its own,
  * lib/liasse/form-2059d.ts).
  */
@@ -172,24 +189,21 @@ export const RESERVE_RATES: readonly string[] = heldReserveRates()
 
 function heldReserveRates(): string[] {
   const rates = new Set<number>()
-  for (let millesime = 2000; millesime <= 2100; millesime++) {
-    const law = form2059DReserveRates(millesime)
-    if (law.available) law.ratesPercent.forEach((r) => rates.add(r))
-  }
+  for (const m of Object.values(F2059D)) m.sousComptesDeLaReserve({}).taux.forEach((t) => rates.add(percentOf(t)))
   return [...rates].sort((a, b) => a - b).map(String)
 }
 
 /**
  * The lines of a table of the liasse that `pick` keeps, over every millésime
- * `liasseTableLines` of @kledg/law holds, in the order of the latest one: the
+ * of the modules held (`lignesDuTableau`), in the order of the latest one: the
  * rows of a grid, so the answers of any year fit (a builder shows the lines of
  * its own millésime).
  */
-function heldLines(table: Parameters<typeof liasseTableLines>[0]['table'], pick: (l: LiasseLine) => boolean): LiasseLine[] {
+function heldLines(table: '2033-D' | '2057' | '2058-C', pick: (l: LiasseLine) => boolean): LiasseLine[] {
   const byLine = new Map<string, LiasseLine>()
-  for (let millesime = 2100; millesime >= 2000; millesime--) {
-    const law = liasseTableLines({ millesime, table })
-    if (law.available) for (const l of law.lines) if (pick(l) && !byLine.has(l.line)) byLine.set(l.line, l)
+  const modules = LINES_MODULES[table]!
+  for (const millesime of Object.keys(modules).map(Number).sort((a, b) => b - a)) {
+    for (const l of modules[millesime]!.lignesDuTableau({}).lignes.map((x) => liasseLineOf(table, x))) if (pick(l) && !byLine.has(l.line)) byLine.set(l.line, l)
   }
   return [...byLine.values()]
 }
@@ -197,20 +211,20 @@ function heldLines(table: Parameters<typeof liasseTableLines>[0]['table'], pick:
 /**
  * Cadre I B of the 2033-D-SD: the lines of assets the derogatory depreciation
  * (145) relates to, a fact the account does not tell (`conditional` lines of
- * section B, liasseTableLines '2033-D').
+ * section B, `lignesDuTableau` of the 2033-D modules).
  */
 export const DEROGATORY_2033D_LINES: readonly LiasseLine[] = heldLines('2033-D', (l) => l.section === 'B' && l.role === 'of' && l.conditional)
 
 /**
  * The 2057-SD lines that share an account by what each subdivision relates
  * to (PCG art. 821-1, renvoi (c): 4088 on "Fournisseurs" and "Dettes sur
- * immobilisations"; `byWhatItRelatesTo` of liasseTableLines '2057').
+ * immobilisations"; `byWhatItRelatesTo` of the lines of the 2057 modules).
  */
 export const RELATED_TO_2057_LINES: readonly LiasseLine[] = heldLines('2057', (l) => l.byWhatItRelatesTo.length > 0)
 
 /**
  * The 2058-C-SD lines that take a part of an account the books do not tell
- * (`conditional` lines of liasseTableLines '2058-C': ES, the part of 6281 paid
+ * (`conditional` lines of the 2058-C modules: ES, the part of 6281 paid
  * to trade unions and professional bodies).
  */
 export const CONDITIONAL_2058C_LINES: readonly LiasseLine[] = heldLines('2058-C', (l) => l.conditional)

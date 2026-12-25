@@ -8,6 +8,7 @@
  */
 
 import { taxBaseRounding } from '@kledg/law'
+import { cents, type Money } from '@kledg/law/valeurs'
 
 /**
  * What a cell holds: an amount in whole euros, a count, a percentage in
@@ -20,7 +21,7 @@ import { taxBaseRounding } from '@kledg/law'
  * A total adds the rounded amounts of its lines, never the cents: the
  * tables carry no cents, totals included, so a total is the sum of the
  * boxes printed above it. The builders take the totals of the forms from
- * the form rules of @kledg/law (formulaires-liasse) through lawForm.
+ * the compiled form modules of @kledg/law (lawModule).
  */
 export type CellValue =
   | { kind: 'amount'; euros: number }
@@ -97,15 +98,26 @@ export interface LiasseForm {
 }
 
 /**
- * The result of a form rule of @kledg/law for the millésime of the liasse
- * (each builder takes it: `liasseMillesimeOf` of the closing, the nearest
- * one @kledg/law holds); throws when the law does not hold the form, so a
- * total is never computed locally. The box codes of the builders are those
- * of the 2026 forms, and of the 2025 forms where they differ.
+ * The compiled module of a table of the liasse for the millésime of the
+ * liasse (each builder takes it: `liasseMillesimeOf` of the closing, the
+ * nearest one held), from the millésime-to-module map of the builder; throws
+ * when no module is held for it, so a total is never computed locally. The
+ * box codes of the builders are those of the 2026 forms, and of the 2025
+ * forms where they differ.
  */
-export function lawForm<T extends { available: boolean; millesime: number }>(result: T, form: string): Extract<T, { available: true }> {
-  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${result.millesime}).`)
-  return result as Extract<T, { available: true }>
+export function lawModule<M>(modules: Readonly<Record<number, M>>, millesime: number, form: string): M {
+  const m = modules[millesime]
+  if (!m) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${millesime}).`)
+  return m
+}
+
+/** A box a table module computes, in whole euros (the scopes add the amounts rounded to the euro). */
+export const lawEuros = (m: Money): number => cents(m) / 100
+
+/** The beginnings of an account number, as the scopes that place an account take them ('6061': 6, 60, 606, 6061). */
+export function accountStarts(account: string): bigint[] {
+  if (!/^[1-9]\d{0,17}$/.test(account)) throw new RangeError(`account must be an account number (digits, not starting with 0), got ${account}`)
+  return Array.from({ length: account.length }, (_, k) => BigInt(account.slice(0, k + 1)))
 }
 
 /**

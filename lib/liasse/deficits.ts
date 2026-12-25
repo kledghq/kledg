@@ -1,7 +1,7 @@
 /**
  * Suivi des déficits reportables (pure; inputs in cents, boxes in whole
- * euros; 984 / K6 and 870 / YK come from form2033DDeficits and
- * form2058BDeficits of @kledg/law, which add the rounded lines): cadre II of form
+ * euros; 984 / K6 and 870 / YK come from `deficitsReportables` and
+ * `suiviDesDeficits` of the 2033-D and 2058-B modules, which add the rounded lines): cadre II of form
  * 2033-D-SD (régime simplifié) and cadre I of form 2058-B-SD (régime
  * normal), from the impôt sur les sociétés worksheet (lib/corporate-tax),
  * which carries the deficits from the returns recorded for earlier years
@@ -25,8 +25,24 @@
  * - 870 / YK: total left to carry, 984 + 860.
  */
 
-import { deficitTableBoxes, form2033DDeficits, form2058BDeficits } from '@kledg/law'
-import { amount, cell, eurosAmount, lawForm, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
+import * as F2033D2025 from '@kledg/law/F2033_2025_2033_d'
+import * as F2033D2026 from '@kledg/law/F2033_2026_2033_d'
+import * as F2058B2025 from '@kledg/law/F2050_2025_2058_b'
+import * as F2058B2026 from '@kledg/law/F2050_2026_2058_b'
+import { money } from '@kledg/law/valeurs'
+import { amount, cell, eurosAmount, lawEuros, lawModule, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
+
+// LAW-IN-KLEDG: the millésimes of the 2033-D-SD and 2058-B-SD held (2025 and 2026), each to its module
+export const DEFICITS_TABLES = {
+  simplified: {
+    2025: { casesDesDeficits: F2033D2025.casesDesDeficits, deficitsReportables: F2033D2025.deficitsReportables },
+    2026: { casesDesDeficits: F2033D2026.casesDesDeficits, deficitsReportables: F2033D2026.deficitsReportables },
+  },
+  normal: {
+    2025: { casesDesDeficits: F2058B2025.casesDesDeficits, suiviDesDeficits: F2058B2025.suiviDesDeficits },
+    2026: { casesDesDeficits: F2058B2026.casesDesDeficits, suiviDesDeficits: F2058B2026.suiviDesDeficits },
+  },
+} as const
 
 export interface DeficitCodes {
   opening: string
@@ -41,9 +57,18 @@ export interface DeficitCodes {
 /** The deficits table of the liasse: cadre II of the 2033-D-SD (régime simplifié) or cadre I of the 2058-B-SD (régime normal). */
 export type DeficitsRegime = 'simplified' | 'normal'
 
-/** The boxes of the deficits table of the millésime, by role: `deficitTableBoxes` of @kledg/law. */
+const formOf = (regime: DeficitsRegime) => (regime === 'normal' ? '2058-B-SD' : '2033-D-SD')
+
+/**
+ * The boxes of the deficits table of the millésime, by role, in the order of
+ * the form (`casesDesDeficits` of the module): opening, transferred by right,
+ * number of transfers, imputed, reportable, deficit of the exercice, total.
+ */
 export function deficitCodes(regime: DeficitsRegime, millesime: number): DeficitCodes {
-  const { opening, transferred, operations, imputed, reportable, created, total } = lawForm(deficitTableBoxes({ millesime, regime }), regime === 'normal' ? '2058-B-SD' : '2033-D-SD')
+  const m = lawModule<{ casesDesDeficits: (i: Record<string, never>) => { cases: readonly { tag: string }[] } }>(DEFICITS_TABLES[regime], millesime, formOf(regime))
+  const [opening, transferred, operations, imputed, reportable, created, total] = m
+    .casesDesDeficits({})
+    .cases.map((c) => c.tag.replace(/^Case/, '').replace(/Bis$/, ' bis').replace(/Ter$/, ' ter'))
   return { opening, transferred, operations, imputed, reportable, created, total }
 }
 
@@ -64,14 +89,25 @@ const CARRY_BACK_BOX: Record<DeficitsRegime, string> = { simplified: 'ligne 356 
 
 const FROM_WORKSHEET = 'Calcul de la page Impôt sur les sociétés.'
 
-/** Déficits reportables (984 / K6) and total left to carry (870 / YK), from the form rule of @kledg/law. */
+/** Déficits reportables (984 / K6) and total left to carry (870 / YK), from the scope of the module. */
 function deficitTotals(regime: DeficitsRegime, openingCents: number, transferredCents: number, imputedCents: number, createdCents: number, millesime: number): { reportable: number; total: number } {
   if (regime === 'normal') {
-    const law = lawForm(form2058BDeficits({ millesime, boxes: { K4: openingCents, 'K4 bis': transferredCents, XL: imputedCents, XO: createdCents } }), '2058-B-SD')
-    return { reportable: law.lines.K6, total: law.lines.YK }
+    const r = lawModule(DEFICITS_TABLES.normal, millesime, '2058-B-SD').suiviDesDeficits({
+      ligneK4In: money(openingCents),
+      ligneK4BisIn: money(transferredCents),
+      ligneXbIn: money(0),
+      ligneXlIn: money(imputedCents),
+      ligneXoIn: money(createdCents),
+    })
+    return { reportable: lawEuros(r.ligneK6), total: lawEuros(r.ligneYk) }
   }
-  const law = lawForm(form2033DDeficits({ millesime, boxes: { '982': openingCents, '982 bis': transferredCents, '983': imputedCents, '860': createdCents } }), '2033-D-SD')
-  return { reportable: law.lines['984'], total: law.lines['870'] }
+  const r = lawModule(DEFICITS_TABLES.simplified, millesime, '2033-D-SD').deficitsReportables({
+    ligne982In: money(openingCents),
+    ligne982BisIn: money(transferredCents),
+    ligne983In: money(imputedCents),
+    ligne860In: money(createdCents),
+  })
+  return { reportable: lawEuros(r.ligne984), total: lawEuros(r.ligne870) }
 }
 
 /** The cells of the deficits table; `null` input: no worksheet (company not subject to IS or regime unset). */

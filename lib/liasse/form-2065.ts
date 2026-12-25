@@ -9,21 +9,32 @@
  * (cadre A to K) and their label as printed. The tax result is split by
  * rate, as the notice of the form asks ("Le résultat fiscal doit être
  * ventilé en fonction des différents taux applicables à l'entreprise"):
- * cadre C1 is @kledg/law `form2065Boxes` (CGI art. 219, I: the profit at
+ * cadre C1 is `declaration` of the 2065 module (CGI art. 219, I: the profit at
  * 15 % within the ceiling prorated to the exercice, the chiffre d'affaires
  * threshold and the capital conditions; the rest at the normal rate; the
  * loss), from the taxable result of the impôt sur les sociétés worksheet.
- * Cadre G of the 2065 bis-SD is `form2065BisBoxes` (lines a, d, i, j and
- * the total a à h).
+ * Cadre G of the 2065 bis-SD is `annexe` of the 2065 bis module (lines a,
+ * d, i, j and the total a à h).
  */
 
-import { article219IVRate, corporateTaxRates, dividendAbatementRate, form2065BisBoxes, form2065Boxes, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { article219IVRate, corporateTaxRates, dividendAbatementRate, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { DureeExercice } from '@kledg/law/Cgi_219'
+import * as F2065_2025 from '@kledg/law/F2065_2025_2065'
+import * as F2065_2026 from '@kledg/law/F2065_2026_2065'
+import * as F2065Bis2025 from '@kledg/law/F2065_2025_2065_bis'
+import * as F2065Bis2026 from '@kledg/law/F2065_2026_2065_bis'
+import { UNIT, absent, date, integer, money, percentOf } from '@kledg/law/valeurs'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
-import { millesimeWarning, readNearestMillesime } from '@/lib/forms/millesime'
+import { millesimeWarning, nearestHeldMillesime } from '@/lib/forms/millesime'
 import { formatBp } from '@/lib/utils/law-format'
 import { addressLine, type CompanyIdentity } from './capital'
-import { amount, cell, check, field, flag, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
+import { amount, cell, check, field, flag, lawEuros, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
+
+// LAW-IN-KLEDG: the millésimes of the 2065-SD and 2065 bis-SD held (2025 and 2026), each to its module; cadre F (CES) is printed from the millésime 2026 only
+const F2065 = { 2025: { RegimeDImposition: F2065_2025.RegimeDImposition, Visa: F2065_2025.Visa, declaration: F2065_2025.declaration }, 2026: { RegimeDImposition: F2065_2026.RegimeDImposition, contributionExceptionnelleGrandesEntreprises: F2065_2026.contributionExceptionnelleGrandesEntreprises, declaration: F2065_2026.declaration } } as const
+const F2065Bis: Record<number, { annexe: typeof F2065Bis2026.annexe }> = { 2025: { annexe: F2065Bis2025.annexe }, 2026: { annexe: F2065Bis2026.annexe } }
+const F2065_CES: Record<number, { contributionExceptionnelleGrandesEntreprises: typeof F2065_2026.contributionExceptionnelleGrandesEntreprises }> = { 2026: { contributionExceptionnelleGrandesEntreprises: F2065_2026.contributionExceptionnelleGrandesEntreprises } }
 
 export interface CoverInput {
   regime: CorporateTaxRegime
@@ -72,19 +83,27 @@ const sections = (list: Array<[string, string, LiasseCell[]]>): LiasseSection[] 
 const CES_LABEL = "Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d'affaires, taux"
 
 /**
- * Cadre F of the company (`form2065ExceptionalContribution` of the
- * millésime of the closing, notice 2065-SD): due or not on the chiffre
+ * Cadre F of the company (`contributionExceptionnelleGrandesEntreprises` of
+ * the 2065 module of the millésime of the closing, notice 2065-SD): due or not on the chiffre
  * d'affaires of the two years, its rate, base and amount; a field to fill
- * by hand when Kledg lacks a figure or @kledg/law the form.
+ * by hand when Kledg lacks a figure or the module of the form.
  */
 function exceptionalContributionCell(closing: string, figures: CoverInput['exceptionalContribution']): LiasseCell {
   const { turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents } = figures
   if (turnoverCents === null || previousTurnoverCents === null || corporateTaxCents === null || previousCorporateTaxCents === null) {
     return manual(null, CES_LABEL, "Due par les plus grandes entreprises selon le chiffre d'affaires de l'exercice et du précédent (notice 2065-SD) : Kledg ne connaît pas le chiffre d'affaires ou l'impôt de l'exercice précédent (déclaration non enregistrée sur la page Impôt sur les sociétés).")
   }
-  const form = form2065ExceptionalContribution({ millesime: liasseMillesimeOf(closing), turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents })
+  const millesime = liasseMillesimeOf(closing)
   // No fallback to another millésime: the contribution is temporary, its rates and the exercices it covers are those of the loi de finances of each year
-  if (!form.available) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${form.millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
+  const cesModule = F2065_CES[millesime]
+  if (!cesModule) return manual(null, CES_LABEL, `Kledg ne tient pas ce cadre du formulaire 2065-SD du millésime ${millesime}\u00a0: la contribution, temporaire, suit la loi de finances de chaque année, Kledg ne la calcule pas sur le formulaire d'une autre année. Remplissez-le à la main d'après la notice 2065-SD de l'année.`)
+  const r = cesModule.contributionExceptionnelleGrandesEntreprises({
+    chiffreDAffairesExerciceIn: money(turnoverCents, 'turnoverCents'),
+    chiffreDAffairesExercicePrecedentIn: money(previousTurnoverCents, 'previousTurnoverCents'),
+    impotExerciceIn: money(corporateTaxCents, 'corporateTaxCents'),
+    impotExercicePrecedentIn: money(previousCorporateTaxCents, 'previousCorporateTaxCents'),
+  })
+  const form = { liable: r.redevable, ratePercent: percentOf(r.taux), base: lawEuros(r.base), contribution: lawEuros(r.contribution) }
   if (!form.liable) return cell(null, CES_LABEL, text('Non due'), 'worksheet', { note: "Chiffre d'affaires de l'exercice et du précédent sous le seuil de la contribution (notice 2065-SD)." })
   return cell(null, CES_LABEL, amount(form.contribution * 100, closing), 'worksheet', {
     note: `Base de ${form.base.toLocaleString('fr-FR')} €, moyenne de l'impôt sur les sociétés des deux exercices, au taux de ${formatBp(Math.round(form.ratePercent * 100))} (notice 2065-SD).`,
@@ -117,7 +136,7 @@ function labelRates(closing: string) {
 }
 
 /**
- * Cadre G of the 2065 bis-SD (`form2065BisBoxes`): line a, the dividends
+ * Cadre G of the 2065 bis-SD (`annexe` of the 2065 bis module): line a, the dividends
  * paid by the company during the exercice (lib/dividends); line d, the
  * sums lent to the associés (debit balance of 455); lines i and j, the part
  * eligible to the allowance of CGI art. 158, 3, 2° and the rest; the total
@@ -125,20 +144,39 @@ function labelRates(closing: string) {
  * Kledg cannot tell no dividend from one not recorded. Lines b, c and e to
  * h (paid by a bank, hidden or other distributions) are left to the user.
  */
+function bisDistributions(millesime: number, paid: { grossCents: number; eligibleCents: number } | null, loansCents: number | undefined) {
+  const zero = money(0)
+  const noLoss = { aLOuverture: zero, imputee: zero, realisee: zero }
+  const r = F2065Bis[millesime]!.annexe({
+    ligneAIn: money(paid?.grossCents ?? 0, 'distributions.a'),
+    ligneBIn: zero,
+    ligneCIn: zero,
+    ligneDIn: money(loansCents ?? 0, 'distributions.d'),
+    ligneEIn: zero,
+    ligneFIn: zero,
+    ligneGIn: zero,
+    ligneHIn: zero,
+    ligneIIn: money(paid?.eligibleCents ?? 0, 'distributions.i'),
+    ligneJIn: money(paid ? paid.grossCents - paid.eligibleCents : 0, 'distributions.j'),
+    remunerationsIn: [],
+    salairesIn: zero,
+    retrocessionsIn: zero,
+    moinsValues0In: noLoss,
+    moinsValues15In: noLoss,
+    moinsValues19In: noLoss,
+    donsIn: zero,
+    nombreDeRecusIn: integer(0),
+  })
+  return { distributions: { a: lawEuros(r.caseA), d: lawEuros(r.caseD), i: lawEuros(r.caseI), j: lawEuros(r.caseJ) }, total: lawEuros(r.totalAAH) }
+}
+
 function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
   const closing = input.fiscalYear.endDate
   const paid = input.distributions ?? null
   const loansCents = input.partnerLoansCents !== undefined ? Math.max(input.partnerLoansCents, 0) : undefined
-  // The millésime of the closing, else the nearest one @kledg/law holds until the form of the year is published (said in the note)
-  const law = readNearestMillesime(liasseMillesimeOf(closing), (millesime) =>
-    form2065BisBoxes({
-      millesime,
-      distributions: {
-        ...(paid ? { a: paid.grossCents, i: paid.eligibleCents, j: paid.grossCents - paid.eligibleCents } : {}),
-        ...(loansCents !== undefined ? { d: loansCents } : {}),
-      },
-    }),
-  )
+  // The millésime of the closing, else the nearest one held until the form of the year is published (said in the note)
+  const held = nearestHeldMillesime(liasseMillesimeOf(closing), (m) => m in F2065Bis)
+  const law = held ? { ...held, ...bisDistributions(held.millesime, paid, loansCents) } : null
   const other = law ? millesimeWarning('2065 bis-SD', law) : null
   const otherNote = other ? ` ${other}` : ''
   const gross =
@@ -164,30 +202,69 @@ function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
 }
 
 /**
- * Cadre C1 of the 2065-SD (`form2065Boxes` of the millésime of the closing,
- * else the nearest one held): the profit at the normal rate, at 15 % and
- * the loss, in whole euros, with a note when the form is another year's.
- * Null when @kledg/law holds no 2065-SD.
+ * Cadre C1 of the 2065-SD (`declaration` of the 2065 module of the
+ * millésime of the closing, else the nearest one held): the profit at the
+ * normal rate, at 15 % and the loss, in whole euros, with a note when the
+ * form is another year's. Null when Kledg holds no 2065-SD.
  */
 function resultBoxes(input: CoverInput) {
   const is = input.corporateTax
   if (!is) return null
   const { startDate, endDate } = input.fiscalYear
   const duration = durationOf(startDate, endDate)
-  const law = readNearestMillesime(liasseMillesimeOf(endDate), (millesime) =>
-    form2065Boxes({
-      millesime,
-      openedOn: startDate,
-      closedOn: endDate,
-      length: duration.months !== null ? { months: duration.months } : { days: duration.days },
-      regime: input.regime,
-      taxResultCents: is.taxResultCents,
-      turnoverCents: is.turnoverCents,
-      // An unanswered condition leaves the reduced rate out, as the worksheet does
-      capitalFullyPaid: is.capitalPaidUp === true,
-      heldByNaturalPersons: is.naturalPersons75 === true,
-    }),
-  )
+  const held = nearestHeldMillesime(liasseMillesimeOf(endDate), (m) => m in F2065)
+  if (!held) return null
+  const zero = money(0)
+  const months = duration.months
+  const positive = (n: number, name: string) => {
+    if (!Number.isSafeInteger(n) || n <= 0) throw new RangeError(`${name} must be a positive whole number, got ${n}`)
+    return integer(n)
+  }
+  const common = {
+    exerciceOuvertLeIn: date(startDate),
+    exerciceClosLeIn: date(endDate),
+    dureeExerciceIn: months !== null ? DureeExercice.MoisEntiers(positive(months, 'length.months')) : DureeExercice.Jours(positive(duration.days, 'length.days')),
+    resultatDEnsembleDuGroupeIn: false,
+    pmeInnovanteIn: false,
+    taxationAuTonnageIn: false,
+    dateDEntreeDansLeGroupeIn: absent,
+    changementDActiviteIn: false,
+    resultatFiscalIn: money(is.taxResultCents, 'taxResultCents'),
+    chiffreDAffairesIn: money(is.turnoverCents, 'turnoverCents'),
+    // An unanswered condition leaves the reduced rate out, as the worksheet does
+    capitalEntierementLibereIn: is.capitalPaidUp === true,
+    detentionPersonnesPhysiquesIn: is.naturalPersons75 === true,
+    resultatNetDesBrevetsIn: zero,
+    pvLongTerme15In: zero,
+    pvLongTerme19In: zero,
+    pvExonerees238QuindeciesIn: zero,
+    autresPv19In: zero,
+    pvLongTerme0In: zero,
+    abattementsIn: [],
+    option244QuaterWIn: false,
+    imputationRevenusMobiliersIn: zero,
+    imputationCreditDImpotConventionnelIn: zero,
+    recettesNettesLocativesIn: zero,
+    comptabiliteInformatiseeIn: true,
+  }
+  const r =
+    held.millesime === 2025
+      ? F2065[2025].declaration({
+          ...common,
+          regimeIn: input.regime === 'simplified' ? F2065[2025].RegimeDImposition.RegimeSimplifieDImposition(UNIT) : F2065[2025].RegimeDImposition.RegimeReelNormal(UNIT),
+          visaIn: F2065[2025].Visa.AucunVisa(UNIT),
+        })
+      : F2065[2026].declaration({
+          ...common,
+          regimeIn: input.regime === 'simplified' ? F2065[2026].RegimeDImposition.RegimeSimplifieDImposition(UNIT) : F2065[2026].RegimeDImposition.RegimeReelNormal(UNIT),
+          cesChiffreDAffairesExercicePrecedentIn: zero,
+          cesImpotExerciceIn: zero,
+          cesImpotExercicePrecedentIn: zero,
+          ctmResultatExploitationExerciceIn: zero,
+          ctmResultatExploitationExercicePrecedentIn: zero,
+          dateDeLExamenDeConformiteIn: absent,
+        })
+  const law = { ...held, profitNormalRate: lawEuros(r.beneficeImposableAuTauxNormal), profit15: lawEuros(r.beneficeImposableA15), loss: lawEuros(r.deficit) }
   return law ? { profitNormalRate: law.profitNormalRate, profit15: law.profit15, loss: law.loss, other: millesimeWarning('2065-SD', law) } : null
 }
 

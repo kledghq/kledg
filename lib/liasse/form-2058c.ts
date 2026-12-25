@@ -2,8 +2,8 @@
  * Form 2058-C-SD 2026, "Tableau d'affectation du résultat et
  * renseignements divers" (régime réel normal), on plain values (pure;
  * inputs in cents, boxes in whole euros, the totals 0F, ZH, ZJ and YX
- * adding the rounded lines as form2058CAllocation and form2058CDetail of
- * @kledg/law do).
+ * adding the rounded lines as `affectationDuResultat` and `detailDesPostes`
+ * of the 2058-C module do).
  *
  * Affectation du résultat: the form shows the allocation, made during the
  * year declared, of the result of the year before ("Résultat de l'exercice
@@ -23,7 +23,7 @@
  *   and L232-11).
  *
  * Renseignements divers, their lines, boxes and accounts from
- * liasseTableLines of @kledg/law: the detail of "Autres achats et charges
+ * `lignesDuTableau` of the 2058-C module: the detail of "Autres achats et charges
  * externes" (ZJ, line FW of 2052-SD: 604, 605, 606, 608, 609, 61, 62) with
  * sous-traitance (YT, 611), locations et charges locatives (XQ, 613 and
  * 614), personnel extérieur (YU, 621), honoraires (SS, 622), rétrocessions
@@ -32,10 +32,10 @@
  * 63511) and the rest (9Z); the VAT collected and deductible of the year (YY, YZ, vat.ts);
  * whether the company holds subsidiaries listed on 2059-G (ZR). ES, the
  * part of 6281 paid to trade unions and professional bodies, is a line
- * liasseTableLines takes `conditional` on that fact: zero when 6281 is, else
+ * `lignesDuTableau` takes `conditional` on that fact: zero when 6281 is, else
  * the part the user types in the answers of the liasse (grid
  * conditional2058C), else to fill by hand. ØB, the gross wages, is read in
- * the DSN, not in an account (the form says so; liasseTableLines gives it
+ * the DSN, not in an account (the form says so; `lignesDuTableau` gives it
  * no account): the gross of the payslips Kledg computed or imported for the
  * months of the exercice. Commitments of crédit-bail, effets escomptés, the
  * share of rents of more than six months, the highest interest rate paid to
@@ -48,11 +48,17 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2058CAllocation, form2058CDetail, form2058CMiscellaneous, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
+import * as F2058C2025 from '@kledg/law/F2050_2025_2058_c'
+import * as F2058C2026 from '@kledg/law/F2050_2026_2058_c'
+import { decimal, decimalOf, int, money, UNIT } from '@kledg/law/valeurs'
+import { liasseLineOf, type LiasseLine } from './table-lines'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
 import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
-import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
+import { amount, cell, check, count, eurosAmount, eurosOf, field, lawEuros, lawModule, manual, percent, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
+
+// LAW-IN-KLEDG: the millésimes of the 2058-C-SD held (2025 and 2026), each to its module
+const F2058C = { 2025: { QualiteDansLeGroupe: F2058C2025.QualiteDansLeGroupe, affectationDuResultat: F2058C2025.affectationDuResultat, detailDesPostes: F2058C2025.detailDesPostes, lignesDuTableau: F2058C2025.lignesDuTableau, montantsDeTva: F2058C2025.montantsDeTva, renseignementsDivers: F2058C2025.renseignementsDivers, tauxServiAuxAssocies: F2058C2025.tauxServiAuxAssocies }, 2026: { QualiteDansLeGroupe: F2058C2026.QualiteDansLeGroupe, affectationDuResultat: F2058C2026.affectationDuResultat, detailDesPostes: F2058C2026.detailDesPostes, lignesDuTableau: F2058C2026.lignesDuTableau, montantsDeTva: F2058C2026.montantsDeTva, renseignementsDivers: F2058C2026.renseignementsDivers, tauxServiAuxAssocies: F2058C2026.tauxServiAuxAssocies } }
 
 export interface Form2058CInput {
   accounts: readonly AccountYear[]
@@ -103,21 +109,21 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const otherAllocations = manual('ZF', 'Autres répartitions', 'Tantièmes, parts de bénéfices des associés en industrie... : ne se lisent pas dans les comptes.')
   const retainedClosingCents = pick([RETAINED_EARNINGS_ACCOUNT]).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
   const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, [RETAINED_EARNINGS_ACCOUNT])
-  const allocation = lawForm(
-    form2058CAllocation({
-      millesime,
-      boxes: { '0C': opening([RETAINED_EARNINGS_ACCOUNT]), '0D': opening([RESULT_ACCOUNT]), '0E': fromReservesCents, ZB: credits([LEGAL_RESERVE_ACCOUNT]), ZD: credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), ZE: credits([DIVIDENDS_PAYABLE_ACCOUNT]), ZG: retainedClosingCents },
-    }),
-    '2058-C-SD',
-  )
+  const m2058C = lawModule(F2058C, millesime, '2058-C-SD')
+  // Totals I and II: `affectationDuResultat`, the origins 0C, 0D, 0E and the allocations ZB, ZD, ZE, ZF (not typed: zero), ZG
+  const allocationLaw = m2058C.affectationDuResultat({
+    originesIn: [opening([RETAINED_EARNINGS_ACCOUNT]), opening([RESULT_ACCOUNT]), fromReservesCents].map((c) => money(c)),
+    affectationsIn: [credits([LEGAL_RESERVE_ACCOUNT]), credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), credits([DIVIDENDS_PAYABLE_ACCOUNT]), 0, retainedClosingCents].map((c) => money(c)),
+  })
+  const allocation = { lines: { '0F': lawEuros(allocationLaw.ligne0f), ZH: lawEuros(allocationLaw.ligneZh) } }
   const totalI = { ...sumCells('0F', 'Total I', totalIParts), value: eurosAmount(allocation.lines['0F']) }
   const totalII = { ...sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing]), value: eurosAmount(allocation.lines.ZH) }
 
-  // Renseignements divers: the lines of the 2058-SD, their boxes and accounts (liasseTableLines)
-  const lawLines = lawForm(liasseTableLines({ millesime, table: '2058-C' }), '2058-C-SD').lines
+  // Renseignements divers: the lines of the 2058-SD, their boxes and accounts (`lignesDuTableau`)
+  const lawLines = m2058C.lignesDuTableau({}).lignes.map((l) => liasseLineOf('2058-C', l))
   const line = (name: string): LiasseLine => {
     const found = lawLines.find((l) => l.line === name)
-    if (!found) throw new Error(`@kledg/law gives no line ${name} of the 2058-C-SD ${millesime}`)
+    if (!found) throw new Error(`The 2058-C module gives no line ${name} of the 2058-C-SD ${millesime}`)
     return found
   }
   const boxOf = (l: LiasseLine) => l.boxes[0]!
@@ -146,12 +152,14 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     )
   const externalCells = detailCells(externalParts)
   const taxCells = detailCells(taxParts)
-  // The totals ZJ and YX add their rounded lines (form2058CDetail of @kledg/law).
-  const detailBoxes = Object.fromEntries([...externalParts, ...taxParts].map((l) => [boxOf(l), l.accounts.length > 0 ? chargeOf(l) : 0])) as Parameters<typeof form2058CDetail>[0]['boxes']
-  const detail = lawForm(form2058CDetail({ millesime, boxes: detailBoxes }), '2058-C-SD')
-  const detailTotal = (box: string) => (detail.lines as Record<string, number>)[box]!
-  // YY and YZ rounded to the euro (form2058CVat of @kledg/law)
-  const vat = lawForm(form2058CVat({ millesime, collectedVatCents: input.vat.collectedCents, deductibleVatCents: input.vat.deductibleCents }), '2058-C-SD')
+  // The totals ZJ and YX add their rounded lines (`detailDesPostes` of the 2058-C module), the lines in the order of the form.
+  const partCents = (parts: LiasseLine[]) => parts.map((l) => money(l.accounts.length > 0 ? chargeOf(l) : 0))
+  const detailLaw = m2058C.detailDesPostes({ autresAchatsEtChargesExternesIn: partCents(externalParts), impotsEtTaxesIn: partCents(taxParts) })
+  const detailLines: Record<string, number> = { [boxOf(externalLine)]: lawEuros(detailLaw.ligneZj), [boxOf(taxesLine)]: lawEuros(detailLaw.ligneYx) }
+  const detailTotal = (box: string) => detailLines[box]!
+  // YY and YZ rounded to the euro (`montantsDeTva` of the 2058-C module)
+  const vatLaw = m2058C.montantsDeTva({ tvaCollecteeIn: money(input.vat.collectedCents), tvaDeductibleBiensEtServicesIn: money(input.vat.deductibleCents) })
+  const vat = { lines: { YY: lawEuros(vatLaw.ligneYy), YZ: lawEuros(vatLaw.ligneYz) } }
   /** The "dont" line of a line: J8 of XQ, ES of ST, ZS of 9Z. */
   const partOf = (of: LiasseLine) => lawLines.find((l) => l.role === 'of' && l.of === of.line)
   const after = (cells: LiasseCell[], parts: LiasseLine[], extra: (l: LiasseLine) => LiasseCell | null) => parts.flatMap((l, i) => [cells[i]!, ...[extra(l)].filter((c): c is LiasseCell => c !== null)])
@@ -185,17 +193,23 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     return manual('0B', label, "Kledg ne tient pas les bulletins de paie de l'exercice : reprenez le montant brut des salaires de la DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD).", amount(salaries, liasseDay(millesime)))
   }
   // ZR, 1 when the company lists subsidiaries and holdings on the 2059-G-SD, and ZK, the highest rate of the sums the associés put at its
-  // disposal that the loan register holds (form2058CMiscellaneous of @kledg/law, `partnerSums`). Kledg holds neither the indexation rates,
+  // disposal that the loan register holds (`tauxServiAuxAssocies` and `renseignementsDivers` of the 2058-C module). Kledg holds neither the indexation rates,
   // nor RG and RH, nor whether the company is in an integrated group (JA to JH): they stay to fill by hand and are not given to the law.
   const partnerRates = input.partnerLoanRatesBp && input.partnerLoanRatesBp.length > 0 ? input.partnerLoanRatesBp : null
-  const misc = lawForm(
-    form2058CMiscellaneous({
-      millesime,
-      subsidiariesAndHoldings: input.subsidiaries.listed > 0,
-      ...(partnerRates ? { partnerSums: partnerRates.map((bp) => ({ remunerationRatePercent: (bp ?? 0) / 100 })) } : {}),
-    }),
-    '2058-C-SD',
-  )
+  const zkLaw = partnerRates
+    ? m2058C.tauxServiAuxAssocies({ sommesIn: partnerRates.map((bp) => ({ tauxDeRemuneration: decimal(`${bp ?? 0}/100`), tauxDIndexation: decimal(0) })) }).ligneZk
+    : decimal(0)
+  const zero = money(0)
+  const diversLaw = m2058C.renseignementsDivers({
+    ligneZkIn: zkLaw,
+    filialesEtParticipationsIn: input.subsidiaries.listed > 0,
+    aidesPercuesIn: zero,
+    investissementRecuIn: zero,
+    societeJaIn: zero, societeJkIn: zero, societeJlIn: zero, societeJmIn: zero, societeJcIn: zero,
+    groupeJdIn: zero, groupeJnIn: zero, groupeJoIn: zero, groupeJpIn: zero, groupeJfIn: zero,
+    qualiteDansLeGroupeIn: m2058C.QualiteDansLeGroupe.HorsDuRegimeDeGroupe(UNIT),
+  })
+  const misc = { ZK: decimalOf(zkLaw), ZR: int(diversLaw.ligneZr) }
   const zr = misc.ZR
   const zkLabel = 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société'
   const zk = partnerRates

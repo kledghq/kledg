@@ -7,16 +7,19 @@
  * saveLiasseAnswers, with the right of PUT /api/reports/liasse/answers.
  */
 
-import { readNearestMillesime } from '@/lib/forms/millesime'
+import { nearestHeldMillesime } from '@/lib/forms/millesime'
 import { z } from 'zod'
 import { parseInput } from '@/lib/api/zod-fields'
-import { DEROGATORY_COLUMNS, DEROGATORY_LINES, LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, type GridValues, type LiasseAnswers, type LiasseGridId } from '@/lib/liasse/answers'
+import { DEROGATORY_COLUMNS, LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, type GridValues, type LiasseAnswers, type LiasseGridId } from '@/lib/liasse/answers'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { saveLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts, form2055DerogatoryDepreciation } from '@kledg/law'
+import { depreciationAllowanceAccounts } from '@kledg/law'
+import * as F2055_2025 from '@kledg/law/F2050_2025_2055'
+import * as F2055_2026 from '@kledg/law/F2050_2026_2055'
+import { integer } from '@kledg/law/valeurs'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const grid = z.record(z.string().min(1).max(64), z.record(z.string().min(1).max(32), z.union([eurosInput, z.string().max(200)])))
@@ -55,32 +58,29 @@ const GRID_HELP = LIASSE_GRID_IDS.map((id) => {
 /** Account of the derogatory depreciation (PCG art. 1221-68, 1212-28): 145. */
 const DEROGATORY_ACCOUNT = depreciationAllowanceAccounts({ element: 'derogatoryDepreciation', level: 'exceptional' }).credit?.number ?? ''
 
-type Box2055B = keyof Parameters<typeof form2055DerogatoryDepreciation>[0]['boxes']
+// LAW-IN-KLEDG: the millésimes of the 2055-SD held (2025 and 2026), each to its module
+const F2055: Record<number, { colonnesDuCadreB: typeof F2055_2026.colonnesDuCadreB }> = { 2025: { colonnesDuCadreB: F2055_2025.colonnesDuCadreB }, 2026: { colonnesDuCadreB: F2055_2026.colonnesDuCadreB } }
 
 /**
- * What the columns of cadre B of the 2055-SD carry, read from the formula of
- * form2055DerogatoryDepreciation (the net movement of a line is columns 1 to
- * 3 less columns 4 to 6; total III, NO, is NL less NM): a box the net adds
- * is a dotation, a box it subtracts a reprise. The millésime is that of the
- * liasse of an exercice closed today, or the nearest one @kledg/law holds
- * (lib/forms/millesime.ts). The causes of the columns (différentiel de durée, mode
- * dégressif, amortissement fiscal exceptionnel) are the labels of the form,
- * DEROGATORY_COLUMNS.
+ * What the columns of cadre B of the 2055-SD carry (`colonnesDuCadreB` of
+ * the 2055 module): a dotation or a reprise for each of columns 1 to 6, and
+ * the boxes of the acquisition costs of titres de participations (total
+ * III). The millésime is that of the liasse of an exercice closed today, or
+ * the nearest one held (lib/forms/millesime.ts). The causes of the columns
+ * (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel)
+ * are the labels of the form, DEROGATORY_COLUMNS.
  */
 function derogatoryColumnSenses(): { dotations: string[]; reprises: string[]; acquisitionCosts: { allowance: string; reversal: string } } {
   const wanted = liasseMillesimeOf(todayParis())
-  const net = (boxes: Partial<Record<Box2055B, number>>): Record<string, number> => {
-    const result = readNearestMillesime(wanted, (millesime) => form2055DerogatoryDepreciation({ millesime, boxes }))
-    if (!result) throw new Error(`@kledg/law holds no 2055-SD near the millésime ${wanted}`)
-    return result.lines
-  }
-  const line = DEROGATORY_LINES[0]!
-  const senses = DEROGATORY_COLUMNS.map((column, i) => ({ id: column.id, sign: Math.sign(net({ [line.boxes[i]!]: 100 })[line.boxes[6]] ?? 0) }))
-  const nlAdds = (net({ NL: 100 }).NO ?? 0) > 0
+  const held = nearestHeldMillesime(wanted, (m) => m in F2055)
+  if (!held) throw new Error(`Kledg holds no 2055-SD near the millésime ${wanted}`)
+  const m = F2055[held.millesime]!
+  const senses = DEROGATORY_COLUMNS.map((column, i) => ({ id: column.id, movement: m.colonnesDuCadreB({ colonneIn: integer(i + 1) }).mouvement.tag }))
+  const first = m.colonnesDuCadreB({ colonneIn: integer(1) })
   return {
-    dotations: senses.filter((s) => s.sign > 0).map((s) => s.id),
-    reprises: senses.filter((s) => s.sign < 0).map((s) => s.id),
-    acquisitionCosts: nlAdds ? { allowance: 'NL', reversal: 'NM' } : { allowance: 'NM', reversal: 'NL' },
+    dotations: senses.filter((s) => s.movement === 'Dotation').map((s) => s.id),
+    reprises: senses.filter((s) => s.movement !== 'Dotation').map((s) => s.id),
+    acquisitionCosts: { allowance: first.caseDeLaDotationDesFrais.tag.slice(4), reversal: first.caseDeLaRepriseDesFrais.tag.slice(4) },
   }
 }
 const SENSES = derogatoryColumnSenses()

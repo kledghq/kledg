@@ -18,7 +18,7 @@
 import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
-import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
+import { currentAccountAccounts, exceptionalContributionTurnover, simplifiedRegimeProratedThreshold } from '@kledg/law'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
 import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
@@ -53,7 +53,7 @@ import { parseCents, toCents } from '@/lib/utils/money'
 import { assembleLiasse, type LiasseView } from './build-liasse'
 import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, listedHoldings, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
 import type { LiasseForm } from './cells'
-import type { DeficitsInput } from './deficits'
+import { DEFICITS_TABLES, type DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
 import { buildCoverForm } from './form-2065'
 import { incomeStatementProvisions, isProvisionAccount, provisionMovements, type ProvisionRegisterItem, type ProvisionsInput } from './provisions'
@@ -399,12 +399,12 @@ async function loadPreviousCorporateTax(companyId: string, startDate: Date): Pro
 
 /**
  * The millésime of the forms of an exercice closed on `closing`
- * (`liasseMillesimeOf`) when @kledg/law holds them, else the nearest one it
- * holds (lib/forms/millesime.ts; the caller says so); the deficits table
+ * (`liasseMillesimeOf`) when Kledg holds their modules, else the nearest one
+ * held (lib/forms/millesime.ts; the caller says so); the deficits table
  * stands for the liasse of the regime (2033-SD or 2050-LIASSE).
  */
 function heldMillesime(regime: CorporateTaxRegime, wanted: number): MillesimeChoice {
-  const held = (millesime: number) => (regime === 'simplified' ? form2033DDeficits({ millesime, boxes: {} }) : form2058BDeficits({ millesime, boxes: {} })).available
+  const held = (millesime: number) => millesime in DEFICITS_TABLES[regime]
   return nearestHeldMillesime(wanted, held) ?? { millesime: wanted, requestedMillesime: wanted }
 }
 
