@@ -92,7 +92,7 @@ import * as Cvae1329ac from '@kledg/law/Cvae1329ac_releve'
 import * as Cvae1329def from '@kledg/law/Cvae1329def_declaration'
 import { holdsMillesime, millesimeIn } from '@/lib/law/millesime'
 import * as Cvae1330 from '@kledg/law/Cvae1330_declaration'
-import { absent, cents, decimalOf, integer, money, optional, type Decimal, cents as centsOf, date, isoDate, textInForce } from '@kledg/law/valeurs'
+import { absent, cents, decimalOf, integer, money, optional, type Decimal, type Money, type Option, cents as centsOf, date, isoDate, textInForce } from '@kledg/law/valeurs'
 import * as Cgi1649undecies from '@kledg/law/Cgi_1649_undecies'
 import * as Cgi223 from '@kledg/law/Cgi_223'
 import { nearestHeldMillesime } from '@/lib/forms/millesime'
@@ -267,63 +267,57 @@ interface Base {
 type SettlementFigures = Pick<CvaeInput, 'year' | 'turnoverCents' | 'turnoverAnnualCents' | 'valueAddedCents' | 'noValueAddedCap' | 'exemptionsCents' | 'reductionCents' | 'additionalTaxExempt' | 'instalmentsPaid'>
 
 /**
- * The 1329-DEF of a year whose form @kledg/law does not hold, composed from
- * the articles (CGI art. 1586 quater to 1586 septies, 1600, III, loi
- * n° 2025-127, art. 62): the value added capped on the turnover of the
- * period (A2, art. 1586 sexies, I, 7), the rate on the turnover brought to
- * twelve months (A1, art. 1586 quinquies, II), every box rounded to the euro
- * as the form, J1 and L1 on the rounded I1, and the balances against the
- * instalments paid. Null when the law holds no rule for the year.
+ * The 1329-DEF of a year whose form @kledg/law does not hold, as
+ * `Cgi_1586_septies.liquidationDeLAnnee` settles it from the articles (CGI
+ * art. 1586 quater to 1586 septies, 1600, III, loi n° 2025-127, art. 62):
+ * the value added capped on the turnover of the period (A2), the rate on the
+ * turnover brought to twelve months (A1), every box rounded to the euro as
+ * the form, and the balances against the instalments paid. Null when the law
+ * holds no rule for the year.
  */
-// LAW-IN-KLEDG: the CVAE settlement of a year whose 1329-DEF @kledg/law does not hold, composed from the articles as the form lays it out (CGI art. 1586 sexies, I, 7 on the turnover of the period, 1586 quater and 1586 quinquies on the turnover of twelve months, 1586 septies, 1600, III, loi n° 2025-127, art. 62, every box rounded to the euro by CGI art. 1724, the 1329-DEF notice « Les arrondis fiscaux »)
 function settlementOfLaw(input: SettlementFigures, wholeValueAddedExempt = false) {
   const year = input.year
-  const asOf = yearStart(year)
-  if (!textInForce(Cgi1724, asOf) || !textInForce(Cgi1586sexies, asOf) || !textInForce(Cgi1586quater, asOf)) return null
-  const d = date(asOf)
-  const euro = (c: number): number => centsOf(Cgi1724.arrondiEuro({ dateAppreciationIn: d, montantIn: money(c) }).montantArrondi)
-  const pos = (x: number) => Math.max(0, x)
   const paidIn = input.instalmentsPaid
-  const turnover = euro(Math.max(input.turnoverAnnualCents, 0))
-  const periodTurnover = euro(Math.max(input.turnoverCents, 0))
-  const valueAdded = euro(input.valueAddedCents)
-  const cap = Cgi1586sexies.plafondValeurAjoutee({ dateAppreciationIn: d, chiffreAffairesIn: money(periodTurnover), valeurAjouteeIn: money(valueAdded) })
-  const capCents = input.noValueAddedCap === true ? null : euro(centsOf(cap.plafond))
-  const kept = capCents === null || valueAdded <= capCents ? valueAdded : capCents
-  const c = Cgi1586quater.cotisationCvae({ dateAppreciationIn: d, chiffreAffairesIn: money(turnover), valeurAjouteeIn: money(kept) })
-  const gross = euro(centsOf(c.cotisationAvantDegrevement))
-  const beforeReduction = pos(gross - euro(centsOf(c.degrevement)))
-  const afterReductions = pos(beforeReduction - euro(Math.max(input.exemptionsCents ?? 0, 0)) - euro(Math.max(input.reductionCents ?? 0, 0)))
-  const due = dueLaw(year, turnover, afterReductions, wholeValueAddedExempt)
-  const dueCents = due ? euro(centsOf(due.cotisationDue)) : afterReductions
-  const paid = euro(Math.max(paidIn?.cvaeCents ?? 0, 0))
-  const chamber = input.additionalTaxExempt === true ? null : chamberTaxLaw(year, dueCents)
-  const chamberTaxCents = input.additionalTaxExempt === true ? 0 : chamber ? euro(chamber.taxCents) : null
-  const chamberPaid = euro(Math.max(paidIn?.additionalTaxCents ?? 0, 0))
-  // The contribution complémentaire is due on the CVAE of 2025 only, settled on 5 May 2026 (loi n° 2025-127, art. 62, V, B and F)
-  const compl = year === 2025 ? complementaryOn(2025, dueCents, '2026-05-05') : null
-  const complementaryCents = compl ? euro(compl.contributionCents) : 0
-  const complPaid = euro(Math.max(paidIn?.complementaryCents ?? 0, 0))
-  const n = chamberTaxCents === null ? null : pos(dueCents - paid) + pos(chamberTaxCents - chamberPaid) + pos(complementaryCents - complPaid)
-  const o = chamberTaxCents === null ? null : pos(paid - dueCents) + pos(chamberPaid - chamberTaxCents) + pos(complPaid - complementaryCents)
+  const r = Cgi1586septies.liquidationDeLAnnee({
+    anneeIn: integer(year, 'year'),
+    chiffreAffairesDeLaPeriodeIn: money(input.turnoverCents, 'turnoverCents'),
+    chiffreAffairesDeDouzeMoisIn: money(input.turnoverAnnualCents, 'turnoverAnnualCents'),
+    valeurAjouteeIn: money(input.valueAddedCents, 'valueAddedCents'),
+    sansPlafondIn: input.noValueAddedCap === true,
+    exonerationsIn: money(input.exemptionsCents ?? 0, 'exemptionsCents'),
+    reductionIn: money(input.reductionCents ?? 0, 'reductionCents'),
+    valeurAjouteeIntegralementExonereeIn: wholeValueAddedExempt,
+    taxeAdditionnelleExonereeIn: input.additionalTaxExempt === true,
+    acomptesCotisationIn: money(paidIn?.cvaeCents ?? 0, 'instalmentsPaid.cvaeCents'),
+    acomptesTaxeAdditionnelleIn: money(paidIn?.additionalTaxCents ?? 0, 'instalmentsPaid.additionalTaxCents'),
+    acomptesContributionComplementaireIn: money(paidIn?.complementaryCents ?? 0, 'instalmentsPaid.complementaryCents'),
+  })
+  if (!r.applicable) return null
+  const opt = (m: Option<Money>): number | null => {
+    const v = optional(m)
+    return v === null ? null : centsOf(v)
+  }
+  const chamberTaxCents = opt(r.taxeAdditionnelle)
+  // Boxes J3 and J4 (taxe additionnelle less its instalments, each way), as the form lays them out
+  const chamberPaid = dueToEuro(Math.max(paidIn?.additionalTaxCents ?? 0, 0), year, yearStart(year))
   return {
-    valueAddedCents: valueAdded,
-    capCents,
-    valueAddedKeptCents: kept,
-    ratePercent: decimalOf(c.taux),
-    grossCents: gross,
-    beforeReductionCents: beforeReduction,
-    dueCents,
-    balanceCents: pos(dueCents - paid),
-    excessCents: pos(paid - dueCents),
+    valueAddedCents: centsOf(r.valeurAjouteeArrondie),
+    capCents: opt(r.plafond),
+    valueAddedKeptCents: centsOf(r.valeurAjouteeRetenue),
+    ratePercent: decimalOf(r.taux),
+    grossCents: centsOf(r.cotisationBrute),
+    beforeReductionCents: centsOf(r.avantReduction),
+    dueCents: centsOf(r.cotisationDue),
+    balanceCents: centsOf(r.solde),
+    excessCents: centsOf(r.excedent),
     chamberTaxCents,
-    chamberBalanceCents: chamberTaxCents === null ? null : pos(chamberTaxCents - chamberPaid),
-    chamberExcessCents: chamberTaxCents === null ? null : pos(chamberPaid - chamberTaxCents),
-    complementaryCents,
-    complementaryBalanceCents: pos(complementaryCents - complPaid),
-    complementaryExcessCents: pos(complPaid - complementaryCents),
-    toPayCents: n === null || o === null ? null : pos(n - o),
-    overpaidCents: n === null || o === null ? null : pos(o - n),
+    chamberBalanceCents: chamberTaxCents === null ? null : Math.max(0, chamberTaxCents - chamberPaid),
+    chamberExcessCents: chamberTaxCents === null ? null : Math.max(0, chamberPaid - chamberTaxCents),
+    complementaryCents: centsOf(r.contributionComplementaire),
+    complementaryBalanceCents: centsOf(r.soldeContributionComplementaire),
+    complementaryExcessCents: centsOf(r.excedentContributionComplementaire),
+    toPayCents: opt(r.aPayer),
+    overpaidCents: opt(r.tropVerse),
   }
 }
 

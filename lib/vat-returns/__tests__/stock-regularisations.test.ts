@@ -1,9 +1,9 @@
 /**
  * Regularisations on stock and services (stockRegularisationOf in
- * compute.ts, Cibs_l211_45.consommationFinale, Cibs_l221_17.disparition, Cibs_l224_8.complementOuMinoration of @kledg/law), their lines on
+ * compute.ts, Ordonnance_2025_1247_49.regularisationAutresBiens of @kledg/law), their lines on
  * the CA3 and the CA12, the checks of the return, the CA12 with imports
  * (Ca12_2026_importations) and lines X4 and Z4 (Ca3_2026_cadre_b, Ca12_2026_cadre_vi). Real law
- * results. Sources: CGI ann. II art. 207, IV, 2 and VI; CIBS art. L221-17,
+ * results. Sources: CGI ann. II art. 207, IV, 2 and VI; CGI art. 257, II, 1, 4°; CIBS art. L221-17,
  * L224-8 and L211-45; CGI art. 287, 3 ter; notices 3310-NOT-CA3-SD and
  * 3517-S-NOT-SD.
  */
@@ -55,10 +55,18 @@ describe('stockRegularisationOf', () => {
     expect(cessation.explanation).toContain('livraison à déclarer')
   })
 
-  it('says the CGI holds no rule for goods left on cessation before 2027', () => {
+  // CGI art. 257, II, 1, 4° (wording of 2022-08-18): the holding of goods that opened a right to deduction on the cessation of the taxable activity is a supply
+  it('before 2027, goods held on cessation are a deemed supply of CGI art. 257, II, 1, 4°', () => {
     const r = stockRegularisationOf(event({ kind: 'cessation', cause: null }))
+    expect(r).toMatchObject({ held: true, regime: 'cgi', deemedSupply: true, repaymentCents: 0, deadline: null, chargeableOn: null })
+    expect(r.sources.map((s) => s.label)).toEqual(['CGI, art. 257, II, 1, 4°'])
+    expect(r.explanation).toContain('livraison à déclarer')
+  })
+
+  it('holds no rule for goods left on cessation before the CGI art. 257 held (2018)', () => {
+    const r = stockRegularisationOf(event({ eventOn: '2017-06-30', kind: 'cessation', cause: null }))
     expect(r.held).toBe(false)
-    expect(r.explanation).toContain('Avant 2027')
+    expect(r.explanation).toContain('Kledg ne connaît pas la règle des biens détenus à la cessation')
   })
 })
 

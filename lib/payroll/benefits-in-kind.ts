@@ -14,7 +14,9 @@ import * as Meal from '@kledg/law/Arrete_2025_02_25_254024_1'
 import * as Housing from '@kledg/law/Arrete_2025_02_25_254024_2'
 import * as Vehicle from '@kledg/law/Arrete_2025_02_25_254024_3'
 import * as Ntic from '@kledg/law/Arrete_2025_02_25_254024_5'
+import * as Minimum from '@kledg/law/Arrete_2025_02_25_254024_6'
 import * as Revaluation from '@kledg/law/Arrete_2025_02_25_254024_8'
+import * as Application from '@kledg/law/Arrete_2025_02_25_254024_10'
 import { cents, date, decimal, integer, money, textInForce, type Decimal, type Versioned } from '@kledg/law/valeurs'
 import { textSource, type TextSource } from '@/lib/law/text-source'
 import { socialSecurityCeiling } from './social-security-ceiling'
@@ -86,23 +88,10 @@ function rates(asOf: string, revaluationRatesBp: number[]): Decimal[] {
 
 const LABEL = 'Arrêté du 25 février 2025 relatif à l’évaluation des avantages en nature pour le calcul des cotisations de sécurité sociale'
 
-// LAW-IN-KLEDG: the Légifrance links of art. 1, 2, 3, 5, 6, 8 and 10 of the arrêté du 25 février 2025. The `versions`
-// of its modules (art. 1, 2, 3, 5, 8) carry no link yet, and art. 6 (forfaits are minimums) and 10 (entry into force)
-// have no module; a module's own link is used when it has one.
-const ARTICLE_LINKS: Readonly<Record<string, string>> = {
-  '1': 'LEGIARTI000051257101',
-  '2': 'LEGIARTI000051257103',
-  '3': 'LEGIARTI000051257105',
-  '5': 'LEGIARTI000051257109',
-  '6': 'LEGIARTI000051257111',
-  '8': 'LEGIARTI000051257115',
-  '10': 'LEGIARTI000051257119',
-}
-
-/** An article of the arrêté, linked from `module`'s version in force on `asOf` when it has a link, else from ARTICLE_LINKS. */
-function articleSource(asOf: string, article: string, module: Versioned<string> | null): TextSource {
-  const label = `${LABEL}, art. ${article}`
-  return (module && textSource(label, module, asOf)) ?? { label, url: `https://www.legifrance.gouv.fr/codes/article_lc/${ARTICLE_LINKS[article]}` }
+/** An article of the arrêté, linked from `module`'s version in force on `asOf`; none on a day before the arrêté. */
+function articleSource(asOf: string, article: string, module: Versioned<string>): TextSource[] {
+  const source = textSource(`${LABEL}, art. ${article}`, module, asOf)
+  return source ? [source] : []
 }
 
 /**
@@ -110,10 +99,10 @@ function articleSource(asOf: string, article: string, module: Versioned<string> 
  * not for meals), art. 8 (revaluation and rounding) and art. 10 (entry into force), as the payslip cites them.
  */
 const sourcesOf = (asOf: string, article: string, module: Versioned<string>): TextSource[] => [
-  articleSource(asOf, article, module),
-  ...(article === '1' ? [] : [articleSource(asOf, '6', null)]),
-  articleSource(asOf, '8', Revaluation),
-  articleSource(asOf, '10', null),
+  ...articleSource(asOf, article, module),
+  ...(article === '1' ? [] : articleSource(asOf, '6', Minimum)),
+  ...articleSource(asOf, '8', Revaluation),
+  ...articleSource(asOf, '10', Application),
 ]
 
 // LAW-IN-KLEDG: the monthly value of a yearly benefit, a twelfth rounded to the cent (arrêté du 25 février 2025, art. 3 and 5)

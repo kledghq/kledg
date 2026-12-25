@@ -169,6 +169,13 @@ describe('purchase of a fonds de commerce (CGI art. 719, 1595, 1584, 638)', () =
     expect(zrr.status === 'computed' && zrr.duty.reducedRate).toBe(false)
   })
 
+  // CGI art. 1595 bis (taxe additionnelle of the communes of 5 000 inhabitants or less, in force before 2022 too): Kledg gave no duty for such a commune before 2022
+  it('a commune of 5 000 inhabitants or less before 2022: the taxe additionnelle of CGI art. 1595 bis', () => {
+    const before = businessPurchaseDutyOf({ asOf: '2021-06-15', taxableValueCents: 30_000_000, communeOver5000: false, byAct: true })
+    expect(before).toMatchObject({ stateDutyCents: 483_800, departmentalTaxCents: 320_600, communalTaxCents: 226_600, amountDueCents: 1_031_000 })
+    expect(before?.sources.map((s) => s.label)).toContain('CGI, art. 1595 bis')
+  })
+
   it('the accounts of a business', () => {
     expect(isBusinessAccount('2070')).toBe(true)
     expect(isBusinessAccount('206')).toBe(true)

@@ -21,7 +21,7 @@ import * as Cgi1770 from '@kledg/law/Cgi_1770_duodecies'
 import * as Cgi286 from '@kledg/law/Cgi_286'
 import * as CibsL21640 from '@kledg/law/Cibs_l216_40'
 import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
-import { cents, date, integer, int, textInForce, type CDate } from '@kledg/law/valeurs'
+import { cents, date, integer, int, textInForce } from '@kledg/law/valeurs'
 import type { TextSource } from '@/lib/law/text-source'
 
 export type CashRegisterCondition = 'inalterability' | 'security' | 'conservation' | 'archiving'
@@ -123,19 +123,13 @@ function recorded(asOf: string, franchise: boolean): CashSystemRule | null {
     exempt: r.dispense,
     conditions: r.conditions.map((c) => CONDITION_IDS[c.tag]!),
     certificateAccepted: r.certificatAdmis,
-    publisherAttestationAccepted: r.attestationDeLEditeurAdmise && (r.code.tag !== 'CodeDesImpositionsSurLesBiensEtServices' || attestationAgainstTheFine(day)),
+    publisherAttestationAccepted: r.attestationDeLEditeurAdmise,
     archivedDataInAdministrationFormat: archived,
     sources:
       r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
         ? [...sourceOf('CIBS, art. L216-40', textInForce(CibsL21640, day)?.text), ...cgiSources, ...sourceOf('CGI, art. 1770 duodecies', textInForce(Cgi1770, day)?.text)]
         : cgiSources,
   }
-}
-
-// LAW-IN-KLEDG: from 2027 Ordonnance_2025_1247_49.logicielDeCaisse admits the publisher's attestation of CGI art. 286, while CGI art. 1770 duodecies (wording of 2027) spares the fine on the certificate of CIBS art. L216-40 only: Kledg takes the cautious reading and requires the certificate
-/** The publisher's attestation spares the fine of CGI art. 1770 duodecies on `day`. */
-function attestationAgainstTheFine(day: CDate): boolean {
-  return textInForce(Cgi1770, day) !== null && Cgi1770.amende({ dateAppreciationIn: day, logicielsNonJustifiesIn: integer(0), pointDeDepartIn: day, misEnConformiteIn: true }).attestationAdmise
 }
 
 /** The fine of CGI art. 1770 duodecies for one cash system without the proof, from `asOf`; null when no version is held. */

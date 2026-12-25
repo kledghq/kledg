@@ -47,7 +47,6 @@ import * as Cgi289D from '@kledg/law/Cgi_289_d'
 import * as Cgian22420R from '@kledg/law/Cgian2_242_0_r'
 import * as Cgian22420U from '@kledg/law/Cgian2_242_0_u'
 import * as Cgian2242SeptiesA from '@kledg/law/Cgian2_242_septies_a'
-import * as Cgian2242Sexies from '@kledg/law/Cgian2_242_sexies'
 import * as CibsA16128 from '@kledg/law/Cibs_a161_28'
 import * as CibsD1622 from '@kledg/law/Cibs_d162_2'
 import * as CibsL1624 from '@kledg/law/Cibs_l162_4'
@@ -657,21 +656,8 @@ function simplifiedReturnDueOf(periodEnd: string, period: 'calendar_year' | 'oth
  * text sets one.
  */
 function simplifiedAnnualReturnDueDate(exerciceEnd: string, period: 'calendar_year' | 'other'): string | null {
-  // A calendar exercice: CGI ann. II art. 242 sexies, which sends to CIBS art. A161-28 from 2025
-  if (exerciceEnd.endsWith('-12-31') && period === 'calendar_year') {
-    const r = Cgian2242Sexies.declarationAnnuelle({ dateAppreciationIn: date(exerciceEnd) })
-    if (r.texteDuDepot.tag === 'AucunTexte') return null
-    const due = optional(r.dateLimite)
-    return due === null ? null : isoDate(due)
-  }
-  // LAW-IN-KLEDG: due date of the annual return of the simplified regime for another closing, CIBS art. A161-28 from 2025, CGI ann. II art. 242 septies A, 1 before: no scope holds the dispatch
-  if (textInForce(CibsA16128, exerciceEnd)) {
-    const due = optional(simplifiedReturnDueOf(exerciceEnd, period, exerciceEnd).echeance)
-    return due === null ? null : isoDate(due)
-  }
-  if (exerciceEnd.endsWith('-12-31')) return null
-  if (!textInForce(Cgian2242SeptiesA, exerciceEnd)) return null
-  const due = optional(Cgian2242SeptiesA.declarationExercice({ dateAppreciationIn: date(exerciceEnd), clotureExerciceIn: date(exerciceEnd) }).dateLimite)
+  // CGI ann. II art. 242 sexies for a calendar year, 242 septies A, 1 for another closing, CIBS art. A161-28 from 2025
+  const due = optional(Cgian2242SeptiesA.echeanceDeLaDeclarationAnnuelle({ clotureExerciceIn: date(exerciceEnd), anneeCivileIn: period === 'calendar_year' }).dateLimite)
   return due === null ? null : isoDate(due)
 }
 

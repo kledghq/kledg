@@ -11,10 +11,11 @@
  * the request of a third of the capital).
  *
  * The rule is the Catala of @kledg/law, module subpaths (the approval page
- * bundles it): `Ccom_l227_9_1.designation` with the thresholds of R227-1,
- * D227-1 and D221-5, the small groups of L823-2-2 then L821-43, the end of
- * the obligation (R227-1, D227-1, D823-1-1, D821-172), the mandate (L823-3
- * then L821-44, L823-3-2 then L821-46), composed in `auditorLaw`. A fact Kledg does not know is never guessed: the rule is
+ * bundles it): `Ccom_l227_9_1.commissaireDUneSocieteParActions`, with the
+ * thresholds of R227-1, D227-1 and D221-5, the small groups of L823-2-2
+ * then L821-43, the end of the obligation (R227-1, D227-1, D823-1-1,
+ * D821-172) and the mandate (L823-3 then L821-44, L823-3-2 then L821-46).
+ * A fact Kledg does not know is never guessed: the rule is
  * read with its lowest and highest values, and when the two answers differ
  * the obligation is said to depend on it (`required` null, `unknown` names
  * the fact). Pure and client-safe.
@@ -35,7 +36,7 @@ import * as Ccom_l821_44 from '@kledg/law/Ccom_l821_44'
 import * as Ccom_l823_3_2 from '@kledg/law/Ccom_l823_3_2'
 import * as Ccom_l821_46 from '@kledg/law/Ccom_l821_46'
 import * as Ccom_l233_16 from '@kledg/law/Ccom_l233_16'
-import { cents, date, decimalOf, money, textInForce, UNIT, type CDate } from '@kledg/law/valeurs'
+import { cents, date, decimalOf, money, optional, textInForce, type CDate } from '@kledg/law/valeurs'
 import { bpRate, quantity } from '@/lib/law/numbers'
 import { textSources, type TextSource } from '@/lib/law/text-source'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -94,82 +95,60 @@ const heldOn = (module: Parameters<typeof textInForce>[0], d: CDate) => textInFo
 /**
  * Whether a SAS or SASU must appoint a statutory auditor at the closing of
  * an exercice, on which grounds, for how long, and whether the obligation
- * ends at the expiry of the mandate; null on a day no version of L227-9-1
- * is held. The Pacte thresholds apply to the exercices closed after 27 May
- * 2019, those of 2024 to the exercices opened since 1 January 2024.
+ * ends at the expiry of the mandate (`Ccom_l227_9_1.commissaireDUneSocieteParActions`);
+ * null on a day no version of L227-9-1 is held. The Pacte thresholds apply to
+ * the exercices closed after 27 May 2019, those of 2024 to the exercices
+ * opened since 1 January 2024.
  */
-// LAW-IN-KLEDG: the auditor of a SAS, combining C. com. L227-9-1 with R227-1, D227-1, D221-5, the small groups of L823-2-2
-// then L821-43 (end: D823-1-1 then D821-172), the mandate of L823-3 then L821-44 and the three-exercice mandate of L823-3-2
-// then L821-46, choosing each article by the version in force
 function auditorLaw(input: AuditorLawInput): AuditorRequired | null {
   const asOf = date(input.asOf)
-  const opening = date(input.fiscalYearStart)
-  const { texte } = Ccom_l227_9_1.texteApplicable({ dateAppreciationIn: asOf })
-  if (texte.tag === 'AucunTexte') return null
   const own = chiffres(input.figures)
-  const pre2019 = texte.tag === 'Ccoml22791_2009_01_01'
-  const d = Ccom_l227_9_1.designation({
+  const none = { balanceSheetTotalCents: 0, turnoverCents: 0, averageHeadcount: 0 }
+  const d = Ccom_l227_9_1.commissaireDUneSocieteParActions({
     dateAppreciationIn: asOf,
-    ouvertureDeLExerciceIn: opening,
+    ouvertureDeLExerciceIn: date(input.fiscalYearStart),
     chiffresIn: own,
-    controleOuControleeIn: input.controls !== undefined || input.controlledBy !== undefined,
+    exercicePrecedentConnuIn: input.previousExercice !== undefined,
+    exercicePrecedentIn: chiffres(input.previousExercice ?? none),
+    controleDesSocietesIn: input.controls !== undefined,
+    ensembleIn: chiffres(input.controls?.group ?? none),
+    comptesConsolidesOuEntiteDInteretPublicIn: false,
+    controleeParUneEntiteAyantUnCommissaireIn: false,
+    controleeIn: input.controlledBy !== undefined,
+    controleeParUneTeteDeGroupeTenueIn: input.controlledBy?.groupHeadRequired ?? false,
     demandeDuTiersDuCapitalIn: input.associatesRequest,
   })
-  const cited: Array<readonly [string, Parameters<typeof textInForce>[0]]> = [['C. com., art. L227-9-1', Ccom_l227_9_1]]
-  if (pre2019) cited.push(['C. com., art. R227-1', Ccom_r227_1])
+  if (!d.applicable) return null
   const grounds: AuditorGround[] = []
   if (d.obligationParLesSeuils) grounds.push('thresholds')
   if (d.obligationParLeControle) grounds.push('control')
-
-  // Small groups (Pacte law): L823-2-2 until 2023, L821-43 since 2024
-  let groupHead = false
-  let controlled = false
-  let grouped = false
-  if (!pre2019 && (input.controls !== undefined || input.controlledBy !== undefined)) {
-    const groupIn = {
-      dateAppreciationIn: asOf,
-      ouvertureDeLExerciceIn: opening,
-      controleDesSocietesIn: input.controls !== undefined,
-      comptesConsolidesOuEntiteDInteretPublicIn: false,
-      controleeParUneEntiteAyantUnCommissaireIn: false,
-      ensembleIn: chiffres(input.controls?.group ?? { balanceSheetTotalCents: 0, turnoverCents: 0, averageHeadcount: 0 }),
-      controleeParUneTeteDeGroupeTenueIn: input.controlledBy?.groupHeadRequired ?? false,
-      chiffresIn: own,
-    }
-    const group = heldOn(Ccom_l821_43, asOf) ? Ccom_l821_43 : heldOn(Ccom_l823_2_2, asOf) ? Ccom_l823_2_2 : null
-    if (group) {
-      const g = group.designationGroupe(groupIn)
-      groupHead = g.designationParLaTeteDeGroupe
-      controlled = g.designationParLaSocieteControlee
-      grouped = true
-      cited.push(group === Ccom_l821_43 ? ['C. com., art. L821-43', Ccom_l821_43] : ['C. com., art. L823-2-2', Ccom_l823_2_2])
-    }
-  }
-  if (groupHead) grounds.push('group-head')
-  if (controlled) grounds.push('controlled-company')
+  if (d.teteDeGroupe) grounds.push('group-head')
+  if (d.societeControlee) grounds.push('controlled-company')
   if (d.obligationParLaDemande) grounds.push('associates-request')
-
-  // Thresholds of the decree
-  const r2271 = Ccom_r227_1.seuilsCommissaire({ dateAppreciationIn: asOf })
-  if (heldOn(Ccom_d227_1, asOf)) cited.push(['C. com., art. D227-1', Ccom_d227_1], ['C. com., art. D221-5', Ccom_d221_5])
-
-  // End of the obligation at the expiry of the mandate; a group head needs the previous figures of the group, which Kledg does not hold
-  let ends: boolean | null = null
-  if (input.previousExercice !== undefined) {
-    const previous = chiffres(input.previousExercice)
-    let ownEnds = r2271.applicable
-      ? Ccom_r227_1.finDeLObligation({ dateAppreciationIn: asOf, dernierExerciceIn: own, exercicePrecedentIn: previous }).plusTenue
-      : Ccom_d227_1.finDeLObligation({ dateAppreciationIn: asOf, ouvertureDeLExerciceIn: opening, dernierExerciceIn: own, exercicePrecedentIn: previous }).plusTenue
-    let controlledEnds = true
-    if (controlled) {
-      const finIn = { dateAppreciationIn: asOf, ouvertureDeLExerciceIn: opening, dernierExerciceIn: own, exercicePrecedentIn: previous }
-      const n = Ccom_d821_172.finDeLObligation(finIn)
-      controlledEnds = n.applicable ? n.plusTenue : Ccom_d823_1_1.finDeLObligation(finIn).plusTenue
-    }
-    if (d.obligationParLeControle || d.obligationParLaDemande) ownEnds = false
-    ends = groupHead ? null : ownEnds && controlledEnds
+  return {
+    sources: textSources(input.asOf, auditorCitations(asOf, input.controls !== undefined || input.controlledBy !== undefined)),
+    thresholds: { balanceSheetTotalCents: cents(d.seuils.totalBilan), turnoverCents: cents(d.seuils.chiffreAffaires), averageHeadcount: decimalOf(d.seuils.salaries) },
+    thresholdsExceeded: d.seuilsDepasses,
+    required: d.designationObligatoire,
+    grounds,
+    voluntaryAppointmentPossible: d.nominationVolontairePossible,
+    courtAppointmentPossible: d.nominationEnJusticePossible,
+    mandateExercices: Number(d.dureeDuMandat),
+    threeExerciceMandate: d.mandatDeTroisExercices,
+    threeExerciceMandatePossible: d.mandatDeTroisExercicesPossible,
+    noLongerRequiredAtMandateExpiry: optional(d.finALExpirationDuMandat),
   }
-  if (grouped) {
+}
+
+/** The articles cited with the answer, each in the version in force at the closing (the small groups when the company controls or is controlled). */
+function auditorCitations(asOf: CDate, inGroup: boolean): Array<readonly [string, Parameters<typeof textInForce>[0]]> {
+  const cited: Array<readonly [string, Parameters<typeof textInForce>[0]]> = [['C. com., art. L227-9-1', Ccom_l227_9_1]]
+  const pre2019 = Ccom_l227_9_1.texteApplicable({ dateAppreciationIn: asOf }).texte.tag === 'Ccoml22791_2009_01_01'
+  if (pre2019) cited.push(['C. com., art. R227-1', Ccom_r227_1])
+  const group = pre2019 || !inGroup ? null : heldOn(Ccom_l821_43, asOf) ? Ccom_l821_43 : heldOn(Ccom_l823_2_2, asOf) ? Ccom_l823_2_2 : null
+  if (group) cited.push(group === Ccom_l821_43 ? ['C. com., art. L821-43', Ccom_l821_43] : ['C. com., art. L823-2-2', Ccom_l823_2_2])
+  if (heldOn(Ccom_d227_1, asOf)) cited.push(['C. com., art. D227-1', Ccom_d227_1], ['C. com., art. D221-5', Ccom_d221_5])
+  if (group) {
     const h1 = heldOn(Ccom_d821_171, asOf)
     const h2 = heldOn(Ccom_d821_172, asOf)
     if (h1) cited.push(['C. com., art. D821-171', Ccom_d821_171])
@@ -177,37 +156,10 @@ function auditorLaw(input: AuditorLawInput): AuditorRequired | null {
     if (!h1) cited.push(['C. com., art. D823-1', Ccom_d823_1])
     if (!h2) cited.push(['C. com., art. D823-1-1', Ccom_d823_1_1])
   }
-
-  // Mandate
-  const mandatIn = { dateAppreciationIn: asOf, enRemplacementIn: false, exercicesRestantsDuPredecesseurIn: BigInt(0) }
-  const m2 = Ccom_l821_44.mandat(mandatIn)
-  const mandate = m2.applicable ? m2 : Ccom_l823_3.mandat(mandatIn)
-  if (heldOn(Ccom_l821_44, asOf)) cited.push(['C. com., art. L821-44', Ccom_l821_44])
-  else cited.push(['C. com., art. L823-3', Ccom_l823_3])
-  const required = d.designationObligatoire || groupHead || controlled
-  const kind = groupHead ? 'TeteDeGroupe' : controlled ? 'SocieteControlee' : required ? 'AutreDesignation' : 'Volontaire'
-  let threePossible = false
-  if (heldOn(Ccom_l821_46, asOf)) {
-    threePossible = Ccom_l821_46.mandatDeTroisExercices({ dateAppreciationIn: asOf, designationIn: Ccom_l821_46.Designation[kind](UNIT) }).limitationPossible
-    cited.push(['C. com., art. L821-46', Ccom_l821_46])
-  } else if (heldOn(Ccom_l823_3_2, asOf)) {
-    threePossible = Ccom_l823_3_2.mandatDeTroisExercices({ dateAppreciationIn: asOf, designationIn: Ccom_l823_3_2.Designation[kind](UNIT) }).limitationPossible
-    cited.push(['C. com., art. L823-3-2', Ccom_l823_3_2])
-  }
-
-  return {
-    sources: textSources(input.asOf, cited),
-    thresholds: { balanceSheetTotalCents: cents(d.seuils.totalBilan), turnoverCents: cents(d.seuils.chiffreAffaires), averageHeadcount: decimalOf(d.seuils.salaries) },
-    thresholdsExceeded: d.seuilsDepasses,
-    required,
-    grounds,
-    voluntaryAppointmentPossible: d.nominationVolontairePossible,
-    courtAppointmentPossible: d.nominationEnJusticePossible && !groupHead && !controlled,
-    mandateExercices: Number(mandate.dureeEnExercices),
-    threeExerciceMandate: d.mandatDeTroisExercices,
-    threeExerciceMandatePossible: threePossible,
-    noLongerRequiredAtMandateExpiry: ends,
-  }
+  cited.push(heldOn(Ccom_l821_44, asOf) ? ['C. com., art. L821-44', Ccom_l821_44] : ['C. com., art. L823-3', Ccom_l823_3])
+  if (heldOn(Ccom_l821_46, asOf)) cited.push(['C. com., art. L821-46', Ccom_l821_46])
+  else if (heldOn(Ccom_l823_3_2, asOf)) cited.push(['C. com., art. L823-3-2', Ccom_l823_3_2])
+  return cited
 }
 
 /** A company on the other side of a control link, with the share of the capital held. */
@@ -267,6 +219,9 @@ export interface AuditorView {
 const HIGH: AuditorFigures = { balanceSheetTotalCents: 1e14, turnoverCents: 1e14, averageHeadcount: 1e6 }
 
 const SAS_FORMS = new Set<string>(['SAS', 'SASU', 'SELAS'])
+
+/** The ordonnance n° 2023-77 takes the SEL out of the common law of their form on this day. */
+const SELAS_OWN_REGIME_FROM = '2024-09-01'
 
 /** Kledg holds the rule of the commissaire aux comptes for this form (SAS, SASU, SELAS: L227-9-1). */
 export const auditorRuleHeldFor = (legalType: string | null): boolean => legalType !== null && SAS_FORMS.has(legalType)
@@ -334,8 +289,9 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
     for (const previousHeadcount of previousHeadcounts)
       for (const group of groups)
         for (const head of heads) {
-          // Kledg reads L227-9-1 for the SAS and SASU: a SELAS gets the notice below, as with the former API of @kledg/law
-          const law = facts.legalType === 'SELAS' ? null : auditorLaw({
+          // A SELAS is a SAS under Book II of the Code de commerce until 31 August 2024 (loi n° 90-1258, art. 1)
+          // LAW-MISSING: the auditor of a SELAS from 1 September 2024 (ordonnance n° 2023-77): no module, the notice below
+          const law = facts.legalType === 'SELAS' && asOf >= SELAS_OWN_REGIME_FROM ? null : auditorLaw({
             asOf,
             fiscalYearStart: facts.fiscalYear.startDate,
             figures: { balanceSheetTotalCents: own.balanceSheetTotalCents, turnoverCents: own.turnoverCents, averageHeadcount },
@@ -362,7 +318,10 @@ export function auditorObligation(facts: AuditorFacts): AuditorView | null {
               figures: own,
               controls,
               controlledBy,
-              summary: `Kledg ne connaît pas la rédaction de l’article L227-9-1 du Code de commerce applicable à l’exercice clos le ${asOf.split('-').reverse().join('/')}\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`,
+              summary:
+                facts.legalType === 'SELAS'
+                  ? `Kledg ne connaît pas la règle du commissaire aux comptes d’une SELAS pour l’exercice clos le ${asOf.split('-').reverse().join('/')} (ordonnance n° 2023-77 du 8 février 2023)\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`
+                  : `Kledg ne connaît pas la rédaction de l’article L227-9-1 du Code de commerce applicable à l’exercice clos le ${asOf.split('-').reverse().join('/')}\u00a0: vérifiez si la société doit désigner un commissaire aux comptes.`,
               warning: null,
               sources: [],
             }

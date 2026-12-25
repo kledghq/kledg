@@ -1,4 +1,4 @@
-import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate } from '../engine'
+import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate, shiftedCa12DueDate } from '../engine'
 import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
 import { expirationDuDelai } from '@kledg/law/Procedure_civile_641'
 /**
@@ -606,6 +606,11 @@ describe('TVA, annual return of a shifted exercice: its due date from @kledg/law
     const indicative = byId(mid2024, 'tva-ca12:exercice-2024-06-15')
     expect(indicative).toMatchObject({ legalDate: '2024-09-15', estimated: true })
     expect(indicative?.note).toMatch(/Date indicative/)
+  })
+
+  // CGI ann. II art. 242 sexies: the annual return of an exercice closed on 31 December is due on the second business day after 1 May, whether the exercice is a calendar year or not (Cgian2_242_septies_a.echeanceDeLaDeclarationAnnuelle)
+  it('an exercice of another length closed on 31 December before 2025: the day of 242 sexies, not an indicative date', () => {
+    expect(shiftedCa12DueDate('2023-12-31')).toEqual({ legalDate: '2024-05-03', estimated: false })
   })
 })
 

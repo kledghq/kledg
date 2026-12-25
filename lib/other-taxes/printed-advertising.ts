@@ -18,10 +18,15 @@ import * as CibsD16127 from '@kledg/law/Cibs_d161_27'
 import * as CibsD4549 from '@kledg/law/Cibs_d454_9'
 import * as CibsL45436 from '@kledg/law/Cibs_l454_36'
 import * as CibsL45437 from '@kledg/law/Cibs_l454_37'
-import { UNIT, cents, date, integer, isoDate, money, optional, textInForce, type CDate, type Option } from '@kledg/law/valeurs'
-import { textSource, textSources, type TextSource } from '@/lib/law/text-source'
+import { UNIT, cents, date, integer, isoDate, money, optional, type CDate, type Option } from '@kledg/law/valeurs'
+import { textSources, type TextSource } from '@/lib/law/text-source'
 import { FORM_SOURCES, printedLine } from '@/lib/vat-returns/forms'
 import { CIBS_L454_29_NOTE, CIBS_L454_34 } from '@/lib/vat-returns/law-missing'
+
+const isoOf = (d: Option<CDate>): string | null => {
+  const v = optional(d)
+  return v === null ? null : isoDate(v)
+}
 
 export type PrintedAdvertisingVatRegime = 'monthly' | 'quarterly' | 'simplified'
 
@@ -38,19 +43,19 @@ export interface PrintedAdvertisingTax {
  * is held for that year.
  */
 export function printedAdvertisingTaxOf(input: { expensesYear: number; expensesCents: number; turnoverExpensesYearCents: number; turnoverYearBeforeCents: number; vatRegistered?: boolean }): PrintedAdvertisingTax | null {
-  const depensesIn = money(input.expensesCents, 'expensesCents')
-  // LAW-IN-KLEDG: CGI art. 302 bis MA for the expenses up to 2023 (read on 1 March of the next year), CIBS art. L454-36 and L454-37 from the 2024 expenses (read on 31 December)
-  if (input.expensesYear <= 2023) {
-    const asOf = `${input.expensesYear + 1}-03-01`
-    const source = textSource('CGI, art. 302 bis MA', Cgi302BisMa, asOf)
-    if (!textInForce(Cgi302BisMa, asOf)) return null
-    const r = Cgi302BisMa.taxe({ dateAppreciationIn: date(asOf), assujettiALaTvaIn: input.vatRegistered ?? true, chiffreAffairesIn: money(input.turnoverExpensesYearCents, 'turnoverExpensesYearCents'), depensesIn })
-    return { liable: r.due, taxCents: cents(r.taxe), marchReturnOf: r.due ? isoDate(r.moisDeDeclaration) : null, sources: source ? [source] : [] }
-  }
-  const asOf = `${input.expensesYear}-12-31`
-  if (!textInForce(CibsL45436, asOf) || !textInForce(CibsL45437, asOf)) return null
-  const r = CibsL45437.taxe({ dateAppreciationIn: date(asOf), depensesIn, chiffreAffairesAnneePrecedenteIn: money(input.turnoverYearBeforeCents, 'turnoverYearBeforeCents') })
-  return { liable: !r.exoneree, taxCents: cents(r.taxe), marchReturnOf: null, sources: textSources(asOf, [['CIBS, art. L454-36', CibsL45436], ['CIBS, art. L454-37', CibsL45437]]) }
+  const r = CibsL45437.taxeDesDepensesDeLAnnee({
+    anneeDesDepensesIn: integer(input.expensesYear, 'expensesYear'),
+    depensesIn: money(input.expensesCents, 'expensesCents'),
+    chiffreAffairesAnneeDesDepensesIn: money(input.turnoverExpensesYearCents, 'turnoverExpensesYearCents'),
+    chiffreAffairesAnneePrecedenteIn: money(input.turnoverYearBeforeCents, 'turnoverYearBeforeCents'),
+    assujettiALaTvaIn: input.vatRegistered ?? true,
+  })
+  if (r.texte.tag === 'AucunTexteDeLaTaxe') return null
+  const sources =
+    r.texte.tag === 'Article302BisMA'
+      ? textSources(`${input.expensesYear + 1}-03-01`, [['CGI, art. 302 bis MA', Cgi302BisMa]])
+      : textSources(`${input.expensesYear}-12-31`, [['CIBS, art. L454-36', CibsL45436], ['CIBS, art. L454-37', CibsL45437]])
+  return { liable: r.due, taxCents: cents(r.taxe), marchReturnOf: isoOf(r.moisDeDeclaration), sources }
 }
 
 export interface PrintedAdvertisingReturn {
@@ -68,11 +73,6 @@ export interface PrintedAdvertisingReturn {
   /** Day by which the tax is declared and paid; null when an input is missing or the text sets no date. */
   dueDate: string | null
   sources: TextSource[]
-}
-
-const isoOf = (d: Option<CDate>): string | null => {
-  const v = optional(d)
-  return v === null ? null : isoDate(v)
 }
 
 /**
@@ -98,59 +98,28 @@ export function printedAdvertisingReturnOf(input: { expensesYear: number; vatReg
     code: lineOf ? Number(lineOf.code) : null,
   }
   const yearEnd = `${year}-12-31`
-  // LAW-IN-KLEDG: the return of the 2025 expenses on, CIBS art. L454-34, D454-9, D161-27 and A161-28; before, CGI art. 302 bis MA, V (the return of the operations of March of the next year, the note of CIBS art. L454-29 for 2024), dated by CIBS art. A161-28 or, at the simplified regime before 2025, CGI ann. II art. 242 sexies and 242 septies A
-  if (year >= 2025) {
-    if (!textInForce(CibsD4549, yearEnd)) return null
-    const regime = { monthly: CibsD16127.Regime.Mensuel, quarterly: CibsD16127.Regime.Trimestriel, simplified: CibsD16127.Regime.Simplifie }[input.vatRegime]
-    const r = CibsD4549.declaration({ dateAppreciationIn: date(yearEnd), regimeIn: regime(UNIT), clotureExerciceIn: date(input.exerciceEnd ?? yearEnd), jourA161_29In: integer(input.filingDay ?? 15) })
-    const known = simplified ? input.exerciceEnd !== undefined : input.filingDay !== undefined
-    return {
-      ...shape,
-      exerciceHolding: simplified ? yearEnd : null,
-      dueDate: known ? isoOf(r.echeance) : null,
-      sources: [CIBS_L454_34, ...textSources(yearEnd, [['CIBS, art. D454-9', CibsD4549], ['CIBS, art. D161-27', CibsD16127], ['CIBS, art. A161-28', CibsA16128]])],
-    }
+  const regime = { monthly: CibsD16127.Regime.Mensuel, quarterly: CibsD16127.Regime.Trimestriel, simplified: CibsD16127.Regime.Simplifie }[input.vatRegime]
+  const r = CibsD4549.declarationDesDepensesDeLAnnee({ anneeDesDepensesIn: integer(year, 'expensesYear'), regimeIn: regime(UNIT), clotureExerciceIn: date(input.exerciceEnd ?? yearEnd), jourA161_29In: integer(input.filingDay ?? 15) })
+  if (r.texteApplique.tag === 'AucunTexteDeLaDeclaration') return null
+  // The due date needs the closing (CA12) or the filing day (CA3): unknown, Kledg shows none
+  const known = simplified ? input.exerciceEnd !== undefined : input.filingDay !== undefined
+  const dueDate = known ? isoOf(r.echeance) : null
+  if (r.texteApplique.tag === 'ArticleD454_9') {
+    return { ...shape, exerciceHolding: simplified ? yearEnd : null, dueDate, sources: [CIBS_L454_34, ...textSources(yearEnd, [['CIBS, art. D454-9', CibsD4549], ['CIBS, art. D161-27', CibsD16127], ['CIBS, art. A161-28', CibsA16128]])] }
   }
-  const old = textSource('CGI, art. 302 bis MA', Cgi302BisMa, yearEnd)
-  if (!textInForce(Cgi302BisMa, yearEnd)) return null
   const march = `${year + 1}-03-31`
-  let dueDate: string | null = null
   let dueSources: TextSource[] = []
-  const a16128 = (asOf: string, regime: 'simplified' | 'ca3', periode: 'year' | 'other' | 'month' | 'quarter', periodEnd: string, exerciceEnd: string, filingDay: number) => {
-    const P = CibsA16128.Periode
-    const r = CibsA16128.echeanceDeclarative({
-      dateAppreciationIn: date(asOf),
-      regimeIn: (regime === 'simplified' ? CibsA16128.Regime.Simplifie : CibsA16128.Regime.MensuelOuTrimestriel)(UNIT),
-      periodeIn: { year: P.AnneeCivile, other: P.AutrePeriode, month: P.MoisCivil, quarter: P.TrimestreCivil }[periode](UNIT),
-      finPeriodeIn: date(periodEnd),
-      clotureExerciceIn: date(exerciceEnd),
-      jourA161_29In: integer(filingDay),
-    })
-    dueDate = isoOf(r.echeance)
-    dueSources = textSources(asOf, [['CIBS, art. A161-28', CibsA16128]])
-  }
-  if (simplified && input.exerciceEnd !== undefined) {
+  if (dueDate !== null && simplified && input.exerciceEnd !== undefined) {
     const end = input.exerciceEnd
-    const calendar = end.slice(5) === '12-31'
-    if (textInForce(CibsA16128, end)) a16128(end, 'simplified', calendar ? 'year' : 'other', end, end, 15)
-    else if (calendar) {
-      const r = textInForce(Cgian2242Sexies, end) ? Cgian2242Sexies.declarationAnnuelle({ dateAppreciationIn: date(end) }) : null
-      if (r && r.texteDuDepot.tag !== 'AucunTexte') {
-        dueDate = isoOf(r.dateLimite)
-        dueSources = textSources(end, [['CGI, annexe II, art. 242 sexies', Cgian2242Sexies]])
-      }
-    } else if (textInForce(Cgian2242SeptiesA, end)) {
-      dueDate = isoOf(Cgian2242SeptiesA.declarationExercice({ dateAppreciationIn: date(end), clotureExerciceIn: date(end) }).dateLimite)
-      dueSources = textSources(end, [['CGI, annexe II, art. 242 septies A', Cgian2242SeptiesA]])
-    }
-  } else if (!simplified && input.filingDay !== undefined && textInForce(CibsA16128, march)) {
-    a16128(march, 'ca3', input.vatRegime === 'monthly' ? 'month' : 'quarter', march, march, input.filingDay)
-  }
+    const texte = Cgian2242SeptiesA.echeanceDeLaDeclarationAnnuelle({ clotureExerciceIn: date(end), anneeCivileIn: end.slice(5) === '12-31' }).texteApplique.tag
+    const cited = ({ Article242Sexies: ['CGI, annexe II, art. 242 sexies', Cgian2242Sexies], Article242SeptiesA: ['CGI, annexe II, art. 242 septies A', Cgian2242SeptiesA], ArticleA161_28: ['CIBS, art. A161-28', CibsA16128], AucunTexteDeLEcheance: null } as const)[texte]
+    dueSources = cited ? textSources(end, [cited]) : []
+  } else if (dueDate !== null) dueSources = textSources(march, [['CIBS, art. A161-28', CibsA16128]])
   return {
     ...shape,
     exerciceHolding: simplified ? march : null,
     dueDate,
-    sources: [...(old ? [old] : []), ...(year === 2024 ? [CIBS_L454_29_NOTE] : []), ...dueSources],
+    sources: [...textSources(yearEnd, [['CGI, art. 302 bis MA', Cgi302BisMa]]), ...(year === 2024 ? [CIBS_L454_29_NOTE] : []), ...dueSources],
   }
 }
 

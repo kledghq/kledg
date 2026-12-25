@@ -86,20 +86,20 @@ export function reverseChargeDefaultRateBp(day: string): number | null {
   return r.code.tag === 'AucunCode' ? null : Number((r.normal.num * BigInt(10_000)) / r.normal.den)
 }
 
-/** An operation of CGI art. 283 and the paragraph that makes the customer liable for it. */
-type Article283Case = { op: Cgi283.Operation; paragraph: string }
+/** An operation of CGI art. 283, the paragraph that makes the customer liable for it, and the CIBS article that takes it over from 2027 (as `Ordonnance_2025_1247_49.autoliquidationInterne` reads it). */
+type Article283Case = { op: Cgi283.Operation; paragraph: string; cibs?: string }
 
-/** The operations of the French reverse charge Kledg books as DOMESTIC (CGI art. 283, 2 quinquies to 2 decies; CIBS art. L231-38). */
+/** The operations of the French reverse charge Kledg books as DOMESTIC (CGI art. 283, 2 quinquies to 2 decies; from 2027 CIBS art. L215-8, L215-10, L215-12, L231-38 and L251-24). */
 const DOMESTIC_OPERATIONS: readonly Article283Case[] = [
-  { op: Cgi283.Operation.GazOuElectriciteArticle258IIIB(UNIT), paragraph: '2 quinquies' },
-  { op: Cgi283.Operation.DechetsEtMatieresDeRecuperation(UNIT), paragraph: '2 sexies' },
+  { op: Cgi283.Operation.GazOuElectriciteArticle258IIIB(UNIT), paragraph: '2 quinquies', cibs: 'L251-24' },
+  { op: Cgi283.Operation.DechetsEtMatieresDeRecuperation(UNIT), paragraph: '2 sexies', cibs: 'L215-8' },
   { op: Cgi283.Operation.QuotasDEmission(UNIT), paragraph: '2 septies' },
   { op: Cgi283.Operation.GarantiesDOrigine(UNIT), paragraph: '2 septies' },
   { op: Cgi283.Operation.GarantiesDeCapacite(UNIT), paragraph: '2 septies' },
   { op: Cgi283.Operation.CertificatsDeProduction(UNIT), paragraph: '2 septies' },
-  { op: Cgi283.Operation.CommunicationsElectroniques(UNIT), paragraph: '2 octies' },
-  { op: Cgi283.Operation.TravauxImmobiliersSousTraites(UNIT), paragraph: '2 nonies' },
-  { op: Cgi283.Operation.OperationViseeParArreteAntifraude(UNIT), paragraph: '2 decies' },
+  { op: Cgi283.Operation.CommunicationsElectroniques(UNIT), paragraph: '2 octies', cibs: 'L215-10' },
+  { op: Cgi283.Operation.TravauxImmobiliersSousTraites(UNIT), paragraph: '2 nonies', cibs: 'L231-38' },
+  { op: Cgi283.Operation.OperationViseeParArreteAntifraude(UNIT), paragraph: '2 decies', cibs: 'L215-12' },
 ]
 
 /**
@@ -123,10 +123,9 @@ function domesticReverseChargeCitation(day: string): string | null {
   const d = date(day)
   const labels: string[] = []
   for (const c of DOMESTIC_OPERATIONS) {
-    // LAW-IN-KLEDG: from 2027 the articles that take over CGI art. 283, 2 quinquies, 2 sexies, 2 octies and 2 decies (CIBS art. L215-8, L215-10, L215-12 and the one of gas and electricity) are not written: AucunCode, no citation
     const r = Tva.autoliquidationInterne({ dateAppreciationIn: d, operationIn: c.op, destinataireAssujettiIn: true })
     if (!r.destinataireRedevable) continue
-    labels.push(r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L231-38' : `CGI, art. 283, ${c.paragraph}`)
+    labels.push(r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? `CIBS, art. ${c.cibs ?? 'L231-38'}` : `CGI, art. 283, ${c.paragraph}`)
   }
   const byArticle = new Map<string, string[]>()
   for (const label of labels) {
