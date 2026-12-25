@@ -677,7 +677,7 @@
       },
       "law": [
         "Cgi_209_b.beneficesEtrangers",
-        "Cgian2_102_z.declarationJointe"
+        "Cgian2_102_z.declarationSelonArticle209B"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/258"
     },
@@ -872,7 +872,7 @@
       },
       "law": [
         "Lpf_l13_aa.documentation",
-        "Lpf_l13_ab.documentationComplementaire",
+        "Lpf_l13_ab.documentationSelonL13AA",
         "Cgi_1735_ter.amende"
       ]
     },

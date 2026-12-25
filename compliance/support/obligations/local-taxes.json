@@ -240,8 +240,7 @@
         "note": "Each owned premises held on 1 January shows its taxe foncière (propertyTaxLiability: debtor, accounts 63512/447) with a 15 October deadline marked estimated until the avis is entered; a late payment shows the 10 % surcharge (rollTaxLatePayment) and a dashboard warning. Tests real-estate.test.ts, premises.db.test.ts. LAW-MISSING: provisional roll date before the avis."
       },
       "law": [
-        "Cgi_1400.redevable",
-        "Cgi_1415.faitsAuPremierJanvier",
+        "Cgi_1415.redevableDeLAnnee",
         "Cgi_1730.majoration"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/262"
@@ -385,11 +384,7 @@
         "note": "iferYear in lib/local-taxes/ifer.ts calls ifer and taxRoundedToEuro on the installations held on 1 January recorded on the Impôts locaux page (migration 20270331090000): tariff and amount per installation, total, the IFER part of the CFE avis, the 1447-M deadline (ifer-1447m in lib/deadlines/rules.ts), MCP get_ifer and save_ifer_installations. Gas, rail and telecom installations are not covered."
       },
       "law": [
-        "Cgi_1519_d.impositionEolienne",
-        "Cgi_1519_e.impositionThermique",
-        "Cgi_1519_f.impositionCentrale",
-        "Cgi_1519_g.impositionTransformateur",
-        "Cgi_1519_h.impositionStation"
+        "Cgi_1635_0_quinquies.impositionDeLEntreprise"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/264"
     },
