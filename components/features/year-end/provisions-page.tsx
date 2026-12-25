@@ -22,11 +22,10 @@ import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import * as Cgi278 from '@kledg/law/Cgi_278'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
+import { niveauxDeTaux, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
 import { factureDeVente } from '@kledg/law/Pcg_1214_41'
 import { compteDeDepreciation } from '@kledg/law/Pcg_1214_49'
-import { date, textInForce, UNIT } from '@kledg/law/valeurs'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { formatBp } from '@/lib/utils/law-format'
 
 /** Doubtful customers (PCG art. 1214-41), through @kledg/law. */
@@ -35,8 +34,8 @@ const DOUBTFUL_CUSTOMERS = String(factureDeVente({}).compteDesClientsDouteux)
 /** The normal VAT rate of mainland France on `day`, basis points; null on a day no rule is held for. */
 function normalRateBp(day: string): number | null {
   const d = date(day)
-  // LAW-IN-KLEDG: the normal rate of mainland France, CIBS art. L213-151 from 2027, CGI art. 278 until 2026.
-  const rate = textInForce(CibsL213151, d) ? CibsL213151.niveauxTaux({ dateAppreciationIn: d, territoireIn: CibsL213151.Territoire.Metropole(UNIT) }).normal : textInForce(Cgi278, d) ? Cgi278.taux({ dateAppreciationIn: d }).taux : null
+  const levels = niveauxDeTaux({ dateAppreciationIn: d, territoireIn: TerritoireDesTaux.Metropole(UNIT) })
+  const rate = levels.code.tag === 'AucunCode' ? null : levels.normal
   return rate === null ? null : Number((rate.num * BigInt(10000)) / rate.den)
 }
 

@@ -35,7 +35,7 @@
 
 import * as Cgi293E from '@kledg/law/Cgi_293_e'
 import * as Cgian2242NoniesA from '@kledg/law/Cgian2_242_nonies_a'
-import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import { mentionFranchise } from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT, cents as centsOf } from '@kledg/law/valeurs'
 import * as Ccom_d441_5 from '@kledg/law/Ccom_d441_5'
 import * as Ccom_l441_9 from '@kledg/law/Ccom_l441_9'
@@ -261,18 +261,15 @@ const QONTO_EXEMPTION_REASON: Record<VatExemption, 'S261'> = { training: 'S261' 
 const QONTO_TERMS_MAX = 525
 
 /**
- * The mention of the franchise en base an invoice carries: from 2027 the
- * derogatory exemption of CIBS art. L233-21 (Cibs_l233_21.operationFranchisee
- * of @kledg/law); before, the wording of CGI art. 293 E, II
- * (Cgi_293_e.consequencesFranchise, "TVA non applicable, article 293 B du CGI").
+ * The mention of the franchise en base an invoice carries: the wording of
+ * CGI art. 293 E, II ("TVA non applicable, article 293 B du CGI"), before
+ * and after 2027-01-01: the ordonnance 2025-1247 (art. 15) defers the repeal
+ * of 293 E, II and CIBS art. L233-21 prescribes no mention
+ * (Ordonnance_2025_1247_49.mentionFranchise of @kledg/law).
  */
 export function franchiseMention(day: string): string {
-  const dateAppreciationIn = date(day)
-  // LAW-IN-KLEDG: the mention of the franchise en base, CIBS art. L233-21 from 2027, CGI art. 293 E, II until 2026
-  if (CibsL23321.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' && CibsL23321.operationFranchisee({ dateAppreciationIn, soumiseALaFranchiseFrancaiseIn: true }).exonerationDerogatoire) {
-    return 'TVA non applicable, article L. 233-21 du CIBS'
-  }
-  const mention = Cgi293E.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte' ? null : FRANCHISE_MENTIONS[Cgi293E.consequencesFranchise({ dateAppreciationIn, baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) }).mention.tag]
+  const r = mentionFranchise({ dateAppreciationIn: date(day), baseIn: Cgi293E.BaseDeLaFranchise.Article293B(UNIT) })
+  const mention = r.code.tag === 'AucunCode' ? null : FRANCHISE_MENTIONS[r.mention.tag]
   if (mention === null) throw new ValidationError(`Kledg ne connaît pas la mention de la franchise en base de TVA en vigueur le ${day}.`)
   return mention
 }

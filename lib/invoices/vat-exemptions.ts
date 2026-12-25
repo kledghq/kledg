@@ -17,8 +17,7 @@
  * taxed line.
  */
 
-import * as Cgi261 from '@kledg/law/Cgi_261'
-import * as CibsL21393 from '@kledg/law/Cibs_l213_93'
+import { exoneration, OperationExoneree } from '@kledg/law/Ordonnance_2025_1247_49'
 import { date } from '@kledg/law/valeurs'
 
 export const VAT_EXEMPTIONS = {
@@ -27,11 +26,9 @@ export const VAT_EXEMPTIONS = {
 
 /** The mention of the exemption of a training line on `day` (CGI art. 261, 4, 4° a; CIBS art. L213-93 from 2027); throws for a day before the first wording held. */
 export function trainingExemptionMention(day: string): string {
-  const d = date(day)
-  // LAW-IN-KLEDG: the exemption of continuing vocational training, CIBS art. L213-93 from 2027, CGI art. 261, 4, 4° a until 2026.
-  if (CibsL21393.texteApplicable({ dateAppreciationIn: d }).texte.tag !== 'AucunTexte') return 'Exonération de TVA, article L. 213-93 du CIBS'
-  if (Cgi261.texteApplicable({ dateAppreciationIn: d }).texte.tag === 'AucunTexte') throw new RangeError(`Kledg ne connaît pas l'exonération de la formation professionnelle continue en vigueur le ${day}.`)
-  return 'Exonération de TVA, article 261, 4, 4° a du CGI'
+  const { code } = exoneration({ dateAppreciationIn: date(day), operationIn: OperationExoneree.FormationProfessionnelleContinue(true) })
+  if (code.tag === 'AucunCode') throw new RangeError(`Kledg ne connaît pas l'exonération de la formation professionnelle continue en vigueur le ${day}.`)
+  return code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'Exonération de TVA, article L. 213-93 du CIBS' : 'Exonération de TVA, article 261, 4, 4° a du CGI'
 }
 
 export type VatExemption = keyof typeof VAT_EXEMPTIONS

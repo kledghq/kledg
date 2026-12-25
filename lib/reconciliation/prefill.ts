@@ -13,9 +13,8 @@ import { findMatchingRules } from '@/lib/transactions/rule-service'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import type { EnrichedTransaction } from '@/lib/transactions/types'
 import { toCents } from '@/lib/utils/money'
-import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
-import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
-import { date, textInForce, UNIT } from '@kledg/law/valeurs'
+import { tauxPresse, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, UNIT } from '@kledg/law/valeurs'
 import { vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { transactionOfCompany } from '@/lib/api/resources'
@@ -57,15 +56,8 @@ export function enrichTransaction(transaction: Transaction): EnrichedTransaction
 
 /** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
 function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
-  const d = date(asOf)
-  const mainland = territory === 'mainland'
-  // LAW-IN-KLEDG: the rate of the press, CIBS art. L213-212 from 2027, CGI art. 298 septies until 2026.
-  const r = textInForce(CibsL213212, d)
-    ? CibsL213212.tauxPresse({ dateAppreciationIn: d, operationIn: CibsL213212.Operation.PublicationDePresse(UNIT), territoireIn: (mainland ? CibsL213212.Territoire.Metropole : CibsL213212.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-    : textInForce(Cgi298Septies, d)
-      ? Cgi298Septies.tauxPresse({ dateAppreciationIn: d, supportIn: Cgi298Septies.Support.PublicationImprimee(UNIT), territoireIn: (mainland ? Cgi298Septies.Territoire.FranceMetropolitaine : Cgi298Septies.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-      : null
-  return r?.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+  const r = tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? TerritoireDesTaux.Metropole : TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  return r.code.tag !== 'AucunCode' && r.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
 }
 
 /**

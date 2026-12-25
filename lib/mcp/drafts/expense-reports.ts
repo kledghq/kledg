@@ -33,11 +33,11 @@ import { rateToBasisPoints } from '@/lib/invoices/amounts'
 import { fromCents, toCents } from '@/lib/utils/money'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import * as Cgi298 from '@kledg/law/Cgi_298'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
 import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import { CategorieCarburant } from '@kledg/law/Cibs_l221_38'
+import { deductionCarburant } from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, cents, date, int, money, textInForce, type CDate, type Versioned } from '@kledg/law/valeurs'
 import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
 import { mainlandVatRatesText } from '@/lib/mcp/law-copy'
@@ -52,12 +52,9 @@ function held<Tag extends string>(module: Versioned<Tag>, day: string, rule: str
 }
 /** The deductible VAT on 10 000 cents of VAT on diesel for an excluded car on `day`. */
 function dieselDeductibleCents(day: string): number {
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before (whose last wording LEGI gives no end)
-  if (textInForce(CibsL22138, day)) {
-    return cents(CibsL22138.deductionCarburant({ dateAppreciationIn: date(day), categorieIn: CibsL22138.CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).taxeDeductible)
-  }
-  const asOf = held(Cgi298, day, 'CGI art. 298, 4')
-  return cents(Cgi298.deductionCarburant({ dateAppreciationIn: asOf, carburantIn: Cgi298.Carburant.Gazole(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).taxeDeductible)
+  const r = deductionCarburant({ dateAppreciationIn: date(day), categorieIn: CategorieCarburant.Gazoles(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  if (r.code.tag === 'AucunCode') throw new Error(`CGI art. 298, 4: aucune règle de @kledg/law au ${day}`)
+  return cents(r.taxeDeductible)
 }
 /** The cases of CGI ann. II art. 206, IV, 2 that exclude passenger transport and staff lodging today (Cgian2_206.admissionNulle). */
 const TRANSPORT_CASE = int(Cgian2206.admissionNulle({ dateAppreciationIn: held(Cgian2206, LAW_DAY, 'CGI ann. II art. 206'), depenseIn: Cgian2206.Depense.TransportDePersonnes(false), serviceAfferentIn: false }).cas)

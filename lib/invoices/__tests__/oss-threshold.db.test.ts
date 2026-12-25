@@ -118,7 +118,7 @@ describe.skipIf(!available)('threshold on the books (PostgreSQL)', () => {
 })
 
 describe('place of the sale from @kledg/law (pure)', () => {
-  it('places goods by CGI art. 258 A (CIBS L232-18) and services by CGI art. 259 D, the threshold of CIBS L232-16 from 2027 for services', async () => {
+  it('places goods by CGI art. 258 A and services by CGI art. 259 D until 2026, both by CIBS art. L232-16 and L232-18 from 2027 (GAPS 279)', async () => {
     const { judgeOssThreshold } = await import('../oss-threshold.service')
     for (const nature of [{ goods: true, services: false }, { goods: false, services: true }, { goods: true, services: true }]) {
       expect(judgeOssThreshold({ asOf: '2026-06-01', previousYearCents: 0, currentYearCents: 500_000, nature })).toMatchObject({ exceeded: false })

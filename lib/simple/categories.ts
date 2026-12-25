@@ -39,22 +39,10 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
-import * as Cgi260 from '@kledg/law/Cgi_260'
-import * as Cgi261 from '@kledg/law/Cgi_261'
-import * as Cgi261D from '@kledg/law/Cgi_261_d'
-import * as Cgi278 from '@kledg/law/Cgi_278'
-import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
-import * as Cgi279 from '@kledg/law/Cgi_279'
-import * as Cgi281Quater from '@kledg/law/Cgi_281_quater'
-import * as Cgi281Sexies from '@kledg/law/Cgi_281_sexies'
-import * as Cgi298 from '@kledg/law/Cgi_298'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
-import * as CibsL213121 from '@kledg/law/Cibs_l213_121'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
 import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
-import * as CibsL23127 from '@kledg/law/Cibs_l231_27'
-import * as CibsL23128 from '@kledg/law/Cibs_l231_28'
-import { cents, date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import { cents, date, money, optional, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { compteDuPlan } from '@kledg/law/Pcg_1121_1'
 import { bienDeFaibleValeur, NatureDuBien } from '@kledg/law/Pcg_212_6'
 import { accountNumberIn, listLabel } from '@/lib/accounting/pcg-labels'
@@ -188,15 +176,11 @@ const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
  */
 const RATES = (() => {
   const d = date(today())
-  const a = { dateAppreciationIn: d }
-  // LAW-IN-KLEDG: the mainland rates, CIBS art. L213-151 from 2027, CGI art. 278, 279, 278-0 bis, 281 quater and 281 sexies until 2026.
-  if (textInForce(CibsL213151, d)) {
-    const r = CibsL213151.niveauxTaux({ ...a, territoireIn: CibsL213151.Territoire.Metropole(UNIT) })
-    return { normalBp: bp(r.normal), intermediateBp: bp(r.intermediaire), reducedBp: bp(r.reduit), superReducedBp: bp(r.tresReduit) as number | undefined }
-  }
-  if (!textInForce(Cgi278, d)) throw new RangeError(`No VAT rates on ${today()}`)
-  const superReduced = textInForce(Cgi281Quater, d) ? Cgi281Quater.taux(a).taux : textInForce(Cgi281Sexies, d) ? Cgi281Sexies.taux(a).taux : null
-  return { normalBp: bp(Cgi278.taux(a).taux), intermediateBp: bp(Cgi279.taux(a).taux), reducedBp: bp(Cgi2780Bis.taux(a).taux), superReducedBp: superReduced === null ? undefined : bp(superReduced) }
+  const r = Tva.niveauxDeTaux({ dateAppreciationIn: d, territoireIn: Tva.TerritoireDesTaux.Metropole(UNIT) })
+  const intermediate = optional(r.intermediaire)
+  if (r.code.tag === 'AucunCode' || intermediate === null) throw new RangeError(`No VAT rates on ${today()}`)
+  const superReduced = optional(r.tresReduit)
+  return { normalBp: bp(r.normal), intermediateBp: bp(intermediate), reducedBp: bp(r.reduit), superReducedBp: superReduced === null ? undefined : bp(superReduced) }
 })()
 const STANDARD = RATES.normalBp
 
@@ -210,25 +194,16 @@ interface Exemption {
 /** Stamps and registered letters: the universal postal service supplied by La Poste (CGI art. 261, 4, 11° until 2026; CIBS art. L213-121 from 2027). */
 const POSTAL = ((): Exemption => {
   const d = date(today())
-  // LAW-IN-KLEDG: the exemption of the universal postal service, CIBS art. L213-121 from 2027, CGI art. 261, 4, 11° until 2026.
-  if (textInForce(CibsL213121, d)) return { exempt: CibsL213121.exoneration({ dateAppreciationIn: d, serviceUniverselPostalIn: true, fourniParLePrestataireIn: true }).exoneree, provision: 'article L. 213-121 du CIBS', optionPossible: false }
-  if (!textInForce(Cgi261, d)) throw new RangeError(`No VAT exemption rule for universal_postal_service on ${today()}`)
-  const r = Cgi261.exonerationsDuQuatre({ dateAppreciationIn: d, formationProfessionnelleContinueIn: false, personneMoraleDeDroitPublicIn: false, titulaireDeLAttestationIn: false, serviceUniverselPostalIn: true, prestataireDuServiceUniverselIn: true })
-  return { exempt: r.servicePostalExonere, provision: 'article 261, 4, 11° du CGI', optionPossible: false }
+  const r = Tva.exoneration({ dateAppreciationIn: d, operationIn: Tva.OperationExoneree.ServiceUniverselPostal(true) })
+  if (r.code.tag === 'AucunCode') throw new RangeError(`No VAT exemption rule for universal_postal_service on ${today()}`)
+  return { exempt: r.exoneree, provision: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'article L. 213-121 du CIBS' : 'article 261, 4, 11° du CGI', optionPossible: r.optionPossible }
 })()
 /** Rent of bare business premises (not land, not parking), with the lessor's option (CGI art. 261 D, 2° and 260, 2° until 2026; CIBS art. L231-28 and L231-27 from 2027). */
 const BARE_RENTAL = ((): Exemption => {
   const d = date(today())
-  const a = { dateAppreciationIn: d }
-  // LAW-IN-KLEDG: the exemption of bare rentals and the lessor's option, CIBS art. L231-28 and L231-27 from 2027, CGI art. 261 D, 2° and 260, 2° until 2026.
-  if (textInForce(CibsL23128, d)) {
-    const r = CibsL23128.exoneration({ ...a, terrainNonAmenageIn: false, activiteEtroitementAssocieeIn: false, usageAgricoleIn: false })
-    return { exempt: r.exoneree, provision: 'article L. 231-28 du CIBS', optionPossible: r.optionPossible && CibsL23127.option({ ...a, exonereeParLeParagrapheIn: r.exoneree }).optionPossible }
-  }
-  if (!textInForce(Cgi261D, d)) throw new RangeError(`No VAT exemption rule for bare_rental on ${today()}`)
-  const exempt = Cgi261D.locationNue({ ...a, stationnementIn: false, poursuiteDExploitationIn: false, bailleurParticipeAuxResultatsIn: false }).exoneree
-  const option = Cgi260.locationDeLocauxNus({ ...a, preneurAssujettiIn: true, bailConcluDepuis1991In: true, bailMentionneLOptionIn: false, habitationOuUsageAgricoleIn: false }).optionPossible
-  return { exempt, provision: 'article 261 D, 2° du CGI', optionPossible: exempt && option }
+  const r = Tva.exoneration({ dateAppreciationIn: d, operationIn: Tva.OperationExoneree.LocationNue(UNIT) })
+  if (r.code.tag === 'AucunCode') throw new RangeError(`No VAT exemption rule for bare_rental on ${today()}`)
+  return { exempt: r.exoneree, provision: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'article L. 231-28 du CIBS' : 'article 261 D, 2° du CGI', optionPossible: r.optionPossible }
 })()
 const INTERMEDIATE = RATES.intermediateBp
 const REDUCED = RATES.reducedBp
@@ -245,10 +220,8 @@ const ratePercent = (bp: number) => `${String(bp / 100).replace('.', ',')}\u00a0
 const FUEL_SHARE = (() => {
   const d = date(today())
   const share = (f: Decimal) => `${100 - Number((f.num * BigInt(100)) / f.den)}\u00a0%`
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° until 2026.
-  if (textInForce(CibsL22138, d)) return share(CibsL22138.deductionCarburant({ dateAppreciationIn: d, categorieIn: CibsL22138.CategorieCarburant.Essences(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(10_000) }).fractionNonDeductible)
-  if (textInForce(Cgi298, d)) return share(Cgi298.deductionCarburant({ dateAppreciationIn: d, carburantIn: Cgi298.Carburant.Essence(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) }).fractionNonDeductible)
-  return 'une partie'
+  const r = Tva.deductionCarburant({ dateAppreciationIn: d, categorieIn: CibsL22138.CategorieCarburant.Essences(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(10_000) })
+  return r.code.tag === 'AucunCode' ? 'une partie' : share(r.fractionNonDeductible)
 })()
 
 /** Today's ceiling of gifts of very low value, TTC per beneficiary and per year (CGI ann. IV art. 28-00 A; @kledg/law Cgian4_28_00_a). */

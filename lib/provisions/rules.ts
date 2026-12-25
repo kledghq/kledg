@@ -48,8 +48,7 @@
 
 import { subdivision } from '@kledg/law/Pcg_1131_1'
 import * as Cgi272 from '@kledg/law/Cgi_272'
-import * as CibsL21412 from '@kledg/law/Cibs_l214_12'
-import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import { recuperationTaxeImpaye } from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents, date, money, UNIT } from '@kledg/law/valeurs'
 import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
 import * as Pcg_1211_15 from '@kledg/law/Pcg_1211_15'
@@ -377,22 +376,11 @@ export function unpaidInvoiceMention(netAmount: string, vatAmount: string): stri
 export function lostReceivableVat(input: { asOf: string; event: LostReceivableEvent; invoiceCorrected: boolean; vatCents: number }): LostReceivableVat {
   const dateAppreciationIn = date(input.asOf)
   const taxeIn = money(Math.max(input.vatCents, 0), 'vatCents')
-  // LAW-IN-KLEDG: VAT taken back on an unpaid sale, CIBS art. L214-12 (cancelled) and L214-14 (irrecoverable) from 2027, CGI art. 272, 1 until 2026 and for the liquidation judiciaire
-  const law = ((): { recoverable: boolean; recoverableCents: number; source: string } => {
-    if (input.event === 'cancelled' && CibsL21412.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') {
-      const r = CibsL21412.minorationAbsenceRealisation({ dateAppreciationIn, accordDesPartiesIn: true, constatDuJugeIn: false, taxeIn })
-      return { recoverable: r.exigible, recoverableCents: cents(r.minoration), source: 'CIBS art. L214-12' }
-    }
-    if ((input.event === 'unpaid' || input.event === 'irrecoverable') && CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') {
-      const r = CibsL21414.minorationIrrecouvrabilite({ dateAppreciationIn, irrecouvrabiliteConstateeIn: input.event === 'irrecoverable', taxeIn })
-      return { recoverable: r.exigible, recoverableCents: cents(r.minoration), source: 'CIBS art. L214-14' }
-    }
-    if (Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
-    const E = Cgi272.Evenement
-    const evenementIn = { unpaid: E.SimpleImpaye, cancelled: E.VenteResilieeOuAnnulee, irrecoverable: E.CreanceDefinitivementIrrecouvrable, court_ordered_liquidation: E.LiquidationJudiciairePrononcee }[input.event](UNIT)
-    const r = Cgi272.recuperationTaxe({ dateAppreciationIn, evenementIn, factureRectifieeIn: input.invoiceCorrected, taxeIn })
-    return { recoverable: r.recuperable, recoverableCents: cents(r.taxeRecuperable), source: 'CGI art. 272, 1' }
-  })()
+  const E = Cgi272.Evenement
+  const evenementIn = { unpaid: E.SimpleImpaye, cancelled: E.VenteResilieeOuAnnulee, irrecoverable: E.CreanceDefinitivementIrrecouvrable, court_ordered_liquidation: E.LiquidationJudiciairePrononcee }[input.event](UNIT)
+  const r = recuperationTaxeImpaye({ dateAppreciationIn, evenementIn, factureRectifieeIn: input.invoiceCorrected, accordDesPartiesIn: true, constatDuJugeIn: false, taxeIn })
+  if (r.code.tag === 'AucunCode') throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
+  const law = { recoverable: r.recuperable, recoverableCents: cents(r.taxeRecuperable), source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? (input.event === 'cancelled' ? 'CIBS art. L214-12' : 'CIBS art. L214-14') : 'CGI art. 272, 1' }
   const source = law.source
   const no = (reason: string): LostReceivableVat => ({ recoverable: false, recoverableCents: 0, reason, source })
   if (input.event === 'unpaid') {

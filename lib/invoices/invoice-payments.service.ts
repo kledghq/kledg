@@ -41,9 +41,7 @@
  */
 
 import { Prisma } from '@prisma/client'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
-import * as CibsL2167 from '@kledg/law/Cibs_l216_7'
+import { exigibilite, OperationExigibilite, taxeDUnEncaissement } from '@kledg/law/Ordonnance_2025_1247_49'
 import { cents as centsOf, date, money, UNIT } from '@kledg/law/valeurs'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -210,19 +208,13 @@ export async function listPaymentCandidates(companyId: string, invoiceId: string
 /**
  * VAT made due by a payment of part of the price: the VAT of the operation in
  * proportion of the payment in the price including tax, rounded to the
- * nearest cent (@kledg/law Cibs_l216_7.taxeGrevantContrepartie, CIBS art.
- * L216-7; Cgi_269.taxeExigibleEncaissement, CGI art. 269, 2, before 2027).
+ * nearest cent (@kledg/law Ordonnance_2025_1247_49.taxeDUnEncaissement:
+ * CGI art. 269, 2 until 2026, CIBS art. L216-7 from 2027).
  * Null on a day no text is held for.
  */
 function partPaymentVatCents(day: string, vatCents: number, totalInclTaxCents: number, paymentCents: number): number | null {
-  const dateAppreciationIn = date(day)
-  const taxeIn = money(vatCents, 'vatCents')
-  const prixIn = money(totalInclTaxCents, 'totalInclTaxCents')
-  const paid = money(paymentCents, 'paymentCents')
-  // LAW-IN-KLEDG: VAT due on a part payment, CIBS art. L216-7 from 2027, CGI art. 269, 2 until 2026
-  if (CibsL2167.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte') return centsOf(CibsL2167.taxeGrevantContrepartie({ dateAppreciationIn, taxeIn, prixIn, perceptionIn: paid }).taxeConstatee)
-  if (Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') return null
-  return centsOf(Cgi269.taxeExigibleEncaissement({ dateAppreciationIn, taxeIn, prixIn, encaissementIn: paid }).taxeExigible)
+  const r = taxeDUnEncaissement({ dateAppreciationIn: date(day), taxeIn: money(vatCents, 'vatCents'), prixIn: money(totalInclTaxCents, 'totalInclTaxCents'), encaissementIn: money(paymentCents, 'paymentCents') })
+  return r.code.tag === 'AucunCode' ? null : centsOf(r.taxeExigible)
 }
 
 /**
@@ -242,16 +234,11 @@ export function advancePaymentVat(input: {
   paymentCents: number
 }): { dueCents: number; source: string } | null {
   if (input.paymentDay >= input.invoiceDay || input.vatOnDeliveryCents <= 0 || input.totalInclTaxCents <= 0) return null
-  const dateAppreciationIn = date(input.paymentDay)
-  // LAW-IN-KLEDG: VAT of goods due on advance payments, CIBS art. L214-2 from 2027, CGI art. 269, 2, a until 2026
-  const advancePaymentsDue =
-    CibsL2142.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-      ? CibsL2142.exigibiliteLivraison({ dateAppreciationIn }).exigibleALaPerceptionAnticipee
-      : Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte' && Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.LivraisonDeBiens(UNIT), optionDebitsIn: false }).acompteExigible
-  if (!advancePaymentsDue) return null
+  const due = exigibilite({ dateAppreciationIn: date(input.paymentDay), operationIn: OperationExigibilite.Livraison(UNIT), optionDebitsIn: false })
+  if (due.code.tag === 'AucunCode' || !due.acompteExigible) return null
   const dueCents = partPaymentVatCents(input.paymentDay, input.vatOnDeliveryCents, input.totalInclTaxCents, input.paymentCents)
   if (dueCents === null || dueCents <= 0) return null
-  return { dueCents, source: input.paymentDay >= '2027-01-01' ? 'CIBS art. L214-2, 1°' : 'CGI art. 269, 2, a' }
+  return { dueCents, source: due.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS art. L214-2, 1°' : 'CGI art. 269, 2, a' }
 }
 
 /** The warning of advancePaymentVat for a sale, when the payment and the invoice are in different months (French); null otherwise. */

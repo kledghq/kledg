@@ -29,8 +29,7 @@ import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rat
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories, selfAssessedDueAccountText } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as CibsL2143 from '@kledg/law/Cibs_l214_3'
+import { exigibiliteIntracommunautaire } from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { factureDAchat, NatureDeLAchat } from '@kledg/law/Pcg_1214_40'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
@@ -219,15 +218,10 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
     warnings.push(`Facture d’acompte : Kledg la comptabilise au compte ${advances} (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.`)
   }
   if (depositAcquisition) {
-    // @kledg/law Cgi_269.exigibiliteIntracommunautaire (Cibs_l214_3 from 2027): a deposit invoice leaves the VAT due on the 15th of the month after the supply
+    // @kledg/law Ordonnance_2025_1247_49.exigibiliteIntracommunautaire (CGI art. 269, 2, d until 2026, CIBS art. L214-3 from 2027): a deposit invoice leaves the VAT due on the 15th of the month after the supply
     const supply = date(raw.issueDate)
-    // LAW-IN-KLEDG: when the VAT of an intra-Community acquisition is due, CIBS art. L214-3 from 2027, CGI art. 269, 2, d until 2026
-    const rule =
-      CibsL2143.texteApplicable({ dateAppreciationIn: supply }).texte.tag !== 'AucunTexte'
-        ? { source: 'CIBS art. L214-3', fifteenth: CibsL2143.exigibiliteIntraEuropeenne({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, toutFactureIn: false, dateFactureIn: supply, transfertIn: false }).quinzeDuMoisSuivant }
-        : Cgi269.texteApplicable({ dateAppreciationIn: supply }).texte.tag !== 'AucunTexte'
-          ? { source: 'CGI art. 269, 2, d', fifteenth: Cgi269.exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: true, dateFactureIn: supply, factureAcompteIn: true }).quinzeDuMoisSuivant }
-          : null
+    const r = exigibiliteIntracommunautaire({ dateAppreciationIn: supply, dateFaitGenerateurIn: supply, factureDelivreeIn: true, dateFactureIn: supply, factureAcompteIn: true, transfertIn: false })
+    const rule = r.code.tag === 'AucunCode' ? null : { source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS art. L214-3' : 'CGI art. 269, 2, d', fifteenth: r.quinzeDuMoisSuivant }
     const citation = rule ? ` (${rule.source})` : ''
     const due = rule
       ? `la TVA est due le ${rule.fifteenth.day} du mois qui suit la livraison, ou à la facture définitive`

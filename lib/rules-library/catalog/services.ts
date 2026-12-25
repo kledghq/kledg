@@ -6,24 +6,15 @@
 
 import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, normalRateArticle, reducedVatLine, reverseChargeArticles, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
-import * as Cgi2780Bis from '@kledg/law/Cgi_278_0_bis'
-import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
-import * as CibsL213151 from '@kledg/law/Cibs_l213_151'
-import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
-import { date, decimal, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
+import { Energie } from '@kledg/law/Cgi_278_0_bis'
+import { tauxAbonnementEnergie, tauxPresse, TerritoireDesTaux } from '@kledg/law/Ordonnance_2025_1247_49'
+import { date, decimal, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
 /** The VAT rate of press publications registered with the CPPAP on `asOf`, basis points; null when no rule covers them that day. */
 function pressRateBp(asOf: string, territory: 'mainland' | 'overseas'): number | null {
-  const d = date(asOf)
-  const mainland = territory === 'mainland'
-  // LAW-IN-KLEDG: the rate of the press, CIBS art. L213-212 from 2027, CGI art. 298 septies until 2026.
-  const r = textInForce(CibsL213212, d)
-    ? CibsL213212.tauxPresse({ dateAppreciationIn: d, operationIn: CibsL213212.Operation.PublicationDePresse(UNIT), territoireIn: (mainland ? CibsL213212.Territoire.Metropole : CibsL213212.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-    : textInForce(Cgi298Septies, d)
-      ? Cgi298Septies.tauxPresse({ dateAppreciationIn: d, supportIn: Cgi298Septies.Support.PublicationImprimee(UNIT), territoireIn: (mainland ? Cgi298Septies.Territoire.FranceMetropolitaine : Cgi298Septies.Territoire.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
-      : null
-  return r?.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
+  const r = tauxPresse({ dateAppreciationIn: date(asOf), territoireIn: (territory === 'mainland' ? TerritoireDesTaux.Metropole : TerritoireDesTaux.GuadeloupeMartiniqueReunion)(UNIT), conditionsRempliesIn: true })
+  return r.code.tag !== 'AucunCode' && r.eligible ? Number((r.taux.num * BigInt(10000)) / r.taux.den) : null
 }
 
 /**
@@ -63,14 +54,14 @@ type EnergySubscription = { energy: 'electricity'; powerKva: number } | { energy
  * written).
  */
 function subscriptionCopy(subscription: EnergySubscription, asOf: string = new Date().toISOString().slice(0, 10)): string {
-  const d = date(asOf)
-  // LAW-IN-KLEDG: CGI art. 278-0 bis, B ends when the rates of CIBS art. L213-151 apply (2027); the normal rate of CGI art. 278 when the subscription is not at the reduced rate.
-  if (textInForce(CibsL213151, d) || !textInForce(Cgi2780Bis, d)) return ''
-  const E = Cgi2780Bis.Energie
+  const E = Energie
   const energie = subscription.energy === 'electricity' ? E.Electricite(decimal(subscription.powerKva)) : subscription.energy === 'natural_gas' ? E.GazNaturel(UNIT) : E.EnergieCalorifique(UNIT)
-  const bp = (r: Decimal) => Number((r.num * BigInt(10000)) / r.den)
-  if (Cgi2780Bis.abonnement({ dateAppreciationIn: d, energieIn: energie }).tauxReduit) return `, abonnement à ${frenchPercent(bp(Cgi2780Bis.taux({ dateAppreciationIn: d }).taux) / 100)} % (CGI, art. 278-0 bis)`
-  return `, abonnement compris (CGI, art. 278-0 bis, CGI, art. 278)`
+  const r = tauxAbonnementEnergie({ dateAppreciationIn: date(asOf), energieIn: energie })
+  if (r.code.tag === 'AucunCode') return ''
+  const cibs = r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  const bp = (d: Decimal) => Number((d.num * BigInt(10000)) / d.den)
+  if (r.tauxReduit) return `, abonnement à ${frenchPercent(bp(r.taux) / 100)} % (${cibs ? 'CIBS, art. L213-190' : 'CGI, art. 278-0 bis'})`
+  return `, abonnement compris (${cibs ? 'CIBS, art. L213-151' : 'CGI, art. 278-0 bis, CGI, art. 278'})`
 }
 
 const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (${normalRateArticle()}) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`

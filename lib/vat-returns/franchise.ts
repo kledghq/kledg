@@ -5,7 +5,7 @@
  *
  * The ceilings and the prorata are the Catala rules of @kledg/law
  * (`Cibs_l233_3.entrepriseFranchisee` and `Cgi_293_b.entrepriseFranchisee`,
- * `Cibs_l233_13.plafondAjuste` and `Cgi_293_d.plafondAjuste`); the texts:
+ * `Ordonnance_2025_1247_49.plafondAjusteFranchise`); the texts:
  * - until 2026-12-31, CGI art. 293 B, I and I bis (LEGIARTI000052488142,
  *   version in force from 2025-03-01): 85 000 € (previous calendar year) and
  *   93 500 € (current year) for all operations, 37 500 € and 41 250 € for
@@ -54,13 +54,11 @@
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import * as Cgi293B from '@kledg/law/Cgi_293_b'
-import * as Cgi293D from '@kledg/law/Cgi_293_d'
 import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
 import * as CibsL2339 from '@kledg/law/Cibs_l233_9'
 import * as CibsL23310 from '@kledg/law/Cibs_l233_10'
-import * as CibsL23313 from '@kledg/law/Cibs_l233_13'
-import * as CibsL23314 from '@kledg/law/Cibs_l233_14'
 import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import { UNIT, absent, cents, date, integer, money, present, textInForce, type Version } from '@kledg/law/valeurs'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
@@ -124,23 +122,18 @@ export function franchiseLawOn(day: string, activity: FranchiseActivity, previou
     debutActiviteIn: activityStart === undefined ? absent : present(date(activityStart)),
   }
   const pair = (p: { anneeCivilePrecedente: bigint; anneeEnCours: bigint }): CeilingPair => ({ previousCents: cents(p.anneeCivilePrecedente), currentCents: cents(p.anneeEnCours) })
-  // LAW-IN-KLEDG: the franchise en base, CGI art. 293 B until 2026-12-31, CIBS art. L233-3 (ceilings of L233-9 and L233-10, exonération dérogatoire of L233-21) from 2027-01-01
-  const cibs = textInForce(CibsL2333, day)
-  if (cibs) {
-    const r = CibsL2333.entrepriseFranchisee({ ...facts, activiteIn: activity === 'general' ? CibsL2333.Activite.Generale(UNIT) : CibsL2333.Activite.AvocatAuteurArtisteInterprete(UNIT) })
-    const waived = CibsL23321.operationFranchisee({ dateAppreciationIn: date(day), soumiseALaFranchiseFrancaiseIn: r.franchisee }).exonerationDerogatoire
-    const sources = [
-      linked('CIBS, art. L233-3', cibs.text),
-      linked('CIBS, art. L233-9', textInForce(CibsL2339, day)?.text),
-      linked('CIBS, art. L233-10', textInForce(CibsL23310, day)?.text),
-      linked('CIBS, art. L233-21', textInForce(CibsL23321, day)?.text),
-    ]
-    return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: waived, sources }
-  }
-  const cgi = textInForce(Cgi293B, day)
-  if (!cgi) return null
-  const r = Cgi293B.entrepriseFranchisee({ ...facts, activiteIn: activity === 'general' ? Cgi293B.Activite.Generale(UNIT) : Cgi293B.Activite.AvocatAuteurArtisteInterprete(UNIT) })
-  return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, sources: [linked('CGI, art. 293 B, I, I bis et II', cgi.text)] }
+  const r = Tva.franchise({ ...facts, activiteIn: activity === 'general' ? CibsL2333.Activite.Generale(UNIT) : CibsL2333.Activite.AvocatAuteurArtisteInterprete(UNIT) })
+  if (r.code.tag === 'AucunCode') return null
+  const sources =
+    r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+      ? [
+          linked('CIBS, art. L233-3', textInForce(CibsL2333, day)?.text),
+          linked('CIBS, art. L233-9', textInForce(CibsL2339, day)?.text),
+          linked('CIBS, art. L233-10', textInForce(CibsL23310, day)?.text),
+          linked('CIBS, art. L233-21', textInForce(CibsL23321, day)?.text),
+        ]
+      : [linked('CGI, art. 293 B, I, I bis et II', textInForce(Cgi293B, day)?.text)]
+  return { exceededPreviousYear: r.depassementAnneePrecedente, exceededCurrentYear: r.depassementAnneeEnCours, main: pair(r.plafondPrincipal), secondary: pair(r.plafondSecondaire), vatPaymentWaived: r.dispenseDuPaiement, sources }
 }
 
 const ZERO_TURNOVER: PeriodTurnover = { totalCents: 0, servicesCents: 0 }
@@ -164,11 +157,9 @@ export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): F
 export function proratedCeiling(ceilingCents: number, year: number, activityStart: string | null): number {
   if (!activityStart || Number(activityStart.slice(0, 4)) !== year) return ceilingCents
   const asOf = `${year}-12-31`
-  const facts = { dateAppreciationIn: date(asOf), anneeIn: integer(year), debutActiviteIn: date(activityStart), plafondIn: money(ceilingCents) }
-  // LAW-IN-KLEDG: the ceiling of the first year, CGI art. 293 D, III until 2026-12-31, CIBS art. L233-13 from 2027-01-01
-  if (textInForce(CibsL23313, asOf)) return cents(CibsL23313.plafondAjuste(facts).plafondAjuste)
-  if (!textInForce(Cgi293D, asOf)) throw new Error(`No prorata of the franchise ceilings held for ${year}`)
-  return cents(Cgi293D.plafondAjuste(facts).plafondAjuste)
+  const r = Tva.plafondAjusteFranchise({ dateAppreciationIn: date(asOf), anneeIn: integer(year), debutActiviteIn: date(activityStart), plafondIn: money(ceilingCents) })
+  if (r.code.tag === 'AucunCode') throw new Error(`No prorata of the franchise ceilings held for ${year}`)
+  return cents(r.plafondAjuste)
 }
 
 export interface TurnoverDay {
@@ -186,10 +177,10 @@ export interface TurnoverDay {
  * goes under zero because of them: the invoices only correct what the
  * books hold. `otherMemberStates`: the part of `leftOut` located in
  * another member state. From 2027 the amount compared with the French
- * ceiling is that of CIBS art. L233-14 (`Cibs_l233_14.montantsDeReference`),
+ * ceiling is that of CIBS art. L233-14 (`Ordonnance_2025_1247_49.montantCompareAuPlafondFrancais`),
  * from the national operations and those of the other member states of the
  * day; in 2025 and 2026 the turnover realised in France of CGI art. 293 D,
- * I (`Cgi_293_d.chiffreAffairesDeReference`). Before 2025 (a wording the
+ * I. Before 2025 (a wording the
  * law does not hold) the national operations count as they are.
  */
 export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], otherMemberStates: readonly TurnoverDay[] = []): TurnoverDay[] {
@@ -211,24 +202,10 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], o
     const nationalCents = cap(d.totalCents, less.totalCents)
     const otherMemberStatesCents = elsewhere.get(d.day)?.totalCents ?? 0
     const servicesCents = cap(d.servicesCents, less.servicesCents)
-    const on = date(d.day)
-    // LAW-IN-KLEDG: the turnover compared with the French ceiling, CGI art. 293 D, I (versions of 2025) until 2026-12-31, CIBS art. L233-14 from 2027-01-01
-    if (textInForce(CibsL23314, d.day)) {
-      const law = CibsL23314.montantsDeReference({ dateAppreciationIn: on, operationsTerritoiresNationauxIn: money(nationalCents), operationsAutresEtatsMembresIn: money(otherMemberStatesCents) })
-      return { day: d.day, totalCents: cents(law.montantPlafondFrancais), servicesCents }
-    }
-    // 2025 and 2026: the turnover realised in France of CGI art. 293 D, I. The books do not split the five categories
-    // of I, B, which all count alike, so the national operations go in as one amount (taxables); the disposals of
-    // capital goods (775) are not in class 70. The 2008 wording has no such rule
-    const cgi = textInForce(Cgi293D, d.day)?.version
-    if (cgi !== 'Cgi293d2025_01_01' && cgi !== 'Cgi293d2025_03_01') return { day: d.day, totalCents: nationalCents, servicesCents }
-    const zero = money(0)
-    const law = Cgi293D.chiffreAffairesDeReference({
-      dateAppreciationIn: on,
-      operationsIn: { taxables: money(nationalCents), exonereesAvecDeduction: zero, exonerees262_263: zero, exonerees262Ter: zero, immobilieresFinancieres: zero, cessionsBiensInvestissement: zero },
-      chiffreAffairesAutresEtatsMembresIn: money(otherMemberStatesCents),
-    })
-    return { day: d.day, totalCents: cents(law.chiffreAffairesFrance), servicesCents }
+    // The books do not split the five categories of CGI art. 293 D, I, B, which all count alike: the national
+    // operations go in as one amount; the disposals of capital goods (775) are not in class 70
+    const law = Tva.montantCompareAuPlafondFrancais({ dateAppreciationIn: date(d.day), operationsNationalesIn: money(nationalCents), operationsAutresEtatsMembresIn: money(otherMemberStatesCents) })
+    return { day: d.day, totalCents: law.defini ? cents(law.montant) : nationalCents, servicesCents }
   })
 }
 

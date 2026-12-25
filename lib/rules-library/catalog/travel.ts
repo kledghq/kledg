@@ -12,10 +12,9 @@
  */
 
 import * as Cgi279 from '@kledg/law/Cgi_279'
-import * as Cgi298 from '@kledg/law/Cgi_298'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
-import * as CibsL213262 from '@kledg/law/Cibs_l213_262'
 import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, money, textInForce, UNIT, type Decimal } from '@kledg/law/valeurs'
 import { DEBIT, frenchPercent, labelMatches, noVatLine, reducedVatLine, standardVatLine, TEMPLATE_VAT_ACCOUNTS, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
@@ -43,16 +42,10 @@ const bp = (r: Decimal): number => Number((r.num * BigInt(10000)) / r.den)
 const RESTAURANT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
   const d = date(asOf)
-  // LAW-IN-KLEDG: the rate of a meal on the premises, CIBS art. L213-262, 1° from 2027, CGI art. 279, m until 2026.
-  const cibs = textInForce(CibsL213262, d) !== null
-  if (!cibs && !textInForce(Cgi279, d)) throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
-  const [food, alcohol] = [false, true].map((alcoholicDrink) =>
-    bp(
-      cibs
-        ? CibsL213262.tauxDeRestauration({ dateAppreciationIn: d, operationIn: CibsL213262.Operation.ServiceDeRestauration(UNIT), boissonAlcooliqueIn: alcoholicDrink }).taux
-        : Cgi279.tauxDesVentesDeRestauration({ dateAppreciationIn: d, venteIn: Cgi279.VenteDeRestauration.AConsommerSurPlace(UNIT), boissonAlcooliqueIn: alcoholicDrink }).taux,
-    ),
-  )
+  const [foodRule, alcoholRule] = [false, true].map((alcoholicDrink) => Tva.tauxRestauration({ dateAppreciationIn: d, venteIn: Cgi279.VenteDeRestauration.AConsommerSurPlace(UNIT), boissonAlcooliqueIn: alcoholicDrink }))
+  if (foodRule.code.tag === 'AucunCode') throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
+  const cibs = foodRule.code.tag === 'CodeDesImpositionsSurLesBiensEtServices'
+  const [food, alcohol] = [bp(foodRule.taux), bp(alcoholRule.taux)]
   return { foodRate: food / 100, foodPercent: frenchPercent(food / 100), alcoholPercent: frenchPercent(alcohol / 100), article: cibs ? 'CIBS, art. L213-262' : 'CGI, art. 279, m' }
 })()
 
@@ -65,12 +58,8 @@ const FUEL_DEDUCTIBLE_PERCENT = (() => {
   const asOf = new Date().toISOString().slice(0, 10)
   const d = date(asOf)
   const percent = (f: Decimal) => 100 - Number((f.num * BigInt(100)) / f.den)
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° until 2026.
-  const shares = textInForce(CibsL22138, d)
-    ? [CibsL22138.CategorieCarburant.Gazoles, CibsL22138.CategorieCarburant.Essences].map((c) => percent(CibsL22138.deductionCarburant({ dateAppreciationIn: d, categorieIn: c(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(0) }).fractionNonDeductible))
-    : textInForce(Cgi298, d)
-      ? [Cgi298.Carburant.Gazole, Cgi298.Carburant.Essence].map((c) => percent(Cgi298.deductionCarburant({ dateAppreciationIn: d, carburantIn: c(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }).fractionNonDeductible))
-      : null
+  const results = [CibsL22138.CategorieCarburant.Gazoles, CibsL22138.CategorieCarburant.Essences].map((c) => Tva.deductionCarburant({ dateAppreciationIn: d, categorieIn: c(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(0) }))
+  const shares = results[0].code.tag === 'AucunCode' ? null : results.map((r) => percent(r.fractionNonDeductible))
   if (!shares) throw new Error(`Kledg ne connaît pas la déduction de la TVA sur les carburants le ${asOf}.`)
   if (shares[0] !== shares[1]) throw new Error('Diesel and petrol have different deductible shares: one template no longer fits both')
   return shares[0]

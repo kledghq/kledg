@@ -37,11 +37,8 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import * as Cgi258A from '@kledg/law/Cgi_258_a'
-import * as Cgi259D from '@kledg/law/Cgi_259_d'
-import * as CibsL23216 from '@kledg/law/Cibs_l232_16'
-import * as CibsL23218 from '@kledg/law/Cibs_l232_18'
-import { UNIT, cents, date, money, textInForce } from '@kledg/law/valeurs'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, cents, date, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { isoDateToUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
@@ -63,53 +60,31 @@ export interface OssThreshold {
 
 /** Article to cite on a day (French). */
 export function ossThresholdSource(asOf: string): string {
-  return asOf >= '2027-01-01' ? 'CIBS art. L232-16 et L232-18' : 'CGI art. 258 A et 259 D, II, 1 et 2'
+  return Tva.recodificationAppliquee({ dateAppreciationIn: date(asOf) }).appliquee ? 'CIBS art. L232-16 et L232-18' : 'CGI art. 258 A et 259 D, II, 1 et 2'
 }
 
 /**
  * The threshold judged on amounts already summed (pure). The place of the
- * sale examined comes from @kledg/law: an intra-Community distance sale of
- * goods by CGI art. 258 A (CIBS art. L232-18 from 2027), a service by CGI
- * art. 259 D (`lieuServiceNumerique`: Kledg reads a
- * service to a consumer taxed in another member state as a
- * telecommunication, broadcasting or electronic service, the services the
- * one-stop shop carries most; until 2026, the law holding no CIBS art.
- * L211-146), else by the threshold (CGI art. 259 D; CIBS art. L232-16). The sale is taxed in the consumer's member
- * state when none of these places it in France.
+ * sale examined comes from @kledg/law (Ordonnance_2025_1247_49.venteADistance):
+ * an intra-Community distance sale of goods by CGI art. 258 A, a service by
+ * CGI art. 259 D, until 2026; both by CIBS art. L232-16 and L232-18 from
+ * 2027. Kledg reads a service to a consumer taxed in another member state
+ * as a telecommunication, broadcasting or electronic service, the services
+ * the one-stop shop carries most. The sale is taxed in the consumer's
+ * member state when none of these places it in France.
  */
 export function judgeOssThreshold(input: { asOf: string; previousYearCents: number; currentYearCents: number; nature?: { goods: boolean; services: boolean } }): OssThreshold | null {
   const { asOf, previousYearCents, currentYearCents } = input
   const day = date(asOf)
   const previous = money(previousYearCents, 'previousYearCents')
   const current = money(currentYearCents, 'currentYearCents')
-  const cibs = { dateAppreciationIn: day, etabliDansUnSeulEtatMembreIn: true, contrevaleursAnneePrecedenteIn: previous, contrevaleursAnneeEnCoursIn: current, renonciationIn: false }
-  // LAW-IN-KLEDG: the 10 000 EUR threshold and the place of the sale, CGI art. 259 D and 258 A until 2026, CIBS art. L232-16 and L232-18 from 2027.
-  let rule: { thresholdCents: number; exceeded: boolean } | null = null
-  if (textInForce(CibsL23216, day)) {
-    const r = CibsL23216.petitVendeurADistance(cibs)
-    rule = { thresholdCents: cents(r.plafond), exceeded: r.plafondDepasse }
-  } else if (textInForce(Cgi259D, day)) {
-    const r = Cgi259D.seuil({ dateAppreciationIn: day, valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current })
-    if (r.prevu) rule = { thresholdCents: cents(r.seuil), exceeded: r.depasse }
-  }
-  if (!rule) return null
   const nature = input.nature ?? { goods: false, services: true }
-  const places: boolean[] = []
-  if (nature.goods) {
-    let inFrance: boolean | null = null
-    if (textInForce(CibsL23218, day)) inFrance = CibsL23218.lieuOperation(cibs).situeeDansLEtatDuVendeur
-    else if (textInForce(Cgi258A, day)) {
-      const r = Cgi258A.lieuVenteADistance({ dateAppreciationIn: day, sensIn: Cgi258A.Sens.DepuisLaFrance(UNIT), valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, seuilEtatDArriveeIn: money(0), optionIn: false, etabliDansUnSeulEtatMembreIn: true, exclueIn: false })
-      inFrance = r.regleApplicable ? r.situeEnFrance : null
-    }
-    places.push(inFrance ?? !rule.exceeded)
-  }
-  if (nature.services || !nature.goods) {
-    const inFrance = textInForce(Cgi259D, day)
-      ? Cgi259D.lieuServiceNumerique({ dateAppreciationIn: day, prestataireIn: Cgi259D.Prestataire.UniquementEnFrance(UNIT), preneurIn: Cgi259D.Preneur.DansUnAutreEtatMembre(UNIT), valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, optionIn: false }).situeEnFrance
-      : !rule.exceeded
-    places.push(inFrance)
-  }
+  const natures = [...(nature.goods ? [Tva.NatureVenteADistance.Biens(UNIT)] : []), ...(nature.services || !nature.goods ? [Tva.NatureVenteADistance.Services(UNIT)] : [])]
+  const results = natures.map((natureIn) => Tva.venteADistance({ dateAppreciationIn: day, natureIn, etabliDansUnSeulEtatMembreIn: true, valeurAnneePrecedenteIn: previous, valeurAnneeEnCoursIn: current, optionIn: false }))
+  const held = results.find((r) => r.code.tag !== 'AucunCode' && r.seuilPrevu)
+  if (!held) return null
+  const rule = { thresholdCents: cents(held.seuil), exceeded: held.seuilDepasse }
+  const places = results.map((r) => (r.code.tag === 'AucunCode' ? !rule.exceeded : r.situeeEnFrance))
   const exceeded = !places.some((inFrance) => inFrance)
   const warning = exceeded
     ? null

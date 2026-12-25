@@ -56,10 +56,9 @@
  */
 
 import { z } from 'zod'
-import * as Cgi293B from '@kledg/law/Cgi_293_b'
-import * as CibsL2333 from '@kledg/law/Cibs_l233_3'
-import { operationFranchisee } from '@kledg/law/Cibs_l233_21'
-import { UNIT, absent, date, money, textInForce } from '@kledg/law/valeurs'
+import { Activite } from '@kledg/law/Cibs_l233_3'
+import { franchise } from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, absent, date, money } from '@kledg/law/valeurs'
 import { prisma } from '@/lib/prisma'
 import { calendarDay } from '@/lib/api/zod-fields'
 import { AccountingError } from '@/lib/accounting/errors'
@@ -238,22 +237,17 @@ async function deductionFor(companyId: string, day: string): Promise<VatDeductio
 /**
  * Whether a company under the franchise en base collects no VAT on `day`:
  * the « dispense du paiement de la taxe » of CGI art. 293 B until 2026
- * (`Cgi_293_b.entrepriseFranchisee`), the exonération dérogatoire of CIBS
- * art. L233-21 from 2027 (`Cibs_l233_3.entrepriseFranchisee`, then
- * `Cibs_l233_21.operationFranchisee`). The ceilings are checked elsewhere
+ * , the exonération dérogatoire of CIBS art. L233-21 from 2027
+ * (`Ordonnance_2025_1247_49.franchise`). The ceilings are checked elsewhere
  * (lib/vat-returns/franchise.ts), so no turnover is passed here.
  */
 function franchiseCollectsNoVat(day: string): boolean {
   const none = { toutesOperations: money(0), prestationsDeServices: money(0), operationsMetiers: money(0), autresOperations: money(0) }
   const facts = { dateAppreciationIn: date(day), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: none, chiffreAffairesAnneeEnCoursIn: none, debutActiviteIn: absent }
-  // LAW-IN-KLEDG: the franchise collects no VAT, CGI art. 293 B until 2026-12-31, CIBS art. L233-3 and L233-21 from 2027-01-01
-  if (textInForce(CibsL2333, day)) {
-    const r = CibsL2333.entrepriseFranchisee({ ...facts, activiteIn: CibsL2333.Activite.Generale(UNIT) })
-    return operationFranchisee({ dateAppreciationIn: date(day), soumiseALaFranchiseFrancaiseIn: r.franchisee }).exonerationDerogatoire
-  }
+  const r = franchise({ ...facts, activiteIn: Activite.Generale(UNIT) })
   // LAW-MISSING: CGI art. 293 B before 1 March 2025 (Cgi_293_b holds the versions from then): the franchise collects no VAT
-  if (!textInForce(Cgi293B, day)) return true
-  return Cgi293B.entrepriseFranchisee({ ...facts, activiteIn: Cgi293B.Activite.Generale(UNIT) }).dispenseDuPaiement
+  if (r.code.tag === 'AucunCode') return true
+  return r.dispenseDuPaiement
 }
 
 /** A category books the same way every time, so a rule can repeat it. */

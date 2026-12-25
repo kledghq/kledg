@@ -20,9 +20,8 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
 import { generalCapDays } from '@/lib/reports/third-parties/payment-terms'
 import { lawToday } from '@/lib/utils/law-format'
-import * as Cgi269 from '@kledg/law/Cgi_269'
-import * as Cgi271 from '@kledg/law/Cgi_271'
-import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
+import type { Moment } from '@kledg/law/Cgi_269'
+import { naissanceDroitDeduction, OperationExigibilite } from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, UNIT } from '@kledg/law/valeurs'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
 import {
@@ -141,25 +140,21 @@ interface TiersFormProps {
 
 const text = (value: string) => (value.trim() ? value.trim() : null)
 
-const DEDUCTIBLE_ON: Record<Cgi269.Moment['tag'], string> = { FaitGenerateur: 'à la réalisation', Encaissement: 'au paiement', Debit: 'à la facture', QuinzeDuMoisSuivant: 'à la facture ou le 15 du mois suivant' }
+const DEDUCTIBLE_ON: Record<Moment['tag'], string> = { FaitGenerateur: 'à la réalisation', Encaissement: 'au paiement', Debit: 'à la facture', QuinzeDuMoisSuivant: 'à la facture ou le 15 du mois suivant' }
 
 /**
  * When the VAT of a supplier's services is deducted, with and without its
  * option for debits, on `day`: when it is due at the supplier (@kledg/law
- * Cgi_271.naissanceDroitDeduction, CGI art. 271, I, 2 and 269, 2, c; from
- * 2027 Cibs_l214_6.exigibilitePrestation, CIBS art. L222-2 and L214-6).
+ * Ordonnance_2025_1247_49.naissanceDroitDeduction, CGI art. 271, I, 2 and
+ * 269, 2, c; from 2027 CIBS art. L222-2 and L214-6).
  */
 function debitsOptionNote(day: string): string {
   const dateAppreciationIn = date(day)
-  // LAW-IN-KLEDG: birth of the right to deduct on services, CGI art. 271, I, 2 with 269, 2, c until 2026, CIBS art. L222-2 with L214-6 and L214-9 from 2027
-  const cibs = CibsL2146.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-  if (!cibs && (Cgi271.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte' || Cgi269.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte')) {
-    return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
-  }
-  const deductibleOn = (optionDebitsIn: boolean): Cgi269.Moment['tag'] =>
-    cibs
-      ? CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn }).exigibleALEmissionDeLaFacture ? 'Debit' : 'Encaissement'
-      : Cgi271.naissanceDroitDeduction({ dateAppreciationIn, operationIn: Cgi269.Operation.PrestationDeServices(UNIT), optionDebitsRedevableIn: optionDebitsIn }).moment.tag
+  const rule = (optionDebitsIn: boolean) => naissanceDroitDeduction({ dateAppreciationIn, operationIn: OperationExigibilite.Prestation(UNIT), optionDebitsDuFournisseurIn: optionDebitsIn })
+  const code = rule(false).code.tag
+  if (code === 'AucunCode') return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
+  const cibs = code === 'CodeDesImpositionsSurLesBiensEtServices'
+  const deductibleOn = (optionDebitsIn: boolean): Moment['tag'] => rule(optionDebitsIn).moment.tag
   const sources = cibs ? 'CIBS, art. L222-2, CIBS, art. L214-6, CIBS, art. L214-9' : 'CGI, art. 271, I, 2, CGI, art. 269, 2, c'
   return `La mention figure sur ses factures. Sa TVA sur prestations est alors déduite ${DEDUCTIBLE_ON[deductibleOn(true)]}\u00a0; sinon elle est déduite ${DEDUCTIBLE_ON[deductibleOn(false)]} (${sources}).`
 }

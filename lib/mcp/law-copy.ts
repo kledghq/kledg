@@ -9,11 +9,7 @@ import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { lawToday } from '@/lib/utils/law-format'
 import * as Cgi269 from '@kledg/law/Cgi_269'
 import * as Cgi272 from '@kledg/law/Cgi_272'
-import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
-import * as CibsL2143 from '@kledg/law/Cibs_l214_3'
-import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
-import * as CibsL2147 from '@kledg/law/Cibs_l214_7'
-import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import { date, money, UNIT } from '@kledg/law/valeurs'
 import { compteDuRole, Role } from '@kledg/law/Pcg_1121_1'
 import * as Pcg2019_932_1 from '@kledg/law/Pcg2019_932_1'
@@ -72,8 +68,9 @@ const VAT_DUE_MOMENT: Record<Cgi269.Moment['tag'], string> = {
   QuinzeDuMoisSuivant: 'on the invoice, at the latest on the 15th of the month after the operation',
 }
 
-const CGI_269_OPERATION = { goods: Cgi269.Operation.LivraisonDeBiens, services: Cgi269.Operation.PrestationDeServices, reverse_charged_services: Cgi269.Operation.PrestationDueParLePreneur, intra_eu_acquisition: Cgi269.Operation.AcquisitionIntracommunautaire } as const
-const CGI_269_PARAGRAPH: Record<VatOperation, string> = { goods: '2, a', services: '2, c', reverse_charged_services: '2, b bis', intra_eu_acquisition: '2, d' }
+const VAT_DUE_OPERATION = { goods: Tva.OperationExigibilite.Livraison, services: Tva.OperationExigibilite.Prestation, reverse_charged_services: Tva.OperationExigibilite.PrestationDueParLePreneur } as const
+const CGI_269_PARAGRAPH: Record<Exclude<VatOperation, 'intra_eu_acquisition'>, string> = { goods: '2, a', services: '2, c', reverse_charged_services: '2, b bis' }
+const CIBS_PARAGRAPH: Record<Exclude<VatOperation, 'intra_eu_acquisition'>, string> = { goods: 'L214-2', services: 'L214-6', reverse_charged_services: 'L214-7' }
 
 /**
  * When the VAT of an operation becomes due on `day` (without the option for
@@ -82,18 +79,17 @@ const CGI_269_PARAGRAPH: Record<VatOperation, string> = { goods: '2, a', service
  */
 function vatDue(operation: VatOperation, day: string, rule: string): { dueOn: Cgi269.Moment['tag']; advancePaymentsDue: boolean; source: string } {
   const dateAppreciationIn = date(day)
-  const inForceOn = (m: { texteApplicable: (i: { dateAppreciationIn: typeof dateAppreciationIn }) => { texte: { tag: string } } }) => m.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-  // LAW-IN-KLEDG: when VAT is due, CIBS art. L214-2, L214-3, L214-6 and L214-7 from 2027, CGI art. 269, 2 until 2026
-  if (operation === 'goods' && inForceOn(CibsL2142)) return { dueOn: 'FaitGenerateur', advancePaymentsDue: CibsL2142.exigibiliteLivraison({ dateAppreciationIn }).exigibleALaPerceptionAnticipee, source: 'CIBS, art. L214-2' }
-  if (operation === 'services' && inForceOn(CibsL2146)) {
-    const r = CibsL2146.exigibilitePrestation({ dateAppreciationIn, optionDebitsIn: false })
-    return { dueOn: r.exigibleALEmissionDeLaFacture ? 'Debit' : 'Encaissement', advancePaymentsDue: r.exigibleALaPerception, source: 'CIBS, art. L214-6' }
+  if (operation === 'intra_eu_acquisition') {
+    // LAW-IN-KLEDG: when the VAT of an intra-Community acquisition is due, CGI art. 269, 2, d until 2026, CIBS art. L214-3 from 2027 (the 15th of the next month, no advance payment): Ordonnance_2025_1247_49.exigibilite has no intra-Community acquisition
+    const { code } = Tva.exigibiliteIntracommunautaire({ dateAppreciationIn, dateFaitGenerateurIn: dateAppreciationIn, factureDelivreeIn: false, dateFactureIn: dateAppreciationIn, factureAcompteIn: false, transfertIn: false })
+    if (code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+    if (code.tag === 'CodeDesImpositionsSurLesBiensEtServices') return { dueOn: 'QuinzeDuMoisSuivant', advancePaymentsDue: false, source: 'CIBS, art. L214-3' }
+    const r = Cgi269.exigibilite({ dateAppreciationIn, operationIn: Cgi269.Operation.AcquisitionIntracommunautaire(UNIT), optionDebitsIn: false })
+    return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: 'CGI, art. 269, 2, d' }
   }
-  if (operation === 'reverse_charged_services' && inForceOn(CibsL2147)) return { dueOn: 'FaitGenerateur', advancePaymentsDue: CibsL2147.exigibiliteServiceEtranger({ dateAppreciationIn }).exigibleALaPerceptionAnticipee, source: 'CIBS, art. L214-7' }
-  if (operation === 'intra_eu_acquisition' && inForceOn(CibsL2143)) return { dueOn: 'QuinzeDuMoisSuivant', advancePaymentsDue: false, source: 'CIBS, art. L214-3' }
-  if (!inForceOn(Cgi269)) throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
-  const r = Cgi269.exigibilite({ dateAppreciationIn, operationIn: CGI_269_OPERATION[operation](UNIT), optionDebitsIn: false })
-  return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: `CGI, art. 269, ${CGI_269_PARAGRAPH[operation]}` }
+  const r = Tva.exigibilite({ dateAppreciationIn, operationIn: VAT_DUE_OPERATION[operation](UNIT), optionDebitsIn: false })
+  if (r.code.tag === 'AucunCode') throw new Error(`${rule}: aucune règle de @kledg/law au ${day}`)
+  return { dueOn: r.moment.tag, advancePaymentsDue: r.acompteExigible, source: r.code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? `CIBS, art. ${CIBS_PARAGRAPH[operation]}` : `CGI, art. 269, ${CGI_269_PARAGRAPH[operation]}` }
 }
 
 /**
@@ -133,14 +129,11 @@ export function vatRecoveryText(day: string = lawToday()): string {
     ['court_ordered_liquidation', 'the liquidation judiciaire of the customer'],
   ] as const
   const parts = events.map(([event, label]) => {
-    // LAW-IN-KLEDG: VAT taken back on an unpaid sale, CIBS art. L214-14 from 2027 (irrecoverable), CGI art. 272, 1 until 2026 and for the liquidation judiciaire
-    const cibs = event === 'irrecoverable' && CibsL21414.texteApplicable({ dateAppreciationIn }).texte.tag !== 'AucunTexte'
-    if (!cibs && Cgi272.texteApplicable({ dateAppreciationIn }).texte.tag === 'AucunTexte') throw new Error(`régularisation de la TVA des créances impayées: aucune règle de @kledg/law au ${day}`)
-    const back = (corrected: boolean) =>
-      cibs
-        ? CibsL21414.minorationIrrecouvrabilite({ dateAppreciationIn, irrecouvrabiliteConstateeIn: true, taxeIn: money(0) }).exigible
-        : Cgi272.recuperationTaxe({ dateAppreciationIn, evenementIn: (event === 'irrecoverable' ? Cgi272.Evenement.CreanceDefinitivementIrrecouvrable : Cgi272.Evenement.LiquidationJudiciairePrononcee)(UNIT), factureRectifieeIn: corrected, taxeIn: money(0) }).recuperable
-    const cited = cibs ? 'CIBS, art. L214-14' : 'CGI, art. 272, 1'
+    const rule = (corrected: boolean) => Tva.recuperationTaxeImpaye({ dateAppreciationIn, evenementIn: (event === 'irrecoverable' ? Cgi272.Evenement.CreanceDefinitivementIrrecouvrable : Cgi272.Evenement.LiquidationJudiciairePrononcee)(UNIT), factureRectifieeIn: corrected, accordDesPartiesIn: false, constatDuJugeIn: false, taxeIn: money(0) })
+    const { code } = rule(false)
+    if (code.tag === 'AucunCode') throw new Error(`régularisation de la TVA des créances impayées: aucune règle de @kledg/law au ${day}`)
+    const back = (corrected: boolean) => rule(corrected).recuperable
+    const cited = code.tag === 'CodeDesImpositionsSurLesBiensEtServices' ? 'CIBS, art. L214-14' : 'CGI, art. 272, 1'
     const condition = back(false) ? 'taken back' : back(true) ? 'taken back only once the first invoice was corrected (a duplicate bearing the mention returned by the dry run, sent to the customer)' : 'not taken back'
     return `after ${label}, ${condition} (${cited})`
   })

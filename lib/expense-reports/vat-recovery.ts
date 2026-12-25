@@ -58,11 +58,11 @@
  * the law holds no rule for recovers nothing, and says so ('unknown-rule').
  */
 
-import * as Cgi298 from '@kledg/law/Cgi_298'
 import * as Cgian2206 from '@kledg/law/Cgian2_206'
 import * as Cgian2242noniesA from '@kledg/law/Cgian2_242_nonies_a'
 import * as Cgian42800A from '@kledg/law/Cgian4_28_00_a'
 import * as CibsL22138 from '@kledg/law/Cibs_l221_38'
+import * as Tva from '@kledg/law/Ordonnance_2025_1247_49'
 import * as CibsL23321 from '@kledg/law/Cibs_l233_21'
 import { UNIT, cents, date as day, money, textInForce } from '@kledg/law/valeurs'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
@@ -166,15 +166,9 @@ function euros(cents: number): string {
 function fuelDeduction(fuel: 'petrol' | 'lpg', vatCents: number, date: string): { nonDeductiblePercent: number; deductibleCents: number } | null {
   const asOf = day(date)
   const pct = (d: { num: bigint; den: bigint }) => Number((d.num * BigInt(100)) / d.den)
-  // LAW-IN-KLEDG: VAT on fuel, CIBS art. L221-38 from 2027, CGI art. 298, 4, 1° before (whose last wording LEGI gives no end)
-  if (textInForce(CibsL22138, asOf)) {
-    const C = CibsL22138.CategorieCarburant
-    const r = CibsL22138.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, exceptionL221_39In: false, taxeIn: money(vatCents, 'vatCents') })
-    return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
-  }
-  if (!textInForce(Cgi298, asOf)) return null
-  const K = Cgi298.Carburant
-  const r = Cgi298.deductionCarburant({ dateAppreciationIn: asOf, carburantIn: (fuel === 'petrol' ? K.Essence : K.GazDePetroleLiquefie)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents, 'vatCents') })
+  const C = CibsL22138.CategorieCarburant
+  const r = Tva.deductionCarburant({ dateAppreciationIn: asOf, categorieIn: (fuel === 'petrol' ? C.Essences : C.GazDePetrolesLiquefies)(UNIT), vehiculeExcluIn: true, horsLimitationIn: false, taxeIn: money(vatCents, 'vatCents') })
+  if (r.code.tag === 'AucunCode') return null
   return { nonDeductiblePercent: pct(r.fractionNonDeductible), deductibleCents: cents(r.taxeDeductible) }
 }
 

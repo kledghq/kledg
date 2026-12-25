@@ -53,9 +53,7 @@
         "Cgian2_242_sexies.declarationAnnuelle",
         "Cibs_a161_28.echeanceDeclarative",
         "Loi_2025_127_38.entreeEnVigueur",
-        "Cgian4_39.jourLimite",
-        "Cibs_a161_29.jourLimite",
-        "Cibs_a161_30.jour"
+        "Cgian4_39.jourLimite"
       ]
     },
     {
@@ -297,11 +295,7 @@
         "Cgi_298_sexdecies_g.modificationDeclaration",
         "Cgi_298_sexdecies_g.regimeParticulier",
         "Cgian4_41_nonies.delaiDeDepot",
-        "Cgi_259_d.lieuServiceNumerique",
-        "Cgi_259_d.seuil",
-        "Cibs_l232_16.petitVendeurADistance",
-        "Cgi_258_a.lieuVenteADistance",
-        "Cibs_l232_18.lieuOperation",
+        "Ordonnance_2025_1247_49.venteADistance",
         "Cgi_298_sexdecies_f.regimeParticulier"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/257"
@@ -333,8 +327,7 @@
         "evidence": "lib/vat-returns/eu-statements.ts lists per month the services at 0 % to EU customers with a VAT number (euRecapitulativeStatement), shown in eu-statements-card.tsx, route GET vat-returns/eu-statements, MCP get_eu_statements, deadline tva-des and an info check with the fines; the user files with customs. Limit: place-of-service exceptions 259 A to 259 D. Tests eu-statements.test.ts, eu-statements.db.test.ts"
       },
       "law": [
-        "Cgi_259.lieuPrestation",
-        "Cibs_l211_92.lieuPrestation",
+        "Ordonnance_2025_1247_49.lieuPrestationAUnAssujetti",
         "Cgi_289_b.etatRecapitulatif",
         "Cgian3_96_k.delaiDeTransmission",
         "Cgian3_96_n.etatDesServices",
@@ -370,13 +363,10 @@
         "note": "Franchise ceilings and the day VAT becomes due on exceeding them from @kledg/law: an invoice bears VAT from that day and the franchise mention leaves Qonto invoices. Limits: the crossing sale counts once booked; the goods/services split of turnover is approximate."
       },
       "law": [
-        "Cgi_293_b.entrepriseFranchisee",
-        "Cibs_l233_3.entrepriseFranchisee",
-        "Cgi_293_d.chiffreAffairesDeReference",
-        "Cibs_l233_14.montantsDeReference",
+        "Ordonnance_2025_1247_49.franchise",
+        "Ordonnance_2025_1247_49.montantCompareAuPlafondFrancais",
         "Cibs_l233_21.operationFranchisee",
-        "Cgi_293_d.plafondAjuste",
-        "Cibs_l233_13.plafondAjuste"
+        "Ordonnance_2025_1247_49.plafondAjusteFranchise"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/267"
     },
@@ -409,8 +399,7 @@
       },
       "law": [
         "Cgian2_207.regularisationAutresBiens",
-        "Cibs_l221_17.disparition",
-        "Cibs_l224_8.complementOuMinoration",
+        "Ordonnance_2025_1247_49.regularisationAutresBiens",
         "Cibs_l211_45.consommationFinale",
         "Cgian2_206.coefficientDeduction",
         "Cgian2_207.regularisationAnnuelle",
@@ -530,10 +519,9 @@
       },
       "law": [
         "Cgi_283.redevable",
-        "Cibs_l215_5.redevable",
-        "Cibs_l231_38.redevable",
-        "Cgi_259.lieuPrestation",
-        "Cibs_l211_92.lieuPrestation",
+        "Ordonnance_2025_1247_49.redevableFournisseurNonEtabli",
+        "Ordonnance_2025_1247_49.autoliquidationInterne",
+        "Ordonnance_2025_1247_49.lieuPrestationAUnAssujetti",
         "Cgi_259_0.preneurAssujetti",
         "Ca3_2026_cadre_a.ligneDeLOperation",
         "Ca3_2025_cadre_a.amendeTaxeAutoliquideeNonDeclaree",
