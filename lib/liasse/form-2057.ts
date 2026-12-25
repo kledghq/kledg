@@ -2,14 +2,14 @@
  * Form 2057-SD 2026, "État des échéances des créances et des dettes à la
  * clôture de l'exercice" (régime réel normal, CGI art. 53 A), on plain
  * values (pure; inputs in cents, boxes in whole euros; the totals VT and VY
- * come from form2057Receivables and form2057Debts of @kledg/law, which add
+ * come from `etatDesCreances` and `etatDesDettes` of the 2057 module, which add
  * the rounded lines).
  *
  * Gross amounts (before impairment, notice 2032-NOT-SD: "pour leur montant
  * brut (avant provision)") are the balances of the accounts at the closing,
  * account by account. The lines, their boxes and the accounts each takes
- * for the sense of its balance come from liasseTableLines and
- * liasseLinesOfAccount of @kledg/law, read with PCG art. 821-1: an account
+ * for the sense of its balance come from `lignesDuTableau` and
+ * `lignesDuCompte` of the 2057 module, read with PCG art. 821-1: an account
  * the IR4 table cites without (D) or (C) goes to its poste whatever the
  * sense of its balance, so a supplier in debit (401) lowers "Fournisseurs"
  * and a customer in credit (411) lowers "Autres créances clients". An
@@ -35,7 +35,7 @@
  * origin, which the books do not hold, leave both boxes to fill by hand.
  *
  * The renvois at the foot of the form (VD, VE, VF; VJ, VK, VL) and the lines
- * each covers come from form2057Footnotes of @kledg/law. Loans granted or
+ * each covers come from `renvoisDuTableau` of the 2057 module. Loans granted or
  * taken out are the debits (cadre A) or credits (cadre B) of the year of the
  * accounts of those lines, repayments the other side. No text says whether
  * accrued interest (1688, 27684) or bank overdrafts (51) count: Kledg leaves
@@ -54,16 +54,36 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { currentAccountAccounts, form2057Debts, form2057Footnotes, form2057Receivables, liasseLinesOfAccount, liasseTableLines, type Form2057Footnote, type LiasseLine } from '@kledg/law'
+import { currentAccountAccounts } from '@kledg/law'
+import * as F2057_2025 from '@kledg/law/F2050_2025_2057'
+import * as F2057_2026 from '@kledg/law/F2050_2026_2057'
+import { money } from '@kledg/law/valeurs'
+import { liasseLineOf, type LiasseLine } from './table-lines'
 import { answered as answeredGrid, centsAt, type LiasseAnswers } from './answers'
-import { amount, cell, check, eurosAmount, eurosOf, lawForm, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import { amount, cell, check, eurosAmount, eurosOf, accountStarts, lawEuros, lawModule, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 /** The partners' current account, 455 (PCG art. 1214-45). */
 const PARTNERS_ACCOUNT = currentAccountAccounts().partners.number
 
+// LAW-IN-KLEDG: the millésimes of the 2057-SD held (2025 and 2026), each to its module
+const F2057 = { 2025: { etatDesCreances: F2057_2025.etatDesCreances, etatDesDettes: F2057_2025.etatDesDettes, lignesDuCompte: F2057_2025.lignesDuCompte, lignesDuTableau: F2057_2025.lignesDuTableau, renvoisDuTableau: F2057_2025.renvoisDuTableau }, 2026: { etatDesCreances: F2057_2026.etatDesCreances, etatDesDettes: F2057_2026.etatDesDettes, lignesDuCompte: F2057_2026.lignesDuCompte, lignesDuTableau: F2057_2026.lignesDuTableau, renvoisDuTableau: F2057_2026.renvoisDuTableau } }
+const module2057 = (millesime: number) => lawModule(F2057, millesime, '2057-SD')
+
+/** A renvoi at the foot of the 2057-SD (`renvoisDuTableau`): its box, the lines where the form calls it, and what it counts. */
+interface Form2057Footnote {
+  box: string
+  lines: string[]
+  amount: 'granted-or-taken' | 'repaid' | 'closing'
+}
+const FOOTNOTE_AMOUNTS: Record<string, Form2057Footnote['amount']> = { AccordesOuSouscrits: 'granted-or-taken', Rembourses: 'repaid', MontantALaCloture: 'closing' }
+
+/** The gross amounts of the amount lines of a cadre, in the order of the form, as `etatDesCreances` and `etatDesDettes` take them. */
+const grossColumn = (lines: readonly LiasseLine[], cents: Readonly<Record<string, number>>) =>
+  lines.filter((l) => l.role === 'amount').map((l) => money(cents[l.boxes[0]!] ?? 0, `2057-SD ${l.boxes[0]}`))
+
 /**
  * Accrued interest on the loans of the renvois (1688 on the borrowings,
- * 27684 on the loans granted): form2057Footnotes leaves to the caller whether
+ * 27684 on the loans granted): `renvoisDuTableau` leaves to the caller whether
  * it counts as loans granted, taken out or repaid. Kledg choice: no, interest
  * is not principal. Bank overdrafts (51, on the line VG) are left out too:
  * the movements of a bank account are not loans.
@@ -94,7 +114,7 @@ interface RelatedAccount {
 
 /**
  * Gross amount of each line of both cadres: each account with a balance
- * goes to the lines `liasseLinesOfAccount` gives for the sense of its
+ * goes to the lines `lignesDuCompte` gives for the sense of its
  * balance (the first when two take it unconditionally), signed by the cadre
  * (a debit balance adds to a receivable and lowers a debt); an account
  * several lines take by what it relates to is set apart (`related`); one
@@ -115,7 +135,12 @@ function grossByLine(table: readonly LiasseLine[], accounts: readonly AccountYea
     const balance = balanceOf(a)
     if (balance === 0) continue
     const side = balance > 0 ? 'debit' : 'credit'
-    const candidates = /^[1-9]\d*$/.test(a.code) ? lawForm(liasseLinesOfAccount({ millesime, table: '2057', account: a.code, balance: side }), '2057-SD').lines.filter((l) => out.has(l.line)) : []
+    const candidates = /^[1-9]\d*$/.test(a.code)
+      ? module2057(millesime)
+          .lignesDuCompte({ debutsDuNumeroIn: accountStarts(a.code), soldeDebiteurIn: side === 'debit' })
+          .lignes.map((l) => liasseLineOf('2057', l))
+          .filter((l) => out.has(l.line))
+      : []
     if (candidates.length === 0) {
       if (mayBeOnTheTable(a.code)) unplaced.push(`${a.code} (${side === 'debit' ? 'débiteur' : 'créditeur'})`)
       continue
@@ -184,9 +209,12 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   const dm = input.debtMaturities
   const answers = input.answers ?? {}
   const day = liasseDay(millesime)
-  const table = lawForm(liasseTableLines({ millesime, table: '2057' }), '2057-SD').lines
+  const table = module2057(millesime)
+    .lignesDuTableau({})
+    .lignes.map((l) => liasseLineOf('2057', l))
   const cadre = (section: 'A' | 'B') => table.filter((l) => l.section === section)
   const totalOf = (section: 'A' | 'B') => cadre(section).find((l) => l.role === 'total')!
+  const zeros = (section: 'A' | 'B') => cadre(section).filter((l) => l.role === 'amount').map(() => money(0))
   const partOf = (l: LiasseLine) => table.find((x) => x.role === 'of' && x.of === l.line)
   const gross = grossByLine(table, input.accounts, millesime)
   const checks: LiasseCheck[] = []
@@ -245,8 +273,8 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   }
   const receivableTotal = totalOf('A')
   const [vtBox, vuBox, vvBox] = receivableTotal.boxes as [string, string, string]
-  const receivableLaw = lawForm(form2057Receivables({ millesime, gross: receivableCents as Parameters<typeof form2057Receivables>[0]['gross'] }), '2057-SD')
-  const vt = { ...sumCells(vtBox, 'Montant brut', receivableGross), value: eurosAmount(receivableLaw.lines.VT) }
+  const receivableLaw = module2057(millesime).etatDesCreances({ brutIn: grossColumn(cadre('A'), receivableCents), aUnAnAuPlusIn: zeros('A') })
+  const vt = { ...sumCells(vtBox, 'Montant brut', receivableGross), value: eurosAmount(lawEuros(receivableLaw.ligneVt)) }
   const vtEuros = eurosOf(vt) ?? 0
   /** Exact total of the books, for the checks: the boxes are rounded. */
   const vtCents = cadre('A').reduce((s, l) => s + (gross.byLine.get(l.line)?.cents ?? 0), 0)
@@ -312,11 +340,11 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   }
   const debtTotal = totalOf('B')
   const [vyBox, vzBox] = debtTotal.boxes as [string, string]
-  const vy = { ...sumCells(vyBox, 'Montant brut', debtGross), value: eurosAmount(lawForm(form2057Debts({ millesime, gross: debtCents as Parameters<typeof form2057Debts>[0]['gross'] }), '2057-SD').lines.VY) }
+  const vy = { ...sumCells(vyBox, 'Montant brut', debtGross), value: eurosAmount(lawEuros(module2057(millesime).etatDesDettes({ brutIn: grossColumn(cadre('B'), debtCents), aUnAnAuPlusIn: zeros('B'), aPlusDUnAnEtCinqAnsAuPlusIn: zeros('B') }).ligneVy)) }
   const vyEuros = eurosOf(vy) ?? 0
   // Columns 3 and 4 are rounded, column 2 is the rest of the rounded total.
   // Kledg holds the parts at more than one and five years for all the debts,
-  // not line by line, so form2057Debts cannot split them: the totals of the
+  // not line by line, so `etatDesDettes` cannot split them: the totals of the
   // columns are those of the annexe.
   const overFive = dm ? wholeEuros(dm.overFiveYearsCents, day) : 0
   const oneToFive = dm ? wholeEuros(dm.overOneYearCents - dm.overFiveYearsCents, day) : 0
@@ -332,10 +360,12 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
     ],
   })
 
-  // The renvois (form2057Footnotes): the accounts of the lines each one covers
+  // The renvois (`renvoisDuTableau`): the accounts of the lines each one covers
+  const footnotes: Form2057Footnote[] = module2057(millesime)
+    .renvoisDuTableau({})
+    .renvois.map((r) => ({ box: r.caseDuRenvoi.tag, lines: r.lignes.map((l) => l.tag), amount: FOOTNOTE_AMOUNTS[r.montant.tag]! }))
   const footnoteCells = (section: 'A' | 'B') =>
-    lawForm(form2057Footnotes({ millesime }), '2057-SD')
-      .footnotes.filter((f) => f.lines.every((name) => table.find((l) => l.line === name)?.section === section))
+    footnotes.filter((f) => f.lines.every((name) => table.find((l) => l.line === name)?.section === section))
       .map((f) => footnoteCell(f, section))
   const footnoteCell = (f: Form2057Footnote, section: 'A' | 'B'): LiasseCell => {
     const lines = f.lines.map((name) => table.find((l) => l.line === name)!)

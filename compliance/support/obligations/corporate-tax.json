@@ -41,13 +41,6 @@
         "note": "Simple case: every table is laid out box by box; cadre G is filled from the records (form2065BisDistributions, eligible part, loans to associés from 455), cadre E from the rents of the IS page, the 2033-E CVAE value added and headcount hinted (capital-and-cover.test.ts, simple-sasu.db.test.ts). The facts only the user knows stay typed: activity description, signatory, undisclosed distributions, cadres H, I and the DSN salaries of J, 2033-E exemptions and special headcounts. Also required: the minutes or extracts of the associé's decisions approving the accounts and allocating the result, filed with the return beside the 2065 bis statement of distributions (CGI art. 223, 2, 1° and 2°); Kledg produces those decisions (CO-APPROVAL-SASU) and the 2065 bis."
       },
       "law": [
-        "form2033ABalanceSheet",
-        "form2050Assets",
-        "form2051Liabilities",
-        "form2052IncomeStatement",
-        "formBoxLabels",
-        "form2058BDeficits",
-        "form2065BisDistributions",
         "F2033_2025_2033_b.resultatFiscal",
         "F2033_2026_2033_b.resultatFiscal",
         "F2050_2025_2058_a.resultatFiscal",
@@ -58,7 +51,23 @@
         "F2050_2026_2058_a.ligneDuRetraitement",
         "Cgi_223.delaiDeclaration",
         "Cgi_223.parametresDelai",
-        "Cgian3_38.documentsJoints"
+        "Cgian3_38.documentsJoints",
+        "F2033_2025_2033_a.casesDuTableau",
+        "F2033_2026_2033_a.casesDuTableau",
+        "F2033_2025_2033_a.renvois",
+        "F2033_2026_2033_a.renvois",
+        "F2050_2025_2050.renvois",
+        "F2050_2026_2050.renvois",
+        "F2050_2025_2051.bilanPassif",
+        "F2050_2026_2051.bilanPassif",
+        "F2050_2025_2051.casesDuTableau",
+        "F2050_2026_2051.casesDuTableau",
+        "F2050_2025_2052.compteDeResultat",
+        "F2050_2026_2052.compteDeResultat",
+        "F2050_2025_2058_b.suiviDesDeficits",
+        "F2050_2026_2058_b.suiviDesDeficits",
+        "F2065_2025_2065_bis.repartitionDesDistributions",
+        "F2065_2026_2065_bis.repartitionDesDistributions"
       ]
     },
     {
@@ -437,9 +446,9 @@
       },
       "law": [
         "Loi_2025_127_48.chiffreDAffaires",
-        "form2065ExceptionalContribution",
         "Loi_2025_127_48.contributionExceptionnelle",
-        "Loi_2025_127_48.versementAnticipe"
+        "Loi_2025_127_48.versementAnticipe",
+        "F2065_2026_2065.contributionExceptionnelleGrandesEntreprises"
       ],
       "issueUrl": "https://github.com/kledghq/kledg/issues/260"
     },

@@ -257,7 +257,7 @@ describe.skipIf(!available)('liasse fiscale: worksheet and typed answers', () =>
       expect(revaluation.cells.map((c) => eurosOf(c))).toEqual([10_000, 2_000, 500, 0, 500, 7_500])
       expect(form(view, '2059-B').sections[0].rows.find((r) => r.id === 'yearGains2059B-other')!.cells.map((c) => eurosOf(c))).toEqual([3_000, 0, 1_000, 2_000])
       expect(form(view, '2059-D').sections[0].rows.find((r) => r.id === 'reserve-7')!.cells.map((c) => eurosOf(c))).toEqual([0, 0, 0, 4_000, 0])
-      // 2058-B: L1 and the net amount of the components table from the opening and imputations typed (form2058BLeaveAndComponents)
+      // 2058-B: L1 and the net amount of the components table from the opening and imputations typed (cadreIIEtComposants of the 2058-B module)
       expect(euros(view, '2058-B', 'L1')).toBe(12_000)
       expect(form(view, '2058-B').sections.find((x) => x.id === 'components')!.rows.flatMap((r) => r.cells).map((c) => eurosOf(c))).toEqual([12_000, 4_000, 8_000])
     } finally {

@@ -12,7 +12,7 @@
  * specialReserve2059D and priceFluctuation2059D).
  *
  * Cadre I, by sub-account (the rates of the columns of the millésime,
- * form2059DReserveRates of @kledg/law: 10 %, 15 %, 18 %, 19 % and 25 % on
+ * `sousComptesDeLaReserve` of the 2059-D module: 10 %, 15 %, 18 %, 19 % and 25 % on
  * the forms of 2025 and 2026):
  * line 3 "TOTAL (lignes 1 et 2)", line 6 "TOTAL (lignes 4 et 5)", line 7
  * "Montant de la réserve spéciale à la clôture de l'exercice (ligne 3 -
@@ -22,14 +22,19 @@
  * 2058-A-SD): a warning says so, the worksheet does not take it by itself.
  *
  * Whole euros: each typed amount is rounded; lines 3, 6, 7 and the closing
- * of cadre II come from form2059DSpecialReserve and
- * form2059DPriceFluctuationReserve of @kledg/law (totals of rounded lines). The form prints no box code.
+ * of cadre II come from `reserveSpecialeDesPlusValues` and
+ * `reserveSpecialeFluctuationDesCours` of the 2059-D module (totals of rounded lines). The form prints no box code.
  * Source: form n° 2059-D-SD 2026.
  */
 
 import { answered, centsAt, type LiasseAnswers } from './answers'
-import { form2059DPriceFluctuationReserve, form2059DReserveRates, form2059DSpecialReserve } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+import * as F2059D2025 from '@kledg/law/F2050_2025_2059_d'
+import * as F2059D2026 from '@kledg/law/F2050_2026_2059_d'
+import { money, percentOf } from '@kledg/law/valeurs'
+import { cell, check, eurosAmount, lawEuros, lawModule, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
+
+// LAW-IN-KLEDG: the millésimes of the 2059-D-SD held (2025 and 2026), each to its module
+const F2059D = { 2025: { reserveSpecialeDesPlusValues: F2059D2025.reserveSpecialeDesPlusValues, reserveSpecialeFluctuationDesCours: F2059D2025.reserveSpecialeFluctuationDesCours, sousComptesDeLaReserve: F2059D2025.sousComptesDeLaReserve }, 2026: { reserveSpecialeDesPlusValues: F2059D2026.reserveSpecialeDesPlusValues, reserveSpecialeFluctuationDesCours: F2059D2026.reserveSpecialeFluctuationDesCours, sousComptesDeLaReserve: F2059D2026.sousComptesDeLaReserve } }
 
 const GRID = 'specialReserve2059D' as const
 const FLUCTUATION = 'priceFluctuation2059D' as const
@@ -47,17 +52,14 @@ const LINES: ReadonlyArray<{ line: string; label: string }> = [
 export function buildForm2059D(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, GRID, FLUCTUATION)
   const cents = (line: string, rate: string) => centsAt(answers, GRID, line, rate)
-  const rates = lawForm(form2059DReserveRates(millesime), '2059-D-SD').ratesPercent.map(String)
-  // Lines 3, 6 and 7 of each sub-account: form2059DSpecialReserve of @kledg/law
-  const law = lawForm(
-    form2059DSpecialReserve({
-      millesime,
-      accounts: Object.fromEntries(
-        rates.map((rate) => [rate, { previousClosingCents: cents('1', rate), absorbedCents: cents('2', rate), withdrawnWithTaxCents: cents('4', rate), withdrawnWithoutTaxCents: cents('5', rate) }]),
-      ),
-    }),
-    '2059-D-SD',
-  )
+  const m2059D = lawModule(F2059D, millesime, '2059-D-SD')
+  const rates = m2059D.sousComptesDeLaReserve({}).taux.map((t) => String(percentOf(t)))
+  // Lines 3, 6 and 7 of each sub-account: `reserveSpecialeDesPlusValues` of the 2059-D module, the sub-accounts in the order of the columns
+  const line = (n: string) => rates.map((rate) => money(cents(n, rate)))
+  const special = m2059D.reserveSpecialeDesPlusValues({ ligne1In: line('1'), ligne2In: line('2'), ligne4In: line('4'), ligne5In: line('5') })
+  const law = {
+    accounts: Object.fromEntries(rates.map((rate, i) => [rate, { line3: lawEuros(special.ligne3[i] ?? money(0)), line6: lawEuros(special.ligne6[i] ?? money(0)), line7: lawEuros(special.ligne7[i] ?? money(0)) }])),
+  }
   const accounts = rates.map((rate) => {
     const euros = (line: string) => wholeEuros(cents(line, rate), liasseDay(millesime))
     const lines = (law.accounts as Record<string, { line3: number; line6: number; line7: number }>)[rate]
@@ -69,9 +71,13 @@ export function buildForm2059D(answers: LiasseAnswers, millesime: number): Liass
   })
   const fc = (column: string) => centsAt(answers, FLUCTUATION, 'reserve', column)
   const f = (column: string) => wholeEuros(fc(column), liasseDay(millesime))
-  const { closing } = lawForm(
-    form2059DPriceFluctuationReserve({ millesime, openingCents: fc('opening'), absorbedCents: fc('absorbed'), withdrawnWithTaxCents: fc('withdrawnWithTax'), withdrawnWithoutTaxCents: fc('withdrawnWithoutTax') }),
-    '2059-D-SD',
+  const closing = lawEuros(
+    m2059D.reserveSpecialeFluctuationDesCours({
+      ouvertureIn: money(fc('opening')),
+      societesAbsorbeesIn: money(fc('absorbed')),
+      prelevesAvecComplementIn: money(fc('withdrawnWithTax')),
+      prelevesSansComplementIn: money(fc('withdrawnWithoutTax')),
+    }).cloture,
   )
   const fluctuation: LiasseRow = {
     id: 'price-fluctuation',

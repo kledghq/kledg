@@ -59,20 +59,31 @@
         "note": "Kledg builds the 2033 tables only for a company at IS (lib/liasse/get-liasse.service.ts returns not-subject for IR and micro). The builders could be opened to IR with its specifics: no 2033-F/G for an entrepreneur individuel (lib/liasse/capital.ts already knows it), the personal contributions of the exploitant (2033-D 380/381, CGI 154 bis), no balance sheet for a small sole trader (CGI 302 septies A bis, VI: balanceSheetWaiver); the law package's 2033 functions are not IS-specific."
       },
       "law": [
-        "form2033ABalanceSheet",
-        "form2033BAccountingResult",
+        "balanceSheetWaiver",
+        "simplifiedRegime",
         "F2033_2025_2033_b.resultatFiscal",
         "F2033_2026_2033_b.resultatFiscal",
-        "form2033CFixedAssets",
-        "form2033CDepreciation",
-        "form2033CGains",
-        "form2033DProvisions",
-        "form2033DDeficits",
-        "form2033DMiscellaneous",
-        "form2033EValueAdded",
         "Cgian3_38.documentsJoints",
-        "balanceSheetWaiver",
-        "simplifiedRegime"
+        "F2033_2025_2033_a.casesDuTableau",
+        "F2033_2026_2033_a.casesDuTableau",
+        "F2033_2025_2033_a.renvois",
+        "F2033_2026_2033_a.renvois",
+        "F2033_2025_2033_b.resultatComptable",
+        "F2033_2026_2033_b.resultatComptable",
+        "F2033_2025_2033_c.immobilisations",
+        "F2033_2026_2033_c.immobilisations",
+        "F2033_2025_2033_c.amortissements",
+        "F2033_2026_2033_c.amortissements",
+        "F2033_2025_2033_c.plusValues",
+        "F2033_2026_2033_c.plusValues",
+        "F2033_2025_2033_d.provisions",
+        "F2033_2026_2033_d.provisions",
+        "F2033_2025_2033_d.deficitsReportables",
+        "F2033_2026_2033_d.deficitsReportables",
+        "F2033_2025_2033_d.divers",
+        "F2033_2026_2033_d.divers",
+        "F2033_2025_2033_e.valeurAjoutee",
+        "F2033_2026_2033_e.valeurAjoutee"
       ]
     },
     {
@@ -102,22 +113,37 @@
         "note": "Same as IR-2033: Kledg builds the 2050 liasse for IS only. Opening lib/liasse to the regime income_tax with the 2058-A/C lines of an IR business (exploitant's contributions, revenu brut social JQ to JT) would cover it with the existing law functions."
       },
       "law": [
-        "form2050Assets",
-        "form2051Liabilities",
-        "form2052IncomeStatement",
-        "form2053Result",
-        "form2054FixedAssets",
-        "form2055Depreciation",
-        "form2056Provisions",
-        "form2057Receivables",
-        "form2057Debts",
         "F2050_2025_2058_a.resultatFiscal",
         "F2050_2026_2058_a.resultatFiscal",
-        "form2058BDeficits",
-        "form2058CAllocation",
-        "form2059AGains",
-        "form2059CIncomeTaxLosses",
-        "Cgian3_38.documentsJoints"
+        "Cgian3_38.documentsJoints",
+        "F2050_2025_2050.renvois",
+        "F2050_2026_2050.renvois",
+        "F2050_2025_2051.bilanPassif",
+        "F2050_2026_2051.bilanPassif",
+        "F2050_2025_2051.casesDuTableau",
+        "F2050_2026_2051.casesDuTableau",
+        "F2050_2025_2052.compteDeResultat",
+        "F2050_2026_2052.compteDeResultat",
+        "F2050_2025_2053.beneficeOuPerte",
+        "F2050_2026_2053.beneficeOuPerte",
+        "F2050_2025_2054.immobilisations",
+        "F2050_2026_2054.immobilisations",
+        "F2050_2025_2055.amortissementsTechniques",
+        "F2050_2026_2055.amortissementsTechniques",
+        "F2050_2025_2056.provisionsInscritesAuBilan",
+        "F2050_2026_2056.provisionsInscritesAuBilan",
+        "F2050_2025_2057.etatDesCreances",
+        "F2050_2026_2057.etatDesCreances",
+        "F2050_2025_2057.etatDesDettes",
+        "F2050_2026_2057.etatDesDettes",
+        "F2050_2025_2058_b.suiviDesDeficits",
+        "F2050_2026_2058_b.suiviDesDeficits",
+        "F2050_2025_2058_c.affectationDuResultat",
+        "F2050_2026_2058_c.affectationDuResultat",
+        "F2050_2025_2059_a.plusEtMoinsValues",
+        "F2050_2026_2059_a.plusEtMoinsValues",
+        "F2050_2025_2059_c.moinsValuesImpotSurLeRevenu",
+        "F2050_2026_2059_c.moinsValuesImpotSurLeRevenu"
       ]
     },
     {
@@ -155,7 +181,7 @@
         "note": "Common to every liasse whose exploitant or associés are TNS (also on the 2033-D of an SARL at IS, where lib/liasse/form-2033d.ts leaves 690 to 693 to fill by hand); for the IR profiles there is no liasse at all yet. Calling form2033DSocialGrossIncome on the 2033-D boxes, with 690/691 typed, would fill it."
       },
       "law": [
-        "form2033DSocialGrossIncome"
+        "F2033_2026_2033_d.revenuBrutSocial"
       ]
     },
     {

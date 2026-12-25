@@ -13,20 +13,20 @@ overstates what the profile needs.
 | Profile | Status | accounting | company-law | corporate-tax | fec | forms | local-taxes | other | payroll | vat |
 |---|---|---|---|---|---|---|---|---|---|---|
 | SASU at IS, simple | target | 🔴 199/200 | ✅ 92/92 | ✅ 139/139 | ✅ 67/67 | ✅ 106/106 | ✅ 49/49 | 🔴 43/44 | ✅ 70/70 | ✅ 201/201 |
-| SASU at IS | next | 🔴 199/200 | ✅ 95/95 | ✅ 165/165 | ✅ 67/67 | 🔴 117/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
-| SAS at IS | next | 🔴 199/200 | ✅ 95/95 | ✅ 165/165 | ✅ 67/67 | 🔴 117/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
-| SARL at IS | next | 🔴 199/200 | 🟡 92/95 | ✅ 165/165 | ✅ 67/67 | 🔴 117/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
-| EURL at IS (option, or a legal-person associé) | next | 🔴 199/200 | ✅ 79/79 | ✅ 165/165 | ✅ 67/67 | 🔴 117/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
-| EURL at IR (sole natural-person associé, CGI 8, 4°) | later | 🔴 197/198 | ✅ 79/79 | ✅ 51/51 | ✅ 67/67 | 🔴 93/95 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
-| SA at IS | later | 🔴 199/200 | 🟡 88/89 | ✅ 165/165 | ✅ 67/67 | 🔴 117/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
-| SELARL at IS | later | 🔴 199/200 | 🟡 92/95 | ✅ 165/165 | ✅ 67/67 | 🔴 117/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
-| SELAS at IS | later | 🔴 199/200 | ✅ 95/95 | ✅ 165/165 | ✅ 67/67 | 🔴 117/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
-| SCI at IR | later | 🔴 197/198 | 🟡 50/51 | ✅ 51/51 | ✅ 67/67 | 🔴 89/91 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
-| SCI at IS (option) | later | 🔴 199/200 | 🟡 50/51 | ✅ 165/165 | ✅ 67/67 | 🔴 113/116 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
-| SNC at IR | later | 🔴 197/198 | ✅ 61/61 | ✅ 51/51 | ✅ 67/67 | 🔴 89/91 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
-| SCS at IR | later | 🔴 197/198 | ✅ 61/61 | ✅ 51/51 | ✅ 67/67 | 🔴 89/91 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
-| SCA at IS | later | 🔴 199/200 | 🟡 88/89 | ✅ 165/165 | ✅ 67/67 | 🔴 117/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
-| Individual entrepreneur at IR | later | 🔴 197/198 | ✅ 24/24 | ✅ 51/51 | ✅ 67/67 | 🔴 89/91 | ✅ 50/50 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
+| SASU at IS | next | 🔴 199/200 | ✅ 95/95 | ✅ 165/165 | ✅ 67/67 | 🔴 116/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
+| SAS at IS | next | 🔴 199/200 | ✅ 95/95 | ✅ 165/165 | ✅ 67/67 | 🔴 116/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
+| SARL at IS | next | 🔴 199/200 | 🟡 92/95 | ✅ 165/165 | ✅ 67/67 | 🔴 116/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
+| EURL at IS (option, or a legal-person associé) | next | 🔴 199/200 | ✅ 79/79 | ✅ 165/165 | ✅ 67/67 | 🔴 116/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
+| EURL at IR (sole natural-person associé, CGI 8, 4°) | later | 🔴 197/198 | ✅ 79/79 | ✅ 51/51 | ✅ 67/67 | 🔴 92/95 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
+| SA at IS | later | 🔴 199/200 | 🟡 88/89 | ✅ 165/165 | ✅ 67/67 | 🔴 116/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
+| SELARL at IS | later | 🔴 199/200 | 🟡 92/95 | ✅ 165/165 | ✅ 67/67 | 🔴 116/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
+| SELAS at IS | later | 🔴 199/200 | ✅ 95/95 | ✅ 165/165 | ✅ 67/67 | 🔴 116/119 | 🔴 68/70 | 🔴 73/74 | ✅ 117/117 | ✅ 217/217 |
+| SCI at IR | later | 🔴 197/198 | 🟡 50/51 | ✅ 51/51 | ✅ 67/67 | 🔴 88/91 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
+| SCI at IS (option) | later | 🔴 199/200 | 🟡 50/51 | ✅ 165/165 | ✅ 67/67 | 🔴 112/116 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
+| SNC at IR | later | 🔴 197/198 | ✅ 61/61 | ✅ 51/51 | ✅ 67/67 | 🔴 88/91 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
+| SCS at IR | later | 🔴 197/198 | ✅ 61/61 | ✅ 51/51 | ✅ 67/67 | 🔴 88/91 | ✅ 49/49 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
+| SCA at IS | later | 🔴 199/200 | 🟡 88/89 | ✅ 165/165 | ✅ 67/67 | 🔴 116/120 | 🔴 68/70 | 🔴 73/74 | ✅ 131/131 | ✅ 217/217 |
+| Individual entrepreneur at IR | later | 🔴 197/198 | ✅ 24/24 | ✅ 51/51 | ✅ 67/67 | 🔴 88/91 | ✅ 50/50 | 🔴 37/38 | ✅ 128/128 | ✅ 212/212 |
 
 ## Obligations by profile
 
@@ -3408,14 +3408,14 @@ Cases: president-paid, dividends, loans, freelancers, vehicles, office-or-domici
 ### SASU at IS
 
 - accounting: missing: ACC-202
-- forms: missing: FRM-007, FRM-009
+- forms: missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
 ### SAS at IS
 
 - accounting: missing: ACC-202
-- forms: missing: FRM-007, FRM-009
+- forms: missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
@@ -3423,28 +3423,28 @@ Cases: president-paid, dividends, loans, freelancers, vehicles, office-or-domici
 
 - accounting: missing: ACC-202
 - company-law: partial: CO-006, CO-058, CO-063
-- forms: partial: FRM-123; missing: FRM-007, FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
 ### EURL at IS (option, or a legal-person associé)
 
 - accounting: missing: ACC-202
-- forms: partial: FRM-123; missing: FRM-007, FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
 ### EURL at IR (sole natural-person associé, CGI 8, 4°)
 
 - accounting: missing: ACC-202
-- forms: partial: FRM-123; missing: FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-009
 - other: missing: OTH-022
 
 ### SA at IS
 
 - accounting: missing: ACC-202
 - company-law: partial: CO-058
-- forms: missing: FRM-007, FRM-009
+- forms: missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
@@ -3452,14 +3452,14 @@ Cases: president-paid, dividends, loans, freelancers, vehicles, office-or-domici
 
 - accounting: missing: ACC-202
 - company-law: partial: CO-006, CO-058, CO-063
-- forms: partial: FRM-123; missing: FRM-007, FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
 ### SELAS at IS
 
 - accounting: missing: ACC-202
-- forms: missing: FRM-007, FRM-009
+- forms: missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
@@ -3467,39 +3467,39 @@ Cases: president-paid, dividends, loans, freelancers, vehicles, office-or-domici
 
 - accounting: missing: ACC-202
 - company-law: partial: CO-058
-- forms: partial: FRM-123; missing: FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-009
 - other: missing: OTH-022
 
 ### SCI at IS (option)
 
 - accounting: missing: ACC-202
 - company-law: partial: CO-058
-- forms: partial: FRM-123; missing: FRM-007, FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
 ### SNC at IR
 
 - accounting: missing: ACC-202
-- forms: partial: FRM-123; missing: FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-009
 - other: missing: OTH-022
 
 ### SCS at IR
 
 - accounting: missing: ACC-202
-- forms: partial: FRM-123; missing: FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-009
 - other: missing: OTH-022
 
 ### SCA at IS
 
 - accounting: missing: ACC-202
 - company-law: partial: CO-058
-- forms: partial: FRM-123; missing: FRM-007, FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-007, FRM-009
 - local-taxes: missing: LOC-073, LOC-074
 - other: missing: OTH-022
 
 ### Individual entrepreneur at IR
 
 - accounting: missing: ACC-202
-- forms: partial: FRM-123; missing: FRM-009
+- forms: partial: FRM-123; missing: FRM-006, FRM-009
 - other: missing: OTH-022
