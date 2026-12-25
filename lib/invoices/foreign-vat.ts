@@ -7,8 +7,8 @@
  * lines at that state's rates); posting debits it to a receivable instead
  * of 44566 or the cost, and the refund claim lists it by state of refund.
  *
- * - The claim: `euVatRefundClaim` of @kledg/law (CGI ann. II art. 242-0 R,
- *   T and U): last day (30 September of the next year), least VAT of a
+ * - The claim: CGI art. 289 D and CGI ann. II art. 242-0 R, T and U
+ *   (euVatRefundClaimOn): last day (30 September of the next year), least VAT of a
  *   claim (50 € for a year), copy of the invoice to attach (base of 1 000 €
  *   or more, 250 € for fuel). Called per state of refund: each state takes
  *   its own claim.
@@ -19,13 +19,71 @@
  * Nothing is filed: Kledg shows the claim.
  */
 
-import { euVatRefundClaim, type LawSource } from '@kledg/law'
+import * as Cgi289D from '@kledg/law/Cgi_289_d'
+import * as Cgian22420R from '@kledg/law/Cgian2_242_0_r'
+import * as Cgian22420T from '@kledg/law/Cgian2_242_0_t'
+import * as Cgian22420U from '@kledg/law/Cgian2_242_0_u'
+import { cents, date, isoDate, money, textInForce } from '@kledg/law/valeurs'
 import { isOssCountry, MAX_EU_VAT_RATE_BP } from './oss'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 
 // LAW-MISSING: the account of the VAT of another member state to be refunded: the PCG list (art. 1121-1, 1214-44) names none (pcgAccount, vatAccountsFor); Kledg opens 4671 under 467 "Autres comptes débiteurs ou créditeurs" (PCG art. 1131-1), not a 445 account the VAT return reads
 export const FOREIGN_VAT_ACCOUNT = { root: '4671', label: 'TVA payée dans un autre État membre à rembourser' } as const
+
+/** An article and its page on Légifrance. */
+export interface LawSource {
+  label: string
+  url: string
+}
+
+/** The claim for a refund of VAT paid in another member state (CGI art. 289 D; CGI ann. II art. 242-0 R, T and U). */
+export interface EuVatRefundClaim {
+  /** A company established in France claims through the French portal (289 D). */
+  canClaim: boolean
+  /** Last day to file the claim (242-0 R, I). */
+  lastDay: string
+  /** The period is allowed (242-0 T). */
+  periodAllowed: boolean
+  /** Least VAT of a claim and whether `vatCents` reaches it (242-0 U). */
+  minimumCents: number
+  minimumReached: boolean
+  /** The copy of the invoice is attached (242-0 R, II); null without `invoiceBaseCents`. */
+  copyRequired: boolean | null
+  sources: LawSource[]
+}
+
+/**
+ * The claim for a refund of VAT paid in another member state, filed through
+ * the French portal, for a period ending on `asOf`; null before 2018-10-10.
+ */
+export function euVatRefundClaimOn(input: { asOf: string; periodStart: string; vatCents: number; establishedInFrance?: boolean; invoiceBaseCents?: number; fuel?: boolean }): EuVatRefundClaim | null {
+  // LAW-IN-KLEDG: the claim of a refund of foreign VAT, CGI art. 289 D with CGI ann. II art. 242-0 R (deadline, copy), 242-0 T (period) and 242-0 U (minimum), all four in force.
+  const asOf = date(input.asOf)
+  const tD = textInForce(Cgi289D, asOf)
+  const tR = textInForce(Cgian22420R, asOf)
+  const tT = textInForce(Cgian22420T, asOf)
+  const tU = textInForce(Cgian22420U, asOf)
+  if (!tD || !tR || !tT || !tU) return null
+  const d = Cgi289D.demande({ dateAppreciationIn: asOf, etabliEnFranceIn: input.establishedInFrance ?? true })
+  const r = Cgian22420R.demande({ dateAppreciationIn: asOf, baseDImpositionIn: money(input.invoiceBaseCents ?? 0, 'invoiceBaseCents'), carburantIn: input.fuel ?? false })
+  const t = Cgian22420T.periode({ dateAppreciationIn: asOf, debutIn: date(input.periodStart) })
+  const u = Cgian22420U.montant({ dateAppreciationIn: asOf, taxeIn: money(input.vatCents, 'vatCents') })
+  return {
+    canClaim: d.peutDemander,
+    lastDay: isoDate(r.dateLimite),
+    periodAllowed: t.admise,
+    minimumCents: cents(u.seuil),
+    minimumReached: u.atteint,
+    copyRequired: input.invoiceBaseCents === undefined ? null : r.copieJointe,
+    sources: [
+      { label: 'CGI, art. 289 D', url: tD.text?.url ?? '' },
+      { label: 'CGI, annexe II, art. 242-0 R', url: tR.text?.url ?? '' },
+      { label: 'CGI, annexe II, art. 242-0 T', url: tT.text?.url ?? '' },
+      { label: 'CGI, annexe II, art. 242-0 U', url: tU.text?.url ?? '' },
+    ],
+  }
+}
 
 /** A member state whose VAT a French company claims back: any of the Union other than France. */
 export const isForeignVatCountry = isOssCountry
@@ -66,8 +124,8 @@ export interface EuVatRefundYear {
 }
 
 /**
- * The claims of a calendar year, one per state of refund (euVatRefundClaim
- * of @kledg/law with the VAT of that state); null on a year the law holds no
+ * The claims of a calendar year, one per state of refund (euVatRefundClaimOn
+ * with the VAT of that state); null on a year the law holds no
  * version for (before 2018-10-10), which the caller shows as such.
  */
 export function euVatRefundYear(year: number, invoices: readonly ForeignVatInvoice[]): EuVatRefundYear | null {
@@ -78,21 +136,21 @@ export function euVatRefundYear(year: number, invoices: readonly ForeignVatInvoi
     if (Number(invoice.day.slice(0, 4)) !== year) continue
     byCountry.set(invoice.country, [...(byCountry.get(invoice.country) ?? []), invoice])
   }
-  const year0 = euVatRefundClaim({ asOf, periodStart, vatCents: 0 })
-  if (!year0.applicable) return null
+  const year0 = euVatRefundClaimOn({ asOf, periodStart, vatCents: 0 })
+  if (!year0) return null
   const countries = [...byCountry.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([country, list]) => {
       const vatCents = list.reduce((t, i) => t + (i.creditNote ? -1 : 1) * i.vatCents, 0)
-      const law = euVatRefundClaim({ asOf, periodStart, vatCents: Math.max(vatCents, 0) })
+      const law = euVatRefundClaimOn({ asOf, periodStart, vatCents: Math.max(vatCents, 0) })
       return {
         country,
         vatCents,
-        minimumCents: law.applicable ? law.minimumCents : year0.minimumCents,
-        minimumReached: law.applicable ? law.minimumReached : false,
+        minimumCents: law ? law.minimumCents : year0.minimumCents,
+        minimumReached: law ? law.minimumReached : false,
         invoices: list.map((i) => {
-          const copy = euVatRefundClaim({ asOf, periodStart, vatCents: Math.max(vatCents, 0), invoiceBaseCents: i.baseCents, fuel: i.fuel ?? false })
-          return { ...i, copyRequired: copy.applicable ? copy.copyRequired : null }
+          const copy = euVatRefundClaimOn({ asOf, periodStart, vatCents: Math.max(vatCents, 0), invoiceBaseCents: i.baseCents, fuel: i.fuel ?? false })
+          return { ...i, copyRequired: copy ? copy.copyRequired : null }
         }),
       }
     })
@@ -109,9 +167,9 @@ export function euVatRefundYear(year: number, invoices: readonly ForeignVatInvoi
 /** What the invoice page says of a purchase bearing another state's VAT: where it is booked, and its claim. */
 export function foreignVatNote(input: { country: string; day: string; baseCents: number; vatCents: number; fuel?: boolean }): string {
   const year = Number(input.day.slice(0, 4))
-  const law = euVatRefundClaim({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents: input.vatCents, invoiceBaseCents: input.baseCents, fuel: input.fuel ?? false })
+  const law = euVatRefundClaimOn({ asOf: `${year}-12-31`, periodStart: `${year}-01-01`, vatCents: input.vatCents, invoiceBaseCents: input.baseCents, fuel: input.fuel ?? false })
   const booked = `TVA de ${input.country} (${formatCentsFr(input.vatCents)}) : elle ne se déduit pas sur la déclaration française. Kledg la comptabilise au compte ${FOREIGN_VAT_ACCOUNT.root} « ${FOREIGN_VAT_ACCOUNT.label} », à demander à cet État.`
-  if (!law.applicable) return `${booked} Kledg ne connaît pas les règles de la demande de remboursement en ${year}.`
+  if (!law) return `${booked} Kledg ne connaît pas les règles de la demande de remboursement en ${year}.`
   if (!law.canClaim) return `${booked} Une société qui n’est pas établie en France ne la demande pas sur le portail français (${law.sources.map((s) => s.label).join(', ')}).`
   const copy = law.copyRequired ? ' Joignez la copie de la facture à la demande, vu sa base.' : ''
   return `${booked} Demande de remboursement sur le portail de l’espace professionnel d’impots.gouv.fr au plus tard le ${formatIsoDateFr(law.lastDay)}, au moins ${formatCentsFr(law.minimumCents)} de TVA pour une demande annuelle (${law.sources.map((s) => s.label).join(', ')}).${copy}`

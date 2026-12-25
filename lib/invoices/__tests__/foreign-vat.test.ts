@@ -2,12 +2,11 @@
  * VAT of another member state paid on a purchase, claimed back from that
  * state (CGI art. 289 D; CGI ann. II art. 242-0 R, T and U): the claim of a
  * year per state of refund and the note of an invoice, from
- * euVatRefundClaim of @kledg/law.
+ * the modules of @kledg/law.
  */
 
 import { describe, expect, it } from 'vitest'
-import { euVatRefundClaim } from '@kledg/law'
-import { euVatRefundYear, FOREIGN_VAT_ACCOUNT, foreignVatNote, isEuVatRate, isForeignVatCountry, type ForeignVatInvoice } from '../foreign-vat'
+import { euVatRefundClaimOn, euVatRefundYear, FOREIGN_VAT_ACCOUNT, foreignVatNote, isEuVatRate, isForeignVatCountry, type ForeignVatInvoice } from '../foreign-vat'
 
 const invoice = (over: Partial<ForeignVatInvoice>): ForeignVatInvoice => ({ id: 'i', number: 'H-1', supplier: 'Hotel', day: '2026-05-12', country: 'DE', baseCents: 20_000, vatCents: 1_400, creditNote: false, ...over })
 
@@ -28,13 +27,13 @@ describe('foreign VAT', () => {
       invoice({ id: 'c', country: 'IT', baseCents: 10_000, vatCents: 2_200 }),
       invoice({ id: 'd', country: 'ES', day: '2025-12-30' }),
     ])
-    const law = euVatRefundClaim({ asOf: '2026-12-31', periodStart: '2026-01-01', vatCents: 2_200 })
-    expect(law.applicable).toBe(true)
+    const law = euVatRefundClaimOn({ asOf: '2026-12-31', periodStart: '2026-01-01', vatCents: 2_200 })
+    expect(law).not.toBeNull()
     expect(claim).toMatchObject({ year: 2026, canClaim: true, lastDay: '2027-09-30', vatCents: 57_000_000_000 - 1_000 + 2_200 })
     expect(claim!.countries.map((c) => c.country)).toEqual(['DE', 'IT'])
     expect(claim!.countries[0]).toMatchObject({ vatCents: 56_999_999_000, minimumReached: true })
     expect(claim!.countries[0].invoices[0].copyRequired).toBe(true)
-    expect(claim!.countries[1]).toMatchObject({ vatCents: 2_200, minimumReached: false, minimumCents: law.applicable ? law.minimumCents : 0 })
+    expect(claim!.countries[1]).toMatchObject({ vatCents: 2_200, minimumReached: false, minimumCents: law ? law.minimumCents : 0 })
     expect(claim!.countries[1].invoices[0].copyRequired).toBe(false)
     expect(claim!.sources.map((s) => s.label)).toContain('CGI, art. 289 D')
   })

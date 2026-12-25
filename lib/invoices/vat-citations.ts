@@ -12,84 +12,101 @@
  * art. 15), next to CIBS art. L214-6.
  */
 
-import {
-  cibsVatEntryIntoForce,
-  distanceSalePlace,
-  distanceSalesThreshold,
-  intraEuVatDueDate,
-  pressVatRate,
-  servicePlace,
-  vatDeductionDue,
-  vatDeductionRule,
-  vatDueRule,
-  vatLiablePerson,
-  vatRecoveryOnUnpaidSale,
-  type Dated,
-} from '@kledg/law'
+import * as Cgi258A from '@kledg/law/Cgi_258_a'
+import * as Cgi259 from '@kledg/law/Cgi_259'
+import * as Cgi259D from '@kledg/law/Cgi_259_d'
+import * as Cgi269 from '@kledg/law/Cgi_269'
+import * as Cgi271 from '@kledg/law/Cgi_271'
+import * as Cgi272 from '@kledg/law/Cgi_272'
+import * as Cgi283 from '@kledg/law/Cgi_283'
+import * as Cgi298Septies from '@kledg/law/Cgi_298_septies'
+import * as CibsL21192 from '@kledg/law/Cibs_l211_92'
+import * as CibsL213212 from '@kledg/law/Cibs_l213_212'
+import * as CibsL2142 from '@kledg/law/Cibs_l214_2'
+import * as CibsL21412 from '@kledg/law/Cibs_l214_12'
+import * as CibsL21414 from '@kledg/law/Cibs_l214_14'
+import * as CibsL2143 from '@kledg/law/Cibs_l214_3'
+import * as CibsL2146 from '@kledg/law/Cibs_l214_6'
+import * as CibsL2147 from '@kledg/law/Cibs_l214_7'
+import * as CibsL2155 from '@kledg/law/Cibs_l215_5'
+import * as CibsL23216 from '@kledg/law/Cibs_l232_16'
+import * as CibsL23218 from '@kledg/law/Cibs_l232_18'
+import * as CibsL2242 from '@kledg/law/Cibs_l224_2'
+import * as Ordonnance2025124749 from '@kledg/law/Ordonnance_2025_1247_49'
+import { UNIT, date, isoDate, money, textInForce, type CDate } from '@kledg/law/valeurs'
 import { formatLawDay, lawToday } from '@/lib/utils/law-format'
 
 /**
  * First day of the CIBS articles on VAT: the entry into force of ordonnance
- * n° 2025-1247 by the wording of its art. 49 in force today (@kledg/law
- * cibsVatEntryIntoForce).
+ * n° 2025-1247 by the wording of its art. 49 in force today
+ * (Ordonnance_2025_1247_49.entreeEnVigueur).
  */
 export const CIBS_VAT_FROM: string = (() => {
-  const today = lawToday()
-  const law = cibsVatEntryIntoForce(today)
-  if (!law.applicable) throw new Error(`Ordonnance n° 2025-1247, art. 49: no rule of @kledg/law on ${today}`)
-  return law.entryIntoForce
+  const today = date(lawToday())
+  if (!textInForce(Ordonnance2025124749, today)) throw new Error(`Ordonnance n° 2025-1247, art. 49: no rule of @kledg/law on ${lawToday()}`)
+  return isoDate(Ordonnance2025124749.entreeEnVigueur({ dateAppreciationIn: today }).dateDEntreeEnVigueur)
 })()
 
 /** Last day of the CGI articles, the day before: cited when the law holds no rule on the day asked. */
 const LAST_CGI_DAY = new Date(Date.parse(`${CIBS_VAT_FROM}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
 
-type Sources = (asOf: string) => Dated<unknown>[]
+/** The articles to cite on a day ("CGI, art. 283, 2"), null when the law holds no rule for one of them. */
+type Articles = (day: CDate) => string[] | null
 
-/** For each citation, the rules of @kledg/law whose sources name the articles; the first source of each rule is cited, unless `all`. */
+/** The CIBS article when its text is in force on the day, else the CGI one, else null. */
+const cibsOrCgi =
+  (cibs: Parameters<typeof textInForce>[0], cibsLabel: string, cgi: Parameters<typeof textInForce>[0], cgiLabel: string): Articles =>
+  (d) =>
+    textInForce(cibs, d) ? [cibsLabel] : textInForce(cgi, d) ? [cgiLabel] : null
+
+// LAW-IN-KLEDG: the article cited for each rule on a day, CGI art. 258 A, 259, 259 D, 269, 271, 272, 283 and 298 septies until 2026, CIBS art. L211-92, L213-212, L214-2 to L214-14, L215-5, L222-2, L224-2, L232-16 and L232-18 from 2027.
+/** For each citation, the articles of the rules of @kledg/law in force on the day. */
 const RULES = {
   /** A service between taxable persons is taxed where the customer is established. */
-  servicePlace: { rules: (asOf) => [servicePlace({ asOf, customerTaxable: true, seat: 'france' })] },
+  servicePlace: cibsOrCgi(CibsL21192, 'CIBS, art. L211-92', Cgi259, 'CGI, art. 259, 1°'),
   /** The customer owes the VAT of a supplier not established in France. */
-  customerLiable: {
-    rules: (asOf) => [vatLiablePerson({ asOf, operation: 'service_b2b', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })],
+  customerLiable: (d) => {
+    if (textInForce(CibsL2155, d)) return ['CIBS, art. L215-5']
+    if (!textInForce(Cgi283, d)) return null
+    const r = Cgi283.redevable({ dateAppreciationIn: d, operationIn: Cgi283.Operation.PrestationArticle259_1(UNIT), fournisseurEtabliEnFranceIn: false, destinataireAssujettiIn: true, destinataireIdentifieEnFranceIn: true, destinataireEtabliEnFranceIn: true })
+    return r.enVigueur ? [`CGI, art. 283, ${r.destinataireRedevable ? '2' : '1'}`] : null
   },
   /** When the VAT the customer owes on such a service is due: its performance, or an advance payment. */
-  reverseChargedServiceDue: { rules: (asOf) => [vatDueRule({ asOf, operation: 'reverse_charged_services' })] },
+  reverseChargedServiceDue: cibsOrCgi(CibsL2147, 'CIBS, art. L214-7', Cgi269, 'CGI, art. 269, 2, b bis'),
   /** VAT of a supply of goods: due on delivery, and on advance payments. */
-  goodsDue: { rules: (asOf) => [vatDueRule({ asOf, operation: 'goods' })] },
+  goodsDue: cibsOrCgi(CibsL2142, 'CIBS, art. L214-2', Cgi269, 'CGI, art. 269, 2, a'),
   /** VAT of an intra-Community acquisition: due on the 15th of the next month, or on the invoice. */
-  intraEuAcquisitionDue: { rules: (asOf) => [intraEuVatDueDate({ supplyDate: asOf })] },
+  intraEuAcquisitionDue: cibsOrCgi(CibsL2143, 'CIBS, art. L214-3', Cgi269, 'CGI, art. 269, 2, d'),
   /** The right to deduct arises when the tax is due at the supplier (from 2027: and is due once the invoice is held, L224-2, a rule the law has not before). */
-  deductionBirth: {
-    rules: (asOf) => {
-      const due = vatDeductionDue({ asOf, vatDue: true, documentHeld: true })
-      return [vatDeductionRule({ asOf, operation: 'services' }), ...(due.applicable ? [due] : [])]
-    },
+  deductionBirth: (d) => {
+    // CIBS art. L222-2 is not a module of @kledg/law: it follows the rule of L214-6
+    const birth = textInForce(CibsL2146, d) ? ['CIBS, art. L222-2'] : textInForce(Cgi271, d) && textInForce(Cgi269, d) ? ['CGI, art. 271, I, 2'] : null
+    return birth && [...birth, ...(textInForce(CibsL2242, d) ? ['CIBS, art. L224-2'] : [])]
   },
   /** VAT of a cancelled sale taken back. */
-  cancelledSale: { rules: (asOf) => [vatRecoveryOnUnpaidSale({ asOf, event: 'cancelled', invoiceCorrected: true, vatCents: 0 })] },
+  cancelledSale: cibsOrCgi(CibsL21412, 'CIBS, art. L214-12', Cgi272, 'CGI, art. 272, 1'),
   /** VAT of an irrecoverable receivable taken back. */
-  irrecoverableReceivable: { rules: (asOf) => [vatRecoveryOnUnpaidSale({ asOf, event: 'irrecoverable', invoiceCorrected: true, vatCents: 0 })] },
+  irrecoverableReceivable: cibsOrCgi(CibsL21414, 'CIBS, art. L214-14', Cgi272, 'CGI, art. 272, 1'),
   /** The 10 000 EUR threshold of sales to consumers of other member states: the place of the sale and the threshold. */
-  distanceSalesThreshold: {
-    all: true,
-    rules: (asOf) => [
-      distanceSalePlace({ asOf, previousYearCents: 0, currentYearCents: 0, direction: 'from_france' }),
-      distanceSalesThreshold({ asOf, previousYearCents: 0, currentYearCents: 0 }),
-    ],
+  distanceSalesThreshold: (d) => {
+    const place = textInForce(CibsL23218, d) ? ['CIBS, art. L232-18', 'CIBS, art. L232-16'] : textInForce(Cgi258A, d) ? ['CGI, art. 258 A'] : null
+    const threshold = textInForce(CibsL23216, d)
+      ? ['CIBS, art. L232-16']
+      : textInForce(Cgi259D, d) && Cgi259D.seuil({ dateAppreciationIn: d, valeurAnneePrecedenteIn: money(0), valeurAnneeEnCoursIn: money(0) }).prevu
+        ? ['CGI, art. 259 D']
+        : null
+    return place && threshold && [...place, ...threshold]
   },
   /** Press publications at 2,1 % (1,05 % in Guadeloupe, Martinique and La Réunion). */
-  pressRate: { rules: (asOf) => [pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })] },
-} satisfies Record<string, { rules: Sources; all?: boolean }>
+  pressRate: cibsOrCgi(CibsL213212, 'CIBS, art. L213-212', Cgi298Septies, 'CGI, art. 298 septies'),
+} satisfies Record<string, Articles>
 
 export type VatCitationKey = keyof typeof RULES
 
 /** The articles the rules cite on a day ("CGI art. 259 D"), or null when one of them holds no rule that day. */
 function articlesOn(key: VatCitationKey, day: string): string[] | null {
-  const def: { rules: Sources; all?: boolean } = RULES[key]
-  const results = def.rules(day)
-  if (results.some((r) => !r.applicable || r.sources.length === 0)) return null
-  const labels = results.flatMap((r) => (r.applicable ? (def.all ? r.sources : r.sources.slice(0, 1)).map((s) => s.label) : []))
+  const labels = RULES[key](date(day))
+  if (!labels || labels.length === 0) return null
   return [...new Set(labels.map((label) => label.replace(/^(CGI|CIBS), art\. /, '$1 art. ')))]
 }
 
