@@ -3,7 +3,7 @@
  * member rows; skipped without the server). A SASU at the réel normal of
  * VAT on 20 November 2026 (clock faked):
  * - IFER: a wind farm of 30 000 MW held on 1 January 2026 (CGI art. 1519 D,
- *   @kledg/law ifer), recorded on local_taxes, the CFE avis of 2026 holding
+ *   @kledg/law Cgi_1519_d), recorded on local_taxes, the CFE avis of 2026 holding
  *   it, the 1447-M of 5 May 2026 on the calendar;
  * - TGAP: storage of waste and extraction materials in 2025 (C. douanes art.
  *   266 nonies, tgap), the indexed rate typed, the return with the CA3 of
@@ -24,7 +24,9 @@ const state = await vi.hoisted(async () => {
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { ifer, tgapCalendar } from '@kledg/law'
+import { tgapCalendar } from '@kledg/law'
+import * as Cgi1519d from '@kledg/law/Cgi_1519_d'
+import { cents, date, decimal, isoDate } from '@kledg/law/valeurs'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
 import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
@@ -117,8 +119,8 @@ describe.skipIf(!available)('IFER and TGAP (PostgreSQL)', () => {
     expect((await call(iferRoute, 'local-taxes/ifer', 'owner', 'PUT', '', { year: 2026, installations: [{ ...WIND, powerKw: -5 }] })).status).toBe(400)
     const saved = await call(iferRoute, 'local-taxes/ifer', 'owner', 'PUT', '', { year: 2026, installations: [WIND] })
     expect(saved.status).toBe(200)
-    const law = ifer({ year: 2026, installations: [{ kind: 'wind', powerKw: 30_000_000 }] })
-    if (!law.applicable) throw new Error('not held')
+    const wind = Cgi1519d.impositionEolienne({ dateAppreciationIn: date('2026-12-31'), puissanceKwIn: decimal(30_000_000) })
+    const law = { totalCents: cents(wind.montant), declarationDueOn: isoDate(wind.dateLimiteDeclaration) }
     const v = (await saved.json()) as IferView
     expect(v.computed).toMatchObject({ totalCents: law.totalCents, declarationDueOn: law.declarationDueOn, subject: true })
     expect(law.totalCents).toBeGreaterThan(2 ** 31)
